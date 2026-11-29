@@ -627,7 +627,7 @@ def rbac_seed_plan() -> dict[str, dict]:
 
     roles = [
         ("admin", "系统管理员", "Community 内置系统管理员角色。", "Y", "Y"),
-        ("maintainer", "业务维护员", "兼容现有业务资产维护和操作日志读取能力。", "Y", "Y"),
+        ("maintainer", "业务维护员", "兼容现有业务资产维护和本人操作日志读取能力。", "Y", "Y"),
     ]
     permissions = [
         (item.code, item.resource, item.action, item.name, item.description)

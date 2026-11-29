@@ -134,8 +134,10 @@ class OperationLogService:
             log[field] = value if value is not None else ("" if field != "id" else value)
         return log
 
-    def _build_where(self, filters: dict):
+    def _build_where(self, filters: dict, *, scoped_user_id: str | None = None):
         clauses = []
+        if scoped_user_id is not None:
+            clauses.append(operation_log.c.user_id == scoped_user_id)
         keyword = str(filters.get("keyword") or "").strip().lower()
         module = str(filters.get("module") or "").strip()
         operation_type = str(filters.get("operationType") or "").strip()
@@ -189,9 +191,19 @@ class OperationLogService:
     def _columns():
         return tuple(operation_log.c[column] for column in COLUMN_MAP)
 
-    def get_logs(self, filters: dict | None = None) -> dict:
+    def get_logs(
+        self,
+        filters: dict | None = None,
+        *,
+        scoped_user_id: str | None = None,
+    ) -> dict:
         filters = filters or {}
-        where = self._build_where(filters)
+        normalized_scoped_user_id: str | None = None
+        if scoped_user_id is not None:
+            normalized_scoped_user_id = str(scoped_user_id).strip()
+            if not normalized_scoped_user_id:
+                return {"items": [], "total": 0}
+        where = self._build_where(filters, scoped_user_id=normalized_scoped_user_id)
         page, page_size = self._resolve_paging(filters)
         count_statement = select(func.count().label("total")).select_from(operation_log).where(*where)
         page_statement = (
@@ -210,13 +222,22 @@ class OperationLogService:
             "total": self._coerce_int(count_rows[0]["total"]) if count_rows else 0,
         }
 
-    def get_log_detail(self, log_id) -> dict:
+    def get_log_detail(
+        self,
+        log_id,
+        *,
+        scoped_user_id: str | None = None,
+    ) -> dict:
         value = str(log_id or "").strip()
         if not value.isdigit():
             raise OperationLogNotFoundError(f"Operation log not found: {log_id}")
-        statement = select(*self._columns()).where(
-            operation_log.c.id == self._coerce_int(value)
-        )
+        where = [operation_log.c.id == self._coerce_int(value)]
+        if scoped_user_id is not None:
+            normalized_scoped_user_id = str(scoped_user_id).strip()
+            if not normalized_scoped_user_id:
+                raise OperationLogNotFoundError(f"Operation log not found: {log_id}")
+            where.append(operation_log.c.user_id == normalized_scoped_user_id)
+        statement = select(*self._columns()).where(*where)
         rows = self._fetch_rows(statement)
         if not rows:
             raise OperationLogNotFoundError(f"Operation log not found: {log_id}")

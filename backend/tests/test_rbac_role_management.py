@@ -96,9 +96,9 @@ class RbacRoleManagementTests(unittest.TestCase):
     def test_lists_registry_permissions_and_builtin_roles(self):
         permissions = self.service.get_permissions()
         self.assertEqual("asset:read", permissions[0]["code"])
-        self.assertEqual(30, len(permissions))
+        self.assertEqual(31, len(permissions))
         assignable = self.service.get_role_assignable_permissions()
-        self.assertEqual(22, len(assignable))
+        self.assertEqual(23, len(assignable))
         self.assertFalse(
             PUBLIC_PERMISSION_CODES & {item["code"] for item in assignable}
         )
@@ -106,7 +106,7 @@ class RbacRoleManagementTests(unittest.TestCase):
         roles = self.service.get_roles()
         self.assertEqual(["admin", "maintainer"], [item["roleCode"] for item in roles])
         self.assertTrue(roles[0]["builtin"])
-        self.assertEqual(22, len(roles[0]["permissionCodes"]))
+        self.assertEqual(23, len(roles[0]["permissionCodes"]))
         self.assertEqual(14, len(roles[1]["permissionCodes"]))
 
     def test_permission_api_keeps_full_registry_and_filters_role_candidates(self):
@@ -115,9 +115,9 @@ class RbacRoleManagementTests(unittest.TestCase):
 
         self.assertEqual(200, full.status_code)
         self.assertEqual(200, assignable.status_code)
-        self.assertEqual(30, len(full.json()["items"]))
+        self.assertEqual(31, len(full.json()["items"]))
         assignable_codes = {item["code"] for item in assignable.json()["items"]}
-        self.assertEqual(22, len(assignable_codes))
+        self.assertEqual(23, len(assignable_codes))
         self.assertFalse(PUBLIC_PERMISSION_CODES & assignable_codes)
 
     def test_custom_role_replaces_permission_mapping(self):

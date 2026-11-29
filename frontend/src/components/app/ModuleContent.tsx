@@ -193,6 +193,7 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
       canViewRoles={context.canViewRoles}
       canViewMenus={context.canViewMenus}
       canViewParams={context.canViewParams}
+      canViewAllOperationLogs={context.canViewAllOperationLogs}
       canViewOperationLog={context.canViewOperationLog}
       requireLogin={context.requireLogin}
       systemActionIntent={context.systemActionIntent}

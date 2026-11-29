@@ -36,6 +36,7 @@ export interface SystemViewProps {
     canViewRoles?: boolean | undefined;
     canViewMenus?: boolean | undefined;
     canViewParams?: boolean | undefined;
+    canViewAllOperationLogs?: boolean | undefined;
     canViewOperationLog?: boolean | undefined;
     requireLogin: RequireLogin;
     systemActionIntent?: string | undefined;
@@ -54,6 +55,7 @@ export function SystemView({
     canViewRoles = false,
     canViewMenus = false,
     canViewParams = false,
+    canViewAllOperationLogs = false,
     canViewOperationLog = false,
     requireLogin,
     systemActionIntent,
@@ -98,7 +100,9 @@ export function SystemView({
     if (systemRoute.page === "search-recommendations") {
         return <PortalRecommendationsPage query={query} canEdit={canManageParams} />;
     }
-    if (systemRoute.page === "operation-logs") return <OperationLogPage query={query} />;
+    if (systemRoute.page === "operation-logs") {
+        return <OperationLogPage query={query} canViewAll={canViewAllOperationLogs} />;
+    }
 
     const canEditCurrentPage =
         systemRoute.page === "roles"

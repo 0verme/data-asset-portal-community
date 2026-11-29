@@ -40,6 +40,7 @@ export const PERMISSION_CODES = Object.freeze([
   "metadata:read",
   "metadata:write",
   "operation_log:read",
+  "operation_log:all:read",
   "system:user:read",
   "system:user:write",
   "system:menu:read",

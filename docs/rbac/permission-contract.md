@@ -77,7 +77,8 @@ permissions.
 | `lineage:read` | lineage | read | Public graph read with nested-value redaction; inherited and never role-configured. |
 | `metadata:read` | metadata | read | Protected ingestion result lookup. |
 | `metadata:write` | metadata | write | Protected asset/lineage Metadata Ingestion and preview/bulk aliases. |
-| `operation_log:read` | operation_log | read | Protected operation log list/detail. |
+| `operation_log:read` | operation_log | read | Protected self-scoped operation log list/detail. |
+| `operation_log:all:read` | operation_log:all | read | Protected site-wide operation log list/detail across all users and system actors. |
 | `system:user:read` | system:user | read | Administrator-only user list. |
 | `system:user:write` | system:user | write | Administrator-only user CRUD, status, reset-password, and delete. |
 | `system:menu:read` | system:menu | read | Full menu-management read; ordinary authenticated menu navigation is not permission-gated. |
@@ -203,6 +204,7 @@ require the existing authentication/permission boundary.
 | `metadata:read` | Yes | Yes | No |
 | `metadata:write` | Yes | Yes | No |
 | `operation_log:read` | Yes | Yes | Yes |
+| `operation_log:all:read` | Yes | No | No |
 | `system:user:read` | Yes | No | No |
 | `system:user:write` | Yes | No | No |
 | `system:menu:read` | Yes | No | No |

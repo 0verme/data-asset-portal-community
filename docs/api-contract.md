@@ -1128,7 +1128,7 @@ Base Path: `/api/system`
 
 Base Path: `/api/operation-logs`
 
-提供全站操作审计的分页查询与详情查询，只读；接口需要 `operation_log:read`，不属于 Public Catalog。
+提供操作审计的分页查询与详情查询，只读，不属于 Public Catalog。拥有 `operation_log:all:read` 的角色（默认仅 `admin`）可查询全站所有用户与系统的操作日志；仅拥有 `operation_log:read` 的角色（如默认 `maintainer`）仅可查询本人 `userId` 的操作日志与详情（跨用户查询详情返回 `404`）。
 
 ### 10.1 核心模型
 

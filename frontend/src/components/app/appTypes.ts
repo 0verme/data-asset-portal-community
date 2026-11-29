@@ -54,6 +54,7 @@ export interface AppModuleContext {
   editorAccessDenied: boolean;
   canManageUsers: boolean;
   canViewMenus: boolean;
+  canViewAllOperationLogs: boolean;
   canViewOperationLog: boolean;
   canViewParams: boolean;
   canViewRoles: boolean;
