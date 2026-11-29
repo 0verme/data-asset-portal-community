@@ -57,7 +57,8 @@ const PERMISSION_LABELS: Readonly<Record<PermissionCode, string>> = Object.freez
   'lineage:read': '血缘读取',
   'metadata:read': 'Metadata 读取',
   'metadata:write': 'Metadata 写入',
-  'operation_log:read': '操作日志读取',
+  'operation_log:read': '本人操作日志读取',
+  'operation_log:all:read': '全站操作日志读取',
   'system:user:read': '用户管理读取',
   'system:user:write': '用户管理维护',
   'system:menu:read': '菜单管理读取',
@@ -145,7 +146,7 @@ function mockRoles(): SystemRoleItem[] {
     {
       roleCode: 'maintainer',
       name: '业务维护员',
-      description: '负责业务元数据维护与操作日志读取。',
+      description: '负责业务元数据维护与本人操作日志读取。',
       builtin: true,
       enabled: 'enabled',
       permissionCodes: normalizeRolePermissionCodes(MOCK_ROLE_PERMISSIONS.maintainer),

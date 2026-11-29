@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from backend.app.application import Identity, RequestContext, request_context_scope
 from backend.app.services.operation_log_service import (
     AuditLogError,
+    OperationLogNotFoundError,
     OperationLogService,
 )
 from backend.tests.db_test_support import skip_without_postgres_integration
@@ -190,6 +191,39 @@ class OperationLogServiceUnitTests(unittest.TestCase):
                     self.assertIn("p_operation_log", str(compiled))
                     self.assertIn("__app__", str(compiled))
                     self.assertNotIn("root' OR 1=1", str(compiled))
+
+    def test_scoped_user_id_binds_user_filter_for_list_and_detail_and_fails_closed(self):
+        self.service._db.fetch_rows = MagicMock(
+            side_effect=[
+                [{"total": 1}],
+                [{"id": 9, "user_id": "devp", "user_name": "业务维护员"}],
+                [{"id": 9, "user_id": "devp", "user_name": "业务维护员"}],
+                [],
+            ]
+        )
+
+        result = self.service.get_logs({"page": 1, "pageSize": 10}, scoped_user_id="devp")
+        self.assertEqual(1, result["total"])
+        self.assertEqual("devp", result["items"][0]["userId"])
+
+        detail = self.service.get_log_detail("9", scoped_user_id="devp")
+        self.assertEqual(9, detail["id"])
+
+        with self.assertRaises(OperationLogNotFoundError):
+            self.service.get_log_detail("10", scoped_user_id="devp")
+
+        statements = [call.args[0] for call in self.service._db.fetch_rows.call_args_list]
+        for statement in statements:
+            compiled = statement.compile(dialect=sqlite.dialect())
+            self.assertIn("user_id", str(compiled))
+            self.assertIn("devp", compiled.params.values())
+
+        # Empty scoped_user_id fails closed without issuing DB queries.
+        self.service._db.fetch_rows = MagicMock()
+        self.assertEqual({"items": [], "total": 0}, self.service.get_logs({}, scoped_user_id="   "))
+        with self.assertRaises(OperationLogNotFoundError):
+            self.service.get_log_detail("9", scoped_user_id="   ")
+        self.service._db.fetch_rows.assert_not_called()
 
     def test_audit_context_records_on_success_using_shared_connection(self):
         self.service._db_profile = "test"

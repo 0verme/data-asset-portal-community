@@ -34,7 +34,7 @@ from .permissions import (
 
 ROLE_METADATA = {
     ADMIN_ROLE: ("系统管理员", "Community 内置系统管理员角色。"),
-    MAINTAINER_ROLE: ("业务维护员", "兼容现有业务资产维护和操作日志读取能力。"),
+    MAINTAINER_ROLE: ("业务维护员", "兼容现有业务资产维护和本人操作日志读取能力。"),
 }
 
 

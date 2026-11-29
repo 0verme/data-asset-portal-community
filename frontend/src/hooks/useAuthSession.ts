@@ -38,6 +38,7 @@ export interface UseAuthSessionResult {
   canManageRoles: boolean;
   canManageSystem: boolean;
   canViewMenus: boolean;
+  canViewAllOperationLogs: boolean;
   canViewOperationLog: boolean;
   canViewParams: boolean;
   canViewRoles: boolean;
@@ -93,7 +94,11 @@ export function useAuthSession(): UseAuthSessionResult {
     'system:role:read',
     'system:role:write',
   ]);
-  const canViewOperationLog = can('operation_log:read');
+  const canViewAllOperationLogs = can('operation_log:all:read');
+  const canViewOperationLog = hasAnyPermission(auth, [
+    'operation_log:read',
+    'operation_log:all:read',
+  ]);
 
   const requireLogin = useCallback(
     (action?: () => void, permission?: string): boolean => {
@@ -217,6 +222,7 @@ export function useAuthSession(): UseAuthSessionResult {
     canManageRoles,
     canManageSystem,
     canViewMenus,
+    canViewAllOperationLogs,
     canViewOperationLog,
     canViewParams,
     canViewRoles,

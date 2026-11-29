@@ -85,7 +85,12 @@ PERMISSION_DEFINITIONS: tuple[PermissionDefinition, ...] = (
     _permission(
         "metadata:write", "Metadata 写入", "写入或预览资产、血缘 Metadata ingestion。"
     ),
-    _permission("operation_log:read", "操作日志读取", "查询操作日志及日志详情。"),
+    _permission("operation_log:read", "本人操作日志读取", "查询本人操作日志及日志详情。"),
+    _permission(
+        "operation_log:all:read",
+        "全站操作日志读取",
+        "查询全站所有用户的操作日志及日志详情。",
+    ),
     _permission("system:user:read", "用户管理读取", "查询系统用户。"),
     _permission(
         "system:user:write", "用户管理维护", "创建、更新、禁用、删除用户及重置密码。"

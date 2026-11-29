@@ -30,7 +30,9 @@ test("guest, builtin, maintainer, and custom role permission matrix is explicit"
 
   assert.equal(hasPermission(guest, "asset:read"), true);
   assert.equal(hasPermission(admin, "system:role:write"), true);
+  assert.equal(hasPermission(admin, "operation_log:all:read"), true);
   assert.equal(hasPermission(maintainer, "operation_log:read"), true);
+  assert.equal(hasPermission(maintainer, "operation_log:all:read"), false);
   assert.equal(hasPermission(maintainer, "system:role:write"), false);
   assert.equal(hasPermission(custom, "asset:read"), true);
   assert.equal(hasPermission(custom, "indicator:read"), true);

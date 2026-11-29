@@ -52,9 +52,10 @@ function getErrorMessage(error: unknown, fallback: string): string {
  */
 export interface OperationLogPageProps {
   query: string;
+  canViewAll?: boolean | undefined;
 }
 
-export function OperationLogPage({ query }: OperationLogPageProps) {
+export function OperationLogPage({ query, canViewAll = true }: OperationLogPageProps) {
   const [listQuery, setListQuery] = React.useState<OperationLogQueryState>(
     createOperationLogQueryState,
   );
@@ -161,6 +162,7 @@ export function OperationLogPage({ query }: OperationLogPageProps) {
           </div>
           {!loading && !error ? (
             <div className="page-sub">
+              {!canViewAll ? "仅展示本人操作记录 · " : null}
               共 <b>{total}</b> 条操作记录
               {query ? <>，匹配 “{query}”</> : null}
             </div>

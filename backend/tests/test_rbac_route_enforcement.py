@@ -124,7 +124,14 @@ class RoutePermissionInventoryTests(unittest.TestCase):
             "GET",
             "/api/metadata/ingestions/{ingestion_id}",
         ): "metadata:read",
-        ("GET", "/api/operation-logs"): "operation_log:read",
+        ("GET", "/api/operation-logs"): (
+            "operation_log:all:read",
+            "operation_log:read",
+        ),
+        ("GET", "/api/operation-logs/{log_id}"): (
+            "operation_log:all:read",
+            "operation_log:read",
+        ),
         ("GET", "/api/system/users"): "system:user:read",
         ("GET", "/api/system/users/page"): "system:user:read",
         ("POST", "/api/system/users"): "system:user:write",
@@ -212,11 +219,15 @@ class RoutePermissionInventoryTests(unittest.TestCase):
                 )
                 self.assertEqual(403, response.status_code)
                 self.assertEqual("FORBIDDEN", response.json()["error"]["code"])
-                authorization.authorize.assert_called_once()
-                self.assertEqual(
-                    permission,
-                    authorization.authorize.call_args.args[1],
+                expected_permissions = (
+                    permission
+                    if isinstance(permission, tuple)
+                    else (permission,)
                 )
+                checked_permissions = tuple(
+                    call.args[1] for call in authorization.authorize.call_args_list
+                )
+                self.assertEqual(expected_permissions, checked_permissions)
                 authorization.authorize.reset_mock()
 
     def test_only_non_public_routes_require_authentication_by_default(self):
@@ -330,6 +341,59 @@ class DirectApiBypassTests(unittest.TestCase):
         self.assertEqual([], anonymous_read.json()["items"])
         anonymous_mutation = client.post("/api/indicators", json={})
         self.assertEqual(401, anonymous_mutation.status_code)
+
+    def test_operation_log_routes_scope_maintainer_to_self_and_allow_global_audit_permission(self):
+        current_identity: Identity | None = Identity("maintainer", "devp", "业务维护员")
+        current_permissions: set[str] = {"operation_log:read"}
+        repository = MagicMock()
+        repository.get_subject.side_effect = lambda identity: AuthorizationSubject(
+            identity.user or "",
+            identity.role,
+        )
+        repository.get_permissions.side_effect = lambda _role: set(current_permissions)
+        service = AuthorizationService(repository)
+        op_service = MagicMock()
+        op_service.get_logs.return_value = {"items": [], "total": 0}
+        op_service.get_log_detail.return_value = {"id": 1, "userId": "devp"}
+
+        app = create_fastapi_app(
+            identity_resolver=lambda _request: current_identity,
+            authorization_service_instance=service,
+            operation_log_service_instance=op_service,
+        )
+        client = TestClient(app)
+
+        # Maintainer with only operation_log:read is strictly scoped to own userId.
+        own_list = client.get("/api/operation-logs")
+        self.assertEqual(200, own_list.status_code)
+        self.assertEqual("devp", op_service.get_logs.call_args.kwargs["scoped_user_id"])
+
+        own_detail = client.get("/api/operation-logs/1")
+        self.assertEqual(200, own_detail.status_code)
+        self.assertEqual("devp", op_service.get_log_detail.call_args.kwargs["scoped_user_id"])
+
+        # Role with operation_log:all:read (even without operation_log:read) reads all logs.
+        op_service.reset_mock()
+        current_identity = Identity("auditor", "audit-bot", "审计员")
+        current_permissions = {"operation_log:all:read"}
+
+        all_list = client.get("/api/operation-logs")
+        self.assertEqual(200, all_list.status_code)
+        self.assertIsNone(op_service.get_logs.call_args.kwargs["scoped_user_id"])
+
+        all_detail = client.get("/api/operation-logs/1")
+        self.assertEqual(200, all_detail.status_code)
+        self.assertIsNone(op_service.get_log_detail.call_args.kwargs["scoped_user_id"])
+
+        # Role with neither permission receives 403 without hitting the service.
+        op_service.reset_mock()
+        current_permissions = {"indicator:write"}
+        denied_list = client.get("/api/operation-logs")
+        self.assertEqual(403, denied_list.status_code)
+        denied_detail = client.get("/api/operation-logs/1")
+        self.assertEqual(403, denied_detail.status_code)
+        op_service.get_logs.assert_not_called()
+        op_service.get_log_detail.assert_not_called()
 
 
 if __name__ == "__main__":

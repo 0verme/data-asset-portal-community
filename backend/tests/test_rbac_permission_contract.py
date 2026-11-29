@@ -56,6 +56,7 @@ class RbacPermissionContractTests(unittest.TestCase):
                     "push:read",
                     "metadata:read",
                     "operation_log:read",
+                    "operation_log:all:read",
                     "system:user:read",
                     "system:menu:read",
                     "system:param:read",
@@ -81,6 +82,8 @@ class RbacPermissionContractTests(unittest.TestCase):
         maintainer = BUILTIN_ROLE_PERMISSION_CODES[MAINTAINER_ROLE]
         self.assertTrue(any(code.startswith("indicator:") for code in maintainer))
         self.assertIn("operation_log:read", maintainer)
+        self.assertNotIn("operation_log:all:read", maintainer)
+        self.assertIn("operation_log:all:read", BUILTIN_ROLE_PERMISSION_CODES[ADMIN_ROLE])
         self.assertFalse(any(code.startswith("system:") for code in maintainer))
 
 
