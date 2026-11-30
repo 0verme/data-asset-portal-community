@@ -58,9 +58,7 @@ class OperationLogRouterConventionTests(unittest.TestCase):
                     for dependency in route.dependant.dependencies
                 }
                 self.assertIn("require_authenticated", dependency_names)
-                self.assertIn(
-                    "require_permission_operation_log_read", dependency_names
-                )
+                self.assertIn("require_operation_log_access", dependency_names)
 
     def test_pilot_keeps_existing_registration_order(self):
         app = self.app()
@@ -94,8 +92,10 @@ class OperationLogRouterConventionTests(unittest.TestCase):
         override = MagicMock()
         override.get_logs.return_value = {"items": [], "total": 0}
         app.dependency_overrides[require_authenticated] = lambda: None
-        app.dependency_overrides[operation_logs.require_operation_log_read] = (
-            lambda: None
+        app.dependency_overrides[operation_logs.require_operation_log_access] = (
+            lambda: operation_logs.OperationLogAccess(
+                context=MagicMock(), can_read_all=True, scoped_user_id=None
+            )
         )
         app.dependency_overrides[operation_logs.get_operation_logs_service] = (
             lambda: override
