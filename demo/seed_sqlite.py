@@ -22,16 +22,16 @@ if str(ROOT.parent) not in sys.path:
 
 try:
     from backend.app.authorization.persistence import seed_rbac  # noqa: E402
-    from seed_loader import (  # noqa: E402
+    from demo.seed_loader import (  # noqa: E402
         ADMIN_USER,
         DEMO_PUSH_AUTH_TYPE,
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
     )
-except ImportError:  # imported as demo.seed_sqlite from tests
+except ImportError:  # invoked directly from demo/
     from backend.app.authorization.persistence import seed_rbac  # noqa: E402
-    from demo.seed_loader import (  # noqa: E402
+    from seed_loader import (  # noqa: E402
         ADMIN_USER,
         DEMO_PUSH_AUTH_TYPE,
         LEGACY_DEMO_PUSH_AUTH_TYPE,

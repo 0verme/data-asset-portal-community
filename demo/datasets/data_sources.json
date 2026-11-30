@@ -1,10 +1,66 @@
 [
-  {"id":1,"code":"MEMBER_PROFILE","name":"会员档案数据源","type":"relational","description":"虚构会员档案与等级数据","status":"enabled"},
-  {"id":2,"code":"PRODUCT_CATALOG","name":"商品目录数据源","type":"relational","description":"虚构商品与类目数据","status":"enabled"},
-  {"id":3,"code":"ONLINE_ORDER","name":"线上订单数据源","type":"relational","description":"虚构线上订单与订单商品数据","status":"enabled"},
-  {"id":4,"code":"POS_RECEIPT","name":"门店小票数据源","type":"relational","description":"虚构门店 POS 小票数据","status":"enabled"},
-  {"id":5,"code":"STOCK_SNAPSHOT","name":"库存快照数据源","type":"relational","description":"虚构仓店库存快照","status":"enabled"},
-  {"id":6,"code":"CAMPAIGN_EVENT","name":"营销互动数据源","type":"event_stream","description":"虚构营销曝光和点击事件","status":"enabled"},
-  {"id":7,"code":"PACKAGE_EVENT","name":"履约轨迹数据源","type":"event_stream","description":"虚构包裹轨迹事件","status":"enabled"},
-  {"id":8,"code":"SERVICE_FEEDBACK","name":"售后反馈数据源","type":"object_storage","description":"虚构退货、工单与评价数据","status":"disabled"}
+  {
+    "id": 1,
+    "code": "MEMBER_PROFILE",
+    "name": "会员档案数据源",
+    "type": "relational",
+    "description": "会员中心核心库，提供会员基础档案、等级变更与积分流水",
+    "status": "enabled"
+  },
+  {
+    "id": 2,
+    "code": "PRODUCT_CATALOG",
+    "name": "商品目录数据源",
+    "type": "relational",
+    "description": "商品中心核心库，提供 SKU 主数据、类目与刊例价信息",
+    "status": "enabled"
+  },
+  {
+    "id": 3,
+    "code": "ONLINE_ORDER",
+    "name": "线上订单数据源",
+    "type": "relational",
+    "description": "订单中心核心库，提供全渠道订单头、商品明细与支付记录",
+    "status": "enabled"
+  },
+  {
+    "id": 4,
+    "code": "POS_RECEIPT",
+    "name": "门店小票数据源",
+    "type": "relational",
+    "description": "门店 POS 汇总库，提供门店收银小票与班次对账记录",
+    "status": "enabled"
+  },
+  {
+    "id": 5,
+    "code": "STOCK_SNAPSHOT",
+    "name": "库存快照数据源",
+    "type": "relational",
+    "description": "库存中心日终库，提供仓店可售、锁定与安全库存快照",
+    "status": "enabled"
+  },
+  {
+    "id": 6,
+    "code": "CAMPAIGN_EVENT",
+    "name": "营销互动数据源",
+    "type": "event_stream",
+    "description": "营销埋点事件流，采集活动曝光、点击与领券核销事件",
+    "status": "enabled"
+  },
+  {
+    "id": 7,
+    "code": "PACKAGE_EVENT",
+    "name": "履约轨迹数据源",
+    "type": "event_stream",
+    "description": "履约事件流，采集包裹揽收、中转、签收与异常拦截轨迹",
+    "status": "enabled"
+  },
+  {
+    "id": 8,
+    "code": "SERVICE_FEEDBACK",
+    "name": "售后反馈数据源",
+    "type": "object_storage",
+    "description": "售后归档存储，汇集退货申请、质检单与商品评价文件",
+    "status": "disabled"
+  }
 ]

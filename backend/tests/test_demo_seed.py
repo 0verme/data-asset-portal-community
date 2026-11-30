@@ -52,12 +52,14 @@ EXPECTED_COUNTS = {
     "p_indicator_path_config": 62,
     "p_root_item": 40,
     "p_indicator_item": 16,
+    "p_indicator_source": 16,
     "p_system": 8,
     "p_data_source": 8,
     "p_api_asset": 10,
+    "p_api_relation": 20,
     "p_menu": 11,
     "p_upstream_system": 8,
-    "p_upstream_unload_time": 31,
+    "p_upstream_unload_time": 19,
     "p_upstream_change_log": 8,
     "p_push_system": 6,
     "p_push_job": 6,
@@ -66,8 +68,8 @@ EXPECTED_COUNTS = {
     "p_report_asset": 8,
     "p_manual_code_table": 3,
     "p_lineage_snapshot": 1,
-    "p_lineage_node": 9,
-    "p_lineage_edge": 7,
+    "p_lineage_node": 67,
+    "p_lineage_edge": 66,
 }
 
 COUNT_QUERIES = {
@@ -78,9 +80,11 @@ COUNT_QUERIES = {
     "p_indicator_path_config": "SELECT COUNT(*) FROM p_indicator_path_config",
     "p_root_item": "SELECT COUNT(*) FROM p_root_item",
     "p_indicator_item": "SELECT COUNT(*) FROM p_indicator_item",
+    "p_indicator_source": "SELECT COUNT(*) FROM p_indicator_source",
     "p_system": "SELECT COUNT(*) FROM p_system",
     "p_data_source": "SELECT COUNT(*) FROM p_data_source",
     "p_api_asset": "SELECT COUNT(*) FROM p_api_asset",
+    "p_api_relation": "SELECT COUNT(*) FROM p_api_relation",
     "p_menu": "SELECT COUNT(*) FROM p_menu",
     "p_upstream_system": "SELECT COUNT(*) FROM p_upstream_system",
     "p_upstream_unload_time": "SELECT COUNT(*) FROM p_upstream_unload_time",
@@ -280,12 +284,8 @@ class CommunityDemoSeedTests(unittest.TestCase):
 
         self.assertEqual(16, len(rows))
         self.assertTrue(all(row[1] is not None for row in rows))
-        self.assertTrue(all(row[3] == row[1] for row in rows if row[2] is not None))
-        unresolved = {row[0] for row in rows if row[2] is None}
-        self.assertEqual(
-            {"MEM00002", "MEM00003", "INV00001", "INV00002", "SVC00002"},
-            unresolved,
-        )
+        self.assertTrue(all(row[2] is not None for row in rows))
+        self.assertTrue(all(row[3] == row[1] for row in rows))
 
     def test_fields_have_unique_names_per_table_and_valid_pk_rules(self):
         self._seed()
@@ -866,6 +866,83 @@ class CommunityDemoSeedTests(unittest.TestCase):
             DEMO_PUSH_AUTH_TYPE,
             service.get_push_system_admin_detail("DEMO_BI")["auth"],
         )
+
+    def test_demo_seed_quality_and_readiness_contract(self):
+        """Regression contract for #669: realistic retail seed, clean schemas, full associations, and readiness."""
+        from backend.app.services.portal_service import portal_service
+
+        self._seed()
+        connection = sqlite3.connect(self.database)
+        try:
+            # 1. No duplicated DWS_DWS / DWS_DWD / DWS_DWM schema prefixes.
+            schemas = {
+                row[0]
+                for row in connection.execute("SELECT DISTINCT schema_name FROM p_asset_table")
+            }
+            self.assertEqual({"dwd", "dwm", "dws"}, schemas)
+
+            # 2. Owners are split across domain groups (not a single placeholder group).
+            owners = {
+                row[0]
+                for row in connection.execute("SELECT DISTINCT owner_name FROM p_asset_table")
+            }
+            self.assertGreaterEqual(len(owners), 6)
+            self.assertNotIn("演示数据维护组", owners)
+
+            # 3. All 16 indicators have non-empty formula, SQL, aggregation, and authoritative source link.
+            ind_rows = connection.execute(
+                "SELECT indicator_id, aggregation_code, caliber_formula, caliber_sql, registered_date "
+                "FROM p_indicator_item"
+            ).fetchall()
+            self.assertEqual(16, len(ind_rows))
+            dates = set()
+            for code, agg, formula, sql_text, reg_date in ind_rows:
+                self.assertTrue(agg, f"missing aggregation for {code}")
+                self.assertTrue(formula, f"missing formula for {code}")
+                self.assertTrue(sql_text, f"missing sql for {code}")
+                dates.add(reg_date)
+            self.assertGreaterEqual(len(dates), 8)
+
+            # 4. All 8 reports have purpose, period, caliber, related tables and related indicators.
+            rpt_rows = connection.execute(
+                "SELECT report_code, purpose_desc, stat_period_code, date_caliber_code, "
+                "related_tables_json, related_indicators_json FROM p_report_asset"
+            ).fetchall()
+            self.assertEqual(8, len(rpt_rows))
+            for code, purpose, period, caliber, tables_json, inds_json in rpt_rows:
+                self.assertTrue(purpose, f"missing purpose for {code}")
+                self.assertTrue(period, f"missing period for {code}")
+                self.assertTrue(caliber, f"missing caliber for {code}")
+                self.assertTrue(json.loads(tables_json), f"missing relatedTables for {code}")
+                self.assertTrue(json.loads(inds_json), f"missing relatedIndicators for {code}")
+
+            # 5. All 40 roots have distinct English names, descriptions, and examples.
+            root_rows = connection.execute(
+                "SELECT root_abbr, root_en_name, root_desc, root_example FROM p_root_item"
+            ).fetchall()
+            self.assertEqual(40, len(root_rows))
+            for abbr, en, desc, example in root_rows:
+                self.assertNotEqual(abbr.lower(), (en or "").lower(), f"pending root {abbr}")
+                self.assertTrue(desc, f"missing root_desc for {abbr}")
+                self.assertTrue(example, f"missing root_example for {abbr}")
+
+            # 6. Lineage snapshot is fresh with timezone and covers all 30 topic tables.
+            snap = connection.execute(
+                "SELECT snapshot_id, generated_at FROM p_lineage_snapshot WHERE status_code = 'ACTIVE'"
+            ).fetchone()
+            self.assertIsNotNone(snap)
+            self.assertNotEqual("demo-lineage-20260712-001", snap[0])
+            self.assertIn("+08:00", str(snap[1]))
+        finally:
+            connection.close()
+
+        readiness = {item["moduleId"]: item for item in portal_service.get_readiness()}
+        for module_id in ("data-warehouse", "root", "indicator", "report", "apiAsset", "lineage"):
+            self.assertGreaterEqual(
+                readiness[module_id]["percentage"],
+                90.0,
+                f"expected high readiness for {module_id}, got {readiness[module_id]}",
+            )
 
 
 if __name__ == "__main__":
