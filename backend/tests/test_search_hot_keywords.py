@@ -175,13 +175,13 @@ class SearchHotKeywordSeedPlanTests(unittest.TestCase):
     def test_seed_is_additive_and_preserves_disabled_customization(self):
         plan = plan_search_hot_keyword_seed(
             [
-                {"id": 41, "keyword": "资产", "category": "all", "enabled": "N"},
+                {"id": 41, "keyword": "订单", "category": "all", "enabled": "N"},
                 {"id": 90, "keyword": "业务自定义", "category": "asset", "enabled": "Y"},
             ]
         )
 
-        self.assertEqual(["系统", "字段"], [item["keyword"] for item in plan])
-        self.assertEqual([91, 92], [item["id"] for item in plan])
+        self.assertEqual(["会员", "库存", "销售额", "商品"], [item["keyword"] for item in plan])
+        self.assertEqual([91, 92, 93, 94], [item["id"] for item in plan])
         self.assertTrue(all(item["enabled"] == "Y" for item in plan))
 
 
@@ -237,13 +237,19 @@ class SearchHotKeywordMigrationTests(unittest.TestCase):
         result = self._run_apply()
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(
-            [("资产", "all", 10), ("系统", "all", 20), ("字段", "all", 30)],
+            [
+                ("订单", "all", 10),
+                ("会员", "all", 20),
+                ("库存", "all", 30),
+                ("销售额", "all", 40),
+                ("商品", "all", 50),
+            ],
             [(row[1], row[2], row[3]) for row in self._rows()],
         )
 
         repeated = self._run_apply()
         self.assertEqual(0, repeated.returncode, repeated.stderr)
-        self.assertEqual(3, len(self._rows()))
+        self.assertEqual(5, len(self._rows()))
 
     def test_0011_sqlite_upgrade_creates_a_missing_table_and_seeds_it(self):
         initial = self._run_apply()
@@ -264,7 +270,7 @@ class SearchHotKeywordMigrationTests(unittest.TestCase):
 
         upgraded = self._run_apply()
         self.assertEqual(0, upgraded.returncode, upgraded.stderr)
-        self.assertEqual(3, len(self._rows()))
+        self.assertEqual(5, len(self._rows()))
 
 
 if __name__ == "__main__":

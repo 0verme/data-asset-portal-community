@@ -235,3 +235,23 @@ test("asset search results retain the row grain and description", () => {
   assert.match(item.meta, new RegExp(table.grain));
   assert.match(item.meta, new RegExp(table.desc));
 });
+
+test("mock search expands generic synonyms and English aliases when exact search has zero hits", () => {
+  const gmv = buildMockSearchResult("gmv", "all", 10, ALL_MODULES);
+  assert.ok(gmv.total > 0);
+  assert.equal(gmv.expandedFrom, "gmv");
+  assert.ok(Array.isArray(gmv.expandedTerms) && gmv.expandedTerms.length > 0);
+  const gmvItems = gmv.groups.flatMap((group) => group.items);
+  assert.ok(
+    gmvItems.some((item) => item.matchedFields.some((match) => match.label === "别名扩展")),
+  );
+
+  const user = buildMockSearchResult("用户", "all", 10, ALL_MODULES);
+  assert.ok(user.total > 0);
+  assert.equal(user.expandedFrom, "用户");
+  assert.ok(user.expandedTerms?.includes("会员"));
+
+  const exactOrder = buildMockSearchResult("订单", "all", 10, ALL_MODULES);
+  assert.ok(exactOrder.total > 0);
+  assert.equal(exactOrder.expandedFrom, undefined);
+});

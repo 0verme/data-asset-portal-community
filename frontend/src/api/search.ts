@@ -84,6 +84,10 @@ export interface SearchResult {
   estimatedTotal?: number;
   /** True when at least one group is truncated. */
   hasMore?: boolean;
+  /** Original query when results were produced via synonym/alias expansion. */
+  expandedFrom?: string;
+  /** Synonym/alias terms that produced hits when exact matching returned zero results. */
+  expandedTerms?: string[];
 }
 
 export type RagRecommendationStatus = 'disabled' | 'available' | 'degraded' | 'unavailable';
@@ -672,6 +676,47 @@ async function mockSearch(keyword: string, scope: string, limit: number): Promis
   return buildMockSearchResult(keyword, scope, limit, enabledMenuCodes);
 }
 
+const MOCK_SEARCH_SYNONYM_GROUPS: ReadonlyArray<{ kind: 'synonym' | 'alias'; terms: readonly string[] }> = [
+  { kind: 'synonym', terms: ['用户', '会员', '客户', '顾客', 'member', 'customer', 'user'] },
+  { kind: 'alias', terms: ['gmv', '销售额', '销售总额', '成交额', 'gross_sales_amount', 'sales_amount'] },
+  { kind: 'alias', terms: ['aov', '客单价', '平均客单价', 'avg_order_amount'] },
+  { kind: 'alias', terms: ['cvr', '转化率', '活动转化率', 'conversion_rate'] },
+  { kind: 'alias', terms: ['sku', 'spu', '商品', '货品', 'product'] },
+  { kind: 'synonym', terms: ['库存', '存货', '可售库存', 'stock', 'inventory'] },
+  { kind: 'synonym', terms: ['订单', '交易单', 'order', 'trade'] },
+  { kind: 'synonym', terms: ['门店', '店铺', '商铺', 'store', 'pos'] },
+  { kind: 'synonym', terms: ['履约', '物流', '配送', '包裹', 'fulfillment', 'delivery', 'package'] },
+  { kind: 'synonym', terms: ['售后', '退货', '退款', 'return', 'refund', 'service'] },
+  { kind: 'synonym', terms: ['营销', '活动', '促销', '优惠券', 'marketing', 'campaign'] },
+];
+
+function expandMockQuery(raw: string): { kind: 'synonym' | 'alias'; label: string; terms: string[] } | null {
+  const lowered = toSearchString(raw);
+  if (!lowered) return null;
+  let kind: 'synonym' | 'alias' | null = null;
+  const seen = new Set<string>([lowered]);
+  const terms: string[] = [];
+  for (const group of MOCK_SEARCH_SYNONYM_GROUPS) {
+    if (!group.terms.some((term) => term.toLowerCase() === lowered)) continue;
+    if (!kind) kind = group.kind;
+    for (const term of group.terms) {
+      const key = term.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      terms.push(term);
+      if (terms.length >= 6) break;
+    }
+    if (terms.length >= 6) break;
+  }
+  if (!terms.length) return null;
+  const resolvedKind = kind || 'synonym';
+  return {
+    kind: resolvedKind,
+    label: resolvedKind === 'alias' ? '别名扩展' : '同义词扩展',
+    terms,
+  };
+}
+
 /**
  * Pure mock search used by the API mode and by contract tests. It mirrors the
  * remote group contract: ``count`` is the matched total, ``items`` is the
@@ -708,9 +753,87 @@ export function buildMockSearchResult(
     };
   });
 
-  const visibleGroups = scope === SCOPE_ALL ? groups.filter((group) => group.count > 0) : groups;
-  const total = visibleGroups.reduce((sum, group) => sum + group.count, 0);
+  let visibleGroups = scope === SCOPE_ALL ? groups.filter((group) => group.count > 0) : groups;
+  let total = visibleGroups.reduce((sum, group) => sum + group.count, 0);
+  let expandedFrom: string | undefined;
+  let expandedTerms: string[] | undefined;
+
+  if (total === 0) {
+    const expansion = expandMockQuery(keyword);
+    if (expansion) {
+      const mergedByType = new Map<string, { group: SearchResultGroup; seen: Set<string> }>();
+      for (const entity of entities) {
+        mergedByType.set(entity.type, {
+          group: {
+            type: entity.type,
+            label: entity.label,
+            module: entity.module,
+            count: 0,
+            hasMore: false,
+            items: [],
+          },
+          seen: new Set<string>(),
+        });
+      }
+      const usedTerms: string[] = [];
+      for (const term of expansion.terms) {
+        let termHit = false;
+        for (const entity of entities) {
+          const { count, items } = entity.search(toSearchString(term), safeLimit);
+          if (count <= 0) continue;
+          termHit = true;
+          const bucket = mergedByType.get(entity.type);
+          if (!bucket) continue;
+          for (const item of items) {
+            const key = `${item.type}:${item.id}`;
+            if (bucket.seen.has(key)) continue;
+            bucket.seen.add(key);
+            if (bucket.group.items.length < safeLimit) {
+              bucket.group.items.push({
+                ...item,
+                matchedFields: [
+                  { label: expansion.label, value: `${keyword} → ${term}` },
+                  ...(item.matchedFields || []),
+                ],
+              });
+            } else {
+              bucket.group.hasMore = true;
+            }
+          }
+          if (count > items.length) bucket.group.hasMore = true;
+          bucket.group.count = Math.max(
+            bucket.seen.size,
+            bucket.group.count + Math.max(0, count - items.length),
+          );
+        }
+        if (termHit && !usedTerms.includes(term)) usedTerms.push(term);
+      }
+      const expandedAllGroups = entities.map((entity) => {
+        const g = mergedByType.get(entity.type)!.group;
+        return { ...g, hasMore: g.hasMore || g.count > g.items.length };
+      });
+      const expandedVisible = scope === SCOPE_ALL
+        ? expandedAllGroups.filter((group) => group.count > 0)
+        : expandedAllGroups;
+      const expandedTotal = expandedVisible.reduce((sum, group) => sum + group.count, 0);
+      if (expandedTotal > 0) {
+        visibleGroups = expandedVisible;
+        total = expandedTotal;
+        expandedFrom = keyword;
+        expandedTerms = usedTerms;
+      }
+    }
+  }
+
   const hasMore = visibleGroups.some((group) => group.hasMore);
 
-  return { query: keyword, scope, groups: visibleGroups, total, estimatedTotal: total, hasMore };
+  return {
+    query: keyword,
+    scope,
+    groups: visibleGroups,
+    total,
+    estimatedTotal: total,
+    hasMore,
+    ...(expandedFrom && expandedTerms ? { expandedFrom, expandedTerms } : {}),
+  };
 }

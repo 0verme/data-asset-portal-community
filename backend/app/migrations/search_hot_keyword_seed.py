@@ -12,9 +12,11 @@ from typing import Any
 AI_EXAMPLE_CATEGORY = "ai_example"
 
 DEFAULT_SEARCH_HOT_KEYWORD_SEEDS: tuple[dict[str, Any], ...] = (
-    {"keyword": "资产", "category": "all", "sort_order": 10, "enabled": "Y"},
-    {"keyword": "系统", "category": "all", "sort_order": 20, "enabled": "Y"},
-    {"keyword": "字段", "category": "all", "sort_order": 30, "enabled": "Y"},
+    {"keyword": "订单", "category": "all", "sort_order": 10, "enabled": "Y"},
+    {"keyword": "会员", "category": "all", "sort_order": 20, "enabled": "Y"},
+    {"keyword": "库存", "category": "all", "sort_order": 30, "enabled": "Y"},
+    {"keyword": "销售额", "category": "all", "sort_order": 40, "enabled": "Y"},
+    {"keyword": "商品", "category": "all", "sort_order": 50, "enabled": "Y"},
 )
 
 DEFAULT_SEARCH_AI_EXAMPLE_SEEDS: tuple[dict[str, Any], ...] = (
