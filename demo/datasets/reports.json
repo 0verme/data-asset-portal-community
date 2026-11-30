@@ -1,10 +1,354 @@
 [
-  {"id":1,"code":"RPT_RETAIL_DAILY","name":"全渠道零售经营日报","type":"经营分析","domain":"交易","status":"enabled"},
-  {"id":2,"code":"RPT_STORE_WEEKLY","name":"门店经营周报","type":"经营分析","domain":"门店","status":"enabled"},
-  {"id":3,"code":"RPT_PRODUCT_WEEKLY","name":"商品运营周报","type":"运营分析","domain":"商品","status":"enabled"},
-  {"id":4,"code":"RPT_MEMBER_MONTHLY","name":"会员增长月报","type":"运营分析","domain":"会员","status":"enabled"},
-  {"id":5,"code":"RPT_INVENTORY_DAILY","name":"库存健康日报","type":"供应链分析","domain":"库存","status":"enabled"},
-  {"id":6,"code":"RPT_CAMPAIGN","name":"营销活动复盘报告","type":"营销分析","domain":"营销","status":"enabled"},
-  {"id":7,"code":"RPT_FULFILLMENT","name":"履约服务质量周报","type":"服务分析","domain":"履约","status":"enabled"},
-  {"id":8,"code":"RPT_AFTERSALE","name":"售后体验月报","type":"服务分析","domain":"售后","status":"disabled"}
+  {
+    "id": 1,
+    "code": "RPT_RETAIL_DAILY",
+    "name": "全渠道零售经营日报",
+    "alias": "零售大盘日报 / GMV 日报",
+    "type": "经营分析",
+    "domain": "交易",
+    "freq": "日",
+    "statPeriod": "日",
+    "dateCaliber": "T-1日",
+    "dataTimeliness": "T+1",
+    "status": "enabled",
+    "effectiveDate": "2026-09-01",
+    "purpose": "向经营管理层与业务负责人按日汇报全渠道销售总额（GMV）、净销售额、有效订单数与平均客单价，支持分渠道与分省份同比/环比监测。",
+    "statObject": "全渠道零售有效交易订单（线上、门店、小程序、直播）",
+    "statScope": "全集团直营门店及全部自营线上商城",
+    "timeCaliber": "按订单支付完成时间归属自然日（T-1 00:00:00 ~ 23:59:59）",
+    "filterCondition": "剔除测试账号订单、未支付超时取消订单与内部调拨单",
+    "specialRule": "销售额主口径采用含优惠前销售总额（GMV），客单价采用净销售额（实付额）口径。",
+    "ownerDept": "交易运营部",
+    "ownerName": "交易数仓组",
+    "maintainerName": "经营分析组",
+    "relatedTables": [
+      {
+        "tableName": "DWS_TRADE_SALES_STAT_1D"
+      },
+      {
+        "tableName": "DWS_TRADE_ORDER_DETAIL_DI"
+      }
+    ],
+    "relatedIndicators": [
+      {
+        "indicatorId": "ORD00001",
+        "indicatorName": "销售额"
+      },
+      {
+        "indicatorId": "ORD00003",
+        "indicatorName": "有效订单数"
+      },
+      {
+        "indicatorId": "ORD00004",
+        "indicatorName": "平均客单价"
+      }
+    ],
+    "remark": "每日 08:30 自动推送经营看板。",
+    "updatedAt": "2026-11-20 09:30:00"
+  },
+  {
+    "id": 2,
+    "code": "RPT_STORE_WEEKLY",
+    "name": "门店经营周报",
+    "alias": "线下门店目标达成周报",
+    "type": "经营分析",
+    "domain": "门店",
+    "freq": "周",
+    "statPeriod": "周",
+    "dateCaliber": "上一自然周",
+    "dataTimeliness": "T+1",
+    "status": "enabled",
+    "effectiveDate": "2026-09-05",
+    "purpose": "追踪各区域及单店周度销售目标达成进度、POS 小票客单表现与进店客流转化，辅助店长周会复盘。",
+    "statObject": "全国直营与联营线下门店",
+    "statScope": "正常营业满 7 天的实体门店",
+    "timeCaliber": "按自然周（周一至周日）汇总门店营业日数据",
+    "filterCondition": "剔除闭店盘点日与新店试营业前 3 天异常数据",
+    "specialRule": "门店目标达成率按周累计实际销售额除以周度目标额计算。",
+    "ownerDept": "门店运营部",
+    "ownerName": "门店经营分析组",
+    "maintainerName": "门店经营分析组",
+    "relatedTables": [
+      {
+        "tableName": "DWS_STORE_TARGET_PROGRESS_1D"
+      },
+      {
+        "tableName": "DWM_STORE_DAILY_STAT_1D"
+      }
+    ],
+    "relatedIndicators": [
+      {
+        "indicatorId": "STR00002",
+        "indicatorName": "门店目标达成率"
+      },
+      {
+        "indicatorId": "ORD00001",
+        "indicatorName": "销售额"
+      }
+    ],
+    "remark": "每周一 09:00 产出并抄送大区经理。",
+    "updatedAt": "2026-11-18 10:15:00"
+  },
+  {
+    "id": 3,
+    "code": "RPT_PRODUCT_WEEKLY",
+    "name": "商品运营周报",
+    "alias": "SKU 动销与品类结构周报",
+    "type": "经营分析",
+    "domain": "商品",
+    "freq": "周",
+    "statPeriod": "周",
+    "dateCaliber": "上一自然周",
+    "dataTimeliness": "T+1",
+    "status": "enabled",
+    "effectiveDate": "2026-09-10",
+    "purpose": "监控商品池在售规模、核心品类动销率与滞销 SKU 清单，支撑买手与商品运营调整上下架及促销策略。",
+    "statObject": "全渠道标准商品（SPU）与规格单元（SKU）",
+    "statScope": "一级至三级标准类目在售商品",
+    "timeCaliber": "按上一自然周累计销量及周末日终上架状态快照核算",
+    "filterCondition": "剔除赠品、包装耗材与虚拟服务类 SKU",
+    "specialRule": "动销率分母取期末在售商品数，分子取周期内销量大于 0 的 SKU 数。",
+    "ownerDept": "商品运营部",
+    "ownerName": "商品数据组",
+    "maintainerName": "商品数据组",
+    "relatedTables": [
+      {
+        "tableName": "DWS_PRODUCT_LISTING_STATUS_DD"
+      },
+      {
+        "tableName": "DWS_PRODUCT_SKU_DETAIL_DI"
+      }
+    ],
+    "relatedIndicators": [
+      {
+        "indicatorId": "PRD00001",
+        "indicatorName": "在售商品数"
+      },
+      {
+        "indicatorId": "PRD00002",
+        "indicatorName": "商品动销率"
+      }
+    ],
+    "remark": "与供应链补货周例会同步使用。",
+    "updatedAt": "2026-11-19 14:20:00"
+  },
+  {
+    "id": 4,
+    "code": "RPT_MEMBER_MONTHLY",
+    "name": "会员增长月报",
+    "alias": "会员拉新活跃与复购月报",
+    "type": "经营分析",
+    "domain": "会员",
+    "freq": "月",
+    "statPeriod": "月",
+    "dateCaliber": "上一自然月",
+    "dataTimeliness": "T+1",
+    "status": "enabled",
+    "effectiveDate": "2026-09-15",
+    "purpose": "评估月度会员拉新规模、各等级活跃度变化与复购留存走势，为会员权益和私域促活预算分配提供依据。",
+    "statObject": "全渠道注册会员",
+    "statScope": "全渠道已激活会员（不含注销账号）",
+    "timeCaliber": "按上一自然月 1 日至月末自然日统计",
+    "filterCondition": "剔除黑名单异常刷单账号与内部员工测试账号",
+    "specialRule": "复购率按月内完成 2 次及以上有效下单会员数占月活会员数计算。",
+    "ownerDept": "会员运营部",
+    "ownerName": "会员增长数据组",
+    "maintainerName": "会员增长数据组",
+    "relatedTables": [
+      {
+        "tableName": "DWS_MEMBER_PROFILE_FULL_DD"
+      },
+      {
+        "tableName": "DWS_MEMBER_ACTIVITY_STAT_1D"
+      }
+    ],
+    "relatedIndicators": [
+      {
+        "indicatorId": "MEM00001",
+        "indicatorName": "新增会员数"
+      },
+      {
+        "indicatorId": "MEM00002",
+        "indicatorName": "活跃会员数"
+      },
+      {
+        "indicatorId": "MEM00003",
+        "indicatorName": "会员复购率"
+      }
+    ],
+    "remark": "每月 2 日上午生成月度经营复盘包。",
+    "updatedAt": "2026-11-15 16:40:00"
+  },
+  {
+    "id": 5,
+    "code": "RPT_INVENTORY_DAILY",
+    "name": "库存健康日报",
+    "alias": "仓店可售与缺货预警日报",
+    "type": "经营分析",
+    "domain": "库存",
+    "freq": "日",
+    "statPeriod": "日",
+    "dateCaliber": "T-1日",
+    "dataTimeliness": "T+1",
+    "status": "enabled",
+    "effectiveDate": "2026-09-20",
+    "purpose": "按日监控大仓与门店可售库存水位、缺货 SKU 清单与安全库存缺口，联动智能补货工作台及时调拨。",
+    "statObject": "大仓及直营门店 SKU 库存",
+    "statScope": "全国 6 大区域仓及在营直营门店",
+    "timeCaliber": "取每日 23:59:59 日终库存快照",
+    "filterCondition": "仅统计可售状态与锁定状态库存，不含残次品库位",
+    "specialRule": "可售库存 <= 0 且处于上架状态的 SKU 计入缺货商品数。",
+    "ownerDept": "供应链部",
+    "ownerName": "供应链数据组",
+    "maintainerName": "供应链数据组",
+    "relatedTables": [
+      {
+        "tableName": "DWS_INVENTORY_STOCK_SNAP_DD"
+      },
+      {
+        "tableName": "DWM_INVENTORY_STOCK_SNAP_DD"
+      }
+    ],
+    "relatedIndicators": [
+      {
+        "indicatorId": "INV00001",
+        "indicatorName": "可售库存量"
+      },
+      {
+        "indicatorId": "INV00002",
+        "indicatorName": "缺货商品数"
+      }
+    ],
+    "remark": "每日 07:30 推送补货团队。",
+    "updatedAt": "2026-11-22 08:10:00"
+  },
+  {
+    "id": 6,
+    "code": "RPT_CAMPAIGN",
+    "name": "营销活动复盘报告",
+    "alias": "促销投放转化复盘报",
+    "type": "经营分析",
+    "domain": "营销",
+    "freq": "周",
+    "statPeriod": "周",
+    "dateCaliber": "上一自然周",
+    "dataTimeliness": "T+1",
+    "status": "enabled",
+    "effectiveDate": "2026-10-01",
+    "purpose": "复盘重点促销活动的曝光、点击、领券核销与引导成交转化率，量化不同投放渠道的拉新与促销 ROI。",
+    "statObject": "已上线营销活动与优惠券批次",
+    "statScope": "线上商城、小程序与直播间营销投放活动",
+    "timeCaliber": "按活动生效周期及上一自然周回溯 7 天归因窗口",
+    "filterCondition": "剔除爬虫流量与异常高频点击会话",
+    "specialRule": "订单归因遵循最后一次有效活动点击 7 日归因规则。",
+    "ownerDept": "市场营销部",
+    "ownerName": "营销归因数据组",
+    "maintainerName": "营销归因数据组",
+    "relatedTables": [
+      {
+        "tableName": "DWS_MARKETING_CONVERSION_STAT_1D"
+      },
+      {
+        "tableName": "DWM_MARKETING_CAMPAIGN_1D"
+      }
+    ],
+    "relatedIndicators": [
+      {
+        "indicatorId": "MKT00003",
+        "indicatorName": "活动转化率"
+      },
+      {
+        "indicatorId": "ORD00001",
+        "indicatorName": "销售额"
+      }
+    ],
+    "remark": "支持大促结束后 48 小时内出具专项复盘。",
+    "updatedAt": "2026-11-21 11:05:00"
+  },
+  {
+    "id": 7,
+    "code": "RPT_FULFILLMENT",
+    "name": "履约服务质量周报",
+    "alias": "仓配时效与异常监控周报",
+    "type": "经营分析",
+    "domain": "履约",
+    "freq": "周",
+    "statPeriod": "周",
+    "dateCaliber": "上一自然周",
+    "dataTimeliness": "T+1",
+    "status": "enabled",
+    "effectiveDate": "2026-10-10",
+    "purpose": "监测各承运商与仓配线路的准时履约率、平均签收时长与异常拦截包裹分布，驱动履约 SLA 考核。",
+    "statObject": "全渠道出库快递包裹与门店自提单",
+    "statScope": "全部合作快递承运商与前置仓配送线路",
+    "timeCaliber": "按包裹签收日期归属上一自然周",
+    "filterCondition": "剔除买家主动改约延期收货的包裹",
+    "specialRule": "准时履约率按承诺送达时间前完成签收的包裹占比计算。",
+    "ownerDept": "履约运营部",
+    "ownerName": "履约物流数据组",
+    "maintainerName": "履约物流数据组",
+    "relatedTables": [
+      {
+        "tableName": "DWS_FULFILLMENT_DELIVERY_STAT_1D"
+      },
+      {
+        "tableName": "DWS_FULFILLMENT_ROUTE_EVENT_DI"
+      }
+    ],
+    "relatedIndicators": [
+      {
+        "indicatorId": "FUL00002",
+        "indicatorName": "准时履约率"
+      },
+      {
+        "indicatorId": "FUL00004",
+        "indicatorName": "物流异常包裹数"
+      }
+    ],
+    "remark": "承运商月度结算考核核心依据。",
+    "updatedAt": "2026-11-23 15:45:00"
+  },
+  {
+    "id": 8,
+    "code": "RPT_AFTERSALE",
+    "name": "售后体验月报",
+    "alias": "退货率与评价满意度月报",
+    "type": "经营分析",
+    "domain": "售后",
+    "freq": "月",
+    "statPeriod": "月",
+    "dateCaliber": "上一自然月",
+    "dataTimeliness": "T+2",
+    "status": "disabled",
+    "effectiveDate": "2026-10-15",
+    "purpose": "汇总月度商品退货率、高频退货原因分布与商品评价平均星级，定位品控与客服体验短板（当前随售后数据源维护暂挂）。",
+    "statObject": "全渠道退货申请单与有效商品评价",
+    "statScope": "全渠道已签收订单产生的售后与评价记录",
+    "timeCaliber": "按退货申请提交及评价发布自然月统计",
+    "filterCondition": "剔除七天无理由未寄回的自动关闭退货单",
+    "specialRule": "因售后反馈数据源处于禁用维护状态，本报表当前暂停自动调度。",
+    "ownerDept": "客户服务部",
+    "ownerName": "客户体验数据组",
+    "maintainerName": "客户体验数据组",
+    "relatedTables": [
+      {
+        "tableName": "DWS_SERVICE_RETURN_REQUEST_DI"
+      },
+      {
+        "tableName": "DWS_SERVICE_REVIEW_DI"
+      }
+    ],
+    "relatedIndicators": [
+      {
+        "indicatorId": "SVC00002",
+        "indicatorName": "商品退货率"
+      },
+      {
+        "indicatorId": "SVC00005",
+        "indicatorName": "商品平均评分"
+      }
+    ],
+    "remark": "待售后反馈数据源恢复后重新启用。",
+    "updatedAt": "2026-11-10 17:00:00"
+  }
 ]

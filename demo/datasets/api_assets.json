@@ -1,12 +1,262 @@
 [
-  {"id":1,"code":"PRODUCT_QUERY","name":"商品详情查询 API","method":"GET","path":"/demo/products/{skuId}","version":"v1","systemId":2,"type":"query","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"查询虚构商品摘要"},
-  {"id":2,"code":"PRODUCT_SEARCH","name":"商品检索 API","method":"GET","path":"/demo/products","version":"v1","systemId":2,"type":"query","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"检索虚构商品目录"},
-  {"id":3,"code":"MEMBER_PROFILE","name":"会员画像查询 API","method":"GET","path":"/demo/members/{memberId}","version":"v1","systemId":1,"type":"query","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"查询虚构会员画像"},
-  {"id":4,"code":"ORDER_QUERY","name":"订单详情查询 API","method":"GET","path":"/demo/orders/{orderId}","version":"v1","systemId":3,"type":"query","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"查询虚构订单详情"},
-  {"id":5,"code":"STORE_SALES","name":"门店销售汇总 API","method":"GET","path":"/demo/stores/{storeId}/sales","version":"v1","systemId":4,"type":"query","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"查询虚构门店销售汇总"},
-  {"id":6,"code":"STOCK_QUERY","name":"商品库存查询 API","method":"GET","path":"/demo/inventory/{skuId}","version":"v1","systemId":5,"type":"query","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"查询虚构仓店库存"},
-  {"id":7,"code":"CAMPAIGN_RESULT","name":"活动效果查询 API","method":"GET","path":"/demo/campaigns/{campaignId}/result","version":"v1","systemId":6,"type":"query","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"查询虚构营销活动效果"},
-  {"id":8,"code":"PACKAGE_TRACK","name":"包裹轨迹查询 API","method":"GET","path":"/demo/packages/{packageId}/events","version":"v1","systemId":7,"type":"query","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"查询虚构包裹轨迹"},
-  {"id":9,"code":"RETURN_CREATE","name":"退货申请 API","method":"POST","path":"/demo/returns","version":"v1","systemId":8,"type":"command","status":"enabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"创建虚构退货申请"},
-  {"id":10,"code":"REVIEW_SUMMARY","name":"商品评价汇总 API","method":"GET","path":"/demo/products/{skuId}/reviews","version":"v1","systemId":8,"type":"query","status":"disabled","ownerDepartment":"零售数据开放组","owner":"演示数据维护组","description":"查询虚构商品评价汇总"}
+  {
+    "id": 1,
+    "code": "PRODUCT_QUERY",
+    "name": "商品详情查询 API",
+    "method": "GET",
+    "path": "/demo/products/{skuId}",
+    "version": "v1",
+    "systemId": 2,
+    "type": "query",
+    "status": "enabled",
+    "ownerDepartment": "商品运营部",
+    "owner": "商品数据组",
+    "description": "按 SKU 编码查询商品基础属性、类目、销售价与当前上下架状态",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWD_PRODUCT_SKU",
+        "name": "商品 SKU 明细"
+      },
+      {
+        "type": "indicator",
+        "code": "PRD00001",
+        "name": "在售商品数"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "code": "PRODUCT_SEARCH",
+    "name": "商品检索 API",
+    "method": "GET",
+    "path": "/demo/products",
+    "version": "v1",
+    "systemId": 2,
+    "type": "query",
+    "status": "enabled",
+    "ownerDepartment": "商品运营部",
+    "owner": "商品数据组",
+    "description": "支持按类目、上下架状态与关键词检索商品目录及日销概况",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_PRODUCT_LISTING_STATUS_DD",
+        "name": "在售商品状态日全量表"
+      },
+      {
+        "type": "table",
+        "code": "DWS_PRODUCT_SKU_DETAIL_DI",
+        "name": "商品 SKU 明细日增量表"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "code": "MEMBER_PROFILE",
+    "name": "会员画像查询 API",
+    "method": "GET",
+    "path": "/demo/members/{memberId}",
+    "version": "v1",
+    "systemId": 1,
+    "type": "query",
+    "status": "enabled",
+    "ownerDepartment": "会员运营部",
+    "owner": "会员增长数据组",
+    "description": "按会员 ID 查询会员等级、注册渠道、近期活跃度与复购特征",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_MEMBER_PROFILE_FULL_DD",
+        "name": "会员画像全量日表"
+      },
+      {
+        "type": "indicator",
+        "code": "MEM00002",
+        "name": "活跃会员数"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "code": "ORDER_QUERY",
+    "name": "订单详情查询 API",
+    "method": "GET",
+    "path": "/demo/orders/{orderId}",
+    "version": "v1",
+    "systemId": 3,
+    "type": "query",
+    "status": "enabled",
+    "ownerDepartment": "交易运营部",
+    "owner": "交易数仓组",
+    "description": "查询全渠道零售订单应付金额、优惠、实付额与履约状态明细",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_TRADE_ORDER_DETAIL_DI",
+        "name": "零售订单明细日增量表"
+      },
+      {
+        "type": "indicator",
+        "code": "ORD00003",
+        "name": "有效订单数"
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "code": "STORE_SALES",
+    "name": "门店销售汇总 API",
+    "method": "GET",
+    "path": "/demo/stores/{storeId}/sales",
+    "version": "v1",
+    "systemId": 4,
+    "type": "query",
+    "status": "enabled",
+    "ownerDepartment": "门店运营部",
+    "owner": "门店经营分析组",
+    "description": "查询指定门店按日销售汇总、目标达成进度与客单价表现",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_STORE_TARGET_PROGRESS_1D",
+        "name": "门店目标达成进度日表"
+      },
+      {
+        "type": "indicator",
+        "code": "STR00002",
+        "name": "门店目标达成率"
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "code": "STOCK_QUERY",
+    "name": "商品库存查询 API",
+    "method": "GET",
+    "path": "/demo/inventory/{skuId}",
+    "version": "v1",
+    "systemId": 5,
+    "type": "query",
+    "status": "enabled",
+    "ownerDepartment": "供应链部",
+    "owner": "供应链数据组",
+    "description": "按 SKU 查询各区域仓与门店的可售库存、锁定库存与缺货预警",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_INVENTORY_STOCK_SNAP_DD",
+        "name": "仓店库存快照日表"
+      },
+      {
+        "type": "indicator",
+        "code": "INV00001",
+        "name": "可售库存量"
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "code": "CAMPAIGN_RESULT",
+    "name": "活动效果查询 API",
+    "method": "GET",
+    "path": "/demo/campaigns/{campaignId}/result",
+    "version": "v1",
+    "systemId": 6,
+    "type": "query",
+    "status": "enabled",
+    "ownerDepartment": "市场营销部",
+    "owner": "营销归因数据组",
+    "description": "查询营销活动曝光、有效点击、引导订单数与活动转化率汇总",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_MARKETING_CONVERSION_STAT_1D",
+        "name": "营销转化统计日表"
+      },
+      {
+        "type": "indicator",
+        "code": "MKT00003",
+        "name": "活动转化率"
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "code": "PACKAGE_TRACK",
+    "name": "包裹轨迹查询 API",
+    "method": "GET",
+    "path": "/demo/packages/{packageId}/events",
+    "version": "v1",
+    "systemId": 7,
+    "type": "query",
+    "status": "enabled",
+    "ownerDepartment": "履约运营部",
+    "owner": "履约物流数据组",
+    "description": "查询包裹承运商路由节点、预计送达时效与异常拦截标记",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_FULFILLMENT_ROUTE_EVENT_DI",
+        "name": "物流路由事件日增量表"
+      },
+      {
+        "type": "indicator",
+        "code": "FUL00002",
+        "name": "准时履约率"
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "code": "RETURN_CREATE",
+    "name": "退货申请 API",
+    "method": "POST",
+    "path": "/demo/returns",
+    "version": "v1",
+    "systemId": 8,
+    "type": "command",
+    "status": "enabled",
+    "ownerDepartment": "客户服务部",
+    "owner": "客户体验数据组",
+    "description": "提交全渠道订单退货退款申请并写入售后退货明细流水",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_SERVICE_RETURN_REQUEST_DI",
+        "name": "退货申请明细日增量表"
+      },
+      {
+        "type": "indicator",
+        "code": "SVC00002",
+        "name": "商品退货率"
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "code": "REVIEW_SUMMARY",
+    "name": "商品评价汇总 API",
+    "method": "GET",
+    "path": "/demo/products/{skuId}/reviews",
+    "version": "v1",
+    "systemId": 8,
+    "type": "query",
+    "status": "disabled",
+    "ownerDepartment": "客户服务部",
+    "owner": "客户体验数据组",
+    "description": "查询指定商品的有效评价平均评分与星级分布汇总（随售后数据源维护停用）",
+    "relations": [
+      {
+        "type": "table",
+        "code": "DWS_SERVICE_REVIEW_DI",
+        "name": "商品评价明细日增量表"
+      },
+      {
+        "type": "indicator",
+        "code": "SVC00005",
+        "name": "商品平均评分"
+      }
+    ]
+  }
 ]

@@ -162,6 +162,7 @@ def main():
         key_column = {
             "p_system": "system_code",
             "p_data_source": "source_code",
+            "p_api_relation": "api_code,relation_type,target_code",
             "p_code_category": "category_code",
             "p_code_item": "category_code,item_code",
             "p_lineage_node": "snapshot_id,node_id",

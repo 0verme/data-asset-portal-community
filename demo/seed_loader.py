@@ -52,6 +52,17 @@ DOMAIN_CODE_BY_NAME = {
     "售后": "SERVICE",
 }
 
+DOMAIN_OWNER_BY_NAME = {
+    "商品": "商品数据组",
+    "会员": "会员增长数据组",
+    "交易": "交易数仓组",
+    "门店": "门店经营分析组",
+    "库存": "供应链数据组",
+    "营销": "营销归因数据组",
+    "履约": "履约物流数据组",
+    "售后": "客户体验数据组",
+}
+
 # Community demo admin account. Seed scripts hash the password themselves.
 ADMIN_USER = {
     "id": 1,
@@ -122,14 +133,30 @@ def community_seed_plan() -> dict[str, dict]:
         )
         for item in load_dataset("data_sources.json")
     ]
+    api_dataset = load_dataset("api_assets.json")
     api_assets = [
         (
             item["id"], item["code"], item["name"], item["method"], item["path"],
             item["version"], item["systemId"], item["type"], item["status"],
             item["ownerDepartment"], item["owner"], item["description"],
         )
-        for item in load_dataset("api_assets.json")
+        for item in api_dataset
     ]
+    api_relation_rows = []
+    api_relation_pk = 1
+    for item in api_dataset:
+        for sort_no, rel in enumerate(item.get("relations", []), start=1):
+            api_relation_rows.append(
+                (
+                    api_relation_pk,
+                    item["code"],
+                    rel["type"],
+                    rel["code"],
+                    rel.get("name") or rel["code"],
+                    sort_no,
+                )
+            )
+            api_relation_pk += 1
 
     mapping_tables = []
     mapping_fields = []
@@ -205,22 +232,34 @@ def community_seed_plan() -> dict[str, dict]:
         return "每日汇总" if layer_code == "DWS" else "每日"
 
     grain_by_layer = {
-        "DWD": "一行一条虚构业务明细记录",
-        "DWM": "一行一个虚构业务维度组合",
-        "DWS": "一行一个虚构统计维度组合",
+        "DWD": "一行一条标准业务明细记录",
+        "DWM": "一行一个业务主题维度组合",
+        "DWS": "一行一个统计维度聚合汇总",
     }
 
-    asset_tables = [
-        (
-            index, item["table"], item["name"], f"DWS_{item['layer']}",
-            item["layer"], DOMAIN_CODE_BY_NAME[item["domain"]],
-            "演示数据维护组", grain_by_layer.get(item["layer"], "虚构演示数据"),
-            _cycle_desc(item["table"], item["layer"]),
-            item.get("desc"),
-            field_counts.get(item["table"], 0),
+    asset_meta_by_table = {}
+    asset_tables = []
+    for index, item in enumerate(assets, start=1):
+        schema_name = item["layer"].lower()
+        owner_name = DOMAIN_OWNER_BY_NAME.get(item["domain"], "零售数据治理组")
+        asset_meta_by_table[item["table"]] = {
+            "assetId": index,
+            "tableName": item["table"],
+            "tableCn": item["name"],
+            "schemaName": schema_name,
+            "layer": item["layer"],
+            "domain": item["domain"],
+        }
+        asset_tables.append(
+            (
+                index, item["table"], item["name"], schema_name,
+                item["layer"], DOMAIN_CODE_BY_NAME[item["domain"]],
+                owner_name, grain_by_layer.get(item["layer"], "按业务主题汇总"),
+                _cycle_desc(item["table"], item["layer"]),
+                item.get("desc"),
+                field_counts.get(item["table"], 0),
+            )
         )
-        for index, item in enumerate(assets, start=1)
-    ]
 
     code_categories = load_dataset("common_codes.json")
     code_category_rows = [
@@ -254,112 +293,181 @@ def community_seed_plan() -> dict[str, dict]:
         )
     ]
 
+    roots_dataset = load_dataset("roots.json")
+    root_categories = []
+    seen_root_categories = set()
+    for item in roots_dataset:
+        cat_name = item.get("category") or "零售标准词根"
+        if cat_name not in seen_root_categories:
+            seen_root_categories.add(cat_name)
+            root_categories.append((len(root_categories) + 1, cat_name, len(root_categories) + 1))
+
     root_items = [
-        (index, item["code"], item["code"].lower(), item["name"], "零售标准词根")
-        for index, item in enumerate(load_dataset("roots.json"), start=1)
-    ]
-    indicator_items = [
         (
-            index, item["code"], item["name"], "完全虚构的零售演示指标",
-            item["table"], item["field"], asset_id_by_table[item["table"]],
-            field_id_by_asset_and_name.get((item["table"], item["field"])), None,
-            "candidate", item["code"][:3].lower(),
-            item.get("caliber", ""), item.get("pathDesc", ""),
-            "enabled", "演示数据维护组", "2026-07-01",
+            index,
+            item["code"],
+            item.get("en") or item["code"].lower(),
+            item["name"],
+            item.get("category") or "零售标准词根",
+            item.get("desc") or "",
+            item.get("example") or "",
         )
-        for index, item in enumerate(load_dataset("indicators.json"), start=1)
+        for index, item in enumerate(roots_dataset, start=1)
     ]
 
+    indicators_dataset = load_dataset("indicators.json")
+    indicator_name_by_code = {item["code"]: item["name"] for item in indicators_dataset}
+    indicator_items = []
+    indicator_source_rows = []
+    for index, item in enumerate(indicators_dataset, start=1):
+        source_asset_id = asset_id_by_table[item["table"]]
+        result_field_id = field_id_by_asset_and_name.get((item["table"], item["field"]))
+        indicator_items.append(
+            (
+                index, item["code"], item["name"], item.get("meaning") or item.get("caliber", ""),
+                item["table"], item["field"], source_asset_id, result_field_id,
+                item.get("aggregation"), item.get("semanticState", "certified"),
+                item["code"][:3].lower(),
+                item.get("caliber", ""), item.get("caliberFormula", ""), item.get("caliberSql", ""),
+                item.get("pathDesc", ""),
+                "enabled", item.get("registrar", "交易数仓组"), item.get("registeredDate", "2026-10-15"),
+            )
+        )
+        indicator_source_rows.append(
+            (
+                index, index, source_asset_id, result_field_id, 1, "N",
+                "demo", f"{item.get('registeredDate', '2026-10-15')} 10:00:00",
+                "demo", f"{item.get('registeredDate', '2026-10-15')} 10:00:00",
+            )
+        )
+
     upstream_specs = [
-        (1, "up_member", "MEM", "会员中心", "PostgreSQL", "会员运营部"),
-        (2, "up_product", "PIM", "商品中心", "MySQL", "商品运营部"),
-        (3, "up_order", "OMS", "订单中心", "PostgreSQL", "交易运营部"),
-        (4, "up_pos", "POS", "门店 POS", "SQL Server", "门店运营部"),
-        (5, "up_inventory", "IMS", "库存中心", "Oracle", "供应链部"),
-        (6, "up_marketing", "MKT", "营销平台", "MongoDB", "市场营销部"),
-        (7, "up_fulfillment", "FUL", "履约平台", "Kafka", "履约运营部"),
-        (8, "up_service", "SVC", "售后中心", "Object Storage", "客户服务部"),
+        (1, "up_member", "MEM", "会员中心", "PostgreSQL", "会员运营部", "会员增长数据组",
+         "承接全渠道会员档案、等级变动与积分账户日终卸数。", ["00:30", "12:30"], "2026-11-18 09:00:00"),
+        (2, "up_product", "PIM", "商品中心", "MySQL", "商品运营部", "商品数据组",
+         "提供商品 SPU/SKU 主数据、类目树与价格变更定时卸数。", ["01:00", "13:00"], "2026-11-19 09:15:00"),
+        (3, "up_order", "OMS", "订单中心", "PostgreSQL", "交易运营部", "交易数仓组",
+         "承担线上与全渠道零售订单头及商品行多批次高频卸数。", ["00:20", "06:20", "12:20", "18:20"], "2026-11-22 08:30:00"),
+        (4, "up_pos", "POS", "门店 POS", "SQL Server", "门店运营部", "门店经营分析组",
+         "同步线下门店日终收银小票、导购业绩与班次对账记录。", ["01:15", "13:15"], "2026-11-20 10:00:00"),
+        (5, "up_inventory", "IMS", "库存中心", "Oracle", "供应链部", "供应链数据组",
+         "同步大仓与门店实时可售、锁定与安全库存切片快照。", ["00:40", "08:40", "16:40"], "2026-11-21 08:45:00"),
+        (6, "up_marketing", "MKT", "营销平台", "MongoDB", "市场营销部", "营销归因数据组",
+         "同步促销活动配置、优惠券核销与渠道曝光点击日志。", ["02:00", "14:00"], "2026-11-17 11:20:00"),
+        (7, "up_fulfillment", "FUL", "履约平台", "Kafka", "履约运营部", "履约物流数据组",
+         "准实时同步出库包裹揽收、中转路由与签收异常轨迹事件。", ["00:15", "00:30", "00:45"], "2026-11-23 09:40:00"),
+        (8, "up_service", "SVC", "售后中心", "Object Storage", "客户服务部", "客户体验数据组",
+         "归档同步退换货申请单、质检记录与商品评价文件（当前维护暂停）。", ["03:00"], "2026-11-10 16:00:00"),
     ]
     upstream_system_rows = []
     upstream_unload_rows = []
     upstream_change_rows = []
-    for source_id, system_id, abbr, name, db_type, dept in upstream_specs:
+    for source_id, system_id, abbr, name, db_type, dept, owner_name, desc, times, ts in upstream_specs:
         status = sources[source_id - 1][-1]
         upstream_system_rows.append(
             (
                 source_id, source_id, system_id, abbr, name, db_type,
-                f"{abbr.lower()}.demo.invalid", f"DEMO_{abbr}",
-                f"DEMO_{abbr}_OWNER", status, "演示数据维护组", dept,
-                f"{name}，仅用于完全虚构的零售演示。", 4, "N", "demo",
-                "2026-07-12 01:00:00", "demo", "2026-07-12 01:00:00",
+                f"{abbr.lower()}.demo.invalid", f"RETAIL_{abbr}",
+                f"RETAIL_{abbr}_RO", status, owner_name, dept,
+                desc, len(times), "N", "demo", ts, "demo", ts,
             )
         )
-        times = ["00:15", "00:30", "00:45"] if source_id == 7 else ["01:00", "07:00", "13:00", "19:00"]
         for order, value in enumerate(times, start=1):
             upstream_unload_rows.append(
-                (source_id * 10 + order, source_id, value, order, "N", "demo", "2026-07-12 01:00:00", "demo", "2026-07-12 01:00:00")
+                (source_id * 10 + order, source_id, value, order, "N", "demo", ts, "demo", ts)
             )
         upstream_change_rows.append(
             (
-                source_id, source_id, system_id, "SEED", "创建虚构演示上游系统", None,
+                source_id, source_id, system_id, "SEED", f"初始化上游系统 {name} 卸数配置", None,
                 json.dumps({"id": system_id, "status": status}, ensure_ascii=False),
-                "demo", "2026-07-12 01:00:00",
+                "demo", ts,
             )
         )
 
+    push_owner_by_code = {
+        "DEMO_BI": ("经营分析组", "交易数仓组", "DWS_TRADE_SALES_STAT_1D", "消费全渠道销售汇总日表，驱动管理层经营看板与大盘日报。", "2026-11-22 08:00:00"),
+        "DEMO_REPL": ("供应链运营组", "供应链数据组", "DWS_INVENTORY_STOCK_SNAP_DD", "消费仓店库存快照日表，支持大仓与门店缺货预警及智能补货。", "2026-11-21 07:45:00"),
+        "DEMO_CDP": ("会员运营组", "会员增长数据组", "DWS_MEMBER_ACTIVITY_STAT_1D", "消费会员活跃与复购日汇总，驱动会员分层权益与私域触达。", "2026-11-20 08:30:00"),
+        "DEMO_MKT": ("活动投放组", "营销归因数据组", "DWS_MARKETING_CONVERSION_STAT_1D", "消费营销转化日汇总，回传渠道投放 ROI 与定向促活名单。", "2026-11-19 09:00:00"),
+        "DEMO_FUL": ("仓配调度组", "履约物流数据组", "DWS_FULFILLMENT_DELIVERY_STAT_1D", "消费履约时效与异常路由汇总，支撑承运商 SLA 监控与告警。", "2026-11-23 08:15:00"),
+        "DEMO_VOC": ("客服体验组", "客户体验数据组", "DWS_SERVICE_REVIEW_DI", "消费商品评价与退货分析表，辅助品控与客服声音洞察（暂挂）。", "2026-11-10 17:30:00"),
+    }
     push_system_rows = []
     push_job_rows = []
     push_field_rows = []
     push_change_rows = []
+    push_job_name_by_code = {}
     for item in load_dataset("push_systems.json"):
         # pi-lens-ignore: unchecked-throwing-call-python
         system_id = int(item["id"])
         code = item["code"]
         abbr = code.removeprefix("DEMO_")
-        table_name = f"DWM_{abbr.lower()}_stat_1d"
+        contact_name, dev_owner, src_table, sys_desc, ts = push_owner_by_code.get(
+            code,
+            ("业务对接组", "交易数仓组", f"DWS_{abbr}_STAT_1D", f"{item['name']}消费零售主题汇总数据。", "2026-11-20 08:00:00"),
+        )
+        table_name = src_table.lower()
         job_id = system_id * 10
         job_code = f"JOB_{abbr}_{system_id:02d}"
+        job_name = f"{item['name']}每日推送"
+        push_job_name_by_code[job_code] = job_name
         push_system_rows.append(
             (
                 system_id, system_id, code, item["name"], abbr, item["protocol"],
                 f"{abbr.lower()}.consumer.demo.invalid", 443 if item["protocol"] == "HTTP" else 9000,
-                "DEMO_ONLY", DEMO_PUSH_AUTH_TYPE, "演示业务维护组", "演示数据维护组",
-                item["department"], f"{item['name']}消费完全虚构的零售主题数据。",
-                item["status"], "normal", None, 1, "N", "demo",
-                "2026-07-12 02:00:00", "demo", "2026-07-12 02:00:00",
+                f"SVC_{abbr}_PUSH", DEMO_PUSH_AUTH_TYPE, contact_name, dev_owner,
+                item["department"], sys_desc,
+                item["status"], "normal", ts[11:16], 1, "N", "demo",
+                ts, "demo", ts,
             )
         )
         push_job_rows.append(
             (
-                job_id, system_id, job_code, f"{item['name']}每日推送",
-                f"/demo/dwm/{table_name}/dt={{yyyy-MM-dd}}", f"{table_name}_{{yyyyMMdd}}.json",
-                f"/demo/incoming/{abbr.lower()}/", f"{table_name}_{{yyyyMMdd}}.json",
-                "", "T+1", ",", "UTF-8", "约 1 万行", "Y" if item["status"] == "enabled" else "N",
-                "完全虚构的演示推送作业", 3, "N", "demo", "2026-07-12 02:00:00", "demo", "2026-07-12 02:00:00",
+                job_id, system_id, job_code, job_name,
+                f"/warehouse/dws/{table_name}/dt={{yyyy-MM-dd}}", f"{table_name}_{{yyyyMMdd}}.json",
+                f"/incoming/{abbr.lower()}/", f"{table_name}_{{yyyyMMdd}}.json",
+                "每日 07:30 定时推送", "T+1", ",", "UTF-8", "约 1.2 万行", "Y" if item["status"] == "enabled" else "N",
+                f"将 {src_table} 日汇总数据定时推送至{item['name']}", 3, "N", "demo", ts, "demo", ts,
             )
         )
-        for field_order, field_name in enumerate(("record_id", "business_date", "metric_value"), start=1):
+        for field_order, (field_name, field_cn, data_type, meaning) in enumerate(
+            (
+                ("record_id", "记录标识", "string", "推送记录业务主键"),
+                ("business_date", "统计日期", "string", "数据归属自然日（YYYY-MM-DD）"),
+                ("metric_value", "核心指标值", "decimal(18,2)", "推送核心度量数值"),
+            ),
+            start=1,
+        ):
             push_field_rows.append(
                 (
-                    job_id * 10 + field_order, job_id, field_name, field_name.replace("_", " "),
-                    field_order, "DWM", "decimal(18,2)" if field_name == "metric_value" else "string",
-                    f"演示字段 {field_name}", "N", "demo", "2026-07-12 02:00:00", "demo", "2026-07-12 02:00:00",
+                    job_id * 10 + field_order, job_id, field_name, field_cn,
+                    field_order, "DWS", data_type,
+                    meaning, "N", "demo", ts, "demo", ts,
                 )
             )
         push_change_rows.append(
             (
                 system_id, system_id, job_id, "JOB", job_code, "SEED",
-                "创建虚构演示推送作业", None, json.dumps({"jobCode": job_code}, ensure_ascii=False),
-                "demo", "2026-07-12 02:00:00", f"demo-push-{system_id}",
+                f"初始化下游推送作业 {job_code}", None, json.dumps({"jobCode": job_code}, ensure_ascii=False),
+                "demo", ts, f"demo-push-{system_id}",
             )
         )
 
+    report_dataset = load_dataset("reports.json")
+    report_name_by_code = {item["code"]: item["name"] for item in report_dataset}
     report_rows = []
-    for item in load_dataset("reports.json"):
-        related_tables = [
-            {**related, "tableName": str(related.get("tableName") or "").upper()}
-            for related in item.get("relatedTables", [])
-        ]
+    for item in report_dataset:
+        related_tables = []
+        for related in item.get("relatedTables", []):
+            table_upper = str(related.get("tableName") or "").upper()
+            meta = asset_meta_by_table.get(table_upper, {})
+            related_tables.append(
+                {
+                    **meta,
+                    **related,
+                    "tableName": table_upper,
+                }
+            )
         report_rows.append(
             (
                 item["id"], item["code"], item["name"], item.get("alias", ""), item["type"],
@@ -372,37 +480,78 @@ def community_seed_plan() -> dict[str, dict]:
                 item.get("ownerName", ""), item.get("maintainerName", ""),
                 json.dumps(related_tables, ensure_ascii=False),
                 json.dumps(item.get("relatedIndicators", []), ensure_ascii=False), item.get("remark", ""),
-                "N", "demo", item.get("updatedAt", "2026-07-12 03:00:00"), "demo", item.get("updatedAt", "2026-07-12 03:00:00"),
+                "N", "demo", item.get("updatedAt", "2026-11-20 09:30:00"), "demo", item.get("updatedAt", "2026-11-20 09:30:00"),
             )
         )
 
     manual_code_table_rows = [
-        (1, "ORDER_STATUS", "订单状态", "status", "演示业务维护组", "enabled", "完全虚构的订单状态码值。", "demo", "2026-07-12 03:00:00", "demo", "2026-07-12 03:00:00"),
-        (2, "CHANNEL_TYPE", "渠道类型", "enum", "演示业务维护组", "enabled", "完全虚构的零售渠道码值。", "demo", "2026-07-12 03:00:00", "demo", "2026-07-12 03:00:00"),
-        (3, "DELIVERY_MODE", "履约方式", "map", "演示业务维护组", "disabled", "完全虚构的配送方式映射。", "demo", "2026-07-12 03:00:00", "demo", "2026-07-12 03:00:00"),
+        (1, "ORDER_STATUS", "订单状态", "status", "交易数仓组", "enabled", "全渠道零售订单生命周期标准状态码表（待支付/已支付/已发货/已完成/已取消/售后中）。", "demo", "2026-11-18 10:00:00", "demo", "2026-11-18 10:00:00"),
+        (2, "CHANNEL_TYPE", "渠道类型", "enum", "交易数仓组", "enabled", "全渠道销售与会员来源渠道标准枚举（线上/门店/小程序/直播）。", "demo", "2026-11-19 11:30:00", "demo", "2026-11-19 11:30:00"),
+        (3, "DELIVERY_MODE", "履约方式", "map", "履约物流数据组", "disabled", "仓配直发、门店自提与同城即时配履约方式历史映射表（已归档停用）。", "demo", "2026-11-12 15:20:00", "demo", "2026-11-12 15:20:00"),
     ]
 
-    lineage_snapshot_id = "demo-lineage-20260712-001"
-    lineage_generated_at = "2026-07-12 04:00:00"
+    lineage_snapshot_id = "demo-lineage-20261125-001"
+    lineage_generated_at = "2026-11-25T02:30:00+08:00"
     lineage_edges_source = load_dataset("lineage.json")
+    source_name_by_code = {item["code"]: item["name"] for item in load_dataset("data_sources.json")}
     lineage_nodes = {}
-    kind_by_type = {"indicator": "indicator", "report": "report", "push": "push_job"}
-    for relation in lineage_edges_source:
-        for value in (relation["source"], relation["target"]):
-            if value in lineage_nodes:
-                continue
-            kind = kind_by_type.get(relation["type"], "table")
-            namespace = kind
-            lineage_nodes[value] = (
-                lineage_snapshot_id, value, kind, value, value, namespace,
-                json.dumps({"source": "fictional_demo_dataset"}, ensure_ascii=False),
+
+    def _register_lineage_node(node_id: str, edge_type: str, is_target: bool) -> None:
+        if node_id in lineage_nodes:
+            return
+        if node_id in asset_meta_by_table:
+            meta = asset_meta_by_table[node_id]
+            kind = "table"
+            display_name = meta["tableCn"]
+            namespace = meta["schemaName"]
+            attrs = {
+                "schema": meta["schemaName"],
+                "layer": meta["layer"],
+                "domain": meta["domain"],
+                "timezone": "Asia/Shanghai",
+            }
+        elif node_id in source_name_by_code:
+            kind = "table"
+            display_name = source_name_by_code[node_id]
+            namespace = "ods"
+            attrs = {"schema": "ods", "layer": "ODS", "timezone": "Asia/Shanghai"}
+        elif node_id in indicator_name_by_code:
+            kind = "indicator"
+            display_name = indicator_name_by_code[node_id]
+            namespace = "indicator"
+            attrs = {"indicatorId": node_id, "timezone": "Asia/Shanghai"}
+        elif node_id in report_name_by_code:
+            kind = "report"
+            display_name = report_name_by_code[node_id]
+            namespace = "report"
+            attrs = {"reportCode": node_id, "timezone": "Asia/Shanghai"}
+        elif node_id in push_job_name_by_code:
+            kind = "push_job"
+            display_name = push_job_name_by_code[node_id]
+            namespace = "push_job"
+            attrs = {"jobCode": node_id, "timezone": "Asia/Shanghai"}
+        else:
+            kind = {"indicator": "indicator", "report": "report", "push": "push_job"}.get(
+                edge_type if is_target else "table", "table"
             )
+            display_name = node_id
+            namespace = kind
+            attrs = {"timezone": "Asia/Shanghai"}
+        lineage_nodes[node_id] = (
+            lineage_snapshot_id, node_id, kind, node_id, display_name, namespace,
+            json.dumps(attrs, ensure_ascii=False),
+        )
+
+    for relation in lineage_edges_source:
+        _register_lineage_node(relation["source"], relation["type"], is_target=False)
+        _register_lineage_node(relation["target"], relation["type"], is_target=True)
     lineage_node_rows = list(lineage_nodes.values())
     lineage_edge_rows = [
         (
             lineage_snapshot_id, f"demo-lineage-edge-{index}", relation["source"], relation["target"],
             relation["type"], "demo_dataset", f"demo-lineage-{index}",
-            "完全虚构的演示血缘关系", "medium", lineage_generated_at, "[]",
+            relation.get("desc") or f"{relation['source']} -> {relation['target']} 加工依赖",
+            "high", lineage_generated_at, "[]",
         )
         for index, relation in enumerate(lineage_edges_source, start=1)
     ]
@@ -440,6 +589,13 @@ def community_seed_plan() -> dict[str, dict]:
                 "owner_dept_name", "owner_name", "description_text",
             ),
             api_assets,
+        ),
+        "p_api_relation": spec(
+            (
+                "relation_pk", "api_code", "relation_type", "target_code",
+                "target_name", "sort_no",
+            ),
+            api_relation_rows,
         ),
         "p_asset_domain": spec(
             ("domain_code", "domain_name", "display_order", "is_active", "is_deleted"),
@@ -488,20 +644,32 @@ def community_seed_plan() -> dict[str, dict]:
         ),
         "p_root_category": spec(
             ("category_id", "category_name", "display_order"),
-            [(1, "零售标准词根", 1)],
+            root_categories,
         ),
         "p_root_item": spec(
-            ("root_id", "root_abbr", "root_en_name", "root_cn_name", "category_name"),
+            (
+                "root_id", "root_abbr", "root_en_name", "root_cn_name",
+                "category_name", "root_desc", "root_example",
+            ),
             root_items,
         ),
         "p_indicator_item": spec(
             (
                 "indicator_pk", "indicator_id", "indicator_name", "meaning_desc",
                 "result_table_name", "result_field_name", "source_asset_id", "result_field_id",
-                "aggregation_code", "semantic_state", "dimension_code", "caliber_desc", "path_desc",
+                "aggregation_code", "semantic_state", "dimension_code", "caliber_desc",
+                "caliber_formula", "caliber_sql", "path_desc",
                 "status_code", "registrar_name", "registered_date",
             ),
             indicator_items,
+        ),
+        "p_indicator_source": spec(
+            (
+                "source_pk", "indicator_pk", "source_asset_id", "source_field_id",
+                "source_order", "is_deleted", "created_by", "created_at",
+                "updated_by", "updated_at",
+            ),
+            indicator_source_rows,
         ),
         "p_upstream_system": spec(
             (

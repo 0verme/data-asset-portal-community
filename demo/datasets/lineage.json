@@ -1,9 +1,398 @@
 [
-  {"source":"POS_RECEIPT","target":"DWD_TRADE_ORDER","type":"table"},
-  {"source":"ORDER_HEADER","target":"DWD_TRADE_ORDER","type":"table"},
-  {"source":"DWD_TRADE_ORDER","target":"DWM_TRADE_ORDER_DETAIL_DI","type":"table"},
-  {"source":"DWM_TRADE_ORDER_DETAIL_DI","target":"DWS_TRADE_SALES_STAT_1D","type":"table"},
-  {"source":"DWS_TRADE_SALES_STAT_1D.gross_sales_amount","target":"ORD00001","type":"indicator"},
-  {"source":"ORD00001","target":"RPT_RETAIL_DAILY","type":"report"},
-  {"source":"DWS_TRADE_SALES_STAT_1D","target":"JOB_BI_01","type":"push"}
+  {
+    "source": "PRODUCT_CATALOG",
+    "target": "DWD_PRODUCT_SKU",
+    "type": "table",
+    "desc": "商品中心主数据表每日增量同步入仓"
+  },
+  {
+    "source": "MEMBER_PROFILE",
+    "target": "DWD_MEMBER_PROFILE",
+    "type": "table",
+    "desc": "会员中心档案库同步至会员明细层"
+  },
+  {
+    "source": "ONLINE_ORDER",
+    "target": "DWD_TRADE_ORDER",
+    "type": "table",
+    "desc": "线上订单头表标准化接入统一订单明细"
+  },
+  {
+    "source": "POS_RECEIPT",
+    "target": "DWD_TRADE_ORDER",
+    "type": "table",
+    "desc": "门店 POS 收银小票归并接入统一订单明细"
+  },
+  {
+    "source": "ONLINE_ORDER",
+    "target": "DWD_TRADE_ORDER_ITEM",
+    "type": "table",
+    "desc": "线上订单行明细拆解写入订单商品明细"
+  },
+  {
+    "source": "POS_RECEIPT",
+    "target": "DWD_STORE_POS_ORDER",
+    "type": "table",
+    "desc": "门店 POS 原始小票清洗入仓"
+  },
+  {
+    "source": "STOCK_SNAPSHOT",
+    "target": "DWD_INVENTORY_STOCK",
+    "type": "table",
+    "desc": "仓店日终库存快照同步至库存明细层"
+  },
+  {
+    "source": "CAMPAIGN_EVENT",
+    "target": "DWD_MARKETING_INTERACTION",
+    "type": "table",
+    "desc": "营销埋点事件流清洗落盘至活动互动明细"
+  },
+  {
+    "source": "PACKAGE_EVENT",
+    "target": "DWD_FULFILLMENT_PACKAGE",
+    "type": "table",
+    "desc": "履约包裹与路由事件接入履约明细层"
+  },
+  {
+    "source": "SERVICE_FEEDBACK",
+    "target": "DWD_SERVICE_RETURN",
+    "type": "table",
+    "desc": "售后退货申请单归档同步至退货明细层"
+  },
+  {
+    "source": "DWD_PRODUCT_SKU",
+    "target": "DWM_PRODUCT_SKU_DETAIL_DI",
+    "type": "table",
+    "desc": "关联商品主数据加工 SKU 日增量中间表"
+  },
+  {
+    "source": "DWD_TRADE_ORDER_ITEM",
+    "target": "DWM_PRODUCT_SKU_DETAIL_DI",
+    "type": "table",
+    "desc": "汇总订单商品行销量与实付额计算 SKU 毛利"
+  },
+  {
+    "source": "DWD_MEMBER_PROFILE",
+    "target": "DWM_MEMBER_ACTIVITY_STAT_1D",
+    "type": "table",
+    "desc": "关联会员等级画像构建会员日活跃中间表"
+  },
+  {
+    "source": "DWD_TRADE_ORDER",
+    "target": "DWM_MEMBER_ACTIVITY_STAT_1D",
+    "type": "table",
+    "desc": "基于统一订单汇总会员当日下单与复购行为"
+  },
+  {
+    "source": "DWD_TRADE_ORDER",
+    "target": "DWM_TRADE_ORDER_DETAIL_DI",
+    "type": "table",
+    "desc": "统一订单头清洗去重生成零售订单中间表"
+  },
+  {
+    "source": "DWD_TRADE_ORDER_ITEM",
+    "target": "DWM_TRADE_ORDER_DETAIL_DI",
+    "type": "table",
+    "desc": "聚合订单行件数与优惠分摊补全订单中间表"
+  },
+  {
+    "source": "DWD_STORE_POS_ORDER",
+    "target": "DWM_STORE_DAILY_STAT_1D",
+    "type": "table",
+    "desc": "按门店汇总 POS 小票营收与订单量"
+  },
+  {
+    "source": "DWD_INVENTORY_STOCK",
+    "target": "DWM_INVENTORY_STOCK_SNAP_DD",
+    "type": "table",
+    "desc": "仓店库存明细聚合生成每日库存快照中间表"
+  },
+  {
+    "source": "DWD_MARKETING_INTERACTION",
+    "target": "DWM_MARKETING_CAMPAIGN_1D",
+    "type": "table",
+    "desc": "按活动与渠道汇总曝光、点击与领券行为"
+  },
+  {
+    "source": "DWD_FULFILLMENT_PACKAGE",
+    "target": "DWM_FULFILLMENT_DELIVERY_1D",
+    "type": "table",
+    "desc": "按承运商与线路汇总履约时效指标"
+  },
+  {
+    "source": "DWD_SERVICE_RETURN",
+    "target": "DWM_SERVICE_AFTER_SALE_1D",
+    "type": "table",
+    "desc": "汇总售后退货工单量与退款金额"
+  },
+  {
+    "source": "DWD_PRODUCT_SKU",
+    "target": "DWS_PRODUCT_LISTING_STATUS_DD",
+    "type": "table",
+    "desc": "每日切片商品上下架状态生成在售商品日全量表"
+  },
+  {
+    "source": "DWM_PRODUCT_SKU_DETAIL_DI",
+    "target": "DWS_PRODUCT_SKU_DETAIL_DI",
+    "type": "table",
+    "desc": "SKU 交易中间表聚合输出商品日销售汇总"
+  },
+  {
+    "source": "DWD_MEMBER_PROFILE",
+    "target": "DWS_MEMBER_PROFILE_FULL_DD",
+    "type": "table",
+    "desc": "生成全量会员画像与注册增长日表"
+  },
+  {
+    "source": "DWM_MEMBER_ACTIVITY_STAT_1D",
+    "target": "DWS_MEMBER_ACTIVITY_STAT_1D",
+    "type": "table",
+    "desc": "按会员等级聚合活跃与复购日汇总"
+  },
+  {
+    "source": "DWM_TRADE_ORDER_DETAIL_DI",
+    "target": "DWS_TRADE_SALES_STAT_1D",
+    "type": "table",
+    "desc": "按渠道与省份汇总全渠道 GMV、净销售额与有效订单数"
+  },
+  {
+    "source": "DWM_TRADE_ORDER_DETAIL_DI",
+    "target": "DWS_TRADE_ORDER_DETAIL_DI",
+    "type": "table",
+    "desc": "输出面向分析的零售订单明细日增量集市表"
+  },
+  {
+    "source": "DWM_STORE_DAILY_STAT_1D",
+    "target": "DWS_STORE_TARGET_PROGRESS_1D",
+    "type": "table",
+    "desc": "关联门店经营目标核算日达成进度"
+  },
+  {
+    "source": "DWM_INVENTORY_STOCK_SNAP_DD",
+    "target": "DWS_INVENTORY_STOCK_SNAP_DD",
+    "type": "table",
+    "desc": "汇总仓店可售库存水位与缺货状态"
+  },
+  {
+    "source": "DWM_MARKETING_CAMPAIGN_1D",
+    "target": "DWS_MARKETING_CONVERSION_STAT_1D",
+    "type": "table",
+    "desc": "关联引导成交订单核算活动转化率日汇总"
+  },
+  {
+    "source": "DWM_TRADE_ORDER_DETAIL_DI",
+    "target": "DWS_MARKETING_CONVERSION_STAT_1D",
+    "type": "table",
+    "desc": "提供活动归因有效订单数用于转化率计算"
+  },
+  {
+    "source": "DWM_FULFILLMENT_DELIVERY_1D",
+    "target": "DWS_FULFILLMENT_DELIVERY_STAT_1D",
+    "type": "table",
+    "desc": "汇总全渠道准时履约率与平均签收时长"
+  },
+  {
+    "source": "DWD_FULFILLMENT_PACKAGE",
+    "target": "DWS_FULFILLMENT_ROUTE_EVENT_DI",
+    "type": "table",
+    "desc": "提取包裹异常路由节点生成物流异常日增量表"
+  },
+  {
+    "source": "DWM_SERVICE_AFTER_SALE_1D",
+    "target": "DWS_SERVICE_RETURN_REQUEST_DI",
+    "type": "table",
+    "desc": "汇总退货申请单与退货件数支撑退货率分析"
+  },
+  {
+    "source": "DWD_SERVICE_RETURN",
+    "target": "DWS_SERVICE_REVIEW_DI",
+    "type": "table",
+    "desc": "关联售后反馈与评价流水输出商品评价日增量表"
+  },
+  {
+    "source": "DWS_PRODUCT_LISTING_STATUS_DD",
+    "target": "PRD00001",
+    "type": "indicator",
+    "desc": "统计上架状态 SKU 数计算在售商品数"
+  },
+  {
+    "source": "DWS_PRODUCT_SKU_DETAIL_DI",
+    "target": "PRD00002",
+    "type": "indicator",
+    "desc": "核算周期动销 SKU 占比"
+  },
+  {
+    "source": "DWS_MEMBER_PROFILE_FULL_DD",
+    "target": "MEM00001",
+    "type": "indicator",
+    "desc": "按注册日期汇总新增会员数"
+  },
+  {
+    "source": "DWS_MEMBER_ACTIVITY_STAT_1D",
+    "target": "MEM00002",
+    "type": "indicator",
+    "desc": "汇总当日活跃会员规模"
+  },
+  {
+    "source": "DWS_MEMBER_ACTIVITY_STAT_1D",
+    "target": "MEM00003",
+    "type": "indicator",
+    "desc": "按复购会员占比核算会员复购率"
+  },
+  {
+    "source": "DWS_TRADE_SALES_STAT_1D",
+    "target": "ORD00001",
+    "type": "indicator",
+    "desc": "汇总 gross_sales_amount 核算全渠道销售额（GMV）"
+  },
+  {
+    "source": "DWS_TRADE_SALES_STAT_1D",
+    "target": "ORD00003",
+    "type": "indicator",
+    "desc": "汇总全渠道已支付有效订单数"
+  },
+  {
+    "source": "DWS_TRADE_ORDER_DETAIL_DI",
+    "target": "ORD00004",
+    "type": "indicator",
+    "desc": "按实付净销售额与有效订单数核算平均客单价"
+  },
+  {
+    "source": "DWS_STORE_TARGET_PROGRESS_1D",
+    "target": "STR00002",
+    "type": "indicator",
+    "desc": "核算门店实际销售额相对目标达成率"
+  },
+  {
+    "source": "DWS_INVENTORY_STOCK_SNAP_DD",
+    "target": "INV00001",
+    "type": "indicator",
+    "desc": "汇总仓店日终可售库存总量"
+  },
+  {
+    "source": "DWS_INVENTORY_STOCK_SNAP_DD",
+    "target": "INV00002",
+    "type": "indicator",
+    "desc": "统计可售库存为零的缺货 SKU 数"
+  },
+  {
+    "source": "DWS_MARKETING_CONVERSION_STAT_1D",
+    "target": "MKT00003",
+    "type": "indicator",
+    "desc": "按活动引导成交与有效点击核算活动转化率"
+  },
+  {
+    "source": "DWS_FULFILLMENT_DELIVERY_STAT_1D",
+    "target": "FUL00002",
+    "type": "indicator",
+    "desc": "核算承诺时效内签收包裹占比"
+  },
+  {
+    "source": "DWS_FULFILLMENT_ROUTE_EVENT_DI",
+    "target": "FUL00004",
+    "type": "indicator",
+    "desc": "统计路由异常包裹数量"
+  },
+  {
+    "source": "DWS_SERVICE_RETURN_REQUEST_DI",
+    "target": "SVC00002",
+    "type": "indicator",
+    "desc": "核算退货件数占已售件数比例"
+  },
+  {
+    "source": "DWS_SERVICE_REVIEW_DI",
+    "target": "SVC00005",
+    "type": "indicator",
+    "desc": "汇总有效商品评价平均评分"
+  },
+  {
+    "source": "ORD00001",
+    "target": "RPT_RETAIL_DAILY",
+    "type": "report",
+    "desc": "销售额（GMV）作为全渠道零售经营日报核心指标"
+  },
+  {
+    "source": "ORD00003",
+    "target": "RPT_RETAIL_DAILY",
+    "type": "report",
+    "desc": "有效订单数接入全渠道零售经营日报"
+  },
+  {
+    "source": "ORD00004",
+    "target": "RPT_RETAIL_DAILY",
+    "type": "report",
+    "desc": "平均客单价接入全渠道零售经营日报"
+  },
+  {
+    "source": "STR00002",
+    "target": "RPT_STORE_WEEKLY",
+    "type": "report",
+    "desc": "门店目标达成率接入门店经营周报"
+  },
+  {
+    "source": "PRD00002",
+    "target": "RPT_PRODUCT_WEEKLY",
+    "type": "report",
+    "desc": "商品动销率接入商品运营周报"
+  },
+  {
+    "source": "MEM00003",
+    "target": "RPT_MEMBER_MONTHLY",
+    "type": "report",
+    "desc": "会员复购率接入会员增长月报"
+  },
+  {
+    "source": "INV00002",
+    "target": "RPT_INVENTORY_DAILY",
+    "type": "report",
+    "desc": "缺货商品数接入库存健康日报"
+  },
+  {
+    "source": "MKT00003",
+    "target": "RPT_CAMPAIGN",
+    "type": "report",
+    "desc": "活动转化率接入营销活动复盘报告"
+  },
+  {
+    "source": "FUL00002",
+    "target": "RPT_FULFILLMENT",
+    "type": "report",
+    "desc": "准时履约率接入履约服务质量周报"
+  },
+  {
+    "source": "SVC00002",
+    "target": "RPT_AFTERSALE",
+    "type": "report",
+    "desc": "商品退货率接入售后体验月报"
+  },
+  {
+    "source": "DWS_TRADE_SALES_STAT_1D",
+    "target": "JOB_BI_01",
+    "type": "push",
+    "desc": "全渠道销售日汇总定时推送至零售经营看板"
+  },
+  {
+    "source": "DWS_INVENTORY_STOCK_SNAP_DD",
+    "target": "JOB_REPL_02",
+    "type": "push",
+    "desc": "仓店库存日快照推送至智能补货工作台"
+  },
+  {
+    "source": "DWS_MEMBER_ACTIVITY_STAT_1D",
+    "target": "JOB_CDP_03",
+    "type": "push",
+    "desc": "会员活跃与复购汇总推送至会员运营工作台"
+  },
+  {
+    "source": "DWS_MARKETING_CONVERSION_STAT_1D",
+    "target": "JOB_MKT_04",
+    "type": "push",
+    "desc": "活动转化效果数据推送至营销触达中心"
+  },
+  {
+    "source": "DWS_FULFILLMENT_DELIVERY_STAT_1D",
+    "target": "JOB_FUL_05",
+    "type": "push",
+    "desc": "履约时效汇总推送至履约监控中心"
+  }
 ]

@@ -50,9 +50,9 @@ from demo.seed_sqlite import seed
 ROOT = Path(__file__).resolve().parents[1]
 COMMUNITY_CONFIG = ROOT / "configs" / "database.community.yaml"
 
-SCHEMA_KEYWORD = "DEMO_FUL_OWNER"
+SCHEMA_KEYWORD = "RETAIL_FUL_RO"
 HOST_KEYWORD = "ful.demo.invalid"
-DB_KEYWORD = "DEMO_FUL"
+DB_KEYWORD = "RETAIL_FUL"
 SYSTEM_ID_KEYWORD = "up_fulfillment"
 SYSTEM_NAME_KEYWORD = "履约平台"
 OWNER_KEYWORD = "演示数据维护组"
@@ -74,9 +74,9 @@ class PublicFieldPolicyUnitTests(unittest.TestCase):
             "id": "up_fulfillment",
             "host": "ful.demo.invalid",
             "port": 5432,
-            "db": "DEMO_FUL",
-            "schema": "DEMO_FUL_OWNER",
-            "jdbcUrl": "jdbc:postgresql://ful.demo.invalid:5432/DEMO_FUL?user=x&password=y",
+            "db": "RETAIL_FUL",
+            "schema": "RETAIL_FUL_RO",
+            "jdbcUrl": "jdbc:postgresql://ful.demo.invalid:5432/RETAIL_FUL?user=x&password=y",
             "owner": "演示数据维护组",
             "password": "nope",
             "token": "nope",
@@ -87,7 +87,7 @@ class PublicFieldPolicyUnitTests(unittest.TestCase):
         for key in ("host", "port", "db", "schema", "jdbcUrl", "owner"):
             self.assertIn(key, internal)
         self.assertEqual(
-            "jdbc:postgresql://ful.demo.invalid:5432/DEMO_FUL",
+            "jdbc:postgresql://ful.demo.invalid:5432/RETAIL_FUL",
             internal["jdbcUrl"],
         )
         for key in ("host", "port", "db", "schema", "jdbcUrl", "owner"):
@@ -302,8 +302,8 @@ class PublicCatalogRoutePolicyTestCase(_CatalogDatabaseMixin, unittest.TestCase)
         self._with_profile("disabled")
         client = self._client()
         for path in (
-            "/api/search?q=DEMO_FUL_OWNER",
-            "/api/upstreams/systems?keyword=DEMO_FUL_OWNER",
+            "/api/search?q=RETAIL_FUL_RO",
+            "/api/upstreams/systems?keyword=RETAIL_FUL_RO",
         ):
             with self.subTest(path=path):
                 response = client.get(path)
