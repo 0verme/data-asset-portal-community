@@ -144,7 +144,7 @@
     "domain": "会员",
     "table": "DWS_MEMBER_ACTIVITY_STAT_1D",
     "name": "会员活跃统计日表",
-    "desc": "按会员等级汇总当日活跃会员数、复购人数与会员复购率"
+    "desc": "按会员等级汇总当日活跃会员量、复购人数与会员复购率"
   },
   {
     "layer": "DWS",
@@ -193,7 +193,7 @@
     "domain": "履约",
     "table": "DWS_FULFILLMENT_ROUTE_EVENT_DI",
     "name": "物流路由事件日增量表",
-    "desc": "包裹物流路由节点与异常标记日增量，支撑物流异常包裹数监控"
+    "desc": "包裹物流路由节点与异常标记日增量，支撑物流异常包裹量监控"
   },
   {
     "layer": "DWS",

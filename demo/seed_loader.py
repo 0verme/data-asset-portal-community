@@ -417,7 +417,7 @@ def community_seed_plan() -> dict[str, dict]:
                 f"{abbr.lower()}.consumer.demo.invalid", 443 if item["protocol"] == "HTTP" else 9000,
                 f"SVC_{abbr}_PUSH", DEMO_PUSH_AUTH_TYPE, contact_name, dev_owner,
                 item["department"], sys_desc,
-                item["status"], "normal", ts, 1, "N", "demo",
+                item["status"], "normal", ts[11:16], 1, "N", "demo",
                 ts, "demo", ts,
             )
         )
