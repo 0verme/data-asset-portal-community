@@ -16,10 +16,12 @@ export function ManualCodeTableSidebar({
   canExport,
 }: ManualCodeTableSidebarProps) {
   const facets = module.facets;
+  const isInitialLoading = Boolean(module.loading) && facets.styleTotal === 0;
   return (
     <>
       <SidebarFilterGroup
         title="码表样式"
+        loading={isInitialLoading}
         allOption={{
           key: "all",
           label: "全部码表",
@@ -43,6 +45,7 @@ export function ManualCodeTableSidebar({
         totalCount={facets.statusTotal}
         enabledCount={facets.statuses.enabled}
         disabledCount={facets.statuses.disabled}
+        loading={isInitialLoading}
         onChange={(status) => module.setStatusFilter(status || "")}
       />
       <SidebarActionGroup

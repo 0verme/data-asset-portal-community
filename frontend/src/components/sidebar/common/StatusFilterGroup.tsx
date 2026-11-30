@@ -10,6 +10,7 @@ export interface StatusFilterGroupProps {
   allValue: string | null;
   enabledValue?: string | undefined;
   disabledValue?: string | undefined;
+  loading?: boolean | undefined;
 }
 
 export function StatusFilterGroup({
@@ -21,11 +22,13 @@ export function StatusFilterGroup({
   allValue,
   enabledValue = "enabled",
   disabledValue = "disabled",
+  loading = false,
 }: StatusFilterGroupProps) {
   const { t } = useTranslation("common");
   return (
     <SidebarFilterGroup
       title={t("shared.status")}
+      loading={loading}
       allOption={{
         key: "all",
         label: t("shared.allStatus"),

@@ -240,7 +240,7 @@ class PortalService:
     def _non_empty(column):
         return func.trim(func.coalesce(column, "")) != ""
 
-    def _query_module_counts(self, module_id: str) -> tuple[int, int]:
+    def _query_module_counts(self, module_id: str) -> tuple[int, int, int]:
         if module_id == "data-warehouse":
             statement = (
                 select(
@@ -331,12 +331,16 @@ class PortalService:
         elif module_id == "indicator":
             statement = (
                 select(
-                    func.count().label("denominator"),
+                    func.coalesce(
+                        func.sum(case((indicator_item.c.status_code == "enabled", 1), else_=0)),
+                        0,
+                    ).label("denominator"),
                     func.coalesce(
                         func.sum(
                             case(
                                 (
                                     and_(
+                                        indicator_item.c.status_code == "enabled",
                                         self._non_empty(indicator_item.c.caliber_desc),
                                         or_(
                                             indicator_item.c.source_asset_id.is_not(None),
@@ -350,22 +354,27 @@ class PortalService:
                         ),
                         0,
                     ).label("numerator"),
+                    func.coalesce(
+                        func.sum(case((indicator_item.c.status_code != "enabled", 1), else_=0)),
+                        0,
+                    ).label("excluded_disabled"),
                 )
                 .select_from(indicator_item)
-                .where(
-                    indicator_item.c.is_deleted == "N",
-                    indicator_item.c.status_code == "enabled",
-                )
+                .where(indicator_item.c.is_deleted == "N")
             )
         elif module_id == "codeTable":
             statement = (
                 select(
-                    func.count().label("denominator"),
+                    func.coalesce(
+                        func.sum(case((manual_code_table.c.status_code == "enabled", 1), else_=0)),
+                        0,
+                    ).label("denominator"),
                     func.coalesce(
                         func.sum(
                             case(
                                 (
                                     and_(
+                                        manual_code_table.c.status_code == "enabled",
                                         self._non_empty(manual_code_table.c.owner_name),
                                         self._non_empty(manual_code_table.c.remark),
                                     ),
@@ -376,21 +385,30 @@ class PortalService:
                         ),
                         0,
                     ).label("numerator"),
+                    func.coalesce(
+                        func.sum(case((manual_code_table.c.status_code != "enabled", 1), else_=0)),
+                        0,
+                    ).label("excluded_disabled"),
                 )
                 .select_from(manual_code_table)
-                .where(manual_code_table.c.status_code == "enabled")
             )
         elif module_id == "report":
             statement = (
                 select(
-                    func.count().label("denominator"),
+                    func.coalesce(
+                        func.sum(case((report_asset.c.status_code == "enabled", 1), else_=0)),
+                        0,
+                    ).label("denominator"),
                     func.coalesce(
                         func.sum(
                             case(
                                 (
-                                    or_(
-                                        ~func.trim(func.coalesce(report_asset.c.related_tables_json, "")).in_(("", "[]")),
-                                        ~func.trim(func.coalesce(report_asset.c.related_indicators_json, "")).in_(("", "[]")),
+                                    and_(
+                                        report_asset.c.status_code == "enabled",
+                                        or_(
+                                            ~func.trim(func.coalesce(report_asset.c.related_tables_json, "")).in_(("", "[]")),
+                                            ~func.trim(func.coalesce(report_asset.c.related_indicators_json, "")).in_(("", "[]")),
+                                        ),
                                     ),
                                     1,
                                 ),
@@ -399,12 +417,13 @@ class PortalService:
                         ),
                         0,
                     ).label("numerator"),
+                    func.coalesce(
+                        func.sum(case((report_asset.c.status_code != "enabled", 1), else_=0)),
+                        0,
+                    ).label("excluded_disabled"),
                 )
                 .select_from(report_asset)
-                .where(
-                    report_asset.c.is_deleted == "N",
-                    report_asset.c.status_code == "enabled",
-                )
+                .where(report_asset.c.is_deleted == "N")
             )
         elif module_id == "apiAsset":
             linked_apis = (
@@ -414,13 +433,29 @@ class PortalService:
             )
             statement = (
                 select(
-                    func.count().label("denominator"),
+                    func.coalesce(
+                        func.sum(case((api_asset.c.status_code == "enabled", 1), else_=0)),
+                        0,
+                    ).label("denominator"),
                     func.coalesce(
                         func.sum(
-                            case((linked_apis.c.api_code.is_not(None), 1), else_=0)
+                            case(
+                                (
+                                    and_(
+                                        api_asset.c.status_code == "enabled",
+                                        linked_apis.c.api_code.is_not(None),
+                                    ),
+                                    1,
+                                ),
+                                else_=0,
+                            )
                         ),
                         0,
                     ).label("numerator"),
+                    func.coalesce(
+                        func.sum(case((api_asset.c.status_code != "enabled", 1), else_=0)),
+                        0,
+                    ).label("excluded_disabled"),
                 )
                 .select_from(
                     api_asset.outerjoin(
@@ -428,20 +463,25 @@ class PortalService:
                         linked_apis.c.api_code == api_asset.c.api_code,
                     )
                 )
-                .where(
-                    api_asset.c.is_deleted == "N",
-                    api_asset.c.status_code == "enabled",
-                )
+                .where(api_asset.c.is_deleted == "N")
             )
         elif module_id == "push":
+            enabled_job_cond = and_(
+                push_job.c.enabled_flag == "Y",
+                push_system.c.status_code == "enabled",
+            )
             statement = (
                 select(
-                    func.count().label("denominator"),
+                    func.coalesce(
+                        func.sum(case((enabled_job_cond, 1), else_=0)),
+                        0,
+                    ).label("denominator"),
                     func.coalesce(
                         func.sum(
                             case(
                                 (
                                     and_(
+                                        enabled_job_cond,
                                         self._non_empty(push_job.c.source_path),
                                         self._non_empty(push_job.c.target_path),
                                         self._non_empty(push_job.c.job_desc),
@@ -453,6 +493,10 @@ class PortalService:
                         ),
                         0,
                     ).label("numerator"),
+                    func.coalesce(
+                        func.sum(case((~enabled_job_cond, 1), else_=0)),
+                        0,
+                    ).label("excluded_disabled"),
                 )
                 .select_from(
                     push_job.join(
@@ -462,9 +506,7 @@ class PortalService:
                 )
                 .where(
                     push_job.c.is_deleted == "N",
-                    push_job.c.enabled_flag == "Y",
                     push_system.c.is_deleted == "N",
-                    push_system.c.status_code == "enabled",
                 )
             )
         elif module_id == "lineage":
@@ -475,7 +517,7 @@ class PortalService:
             )
             denominator = int(total_rows[0].get("total") or 0) if total_rows else 0
             if denominator <= 0:
-                return 0, 0
+                return 0, 0, 0
             snapshot_rows = self._fetch_core_rows(
                 select(lineage_snapshot.c.snapshot_id)
                 .where(lineage_snapshot.c.status_code == "ACTIVE")
@@ -486,7 +528,7 @@ class PortalService:
                 .limit(1)
             )
             if not snapshot_rows:
-                return 0, denominator
+                return 0, denominator, 0
             snapshot_id = snapshot_rows[0]["snapshot_id"]
             snapshot_tables = (
                 select(func.lower(lineage_node.c.node_name).label("table_name"))
@@ -509,7 +551,7 @@ class PortalService:
             )
             matched = int(matched_rows[0].get("matched") or 0) if matched_rows else 0
             if matched > 0:
-                return min(matched, denominator), denominator
+                return min(matched, denominator), denominator, 0
             table_node_rows = self._fetch_core_rows(
                 select(func.count(func.distinct(lineage_node.c.node_id)).label("node_count"))
                 .select_from(lineage_node)
@@ -519,13 +561,17 @@ class PortalService:
                 )
             )
             table_node_count = int(table_node_rows[0].get("node_count") or 0) if table_node_rows else 0
-            return min(table_node_count, denominator), denominator
+            return min(table_node_count, denominator), denominator, 0
         else:
-            return 0, 0
+            return 0, 0, 0
 
         rows = self._fetch_core_rows(statement)
         row = rows[0] if rows else {}
-        return int(row.get("numerator") or 0), int(row.get("denominator") or 0)
+        return (
+            int(row.get("numerator") or 0),
+            int(row.get("denominator") or 0),
+            int(row.get("excluded_disabled") or 0),
+        )
 
     def _build_readiness_item(self, module_id: str) -> dict:
         canonical_id = self.normalize_readiness_module_id(module_id)
@@ -538,10 +584,11 @@ class PortalService:
                 "definition": None,
                 "numerator": None,
                 "denominator": None,
+                "excludedDisabledCount": None,
                 "percentage": None,
                 "updatedAt": None,
             }
-        numerator, denominator = self._query_module_counts(canonical_id)
+        numerator, denominator, excluded_disabled = self._query_module_counts(canonical_id)
         if denominator <= 0:
             return {
                 "moduleId": canonical_id,
@@ -550,6 +597,7 @@ class PortalService:
                 "definition": spec["definition"],
                 "numerator": 0,
                 "denominator": 0,
+                "excludedDisabledCount": excluded_disabled,
                 "percentage": None,
                 "updatedAt": None,
             }
@@ -561,6 +609,7 @@ class PortalService:
             "definition": spec["definition"],
             "numerator": clamped,
             "denominator": denominator,
+            "excludedDisabledCount": excluded_disabled,
             "percentage": round(clamped * 100 / denominator, 1),
             "updatedAt": None,
         }

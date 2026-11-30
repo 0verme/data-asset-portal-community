@@ -782,6 +782,7 @@ function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): 
           themeToggleLabel={themeToggleLabel}
           onToggleTheme={toggleTheme}
           auth={auth}
+          authReady={authReady}
           onLogin={() => {
             setAuthError("");
             setLoginOpen(true);

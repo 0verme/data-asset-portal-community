@@ -2,6 +2,7 @@
   "readiness": {
     "title": "Module readiness",
     "updated": "Updated",
+    "excludedDisabled": "Counts {{denominator}} enabled items; {{excluded}} disabled excluded",
     "status": {
       "ready": "Calculated",
       "loading": "Loading",

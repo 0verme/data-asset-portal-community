@@ -43,7 +43,7 @@ export function FieldMappingStats({
     ? hint("")
     : stats.coverage === null
       ? "没有已登记字段，无法计算覆盖率"
-      : `字段映射覆盖率 ${stats.coverage}% · 目标字段非空 / 已登记字段`;
+      : `字段映射覆盖率 ${stats.coverage}%（字段粒度：已映射目标字段 / 已登记字段）`;
   const mappingCoverageValue = stats
     ? `${stats.mappedFieldCount} / ${stats.fieldCount}`
     : value(undefined);
@@ -56,7 +56,7 @@ export function FieldMappingStats({
       ? "没有可统计的表映射"
       : stats.tableConfigCoverage === null
         ? "入仓配置完整率未知"
-        : `完整率 ${stats.tableConfigCoverage}% · 目标层、目标表及有效入仓方式均已配置`;
+        : `表级入仓配置完整率 ${stats.tableConfigCoverage}%（表粒度：目标层/目标表/入仓方式均已配齐的表 / 全量源表）`;
 
   return (
     <div className="fm-stats">

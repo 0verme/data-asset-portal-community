@@ -29,6 +29,7 @@ export function ApiAssetSidebar({
   requireLogin,
   canEdit = false,
 }: ApiAssetSidebarProps) {
+  const isInitialLoading = Boolean(apiAsset.loading) && apiAsset.globalTotal === 0;
   const group = (
     title: string,
     key: keyof ApiAssetFilter,
@@ -37,6 +38,7 @@ export function ApiAssetSidebar({
   ) => (
     <SidebarFilterGroup
       title={title}
+      loading={isInitialLoading}
       allOption={{
         key: `all-${String(key)}`,
         label: allLabel,

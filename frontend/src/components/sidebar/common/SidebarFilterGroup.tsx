@@ -15,9 +15,10 @@ export interface SidebarFilterGroupProps {
   title: ReactNode;
   items?: readonly SidebarFilterItem[] | undefined;
   allOption?: SidebarFilterItem | undefined;
+  loading?: boolean | undefined;
 }
 
-function SidebarFilterItem({ item }: { item: SidebarFilterItem }) {
+function SidebarFilterItem({ item, loading = false }: { item: SidebarFilterItem; loading?: boolean }) {
   const className = [
     "side-item",
     item.active ? "active" : "",
@@ -39,7 +40,9 @@ function SidebarFilterItem({ item }: { item: SidebarFilterItem }) {
         <>
           {item.leading}
           {item.label}
-          {item.count !== undefined && item.count !== null ? (
+          {loading ? (
+            <span className="count count-skeleton" aria-hidden="true">…</span>
+          ) : item.count !== undefined && item.count !== null ? (
             <span className="count">{item.count}</span>
           ) : null}
         </>
@@ -52,14 +55,15 @@ export function SidebarFilterGroup({
   title,
   items = [],
   allOption,
+  loading = false,
 }: SidebarFilterGroupProps) {
   const renderedItems = allOption ? [allOption, ...items] : items;
 
   return (
-    <div className="side-group sidebar-filter-group">
+    <div className="side-group sidebar-filter-group" aria-busy={loading || undefined}>
       <div className="side-title">{title}</div>
       {renderedItems.map((item) => (
-        <SidebarFilterItem key={item.key} item={item} />
+        <SidebarFilterItem key={item.key} item={item} loading={loading} />
       ))}
     </div>
   );
