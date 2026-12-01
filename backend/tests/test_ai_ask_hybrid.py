@@ -6,6 +6,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from backend.app.application.identity import Identity
@@ -15,6 +16,7 @@ from backend.app.contracts.rag_search import RagRecommendation
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskCancelled, AIAskService
+from backend.app.services.rag_search_http_client import RagSearchHttpClient
 from backend.app.services.rag_search_service import RagSearchService
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
 from backend.tests.test_ai_ask_execution_service import (
@@ -62,6 +64,40 @@ class HybridTests(unittest.TestCase):
         self.assertIn("仅执行 Local", response.answer)
         gate = next(payload["data"] for _, payload in self.events if payload["step_id"] == "external-gate")
         self.assertEqual(("index_source_unverified", 0), (gate["errorCode"], gate["requestCount"]))
+
+    def test_verified_contract_double_uses_pinned_http_config_and_authoritative_field(self):
+        requests = []
+        hit = {"entityType": "field", "assetId": 7, "fieldId": 11, "name": "remote label",
+               "retrievalChannels": ["untrusted-channel"], "score": 1, "evidence": []}
+
+        def service(request):
+            requests.append(request)
+            return httpx.Response(200, json={
+                "status": "ok", "indexGeneration": "fixture",
+                "retrieval": {"requestedMode": "auto", "effectiveMode": "vector",
+                              "channelsUsed": ["untrusted-channel"]},
+                "results": [hit, hit, {**hit, "assetId": 8}],
+            })
+        client = RagSearchHttpClient(client=httpx.Client(transport=httpx.MockTransport(service)))
+        self.addCleanup(client.close)
+        stale_config = Mock(side_effect=AssertionError("provider re-read the deployment config"))
+        self.external = RagSearchService(self.assets, stale_config, lambda: "fixture", http_client=client)
+        self.local.responses.clear()
+        with patch(GATE, return_value=None):
+            result = self.ask()
+        self.assertEqual("partial_answer", result.status)
+        self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in result.citations])
+        self.assertEqual("AUTHORITATIVE_FIELD_11", result.candidates[0].field_name)
+        stale_config.assert_not_called()
+        self.assertEqual(1, len(requests))
+        self.assertEqual("https://rag.example.invalid/api/v1/search", str(requests[0].url))
+        self.assertEqual({"query": QUESTION, "topK": 5}, json.loads(requests[0].content))
+        report = next(p["data"] for event, p in self.events if event == "step_complete"
+                      and p["step_id"].startswith("search-") and p["data"]["providerBranch"] == "external")
+        self.assertEqual((3, 2, 1), (report["resultCount"], report["deduplicatedCount"], report["verifiedCount"]))
+        self.assertEqual("vector", report["effectiveMode"])
+        self.assertNotIn("untrusted-channel", str(self.events))
+        self.assertNotIn("remote label", str(self.events))
 
     def test_all_transports_freeze_authenticated_subject_and_recheck_authority(self):
         base, executor = self.services()
