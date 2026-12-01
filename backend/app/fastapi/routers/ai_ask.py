@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import inspect
 import json
 import logging
 import threading
@@ -179,6 +180,18 @@ def _register_ai_ask_routes(
         dependencies=[Depends(require_public_catalog_access)],
     )
 
+    def subject_options_for(service, subject):
+        if subject is None:
+            return {}
+        # Isolated workers always implement the subject-aware Ask interface.
+        # Older injected single-provider adapters only consume the public profile.
+        if isolate_execution or isinstance(service, AIAskService) or subject.role_code is not None:
+            return {"subject": subject}
+        parameters = inspect.signature(service.ask).parameters
+        if "subject" in parameters or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+            return {"subject": subject}
+        return {}
+
     @router.get("/status", response_model=AiAskAvailability)
     def get_ai_ask_status():
         try:
@@ -196,7 +209,7 @@ def _register_ai_ask_routes(
         authorization: Any = Depends(get_authorization_service),
     ):
         profile, subject = catalog_access_for_request(context, authorization)
-        subject_options = {"subject": subject} if subject is not None else {}
+        subject_options = subject_options_for(ai_ask_service, subject)
 
         async def event_stream():
             loop = asyncio.get_running_loop()
@@ -398,9 +411,9 @@ def _register_ai_ask_routes(
         authorization: Any = Depends(get_authorization_service),
     ):
         profile, subject = catalog_access_for_request(context, authorization)
-        subject_options = {"subject": subject} if subject is not None else {}
+        execution_service = ai_ask_execution_service if hasattr(ai_ask_execution_service, "ask") else ai_ask_service
+        subject_options = subject_options_for(execution_service, subject)
         request_id = uuid.uuid4().hex
-        execution_service = ai_ask_execution_service or ai_ask_service
 
         async def event_stream():
             loop = asyncio.get_running_loop()
@@ -810,7 +823,7 @@ def _register_ai_ask_routes(
         authorization: Any = Depends(get_authorization_service),
     ):
         profile, subject = catalog_access_for_request(context, authorization)
-        subject_options = {"subject": subject} if subject is not None else {}
+        subject_options = subject_options_for(ai_ask_service, subject)
         lease = ai_ask_admission.acquire()
         if lease is None:
             return _busy_response()
