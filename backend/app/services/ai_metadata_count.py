@@ -62,7 +62,7 @@ _WAREHOUSE_TOTAL = re.compile(
 _GENERIC_REMAINDERS = (
     "当前数据资产目录", "当前dap目录", "数据资产目录", "资产目录", "当前目录", "dap目录",
     "当前系统", "目前系统", "现有系统", "本系统", "全系统", "整个系统", "本目录",
-    "数据表", "报表资产", "报表", "数据", "主题域", "分层", "数据层", "层", "表",
+    "数据表", "报表资产", "报表", "数据", "表",
     "how many", "total number of", "number of", "count of", "table count", "tables count", "count", "number",
     "data tables", "data table", "tables", "table", "reports", "report", "catalog", "assets", "asset", "data",
     "一共", "总共", "总计", "共有", "所有", "全部", "多少张", "几张", "多少个", "多少份", "几份", "份",
@@ -293,10 +293,6 @@ def _remove_matches(query: str, matches: list[_Match]) -> str:
 
 def _has_unknown_scope(remainder: str, *, allow_vague_modifier: bool = False) -> bool:
     normalized = remainder.casefold()
-    # Do not let the supported generic phrase "当前系统" erase an explicit,
-    # unresolved theme-domain condition.
-    if re.search(r"(?:当前|目前|现有)?系统\s*(?:的\s*)?(?:主题域|业务域)", normalized):
-        return True
     generic_words = [
         word for word in _GENERIC_REMAINDERS
         if allow_vague_modifier or word != "数据"
@@ -348,8 +344,6 @@ def resolve_metadata_count_intent(
 
     selected_matches = [*domain_matches, *layer_matches]
     remainder = _remove_matches(normalized, selected_matches)
-    if "主题域" in remainder or "层" in remainder:
-        return None
     # A warehouse location may introduce a catalog facet or a complete global
     # table-count question. Never strip it from an unresolved business name.
     if selected_matches:

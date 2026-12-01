@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qsl, urlsplit
@@ -147,6 +148,7 @@ class MetadataCountIntentTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertIsNone(resolve_metadata_count_intent(query, self.catalog))
         self.assertFalse(resolve_report_count_intent("数仓的 DWS 层有多少份报表？"))
+        self.assertFalse(resolve_report_count_intent("主题域有多少份报表？"))
 
         self.catalog["domains"].append({"code": "WH", "name": "数仓"})
         intent = resolve_metadata_count_intent("数仓主题域有几张表？", self.catalog)
@@ -196,10 +198,11 @@ class RetailCountScopeTests(CountCatalogTestCase):
     def test_natural_questions_match_live_list_filters_and_totals_in_all_modes(self):
         seed(self.database)
         # Keep the catalog facets valid while making one intersection empty.
-        with sqlite3.connect(self.database) as connection:
+        with closing(sqlite3.connect(self.database)) as connection:
             connection.execute(
                 "UPDATE p_asset_table SET is_deleted='Y' WHERE domain_code='TRADE' AND layer_code='DWM'"
             )
+            connection.commit()
         self.assertEqual(0, self.service.get_asset_table_page(domain="交易", layer="DWM")["total"])
         cases = (
             ("数仓的 DWS 层一共有多少张表？", "table_count", {"layer": "DWS"}),
@@ -227,6 +230,9 @@ class RetailCountScopeTests(CountCatalogTestCase):
                         self.assertEqual("not_run", result.generation_status)
                         count = result.metadata_count
                         self.assertEqual(metric, count.metric)
+                        domain, layer = count.filters.domain, count.filters.layer
+                        self.assertEqual(filters.get("domain"), domain and domain.display_name)
+                        self.assertEqual(filters.get("layer"), layer and layer.code)
                         link = urlsplit(count.source_link)
                         self.assertEqual(filters, dict(parse_qsl(link.query)))
                         if metric == "report_count":
