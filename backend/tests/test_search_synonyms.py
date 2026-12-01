@@ -64,10 +64,14 @@ class SearchSynonymsAndHotKeywordsTests(unittest.TestCase):
 
         self.assertIsNone(expand_search_query("不存在的专有词"))
 
-    def test_search_gmv_hits_sales_indicators_and_fields_via_alias_expansion(self):
-        result = self.provider.search("gmv", scope="all", limit=10)
+    def test_search_alias_expansion_fills_gap_when_exact_term_absent(self):
+        # "GMV" now appears verbatim in the retail demo catalog, so the exact pass
+        # already returns hits and expansion is (by design) skipped. Use a
+        # vocabulary alias that the corpus does not contain to exercise the
+        # expansion fallback.
+        result = self.provider.search("成交额", scope="all", limit=10)
         self.assertGreater(result["total"], 0)
-        self.assertEqual("gmv", result.get("expandedFrom"))
+        self.assertEqual("成交额", result.get("expandedFrom"))
         self.assertTrue(result.get("expandedTerms"))
         all_items = [item for group in result["groups"] for item in group["items"]]
         self.assertTrue(
@@ -77,11 +81,13 @@ class SearchSynonymsAndHotKeywordsTests(unittest.TestCase):
             )
         )
 
-    def test_search_user_hits_member_assets_with_synonym_badge(self):
-        result = self.provider.search("用户", scope="all", limit=10)
+    def test_search_synonym_expansion_fills_gap_when_exact_term_absent(self):
+        # "用户" now appears verbatim in the retail demo catalog; "存货" is a
+        # synonym-group member the corpus does not contain.
+        result = self.provider.search("存货", scope="all", limit=10)
         self.assertGreater(result["total"], 0)
-        self.assertEqual("用户", result.get("expandedFrom"))
-        self.assertIn("会员", result.get("expandedTerms", []))
+        self.assertEqual("存货", result.get("expandedFrom"))
+        self.assertIn("库存", result.get("expandedTerms", []))
         all_items = [item for group in result["groups"] for item in group["items"]]
         self.assertTrue(
             any(
