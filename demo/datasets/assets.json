@@ -1,5 +1,6 @@
 [
   {
+    "id": 1,
     "layer": "DWD",
     "domain": "商品",
     "table": "DWD_PRODUCT_SKU",
@@ -7,6 +8,7 @@
     "desc": "全渠道商品 SKU 主数据明细，含类目归属、吊牌/售价与上下架状态"
   },
   {
+    "id": 2,
     "layer": "DWD",
     "domain": "会员",
     "table": "DWD_MEMBER_PROFILE",
@@ -14,6 +16,7 @@
     "desc": "全渠道会员基础档案明细，含会员等级、注册渠道与活跃标识"
   },
   {
+    "id": 3,
     "layer": "DWD",
     "domain": "交易",
     "table": "DWD_TRADE_ORDER",
@@ -21,6 +24,7 @@
     "desc": "线上与门店多渠道统一订单头明细，含应付总额、优惠与实付信息"
   },
   {
+    "id": 4,
     "layer": "DWD",
     "domain": "交易",
     "table": "DWD_TRADE_ORDER_ITEM",
@@ -28,6 +32,7 @@
     "desc": "订单行级商品明细，含购买数量、分摊优惠与行实付金额"
   },
   {
+    "id": 5,
     "layer": "DWD",
     "domain": "门店",
     "table": "DWD_STORE_POS_ORDER",
@@ -35,6 +40,7 @@
     "desc": "线下门店 POS 收银小票明细，含收银台、支付方式与导购归属"
   },
   {
+    "id": 6,
     "layer": "DWD",
     "domain": "库存",
     "table": "DWD_INVENTORY_STOCK",
@@ -42,6 +48,7 @@
     "desc": "仓店级 SKU 实时库存明细，含可售、锁定与库存健康状态"
   },
   {
+    "id": 7,
     "layer": "DWD",
     "domain": "营销",
     "table": "DWD_MARKETING_INTERACTION",
@@ -49,6 +56,7 @@
     "desc": "营销活动用户互动事件明细，含曝光、点击、领券与核销行为"
   },
   {
+    "id": 8,
     "layer": "DWD",
     "domain": "履约",
     "table": "DWD_FULFILLMENT_PACKAGE",
@@ -56,6 +64,7 @@
     "desc": "订单履约包裹明细，含运单号、承运商、承诺时效与签收状态"
   },
   {
+    "id": 9,
     "layer": "DWD",
     "domain": "售后",
     "table": "DWD_SERVICE_RETURN",
@@ -63,6 +72,7 @@
     "desc": "售后退货与退款申请明细，含退货原因、退货件数与退款金额"
   },
   {
+    "id": 10,
     "layer": "DWM",
     "domain": "商品",
     "table": "DWM_PRODUCT_SKU_DETAIL_DI",
@@ -70,6 +80,7 @@
     "desc": "商品 SKU 日增量交易与毛利中间表，衔接商品主数据与订单行明细"
   },
   {
+    "id": 11,
     "layer": "DWM",
     "domain": "会员",
     "table": "DWM_MEMBER_ACTIVITY_STAT_1D",
@@ -77,6 +88,7 @@
     "desc": "按会员粒度汇总当日访问、互动、下单与复购行为的日中间表"
   },
   {
+    "id": 12,
     "layer": "DWM",
     "domain": "交易",
     "table": "DWM_TRADE_ORDER_DETAIL_DI",
@@ -84,6 +96,7 @@
     "desc": "清洗去重后的全渠道零售订单日增量中间表，统一线上与 POS 口径"
   },
   {
+    "id": 13,
     "layer": "DWM",
     "domain": "门店",
     "table": "DWM_STORE_DAILY_STAT_1D",
@@ -91,6 +104,7 @@
     "desc": "按门店维度汇总当日订单量、净销售额、客流与平均客单价"
   },
   {
+    "id": 14,
     "layer": "DWM",
     "domain": "库存",
     "table": "DWM_INVENTORY_STOCK_SNAP_DD",
@@ -98,6 +112,7 @@
     "desc": "按仓店与 SKU 维度生成的每日库存日终快照，含可售与锁定数量"
   },
   {
+    "id": 15,
     "layer": "DWM",
     "domain": "营销",
     "table": "DWM_MARKETING_CAMPAIGN_1D",
@@ -105,6 +120,7 @@
     "desc": "按活动与渠道汇总曝光、有效点击、领券与引导成交的日中间表"
   },
   {
+    "id": 16,
     "layer": "DWM",
     "domain": "履约",
     "table": "DWM_FULFILLMENT_DELIVERY_1D",
@@ -112,6 +128,7 @@
     "desc": "按承运商与线路汇总当日发货量、准时送达率与平均履约时长"
   },
   {
+    "id": 17,
     "layer": "DWM",
     "domain": "售后",
     "table": "DWM_SERVICE_AFTER_SALE_1D",
@@ -119,6 +136,7 @@
     "desc": "按售后类型汇总当日退货工单量、退款金额与平均解决时长"
   },
   {
+    "id": 18,
     "layer": "DWS",
     "domain": "商品",
     "table": "DWS_PRODUCT_LISTING_STATUS_DD",
@@ -126,6 +144,7 @@
     "desc": "商品上下架状态日全量汇总，支撑在售商品数与动销分母核算"
   },
   {
+    "id": 19,
     "layer": "DWS",
     "domain": "商品",
     "table": "DWS_PRODUCT_SKU_DETAIL_DI",
@@ -133,6 +152,7 @@
     "desc": "商品 SKU 日销售、销量与毛利汇总，支撑商品动销率与品类经营分析"
   },
   {
+    "id": 20,
     "layer": "DWS",
     "domain": "会员",
     "table": "DWS_MEMBER_PROFILE_FULL_DD",
@@ -140,6 +160,7 @@
     "desc": "会员基础画像与注册日期日全量汇总，支撑新增会员数与会员结构分析"
   },
   {
+    "id": 21,
     "layer": "DWS",
     "domain": "会员",
     "table": "DWS_MEMBER_ACTIVITY_STAT_1D",
@@ -147,6 +168,7 @@
     "desc": "按会员等级汇总当日活跃会员量、复购人数与会员复购率"
   },
   {
+    "id": 22,
     "layer": "DWS",
     "domain": "交易",
     "table": "DWS_TRADE_SALES_STAT_1D",
@@ -154,6 +176,7 @@
     "desc": "按渠道与省份汇总当日销售总额（GMV）、净销售额、有效订单数与客单价"
   },
   {
+    "id": 23,
     "layer": "DWS",
     "domain": "交易",
     "table": "DWS_TRADE_ORDER_DETAIL_DI",
@@ -161,6 +184,7 @@
     "desc": "面向经营分析的订单级日增量轻度汇总表，含应付额与实付额"
   },
   {
+    "id": 24,
     "layer": "DWS",
     "domain": "门店",
     "table": "DWS_STORE_TARGET_PROGRESS_1D",
@@ -168,6 +192,7 @@
     "desc": "门店日销售额与月度目标累计达成进度汇总，支撑门店目标达成率"
   },
   {
+    "id": 25,
     "layer": "DWS",
     "domain": "库存",
     "table": "DWS_INVENTORY_STOCK_SNAP_DD",
@@ -175,6 +200,7 @@
     "desc": "仓店可售库存、锁定库存与缺货状态日快照，支撑可售库存量与缺货商品数"
   },
   {
+    "id": 26,
     "layer": "DWS",
     "domain": "营销",
     "table": "DWS_MARKETING_CONVERSION_STAT_1D",
@@ -182,6 +208,7 @@
     "desc": "营销活动曝光、有效点击、引导成交与活动转化率日汇总"
   },
   {
+    "id": 27,
     "layer": "DWS",
     "domain": "履约",
     "table": "DWS_FULFILLMENT_DELIVERY_STAT_1D",
@@ -189,6 +216,7 @@
     "desc": "全渠道包裹签收时效与准时履约率日汇总"
   },
   {
+    "id": 28,
     "layer": "DWS",
     "domain": "履约",
     "table": "DWS_FULFILLMENT_ROUTE_EVENT_DI",
@@ -196,6 +224,7 @@
     "desc": "包裹物流路由节点与异常标记日增量，支撑物流异常包裹量监控"
   },
   {
+    "id": 29,
     "layer": "DWS",
     "domain": "售后",
     "table": "DWS_SERVICE_RETURN_REQUEST_DI",
@@ -203,6 +232,7 @@
     "desc": "退货申请单与退货件数日增量汇总，支撑商品退货率核算"
   },
   {
+    "id": 30,
     "layer": "DWS",
     "domain": "售后",
     "table": "DWS_SERVICE_REVIEW_DI",

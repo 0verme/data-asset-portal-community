@@ -198,16 +198,16 @@
     "desc": "提取包裹异常路由节点生成物流异常日增量表"
   },
   {
-    "source": "DWM_SERVICE_AFTER_SALE_1D",
+    "source": "DWD_SERVICE_RETURN",
     "target": "DWS_SERVICE_RETURN_REQUEST_DI",
     "type": "table",
-    "desc": "汇总退货申请单与退货件数支撑退货率分析"
+    "desc": "从退货明细传递申请单状态、退货数量、退款金额和申请时间"
   },
   {
-    "source": "DWD_SERVICE_RETURN",
+    "source": "SERVICE_FEEDBACK",
     "target": "DWS_SERVICE_REVIEW_DI",
     "type": "table",
-    "desc": "关联售后反馈与评价流水输出商品评价日增量表"
+    "desc": "从售后反馈归档提取商品评价及有效性标识"
   },
   {
     "source": "DWS_PRODUCT_LISTING_STATUS_DD",
@@ -394,5 +394,83 @@
     "target": "JOB_FUL_05",
     "type": "push",
     "desc": "履约时效汇总推送至履约监控中心"
+  },
+  {
+    "source": "DWS_PRODUCT_LISTING_STATUS_DD",
+    "target": "PRD00002",
+    "type": "indicator",
+    "desc": "提供同日日终在售商品数作为动销率分母"
+  },
+  {
+    "source": "DWS_PRODUCT_SKU_DETAIL_DI",
+    "target": "SVC00002",
+    "type": "indicator",
+    "desc": "提供同期已售商品总件数作为退货率分母"
+  },
+  {
+    "source": "DWD_PRODUCT_SKU",
+    "target": "DWS_INVENTORY_STOCK_SNAP_DD",
+    "type": "table",
+    "desc": "关联日终上架状态，区分在售缺货与下架库存"
+  },
+  {
+    "source": "DWD_PRODUCT_SKU",
+    "target": "DWS_PRODUCT_SKU_DETAIL_DI",
+    "type": "table",
+    "desc": "补充日终上下架状态用于统计在售 SKU 动销"
+  },
+  {
+    "source": "DWD_FULFILLMENT_PACKAGE",
+    "target": "DWS_FULFILLMENT_DELIVERY_STAT_1D",
+    "type": "table",
+    "desc": "按包裹签收及承诺送达时间核算实际签收分母与准时分子"
+  },
+  {
+    "source": "ORD00001",
+    "target": "RPT_STORE_WEEKLY",
+    "type": "report",
+    "desc": "销售额用于门店经营周报"
+  },
+  {
+    "source": "PRD00001",
+    "target": "RPT_PRODUCT_WEEKLY",
+    "type": "report",
+    "desc": "在售商品数用于商品运营周报"
+  },
+  {
+    "source": "MEM00001",
+    "target": "RPT_MEMBER_MONTHLY",
+    "type": "report",
+    "desc": "新增会员数用于会员增长月报"
+  },
+  {
+    "source": "MEM00002",
+    "target": "RPT_MEMBER_MONTHLY",
+    "type": "report",
+    "desc": "活跃会员数用于会员增长月报"
+  },
+  {
+    "source": "INV00001",
+    "target": "RPT_INVENTORY_DAILY",
+    "type": "report",
+    "desc": "可售库存量用于库存健康日报"
+  },
+  {
+    "source": "ORD00001",
+    "target": "RPT_CAMPAIGN",
+    "type": "report",
+    "desc": "销售额用于营销活动复盘报告"
+  },
+  {
+    "source": "FUL00004",
+    "target": "RPT_FULFILLMENT",
+    "type": "report",
+    "desc": "物流异常包裹数用于履约服务质量周报"
+  },
+  {
+    "source": "SVC00005",
+    "target": "RPT_AFTERSALE",
+    "type": "report",
+    "desc": "商品平均评分用于售后体验月报"
   }
 ]

@@ -17,7 +17,7 @@ python -m unittest backend.tests.test_retail_eval
 - `faults` 直接运行仓库的错引、错父表/字段失效、匿名目录权限、超时终态、取消后再次请求、断连回收及跨端 SSE 契约测试。每项独立记录 PASS、FAIL 或 NOT RUN。
 - 每个子命令在 `--out` 下的同名子目录写入 `report.json` 和 `report.md`。默认输出到已忽略的 `tmp/retail-eval`。长期保存时给每批次不同的输出目录。退出码 0 表示所选检查通过，1 表示预检或样本失败，2 表示命令参数无效。
 
-示例来自当前种子上的一次五问 Mock。字段问题的候选命中了目标字段，首选夹具最终只引用父表，报告保留了失败原因。这条命令预期退出 1。[示例 Markdown](../examples/retail_eval/mock/report.md) · [示例 JSON](../examples/retail_eval/mock/report.json)
+历史示例来自 retail-v1 种子上的一次五问 Mock。字段问题的候选命中了目标字段，首选夹具最终只引用父表，报告保留了失败原因。这条命令预期退出 1。[示例 Markdown](../examples/retail_eval/mock/report.md) · [示例 JSON](../examples/retail_eval/mock/report.json)
 
 ```sh
 python -m scripts.retail_eval mock --variant technical --budget 5 \
@@ -57,7 +57,7 @@ python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
 | layer-count、domain-count、domain-layer-count | DWS 13 张、交易主题域 5 张、两者交集 2 张 |
 | unknown-scope、ambiguous-scope、no-evidence | 未知域、相互冲突的统计对象、健康检索无证据。核对拒答状态和澄清要点 |
 
-版本化文件还锁定了 251 个字段、16 个指标和 10 个 API。若种子发生有意变更，核对新生成的目录身份、口径、数量与相关问题后增加数据集版本并记录新摘要。历史报告保留原版本与内容 SHA-256。[零售金标](../scripts/retail_eval/retail-v1.json)
+版本化文件还锁定了 265 个字段、16 个指标和 10 个 API。若种子发生有意变更，核对新生成的目录身份、口径、数量与相关问题后增加数据集版本并记录新摘要。历史报告保留原版本与内容 SHA-256。[零售金标](../scripts/retail_eval/retail-v2.json)
 
 | 指标 | 计算与复核方式 |
 |---|---|

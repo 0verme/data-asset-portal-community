@@ -162,7 +162,7 @@
   "trust.security.value": "遵循 SECURITY.md 漏洞私有披露流程与 CI 敏感数据守卫 →",
   "trust.verifiedEnvironment": "轻量资源占用",
   "trust.verifiedEnvironment.value": "2 核 CPU · 约 2 GB 内存 · 约 50 GB 磁盘即可流畅运行",
-  "trust.verifiedEnvironment.data": "内置零售演示集：30 张主题表、251 个字段、16 个指标、40 个标准词根",
+  "trust.verifiedEnvironment.data": "内置零售演示集：30 张主题表、265 个字段、16 个指标、40 个标准词根",
   "trust.ragExtension": "可选 AI / RAG 扩展",
   "trust.ragExtension.value": "独立 HTTP 客户端解耦接入；外部 RAG 实测仅需约 0.4 GB 内存、1.8 GB 磁盘",
   "trust.rolloutTime": "快速体验",

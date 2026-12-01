@@ -143,12 +143,22 @@ def community_seed_plan() -> dict[str, dict]:
         for item in api_dataset
     ]
     api_relation_rows = []
-    api_relation_pk = 1
+    api_params = []
+    api_response_fields = []
     for item in api_dataset:
+        for sort_no, param in enumerate(item["params"], start=1):
+            api_params.append((
+                param["id"], item["code"], param["name"], param["in"], param["dataType"],
+                "Y" if param["required"] else "N", param["description"], sort_no,
+            ))
+        for sort_no, field in enumerate(item["responseFields"], start=1):
+            api_response_fields.append((
+                field["id"], item["code"], field["name"], field["dataType"], field["description"], sort_no,
+            ))
         for sort_no, rel in enumerate(item.get("relations", []), start=1):
             api_relation_rows.append(
                 (
-                    api_relation_pk,
+                    rel["id"],
                     item["code"],
                     rel["type"],
                     rel["code"],
@@ -156,7 +166,6 @@ def community_seed_plan() -> dict[str, dict]:
                     sort_no,
                 )
             )
-            api_relation_pk += 1
 
     mapping_tables = []
     mapping_fields = []
@@ -202,14 +211,14 @@ def community_seed_plan() -> dict[str, dict]:
     # Field plan keyed by table name; field ids are stable so re-seeding is
     # deterministic and idempotent (INSERT OR IGNORE on p_asset_field.field_id).
     field_plan = load_dataset("fields.json")
-    asset_id_by_table = {item["table"]: index for index, item in enumerate(assets, start=1)}
+    asset_id_by_table = {item["table"]: item["id"] for item in assets}
     field_counts = {spec_item["table"]: len(spec_item["fields"]) for spec_item in field_plan}
     asset_field_rows = []
     field_id_by_asset_and_name = {}
-    field_id = 1
     for spec_item in field_plan:
         asset_id = asset_id_by_table[spec_item["table"]]
         for order, field in enumerate(spec_item["fields"], start=1):
+            field_id = field["id"]
             field_id_by_asset_and_name[(spec_item["table"], field["name"])] = field_id
             asset_field_rows.append(
                 (
@@ -222,7 +231,6 @@ def community_seed_plan() -> dict[str, dict]:
                     field.get("desc"),
                 )
             )
-            field_id += 1
 
     def _cycle_desc(table_name, layer_code):
         if "_DI" in table_name:
@@ -239,7 +247,8 @@ def community_seed_plan() -> dict[str, dict]:
 
     asset_meta_by_table = {}
     asset_tables = []
-    for index, item in enumerate(assets, start=1):
+    for item in assets:
+        index = item["id"]
         schema_name = item["layer"].lower()
         owner_name = DOMAIN_OWNER_BY_NAME.get(item["domain"], "零售数据治理组")
         asset_meta_by_table[item["table"]] = {
@@ -319,9 +328,10 @@ def community_seed_plan() -> dict[str, dict]:
     indicator_name_by_code = {item["code"]: item["name"] for item in indicators_dataset}
     indicator_items = []
     indicator_source_rows = []
-    for index, item in enumerate(indicators_dataset, start=1):
+    for item in indicators_dataset:
+        index = item["id"]
         source_asset_id = asset_id_by_table[item["table"]]
-        result_field_id = field_id_by_asset_and_name.get((item["table"], item["field"]))
+        result_field_id = field_id_by_asset_and_name[item["table"], item["field"]]
         indicator_items.append(
             (
                 index, item["code"], item["name"], item.get("meaning") or item.get("caliber", ""),
@@ -333,13 +343,17 @@ def community_seed_plan() -> dict[str, dict]:
                 "enabled", item.get("registrar", "交易数仓组"), item.get("registeredDate", "2026-10-15"),
             )
         )
-        indicator_source_rows.append(
-            (
-                index, index, source_asset_id, result_field_id, 1, "N",
-                "demo", f"{item.get('registeredDate', '2026-10-15')} 10:00:00",
-                "demo", f"{item.get('registeredDate', '2026-10-15')} 10:00:00",
-            )
-        )
+        sources_for_indicator = [
+            {"id": index, "table": item["table"], "field": item["field"]},
+            *item.get("additionalSources", []),
+        ]
+        for order, source in enumerate(sources_for_indicator, start=1):
+            timestamp = f"{item['registeredDate']} 10:00:00"
+            indicator_source_rows.append((
+                source["id"], index, asset_id_by_table[source["table"]],
+                field_id_by_asset_and_name[source["table"], source["field"]], order, "N",
+                "demo", timestamp, "demo", timestamp,
+            ))
 
     upstream_specs = [
         (1, "up_member", "MEM", "会员中心", "PostgreSQL", "会员运营部", "会员增长数据组",
@@ -589,6 +603,14 @@ def community_seed_plan() -> dict[str, dict]:
                 "owner_dept_name", "owner_name", "description_text",
             ),
             api_assets,
+        ),
+        "p_api_param": spec(
+            ("param_pk", "api_code", "param_name", "param_in", "data_type", "required_flag", "description_text", "sort_no"),
+            api_params,
+        ),
+        "p_api_response_field": spec(
+            ("field_pk", "api_code", "field_name", "data_type", "description_text", "sort_no"),
+            api_response_fields,
         ),
         "p_api_relation": spec(
             (

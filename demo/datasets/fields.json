@@ -3,6 +3,7 @@
     "table": "DWD_PRODUCT_SKU",
     "fields": [
       {
+        "id": 1,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -13,6 +14,7 @@
         "desc": "虚构商品 SKU 的唯一标识"
       },
       {
+        "id": 2,
         "name": "product_id",
         "cn": "商品ID",
         "type": "BIGINT",
@@ -23,6 +25,7 @@
         "desc": "标准商品（SPU）唯一标识"
       },
       {
+        "id": 3,
         "name": "spu_id",
         "cn": "标准商品ID",
         "type": "BIGINT",
@@ -33,6 +36,7 @@
         "desc": "商品类目下的标准商品标识"
       },
       {
+        "id": 4,
         "name": "category_code",
         "cn": "类目编码",
         "type": "VARCHAR(64)",
@@ -43,6 +47,7 @@
         "desc": "商品所属末级类目编码"
       },
       {
+        "id": 5,
         "name": "sku_name",
         "cn": "SKU名称",
         "type": "VARCHAR(128)",
@@ -53,6 +58,7 @@
         "desc": "虚构 SKU 的展示名称"
       },
       {
+        "id": 6,
         "name": "sale_price",
         "cn": "销售单价",
         "type": "NUMERIC(18,2)",
@@ -63,6 +69,7 @@
         "desc": "SKU 当前零售价（元）"
       },
       {
+        "id": 7,
         "name": "listing_status",
         "cn": "上下架状态",
         "type": "VARCHAR(32)",
@@ -73,6 +80,7 @@
         "desc": "商品上下架状态"
       },
       {
+        "id": 8,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -81,6 +89,17 @@
         "part": true,
         "enum": null,
         "desc": "按业务日期分区"
+      },
+      {
+        "id": 252,
+        "name": "updated_at",
+        "cn": "商品更新时间",
+        "type": "TIMESTAMP",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "商品中心最后更新该 SKU 主档的业务时间"
       }
     ]
   },
@@ -88,6 +107,7 @@
     "table": "DWD_MEMBER_PROFILE",
     "fields": [
       {
+        "id": 9,
         "name": "member_id",
         "cn": "会员ID",
         "type": "BIGINT",
@@ -98,6 +118,7 @@
         "desc": "虚构会员唯一标识"
       },
       {
+        "id": 10,
         "name": "member_code",
         "cn": "会员编号",
         "type": "VARCHAR(64)",
@@ -108,6 +129,7 @@
         "desc": "对外展示的会员编号"
       },
       {
+        "id": 11,
         "name": "member_level",
         "cn": "会员等级",
         "type": "VARCHAR(32)",
@@ -118,6 +140,7 @@
         "desc": "会员当前等级"
       },
       {
+        "id": 12,
         "name": "phone_masked",
         "cn": "脱敏手机号",
         "type": "VARCHAR(32)",
@@ -128,6 +151,7 @@
         "desc": "演示环境脱敏后的手机号"
       },
       {
+        "id": 13,
         "name": "register_time",
         "cn": "注册时间",
         "type": "TIMESTAMP",
@@ -138,6 +162,7 @@
         "desc": "会员注册时刻"
       },
       {
+        "id": 14,
         "name": "join_date",
         "cn": "入会日期",
         "type": "DATE",
@@ -148,6 +173,7 @@
         "desc": "成为正式会员的日期"
       },
       {
+        "id": 15,
         "name": "active_flag",
         "cn": "活跃标识",
         "type": "BOOLEAN",
@@ -158,6 +184,7 @@
         "desc": "近 30 天是否有消费或登录"
       },
       {
+        "id": 16,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -166,6 +193,28 @@
         "part": true,
         "enum": null,
         "desc": "按业务日期分区"
+      },
+      {
+        "id": 253,
+        "name": "city_level",
+        "cn": "城市级别",
+        "type": "VARCHAR(16)",
+        "pk": false,
+        "nullable": true,
+        "part": false,
+        "enum": null,
+        "desc": "根据合成城市编码字典归类后的城市层级"
+      },
+      {
+        "id": 254,
+        "name": "consent_flag",
+        "cn": "营销授权标识",
+        "type": "BOOLEAN",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "合成会员当前是否同意营销触达"
       }
     ]
   },
@@ -173,6 +222,7 @@
     "table": "DWD_TRADE_ORDER",
     "fields": [
       {
+        "id": 17,
         "name": "order_id",
         "cn": "订单ID",
         "type": "BIGINT",
@@ -183,6 +233,7 @@
         "desc": "虚构订单唯一标识"
       },
       {
+        "id": 18,
         "name": "order_code",
         "cn": "订单编号",
         "type": "VARCHAR(64)",
@@ -193,6 +244,7 @@
         "desc": "对外订单号"
       },
       {
+        "id": 19,
         "name": "member_id",
         "cn": "会员ID",
         "type": "BIGINT",
@@ -203,6 +255,7 @@
         "desc": "下单会员标识"
       },
       {
+        "id": 20,
         "name": "store_id",
         "cn": "门店ID",
         "type": "BIGINT",
@@ -213,6 +266,7 @@
         "desc": "门店渠道订单关联的门店标识"
       },
       {
+        "id": 21,
         "name": "channel_code",
         "cn": "渠道编码",
         "type": "VARCHAR(32)",
@@ -223,6 +277,7 @@
         "desc": "订单来源渠道"
       },
       {
+        "id": 22,
         "name": "order_status",
         "cn": "订单状态",
         "type": "VARCHAR(32)",
@@ -233,6 +288,7 @@
         "desc": "订单当前状态"
       },
       {
+        "id": 23,
         "name": "order_amount",
         "cn": "订单金额",
         "type": "NUMERIC(18,2)",
@@ -243,6 +299,7 @@
         "desc": "订单应付金额（元）"
       },
       {
+        "id": 24,
         "name": "discount_amount",
         "cn": "优惠金额",
         "type": "NUMERIC(18,2)",
@@ -253,6 +310,7 @@
         "desc": "订单优惠总金额（元）"
       },
       {
+        "id": 25,
         "name": "payment_amount",
         "cn": "实付金额",
         "type": "NUMERIC(18,2)",
@@ -263,6 +321,7 @@
         "desc": "订单实际支付金额（元）"
       },
       {
+        "id": 26,
         "name": "order_time",
         "cn": "下单时间",
         "type": "TIMESTAMP",
@@ -273,6 +332,7 @@
         "desc": "订单创建时刻"
       },
       {
+        "id": 27,
         "name": "province_code",
         "cn": "省份编码",
         "type": "VARCHAR(32)",
@@ -283,6 +343,7 @@
         "desc": "收货地址所在省份编码"
       },
       {
+        "id": 28,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -298,6 +359,7 @@
     "table": "DWD_TRADE_ORDER_ITEM",
     "fields": [
       {
+        "id": 29,
         "name": "item_id",
         "cn": "订单明细ID",
         "type": "BIGINT",
@@ -308,6 +370,7 @@
         "desc": "订单商品明细唯一标识"
       },
       {
+        "id": 30,
         "name": "order_id",
         "cn": "订单ID",
         "type": "BIGINT",
@@ -318,6 +381,7 @@
         "desc": "所属订单标识"
       },
       {
+        "id": 31,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -328,6 +392,7 @@
         "desc": "商品 SKU 标识"
       },
       {
+        "id": 32,
         "name": "product_id",
         "cn": "商品ID",
         "type": "BIGINT",
@@ -338,6 +403,7 @@
         "desc": "标准商品标识"
       },
       {
+        "id": 33,
         "name": "item_qty",
         "cn": "购买数量",
         "type": "INTEGER",
@@ -348,6 +414,7 @@
         "desc": "该 SKU 购买件数"
       },
       {
+        "id": 34,
         "name": "item_amount",
         "cn": "明细金额",
         "type": "NUMERIC(18,2)",
@@ -358,6 +425,7 @@
         "desc": "该 SKU 应付金额（元）"
       },
       {
+        "id": 35,
         "name": "item_discount",
         "cn": "明细优惠",
         "type": "NUMERIC(18,2)",
@@ -368,6 +436,7 @@
         "desc": "该 SKU 优惠金额（元）"
       },
       {
+        "id": 36,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -383,6 +452,7 @@
     "table": "DWD_STORE_POS_ORDER",
     "fields": [
       {
+        "id": 37,
         "name": "receipt_id",
         "cn": "小票ID",
         "type": "BIGINT",
@@ -393,6 +463,7 @@
         "desc": "门店小票唯一标识"
       },
       {
+        "id": 38,
         "name": "store_code",
         "cn": "门店编码",
         "type": "VARCHAR(32)",
@@ -403,6 +474,7 @@
         "desc": "虚构门店编码"
       },
       {
+        "id": 39,
         "name": "pos_no",
         "cn": "收银机编号",
         "type": "VARCHAR(32)",
@@ -413,6 +485,7 @@
         "desc": "收银 POS 机编号"
       },
       {
+        "id": 40,
         "name": "cashier_code",
         "cn": "收银员编号",
         "type": "VARCHAR(32)",
@@ -423,6 +496,7 @@
         "desc": "收银员工编号"
       },
       {
+        "id": 41,
         "name": "receipt_time",
         "cn": "小票时间",
         "type": "TIMESTAMP",
@@ -433,6 +507,7 @@
         "desc": "小票开单时刻"
       },
       {
+        "id": 42,
         "name": "order_amount",
         "cn": "小票金额",
         "type": "NUMERIC(18,2)",
@@ -443,6 +518,7 @@
         "desc": "小票应收金额（元）"
       },
       {
+        "id": 43,
         "name": "item_count",
         "cn": "商品件数",
         "type": "INTEGER",
@@ -453,6 +529,7 @@
         "desc": "小票商品总件数"
       },
       {
+        "id": 44,
         "name": "payment_method",
         "cn": "支付方式",
         "type": "VARCHAR(32)",
@@ -463,6 +540,7 @@
         "desc": "小票支付方式"
       },
       {
+        "id": 45,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -471,6 +549,28 @@
         "part": true,
         "enum": null,
         "desc": "按业务日期分区"
+      },
+      {
+        "id": 255,
+        "name": "member_id",
+        "cn": "会员标识",
+        "type": "BIGINT",
+        "pk": false,
+        "nullable": true,
+        "part": false,
+        "enum": null,
+        "desc": "会员小票关联的合成会员代理键，非会员小票为空"
+      },
+      {
+        "id": 256,
+        "name": "cashier_shift",
+        "cn": "收银班次",
+        "type": "VARCHAR(20)",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "开具小票时的标准班次编码"
       }
     ]
   },
@@ -478,6 +578,7 @@
     "table": "DWD_INVENTORY_STOCK",
     "fields": [
       {
+        "id": 46,
         "name": "stock_id",
         "cn": "库存记录ID",
         "type": "BIGINT",
@@ -488,6 +589,7 @@
         "desc": "库存明细唯一标识"
       },
       {
+        "id": 47,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -498,6 +600,7 @@
         "desc": "商品 SKU 标识"
       },
       {
+        "id": 48,
         "name": "warehouse_code",
         "cn": "仓库编码",
         "type": "VARCHAR(32)",
@@ -508,6 +611,7 @@
         "desc": "仓配库存所在仓库编码"
       },
       {
+        "id": 49,
         "name": "store_code",
         "cn": "门店编码",
         "type": "VARCHAR(32)",
@@ -518,6 +622,7 @@
         "desc": "门店库存所在门店编码"
       },
       {
+        "id": 50,
         "name": "available_qty",
         "cn": "可售库存",
         "type": "INTEGER",
@@ -528,6 +633,7 @@
         "desc": "当前可售库存数量"
       },
       {
+        "id": 51,
         "name": "locked_qty",
         "cn": "锁定库存",
         "type": "INTEGER",
@@ -538,6 +644,7 @@
         "desc": "已锁定待履约数量"
       },
       {
+        "id": 52,
         "name": "stock_status",
         "cn": "库存状态",
         "type": "VARCHAR(32)",
@@ -548,6 +655,7 @@
         "desc": "库存健康状态"
       },
       {
+        "id": 53,
         "name": "stock_time",
         "cn": "库存时点",
         "type": "TIMESTAMP",
@@ -558,6 +666,7 @@
         "desc": "库存记录生效时刻"
       },
       {
+        "id": 54,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -566,6 +675,28 @@
         "part": true,
         "enum": null,
         "desc": "按业务日期分区"
+      },
+      {
+        "id": 257,
+        "name": "location_code",
+        "cn": "库存地点编码",
+        "type": "VARCHAR(40)",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "统一库位字典中的仓或门店地点编码"
+      },
+      {
+        "id": 258,
+        "name": "in_transit_qty",
+        "cn": "在途库存量",
+        "type": "INTEGER",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "已发运但尚未入库的商品件数"
       }
     ]
   },
@@ -573,6 +704,7 @@
     "table": "DWD_MARKETING_INTERACTION",
     "fields": [
       {
+        "id": 55,
         "name": "event_id",
         "cn": "互动事件ID",
         "type": "BIGINT",
@@ -583,6 +715,7 @@
         "desc": "营销互动事件唯一标识"
       },
       {
+        "id": 56,
         "name": "campaign_code",
         "cn": "活动编码",
         "type": "VARCHAR(64)",
@@ -593,6 +726,7 @@
         "desc": "营销活动编码"
       },
       {
+        "id": 57,
         "name": "channel_code",
         "cn": "渠道编码",
         "type": "VARCHAR(32)",
@@ -603,6 +737,7 @@
         "desc": "互动发生渠道"
       },
       {
+        "id": 58,
         "name": "interaction_type",
         "cn": "互动类型",
         "type": "VARCHAR(32)",
@@ -613,6 +748,7 @@
         "desc": "互动行为类型"
       },
       {
+        "id": 59,
         "name": "member_id",
         "cn": "会员ID",
         "type": "BIGINT",
@@ -623,6 +759,7 @@
         "desc": "参与互动的会员标识"
       },
       {
+        "id": 60,
         "name": "exposure_count",
         "cn": "曝光次数",
         "type": "INTEGER",
@@ -633,6 +770,7 @@
         "desc": "本次会话曝光次数"
       },
       {
+        "id": 61,
         "name": "click_count",
         "cn": "点击次数",
         "type": "INTEGER",
@@ -643,6 +781,7 @@
         "desc": "本次会话点击次数"
       },
       {
+        "id": 62,
         "name": "event_time",
         "cn": "事件时间",
         "type": "TIMESTAMP",
@@ -653,6 +792,7 @@
         "desc": "互动发生时刻"
       },
       {
+        "id": 63,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -661,6 +801,17 @@
         "part": true,
         "enum": null,
         "desc": "按业务日期分区"
+      },
+      {
+        "id": 259,
+        "name": "touchpoint",
+        "cn": "营销触点",
+        "type": "VARCHAR(30)",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "渠道内触发互动的展示位，例如活动页或搜索广告位"
       }
     ]
   },
@@ -668,6 +819,7 @@
     "table": "DWD_FULFILLMENT_PACKAGE",
     "fields": [
       {
+        "id": 64,
         "name": "package_id",
         "cn": "包裹ID",
         "type": "BIGINT",
@@ -678,6 +830,7 @@
         "desc": "履约包裹唯一标识"
       },
       {
+        "id": 65,
         "name": "order_code",
         "cn": "订单编号",
         "type": "VARCHAR(64)",
@@ -688,6 +841,7 @@
         "desc": "关联订单号"
       },
       {
+        "id": 66,
         "name": "express_code",
         "cn": "运单号",
         "type": "VARCHAR(64)",
@@ -698,6 +852,7 @@
         "desc": "虚构快递运单号"
       },
       {
+        "id": 67,
         "name": "carrier_code",
         "cn": "承运商编码",
         "type": "VARCHAR(32)",
@@ -708,6 +863,7 @@
         "desc": "承运商编码"
       },
       {
+        "id": 68,
         "name": "route_node",
         "cn": "当前路由节点",
         "type": "VARCHAR(64)",
@@ -718,6 +874,7 @@
         "desc": "包裹当前所在物流节点"
       },
       {
+        "id": 69,
         "name": "package_status",
         "cn": "包裹状态",
         "type": "VARCHAR(32)",
@@ -728,6 +885,7 @@
         "desc": "包裹履约状态"
       },
       {
+        "id": 70,
         "name": "exception_flag",
         "cn": "异常标识",
         "type": "BOOLEAN",
@@ -738,6 +896,7 @@
         "desc": "是否发生物流异常"
       },
       {
+        "id": 71,
         "name": "package_time",
         "cn": "包裹时间",
         "type": "TIMESTAMP",
@@ -748,6 +907,7 @@
         "desc": "包裹状态变更时刻"
       },
       {
+        "id": 72,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -756,6 +916,28 @@
         "part": true,
         "enum": null,
         "desc": "按业务日期分区"
+      },
+      {
+        "id": 260,
+        "name": "warehouse_code",
+        "cn": "发货仓编码",
+        "type": "VARCHAR(40)",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "包裹出库的虚构仓库编码"
+      },
+      {
+        "id": 261,
+        "name": "promised_at",
+        "cn": "承诺送达时间",
+        "type": "TIMESTAMP",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "面向收件方承诺的最迟送达时间"
       }
     ]
   },
@@ -763,6 +945,7 @@
     "table": "DWD_SERVICE_RETURN",
     "fields": [
       {
+        "id": 73,
         "name": "return_id",
         "cn": "退货单ID",
         "type": "BIGINT",
@@ -773,6 +956,7 @@
         "desc": "退货申请唯一标识"
       },
       {
+        "id": 74,
         "name": "order_code",
         "cn": "订单编号",
         "type": "VARCHAR(64)",
@@ -783,6 +967,7 @@
         "desc": "关联订单号"
       },
       {
+        "id": 75,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -793,6 +978,7 @@
         "desc": "退货商品 SKU 标识"
       },
       {
+        "id": 76,
         "name": "return_qty",
         "cn": "退货数量",
         "type": "INTEGER",
@@ -803,6 +989,7 @@
         "desc": "退货商品件数"
       },
       {
+        "id": 77,
         "name": "return_amount",
         "cn": "退款金额",
         "type": "NUMERIC(18,2)",
@@ -813,6 +1000,7 @@
         "desc": "预计退款金额（元）"
       },
       {
+        "id": 78,
         "name": "reason_code",
         "cn": "退货原因",
         "type": "VARCHAR(32)",
@@ -823,6 +1011,7 @@
         "desc": "退货原因编码"
       },
       {
+        "id": 79,
         "name": "return_status",
         "cn": "退货状态",
         "type": "VARCHAR(32)",
@@ -833,6 +1022,7 @@
         "desc": "退货流程状态"
       },
       {
+        "id": 80,
         "name": "apply_time",
         "cn": "申请时间",
         "type": "TIMESTAMP",
@@ -843,6 +1033,7 @@
         "desc": "退货申请时刻"
       },
       {
+        "id": 81,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -858,6 +1049,7 @@
     "table": "DWM_PRODUCT_SKU_DETAIL_DI",
     "fields": [
       {
+        "id": 82,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -868,6 +1060,7 @@
         "desc": "商品 SKU 唯一标识"
       },
       {
+        "id": 83,
         "name": "category_code",
         "cn": "类目编码",
         "type": "VARCHAR(64)",
@@ -878,6 +1071,7 @@
         "desc": "商品所属类目编码"
       },
       {
+        "id": 84,
         "name": "sku_name",
         "cn": "SKU名称",
         "type": "VARCHAR(128)",
@@ -888,6 +1082,7 @@
         "desc": "SKU 展示名称"
       },
       {
+        "id": 85,
         "name": "sale_price",
         "cn": "销售单价",
         "type": "NUMERIC(18,2)",
@@ -898,6 +1093,7 @@
         "desc": "当前零售价（元）"
       },
       {
+        "id": 86,
         "name": "cost_price",
         "cn": "成本单价",
         "type": "NUMERIC(18,2)",
@@ -908,6 +1104,7 @@
         "desc": "当前成本价（元）"
       },
       {
+        "id": 87,
         "name": "gross_margin",
         "cn": "毛利率",
         "type": "NUMERIC(18,4)",
@@ -918,6 +1115,7 @@
         "desc": "毛利率（小数）"
       },
       {
+        "id": 88,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -933,6 +1131,7 @@
     "table": "DWM_MEMBER_ACTIVITY_STAT_1D",
     "fields": [
       {
+        "id": 89,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -943,6 +1142,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 90,
         "name": "member_id",
         "cn": "会员ID",
         "type": "BIGINT",
@@ -953,6 +1153,7 @@
         "desc": "会员唯一标识"
       },
       {
+        "id": 91,
         "name": "active_flag",
         "cn": "活跃标识",
         "type": "BOOLEAN",
@@ -963,6 +1164,7 @@
         "desc": "当日是否活跃"
       },
       {
+        "id": 92,
         "name": "login_count",
         "cn": "登录次数",
         "type": "INTEGER",
@@ -973,6 +1175,7 @@
         "desc": "当日登录次数"
       },
       {
+        "id": 93,
         "name": "order_count",
         "cn": "下单次数",
         "type": "INTEGER",
@@ -983,6 +1186,7 @@
         "desc": "当日有效下单次数"
       },
       {
+        "id": 94,
         "name": "consume_amount",
         "cn": "消费金额",
         "type": "NUMERIC(18,2)",
@@ -993,6 +1197,7 @@
         "desc": "当日实付金额（元）"
       },
       {
+        "id": 95,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1008,6 +1213,7 @@
     "table": "DWM_TRADE_ORDER_DETAIL_DI",
     "fields": [
       {
+        "id": 96,
         "name": "order_id",
         "cn": "订单ID",
         "type": "BIGINT",
@@ -1018,6 +1224,7 @@
         "desc": "订单唯一标识"
       },
       {
+        "id": 97,
         "name": "order_code",
         "cn": "订单编号",
         "type": "VARCHAR(64)",
@@ -1028,6 +1235,7 @@
         "desc": "对外订单号"
       },
       {
+        "id": 98,
         "name": "member_id",
         "cn": "会员ID",
         "type": "BIGINT",
@@ -1038,6 +1246,7 @@
         "desc": "下单会员标识"
       },
       {
+        "id": 99,
         "name": "store_id",
         "cn": "门店ID",
         "type": "BIGINT",
@@ -1048,6 +1257,7 @@
         "desc": "门店渠道订单门店标识"
       },
       {
+        "id": 100,
         "name": "channel_code",
         "cn": "渠道编码",
         "type": "VARCHAR(32)",
@@ -1058,6 +1268,7 @@
         "desc": "订单来源渠道"
       },
       {
+        "id": 101,
         "name": "order_status",
         "cn": "订单状态",
         "type": "VARCHAR(32)",
@@ -1068,6 +1279,7 @@
         "desc": "订单当前状态"
       },
       {
+        "id": 102,
         "name": "order_amount",
         "cn": "订单金额",
         "type": "NUMERIC(18,2)",
@@ -1078,6 +1290,7 @@
         "desc": "订单应付金额（元）"
       },
       {
+        "id": 103,
         "name": "paid_amount",
         "cn": "实付金额",
         "type": "NUMERIC(18,2)",
@@ -1088,6 +1301,7 @@
         "desc": "订单实际支付金额（元）"
       },
       {
+        "id": 104,
         "name": "order_time",
         "cn": "下单时间",
         "type": "TIMESTAMP",
@@ -1098,6 +1312,7 @@
         "desc": "订单创建时刻"
       },
       {
+        "id": 105,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1113,6 +1328,7 @@
     "table": "DWM_STORE_DAILY_STAT_1D",
     "fields": [
       {
+        "id": 106,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -1123,6 +1339,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 107,
         "name": "store_code",
         "cn": "门店编码",
         "type": "VARCHAR(32)",
@@ -1133,6 +1350,7 @@
         "desc": "门店编码"
       },
       {
+        "id": 108,
         "name": "order_count",
         "cn": "订单数",
         "type": "INTEGER",
@@ -1143,6 +1361,7 @@
         "desc": "当日有效订单数"
       },
       {
+        "id": 109,
         "name": "sales_amount",
         "cn": "销售额",
         "type": "NUMERIC(18,2)",
@@ -1153,6 +1372,7 @@
         "desc": "当日销售金额（元）"
       },
       {
+        "id": 110,
         "name": "member_count",
         "cn": "到店会员数",
         "type": "INTEGER",
@@ -1163,6 +1383,7 @@
         "desc": "当日消费会员数"
       },
       {
+        "id": 111,
         "name": "avg_receipt_amount",
         "cn": "平均客单价",
         "type": "NUMERIC(18,2)",
@@ -1173,6 +1394,7 @@
         "desc": "当日平均小票金额（元）"
       },
       {
+        "id": 112,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1188,6 +1410,7 @@
     "table": "DWM_INVENTORY_STOCK_SNAP_DD",
     "fields": [
       {
+        "id": 113,
         "name": "snap_date",
         "cn": "快照日期",
         "type": "DATE",
@@ -1198,6 +1421,7 @@
         "desc": "库存快照日期"
       },
       {
+        "id": 114,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -1208,6 +1432,7 @@
         "desc": "商品 SKU 标识"
       },
       {
+        "id": 115,
         "name": "warehouse_code",
         "cn": "仓库编码",
         "type": "VARCHAR(32)",
@@ -1218,6 +1443,7 @@
         "desc": "仓配库存仓库编码"
       },
       {
+        "id": 116,
         "name": "store_code",
         "cn": "门店编码",
         "type": "VARCHAR(32)",
@@ -1228,6 +1454,7 @@
         "desc": "门店库存门店编码"
       },
       {
+        "id": 117,
         "name": "available_qty",
         "cn": "可售库存",
         "type": "INTEGER",
@@ -1238,6 +1465,7 @@
         "desc": "快照时点可售数量"
       },
       {
+        "id": 118,
         "name": "locked_qty",
         "cn": "锁定库存",
         "type": "INTEGER",
@@ -1248,6 +1476,7 @@
         "desc": "快照时点锁定数量"
       },
       {
+        "id": 119,
         "name": "stock_status",
         "cn": "库存状态",
         "type": "VARCHAR(32)",
@@ -1258,6 +1487,7 @@
         "desc": "库存健康状态"
       },
       {
+        "id": 120,
         "name": "snap_time",
         "cn": "快照时点",
         "type": "TIMESTAMP",
@@ -1273,6 +1503,7 @@
     "table": "DWM_MARKETING_CAMPAIGN_1D",
     "fields": [
       {
+        "id": 121,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -1283,6 +1514,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 122,
         "name": "campaign_code",
         "cn": "活动编码",
         "type": "VARCHAR(64)",
@@ -1293,6 +1525,7 @@
         "desc": "营销活动编码"
       },
       {
+        "id": 123,
         "name": "channel_code",
         "cn": "渠道编码",
         "type": "VARCHAR(32)",
@@ -1303,6 +1536,7 @@
         "desc": "活动渠道"
       },
       {
+        "id": 124,
         "name": "exposure_count",
         "cn": "曝光次数",
         "type": "INTEGER",
@@ -1313,6 +1547,7 @@
         "desc": "当日累计曝光"
       },
       {
+        "id": 125,
         "name": "click_count",
         "cn": "点击次数",
         "type": "INTEGER",
@@ -1323,6 +1558,7 @@
         "desc": "当日累计点击"
       },
       {
+        "id": 126,
         "name": "order_count",
         "cn": "转化订单数",
         "type": "INTEGER",
@@ -1333,6 +1569,7 @@
         "desc": "当日活动转化订单数"
       },
       {
+        "id": 127,
         "name": "conversion_rate",
         "cn": "转化率",
         "type": "NUMERIC(18,4)",
@@ -1343,6 +1580,7 @@
         "desc": "点击到订单转化率"
       },
       {
+        "id": 128,
         "name": "cost_amount",
         "cn": "活动成本",
         "type": "NUMERIC(18,2)",
@@ -1358,6 +1596,7 @@
     "table": "DWM_FULFILLMENT_DELIVERY_1D",
     "fields": [
       {
+        "id": 129,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -1368,6 +1607,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 130,
         "name": "carrier_code",
         "cn": "承运商编码",
         "type": "VARCHAR(32)",
@@ -1378,6 +1618,7 @@
         "desc": "承运商编码"
       },
       {
+        "id": 131,
         "name": "package_count",
         "cn": "包裹数",
         "type": "INTEGER",
@@ -1388,6 +1629,7 @@
         "desc": "当日揽收包裹数"
       },
       {
+        "id": 132,
         "name": "on_time_count",
         "cn": "准时包裹数",
         "type": "INTEGER",
@@ -1398,6 +1640,7 @@
         "desc": "当日准时送达包裹数"
       },
       {
+        "id": 133,
         "name": "on_time_rate",
         "cn": "准时率",
         "type": "NUMERIC(18,4)",
@@ -1408,6 +1651,7 @@
         "desc": "准时送达比例"
       },
       {
+        "id": 134,
         "name": "avg_delivery_hours",
         "cn": "平均时效",
         "type": "NUMERIC(18,2)",
@@ -1418,6 +1662,7 @@
         "desc": "平均送达小时数"
       },
       {
+        "id": 135,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1433,6 +1678,7 @@
     "table": "DWM_SERVICE_AFTER_SALE_1D",
     "fields": [
       {
+        "id": 136,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -1443,6 +1689,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 137,
         "name": "service_type",
         "cn": "服务类型",
         "type": "VARCHAR(32)",
@@ -1453,6 +1700,7 @@
         "desc": "售后业务类型"
       },
       {
+        "id": 138,
         "name": "ticket_count",
         "cn": "工单数",
         "type": "INTEGER",
@@ -1463,6 +1711,7 @@
         "desc": "当日受理工单数"
       },
       {
+        "id": 139,
         "name": "resolved_count",
         "cn": "已解决数",
         "type": "INTEGER",
@@ -1473,6 +1722,7 @@
         "desc": "当日解决工单数"
       },
       {
+        "id": 140,
         "name": "avg_resolve_hours",
         "cn": "平均解决时长",
         "type": "NUMERIC(18,2)",
@@ -1483,6 +1733,7 @@
         "desc": "平均解决小时数"
       },
       {
+        "id": 141,
         "name": "satisfaction_score",
         "cn": "满意度评分",
         "type": "NUMERIC(18,2)",
@@ -1493,6 +1744,7 @@
         "desc": "当日平均满意度"
       },
       {
+        "id": 142,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1508,6 +1760,7 @@
     "table": "DWS_PRODUCT_LISTING_STATUS_DD",
     "fields": [
       {
+        "id": 143,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -1518,6 +1771,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 144,
         "name": "category_code",
         "cn": "类目编码",
         "type": "VARCHAR(64)",
@@ -1528,6 +1782,7 @@
         "desc": "商品类目编码"
       },
       {
+        "id": 145,
         "name": "listing_status",
         "cn": "上下架状态",
         "type": "VARCHAR(32)",
@@ -1538,6 +1793,7 @@
         "desc": "商品上下架状态"
       },
       {
+        "id": 146,
         "name": "sku_count",
         "cn": "SKU数",
         "type": "INTEGER",
@@ -1548,6 +1804,7 @@
         "desc": "该状态下 SKU 数"
       },
       {
+        "id": 147,
         "name": "on_sale_count",
         "cn": "在售SKU数",
         "type": "INTEGER",
@@ -1558,6 +1815,7 @@
         "desc": "在售 SKU 数"
       },
       {
+        "id": 148,
         "name": "off_sale_count",
         "cn": "下架SKU数",
         "type": "INTEGER",
@@ -1568,6 +1826,7 @@
         "desc": "下架 SKU 数"
       },
       {
+        "id": 149,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1583,6 +1842,7 @@
     "table": "DWS_PRODUCT_SKU_DETAIL_DI",
     "fields": [
       {
+        "id": 150,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -1593,6 +1853,7 @@
         "desc": "商品 SKU 唯一标识"
       },
       {
+        "id": 151,
         "name": "category_code",
         "cn": "类目编码",
         "type": "VARCHAR(64)",
@@ -1603,6 +1864,7 @@
         "desc": "商品所属类目编码"
       },
       {
+        "id": 152,
         "name": "sku_name",
         "cn": "SKU名称",
         "type": "VARCHAR(128)",
@@ -1613,6 +1875,7 @@
         "desc": "SKU 展示名称"
       },
       {
+        "id": 153,
         "name": "sale_price",
         "cn": "销售单价",
         "type": "NUMERIC(18,2)",
@@ -1623,6 +1886,7 @@
         "desc": "当前零售价（元）"
       },
       {
+        "id": 154,
         "name": "cost_price",
         "cn": "成本单价",
         "type": "NUMERIC(18,2)",
@@ -1633,6 +1897,7 @@
         "desc": "当前成本价（元）"
       },
       {
+        "id": 155,
         "name": "sales_qty",
         "cn": "销量",
         "type": "INTEGER",
@@ -1643,6 +1908,7 @@
         "desc": "当日销量"
       },
       {
+        "id": 156,
         "name": "sales_amount",
         "cn": "销售额",
         "type": "NUMERIC(18,2)",
@@ -1653,6 +1919,7 @@
         "desc": "当日销售额（元）"
       },
       {
+        "id": 157,
         "name": "gross_margin",
         "cn": "毛利率",
         "type": "NUMERIC(18,4)",
@@ -1663,6 +1930,7 @@
         "desc": "毛利率（小数）"
       },
       {
+        "id": 158,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1671,6 +1939,17 @@
         "part": true,
         "enum": null,
         "desc": "按业务日期分区"
+      },
+      {
+        "id": 262,
+        "name": "listing_status",
+        "cn": "日终上下架状态",
+        "type": "VARCHAR(32)",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": "ON_SALE-在售 / OFF_SHELF-下架 / SUSPENDED-停售",
+        "desc": "该 SKU 在业务日终的上架状态，用于同日在售动销与检索"
       }
     ]
   },
@@ -1678,6 +1957,7 @@
     "table": "DWS_MEMBER_PROFILE_FULL_DD",
     "fields": [
       {
+        "id": 159,
         "name": "member_id",
         "cn": "会员ID",
         "type": "BIGINT",
@@ -1688,6 +1968,7 @@
         "desc": "会员唯一标识"
       },
       {
+        "id": 160,
         "name": "member_code",
         "cn": "会员编号",
         "type": "VARCHAR(64)",
@@ -1698,6 +1979,7 @@
         "desc": "对外会员编号"
       },
       {
+        "id": 161,
         "name": "member_level",
         "cn": "会员等级",
         "type": "VARCHAR(32)",
@@ -1708,6 +1990,7 @@
         "desc": "会员当前等级"
       },
       {
+        "id": 162,
         "name": "join_date",
         "cn": "入会日期",
         "type": "DATE",
@@ -1718,6 +2001,7 @@
         "desc": "入会日期"
       },
       {
+        "id": 163,
         "name": "register_channel",
         "cn": "注册渠道",
         "type": "VARCHAR(32)",
@@ -1728,6 +2012,7 @@
         "desc": "注册来源渠道"
       },
       {
+        "id": 164,
         "name": "total_consume_amount",
         "cn": "累计消费金额",
         "type": "NUMERIC(18,2)",
@@ -1738,6 +2023,7 @@
         "desc": "累计实付金额（元）"
       },
       {
+        "id": 165,
         "name": "last_active_date",
         "cn": "最近活跃日期",
         "type": "DATE",
@@ -1748,6 +2034,7 @@
         "desc": "最近一次活跃日期"
       },
       {
+        "id": 166,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1763,6 +2050,7 @@
     "table": "DWS_MEMBER_ACTIVITY_STAT_1D",
     "fields": [
       {
+        "id": 167,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -1773,6 +2061,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 168,
         "name": "member_level",
         "cn": "会员等级",
         "type": "VARCHAR(32)",
@@ -1783,6 +2072,7 @@
         "desc": "会员等级分组"
       },
       {
+        "id": 169,
         "name": "active_member_count",
         "cn": "活跃会员数",
         "type": "INTEGER",
@@ -1793,6 +2083,7 @@
         "desc": "当日活跃会员数"
       },
       {
+        "id": 170,
         "name": "new_member_count",
         "cn": "新增会员数",
         "type": "INTEGER",
@@ -1803,6 +2094,7 @@
         "desc": "当日新增会员数"
       },
       {
+        "id": 171,
         "name": "repurchase_count",
         "cn": "复购会员数",
         "type": "INTEGER",
@@ -1813,6 +2105,7 @@
         "desc": "当日复购会员数"
       },
       {
+        "id": 172,
         "name": "repurchase_rate",
         "cn": "复购率",
         "type": "NUMERIC(18,4)",
@@ -1823,6 +2116,7 @@
         "desc": "复购会员占比"
       },
       {
+        "id": 173,
         "name": "avg_order_count",
         "cn": "人均订单数",
         "type": "NUMERIC(18,2)",
@@ -1833,6 +2127,7 @@
         "desc": "活跃会员人均订单数"
       },
       {
+        "id": 174,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1848,6 +2143,7 @@
     "table": "DWS_TRADE_SALES_STAT_1D",
     "fields": [
       {
+        "id": 175,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -1858,6 +2154,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 176,
         "name": "channel_code",
         "cn": "渠道编码",
         "type": "VARCHAR(32)",
@@ -1868,6 +2165,7 @@
         "desc": "销售渠道"
       },
       {
+        "id": 177,
         "name": "province_code",
         "cn": "省份编码",
         "type": "VARCHAR(32)",
@@ -1878,6 +2176,7 @@
         "desc": "收货省份编码"
       },
       {
+        "id": 178,
         "name": "order_count",
         "cn": "有效订单数",
         "type": "INTEGER",
@@ -1888,6 +2187,7 @@
         "desc": "当日有效订单数"
       },
       {
+        "id": 179,
         "name": "sales_amount",
         "cn": "净销售额",
         "type": "NUMERIC(18,2)",
@@ -1898,6 +2198,7 @@
         "desc": "当日有效订单扣除优惠后的实付净销售金额（元），供平均客单价等口径引用"
       },
       {
+        "id": 180,
         "name": "gross_sales_amount",
         "cn": "销售总额（GMV）",
         "type": "NUMERIC(18,2)",
@@ -1908,6 +2209,7 @@
         "desc": "当日有效订单优惠前应付总额（GMV，元），与净销售额 sales_amount 区分"
       },
       {
+        "id": 181,
         "name": "discount_amount",
         "cn": "优惠金额",
         "type": "NUMERIC(18,2)",
@@ -1918,6 +2220,7 @@
         "desc": "当日优惠总额（元）"
       },
       {
+        "id": 182,
         "name": "member_count",
         "cn": "消费会员数",
         "type": "INTEGER",
@@ -1928,6 +2231,7 @@
         "desc": "当日消费会员数"
       },
       {
+        "id": 183,
         "name": "avg_order_amount",
         "cn": "平均客单价",
         "type": "NUMERIC(18,2)",
@@ -1938,6 +2242,7 @@
         "desc": "当日平均订单金额（元）"
       },
       {
+        "id": 184,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -1953,6 +2258,7 @@
     "table": "DWS_TRADE_ORDER_DETAIL_DI",
     "fields": [
       {
+        "id": 185,
         "name": "order_id",
         "cn": "订单ID",
         "type": "BIGINT",
@@ -1963,6 +2269,7 @@
         "desc": "订单唯一标识"
       },
       {
+        "id": 186,
         "name": "order_code",
         "cn": "订单编号",
         "type": "VARCHAR(64)",
@@ -1973,6 +2280,7 @@
         "desc": "对外订单号"
       },
       {
+        "id": 187,
         "name": "member_id",
         "cn": "会员ID",
         "type": "BIGINT",
@@ -1983,6 +2291,7 @@
         "desc": "下单会员标识"
       },
       {
+        "id": 188,
         "name": "store_id",
         "cn": "门店ID",
         "type": "BIGINT",
@@ -1993,6 +2302,7 @@
         "desc": "门店渠道订单门店标识"
       },
       {
+        "id": 189,
         "name": "channel_code",
         "cn": "渠道编码",
         "type": "VARCHAR(32)",
@@ -2003,6 +2313,7 @@
         "desc": "订单来源渠道"
       },
       {
+        "id": 190,
         "name": "order_amount",
         "cn": "订单金额",
         "type": "NUMERIC(18,2)",
@@ -2013,6 +2324,7 @@
         "desc": "订单应付金额（元）"
       },
       {
+        "id": 191,
         "name": "paid_amount",
         "cn": "实付金额",
         "type": "NUMERIC(18,2)",
@@ -2023,6 +2335,7 @@
         "desc": "订单实际支付金额（元）"
       },
       {
+        "id": 192,
         "name": "order_status",
         "cn": "订单状态",
         "type": "VARCHAR(32)",
@@ -2033,6 +2346,7 @@
         "desc": "订单当前状态"
       },
       {
+        "id": 193,
         "name": "order_time",
         "cn": "下单时间",
         "type": "TIMESTAMP",
@@ -2043,6 +2357,7 @@
         "desc": "订单创建时刻"
       },
       {
+        "id": 194,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -2058,6 +2373,7 @@
     "table": "DWS_STORE_TARGET_PROGRESS_1D",
     "fields": [
       {
+        "id": 195,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -2068,6 +2384,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 196,
         "name": "store_code",
         "cn": "门店编码",
         "type": "VARCHAR(32)",
@@ -2078,6 +2395,7 @@
         "desc": "门店编码"
       },
       {
+        "id": 197,
         "name": "target_amount",
         "cn": "目标销售额",
         "type": "NUMERIC(18,2)",
@@ -2088,6 +2406,7 @@
         "desc": "当日销售目标（元）"
       },
       {
+        "id": 198,
         "name": "actual_amount",
         "cn": "实际销售额",
         "type": "NUMERIC(18,2)",
@@ -2098,6 +2417,7 @@
         "desc": "当日实际销售（元）"
       },
       {
+        "id": 199,
         "name": "achievement_rate",
         "cn": "目标达成率",
         "type": "NUMERIC(18,4)",
@@ -2108,6 +2428,7 @@
         "desc": "实际与目标之比"
       },
       {
+        "id": 200,
         "name": "rank",
         "cn": "达成排名",
         "type": "INTEGER",
@@ -2118,6 +2439,7 @@
         "desc": "当日门店达成率排名"
       },
       {
+        "id": 201,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -2133,6 +2455,7 @@
     "table": "DWS_INVENTORY_STOCK_SNAP_DD",
     "fields": [
       {
+        "id": 202,
         "name": "snap_date",
         "cn": "快照日期",
         "type": "DATE",
@@ -2143,6 +2466,7 @@
         "desc": "库存快照日期"
       },
       {
+        "id": 203,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -2153,6 +2477,7 @@
         "desc": "商品 SKU 标识"
       },
       {
+        "id": 204,
         "name": "store_code",
         "cn": "门店编码",
         "type": "VARCHAR(32)",
@@ -2163,6 +2488,7 @@
         "desc": "门店库存门店编码"
       },
       {
+        "id": 205,
         "name": "warehouse_code",
         "cn": "仓库编码",
         "type": "VARCHAR(32)",
@@ -2173,6 +2499,7 @@
         "desc": "仓配库存仓库编码"
       },
       {
+        "id": 206,
         "name": "available_qty",
         "cn": "可售库存",
         "type": "INTEGER",
@@ -2183,6 +2510,7 @@
         "desc": "快照时点可售数量"
       },
       {
+        "id": 207,
         "name": "locked_qty",
         "cn": "锁定库存",
         "type": "INTEGER",
@@ -2193,6 +2521,7 @@
         "desc": "快照时点锁定数量"
       },
       {
+        "id": 208,
         "name": "safety_stock_qty",
         "cn": "安全库存",
         "type": "INTEGER",
@@ -2203,6 +2532,7 @@
         "desc": "安全库存阈值"
       },
       {
+        "id": 209,
         "name": "stock_status",
         "cn": "库存状态",
         "type": "VARCHAR(32)",
@@ -2213,6 +2543,7 @@
         "desc": "库存健康状态"
       },
       {
+        "id": 210,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -2221,6 +2552,17 @@
         "part": true,
         "enum": null,
         "desc": "按快照日期分区"
+      },
+      {
+        "id": 263,
+        "name": "listing_status",
+        "cn": "快照时上下架状态",
+        "type": "VARCHAR(32)",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": "ON_SALE-在售 / OFF_SHELF-下架 / SUSPENDED-停售",
+        "desc": "库存快照对应 SKU 的日终上架状态，用于在售缺货统计"
       }
     ]
   },
@@ -2228,6 +2570,7 @@
     "table": "DWS_MARKETING_CONVERSION_STAT_1D",
     "fields": [
       {
+        "id": 211,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -2238,6 +2581,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 212,
         "name": "campaign_code",
         "cn": "活动编码",
         "type": "VARCHAR(64)",
@@ -2248,6 +2592,7 @@
         "desc": "营销活动编码"
       },
       {
+        "id": 213,
         "name": "channel_code",
         "cn": "渠道编码",
         "type": "VARCHAR(32)",
@@ -2258,6 +2603,7 @@
         "desc": "活动渠道"
       },
       {
+        "id": 214,
         "name": "exposure_count",
         "cn": "曝光次数",
         "type": "INTEGER",
@@ -2268,6 +2614,7 @@
         "desc": "当日累计曝光"
       },
       {
+        "id": 215,
         "name": "click_count",
         "cn": "点击次数",
         "type": "INTEGER",
@@ -2278,6 +2625,7 @@
         "desc": "当日累计点击"
       },
       {
+        "id": 216,
         "name": "order_count",
         "cn": "转化订单数",
         "type": "INTEGER",
@@ -2288,6 +2636,7 @@
         "desc": "当日活动转化订单数"
       },
       {
+        "id": 217,
         "name": "conversion_rate",
         "cn": "转化率",
         "type": "NUMERIC(18,4)",
@@ -2298,6 +2647,7 @@
         "desc": "点击到订单转化率"
       },
       {
+        "id": 218,
         "name": "roi",
         "cn": "投入产出比",
         "type": "NUMERIC(18,4)",
@@ -2308,6 +2658,7 @@
         "desc": "活动 ROI"
       },
       {
+        "id": 219,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -2323,6 +2674,7 @@
     "table": "DWS_FULFILLMENT_DELIVERY_STAT_1D",
     "fields": [
       {
+        "id": 220,
         "name": "stat_date",
         "cn": "统计日期",
         "type": "DATE",
@@ -2333,6 +2685,7 @@
         "desc": "统计日期"
       },
       {
+        "id": 221,
         "name": "channel_code",
         "cn": "渠道编码",
         "type": "VARCHAR(32)",
@@ -2343,6 +2696,7 @@
         "desc": "销售渠道"
       },
       {
+        "id": 222,
         "name": "package_count",
         "cn": "包裹数",
         "type": "INTEGER",
@@ -2353,6 +2707,7 @@
         "desc": "当日揽收包裹数"
       },
       {
+        "id": 223,
         "name": "on_time_count",
         "cn": "准时包裹数",
         "type": "INTEGER",
@@ -2363,6 +2718,7 @@
         "desc": "当日准时送达包裹数"
       },
       {
+        "id": 224,
         "name": "on_time_rate",
         "cn": "准时率",
         "type": "NUMERIC(18,4)",
@@ -2373,6 +2729,7 @@
         "desc": "准时送达比例"
       },
       {
+        "id": 225,
         "name": "avg_delivery_hours",
         "cn": "平均时效",
         "type": "NUMERIC(18,2)",
@@ -2383,6 +2740,7 @@
         "desc": "平均送达小时数"
       },
       {
+        "id": 226,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -2391,6 +2749,17 @@
         "part": true,
         "enum": null,
         "desc": "按统计日期分区"
+      },
+      {
+        "id": 264,
+        "name": "delivered_package_count",
+        "cn": "已签收包裹数",
+        "type": "INTEGER",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "按签收日及渠道汇总的已交付包裹数，含准时和逾期送达"
       }
     ]
   },
@@ -2398,6 +2767,7 @@
     "table": "DWS_FULFILLMENT_ROUTE_EVENT_DI",
     "fields": [
       {
+        "id": 227,
         "name": "event_id",
         "cn": "路由事件ID",
         "type": "BIGINT",
@@ -2408,6 +2778,7 @@
         "desc": "物流路由事件唯一标识"
       },
       {
+        "id": 228,
         "name": "package_id",
         "cn": "包裹ID",
         "type": "BIGINT",
@@ -2418,6 +2789,7 @@
         "desc": "包裹标识"
       },
       {
+        "id": 229,
         "name": "express_code",
         "cn": "运单号",
         "type": "VARCHAR(64)",
@@ -2428,6 +2800,7 @@
         "desc": "虚构快递运单号"
       },
       {
+        "id": 230,
         "name": "route_node",
         "cn": "路由节点",
         "type": "VARCHAR(64)",
@@ -2438,6 +2811,7 @@
         "desc": "事件发生物流节点"
       },
       {
+        "id": 231,
         "name": "event_status",
         "cn": "事件状态",
         "type": "VARCHAR(32)",
@@ -2448,6 +2822,7 @@
         "desc": "路由事件状态"
       },
       {
+        "id": 232,
         "name": "exception_flag",
         "cn": "异常标识",
         "type": "BOOLEAN",
@@ -2458,6 +2833,7 @@
         "desc": "是否为异常事件"
       },
       {
+        "id": 233,
         "name": "exception_type",
         "cn": "异常类型",
         "type": "VARCHAR(32)",
@@ -2468,6 +2844,7 @@
         "desc": "异常细分类型"
       },
       {
+        "id": 234,
         "name": "event_time",
         "cn": "事件时间",
         "type": "TIMESTAMP",
@@ -2478,6 +2855,7 @@
         "desc": "路由事件发生时刻"
       },
       {
+        "id": 235,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -2493,6 +2871,7 @@
     "table": "DWS_SERVICE_RETURN_REQUEST_DI",
     "fields": [
       {
+        "id": 236,
         "name": "return_id",
         "cn": "退货单ID",
         "type": "BIGINT",
@@ -2503,6 +2882,7 @@
         "desc": "退货申请唯一标识"
       },
       {
+        "id": 237,
         "name": "order_code",
         "cn": "订单编号",
         "type": "VARCHAR(64)",
@@ -2513,6 +2893,7 @@
         "desc": "关联订单号"
       },
       {
+        "id": 238,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -2523,6 +2904,7 @@
         "desc": "退货商品 SKU 标识"
       },
       {
+        "id": 239,
         "name": "return_qty",
         "cn": "退货数量",
         "type": "INTEGER",
@@ -2533,6 +2915,7 @@
         "desc": "退货商品件数"
       },
       {
+        "id": 240,
         "name": "return_amount",
         "cn": "退款金额",
         "type": "NUMERIC(18,2)",
@@ -2543,6 +2926,7 @@
         "desc": "退款金额（元）"
       },
       {
+        "id": 241,
         "name": "reason_code",
         "cn": "退货原因",
         "type": "VARCHAR(32)",
@@ -2553,6 +2937,7 @@
         "desc": "退货原因编码"
       },
       {
+        "id": 242,
         "name": "return_status",
         "cn": "退货状态",
         "type": "VARCHAR(32)",
@@ -2563,6 +2948,7 @@
         "desc": "退货流程状态"
       },
       {
+        "id": 243,
         "name": "apply_time",
         "cn": "申请时间",
         "type": "TIMESTAMP",
@@ -2573,6 +2959,7 @@
         "desc": "退货申请时刻"
       },
       {
+        "id": 244,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -2588,6 +2975,7 @@
     "table": "DWS_SERVICE_REVIEW_DI",
     "fields": [
       {
+        "id": 245,
         "name": "review_id",
         "cn": "评价ID",
         "type": "BIGINT",
@@ -2598,6 +2986,7 @@
         "desc": "商品评价唯一标识"
       },
       {
+        "id": 246,
         "name": "sku_id",
         "cn": "商品SKU标识",
         "type": "BIGINT",
@@ -2608,6 +2997,7 @@
         "desc": "被评价商品 SKU 标识"
       },
       {
+        "id": 247,
         "name": "member_id",
         "cn": "会员ID",
         "type": "BIGINT",
@@ -2618,6 +3008,7 @@
         "desc": "评价会员标识"
       },
       {
+        "id": 248,
         "name": "rating_score",
         "cn": "评分",
         "type": "INTEGER",
@@ -2628,6 +3019,7 @@
         "desc": "1-5 星评分"
       },
       {
+        "id": 249,
         "name": "review_content",
         "cn": "评价内容",
         "type": "TEXT",
@@ -2638,6 +3030,7 @@
         "desc": "评价文本内容"
       },
       {
+        "id": 250,
         "name": "review_time",
         "cn": "评价时间",
         "type": "TIMESTAMP",
@@ -2648,6 +3041,7 @@
         "desc": "评价提交时刻"
       },
       {
+        "id": 251,
         "name": "dt",
         "cn": "数据日期分区",
         "type": "DATE",
@@ -2656,6 +3050,17 @@
         "part": true,
         "enum": null,
         "desc": "按业务日期分区"
+      },
+      {
+        "id": 265,
+        "name": "valid_review",
+        "cn": "有效人工评价",
+        "type": "BOOLEAN",
+        "pk": false,
+        "nullable": false,
+        "part": false,
+        "enum": null,
+        "desc": "顾客主动提交且未作废的评价为真，系统默认评价为假"
       }
     ]
   }
