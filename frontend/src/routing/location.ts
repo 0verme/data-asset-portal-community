@@ -187,13 +187,12 @@ export function parseInitialLocation(): LocationSnapshot {
   };
   const upstreamView = readAllowedString(searchParams.get("view"), ["card", "list"], DEFAULT_UP_VIEW);
   const assetLayout = readOption(ASSET_LAYOUT_OPTIONS, searchParams.get("layout"), DEFAULT_LAYOUT);
-  const assetDetailTab = searchParams.get("tab") === "ddl" ? "ddl" : DEFAULT_DETAIL_TAB;
   const requestedAssetId = Number(searchParams.get("assetId"));
-  const assetId = Number.isInteger(requestedAssetId) && requestedAssetId > 0
+  const assetId = Number.isSafeInteger(requestedAssetId) && requestedAssetId > 0
     ? requestedAssetId
     : null;
   const requestedFieldId = Number(searchParams.get("fieldId"));
-  const fieldId = Number.isInteger(requestedFieldId) && requestedFieldId > 0
+  const fieldId = Number.isSafeInteger(requestedFieldId) && requestedFieldId > 0
     ? requestedFieldId
     : null;
   // Layer codes are supplied by the live asset catalog; do not reject a valid
@@ -219,7 +218,7 @@ export function parseInitialLocation(): LocationSnapshot {
     assetLayout,
     assetDomain: searchParams.get("domain") || null,
     assetLayer,
-    assetDetailTab,
+    assetDetailTab: searchParams.get("tab") === "ddl" ? "ddl" : DEFAULT_DETAIL_TAB,
     indicatorRoute: DEFAULT_INDICATOR_ROUTE,
     indicatorFilter,
     indicatorView,
@@ -321,8 +320,10 @@ export function parseInitialLocation(): LocationSnapshot {
       };
     }
     if (segments[1]) {
+      if (searchParams.has("fieldId") && (fieldId === null || assetId === null)) return notFound;
       return {
         ...base,
+        assetDetailTab: fieldId !== null ? DEFAULT_DETAIL_TAB : base.assetDetailTab,
         module: "dwm",
         assetRoute: assetId !== null
           ? { page: "detail", table: decodeURIComponent(segments[1]), assetId, ...(fieldId !== null ? { fieldId } : {}) }

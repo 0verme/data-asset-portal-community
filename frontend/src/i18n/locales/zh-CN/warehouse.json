@@ -14,6 +14,8 @@
   "detailLoadingTitle": "加载表详情",
   "detailLoadingDescription": "正在准备 {{tableName}} 的字段与 DDL。",
   "detailLoadingLabel": "正在加载表详情",
+  "fieldUnavailableTitle": "无法定位引用字段",
+  "fieldUnavailableDescription": "该字段在此表中不存在，或你没有查看权限。",
   "detailErrorTitle": "表详情加载失败",
   "editorLoadingTitle": "加载编辑页",
   "editorLoadingDescription": "正在准备 {{tableName}} 的元数据和字段信息。",

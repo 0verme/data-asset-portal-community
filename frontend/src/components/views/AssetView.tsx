@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import { useTranslation } from "react-i18next";
-import React from "react";
 
 import type { UseAssetModuleResult } from "../../hooks/useAssetModule.ts";
 import type { AssetRoute } from "../../routing/types.ts";
@@ -84,17 +83,6 @@ export function AssetView({
     existingNames,
   } = asset;
   const routeTable = route.table || "";
-
-  React.useEffect(() => {
-    if (route.page !== "detail" || route.fieldId == null || detailLoading) return;
-    const field = detailFields.find((item) => Number(item.fieldId) === route.fieldId);
-    if (!field) return;
-    window.requestAnimationFrame(() => {
-      const row = document.getElementById(`asset-field-${route.fieldId}`);
-      row?.scrollIntoView({ block: "center" });
-      row?.focus({ preventScroll: true });
-    });
-  }, [route.page, route.fieldId, detailLoading, detailFields]);
 
   if (!canEdit && ["edit", "new"].includes(route.page)) {
     return (
@@ -220,10 +208,24 @@ export function AssetView({
     if (!detailAsset) {
       return <AdapterEmptyState title={t("tableNotFound")} />;
     }
+    const targetField = route.fieldId != null && detailAsset.assetId === route.assetId
+      ? detailFields.find((field) => field.fieldId === route.fieldId && field.assetId === route.assetId)
+      : undefined;
+    if (route.fieldId != null && !targetField) {
+      return (
+        <AdapterErrorState
+          title={t("fieldUnavailableTitle")}
+          desc={t("fieldUnavailableDescription")}
+          retryText={t("retry")}
+          onRetry={() => loadDetailData({ assetId: route.assetId, tableName: routeTable })}
+        />
+      );
+    }
     return (
       <DetailPage
         asset={detailAsset}
         fields={detailFields}
+        targetField={targetField}
         ddl={detailDDL.ddl}
         ddlDialectLabel={detailDDL.ddlDialectLabel}
         tab={detailTab}

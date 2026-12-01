@@ -12,10 +12,17 @@ test("static Mock AI uses catalog assets and never calls remote AI endpoints", a
   await expect(page.locator(".sp-ai-candidate").first()).toBeVisible();
   await expect(page.locator(".sp-ai-summary")).toContainText("【模拟演示】");
   expect(remoteAiCalls).toEqual([]);
-  await page.locator(".sp-ai-candidate").first().click();
+  const source = page.getByRole("button", { name: /^查看字段详情：/ }).first();
+  const fieldName = await source.locator(".sp-ai-candidate-name").innerText();
+  await source.click();
   await expect(page).toHaveURL(/\/data-warehouse\/dwm_trade_order_detail_di\?(?=.*assetId=\d+)/);
   await expect(page.locator(".detail-head .dh-en")).toHaveText("dwm_trade_order_detail_di");
-  await expect(page.getByRole("tab", { name: /字段信息/ })).toBeVisible();
+  const fieldId = new URL(page.url()).searchParams.get("fieldId");
+  expect(fieldId).toMatch(/^\d+$/);
+  const row = page.locator(`#asset-field-${fieldId}`);
+  await expect(row).toBeFocused();
+  await expect(row.locator(".c-name")).toContainText(fieldName);
+  await expect(row).toHaveAttribute("aria-current", "true");
 });
 
 test("static Mock AI rejects unknown evidence and preserves keyword search", async ({ page }) => {

@@ -91,6 +91,7 @@ function toNavigationTarget(target: SearchNavigationTarget): PortalNavigationTar
   }
   if (target.type === "asset" && "ref" in target && typeof target.ref === "string" && target.ref) {
     navigationTarget.assetName = target.ref;
+    if (target.fieldId != null) navigationTarget.fieldId = target.fieldId;
   }
   if ("ref" in target && typeof target.ref === "string" && target.ref) {
     if (target.type === "report") navigationTarget.reportRoute = { page: "view", code: target.ref };

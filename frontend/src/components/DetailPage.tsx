@@ -163,12 +163,23 @@ function EnumCell({ field }: { field: AssetTableField }) {
 }
 
 interface FieldsViewProps {
+  targetField: AssetTableField | undefined;
   fields: readonly AssetTableField[];
 }
 
-function FieldsView({ fields }: FieldsViewProps) {
+function FieldsView({ fields, targetField }: FieldsViewProps) {
   const { t } = useTranslation("warehouse");
   const [fieldQuery, setFieldQuery] = React.useState("");
+  const targetRow = React.useRef<HTMLTableRowElement>(null);
+  React.useEffect(() => {
+    const row = targetRow.current;
+    if (!row) return;
+    const frame = window.requestAnimationFrame(() => {
+      row.scrollIntoView({ block: "center", inline: "nearest" });
+      row.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [targetField]);
   const normalizedQuery = fieldQuery.trim().toLowerCase();
   const rows = fields.filter(
     (field) =>
@@ -211,6 +222,8 @@ function FieldsView({ fields }: FieldsViewProps) {
               <tr
                 key={field.fieldId != null ? `field:${field.fieldId}` : field.name}
                 id={field.fieldId != null ? `asset-field-${field.fieldId}` : undefined}
+                ref={field === targetField ? targetRow : undefined}
+                aria-current={field === targetField ? true : undefined}
                 tabIndex={field.fieldId != null ? -1 : undefined}
               >
                 <td className="c-idx">{fields.findIndex((item) => item.name === field.name) + 1}</td>
@@ -241,6 +254,7 @@ function FieldsView({ fields }: FieldsViewProps) {
 }
 
 export interface DetailPageProps {
+  targetField: AssetTableField | undefined;
   asset: AssetTableItem;
   fields: readonly AssetTableField[];
   ddl: string;
@@ -255,6 +269,7 @@ export interface DetailPageProps {
 export function DetailPage({
   asset,
   fields,
+  targetField,
   ddl,
   ddlDialectLabel,
   tab,
@@ -352,7 +367,9 @@ export function DetailPage({
         ]}
       />
       <div className="panel asset-detail-panel">
-        {tab === "fields" ? <FieldsView fields={fields} /> : <DDLView asset={asset} ddl={ddl} ddlDialectLabel={ddlDialectLabel} />}
+        {tab === "fields"
+          ? <FieldsView key={targetField?.fieldId} fields={fields} targetField={targetField} />
+          : <DDLView asset={asset} ddl={ddl} ddlDialectLabel={ddlDialectLabel} />}
       </div>
     </div>
   );

@@ -106,7 +106,7 @@ export interface UseAssetModuleResult {
   selectedLayer: string | null;
   setSelectedLayer: React.Dispatch<React.SetStateAction<string | null>>;
   detailTab: string;
-  setDetailTab: React.Dispatch<React.SetStateAction<string>>;
+  setDetailTab: (tab: string) => void;
   assetBack: () => void;
   assetOpen: (table: AssetTableItem | string) => void;
   assetGoList: () => void;
@@ -305,7 +305,7 @@ export function useAssetModule({
       setDetailLoading(false);
     }
     return () => { detailRequestRef.current += 1; };
-  }, [active, route, loadDetailData]);
+  }, [active, route.page, route.assetId, route.table, loadDetailData]);
 
   const assetBack = useSmartBack<AssetNavigationSnapshot>({
     moduleKey: 'dwm',
@@ -489,8 +489,13 @@ export function useAssetModule({
     setDomain,
     selectedLayer,
     setSelectedLayer,
-    detailTab,
-    setDetailTab,
+    detailTab: route.page === 'detail' && route.fieldId != null ? DEFAULT_DETAIL_TAB : detailTab,
+    setDetailTab: (tab) => {
+      if (route.page === 'detail' && route.fieldId != null && tab !== DEFAULT_DETAIL_TAB) {
+        setRoute({ ...route, fieldId: null });
+      }
+      setDetailTab(tab);
+    },
     assetBack,
     assetOpen,
     assetGoList,
