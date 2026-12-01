@@ -20,6 +20,9 @@ DAP
 > ingestion platform。DAP 不主动扫描数据库、不解析 SQL、不计算血缘，也不承担数据生产或
 > 离线计算能力。
 
+如需让内网模型或 Coding Agent 从 DDL、数据字典或 ETL 配置生成载荷，使用
+[Agent Ingestion Kit](AGENT-INGESTION.md) 中的 Schema、提示词和预演流程。
+
 ## 1. 当前 Contract 与示例数据
 
 本 Demo 严格使用仓库现有的 `contractVersion: "1.0"`，canonical Contract 文档是：

@@ -1,0 +1,337 @@
+{
+  "$defs": {
+    "MetadataAsset": {
+      "anyOf": [
+        {
+          "properties": {
+            "name": {
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        {
+          "properties": {
+            "qualifiedName": {
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          "required": [
+            "qualifiedName"
+          ]
+        }
+      ],
+      "description": "Source asset metadata mapped to the portal's asset domain.",
+      "properties": {
+        "assetType": {
+          "default": "table",
+          "maxLength": 64,
+          "title": "Assettype",
+          "type": "string"
+        },
+        "catalog": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Catalog"
+        },
+        "database": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "externalId": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Externalid"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/MetadataField"
+          },
+          "maxItems": 1000,
+          "title": "Fields",
+          "type": "array"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "qualifiedName": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Qualifiedname"
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema"
+        }
+      },
+      "title": "MetadataAsset",
+      "type": "object"
+    },
+    "MetadataCollector": {
+      "description": "The program that produced a contract payload.",
+      "properties": {
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "MetadataCollector",
+      "type": "object"
+    },
+    "MetadataField": {
+      "description": "Column metadata supplied by a collector; no internal field ID is accepted.",
+      "properties": {
+        "dataType": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Datatype",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "nullable": {
+          "default": true,
+          "title": "Nullable",
+          "type": "boolean"
+        },
+        "ordinalPosition": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ordinalposition"
+        },
+        "partitionKey": {
+          "default": false,
+          "title": "Partitionkey",
+          "type": "boolean"
+        },
+        "primaryKey": {
+          "default": false,
+          "title": "Primarykey",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "dataType"
+      ],
+      "title": "MetadataField",
+      "type": "object"
+    },
+    "MetadataSource": {
+      "description": "The system being described, not the program submitting the payload.",
+      "properties": {
+        "instance": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instance"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Namespace"
+        },
+        "type": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "title": "MetadataSource",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Bulk Asset Contract submitted by an external Collector.",
+  "examples": [
+    {
+      "assets": [
+        {
+          "assetType": "table",
+          "externalId": "public.orders",
+          "fields": [],
+          "name": "orders",
+          "qualifiedName": "public.orders",
+          "schema": "public"
+        }
+      ],
+      "collector": {
+        "name": "postgresql-reference",
+        "version": "0.1.0"
+      },
+      "contractVersion": "1.0",
+      "source": {
+        "name": "warehouse-prod",
+        "type": "postgresql"
+      }
+    }
+  ],
+  "properties": {
+    "assets": {
+      "items": {
+        "$ref": "#/$defs/MetadataAsset"
+      },
+      "maxItems": 1000,
+      "title": "Assets",
+      "type": "array"
+    },
+    "authoritative": {
+      "default": false,
+      "title": "Authoritative",
+      "type": "boolean"
+    },
+    "collector": {
+      "$ref": "#/$defs/MetadataCollector"
+    },
+    "contractVersion": {
+      "const": "1.0",
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Contractversion",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/MetadataSource"
+    }
+  },
+  "required": [
+    "contractVersion",
+    "source",
+    "collector",
+    "assets"
+  ],
+  "title": "AssetMetadataIngestionRequest",
+  "type": "object"
+}
