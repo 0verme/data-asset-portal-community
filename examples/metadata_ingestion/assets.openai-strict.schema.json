@@ -1,0 +1,327 @@
+{
+  "$defs": {
+    "ExplicitNull": {
+      "additionalProperties": false,
+      "properties": {
+        "setNull": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "setNull"
+      ],
+      "type": "object"
+    },
+    "MetadataAsset": {
+      "additionalProperties": false,
+      "properties": {
+        "assetType": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "catalog": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "externalId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/MetadataField"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "qualifiedName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        }
+      },
+      "required": [
+        "assetType",
+        "catalog",
+        "database",
+        "description",
+        "externalId",
+        "fields",
+        "name",
+        "qualifiedName",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "MetadataCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "MetadataField": {
+      "additionalProperties": false,
+      "properties": {
+        "dataType": {
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "nullable": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ordinalPosition": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "partitionKey": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "primaryKey": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "dataType",
+        "description",
+        "name",
+        "nullable",
+        "ordinalPosition",
+        "partitionKey",
+        "primaryKey"
+      ],
+      "type": "object"
+    },
+    "MetadataSource": {
+      "additionalProperties": false,
+      "properties": {
+        "instance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "name",
+        "namespace",
+        "type"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "For optional fields, null means omit the key. Use the setNull object only when the source explicitly supplies a null value.",
+  "properties": {
+    "assets": {
+      "items": {
+        "$ref": "#/$defs/MetadataAsset"
+      },
+      "type": "array"
+    },
+    "authoritative": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "collector": {
+      "$ref": "#/$defs/MetadataCollector"
+    },
+    "contractVersion": {
+      "enum": [
+        "1.0"
+      ],
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/MetadataSource"
+    }
+  },
+  "required": [
+    "assets",
+    "authoritative",
+    "collector",
+    "contractVersion",
+    "source"
+  ],
+  "type": "object"
+}

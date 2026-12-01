@@ -120,20 +120,28 @@ class MetadataIngestionDemoTests(unittest.TestCase):
         urlopen.assert_not_called()
 
     def test_preview_only_reads_and_validates_without_http_or_auth(self):
-        stdout = io.StringIO()
-        with (
-            patch.object(DEMO, "urlopen") as urlopen,
-            patch.dict(os.environ, {"DAP_PASSWORD": "preview-secret"}, clear=True),
-            redirect_stdout(stdout),
-        ):
-            result = DEMO.main(
-                ["--file", str(EXAMPLE_PATH), "--dap-url", DAP_URL, "preview"]
-            )
-        self.assertEqual(0, result)
-        self.assertIn("未发送 HTTP 请求", stdout.getvalue())
-        self.assertIn("customer_info", stdout.getvalue())
-        self.assertNotIn("preview-secret", stdout.getvalue())
-        urlopen.assert_not_called()
+        for url_args in ([], ["--dap-url", DAP_URL]):
+            with (
+                self.subTest(url_args=url_args),
+                patch.object(DEMO, "urlopen") as urlopen,
+                patch.object(DEMO, "_session_cookie") as authenticate,
+                patch.dict(os.environ, {}, clear=True),
+                redirect_stdout(io.StringIO()) as stdout,
+            ):
+                result = DEMO.main(["--file", str(EXAMPLE_PATH), *url_args, "preview"])
+                self.assertEqual(0, result)
+                self.assertIn("未发送 HTTP 请求", stdout.getvalue())
+                self.assertIn("customer_info", stdout.getvalue())
+                authenticate.assert_not_called()
+                urlopen.assert_not_called()
+
+    def test_sync_requires_valid_destination_before_authentication(self):
+        with patch.object(DEMO, "_session_cookie") as authenticate, redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:
+                DEMO.main(["--file", str(EXAMPLE_PATH), "sync"])
+            self.assertEqual(2, error.exception.code)
+            self.assertEqual(1, DEMO.main(["--file", str(EXAMPLE_PATH), "--dap-url", DAP_URL + "/other", "sync"]))
+            authenticate.assert_not_called()
 
     def test_sync_posts_the_contract_with_an_existing_session(self):
         response = FakeResponse(

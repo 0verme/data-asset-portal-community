@@ -1,4 +1,4 @@
-"""Export canonical agent payload schemas from the server's Contract v1 DTOs."""
+"""Export canonical Contract v1 schemas and their OpenAI Structured Outputs profiles."""
 
 from __future__ import annotations
 
@@ -60,6 +60,59 @@ def schemas() -> dict[str, dict[str, Any]]:
     return {"assets.schema.json": assets, "lineage.schema.json": lineage}
 
 
+def strict_node(node: dict[str, Any]) -> dict[str, Any]:
+    """Project the Contract v1 shapes onto a small Structured Outputs keyword subset."""
+    if "$ref" in node:
+        return {"$ref": node["$ref"]}
+    if "properties" in node:
+        properties = {}
+        for name, field in node["properties"].items():
+            shape = strict_node(field)
+            if name not in node.get("required", []):
+                # Model null means omit. Explicit canonical null requires an intentional marker.
+                choices = shape.get("anyOf", [shape])
+                if {"type": "null"} in choices:
+                    choices = [*choices, {"$ref": "#/$defs/ExplicitNull"}]
+                else:
+                    choices = [*choices, {"type": "null"}]
+                shape = {"anyOf": choices}
+            properties[name] = shape
+        return {
+            "type": "object",
+            "properties": properties,
+            "required": sorted(properties),
+            "additionalProperties": False,
+        }
+    if node.get("additionalProperties") is True:
+        return {"type": "string", "description": "A JSON-encoded object; preserve its keys and values."}
+    if "items" in node:
+        return {"type": "array", "items": strict_node(node["items"])}
+    if "anyOf" in node:
+        return {"anyOf": [strict_node(choice) for choice in node["anyOf"]]}
+    if "const" in node:
+        return {"type": node["type"], "enum": [node["const"]]}
+    if "enum" in node:
+        # The canonical confidence labels are a string enum without an explicit type.
+        return {"type": node.get("type", "string"), "enum": node["enum"]}
+    return {"type": node["type"]}
+
+
+def strict_schema(canonical: dict[str, Any]) -> dict[str, Any]:
+    profile = strict_node(canonical)
+    profile["description"] = (
+        "For optional fields, null means omit the key. Use the setNull object only "
+        "when the source explicitly supplies a null value."
+    )
+    profile["$defs"] = {name: strict_node(node) for name, node in canonical["$defs"].items()}
+    profile["$defs"]["ExplicitNull"] = {
+        "type": "object",
+        "properties": {"setNull": {"type": "boolean", "enum": [True]}},
+        "required": ["setNull"],
+        "additionalProperties": False,
+    }
+    return profile
+
+
 def render_schema(schema: dict[str, Any]) -> str:
     return json.dumps(schema, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
@@ -69,7 +122,10 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="fail if a checked-in schema differs")
     args = parser.parse_args()
     stale = []
-    for filename, schema in schemas().items():
+    generated = schemas()
+    for name, canonical in list(generated.items()):
+        generated[name.replace(".schema", ".openai-strict.schema")] = strict_schema(canonical)
+    for filename, schema in generated.items():
         path = DIRECTORY / filename
         rendered = render_schema(schema)
         if args.check:

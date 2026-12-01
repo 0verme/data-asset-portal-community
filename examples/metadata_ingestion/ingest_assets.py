@@ -466,8 +466,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--file", required=True, type=Path, help="Asset Contract JSON file")
     parser.add_argument(
         "--dap-url",
-        required=True,
-        help="DAP root URL or /api/metadata/assets/ingestions URL",
+        help="DAP root URL or /api/metadata/assets/ingestions URL (required for sync)",
     )
     parser.add_argument(
         "--timeout",
@@ -482,12 +481,15 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command == "sync" and not args.dap_url:
+        parser.error("sync requires --dap-url")
     try:
         payload = load_payload(args.file)
         if args.command == "preview":
             return run_preview(payload)
-        return run_sync(payload, args.dap_url, timeout=args.timeout)
+        return run_sync(payload, _normalize_ingestion_url(args.dap_url), timeout=args.timeout)
     except DemoError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

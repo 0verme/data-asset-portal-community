@@ -76,106 +76,74 @@ Contract 的顶层数据形状是：
 Collector framework。字段语义、可选字段、大小限制和错误模型以 canonical 文档为准；
 Demo 的本地检查只是尽早发现明显输入错误，DAP API 仍是最终校验方。
 
-## 2. 认证
+## 2. 准备输入
 
-资产 ingestion 需要已认证且具有 `metadata:write` 权限的 session。脚本优先读取：
-
-```bash
-export DAP_SESSION='session cookie value'
-```
-
-也可以不准备 session，让脚本使用现有登录接口换取 session：
+从仓库根目录在同一 shell 中运行。默认使用仓库样例。若已按 [Agent 模板](AGENT-INGESTION.md#从模型结果到导入) 完成 strict 转换，下面的变量会保留已校验的输出文件路径。也可以直接指定自己的 canonical 文件。
 
 ```bash
-export DAP_USERNAME='your-user'
-export DAP_PASSWORD='your-password'
+KIT=examples/metadata_ingestion
+ASSETS_FILE="${ASSETS_FILE:-$KIT/assets.example.json}"
+LINEAGE_FILE="${LINEAGE_FILE:-$KIT/sample-lineage.json}"
 ```
 
-脚本只把凭据用于 `POST /api/auth/login`，不会把密码、session 或 token 写入 payload、
-preview、成功输出或错误信息。为兼容仓库中已有脚本，也接受 `DAP_SESSION_COOKIE` 作为
-session 的备用环境变量。
-
-Community Demo 可以使用 `admin / 123456` 做本地体验，但这只是本地 Community Demo
-凭据，不能作为生产环境默认账号。生产环境请使用独立账号和安全的 secret 管理方式。
-
-## 3. 运行 Demo
-
-从仓库根目录执行。`--dap-url` 可以写 DAP 根地址，也可以写完整的资产 ingestion URL。
-
-### 先 preview（不发请求）
+## 3. 离线 preview
 
 ```bash
-python3 examples/metadata_ingestion/ingest_assets.py \
-  --file examples/metadata_ingestion/assets.example.json \
-  --dap-url http://127.0.0.1:15099 \
-  preview
+python3 "$KIT/ingest_assets.py" --file "$ASSETS_FILE" preview
 ```
 
-`preview` 只读取 JSON、做基本 Contract 检查并打印脱敏后的 payload，**不会登录、不会
-发送 HTTP 请求，也不会修改 DAP**。
-
-### 正式 sync
+`preview` 只读取资产 JSON、做基本 Contract 检查并打印脱敏结果。无须 DAP 地址或凭据。完整 Draft 2020-12 校验需要安装 [Kit 校验依赖](AGENT-INGESTION.md)，血缘还会检查端点是否在本次快照中。
 
 ```bash
-DAP_USERNAME=admin DAP_PASSWORD=123456 \
-python3 examples/metadata_ingestion/ingest_assets.py \
-  --file examples/metadata_ingestion/assets.example.json \
-  --dap-url http://127.0.0.1:15099 \
-  sync
+python3 "$KIT/agent_payload.py" assets "$ASSETS_FILE"
+python3 "$KIT/agent_payload.py" lineage "$LINEAGE_FILE"
 ```
 
-生产环境不要把密码硬编码到脚本或配置文件；上面的账号密码只适用于本地 Community
-Demo。正式 sync 调用：
+## 4. 服务端预演、正式导入与重放
 
-```text
-POST /api/metadata/assets/ingestions
-Content-Type: application/json
-Cookie: session=<signed session>
-```
-
-正常导入返回 HTTP `201`，输出服务端的 `status` 和 `summary`。DAP 已有的
-`dryRun=true` / `mode=preview` API 预览会返回 HTTP `200`；本脚本的 `preview` 则特意
-保持为本地预览，便于在没有 DAP 服务时检查文件。
-
-## 4. 最原始的 curl / HTTP 示例
-
-下面的示例使用当前实现的登录接口和 session cookie，不创建第二套认证协议。凭据从
-环境变量读取，命令不会把实际值写进仓库：
+以下示例用于独立的本地 Community Demo。需要具有 `metadata:write` 的会话，Demo 的本地账号是 `admin / 123456`。其他部署请通过环境变量提供目标和凭据，下面的 `DAP_URL` 取 DAP 根地址。资产 CLI 的 `sync` 必须显式传 `--dap-url`，可以传根地址或完整资产接入 URL。它优先读取 `DAP_SESSION`（或 `DAP_SESSION_COOKIE`），也可用 `DAP_USERNAME`、`DAP_PASSWORD` 登录。
 
 ```bash
-export DAP_URL='http://127.0.0.1:15099'
-export DAP_USERNAME='admin'
-export DAP_PASSWORD='123456' # 仅用于本地 Community Demo
+export DAP_URL="${DAP_URL:-http://127.0.0.1:15099}"
+export DAP_USERNAME="${DAP_USERNAME:-admin}"
+export DAP_PASSWORD="${DAP_PASSWORD:-123456}"
 COOKIE_JAR=$(mktemp)
 trap 'rm -f "$COOKIE_JAR"' EXIT
-
-printf '{"username":"%s","password":"%s"}\n' "$DAP_USERNAME" "$DAP_PASSWORD" |
-  curl -fsS -c "$COOKIE_JAR" \
-    -H 'Content-Type: application/json' \
-    --data-binary @- \
-    "$DAP_URL/api/auth/login"
-
-# API dry-run：校验、比较，但不写业务数据或 audit。
-curl -fsS -b "$COOKIE_JAR" \
-  -H 'Content-Type: application/json' \
-  --data-binary @examples/metadata_ingestion/assets.example.json \
-  "$DAP_URL/api/metadata/assets/ingestions?dryRun=true"
-
-# 正式导入：去掉 dryRun=true。
-curl -fsS -b "$COOKIE_JAR" \
-  -H 'Content-Type: application/json' \
-  --data-binary @examples/metadata_ingestion/assets.example.json \
-  "$DAP_URL/api/metadata/assets/ingestions"
+python3 -c 'import json, os; print(json.dumps({"username": os.environ["DAP_USERNAME"], "password": os.environ["DAP_PASSWORD"]}))' |
+  curl --fail-with-body -sS -c "$COOKIE_JAR" -H 'Content-Type: application/json' \
+    --data-binary @- "$DAP_URL/api/auth/login"
 ```
 
-如果已有 `DAP_SESSION`，也可以跳过登录，直接把它作为 `Cookie: session=...` 发送。
-不要把真实 cookie、密码或 token 粘贴到 Issue、日志或截图中。
+先对两个文件分别预演。成功时为 HTTP 200，预期动作见 `summary` 和 `items`。若返回 422 或 conflict，请核对具体项、修改输入并重新预演。预演不写业务数据或接入批次审计。
+
+```bash
+curl --fail-with-body -sS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
+  --data-binary "@$ASSETS_FILE" "$DAP_URL/api/metadata/assets/ingestions?dryRun=true"
+curl --fail-with-body -sS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
+  --data-binary "@$LINEAGE_FILE" "$DAP_URL/api/metadata/lineage/ingestions?dryRun=true"
+```
+
+确认预演差异并授权后，使用相同文件正式提交。血缘 `replace` 的范围是该 source 的完整活动快照。保存响应中的 `ingestionId`、`snapshotId`（血缘）及汇总。
+
+```bash
+python3 "$KIT/ingest_assets.py" --file "$ASSETS_FILE" --dap-url "$DAP_URL" sync
+curl --fail-with-body -sS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
+  --data-binary "@$LINEAGE_FILE" "$DAP_URL/api/metadata/lineage/ingestions"
+```
+
+在同一 Demo 原样重放，资产首次新增的条目应全部变为 `unchanged`；同一血缘快照应返回 `already_applied`，且 `unchanged=1`。这里用 curl 展示与资产 CLI 等价的 HTTP 请求。
+
+```bash
+curl --fail-with-body -sS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
+  --data-binary "@$ASSETS_FILE" "$DAP_URL/api/metadata/assets/ingestions"
+curl --fail-with-body -sS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
+  --data-binary "@$LINEAGE_FILE" "$DAP_URL/api/metadata/lineage/ingestions"
+```
 
 ## 5. 成功后查看与排错
 
 1. 打开 DAP 前端的数据仓库页面：`http://127.0.0.1:15099/data-warehouse`（按你的部署
-   地址替换），搜索 `customer_info`、`account_info` 或
-   `customer_asset_summary`；
+   地址替换），按当前输入的表名搜索，例如仓库资产样例中的 `customer_info` 或 strict 样例中的 `orders`；
 2. API 响应中的 `summary` 会区分 `create`、`update`、`unchanged`、`conflict`、
    `invalid` 和 `deleteCandidate`；
 3. 正式 ingestion 返回 `ingestionId`，可用有权限的请求查询：

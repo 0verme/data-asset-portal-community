@@ -1,0 +1,361 @@
+{
+  "$defs": {
+    "ExplicitNull": {
+      "additionalProperties": false,
+      "properties": {
+        "setNull": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "setNull"
+      ],
+      "type": "object"
+    },
+    "LineageEdge": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "anyOf": [
+            {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "diagnostics": {
+          "anyOf": [
+            {
+              "items": {
+                "description": "A JSON-encoded object; preserve its keys and values.",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence": {
+          "$ref": "#/$defs/LineageEvidence"
+        },
+        "externalId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "sourceId": {
+          "type": "string"
+        },
+        "targetId": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "confidence",
+        "diagnostics",
+        "evidence",
+        "externalId",
+        "sourceId",
+        "targetId",
+        "type"
+      ],
+      "type": "object"
+    },
+    "LineageEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceRecordId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "description",
+        "sourceRecordId",
+        "type"
+      ],
+      "type": "object"
+    },
+    "LineageNode": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "anyOf": [
+            {
+              "description": "A JSON-encoded object; preserve its keys and values.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "externalId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "qualifiedName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attributes",
+        "externalId",
+        "name",
+        "namespace",
+        "qualifiedName",
+        "schema",
+        "type"
+      ],
+      "type": "object"
+    },
+    "LineageSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "externalSnapshotId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "importId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "replace"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "externalSnapshotId",
+        "generatedAt",
+        "importId",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "MetadataCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "MetadataSource": {
+      "additionalProperties": false,
+      "properties": {
+        "instance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ExplicitNull"
+            }
+          ]
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "name",
+        "namespace",
+        "type"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "For optional fields, null means omit the key. Use the setNull object only when the source explicitly supplies a null value.",
+  "properties": {
+    "collector": {
+      "$ref": "#/$defs/MetadataCollector"
+    },
+    "contractVersion": {
+      "enum": [
+        "1.0"
+      ],
+      "type": "string"
+    },
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/LineageEdge"
+      },
+      "type": "array"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/LineageNode"
+      },
+      "type": "array"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/LineageSnapshot"
+    },
+    "source": {
+      "$ref": "#/$defs/MetadataSource"
+    }
+  },
+  "required": [
+    "collector",
+    "contractVersion",
+    "edges",
+    "nodes",
+    "snapshot",
+    "source"
+  ],
+  "type": "object"
+}

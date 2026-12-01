@@ -1,0 +1,15 @@
+{
+  "contractVersion": "1.0",
+  "source": {"type": "postgresql", "name": "agent-kit-demo", "namespace": null, "instance": null},
+  "collector": {"name": "ddl-example", "version": "1.0"},
+  "assets": [{
+    "externalId": "public.orders", "qualifiedName": "public.orders", "assetType": "table",
+    "catalog": null, "database": null, "schema": "public", "name": "orders",
+    "description": "订单表",
+    "fields": [{
+      "name": "order_id", "dataType": "bigint", "nullable": false, "primaryKey": true,
+      "partitionKey": null, "ordinalPosition": 1, "description": null
+    }]
+  }],
+  "authoritative": false
+}
