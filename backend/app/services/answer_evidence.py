@@ -60,12 +60,21 @@ class AnswerScope:
     required_types: frozenset[str] = frozenset()
 
 
-def _mentioned(query, value):
-    if not value:
-        return False
+def _name_pattern(value):
+    literal = re.escape(value)
     if value.isascii():
-        return re.search(r"(?<![a-zA-Z0-9_$-])" + re.escape(value) + r"(?![a-zA-Z0-9_$-])", query, re.I) is not None
-    return value in query
+        return re.compile(r"(?<![a-zA-Z0-9_$-])" + literal + r"(?![a-zA-Z0-9_$-])", re.I)
+    return re.compile(literal)
+
+
+def _mentioned(query, value):
+    return bool(value and _name_pattern(value).search(query))
+
+
+def _without_names(query, names):
+    for name in sorted({v for v in names if v}, key=len, reverse=True):
+        query = _name_pattern(name).sub(" ", query)
+    return query.strip()
 
 
 def _named(query, c):
@@ -279,9 +288,7 @@ def _indicator_definition(query, target, searches):
     caliber = target._registered_caliber
     if not caliber:
         return False
-    question = query
-    for name in (target.name, target.display_name):
-        question = question.replace(name, "")
+    question = _without_names(query, (target.name, target.display_name))
     question = question.strip(" ？?。").removeprefix("指标").strip().removeprefix("的")
     if re.fullmatch(r"(?:如何计算|怎么算|(?:计算|统计)?口径(?:是什么)?|(?:业务)?含义(?:是什么)?)", question):
         return True
@@ -303,12 +310,8 @@ def _indicator_definition(query, target, searches):
 def _only_requested_roles(query, nodes, intent):
     # A registered path or a pair of verified operands cannot discharge an
     # additional unknown operand or an unrelated question in the same text.
-    rest = query.casefold()
-    names = {name.casefold() for c in nodes for name in
-             (c.name, c.display_name, c.table_name, c.table_display_name) if name}
-    for name in sorted(names, key=len, reverse=True):
-        rest = re.sub(r"(?<![a-z0-9_$-])" + re.escape(name) + r"(?![a-z0-9_$-])" if name.isascii()
-                      else re.escape(name), " ", rest)
+    names = (name for c in nodes for name in (c.name, c.display_name, c.table_name, c.table_display_name))
+    rest = _without_names(query, names).casefold()
     common = r"请|从|在|中|的|到|和|与|分别|说明|引用|这两个|字段|数据表|指标|报表|[，,、。.?？\s]"
     words = (r"对比|比较|区别|差异|含义|业务|有什么|是什么|\b(?:compare|and|with|fields?|in|tables?|differences?)\b"
              if intent == "comparison" else
@@ -363,9 +366,7 @@ def target_coverage_proven(query, scope, selected, verified, searches):
         return _indicator_definition(query, target, searches)
     # Simple named definitions must have an actual description. Leave
     # compound or unsupported questions partial when coverage is bounded.
-    rest = query
-    for name in (target.name, target.display_name):
-        rest = rest.replace(name, "")
+    rest = _without_names(query, (target.name, target.display_name))
     return bool(target.description and re.fullmatch(
         r"(?:请)?(?:解释|说明)?(?:该|这个)?(?:字段|数据表|报表|接口)?的?(?:业务)?(?:含义|定义)(?:是什么)?[？?。]?", rest.strip()))
 

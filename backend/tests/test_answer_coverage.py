@@ -134,6 +134,17 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual(bounded, response.results_truncated)
             self.assertEqual([(1, 301)], [(c.asset_id, c.field_id) for c in response.citations])
 
+    def test_bounded_definitions_accept_case_insensitive_technical_names(self):
+        self.items += self.fields + self.typed
+        self.assets.details[1]["fields"][0]["cn"] = "干球温度"
+        for question, expected in (("DrY_TeMp 字段的含义是什么？", (1, 301)),
+                                   ("temp_24 指标的口径是什么？", (self.metric, None))):
+            with self.subTest(question=question):
+                response = self.ask(question)
+                self.assertEqual("answered", response.status)
+                self.assertTrue(response.results_truncated)
+                self.assertEqual([expected], [(c.asset_id, c.field_id) for c in response.citations])
+
     def test_unverified_competitor_cannot_be_excluded_by_a_model_choice(self):
         # The needed keyword branch contains more tables than the detail cap.
         # Even a unique match among the first five is insufficient.
