@@ -23,7 +23,7 @@ class FirstCandidate:
     def is_enabled(self):
         return True
 
-    def complete_json(self, *, system_prompt, user_payload, cancel_event=None):
+    def complete_json(self, *, system_prompt, user_payload, cancel_event=None, **kwargs):
         candidates = user_payload.get("candidates")
         if candidates is None:
             query = user_payload["query"]

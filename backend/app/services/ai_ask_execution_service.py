@@ -39,7 +39,7 @@ from .ai_ask_service import (
     _ProgressReporter,
 )
 from .answer_evidence import CatalogAccessRevoked, RegisteredEdges, answer_scope, qualified_lookup, select_evidence
-from .ai_llm_provider import LLMProviderError
+from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
 from .ai_metadata_count import classify_count_query
@@ -59,8 +59,7 @@ _PLANNER_SYSTEM_PROMPT = """你是数据资产目录的检索查询规划器。�
 
 只从问题本身提取有助于定位目录元数据的关键概念，并生成适合现有资产检索的短查询词。不得添加问题中没有依据的行业实体或专属同义词；不要按汉字逐字切割。精确表名、字段编码或其他明确标识符定位问题优先使用原问题单次精确查询。普通中文自然语言可以改写成不同检索角度；复杂问题按需生成不同方向。原问题由服务端保留为兜底查询。
 
-JSON schema：
-{"queryType":"exact_identifier|natural_language|complex","keyConcepts":["..."],"queries":["..."],"supplementalQuery":"..."或null}
+queryType 取 exact_identifier、natural_language 或 complex。keyConcepts 和 queries 是字符串数组。supplementalQuery 是一个短查询或 null。
 
 queries 只列真正准备执行的 0–3 个候选短查询；避免重复、空泛或仅改变标点/空格的查询。supplementalQuery 是最多一个可选的不同角度查询，仅在首轮所有查询均无已授权命中时才会执行。不要生成答案或资产名称断言。"""
 
@@ -258,8 +257,8 @@ class AIAskExecutionService(AIAskService):
     def _parse_plan(cls, raw_output: str, original_query: str, *, local: bool = False) -> dict[str, Any]:
         try:
             plan = json.loads(raw_output)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            raise ValueError("invalid_plan") from None
+        except (TypeError, ValueError):
+            raise ValueError("invalid_json") from None
         if not isinstance(plan, dict) or set(plan) != {
             "queryType", "keyConcepts", "queries", "supplementalQuery"
         }:
@@ -320,6 +319,7 @@ class AIAskExecutionService(AIAskService):
         query: str,
         *,
         cancel_signal: _CancelSignal,
+        request_id: str,
         local: bool = False,
     ) -> dict[str, Any]:
         if IDENTIFIER_ONLY.fullmatch(query.strip()):
@@ -334,6 +334,8 @@ class AIAskExecutionService(AIAskService):
         try:
             raw = self._llm_provider.complete_json(
                 system_prompt=_PLANNER_SYSTEM_PROMPT,
+                stage="planning",
+                request_id=request_id,
                 user_payload={"query": query},
                 cancel_event=cancel_signal,
             )
@@ -344,11 +346,14 @@ class AIAskExecutionService(AIAskService):
                 if cancel_signal._deadline.is_set():
                     raise _DeadlineExceeded("overall_timeout") from None
                 raise AIAskCancelled("request_cancelled") from None
+            LOGGER.info("AI plan request_id=%s final_failure_stage=planning category=%s", request_id, error.category)
             reason = error.reason_code if error.reason_code in {
                 "llm_timeout", "llm_busy", "llm_unavailable", "llm_quota_unavailable",
                 "llm_daily_quota_exceeded", "llm_not_configured", "ai_disabled", "invalid_model_output",
             } else "llm_unavailable"
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as error:
+            category = "invalid_json" if error.args == ("invalid_json",) else "invalid_plan"
+            LOGGER.info("AI plan request_id=%s final_failure_stage=planning category=%s", request_id, category)
             reason = "invalid_plan"
         except Exception:
             reason = "llm_unavailable"
@@ -1129,7 +1134,8 @@ class AIAskExecutionService(AIAskService):
                     "ai_disabled", _GENERATION_UNAVAILABLE_ANSWER,
                     status="generation_unavailable", retrieval_status="not_run", generation_status="disabled",
                 ))
-            plan = self._plan_queries(query, cancel_signal=cancel_signal, local=retrieval.mode == "local")
+            trace_id = diagnostic_request_id(request_id)
+            plan = self._plan_queries(query, cancel_signal=cancel_signal, request_id=trace_id, local=retrieval.mode == "local")
             if hybrid:
                 # The planner normalizes the original query as its last entry.
                 original = plan["queries"][-1]
@@ -1382,7 +1388,7 @@ class AIAskExecutionService(AIAskService):
             try:
                 generated, selected, selection_error = select_evidence(
                     self._llm_provider, query, request.scope, scope, cancel_event=cancel_signal,
-                    access_check=retrieval.access_check, request_id=request_id,
+                    access_check=retrieval.access_check, request_id=trace_id,
                 )
                 if selection_error:
                     events.error("generating", "模型返回无法验证的结构化证据选择。", {"errorCode": selection_error})

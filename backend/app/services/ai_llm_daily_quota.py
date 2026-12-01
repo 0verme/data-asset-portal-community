@@ -57,8 +57,8 @@ class DailyLLMQuotaAttempt:
         self._question = question
         self._finished = False
 
-    def mark_dispatched(self) -> None:
-        self._question._mark_dispatched()
+    def mark_dispatched(self) -> int:
+        return self._question._mark_dispatched()
 
     def finish(self) -> None:
         if self._finished:
@@ -76,6 +76,7 @@ class DailyLLMQuotaQuestion:
         self._reservation: DailyLLMQuotaReservation | None = None
         self._failure: type[Exception] | None = None
         self._active_attempts = 0
+        self._dispatch_count = 0
         self._dispatched = False
         self._closed = False
 
@@ -98,9 +99,11 @@ class DailyLLMQuotaQuestion:
             self._active_attempts += 1
             return DailyLLMQuotaAttempt(self)
 
-    def _mark_dispatched(self) -> None:
+    def _mark_dispatched(self) -> int:
         with self._lock:
             self._dispatched = True
+            self._dispatch_count += 1
+            return self._dispatch_count
 
     def _refund_if_undispatched(self) -> None:
         if (

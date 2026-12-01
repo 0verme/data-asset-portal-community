@@ -298,7 +298,7 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
             def is_enabled():
                 return True
 
-            def complete_json(self, *, system_prompt, user_payload, cancel_event=None):
+            def complete_json(self, *, system_prompt, user_payload, cancel_event=None, **kwargs):
                 self.calls.append(user_payload)
                 if "candidates" not in user_payload:
                     return json.dumps({"queryType": "natural_language", "keyConcepts": ["余额"],
@@ -345,7 +345,7 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
             def is_enabled():
                 return True
 
-            def complete_json(self, *, system_prompt, user_payload, cancel_event=None):
+            def complete_json(self, *, system_prompt, user_payload, cancel_event=None, **kwargs):
                 self.calls.append((system_prompt, user_payload))
                 if len(self.calls) == 1:
                     return json.dumps({
@@ -416,7 +416,7 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
             def is_enabled():
                 return True
 
-            def complete_json(self, *, system_prompt, user_payload, cancel_event=None):
+            def complete_json(self, *, system_prompt, user_payload, cancel_event=None, **kwargs):
                 self.calls.append(user_payload)
                 return json.dumps({
                     "queryType": "natural_language",
@@ -481,7 +481,7 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
             def is_enabled():
                 return True
 
-            def complete_json(self, *, system_prompt, user_payload, cancel_event=None):
+            def complete_json(self, *, system_prompt, user_payload, cancel_event=None, **kwargs):
                 self.calls.append((system_prompt, user_payload))
                 if len(self.calls) == 1:
                     return json.dumps({

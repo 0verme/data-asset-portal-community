@@ -13,6 +13,7 @@ from ..authorization.core import AuthorizationSubject
 from ..contracts.ai_ask import AiAskProgressStep, AiAskRequest, AiAskResponse
 from ..settings import (
     get_ai_ask_db_timeout_seconds,
+    get_string_env,
     get_ai_ask_worker_timeout_seconds,
     set_process_db_timeout_overrides,
 )
@@ -56,6 +57,12 @@ def _ai_ask_process_entry(
     blocks while reading rows, the parent can terminate this entire process;
     no Python thread timeout is represented as a completed JDBC operation.
     """
+    # Spawned workers have a fresh logging configuration. Enable only DAP's
+    # stage diagnostics; HTTP libraries may log full upstream URLs at INFO.
+    logging.basicConfig()
+    diagnostic_level = get_string_env("APP_LOG_LEVEL", "INFO").upper()
+    for module in ("ai_llm_provider", "answer_evidence", "ai_ask_execution_service"):
+        logging.getLogger(f"{__package__}.{module}").setLevel(getattr(logging, diagnostic_level, logging.INFO))
     set_process_db_timeout_overrides(
         connect_timeout=min(5, database_timeout_seconds),
         socket_timeout=database_timeout_seconds,

@@ -70,7 +70,7 @@ class StubLLMProvider:
     def is_enabled(self):
         return True
 
-    def complete_json(self, *, system_prompt, user_payload, cancel_event=None):
+    def complete_json(self, *, system_prompt, user_payload, cancel_event=None, **kwargs):
         self.calls.append((system_prompt, user_payload))
         if "检索查询规划器" in system_prompt:
             if self.planning_error:

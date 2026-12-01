@@ -121,7 +121,7 @@ class StubLLMProvider:
     def is_enabled(self):
         return self.enabled
 
-    def complete_json(self, *, system_prompt, user_payload, cancel_event=None):
+    def complete_json(self, *, system_prompt, user_payload, cancel_event=None, **kwargs):
         self.calls.append((system_prompt, user_payload))
         error = self.errors[min(len(self.calls) - 1, len(self.errors) - 1)]
         if error:

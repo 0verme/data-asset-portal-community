@@ -7,9 +7,12 @@ URLs, response bodies, or upstream exception strings.
 from __future__ import annotations
 
 import json
+import logging
+import re
+import uuid
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -31,6 +34,37 @@ from .ai_llm_daily_quota import (
 )
 
 MAX_LLM_RESPONSE_BYTES = 256_000
+LOGGER = logging.getLogger(__name__)
+JsonStage = Literal["planning", "selection", "repair"]
+_PLAN_EXAMPLE = {"queryType": "natural_language", "keyConcepts": ["topic"],
+                 "queries": ["topic"], "supplementalQuery": None}
+_SELECTION_EXAMPLE = {"questionType": "asset_location",
+                      "claims": [{"candidateKey": "e1", "relevance": "direct"}]}
+_JSON_EXAMPLES = {"planning": _PLAN_EXAMPLE, "selection": _SELECTION_EXAMPLE, "repair": _SELECTION_EXAMPLE}
+
+
+def diagnostic_request_id(value: str | None) -> str:
+    return value if value and re.fullmatch(r"[0-9a-f]{32}", value) else uuid.uuid4().hex
+
+
+def _json_system_message(prompt: str, stage: JsonStage) -> str:
+    example = json.dumps(_JSON_EXAMPLES[stage], ensure_ascii=False, separators=(",", ":"))
+    return f"{prompt}\nReturn one json object. Output format example:\n{example}"
+
+
+def _bad_request_category(chunks: bytearray) -> str:
+    try:
+        payload = json.loads(chunks)
+    except (ValueError, RecursionError):
+        return "http_400"
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if isinstance(error, dict):
+        message = error.get("message")
+        if isinstance(message, str) and "json" in message.lower() and (
+            "response_format" in message.lower() or error.get("param") == "response_format"
+        ):
+            return "json_mode_contract"
+    return "http_400"
 
 
 def get_effective_ai_llm_config() -> AIAskLLMConfig | None:
@@ -76,7 +110,8 @@ def get_effective_ai_llm_config() -> AIAskLLMConfig | None:
 class LLMProviderError(RuntimeError):
     """Safe, stable failure code with no upstream details."""
 
-    def __init__(self, reason_code: str) -> None:
+    def __init__(self, reason_code: str, category: str | None = None) -> None:
+        self.category = category or reason_code
         self.reason_code = reason_code
         super().__init__(reason_code)
 
@@ -124,6 +159,8 @@ class OpenAICompatibleLLMProvider:
         system_prompt: str,
         user_payload: dict[str, Any],
         cancel_event: threading.Event | None = None,
+        stage: JsonStage = "selection",
+        request_id: str | None = None,
     ) -> str:
         with daily_llm_quota_question_scope() as question:
             return self._complete_json_in_question(
@@ -131,6 +168,8 @@ class OpenAICompatibleLLMProvider:
                 user_payload=user_payload,
                 cancel_event=cancel_event,
                 question=question,
+                stage=stage,
+                request_id=diagnostic_request_id(request_id),
             )
 
     def _complete_json_in_question(
@@ -140,6 +179,8 @@ class OpenAICompatibleLLMProvider:
         user_payload: dict[str, Any],
         cancel_event: threading.Event | None,
         question: DailyLLMQuotaQuestion,
+        stage: JsonStage,
+        request_id: str,
     ) -> str:
         try:
             settings = self._config_getter()
@@ -165,6 +206,10 @@ class OpenAICompatibleLLMProvider:
         quota_attempt: DailyLLMQuotaAttempt | None = None
         cancel_watch_stop = threading.Event()
         cancel_watcher: threading.Thread | None = None
+
+        status_code = None
+        attempt_number = None
+        category = "ok"
 
         def close_response_on_cancel() -> None:
             if cancel_event is None:
@@ -203,7 +248,7 @@ class OpenAICompatibleLLMProvider:
             body = {
                 "model": settings.model,
                 "messages": [
-                    {"role": "system", "content": system_prompt},
+                    {"role": "system", "content": _json_system_message(system_prompt, stage)},
                     {
                         "role": "user",
                         "content": json.dumps(
@@ -240,7 +285,7 @@ class OpenAICompatibleLLMProvider:
                 raise LLMProviderError("cancelled")
             if deadline_expired.is_set() or time.monotonic() >= deadline:
                 raise LLMProviderError("llm_timeout")
-            quota_attempt.mark_dispatched()
+            attempt_number = quota_attempt.mark_dispatched()
             try:
                 with self._client.stream(
                     "POST",
@@ -254,6 +299,7 @@ class OpenAICompatibleLLMProvider:
                     timeout=timeout_seconds,
                     follow_redirects=False,
                 ) as response:
+                    status_code = response.status_code
                     with response_lock:
                         active_response.append(response)
                     if cancel_event is not None and cancel_event.is_set():
@@ -276,7 +322,6 @@ class OpenAICompatibleLLMProvider:
                         raise LLMProviderError("cancelled")
                     if deadline_expired.is_set() or time.monotonic() >= deadline:
                         raise LLMProviderError("llm_timeout")
-                    status_code = response.status_code
             except LLMProviderError:
                 raise
             except httpx.TimeoutException:
@@ -294,23 +339,38 @@ class OpenAICompatibleLLMProvider:
                     raise LLMProviderError("llm_timeout") from None
                 raise LLMProviderError("llm_unavailable") from None
 
+            if status_code == 400:
+                raise LLMProviderError("llm_unavailable", _bad_request_category(chunks))
+            if status_code in (401, 403):
+                raise LLMProviderError("llm_unavailable", "authentication_failed")
             if status_code in (408, 504):
                 raise LLMProviderError("llm_timeout")
             if status_code == 429:
-                raise LLMProviderError("llm_busy")
+                raise LLMProviderError("llm_busy", "rate_limited")
             if not 200 <= status_code < 300:
                 raise LLMProviderError("llm_unavailable")
             try:
                 payload = json.loads(bytes(chunks))
                 choices = payload.get("choices") if isinstance(payload, dict) else None
-                message = choices[0].get("message") if isinstance(choices, list) and choices else None
+                choice = choices[0] if isinstance(choices, list) and choices else {}
+                if choice.get("finish_reason") == "length":
+                    raise LLMProviderError("invalid_model_output", "json_truncated")
+                message = choice.get("message")
                 content = message.get("content") if isinstance(message, dict) else None
             except (UnicodeDecodeError, json.JSONDecodeError, TypeError, IndexError, AttributeError):
-                raise LLMProviderError("invalid_model_output") from None
-            if not isinstance(content, str) or not content.strip() or len(content) > MAX_LLM_RESPONSE_BYTES:
+                raise LLMProviderError("invalid_model_output", "invalid_response_envelope") from None
+            if isinstance(message, dict) and (content is None or isinstance(content, str) and not content.strip()):
+                raise LLMProviderError("invalid_model_output", "empty_content")
+            if not isinstance(content, str) or len(content) > MAX_LLM_RESPONSE_BYTES:
                 raise LLMProviderError("invalid_model_output")
             return content.strip()
+        except LLMProviderError as error:
+            category = error.category
+            raise
         finally:
+            model = settings.model if re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", settings.model) else "redacted"
+            LOGGER.info("AI provider request_id=%s model=%s stage=%s http=%s provider_attempt=%s category=%s",
+                        request_id, model, stage, status_code, attempt_number, category)
             cancel_watch_stop.set()
             if cancel_watcher is not None:
                 cancel_watcher.join()
