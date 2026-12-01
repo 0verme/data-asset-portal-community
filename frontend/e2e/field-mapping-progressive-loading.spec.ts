@@ -773,9 +773,9 @@ test("field-mapping column contract aligns target values, distinguishes load mod
   });
   await page.goto("/field-mapping");
   await expect(statCard(page, "有效映射字段")).toHaveText("4 / 5");
-  await expect(page.locator(".fm-stat-card").filter({ hasText: "有效映射字段" })).toContainText("字段映射覆盖率 80% · 目标字段非空 / 已登记字段");
+  await expect(page.locator(".fm-stat-card").filter({ hasText: "有效映射字段" })).toContainText("字段映射覆盖率 80%（字段粒度：已映射目标字段 / 已登记字段）");
   await expect(statCard(page, "入仓配置完整")).toHaveText("2 / 5");
-  await expect(page.locator(".fm-stat-card").filter({ hasText: "入仓配置完整" })).toContainText("完整率 40%");
+  await expect(page.locator(".fm-stat-card").filter({ hasText: "入仓配置完整" })).toContainText("表级入仓配置完整率 40%（表粒度：目标层/目标表/入仓方式均已配齐的表 / 全量源表）");
 
   const table = page.locator("#field-mapping-results-table");
   await expect(table.locator("tbody tr")).toHaveCount(1);
