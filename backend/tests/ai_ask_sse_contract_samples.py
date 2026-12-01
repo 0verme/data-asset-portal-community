@@ -1,41 +1,30 @@
-"""Deterministic, real-pipeline samples of the AI ask SSE event contract.
+"""Serialize offline scenarios through the production /api/ai/ask/stream route.
 
-Every event payload produced here comes from production code:
-
-* ``AIAskExecutionService.ask`` -> ``_ExecutionEvents.emit`` (planning, rag-round-*,
-  merge, verification, asset-*, field-*, generating, answer)
-* ``RagSearchService.recommend`` -> ``report_execution`` (search-*, catalog-*)
-* ``build_done_data`` (the ``done`` terminal event used by the router)
-
-Nothing is hand-written: the RAG layer is the real ``RagSearchService`` driven by
-an ``httpx.MockTransport`` so the catalog/search payloads (``phase``,
-``candidateAssetCount``, ``databaseCallCount``, ``stageTimings``,
-``verifiedAssetCount``, ...) come from the same ``report_execution`` calls that
-run in production.
-
-Only genuinely non-deterministic values are normalised so the sample can be
-committed and compared in CI: timestamps, wall-clock durations, and the random
-per-search ids. Query execution order is forced so parallel searches cannot
-interleave differently between runs.
+The planner, catalog rows and external HTTP transport are deterministic inputs.
+The retrieval providers, executor, answer DTOs, terminal handling and SSE
+framing are production code. Only volatile IDs, timestamps and timings are
+normalized after receiving the HTTP response.
 """
 
 from __future__ import annotations
 
 import json
 import threading
+from pathlib import Path
+from unittest.mock import Mock, patch
 from typing import Any
 
 import httpx
 
-from backend.app.contracts.ai_ask import AiAskRequest
-from backend.app.services.ai_ask_execution_service import (
-    AIAskExecutionService,
-    build_done_data,
-    done_status_for_result,
-)
-from backend.app.services.ai_ask_service import AIAskService
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.app.fastapi.routers import ai_ask as router
+from backend.app.services.ai_ask_execution_service import AIAskExecutionService
+from backend.app.services.ai_ask_service import AIAskCancelled, AIAskService
 from backend.app.services.rag_search_http_client import RagSearchHttpClient
 from backend.app.services.rag_search_service import RagSearchService
+from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
 
 FIXED_TIMESTAMP = "2026-01-01T00:00:00.000Z"
 FIXED_REQUEST_ID = "0123456789abcdef0123456789abcdef"
@@ -282,45 +271,53 @@ def capture_scenario(
     )
     llm = _FakeLlmProvider(plan, answer)
     ordered_rag = _OrderedRagService(rag, search_order)
-    service = AIAskExecutionService(
-        AIAskService(ordered_rag, llm, assets_service=assets),
-        assets,
-    )
+    local = LocalSearchProvider(None, lambda ids, fields, **kw: assets.get_rag_candidate_catalog(ids, fields))
+    retrieval = ModeAwareRetrievalProvider(local, ordered_rag, lambda: {**_CONFIG, "retrievalMode": "external"})
+    base = AIAskService(retrieval, llm, assets_service=assets)
+    try:
+        return capture_stream(name, query, base, AIAskExecutionService(base, assets))
+    finally:
+        client.close()
 
-    events: list[tuple[str, dict[str, Any]]] = []
-    lock = threading.Lock()
 
-    def capture(event: str, payload: dict[str, Any]) -> None:
-        with lock:
-            events.append((event, payload))
+def capture_stream(name, query, base, executor):
+    app = FastAPI()
+    router._register_ai_ask_routes(app, base, executor)
+    app.dependency_overrides[router.require_public_catalog_access] = lambda: None
+    app.dependency_overrides[router.get_request_context] = lambda: None
+    app.dependency_overrides[router.get_authorization_service] = lambda: None
+    with patch.object(router, "catalog_access_for_request", return_value=("strict", None)), TestClient(app) as client:
+        response = client.post("/api/ai/ask/stream", json={"query": query})
+        response.raise_for_status()
+        # The compatibility endpoint has separate progress/result payloads.
+        progress = None
+        if name == "local_answered":
+            progress = client.post("/api/ai/ask/progress", json={"query": query})
+            progress.raise_for_status()
+    normalized = normalize_sse(response)
+    done = json.loads(normalized[-1]["data"])
+    assert normalized[-1]["event"] == "done"
+    answer = next((json.loads(frame["data"])["data"]["response"] for frame in normalized if frame["event"] == "answer"), {})
+    return {
+        "name": name,
+        "query": query,
+        "responseStatus": answer.get("status"),
+        "doneReasonCode": done["data"].get("reasonCode"),
+        **({"progressEvents": normalize_sse(progress)} if progress is not None else {}),
+        "events": normalized,
+    }
 
-    result = service.ask(
-        AiAskRequest(query=query),
-        profile="strict",
-        request_id=FIXED_REQUEST_ID,
-        event_callback=capture,
-    )
-    events.append((
-        "done",
-        {
-            "request_id": FIXED_REQUEST_ID,
-            "step_id": "done",
-            "timestamp": FIXED_TIMESTAMP,
-            "message": "问答执行完成。" if done_status_for_result(result) == "completed" else "问答执行失败。",
-            "data": build_done_data(
-                status=done_status_for_result(result),
-                step_count=len({
-                    payload.get("step_id")
-                    for _event, payload in events
-                    if payload.get("step_id") not in {None, "answer", "done"}
-                }),
-                reason_code=result.reason_code,
-            ),
-        },
-    ))
 
+def normalize_sse(response: httpx.Response) -> list[dict[str, str]]:
+    events = []
+    for frame in response.text.strip().split("\n\n"):
+        if frame.startswith(":"):  # SSE transport heartbeat
+            continue
+        event, data = frame.split("\n")
+        assert event.startswith("event: ") and data.startswith("data: ")
+        events.append((event[7:], json.loads(data[6:])))
     search_ids = _collect_search_ids(events)
-    normalized = [
+    return [
         {
             "event": event,
             "data": json.dumps(
@@ -331,13 +328,6 @@ def capture_scenario(
         }
         for event, payload in events
     ]
-    return {
-        "name": name,
-        "query": query,
-        "responseStatus": result.status,
-        "doneReasonCode": result.reason_code,
-        "events": normalized,
-    }
 
 
 #: `123` — an identifier-shaped question that legitimately finds no evidence.
@@ -377,17 +367,45 @@ MULTI_QUERY_RAG = {
 }
 
 
+def capture_phase2(observation, mode):
+    query = observation["request"]["query"]
+    table = {"assetId": 31, "name": "DAP683_REDEMPTION_DAILY", "cn": "验收门店兑换核销日表", "fields": []}
+    assets = _FakeAssetsService([table])
+    groups = [{"type": "asset", "items": [{"assetId": 31}]}] if observation["citations"] else []
+    search = Mock()
+    search.search.return_value = {"groups": groups}
+    local = LocalSearchProvider(search, lambda ids, fields, **kw: assets.get_rag_candidate_catalog(ids, fields))
+    retrieval = ModeAwareRetrievalProvider(local, Mock(), lambda: {**_CONFIG, "retrievalMode": mode})
+    llm = _FakeLlmProvider(
+        {"queryType": "natural_language", "keyConcepts": [], "queries": [query], "supplementalQuery": "销售金额"},
+        {"questionType": "asset_location", "claims": [{"assetId": 31, "relevance": "direct"}]},
+    )
+    base = AIAskService(retrieval, llm, assets_service=assets)
+    return capture_stream(f"{mode}_{observation['status']}", query, base, AIAskExecutionService(base, assets))
+
+
 def build_contract_samples() -> dict[str, Any]:
     """Return the full contract fixture payload."""
+    evidence = Path(__file__).parent / "fixtures/ai_ask_phase2_observations.json"
+    observations = json.loads(evidence.read_text(encoding="utf-8"))
+    reports = Mock()
+    reports.count_reports.return_value = 8
+    count_service = AIAskService(Mock(), Mock(), reports_service=reports)
+    cancelled = Mock()
+    cancelled.ask.side_effect = AIAskCancelled("request_cancelled")
     return {
         "generatedBy": "backend/tests/test_ai_ask_sse_contract.py",
         "note": (
-            "由真实 AIAskExecutionService + RagSearchService 生成；"
+            "由真实 /api/ai/ask/stream 路由序列化；"
             "仅归一化时间戳、耗时与随机 searchId。请勿手改，"
             "运行 AI_ASK_SSE_FIXTURE_UPDATE=1 重新生成。"
         ),
         "scenarios": [
             capture_scenario("insufficient_evidence", "123", **INSUFFICIENT_EVIDENCE),
             capture_scenario("multi_query_rag", "贷款余额在哪个表？", **MULTI_QUERY_RAG),
+            *(capture_phase2(record, "local") for record in observations),
+            capture_phase2(next(record for record in observations if record["citations"]), "hybrid"),
+            capture_stream("report_count", "报表资产总数是多少？", count_service, AIAskExecutionService(count_service, None)),
+            capture_stream("cancelled", "取消问答", Mock(), cancelled),
         ],
     }

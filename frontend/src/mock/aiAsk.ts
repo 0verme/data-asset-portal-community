@@ -5,7 +5,7 @@
  */
 import { getAssetTables, type AssetTableField, type AssetTableItem } from "../api/assets.ts";
 import { parseAiAskResponse, type AiAskCandidate, type AiAskResponse, type AiAskProgressStep } from "../api/aiAsk.ts";
-import type { AiAskExecutionEvent, AiAskExecutionResult } from "../api/aiAskExecution.ts";
+import type { AiAskExecutionEvent } from "../api/aiAskExecution.ts";
 
 interface DemoConcept {
   triggers: readonly string[];
@@ -168,7 +168,7 @@ export async function askMockAiWithExecution(
   _scope = "all",
   topK = 10,
   signal?: AbortSignal,
-): Promise<AiAskExecutionResult> {
+): Promise<{ response: AiAskResponse; status: "completed" }> {
   abortIfRequested(signal);
   const requestId = crypto.randomUUID();
   const started = Date.now();

@@ -176,7 +176,8 @@ export function useLocationSynchronization({
     if (action === 'push') {
       window.history.pushState({}, '', nextUrl);
     } else if (action === 'replace') {
-      window.history.replaceState({}, '', nextUrl);
+      const samePortal = navigation.module === 'portal' && currentPathname === nextLocation.pathname;
+      window.history.replaceState(samePortal ? window.history.state : {}, '', nextUrl);
     }
     if (isPopstate) lastPopstateRevisionRef.current = navigation.locationRevision;
     historyReadyRef.current = true;

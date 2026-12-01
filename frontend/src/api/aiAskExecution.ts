@@ -11,13 +11,12 @@ export interface AiAskExecutionEvent {
   stepId: string;
   timestamp: string;
   message: string;
-  data?: Record<string, unknown>;
+  data?: Record<string, unknown> & { resultsTruncated?: boolean };
 }
 
-export interface AiAskExecutionResult {
-  response: AiAskResponse;
-  status: AiAskExecutionStatus;
-}
+export type AiAskExecutionResult =
+  | { status: "completed" | "failed"; response: AiAskResponse }
+  | { status: "cancelled"; response: null };
 
 const EXECUTION_DATA_KEYS = new Set([
   "response", "status", "stepCount", "errorCode", "query", "originalQuery",
@@ -25,7 +24,7 @@ const EXECUTION_DATA_KEYS = new Set([
   "round", "queryCount", "maxRequests", "requestCount", "resultCount",
   "supplementalQuery", "searchId", "startedAt", "finishedAt", "durationMs",
   "physicalSearchCount", "dapMode", "providerBranch", "retrievalMode", "requestedMode", "effectiveMode", "channelsUsed", "verifiedCount",
-  "hits", "retrievalRounds", "deduplicatedCount", "selectedAssetIds", "fusionMethod",
+  "resultsTruncated", "hits", "retrievalRounds", "deduplicatedCount", "selectedAssetIds", "fusionMethod",
   "maxTables", "candidateCount", "verifiedTableCount", "verifiedFieldCount",
   "errorCount", "truncated", "source", "indexEvidenceOnly", "assetId", "nameHint",
   "tableName", "fieldCount", "fieldId", "fieldName", "evidenceCount", "assetIds",
@@ -241,6 +240,11 @@ export function parseAiAskExecutionEvent(event: RemoteServerSentEvent): AiAskExe
     if (data["providerBranch"] !== undefined && data["providerBranch"] !== "local" && data["providerBranch"] !== "external") {
       contractError("AI 问答检索分支无效。");
     }
+    if ("resultsTruncated" in data && (
+      event.event !== "step_complete" || !stepId.startsWith("search-") || typeof data["resultsTruncated"] !== "boolean"
+    )) {
+      contractError("AI 问答进度事件包含不支持的数据。");
+    }
     assertCountFields(data);
     assertPhase(data);
     assertStageTimings(data);
@@ -321,6 +325,7 @@ export async function askAiWithExecution(
     }
     onEvent(event);
   });
+  if (status === "cancelled") return { response: null, status };
   if (!response || status === null) contractError("AI 问答进度流未正常结束。");
   return { response, status };
 }

@@ -31,7 +31,7 @@ from backend.tests.ai_ask_sse_contract_samples import build_contract_samples
 FIXTURE_PATH = Path(__file__).with_name("fixtures") / "ai_ask_stream_contract.json"
 
 #: Event kinds the browser parser must accept.
-REQUIRED_EVENTS = ("step_start", "step_complete", "answer", "done")
+REQUIRED_EVENTS = ("step_start", "step_complete", "step_error", "answer", "done")
 
 #: Step ids that must appear across the sampled scenarios.
 REQUIRED_STEP_PREFIXES = (
@@ -56,7 +56,7 @@ REQUIRED_CATALOG_FIELDS = (
 )
 
 #: Search completion must carry the stage timings and directory call count.
-REQUIRED_SEARCH_FIELDS = ("stageTimings", "databaseCallCount", "requestCount")
+REQUIRED_SEARCH_FIELDS = ("stageTimings", "databaseCallCount", "requestCount", "resultsTruncated")
 
 
 def _step_events(scenario: dict) -> list[tuple[str, str, dict]]:
@@ -128,6 +128,7 @@ class AiAskSseContractTests(unittest.TestCase):
             expected["scenarios"], actual["scenarios"], strict=True
         ):
             with self.subTest(scenario=actual_scenario["name"]):
+                self.assertEqual(expected_scenario.get("progressEvents"), actual_scenario.get("progressEvents"))
                 self.assertEqual(
                     expected_scenario["responseStatus"],
                     actual_scenario["responseStatus"],

@@ -1,6 +1,6 @@
 {
   "generatedBy": "backend/tests/test_ai_ask_sse_contract.py",
-  "note": "由真实 AIAskExecutionService + RagSearchService 生成；仅归一化时间戳、耗时与随机 searchId。请勿手改，运行 AI_ASK_SSE_FIXTURE_UPDATE=1 重新生成。",
+  "note": "由真实 /api/ai/ask/stream 路由序列化；仅归一化时间戳、耗时与随机 searchId。请勿手改，运行 AI_ASK_SSE_FIXTURE_UPDATE=1 重新生成。",
   "scenarios": [
     {
       "name": "insufficient_evidence",
@@ -22,19 +22,19 @@
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：123\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"123\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"hybrid\",\"requestCount\":1,\"round\":1,\"status\":\"running\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：123\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"123\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"hybrid\",\"requestCount\":1,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1,\"status\":\"running\"}}"
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0001\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":0,\"candidateFieldCount\":0,\"databaseCallCount\":0,\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0001\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":0,\"candidateFieldCount\":0,\"databaseCallCount\":0,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1}}"
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0001\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"databaseCallCount\":0,\"verifiedAssetCount\":0,\"verifiedFieldCount\":0,\"round\":1,\"phase\":\"database\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0001\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"databaseCallCount\":0,\"verifiedAssetCount\":0,\"verifiedFieldCount\":0,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1,\"phase\":\"database\"}}"
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：123\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"123\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"stageTimings\":{\"httpSearchMs\":1.0,\"catalogValidationMs\":1.0},\"databaseCallCount\":0,\"retrievalMode\":\"hybrid\",\"requestedMode\":\"hybrid\",\"effectiveMode\":\"hybrid\",\"channelsUsed\":[\"vector\",\"bm25\"],\"resultCount\":0,\"verifiedCount\":0,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"requestCount\":1,\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：123\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"123\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"stageTimings\":{\"httpSearchMs\":1.0,\"catalogValidationMs\":1.0},\"databaseCallCount\":0,\"retrievalMode\":\"hybrid\",\"requestedMode\":\"hybrid\",\"effectiveMode\":\"hybrid\",\"channelsUsed\":[\"vector\",\"bm25\"],\"resultCount\":0,\"verifiedCount\":0,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"requestCount\":1,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1}}"
         },
         {
           "event": "step_complete",
@@ -74,51 +74,51 @@
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：贷款余额表\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"贷款余额表\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"hybrid\",\"requestCount\":1,\"round\":1,\"status\":\"running\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：贷款余额表\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"贷款余额表\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"hybrid\",\"requestCount\":1,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1,\"status\":\"running\"}}"
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0001\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":2,\"candidateFieldCount\":2,\"databaseCallCount\":2,\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0001\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":2,\"candidateFieldCount\":2,\"databaseCallCount\":2,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1}}"
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0001\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"databaseCallCount\":2,\"verifiedAssetCount\":2,\"verifiedFieldCount\":2,\"round\":1,\"phase\":\"database\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0001\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"databaseCallCount\":2,\"verifiedAssetCount\":2,\"verifiedFieldCount\":2,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1,\"phase\":\"database\"}}"
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：贷款余额表\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"贷款余额表\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"stageTimings\":{\"httpSearchMs\":1.0,\"catalogValidationMs\":1.0},\"databaseCallCount\":2,\"retrievalMode\":\"hybrid\",\"requestedMode\":\"hybrid\",\"effectiveMode\":\"hybrid\",\"channelsUsed\":[\"vector\",\"bm25\"],\"resultCount\":3,\"verifiedCount\":3,\"hits\":[{\"rank\":1,\"assetId\":7,\"fieldId\":null,\"entityType\":\"table\",\"name\":\"贷款余额表\",\"retrievalChannels\":[\"vector\",\"bm25\"],\"matchedTerms\":[\"贷款余额表 命中词1\"]},{\"rank\":2,\"assetId\":7,\"fieldId\":11,\"entityType\":\"field\",\"name\":\"贷款余额\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额表 命中词2\"]},{\"rank\":3,\"assetId\":8,\"fieldId\":21,\"entityType\":\"field\",\"name\":\"合同编号\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额表 命中词3\"]}],\"status\":\"available\",\"errorCode\":null,\"requestCount\":1,\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：贷款余额表\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"贷款余额表\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"stageTimings\":{\"httpSearchMs\":1.0,\"catalogValidationMs\":1.0},\"databaseCallCount\":2,\"retrievalMode\":\"hybrid\",\"requestedMode\":\"hybrid\",\"effectiveMode\":\"hybrid\",\"channelsUsed\":[\"vector\",\"bm25\"],\"resultCount\":3,\"verifiedCount\":3,\"hits\":[{\"rank\":1,\"assetId\":7,\"fieldId\":null,\"entityType\":\"table\",\"name\":\"贷款余额表\",\"retrievalChannels\":[\"vector\",\"bm25\"],\"matchedTerms\":[\"贷款余额表 命中词1\"]},{\"rank\":2,\"assetId\":7,\"fieldId\":11,\"entityType\":\"field\",\"name\":\"贷款余额\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额表 命中词2\"]},{\"rank\":3,\"assetId\":8,\"fieldId\":21,\"entityType\":\"field\",\"name\":\"合同编号\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额表 命中词3\"]}],\"status\":\"available\",\"errorCode\":null,\"requestCount\":1,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1}}"
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：贷款余额字段\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"贷款余额字段\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"hybrid\",\"requestCount\":1,\"round\":1,\"status\":\"running\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：贷款余额字段\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"贷款余额字段\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"hybrid\",\"requestCount\":1,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1,\"status\":\"running\"}}"
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0002\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":2,\"candidateFieldCount\":2,\"databaseCallCount\":2,\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0002\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":2,\"candidateFieldCount\":2,\"databaseCallCount\":2,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1}}"
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0002\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"databaseCallCount\":2,\"verifiedAssetCount\":2,\"verifiedFieldCount\":2,\"round\":1,\"phase\":\"database\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0002\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"databaseCallCount\":2,\"verifiedAssetCount\":2,\"verifiedFieldCount\":2,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1,\"phase\":\"database\"}}"
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：贷款余额字段\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"贷款余额字段\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"stageTimings\":{\"httpSearchMs\":1.0,\"catalogValidationMs\":1.0},\"databaseCallCount\":2,\"retrievalMode\":\"hybrid\",\"requestedMode\":\"hybrid\",\"effectiveMode\":\"hybrid\",\"channelsUsed\":[\"vector\",\"bm25\"],\"resultCount\":3,\"verifiedCount\":3,\"hits\":[{\"rank\":1,\"assetId\":7,\"fieldId\":null,\"entityType\":\"table\",\"name\":\"贷款余额表\",\"retrievalChannels\":[\"vector\",\"bm25\"],\"matchedTerms\":[\"贷款余额字段 命中词1\"]},{\"rank\":2,\"assetId\":7,\"fieldId\":11,\"entityType\":\"field\",\"name\":\"贷款余额\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额字段 命中词2\"]},{\"rank\":3,\"assetId\":8,\"fieldId\":21,\"entityType\":\"field\",\"name\":\"合同编号\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额字段 命中词3\"]}],\"status\":\"available\",\"errorCode\":null,\"requestCount\":1,\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：贷款余额字段\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"贷款余额字段\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"stageTimings\":{\"httpSearchMs\":1.0,\"catalogValidationMs\":1.0},\"databaseCallCount\":2,\"retrievalMode\":\"hybrid\",\"requestedMode\":\"hybrid\",\"effectiveMode\":\"hybrid\",\"channelsUsed\":[\"vector\",\"bm25\"],\"resultCount\":3,\"verifiedCount\":3,\"hits\":[{\"rank\":1,\"assetId\":7,\"fieldId\":null,\"entityType\":\"table\",\"name\":\"贷款余额表\",\"retrievalChannels\":[\"vector\",\"bm25\"],\"matchedTerms\":[\"贷款余额字段 命中词1\"]},{\"rank\":2,\"assetId\":7,\"fieldId\":11,\"entityType\":\"field\",\"name\":\"贷款余额\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额字段 命中词2\"]},{\"rank\":3,\"assetId\":8,\"fieldId\":21,\"entityType\":\"field\",\"name\":\"合同编号\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额字段 命中词3\"]}],\"status\":\"available\",\"errorCode\":null,\"requestCount\":1,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1}}"
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：贷款余额在哪个表？\",\"data\":{\"searchId\":\"searchid0003\",\"query\":\"贷款余额在哪个表？\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"hybrid\",\"requestCount\":1,\"round\":1,\"status\":\"running\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：贷款余额在哪个表？\",\"data\":{\"searchId\":\"searchid0003\",\"query\":\"贷款余额在哪个表？\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"hybrid\",\"requestCount\":1,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1,\"status\":\"running\"}}"
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0003\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":2,\"candidateFieldCount\":2,\"databaseCallCount\":2,\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0003\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":2,\"candidateFieldCount\":2,\"databaseCallCount\":2,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1}}"
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0003\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"databaseCallCount\":2,\"verifiedAssetCount\":2,\"verifiedFieldCount\":2,\"round\":1,\"phase\":\"database\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0003\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"databaseCallCount\":2,\"verifiedAssetCount\":2,\"verifiedFieldCount\":2,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1,\"phase\":\"database\"}}"
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：贷款余额在哪个表？\",\"data\":{\"searchId\":\"searchid0003\",\"query\":\"贷款余额在哪个表？\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"stageTimings\":{\"httpSearchMs\":1.0,\"catalogValidationMs\":1.0},\"databaseCallCount\":2,\"retrievalMode\":\"hybrid\",\"requestedMode\":\"hybrid\",\"effectiveMode\":\"hybrid\",\"channelsUsed\":[\"vector\",\"bm25\"],\"resultCount\":3,\"verifiedCount\":3,\"hits\":[{\"rank\":1,\"assetId\":7,\"fieldId\":null,\"entityType\":\"table\",\"name\":\"贷款余额表\",\"retrievalChannels\":[\"vector\",\"bm25\"],\"matchedTerms\":[\"贷款余额在哪个表？ 命中词1\"]},{\"rank\":2,\"assetId\":7,\"fieldId\":11,\"entityType\":\"field\",\"name\":\"贷款余额\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额在哪个表？ 命中词2\"]},{\"rank\":3,\"assetId\":8,\"fieldId\":21,\"entityType\":\"field\",\"name\":\"合同编号\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额在哪个表？ 命中词3\"]}],\"status\":\"available\",\"errorCode\":null,\"requestCount\":1,\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：贷款余额在哪个表？\",\"data\":{\"searchId\":\"searchid0003\",\"query\":\"贷款余额在哪个表？\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"durationMs\":1.0,\"stageTimings\":{\"httpSearchMs\":1.0,\"catalogValidationMs\":1.0},\"databaseCallCount\":2,\"retrievalMode\":\"hybrid\",\"requestedMode\":\"hybrid\",\"effectiveMode\":\"hybrid\",\"channelsUsed\":[\"vector\",\"bm25\"],\"resultCount\":3,\"verifiedCount\":3,\"hits\":[{\"rank\":1,\"assetId\":7,\"fieldId\":null,\"entityType\":\"table\",\"name\":\"贷款余额表\",\"retrievalChannels\":[\"vector\",\"bm25\"],\"matchedTerms\":[\"贷款余额在哪个表？ 命中词1\"]},{\"rank\":2,\"assetId\":7,\"fieldId\":11,\"entityType\":\"field\",\"name\":\"贷款余额\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额在哪个表？ 命中词2\"]},{\"rank\":3,\"assetId\":8,\"fieldId\":21,\"entityType\":\"field\",\"name\":\"合同编号\",\"retrievalChannels\":[\"bm25\"],\"matchedTerms\":[\"贷款余额在哪个表？ 命中词3\"]}],\"status\":\"available\",\"errorCode\":null,\"requestCount\":1,\"dapMode\":\"external\",\"providerBranch\":\"external\",\"round\":1}}"
         },
         {
           "event": "step_complete",
@@ -175,6 +175,352 @@
         {
           "event": "done",
           "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"done\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"问答执行完成。\",\"data\":{\"status\":\"completed\",\"stepCount\":15}}"
+        }
+      ]
+    },
+    {
+      "name": "local_insufficient_evidence",
+      "query": "请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。",
+      "responseStatus": "insufficient_evidence",
+      "doneReasonCode": "insufficient_evidence",
+      "events": [
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"planning\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在分析问题并规划检索查询。\",\"data\":{\"query\":\"请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。\"}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"planning\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已完成问题分析与查询规划。\",\"data\":{\"originalQuery\":\"请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。\",\"queryType\":\"natural_language\",\"keyConcepts\":[],\"queries\":[\"请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。\"],\"planningMode\":\"structured_llm\",\"fallbackReason\":null}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"rag-round-1\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"开始第 1 轮检索，执行 1 个候选查询。\",\"data\":{\"round\":1,\"queryCount\":1,\"maxRequests\":3}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1,\"status\":\"running\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0001\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":0,\"candidateFieldCount\":0,\"databaseCallCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0001\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"databaseCallCount\":0,\"verifiedAssetCount\":0,\"verifiedFieldCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestedMode\":\"local\",\"effectiveMode\":\"local\",\"channelsUsed\":[\"local_keyword\"],\"requestCount\":0,\"resultCount\":0,\"deduplicatedCount\":0,\"verifiedCount\":0,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"resultsTruncated\":false,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"rag-round-1\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"首轮检索未找到已授权资产，依据查询计划执行一次补充检索。\",\"data\":{\"round\":1,\"queryCount\":1,\"requestCount\":0,\"resultCount\":0,\"supplementalQuery\":\"销售金额\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"rag-round-2\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"开始第 2 轮有条件补充检索。\",\"data\":{\"round\":2,\"queryCount\":1,\"maxRequests\":1}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：销售金额\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"销售金额\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":2,\"status\":\"running\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0002\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":0,\"candidateFieldCount\":0,\"databaseCallCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":2}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0002\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"databaseCallCount\":0,\"verifiedAssetCount\":0,\"verifiedFieldCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":2}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：销售金额\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"销售金额\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestedMode\":\"local\",\"effectiveMode\":\"local\",\"channelsUsed\":[\"local_keyword\"],\"requestCount\":0,\"resultCount\":0,\"deduplicatedCount\":0,\"verifiedCount\":0,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"resultsTruncated\":false,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":2}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"rag-round-2\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"补充检索结束。\",\"data\":{\"round\":2,\"queryCount\":1,\"requestCount\":0,\"resultCount\":0}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已合并检索结果；没有找到可核实资产。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":2,\"resultCount\":0,\"deduplicatedCount\":0}}"
+        },
+        {
+          "event": "answer",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"answer\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已完成问答并返回可解释结果。\",\"data\":{\"response\":{\"status\":\"insufficient_evidence\",\"answer\":\"当前目录检索没有找到足以回答问题的已验证资产。\",\"citations\":[],\"candidates\":[],\"metadataCount\":null,\"retrievalStatus\":\"available\",\"generationStatus\":\"not_run\",\"resultsTruncated\":false,\"reasonCode\":\"insufficient_evidence\",\"elapsedMs\":1.0}}}"
+        },
+        {
+          "event": "done",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"done\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"问答执行完成。\",\"data\":{\"status\":\"completed\",\"stepCount\":8,\"reasonCode\":\"insufficient_evidence\"}}"
+        }
+      ]
+    },
+    {
+      "name": "local_answered",
+      "query": "DAP683_REDEMPTION_DAILY",
+      "responseStatus": "answered",
+      "doneReasonCode": null,
+      "progressEvents": [
+        {
+          "event": "progress",
+          "data": "{\"id\":\"analyzing\",\"status\":\"pending\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"analyzing\",\"status\":\"running\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"analyzing\",\"status\":\"completed\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"retrieving\",\"status\":\"pending\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"retrieving\",\"status\":\"running\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"retrieving\",\"status\":\"completed\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"counting\",\"status\":\"pending\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"counting\",\"status\":\"running\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"counting\",\"status\":\"completed\",\"elapsedMs\":1.0,\"tableCount\":1,\"fieldCount\":0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"organizing\",\"status\":\"pending\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"organizing\",\"status\":\"running\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"organizing\",\"status\":\"completed\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"generating\",\"status\":\"pending\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"generating\",\"status\":\"running\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"generating\",\"status\":\"completed\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"completed\",\"status\":\"pending\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"completed\",\"status\":\"running\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "progress",
+          "data": "{\"id\":\"completed\",\"status\":\"completed\",\"elapsedMs\":1.0}"
+        },
+        {
+          "event": "result",
+          "data": "{\"status\":\"answered\",\"answer\":\"根据当前 DAP 目录，以下资产可直接支持回答：\\n- 数据表：验收门店兑换核销日表（DAP683_REDEMPTION_DAILY）\",\"citations\":[{\"assetId\":31,\"assetType\":\"table\",\"fieldId\":null,\"source\":\"dap_catalog\"}],\"candidates\":[{\"assetId\":31,\"fieldId\":null,\"assetType\":\"table\",\"name\":\"DAP683_REDEMPTION_DAILY\",\"displayName\":\"验收门店兑换核销日表\",\"description\":\"\",\"tableName\":\"DAP683_REDEMPTION_DAILY\",\"tableDisplayName\":\"验收门店兑换核销日表\",\"tableDescription\":\"\",\"fieldName\":null,\"fieldDisplayName\":null,\"fieldDescription\":null,\"domain\":\"\",\"layer\":\"\",\"source\":\"dap_catalog\",\"retrievalSource\":\"local\",\"matchEvidence\":[],\"matchReason\":\"检索候选表和稳定 ID 已由当前 DAP 目录校验。\",\"relevance\":\"direct\"}],\"metadataCount\":null,\"retrievalStatus\":\"available\",\"generationStatus\":\"completed\",\"resultsTruncated\":false,\"reasonCode\":null,\"elapsedMs\":1.0}"
+        }
+      ],
+      "events": [
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"planning\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在分析问题并规划检索查询。\",\"data\":{\"query\":\"DAP683_REDEMPTION_DAILY\"}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"planning\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已完成问题分析与查询规划。\",\"data\":{\"originalQuery\":\"DAP683_REDEMPTION_DAILY\",\"queryType\":\"exact_identifier\",\"keyConcepts\":[\"DAP683_REDEMPTION_DAILY\"],\"queries\":[\"DAP683_REDEMPTION_DAILY\"],\"planningMode\":\"exact_identifier\",\"fallbackReason\":null}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"rag-round-1\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"开始第 1 轮检索，执行 1 个候选查询。\",\"data\":{\"round\":1,\"queryCount\":1,\"maxRequests\":3}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：DAP683_REDEMPTION_DAILY\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"DAP683_REDEMPTION_DAILY\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1,\"status\":\"running\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0001\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":1,\"candidateFieldCount\":0,\"databaseCallCount\":1,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0001\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"databaseCallCount\":1,\"verifiedAssetCount\":1,\"verifiedFieldCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：DAP683_REDEMPTION_DAILY\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"DAP683_REDEMPTION_DAILY\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestedMode\":\"local\",\"effectiveMode\":\"local\",\"channelsUsed\":[\"local_keyword\"],\"requestCount\":0,\"resultCount\":1,\"deduplicatedCount\":0,\"verifiedCount\":1,\"hits\":[{\"rank\":1,\"assetId\":31,\"fieldId\":null,\"entityType\":\"table\",\"name\":\"DAP683_REDEMPTION_DAILY\",\"retrievalChannels\":[\"local_keyword\"],\"matchedTerms\":[]}],\"status\":\"available\",\"errorCode\":null,\"resultsTruncated\":false,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"rag-round-1\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"首轮检索结束。\",\"data\":{\"round\":1,\"queryCount\":1,\"requestCount\":0,\"resultCount\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"reciprocal_rank_fusion\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"verification\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"按检索返回的稳定资产 ID 读取有限数量的 DAP 权威详情。\",\"data\":{\"maxTables\":5,\"candidateCount\":1,\"phase\":\"database\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"asset-31\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"读取资产明细：DAP683_REDEMPTION_DAILY\",\"data\":{\"assetId\":31,\"nameHint\":\"DAP683_REDEMPTION_DAILY\",\"source\":\"dap_catalog\",\"phase\":\"database\",\"databaseCallCount\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"asset-31\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已读取资产明细：DAP683_REDEMPTION_DAILY\",\"data\":{\"assetId\":31,\"tableName\":\"DAP683_REDEMPTION_DAILY\",\"fieldCount\":0,\"source\":\"dap_authoritative_metadata\"}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"verification\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"权威资产明细核实完成。\",\"data\":{\"verifiedTableCount\":1,\"verifiedFieldCount\":0,\"candidateCount\":1,\"errorCount\":0,\"truncated\":false,\"selectedAssetIds\":[31],\"source\":\"dap_authoritative_metadata\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在基于已核实的 DAP 资产证据生成完整回答。\",\"data\":{\"evidenceCount\":1,\"assetIds\":[31]}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"模型已基于已核实证据完成回答。\",\"data\":{\"selectedEvidenceCount\":1,\"citationIds\":[{\"assetType\":\"table\",\"assetId\":31,\"fieldId\":null}]}}"
+        },
+        {
+          "event": "answer",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"answer\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已生成完整回答。\",\"data\":{\"response\":{\"status\":\"answered\",\"answer\":\"根据当前 DAP 目录，以下资产可直接支持回答：\\n- 数据表：验收门店兑换核销日表（DAP683_REDEMPTION_DAILY）\",\"citations\":[{\"assetId\":31,\"assetType\":\"table\",\"fieldId\":null,\"source\":\"dap_catalog\"}],\"candidates\":[{\"assetId\":31,\"fieldId\":null,\"assetType\":\"table\",\"name\":\"DAP683_REDEMPTION_DAILY\",\"displayName\":\"验收门店兑换核销日表\",\"description\":\"\",\"tableName\":\"DAP683_REDEMPTION_DAILY\",\"tableDisplayName\":\"验收门店兑换核销日表\",\"tableDescription\":\"\",\"fieldName\":null,\"fieldDisplayName\":null,\"fieldDescription\":null,\"domain\":\"\",\"layer\":\"\",\"source\":\"dap_catalog\",\"retrievalSource\":\"local\",\"matchEvidence\":[],\"matchReason\":\"表详情已按稳定 assetId 通过 DAP 权威目录读取。\",\"relevance\":\"direct\"}],\"metadataCount\":null,\"retrievalStatus\":\"available\",\"generationStatus\":\"completed\",\"resultsTruncated\":false,\"reasonCode\":null,\"elapsedMs\":1.0}}}"
+        },
+        {
+          "event": "done",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"done\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"问答执行完成。\",\"data\":{\"status\":\"completed\",\"stepCount\":8}}"
+        }
+      ]
+    },
+    {
+      "name": "hybrid_answered",
+      "query": "DAP683_REDEMPTION_DAILY",
+      "responseStatus": "partial_answer",
+      "doneReasonCode": "partial_results",
+      "events": [
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"planning\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在分析问题并规划检索查询。\",\"data\":{\"query\":\"DAP683_REDEMPTION_DAILY\"}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"planning\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已完成问题分析与查询规划。\",\"data\":{\"originalQuery\":\"DAP683_REDEMPTION_DAILY\",\"queryType\":\"exact_identifier\",\"keyConcepts\":[\"DAP683_REDEMPTION_DAILY\"],\"queries\":[\"DAP683_REDEMPTION_DAILY\"],\"planningMode\":\"exact_identifier\",\"fallbackReason\":null}}"
+        },
+        {
+          "event": "step_error",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"external-gate\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"外部检索未发出。\",\"data\":{\"dapMode\":\"hybrid\",\"providerBranch\":\"external\",\"requestCount\":0,\"physicalSearchCount\":0,\"errorCode\":\"index_source_unverified\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"rag-round-1\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"开始第 1 轮检索，执行 1 个候选查询。\",\"data\":{\"round\":1,\"queryCount\":1,\"maxRequests\":4}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：DAP683_REDEMPTION_DAILY\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"DAP683_REDEMPTION_DAILY\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestCount\":0,\"dapMode\":\"hybrid\",\"providerBranch\":\"local\",\"hits\":[],\"physicalSearchCount\":1,\"round\":1,\"status\":\"running\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在按资产与字段 ID 批量核验当前 DAP 目录。\",\"data\":{\"searchId\":\"searchid0001\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"candidateAssetCount\":1,\"candidateFieldCount\":0,\"databaseCallCount\":1,\"dapMode\":\"hybrid\",\"providerBranch\":\"local\",\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"catalog-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 目录候选核验完成。\",\"data\":{\"searchId\":\"searchid0001\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"phase\":\"database\",\"databaseCallCount\":1,\"verifiedAssetCount\":1,\"verifiedFieldCount\":0,\"dapMode\":\"hybrid\",\"providerBranch\":\"local\",\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0001\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：DAP683_REDEMPTION_DAILY\",\"data\":{\"searchId\":\"searchid0001\",\"query\":\"DAP683_REDEMPTION_DAILY\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestedMode\":\"local\",\"effectiveMode\":\"local\",\"requestCount\":0,\"resultCount\":1,\"deduplicatedCount\":0,\"verifiedCount\":1,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"resultsTruncated\":false,\"dapMode\":\"hybrid\",\"providerBranch\":\"local\",\"physicalSearchCount\":1,\"durationMs\":1.0,\"round\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"rag-round-1\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"首轮检索结束。\",\"data\":{\"round\":1,\"queryCount\":1,\"requestCount\":0,\"resultCount\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"reciprocal_rank_fusion\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"verification\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"按检索返回的稳定资产 ID 读取有限数量的 DAP 权威详情。\",\"data\":{\"maxTables\":5,\"candidateCount\":1,\"phase\":\"database\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"asset-31\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"读取资产明细：DAP683_REDEMPTION_DAILY\",\"data\":{\"assetId\":31,\"nameHint\":\"DAP683_REDEMPTION_DAILY\",\"source\":\"dap_catalog\",\"phase\":\"database\",\"databaseCallCount\":1}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"asset-31\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已读取资产明细：DAP683_REDEMPTION_DAILY\",\"data\":{\"assetId\":31,\"tableName\":\"DAP683_REDEMPTION_DAILY\",\"fieldCount\":0,\"source\":\"dap_authoritative_metadata\"}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"verification\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"权威资产明细核实完成。\",\"data\":{\"verifiedTableCount\":1,\"verifiedFieldCount\":0,\"candidateCount\":1,\"errorCount\":0,\"truncated\":false,\"selectedAssetIds\":[31],\"source\":\"dap_authoritative_metadata\"}}"
+        },
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在基于已核实的 DAP 资产证据生成完整回答。\",\"data\":{\"evidenceCount\":1,\"assetIds\":[31]}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"模型已基于已核实证据完成回答。\",\"data\":{\"selectedEvidenceCount\":1,\"citationIds\":[{\"assetType\":\"table\",\"assetId\":31,\"fieldId\":null}]}}"
+        },
+        {
+          "event": "answer",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"answer\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已生成完整回答。\",\"data\":{\"response\":{\"status\":\"partial_answer\",\"answer\":\"根据当前 DAP 目录，以下资产可直接支持回答：\\n- 数据表：验收门店兑换核销日表（DAP683_REDEMPTION_DAILY）\\n检索存在部分降级，结果可能不完整。\\nHybrid 仅执行 Local 检索，外部分支受限（index_source_unverified）。\",\"citations\":[{\"assetId\":31,\"assetType\":\"table\",\"fieldId\":null,\"source\":\"dap_catalog\"}],\"candidates\":[{\"assetId\":31,\"fieldId\":null,\"assetType\":\"table\",\"name\":\"DAP683_REDEMPTION_DAILY\",\"displayName\":\"验收门店兑换核销日表\",\"description\":\"\",\"tableName\":\"DAP683_REDEMPTION_DAILY\",\"tableDisplayName\":\"验收门店兑换核销日表\",\"tableDescription\":\"\",\"fieldName\":null,\"fieldDisplayName\":null,\"fieldDescription\":null,\"domain\":\"\",\"layer\":\"\",\"source\":\"dap_catalog\",\"retrievalSource\":\"local\",\"matchEvidence\":[],\"matchReason\":\"表详情已按稳定 assetId 通过 DAP 权威目录读取。\",\"relevance\":\"direct\"}],\"metadataCount\":null,\"retrievalStatus\":\"degraded\",\"generationStatus\":\"completed\",\"resultsTruncated\":true,\"reasonCode\":\"partial_results\",\"elapsedMs\":1.0}}}"
+        },
+        {
+          "event": "done",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"done\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"问答执行完成。\",\"data\":{\"status\":\"completed\",\"stepCount\":9,\"reasonCode\":\"partial_results\"}}"
+        }
+      ]
+    },
+    {
+      "name": "report_count",
+      "query": "报表资产总数是多少？",
+      "responseStatus": "metadata_count_answered",
+      "doneReasonCode": null,
+      "events": [
+        {
+          "event": "step_start",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"metadata-count\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"正在解析统计对象与范围，并核对 DAP 权威目录计数。\",\"data\":{\"intent\":\"report_count\",\"phase\":\"database\"}}"
+        },
+        {
+          "event": "step_complete",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"metadata-count\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"DAP 报表资产目录精确 COUNT 已完成。\",\"data\":{\"intent\":\"report_count\",\"reportCount\":8}}"
+        },
+        {
+          "event": "answer",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"answer\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已完成问答并返回可解释结果。\",\"data\":{\"response\":{\"status\":\"metadata_count_answered\",\"answer\":\"当前 DAP 报表资产目录共有 8 个报表资产。\\n统计范围：全部未删除的报表资产。\\n数据来源：DAP 报表资产目录。\\n查看完整报表资产列表：/report-assets\",\"citations\":[],\"candidates\":[],\"metadataCount\":{\"metric\":\"report_count\",\"value\":8,\"filters\":{\"domain\":null,\"layer\":null},\"source\":\"dap_catalog\",\"complete\":true,\"catalogProfile\":\"strict\",\"sourceLink\":\"/report-assets\"},\"retrievalStatus\":\"not_run\",\"generationStatus\":\"not_run\",\"resultsTruncated\":false,\"reasonCode\":null,\"elapsedMs\":1.0}}}"
+        },
+        {
+          "event": "done",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"done\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"问答执行完成。\",\"data\":{\"status\":\"completed\",\"stepCount\":1}}"
+        }
+      ]
+    },
+    {
+      "name": "cancelled",
+      "query": "取消问答",
+      "responseStatus": null,
+      "doneReasonCode": null,
+      "events": [
+        {
+          "event": "done",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"done\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"问答请求已取消。\",\"data\":{\"status\":\"cancelled\",\"stepCount\":0}}"
         }
       ]
     }

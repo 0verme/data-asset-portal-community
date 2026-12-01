@@ -43,6 +43,7 @@ export interface AppModuleContext {
   auth: AuthSession;
   backToUpstreamList: () => void;
   businessAccessReady: boolean;
+  askHistoryOwner: string;
   catalogAccessDisabled: boolean;
   catalogDataAccessReady: boolean;
   catalogExportEnabled: boolean;

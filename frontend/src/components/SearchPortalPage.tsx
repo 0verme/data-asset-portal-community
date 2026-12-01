@@ -35,6 +35,7 @@ import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
 import { useAppearance } from "../appearance/AppearanceProvider.tsx";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
+import { clearCompletedAsk, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
 import { askCandidateTarget, selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import {
   getRagRecommendations,
@@ -67,6 +68,7 @@ export interface SearchPortalPageProps {
   availableModules?: readonly string[] | undefined;
   publicAccessReady?: boolean | undefined;
   resetRequest?: number | undefined;
+  askHistoryOwner: string;
   heroTitle: string;
   heroSubtitle: string;
   searchPlaceholder: string;
@@ -406,6 +408,7 @@ export function SearchPortalPage({
   availableModules = [],
   publicAccessReady = true,
   resetRequest,
+  askHistoryOwner,
   heroTitle,
   heroSubtitle,
   searchPlaceholder,
@@ -442,7 +445,8 @@ export function SearchPortalPage({
   const [searchedTerm, setSearchedTerm] = useState("");
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
-  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiAvailable, setAiEnabled] = useState<boolean | null>(null);
+  const aiEnabled = aiAvailable === true;
   const [aiQuery, setAiQuery] = useState("");
   const [aiResponse, setAiResponse] = useState<AiAskResponse | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -592,7 +596,7 @@ export function SearchPortalPage({
     const nextUrl = `${window.location.pathname}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`;
     const currentUrl = `${window.location.pathname}${window.location.search}`;
     if (nextUrl !== currentUrl) {
-      window.history.replaceState({}, "", nextUrl);
+      window.history.replaceState(window.history.state, "", nextUrl);
     }
   };
 
@@ -613,6 +617,7 @@ export function SearchPortalPage({
   const resetSearchState = (nextScope = scope): void => {
     initialSearchBootstrapPendingRef.current = false;
     initialSearchLocationRef.current = "";
+    clearCompletedAsk();
     stopTyping();
     const preservedScope = validScopeKeys.has(nextScope)
       ? nextScope
@@ -669,6 +674,8 @@ export function SearchPortalPage({
       return;
     }
     stopTyping();
+    initialSearchBootstrapPendingRef.current = false;
+    clearCompletedAsk();
     const seq = ++requestSeq.current;
     setActiveResultTab("search");
     requestResultScroll();
@@ -739,6 +746,8 @@ export function SearchPortalPage({
     stopTyping();
     setActiveResultTab("ai");
     requestResultScroll();
+    initialSearchBootstrapPendingRef.current = false;
+    clearCompletedAsk();
     const seq = ++aiRequestSeq.current;
     aiAbortController.current?.abort();
     const controller = new AbortController();
@@ -763,11 +772,13 @@ export function SearchPortalPage({
     }
     syncSearchUrl(question, scope);
 
+    const events: AiAskExecutionEvent[] = [];
     askAiWithExecution(
       question,
       (event) => {
         if (seq !== aiRequestSeq.current) return;
-        setAiExecutionEvents((current) => [...current, event]);
+        events.push(event);
+        setAiExecutionEvents([...events]);
         if (event.event === "answer") {
           const response = event.data?.["response"];
           if (response && typeof response === "object") setAiResponse(response as AiAskResponse);
@@ -788,6 +799,8 @@ export function SearchPortalPage({
         setAiResponse(response);
         setAiLoading(false);
         setAiExecutionStatus(status);
+        if (status === "completed") saveCompletedAsk(askHistoryOwner, question, scope, events);
+        if (status === "cancelled") setAiError("问答已取消。");
         requestResultScroll();
       })
       .catch((error: unknown) => {
@@ -824,7 +837,7 @@ export function SearchPortalPage({
   useEffect(() => {
     let cancelled = false;
     if (!publicAccessReady) {
-      setAiEnabled(false);
+      setAiEnabled(null);
       return () => {
         cancelled = true;
       };
@@ -909,7 +922,7 @@ export function SearchPortalPage({
   }, [publicAccessReady]);
 
   useEffect(() => {
-    if (!publicAccessReady) return;
+    if (!publicAccessReady || !initialSearchBootstrapPendingRef.current) return;
     const requestedScope = new URLSearchParams(initialSearchLocationRef.current).get("scope");
     if (requestedScope && !validScopeKeys.has(requestedScope) && availableModules.length === 0) {
       // The app shell may mount before its visible-module list is ready. Keep a
@@ -918,25 +931,24 @@ export function SearchPortalPage({
       return;
     }
     const initialSearch = readPortalSearchParams(validScopeKeys, initialSearchLocationRef.current);
-    const nextScope = validScopeKeys.has(scope) ? scope : initialSearch.scope;
-    const initialQuery = initialSearchBootstrapPendingRef.current ? initialSearch.query : "";
+    const saved = readCompletedAsk(askHistoryOwner, initialSearch.query, initialSearch.scope);
+    if (saved && aiAvailable === null) return;
     initialSearchBootstrapPendingRef.current = false;
-    const activeQuery = String(searchedTerm || query || initialQuery).trim();
-
-    if (nextScope !== scope) {
-      setScope(nextScope);
+    setScope(initialSearch.scope);
+    if (saved && aiEnabled) {
+      setAiQuery(initialSearch.query);
+      setAiResponse(saved.response);
+      setAiExecutionEvents(saved.events);
+      setAiExecutionStatus("completed");
+      setActiveResultTab("ai");
+    } else if (initialSearch.query) {
+      runSearch(initialSearch.query, initialSearch.scope);
+    } else {
+      syncSearchUrl("", initialSearch.scope);
     }
-
-    if (!activeQuery) {
-      syncSearchUrl("", nextScope);
-      return;
-    }
-
-    runSearch(activeQuery, nextScope);
-    // This synchronization intentionally runs only when the available module set or
-    // public access readiness changes. The called search updates state, so adding its
-    // render-scoped dependencies would loop.
-  }, [availableModules, publicAccessReady]);
+    // Only bootstrap the URL once. Later menu/availability changes must not submit
+    // a previous search or overwrite a draft that the user has started editing.
+  }, [availableModules, publicAccessReady, aiAvailable, askHistoryOwner]);
 
   const doSearch = (): void => {
     if (compositionStartValue.current === null) runSearch(query, scope);

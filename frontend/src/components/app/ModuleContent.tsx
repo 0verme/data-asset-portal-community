@@ -109,6 +109,8 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
   notFound: ({ context }) => <NotFoundState onHome={() => context.goToModuleWithQuery("portal")} />,
   portal: ({ context }) => (
     <SearchPortalPage
+      key={context.askHistoryOwner}
+      askHistoryOwner={context.askHistoryOwner}
       onNavigate={(target, term) => context.goToModuleWithQuery(toNavigationTarget(target), term)}
       availableModules={context.visibleModuleKeys}
       publicAccessReady={context.businessAccessReady}

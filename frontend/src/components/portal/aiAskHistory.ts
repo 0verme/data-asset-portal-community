@@ -1,0 +1,48 @@
+import type { AiAskResponse } from "../../api/aiAsk.ts";
+import { parseAiAskExecutionEvent, type AiAskExecutionEvent } from "../../api/aiAskExecution.ts";
+
+// Each browser history entry owns its completed turn. URLs remain ordinary search deep links.
+const KEY = "dapCompletedAskV1";
+
+export function clearCompletedAsk(): void {
+  if (!window.history.state?.[KEY]) return;
+  const state = { ...window.history.state };
+  delete state[KEY];
+  window.history.replaceState(state, "");
+}
+
+export function saveCompletedAsk(owner: string, query: string, scope: string, events: AiAskExecutionEvent[]): void {
+  const frames = events.map(({ event, requestId, stepId, timestamp, message, data }) => {
+    let payload = data;
+    if (event === "answer") {
+      // statisticalResult is derived by the parser. Only store its authoritative input.
+      const response = { ...(data?.["response"] as AiAskResponse) };
+      delete response.statisticalResult;
+      payload = { response };
+    }
+    return { event, data: JSON.stringify({ request_id: requestId, step_id: stepId, timestamp, message, data: payload }) };
+  });
+  try {
+    window.history.replaceState({ ...window.history.state, [KEY]: { owner, query, scope, frames } }, "");
+  } catch {
+    // Some browsers limit history state size. Keep the active answer visible.
+  }
+}
+
+export function readCompletedAsk(owner: string, query: string, scope: string) {
+  const saved = window.history.state?.[KEY];
+  if (!saved || saved.owner !== owner || saved.query !== query || saved.scope !== scope || !Array.isArray(saved.frames)) {
+    return null;
+  }
+  try {
+    const events: AiAskExecutionEvent[] = saved.frames.map(parseAiAskExecutionEvent);
+    const done = events.at(-1);
+    const answer = events.find((event) => event.event === "answer");
+    if (done?.event !== "done" || done.data?.["status"] !== "completed" || !answer
+      || events.some((event) => event.requestId !== done.requestId)) return null;
+    return { events, response: answer.data?.["response"] as AiAskResponse };
+  } catch {
+    // A history entry from an incompatible version falls back to the query in the URL.
+    return null;
+  }
+}
