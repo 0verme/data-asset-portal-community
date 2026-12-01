@@ -289,6 +289,7 @@ export function LineagePage({
       ) : null}
       {notice ? <p className="lineage-notice" role="status">{notice}</p> : null}
       <ActionErrorBanner title={t("errorTitle")} message={errorMessage} />
+      {graph.businessFactStatus === "unverified" ? <p className="lineage-notice" role="status">{t("businessFactsUnverified")}</p> : null}
       {graph.truncated ? <p className="lineage-notice" role="status">{t("truncated")}</p> : null}
       {graph.diagnostics?.length ? <details className="lineage-diagnostics"><summary>{t("diagnostics", { count: graph.diagnostics.length })}</summary><ul>{graph.diagnostics.map((item, index) => { const diagnostic = diagnosticValue(item); return <li key={diagnosticKey(item, index)}><b>{diagnostic.code || "DIAGNOSTIC"}</b>{diagnostic.message || String(item)}</li>; })}</ul></details> : null}
       <div className="lineage-layout">

@@ -1,4 +1,5 @@
 {
+  "businessFactsUnverified": "Business pairings are unverified here. Open the detail view to inspect recorded program relationships.",
   "title": "Lineage",
   "snapshotDescription": "Table exploration and job troubleshooting · Snapshot {{id}}",
   "view": "View",

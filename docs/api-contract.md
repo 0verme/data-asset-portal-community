@@ -1274,8 +1274,7 @@ Base Path: `/api/lineage`
 | `depth` | 0–5 | 2 | 表跳数；作业节点不额外计层 |
 | `maxNodes` | 1–300 | 100 | 返回节点上限 |
 
-响应 `data` 包含 `snapshot`、`rootId`、`view`、`nodes`、`edges`、`truncated` 和
-`diagnostics`。表级边额外包含 `viaJobs`，用于解释投影关系经过的作业。上游遍历遇到
+响应 `data` 包含 `snapshot`、`rootId`、`view`、`nodes`、`edges`、`truncated` 。表图包含 `businessFactStatus`，每条显式事实携带 `programId` 与 `viaJobs`；公共读模型过滤内部诊断。上游遍历遇到
 `DWF` 或 `DWS_DWF` 表后停止该分支；下游遍历不应用此截止规则。
 
 `initial-view` 响应 `data` 包含 `bootstrap`、`graph` 和 `noticeCode`。`bootstrap` 与

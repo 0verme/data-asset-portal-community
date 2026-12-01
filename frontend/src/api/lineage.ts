@@ -36,6 +36,7 @@ export interface LineageEdge {
   confidence: string;
   generatedAt: string;
   diagnostics: unknown[];
+  programId?: string;
   viaJobs?: string[] | undefined;
 }
 
@@ -109,6 +110,7 @@ const tableEdges: LineageEdge[] = [
 ];
 
 export interface LineageSubgraph {
+  businessFactStatus?: "explicit" | "unverified";
   snapshot: {
     snapshotId: string;
     generatedAt: string;

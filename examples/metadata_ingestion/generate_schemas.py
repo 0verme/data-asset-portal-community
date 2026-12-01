@@ -48,6 +48,22 @@ def schemas() -> dict[str, dict[str, Any]]:
     lineage["required"].extend(("nodes", "edges"))
     lineage["properties"]["nodes"]["maxItems"] = MAX_LINEAGE_NODES
     lineage["properties"]["edges"]["maxItems"] = MAX_LINEAGE_EDGES
+    lineage["$defs"]["LineageEdge"]["allOf"] = [{
+        "if": {"properties": {"type": {"const": "business_fact_v1"}}},
+        "then": {
+            "required": ["externalId"],
+            "properties": {
+                "externalId": {"type": "string", "pattern": r"\S"},
+                "evidence": {
+                    "required": ["sourceRecordId"],
+                    "properties": {
+                        "type": {"const": "business_fact_program"},
+                        "sourceRecordId": {"type": "string", "pattern": r"\S"},
+                    },
+                },
+            },
+        },
+    }]
     snapshot = lineage["$defs"]["LineageSnapshot"]
     snapshot["properties"]["mode"]["const"] = "replace"
     require_nonblank_identity(snapshot, "externalSnapshotId", "importId")
