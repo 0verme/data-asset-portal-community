@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { AiAskCandidate, AiAskCitation } from "../api/aiAsk.ts";
-import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
+import { askCandidateTarget, selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 
 function candidate(assetId: number, fieldId: number | null = null): AiAskCandidate {
   return {
@@ -53,6 +53,13 @@ test("type-qualified citations do not collide when catalog codes are equal", () 
     { assetId: "SHARED-001", assetType: "indicator", fieldId: null, source: "dap_catalog" },
     { assetId: "SHARED-001", assetType: "api", fieldId: null, source: "dap_catalog" },
   ];
+  for (const [source, module] of [[report, "report"], [indicator, "indicator"], [api, "apiAsset"]] as const) {
+    const target = askCandidateTarget(source);
+    assert.equal(target.module, module);
+    assert.equal(target.type, source.assetType);
+    assert.equal(target.ref, source.assetId);
+    assert.equal(target.fieldId, undefined);
+  }
   assert.deepEqual(selectVerifiedCitedCandidates([report, indicator, api], citations), [indicator, api]);
 });
 
@@ -62,4 +69,17 @@ test("field citations do not accidentally cite their containing table", () => {
 
   assert.deepEqual(selectVerifiedCitedCandidates([table, field], [citation(42, 7)]), [field]);
   assert.deepEqual(selectVerifiedCitedCandidates([table, field], []), []);
+});
+
+test("source navigation keeps sibling field IDs and leaves table citations unqualified", () => {
+  const [first, second, parent] = [candidate(42, 99), candidate(42, 100), candidate(42)].map(askCandidateTarget);
+  for (const target of [first, second, parent]) {
+    assert.equal(target?.module, "dwm");
+    assert.equal(target.ref, "table_42");
+    assert.equal(target.assetId, 42);
+  }
+  assert.equal(first?.fieldId, 99);
+  assert.equal(second?.fieldId, 100);
+  assert.notEqual(first?.id, second?.id);
+  assert.equal(parent?.fieldId, undefined);
 });

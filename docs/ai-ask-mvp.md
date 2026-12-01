@@ -31,7 +31,7 @@
 | 搜索 UI / RAG | #503 的中文 PR #505 已合并（`e70eaa38141f72aedf2212a2380a647a3093b8c4`）：单搜索框、普通资产搜索、默认关闭的 `GET /api/search/recommendations` 和可选 RAG 分组。#508 已合并（`450ddeeb13cbdef05babb061169611c4cc83a97e`）：DAP HTTP Search Service v1 客户端/契约与匿名目录投影。 | 在原页面旁增加显式“问 AI”入口、无精确匹配引导和同页单轮回答区域；RAG 建议与 AI 问答继续分离。 |
 | 权威身份与可信边界 | `RagSearchService` 调用后端 RAG HTTP v1，并根据每个请求的 catalog profile，从当前 DAP 资产目录回查 table `assetId`、field `fieldId` 及字段父表；只从 DAP 元数据构造浏览器响应，不信任远端返回的名称/分数。 | 复用现有 RAG HTTP Client 与目录校验。LLM 只能引用当前 RAG 响应中的已校验 ID；候选卡片由 DAP 结构化数据生成。 |
 | Provider / 配置 | 存在受保护的管理员 RAG 搜索配置及后端 `RAG_SEARCH_SERVICE_TOKEN`，不存在通用 LLM Provider、DeepSeek/OpenAI Client 或问答 API。 | 新增服务端可选 OpenAI-compatible provider 与 `AI_ASK_*` 环境配置，不向浏览器返回 URL、模型名或密钥。 |
-| 详情导航 / 布局 | 搜索结果通过已有 `module=dwm` 与 stable `assetId` 进入 DAP 资产详情；结果区域上限 1200px，现有 860px / 600px 响应式规则。 | 候选表/字段卡均绑定父表 `assetId` 并复用详情路由；压缩搜索后的 Hero，增加字段/证据卡布局。 |
+| 详情导航 / 布局 | 搜索结果通过已有 `module=dwm` 与 stable `assetId` 进入 DAP 资产详情；结果区域上限 1200px，现有 860px / 600px 响应式规则。 | 字段来源卡使用父表 `assetId` 和字段 `fieldId` 定位字段行，表来源卡按 `assetId` 打开表详情；压缩搜索后的 Hero，增加字段/证据卡布局。 |
 | 外部 RAG / 内网版本 | DAP #508 提供 HTTP v1 客户端契约；关联 `dap-rag-lab` #14 在 GitHub 当前仍 OPEN，不能据此认定外部 HTTP 服务已实现。 | 以 GitHub main 为唯一代码基线；未访问内网机器/服务，不把内网临时改动、DeepSeek Flash 部署或未合并 dap-rag-lab 工作假定为正式能力。 |
 
 ### 重叠与验收边界
@@ -186,6 +186,7 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 - 「问 AI」是显式动作，独立请求 `/api/ai/ask/stream`（当前 UI）；兼容的 `/api/ai/ask/progress` 与 JSON `/api/ai/ask` 仍供既有客户端使用。常规搜索、热词、范围变化不会自动调用 LLM。
 - 普通搜索成功且零结果才出现「没有找到精确匹配的资产」和「问 AI 找资产」，原问题直接沿用；部分搜索失败或接口失败不转换为空结果，也不显示无结果误导。
 - 搜索结果和 AI 答案可在原页面共存；资产搜索、RAG 推荐、AI 候选按 stable ID 区分/去重。模型异常不清空普通搜索结果。
+- 点击「已核实引用来源」中的字段卡，会打开所属表的「字段信息」，自动滚动并高亮对应行。复制详情地址或刷新可再次定位。字段失效、与父表不匹配或当前不可见时，页面会提示无法定位。
 - AI 执行面板在请求期间默认展开并呈现后端实际阶段、状态、命中表/字段数和耗时；结束后折叠，可重新展开。失败/超时/取消均明确呈现；取消后可重新提交，旧响应不能覆盖新请求。模型生成期间不逐 token 输出，最终回答一次性返回。
 - 检索失败、生成失败、无证据、部分回答与 RAG 降级分别呈现；AI 关闭或状态接口失败时隐藏 AI 按钮。
 - 模型只输出候选稳定 ID 和相关性；回答文字、候选卡、表/字段名、中文名、描述和来源由 DAP 使用当前校验后的元数据生成，候选与 citations 一一对应。

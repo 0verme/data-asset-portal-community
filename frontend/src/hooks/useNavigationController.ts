@@ -94,6 +94,7 @@ export interface ModuleNavigationTarget extends PortalTarget {
   apiAssetRoute?: ApiAssetRoute;
   assetId?: number | null;
   assetName?: string | null;
+  fieldId?: number | null;
 }
 
 export interface NavigationActions {
@@ -244,9 +245,10 @@ export function useNavigationController({
         if (nextModule === 'dwm' && assetId !== null) {
           next.route = {
             page: 'detail',
-            table: typeof target === 'object' ? target.assetName ?? null : null,
+            table: pushTarget?.assetName ?? null,
             assetId,
-          } as AssetRoute;
+            ...(pushTarget?.fieldId != null ? { fieldId: pushTarget.fieldId } : {}),
+          };
         }
         if (nextModule === 'indicator') next.indicatorRoute = pushTarget?.indicatorRoute || DEFAULT_INDICATOR_ROUTE;
         if (nextModule === 'report') {

@@ -280,9 +280,7 @@ test("AI answers remain explanatory while only DAP candidate cards navigate resp
   assert.match(source, /AI 回答摘要/);
   assert.match(source, /onNavigate=\{handleNavigate\}/);
   assert.match(source, /aria-label=\{`查看\$\{typeLabel\}详情：/);
-  assert.match(source, /ref: isTableOrField \? item\.tableName : item\.assetId/);
-  assert.match(source, /type: isTableOrField \? "asset" : item\.assetType/);
-  assert.match(source, /module,\s*ref:/);
+  assert.match(source, /const target = askCandidateTarget\(item\)/);
   assert.match(source, /证据来源：DAP 资产目录/);
   assert.match(source, /已核实引用来源/);
   assert.match(source, /selectVerifiedCitedCandidates\(response\.candidates, response\.citations\)/);

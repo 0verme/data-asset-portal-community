@@ -83,7 +83,7 @@ A lightweight, intranet-ready data asset catalog built for data warehouse teams.
   - **报表资产 & API 资产**：将 BI 报表与数据服务接口纳入统一目录，打通「源系统 → 数仓表 → 指标 → 报表/API」全链路资产台账。
 - **🔎 统一搜索与可选 AI 协同**
   - **确定性全局检索**：聚合所有已注册资产实体，支持分组筛选、字段级命中高亮与部分模块容错返回。
-  - **搜索页双 Tab 协同**：「搜索结果」与可选的「AI 问答」并存于同一页面，按稳定 `assetId` / `fieldId` 去重并支持一键下钻资产详情。
+  - **搜索页双 Tab 协同**：「搜索结果」与可选的「AI 问答」并存于同一页面，按稳定 `assetId` / `fieldId` 去重。点击 AI 字段来源卡可直接打开所属表，并滚动到高亮的字段行。
 - **🔐 分级公开目录（Public Catalog）与 RBAC 权限**
   - **匿名只读目录**：默认支持匿名浏览脱敏后的公开业务目录与检索；通过 `PUBLIC_CATALOG_PROFILE`（`internal` / `strict` / `disabled`）灵活控制连接定位元数据的可见性与匿名访问开关（详见 [Public Catalog + Authenticated Management](./docs/rbac/authenticated-read-model.md)）。
   - **受控管理后台**：所有写操作、元数据导入、凭据信息及系统管理（用户、角色、权限码绑定、菜单配置、参数字典、操作日志）均由后端 Permission-based RBAC 强制鉴权。

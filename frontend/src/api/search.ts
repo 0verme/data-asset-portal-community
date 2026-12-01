@@ -58,6 +58,7 @@ export interface SearchResultItem {
   category: string;
   /** Canonical asset identity when the entity is an asset-backed result. */
   assetId?: number | null;
+  fieldId?: number | null;
   matchedFields: MatchedFieldItem[];
 }
 

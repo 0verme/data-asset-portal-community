@@ -21,7 +21,6 @@ import { getPortalStats, type PortalStatItem } from "../api/portal.ts";
 import { getHotKeywords } from "../api/hotKeywords.ts";
 import {
   getAiAskAvailability,
-  type AiAskCandidate,
   type AiAskResponse,
   type AiAskStatisticalResult,
 } from "../api/aiAsk.ts";
@@ -36,7 +35,7 @@ import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
 import { useAppearance } from "../appearance/AppearanceProvider.tsx";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
-import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
+import { askCandidateTarget, selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import {
   getRagRecommendations,
   unifiedSearch,
@@ -113,38 +112,6 @@ function recommendationTarget(item: RagRecommendation): SearchResultItem {
     category: "资产",
     assetId: item.assetId,
     matchedFields: item.evidence.map((value) => ({ label: "匹配依据", value })),
-  };
-}
-
-function askCandidateKey(item: AiAskCandidate): string {
-  return `${item.assetType}:${typeof item.assetId}:${item.assetId}:${item.fieldId ?? "none"}`;
-}
-
-function askCandidateTarget(item: AiAskCandidate): SearchResultItem {
-  const isField = item.assetType === "field";
-  const isTableOrField = item.assetType === "table" || isField;
-  const module = item.assetType === "report" ? "report"
-    : item.assetType === "indicator" ? "indicator"
-      : item.assetType === "api" ? "apiAsset" : "dwm";
-  const category = item.assetType === "report" ? "报表"
-    : item.assetType === "indicator" ? "指标"
-      : item.assetType === "api" ? "API"
-        : isField ? "字段" : "数据表";
-  return {
-    id: askCandidateKey(item),
-    title: isTableOrField
-      ? isField ? item.fieldDisplayName || item.fieldName || "" : item.tableDisplayName || item.tableName || ""
-      : item.displayName,
-    subtitle: isTableOrField
-      ? isField ? item.fieldDescription || "" : item.tableDescription || ""
-      : item.description,
-    meta: [isTableOrField ? item.tableName : item.name, item.domain, item.layer].filter(Boolean).join(" / "),
-    module,
-    ref: isTableOrField ? item.tableName : item.assetId,
-    type: isTableOrField ? "asset" : item.assetType,
-    category,
-    ...(isTableOrField && typeof item.assetId === "number" ? { assetId: item.assetId } : {}),
-    matchedFields: [{ label: "匹配依据", value: item.matchReason }],
   };
 }
 
@@ -399,7 +366,7 @@ function AiAskSection({
                   const target = askCandidateTarget(item);
                   return (
                     <Button
-                      key={askCandidateKey(item)}
+                      key={target.id}
                       variant="tertiary"
                       type="button"
                       className="sp-ai-candidate"

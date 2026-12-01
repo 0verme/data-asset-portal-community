@@ -15,6 +15,8 @@
   "detailLoadingTitle": "Loading table details",
   "detailLoadingDescription": "Preparing fields and DDL for {{tableName}}.",
   "detailLoadingLabel": "Loading table details",
+  "fieldUnavailableTitle": "Referenced field unavailable",
+  "fieldUnavailableDescription": "This field is no longer available in this table or you do not have permission to view it.",
   "detailErrorTitle": "Could not load table details",
   "editorLoadingTitle": "Loading editor",
   "editorLoadingDescription": "Preparing metadata and fields for {{tableName}}.",

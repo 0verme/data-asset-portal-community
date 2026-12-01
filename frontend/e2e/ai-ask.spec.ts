@@ -62,17 +62,20 @@ function typedAnswer(assetType: "report" | "indicator" | "api") {
   };
 }
 
+function executionEvent(event: string, stepId: string, message: string, data: Record<string, unknown>) {
+  return `event: ${event}\ndata: ${JSON.stringify({
+    request_id: "0123456789abcdef0123456789abcdef",
+    step_id: stepId,
+    timestamp: "2026-01-01T00:00:00.000Z",
+    message,
+    data,
+  })}\n\n`;
+}
+
 function sseResponse(response: ReturnType<typeof answer> | ReturnType<typeof typedAnswer> | Record<string, unknown>, query: string) {
   const events: string[] = [];
-  const requestId = "0123456789abcdef0123456789abcdef";
   const emit = (event: string, stepId: string, message: string, data: Record<string, unknown> = {}) => {
-    events.push(`event: ${event}\ndata: ${JSON.stringify({
-      request_id: requestId,
-      step_id: stepId,
-      timestamp: "2026-01-01T00:00:00.000Z",
-      message,
-      data,
-    })}\n\n`);
+    events.push(executionEvent(event, stepId, message, data));
   };
   const stage = (stepId: string, message: string, data: Record<string, unknown> = {}) => {
     emit("step_start", stepId, message, data);
@@ -379,8 +382,9 @@ async function mockPortalApis(page: Page, options: {
         failedGroups: [],
       });
     }
+    if (/^\/api\/assets\/\d+\/ddl$/.test(path)) return json({ ddl: "CREATE TABLE example (id BIGINT);" });
     if (path === "/api/assets/42") {
-      return json({ data: { assetId: ASSET_ID, name: longName, cn: "合成账户余额表", fields: [] } });
+      return json({ data: { assetId: ASSET_ID, name: longName, cn: "合成账户余额表", fields: [{ fieldId: FIELD_ID, name: longField, cn: "账户余额金额字段", type: "NUMERIC" }] } });
     }
     return json({ items: [] });
   });
@@ -489,7 +493,8 @@ test("Enter and Search stay deterministic; explicit AI preserves query and opens
 
   await page.getByRole("button", { name: `查看字段详情：${longField}` }).click();
   await expect(page).toHaveURL(/\/data-warehouse(?:\/|\?)/);
-  await expect(page).toHaveURL(new RegExp(`assetId=${ASSET_ID}`));
+  await expect(page).toHaveURL(new RegExp(`assetId=${ASSET_ID}&fieldId=${FIELD_ID}`));
+  await expect(page.locator(`#asset-field-${FIELD_ID}`)).toBeFocused();
 });
 
 test("existing q/scope URL filters restore the traditional search result mode", async ({ page }) => {
@@ -540,6 +545,127 @@ test("list answer is explicitly partial and keeps verified table/field reference
   await expect(sources).toBeVisible();
   await expect(sources).toContainText("已核实引用");
   await expect(page.getByRole("button", { name: `查看字段详情：${longField}` })).toBeVisible();
+});
+
+// Identities verified against demo/seed_loader.py on the retail seed. HTTP/SSE fixtures only.
+const salesTable = {
+  assetId: 22, name: "DWS_TRADE_SALES_STAT_1D", cn: "全渠道销售汇总日表",
+  fields: [
+    { fieldId: 179, name: "sales_amount", cn: "净销售额", type: "NUMERIC" },
+    { fieldId: 180, name: "gross_sales_amount", cn: "销售总额（GMV）", type: "NUMERIC" },
+  ],
+};
+
+for (const field of [...salesTable.fields, null]) {
+  const name = field?.name ?? salesTable.name;
+  test(`intercepted retail citation opens ${name} by stable identity`, async ({ page }) => {
+    const query = "净销售额和销售总额分别对应哪个字段？";
+    await openAiPortal(page);
+    const parent = {
+      assetType: "table", assetId: salesTable.assetId, tableName: salesTable.name,
+      tableDisplayName: salesTable.cn, tableDescription: "", domain: "交易", layer: "DWS",
+      source: "dap_catalog", matchReason: "零售目录夹具", relevance: "direct",
+    };
+    const candidates = [parent, ...salesTable.fields.map((f) => ({
+      ...parent, assetType: "field", fieldId: f.fieldId, fieldName: f.name,
+      fieldDisplayName: f.cn, fieldDescription: "",
+    }))];
+    const response = {
+      ...answer(query), candidates,
+      citations: candidates.map((c) => ({
+        assetType: c.assetType, assetId: c.assetId, source: c.source, fieldId: "fieldId" in c ? c.fieldId : null,
+      })),
+    };
+    let askCount = 0;
+    await page.route("**/api/ai/ask/stream", (route) => {
+      askCount++;
+      return route.fulfill({
+        contentType: "text/event-stream",
+        body: executionEvent("answer", "answer", "已返回引用", { response })
+          + executionEvent("done", "done", "完成", { status: "completed" }),
+      });
+    });
+    await page.route("**/api/assets/22", (route) => route.fulfill({ json: { data: salesTable } }));
+    await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
+    await page.getByRole("button", { name: "问 AI", exact: true }).click();
+    await page.getByRole("button", { name: `查看${field ? "字段" : "数据表"}详情：${name}`, exact: true }).click();
+    await expect(page.locator(".dh-en")).toHaveText(salesTable.name);
+    const link = new URL(page.url());
+    expect(link.searchParams.get("assetId")).toBe("22");
+    expect(link.searchParams.get("fieldId")).toBe(field ? String(field.fieldId) : null);
+    const current = page.locator('table.fields tr[aria-current="true"]');
+    if (!field) {
+      await expect(current).toHaveCount(0);
+      return;
+    }
+    await expect(current).toHaveId(`asset-field-${field.fieldId}`);
+    await expect(current.locator(".c-name")).toHaveText(name);
+    await expect(current).toBeFocused();
+    await expect(current).toBeInViewport();
+    await page.reload();
+    await expect(current).toBeFocused();
+    await page.getByRole("textbox", { name: "在当前表内筛选字段" }).fill("unrelated");
+    await expect(current).toHaveCount(0);
+    await page.goBack();
+    await expect(page.getByRole("textbox", { name: "搜索数据资产" })).toHaveValue(query);
+    await page.goForward();
+    await expect(current).toHaveId(`asset-field-${field.fieldId}`);
+    await expect(current).toBeFocused();
+    expect(askCount).toBe(1);
+  });
+}
+
+test("intercepted field link waits for detail and takes precedence over a stale DDL tab", async ({ page }) => {
+  await mockPortalApis(page);
+  let releaseDetail!: () => void;
+  const gate = new Promise<void>((resolve) => { releaseDetail = resolve; });
+  await page.route("**/api/assets/22", async (route) => {
+    await gate;
+    return route.fulfill({ json: { data: salesTable } });
+  });
+
+  await page.goto(`/data-warehouse/${salesTable.name}?assetId=22&fieldId=180&tab=ddl`);
+  await expect(page.getByText("加载表详情", { exact: true })).toBeVisible();
+  await expect(page.locator(".dap-ui-error-state")).toHaveCount(0);
+  releaseDetail();
+  await expect(page.locator("#asset-field-180")).toBeFocused();
+  await expect(page.getByRole("tab", { name: /字段信息/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "建表语句" }).click();
+  await expect(page).toHaveURL(/assetId=22&tab=ddl$/);
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "建表语句" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("intercepted field link rejects missing, mismatched and forbidden records and can retry", async ({ page }) => {
+  await mockPortalApis(page);
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const field = salesTable.fields[0]!;
+  const responses = [
+    { data: { ...salesTable, fields: [salesTable.fields[1]] } },
+    { data: { ...salesTable, fields: [{ ...field, assetId: 21 }] } },
+    { data: { ...salesTable, assetId: 21 } },
+  ];
+  let forbidden = true;
+  await page.route("**/api/assets/22", (route) => {
+    const json = responses.shift();
+    if (json) return route.fulfill({ json });
+    if (forbidden) return route.fulfill({ status: 403, json: { message: "Access denied" } });
+    return route.fulfill({ json: { data: salesTable } });
+  });
+  await page.goto(`/data-warehouse/${salesTable.name}?assetId=22&fieldId=${field.fieldId}`);
+  const error = page.locator(".dap-ui-error-state");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await expect(error).toContainText("Referenced field unavailable");
+    await expect(page.locator("table.fields")).toHaveCount(0);
+    const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/assets/22");
+    await error.getByRole("button").click();
+    await loaded;
+  }
+  await expect(error).toContainText("Could not load table details");
+  await expect(page.locator("table.fields")).toHaveCount(0);
+  forbidden = false;
+  await error.getByRole("button").click();
+  await expect(page.locator("#asset-field-179")).toBeFocused();
 });
 
 for (const { assetType, label, path } of [

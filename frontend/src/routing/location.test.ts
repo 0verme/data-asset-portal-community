@@ -357,6 +357,15 @@ test("source field deep links preserve both stable asset and field identity", ()
   assert.equal(built.url, "/data-warehouse/orders?assetId=42&fieldId=99");
 });
 
+test("field links take precedence over a persisted DDL tab and require two valid IDs", () => {
+  const path = "/data-warehouse/orders?";
+  assert.equal(parseLocation(path + "assetId=42&fieldId=99&tab=ddl").assetDetailTab, "fields");
+  for (const query of ["assetId=42&fieldId=", "assetId=42&fieldId=-1", "fieldId=99", "assetId=bad&fieldId=99"]) {
+    assert.equal(parseLocation(path + query).module, "notFound");
+  }
+  assert.equal(parseLocation(path + "assetId=42&tab=ddl").assetDetailTab, "ddl");
+});
+
 test("legacy asset URLs stay valid and never invent an assetId", () => {
   const parsed = parseLocation("/data-warehouse/orders");
   assert.deepEqual(parsed.assetRoute, { page: "detail", table: "orders" });
