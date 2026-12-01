@@ -228,6 +228,7 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
   ),
   lineage: ({ context }) => (
     <LineagePage
+      modules={context.visibleModuleKeys}
       route={context.lineageRoute}
       onRouteChange={context.setLineageRoute}
       onBootstrap={context.setLineageBootstrap}

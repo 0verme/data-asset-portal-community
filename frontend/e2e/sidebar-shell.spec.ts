@@ -119,7 +119,8 @@ test("lineage can search and expand in the drawer and closes on table selection"
   await table.click();
   await expect(sidebar).toBeHidden();
   await expect(hamburger).toBeFocused();
-  await expect(page.locator(".lineage-detail h2")).toHaveText("DWD_TRADE_ORDER");
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  await expect(page.locator(".lineage-detail h2")).toHaveText("统一订单明细表");
   await hamburger.click();
   await expect(table).toHaveAttribute("aria-pressed", "true");
 });

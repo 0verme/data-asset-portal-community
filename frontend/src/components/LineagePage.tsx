@@ -12,6 +12,7 @@ import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
 import { LineageCanvas } from "./lineage/LineageCanvas.tsx";
 import { LineageSnapshotTime } from "./lineage/LineageSnapshotTime.tsx";
+import { LineageInspector } from "./lineage/LineageInspector.tsx";
 import { lineageUnavailableState } from "./lineage/lineageUnavailableState.ts";
 import { describeLineageNode, lineageNodeKindKey } from "./lineage/lineageNodePresentation.ts";
 import {
@@ -78,6 +79,7 @@ function normalizeDirection(value: string): LineageDirection {
 }
 
 export interface LineagePageProps {
+  modules: string[];
   route: LineageRoute;
   onRouteChange: (route: LineageRoute) => void;
   onBootstrap: (bootstrap: LineageBootstrap) => void;
@@ -91,6 +93,7 @@ export interface LineagePageProps {
 export function LineagePage({
   route,
   onRouteChange,
+  modules,
   onBootstrap,
   selectedNodeId,
   focusRequest,
@@ -109,6 +112,31 @@ export function LineagePage({
   const [error, setError] = React.useState<string | null>(null);
   const [bootstrap, setBootstrap] = React.useState<LineageBootstrap | null>(null);
   const [noticeCode, setNoticeCode] = React.useState<string | null>(null);
+  const [listView, setListView] = React.useState(() => window.matchMedia("(max-width: 600px)").matches);
+  React.useEffect(() => {
+    if (focusRequest) setListView(false);
+  }, [focusRequest]);
+  const [detailOpen, setDetailOpen] = React.useState(false);
+  const toggleRef = React.useRef<HTMLButtonElement>(null);
+  const workspaceRef = React.useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = React.useState(false);
+  const [fullscreenError, setFullscreenError] = React.useState(false);
+  React.useEffect(() => {
+    const update = () => setFullscreen(Boolean(document.fullscreenElement && document.fullscreenElement === workspaceRef.current));
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
+  }, []);
+  const toggleFullscreen = async () => {
+    setFullscreenError(false);
+    try {
+      if (fullscreen) await document.exitFullscreen();
+      else await workspaceRef.current?.requestFullscreen();
+    } catch { setFullscreenError(true); }
+  };
+  const closeDetail = () => {
+    setDetailOpen(false);
+    toggleRef.current?.focus();
+  };
   const appliedRouteRef = React.useRef<string | null>(null);
   const requestSequenceRef = React.useRef(0);
   const routeDirection = route.direction;
@@ -153,6 +181,11 @@ export function LineagePage({
       onRouteChange(resolvedRoute);
     } catch (cause: unknown) {
       if (isAbortError(cause) || requestSequenceRef.current !== sequence) return;
+      if (cause && typeof cause === "object" && "status" in cause && (cause.status === 403 || cause.status === 401)) {
+        setGraph(null);
+        onNodesChange([]);
+        onSelectedNodeChange(null);
+      }
       setError(getErrorMessage(cause, ""));
     } finally {
       if (requestSequenceRef.current === sequence) setLoading(false);
@@ -161,7 +194,13 @@ export function LineagePage({
 
   React.useEffect(() => {
     const key = routeKey(route);
-    if (appliedRouteRef.current !== key) void loadGraph(route);
+    if (appliedRouteRef.current !== key) {
+      void loadGraph(route);
+    } else {
+      // Back/forward can restore the displayed graph while another root is loading.
+      requestSequenceRef.current += 1;
+      setLoading(false);
+    }
   }, [loadGraph, route]);
 
   React.useEffect(() => {
@@ -198,7 +237,9 @@ export function LineagePage({
         });
         return;
       }
+      const sequence = requestSequenceRef.current;
       const matches = await findLineageNodes(nodeName);
+      if (sequence !== requestSequenceRef.current) return;
       if (!matches.length) {
         setQueryError(t("noMatch", { name: nodeName }));
       } else {
@@ -242,7 +283,12 @@ export function LineagePage({
   const downstreamCount = graph.edges.filter((edge) => edge.sourceId === selected?.id).length;
   const root = graph.nodes.find((node) => node.id === graph.rootId);
   const sourceLabel = t(bootstrap?.mode === "persistent" ? "persistent" : "demo");
+
   const selectedLabel = selected && describeLineageNode(selected);
+  const inspectNode = (id: string) => {
+    onSelectedNodeChange(id);
+    setDetailOpen(true);
+  };
   const notice = noticeCode === "ROOT_NOT_IN_SNAPSHOT" ? t("rootMissing")
     : noticeCode === "TABLE_VIEW_REQUIRES_TABLE_ROOT" ? t("tableRootRequired") : "";
 
@@ -291,16 +337,29 @@ export function LineagePage({
       <ActionErrorBanner title={t("errorTitle")} message={errorMessage} />
       {graph.truncated ? <p className="lineage-notice" role="status">{t("truncated")}</p> : null}
       {graph.diagnostics?.length ? <details className="lineage-diagnostics"><summary>{t("diagnostics", { count: graph.diagnostics.length })}</summary><ul>{graph.diagnostics.map((item, index) => { const diagnostic = diagnosticValue(item); return <li key={diagnosticKey(item, index)}><b>{diagnostic.code || "DIAGNOSTIC"}</b>{diagnostic.message || String(item)}</li>; })}</ul></details> : null}
-      <div className="lineage-layout">
+      <div className="lineage-layout" data-inspecting={detailOpen} ref={workspaceRef}>
         <section className="lineage-card" aria-busy={loading}>
-          <div className="lineage-card-head"><span>{t("graphHeading", { source: sourceLabel, root: root ? describeLineageNode(root).title : graph.rootId, view: t(`viewType.${route.view}`) })}</span><span className="tag tag-info">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span></div>
-          <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={onSelectedNodeChange} />
+          <div className="lineage-card-head"><span>{t("graphHeading", { source: sourceLabel, root: root ? describeLineageNode(root).title : graph.rootId, view: t(`viewType.${route.view}`) })}</span><span className="tag tag-info">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>
+            <div className="lineage-panel-actions">
+              <Button size="sm" onClick={() => setListView(!listView)}>{t(listView ? "showGraph" : "showList")}</Button>
+              <Button size="sm" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}>{t("detail")}</Button>
+              {document.fullscreenEnabled && <Button size="sm" onClick={() => void toggleFullscreen()}>{t(fullscreen ? "exitFullscreen" : "fullscreen")}</Button>}
+            </div>
+          </div>
+          {fullscreenError && <p role="alert">{t("fullscreenError")}</p>}
+          {listView ? <ul className="lineage-node-list" aria-label={t("assetInGraph")}>
+            {graph.nodes.map(node => {
+              const label = describeLineageNode(node);
+              return <li key={node.id}><button type="button" aria-pressed={node.id === selected?.id} onClick={() => inspectNode(node.id)}>
+                <span>{t(lineageNodeKindKey(node.kind))}</span>
+                <strong>{label.subtitle || t("missing")}</strong>
+                <small>{label.title}</small>
+              </button></li>;
+            })}
+          </ul> : <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
-        <aside className="lineage-detail">
-          <div className="lineage-card-head"><span>{t("detail")}</span>{selected && <span className="tag tag-neutral" title={selected.kind}>{t(lineageNodeKindKey(selected.kind))}</span>}</div>
-          {selected && selectedLabel ? <div className="lineage-detail-content">
-            <h2>{selectedLabel.title}</h2>
-            {selectedLabel.subtitle && <p>{selectedLabel.subtitle}</p>}
+        {detailOpen && selected && selectedLabel && <LineageInspector graph={graph} selected={selected} related={related} modules={modules} onClose={closeDetail} onSelect={onSelectedNodeChange}>
+          <details className="lineage-tech"><summary>{t("technical")}</summary>
             <dl>
               <dt>{t("stableId")}</dt><dd className="mono">{selected.id}</dd>
               {selectedLabel.namespace && <><dt>{t("namespace")}</dt><dd>{selectedLabel.namespace}</dd></>}
@@ -309,10 +368,8 @@ export function LineagePage({
               <dt>{t("dwf")}</dt><dd>{selected.attributes?.["dwfBoundary"] || ["dwf", "dws_dwf"].includes(selected.namespace) ? t("yes") : t("no")}</dd>
               <dt>{t("snapshotTime")}</dt><dd><LineageSnapshotTime value={graph.snapshot.generatedAt} /></dd>
             </dl>
-            <h3>{t("evidence")}</h3>
-            <div className="lineage-evidence-list">{related.map((edge) => <div className="lineage-evidence" key={edge.id}><b>{edge.kind}</b><span>{edge.evidence.type} · {edge.confidence}</span>{edge.viaJobs?.length ? <span>{t("viaJobs", { jobs: edge.viaJobs.join(", ") })}</span> : null}<small>{edge.evidence.description}</small></div>)}</div>
-          </div> : null}
-        </aside>
+          </details>
+        </LineageInspector>}
       </div>
     </div>
   );

@@ -1369,22 +1369,47 @@
 
   .panel { background: var(--surface); border: 1px solid var(--line); border-top: none; border-radius: 0 0 var(--radius) var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; }
 
-  .lineage-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); align-items: start; gap: 16px; }
+  .main-inner[data-width="fluid"] { max-width: none; }
+  .lineage-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+  @media (min-width: 1101px) {
+    .lineage-layout[data-inspecting="true"] { grid-template-columns: minmax(0, 1fr) clamp(18rem, 24%, 26rem); }
+  }
+  .lineage-panel-actions { display: flex; gap: 6px; }
+  .lineage-panel-actions, .lineage-page .tag-info { flex-shrink: 0; }
+  .lineage-card-head > span:first-child { margin-right: auto; }
+  .lineage-layout:fullscreen { background: var(--bg); padding: 12px; overflow: auto; }
+  .lineage-layout:fullscreen .lineage-card { display: flex; flex-direction: column; height: calc(100dvh - 24px); }
+  .lineage-layout:fullscreen .lineage-canvas-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .lineage-layout:fullscreen .lineage-canvas { flex: 1; min-height: 0; }
+  .lineage-node-list { margin: 0; padding: 8px; list-style: none; max-height: 65dvh; overflow: auto; }
+  .lineage-node-list button { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; align-items: baseline; width: 100%; padding: 10px 12px; text-align: start; border-radius: var(--radius-sm); }
+  .lineage-node-list button:hover { background: var(--surface-2); }
+  .lineage-node-list button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+  .lineage-node-list span { color: var(--ink-2); font-size: 12px; }
+  .lineage-node-list small { grid-column: 2; color: var(--ink-2); font-family: var(--mono); overflow-wrap: anywhere; }
+  .lineage-node-list strong { overflow-wrap: anywhere; }
+  .lineage-picker { display: grid; gap: 4px; margin: 14px 16px 0; font-size: 12px; color: var(--ink-2); }
+  .lineage-picker select { width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
+  .lineage-tech, .lineage-catalog-link { margin: 8px 16px 16px; }
+  .lineage-catalog-link { color: var(--accent-strong); text-decoration: underline; }
+  .lineage-detail summary { cursor: pointer; }
+  .lineage-business-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
   .lineage-card, .lineage-detail { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
   .lineage-card { min-width: 0; overflow: hidden; }
   .lineage-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: 13px; }
   .lineage-card-head, .lineage-detail-content, .lineage-page .page-sub, .lineage-diagnostics {
     overflow-wrap: anywhere;
   }
-  .lineage-canvas { display: flex; width: 100%; min-width: 0; height: clamp(420px, 62vh, 720px); overflow: hidden; }
-  .lineage-canvas > lineage-viewer { display: block; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; --lineage-background: var(--surface-2); --lineage-node-background: var(--surface); --lineage-node-border: var(--line-strong); --lineage-node-selected-border: var(--accent); --lineage-node-selected-shadow: var(--shadow-md); --lineage-node-text: var(--ink); --lineage-node-subtitle: var(--ink-2); --lineage-edge-color: var(--line-strong); --lineage-edge-highlight-color: var(--accent); --lineage-font-family: var(--sans); }
+  .lineage-canvas { display: flex; width: 100%; min-width: 0; height: max(420px, calc(100dvh - 350px)); overflow: hidden; }
+  .lineage-canvas > lineage-viewer { display: block; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; --lineage-background: var(--surface-2); --lineage-node-background: var(--surface); --lineage-node-border: var(--line-strong); --lineage-node-selected-border: var(--accent); --lineage-node-selected-shadow: var(--accent-line); --lineage-mono-font-family: var(--mono); --lineage-canvas-pattern: radial-gradient(var(--line) 1px, transparent 1px); --lineage-node-text: var(--ink); --lineage-node-subtitle: var(--ink-2); --lineage-edge-color: var(--line-strong); --lineage-edge-highlight-color: var(--accent); --lineage-font-family: var(--sans); }
+  [data-theme="dark"] .lineage-canvas > lineage-viewer { --lineage-color-scheme: dark; }
   .lineage-view-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding: 8px 12px; }
   .lineage-view-tool { min-height: 30px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-2); font: inherit; cursor: pointer; box-shadow: var(--shadow-sm); }
   .lineage-view-tool:hover, .lineage-view-tool:focus-visible { background: var(--surface-2); color: var(--ink); }
   .lineage-detail { display: flex; flex-direction: column; min-width: 0; max-height: clamp(520px, 72vh, 820px); overflow: hidden; }
-  .lineage-detail-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .lineage-detail-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
   .lineage-detail h2, .lineage-detail-content > p, .lineage-detail h3, .lineage-detail dl { margin: 16px; }
-  .lineage-detail h2 { font-family: var(--mono); font-size: 16px; }
+  .lineage-detail h2 { font-family: var(--sans); font-size: 16px; }
   /* Restore the DAP detail headings normalized by Kumo's global Preflight. */
   .lineage-detail h2,
   .lineage-detail h3 { font-weight: 700; line-height: normal; }
@@ -1394,7 +1419,7 @@
   .lineage-detail dt { color: var(--ink-3); }
   .lineage-detail dd { margin: 0; overflow-wrap: anywhere; }
   .lineage-evidence-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
-  .lineage-evidence { margin: 0 16px 8px; padding: 10px; background: var(--surface-2); border-radius: var(--radius-sm); display: grid; gap: 3px; font-size: 12px; }
+  .lineage-evidence { margin: 0 16px 8px; padding: 10px; background: var(--surface-2); border-radius: var(--radius-sm); font-size: 12px; }
   .lineage-evidence span, .lineage-evidence small { color: var(--ink-2); }
   .lineage-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .lineage-actions label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }

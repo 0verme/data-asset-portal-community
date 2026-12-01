@@ -870,7 +870,7 @@ function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): 
           ) : null}
 
           <main className={isHome ? "main portal-home-main" : "main"}>
-            <div className="main-inner">
+            <div className="main-inner" data-width={module === "lineage" ? "fluid" : undefined}>
               <ModuleErrorBoundary
                 resetKey={mainResetKey}
                 title={tCommon("navigation.moduleErrorTitle")}

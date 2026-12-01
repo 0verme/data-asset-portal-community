@@ -35,7 +35,7 @@ export const LineageCanvas = React.forwardRef<
 >(function LineageCanvas({ graph, selectedNodeId, focusRequest, onFocusRequestHandled, onSelect }, ref) {
     const { t } = useTranslation("lineage");
     const viewerRef = React.useRef<LineageViewerCanvasHandle | null>(null);
-    const viewerGraph = React.useMemo(() => toViewerGraph(graph), [graph]);
+    const viewerGraph = React.useMemo(() => toViewerGraph(graph, t("missing")), [graph, t]);
     const rootNodeIds = React.useMemo(
         () => getRootNeighborhoodNodeIds(graph),
         [graph],
@@ -43,14 +43,25 @@ export const LineageCanvas = React.forwardRef<
     const viewerOptions = React.useMemo<LineageViewerOptions>(
         () => ({
             direction: "LR",
-            fitOnLoad: false,
-            nodeWidth: 220,
+            fitOnLoad: true,
+            nodeWidth: 260,
             nodeHeight: 72,
             highlightMode: "connected",
             validationMode: "strict",
         }),
         [],
     );
+
+    React.useEffect(() => {
+        const viewer = viewerRef.current;
+        const host = viewer?.getElement();
+        if (!host || !viewer) return;
+        // Refit the bounded result when its available space changes, including
+        // after a manual pan/zoom followed by opening the inspector.
+        const observer = new ResizeObserver(() => viewer.fitView());
+        observer.observe(host);
+        return () => observer.disconnect();
+    }, []);
 
     React.useEffect(() => {
         if (!selectedNodeId || !graph.nodes.some((node) => node.id === selectedNodeId)) return;
@@ -137,8 +148,7 @@ export const LineageCanvas = React.forwardRef<
                 aria-label={t("canvas")}
                 data={viewerGraph}
                 options={viewerOptions}
-                initialFit={rootNodeIds}
-                initialFitOptions={ROOT_NEIGHBORHOOD_FIT_OPTIONS}
+                initialFit="view"
                 onNodeSelect={({ nodeId }) => onSelect(nodeId)}
             />
         </div>
