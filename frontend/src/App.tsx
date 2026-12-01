@@ -633,6 +633,7 @@ function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): 
     auth,
     backToUpstreamList,
     businessAccessReady,
+    askHistoryOwner: JSON.stringify([navigationAuthKey, publicCatalogConfig.profile, import.meta.env.VITE_API_MODE]),
     catalogAccessDisabled,
     catalogDataAccessReady,
     catalogExportEnabled: publicCatalogConfig.exportEnabled,

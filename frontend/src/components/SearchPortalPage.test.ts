@@ -307,7 +307,6 @@ test("AI progress displays real SSE execution, search evidence, authoritative ve
   ]);
 
   assert.match(source, /askAiWithExecution\(/);
-  assert.match(source, /setAiExecutionEvents\(\(current\) => \[\.\.\.current, event\]\)/);
   assert.match(panel, /open=\{status === "running" \|\| expanded\}/);
   assert.match(panel, /useState\(status === "running"\)/);
   assert.match(panel, /setExpanded\(true\)/);

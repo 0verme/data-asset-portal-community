@@ -160,6 +160,8 @@ export async function requestRemoteEventStream(
     buffer += decoder.decode();
     if (buffer.trim()) dispatchFrame(buffer);
   } catch (error: unknown) {
+    // A parser failure also ends the fetch, including any unread response body.
+    controller.abort();
     if (error instanceof DOMException && error.name === "AbortError") {
       if (!timedOut) throw error;
       const durationMs = Math.round(resolveNow() - startedAt);

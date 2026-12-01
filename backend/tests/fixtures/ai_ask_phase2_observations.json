@@ -1,0 +1,453 @@
+[
+  {
+    "requestId": "bda1786a166447b08258a93ceae69cd5",
+    "request": {
+      "query": "请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。",
+      "scope": "all",
+      "topK": 10
+    },
+    "answer": "当前目录检索没有找到足以回答问题的已验证资产。",
+    "status": "insufficient_evidence",
+    "citations": [],
+    "wireKeys": [
+      {
+        "event": "step_start",
+        "step": "planning",
+        "keys": [
+          "query"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "planning",
+        "keys": [
+          "originalQuery",
+          "queryType",
+          "keyConcepts",
+          "queries",
+          "planningMode",
+          "fallbackReason"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "rag-round-1",
+        "keys": [
+          "round",
+          "queryCount",
+          "maxRequests"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "search-12e7d4bcb7a14da2",
+        "keys": [
+          "searchId",
+          "query",
+          "startedAt",
+          "retrievalMode",
+          "requestCount",
+          "dapMode",
+          "providerBranch",
+          "round",
+          "status"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "catalog-12e7d4bcb7a14da2",
+        "keys": [
+          "searchId",
+          "startedAt",
+          "phase",
+          "candidateAssetCount",
+          "candidateFieldCount",
+          "databaseCallCount",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "catalog-12e7d4bcb7a14da2",
+        "keys": [
+          "searchId",
+          "finishedAt",
+          "phase",
+          "databaseCallCount",
+          "verifiedAssetCount",
+          "verifiedFieldCount",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "search-12e7d4bcb7a14da2",
+        "keys": [
+          "searchId",
+          "query",
+          "startedAt",
+          "finishedAt",
+          "retrievalMode",
+          "requestedMode",
+          "effectiveMode",
+          "channelsUsed",
+          "requestCount",
+          "resultCount",
+          "deduplicatedCount",
+          "verifiedCount",
+          "hits",
+          "status",
+          "errorCode",
+          "resultsTruncated",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "rag-round-1",
+        "keys": [
+          "round",
+          "queryCount",
+          "requestCount",
+          "resultCount",
+          "supplementalQuery"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "rag-round-2",
+        "keys": [
+          "round",
+          "queryCount",
+          "maxRequests"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "search-daa0b9220ce241d0",
+        "keys": [
+          "searchId",
+          "query",
+          "startedAt",
+          "retrievalMode",
+          "requestCount",
+          "dapMode",
+          "providerBranch",
+          "round",
+          "status"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "catalog-daa0b9220ce241d0",
+        "keys": [
+          "searchId",
+          "startedAt",
+          "phase",
+          "candidateAssetCount",
+          "candidateFieldCount",
+          "databaseCallCount",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "catalog-daa0b9220ce241d0",
+        "keys": [
+          "searchId",
+          "finishedAt",
+          "phase",
+          "databaseCallCount",
+          "verifiedAssetCount",
+          "verifiedFieldCount",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "search-daa0b9220ce241d0",
+        "keys": [
+          "searchId",
+          "query",
+          "startedAt",
+          "finishedAt",
+          "retrievalMode",
+          "requestedMode",
+          "effectiveMode",
+          "channelsUsed",
+          "requestCount",
+          "resultCount",
+          "deduplicatedCount",
+          "verifiedCount",
+          "hits",
+          "status",
+          "errorCode",
+          "resultsTruncated",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "rag-round-2",
+        "keys": [
+          "round",
+          "queryCount",
+          "requestCount",
+          "resultCount"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "merge",
+        "keys": [
+          "requestCount",
+          "retrievalRounds",
+          "resultCount",
+          "deduplicatedCount"
+        ]
+      },
+      {
+        "event": "answer",
+        "step": "answer",
+        "keys": [
+          "response"
+        ]
+      },
+      {
+        "event": "done",
+        "step": "done",
+        "keys": [
+          "status",
+          "stepCount",
+          "reasonCode"
+        ]
+      }
+    ]
+  },
+  {
+    "requestId": "1f3d43785e124494acbb8b1a7d87710f",
+    "request": {
+      "query": "DAP683_REDEMPTION_DAILY",
+      "scope": "all",
+      "topK": 10
+    },
+    "answer": "根据当前 DAP 目录，以下资产可直接支持回答：\n- 数据表：验收门店兑换核销日表（DAP683_REDEMPTION_DAILY）",
+    "status": "answered",
+    "citations": [
+      {
+        "assetId": 31,
+        "assetType": "table",
+        "fieldId": null,
+        "source": "dap_catalog"
+      }
+    ],
+    "wireKeys": [
+      {
+        "event": "step_start",
+        "step": "planning",
+        "keys": [
+          "query"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "planning",
+        "keys": [
+          "originalQuery",
+          "queryType",
+          "keyConcepts",
+          "queries",
+          "planningMode",
+          "fallbackReason"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "rag-round-1",
+        "keys": [
+          "round",
+          "queryCount",
+          "maxRequests"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "search-c51c8f5e802344c3",
+        "keys": [
+          "searchId",
+          "query",
+          "startedAt",
+          "retrievalMode",
+          "requestCount",
+          "dapMode",
+          "providerBranch",
+          "round",
+          "status"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "catalog-c51c8f5e802344c3",
+        "keys": [
+          "searchId",
+          "startedAt",
+          "phase",
+          "candidateAssetCount",
+          "candidateFieldCount",
+          "databaseCallCount",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "catalog-c51c8f5e802344c3",
+        "keys": [
+          "searchId",
+          "finishedAt",
+          "phase",
+          "databaseCallCount",
+          "verifiedAssetCount",
+          "verifiedFieldCount",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "search-c51c8f5e802344c3",
+        "keys": [
+          "searchId",
+          "query",
+          "startedAt",
+          "finishedAt",
+          "retrievalMode",
+          "requestedMode",
+          "effectiveMode",
+          "channelsUsed",
+          "requestCount",
+          "resultCount",
+          "deduplicatedCount",
+          "verifiedCount",
+          "hits",
+          "status",
+          "errorCode",
+          "resultsTruncated",
+          "dapMode",
+          "providerBranch",
+          "round"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "rag-round-1",
+        "keys": [
+          "round",
+          "queryCount",
+          "requestCount",
+          "resultCount"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "merge",
+        "keys": [
+          "requestCount",
+          "retrievalRounds",
+          "resultCount",
+          "deduplicatedCount",
+          "selectedAssetIds",
+          "fusionMethod"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "verification",
+        "keys": [
+          "maxTables",
+          "candidateCount",
+          "phase"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "asset-31",
+        "keys": [
+          "assetId",
+          "nameHint",
+          "source",
+          "phase",
+          "databaseCallCount"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "asset-31",
+        "keys": [
+          "assetId",
+          "tableName",
+          "fieldCount",
+          "source"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "verification",
+        "keys": [
+          "verifiedTableCount",
+          "verifiedFieldCount",
+          "candidateCount",
+          "errorCount",
+          "truncated",
+          "selectedAssetIds",
+          "source"
+        ]
+      },
+      {
+        "event": "step_start",
+        "step": "generating",
+        "keys": [
+          "evidenceCount",
+          "assetIds"
+        ]
+      },
+      {
+        "event": "step_complete",
+        "step": "generating",
+        "keys": [
+          "selectedEvidenceCount",
+          "citationIds"
+        ]
+      },
+      {
+        "event": "answer",
+        "step": "answer",
+        "keys": [
+          "response"
+        ]
+      },
+      {
+        "event": "done",
+        "step": "done",
+        "keys": [
+          "status",
+          "stepCount"
+        ]
+      }
+    ]
+  }
+]

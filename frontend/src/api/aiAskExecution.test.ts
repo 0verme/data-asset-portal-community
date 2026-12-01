@@ -176,3 +176,14 @@ test("Hybrid search frames distinguish DAP, physical source and external strateg
     assert.throws(() => parseAiAskExecutionEvent(event("step_complete", { ...frame, ...invalid })));
   }
 });
+
+test("search completion accepts only boolean truncation metadata", () => {
+  for (const value of [false, true]) {
+    const frame = event("step_complete", { resultsTruncated: value });
+    assert.equal(parseAiAskExecutionEvent(frame).data?.resultsTruncated, value);
+  }
+  for (const value of [0, "false", null]) {
+    assert.throws(() => parseAiAskExecutionEvent(event("step_complete", { resultsTruncated: value })));
+  }
+  assert.throws(() => parseAiAskExecutionEvent(event("step_start", { resultsTruncated: true })));
+});

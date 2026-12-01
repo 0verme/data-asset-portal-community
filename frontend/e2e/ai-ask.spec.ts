@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -497,6 +498,109 @@ test("Enter and Search stay deterministic; explicit AI preserves query and opens
   await expect(page.locator(`#asset-field-${FIELD_ID}`)).toBeFocused();
 });
 
+test("late navigation menus preserve the new draft and the exact submitted payload", async ({ page }) => {
+  const fixtures = await openAiPortal(page, { holdMenus: true }, "/?q=previous");
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  await expect(page.locator(".sp-panel-query").first()).toContainText("previous");
+  await input.fill("next question");
+  fixtures.releaseMenus();
+  await expect(page.getByRole("button", { name: "资产", exact: true })).toBeVisible();
+  await expect(input).toHaveValue("next question");
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await expect(page.getByLabel("AI 回答摘要")).toContainText("next question");
+  expect(fixtures.asked.map(({ query }) => query)).toEqual(["next question"]);
+});
+
+test("a restored signed-in session cannot replace an editable draft during hydration", async ({ page }) => {
+  const fixtures = await mockPortalApis(page);
+  let releaseIdentity!: () => void;
+  const identityReady = new Promise<void>((resolve) => { releaseIdentity = resolve; });
+  await page.route("**/api/auth/me", async (route) => {
+    await identityReady;
+    return route.fulfill({ json: { user: "fixture-reader", role: "maintainer", permissions: [] } });
+  });
+  await page.goto("/?q=previous");
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  await expect(input).not.toBeEditable();
+  releaseIdentity();
+  await input.fill("new signed-in question");
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await expect(page.getByLabel("AI 回答摘要")).toContainText("new signed-in question");
+  expect(fixtures.asked.map((item) => item.query)).toEqual(["new signed-in question"]);
+  await page.unroute("**/api/auth/me");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "问 AI", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /搜索结果/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("AI 回答摘要")).toHaveCount(0);
+  expect(fixtures.asked).toHaveLength(1);
+});
+
+test("count directory back and refresh restore the completed card without another ask", async ({ page }, testInfo) => {
+  const fixtures = await openAiPortal(page);
+  const query = "deterministic-count question";
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  const ask = page.getByRole("button", { name: "问 AI", exact: true });
+  const card = page.getByRole("region", { name: "确定性统计结果" });
+  await input.fill(query);
+  await ask.click();
+  await card.getByRole("link").click();
+  await expect(page).toHaveURL(/data-warehouse.*layer=DM/);
+  await page.goBack();
+  await expect(card).toContainText("118 张表");
+  await page.reload();
+  await expect(card).toContainText("118 张表");
+  await expect(input).toHaveValue(query);
+  expect(fixtures.asked.map((item) => item.query)).toEqual([query]);
+  await page.screenshot({ path: testInfo.outputPath("restored-count.png"), fullPage: true });
+  await ask.click();
+  await expect(card).toContainText("118 张表");
+  await input.fill("next question");
+  await ask.click();
+  await expect(page.getByLabel("AI 回答摘要")).toContainText("next question");
+  expect(fixtures.asked.map((item) => item.query)).toEqual([query, query, "next question"]);
+});
+
+test("production SSE replay renders the Phase 2 answer and server cancellation", async ({ page }, testInfo) => {
+  const path = new URL("../../backend/tests/fixtures/ai_ask_stream_contract.json", import.meta.url);
+  const { scenarios } = JSON.parse(readFileSync(path, "utf8")) as {
+    scenarios: { name: string; query: string; events: { event: string; data: string }[] }[];
+  };
+  await openAiPortal(page);
+  let posts = 0;
+  await page.route("**/api/ai/ask/stream", async (route) => {
+    const { query } = route.request().postDataJSON();
+    const record = scenarios.find((s) => s.query === query && ["local_answered", "cancelled"].includes(s.name))!;
+    posts++;
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: ": keep-alive\n\n" + record.events.map((f) => `event: ${f.event}\ndata: ${f.data}\n\n`).join(""),
+    });
+  });
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  const ask = page.getByRole("button", { name: "问 AI", exact: true });
+  const label = "DAP683_REDEMPTION_DAILY";
+  await input.fill(label);
+  await ask.click();
+  await expect(page.getByLabel("AI 回答摘要")).toContainText("验收门店兑换核销日表");
+  const source = page.getByRole("button", { name: `查看数据表详情：${label}`, exact: true });
+  await expect(source).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("phase2-replayed-answer.png"), fullPage: true });
+  await source.click();
+  await expect(page).toHaveURL(/assetId=31/);
+  await page.goBack();
+  await expect(source).toBeVisible();
+  await page.reload();
+  await expect(source).toBeVisible();
+  expect(posts).toBe(1);
+  await input.fill("取消问答");
+  await ask.click();
+  await expect(page.getByRole("alert")).toHaveText("问答已取消。");
+  await page.reload();
+  await expect(ask).toBeVisible();
+  await expect(source).toHaveCount(0);
+  expect(posts).toBe(2);
+});
+
 test("existing q/scope URL filters restore the traditional search result mode", async ({ page }) => {
   const query = "candidate account balance";
   const fixtures = await openAiPortal(page, undefined, `/?q=${encodeURIComponent(query)}&scope=asset`);
@@ -596,18 +700,23 @@ for (const field of [...salesTable.fields, null]) {
     const current = page.locator('table.fields tr[aria-current="true"]');
     if (!field) {
       await expect(current).toHaveCount(0);
+      await page.goBack();
+      await expect(page.getByRole("region", { name: "已核实引用来源" })).toBeVisible();
+      expect(askCount).toBe(1);
       return;
     }
     await expect(current).toHaveId(`asset-field-${field.fieldId}`);
     await expect(current.locator(".c-name")).toHaveText(name);
     await expect(current).toBeFocused();
     await expect(current).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath(`field-${field.fieldId}.png`) });
     await page.reload();
     await expect(current).toBeFocused();
     await page.getByRole("textbox", { name: "在当前表内筛选字段" }).fill("unrelated");
     await expect(current).toHaveCount(0);
     await page.goBack();
     await expect(page.getByRole("textbox", { name: "搜索数据资产" })).toHaveValue(query);
+    await expect(page.getByRole("region", { name: "已核实引用来源" })).toBeVisible();
     await page.goForward();
     await expect(current).toHaveId(`asset-field-${field.fieldId}`);
     await expect(current).toBeFocused();
@@ -674,7 +783,7 @@ for (const { assetType, label, path } of [
   { assetType: "api", label: "API", path: "api-assets" },
 ] as const) {
   test(`typed ${assetType} citation opens its existing detail route`, async ({ page }) => {
-    await openAiPortal(page, { typedAssetModules: true });
+    const fixtures = await openAiPortal(page, { typedAssetModules: true });
     const code = `SYNTH_${assetType.toUpperCase()}_001`;
     await page.getByRole("textbox", { name: "搜索数据资产" }).fill(`typed-citation:${assetType}`);
     await page.getByRole("button", { name: "问 AI", exact: true }).click();
@@ -685,6 +794,9 @@ for (const { assetType, label, path } of [
     await expect(source).toBeVisible();
     await source.click();
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/${path}/${code}`);
+    await page.goBack();
+    await expect(source).toBeVisible();
+    expect(fixtures.asked).toHaveLength(1);
   });
 }
 
