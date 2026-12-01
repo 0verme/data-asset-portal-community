@@ -29,11 +29,11 @@ test("field mapping page uses adapters for actions and pagination", () => {
   assert.equal((page.match(/<button/g) ?? []).length, 1, "dimension tabs stay native");
 });
 
-test("lineage chrome uses adapters while the viewer stays untouched", () => {
+test("lineage toolbar uses adapters around the shared canvas", () => {
   assert.match(lineage, /import \{ Button, Input, Select \} from "\.\.\/ui\/index\.ts"/);
   assert.equal((lineage.match(/<Select<string>/g) ?? []).length, 3);
   assert.equal((lineage.match(/<Input/g) ?? []).length, 1);
-  assert.equal((lineage.match(/<Button/g) ?? []).length, 3);
+  assert.equal((lineage.match(/<Button/g) ?? []).length, 5);
   assert.equal((lineage.match(/<button/g) ?? []).length, 1, "candidate list items stay native");
   assert.match(lineage, /<LineageCanvas/);
   assert.doesNotMatch(lineage, /from "@cloudflare\/kumo\//);

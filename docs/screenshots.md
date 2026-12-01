@@ -70,7 +70,7 @@
 
 ## 血缘分析
 
-以 DWD_TRADE_ORDER 为中心的上下游血缘图与节点详情（快照 demo-lineage-20260712-001）。
+隔离 Remote 零售快照 demo-lineage-20261125-001。以全渠道销售汇总日表为根，查询双向三层，在节点详情展开销售额的关联证据。
 
 ![血缘分析](./images/demo-lineage.png)
 

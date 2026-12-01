@@ -334,7 +334,6 @@ test.describe("Remote UX lineage", () => {
         const style = getComputedStyle(el);
         return style.getPropertyValue("--lineage-background").trim() === style.getPropertyValue("--surface-2").trim();
       })).toBe(true);
-      await fit.click();
       const readTransform = () => viewer.locator(".viewport").evaluate((el) => {
         const value = (el as SVGGraphicsElement).transform.baseVal.consolidate()?.matrix;
         return { scale: value?.a ?? 0, x: value?.e ?? 0, y: value?.f ?? 0 };
@@ -372,11 +371,16 @@ test.describe("Remote UX lineage", () => {
       expect((await readTransform()).scale).toBeLessThan(initialFit.scale);
       await fit.click();
       expect(await readTransform()).toEqual(initialFit);
-      await expect(viewer.locator(`g.node[data-node-id="${rootId}"] > title`)).toHaveText(rootName);
-      await expect(viewer.locator(`g.node[data-node-id="${rootId}"] .node-subtitle`)).toHaveCount(0);
-      await expect(viewer.locator('g.node[data-node-id="table:billing:0"] > title')).toHaveText(`billing.${longChineseName}`);
-      await expect(page.locator(".lineage-detail h2")).toHaveText(rootName);
-      await expect(page.locator(".lineage-detail-content > p")).toHaveCount(0);
+      await expect(viewer.locator(`g.node[data-node-id="${rootId}"] .node-heading`)).toHaveAttribute("title", new RegExp(rootName));
+      await expect(viewer.locator('g.node[data-node-id="table:billing:0"] .node-subtitle')).toHaveText(`billing.${longChineseName}`);
+      await page.locator("[aria-controls=lineage-inspector]").click();
+      await expect(page.locator(".lineage-detail dd.mono").first()).toHaveText(rootName);
+      await expect(page.locator(".lineage-detail button").first()).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[aria-controls=lineage-inspector]")).toBeFocused();
+      await expect(page.locator(".lineage-detail")).toHaveCount(0);
+      await page.keyboard.press("Enter");
+      await page.locator(".lineage-tech summary").click();
       await expect(page.locator(".lineage-detail")).toContainText("2026-07-20 10:00:00 +08:00");
       if (count === 100) await expect(page.locator(".lineage-notice")).toContainText("Results were truncated");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -393,19 +397,21 @@ test.describe("Remote UX lineage", () => {
     });
   }
 
-  for (const status of ["no_active_snapshot", "empty_snapshot", "unavailable"] as const) {
+  for (const status of ["no_active_snapshot", "empty_snapshot", "unavailable", "forbidden"] as const) {
     test(`renders and retries ${status} without falling back to Mock`, async ({ page }) => {
       await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
       let requests = 0;
       await routeLineage(page, () => {
         requests++;
-        return status === "unavailable" && requests === 1
+        return status === "forbidden" && requests === 1
+          ? { status: 403, json: { message: "Permission denied" } }
+          : status === "unavailable" && requests === 1
           ? { status: 503, json: { message: "Fixture snapshot read failed" } }
-          : { json: { data: { bootstrap: bootstrap(status === "unavailable" ? "no_active_snapshot" : status), graph: null, noticeCode: null } } };
+          : { json: { data: { bootstrap: bootstrap(["unavailable", "forbidden"].includes(status) ? "no_active_snapshot" : status), graph: null, noticeCode: null } } };
       });
       await page.goto("/lineage");
-      if (status === "unavailable") {
-        await expect(page.getByRole("alert").filter({ hasText: "Could not load lineage" })).toContainText("Fixture snapshot read failed");
+      if (status === "unavailable" || status === "forbidden") {
+        await expect(page.getByRole("alert").filter({ hasText: "Could not load lineage" })).toContainText(status === "forbidden" ? "Permission denied" : "Fixture snapshot read failed");
         await expect(page.locator("lineage-viewer")).toHaveCount(0);
         await expect(page.getByText("Demo lineage data", { exact: true })).toHaveCount(0);
       } else {

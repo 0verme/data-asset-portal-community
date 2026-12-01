@@ -11,7 +11,11 @@ export function measureNodeHeight(node: NormalizedLineageNode, minimumHeight: nu
 
 export function fieldRowCenter(node: NormalizedLineageNode, fieldId: string): number | null {
   const index = node.fields?.findIndex((field) => field.id === fieldId) ?? -1;
-  return index < 0 ? null : nodeHeaderHeight(node) + index * fieldRowHeight + fieldRowHeight / 2;
+  return index < 0 ? null : fieldRowCenterAt(nodeHeaderHeight(node), index);
+}
+
+export function fieldRowCenterAt(header: number, index: number): number {
+  return header + (index + 0.5) * fieldRowHeight;
 }
 
 export function nodeHeaderHeight(node: NormalizedLineageNode): number {

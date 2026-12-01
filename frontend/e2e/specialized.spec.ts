@@ -140,7 +140,7 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
   await page.goto("/lineage");
 
   await expect(page.locator(".page-title")).toContainText("血缘分析", { timeout: 20_000 });
-  const search = page.getByLabel("Schema 名和表名搜索");
+  const search = page.getByLabel("搜索 Schema、表名或业务名称");
   await expect(search).toBeVisible();
   await expect(search).toHaveAttribute("type", "search");
   await expect(page.locator(".lineage-asset-count")).toContainText("5 张表");
@@ -170,7 +170,8 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
 
   await unclassified.click();
   await page.getByRole("button", { name: /DWD_TRADE_ORDER/ }).click();
-  await expect(page.locator(".lineage-detail h2")).toHaveText("DWD_TRADE_ORDER");
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  await expect(page.locator(".lineage-detail h2")).toHaveText("统一订单明细表");
   await expect.poll(async () => page.locator("lineage-viewer").evaluate((viewer) => (
     viewer as HTMLElement & { selectedNodeId?: string | null }
   ).selectedNodeId)).toBe("table:dwd:DWD_TRADE_ORDER");
@@ -178,7 +179,7 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
 
   await page.getByRole("button", { name: "全部折叠" }).click();
   await page.locator("lineage-viewer").locator('g.node[data-node-id="table:dwm:DWM_TRADE_ORDER_DETAIL_DI"]').click({ force: true });
-  await expect(page.locator(".lineage-detail h2")).toHaveText("DWM_TRADE_ORDER_DETAIL_DI");
+  await expect(page.locator(".lineage-detail h2")).toHaveText("零售订单明细中间表");
   await expect(unclassified).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("button", { name: /DWM_TRADE_ORDER_DETAIL_DI/ })).toHaveAttribute("aria-pressed", "true");
 
@@ -192,7 +193,7 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
 
   await page.getByLabel("血缘节点名称").fill("POS_RECEIPT");
   await page.getByRole("button", { name: "查询" }).click();
-  await expect(page.locator(".lineage-detail h2")).toHaveText("POS_RECEIPT");
+  await expect(page.locator(".lineage-detail h2")).toHaveText("门店 POS 小票源表");
   await expect.poll(async () => page.locator("lineage-viewer").evaluate((viewer) => (
     viewer as HTMLElement & { selectedNodeId?: string | null }
   ).selectedNodeId)).toBe("table:pos:POS_RECEIPT");
@@ -207,7 +208,7 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
   await page.keyboard.press("ArrowDown");
   await page.getByRole("option", { name: "3 层" }).click();
   await page.getByRole("button", { name: /刷新|加载中/ }).click();
-  await expect(page.locator(".lineage-detail h2")).toHaveText("POS_RECEIPT");
+  await expect(page.locator(".lineage-detail h2")).toHaveText("门店 POS 小票源表");
   await expect.poll(async () => page.locator("lineage-viewer").evaluate((viewer) => (
     viewer as HTMLElement & { selectedNodeId?: string | null }
   ).selectedNodeId)).toBe("table:pos:POS_RECEIPT");
