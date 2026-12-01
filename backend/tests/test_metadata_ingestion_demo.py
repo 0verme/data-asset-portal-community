@@ -15,7 +15,10 @@ from urllib.error import HTTPError, URLError
 
 from backend.app.contracts.metadata_ingestion import (  # type: ignore
     AssetMetadataIngestionRequest,
+    LineageMetadataIngestionRequest,
 )
+
+from examples.metadata_ingestion.generate_schemas import render_schema, schemas
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE_PATH = ROOT / "examples" / "metadata_ingestion" / "ingest_assets.py"
@@ -80,6 +83,19 @@ class MetadataIngestionDemoTests(unittest.TestCase):
             {"customer_info", "account_info", "customer_asset_summary"},
             {asset.name for asset in request.assets},
         )
+
+    def test_agent_kit_schemas_match_the_contract_models_and_examples(self):
+        directory = EXAMPLE_PATH.parent
+        cases = {
+            "assets.schema.json": ("assets.example.json", AssetMetadataIngestionRequest),
+            "lineage.schema.json": ("sample-lineage.json", LineageMetadataIngestionRequest),
+        }
+        for filename, schema in schemas().items():
+            with self.subTest(filename=filename):
+                self.assertEqual(render_schema(schema), (directory / filename).read_text())
+                example, model = cases[filename]
+                payload = json.loads((directory / example).read_text())
+                self.assertEqual(model.model_validate(payload).contract_version, "1.0")
 
     def test_invalid_json_is_reported_as_a_read_error(self):
         with tempfile.TemporaryDirectory() as directory:

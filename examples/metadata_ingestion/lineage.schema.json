@@ -1,0 +1,420 @@
+{
+  "$defs": {
+    "LineageEdge": {
+      "description": "An edge whose endpoints must resolve to nodes in the same snapshot.",
+      "properties": {
+        "confidence": {
+          "anyOf": [
+            {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "unknown"
+              ]
+            },
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          ],
+          "title": "Confidence"
+        },
+        "diagnostics": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        },
+        "evidence": {
+          "$ref": "#/$defs/LineageEvidence"
+        },
+        "externalId": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Externalid"
+        },
+        "sourceId": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Sourceid",
+          "type": "string"
+        },
+        "targetId": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Targetid",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sourceId",
+        "targetId",
+        "type",
+        "evidence",
+        "confidence"
+      ],
+      "title": "LineageEdge",
+      "type": "object"
+    },
+    "LineageEvidence": {
+      "description": "Bounded evidence summary; raw credentials and full payloads are not audit data.",
+      "properties": {
+        "description": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Description",
+          "type": "string"
+        },
+        "sourceRecordId": {
+          "default": "",
+          "maxLength": 256,
+          "title": "Sourcerecordid",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "LineageEvidence",
+      "type": "object"
+    },
+    "LineageNode": {
+      "anyOf": [
+        {
+          "properties": {
+            "externalId": {
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          "required": [
+            "externalId"
+          ]
+        },
+        {
+          "properties": {
+            "qualifiedName": {
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          "required": [
+            "qualifiedName"
+          ]
+        }
+      ],
+      "description": "Node identity and attributes inside a self-contained snapshot.",
+      "properties": {
+        "attributes": {
+          "additionalProperties": true,
+          "title": "Attributes",
+          "type": "object"
+        },
+        "externalId": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Externalid"
+        },
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Namespace"
+        },
+        "qualifiedName": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Qualifiedname"
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema"
+        },
+        "type": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "title": "LineageNode",
+      "type": "object"
+    },
+    "LineageSnapshot": {
+      "anyOf": [
+        {
+          "properties": {
+            "externalSnapshotId": {
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          "required": [
+            "externalSnapshotId"
+          ]
+        },
+        {
+          "properties": {
+            "importId": {
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          "required": [
+            "importId"
+          ]
+        }
+      ],
+      "description": "Identity and publication mode for one self-contained lineage snapshot.",
+      "properties": {
+        "externalSnapshotId": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Externalsnapshotid"
+        },
+        "generatedAt": {
+          "format": "date-time",
+          "title": "Generatedat",
+          "type": "string"
+        },
+        "importId": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Importid"
+        },
+        "mode": {
+          "const": "replace",
+          "default": "replace",
+          "maxLength": 32,
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "generatedAt"
+      ],
+      "title": "LineageSnapshot",
+      "type": "object"
+    },
+    "MetadataCollector": {
+      "description": "The program that produced a contract payload.",
+      "properties": {
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "MetadataCollector",
+      "type": "object"
+    },
+    "MetadataSource": {
+      "description": "The system being described, not the program submitting the payload.",
+      "properties": {
+        "instance": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instance"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Namespace"
+        },
+        "type": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "title": "MetadataSource",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Lineage snapshot Contract; V1 formally supports replace mode only.",
+  "examples": [
+    {
+      "collector": {
+        "name": "lineage-reference",
+        "version": "0.1.0"
+      },
+      "contractVersion": "1.0",
+      "edges": [],
+      "nodes": [],
+      "snapshot": {
+        "externalSnapshotId": "run-1",
+        "generatedAt": "2026-08-22T10:00:00Z",
+        "mode": "replace"
+      },
+      "source": {
+        "name": "warehouse-prod",
+        "type": "postgresql"
+      }
+    }
+  ],
+  "properties": {
+    "collector": {
+      "$ref": "#/$defs/MetadataCollector"
+    },
+    "contractVersion": {
+      "const": "1.0",
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Contractversion",
+      "type": "string"
+    },
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/LineageEdge"
+      },
+      "maxItems": 75000,
+      "title": "Edges",
+      "type": "array"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/LineageNode"
+      },
+      "maxItems": 30000,
+      "title": "Nodes",
+      "type": "array"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/LineageSnapshot"
+    },
+    "source": {
+      "$ref": "#/$defs/MetadataSource"
+    }
+  },
+  "required": [
+    "contractVersion",
+    "source",
+    "collector",
+    "snapshot",
+    "nodes",
+    "edges"
+  ],
+  "title": "LineageMetadataIngestionRequest",
+  "type": "object"
+}
