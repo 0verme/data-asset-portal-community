@@ -2,7 +2,7 @@
 
 The website is a static site published from this directory.
 
-- Change page copy in `locales/`.
+- Change page copy in `locales/`. Use `{releaseTag}` for the stable version. The build fills it from the release-synced npm snapshot.
 - Change the shared page structure in `page.template.html`.
 - Do not edit generated `index.html` or `en/index.html` directly.
 - Run `node website/build.mjs` to regenerate the static pages.

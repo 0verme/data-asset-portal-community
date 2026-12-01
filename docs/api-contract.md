@@ -47,7 +47,9 @@ FastAPI Native adapter 复用 `backend/app/contracts/` 的框架中立 Contract�
 }
 ```
 
-健康响应不包含历史 runtime fallback 字段。FastAPI app 的 `version="0.2.0"` 是独立的 OpenAPI 元数据；前端 Footer 在构建时读取最新稳定 GitHub Release 并嵌入 `vX.Y.Z` 及对应链接，不会在运行时请求 GitHub。线上静态 Mock bundle 仍是独立部署产物，只有重新构建并部署后才会更新显示版本。
+`GET /api/version` 公开返回当前后端启动时确定的 `productVersion`（稳定 Release 标签）、`buildSha`（完整 Git 提交）及 `apiContractVersion`（FastAPI `info.version`）。缺少产品版本或提交证据时，对应字段为 `null`。生产环境可以单独查询版本接口。`/openapi.json` 沿用原有的开发环境暴露策略。
+
+接口契约版本原值为 `0.2.0`，按 API 契约决策维护。Remote 页脚显示前端自身的构建标签；静态 Mock 使用同样的注入方式。前端产物与后端版本的配对规则见[产品版本与构建追溯](./release-versioning.md)。
 
 本文描述 current main contract；历史 migration 文档中的旧 adapter/status 只作为历史证据。
 

@@ -246,6 +246,7 @@ DAP 使用两个等级界定数据库支持范围：
 | --- | --- |
 | [架构说明](./docs/architecture.md) | 前后端分层架构、数据流向与组件边界（含交互式架构图入口） |
 | [模块清单](./docs/modules.md) | 前端页面、后端接口路由与数据库表全量对照表 |
+| [产品版本与发布](./docs/release-versioning.md) | 正式版本以 GitHub 稳定 Release 为准。main 页脚沿用最近正式版本，部署提交可通过 `build-info.json` 和 `/api/version` 核对。 |
 | [API 契约](./docs/api-contract.md) | REST API 约定、端点清单与请求/响应模型 |
 | [Public Catalog + RBAC 读模型](./docs/rbac/authenticated-read-model.md) | 匿名公开目录脱敏级别与受保护路由分类 |
 | [ADR-001](./docs/adr/001-metadata-ingestion-contract.md) | Metadata Ingestion Contract 架构决策记录 |

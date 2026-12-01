@@ -33,7 +33,7 @@
   "spec.dependency.messaging": "无需消息队列",
   "spec.dependency.search": "无需独立搜索引擎",
   "spec.verified": "CI 已验证数据库",
-  "spec.version.value": "v0.2.7 · Apache-2.0",
+  "spec.version.value": "{releaseTag} · Apache-2.0",
   "current.index": "01 / 为什么需要 DAP",
   "current.title": "这几件事，做过数仓的人都经历过。",
   "current.subtitle": "当元数据散落在个人文档和口头交接里，每一次找表和对齐口径都在重复消耗团队精力。",
@@ -212,7 +212,7 @@
   "entry.deployment": "部署指南",
   "entry.deployment.value": "内网单机 systemd + Nginx 与离线构建完整手册",
   "footer.title": "数据资产门户 DAP · Apache-2.0 开源项目",
-  "footer.description": "当前稳定版本 v0.2.7 · 演示站点均采用虚构零售数据集",
+  "footer.description": "当前稳定版本 {releaseTag} · 演示站点均采用虚构零售数据集",
   "footer.linksLabel": "页脚导航",
   "footer.security": "安全策略"
 }

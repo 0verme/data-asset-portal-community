@@ -42,6 +42,7 @@ Database Provider → PostgreSQL / MySQL / GaussDB-DWS / SQLite
 | 进程运行时 | Uvicorn |
 | 后端监听 | `127.0.0.1:15099`，只允许本机 Nginx 访问 |
 | Nginx API 入口 | `/api/` → `http://127.0.0.1:15099/api/` |
+| 版本核对 | 前端 `/build-info.json` 和后端 `/api/version` 的 `productVersion`、`buildSha` |
 | 健康检查 | 后端本机 `http://127.0.0.1:15099/healthz` |
 
 `backend/run.py`、Waitress、Flask/WSGI fallback 和旧 runtime switch 不是当前生产运行方式。不要为了部署重新引入它们。
@@ -418,12 +419,14 @@ CLI 会提示用户名、显示名、密码和密码确认；密码不会作为�
 cd /opt/data-asset-portal/frontend
 npm ci
 
-# 若构建机处于无法访问 api.github.com 的内网/离线环境，需同时指定当前稳定 Release 标签（如 DAP_RELEASE_TAG=v0.2.7）
+# 离线或重建已发布标签时，先 export DAP_RELEASE_TAG 为已核实的正式标签。
+# 源码归档或自建镜像的构建上下文缺少 .git 时，可同时 export DAP_BUILD_SHA 为完整提交。
 VITE_API_MODE=remote \
 VITE_API_BASE_URL=/api \
 npm run build
 
 test -f dist/index.html
+cat dist/build-info.json
 ```
 
 `npm run build` 等价于先按顺序构建三个仓库内 lineage workspaces，再执行 Vite production build；不要用单独的 `vite build` 或 `npm run build:frontend` 替代它。最终产物是：
@@ -434,6 +437,8 @@ test -f dist/index.html
 ```
 
 `VITE_API_BASE_URL=/api` 让 production bundle 使用同源 `/api`。`VITE_BACKEND_URL` 只用于 Vite development server 的 proxy target，不参与 production bundle；同源生产构建不需要设置它。生产构建不需要把后端 loopback 地址暴露到浏览器。
+
+源码后端使用同一组版本输入。在自建 Docker 或只分发后端的部署中，将同一修订生成的构建记录随 Python 代码打包。具体命令与 Remote、Mock、演示站的核对规则见[产品版本与构建追溯](./docs/release-versioning.md)。
 
 ### 7.2 在构建机或 CI 构建
 
@@ -684,6 +689,8 @@ curl --fail --silent --show-error http://127.0.0.1:15099/healthz
 ```
 
 `/healthz` 只报告进程和 native runtime 状态，不执行数据库查询；数据库可用性还要通过 migration 和业务 API 验收。
+
+核对后端实际构建可执行 `curl --fail http://127.0.0.1:15099/api/version`，再对照已部署静态目录中的 `build-info.json`。若两端分别回滚，分别记录其产品版本和提交。
 
 ### 10.2 Nginx
 

@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv, searchForWorkspaceRoot } from "vite";
 import react from "@vitejs/plugin-react";
 import { appearanceBootstrap } from "./appearance-bootstrap.js";
-import { assertPackageReleaseVersion, resolveReleaseMetadata } from "./scripts/release-metadata.mjs";
+import { resolveBuildInfo } from "./scripts/build-info.mjs";
 
 export function resolveFrontendApiMode(env, command) {
   const mode = env.VITE_API_MODE?.trim().toLowerCase();
@@ -65,13 +65,18 @@ export default defineConfig(async ({ mode, command }) => {
   const apiMode = resolveFrontendApiMode(env, command);
   const apiBaseUrl = resolveFrontendApiBaseUrl(env);
   const backendTarget = resolveBackendTarget(env);
-  const releaseMetadata = await resolveReleaseMetadata({ env: { ...env, ...process.env } });
-  if (!["override", "release-event"].includes(releaseMetadata.source)) {
-    await assertPackageReleaseVersion(releaseMetadata.version);
-  }
+  const { release: releaseMetadata, buildInfo } = await resolveBuildInfo({ ...env, ...process.env });
 
   return {
-    plugins: [react(), appearanceBootstrap(), kumoResolvedTheme()],
+    plugins: [
+      react(), appearanceBootstrap(), kumoResolvedTheme(),
+      {
+        name: "dap-build-info",
+        generateBundle() {
+          this.emitFile({ type: "asset", fileName: "build-info.json", source: JSON.stringify(buildInfo) + "\n" });
+        },
+      },
+    ],
     server: {
       fs: {
         allow: [

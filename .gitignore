@@ -3,6 +3,7 @@ node_modules
 
 # 构建产物
 frontend/dist
+/backend/build-info.json
 
 # Lineage workspace outputs are rebuilt from src before app builds and package releases.
 frontend/packages/lineage-viewer/dist/
