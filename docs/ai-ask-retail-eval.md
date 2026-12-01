@@ -1,0 +1,73 @@
+# 零售问答评测
+
+维护者可以用同一份金标比较不同构建、检索模式和模型。入口位于仓库根目录，使用 Python 3.11+ 和现有后端依赖。CI 的 backend unittest 自动发现评测回归，所有网络传输都在测试内隔离。真实验收由隔离门户的维护者显式运行。
+
+## 本地复现
+
+```sh
+python -m pip install -r backend/requirements.txt
+python -m scripts.retail_eval audit
+python -m scripts.retail_eval mock
+python -m scripts.retail_eval faults
+python -m unittest backend.tests.test_retail_eval
+```
+
+- `audit` 将金标和当前 `community_seed_plan()` 对账，独立复算五类数量及过滤统计。
+- `mock` 初始化临时 SQLite，加载后端零售种子，通过 FastAPI、Local 检索和问答 SSE 运行。规划夹具复用原问题，生成夹具选首个候选。默认跑表数和报表数的四个问法，其他用例用 `--case` 指定。Mock 没有浏览器入口。
+- `faults` 直接运行仓库的错引、错父表/字段失效、匿名目录权限、超时终态、取消后再次请求、断连回收及跨端 SSE 契约测试。每项独立记录 PASS、FAIL 或 NOT RUN。
+- 每个子命令在 `--out` 下的同名子目录写入 `report.json` 和 `report.md`。默认输出到已忽略的 `tmp/retail-eval`。长期保存时给每批次不同的输出目录。退出码 0 表示所选检查通过，1 表示预检或样本失败，2 表示命令参数无效。
+
+示例来自当前种子上的一次五问 Mock。字段问题的候选命中了目标字段，首选夹具最终只引用父表，报告保留了失败原因。这条命令预期退出 1。[示例 Markdown](../examples/retail_eval/mock/report.md) · [示例 JSON](../examples/retail_eval/mock/report.json)
+
+```sh
+python -m scripts.retail_eval mock --variant technical --budget 5 \
+  --case sales-table --case gross-field --case order-api --case table-count --case report-count
+```
+
+## 隔离 Remote
+
+在同一 origin 下提供门户详情页和 `/api`。维护者通过隔离环境的受控渠道注入短期会话值 `DAP_EVAL_SESSION`，该身份需要目录读取和 `system:param:read` 来核验配置。目录预检、问答与引用回查共用此身份。准备冻结构建的完整 SHA 和可公开的模型标识，可从部署记录取得。工具只使用显式目标和专用会话，不登录、不写配置、不调用索引管理接口。远端需要 HTTPS，本机回环测试支持 HTTP。
+
+```sh
+# RETAIL_ORIGIN / RELEASE_SHA / MODEL_ID 由隔离环境维护者指定
+python -m scripts.retail_eval preflight --target "$RETAIL_ORIGIN" \
+  --expect-sha "$RELEASE_SHA" --mode local
+
+python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
+  --expect-sha "$RELEASE_SHA" --model "$MODEL_ID" --mode local \
+  --case gmv-caliber --case gross-field --repeat 2 --budget 8 --concurrency 1 \
+  --timeout 60 --top-k 10 --out tmp/retail-acceptance
+```
+
+真实入口在每批问答前重新预检。它读取 `/api/version`、问答可用性、实际检索配置、资产集合及金标详情。它逐项核对全部表/字段身份、父表、名称、分层、主题域与描述，指标/报表/API 的身份和名称，以及关键指标口径、结果字段、报表周期及关联、API 方法和路径。字段错绑、同数量替换、详情或构建漂移都会阻断问答。报告只包含本地金标、有限状态码、合成目录 ID、观测计数与摘要。新出现的字符串 ID 取哈希；会话、目标地址、原始异常、完整回答与 SSE 自由文本不落盘。
+
+`--case` 可重复指定，`--variant technical|natural|all` 选择问法。省略两者时，live 执行全部 14 例、28 问。预算单位是发往 DAP 的问答 POST 次数，包含统计和失败请求。整批超预算时发送零问，工具不重试。单问内部的规划、生成或修复可能触发多次 Provider 请求，供应商费用上限需在隔离实例另设。并发默认 1，上限 8。超时是每问 SSE 的墙钟上限，详情核验另用同一时限，失败后保留已接收的完整事件。报告的 P50/P95 只计问答往返。
+
+`--mode external|hybrid` 核验实例已配置的问答检索模式。`--index-generation` 记录操作者从外部索引发布记录核实的代次；当前 Remote 公共协议没有提供自动代次证明。模型标识同样由操作者声明。检索服务内部使用 hybrid 排序策略与 DAP 的 Hybrid 问答模式各有独立含义。未支持所选模式的实例会在预检失败。
+
+## 金标与签收
+
+| 用例 | 核对内容 |
+|---|---|
+| sales-table、gross-field | 全渠道销售汇总日表 22、其优惠前总额字段 180 和父表。仅给出父表不能满足字段问题 |
+| gmv-caliber | ORD00001 汇总有效订单的优惠前金额，排除已取消订单，并区分实付额 |
+| daily-report、order-api | RPT_RETAIL_DAILY 的自然日及 T-1 口径，ORDER_QUERY 的方法和资源路径 |
+| daily-gmv-lineage | 日报 → 销售额指标 → 来源表 → 结果字段，四个最终引用均需命中 |
+| table-count、report-count | 30 张数据表与 8 个报表资产 |
+| layer-count、domain-count、domain-layer-count | DWS 13 张、交易主题域 5 张、两者交集 2 张 |
+| unknown-scope、ambiguous-scope、no-evidence | 未知域、相互冲突的统计对象、健康检索无证据。核对拒答状态和澄清要点 |
+
+版本化文件还锁定了 251 个字段、16 个指标和 10 个 API。若种子发生有意变更，核对新生成的目录身份、口径、数量与相关问题后增加数据集版本并记录新摘要。历史报告保留原版本与内容 SHA-256。[零售金标](../scripts/retail_eval/retail-v1.json)
+
+| 指标 | 计算与复核方式 |
+|---|---|
+| Recall@K | 每个带有效非空排名 hits 的 search 完成事件分别计算所需身份在前 K 名内的命中数，跨检索以所需身份数加权。JSON 保留 rank、类型、资产/字段 ID。分母为各检索所需身份数之和，同时记录检索样本量。多查询融合后的最终召回不在此指标内 |
+| 最终引用准确率 | 类型、ID、父表与金标匹配的最终引用数 / 实际引用数。支持性父表不能替代必需字段。缺失必需引用另行判整问失败 |
+| 必答要点覆盖率 | 最终回答中命中的要点组数 / 有回答样本的要点组数。每组允许多个同义表达；错误口径短语单列失败。语义规则与命中词保留在数据集/JSON，签收时逐问复核 |
+| 精确统计准确性 | 核对结构化 metric、value、filters、complete、来源、列表路由与可见回答数字，再与已预检目录的同范围数值对账 |
+| SSE 终态完整性 | 每次实际请求检查单一 request_id、唯一 answer → done、stepCount 及原因一致。服务端取消可只有 done/cancelled；执行结果仍记失败。缺帧、重复、越序或客户端超时均可在报告定位 |
+| 延迟与超时 | P50/P95 使用最近秩，包括失败及超时样本，单位毫秒。超时率分母为已发起问答数。没有观测值的指标在 JSON 中为 null、n=0，在 Markdown 中显示 NOT RUN |
+
+详情记录包括门户路由 HTTP 可达性和同一身份的目录详情实读校验。SPA 返回 HTML 只能证明入口可达。实际签收还需从结果页逐一点击五类引用，对照记录的路径、资产身份、字段高亮和父表；#684 合并并更新隔离实例后执行字段落点验收。CI 复用现有 Remote Playwright 引用跳转用例。
+
+真实验收逐条核对 28 个问法及重复样本，检查错误引用、越权、错父表、统计偏差、有效检索无证据与取消后的请求独立性。任一样本失败即整批失败。局部选例的 PASS 仅适用于该批样本。Local、External、Hybrid 各自归档 JSON、Markdown 和浏览器落点记录。当前仓库示例的真实模型验收状态为 **NOT RUN**。
