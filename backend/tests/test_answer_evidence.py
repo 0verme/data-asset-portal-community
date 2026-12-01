@@ -86,6 +86,17 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(answer_scope(query.replace("SENSOR_LOG", "MISSING_TABLE"), self.nodes, edges).allowed)
         self.assertEqual([self.a, self.homonym], answer_scope("dry_temp", self.nodes, edges).required)
 
+    def test_qualified_comparison_keeps_each_requested_parent(self):
+        sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
+        scope = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",
+                             [*self.nodes, sibling], RegisteredEdges())
+        self.assertFalse(scope.gap)
+        self.assertEqual([self.a, sibling], scope.required)
+        wrong_binding = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",
+                                     self.nodes, RegisteredEdges())
+        self.assertTrue(wrong_binding.gap)
+        self.assertEqual([self.a], wrong_binding.allowed)
+
     def test_invalid_selection_diagnostics_and_one_repair(self):
         scope = AnswerScope("explanation", [self.a, self.b], [self.a], single=True)
         cases = [
@@ -112,6 +123,15 @@ class EvidenceTests(unittest.TestCase):
                     self.assertNotIn("dry_temp", str(logs.output))
                     self.assertEqual([(self.a, "direct")] if recovered else [], selected)
                     self.assertEqual(recovered, error is None)
+
+    def test_missing_description_preserves_identity_and_marks_explanation_incomplete(self):
+        scope = AnswerScope("explanation", [self.a], [self.a])
+        provider = Mock()
+        provider.complete_json.return_value = output(claim())
+        _, selected, error = select_evidence(provider, "该字段的业务含义是什么？", "all", scope)
+        self.assertIsNone(error)
+        self.assertEqual([(self.a, "direct")], selected)
+        self.assertTrue(scope.gap)
 
     def test_bad_semantics_with_correct_indicator_citation(self):
         expected = {("indicator", self.metric, None)}

@@ -16,11 +16,11 @@
 
 ## 选证契约
 
-外部 API/SSE 继续使用类型化稳定身份。模型输入携带经过意图筛选的候选描述、键和必选键，模型输出例如 `{"questionType":"field_explanation","claims":[{"candidateKey":"e1","relevance":"direct"}]}`。完整身份、字段归属、引用顺序与卡片由服务端映射。普通线索和清单仍可展示 related；比较和登记链要求选齐直接证据。字段比较的父表约束同时适用于两个字段。
+外部 API/SSE 继续使用类型化稳定身份。模型输入携带经过意图筛选的候选描述、键和必选键，模型输出例如 `{"questionType":"field_explanation","claims":[{"candidateKey":"e1","relevance":"direct"}]}`。完整身份、字段归属、引用顺序与卡片由服务端映射。普通线索和清单仍可展示 related；比较和登记链要求选齐直接证据。字段比较的父表约束同时适用于两个字段。跨表限定名逐对核验，缺少解释所需的字段描述或指标口径会标记缺口。
 
 报表的 `relatedIndicators` 必须包含当前已核实指标且关系为 available。指标的来源项须为 available 并匹配权威节点，结果绑定还须同时匹配 `sourceAssetId` 与 `resultFieldId`。字段详情已用父表 ID 和字段 ID 成对回查。只有同一条有向链唯一满足已指定对象时，服务端才输出关系。九问的新候选已够用，结构化关系和聚合公式随现有授权详情读取取得，未增加检索或详情调用。
 
-非法 JSON、非法结构、未知键、附带未经许可的身份、类型错误、父子错绑、缺角色、意图越界以及重复或冲突 claim 分类别处理。诊断日志只含错误分类、尝试次数和按类型统计的候选数量。第二次仍非法返回 generation_unavailable，citations 和 candidates 均为空。没有可用登记边时可在生成前返回 insufficient_evidence，附带缺口。
+非法 JSON、非法结构、未知键、附带未经许可的身份、类型错误、父子错绑、缺角色、意图越界以及重复或冲突 claim 分类别处理。选证诊断只记录不透明请求标识、错误分类、尝试次数、修正结果与按类型统计的候选数量。第二次仍非法返回 generation_unavailable，citations 和 candidates 均为空。没有可用登记边时可在生成前返回 insufficient_evidence，附带缺口。
 
 ## 冻结评分与独立重放
 

@@ -1370,7 +1370,7 @@ class AIAskExecutionService(AIAskService):
             try:
                 generated, selected, selection_error = select_evidence(
                     self._llm_provider, query, request.scope, scope, cancel_event=cancel_signal,
-                    access_check=retrieval.access_check,
+                    access_check=retrieval.access_check, request_id=request_id,
                 )
                 if selection_error:
                     events.error("generating", "模型返回无法验证的结构化证据选择。", {"errorCode": selection_error})
