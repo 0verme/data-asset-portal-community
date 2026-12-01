@@ -3,13 +3,16 @@
 import copy
 import json
 import os
+import shutil
 from unittest.mock import Mock, patch
 
 import httpx
 from fastapi.testclient import TestClient
 
-from backend.app.contracts.rag_search import RagSearchConfig
+from backend.app.application import RequestContext
+from backend.app.fastapi.public_catalog import catalog_access_for_request
 from backend.app.fastapi_app import create_fastapi_app
+from backend.app.services.rag_index_verification import current_catalog_access
 from backend.app.services.rag_search_http_client import RagSearchHttpClient
 from backend.app.services.rag_search_service import RagSearchService
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
@@ -51,7 +54,7 @@ class IndexVerificationTests(CatalogSnapshotFixture):
         self.config = {"enabled": True, "retrievalMode": "hybrid", "serviceUrl": "https://rag.invalid"}
         self.remote = RagSearchService(self.assets, lambda: self.config, lambda: "fixture-only", http_client=self.http)
         self.subject = self.authorization.current_subject(self.viewer)
-        self.router = ModeAwareRetrievalProvider(Mock(), self.remote, lambda: self.config)
+        self.router = ModeAwareRetrievalProvider(Mock(), self.remote, lambda: self.config, current_catalog_access)
 
     def handle(self, request):
         self.requests.append(request)
@@ -142,6 +145,15 @@ class IndexVerificationTests(CatalogSnapshotFixture):
         self.assertEqual("index_content_stale", self.plan().external_block_reason)
         self.assertFalse(any(r.method == "POST" for r in self.requests))
 
+    def test_atomic_file_reset_fences_inflight_plan_even_when_content_matches(self):
+        plan = self.plan()
+        replacement = self.database.with_suffix(".replacement")
+        shutil.copyfile(self.database, replacement)
+        replacement.replace(self.database)
+        self.assertEqual("index_review_required", self.search(plan).reason_code)
+        self.assertFalse(any(r.method == "POST" for r in self.requests))
+        self.assertIsNone(self.plan().external_block_reason)
+
     def test_guest_cohort_export_policy_and_revocation(self):
         self.status["source"]["binding"] = self._lease(identity=None, workload_id=self.issuer.user).binding
         self.status["source"]["manifestHash"] = self.status["source"]["binding"]["dataRevision"]
@@ -154,11 +166,24 @@ class IndexVerificationTests(CatalogSnapshotFixture):
         self.assertEqual("scope_policy_mismatch", self.search(plan).reason_code)
         self.assertFalse(any(r.method == "POST" for r in self.requests))
 
+    def test_revoked_session_never_inherits_guest_index_even_for_public_internal(self):
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "internal"}):
+            public = self._lease(identity=None, workload_id=self.issuer.user).binding
+            self.status["source"].update(binding=public, manifestHash=public["dataRevision"])
+            self.assertIsNone(self.router.for_question("internal", None).external_block_reason)
+            self._sql("UPDATE dwp.p_admin_user SET status='disabled' WHERE username=?", (self.viewer.user,))
+            profile, subject = catalog_access_for_request(RequestContext(identity=self.viewer), self.authorization)
+            plan = self.router.for_question(profile, subject)
+            self.assertEqual("scope_policy_mismatch", plan.external_block_reason)
+            self.assertTrue(current_catalog_access(profile, subject))  # ordinary public Local only
+            self.assertFalse(any(r.method == "POST" for r in self.requests))
+
     def test_revoked_user_and_policy_change_after_planning(self):
         plan = self.plan()
         with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
             self.assertEqual("scope_policy_mismatch", self.search(plan).reason_code)
         self._sql("UPDATE dwp.p_admin_user SET status='disabled' WHERE username=?", (self.viewer.user,))
+        self.assertFalse(plan.access_check())
         self.assertEqual("scope_policy_mismatch", self.search(plan).reason_code)
         self.assertFalse(any(r.method == "POST" for r in self.requests))
 

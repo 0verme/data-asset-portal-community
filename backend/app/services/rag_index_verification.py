@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
 
@@ -96,7 +98,7 @@ def current_catalog_access(profile, subject) -> bool:
     """Local fallback uses ordinary catalog access independently of workload export rights."""
     if profile == "disabled":
         return False
-    if subject is None:
+    if subject is None or subject.role_code is None:
         return profile == get_public_catalog_profile()
     if profile != "internal":
         return False
@@ -105,6 +107,20 @@ def current_catalog_access(profile, subject) -> bool:
         return authorization.has_permission(Identity(role="", user=subject.username), "asset:read")
     except Exception:
         return False
+
+
+def _database_identity(assets):
+    # Reset/replacement may preserve numeric IDs and even the entire manifest.
+    # The file identity fences this in-flight question, never proves its content.
+    profile = resolve_db_profile_name()
+    db = get_db_profile(profile)
+    if assets._db.profile() != profile or db["type"] != "sqlite" or db["database"] == ":memory:":
+        raise RagHttpClientError("index_review_required")
+    path = Path(db["database"]).expanduser().resolve(strict=True)
+    file = path.stat()
+    if not stat.S_ISREG(file.st_mode) or not file.st_ino:
+        raise RagHttpClientError("index_review_required")
+    return profile, path, file.st_dev, file.st_ino
 
 
 def _check_catalog(service, index, issuer, identity, profile):
@@ -132,7 +148,9 @@ def verify_index(assets, load_status, profile, subject) -> IndexDecision:
     """Only this question's immutable generation and subject may authorize its POSTs."""
     details = {}
     try:
-        if profile == "disabled" or (subject is not None and profile != "internal"):
+        if profile == "disabled" or (subject is not None and (
+            not subject.role_code or not subject.user_enabled or not subject.role_enabled or profile != "internal"
+        )):
             return IndexDecision("scope_policy_mismatch")
         status = load_status()
         if status.get("contractVersion") != "rag-index-status/v1":
@@ -160,9 +178,7 @@ def verify_index(assets, load_status, profile, subject) -> IndexDecision:
         catalog_id, workload_id = get_hybrid_index_source()
         if not catalog_id or not workload_id:
             return IndexDecision("index_source_unverified", details)
-        db = get_db_profile(resolve_db_profile_name())
-        if db["type"] != "sqlite" or db["database"] == ":memory:":
-            return IndexDecision("index_review_required", details)
+        database = _database_identity(assets)
         if binding.catalogId != catalog_id or binding.workloadId != workload_id:
             return IndexDecision("scope_policy_mismatch", details)
         if status.get("consistency") == "content_stale":
@@ -204,7 +220,11 @@ def verify_index(assets, load_status, profile, subject) -> IndexDecision:
         def recheck():
             if get_hybrid_index_source() != (catalog_id, workload_id):
                 raise RagHttpClientError("scope_policy_mismatch")
+            if _database_identity(assets) != database:
+                raise RagHttpClientError("index_review_required")
             _check_catalog(service, index, issuer, identity, profile)
+            if _database_identity(assets) != database:
+                raise RagHttpClientError("index_review_required")
 
         recheck()
         details["verifiedAt"] = datetime.now(UTC).isoformat(timespec="seconds")

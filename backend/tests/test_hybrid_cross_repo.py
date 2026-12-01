@@ -18,6 +18,7 @@ from backend.app.contracts.ai_ask import AiAskRequest
 from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService, local_retrieval_provider
 from backend.app.services.ai_llm_provider import OpenAICompatibleLLMProvider
+from backend.app.services.rag_index_verification import current_catalog_access
 from backend.app.services.rag_search_http_client import RagSearchHttpClient
 from backend.app.services.rag_search_service import RagSearchService
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
@@ -86,13 +87,14 @@ class HybridCrossRepoTests(unittest.TestCase):
             else:
                 self.fail("RAG service did not start")
         lab("publish", "--expect-generation", generation, "--service-url", origin)
+        lab("verify")
         config = {"retrievalMode": "hybrid", "enabled": True, "serviceUrl": origin, "timeoutMs": 5000}
         with patch.dict(os.environ, {"DAP_SNAPSHOT_CATALOG_ID": "synthetic-catalog",
                                      "DAP_SNAPSHOT_WORKLOAD_ID": "snapshot-owner"}):
             http = RagSearchHttpClient()
             self.addCleanup(http.close)
             external = RagSearchService(fixture.assets, lambda: config, lambda: token, http_client=http)
-            provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
+            provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config, current_catalog_access)
             subject = fixture.authorization.current_subject(fixture.viewer)
             plan = provider.for_question("internal", subject)
             self.assertIsNone(plan.external_block_reason)
