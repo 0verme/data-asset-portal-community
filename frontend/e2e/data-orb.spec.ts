@@ -137,6 +137,15 @@ const stats = (page: Page) => page.evaluate(() => {
   return { contexts, released, draws: draws.length, pending: pending.size };
 });
 
+// ``pending`` counts scheduled requestAnimationFrame callbacks, so it can
+// momentarily be non-zero right after a state change even though the orb has
+// already settled. Poll the whole snapshot so a frame that lands between the
+// previous assertion and this read cannot fail the run (WebKit on CI).
+const expectSettledStats = (
+  page: Page,
+  expected: { contexts: number; released: number; draws: number; pending: number },
+) => expect.poll(() => stats(page), { timeout: 5_000 }).toEqual(expected);
+
 async function expectStatic(page: Page) {
   await expect(page.locator(canvas)).toHaveCount(0);
   await expect(page.locator(fallback)).toBeVisible();
@@ -166,7 +175,7 @@ for (const [width, theme] of [[390, "dark"], [1440, "light"]] as const) {
       await expect(orb).toHaveClass("data-orb orb-fixture");
       await expectStatic(page);
       await page.screenshot({ path: info.outputPath(`orb-${theme}-${width}-css.png`), scale: "css" });
-      expect(await stats(page)).toEqual({ contexts: 0, released: 0, draws: 0, pending: 0 });
+      await expectSettledStats(page, { contexts: 0, released: 0, draws: 0, pending: 0 });
     });
 
     test("native WebGL renders and reports frame and DPR measurements when supported", async ({ page }, info) => {
@@ -233,7 +242,7 @@ for (const failure of ["missing-api", "policy-null", "context-null", "throw", "p
     await page.evaluate(() => window.updateOrb({ effects: "full", status: "generating" }));
     await expect(page.locator(".data-orb")).toHaveAttribute("data-status", "generating");
     await expectStatic(page);
-    expect(await stats(page)).toEqual({
+    await expectSettledStats(page, {
       contexts: failure === "missing-api" ? 0 : 1,
       released: ["precision", "compile", "link"].includes(failure) ? 1 : 0,
       draws: 0,
@@ -247,7 +256,7 @@ test("reduced motion starts without GL and releases/restores on changes", async 
   await instrument(page, "mock");
   await page.goto(fixture);
   await expectStatic(page);
-  expect(await stats(page)).toEqual({ contexts: 0, released: 0, draws: 0, pending: 0 });
+  await expectSettledStats(page, { contexts: 0, released: 0, draws: 0, pending: 0 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(page.locator(canvas)).toBeVisible();
   await page.emulateMedia({ reducedMotion: "reduce" });
