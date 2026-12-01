@@ -80,3 +80,25 @@ python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
 常规报告的 `businessQuestionCoverage@K` 以全部业务正例为分母，每题合并各次搜索的前 K 个权威命中，全部必需身份命中计一次。历史 `recall@K` 继续按含有效 hits 的搜索统计。原始 SQL 命中、融合、权威回查的逐层数据来自离线执行器插桩，浏览器落点需要实际点击核对。
 
 [冻结评分、独立语义评分和浏览器实测](evidence/704-answer-selection/README.md)
+
+### #713 真实模型 JSON Mode 冒烟
+
+R3 基线 `d9df730` 直录的 5 次规划返回 200，9 次选证均返回 400。#706 的 `4ae4ff6f` 在候选键提示里给出了带枚举占位符的对象，首次选证和修正都缺少 `json` 字样。Provider 原样发送提示，同时指定 `response_format=json_object`。R3 前八个业务问法保留了失败 SSE，其供应商状态仅能从重建推断。
+
+Provider 现在在最终 system 消息中明确要求一个 json 对象，并按阶段追加可直接解析的示例。规划包含 queryType、keyConcepts、queries 和可空的 supplementalQuery。选证与修正共用 questionType、claims[].candidateKey 和 relevance 的样例。max_tokens 取部署配置，thinking 仅在配置要求时关闭。业务解析、候选身份映射和授权回查沿用原路径。[DeepSeek JSON Output 规范](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)
+
+用 `python -m unittest backend.tests.test_ai_json_mode backend.tests.test_ai_ask_hybrid backend.tests.test_answer_evidence backend.tests.test_local_query_plan` 运行离线门禁。HTTP 替身检查实际序列化消息与样例，非法候选键触发一次修正。供应商的请求契约错误、一般 400、认证、限流、超时、空白内容和长度截断分别记录。按 request_id 关联 stage、http、provider_attempt 和 category，再核对解析错误或最终失败阶段。provider_attempt 从每问的第一次实际派发开始计数。供应商 400 当次结束；空内容、截断或不合法选证最多修正一次。
+
+2026-12-01 在回环候选后端 `2bae181`、R3 Remote 前端构建和 R3 SQLite 独立副本上，用 Chrome 主动提交以下五问。Local 对接真实 deepseek-flash，沿用 R3 配置。每次供应商 HTTP 均为 200，五问均得到 answered、answer → done(completed)，浏览器显示回答并逐卡点击核对详情身份。
+
+| 问法 | DAP request_id | 实际供应商阶段 | 已点击引用 |
+|---|---|---|---|
+| 精确表 | 782fc217e85949299a22ca846ebef8d6 | selection | 表 22 |
+| 精确字段 | d30584fbbc04403c9beb3b4cc02ad7f5 | selection | 字段 22/180 |
+| GMV 技术口径 | 87dc95edbd7e456b964c380bb3f287c6 | planning → selection | ORD00001、字段 22/180 与 22/179 |
+| 同表双字段 | ba69fc5a34724f4a99493a186abb754b | planning → selection | 字段 22/180 与 22/179 |
+| 日报跨资产追溯 | 68ae04765a9f49e9a5fb1f2ff7856f3f | planning → selection | RPT_RETAIL_DAILY、ORD00001、表 22、字段 22/180 |
+
+5 次 DAP POST、8 次供应商请求、额度 17 → 22、11 次引用落点匹配。真实修正触发 0 次。GMV 技术变体引用实付对照字段 22/179，仍与冻结引用集合存在差异。原两处自然问法部分回答、同名重问稳定性及导入后问答留待 R4。离线冻结回放维持 25/28，其中精确统计 10/10、负例 6/6；原九问的必需权威身份覆盖 15/15。
+
+R4 需固定候选提交、零售种子与原金标，使用新数据库副本和独立调用预算。先跑 Local 的完整问答、引用点击、同名重问与导入后问答，再按 #683 的 Local 门禁和索引证明安排 External / Hybrid 真实对照。

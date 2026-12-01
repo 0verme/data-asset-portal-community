@@ -51,6 +51,31 @@ class HybridTests(unittest.TestCase):
         return executor.ask(AiAskRequest(query=query), profile="strict", request_id="0123456789abcdef",
                             event_callback=lambda event, payload: self.events.append((event, payload)), **kwargs)
 
+    def test_json_mode_provider_maps_authoritative_identity_in_each_mode(self):
+        from backend.app.services.ai_llm_provider import OpenAICompatibleLLMProvider
+        from backend.tests.test_ai_llm_provider import _FakeQuotaService, llm_config, success_response
+
+        def completion(request):
+            body = json.loads(request.content)
+            system, user = body["messages"]
+            self.assertEqual({"type": "json_object"}, body["response_format"])
+            self.assertIn("json", system["content"].lower())
+            key = json.loads(user["content"])["candidates"][0]["candidateKey"]
+            return success_response(json.dumps({"questionType": "asset_location",
+                                                "claims": [{"candidateKey": key, "relevance": "direct"}]}))
+
+        self.llm = OpenAICompatibleLLMProvider(client=httpx.Client(transport=httpx.MockTransport(completion)),
+                                               config_getter=llm_config, quota_service=_FakeQuotaService())
+        self.addCleanup(self.llm.close)
+        self.external.responses.update(self.local.responses)
+        with patch(GATE, return_value=VERIFIED):
+            for mode in ("local", "external", "hybrid"):
+                with self.subTest(mode=mode):
+                    self.config.return_value = {**CONFIG, "retrievalMode": mode}
+                    result = self.ask()
+                    self.assertEqual("answered", result.status)
+                    self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in result.citations])
+
     def test_unverified_index_blocks_http_even_for_configured_ready_service(self):
         http = Mock()
         http.diagnostics.return_value = {"status": "ready", "ready": True}
