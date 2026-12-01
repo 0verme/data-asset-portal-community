@@ -742,6 +742,10 @@ class KeywordSearchProvider(SearchProvider):
             # the retained compatibility alias for the same value.
             "total": matched_total,
             "estimatedTotal": matched_total,
+            # Internal capability for following an already matched indicator's
+            # source IDs. Empty search groups alone cannot prove visibility.
+            **({"canReadSourceAssets": any(c["type"] == "asset" for c in configs)
+                and "asset" not in failed_groups} if include_field_ids else {}),
             "hasMore": has_more,
             **(
                 {"expandedFrom": expanded_from, "expandedTerms": expanded_terms}

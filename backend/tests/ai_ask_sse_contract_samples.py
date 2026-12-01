@@ -381,7 +381,15 @@ def capture_phase2(observation, mode):
         {"questionType": "asset_location", "claims": [{"assetId": 31, "relevance": "direct"}]},
     )
     base = AIAskService(retrieval, llm, assets_service=assets)
-    return capture_stream(f"{mode}_{observation['status']}", query, base, AIAskExecutionService(base, assets))
+    executor = AIAskExecutionService(base, assets)
+    if mode == "local" and not observation["citations"]:
+        # This fixture replays the archived request's physical searches so its
+        # ordered wire keys remain comparable across planner versions. The R2
+        # recall suite separately runs today's planner against the real catalog.
+        scheduled = {**llm.plan, "planningMode": "structured_llm", "fallbackReason": None}
+        with patch.object(executor, "_plan_queries", return_value=scheduled):
+            return capture_stream(f"{mode}_{observation['status']}", query, base, executor)
+    return capture_stream(f"{mode}_{observation['status']}", query, base, executor)
 
 
 def build_contract_samples() -> dict[str, Any]:

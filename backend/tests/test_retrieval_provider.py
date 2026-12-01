@@ -300,6 +300,9 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
 
             def complete_json(self, *, system_prompt, user_payload, cancel_event=None):
                 self.calls.append(user_payload)
+                if "candidates" not in user_payload:
+                    return json.dumps({"queryType": "natural_language", "keyConcepts": ["余额"],
+                                       "queries": ["余额"], "supplementalQuery": None})
                 return json.dumps({
                     "questionType": "field_explanation",
                     "claims": [{"assetId": 71, "fieldId": 901, "relevance": "direct"}],
@@ -313,14 +316,14 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
         self.assertEqual("local", response.candidates[0].retrieval_source)
         self.assertEqual(["余额"], response.candidates[0].match_evidence)
         self.assertEqual([(71, 901)], [(item.asset_id, item.field_id) for item in response.citations])
-        self.assertEqual(1, len(llm.calls))
-        self.assertNotIn("retrievalSource", llm.calls[0]["candidates"][0])
-        self.assertNotIn("matchEvidence", llm.calls[0]["candidates"][0])
+        self.assertEqual(2, len(llm.calls))
+        self.assertNotIn("retrievalSource", llm.calls[-1]["candidates"][0])
+        self.assertNotIn("matchEvidence", llm.calls[-1]["candidates"][0])
         external.is_configured.assert_not_called()
         external.recommend.assert_not_called()
         external.load_candidate_catalog.assert_not_called()
         search_provider.search.assert_called_once_with(
-            "余额字段在哪张表？", scope="all", limit=10,
+            "余额", scope="all", limit=10,
             profile="strict", include_field_ids=True,
         )
 

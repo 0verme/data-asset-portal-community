@@ -41,7 +41,8 @@ from .ai_ask_service import (
     _SYSTEM_PROMPT,
 )
 from .ai_llm_provider import LLMProviderError
-from .retrieval_provider import QuestionRetrieval
+from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
+from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
 from .ai_metadata_count import classify_count_query
 
 LOGGER = logging.getLogger(__name__)
@@ -65,7 +66,6 @@ JSON schema：
 queries 只列真正准备执行的 0–3 个候选短查询；避免重复、空泛或仅改变标点/空格的查询。supplementalQuery 是最多一个可选的不同角度查询，仅在首轮所有查询均无已授权命中时才会执行。不要生成答案或资产名称断言。"""
 
 _PLANNER_QUERY_TYPE = {"exact_identifier", "natural_language", "complex"}
-_IDENTIFIER_ONLY = re.compile(r"[`\"']?[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)*[`\"']?\Z")
 
 
 class _DeadlineExceeded(RuntimeError):
@@ -256,7 +256,7 @@ class AIAskExecutionService(AIAskService):
         return clean[:_MAX_INITIAL_QUERIES] or [original]
 
     @classmethod
-    def _parse_plan(cls, raw_output: str, original_query: str) -> dict[str, Any]:
+    def _parse_plan(cls, raw_output: str, original_query: str, *, local: bool = False) -> dict[str, Any]:
         try:
             plan = json.loads(raw_output)
         except (TypeError, ValueError, json.JSONDecodeError):
@@ -291,10 +291,12 @@ class AIAskExecutionService(AIAskService):
                 seen_concepts.add(key)
                 safe_concepts.append(value)
         clean_queries = cls._clean_queries(queries, original_query)
-        if query_type == "exact_identifier" or _IDENTIFIER_ONLY.fullmatch(original_query.strip()):
+        if IDENTIFIER_ONLY.fullmatch(original_query.strip()) or (query_type == "exact_identifier" and not local):
             clean_queries = [original_query.strip()]
             query_type = "exact_identifier"
             safe_concepts = [original_query.strip()]
+        elif query_type == "exact_identifier":
+            query_type = "complex"
         supplemental_query = None
         if isinstance(supplemental, str):
             supplemental_query = " ".join(supplemental.split()).strip(" \t\r\n\"'`“”‘’")
@@ -319,12 +321,13 @@ class AIAskExecutionService(AIAskService):
         query: str,
         *,
         cancel_signal: _CancelSignal,
+        local: bool = False,
     ) -> dict[str, Any]:
-        if _IDENTIFIER_ONLY.fullmatch(query.strip()):
+        if IDENTIFIER_ONLY.fullmatch(query.strip()):
             return {
                 "queryType": "exact_identifier",
                 "keyConcepts": [query.strip()],
-                "queries": [query.strip()],
+                "queries": [query.strip().strip("`'\"") if local else query.strip()],
                 "supplementalQuery": None,
                 "planningMode": "exact_identifier",
                 "fallbackReason": None,
@@ -335,7 +338,8 @@ class AIAskExecutionService(AIAskService):
                 user_payload={"query": query},
                 cancel_event=cancel_signal,
             )
-            return self._parse_plan(raw, query)
+            plan = self._parse_plan(raw, query, local=local)
+            reason = None
         except LLMProviderError as error:
             if error.reason_code == "cancelled":
                 if cancel_signal._deadline.is_set():
@@ -349,14 +353,23 @@ class AIAskExecutionService(AIAskService):
             reason = "invalid_plan"
         except Exception:
             reason = "llm_unavailable"
-        return {
-            "queryType": "natural_language",
-            "keyConcepts": [],
-            "queries": [query],
-            "supplementalQuery": None,
-            "planningMode": "raw_query_fallback",
-            "fallbackReason": reason,
-        }
+        if reason:
+            plan = {
+                "queryType": "natural_language",
+                "keyConcepts": [],
+                "queries": [query],
+                "supplementalQuery": None,
+                "planningMode": "raw_query_fallback",
+                "fallbackReason": reason,
+            }
+        if local:
+            keywords = local_keywords(query, plan["keyConcepts"], plan["queries"], _MAX_INITIAL_QUERIES)
+            supplemental = plan["supplementalQuery"]
+            if supplemental:
+                alternatives = local_keywords(query, [], [supplemental], _MAX_TOTAL_SEARCHES)
+                plan["supplementalQuery"] = next((term for term in alternatives if term not in keywords), None)
+            plan["queries"] = keywords
+        return plan
 
     @staticmethod
     def _unavailable_response(
@@ -389,6 +402,8 @@ class AIAskExecutionService(AIAskService):
         events: _ExecutionEvents,
         cancel_signal: _CancelSignal,
         round_number: int,
+        include_sources: bool = False,
+        local_scope: str = "all",
     ) -> list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]]:
         if not searches:
             return []
@@ -473,6 +488,12 @@ class AIAskExecutionService(AIAskService):
             branch_by_id[search_id] = branch
             dispatched_at[search_id] = time.monotonic()
             callback = report_for(search_id)
+            local_options = {}
+            if retrieval.mode == "local" and isinstance(provider, LocalSearchProvider):
+                local_options["include_sources"] = include_sources
+                # Keep the last query open across types for additional entities.
+                if query != searches[-1][0] and not IDENTIFIER_ONLY.fullmatch(query):
+                    local_options["scope"] = local_scope
             future = executor.submit(
                 provider.recommend,
                 query,
@@ -481,6 +502,7 @@ class AIAskExecutionService(AIAskService):
                 cancel_event=child_signal,
                 search_id=search_id,
                 execution_callback=callback,
+                **local_options,
             )
             future_info[future] = (query, search_id)
 
@@ -676,7 +698,7 @@ class AIAskExecutionService(AIAskService):
                 typed_items_by_type[asset_type].append(item)
         typed_items = [
             item
-            for asset_type in ("report", "indicator", "api")
+            for asset_type in ("indicator", "report", "api")
             for item in typed_items_by_type[asset_type]
         ]
         typed_truncated = any(
@@ -901,6 +923,7 @@ class AIAskExecutionService(AIAskService):
                     asset_id,
                     profile=profile,
                     match_evidence=recommendation.match_evidence,
+                    verified_targets={(c.asset_type, c.asset_id, c.field_id) for c in verified},
                 )
                 if (
                     refreshed is None
@@ -1105,7 +1128,7 @@ class AIAskExecutionService(AIAskService):
                     "ai_disabled", _GENERATION_UNAVAILABLE_ANSWER,
                     status="generation_unavailable", retrieval_status="not_run", generation_status="disabled",
                 ))
-            plan = self._plan_queries(query, cancel_signal=cancel_signal)
+            plan = self._plan_queries(query, cancel_signal=cancel_signal, local=retrieval.mode == "local")
             if hybrid:
                 # The planner normalizes the original query as its last entry.
                 original = plan["queries"][-1]
@@ -1146,6 +1169,7 @@ class AIAskExecutionService(AIAskService):
                 f"开始第 1 轮检索，执行 {query_count} 个候选查询。",
                 {"round": 1, "queryCount": query_count, "maxRequests": initial_budget},
             )
+            follow_sources = bool(re.search(r"追溯|血缘|来源|溯源|\b(?:lineage|sources?)\b", query, re.I))
             initial = self._run_search_round(
                 searches,
                 retrieval=retrieval,
@@ -1153,6 +1177,8 @@ class AIAskExecutionService(AIAskService):
                 events=events,
                 cancel_signal=cancel_signal,
                 round_number=1,
+                include_sources=follow_sources,
+                local_scope=preferred_scope(query),
             )
             combined = list(initial)
             merged = self._merge_results(combined, preserve_types=hybrid)
@@ -1183,7 +1209,7 @@ class AIAskExecutionService(AIAskService):
                     top_k=request.top_k,
                     events=events,
                     cancel_signal=cancel_signal,
-                    round_number=2,
+                    round_number=2, include_sources=follow_sources,
                 ))
                 merged = self._merge_results(combined, preserve_types=hybrid)
                 events.complete(

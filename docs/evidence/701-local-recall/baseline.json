@@ -1,0 +1,385 @@
+{
+  "sales-table-2": {
+    "question": "按渠道和省份看每日销售总额与客单价，应该找哪张汇总表？",
+    "requestId": "d7e228404b864c3083a665ad9f749eb8",
+    "sseRetrievalMs": 102,
+    "calls": [
+      {
+        "query": "渠道 省份 每日 销售总额 客单价 汇总表",
+        "round": 1,
+        "ms": 35.0,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 66
+      },
+      {
+        "query": "每日销售 汇总 渠道 省份",
+        "round": 1,
+        "ms": 22.29,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 66
+      },
+      {
+        "query": "按渠道和省份看每日销售总额与客单价，应该找哪张汇总表？",
+        "round": 1,
+        "ms": 20.87,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 19
+      },
+      {
+        "query": "销售日报 渠道 区域 汇总",
+        "round": 2,
+        "ms": 20.63,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 14
+      }
+    ]
+  },
+  "gross-field-2": {
+    "question": "每日全渠道销售汇总里，哪一列记的是打折前的应付总额？请指出父表。",
+    "requestId": "8444814186e0424a937f007beb8249ed",
+    "sseRetrievalMs": 103,
+    "calls": [
+      {
+        "query": "每日全渠道销售汇总 打折前应付总额",
+        "round": 1,
+        "ms": 30.14,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 61
+      },
+      {
+        "query": "全渠道销售汇总 应付总额 字段",
+        "round": 1,
+        "ms": 37.65,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 60
+      },
+      {
+        "query": "每日全渠道销售汇总里，哪一列记的是打折前的应付总额？请指出父表。",
+        "round": 1,
+        "ms": 22.03,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 22
+      },
+      {
+        "query": "每日销售汇总 原价应付金额 列",
+        "round": 2,
+        "ms": 34.74,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 21
+      }
+    ]
+  },
+  "gmv-caliber-1": {
+    "question": "ORD00001 如何汇总 gross_sales_amount？和 sales_amount 有什么区别？",
+    "requestId": "229ba11c7343441a84c5e68c91a5939a",
+    "sseRetrievalMs": 107,
+    "calls": [
+      {
+        "query": "ORD00001 gross_sales_amount",
+        "round": 1,
+        "ms": 21.89,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 72
+      },
+      {
+        "query": "gross_sales_amount sales_amount 区别",
+        "round": 1,
+        "ms": 21.79,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 71
+      },
+      {
+        "query": "ORD00001 如何汇总 gross_sales_amount？和 sales_amount 有什么区别？",
+        "round": 1,
+        "ms": 18.4,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 17
+      },
+      {
+        "query": "gross_sales_amount 字段口径",
+        "round": 2,
+        "ms": 20.6,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 17
+      }
+    ]
+  },
+  "gmv-caliber-2": {
+    "question": "销售额指标按打折前应付还是顾客实付汇总？取消的订单算吗？",
+    "requestId": "71777445b3974d479e0aed76340fddd1",
+    "sseRetrievalMs": 97,
+    "calls": [
+      {
+        "query": "销售额指标 统计口径",
+        "round": 1,
+        "ms": 21.03,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 60
+      },
+      {
+        "query": "销售额 应付 实付",
+        "round": 1,
+        "ms": 20.43,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 61
+      },
+      {
+        "query": "销售额指标按打折前应付还是顾客实付汇总？取消的订单算吗？",
+        "round": 1,
+        "ms": 19.52,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 20
+      },
+      {
+        "query": "销售金额 汇总规则",
+        "round": 2,
+        "ms": 17.98,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 17
+      }
+    ]
+  },
+  "daily-report-1": {
+    "question": "RPT_RETAIL_DAILY 的统计周期和日期口径是什么？",
+    "requestId": "1a837222c3b140d485c9c3fe6a8eb5ea",
+    "sseRetrievalMs": 73,
+    "calls": [
+      {
+        "query": "RPT_RETAIL_DAILY 的统计周期和日期口径是什么？",
+        "round": 1,
+        "ms": 20.52,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 49
+      },
+      {
+        "query": "RPT_RETAIL_DAILY 统计周期 日期口径",
+        "round": 2,
+        "ms": 18.26,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 24
+      }
+    ]
+  },
+  "daily-report-2": {
+    "question": "经营管理层看全渠道零售大盘的日报叫什么，统计哪一天的数据？",
+    "requestId": "fc6060f42d604924979ff1e842cd2e52",
+    "sseRetrievalMs": 103,
+    "calls": [
+      {
+        "query": "全渠道零售大盘日报",
+        "round": 1,
+        "ms": 25.15,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 71
+      },
+      {
+        "query": "经营管理层 零售日报",
+        "round": 1,
+        "ms": 22.96,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 69
+      },
+      {
+        "query": "经营管理层看全渠道零售大盘的日报叫什么，统计哪一天的数据？",
+        "round": 1,
+        "ms": 23.34,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 19
+      },
+      {
+        "query": "零售经营日报 数据日期",
+        "round": 2,
+        "ms": 22.79,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 14
+      }
+    ]
+  },
+  "order-api-2": {
+    "question": "查询一笔零售订单的应付、优惠、实付和履约状态该用哪个接口？",
+    "requestId": "e056b7054d534e6ab4d4a2acae9c6046",
+    "sseRetrievalMs": 114,
+    "calls": [
+      {
+        "query": "零售订单 应付 优惠 实付 履约状态 接口",
+        "round": 1,
+        "ms": 21.58,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 75
+      },
+      {
+        "query": "订单 应付金额 优惠 实付 查询接口",
+        "round": 1,
+        "ms": 22.18,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 74
+      },
+      {
+        "query": "查询一笔零售订单的应付、优惠、实付和履约状态该用哪个接口？",
+        "round": 1,
+        "ms": 23.19,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 22
+      },
+      {
+        "query": "零售订单 支付信息 履约 服务接口",
+        "round": 2,
+        "ms": 22.78,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 16
+      }
+    ]
+  },
+  "daily-gmv-lineage-1": {
+    "question": "从 RPT_RETAIL_DAILY 的 ORD00001 追溯到来源表和结果字段。",
+    "requestId": "17585fb5ad9647c5853dde5d373639a0",
+    "sseRetrievalMs": 70,
+    "calls": [
+      {
+        "query": "从 RPT_RETAIL_DAILY 的 ORD00001 追溯到来源表和结果字段。",
+        "round": 1,
+        "ms": 35.69,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 47
+      },
+      {
+        "query": "ORD00001 字段来源表 血缘",
+        "round": 2,
+        "ms": 22.01,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 21
+      }
+    ]
+  },
+  "daily-gmv-lineage-2": {
+    "question": "全渠道零售经营日报中的销售总额对应哪个指标？它汇总哪张表的哪一列？",
+    "requestId": "fd34357b0b43408ea63eb7ad7d7a65e9",
+    "sseRetrievalMs": 105,
+    "calls": [
+      {
+        "query": "全渠道零售经营日报 销售总额 指标",
+        "round": 1,
+        "ms": 24.21,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 72
+      },
+      {
+        "query": "销售总额 汇总 表 列",
+        "round": 1,
+        "ms": 22.05,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 69
+      },
+      {
+        "query": "全渠道零售经营日报中的销售总额对应哪个指标？它汇总哪张表的哪一列？",
+        "round": 1,
+        "ms": 23.65,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 18
+      },
+      {
+        "query": "全渠道零售 日报 销售金额 指标定义",
+        "round": 2,
+        "ms": 23.82,
+        "total": 0,
+        "groups": {},
+        "partial": false,
+        "alias": false,
+        "sseLocalMs": 15
+      }
+    ]
+  }
+}

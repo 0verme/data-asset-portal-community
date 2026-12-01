@@ -1,0 +1,1764 @@
+{
+  "sales-table-2": {
+    "retrievalMs": 95.0,
+    "question": "按渠道和省份看每日销售总额与客单价，应该找哪张汇总表？",
+    "requestId": "d7e228404b864c3083a665ad9f749eb8",
+    "plan": [
+      "销售总额",
+      "客单价",
+      "渠道"
+    ],
+    "queryType": "natural_language",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "销售总额",
+        "localMs": 22.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 1
+        },
+        "keywordMs": 17.52,
+        "scope": "asset",
+        "rawRankByType": {
+          "table": [
+            "table/22"
+          ],
+          "field": [
+            "field/22/180"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/22",
+          "field/22/180"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "客单价",
+        "localMs": 20.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 2
+        },
+        "keywordMs": 15.99,
+        "scope": "asset",
+        "rawRankByType": {
+          "table": [
+            "table/13",
+            "table/22"
+          ],
+          "field": [
+            "field/13/111",
+            "field/22/179",
+            "field/22/183"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/13",
+          "field/13/111",
+          "table/22",
+          "field/22/179",
+          "field/22/183"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "渠道",
+        "localMs": 73.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 11,
+          "system": 3,
+          "root": 3,
+          "indicator": 3,
+          "downstream": 2,
+          "report": 2,
+          "api": 3,
+          "codeTable": 2
+        },
+        "keywordMs": 37.64,
+        "scope": "all",
+        "rawRankByType": {
+          "table": [
+            "table/7",
+            "table/2",
+            "table/1",
+            "table/3",
+            "table/15",
+            "table/12",
+            "table/27",
+            "table/26",
+            "table/20",
+            "table/23"
+          ],
+          "field": [
+            "field/7/57",
+            "field/7/259",
+            "field/3/20",
+            "field/3/21",
+            "field/15/123",
+            "field/12/99",
+            "field/12/100",
+            "field/27/221",
+            "field/27/264",
+            "field/26/213",
+            "field/20/163",
+            "field/23/188",
+            "field/23/189"
+          ],
+          "indicator": [
+            "indicator/ORD00001",
+            "indicator/ORD00003",
+            "indicator/PRD00001"
+          ],
+          "report": [
+            "report/RPT_CAMPAIGN",
+            "report/RPT_RETAIL_DAILY"
+          ],
+          "api": [
+            "api/MEMBER_PROFILE",
+            "api/ORDER_QUERY",
+            "api/RETURN_CREATE"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/7",
+          "field/7/57",
+          "report/RPT_CAMPAIGN",
+          "indicator/ORD00001",
+          "api/MEMBER_PROFILE",
+          "table/2",
+          "field/7/259",
+          "report/RPT_RETAIL_DAILY",
+          "indicator/ORD00003",
+          "api/ORDER_QUERY",
+          "table/1",
+          "field/3/20",
+          "indicator/PRD00001",
+          "api/RETURN_CREATE",
+          "table/3",
+          "field/3/21",
+          "table/15",
+          "field/15/123",
+          "table/12",
+          "field/12/99"
+        ],
+        "truncated": true
+      }
+    ],
+    "rrf": [
+      "table/22",
+      "table/13",
+      "table/7",
+      "field/22/180",
+      "field/13/111",
+      "field/7/57",
+      "report/RPT_CAMPAIGN",
+      "field/22/179",
+      "indicator/ORD00001",
+      "field/22/183",
+      "api/MEMBER_PROFILE",
+      "table/2",
+      "field/7/259",
+      "report/RPT_RETAIL_DAILY",
+      "indicator/ORD00003",
+      "api/ORDER_QUERY",
+      "table/1",
+      "field/3/20",
+      "indicator/PRD00001",
+      "api/RETURN_CREATE"
+    ],
+    "evidence": [
+      "table/22",
+      "table/13",
+      "table/7",
+      "field/22/180",
+      "field/13/111",
+      "field/7/57",
+      "report/RPT_CAMPAIGN",
+      "field/22/179",
+      "indicator/ORD00001",
+      "field/22/183",
+      "api/MEMBER_PROFILE",
+      "table/2",
+      "field/7/259",
+      "report/RPT_RETAIL_DAILY",
+      "indicator/ORD00003",
+      "api/ORDER_QUERY",
+      "table/1",
+      "indicator/PRD00001",
+      "api/RETURN_CREATE"
+    ],
+    "required": [
+      "table/22"
+    ],
+    "rawHitsAtK": [
+      "table/22"
+    ],
+    "rrfHits": [
+      "table/22"
+    ],
+    "evidenceHits": [
+      "table/22"
+    ],
+    "pointCoverage": [
+      true,
+      true
+    ],
+    "typeCounts": {
+      "table": 5,
+      "field": 6,
+      "report": 2,
+      "indicator": 3,
+      "api": 3
+    },
+    "elapsedMs": 120.05,
+    "pass": true
+  },
+  "gross-field-2": {
+    "retrievalMs": 38.0,
+    "question": "每日全渠道销售汇总里，哪一列记的是打折前的应付总额？请指出父表。",
+    "requestId": "8444814186e0424a937f007beb8249ed",
+    "plan": [
+      "全渠道销售汇总",
+      "应付总额",
+      "每日全渠道销售汇总"
+    ],
+    "queryType": "natural_language",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "全渠道销售汇总",
+        "localMs": 17.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 1
+        },
+        "keywordMs": 11.6,
+        "scope": "asset",
+        "rawRankByType": {
+          "table": [
+            "table/22"
+          ],
+          "field": []
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/22"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "应付总额",
+        "localMs": 17.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 2
+        },
+        "keywordMs": 12.37,
+        "scope": "asset",
+        "rawRankByType": {
+          "table": [
+            "table/3",
+            "table/22"
+          ],
+          "field": [
+            "field/22/180"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/3",
+          "field/22/180",
+          "table/22"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "每日全渠道销售汇总",
+        "localMs": 21.0,
+        "round": 1,
+        "sqlGroupTotals": {},
+        "keywordMs": 21.0,
+        "scope": "all",
+        "rawRankByType": {},
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [],
+        "truncated": false
+      }
+    ],
+    "rrf": [
+      "table/22",
+      "table/3",
+      "field/22/180"
+    ],
+    "evidence": [
+      "table/22",
+      "table/3",
+      "field/22/180"
+    ],
+    "required": [
+      "field/22/180"
+    ],
+    "rawHitsAtK": [
+      "field/22/180"
+    ],
+    "rrfHits": [
+      "field/22/180"
+    ],
+    "evidenceHits": [
+      "field/22/180"
+    ],
+    "pointCoverage": [
+      true,
+      true,
+      true
+    ],
+    "typeCounts": {
+      "table": 2,
+      "field": 1
+    },
+    "elapsedMs": 39.86,
+    "pass": true
+  },
+  "gmv-caliber-1": {
+    "retrievalMs": 71.0,
+    "question": "ORD00001 如何汇总 gross_sales_amount？和 sales_amount 有什么区别？",
+    "requestId": "229ba11c7343441a84c5e68c91a5939a",
+    "plan": [
+      "ORD00001",
+      "gross_sales_amount",
+      "sales_amount"
+    ],
+    "queryType": "complex",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "ORD00001",
+        "localMs": 42.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "indicator": 1
+        },
+        "keywordMs": 35.78,
+        "scope": "all",
+        "rawRankByType": {
+          "indicator": [
+            "indicator/ORD00001"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "indicator/ORD00001"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "gross_sales_amount",
+        "localMs": 45.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 1,
+          "indicator": 1
+        },
+        "keywordMs": 36.35,
+        "scope": "all",
+        "rawRankByType": {
+          "table": [
+            "table/22"
+          ],
+          "field": [
+            "field/22/180"
+          ],
+          "indicator": [
+            "indicator/ORD00001"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/22",
+          "field/22/180",
+          "indicator/ORD00001"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "sales_amount",
+        "localMs": 29.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 3,
+          "indicator": 2
+        },
+        "keywordMs": 20.97,
+        "scope": "all",
+        "rawRankByType": {
+          "table": [
+            "table/13",
+            "table/19",
+            "table/22"
+          ],
+          "field": [
+            "field/13/109",
+            "field/19/156",
+            "field/22/179",
+            "field/22/180"
+          ],
+          "indicator": [
+            "indicator/ORD00001",
+            "indicator/ORD00004"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/13",
+          "field/13/109",
+          "indicator/ORD00001",
+          "table/19",
+          "field/19/156",
+          "indicator/ORD00004",
+          "table/22",
+          "field/22/179",
+          "field/22/180"
+        ],
+        "truncated": false
+      }
+    ],
+    "rrf": [
+      "indicator/ORD00001",
+      "table/22",
+      "field/22/180",
+      "table/13",
+      "field/13/109",
+      "table/19",
+      "field/19/156",
+      "indicator/ORD00004",
+      "field/22/179"
+    ],
+    "evidence": [
+      "indicator/ORD00001",
+      "table/22",
+      "field/22/180",
+      "table/13",
+      "field/13/109",
+      "table/19",
+      "field/19/156",
+      "indicator/ORD00004",
+      "field/22/179"
+    ],
+    "required": [
+      "indicator/ORD00001"
+    ],
+    "rawHitsAtK": [
+      "indicator/ORD00001"
+    ],
+    "rrfHits": [
+      "indicator/ORD00001"
+    ],
+    "evidenceHits": [
+      "indicator/ORD00001"
+    ],
+    "pointCoverage": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "typeCounts": {
+      "indicator": 2,
+      "table": 3,
+      "field": 4
+    },
+    "elapsedMs": 80.4,
+    "pass": true
+  },
+  "gmv-caliber-2": {
+    "retrievalMs": 51.0,
+    "question": "销售额指标按打折前应付还是顾客实付汇总？取消的订单算吗？",
+    "requestId": "71777445b3974d479e0aed76340fddd1",
+    "plan": [
+      "销售额",
+      "应付",
+      "实付"
+    ],
+    "queryType": "natural_language",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "销售额",
+        "localMs": 30.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "indicator": 3
+        },
+        "keywordMs": 8.72,
+        "scope": "indicator",
+        "rawRankByType": {
+          "indicator": [
+            "indicator/ORD00001",
+            "indicator/ORD00004",
+            "indicator/STR00002"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "indicator/ORD00001",
+          "indicator/ORD00004",
+          "indicator/STR00002"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "应付",
+        "localMs": 11.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "indicator": 1
+        },
+        "keywordMs": 7.37,
+        "scope": "indicator",
+        "rawRankByType": {
+          "indicator": [
+            "indicator/ORD00001"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "indicator/ORD00001"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "实付",
+        "localMs": 40.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 7,
+          "field": 1,
+          "indicator": 2,
+          "api": 1
+        },
+        "keywordMs": 29.43,
+        "scope": "all",
+        "rawRankByType": {
+          "table": [
+            "table/3",
+            "table/4",
+            "table/11",
+            "table/12",
+            "table/20",
+            "table/23",
+            "table/22"
+          ],
+          "field": [
+            "field/3/25",
+            "field/11/94",
+            "field/12/103",
+            "field/20/164",
+            "field/23/191",
+            "field/22/179"
+          ],
+          "indicator": [
+            "indicator/ORD00001",
+            "indicator/ORD00004"
+          ],
+          "api": [
+            "api/ORDER_QUERY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/3",
+          "field/3/25",
+          "indicator/ORD00001",
+          "api/ORDER_QUERY",
+          "table/4",
+          "field/11/94",
+          "indicator/ORD00004",
+          "table/11",
+          "field/12/103",
+          "table/12",
+          "field/20/164",
+          "table/20",
+          "field/23/191",
+          "table/23",
+          "field/22/179",
+          "table/22"
+        ],
+        "truncated": false
+      }
+    ],
+    "rrf": [
+      "indicator/ORD00001",
+      "indicator/ORD00004",
+      "table/3",
+      "field/3/25",
+      "indicator/STR00002",
+      "api/ORDER_QUERY",
+      "table/4",
+      "field/11/94",
+      "table/11",
+      "field/12/103",
+      "table/12",
+      "field/20/164",
+      "table/20",
+      "field/23/191",
+      "table/23",
+      "field/22/179",
+      "table/22"
+    ],
+    "evidence": [
+      "indicator/ORD00001",
+      "indicator/ORD00004",
+      "table/3",
+      "field/3/25",
+      "indicator/STR00002",
+      "api/ORDER_QUERY",
+      "table/4",
+      "field/11/94",
+      "table/11",
+      "field/12/103",
+      "table/12",
+      "field/20/164",
+      "table/20"
+    ],
+    "required": [
+      "indicator/ORD00001"
+    ],
+    "rawHitsAtK": [
+      "indicator/ORD00001"
+    ],
+    "rrfHits": [
+      "indicator/ORD00001"
+    ],
+    "evidenceHits": [
+      "indicator/ORD00001"
+    ],
+    "pointCoverage": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "typeCounts": {
+      "indicator": 3,
+      "table": 5,
+      "field": 4,
+      "api": 1
+    },
+    "elapsedMs": 64.22,
+    "pass": true
+  },
+  "daily-report-1": {
+    "retrievalMs": 27.0,
+    "question": "RPT_RETAIL_DAILY 的统计周期和日期口径是什么？",
+    "requestId": "1a837222c3b140d485c9c3fe6a8eb5ea",
+    "plan": [
+      "RPT_RETAIL_DAILY"
+    ],
+    "queryType": "complex",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "RPT_RETAIL_DAILY",
+        "localMs": 27.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "report": 1
+        },
+        "keywordMs": 21.18,
+        "scope": "all",
+        "rawRankByType": {
+          "report": [
+            "report/RPT_RETAIL_DAILY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "report/RPT_RETAIL_DAILY"
+        ],
+        "truncated": false
+      }
+    ],
+    "rrf": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "evidence": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "required": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "rawHitsAtK": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "rrfHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "evidenceHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "pointCoverage": [
+      true,
+      true,
+      true
+    ],
+    "typeCounts": {
+      "report": 1
+    },
+    "elapsedMs": 30.5,
+    "pass": true
+  },
+  "daily-report-2": {
+    "retrievalMs": 41.0,
+    "question": "经营管理层看全渠道零售大盘的日报叫什么，统计哪一天的数据？",
+    "requestId": "fc6060f42d604924979ff1e842cd2e52",
+    "plan": [
+      "经营管理层",
+      "全渠道零售"
+    ],
+    "queryType": "natural_language",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "经营管理层",
+        "localMs": 32.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "report": 1
+        },
+        "keywordMs": 9.87,
+        "scope": "report",
+        "rawRankByType": {
+          "report": [
+            "report/RPT_RETAIL_DAILY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "report/RPT_RETAIL_DAILY"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "全渠道零售",
+        "localMs": 41.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 1,
+          "system": 1,
+          "report": 1,
+          "api": 1,
+          "codeTable": 1
+        },
+        "keywordMs": 31.42,
+        "scope": "all",
+        "rawRankByType": {
+          "table": [
+            "table/12"
+          ],
+          "field": [],
+          "report": [
+            "report/RPT_RETAIL_DAILY"
+          ],
+          "api": [
+            "api/ORDER_QUERY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/12",
+          "report/RPT_RETAIL_DAILY",
+          "api/ORDER_QUERY"
+        ],
+        "truncated": false
+      }
+    ],
+    "rrf": [
+      "report/RPT_RETAIL_DAILY",
+      "table/12",
+      "api/ORDER_QUERY"
+    ],
+    "evidence": [
+      "report/RPT_RETAIL_DAILY",
+      "table/12",
+      "api/ORDER_QUERY"
+    ],
+    "required": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "rawHitsAtK": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "rrfHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "evidenceHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "pointCoverage": [
+      true,
+      true,
+      true
+    ],
+    "typeCounts": {
+      "report": 1,
+      "table": 1,
+      "api": 1
+    },
+    "elapsedMs": 53.49,
+    "pass": true
+  },
+  "order-api-2": {
+    "retrievalMs": 48.0,
+    "question": "查询一笔零售订单的应付、优惠、实付和履约状态该用哪个接口？",
+    "requestId": "e056b7054d534e6ab4d4a2acae9c6046",
+    "plan": [
+      "订单",
+      "应付",
+      "优惠"
+    ],
+    "queryType": "natural_language",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "订单",
+        "localMs": 36.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "api": 3
+        },
+        "keywordMs": 5.45,
+        "scope": "api",
+        "rawRankByType": {
+          "api": [
+            "api/CAMPAIGN_RESULT",
+            "api/ORDER_QUERY",
+            "api/RETURN_CREATE"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "api/CAMPAIGN_RESULT",
+          "api/ORDER_QUERY",
+          "api/RETURN_CREATE"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "应付",
+        "localMs": 14.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "api": 1
+        },
+        "keywordMs": 7.65,
+        "scope": "api",
+        "rawRankByType": {
+          "api": [
+            "api/ORDER_QUERY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "api/ORDER_QUERY"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "优惠",
+        "localMs": 34.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 3,
+          "system": 1,
+          "root": 1,
+          "indicator": 1,
+          "api": 1
+        },
+        "keywordMs": 26.34,
+        "scope": "all",
+        "rawRankByType": {
+          "table": [
+            "table/3",
+            "table/4",
+            "table/22"
+          ],
+          "field": [
+            "field/3/24",
+            "field/4/35",
+            "field/22/179",
+            "field/22/180",
+            "field/22/181"
+          ],
+          "indicator": [
+            "indicator/ORD00001"
+          ],
+          "api": [
+            "api/ORDER_QUERY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/3",
+          "field/3/24",
+          "indicator/ORD00001",
+          "api/ORDER_QUERY",
+          "table/4",
+          "field/4/35",
+          "table/22",
+          "field/22/179",
+          "field/22/180",
+          "field/22/181"
+        ],
+        "truncated": false
+      }
+    ],
+    "rrf": [
+      "api/ORDER_QUERY",
+      "api/CAMPAIGN_RESULT",
+      "table/3",
+      "field/3/24",
+      "api/RETURN_CREATE",
+      "indicator/ORD00001",
+      "table/4",
+      "field/4/35",
+      "table/22",
+      "field/22/179",
+      "field/22/180",
+      "field/22/181"
+    ],
+    "evidence": [
+      "api/ORDER_QUERY",
+      "api/CAMPAIGN_RESULT",
+      "table/3",
+      "field/3/24",
+      "api/RETURN_CREATE",
+      "indicator/ORD00001",
+      "table/4",
+      "field/4/35",
+      "table/22",
+      "field/22/179",
+      "field/22/180",
+      "field/22/181"
+    ],
+    "required": [
+      "api/ORDER_QUERY"
+    ],
+    "rawHitsAtK": [
+      "api/ORDER_QUERY"
+    ],
+    "rrfHits": [
+      "api/ORDER_QUERY"
+    ],
+    "evidenceHits": [
+      "api/ORDER_QUERY"
+    ],
+    "pointCoverage": [
+      true,
+      true,
+      true
+    ],
+    "typeCounts": {
+      "api": 3,
+      "table": 3,
+      "field": 5,
+      "indicator": 1
+    },
+    "elapsedMs": 62.05,
+    "pass": true
+  },
+  "daily-gmv-lineage-1": {
+    "retrievalMs": 50.0,
+    "question": "从 RPT_RETAIL_DAILY 的 ORD00001 追溯到来源表和结果字段。",
+    "requestId": "17585fb5ad9647c5853dde5d373639a0",
+    "plan": [
+      "RPT_RETAIL_DAILY",
+      "ORD00001"
+    ],
+    "queryType": "complex",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "RPT_RETAIL_DAILY",
+        "localMs": 50.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "report": 1
+        },
+        "keywordMs": 34.69,
+        "scope": "all",
+        "rawRankByType": {
+          "report": [
+            "report/RPT_RETAIL_DAILY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "report/RPT_RETAIL_DAILY"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "ORD00001",
+        "localMs": 49.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "indicator": 1
+        },
+        "keywordMs": 40.88,
+        "scope": "all",
+        "rawRankByType": {
+          "indicator": [
+            "indicator/ORD00001"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/22",
+          "field/22/180",
+          "indicator/ORD00001"
+        ],
+        "truncated": false
+      }
+    ],
+    "rrf": [
+      "report/RPT_RETAIL_DAILY",
+      "table/22",
+      "field/22/180",
+      "indicator/ORD00001"
+    ],
+    "evidence": [
+      "report/RPT_RETAIL_DAILY",
+      "table/22",
+      "field/22/180",
+      "indicator/ORD00001"
+    ],
+    "required": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "rawHitsAtK": [
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "rrfHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "evidenceHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "pointCoverage": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "typeCounts": {
+      "report": 1,
+      "table": 1,
+      "field": 1,
+      "indicator": 1
+    },
+    "elapsedMs": 58.8,
+    "pass": true,
+    "registeredEdges": true
+  },
+  "daily-gmv-lineage-2": {
+    "retrievalMs": 52.0,
+    "question": "全渠道零售经营日报中的销售总额对应哪个指标？它汇总哪张表的哪一列？",
+    "requestId": "fd34357b0b43408ea63eb7ad7d7a65e9",
+    "plan": [
+      "销售总额",
+      "全渠道零售经营日报"
+    ],
+    "queryType": "complex",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "销售总额",
+        "localMs": 52.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "asset": 1,
+          "indicator": 1,
+          "report": 1
+        },
+        "keywordMs": 36.76,
+        "scope": "all",
+        "rawRankByType": {
+          "table": [
+            "table/22"
+          ],
+          "field": [
+            "field/22/180"
+          ],
+          "indicator": [
+            "indicator/ORD00001"
+          ],
+          "report": [
+            "report/RPT_RETAIL_DAILY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "table/22",
+          "field/22/180",
+          "report/RPT_RETAIL_DAILY",
+          "indicator/ORD00001"
+        ],
+        "truncated": false
+      },
+      {
+        "query": "全渠道零售经营日报",
+        "localMs": 48.0,
+        "round": 1,
+        "sqlGroupTotals": {
+          "report": 1
+        },
+        "keywordMs": 36.9,
+        "scope": "all",
+        "rawRankByType": {
+          "report": [
+            "report/RPT_RETAIL_DAILY"
+          ]
+        },
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [
+          "report/RPT_RETAIL_DAILY"
+        ],
+        "truncated": false
+      }
+    ],
+    "rrf": [
+      "report/RPT_RETAIL_DAILY",
+      "table/22",
+      "field/22/180",
+      "indicator/ORD00001"
+    ],
+    "evidence": [
+      "report/RPT_RETAIL_DAILY",
+      "table/22",
+      "field/22/180",
+      "indicator/ORD00001"
+    ],
+    "required": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "rawHitsAtK": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "rrfHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "evidenceHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "pointCoverage": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "typeCounts": {
+      "report": 1,
+      "table": 1,
+      "field": 1,
+      "indicator": 1
+    },
+    "elapsedMs": 60.76,
+    "pass": true,
+    "registeredEdges": true
+  },
+  "table-count-1": {
+    "retrievalMs": 0,
+    "question": "数据表总数是多少？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 6.57,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "table_count",
+      "value": 30,
+      "filters": {},
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/data-warehouse"
+    },
+    "pass": true
+  },
+  "table-count-2": {
+    "retrievalMs": 0,
+    "question": "当前系统有多少张表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 5.14,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "table_count",
+      "value": 30,
+      "filters": {},
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/data-warehouse"
+    },
+    "pass": true
+  },
+  "report-count-1": {
+    "retrievalMs": 0,
+    "question": "报表资产总数是多少？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 0.65,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "report_count",
+      "value": 8,
+      "filters": {},
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/report-assets"
+    },
+    "pass": true
+  },
+  "report-count-2": {
+    "retrievalMs": 0,
+    "question": "当前有多少份报表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 0.62,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "report_count",
+      "value": 8,
+      "filters": {},
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/report-assets"
+    },
+    "pass": true
+  },
+  "layer-count-1": {
+    "retrievalMs": 0,
+    "question": "DWS 层有几张数据表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 5.45,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "table_count",
+      "value": 13,
+      "filters": {
+        "layer": {
+          "code": "DWS",
+          "displayName": "DWS",
+          "matchedAs": "catalog_value",
+          "inferred": false
+        }
+      },
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/data-warehouse?layer=DWS"
+    },
+    "pass": true
+  },
+  "layer-count-2": {
+    "retrievalMs": 0,
+    "question": "数仓的 DWS 层一共有多少张表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 5.08,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "table_count",
+      "value": 13,
+      "filters": {
+        "layer": {
+          "code": "DWS",
+          "displayName": "DWS",
+          "matchedAs": "catalog_value",
+          "inferred": false
+        }
+      },
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/data-warehouse?layer=DWS"
+    },
+    "pass": true
+  },
+  "domain-count-1": {
+    "retrievalMs": 0,
+    "question": "TRADE 主题域有几张表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 3.95,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "table_count",
+      "value": 5,
+      "filters": {
+        "domain": {
+          "code": "TRADE",
+          "displayName": "交易",
+          "matchedAs": "catalog_value",
+          "inferred": false
+        }
+      },
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/data-warehouse?domain=%E4%BA%A4%E6%98%93"
+    },
+    "pass": true
+  },
+  "domain-count-2": {
+    "retrievalMs": 0,
+    "question": "交易主题域一共有多少张数据表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 4.47,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "table_count",
+      "value": 5,
+      "filters": {
+        "domain": {
+          "code": "TRADE",
+          "displayName": "交易",
+          "matchedAs": "catalog_value",
+          "inferred": false
+        }
+      },
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/data-warehouse?domain=%E4%BA%A4%E6%98%93"
+    },
+    "pass": true
+  },
+  "domain-layer-count-1": {
+    "retrievalMs": 0,
+    "question": "TRADE 主题域 DWS 层有几张表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 5.73,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "table_count",
+      "value": 2,
+      "filters": {
+        "domain": {
+          "code": "TRADE",
+          "displayName": "交易",
+          "matchedAs": "catalog_value",
+          "inferred": false
+        },
+        "layer": {
+          "code": "DWS",
+          "displayName": "DWS",
+          "matchedAs": "catalog_value",
+          "inferred": false
+        }
+      },
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/data-warehouse?domain=%E4%BA%A4%E6%98%93&layer=DWS"
+    },
+    "pass": true
+  },
+  "domain-layer-count-2": {
+    "retrievalMs": 0,
+    "question": "交易主题域在 DWS 层共有多少张数据表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 5.23,
+    "status": "metadata_count_answered",
+    "count": {
+      "metric": "table_count",
+      "value": 2,
+      "filters": {
+        "domain": {
+          "code": "TRADE",
+          "displayName": "交易",
+          "matchedAs": "catalog_value",
+          "inferred": false
+        },
+        "layer": {
+          "code": "DWS",
+          "displayName": "DWS",
+          "matchedAs": "catalog_value",
+          "inferred": false
+        }
+      },
+      "source": "dap_catalog",
+      "complete": true,
+      "catalogProfile": "internal",
+      "sourceLink": "/data-warehouse?domain=%E4%BA%A4%E6%98%93&layer=DWS"
+    },
+    "pass": true
+  },
+  "unknown-scope-1": {
+    "retrievalMs": 0,
+    "question": "LUNAR 主题域有几张表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 1.52,
+    "status": "ambiguous_scope",
+    "count": null,
+    "pass": true
+  },
+  "unknown-scope-2": {
+    "retrievalMs": 0,
+    "question": "月球矿业主题域有多少张表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 1.38,
+    "status": "ambiguous_scope",
+    "count": null,
+    "pass": true
+  },
+  "ambiguous-scope-1": {
+    "retrievalMs": 0,
+    "question": "DWD 和 DWS 一共有几张表？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 2.62,
+    "status": "ambiguous_scope",
+    "count": null,
+    "pass": true
+  },
+  "ambiguous-scope-2": {
+    "retrievalMs": 0,
+    "question": "数据表和报表资产分别有多少？",
+    "requestId": null,
+    "plan": [],
+    "queryType": null,
+    "plannerCalls": 0,
+    "calls": [],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 0.01,
+    "status": "ambiguous_scope",
+    "count": null,
+    "pass": true
+  },
+  "no-evidence-1": {
+    "retrievalMs": 17.0,
+    "question": "LUNAR_CRATER_ALBEDO",
+    "requestId": "9ff15b18dad14af08cc84eeb6094da6b",
+    "plan": [
+      "LUNAR_CRATER_ALBEDO"
+    ],
+    "queryType": "exact_identifier",
+    "plannerCalls": 0,
+    "calls": [
+      {
+        "query": "LUNAR_CRATER_ALBEDO",
+        "localMs": 17.0,
+        "round": 1,
+        "sqlGroupTotals": {},
+        "keywordMs": 16.6,
+        "scope": "all",
+        "rawRankByType": {},
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [],
+        "truncated": false
+      }
+    ],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 16.82,
+    "status": "insufficient_evidence",
+    "count": null,
+    "pass": true
+  },
+  "no-evidence-2": {
+    "retrievalMs": 73.0,
+    "question": "如何定位月球陨石坑反照率校准系数？",
+    "requestId": "e9e7227e1bc341ada62a0596cc3db1b8",
+    "plan": [
+      "月球陨石坑",
+      "反照率",
+      "校准"
+    ],
+    "queryType": "natural_language",
+    "plannerCalls": 1,
+    "calls": [
+      {
+        "query": "月球陨石坑",
+        "localMs": 37.0,
+        "round": 1,
+        "sqlGroupTotals": {},
+        "keywordMs": 36.97,
+        "scope": "all",
+        "rawRankByType": {},
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [],
+        "truncated": false
+      },
+      {
+        "query": "反照率",
+        "localMs": 38.0,
+        "round": 1,
+        "sqlGroupTotals": {},
+        "keywordMs": 38.32,
+        "scope": "all",
+        "rawRankByType": {},
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [],
+        "truncated": false
+      },
+      {
+        "query": "校准",
+        "localMs": 18.0,
+        "round": 1,
+        "sqlGroupTotals": {},
+        "keywordMs": 17.67,
+        "scope": "all",
+        "rawRankByType": {},
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [],
+        "truncated": false
+      },
+      {
+        "query": "如何定位月球陨石坑反照率校准系数？",
+        "localMs": 18.0,
+        "round": 2,
+        "sqlGroupTotals": {},
+        "keywordMs": 18.3,
+        "scope": "all",
+        "rawRankByType": {},
+        "expandedTerms": [],
+        "failedGroups": [],
+        "preRrf": [],
+        "truncated": false
+      }
+    ],
+    "rrf": [],
+    "evidence": [],
+    "required": [],
+    "rawHitsAtK": [],
+    "rrfHits": [],
+    "evidenceHits": [],
+    "pointCoverage": [],
+    "typeCounts": {},
+    "elapsedMs": 73.72,
+    "status": "insufficient_evidence",
+    "count": null,
+    "pass": true
+  }
+}
