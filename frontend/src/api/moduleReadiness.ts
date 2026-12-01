@@ -97,6 +97,9 @@ function normalizeRemoteReadinessItem(
   const denominator = Number.isSafeInteger(record["denominator"])
     ? Number(record["denominator"])
     : null;
+  const excludedDisabledCount = Number.isSafeInteger(record["excludedDisabledCount"])
+    ? Number(record["excludedDisabledCount"])
+    : null;
   const percentage =
     typeof record["percentage"] === "number" && Number.isFinite(record["percentage"])
       ? record["percentage"]
@@ -115,6 +118,7 @@ function normalizeRemoteReadinessItem(
     definition,
     numerator,
     denominator,
+    excludedDisabledCount,
     percentage,
     updatedAt,
   });

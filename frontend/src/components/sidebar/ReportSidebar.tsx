@@ -22,6 +22,7 @@ import { StatusFilterGroup } from "./common/StatusFilterGroup.tsx";
 
 export interface ReportSidebarProps {
   report: Pick<UseReportModuleResult, "reportCount" | "reportFacets"> & {
+    reportLoading?: boolean | undefined;
     reportFilter: ReportFilter;
     setReportFilter: Dispatch<SetStateAction<ReportFilter>>;
   };
@@ -31,7 +32,8 @@ export interface ReportSidebarProps {
 }
 
 export function ReportSidebar({ report, requireLogin, canEdit = false, setReportRoute }: ReportSidebarProps) {
-  const { reportCount, reportFilter, setReportFilter, reportFacets } = report;
+  const { reportCount, reportFilter, setReportFilter, reportFacets, reportLoading } = report;
+  const isInitialLoading = Boolean(reportLoading) && reportCount === 0;
   // Report type is a facet of the current report-asset response, not a
   // common-code endpoint. This also preserves types added in the database.
   const reportTypeOptions = Object.keys(reportFacets.type)
@@ -41,6 +43,7 @@ export function ReportSidebar({ report, requireLogin, canEdit = false, setReport
     <>
       <SidebarFilterGroup
         title="报表类型"
+        loading={isInitialLoading}
         allOption={{
           key: "all-report-types",
           label: "全部报表类型",
@@ -67,11 +70,13 @@ export function ReportSidebar({ report, requireLogin, canEdit = false, setReport
         totalCount={reportCount}
         enabledCount={reportFacets.status["enabled"] || 0}
         disabledCount={reportFacets.status["disabled"] || 0}
+        loading={isInitialLoading}
         onChange={(status) => setReportFilter((prev: ReportFilter) => ({ ...prev, status }))}
       />
 
       <SidebarFilterGroup
         title="归属部门"
+        loading={isInitialLoading}
         allOption={{
           key: "all-owner-depts",
           label: "全部归属部门",

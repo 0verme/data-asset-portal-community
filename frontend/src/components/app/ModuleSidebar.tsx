@@ -327,6 +327,7 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
         selectedNodeId={lineageSelectedNodeId}
         selectionSequence={lineageSelectionSequence}
         snapshot={lineageBootstrap}
+        loading={!catalogDataAccessReady || (lineageBootstrap === null && lineageNodes.length === 0)}
         onSelectNode={focusLineageNode}
       />
     );

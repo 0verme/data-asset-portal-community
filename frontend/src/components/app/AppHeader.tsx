@@ -63,6 +63,7 @@ export interface AppHeaderProps {
   themeToggleLabel: string;
   onToggleTheme: () => void;
   auth: UseAuthSessionResult["auth"];
+  authReady?: boolean;
   onLogin: () => void;
   onLogout: () => void | Promise<void>;
 }
@@ -94,6 +95,7 @@ export function AppHeader({
   themeToggleLabel,
   onToggleTheme,
   auth,
+  authReady = true,
   onLogin,
   onLogout,
 }: AppHeaderProps): React.ReactElement {
@@ -382,6 +384,7 @@ export function AppHeader({
 
         <AuthBar
           auth={auth}
+          authReady={authReady}
           onLogin={onLogin}
           onLogout={onLogout}
         />

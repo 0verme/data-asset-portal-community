@@ -230,13 +230,22 @@ export function LoginModal({
 
 export interface AuthBarProps {
   auth: AuthSession;
+  authReady?: boolean;
   onLogin: () => void;
   onLogout: () => void | Promise<unknown>;
 }
 
-export function AuthBar({ auth, onLogin, onLogout }: AuthBarProps) {
+export function AuthBar({ auth, authReady = true, onLogin, onLogout }: AuthBarProps) {
   const { t } = useTranslation("auth");
   const displayName = getSafeDisplayName(auth);
+
+  if (!authReady && !auth.user) {
+    return (
+      <div className="authbar" aria-busy="true" data-auth-loading="true">
+        <span className="authbar-skeleton" aria-hidden="true" />
+      </div>
+    );
+  }
 
   if (!auth.user) {
     return (

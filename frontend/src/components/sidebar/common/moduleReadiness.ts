@@ -50,6 +50,7 @@ export interface ModuleReadinessResult {
   definition: string | null;
   numerator: number | null;
   denominator: number | null;
+  excludedDisabledCount?: number | null;
   percentage: number | null;
   updatedAt: string | null;
 }

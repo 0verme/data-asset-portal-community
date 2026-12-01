@@ -2,6 +2,7 @@
   "readiness": {
     "title": "模块就绪度",
     "updated": "更新时间",
+    "excludedDisabled": "仅统计已启用 {{denominator}} 项，另有 {{excluded}} 项已禁用不计入",
     "status": {
       "ready": "已计算",
       "loading": "加载中",

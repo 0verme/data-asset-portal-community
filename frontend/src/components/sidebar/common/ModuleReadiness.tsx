@@ -41,6 +41,14 @@ export function ModuleReadiness({ result, title }: { result: ModuleReadinessResu
         <div className="sidebar-progress-track sidebar-progress-track--empty" aria-hidden="true" />
       )}
       <small id={`${id}-description`}>{localizedDefinition || t(`readiness.description.${status}`)}</small>
+      {percentage !== null && result.excludedDisabledCount && result.excludedDisabledCount > 0 ? (
+        <small className="module-readiness-scope">
+          {t("readiness.excludedDisabled", {
+            denominator: result.denominator,
+            excluded: result.excludedDisabledCount,
+          })}
+        </small>
+      ) : null}
       {updated && Number.isFinite(updated.getTime()) && (
         <small>{t("readiness.updated")} <time dateTime={updated.toISOString()}>{updated.toLocaleString(i18n.language)}</time></small>
       )}

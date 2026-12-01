@@ -22,12 +22,14 @@ export function IndicatorSidebar({
   setIndicatorRoute,
   canEdit = false,
 }: IndicatorSidebarProps) {
-  const { indicatorCount, indicatorFacets, indicatorDimensions, indicatorCreate } = indicator;
+  const { indicatorCount, indicatorFacets, indicatorDimensions, indicatorCreate, indicatorLoading } = indicator;
+  const isInitialLoading = Boolean(indicatorLoading) && indicatorCount === 0;
 
   return (
     <>
       <SidebarFilterGroup
         title="指标维度"
+        loading={isInitialLoading}
         allOption={{
           key: "all",
           label: "全部指标",
@@ -52,8 +54,8 @@ export function IndicatorSidebar({
             <>
               <span className="badge-layer">{item.code}</span>
               {item.label}
-              <span className="count">
-                {indicatorFacets.dimension[item.value] || 0}
+              <span className={isInitialLoading ? "count count-skeleton" : "count"}>
+                {isInitialLoading ? "…" : indicatorFacets.dimension[item.value] || 0}
               </span>
             </>
           ),
@@ -66,6 +68,7 @@ export function IndicatorSidebar({
         totalCount={indicatorCount}
         enabledCount={indicatorFacets.status["enabled"] || 0}
         disabledCount={indicatorFacets.status["disabled"] || 0}
+        loading={isInitialLoading}
         onChange={(status) => {
           setIndicatorFilter((prev) => ({ ...prev, status: status || "all" }));
           setIndicatorRoute(DEFAULT_INDICATOR_ROUTE);

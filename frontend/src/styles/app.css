@@ -3565,3 +3565,22 @@
   @media (max-width: 600px) {
     .portal-home-main .main-inner { padding-inline: 14px; }
   }
+
+  .authbar-skeleton {
+    display: inline-block;
+    width: 68px;
+    height: 30px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink, #64748b) 10%, transparent);
+  }
+
+  .count-skeleton {
+    opacity: 0.55;
+    letter-spacing: 0.08em;
+  }
+
+  .module-readiness-scope {
+    display: block;
+    margin-top: 2px;
+    opacity: 0.85;
+  }

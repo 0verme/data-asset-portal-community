@@ -20,6 +20,7 @@ export interface LineageAssetSidebarProps {
   selectedNodeId: string | null;
   selectionSequence: number;
   snapshot: LineageBootstrap | null;
+  loading?: boolean | undefined;
   onSelectNode: (nodeId: string) => void;
 }
 
@@ -28,6 +29,7 @@ export function LineageAssetSidebar({
   selectedNodeId,
   selectionSequence,
   snapshot,
+  loading = false,
   onSelectNode,
 }: LineageAssetSidebarProps) {
   const { t } = useTranslation("lineage");
@@ -80,28 +82,34 @@ export function LineageAssetSidebar({
       />
 
       <div className="lineage-asset-toolbar">
-        <span className="lineage-asset-count" aria-live="polite">
-          {searchActive ? t("sidebar.filteredCount", { visible: visibleTableCount, total: tableCount }) : t("sidebar.tableCount", { count: tableCount })}
+        <span className="lineage-asset-count" aria-live="polite" aria-busy={loading || undefined}>
+          {loading
+            ? "…"
+            : searchActive
+              ? t("sidebar.filteredCount", { visible: visibleTableCount, total: tableCount })
+              : t("sidebar.tableCount", { count: tableCount })}
         </span>
         <div className="lineage-asset-actions" role="group" aria-label={t("sidebar.actions")}>
           <button
             type="button"
             onClick={() => setExpandedKeys(setAllLineageSchemasExpanded(groups, true))}
-            disabled={groups.length === 0 || allExpanded}
+            disabled={loading || groups.length === 0 || allExpanded}
           >
             {t("sidebar.expand")}
           </button>
           <button
             type="button"
             onClick={() => setExpandedKeys(setAllLineageSchemasExpanded(groups, false))}
-            disabled={groups.length === 0 || allCollapsed}
+            disabled={loading || groups.length === 0 || allCollapsed}
           >
             {t("sidebar.collapse")}
           </button>
         </div>
       </div>
 
-      {groups.length === 0 ? (
+      {loading ? (
+        <p className="lineage-asset-empty" role="status" aria-busy="true">…</p>
+      ) : groups.length === 0 ? (
         <p className="lineage-asset-empty" role="status">{t("sidebar.noTables")}</p>
       ) : visibleGroups.length === 0 ? (
         <p className="lineage-asset-empty" role="status">{t("sidebar.noMatch")}</p>
