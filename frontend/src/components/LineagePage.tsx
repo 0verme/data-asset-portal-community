@@ -111,6 +111,10 @@ export function LineagePage({
   const [error, setError] = React.useState<string | null>(null);
   const [bootstrap, setBootstrap] = React.useState<LineageBootstrap | null>(null);
   const [noticeCode, setNoticeCode] = React.useState<string | null>(null);
+  const [listView, setListView] = React.useState(() => window.matchMedia("(max-width: 600px)").matches);
+  React.useEffect(() => {
+    if (focusRequest) setListView(false);
+  }, [focusRequest]);
   const [detailOpen, setDetailOpen] = React.useState(false);
   const toggleRef = React.useRef<HTMLButtonElement>(null);
   const workspaceRef = React.useRef<HTMLDivElement>(null);
@@ -270,6 +274,10 @@ export function LineagePage({
   const root = graph.nodes.find((node) => node.id === graph.rootId);
   const sourceLabel = t(bootstrap?.mode === "persistent" ? "persistent" : "demo");
 
+  const inspectNode = (id: string) => {
+    onSelectedNodeChange(id);
+    setDetailOpen(true);
+  };
   const notice = noticeCode === "ROOT_NOT_IN_SNAPSHOT" ? t("rootMissing")
     : noticeCode === "TABLE_VIEW_REQUIRES_TABLE_ROOT" ? t("tableRootRequired") : "";
 
@@ -322,12 +330,22 @@ export function LineagePage({
         <section className="lineage-card" aria-busy={loading}>
           <div className="lineage-card-head"><span>{t("graphHeading", { source: sourceLabel, root: root ? describeLineageNode(root).title : graph.rootId, view: t(`viewType.${route.view}`) })}</span><span className="tag tag-info">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>
             <div className="lineage-panel-actions">
+              <Button size="sm" onClick={() => setListView(!listView)}>{t(listView ? "showGraph" : "showList")}</Button>
               <Button size="sm" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}>{t("detail")}</Button>
               {document.fullscreenEnabled && <Button size="sm" onClick={() => void toggleFullscreen()}>{t(fullscreen ? "exitFullscreen" : "fullscreen")}</Button>}
             </div>
           </div>
           {fullscreenError && <p role="alert">{t("fullscreenError")}</p>}
-          <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={id => { onSelectedNodeChange(id); setDetailOpen(true); }} />
+          {listView ? <ul className="lineage-node-list" aria-label={t("assetInGraph")}>
+            {graph.nodes.map(node => {
+              const label = describeLineageNode(node);
+              return <li key={node.id}><button type="button" aria-pressed={node.id === selected?.id} onClick={() => inspectNode(node.id)}>
+                <span>{t(lineageNodeKindKey(node.kind))}</span>
+                <strong>{label.subtitle || t("missing")}</strong>
+                <small>{label.title}</small>
+              </button></li>;
+            })}
+          </ul> : <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
         {detailOpen && selected && <LineageInspector graph={graph} selected={selected} modules={modules} onClose={closeDetail} onSelect={onSelectedNodeChange} />}
       </div>

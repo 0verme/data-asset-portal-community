@@ -326,6 +326,10 @@ test.describe("Remote UX lineage", () => {
       } } }));
       await page.goto("/lineage");
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      if (width < 600) {
+        await expect(page.locator(".lineage-node-list button")).toHaveCount(count);
+        await page.getByRole("button", { name: english ? "Show graph" : "查看图谱" }).click();
+      }
       const viewer = page.locator("lineage-viewer");
       const svg = viewer.locator("svg");
       const fit = page.getByRole("button", { name: english ? "Fit entire graph" : "适应全部" });

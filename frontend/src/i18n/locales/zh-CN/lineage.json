@@ -108,5 +108,9 @@
   "technical": "技术信息",
   "fullscreen": "全屏",
   "exitFullscreen": "退出全屏",
-  "fullscreenError": "无法切换全屏"
+  "fullscreenError": "无法切换全屏",
+  "showGraph": "查看图谱",
+  "showList": "资产清单",
+  "noBinding": "未关联可确认的目录资产",
+  "ambiguousBinding": "目录中存在同名资产，无法确定绑定关系"
 }

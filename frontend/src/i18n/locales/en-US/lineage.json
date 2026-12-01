@@ -108,5 +108,9 @@
   "technical": "Technical details",
   "fullscreen": "Full screen",
   "exitFullscreen": "Exit full screen",
-  "fullscreenError": "Could not change full screen mode"
+  "fullscreenError": "Could not change full screen mode",
+  "showGraph": "Show graph",
+  "showList": "Asset list",
+  "noBinding": "No verified catalog binding",
+  "ambiguousBinding": "Multiple catalog assets match this name"
 }

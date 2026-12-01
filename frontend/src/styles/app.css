@@ -1381,6 +1381,13 @@
   .lineage-layout:fullscreen .lineage-card { display: flex; flex-direction: column; height: calc(100dvh - 24px); }
   .lineage-layout:fullscreen .lineage-canvas-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .lineage-layout:fullscreen .lineage-canvas { flex: 1; min-height: 0; }
+  .lineage-node-list { margin: 0; padding: 8px; list-style: none; max-height: 65dvh; overflow: auto; }
+  .lineage-node-list button { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; align-items: baseline; width: 100%; padding: 10px 12px; text-align: start; border-radius: var(--radius-sm); }
+  .lineage-node-list button:hover { background: var(--surface-2); }
+  .lineage-node-list button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+  .lineage-node-list span { color: var(--ink-2); font-size: 12px; }
+  .lineage-node-list small { grid-column: 2; color: var(--ink-2); font-family: var(--mono); overflow-wrap: anywhere; }
+  .lineage-node-list strong { overflow-wrap: anywhere; }
   .lineage-picker { display: grid; gap: 4px; margin: 14px 16px 0; font-size: 12px; color: var(--ink-2); }
   .lineage-picker select { width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
   .lineage-tech, .lineage-catalog-link { margin: 8px 16px 16px; }

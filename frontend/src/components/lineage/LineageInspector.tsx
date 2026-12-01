@@ -10,28 +10,31 @@ import { LineageSnapshotTime } from "./LineageSnapshotTime.tsx";
 function CatalogLink({ node, modules }: { node: LineageNode; modules: string[] }) {
   const { t } = useTranslation("lineage");
   const [tableLink, setTableLink] = React.useState("");
-  const [lookupError, setLookupError] = React.useState(false);
+  const [status, setStatus] = React.useState<"catalogError" | "ambiguousBinding" | "noBinding" | null>(null);
   React.useEffect(() => {
     if (node.kind !== "table" || !modules.includes("dwm")) return;
     let active = true;
     const schema = resolveLineageNodeSchema(node);
     const { tableName } = describeLineageNode(node);
     const id = node.attributes?.["assetId"];
-    if (!schema && typeof id !== "number") return;
+    if (!schema && typeof id !== "number") { setStatus("noBinding"); return; }
     getAssetDetail(typeof id === "number" ? { assetId: id } : tableName).then((asset) => {
-      if (active && asset.assetId && asset.name === tableName && (!schema || asset.schema === schema)) {
+      if (!active) return;
+      if (asset.assetId && asset.name === tableName && (!schema || asset.schema === schema)) {
         setTableLink(`/data-warehouse/${encodeURIComponent(asset.name)}?assetId=${asset.assetId}`);
-      }
+      } else setStatus("noBinding");
     }).catch((error: unknown) => {
-      if (active && !(error && typeof error === "object" && "status" in error && error.status === 404)) setLookupError(true);
+      if (!active) return;
+      const code = error && typeof error === "object" && "status" in error ? error.status : null;
+      setStatus(code === 404 ? "noBinding" : code === 409 ? "ambiguousBinding" : "catalogError");
     });
     return () => { active = false; };
   }, [node, modules]);
-  let href = tableLink;
+  let href = modules.includes("dwm") ? tableLink : "";
   const { reportCode, indicatorId } = node.attributes || {};
   if (node.kind === "report" && modules.includes("report") && typeof reportCode === "string" && reportCode) href = "/report-assets/" + encodeURIComponent(reportCode);
   if (node.kind === "indicator" && modules.includes("indicator") && typeof indicatorId === "string" && indicatorId) href = "/indicator-maintenance/" + encodeURIComponent(indicatorId);
-  return href ? <a className="lineage-catalog-link" href={href}>{t("openAsset")} ↗</a> : lookupError ? <p role="status">{t("catalogError")}</p> : null;
+  return href ? <a className="lineage-catalog-link" href={href}>{t("openAsset")} ↗</a> : status ? <p role="status">{t(status)}</p> : null;
 }
 
 interface InspectorProps {
@@ -65,7 +68,7 @@ export function LineageInspector({ graph, selected, modules, onClose, onSelect }
         {selected.kind === "table" && <><dt>Schema</dt><dd>{resolveLineageNodeSchema(selected) || t("missing")}</dd>
           <dt>{t("layer")}</dt><dd>{typeof layer === "string" && layer.trim() || t("missing")}</dd></>}
       </dl>
-      <CatalogLink key={selected.id} node={selected} modules={modules} />
+      <CatalogLink key={JSON.stringify([graph.snapshot.snapshotId, selected.id, selected.name, selected.schema, selected.attributes?.["assetId"]])} node={selected} modules={modules} />
       <h3>{t("evidence")} · {related.length}</h3>
       {related.map(edge => {
         const incoming = edge.targetId === selected.id;
