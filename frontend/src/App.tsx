@@ -32,6 +32,7 @@ import { LanguageSwitcher } from "./i18n/LanguageSwitcher.tsx";
 import { resolveMenuDisplayName } from "./routing/menuLabels.ts";
 import { Button } from "./ui/index.ts";
 import { DEFAULT_SYSTEM_ROUTE } from "./config/defaults.ts";
+import { WORKSPACE_LAYOUT } from "./config/workspaceLayout.ts";
 import { APP_RELEASE_METADATA } from "./config/releaseMetadata.ts";
 import { useAssetModule } from "./hooks/useAssetModule.ts";
 import { useApiAssetModule } from "./hooks/useApiAssetModule.ts";
@@ -805,7 +806,7 @@ function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): 
           </aside>
         ) : null}
 
-        <div className="body">
+        <div className="body" data-workspace-layout={isPortal ? undefined : WORKSPACE_LAYOUT[module]}>
           {hasSidebar ? (
             <>
               <div
