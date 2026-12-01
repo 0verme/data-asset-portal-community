@@ -941,6 +941,7 @@ class AIAskExecutionService(AIAskService):
                 ):
                     raise ValueError("typed_identity_not_verified")
                 candidate = self._candidate(refreshed)
+                candidate._registered_caliber = refreshed._registered_caliber
                 candidate._detail_clipped = refreshed._detail_clipped
             except AIAskCancelled:
                 raise
@@ -1027,7 +1028,8 @@ class AIAskExecutionService(AIAskService):
             events.emit(
                 "answer",
                 "answer",
-                "已生成部分回答。" if response.status == "partial_answer" else "已生成完整回答。" if response.status == "answered" else "已完成问答并返回可解释结果。",
+                {"partial_answer": "已生成部分回答。", "answered": "已生成完整回答。"}.get(
+                    response.status, "已完成问答并返回可解释结果。"),
                 {"response": response.model_dump(by_alias=True)},
             )
             return response
@@ -1476,13 +1478,15 @@ class AIAskExecutionService(AIAskService):
             ) for candidate, _relation in selected]
             list_query = self._is_asset_list_query(query) or generated.question_type == "asset_list"
             has_direct = any(relation == "direct" for _, relation in selected)
-            results_truncated = bool(list_query or retrieval_degraded or verification_partial)
-            results_truncated |= search_truncated or merge_truncated
+            results_truncated = bool(list_query or retrieval_degraded or verification_partial or search_truncated or merge_truncated)
             branch_failure = bool(retrieval.external_block_reason) or any(
                 result.status not in {"available", "degraded"} or
                 (result.status == "degraded" and not (result.results_truncated and result.reason_code == "results_truncated"))
                 for _, result, _ in combined
             )
+            needs_description = scope.intent in {"explanation", "comparison"}
+            if needs_description and any(c._detail_clipped for c, role in selected if role == "direct"):
+                scope.gap = scope.gap or "所问的权威详情超过单项证据上限。"
             if list_query:
                 decision = "bounded_list"
             elif branch_failure:
@@ -1504,8 +1508,8 @@ class AIAskExecutionService(AIAskService):
                 scope=scope,
                 retrieval_degraded=partial and (retrieval_degraded or verification_partial or merge_truncated),
             )
-            if not partial and scope.intent in {"explanation", "comparison"} and any(
-                c._detail_clipped or (c.description and " ".join(c.description.split()) not in answer)
+            if not partial and needs_description and any(
+                c.description and " ".join(c.description.split()) not in answer
                 for c, role in selected if role == "direct"
             ):
                 partial, decision = True, "target_evidence_gap"

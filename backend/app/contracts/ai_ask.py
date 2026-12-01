@@ -178,6 +178,8 @@ class AiMetadataCount(_AiAskContract):
 class AiAskCandidate(_AiAskContract):
     """Display metadata copied from the current, authorized DAP catalog only."""
 
+    # Internal proof from the projected detail; never accepted from or sent on the wire.
+    _registered_caliber: str = PrivateAttr(default="")
     _detail_clipped: bool = PrivateAttr(default=False)
 
     asset_id: CandidateAssetId = Field(alias="assetId")

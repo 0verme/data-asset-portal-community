@@ -264,6 +264,10 @@ class LocalSearchProvider:
             evidence=["已按类型化稳定 ID 读取并核实当前 DAP 权威详情"],
         )
 
+        if asset_type == "indicator" and not clipped and all(
+            isinstance(detail.get(key), str) and detail[key].strip() for key in ("meaning", "caliber", "caliberFormula")
+        ):
+            candidate._registered_caliber = _safe_text(detail["caliber"])
         candidate._detail_clipped = clipped
         return candidate
 

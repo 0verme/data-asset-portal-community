@@ -2,7 +2,7 @@
 import json
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
@@ -24,9 +24,14 @@ class R4CompletenessTests(unittest.TestCase):
                 base = AIAskService(retrieval, provider, assets_service, report_service)
                 executor = ReplayExecutor(base, assets_service)
                 app = create_fastapi_app(ai_ask_service_instance=base, ai_ask_execution_service_instance=executor)
-                with TestClient(app) as client:
+                # JSON and progress construct a fresh executor inside AIAskService.
+                # Observe those runs with the same production-backed recorder as SSE.
+                with patch("backend.app.services.ai_ask_execution_service.AIAskExecutionService",
+                           return_value=executor), TestClient(app) as client:
                     for route in ("stream", "progress", ""):
                         with self.subTest(case=record["case"], route=route):
+                            executor.rrf, executor.evidence = [], []
+                            provider.complete_json.reset_mock()
                             provider.complete_json.side_effect = [json.dumps(record[k]) for k in ("planning", "selection")]
                             response = client.post("/api/ai/ask" + ("/" + route if route else ""),
                                                    json={"query": record["query"], "topK": 10})
@@ -48,6 +53,7 @@ class R4CompletenessTests(unittest.TestCase):
                                 body = json.loads(response.text.strip().splitlines()[-1].removeprefix("data: "))
                             else:
                                 body = response.json()
+                            self.assertEqual(2, provider.complete_json.call_count)
                             self.assertEqual(record["rrf"], executor.rrf)
                             self.assertEqual(record["verified"], [key(c["assetType"], c["assetId"], c["fieldId"])
                                              for c in executor.evidence])

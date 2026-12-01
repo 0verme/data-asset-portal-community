@@ -185,6 +185,8 @@ class RagRelatedTable(_RagContractModel):
 class RagRecommendation(_RagContractModel):
     """One typed, bounded asset identity rebuilt from authoritative DAP data."""
 
+    # Internal proof from the projected detail; never accepted from or sent on the wire.
+    _registered_caliber: str = PrivateAttr(default="")
     _detail_clipped: bool = PrivateAttr(default=False)
 
     asset_id: RemoteStableId = Field(alias="assetId")

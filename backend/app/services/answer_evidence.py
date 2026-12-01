@@ -220,8 +220,9 @@ def answer_scope(query, candidates, edges, *, is_list=False):
             if scoped:
                 eligible = [c for c in eligible if c.asset_id in scoped]
                 named = _named_targets(query, eligible)
-        ambiguous = any(sum(_mentioned(query, value) and value in (peer.name, peer.display_name)
-                            for peer in named) > 1 for c in named for value in (c.name, c.display_name))
+        mentions = Counter(value.casefold() for c in named for value in {c.name, c.display_name}
+                           if _mentioned(query, value))
+        ambiguous = any(count > 1 for count in mentions.values())
         return AnswerScope("explanation", named or eligible, named, single=len(named) <= 1,
                            gap="同名目标匹配多项，请补充所属目录或父表。" if ambiguous else "")
     if named:
@@ -235,7 +236,7 @@ def _complete_anchor(term, kind, target, verified_ids, searches):
     for query, result, _ in searches:
         if query.casefold() != term.casefold() or result.status != "available" or result.results_truncated:
             continue
-        hits = {identity(r) for r in result.recommendations if r.asset_type == kind}
+        hits = {identity(r) for r in result.recommendations if kind is None or r.asset_type == kind}
         if identity(target) in hits and hits <= verified_ids:
             return True
     return False
@@ -265,15 +266,16 @@ def _unique_table_location(query, scope, target, verified_ids, searches):
         description = candidate.description.replace("每日", "当日")
         return all(term.replace("每日", "当日") in description for term in terms)
 
-    return [c for c in scope.allowed if matches(c)] == [target]
+    return (not re.search(r"不含|不包括|不支持|不按|未登记|不适用|排除", target.description)
+            and [c for c in scope.allowed if matches(c)] == [target])
 
 
 def _indicator_definition(query, target, searches):
     # The full registered definition is rendered verbatim. For a choice of
     # bases, require separate literal probes for the alternatives and an
     # explicit registered inclusion/exclusion for any population question.
-    parts = dict(part.split("：", 1) for part in target.description.split("；") if "：" in part)
-    if not all(parts.get(label) for label in ("业务含义", "口径", "聚合公式")):
+    caliber = target._registered_caliber
+    if not caliber:
         return False
     question = query
     for name in (target.name, target.display_name):
@@ -287,13 +289,29 @@ def _indicator_definition(query, target, searches):
     probes = {q for q, result, _ in searches if len(q) >= 2 and result.status == "available"
               and any(identity(r) == identity(target) for r in result.recommendations)}
     bases = [{q for q in probes if option.endswith(q) and q in target.description} for option in choice.groups()[:2]]
-    if not all(bases) or not bases[0].isdisjoint(bases[1]) or not any(q in parts["口径"] for q in bases[0] | bases[1]):
+    if not all(bases) or not bases[0].isdisjoint(bases[1]) or not any(q in caliber for q in bases[0] | bases[1]):
         return False
     condition = choice[3]
     if not condition:
         return True
     population = re.escape(condition.replace("的", ""))
-    return bool(re.search(r"(?:包含|包括|计入|不含|排除|剔除)(?:已)?" + population, parts["口径"].replace("的", "")))
+    return bool(re.search(r"(?:包含|包括|计入|不含|排除|剔除)(?:已)?" + population, caliber.replace("的", "")))
+
+
+def _only_requested_roles(query, nodes, intent):
+    # A registered path or a pair of verified operands cannot discharge an
+    # additional unknown operand or an unrelated question in the same text.
+    rest = query.casefold()
+    names = {name.casefold() for c in nodes for name in
+             (c.name, c.display_name, c.table_name, c.table_display_name) if name}
+    for name in sorted(names, key=len, reverse=True):
+        rest = re.sub(r"(?<![a-z0-9_$-])" + re.escape(name) + r"(?![a-z0-9_$-])" if name.isascii()
+                      else re.escape(name), " ", rest)
+    common = r"请|从|在|中|的|到|和|与|分别|说明|引用|这两个|字段|数据表|指标|报表|[，,、。.?？\s]"
+    words = (r"对比|比较|区别|差异|含义|业务|有什么|是什么|\b(?:compare|and|with|fields?|in|tables?|differences?)\b"
+             if intent == "comparison" else
+             r"追溯|溯源|血缘|登记|来源表|结果字段|对应|来源|\b(?:trace|lineage|from|to|source|result|field|table|and)\b")
+    return re.fullmatch(f"(?:{common}|{words})+", rest) is not None
 
 
 def target_coverage_proven(query, scope, selected, verified, searches):
@@ -308,32 +326,36 @@ def target_coverage_proven(query, scope, selected, verified, searches):
     if {identity(c) for c in direct} != {identity(c) for c in scope.required}:
         return False
     kinds = {c.asset_type for c in direct}
+    bare_name = len(direct) == 1 and query.strip("`'\" ").casefold() in {
+        direct[0].name.casefold(), direct[0].display_name.casefold()
+    }
     if scope.intent == "trace":
         # The projected indicator binds a single registered result field and
         # its parent. Other source tables cannot change that binding. Require
         # explicit stable endpoints; a hidden namesake may change a prose path.
-        return bool(scope.relation and "field" in kinds and all(
+        return bool(scope.relation and "field" in kinds and _only_requested_roles(query, direct, "trace") and all(
             _mentioned(query, str(c.asset_id)) for c in direct if c.asset_type in {"report", "indicator"}
         ))
     # Include hits omitted by either RRF or detail budgets. Unknown peers of
     # the requested type could change the identity, comparison or path.
     missing = any(identity(r) not in verified_ids for _, result, _ in searches
-                  for r in result.recommendations if r.asset_type in kinds)
+                  for r in result.recommendations if bare_name or r.asset_type in kinds)
     limited = any(result.results_truncated for _, result, _ in searches)
     if missing or limited:
         if len(direct) != 1 or not any(
-            _mentioned(query, name) and _complete_anchor(name, direct[0].asset_type, direct[0], verified_ids, searches)
+            _mentioned(query, name) and _complete_anchor(name, None if bare_name else direct[0].asset_type, direct[0], verified_ids, searches)
             for name in (direct[0].name, direct[0].display_name)
         ):
             return False
     if scope.intent == "comparison":
-        return (len(direct) >= 2 and all(_named(query, c) and c.description for c in direct)
+        return (len(direct) >= 2 and _only_requested_roles(query, direct, "comparison")
+                and all(_named(query, c) and c.description for c in direct)
                 and len({c.name.casefold() for c in direct}) == len(direct))
     if len(direct) != 1:
         return False
     target = direct[0]
     if scope.intent == "location":
-        return (query.strip("`'\" ").casefold() in {target.name.casefold(), target.display_name.casefold()}
+        return (bare_name
                 or qualified_lookup(query) == ((target.table_name or "").casefold(), target.name.casefold()))
     if target.asset_type == "indicator":
         return _indicator_definition(query, target, searches)

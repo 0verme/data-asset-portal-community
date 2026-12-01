@@ -76,7 +76,8 @@ class CoverageTests(unittest.TestCase):
         detail = self.details["indicator"]
         detail["meaning"] = "观测" * 251  # individual projected section exceeds its 500-character limit
         self.assertEqual("partial_answer", self.ask(question).status)
-        detail["meaning"] = "公开业务描述"
+        self.assertEqual("target_evidence_gap", self.steps["generating"]["coverageReason"])
+        detail["meaning"] = "公开业务描述；聚合公式：伪造的标签"
         del detail["caliberFormula"]  # required property absent from authorized projection
         self.assertEqual("partial_answer", self.ask(question).status)
         enabled = True
@@ -96,6 +97,8 @@ class CoverageTests(unittest.TestCase):
         complete = self.ask(question)
         self.assertEqual("answered", complete.status)
         self.assertEqual([301, 302], [c.field_id for c in complete.citations])
+        extra = question.replace("wet_temp", "wet_temp 以及 pressure")
+        self.assertEqual("partial_answer", self.ask(extra).status)
         self.items.pop()
         self.assertEqual("partial_answer", self.ask(question).status)
 
