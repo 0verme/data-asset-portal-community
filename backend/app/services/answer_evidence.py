@@ -220,10 +220,130 @@ def answer_scope(query, candidates, edges, *, is_list=False):
             if scoped:
                 eligible = [c for c in eligible if c.asset_id in scoped]
                 named = _named_targets(query, eligible)
-        return AnswerScope("explanation", named or eligible, named, single=len(named) <= 1)
+        ambiguous = any(sum(_mentioned(query, value) and value in (peer.name, peer.display_name)
+                            for peer in named) > 1 for c in named for value in (c.name, c.display_name))
+        return AnswerScope("explanation", named or eligible, named, single=len(named) <= 1,
+                           gap="同名目标匹配多项，请补充所属目录或父表。" if ambiguous else "")
     if named:
         return AnswerScope("location", named, named)
     return AnswerScope("general", candidates)
+
+
+# A complete Local keyword branch can bound the possible targets even if a
+# broader branch was clipped. Only refreshed details may establish the answer.
+def _complete_anchor(term, kind, target, verified_ids, searches):
+    for query, result, _ in searches:
+        if query.casefold() != term.casefold() or result.status != "available" or result.results_truncated:
+            continue
+        hits = {identity(r) for r in result.recommendations if r.asset_type == kind}
+        if identity(target) in hits and hits <= verified_ids:
+            return True
+    return False
+
+
+def _table_location_terms(query):
+    # Consume the whole request. Unrecognized qualifiers stay in the terms
+    # and must also occur in the directory; planner omissions cannot drop them.
+    match = re.fullmatch(r"(.+?)[，,]?\s*(?:应该|应当|可以)?(?:找|用|查|查询)?哪张(汇总|明细|数据)?表[？?。]?", query)
+    if not match:
+        return []
+    terms = re.split(r"[,，、]|以及|和|与|看", match[1].removeprefix("按"))
+    terms = [term.strip() for term in terms if term.strip()]
+    if not terms or any(len(term) < 2 for term in terms):
+        return []
+    if match[2] in {"汇总", "明细"}:
+        terms.append(match[2])
+    return terms
+
+
+def _unique_table_location(query, scope, target, verified_ids, searches):
+    terms = _table_location_terms(query)
+    if not terms or not any(_complete_anchor(term, "table", target, verified_ids, searches) for term in terms):
+        return False
+
+    def matches(candidate):
+        description = candidate.description.replace("每日", "当日")
+        return all(term.replace("每日", "当日") in description for term in terms)
+
+    return [c for c in scope.allowed if matches(c)] == [target]
+
+
+def _indicator_definition(query, target, searches):
+    # The full registered definition is rendered verbatim. For a choice of
+    # bases, require separate literal probes for the alternatives and an
+    # explicit registered inclusion/exclusion for any population question.
+    parts = dict(part.split("：", 1) for part in target.description.split("；") if "：" in part)
+    if not all(parts.get(label) for label in ("业务含义", "口径", "聚合公式")):
+        return False
+    question = query
+    for name in (target.name, target.display_name):
+        question = question.replace(name, "")
+    question = question.strip(" ？?。").removeprefix("指标").strip().removeprefix("的")
+    if re.fullmatch(r"(?:如何计算|怎么算|(?:计算|统计)?口径(?:是什么)?|(?:业务)?含义(?:是什么)?)", question):
+        return True
+    choice = re.fullmatch(r"按(.+?)还是(.+?)(?:汇总|计算)(?:[?？,，](.+?)(?:算吗|计入吗|包括吗))?", question)
+    if not choice:
+        return False
+    probes = {q for q, result, _ in searches if len(q) >= 2 and result.status == "available"
+              and any(identity(r) == identity(target) for r in result.recommendations)}
+    bases = [{q for q in probes if option.endswith(q) and q in target.description} for option in choice.groups()[:2]]
+    if not all(bases) or not bases[0].isdisjoint(bases[1]) or not any(q in parts["口径"] for q in bases[0] | bases[1]):
+        return False
+    condition = choice[3]
+    if not condition:
+        return True
+    population = re.escape(condition.replace("的", ""))
+    return bool(re.search(r"(?:包含|包括|计入|不含|排除|剔除)(?:已)?" + population, parts["口径"].replace("的", "")))
+
+
+def target_coverage_proven(query, scope, selected, verified, searches):
+    """Prove a bounded Local answer from #706 roles and the pre-budget identities."""
+    direct = [c for c, role in selected if role == "direct"]
+    if not direct or len(direct) != len(selected) or scope.gap:
+        return False
+    verified_ids = {identity(c) for c in verified}
+    if not scope.required:
+        return (scope.single and len(direct) == 1 and direct[0].asset_type == "table"
+                and _unique_table_location(query, scope, direct[0], verified_ids, searches))
+    if {identity(c) for c in direct} != {identity(c) for c in scope.required}:
+        return False
+    kinds = {c.asset_type for c in direct}
+    if scope.intent == "trace":
+        # The projected indicator binds a single registered result field and
+        # its parent. Other source tables cannot change that binding. Require
+        # explicit stable endpoints; a hidden namesake may change a prose path.
+        return bool(scope.relation and "field" in kinds and all(
+            _mentioned(query, str(c.asset_id)) for c in direct if c.asset_type in {"report", "indicator"}
+        ))
+    # Include hits omitted by either RRF or detail budgets. Unknown peers of
+    # the requested type could change the identity, comparison or path.
+    missing = any(identity(r) not in verified_ids for _, result, _ in searches
+                  for r in result.recommendations if r.asset_type in kinds)
+    limited = any(result.results_truncated for _, result, _ in searches)
+    if missing or limited:
+        if len(direct) != 1 or not any(
+            _mentioned(query, name) and _complete_anchor(name, direct[0].asset_type, direct[0], verified_ids, searches)
+            for name in (direct[0].name, direct[0].display_name)
+        ):
+            return False
+    if scope.intent == "comparison":
+        return (len(direct) >= 2 and all(_named(query, c) and c.description for c in direct)
+                and len({c.name.casefold() for c in direct}) == len(direct))
+    if len(direct) != 1:
+        return False
+    target = direct[0]
+    if scope.intent == "location":
+        return (query.strip("`'\" ").casefold() in {target.name.casefold(), target.display_name.casefold()}
+                or qualified_lookup(query) == ((target.table_name or "").casefold(), target.name.casefold()))
+    if target.asset_type == "indicator":
+        return _indicator_definition(query, target, searches)
+    # Simple named definitions must have an actual description. Leave
+    # compound or unsupported questions partial when coverage is bounded.
+    rest = query
+    for name in (target.name, target.display_name):
+        rest = rest.replace(name, "")
+    return bool(target.description and re.fullmatch(
+        r"(?:请)?(?:解释|说明)?(?:该|这个)?(?:字段|数据表|报表|接口)?的?(?:业务)?(?:含义|定义)(?:是什么)?[？?。]?", rest.strip()))
 
 
 def _description_gap(query, selected):

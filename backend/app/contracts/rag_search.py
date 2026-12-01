@@ -11,7 +11,7 @@ import ipaddress
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 
 from .models import ContractModel
 
@@ -184,6 +184,8 @@ class RagRelatedTable(_RagContractModel):
 
 class RagRecommendation(_RagContractModel):
     """One typed, bounded asset identity rebuilt from authoritative DAP data."""
+
+    _detail_clipped: bool = PrivateAttr(default=False)
 
     asset_id: RemoteStableId = Field(alias="assetId")
     field_id: int | None = Field(default=None, alias="fieldId", gt=0)

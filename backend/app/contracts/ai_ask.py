@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from .models import ContractModel
 
@@ -178,6 +178,8 @@ class AiMetadataCount(_AiAskContract):
 class AiAskCandidate(_AiAskContract):
     """Display metadata copied from the current, authorized DAP catalog only."""
 
+    _detail_clipped: bool = PrivateAttr(default=False)
+
     asset_id: CandidateAssetId = Field(alias="assetId")
     field_id: StableFieldId | None = Field(default=None, alias="fieldId")
     asset_type: Literal["table", "field", "report", "indicator", "api"] = Field(alias="assetType")
@@ -240,8 +242,8 @@ class AiAskResponse(_AiAskContract):
 
     @model_validator(mode="after")
     def validate_response_state(self) -> AiAskResponse:
-        if self.results_truncated and self.status != "partial_answer":
-            raise ValueError("resultsTruncated 只能用于显式 partial_answer 响应")
+        if self.results_truncated and self.status not in {"answered", "partial_answer"}:
+            raise ValueError("resultsTruncated 只能用于带引用的回答")
         if self.status == "metadata_count_answered":
             if (
                 self.metadata_count is None

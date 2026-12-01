@@ -126,7 +126,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":3,\"retrievalRounds\":1,\"resultCount\":9,\"deduplicatedCount\":3,\"selectedAssetIds\":[7,8],\"fusionMethod\":\"reciprocal_rank_fusion\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":3,\"retrievalRounds\":1,\"resultCount\":9,\"deduplicatedCount\":3,\"selectedAssetIds\":[7,8],\"fusionMethod\":\"reciprocal_rank_fusion\",\"truncated\":false}}"
         },
         {
           "event": "step_start",
@@ -166,7 +166,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"模型已基于已核实证据完成回答。\",\"data\":{\"selectedEvidenceCount\":1,\"citationIds\":[{\"assetType\":\"field\",\"assetId\":7,\"fieldId\":11}]}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"模型已基于已核实证据完成回答。\",\"data\":{\"answerComplete\":true,\"coverageReason\":\"target_verified\",\"selectedEvidenceCount\":1,\"citationIds\":[{\"assetType\":\"field\",\"assetId\":7,\"fieldId\":11}]}}"
         },
         {
           "event": "answer",
@@ -372,7 +372,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"reciprocal_rank_fusion\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"reciprocal_rank_fusion\",\"truncated\":false}}"
         },
         {
           "event": "step_start",
@@ -396,7 +396,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"模型已基于已核实证据完成回答。\",\"data\":{\"selectedEvidenceCount\":1,\"citationIds\":[{\"assetType\":\"table\",\"assetId\":31,\"fieldId\":null}]}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"模型已基于已核实证据完成回答。\",\"data\":{\"answerComplete\":true,\"coverageReason\":\"target_verified\",\"selectedEvidenceCount\":1,\"citationIds\":[{\"assetType\":\"table\",\"assetId\":31,\"fieldId\":null}]}}"
         },
         {
           "event": "answer",
@@ -452,7 +452,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"reciprocal_rank_fusion\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"reciprocal_rank_fusion\",\"truncated\":false}}"
         },
         {
           "event": "step_start",
@@ -476,11 +476,11 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"模型已基于已核实证据完成回答。\",\"data\":{\"selectedEvidenceCount\":1,\"citationIds\":[{\"assetType\":\"table\",\"assetId\":31,\"fieldId\":null}]}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"generating\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"模型已基于已核实证据完成回答。\",\"data\":{\"answerComplete\":false,\"coverageReason\":\"retrieval_failure\",\"selectedEvidenceCount\":1,\"citationIds\":[{\"assetType\":\"table\",\"assetId\":31,\"fieldId\":null}]}}"
         },
         {
           "event": "answer",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"answer\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已生成完整回答。\",\"data\":{\"response\":{\"status\":\"partial_answer\",\"answer\":\"根据当前 DAP 目录，以下资产可直接支持回答：\\n- 数据表：验收门店兑换核销日表（DAP683_REDEMPTION_DAILY）\\n检索存在部分降级，结果可能不完整。\\nHybrid 仅执行 Local 检索，外部分支受限（index_source_unverified）。\",\"citations\":[{\"assetId\":31,\"assetType\":\"table\",\"fieldId\":null,\"source\":\"dap_catalog\"}],\"candidates\":[{\"assetId\":31,\"fieldId\":null,\"assetType\":\"table\",\"name\":\"DAP683_REDEMPTION_DAILY\",\"displayName\":\"验收门店兑换核销日表\",\"description\":\"\",\"tableName\":\"DAP683_REDEMPTION_DAILY\",\"tableDisplayName\":\"验收门店兑换核销日表\",\"tableDescription\":\"\",\"fieldName\":null,\"fieldDisplayName\":null,\"fieldDescription\":null,\"domain\":\"\",\"layer\":\"\",\"source\":\"dap_catalog\",\"retrievalSource\":\"local\",\"matchEvidence\":[],\"matchReason\":\"表详情已按稳定 assetId 通过 DAP 权威目录读取。\",\"relevance\":\"direct\"}],\"metadataCount\":null,\"retrievalStatus\":\"degraded\",\"generationStatus\":\"completed\",\"resultsTruncated\":true,\"reasonCode\":\"partial_results\",\"elapsedMs\":1.0}}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"answer\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已生成部分回答。\",\"data\":{\"response\":{\"status\":\"partial_answer\",\"answer\":\"根据当前 DAP 目录，以下资产可直接支持回答：\\n- 数据表：验收门店兑换核销日表（DAP683_REDEMPTION_DAILY）\\n检索存在部分降级，结果可能不完整。\\nHybrid 仅执行 Local 检索，外部分支受限（index_source_unverified）。\",\"citations\":[{\"assetId\":31,\"assetType\":\"table\",\"fieldId\":null,\"source\":\"dap_catalog\"}],\"candidates\":[{\"assetId\":31,\"fieldId\":null,\"assetType\":\"table\",\"name\":\"DAP683_REDEMPTION_DAILY\",\"displayName\":\"验收门店兑换核销日表\",\"description\":\"\",\"tableName\":\"DAP683_REDEMPTION_DAILY\",\"tableDisplayName\":\"验收门店兑换核销日表\",\"tableDescription\":\"\",\"fieldName\":null,\"fieldDisplayName\":null,\"fieldDescription\":null,\"domain\":\"\",\"layer\":\"\",\"source\":\"dap_catalog\",\"retrievalSource\":\"local\",\"matchEvidence\":[],\"matchReason\":\"表详情已按稳定 assetId 通过 DAP 权威目录读取。\",\"relevance\":\"direct\"}],\"metadataCount\":null,\"retrievalStatus\":\"degraded\",\"generationStatus\":\"completed\",\"resultsTruncated\":true,\"reasonCode\":\"partial_results\",\"elapsedMs\":1.0}}}"
         },
         {
           "event": "done",

@@ -202,6 +202,5 @@ class EvidenceTests(unittest.TestCase):
                     self.assertTrue(row["selectionCorrect"] and row["finalCitationsCorrect"])
                     self.assertTrue(all(row["semantic"].values()), row)
                 self.assertTrue(row.get("handoffIdentitiesMatch", True))
-                expected = {"gmv-caliber-1": ["citation_mismatch"], "gmv-caliber-2": ["answer_status"],
-                            "sales-table-2": ["answer_status"]}
+                expected = {"gmv-caliber-1": ["citation_mismatch"]}
                 self.assertEqual(expected.get(name, []), row["frozenFailures"])

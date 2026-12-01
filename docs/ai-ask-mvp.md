@@ -122,7 +122,8 @@ Phase 0 复核 PR #514 合入后的实现，确认根因是回答策略和证据
 状态语义：
 
 - `answered`：至少一个 `direct` claim 精确匹配本次已校验候选；回答文字由服务端元数据组装，引用与候选一一对应。
-- `partial_answer`：存在已验证的直接/相关证据，但问题为有界列表、检索降级或仅有间接线索；说明当前范围不完整，不声称完整清单。`resultsTruncated=true` 显式标记列表/降级检索受当前候选上限约束（服务不返回遗漏总数，因此表示可能截断而非精确遗漏数量）；仅有相关线索时为 `false`。
+- `partial_answer` 表示本题目标证据或完整覆盖仍有缺口，包括有界枚举、分支失败、未消歧及比较缺端。可验证的候选与引用仍一一对应。
+- `resultsTruncated` 保留候选范围可能受限的语义。Local 已独立核实本题所需证据时，`answered` 可以同时带 `resultsTruncated=true`。检索级 `search-*.resultsTruncated`、融合阶段 `merge.truncated` 和详情级 `verification.truncated` 分别记录各自的截断事实。选证完成的 `generating` 事件另给出 `answerComplete` 和 `coverageReason`，拒答和不可用响应沿用原有终态原因码。
 - `insufficient_evidence`：没有足以支持问题的证据；回答说明当前目录检索未找到可验证资产，不显示未筛选候选。
 - `retrieval_unavailable`：RAG 禁用、不可用/超时，或降级且无有效证据；不调用 LLM，不误判成无数据。
 - `generation_unavailable`：AI/LLM 禁用、未配置、超时、并发忙、非法 JSON 或引用身份无效；不显示模型自由文本或未筛选候选。

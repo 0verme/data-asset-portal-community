@@ -38,7 +38,9 @@ from .ai_ask_service import (
     _MAX_CANDIDATES,
     _ProgressReporter,
 )
-from .answer_evidence import CatalogAccessRevoked, RegisteredEdges, answer_scope, qualified_lookup, select_evidence
+from .answer_evidence import (
+    CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, qualified_lookup, select_evidence, target_coverage_proven,
+)
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
@@ -939,6 +941,7 @@ class AIAskExecutionService(AIAskService):
                 ):
                     raise ValueError("typed_identity_not_verified")
                 candidate = self._candidate(refreshed)
+                candidate._detail_clipped = refreshed._detail_clipped
             except AIAskCancelled:
                 raise
             except _DeadlineExceeded:
@@ -1024,7 +1027,7 @@ class AIAskExecutionService(AIAskService):
             events.emit(
                 "answer",
                 "answer",
-                "已生成完整回答。" if response.status in {"answered", "partial_answer"} else "已完成问答并返回可解释结果。",
+                "已生成部分回答。" if response.status == "partial_answer" else "已生成完整回答。" if response.status == "answered" else "已完成问答并返回可解释结果。",
                 {"response": response.model_dump(by_alias=True)},
             )
             return response
@@ -1290,6 +1293,9 @@ class AIAskExecutionService(AIAskService):
                     elapsedMs=max(0.0, (time.monotonic() - started) * 1000),
                 ))
 
+            recalled_ids = {identity(r) for _, result, _ in combined for r in result.recommendations}
+            merge_truncated = len(recalled_ids) > len(merged)
+            search_truncated = any(result.results_truncated for _, result, _ in combined)
             events.complete(
                 "merge",
                 "已按跨查询排名融合合并并去重候选。",
@@ -1304,6 +1310,7 @@ class AIAskExecutionService(AIAskService):
                         and isinstance(item["recommendation"].asset_id, int)
                     ))[:_MAX_CANDIDATES],
                     "fusionMethod": "reciprocal_rank_fusion",
+                    "truncated": merge_truncated,
                 },
             )
             if progress is not None:
@@ -1470,18 +1477,43 @@ class AIAskExecutionService(AIAskService):
             list_query = self._is_asset_list_query(query) or generated.question_type == "asset_list"
             has_direct = any(relation == "direct" for _, relation in selected)
             results_truncated = bool(list_query or retrieval_degraded or verification_partial)
-            partial = bool(results_truncated or scope.gap or not has_direct)
+            results_truncated |= search_truncated or merge_truncated
+            branch_failure = bool(retrieval.external_block_reason) or any(
+                result.status not in {"available", "degraded"} or
+                (result.status == "degraded" and not (result.results_truncated and result.reason_code == "results_truncated"))
+                for _, result, _ in combined
+            )
+            if list_query:
+                decision = "bounded_list"
+            elif branch_failure:
+                decision = "retrieval_failure"
+            elif verification_errors:
+                decision = "verification_failure"
+            elif scope.gap or not has_direct:
+                decision = "target_evidence_gap"
+            elif results_truncated:
+                proven = retrieval.mode == "local" and target_coverage_proven(query, scope, selected, verified, combined)
+                decision = "target_verified" if proven else "coverage_unproven"
+            else:
+                decision = "target_verified"
+            partial = decision != "target_verified"
             answer = self._render_answer(
                 selected,
                 question_type=generated.question_type,
                 is_list_query=list_query,
                 scope=scope,
-                retrieval_degraded=retrieval_degraded or verification_partial,
+                retrieval_degraded=partial and (retrieval_degraded or verification_partial or merge_truncated),
             )
+            if not partial and scope.intent in {"explanation", "comparison"} and any(
+                c._detail_clipped or (c.description and " ".join(c.description.split()) not in answer)
+                for c, role in selected if role == "direct"
+            ):
+                partial, decision = True, "target_evidence_gap"
             events.complete(
                 "generating",
                 "模型已基于已核实证据完成回答。",
-                {"selectedEvidenceCount": len(selected), "citationIds": [
+                {"answerComplete": not partial, "coverageReason": decision,
+                 "selectedEvidenceCount": len(selected), "citationIds": [
                     {"assetType": item.asset_type, "assetId": item.asset_id, "fieldId": item.field_id} for item, _ in selected
                 ]},
             )

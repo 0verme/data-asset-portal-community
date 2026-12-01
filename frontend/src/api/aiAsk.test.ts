@@ -305,10 +305,7 @@ test("AI ask parser rejects malformed field parent identity, source and duplicat
     resultsTruncated: true,
     reasonCode: "partial_results",
   }).resultsTruncated, true);
-  assert.throws(
-    () => parseAiAskResponse({ ...validResponse, resultsTruncated: true }),
-    /explicit partial-answer status/,
-  );
+  assert.equal(parseAiAskResponse({ ...validResponse, resultsTruncated: true }).status, "answered");
   assert.throws(
     () => parseAiAskResponse({ ...validResponse, resultsTruncated: undefined }),
     /Invalid AI ask response/,

@@ -338,6 +338,13 @@ test("回放 Phase 2 两次现场故障的逐帧字段、答案和引用", async
       const stepKind = (id: string) => id.replace(/^(search|catalog)-.+$/, "$1");
       assert.equal(frame.event, wire.event);
       assert.equal(stepKind(payload.step_id), stepKind(wire.step));
+      // R4 predates the optional merge/answer coverage diagnostics. Reconstruct
+      // the archived payload and check that the current parser still accepts it.
+      if (wire.step === "merge") delete payload.data.truncated;
+      if (wire.step === "generating") {
+        delete payload.data.coverageReason;
+        delete payload.data.answerComplete;
+      }
       assert.deepEqual(Object.keys(payload.data).sort(), [...wire.keys].sort());
       if ("searchId" in payload.data) payload.data.searchId = wire.step.split("-")[1];
       return { event: wire.event, data: JSON.stringify({ ...payload, request_id: record.requestId, step_id: wire.step }) };

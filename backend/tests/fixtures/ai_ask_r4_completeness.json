@@ -1,0 +1,165 @@
+[
+  {
+    "case": "sales-table-2",
+    "requestId": "43daefb9ab0e4f5fb122f9edad541016",
+    "query": "按渠道和省份看每日销售总额与客单价，应该找哪张汇总表？",
+    "planning": {
+      "queryType": "natural_language",
+      "keyConcepts": [
+        "渠道",
+        "省份",
+        "每日销售总额",
+        "客单价",
+        "汇总表"
+      ],
+      "queries": [
+        "渠道 省份 每日销售 汇总表",
+        "每日销售总额 客单价 汇总",
+        "渠道 省份 销售汇总"
+      ],
+      "supplementalQuery": "销售日报 渠道 省份 客单价"
+    },
+    "selection": {
+      "questionType": "asset_location",
+      "claims": [
+        {
+          "candidateKey": "e3",
+          "relevance": "direct"
+        }
+      ]
+    },
+    "searches": {
+      "每日销售": false,
+      "客单价": false,
+      "渠道": true
+    },
+    "parents": [
+      13,
+      7,
+      22,
+      2,
+      1
+    ],
+    "rrf": [
+      "table/13",
+      "table/7",
+      "field/13/111",
+      "field/7/57",
+      "table/22",
+      "report/RPT_CAMPAIGN",
+      "field/22/179",
+      "indicator/ORD00001",
+      "field/22/183",
+      "api/MEMBER_PROFILE",
+      "table/2",
+      "field/7/259",
+      "report/RPT_RETAIL_DAILY",
+      "indicator/ORD00003",
+      "api/ORDER_QUERY",
+      "table/1",
+      "field/3/20",
+      "indicator/PRD00001",
+      "api/RETURN_CREATE",
+      "table/3"
+    ],
+    "verified": [
+      "table/13",
+      "table/7",
+      "field/13/111",
+      "field/7/57",
+      "table/22",
+      "report/RPT_CAMPAIGN",
+      "field/22/179",
+      "indicator/ORD00001",
+      "field/22/183",
+      "api/MEMBER_PROFILE",
+      "table/2",
+      "field/7/259",
+      "report/RPT_RETAIL_DAILY",
+      "indicator/ORD00003",
+      "api/ORDER_QUERY",
+      "table/1",
+      "indicator/PRD00001",
+      "api/RETURN_CREATE"
+    ],
+    "citation": "table/22",
+    "body": "根据当前 DAP 目录，以下资产可直接支持回答：\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  表描述：按渠道与省份汇总当日销售总额（GMV）、净销售额、有效订单数与客单价"
+  },
+  {
+    "case": "gmv-caliber-2",
+    "requestId": "0ee29c14b8a04ab9a800bd4fcd92dd4e",
+    "query": "销售额指标按打折前应付还是顾客实付汇总？取消的订单算吗？",
+    "planning": {
+      "queryType": "natural_language",
+      "keyConcepts": [
+        "销售额指标",
+        "打折前应付",
+        "顾客实付",
+        "取消订单"
+      ],
+      "queries": [
+        "销售额指标 统计口径",
+        "销售额 应付 实付",
+        "销售额 取消订单"
+      ],
+      "supplementalQuery": "销售金额 汇总规则"
+    },
+    "selection": {
+      "questionType": "field_explanation",
+      "claims": [
+        {
+          "candidateKey": "e1",
+          "relevance": "direct"
+        }
+      ]
+    },
+    "searches": {
+      "应付": false,
+      "销售额": false,
+      "实付": false
+    },
+    "parents": [
+      3,
+      4,
+      11,
+      12,
+      20
+    ],
+    "rrf": [
+      "indicator/ORD00001",
+      "indicator/ORD00004",
+      "table/3",
+      "field/3/25",
+      "indicator/STR00002",
+      "api/ORDER_QUERY",
+      "table/4",
+      "field/11/94",
+      "table/11",
+      "field/12/103",
+      "table/12",
+      "field/20/164",
+      "table/20",
+      "field/23/191",
+      "table/23",
+      "field/22/179",
+      "table/22"
+    ],
+    "verified": [
+      "indicator/ORD00001",
+      "indicator/ORD00004",
+      "table/3",
+      "field/3/25",
+      "indicator/STR00002",
+      "api/ORDER_QUERY",
+      "table/4",
+      "field/11/94",
+      "table/11",
+      "field/12/103",
+      "table/12",
+      "field/20/164",
+      "table/20"
+    ],
+    "citation": "indicator/ORD00001",
+    "body": "根据当前 DAP 目录，以下资产可直接支持回答：\n- 指标：销售额（ORD00001）；主题域/所属范围：ord；目录信息：业务含义：全渠道有效订单优惠前应付总额（GMV，Gross Merchandise Volume），用于衡量交易规模。sales_amount 是扣除优惠后的实付销售额，售后退款金额按退货单另计。；维度：ord；口径：汇总全渠道有效订单的优惠前应付销售总额（GMV，对应 gross_sales_amount，单位：元），不含已取消订单。；聚合公式：SUM(gross_sales_amount)；计算路径：ORD > 销售分析 > 规模；聚合方式：SUM"
+  }
+]
