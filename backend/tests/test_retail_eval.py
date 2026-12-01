@@ -145,6 +145,17 @@ class RetailEvalTests(unittest.TestCase):
             self.assertEqual(recall, metrics([row], 1)["recall@1"]["value"])
             self.assertEqual(recall is None, "stale_search_hit" in row["failures"])
 
+    def test_business_coverage_includes_zero_hit_questions(self):
+        case = self.cases["gross-field"]
+        empty = new_sample(case, "unmatched", 1, self.gold)
+        found = new_sample(case, "matched", 1, self.gold)
+        found["searches"] = [{"hits": [dict(found["expectedAssets"][0], catalogVerified=True, rank=1)],
+                              "relevant": 1, "recalled": 1}]
+        empty["latencyMs"] = found["latencyMs"] = 1
+        values = metrics([empty, found], 10)
+        self.assertEqual(1, values["recall@10"]["value"])
+        self.assertEqual({"n": 2, "numerator": 1, "value": .5}, values["businessQuestionCoverage@10"])
+
     def test_partial_stream_timeout_closes_before_follow_up_and_redacts(self):
         first = self.contract["events"][0]
         closed = []

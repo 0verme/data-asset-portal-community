@@ -1,0 +1,207 @@
+"""Selection, registered edges and downstream regression, without any network model."""
+import asyncio
+import json
+import random
+import unittest
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+
+from backend.app.contracts.ai_ask import AiAskCandidate
+from backend.app.fastapi_app import create_fastapi_app
+from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
+from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, select_evidence
+from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
+from scripts.retail_eval.answer_replay import DUAL, RecordedSelector, replay_answers, semantic_checks
+from scripts.retail_eval.fixtures import sqlite_catalog
+from scripts.retail_eval.scoring import parse_sse
+
+
+def claim(key="e1", role="direct", **extra):
+    return {"candidateKey": key, "relevance": role, **extra}
+
+
+def output(*claims):
+    return json.dumps({"questionType": "general", "claims": list(claims)})
+
+
+class EvidenceTests(unittest.TestCase):
+    def setUp(self):
+        rng = random.Random(704)
+        self.parent, self.left, self.right, self.other = rng.sample(range(200, 99000), 4)
+        self.report, self.metric = (prefix + str(rng.randrange(900000)) for prefix in ("OBS_", "SENSOR_"))
+        def candidate(kind, code, **kwargs):
+            return AiAskCandidate(assetType=kind, assetId=code, matchReason="授权观测目录", **kwargs)
+        self.r = candidate("report", self.report, name=self.report, displayName="设备校准月报")
+        self.m = candidate("indicator", self.metric, name=self.metric, displayName="标定温度")
+        self.t = candidate("table", self.parent, tableName="SENSOR_LOG")
+        self.a = candidate("field", self.parent, fieldId=self.left, tableName="SENSOR_LOG", fieldName="dry_temp")
+        self.b = candidate("field", self.parent, fieldId=self.right, tableName="SENSOR_LOG", fieldName="wet_temp")
+        self.homonym = self.a.model_copy(update={"asset_id": self.other, "field_id": self.right+1,
+                                                  "table_name": "DEVICE_RAW"})
+        self.nodes = [self.r, self.m, self.t, self.a, self.b, self.homonym]
+        self.query = f"从 {self.report} 的 {self.metric} 追溯来源表和结果字段。"
+
+    def test_projected_registration_result_and_parent_are_all_required(self):
+        report = {"code": self.report, "relatedIndicators": [{"indicatorId": self.metric, "availability": "available"}]}
+        source = {"availability": "available", "assetId": self.parent, "fieldId": self.left}
+        metric = {"id": self.metric, "sources": [source], "sourceAssetId": self.parent, "resultFieldId": self.left}
+        for fault in ("none", "wrong_report", "wrong_source", "wrong_result", "hidden_field", "missing_detail"):
+            with self.subTest(fault=fault):
+                details = {"report": report, "indicator": metric}
+                nodes = self.nodes
+                if fault == "wrong_report":
+                    details["report"] = dict(report, relatedIndicators=[{"indicatorId": "OTHER", "availability": "available"}])
+                if fault == "wrong_source":
+                    details["indicator"] = dict(metric, sources=[dict(source, assetId=self.other)])
+                if fault == "wrong_result":
+                    details["indicator"] = dict(metric, resultFieldId=self.right)
+                if fault == "hidden_field":
+                    details["indicator"] = dict(metric, sources=[dict(source, availability="unknown")])
+                if fault == "missing_detail":
+                    nodes = [c for c in nodes if c is not self.a]
+                provider = LocalSearchProvider(Mock(), Mock(), detail_loaders={
+                    "report": lambda _: details["report"], "indicator": lambda _: details["indicator"]})
+                edges = RegisteredEdges()
+                ids = {(c.asset_type, c.asset_id, c.field_id) for c in nodes}
+                for c in (self.m, self.r):
+                    provider.verify_candidate_detail(c.asset_type, c.asset_id, profile="strict", edges=edges,
+                                                     verified_targets=ids)
+                scope = answer_scope(self.query, nodes, edges)
+                if fault == "none":
+                    self.assertEqual([self.r, self.m, self.t, self.a], scope.required)
+                    self.assertIn("SENSOR_LOG.dry_temp", scope.relation)
+                    self.assertNotIn("wet_temp", scope.relation)
+                else:
+                    self.assertTrue(scope.gap)
+                    self.assertEqual([], scope.allowed)
+
+    def test_comparison_targets_and_unqualified_homonyms(self):
+        query = "在 SENSOR_LOG 中对比 dry_temp 和 wet_temp 字段"
+        edges = RegisteredEdges()
+        self.assertEqual([self.a, self.b], answer_scope(query, self.nodes, edges).required)
+        missing = answer_scope(query, [self.t, self.a, self.homonym], edges)
+        self.assertTrue(missing.gap)
+        self.assertEqual([self.a], missing.allowed)
+        self.assertFalse(answer_scope(query.replace("SENSOR_LOG", "MISSING_TABLE"), self.nodes, edges).allowed)
+        self.assertEqual([self.a, self.homonym], answer_scope("dry_temp", self.nodes, edges).required)
+
+    def test_qualified_location_and_intent_words_in_identifiers(self):
+        for question in ("SENSOR_LOG.dry_temp", "解释 SENSOR_LOG.dry_temp 的含义"):
+            scope = answer_scope(question, self.nodes, RegisteredEdges())
+            self.assertEqual([self.a], scope.allowed)
+            self.assertEqual([self.a], scope.required)
+        self.assertFalse(answer_scope("MISSING_TABLE.dry_temp", self.nodes, RegisteredEdges()).allowed)
+        for code in ("lineage_id", "compare_flag"):
+            column = self.a.model_copy(update={"name": code, "field_name": code})
+            scope = answer_scope(code, [column, self.m, self.t], RegisteredEdges())
+            self.assertEqual([column], scope.required)
+            self.assertFalse(scope.gap)
+
+    def test_qualified_comparison_keeps_each_requested_parent(self):
+        sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
+        scope = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",
+                             [*self.nodes, sibling], RegisteredEdges())
+        self.assertFalse(scope.gap)
+        self.assertEqual([self.a, sibling], scope.required)
+        wrong_binding = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",
+                                     self.nodes, RegisteredEdges())
+        self.assertTrue(wrong_binding.gap)
+        self.assertEqual([self.a], wrong_binding.allowed)
+
+    def test_invalid_selection_diagnostics_and_one_repair(self):
+        scope = AnswerScope("explanation", [self.a, self.b], [self.a], single=True)
+        cases = [
+            ("invalid_json", "{"), ("invalid_structure", '{"questionType":[],"claims":[]}'),
+            ("unknown_candidate_key", output(claim("not-present"))),
+            ("wrong_asset_type", output(claim(assetType="report"))),
+            ("field_parent_mismatch", output(claim(assetId=self.other, fieldId=self.left))),
+            ("duplicate_claim", output(claim(), claim())),
+            ("conflicting_claim", output(claim(), claim(role="related"))),
+            ("missing_required_role", output(claim("e2"))),
+            ("out_of_scope", output(claim(), claim("e2"))),
+        ]
+        for category, invalid in cases:
+            for recovered in (True, False):
+                with self.subTest(category=category, recovered=recovered):
+                    provider = Mock()
+                    provider.complete_json.side_effect = [invalid, output(claim()) if recovered else invalid]
+                    with self.assertLogs("backend.app.services.answer_evidence", level="INFO") as logs:
+                        _, selected, error = select_evidence(provider, "sensitive question", "all", scope)
+                    calls = provider.complete_json.call_args_list
+                    self.assertEqual(2, len(calls))
+                    self.assertEqual(category, calls[1].kwargs["user_payload"]["selectionError"])
+                    self.assertNotIn("sensitive question", str(logs.output))
+                    self.assertNotIn("dry_temp", str(logs.output))
+                    self.assertEqual([(self.a, "direct")] if recovered else [], selected)
+                    self.assertEqual(recovered, error is None)
+
+    def test_missing_description_preserves_identity_and_marks_explanation_incomplete(self):
+        scope = AnswerScope("explanation", [self.a], [self.a])
+        provider = Mock()
+        provider.complete_json.return_value = output(claim())
+        _, selected, error = select_evidence(provider, "该字段的业务含义是什么？", "all", scope)
+        self.assertIsNone(error)
+        self.assertEqual([(self.a, "direct")], selected)
+        self.assertTrue(scope.gap)
+
+    def test_bad_semantics_with_correct_indicator_citation(self):
+        expected = {("indicator", self.metric, None)}
+        body = "优惠前金额与实付不同，但GMV按实付，SUM(sales_amount)，包含已取消订单，退款计入GMV。"
+        checks = semantic_checks({"id": "gmv-caliber"}, body, expected, expected, expected, RegisteredEdges())
+        self.assertTrue(checks["targets"])
+        for facet in ("grossFormula", "cancelled", "refunds"):
+            self.assertFalse(checks[facet])
+
+    def test_all_entry_points_and_revocation_during_selection(self):
+        with sqlite_catalog():
+            enabled = True
+            class Selector(RecordedSelector):
+                revoke = False
+                def complete_json(self, **kwargs):
+                    nonlocal enabled
+                    if self.revoke and "candidates" in kwargs["user_payload"]:
+                        enabled = False
+                    return super().complete_json(**kwargs)
+            selector = Selector({})
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"},
+                                              access_checker=lambda *_: enabled)
+            base = AIAskService(mode, selector, assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                for suffix in ("", "/progress", "/stream"):
+                    for question, expected in ((DUAL, {(22, 179), (22, 180)}),
+                                               ("DWS_TRADE_SALES_STAT_1D.sales_amount", {(22, 179)}),
+                                               ("sales_amount", {(13, 109), (19, 156), (22, 179)})):
+                        for selector.revoke in (False, True):
+                            enabled = True
+                            r = client.post("/api/ai/ask"+suffix, json={"query": question})
+                            self.assertEqual(200, r.status_code)
+                            if suffix == "/stream":
+                                frames = list(parse_sse(r.content))
+                                self.assertEqual(["answer", "done"], [n for n, _ in frames[-2:]])
+                                body = frames[-2][1]["data"]["response"]
+                            elif suffix:
+                                body = json.loads(r.text.strip().splitlines()[-1].removeprefix("data: "))
+                            else:
+                                body = r.json()
+                            if selector.revoke:
+                                self.assertEqual("retrieval_unavailable", body["status"])
+                                self.assertEqual([], body["citations"])
+                            else:
+                                self.assertEqual("answered", body["status"], body)
+                                self.assertEqual(expected, {(c["assetId"], c["fieldId"]) for c in body["citations"]})
+                                self.assertTrue(all(c["assetType"] == "field" for c in body["candidates"]))
+
+    def test_frozen_and_independent_semantic_replay(self):
+        rows = asyncio.run(replay_answers())
+        self.assertEqual(28, len(rows))
+        for name, row in rows.items():
+            with self.subTest(name=name):
+                self.assertTrue(row["terminalComplete"])
+                if "semantic" in row:
+                    self.assertTrue(row["selectionCorrect"] and row["finalCitationsCorrect"])
+                    self.assertTrue(all(row["semantic"].values()), row)
+                self.assertTrue(row.get("handoffIdentitiesMatch", True))
+                expected = {"gmv-caliber-1": ["citation_mismatch"], "gmv-caliber-2": ["answer_status"],
+                            "sales-table-2": ["answer_status"]}
+                self.assertEqual(expected.get(name, []), row["frozenFailures"])

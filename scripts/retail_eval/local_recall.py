@@ -56,7 +56,6 @@ class SearchTrace(KeywordSearchProvider):
 class RecordedPlanner:
     def __init__(self, record):
         self.record = record
-        self.candidates = []
         self.generation_calls = 0
         self.plan_calls = 0
 
@@ -66,7 +65,6 @@ class RecordedPlanner:
     def complete_json(self, *, user_payload, **kwargs):
         if "candidates" in user_payload:
             self.generation_calls += 1
-            self.candidates = user_payload["candidates"]
             # Stop at the generation boundary. No gold identities guide retrieval or selection.
             return json.dumps({"questionType": "field_explanation", "claims": []})
         self.plan_calls += 1
@@ -74,6 +72,12 @@ class RecordedPlanner:
 
 
 class ReplayExecutor(AIAskExecutionService):
+    def _verify_candidates(self, *args, **kwargs):
+        result = super()._verify_candidates(*args, **kwargs)
+        self.evidence = [c.model_dump(by_alias=True) for c in result[0]]
+        self.edges = kwargs["edges"]
+        return result
+
     def _merge_results(self, *args, **kwargs):
         ranked = super()._merge_results(*args, **kwargs)
         recs = (item["recommendation"] for item in ranked)
@@ -108,7 +112,7 @@ def replay_case(case, variant, gold, record):
     calls.sort(key=lambda c: (c["round"], plan.get("queries", []).index(c["query"]) if c["round"] == 1 else 0))
     expected = {key(*identity(gold["assets"][name])) for name in case.get("assets", [])}
     raw = {v for c in calls for values in c["rawRankByType"].values() for v in values[:K]}
-    evidence = {key(*identity(item)): item for item in planner.candidates}
+    evidence = {key(*identity(item)): item for item in getattr(executor, "evidence", [])}
     ranked = getattr(executor, "rrf", [])
     # Only required authoritative candidates may satisfy a content point.
     text = "\n".join(json.dumps(evidence[k], ensure_ascii=False) for k in sorted(expected & evidence.keys()))
@@ -130,9 +134,9 @@ def replay_case(case, variant, gold, record):
             report, indicator = (next((v for k, v in evidence.items() if k in expected and v["assetType"] == kind), {})
                                  for kind in ("report", "indicator"))
             field = next((v for k, v in evidence.items() if k in expected and v["assetType"] == "field"), {})
-            summary["registeredEdges"] = bool(indicator and field and
-                "关联指标：" + str(indicator["assetId"]) in report.get("description", "") and
-                "登记来源：" + field["tableName"] + "." + field["fieldName"] in indicator.get("description", ""))
+            summary["registeredEdges"] = bool(indicator and field and report and
+                (report["assetId"], indicator["assetId"]) in executor.edges.report_indicators and
+                (indicator["assetId"], field["assetId"], field["fieldId"]) in executor.edges.result_fields)
             summary["pass"] &= summary["registeredEdges"]
     else:
         count = result.metadata_count.model_dump(by_alias=True, exclude_none=True) if result.metadata_count else None

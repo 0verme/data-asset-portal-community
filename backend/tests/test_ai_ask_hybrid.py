@@ -27,7 +27,7 @@ from backend.tests.test_ai_ask_execution_service import (
 GATE = "backend.app.services.retrieval_provider.hybrid_index_decision"
 VERIFIED = IndexDecision(None, generation="fixture", recheck=lambda: None)
 CONFIG = {"enabled": True, "retrievalMode": "hybrid", "serviceUrl": "https://rag.example.invalid"}
-QUESTION = "ASSET_FIELD"
+QUESTION = "AUTHORITATIVE_FIELD_11"
 
 
 class HybridTests(unittest.TestCase):

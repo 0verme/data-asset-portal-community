@@ -34,12 +34,11 @@ from .ai_ask_service import (
     AIAskCancelled,
     AIAskService,
     INSUFFICIENT_EVIDENCE_ANSWER,
-    _CITATION_REPAIR_SYSTEM_PROMPT,
     _GENERATION_UNAVAILABLE_ANSWER,
     _MAX_CANDIDATES,
     _ProgressReporter,
-    _SYSTEM_PROMPT,
 )
+from .answer_evidence import CatalogAccessRevoked, RegisteredEdges, answer_scope, qualified_lookup, select_evidence
 from .ai_llm_provider import LLMProviderError
 from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
@@ -667,6 +666,7 @@ class AIAskExecutionService(AIAskService):
         events: _ExecutionEvents,
         cancel_signal: _CancelSignal,
         preserve_types: bool = False,
+        edges: RegisteredEdges | None = None,
     ) -> tuple[list[AiAskCandidate], list[int], list[dict[str, Any]], bool]:
         table_ids: list[int] = []
         if preserve_types:
@@ -923,6 +923,7 @@ class AIAskExecutionService(AIAskService):
                     asset_id,
                     profile=profile,
                     match_evidence=recommendation.match_evidence,
+                    edges=edges,
                     verified_targets={(c.asset_type, c.asset_id, c.field_id) for c in verified},
                 )
                 if (
@@ -1183,13 +1184,25 @@ class AIAskExecutionService(AIAskService):
             combined = list(initial)
             merged = self._merge_results(combined, preserve_types=hybrid)
             rounds = 1
-            if not merged and plan["supplementalQuery"] and len(combined) < _MAX_TOTAL_SEARCHES:
-                supplemental = plan["supplementalQuery"]
+            supplemental = plan["supplementalQuery"] if not merged else None
+            qualified = qualified_lookup(query) if retrieval.mode == "local" else None
+            if qualified:
+                # A whole parent.column can hit only a metric description. Spend at most
+                # one remaining search on the field; selection still requires the exact pair.
+                parent, column = qualified
+                recs = (item["recommendation"] for item in merged)
+                matched = any(r.name.casefold() == f"{parent}.{column}" or (
+                    r.asset_type == "field" and r.related_table and r.related_table.name.casefold() == parent
+                    and r.name.casefold() == column) for r in recs)
+                if not matched:
+                    supplemental = column
+            if supplemental and len(combined) < _MAX_TOTAL_SEARCHES:
                 supplemental_searches = retrieval.searches([supplemental], _MAX_TOTAL_SEARCHES - len(initial))
                 rounds = 2
                 events.complete(
                     "rag-round-1",
-                    "首轮检索未找到已授权资产，依据查询计划执行一次补充检索。",
+                    ("首轮检索未核实指定的父表字段，按字段名补查一次。" if qualified
+                     else "首轮检索未找到已授权资产，依据查询计划执行一次补充检索。"),
                     {
                         "round": 1,
                         "queryCount": query_count,
@@ -1294,9 +1307,11 @@ class AIAskExecutionService(AIAskService):
                 "按检索返回的稳定资产 ID 读取有限数量的 DAP 权威详情。",
                 {"maxTables": _MAX_DETAIL_TABLES, "candidateCount": len(merged), "phase": "database"},
             )
+            edges = RegisteredEdges()
             verified, verified_table_ids, verification_errors, verification_truncated = self._verify_candidates(
                 merged,
                 preserve_types=hybrid,
+                edges=edges,
                 profile=profile,
                 events=events,
                 cancel_signal=cancel_signal,
@@ -1341,6 +1356,17 @@ class AIAskExecutionService(AIAskService):
                 },
             )
 
+            scope = answer_scope(query, verified, edges, is_list=self._is_asset_list_query(query))
+            if not scope.allowed:
+                if progress is not None:
+                    progress.complete("organizing")
+                return emit_answer(AiAskResponse(
+                    status="insufficient_evidence", answer=scope.gap or INSUFFICIENT_EVIDENCE_ANSWER,
+                    retrievalStatus="degraded" if retrieval_degraded or verification_partial else "available",
+                    generationStatus="not_run", reasonCode="insufficient_evidence",
+                    elapsedMs=(time.monotonic() - started) * 1000,
+                ))
+
             if progress is not None:
                 progress.complete("organizing")
                 progress.start("generating")
@@ -1353,37 +1379,11 @@ class AIAskExecutionService(AIAskService):
             )
             # RAG evidence and scores are intentionally excluded from the model
             # payload; only refreshed, authorized DAP details are supplied.
-            user_payload = {
-                "query": query,
-                "scope": request.scope,
-                "candidates": [
-                    candidate.model_dump(
-                        by_alias=True,
-                        exclude={
-                            "source",
-                            "retrieval_source",
-                            "match_evidence",
-                            "match_reason",
-                            "relevance",
-                        },
-                    )
-                    for candidate in verified
-                ],
-            }
             try:
-                raw_output = self._llm_provider.complete_json(
-                    system_prompt=_SYSTEM_PROMPT,
-                    user_payload=user_payload,
-                    cancel_event=cancel_signal,
+                generated, selected, selection_error = select_evidence(
+                    self._llm_provider, query, request.scope, scope, cancel_event=cancel_signal,
+                    access_check=retrieval.access_check, request_id=request_id,
                 )
-                generated, selected, selection_error = self._parse_selection(raw_output, verified)
-                if selection_error:
-                    raw_output = self._llm_provider.complete_json(
-                        system_prompt=_CITATION_REPAIR_SYSTEM_PROMPT,
-                        user_payload=user_payload,
-                        cancel_event=cancel_signal,
-                    )
-                    generated, selected, selection_error = self._parse_selection(raw_output, verified)
                 if selection_error:
                     events.error("generating", "模型返回无法验证的结构化证据选择。", {"errorCode": selection_error})
                     return emit_answer(unavailable(
@@ -1393,6 +1393,8 @@ class AIAskExecutionService(AIAskService):
                         retrieval_status="degraded" if retrieval_degraded or verification_partial else "available",
                         generation_status="unavailable",
                     ))
+            except CatalogAccessRevoked:
+                return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             except LLMProviderError as error:
                 if error.reason_code == "cancelled":
                     if deadline_event.is_set():
@@ -1434,11 +1436,13 @@ class AIAskExecutionService(AIAskService):
                     generation_status="unavailable",
                 ))
 
+            if access_revoked():
+                return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             if not selected:
                 events.complete("generating", "模型未选择可直接支持回答的资产证据。", {"selectedEvidenceCount": 0})
                 return emit_answer(AiAskResponse(
                     status="insufficient_evidence",
-                    answer=INSUFFICIENT_EVIDENCE_ANSWER,
+                    answer=scope.gap or INSUFFICIENT_EVIDENCE_ANSWER,
                     candidates=[],
                     citations=[],
                     retrievalStatus="degraded" if retrieval_degraded or verification_partial else "available",
@@ -1460,11 +1464,12 @@ class AIAskExecutionService(AIAskService):
             list_query = self._is_asset_list_query(query) or generated.question_type == "asset_list"
             has_direct = any(relation == "direct" for _, relation in selected)
             results_truncated = bool(list_query or retrieval_degraded or verification_partial)
-            partial = bool(results_truncated or not has_direct)
+            partial = bool(results_truncated or scope.gap or not has_direct)
             answer = self._render_answer(
                 selected,
                 question_type=generated.question_type,
                 is_list_query=list_query,
+                scope=scope,
                 retrieval_degraded=retrieval_degraded or verification_partial,
             )
             events.complete(

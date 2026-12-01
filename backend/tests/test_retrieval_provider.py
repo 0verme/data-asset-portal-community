@@ -305,7 +305,7 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
                                        "queries": ["余额"], "supplementalQuery": None})
                 return json.dumps({
                     "questionType": "field_explanation",
-                    "claims": [{"assetId": 71, "fieldId": 901, "relevance": "direct"}],
+                    "claims": [{"candidateKey": "e1", "relevance": "direct"}],
                 })
 
         llm = ConfiguredLLM()
@@ -356,7 +356,7 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
                     })
                 return json.dumps({
                     "questionType": "field_explanation",
-                    "claims": [{"assetId": 71, "fieldId": 901, "relevance": "direct"}],
+                    "claims": [{"candidateKey": "e1", "relevance": "direct"}],
                 })
 
         llm = PlanningAndAnswerLLM()
@@ -493,8 +493,7 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
                 return json.dumps({
                     "questionType": "asset_location",
                     "claims": [{
-                        "assetType": "api", "assetId": shared_code,
-                        "fieldId": None, "relevance": "direct",
+                        "candidateKey": "e1", "relevance": "direct",
                     }],
                 })
 
@@ -516,8 +515,8 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
         self.assertIn("GET", response.answer)
         self.assertIn("/v1/balance", response.answer)
         prompt_candidates = llm.calls[-1][1]["candidates"]
-        self.assertEqual({"report", "indicator", "api"}, {item["assetType"] for item in prompt_candidates})
-        self.assertTrue(all(item["assetId"] == shared_code for item in prompt_candidates))
+        self.assertEqual(["api"], [item["assetType"] for item in prompt_candidates])
+        self.assertTrue(all(item["name"] == shared_code for item in prompt_candidates))
         for loader in loaders.values():
             self.assertEqual(2, loader.call_count)  # retrieval plus final citation verification
         external.is_configured.assert_not_called()

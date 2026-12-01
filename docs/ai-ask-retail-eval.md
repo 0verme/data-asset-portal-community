@@ -71,3 +71,12 @@ python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
 详情记录包括门户路由 HTTP 可达性和同一身份的目录详情实读校验。SPA 返回 HTML 只能证明入口可达。实际签收还需从结果页逐一点击五类引用，对照记录的路径、资产身份、字段高亮和父表；#684 合并并更新隔离实例后执行字段落点验收。CI 复用现有 Remote Playwright 引用跳转用例。
 
 真实验收逐条核对 28 个问法及重复样本，检查错误引用、越权、错父表、统计偏差、有效检索无证据与取消后的请求独立性。任一样本失败即整批失败。局部选例的 PASS 仅适用于该批样本。Local、External、Hybrid 各自归档 JSON、Markdown 和浏览器落点记录。当前仓库示例的真实模型验收状态为 **NOT RUN**。
+
+
+## #704 答案选证与语义重放
+
+`python -m scripts.retail_eval.answer_replay --out /tmp/answers.json` 逐题经过真实 Local、权威详情和 SSE，规划与选证使用离线替身。可通过 `--catalog` 传入验收前的只读 SQLite 副本。输出保留冻结评分的失败原因，同时记录原始、融合、权威身份、选证、最终引用、口径与登记边。模型提示中的候选正文只来自当前授权投影。
+
+常规报告的 `businessQuestionCoverage@K` 以全部业务正例为分母，每题合并各次搜索的前 K 个权威命中，全部必需身份命中计一次。历史 `recall@K` 继续按含有效 hits 的搜索统计。原始 SQL 命中、融合、权威回查的逐层数据来自离线执行器插桩，浏览器落点需要实际点击核对。
+
+[冻结评分、独立语义评分和浏览器实测](evidence/704-answer-selection/README.md)
