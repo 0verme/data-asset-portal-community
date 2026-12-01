@@ -103,11 +103,12 @@ class LocalSearchProvider:
         *,
         profile: str,
         match_evidence: list[str] | None = None,
+        verified_targets: set[tuple] | None = None,
     ) -> RagRecommendation | None:
         if asset_type not in _TYPED_LOCAL_ASSET_TYPES:
             raise ValueError("unsupported_candidate_type")
         return self._typed_recommendation(
-            asset_type, asset_id, match_evidence or [], profile=profile
+            asset_type, asset_id, match_evidence or [], profile=profile, verified_targets=verified_targets
         )
 
     @staticmethod
@@ -160,6 +161,8 @@ class LocalSearchProvider:
         match_evidence: list[str],
         *,
         profile: str,
+        source_hints: list[tuple[int, int | None]] | None = None,
+        verified_targets: set[tuple] | None = None,
     ) -> RagRecommendation | None:
         detail = self.load_candidate_detail(asset_type, hint_id, profile=profile)
         identity_key = {"report": "code", "indicator": "id", "api": "code"}[asset_type]
@@ -170,7 +173,13 @@ class LocalSearchProvider:
         domain = ""
         if asset_type == "report":
             domain = _safe_text(detail.get("domain"), 256)
+            related = [
+                str(link["indicatorId"]) for link in detail.get("relatedIndicators") or []
+                if isinstance(link, dict) and link.get("availability") == "available"
+                and ("indicator", link.get("indicatorId"), None) in (verified_targets or ())
+            ]
             description = self._metadata_summary([
+                ("关联指标", "、".join(related)),
                 ("报表类型", detail.get("type")),
                 ("主题域", detail.get("domain")),
                 ("统计周期", detail.get("freq")),
@@ -181,8 +190,29 @@ class LocalSearchProvider:
                 ("筛选条件", detail.get("filterCondition")),
             ])
         elif asset_type == "indicator":
+            # Only registered, available edges from the projected detail. A
+            # source is still just a hint until the parent/field batch verifies it.
+            source_names = []
+            sources = detail.get("sources") if verified_targets or source_hints is not None else []
+            for edge in sources or []:
+                if not isinstance(edge, dict) or edge.get("availability") != "available":
+                    continue
+                parent = _positive_id(edge.get("assetId"))
+                field = _positive_id(edge.get("fieldId"))
+                if parent is None or (edge.get("fieldId") is not None and field is None):
+                    continue
+                if source_hints is not None:
+                    source_hints.append((parent, field))
+                    if len(source_hints) > _MAX_LOCAL_FIELD_IDS:
+                        break
+                identity = ("field" if field else "table", parent, field)
+                if verified_targets and identity in verified_targets:
+                    source_names.append(".".join(filter(None, (
+                        _safe_text(edge.get("tableName"), 256), _safe_text(edge.get("fieldName"), 256),
+                    ))))
             domain = _safe_text(detail.get("dimension"), 256)
             description = self._metadata_summary([
+                ("登记来源", "、".join(source_names)),
                 ("业务含义", detail.get("meaning")),
                 ("维度", detail.get("dimension")),
                 ("口径", detail.get("caliber")),
@@ -234,6 +264,8 @@ class LocalSearchProvider:
         top_k: int | None = None,
         cancel_event: Any | None = None,
         search_id: str | None = None,
+        include_sources: bool = False,
+        scope: str = "all",
         execution_callback: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> RagRecommendationsResponse:
         normalized_query = str(query or "").strip()
@@ -271,7 +303,7 @@ class LocalSearchProvider:
             # default item/matchedFields shape unchanged.
             search_result = self._search_provider.search(
                 normalized_query,
-                scope="all",
+                scope=scope,
                 limit=normalized_top_k,
                 profile=profile,
                 include_field_ids=True,
@@ -391,10 +423,74 @@ class LocalSearchProvider:
                 not isinstance(failed_groups, list)
                 or bool(relevant_group_types.intersection(failed_groups))
             )
+        typed_detail_count = sum(
+            min(len(items), _MAX_LOCAL_TYPED_IDS_PER_TYPE)
+            for items in typed_hints.values()
+        )
+        self._report(execution_callback, "catalog_start", {
+            "searchId": active_search_id,
+            "startedAt": _timestamp(),
+            "phase": "database",
+            "candidateAssetCount": len(table_order) + sum(len(items) for items in typed_hints.values()),
+            "candidateFieldCount": min(_MAX_LOCAL_FIELD_IDS, sum(len(values) for values in fields_by_table.values())),
+            "databaseCallCount": int(bool(table_order)) + typed_detail_count,
+        })
+
+        recommendations_by_type: dict[str, list[RagRecommendation]] = {
+            asset_type: [] for asset_type in ("table", "field", *_TYPED_LOCAL_ASSET_TYPES)
+        }
+        seen: set[tuple[str, int | str, int | None]] = set()
+        source_hints: list[tuple[int, int | None]] = []
+        for asset_type in _TYPED_LOCAL_ASSET_TYPES:
+            hints = typed_hints[asset_type]
+            if len(hints) > _MAX_LOCAL_TYPED_IDS_PER_TYPE:
+                has_more = True
+            for hint_id, match_evidence in hints[:_MAX_LOCAL_TYPED_IDS_PER_TYPE]:
+                if cancel_event is not None and cancel_event.is_set():
+                    return self._unavailable(
+                        normalized_query, "service_unavailable", (time.monotonic() - started) * 1000
+                    )
+                identity = (asset_type, hint_id, None)
+                try:
+                    candidate = self._typed_recommendation(
+                        asset_type, hint_id, match_evidence, profile=profile,
+                        source_hints=source_hints if (
+                            include_sources and asset_type == "indicator"
+                            and hint_id.casefold() == normalized_query.casefold()
+                            and search_result.get("canReadSourceAssets") is True
+                        ) else None,
+                    )
+                except Exception:
+                    candidate = None
+                    LOGGER.warning(
+                        "Local typed asset verification failed asset_type=%s",
+                        asset_type,
+                    )
+                if candidate is None:
+                    relevant_partial_failure = True
+                    continue
+                if identity in seen:
+                    relevant_partial_failure = True
+                    continue
+                seen.add(identity)
+                recommendations_by_type[asset_type].append(candidate)
+
+        # Do not spend another search or detail-read budget on following links.
+        has_more = has_more or len(source_hints) > normalized_top_k
+        for parent, field in dict.fromkeys(source_hints[:normalized_top_k]):
+            if parent not in table_order:
+                recalled_count += 1
+                table_order.append(parent)
+            if field is not None and field not in fields_by_table.get(parent, ()):
+                recalled_count += 1
+                fields_by_table.setdefault(parent, set()).add(field)
         if len(table_order) > _MAX_LOCAL_TABLE_IDS:
             table_order = table_order[:_MAX_LOCAL_TABLE_IDS]
+            fields_by_table = {k: v for k, v in fields_by_table.items() if k in table_order}
             has_more = True
-        unique_recalled = len(evidence_by_identity) + sum(len(items) for items in typed_hints.values())
+        unique_recalled = len(table_order) + sum(len(values) for values in fields_by_table.values()) + sum(
+            len(items) for items in typed_hints.values()
+        )
         field_total = sum(len(values) for values in fields_by_table.values())
         if field_total > _MAX_LOCAL_FIELD_IDS:
             remaining = _MAX_LOCAL_FIELD_IDS
@@ -414,19 +510,6 @@ class LocalSearchProvider:
             return self._unavailable(
                 normalized_query, "service_unavailable", (time.monotonic() - started) * 1000
             )
-        typed_detail_count = sum(
-            min(len(items), _MAX_LOCAL_TYPED_IDS_PER_TYPE)
-            for items in typed_hints.values()
-        )
-        self._report(execution_callback, "catalog_start", {
-            "searchId": active_search_id,
-            "startedAt": _timestamp(),
-            "phase": "database",
-            "candidateAssetCount": len(table_order) + sum(len(items) for items in typed_hints.values()),
-            "candidateFieldCount": sum(len(values) for values in fields_by_table.values()),
-            "databaseCallCount": int(bool(table_order)) + typed_detail_count,
-        })
-
         details_by_asset: dict[int, dict[str, Any]] = {}
         batch_error = False
         if table_order:
@@ -467,7 +550,7 @@ class LocalSearchProvider:
                 "searchId": active_search_id,
                 "finishedAt": _timestamp(),
                 "phase": "database",
-                "databaseCallCount": int(bool(table_order)),
+                "databaseCallCount": int(bool(table_order)) + typed_detail_count,
                 "verifiedAssetCount": 0,
                 "verifiedFieldCount": 0,
                 "errorCode": "visibility_unavailable",
@@ -490,10 +573,6 @@ class LocalSearchProvider:
             })
             return response
 
-        recommendations_by_type: dict[str, list[RagRecommendation]] = {
-            asset_type: [] for asset_type in ("table", "field", *_TYPED_LOCAL_ASSET_TYPES)
-        }
-        seen: set[tuple[str, int | str, int | None]] = set()
         for asset_id in table_order:
             detail = details_by_asset.get(asset_id)
             if detail is None:
@@ -582,35 +661,6 @@ class LocalSearchProvider:
                 ))
             if requested_fields - verified_fields:
                 relevant_partial_failure = True
-
-        for asset_type in _TYPED_LOCAL_ASSET_TYPES:
-            hints = typed_hints[asset_type]
-            if len(hints) > _MAX_LOCAL_TYPED_IDS_PER_TYPE:
-                has_more = True
-            for hint_id, match_evidence in hints[:_MAX_LOCAL_TYPED_IDS_PER_TYPE]:
-                if cancel_event is not None and cancel_event.is_set():
-                    return self._unavailable(
-                        normalized_query, "service_unavailable", (time.monotonic() - started) * 1000
-                    )
-                identity = (asset_type, hint_id, None)
-                try:
-                    candidate = self._typed_recommendation(
-                        asset_type, hint_id, match_evidence, profile=profile
-                    )
-                except Exception:
-                    candidate = None
-                    LOGGER.warning(
-                        "Local typed asset verification failed asset_type=%s",
-                        asset_type,
-                    )
-                if candidate is None:
-                    relevant_partial_failure = True
-                    continue
-                if identity in seen:
-                    relevant_partial_failure = True
-                    continue
-                seen.add(identity)
-                recommendations_by_type[asset_type].append(candidate)
 
         self._report(execution_callback, "catalog_complete", {
             "searchId": active_search_id,

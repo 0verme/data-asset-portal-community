@@ -591,7 +591,7 @@ class AIAskService:
         except Exception:
             return respond(status="retrieval_unavailable", answer=_RETRIEVAL_UNAVAILABLE_ANSWER,
                            retrieval_status="unavailable", generation_status="not_run", reason_code="retrieval_unavailable")
-        if retrieval_plan.mode == "hybrid":
+        if retrieval_plan.mode in {"local", "hybrid"}:
             from .ai_ask_execution_service import AIAskExecutionService
 
             executor = AIAskExecutionService(self, self._assets_service)

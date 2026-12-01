@@ -1,0 +1,165 @@
+{
+  "sales-table-2": {
+    "requestId": "d7e228404b864c3083a665ad9f749eb8",
+    "queryType": "natural_language",
+    "keyConcepts": [
+      "渠道",
+      "省份",
+      "每日销售总额",
+      "客单价",
+      "汇总表"
+    ],
+    "queries": [
+      "渠道 省份 每日 销售总额 客单价 汇总表",
+      "每日销售 汇总 渠道 省份",
+      "按渠道和省份看每日销售总额与客单价，应该找哪张汇总表？"
+    ],
+    "supplementalQuery": "销售日报 渠道 区域 汇总"
+  },
+  "gross-field-2": {
+    "requestId": "8444814186e0424a937f007beb8249ed",
+    "queryType": "natural_language",
+    "keyConcepts": [
+      "每日全渠道销售汇总",
+      "打折前应付总额",
+      "父表"
+    ],
+    "queries": [
+      "每日全渠道销售汇总 打折前应付总额",
+      "全渠道销售汇总 应付总额 字段",
+      "每日全渠道销售汇总里，哪一列记的是打折前的应付总额？请指出父表。"
+    ],
+    "supplementalQuery": "每日销售汇总 原价应付金额 列"
+  },
+  "gmv-caliber-1": {
+    "requestId": "229ba11c7343441a84c5e68c91a5939a",
+    "queryType": "complex",
+    "keyConcepts": [
+      "ORD00001",
+      "gross_sales_amount",
+      "sales_amount",
+      "汇总"
+    ],
+    "queries": [
+      "ORD00001 gross_sales_amount",
+      "gross_sales_amount sales_amount 区别",
+      "ORD00001 如何汇总 gross_sales_amount？和 sales_amount 有什么区别？"
+    ],
+    "supplementalQuery": "gross_sales_amount 字段口径"
+  },
+  "gmv-caliber-2": {
+    "requestId": "71777445b3974d479e0aed76340fddd1",
+    "queryType": "natural_language",
+    "keyConcepts": [
+      "销售额指标",
+      "打折前应付",
+      "顾客实付",
+      "取消订单"
+    ],
+    "queries": [
+      "销售额指标 统计口径",
+      "销售额 应付 实付",
+      "销售额指标按打折前应付还是顾客实付汇总？取消的订单算吗？"
+    ],
+    "supplementalQuery": "销售金额 汇总规则"
+  },
+  "daily-report-1": {
+    "requestId": "1a837222c3b140d485c9c3fe6a8eb5ea",
+    "queryType": "exact_identifier",
+    "keyConcepts": [
+      "RPT_RETAIL_DAILY 的统计周期和日期口径是什么？"
+    ],
+    "queries": [
+      "RPT_RETAIL_DAILY 的统计周期和日期口径是什么？"
+    ],
+    "supplementalQuery": "RPT_RETAIL_DAILY 统计周期 日期口径"
+  },
+  "daily-report-2": {
+    "requestId": "fc6060f42d604924979ff1e842cd2e52",
+    "queryType": "natural_language",
+    "keyConcepts": [
+      "全渠道零售",
+      "大盘日报",
+      "经营管理层",
+      "统计日期"
+    ],
+    "queries": [
+      "全渠道零售大盘日报",
+      "经营管理层 零售日报",
+      "经营管理层看全渠道零售大盘的日报叫什么，统计哪一天的数据？"
+    ],
+    "supplementalQuery": "零售经营日报 数据日期"
+  },
+  "order-api-2": {
+    "requestId": "e056b7054d534e6ab4d4a2acae9c6046",
+    "queryType": "natural_language",
+    "keyConcepts": [
+      "零售订单",
+      "应付",
+      "优惠",
+      "实付",
+      "履约状态",
+      "接口"
+    ],
+    "queries": [
+      "零售订单 应付 优惠 实付 履约状态 接口",
+      "订单 应付金额 优惠 实付 查询接口",
+      "查询一笔零售订单的应付、优惠、实付和履约状态该用哪个接口？"
+    ],
+    "supplementalQuery": "零售订单 支付信息 履约 服务接口"
+  },
+  "daily-gmv-lineage-1": {
+    "requestId": "17585fb5ad9647c5853dde5d373639a0",
+    "queryType": "exact_identifier",
+    "keyConcepts": [
+      "从 RPT_RETAIL_DAILY 的 ORD00001 追溯到来源表和结果字段。"
+    ],
+    "queries": [
+      "从 RPT_RETAIL_DAILY 的 ORD00001 追溯到来源表和结果字段。"
+    ],
+    "supplementalQuery": "ORD00001 字段来源表 血缘"
+  },
+  "daily-gmv-lineage-2": {
+    "requestId": "fd34357b0b43408ea63eb7ad7d7a65e9",
+    "queryType": "complex",
+    "keyConcepts": [
+      "全渠道零售经营日报",
+      "销售总额",
+      "指标",
+      "汇总表",
+      "列"
+    ],
+    "queries": [
+      "全渠道零售经营日报 销售总额 指标",
+      "销售总额 汇总 表 列",
+      "全渠道零售经营日报中的销售总额对应哪个指标？它汇总哪张表的哪一列？"
+    ],
+    "supplementalQuery": "全渠道零售 日报 销售金额 指标定义"
+  },
+  "no-evidence-1": {
+    "requestId": "9ff15b18dad14af08cc84eeb6094da6b",
+    "queryType": "exact_identifier",
+    "keyConcepts": [
+      "LUNAR_CRATER_ALBEDO"
+    ],
+    "queries": [
+      "LUNAR_CRATER_ALBEDO"
+    ],
+    "supplementalQuery": null
+  },
+  "no-evidence-2": {
+    "requestId": "e9e7227e1bc341ada62a0596cc3db1b8",
+    "queryType": "natural_language",
+    "keyConcepts": [
+      "月球陨石坑",
+      "反照率",
+      "校准系数"
+    ],
+    "queries": [
+      "月球陨石坑反照率校准系数",
+      "月球陨石坑 反照率 校准",
+      "如何定位月球陨石坑反照率校准系数？"
+    ],
+    "supplementalQuery": "月球陨石坑反照率数据校准参数"
+  }
+}

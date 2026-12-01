@@ -2,9 +2,10 @@
 
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,7 +34,7 @@ class FirstCandidate:
 
 
 @contextmanager
-def mock_transport():
+def sqlite_catalog(snapshot: Path | None = None):
     with tempfile.TemporaryDirectory() as folder:
         database = Path(folder) / "retail.sqlite"
         config = Path(folder) / "config.yaml"
@@ -42,18 +43,29 @@ def mock_transport():
                                          APP_ENV="development", APP_SECRET_KEY=os.urandom(32).hex(),
                                          PUBLIC_CATALOG_PROFILE="internal")):
             try:
-                conn = connect_with_profile("retail_eval")
-                try:
-                    initialize(conn, {"type": "sqlite", "database": str(database)}, "sqlite")
-                finally:
-                    conn.close()
-                seed(database)
-                stub = AIAskService(local_retrieval_provider, FirstCandidate(), assets_service, report_service)
-                app = create_fastapi_app(ai_ask_service_instance=stub,
-                                         identity_resolver=lambda _: Identity("admin", "admin", "评测"))
-                yield httpx.ASGITransport(app=app)
+                if snapshot is None:
+                    conn = connect_with_profile("retail_eval")
+                    try:
+                        initialize(conn, {"type": "sqlite", "database": str(database)}, "sqlite")
+                    finally:
+                        conn.close()
+                    seed(database)
+                else:
+                    with closing(sqlite3.connect(snapshot.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+                        with closing(sqlite3.connect(database)) as target:
+                            source.backup(target)
+                yield
             finally:
                 clear_engine_cache()
+
+
+@contextmanager
+def mock_transport():
+    with sqlite_catalog():
+        stub = AIAskService(local_retrieval_provider, FirstCandidate(), assets_service, report_service)
+        app = create_fastapi_app(ai_ask_service_instance=stub,
+                                 identity_resolver=lambda _: Identity("admin", "admin", "评测"))
+        yield httpx.ASGITransport(app=app)
 
 
 FAULTS = {
