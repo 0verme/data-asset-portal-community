@@ -516,6 +516,17 @@ class AiAskApiTests(unittest.TestCase):
         self.assertEqual(3, quota.reservations, "one reservation for each of the three API questions")
         self.assertEqual([], quota.refunds)
 
+        # With the Hybrid gate closed the compatibility transports still use
+        # the planner and answer generator, both under one question reservation.
+        from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
+        hybrid = ModeAwareRetrievalProvider(rag, MagicMock(), lambda: {"retrievalMode": "hybrid"})
+        hybrid_client, _ = self._client(service=AIAskService(hybrid, provider))
+        response = hybrid_client.post("/api/ai/ask", json={"query": "余额字段在哪里？"})
+        self.assertEqual("partial_answer", response.json()["status"])
+        self.assertEqual(2, len(planner_calls))
+        self.assertEqual(6, len(provider_calls))
+        self.assertEqual(4, quota.reservations)
+
     def test_database_only_count_does_not_reserve_an_ai_question(self):
         class CountRagService:
             def is_configured(self):

@@ -39,7 +39,7 @@ from ..dependencies import (
     get_request_context,
     require_public_catalog_access,
 )
-from ..public_catalog import profile_for_request
+from ..public_catalog import catalog_access_for_request
 
 LOGGER = logging.getLogger(__name__)
 
@@ -195,7 +195,8 @@ def _register_ai_ask_routes(
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
-        profile = profile_for_request(context, authorization)
+        profile, subject = catalog_access_for_request(context, authorization)
+        subject_options = {"subject": subject} if subject is not None else {}
 
         async def event_stream():
             loop = asyncio.get_running_loop()
@@ -227,6 +228,7 @@ def _register_ai_ask_routes(
                     result = ai_ask_service.ask(
                         payload,
                         profile=profile,
+                        **subject_options,
                         progress_callback=report_progress,
                         cancel_event=cancel_event,
                     )
@@ -251,6 +253,7 @@ def _register_ai_ask_routes(
                         mode="progress",
                         payload=payload.model_dump(by_alias=True),
                         profile=profile,
+                        **subject_options,
                     )
                     guard.attach_worker(worker)
                     try:
@@ -394,7 +397,8 @@ def _register_ai_ask_routes(
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
-        profile = profile_for_request(context, authorization)
+        profile, subject = catalog_access_for_request(context, authorization)
+        subject_options = {"subject": subject} if subject is not None else {}
         request_id = uuid.uuid4().hex
         execution_service = ai_ask_execution_service or ai_ask_service
 
@@ -456,6 +460,7 @@ def _register_ai_ask_routes(
                         result = execution_service.ask(
                             payload,
                             profile=profile,
+                            **subject_options,
                             request_id=request_id,
                             event_callback=report_execution,
                             cancel_event=cancel_event,
@@ -464,6 +469,7 @@ def _register_ai_ask_routes(
                         result = ai_ask_service.ask(
                             payload,
                             profile=profile,
+                            **subject_options,
                             progress_callback=None,
                             cancel_event=cancel_event,
                         )
@@ -556,6 +562,7 @@ def _register_ai_ask_routes(
                         mode="stream",
                         payload=payload.model_dump(by_alias=True),
                         profile=profile,
+                        **subject_options,
                         request_id=request_id,
                     )
                     guard.attach_worker(worker)
@@ -802,7 +809,8 @@ def _register_ai_ask_routes(
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
-        profile = profile_for_request(context, authorization)
+        profile, subject = catalog_access_for_request(context, authorization)
+        subject_options = {"subject": subject} if subject is not None else {}
         lease = ai_ask_admission.acquire()
         if lease is None:
             return _busy_response()
@@ -814,6 +822,7 @@ def _register_ai_ask_routes(
                     mode="progress",
                     payload=payload.model_dump(by_alias=True),
                     profile=profile,
+                    **subject_options,
                 )
                 guard.attach_worker(worker)
                 worker.start()
@@ -880,7 +889,7 @@ def _register_ai_ask_routes(
                             "AI ask JSON worker exited without a terminal message"
                         )
                         return result or _generic_failure_response()
-            return ai_ask_service.ask(payload, profile=profile)
+            return ai_ask_service.ask(payload, profile=profile, **subject_options)
         except Exception:
             LOGGER.warning("AI ask failed without provider details")
             return _generic_failure_response()

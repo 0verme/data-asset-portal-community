@@ -118,14 +118,15 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
               items={[
                 { label: t("aiManagement.rag.retrievalModes.local"), value: "local" },
                 { label: t("aiManagement.rag.retrievalModes.external"), value: "external" },
+                { label: t("aiManagement.rag.retrievalModes.hybrid"), value: "hybrid" },
               ]}
               value={config.retrievalMode}
               disabled={!canEdit || !supported || loading || saving}
               onValueChange={(value) => {
-                if (value === "local" || value === "external") update("retrievalMode", value);
+                if (value === "local" || value === "external" || value === "hybrid") update("retrievalMode", value);
               }}
             />
-            <small>{t("aiManagement.rag.retrievalModeDescription")}</small>
+            <small>{t(`aiManagement.rag.retrievalModeDescription.${config.retrievalMode}`)}</small>
           </label>
 
           <label className="rag-config-toggle">
@@ -201,6 +202,15 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
         </div>
 
         <div className="rag-config-diagnostic" role="status">
+          {diagnostics.dapMode ? (
+            <span>{t("aiManagement.rag.routing", {
+              mode: diagnostics.dapMode, branches: diagnostics.eligibleBranches?.join(" + ") || "—",
+              strategy: diagnostics.externalStrategy || "—",
+            })}</span>
+          ) : null}
+          {diagnostics.externalBlockReason === "index_source_unverified" ? (
+            <strong>{t("aiManagement.rag.sourceUnverified")}</strong>
+          ) : null}
           <strong>{statusLabel(diagnostics.status)}</strong>
           <span>{statusDescription(diagnostics)}</span>
           <span>{t("aiManagement.rag.tokenStatus", { status: diagnostics.tokenConfigured ? t("aiManagement.rag.configured") : t("aiManagement.rag.notConfigured") })}</span>

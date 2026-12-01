@@ -124,15 +124,21 @@ the 5-second admission wait, worker deadline, and bounded cleanup. If a
 deployment explicitly raises the worker timeout, also raise the frontend
 `VITE_API_TIMEOUT` accordingly; the ordinary search timeout is unchanged.
 
-The browser-safe `GET /api/ai/status` exposes only `{"enabled": boolean}`. It
-also requires the existing RAG search configuration to be enabled and its
-server-to-server token configured; it does not perform a live health probe.
-`POST /api/ai/ask` reuses the current public-catalog profile and existing RAG
-HTTP service, then validates every model citation against the exact DAP-verified
-candidate identities. Missing/invalid configuration fails closed. See
-[the architecture, contract, test and rollback guide](./ai-ask-mvp.md) for the
-API state semantics and isolated-environment handoff. This configuration does
-not claim that an external RAG HTTP service or DeepSeek endpoint is available.
+### AI Ask retrieval modes
+
+In **System management → AI management**, save the desired Ask mode. Configuration uses the existing `RAG_SEARCH_CONFIG/DEFAULT` JSON row. An update that omits `retrievalMode` preserves its stored value. For legacy rows without this key, `enabled=false` selects Local and `enabled=true` selects External. Hybrid requires an explicit selection. Before rolling back to a build that only accepts Local and External, save one of those two modes.
+
+| DAP mode | Eligible retrieval sources | External prerequisites |
+| --- | --- | --- |
+| Local | Built-in table, field, indicator, report and API search | None |
+| External | External table and field search only | Enabled HTTP v1 endpoint and deployment token. Errors stay on this path. |
+| Hybrid | Authorized Local recall plus eligible external table and field recall | External search requires proof binding the index to the catalog snapshot, requesting subject/profile, scope and policy before dispatch. Community currently reports `index_source_unverified` and runs Local only. |
+
+The external-service toggle also controls independent search-page recommendations. The saved external `strategy` is a compatibility field. HTTP v1 sends only the question and top K. The external service selects and reports its own requested/effective strategy. Its `hybrid` value is independent of the DAP Ask mode.
+
+`GET /api/ai/status` reports Ask configuration availability. Admin diagnostics show the saved DAP mode, eligible branches, configured external strategy and external service health. Actual per-question branch counts and search IDs are available in execution details and copied diagnostics. Token presence, ready probes and an index generation string cannot establish provenance or user authorization.
+
+![Hybrid selected in the AI management panel, showing Local eligibility in a browser test fixture](./images/ai-hybrid-settings.png)
 
 Three request transports share one service and one evidence contract:
 

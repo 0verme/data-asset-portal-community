@@ -185,7 +185,7 @@
     },
     "rag": {
       "title": "AI 检索与 RAG 配置",
-      "description": "配置 AI 问答的本地或外部检索，以及可选的搜索页相关资产推荐。AI 回答和引用仍须通过当前 DAP 元数据验证。",
+      "description": "选择 AI 问答使用的检索来源，并管理搜索页的语义推荐。回答中的引用均由 DAP 当前目录核验。",
       "mockNotice": "模拟模式仅展示默认值和关闭状态；持久化配置与服务诊断需要连接后端。",
       "reading": "正在读取配置…",
       "readFailed": "读取 RAG 配置失败。",
@@ -206,9 +206,9 @@
       "retrievalMode": "AI 问答检索模式",
       "retrievalModes": {
         "local": "内置本地检索（DAP 目录）",
-        "external": "外部 RAG Search Service"
+        "external": "外部 RAG Search Service",
+        "hybrid": "混合检索（Hybrid）"
       },
-      "retrievalModeDescription": "可选值：local 或 external。local 使用 DAP 当前目录，不依赖外部服务；external 使用已启用且配置完成的服务，失败时不会回退到本地。此项控制 AI 问答检索，不改变普通关键词搜索。",
       "enabled": "启用外部 RAG Search Service",
       "enabledDescription": "控制外部服务调用，也为搜索页的可选相关资产推荐提供服务。",
       "enabledValues": "可选值：启用或关闭。启用 external 检索前必须配置服务 URL。",
@@ -239,7 +239,16 @@
       "check": "检查 RAG Service",
       "saving": "正在保存…",
       "save": "保存配置",
-      "footnote": "管理页加载或手动检查时才请求 /healthz 与 /readyz，普通搜索不会请求诊断。外部服务错误、令牌缺失或目录校验失败时 fail closed，不影响确定性关键词搜索。DAP 不加载索引、不调用 RAG CLI；服务算法由 RAG 服务端配置。"
+      "footnote": "管理页加载或手动检查时才请求 /healthz 与 /readyz，普通搜索不会请求诊断。外部服务错误、令牌缺失或目录校验失败时 fail closed，不影响确定性关键词搜索。DAP 不加载索引、不调用 RAG CLI；服务算法由 RAG 服务端配置。",
+      "retrievalModeDescription": {
+        "local": "在当前 DAP 目录中检索表、字段、指标、报表和 API。",
+        "external": "通过外部服务检索表和字段。服务不可用时返回失败。",
+        "hybrid": "优先检索原问题，每题最多 4 次检索、同时最多 2 路。外部索引通过来源和授权核验后，才能补充表和字段候选。"
+      },
+      "routing": "已保存的 DAP 模式 {{mode}} · 可执行分支 {{branches}} · 外部策略配置 {{strategy}}",
+      "branchDetail": "DAP 模式 {{mode}} · 检索分支 {{branch}}",
+      "effectiveStrategy": "外部检索策略",
+      "sourceUnverified": "外部索引来源尚未核实。Hybrid 问答仅执行获准的 Local 检索。"
     }
   },
   "language": {

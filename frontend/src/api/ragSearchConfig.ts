@@ -10,7 +10,7 @@ const API_MODE = (
 
 export interface RagSearchConfig {
   /** AI Ask retrieval backend; independent of optional search-page recommendations. */
-  retrievalMode: "local" | "external";
+  retrievalMode: "local" | "external" | "hybrid";
   enabled: boolean;
   serviceUrl: string;
   strategy: "auto" | "keyword" | "vector" | "hybrid";
@@ -21,6 +21,10 @@ export interface RagSearchConfig {
 }
 
 export interface RagSearchDiagnostics {
+  dapMode?: RagSearchConfig["retrievalMode"];
+  eligibleBranches?: ("local" | "external")[];
+  externalStrategy?: RagSearchConfig["strategy"];
+  externalBlockReason?: string | null;
   status: "disabled" | "ready" | "unavailable";
   reasonCode?: string | null;
   health?: "ok" | "unknown" | "unavailable";

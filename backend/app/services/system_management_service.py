@@ -1278,7 +1278,7 @@ class SystemManagementService(AuditActorMixin):
         payload = {
             **config,
             "retrievalMode": retrieval_mode,
-            "serviceUrl": config.get("serviceUrl", "") if retrieval_mode == "external" else "",
+            "serviceUrl": config.get("serviceUrl", "") if retrieval_mode in {"external", "hybrid"} else "",
             "tokenConfigured": bool(get_rag_search_service_token()),
         }
         return RagSearchConfigView.model_validate(payload).model_dump(by_alias=True)
@@ -1306,14 +1306,14 @@ class SystemManagementService(AuditActorMixin):
         stored_mode = config.retrieval_mode if explicit_mode else before.get("retrievalMode")
         effective_mode = (
             stored_mode
-            if stored_mode in {"local", "external"}
+            if stored_mode in {"local", "external", "hybrid"}
             else ("external" if effective_enabled else "local")
         )
         effective_service_url = (
             config.service_url if "service_url" in supplied_fields
             else str(before.get("serviceUrl") or "")
         )
-        if effective_enabled and effective_mode == "external":
+        if effective_enabled and effective_mode in {"external", "hybrid"}:
             try:
                 RagSearchConfig.model_validate({
                     "enabled": True,
@@ -1371,6 +1371,10 @@ class SystemManagementService(AuditActorMixin):
             after["retrievalMode"] = stored_mode
         else:
             after.pop("retrievalMode", None)
+        try:
+            RagSearchConfig.model_validate(after)
+        except ValidationError:
+            raise SystemValidationError("所选检索模式的外部服务配置无效") from None
         safe_fields = ("enabled", "strategy", "topK", "timeoutMs")
         with operation_log_service.audit(
             module_name="系统配置",

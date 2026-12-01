@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { AiAskRawStep } from "./aiAskStepSummary.ts";
 import {
   httpRequestCountLabel,
@@ -59,6 +60,7 @@ function stepLabel(id: string, message: string): string {
 }
 
 function StepDetails({ step }: { step: AiAskRawStep }) {
+  const { t } = useTranslation("common");
   const data = step.data || {};
   const queries = displayList(data["queries"]);
   const concepts = displayList(data["keyConcepts"]);
@@ -106,12 +108,18 @@ function StepDetails({ step }: { step: AiAskRawStep }) {
       </div>
     );
   }
+  if (step.id === "external-gate" && data["errorCode"] === "index_source_unverified") {
+    return <p className="sp-ai-execution-note">{t("aiManagement.rag.sourceUnverified")}</p>;
+  }
   if (step.id.startsWith("search-")) {
     const query = typeof data["query"] === "string" ? data["query"] : "";
     return (
       <div className="sp-ai-execution-detail">
+        {typeof data["dapMode"] === "string" && typeof data["providerBranch"] === "string" ? (
+          <p>{t("aiManagement.rag.branchDetail", { mode: data["dapMode"], branch: data["providerBranch"] })}</p>
+        ) : null}
         {query ? <p><strong>查询：</strong>{query}</p> : null}
-        <p><strong>检索策略：</strong>{effectiveMode || requestedMode || "未返回策略信息"}{requestedMode && effectiveMode && requestedMode !== effectiveMode ? `（请求 ${requestedMode}）` : ""}</p>
+        {data["providerBranch"] !== "local" ? <p><strong>{t("aiManagement.rag.effectiveStrategy")} </strong>{effectiveMode || requestedMode || "未返回策略信息"}{requestedMode && effectiveMode && requestedMode !== effectiveMode ? `（请求 ${requestedMode}）` : ""}</p> : null}
         {channels.length ? <p><strong>实际通道：</strong>{channels.join("、")}</p> : null}
         <p><strong>结果：</strong>{retrievedCount ?? 0} 条检索结果；{verifiedCount ?? hits.length} 条通过当前目录身份校验</p>
         {searchNote ? <p className="sp-ai-execution-note">{searchNote}</p> : null}

@@ -63,6 +63,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
     : mode === "readonly" ? ["system:param:read"] : [];
   const requests: Array<{ method: string; path: string; body?: unknown }> = [];
   let brandingReadAttempts = 0;
+  let savedRag = { ...ragConfig };
 
   await page.addInitScript((selectedLanguage) => {
     localStorage.removeItem("dap_auth");
@@ -115,13 +116,18 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       return route.fulfill({ json: { data: { ...quota, ...body } } });
     }
     if (path === "/system/rag-search-config" && method === "GET") {
-      return route.fulfill({ json: { data: ragConfig } });
+      return route.fulfill({ json: { data: savedRag } });
     }
     if (path === "/system/rag-search-config" && method === "PUT") {
-      return route.fulfill({ json: { data: { ...ragConfig, ...body } } });
+      savedRag = { ...savedRag, ...body };
+      return route.fulfill({ json: { data: savedRag } });
     }
     if (path === "/system/rag-search-config/diagnostics") {
-      return route.fulfill({ json: { data: { status: "disabled", reasonCode: "disabled", health: "unknown", ready: false, tokenConfigured: false } } });
+      return route.fulfill({ json: { data: {
+        status: "disabled", reasonCode: "disabled", health: "unknown", ready: false, tokenConfigured: false,
+        dapMode: savedRag.retrievalMode, eligibleBranches: ["local"], externalStrategy: savedRag.strategy,
+        externalBlockReason: savedRag.retrievalMode === "hybrid" ? "index_source_unverified" : null,
+      } } });
     }
     if (path === "/system/branding-config" && method === "GET") {
       brandingReadAttempts += 1;
@@ -187,6 +193,24 @@ test("system parameter dictionary is clean and AI and branding have independent 
   await expect(page.locator(".llm-quota-panel, .rag-config-panel:not(.branding-config-panel)")).toHaveCount(0);
   expect(requests.filter(({ path }) => path === "/system/ai-llm-daily-quota" || path.startsWith("/system/rag-search-config")).length).toBe(aiRequestCount);
   expect(requests.some(({ path }) => path === "/system/branding-config")).toBe(true);
+});
+
+test("admin explicitly saves Hybrid and sees the effective Local branch", async ({ page }, testInfo) => {
+  const requests = await installFixtures(page, "admin");
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.goto("/system-management/ai");
+  const panel = page.locator(".rag-config-panel").filter({ hasText: "AI 检索与 RAG 配置" });
+  await panel.getByRole("combobox", { name: "AI 问答检索模式" }).click();
+  await page.getByRole("option", { name: "混合检索（Hybrid）" }).click();
+  await panel.getByRole("button", { name: "保存配置" }).click();
+  await expect(panel).toContainText("已保存的 DAP 模式 hybrid · 可执行分支 local · 外部策略配置 auto");
+  expect(requests.find(({ path, method }) => path === "/system/rag-search-config" && method === "PUT")?.body)
+    .toMatchObject({ retrievalMode: "hybrid", enabled: false });
+  await page.reload();
+  await expect(panel).toContainText("外部索引来源尚未核实");
+  const screenshot = testInfo.outputPath("hybrid-settings.png");
+  await panel.screenshot({ path: screenshot });
+  await testInfo.attach("hybrid-settings", { path: screenshot, contentType: "image/png" });
 });
 
 test("read-only users can inspect AI settings but cannot change them; English copy is available", async ({ page }) => {

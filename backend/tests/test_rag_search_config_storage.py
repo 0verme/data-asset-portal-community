@@ -123,6 +123,25 @@ class RagSearchConfigStorageTests(unittest.TestCase):
         self.assertEqual("external", public["retrievalMode"])
         self.assertTrue(public["tokenConfigured"])
 
+    def test_hybrid_opt_in_and_old_client_patch_preserve_independent_settings(self):
+        service = SystemManagementService()
+        before = self._inactive_update()
+        saved = {**before, "retrievalMode": "hybrid"}
+        row = {"item_id": 7, "item_active": "N", "category_active": "N"}
+        for current, patch_data, expected in [
+            (before, {"retrievalMode": "hybrid"}, saved),
+            (saved, {"topK": 3}, {**saved, "topK": 3}),
+        ]:
+            service.get_rag_search_config = MagicMock(side_effect=[current, expected])
+            service._core_fetch = MagicMock(return_value=[row])
+            service._core_execute = MagicMock()
+            with patch("backend.app.services.system_management_service.operation_log_service.audit"):
+                public = service.update_rag_search_config(patch_data)
+            params = service._core_execute.call_args.args[0][0].compile().params
+            self.assertEqual(expected, json.loads(params["ext_json"]))
+            self.assertEqual("hybrid", public["retrievalMode"])
+            self.assertFalse(public["enabled"])
+
     def test_explicit_local_mode_can_run_without_external_url_or_token(self):
         service = SystemManagementService()
         local_config = {

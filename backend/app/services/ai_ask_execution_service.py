@@ -19,6 +19,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from typing import Any, Callable
 
+from ..authorization.core import AuthorizationSubject
 from ..contracts.ai_llm_quota import AI_LLM_QUOTA_FAILURE_MESSAGES
 from ..contracts.ai_ask import (
     AiAskCandidate,
@@ -36,9 +37,11 @@ from .ai_ask_service import (
     _CITATION_REPAIR_SYSTEM_PROMPT,
     _GENERATION_UNAVAILABLE_ANSWER,
     _MAX_CANDIDATES,
+    _ProgressReporter,
     _SYSTEM_PROMPT,
 )
 from .ai_llm_provider import LLMProviderError
+from .retrieval_provider import QuestionRetrieval
 from .ai_metadata_count import classify_count_query
 
 LOGGER = logging.getLogger(__name__)
@@ -379,18 +382,18 @@ class AIAskExecutionService(AIAskService):
 
     def _run_search_round(
         self,
-        queries: list[str],
+        searches: list[tuple[str, str, Any]],
         *,
-        profile: str,
+        retrieval: QuestionRetrieval,
         top_k: int,
         events: _ExecutionEvents,
         cancel_signal: _CancelSignal,
         round_number: int,
     ) -> list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]]:
-        if not queries:
+        if not searches:
             return []
         executor = ThreadPoolExecutor(
-            max_workers=min(_MAX_PARALLEL_SEARCHES, len(queries)),
+            max_workers=min(_MAX_PARALLEL_SEARCHES, len(searches)),
             thread_name_prefix="ai-ask-rag",
         )
         lock = threading.Lock()
@@ -399,8 +402,27 @@ class AIAskExecutionService(AIAskService):
         child_signals: dict[str, _ChildCancelSignal] = {}
         future_info: dict[Future[Any], tuple[str, str]] = {}
 
+        branch_by_id: dict[str, str] = {}
+        dispatched_at: dict[str, float] = {}
+
+        def branch_data(search_id):
+            if retrieval.mode is None:
+                return {}
+            return {"dapMode": retrieval.mode, "providerBranch": branch_by_id[search_id]}
+
         def report_for(search_id: str):
             def callback(event: str, data: dict[str, Any]) -> None:
+                if child_signals[search_id].is_set():
+                    return
+                data = {**data, **branch_data(search_id), "searchId": search_id}
+                if retrieval.mode == "hybrid" and event in {"start", "complete"}:
+                    # Do not forward remote free text, evidence terms or arbitrary channel labels.
+                    data["hits"] = []
+                    data.pop("channelsUsed", None)
+                    data["physicalSearchCount"] = 1
+                    if event == "complete":
+                        data.setdefault("durationMs", (time.monotonic() - dispatched_at[search_id]) * 1000)
+                        data.setdefault("deduplicatedCount", data.get("verifiedCount", 0))
                 if event == "catalog_start":
                     events.start(
                         f"catalog-{search_id}",
@@ -444,17 +466,17 @@ class AIAskExecutionService(AIAskService):
                     )
             return callback
 
-        for query in queries[:_MAX_INITIAL_QUERIES]:
-            if len(future_info) >= _MAX_TOTAL_SEARCHES:
-                break
+        for query, branch, provider in searches:
             search_id = uuid.uuid4().hex[:16]
             child_signal = _ChildCancelSignal(cancel_signal)
             child_signals[search_id] = child_signal
+            branch_by_id[search_id] = branch
+            dispatched_at[search_id] = time.monotonic()
             callback = report_for(search_id)
             future = executor.submit(
-                self._rag_service.recommend,
+                provider.recommend,
                 query,
-                profile=profile,
+                profile=retrieval.profile,
                 top_k=top_k,
                 cancel_event=child_signal,
                 search_id=search_id,
@@ -493,105 +515,18 @@ class AIAskExecutionService(AIAskService):
                         result = future.result()
                         if not isinstance(result, RagRecommendationsResponse):
                             raise ValueError("invalid_response")
-                        report = completed_searches.get(search_id)
-                        if search_id not in started_searches:
-                            error_code = result.reason_code or result.status
-                            events.error(
-                                f"search-{search_id}",
-                                f"未发起检索：{query}",
-                                {
-                                    "searchId": search_id,
-                                    "query": query,
-                                    "round": round_number,
-                                    "requestCount": 0,
-                                    "resultCount": 0,
-                                    "status": result.status,
-                                    "errorCode": error_code,
-                                    "startedAt": None,
-                                    "finishedAt": _ExecutionEvents.timestamp(),
-                                    "durationMs": result.elapsed_ms,
-                                    "hits": [],
-                                },
-                            )
-                        elif report is None:
-                            report = {
-                                "searchId": search_id,
-                                "query": query,
-                                "requestCount": 1,
-                                "resultCount": result.count,
-                                "verifiedCount": result.count,
-                                "status": result.status,
-                                "hits": [],
-                            }
-                            events.complete(
-                                f"search-{search_id}",
-                                f"检索完成：{query}",
-                                {**report, "round": round_number},
-                            )
-                        responses[search_id] = (result, report)
                     except Exception:
-                        report = completed_searches.get(search_id)
-                        error_code = "timeout" if time.monotonic() >= deadline else "unavailable"
-                        if search_id in started_searches and report is None:
-                            events.error(
-                                f"search-{search_id}",
-                                f"检索失败：{query}",
-                                {
-                                    "searchId": search_id,
-                                    "query": query,
-                                    "round": round_number,
-                                    "requestCount": 1,
-                                    "resultCount": 0,
-                                    "status": "unavailable",
-                                    "errorCode": error_code,
-                                    "hits": [],
-                                },
-                            )
-                        responses[search_id] = (
-                            RagRecommendationsResponse(
-                                query=query,
-                                status="unavailable",
-                                recommendations=[],
-                                count=0,
-                                reasonCode=error_code if error_code in {
-                                    "timeout", "busy", "service_unavailable", "service_unauthorized",
-                                    "service_auth_not_configured", "index_not_ready", "model_mismatch",
-                                    "invalid_response", "visibility_unavailable", "disabled",
-                                } else "service_unavailable",
-                            ),
-                            report,
+                        result = RagRecommendationsResponse(
+                            query=query, status="unavailable", count=0, reasonCode="service_unavailable",
                         )
-            if pending:
-                for future in pending:
-                    query, search_id = future_info[future]
-                    child_signals[search_id].set()
-                    future.cancel()
-                    report = completed_searches.get(search_id)
-                    if search_id not in completed_searches:
-                        events.error(
-                            f"search-{search_id}",
-                            f"检索超时：{query}",
-                            {
-                                "searchId": search_id,
-                                "query": query,
-                                "round": round_number,
-                                "requestCount": 1 if search_id in started_searches else 0,
-                                "resultCount": 0,
-                                "status": "unavailable",
-                                "errorCode": "timeout",
-                                "hits": [],
-                            },
-                        )
-                    responses[search_id] = (
-                        RagRecommendationsResponse(
-                            query=query,
-                            status="unavailable",
-                            recommendations=[],
-                            count=0,
-                            reasonCode="timeout",
-                        ),
-                        report,
-                    )
+                    responses[search_id] = (result, completed_searches.get(search_id))
+            for future in pending:
+                query, search_id = future_info[future]
+                child_signals[search_id].set()
+                future.cancel()
+                responses[search_id] = (RagRecommendationsResponse(
+                    query=query, status="unavailable", count=0, reasonCode="timeout",
+                ), None)
         finally:
             if pending:
                 for signal in child_signals.values():
@@ -605,25 +540,26 @@ class AIAskExecutionService(AIAskService):
 
         ordered: list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]] = []
         for _future, (query, search_id) in future_info.items():
-            response, report = responses.get(
-                search_id,
-                (
-                    RagRecommendationsResponse(
-                        query=query,
-                        status="unavailable",
-                        recommendations=[],
-                        count=0,
-                        reasonCode="timeout",
-                    ),
-                    completed_searches.get(search_id),
-                ),
-            )
+            response, report = responses[search_id]
+            if report is None:
+                report = {
+                    **branch_data(search_id), "searchId": search_id, "query": query, "round": round_number,
+                    "requestCount": int(search_id in started_searches and branch_by_id[search_id] == "external"),
+                    "physicalSearchCount": int(search_id in started_searches), "resultCount": response.count,
+                    "verifiedCount": response.count, "deduplicatedCount": response.count,
+                    "durationMs": (time.monotonic() - dispatched_at[search_id]) * 1000,
+                    "status": response.status, "errorCode": response.reason_code, "hits": [],
+                }
+                failed = response.status in {"unavailable", "disabled"}
+                method = events.error if failed else events.complete
+                method(f"search-{search_id}", f"检索{'失败' if failed else '完成'}：{query}", report)
             ordered.append((query, response, report))
         return ordered
 
     @staticmethod
     def _merge_results(
         results: list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]],
+        *, preserve_types: bool = False,
     ) -> list[dict[str, Any]]:
         merged: dict[tuple[str, int | str, int | None], dict[str, Any]] = {}
         first_order = 0
@@ -638,12 +574,17 @@ class AIAskExecutionService(AIAskService):
                     "field" if hit.get("fieldId") is not None else "table"
                 )
                 report_hits[(hit_type, hit.get("assetId"), hit.get("fieldId"))] = hit
-            for rank, recommendation in enumerate(response.recommendations, start=1):
+            seen = set()
+            for recommendation in response.recommendations:
                 identity = (
                     recommendation.asset_type,
                     recommendation.asset_id,
                     recommendation.field_id if recommendation.asset_type == "field" else None,
                 )
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                rank = len(seen)
                 entry = merged.get(identity)
                 if entry is None:
                     first_order += 1
@@ -672,7 +613,7 @@ class AIAskExecutionService(AIAskService):
                 search_id = (report or {}).get("searchId")
                 if isinstance(search_id, str) and search_id not in entry["searchIds"]:
                     entry["searchIds"].append(search_id)
-        return sorted(
+        ranked = sorted(
             merged.values(),
             key=lambda item: (
                 -item["rrfScore"],
@@ -681,7 +622,20 @@ class AIAskExecutionService(AIAskService):
                 str(item["recommendation"].asset_id),
                 item["recommendation"].field_id or 0,
             ),
-        )[:_MAX_CANDIDATES]
+        )
+        if preserve_types and len(ranked) > _MAX_CANDIDATES:
+            # Reserve the best hit of every recalled type, then fill remaining
+            # slots by RRF. Keep the original RRF order within the shortlist.
+            first_by_type = {}
+            for index, item in enumerate(ranked):
+                first_by_type.setdefault(item["recommendation"].asset_type, index)
+            selected = set(first_by_type.values())
+            for index in range(len(ranked)):
+                if len(selected) >= _MAX_CANDIDATES:
+                    break
+                selected.add(index)
+            return [ranked[index] for index in sorted(selected)]
+        return ranked[:_MAX_CANDIDATES]
 
     def _verify_candidates(
         self,
@@ -690,8 +644,18 @@ class AIAskExecutionService(AIAskService):
         profile: str,
         events: _ExecutionEvents,
         cancel_signal: _CancelSignal,
+        preserve_types: bool = False,
     ) -> tuple[list[AiAskCandidate], list[int], list[dict[str, Any]], bool]:
         table_ids: list[int] = []
+        if preserve_types:
+            # The verification cap counts parent tables. Reserve the parent of
+            # the leading field as well as the leading table before filling it.
+            first_parent = {}
+            for item in merged:
+                rec = item["recommendation"]
+                if rec.asset_type in {"table", "field"}:
+                    first_parent.setdefault(rec.asset_type, rec.asset_id)
+            table_ids.extend(dict.fromkeys(first_parent.values()))
         for item in merged:
             recommendation = item["recommendation"]
             if recommendation.asset_type not in {"table", "field"}:
@@ -757,6 +721,7 @@ class AIAskExecutionService(AIAskService):
             )
 
         details_by_id: dict[int, dict[str, Any]] = {}
+        ambiguous_ids: set[int] = set()
         batch_error = False
         try:
             if cancel_signal._caller is not None and cancel_signal._caller.is_set():
@@ -785,10 +750,13 @@ class AIAskExecutionService(AIAskService):
                 if not isinstance(raw_detail, dict):
                     continue
                 asset_id = self._positive_id(raw_detail.get("assetId"))
+                if asset_id in details_by_id:
+                    ambiguous_ids.add(asset_id)
+                    details_by_id.pop(asset_id)
                 detail = project_public_catalog_value(raw_detail, profile=profile)
                 if (
                     asset_id not in table_ids
-                    or asset_id in details_by_id
+                    or asset_id in ambiguous_ids
                     or not isinstance(detail, dict)
                     or not isinstance(detail.get("name"), str)
                     or not detail.get("name", "").strip()
@@ -994,6 +962,9 @@ class AIAskExecutionService(AIAskService):
         *,
         profile: str,
         request_id: str,
+        subject: AuthorizationSubject | None = None,
+        retrieval: QuestionRetrieval | None = None,
+        progress: _ProgressReporter | None = None,
         event_callback: Callable[[str, dict[str, Any]], None] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> AiAskResponse:
@@ -1006,7 +977,16 @@ class AIAskExecutionService(AIAskService):
         deadline_timer.start()
         query = request.query.strip()
 
+        degradation_notes: list[str] = []
+
         def emit_answer(response: AiAskResponse) -> AiAskResponse:
+            if cancel_event is not None and cancel_event.is_set():
+                raise AIAskCancelled("request_cancelled")
+            if degradation_notes:
+                notes = " ".join(degradation_notes)
+                response = response.model_copy(update={"answer": response.answer[:1999 - len(notes)] + "\n" + notes})
+            if progress is not None:
+                progress.finish(response)
             events.emit(
                 "answer",
                 "answer",
@@ -1110,13 +1090,24 @@ class AIAskExecutionService(AIAskService):
                     "llm_unavailable", _GENERATION_UNAVAILABLE_ANSWER,
                     status="generation_unavailable", retrieval_status="not_run", generation_status="unavailable",
                 ))
-            if not self.enabled():
+            retrieval = retrieval or self._question_retrieval(profile, subject)
+            hybrid = retrieval.mode == "hybrid"
+            if hybrid and profile == "disabled":
+                return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
+            if not self.enabled(retrieval):
                 events.error("planning", "问答服务未启用，未调用检索或模型。", {"errorCode": "ai_disabled"})
                 return emit_answer(unavailable(
                     "ai_disabled", _GENERATION_UNAVAILABLE_ANSWER,
                     status="generation_unavailable", retrieval_status="not_run", generation_status="disabled",
                 ))
             plan = self._plan_queries(query, cancel_signal=cancel_signal)
+            if hybrid:
+                # The planner normalizes the original query as its last entry.
+                original = plan["queries"][-1]
+                plan["queries"] = [original, *plan["queries"][:-1]]
+            initial_budget = _MAX_TOTAL_SEARCHES if hybrid else _MAX_INITIAL_QUERIES
+            searches = retrieval.searches(plan["queries"], initial_budget)
+            scheduled_queries = list(dict.fromkeys(item[0] for item in searches))
             events.complete(
                 "planning",
                 "已完成问题分析与查询规划。",
@@ -1124,7 +1115,7 @@ class AIAskExecutionService(AIAskService):
                     "originalQuery": query,
                     "queryType": plan["queryType"],
                     "keyConcepts": plan["keyConcepts"],
-                    "queries": plan["queries"],
+                    "queries": scheduled_queries,
                     "planningMode": plan["planningMode"],
                     "fallbackReason": plan["fallbackReason"],
                 },
@@ -1134,31 +1125,41 @@ class AIAskExecutionService(AIAskService):
             if deadline_event.is_set():
                 raise _DeadlineExceeded("overall_timeout")
 
+            if progress is not None:
+                progress.start("retrieving")
+            if retrieval.external_block_reason:
+                degradation_notes.append(f"Hybrid 仅执行 Local 检索，外部分支受限（{retrieval.external_block_reason}）。")
+                events.error("external-gate", "外部检索未发出。", {
+                    "dapMode": "hybrid", "providerBranch": "external", "requestCount": 0, "physicalSearchCount": 0,
+                    "errorCode": retrieval.external_block_reason,
+                })
+            query_count = len(scheduled_queries)
             events.start(
                 "rag-round-1",
-                f"开始第 1 轮检索，执行 {len(plan['queries'])} 个候选查询。",
-                {"round": 1, "queryCount": len(plan["queries"]), "maxRequests": _MAX_INITIAL_QUERIES},
+                f"开始第 1 轮检索，执行 {query_count} 个候选查询。",
+                {"round": 1, "queryCount": query_count, "maxRequests": initial_budget},
             )
             initial = self._run_search_round(
-                plan["queries"],
-                profile=profile,
+                searches,
+                retrieval=retrieval,
                 top_k=request.top_k,
                 events=events,
                 cancel_signal=cancel_signal,
                 round_number=1,
             )
             combined = list(initial)
-            merged = self._merge_results(combined)
+            merged = self._merge_results(combined, preserve_types=hybrid)
             rounds = 1
             if not merged and plan["supplementalQuery"] and len(combined) < _MAX_TOTAL_SEARCHES:
                 supplemental = plan["supplementalQuery"]
+                supplemental_searches = retrieval.searches([supplemental], _MAX_TOTAL_SEARCHES - len(initial))
                 rounds = 2
                 events.complete(
                     "rag-round-1",
                     "首轮检索未找到已授权资产，依据查询计划执行一次补充检索。",
                     {
                         "round": 1,
-                        "queryCount": len(initial),
+                        "queryCount": query_count,
                         "requestCount": sum(int((report or {}).get("requestCount", 0)) for _, _, report in initial),
                         "resultCount": sum(response.count for _, response, _ in initial),
                         "supplementalQuery": supplemental,
@@ -1167,17 +1168,17 @@ class AIAskExecutionService(AIAskService):
                 events.start(
                     "rag-round-2",
                     "开始第 2 轮有条件补充检索。",
-                    {"round": 2, "queryCount": 1, "maxRequests": 1},
+                    {"round": 2, "queryCount": 1, "maxRequests": len(supplemental_searches)},
                 )
                 combined.extend(self._run_search_round(
-                    [supplemental],
-                    profile=profile,
+                    supplemental_searches,
+                    retrieval=retrieval,
                     top_k=request.top_k,
                     events=events,
                     cancel_signal=cancel_signal,
                     round_number=2,
                 ))
-                merged = self._merge_results(combined)
+                merged = self._merge_results(combined, preserve_types=hybrid)
                 events.complete(
                     "rag-round-2",
                     "补充检索结束。",
@@ -1194,7 +1195,7 @@ class AIAskExecutionService(AIAskService):
                     "首轮检索结束。",
                     {
                         "round": 1,
-                        "queryCount": len(initial),
+                        "queryCount": query_count,
                         "requestCount": sum(int((report or {}).get("requestCount", 0)) for _, _, report in initial),
                         "resultCount": sum(response.count for _, response, _ in initial),
                     },
@@ -1202,9 +1203,19 @@ class AIAskExecutionService(AIAskService):
 
             request_count = sum(int((report or {}).get("requestCount", 0)) for _, _, report in combined)
             retrieval_failed = any(response.status in {"unavailable", "disabled"} for _, response, _ in combined)
-            retrieval_degraded = retrieval_failed or any(response.status == "degraded" for _, response, _ in combined)
+            if progress is not None:
+                progress.complete("retrieving")
+            if hybrid:
+                for _, result, report in combined:
+                    if result.status in {"unavailable", "disabled", "degraded"}:
+                        label = (report or {}).get("providerBranch", "")
+                        note = f"{label.capitalize()} 检索受限（{result.reason_code or 'service_unavailable'}）。"
+                        if note not in degradation_notes:
+                            degradation_notes.append(note)
+            retrieval_degraded = bool(retrieval.external_block_reason) or retrieval_failed or any(response.status == "degraded" for _, response, _ in combined)
             if not merged:
-                if retrieval_failed:
+                healthy = any(result.status in {"available", "degraded"} for _, result, _ in combined)
+                if retrieval_failed and (not hybrid or not healthy):
                     events.error(
                         "merge",
                         "检索未获得可核实候选，且至少一个实际检索请求失败或未发出。",
@@ -1243,6 +1254,8 @@ class AIAskExecutionService(AIAskService):
                     "fusionMethod": "reciprocal_rank_fusion",
                 },
             )
+            if progress is not None:
+                progress.start("organizing")
             events.start(
                 "verification",
                 "按检索返回的稳定资产 ID 读取有限数量的 DAP 权威详情。",
@@ -1250,6 +1263,7 @@ class AIAskExecutionService(AIAskService):
             )
             verified, verified_table_ids, verification_errors, verification_truncated = self._verify_candidates(
                 merged,
+                preserve_types=hybrid,
                 profile=profile,
                 events=events,
                 cancel_signal=cancel_signal,
@@ -1266,6 +1280,12 @@ class AIAskExecutionService(AIAskService):
                         "indexEvidenceOnly": bool(merged),
                     },
                 )
+                if hybrid and all(error["errorCode"] in {"field_not_found", "not_found", "invalid_detail"} for error in verification_errors):
+                    return emit_answer(AiAskResponse(
+                        status="insufficient_evidence", answer=INSUFFICIENT_EVIDENCE_ANSWER, candidates=[], citations=[],
+                        retrievalStatus="degraded", generationStatus="not_run", reasonCode="insufficient_evidence",
+                        elapsedMs=(time.monotonic() - started) * 1000,
+                    ))
                 return emit_answer(unavailable(
                     "asset_verification_unavailable",
                     "检索发现索引候选，但未能读取 DAP 权威资产明细，因此无法据此回答。",
@@ -1286,6 +1306,9 @@ class AIAskExecutionService(AIAskService):
                 },
             )
 
+            if progress is not None:
+                progress.complete("organizing")
+                progress.start("generating")
             events.start(
                 "generating",
                 "正在基于已核实的 DAP 资产证据生成完整回答。",

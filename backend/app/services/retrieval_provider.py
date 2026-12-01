@@ -5,10 +5,14 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Callable
 
+from ..authorization.core import AuthorizationSubject
 from ..contracts.rag_search import (
+    RagSearchConfig,
+    RetrievalMode,
     RagRecommendation,
     RagRecommendationsResponse,
     resolve_retrieval_mode,
@@ -318,6 +322,7 @@ class LocalSearchProvider:
         typed_hints: dict[str, list[tuple[str, list[str]]]] = {
             asset_type: [] for asset_type in _TYPED_LOCAL_ASSET_TYPES
         }
+        recalled_count = 0
         has_more = False
         relevant_partial_failure = False
         relevant_group_types = {"asset", *_TYPED_LOCAL_ASSET_TYPES}
@@ -334,6 +339,7 @@ class LocalSearchProvider:
                 if not isinstance(item, dict):
                     relevant_partial_failure = True
                     continue
+                recalled_count += 1
                 matches = item.get("matchedFields")
                 evidence = [
                     value for match in (matches if isinstance(matches, list) else [])
@@ -368,6 +374,7 @@ class LocalSearchProvider:
                     value = _safe_text(match.get("value"), 256)
                     if field_id is None or not value:
                         continue
+                    recalled_count += 1
                     fields_by_table.setdefault(asset_id, set()).add(field_id)
                     evidence_by_identity.setdefault((asset_id, field_id), [])
                     if value not in evidence_by_identity[(asset_id, field_id)]:
@@ -386,6 +393,7 @@ class LocalSearchProvider:
         if len(table_order) > _MAX_LOCAL_TABLE_IDS:
             table_order = table_order[:_MAX_LOCAL_TABLE_IDS]
             has_more = True
+        unique_recalled = len(evidence_by_identity) + sum(len(items) for items in typed_hints.values())
         field_total = sum(len(values) for values in fields_by_table.values())
         if field_total > _MAX_LOCAL_FIELD_IDS:
             remaining = _MAX_LOCAL_FIELD_IDS
@@ -472,7 +480,8 @@ class LocalSearchProvider:
                 "finishedAt": _timestamp(),
                 "retrievalMode": "local",
                 "requestCount": 0,
-                "resultCount": len(table_order) + sum(len(items) for items in typed_hints.values()),
+                "resultCount": recalled_count,
+                "deduplicatedCount": unique_recalled,
                 "verifiedCount": 0,
                 "hits": [],
                 "status": "unavailable",
@@ -667,7 +676,8 @@ class LocalSearchProvider:
             "effectiveMode": "local",
             "channelsUsed": ["local_keyword"],
             "requestCount": 0,
-            "resultCount": len(table_order) + sum(len(items) for items in typed_hints.values()),
+            "resultCount": recalled_count,
+            "deduplicatedCount": unique_recalled,
             "verifiedCount": len(recommendations),
             "hits": hits,
             "status": status,
@@ -677,8 +687,32 @@ class LocalSearchProvider:
         return response
 
 
+@dataclass(frozen=True)
+class QuestionRetrieval:
+    mode: RetrievalMode | None
+    profile: str
+    subject: AuthorizationSubject | None
+    branches: tuple[tuple[str, Any], ...]
+    external_block_reason: str | None = None
+
+    def searches(self, queries: list[str], budget: int) -> list[tuple[str, str, Any]]:
+        return [
+            (query, name, provider)
+            for query in queries
+            for name, provider in self.branches
+        ][:budget]
+
+
+def hybrid_external_block_reason(config: RagSearchConfig, profile: str, subject: AuthorizationSubject | None) -> str | None:
+    # HTTP v1 cannot attest the index source, scope and policy *before* sending
+    # the question. A future verifier must bind these to this exact request.
+    if profile == "disabled":
+        return "visibility_unavailable"
+    return "index_source_unverified"
+
+
 class ModeAwareRetrievalProvider:
-    """Select Local or the existing External adapter without fallback."""
+    """Resolve one Ask routing decision before scheduling any provider calls."""
 
     def __init__(
         self,
@@ -693,19 +727,41 @@ class ModeAwareRetrievalProvider:
     def selected_mode(self) -> str:
         return resolve_retrieval_mode(self._config_getter())
 
-    def _selected_provider(self):
-        return self._local_provider if self.selected_mode() == "local" else self._external_provider
+    def for_question(self, profile: str, subject: AuthorizationSubject | None) -> QuestionRetrieval:
+        config = RagSearchConfig.model_validate(self._config_getter())
+        mode = resolve_retrieval_mode(config)
+        branches = []
+        reason = None
+        if mode in {"local", "hybrid"}:
+            branches.append(("local", self._local_provider))
+        if mode == "hybrid":
+            try:
+                reason = hybrid_external_block_reason(config, profile, subject)
+            except Exception:
+                reason = "index_source_unverified"
+            if reason is None and not config.enabled:
+                reason = "disabled"
+        if mode == "external" or (mode == "hybrid" and reason is None):
+            external = self._external_provider
+            if isinstance(external, RagSearchService):
+                external = external.for_question(config)
+            branches.append(("external", external))
+        return QuestionRetrieval(mode, profile, subject, tuple(branches), reason)
 
     def is_configured(self) -> bool:
         try:
-            provider = self._selected_provider()
+            provider = self._external_provider if self.selected_mode() == "external" else self._local_provider
             return bool(provider.is_configured())
         except Exception:
             return False
 
     def recommend(self, *args, **kwargs) -> RagRecommendationsResponse:
         try:
-            provider = self._selected_provider()
+            mode = self.selected_mode()
+            if mode == "hybrid":
+                # A single-list consumer cannot represent Hybrid branch rankings.
+                raise ValueError("hybrid_requires_question_executor")
+            provider = self._external_provider if mode == "external" else self._local_provider
         except Exception:
             query = str(args[0] if args else kwargs.get("query") or "")
             return LocalSearchProvider._unavailable(query, "invalid_response", 0)

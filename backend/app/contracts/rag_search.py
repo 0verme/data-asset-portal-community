@@ -33,7 +33,7 @@ RagRecommendationReason = Literal[
     "candidate_not_found",
 ]
 RagSearchStrategy = Literal["keyword", "vector", "hybrid", "auto"]
-RetrievalMode = Literal["local", "external"]
+RetrievalMode = Literal["local", "external", "hybrid"]
 RemoteStableId = Annotated[int, Field(strict=True, gt=0)] | Annotated[str, Field(strict=True, min_length=1, max_length=128)]
 RemoteLabel = Annotated[str, Field(max_length=128)]
 RemoteEvidenceTerm = Annotated[str, Field(max_length=256)]
@@ -95,7 +95,7 @@ class RagSearchConfig(_RagContractModel):
 
     @model_validator(mode="after")
     def validate_enabled_service(self) -> RagSearchConfig:
-        if self.enabled and self.retrieval_mode in {None, "external"} and not self.service_url:
+        if self.enabled and self.retrieval_mode in {None, "external", "hybrid"} and not self.service_url:
             raise ValueError("启用 External 检索前必须配置 RAG Service URL")
         return self
 
@@ -257,7 +257,7 @@ class RagSearchConfigUpdate(_RagContractModel):
         if isinstance(value, dict) and any(
             key in value and value[key] is None for key in ("retrievalMode", "retrieval_mode")
         ):
-            raise ValueError("retrievalMode must be local or external when supplied")
+            raise ValueError("retrievalMode must be local, external or hybrid when supplied")
         return value
     service_url: str = Field(default="", alias="serviceUrl", max_length=2048)
     strategy: RagSearchStrategy = "auto"

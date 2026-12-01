@@ -47,7 +47,7 @@ class RagSearchService:
     def __init__(
         self,
         assets_service: Any,
-        config_getter: Callable[[], dict[str, Any]],
+        config_getter: Callable[[], dict[str, Any] | RagSearchConfig],
         token_getter: Callable[[], str] | None = None,
         *,
         http_client: RagSearchHttpClient | None = None,
@@ -79,6 +79,12 @@ class RagSearchService:
             count=0,
             elapsedMs=max(0.0, elapsed_ms),
             reasonCode=reason_code,
+        )
+
+    def for_question(self, config: RagSearchConfig) -> RagSearchService:
+        # Share client capacity and connection limits across requests.
+        return RagSearchService(
+            self._assets_service, lambda: config, self._token_getter, http_client=self._http_client,
         )
 
     def _config(self) -> RagSearchConfig:
@@ -266,6 +272,10 @@ class RagSearchService:
             len(remote.results),
         )
         candidate_asset_ids, candidate_fields = self._candidate_ids(remote.results)
+        candidate_counts = {}
+        if config.retrieval_mode == "hybrid":
+            table_hits = {self._parse_id(hit.asset_id) for hit in remote.results if hit.entity_type == "table"}
+            candidate_counts["deduplicatedCount"] = len(table_hits - {None}) + sum(map(len, candidate_fields.values()))
         expected_db_calls = int(bool(candidate_asset_ids)) + int(bool(candidate_fields))
         catalog_started = time.monotonic()
         report_execution("catalog_start", {
@@ -280,6 +290,7 @@ class RagSearchService:
                 profile,
                 asset_ids=candidate_asset_ids,
                 field_ids_by_asset=candidate_fields,
+                cancel_event=cancel_event,
             )
         except Exception:
             catalog_elapsed_ms = (time.monotonic() - catalog_started) * 1000
@@ -309,6 +320,7 @@ class RagSearchService:
                     "catalogValidationMs": catalog_elapsed_ms,
                 },
                 "databaseCallCount": expected_db_calls,
+                **candidate_counts,
                 "retrievalMode": config.strategy,
                 "requestedMode": remote.retrieval.requested_mode,
                 "effectiveMode": remote.retrieval.effective_mode,
@@ -437,6 +449,7 @@ class RagSearchService:
                 "effectiveMode": remote.retrieval.effective_mode,
                 "channelsUsed": list(remote.retrieval.channels_used),
                 "resultCount": len(remote.results),
+                **candidate_counts,
                 "verifiedCount": len(recommendations),
                 "hits": execution_hits[:20],
                 "status": status,
@@ -535,11 +548,13 @@ class RagSearchService:
         *,
         asset_ids: list[int],
         field_ids_by_asset: dict[int, set[int]],
+        cancel_event: Any | None = None,
     ) -> _CatalogSnapshot:
         projected = self.load_candidate_catalog(
             asset_ids,
             field_ids_by_asset,
             profile=profile,
+            cancel_event=cancel_event,
         )
 
         tables: dict[int, dict[str, Any]] = {}

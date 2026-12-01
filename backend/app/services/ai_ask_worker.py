@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from ..authorization.core import AuthorizationSubject
 from ..contracts.ai_ask import AiAskProgressStep, AiAskRequest, AiAskResponse
 from ..settings import (
     get_ai_ask_db_timeout_seconds,
@@ -46,6 +47,7 @@ def _ai_ask_process_entry(
     profile: str,
     request_id: str,
     database_timeout_seconds: int,
+    subject: AuthorizationSubject | None = None,
 ) -> None:
     """Import runtime services only inside the isolated process.
 
@@ -75,6 +77,7 @@ def _ai_ask_process_entry(
             response = execution_service.ask(
                 request,
                 profile=profile,
+                subject=subject,
                 request_id=request_id,
                 event_callback=lambda event, data: emit(("event", event, data)),
                 cancel_event=cancel_event,
@@ -86,6 +89,7 @@ def _ai_ask_process_entry(
             response = ai_ask_service.ask(
                 request,
                 profile=profile,
+                subject=subject,
                 progress_callback=report_progress,
                 cancel_event=cancel_event,
             )
@@ -93,6 +97,7 @@ def _ai_ask_process_entry(
             response = ai_ask_service.ask(
                 request,
                 profile=profile,
+                subject=subject,
                 cancel_event=cancel_event,
             )
         else:
@@ -138,6 +143,7 @@ class AIAskProcessWorker:
         payload: dict[str, Any],
         profile: str,
         request_id: str = "",
+        subject: AuthorizationSubject | None = None,
         timeout_seconds: int | None = None,
         database_timeout_seconds: int | None = None,
         process_target: Callable | None = None,
@@ -165,6 +171,7 @@ class AIAskProcessWorker:
                 request_id,
                 self.database_timeout_seconds,
             ),
+            kwargs={"subject": subject} if subject is not None else {},
             name="dap-ai-ask-worker",
         )
         # A crashed/restarted ASGI worker must not leave JDBC child processes orphaned.

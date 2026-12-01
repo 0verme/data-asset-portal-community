@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from ..application import RequestContext
-from ..authorization.core import AuthorizationService
+from ..authorization.core import AuthorizationService, AuthorizationSubject
 from ..security.public_field_policy import (
     normalized_key,
     project_public_value,
@@ -56,6 +56,24 @@ def project_public_catalog_value(
     )
 
 
+def catalog_access_for_request(
+    context: RequestContext, authorization: AuthorizationService,
+) -> tuple[PublicCatalogProfile, AuthorizationSubject | None]:
+    """Freeze the authenticated subject and its projection in one decision."""
+    decision = _authenticated_decision(context, authorization)
+    return ("internal", decision.subject) if decision else (get_public_catalog_profile(), None)
+
+
+def _authenticated_decision(context: RequestContext, authorization: AuthorizationService):
+    try:
+        decision = authorization.authenticate(context.identity)
+        if decision.authenticated and decision.reason == "authenticated":
+            return decision
+    except Exception:
+        pass
+    return None
+
+
 def profile_for_request(
     context: RequestContext,
     authorization: AuthorizationService,
@@ -73,11 +91,7 @@ def is_authenticated_request(
     An expired or otherwise invalid session cookie must use the anonymous
     projection rather than trusting the cookie's role string.
     """
-    try:
-        decision = authorization.authenticate(context.identity)
-        return bool(decision.authenticated and decision.reason == "authenticated")
-    except Exception:
-        return False
+    return _authenticated_decision(context, authorization) is not None
 
 
 def public_navigation_menus(items: Any) -> list[dict[str, Any]]:
