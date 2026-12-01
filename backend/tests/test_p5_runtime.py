@@ -86,6 +86,8 @@ class NativeFastApiRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("nosniff", health.headers["X-Content-Type-Options"])
 
+        self.assertEqual(404, client.post("/api/assets/snapshots/grants").status_code)
+        self.assertNotIn("X-DAP-Snapshot-Instance", health.headers)
         migrated = client.get("/api/lineage/bootstrap")
         self.assertEqual(200, migrated.status_code)
         self.assertIn("data", migrated.json())

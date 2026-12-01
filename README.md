@@ -166,7 +166,7 @@ VITE_API_MODE=mock npm --prefix frontend run dev
 
 ![数据资产门户系统架构：客户端经 Nginx、FastAPI、业务服务和数据库访问层查询元数据；外部采集器通过受控 API 接入](./docs/images/system-architecture.svg)
 
-后端所有模块运行在同一 FastAPI 进程内；详细分层、归属边界与交互架构图请参阅 [架构说明](./docs/architecture.md)。
+默认门户模块运行在同一 FastAPI 进程内；详细分层、归属边界与交互架构图请参阅 [架构说明](./docs/architecture.md)。
 
 | 层级 | 技术栈与职责 |
 | --- | --- |
@@ -174,6 +174,8 @@ VITE_API_MODE=mock npm --prefix frontend run dev
 | **后端（Backend）** | FastAPI + Uvicorn（唯一运行入口 `backend/asgi.py`，本地/生产启动示例：`uvicorn backend.asgi:app --host 127.0.0.1 --port 15099`，进程探针 `GET /healthz`） |
 | **数据访问层（Data Access）** | Service Layer → Database Provider → SQLite / PostgreSQL / MySQL 8.0 / GaussDB-DWS |
 | **部署形态（Deployment）** | Nginx 托管前端静态产物并反向代理 `/api`（涵盖 Linux systemd 单机部署与 [Windows 内网 npm 镜像构建流程](./DEPLOYMENT.md#73-windows-内网-npm-镜像构建与部署issue-468)，详见 [部署说明](./DEPLOYMENT.md)） |
+
+文件型 SQLite 可另行启用目录快照监听。受信工作负载通过 mTLS 领取短期 grant，分页读取当前授权投影并确认 manifest。默认启动无需证书或外部 RAG 服务。[部署与消费者契约](./docs/catalog-snapshot.md)
 
 ### 契约式元数据接入（Metadata Ingestion）
 

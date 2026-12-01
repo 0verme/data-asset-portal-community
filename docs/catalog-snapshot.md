@@ -1,6 +1,6 @@
-# 授权元数据只读快照契约（PR 1）
+# 授权元数据只读快照契约与受信交付
 
-Refs #467 / #465 / #444。`contractVersion=1.0`，
+Refs #478 / #683 / #467 / #465 / #444。`contractVersion=1.0`，
 `projectionVersion=catalog-business-v1`。
 
 ## 边界与默认状态
@@ -9,16 +9,46 @@ Refs #467 / #465 / #444。`contractVersion=1.0`，
 Ingestion、增量 feed、RAG 服务或索引发布器。原有列表、详情、CRUD、
 `/api/search`、RBAC、Public Data Guard 和游客政策保持原义。
 
-**默认不注入 exporter。** 新资源保留现有登录门禁；匿名访问先返回 401，已认证读取返回
-503/SNAPSHOT_DISABLED。显式启用后才由独立 HTTPS workload grant 鉴权，浏览器 Cookie
-不是其 fallback。不新增环境变量、启动前提、模型/网络探测、依赖、Migration 或 Seed。路由注册不代表实例启用。
-本 PR 不提供 HTTP grant 签发端点、外部真实读取 client、Adapter、AI 查询或 UI。
+Community 门户默认关闭快照服务。门户上的历史 GET 匿名返回 401，已登录返回
+503/SNAPSHOT_DISABLED。搜索、目录、AI 和公开健康接口沿用原有装配。文件型 SQLite
+部署可另行启动 DAP 的专用 mTLS 监听进程，所有租约、签发和读取均归属于该进程。
+启动参数、证书准备和停止步骤见[部署说明](../DEPLOYMENT.md#可选的-sqlite-目录快照监听)。
 
-## 受信签发与身份
+## workload 身份与受信交付
 
-`CatalogSnapshotService` 是供 **DAP-owned 受信组合层** 使用的 Python seam。
-组合层显式创建服务，并通过 `create_fastapi_app(catalog_snapshot_service_instance=...)`
-注入同一个实例。未注入时原有应用仍正常启动/运行。
+1. 运维在服务端登记一个工作负载客户端叶证书、受信客户端 CA、稳定的 catalogId、
+   workloadId 和投影方式。workloadId 对应本目录中的同名 DAP 账号。客户端验证 DAP
+   服务端证书链和主机名。每次 TLS 握手验证客户端证书链，应用再核对该连接的叶证书
+   SHA-256 指纹，逐请求检查证书到期时间。单靠同一 CA 下的另一张证书也会被拒绝。
+2. 对专用 origin 发送空的 `POST /api/assets/snapshots/grants`。成功为 **201**、
+   `Cache-Control: no-store` 和 JSON `{binding, expiresAt, proof}`。请求体、query、
+   浏览器 Origin、Cookie 和签发请求中的 Authorization 均被拒绝。签发时无需发送
+   workloadId。证书注册决定账号，服务端以当前数据库授权验证 `metadata:read`。
+3. 部署侧 `--projection workload` 对同一账号检查 `asset:read` 并导出普通登录目录；
+   `--projection public` 依当前匿名 profile 和 `PUBLIC_CATALOG_EXPORT_ENABLED` 决定能否导出。
+   账号、角色、profile、允许的 ID、TTL 和页大小均无法由调用方选择。角色直接取自 RBAC 库。
+4. 收到 201 后固定本次完整 binding，在同一 origin 以同一证书读取下述两个 GET。
+   两者仍要求 `Authorization: Bearer <proof>` 和 `X-DAP-Workload: <binding.workloadId>`。
+   证书独立认证 workload，proof 限制可读的具体租约。每次新的 POST 都创建独立短租约；
+   响应丢失的租约随 TTL 失效。消费者只将 proof 保存在受保护的进程内存中，禁用重定向、
+   HTTP 调试与请求/响应记录，原样保留游标，最后在线确认清单。
+5. 单 worker、单副本。签发响应头 `X-DAP-Snapshot-Instance` 是本进程的随机实例标识，
+   消费者可在每个 GET 原样回传；错实例或重启时返回 409/SNAPSHOT_INSTANCE_MISMATCH。
+   忽略此可选头的现有读取客户端按原协议收到 410/SNAPSHOT_EXPIRED。
+   两种情况都需要丢弃 staging，从签发重新开始。
+
+**版本与样例。** 新增 POST 交付信封和可选实例头。既有 GET 的 URL、请求头、页与
+manifest 的 JSON、`contractVersion=1.0`、`catalog-business-v1` 和哈希算法沿用 #467。
+部署端的新传输条件是 mTLS。仅支持普通 HTTPS 或仅能装载 lease 的客户端还需配置
+客户端证书和私钥。合成样例包含签发响应、两页及最终确认；测试在固定时刻重算全部
+摘要，并与相同数据经真实 mTLS 读取的文档比较。样例中的 proof、snapshotId、cursor 和
+时间已固定，不能用于真实请求。[机器可读 wire 样例](../examples/catalog_snapshot/wire-v1.json)
+
+## 进程内服务与授权
+
+受信装配复用 `CatalogSnapshotService`、`SnapshotLease` 和原有读取路由。
+`create_fastapi_app(catalog_snapshot_service_instance=...)` 仍是显式注入 seam。
+生产专用入口直接装配权威 SQLite 授权与资产服务，监听上只注册签发与两个 GET。
 
 - 使用当前状态 `AuthorizationService`；拒绝仅相信 Identity 的兼容 repository。
   生产组合层必须使用现有 `DatabaseAuthorizationRepository` 或等价的权威当前状态实现。
@@ -28,7 +58,7 @@ Ingestion、增量 feed、RAG 服务或索引发布器。原有列表、详情�
   `None` 使用当前匿名 profile，且继续要求 `PUBLIC_CATALOG_EXPORT_ENABLED=true`。
   `disabled` 拒绝匿名；无效/禁用身份不能降级成游客。
 - 受信调用者从 DAP 已验证上下文取得身份，**不能从客户端 JSON、profile、角色字符串、
-  allowedIds 或外部服务声明构造身份**。本阶段不把它接到任意用户可调用的 mint API。
+  allowedIds 或外部服务声明构造身份**。
 - `SnapshotLease.proof` 是独立 CSPRNG 产生的 256-bit 短期 bearer secret，
   只交付给指定构建工作负载的安全 secret channel；不是 Cookie，也不使用 APP_SECRET_KEY。
   服务只保存 proof 的 SHA-256；对象 repr 不包含 proof。
@@ -38,7 +68,7 @@ Ingestion、增量 feed、RAG 服务或索引发布器。原有列表、详情�
 - 构建身份、投影主体与未来查询用户身份不同。快照 grant **不是** 查询用户授权，
   不能用于证明用户可检索或展示旧索引内容。
 
-受信组合层的调用形状（身份解析、Secret 交付和部署接线由运维另行批准）：
+受信组合层调用现有服务：
 
 ```python
 lease = exporter.issue(
@@ -67,8 +97,7 @@ Authorization: Bearer <short-lived proof>
 X-DAP-Workload: <bound workload>
 ```
 
-仅允许 HTTPS。应用按 ASGI transport scheme 判定，不解析客户端伪造的
-`X-Forwarded-Proto`；受信 ingress/TLS/代理部署必须单独验证。不要将 secret 放 URL。
+专用入口直接终止 TLS，关闭代理头解析，从真实 TLS socket 取得对端证书。转发头不能证明身份。proof 仅放在 Authorization 头。
 Cookie 不是该资源的认证 fallback；内部 grant 在匿名目录 disabled 时仍须验证其
 原始有效登录投影授权，而不是借浏览器身份放行。
 
@@ -106,7 +135,7 @@ manifestHash/count，并执行当前 grant/policy 确认；它不是未经授权
 |---|---|
 | 401 | SNAPSHOT_AUTH_REQUIRED：proof 或原授权身份无效 |
 | 403 | SNAPSHOT_FORBIDDEN：用途/工作负载/作用域/传输或当前权限不允许 |
-| 409 | SNAPSHOT_POLICY_CHANGED / SNAPSHOT_CURSOR_INVALID |
+| 409 | SNAPSHOT_POLICY_CHANGED / SNAPSHOT_CURSOR_INVALID / SNAPSHOT_INSTANCE_MISMATCH |
 | 410 | SNAPSHOT_EXPIRED：过期、撤销、丢失进程状态或不存在；不能拼接新快照 |
 | 413 | SNAPSHOT_LIMIT：不能安全完成，不提供被截断的清单 |
 | 422 | SNAPSHOT_INPUT_INVALID / SNAPSHOT_CONTENT_REJECTED |
@@ -175,8 +204,7 @@ WAL 测试在两条 SELECT 之间真实 commit 增删改，结果仍为同一旧
 
 进程内清单只是一份有界短期 export，不是第二套权威元数据存储。过期访问立即拒绝，
 后续签发会清理过期清单；重启销毁全部状态。没有无人访问时的物理清理 SLA。
-多 worker/副本需要受信路由到签发实例；落到其它实例返回 410，**不重新扫描补页**。
-本 PR 不提供分布式 grant/storage、部署脚本或生产可用性承诺。
+专用入口固定为一个 Uvicorn worker。每个部署只启动一个监听进程，读写请求直达同一实例。
 
 ## hash / 接收完整性
 
@@ -204,7 +232,7 @@ projectionVersion、policyRevision 后作同一规范 SHA-256；即 dataRevision
 ## 验证、回滚与后续门禁
 
 ```bash
-python -m unittest backend.tests.test_catalog_snapshot -v
+python -m unittest backend.tests.test_catalog_snapshot backend.tests.test_snapshot_listener -v
 python -m unittest backend.tests.test_assets_core_crud backend.tests.test_asset_identity \
   backend.tests.test_field_identity backend.tests.test_asset_sync_lifecycle \
   backend.tests.test_public_catalog_profiles backend.tests.test_public_catalog_search_policy
@@ -218,10 +246,10 @@ python backend/scripts/schema_migrate.py verify --offline --dialect dws
 git diff --check
 ```
 
-回滚：不注入 exporter 即关闭；`revoke(snapshotId)` 或重启销毁 lease。无数据库回滚。
-必要时 revert additive 实现；外部构建者必须丢弃未完整确认的 staging。
+停止专用进程即可关停签发并销毁进程内全部 lease。撤销账号、角色或权限后，
+下次读取或最终确认重新查库；一次观察到的授权失效会销毁该 lease。证书泄露时先停止监听，
+更新登记的证书和信任配置，再重新启动。应用无数据库迁移。消费方丢弃未完成的 staging。
 
-本 PR 不证明两仓实际 wire 消费、部署 TLS/S2S/secret channel、查询用户实时
-eligible/version fence、检索前 cohort/统计隔离、候选 authority 验证、物理 purge/
-重建 SLA 或检索质量。PR 2 只有在本 PR 合并并独立验证这些前提后，才可另行授权；
-不能仅凭快照测试通过建议上线或自动启动 Adapter/UI。
+真实验证范围为临时 CA、独立 DAP 进程、回环 mTLS、隔离文件 SQLite，以及 v1 接收器。
+真实机构 PKI、目标网络和跨仓索引未部署验收。Hybrid 的 `index_source_unverified`
+仍由检索入口执行；快照交付本身不能证明外部索引已构建、已原子发布或可供查询用户读取。

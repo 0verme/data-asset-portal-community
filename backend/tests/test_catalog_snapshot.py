@@ -37,7 +37,7 @@ from backend.app.services.metadata_ingestion_service import MetadataIngestionSer
 from backend.tests.test_asset_sync_lifecycle import source_asset, source_field
 
 
-class CatalogSnapshotTests(unittest.TestCase):
+class CatalogSnapshotFixture(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -190,6 +190,8 @@ class CatalogSnapshotTests(unittest.TestCase):
             call()
         self.assertEqual(code, caught.exception.code)
 
+
+class CatalogSnapshotTests(CatalogSnapshotFixture):
     def test_full_snapshot_ids_descriptions_context_and_no_database_writes(self):
         before = self._sql("SELECT COUNT(*) FROM dwp.p_operation_log")
         lease = self._lease()

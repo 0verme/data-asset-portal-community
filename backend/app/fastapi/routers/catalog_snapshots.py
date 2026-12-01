@@ -11,6 +11,14 @@ from ..dependencies import require_authenticated
 _NO_STORE = {"Cache-Control": "no-store", "Vary": "Authorization, X-DAP-Workload"}
 
 
+def snapshot_error_response(code, status):
+    return JSONResponse(
+        status_code=status,
+        content={"error": {"code": code, "message": "授权快照请求未完成。"}},
+        headers=_NO_STORE,
+    )
+
+
 def _register_catalog_snapshot_routes(app, service):
     # Deliberately separate from the ordinary browser catalog dependency:
     # a workload grant is its own narrowly scoped proof, never a browser login.
@@ -60,18 +68,9 @@ def _register_catalog_snapshot_routes(app, service):
                 payload = service.read_page(**credentials, cursor=cursor, page_size=page_size)
             return JSONResponse(content=payload, headers=_NO_STORE)
         except SnapshotError as error:
-            return JSONResponse(
-                status_code=error.status,
-                content={"error": {"code": error.code, "message": "授权快照读取未完成。"}},
-                headers=_NO_STORE,
-            )
+            return snapshot_error_response(error.code, error.status)
         except Exception:
-            # Fail closed without serializing metadata, proof or exception text.
-            return JSONResponse(
-                status_code=503,
-                content={"error": {"code": "SNAPSHOT_UNAVAILABLE", "message": "授权快照读取未完成。"}},
-                headers=_NO_STORE,
-            )
+            return snapshot_error_response("SNAPSHOT_UNAVAILABLE", 503)
 
     @router.get("/{catalog_id}/{scope_id}/{snapshot_id}", response_model=None)
     def get_snapshot_page(catalog_id: str, scope_id: str, snapshot_id: str, request: Request):
