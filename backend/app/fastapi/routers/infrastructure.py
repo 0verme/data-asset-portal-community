@@ -17,6 +17,7 @@ from fastapi import (  # pyright: ignore[reportAttributeAccessIssue]
 from fastapi.responses import JSONResponse  # pyright: ignore[reportMissingImports]
 
 from ...application import RequestContext
+from ...build_info import ProductVersion, load_product_version
 from ...core.capabilities import capabilities_public_payload
 from ...services.search_provider import SCOPE_ALL, SearchDataSourceError
 from ...services.search_hot_keyword_service import SearchHotKeywordDataSourceError
@@ -42,6 +43,13 @@ def _register_infrastructure_routes(
     search_hot_keyword_service: Any,
     rag_recommendation_service: Any | None = None,
 ) -> None:
+    version_router = APIRouter(prefix="/api/version", tags=["version"])
+    version = load_product_version()
+
+    @version_router.get("")
+    def get_version() -> ProductVersion:
+        return version
+
     # ``/api/capabilities`` is a compatibility endpoint for the open
     # repository-module contract. It does not perform dependency readiness,
     # menu, RBAC, profile, license, or route-registration gating.
@@ -187,6 +195,7 @@ def _register_infrastructure_routes(
         return JSONResponse(content=project_public_catalog_value(result, profile=profile))
 
     app.include_router(public_catalog_router)
+    app.include_router(version_router)
     app.include_router(capabilities_router)
     app.include_router(portal_router)
     app.include_router(search_router)

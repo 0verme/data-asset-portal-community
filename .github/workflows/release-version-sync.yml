@@ -38,18 +38,22 @@ jobs:
         if: steps.sync.outputs.should_sync == 'true'
         run: node frontend/scripts/check-release-version.mjs "$RELEASE_TAG"
 
+      - name: Render the website with the synchronized release tag
+        if: steps.sync.outputs.should_sync == 'true'
+        run: node website/build.mjs
+
       - name: Commit version metadata only when it changed
         if: steps.sync.outputs.should_sync == 'true'
         run: |
           set -euo pipefail
           git diff --check
-          if git diff --quiet -- frontend/package.json frontend/package-lock.json; then
-            echo "Frontend package versions already match $RELEASE_TAG."
+          if git diff --quiet -- frontend/package.json frontend/package-lock.json ':(glob)website/**/index.html'; then
+            echo "Product version metadata already matches $RELEASE_TAG."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/package.json frontend/package-lock.json
-          git commit -m "chore(release): sync frontend package to $RELEASE_TAG"
+          git add frontend/package.json frontend/package-lock.json ':(glob)website/**/index.html'
+          git commit -m "chore(release): sync product metadata to $RELEASE_TAG"
           git pull --rebase origin main
           git push origin HEAD:main

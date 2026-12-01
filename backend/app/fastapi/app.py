@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from starlette.staticfiles import StaticFiles
 
 from ..authorization.core import AuthorizationService
+from ..build_info import API_CONTRACT_VERSION
 from ..core.capabilities import resolve_capabilities
 from ..services.ai_ask_service import AIAskService, ai_ask_service
 from ..services.ai_ask_execution_service import AIAskExecutionService
@@ -126,7 +127,7 @@ def create_fastapi_app(
     )
     app = FastAPI(
         title="Data Asset Portal FastAPI",
-        version="0.2.0",
+        version=API_CONTRACT_VERSION,
         docs_url="/docs" if docs_enabled else None,
         redoc_url="/redoc" if docs_enabled else None,
         openapi_url="/openapi.json" if docs_enabled else None,

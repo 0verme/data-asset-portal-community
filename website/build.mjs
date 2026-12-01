@@ -2,6 +2,11 @@ import { readdir, readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { parseStableReleaseTag } from "../frontend/scripts/release-metadata.mjs";
+
+const packageUrl = new URL("../frontend/package.json", import.meta.url);
+const { version } = JSON.parse(await readFile(packageUrl, "utf8"));
+const { tag: releaseTag } = parseStableReleaseTag("v" + version);
 const websiteDir = path.dirname(fileURLToPath(import.meta.url));
 const localesDir = path.join(websiteDir, "locales");
 const templatePath = path.join(websiteDir, "page.template.html");
@@ -32,7 +37,8 @@ function render(template, localeData, locale) {
     if (typeof value !== "string") {
       throw new Error(`Missing string for ${locale}.${key}`);
     }
-    return attribute ? escapeAttribute(value) : value;
+    const text = value.replaceAll("{releaseTag}", releaseTag);
+    return attribute ? escapeAttribute(text) : text;
   });
   const unresolved = rendered.match(/\{\{[^}]+\}\}/);
   if (unresolved) throw new Error(`Unresolved template token: ${unresolved[0]}`);

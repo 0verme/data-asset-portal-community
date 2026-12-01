@@ -578,7 +578,9 @@ jobs:
         run: npm ci
 
       - name: Verify npm package versions match the latest stable Release
-        run: npm run release:check
+        run: |
+          npm run release:check
+          node ../website/build.mjs --check
 
       - name: Build Lineage workspace packages from source
         run: npm run build:lineage
@@ -643,7 +645,17 @@ jobs:
       - name: Frontend production build
         env:
           VITE_API_MODE: remote
-        run: npm run build:frontend
+        run: |
+          npm run build:frontend
+          node - <<'JS'
+          const assert = require("node:assert/strict");
+          const stamp = require("./dist/build-info.json");
+          assert.deepEqual(stamp, {
+            productVersion: "v" + require("./package.json").version,
+            buildSha: process.env.GITHUB_SHA,
+          });
+          JS
+          cp dist/build-info.json "$RUNNER_TEMP/dap-remote-build-info.json"
 
       - name: Verify Remote bundle excludes Mock AI answers
         run: node scripts/verify-remote-ai-isolation.mjs
@@ -652,7 +664,9 @@ jobs:
         env:
           VITE_API_MODE: mock
           DAP_STATIC_MOCK_BUILD: "1"
-        run: npm run build:frontend
+        run: |
+          npm run build:frontend
+          cmp dist/build-info.json "$RUNNER_TEMP/dap-remote-build-info.json"
 
       - name: Dependency audit gate (Critical/High)
         run: node scripts/dependency-audit.mjs

@@ -1,20 +1,38 @@
-# Frontend release version
+# 产品版本与构建追溯
 
-The latest published stable GitHub Release is the only source of the frontend's formal version. The build resolves its `vX.Y.Z` tag before Vite starts, then embeds the version, release link, and repository link in the static bundle. The browser makes no GitHub API request, so an already deployed bundle keeps the version it was built with.
+DAP 的正式产品版本取自 GitHub 已发布的稳定 Release，格式为 `vX.Y.Z`。普通 main、PR 和演示站更新沿用最近正式版本。页脚链接到该 Release；同一版本下的不同构建用 SHA 区分。[正式 Release](https://github.com/0verme/data-asset-portal-community/releases/latest)
 
-## Build behavior
+| 标识 | 来源与用途 |
+| --- | --- |
+| 产品版本 `productVersion` | 稳定 Release 标签。发布后自动同步到 `frontend/package.json` 及 lockfile 的两个根版本字段，npm 格式省略 `v`。 |
+| 接口契约版本 `apiContractVersion` | `backend/app/build_info.py` 的 `API_CONTRACT_VERSION` 供 FastAPI `info.version` 和版本接口共用。由 API 维护者在决定变更契约版本时更新。OpenAPI 文档顶层的 `openapi` 另行标识规范版本。 |
+| 构建提交 `buildSha` | 构建或源码进程启动时的 Git HEAD。可以显式传入完整小写提交 SHA（`DAP_BUILD_SHA`）。只记录源码提交；归档缺少可验证输入时为 `null`。 |
+| 数据库迁移版本 | 各数据库 `alembic_version` 的实际 revision。用 `schema_migrate.py status` 查看部署库的当前位置，`verify` 核验结构。 |
+| 演示数据版本 | `demo/manifest.json` 的 `version` 标识种子数据集。已加载到实例的数据以实际导入或重置记录为准。 |
 
-- A build running for a published stable GitHub Release uses that event's tag after validating the event payload. It does not wait for the post-release package sync to update `main`.
-- Main, pull request, local development, and ordinary local builds query the repository's latest stable Release through the GitHub Releases API.
-- Drafts, prereleases, malformed tags, network errors, and API errors stop startup/build with an error. There is no fixed-version fallback.
-- For a deliberate local scenario, set `DAP_RELEASE_TAG` to a validated tag such as `v0.2.6`. This bypasses the API and the package-version comparison for that run; it does not change package files or create a Release.
-- CI checks that `frontend/package.json` and both root version fields in `frontend/package-lock.json` match the latest stable Release.
+## 构建和发布
 
-## Release flow
+1. 普通构建和 Vite 开发服务沿用 #615 / #617 的解析器，读取最新稳定 Release 并校验 npm 快照。GitHub API 不可用、标签无效或快照不一致会报错。正式 `release.published` 事件校验载荷及 tag ref，直接采用本次发布标签。
+2. 发布后的 `Sync Frontend Release Version` 工作流确认事件仍对应最新稳定 Release，更新 main 上的 npm 快照，并据此重新生成官网 HTML。草稿、预发布与普通合并不触发版本同步。官网标注最新正式产品版本，演示站页脚则反映已部署的前端产物。
+3. Vite 将标签和 Release 链接嵌入页脚，同时在 `dist/build-info.json` 中写入 `productVersion`、`buildSha`。浏览器在 Mock 和 Remote 模式下均从自身构建显示版本。更新或回滚时应整体替换 `dist/`。
+4. GitHub 的发布标签可以早于 main 上的同步提交。例如 `v0.2.7` 标签内的 npm 快照为 `0.2.6`。重建**某个正式标签或其源码压缩包**时，从该 Release 确认标签和提交，给构建与源码后端设置同一个 `DAP_RELEASE_TAG`；归档没有 `.git` 时也传入 `DAP_BUILD_SHA`。离线构建同样使用这两个输入。显式 tag 会检查格式，并跳过在线查验及 npm 比较；它本身不会发布版本。
 
-1. Merge ordinary pull requests as usual. They do not change the frontend package version or create a Release.
-2. Publish a stable GitHub Release through the existing Release Drafter workflow and normal release process.
-3. The `Sync Frontend Release Version` workflow updates the root npm package and lockfile to the published tag. It does not run for drafts or prereleases, create a Release, or deploy an environment.
-4. Rebuild and deploy the desired frontend artifact. The version appears after that deployment; a previously deployed bundle continues to show its original version.
+## 部署核对
 
-The public static Demo at `data.overme.cn` remains independently built and deployed. This repository workflow does not publish it automatically. Remote mode, local Mock mode, and the separately built static Mock artifact use the same injected release metadata while retaining their existing API mode and deployment behavior.
+| 部署方式 | 如何取得实际版本 |
+| --- | --- |
+| 完整源码 checkout | 后端在启动时读取显式 `DAP_RELEASE_TAG` 或随该 checkout 保存的 npm 快照，提交取 `DAP_BUILD_SHA` 或该 checkout 的 HEAD。服务无需 Node、GitHub API 或数据库来解析产品版本。检查 `GET /api/version`。 |
+| 自建 Docker / 后端分发包 | 在构建阶段，从**该后端源码**生成 `backend/build-info.json` 并打入产物。它优先于运行时环境和源码快照。同源码同批次的前后端可共用 Vite 输出的文件。独立构建的后端须生成自己的记录。 |
+| Remote / 真实后端演示站 | 通过静态站点的 `/build-info.json` 核对前端，通过 `/api/version` 核对后端。同批交付时两端的产品版本、SHA 应一致；滚动发布或独立回滚时可分别识别。演示站的主机更新任务负责构建、部署、重启；每日数据重置只改变实例数据。 |
+| 本地 Mock / 静态 Mock | 页脚使用构建标签，静态产物提供 `build-info.json`，可独立发布或回滚，无需版本 API。 |
+
+后端单独打包时，可在完整源码的构建阶段执行以下命令（仅用 Node 内置模块，无需安装前端依赖）。`$staging` 为该版本的分发暂存目录，包含 `backend/`。先成功生成再移入暂存包，避免失败构建留下空的元数据文件。
+
+```sh
+node frontend/scripts/build-info.mjs > "$staging/backend/build-info.json.tmp" &&
+  mv "$staging/backend/build-info.json.tmp" "$staging/backend/build-info.json"
+```
+
+Docker 多阶段构建也可在同一源码 revision 下使用 `COPY --from=build /src/frontend/dist/build-info.json /app/backend/build-info.json`，路径按自建镜像调整。仓库当前提供源码部署示例，镜像构建与发布由部署方管理。记录构建文件时使用最终打包目录，避免旧记录遮盖源码 checkout 的后续更新。
+
+旧后端没有版本接口，可回查其部署记录；旧静态包可查看页脚及原始构建记录。只拷贝 Python 后端且未携带版本文件、快照或显式标签的安装仍可启动，未知字段为 `null`。携带格式错误或不完整的构建文件会在启动时报告错误。新接口出现未知值时，补带本次构建的身份信息再重新部署。

@@ -238,6 +238,7 @@ class RoutePermissionInventoryTests(unittest.TestCase):
             ("GET", "/api/auth/me"),
             ("POST", "/api/auth/logout"),
             ("GET", "/api/capabilities"),
+            ("GET", "/api/version"),
             ("GET", "/api/public-catalog/config"),
             ("POST", "/api/ai/ask"),
             ("POST", "/api/ai/ask/progress"),
