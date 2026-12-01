@@ -14,7 +14,6 @@ from backend.app.contracts.rag_search import (
 from backend.app.services.ai_ask_service import (
     AIAskService,
     INSUFFICIENT_EVIDENCE_ANSWER,
-    _SYSTEM_PROMPT,
 )
 from backend.app.services.ai_llm_provider import LLMProviderError
 
@@ -114,11 +113,7 @@ class StubReportCountService:
 class StubLLMProvider:
     def __init__(self, content=None, error=None, enabled=True):
         self.contents = content if isinstance(content, list) else [content]
-        if self.contents[0] is None:
-            self.contents = [json.dumps({
-                "questionType": "asset_location",
-                "claims": [{"assetId": 7, "fieldId": 11, "relevance": "direct"}],
-            }, ensure_ascii=False)]
+        self.default_answer = self.contents[0] is None
         self.errors = error if isinstance(error, list) else [error]
         self.enabled = enabled
         self.calls = []
@@ -131,6 +126,11 @@ class StubLLMProvider:
         error = self.errors[min(len(self.calls) - 1, len(self.errors) - 1)]
         if error:
             raise error
+        if self.default_answer:
+            choices = user_payload["candidates"]
+            candidate = next((c for c in choices if c["assetType"] == "field"), choices[0])
+            return json.dumps({"questionType": "asset_location", "claims": [
+                {"candidateKey": candidate["candidateKey"], "relevance": "direct"}]})
         return self.contents[min(len(self.calls) - 1, len(self.contents) - 1)]
 
 
@@ -472,7 +472,7 @@ class AiAskServiceTests(unittest.TestCase):
         )
         output = json.dumps({
             "questionType": "asset_location",
-            "claims": [{"assetId": 7, "fieldId": None, "relevance": "direct"}],
+            "claims": [{"candidateKey": "e1", "relevance": "direct"}],
         })
         service, _rag, llm = self._service(retrieval=retrieval, llm=StubLLMProvider(content=output))
 
@@ -501,7 +501,7 @@ class AiAskServiceTests(unittest.TestCase):
         )
         output = json.dumps({
             "questionType": "field_explanation",
-            "claims": [{"assetId": 7, "fieldId": 11, "relevance": "direct"}],
+            "claims": [{"candidateKey": "e1", "relevance": "direct"}],
         })
         service, _rag, _llm = self._service(
             retrieval=retrieval,
@@ -535,7 +535,7 @@ class AiAskServiceTests(unittest.TestCase):
         self.assertEqual([], response.candidates)
         self.assertEqual([], llm.calls)
 
-    def test_unrelated_candidates_are_not_shown_as_an_answer_after_bounded_recheck(self):
+    def test_wrong_asset_type_does_not_reach_selection(self):
         unrelated = TABLE.model_copy(update={
             "name": "CUSTOMER_PROFILE",
             "display_name": "客户资料表",
@@ -558,7 +558,7 @@ class AiAskServiceTests(unittest.TestCase):
         self.assertEqual("insufficient_evidence", response.status)
         self.assertEqual([], response.candidates)
         self.assertEqual([], response.citations)
-        self.assertEqual(2, len(llm.calls))
+        self.assertEqual([], llm.calls)
 
     def test_degraded_retrieval_with_verified_asset_is_partial_not_complete(self):
         retrieval = RagRecommendationsResponse(
@@ -654,7 +654,7 @@ class AiAskServiceTests(unittest.TestCase):
                 self.assertEqual(reason, generating_failure.error_code)
                 self.assertEqual([], response.citations)
 
-    def test_parent_table_of_verified_field_candidate_and_duplicate_claims_are_accepted(self):
+    def test_explicit_parent_and_field_can_be_selected_by_separate_keys(self):
         field_only_retrieval = RagRecommendationsResponse(
             query="平均客单价的定义是什么？用哪张表哪几个字段？",
             status="available",
@@ -664,9 +664,8 @@ class AiAskServiceTests(unittest.TestCase):
         output = json.dumps({
             "questionType": "field_explanation",
             "claims": [
-                {"assetType": "table", "assetId": 7, "fieldId": None, "relevance": "direct"},
-                {"assetType": "field", "assetId": 7, "fieldId": 11, "relevance": "related"},
-                {"assetType": "field", "assetId": 7, "fieldId": 11, "relevance": "direct"},
+                {"candidateKey": "e2", "relevance": "direct"},
+                {"candidateKey": "e1", "relevance": "direct"},
             ],
         })
         service, _rag, llm = self._service(
@@ -699,7 +698,7 @@ class AiAskServiceTests(unittest.TestCase):
         })
         repaired = json.dumps({
             "questionType": "field_explanation",
-            "claims": [{"assetId": 7, "fieldId": 11, "relevance": "direct"}],
+            "claims": [{"candidateKey": "e1", "relevance": "direct"}],
         })
         service, _rag, llm = self._service(llm=StubLLMProvider(content=[invalid, repaired]))
 
@@ -727,7 +726,7 @@ class AiAskServiceTests(unittest.TestCase):
         empty = json.dumps({"questionType": "asset_list", "claims": []})
         supported = json.dumps({
             "questionType": "asset_list",
-            "claims": [{"assetId": 7, "fieldId": 11, "relevance": "direct"}],
+            "claims": [{"candidateKey": "e2", "relevance": "direct"}],
         })
         service, rag, llm = self._service(llm=StubLLMProvider(content=[empty, supported]))
 
@@ -757,9 +756,9 @@ class AiAskServiceTests(unittest.TestCase):
         output = json.dumps({
             "questionType": "asset_list",
             "claims": [
-                {"assetId": 7, "fieldId": None, "relevance": "direct"},
-                {"assetId": 7, "fieldId": 11, "relevance": "direct"},
-                {"assetId": 7, "fieldId": 12, "relevance": "related"},
+                {"candidateKey": "e1", "relevance": "direct"},
+                {"candidateKey": "e2", "relevance": "direct"},
+                {"candidateKey": "e3", "relevance": "related"},
             ],
         })
         service, rag, _llm = self._service(
@@ -785,7 +784,7 @@ class AiAskServiceTests(unittest.TestCase):
     def test_related_only_evidence_is_partial_without_claiming_retrieval_truncation(self):
         output = json.dumps({
             "questionType": "field_explanation",
-            "claims": [{"assetId": 7, "fieldId": 11, "relevance": "related"}],
+            "claims": [{"candidateKey": "e1", "relevance": "related"}],
         })
         service, _rag, _llm = self._service(llm=StubLLMProvider(content=output))
 
@@ -816,7 +815,7 @@ class AiAskServiceTests(unittest.TestCase):
         )
         output = json.dumps({
             "questionType": "asset_list",
-            "claims": [{"assetId": 7, "fieldId": 11, "relevance": "direct"}],
+            "claims": [{"candidateKey": "e1", "relevance": "direct"}],
         })
         service, _rag, _llm = self._service(
             retrieval=retrieval,

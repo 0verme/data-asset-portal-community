@@ -4,6 +4,8 @@ import json
 import math
 from pathlib import Path
 
+from .catalog import identity
+
 
 def rate(correct, n):
     return dict(value=round(correct / n, 4) if n else None, numerator=correct, n=n)
@@ -12,12 +14,19 @@ def rate(correct, n):
 def metrics(rows, k):
     latencies = sorted(row["latencyMs"] for row in rows)
     searches = [s for r in rows for s in r["searches"] if s["relevant"] and any(h["catalogVerified"] for h in s["hits"])]
+    positives = [row for row in rows if row["expectedAssets"]]
+    covered = 0
+    for row in positives:
+        hits = {identity(hit) for search in row["searches"] for hit in search["hits"]
+                if hit["catalogVerified"] and hit["rank"] <= k}
+        covered += all(identity(asset) in hits for asset in row["expectedAssets"])
     cites = [c for r in rows for c in r["citations"]]
     points = [p for r in rows for p in r["points"]]
     counts = [r["countCorrect"] for r in rows if "countCorrect" in r]
     result = {
         f"recall@{k}": dict(**rate(sum(s["recalled"] for s in searches),
                                    sum(s["relevant"] for s in searches)), searches=len(searches)),
+        f"businessQuestionCoverage@{k}": rate(covered, len(positives)),
         "citationPrecision": rate(sum(c["correct"] for c in cites), len(cites)),
         "requiredPointCoverage": rate(sum(p["matched"] is not None for p in points), len(points)),
         "exactCountAccuracy": rate(sum(counts), len(counts)),

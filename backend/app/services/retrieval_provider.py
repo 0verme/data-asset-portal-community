@@ -17,6 +17,7 @@ from ..contracts.rag_search import (
     RagRecommendationsResponse,
     resolve_retrieval_mode,
 )
+from .answer_evidence import RegisteredEdges
 from .rag_index_verification import IndexDecision
 from .rag_search_service import RagSearchService
 
@@ -104,11 +105,12 @@ class LocalSearchProvider:
         profile: str,
         match_evidence: list[str] | None = None,
         verified_targets: set[tuple] | None = None,
+        edges: RegisteredEdges | None = None,
     ) -> RagRecommendation | None:
         if asset_type not in _TYPED_LOCAL_ASSET_TYPES:
             raise ValueError("unsupported_candidate_type")
         return self._typed_recommendation(
-            asset_type, asset_id, match_evidence or [], profile=profile, verified_targets=verified_targets
+            asset_type, asset_id, match_evidence or [], profile=profile, verified_targets=verified_targets, edges=edges
         )
 
     @staticmethod
@@ -163,6 +165,7 @@ class LocalSearchProvider:
         profile: str,
         source_hints: list[tuple[int, int | None]] | None = None,
         verified_targets: set[tuple] | None = None,
+        edges: RegisteredEdges | None = None,
     ) -> RagRecommendation | None:
         detail = self.load_candidate_detail(asset_type, hint_id, profile=profile)
         identity_key = {"report": "code", "indicator": "id", "api": "code"}[asset_type]
@@ -178,8 +181,9 @@ class LocalSearchProvider:
                 if isinstance(link, dict) and link.get("availability") == "available"
                 and ("indicator", link.get("indicatorId"), None) in (verified_targets or ())
             ]
+            if edges is not None:
+                edges.report_indicators.update((canonical_id, code) for code in related)
             description = self._metadata_summary([
-                ("关联指标", "、".join(related)),
                 ("报表类型", detail.get("type")),
                 ("主题域", detail.get("domain")),
                 ("统计周期", detail.get("freq")),
@@ -192,7 +196,7 @@ class LocalSearchProvider:
         elif asset_type == "indicator":
             # Only registered, available edges from the projected detail. A
             # source is still just a hint until the parent/field batch verifies it.
-            source_names = []
+            result = (_positive_id(detail.get("sourceAssetId")), _positive_id(detail.get("resultFieldId")))
             sources = detail.get("sources") if verified_targets or source_hints is not None else []
             for edge in sources or []:
                 if not isinstance(edge, dict) or edge.get("availability") != "available":
@@ -206,16 +210,17 @@ class LocalSearchProvider:
                     if len(source_hints) > _MAX_LOCAL_FIELD_IDS:
                         break
                 identity = ("field" if field else "table", parent, field)
-                if verified_targets and identity in verified_targets:
-                    source_names.append(".".join(filter(None, (
-                        _safe_text(edge.get("tableName"), 256), _safe_text(edge.get("fieldName"), 256),
-                    ))))
+                if edges is not None and verified_targets and identity in verified_targets:
+                    if ("table", parent, None) in verified_targets:
+                        edges.source_tables.add((canonical_id, parent))
+                    if field is not None and (parent, field) == result:
+                        edges.result_fields.add((canonical_id, parent, field))
             domain = _safe_text(detail.get("dimension"), 256)
             description = self._metadata_summary([
-                ("登记来源", "、".join(source_names)),
                 ("业务含义", detail.get("meaning")),
                 ("维度", detail.get("dimension")),
                 ("口径", detail.get("caliber")),
+                ("聚合公式", detail.get("caliberFormula")),
                 ("计算路径", detail.get("path")),
                 ("聚合方式", detail.get("aggregation")),
             ])
@@ -808,7 +813,7 @@ class ModeAwareRetrievalProvider:
                 external = external.for_question(config, decision)
             branches.append(("external", external))
         check = None
-        if mode == "hybrid" and self._access_checker:
+        if self._access_checker:
             check = lambda: self._access_checker(profile, subject)
         return QuestionRetrieval(mode, profile, subject, tuple(branches), reason, check)
 

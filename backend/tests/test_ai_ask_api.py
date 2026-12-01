@@ -474,7 +474,7 @@ class AiAskApiTests(unittest.TestCase):
             else:
                 content = json.dumps({
                     "questionType": "field_explanation",
-                    "claims": [{"assetId": 7, "fieldId": 11, "relevance": "direct"}],
+                    "claims": [{"candidateKey": "e1", "relevance": "direct"}],
                 }, ensure_ascii=False)
             return httpx.Response(200, json={
                 "choices": [{"message": {"content": content}}],

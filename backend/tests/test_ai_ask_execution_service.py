@@ -61,7 +61,7 @@ class StubLLMProvider:
         }
         self.answer = answer or {
             "questionType": "field_explanation",
-            "claims": [{"assetId": 7, "fieldId": 11, "relevance": "direct"}],
+            "claims": [{"candidateKey": "e1", "relevance": "direct"}],
         }
         self.planning_error = planning_error
         self.answer_error = answer_error
@@ -391,16 +391,16 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual([], llm.calls)
 
     def test_exact_identifier_uses_a_single_precise_search_without_planner_call(self):
-        responses = {"CUSTOMER_ID": search_response("CUSTOMER_ID", [FIELD_7])}
+        responses = {"AUTHORITATIVE_FIELD_11": search_response("AUTHORITATIVE_FIELD_11", [FIELD_7])}
         service, rag, llm, _assets = self._service(
             plan={"queryType": "exact_identifier", "keyConcepts": [], "queries": [], "supplementalQuery": None},
             responses=responses,
         )
 
-        response = service.ask(AiAskRequest(query="CUSTOMER_ID"), profile="strict", request_id="exact")
+        response = service.ask(AiAskRequest(query="AUTHORITATIVE_FIELD_11"), profile="strict", request_id="exact")
 
         self.assertEqual("answered", response.status)
-        self.assertEqual(["CUSTOMER_ID"], [call[0] for call in rag.calls])
+        self.assertEqual(["AUTHORITATIVE_FIELD_11"], [call[0] for call in rag.calls])
         self.assertEqual(1, len(llm.calls))
         self.assertEqual("AUTHORITATIVE_FIELD_11", response.candidates[0].field_name)
 
@@ -430,10 +430,10 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 service, _rag, _llm, _assets = self._service(
                     answer_error=LLMProviderError(reason),
-                    responses={"CUSTOMER_ID": search_response("CUSTOMER_ID", [FIELD_7])},
+                    responses={"AUTHORITATIVE_FIELD_11": search_response("AUTHORITATIVE_FIELD_11", [FIELD_7])},
                 )
                 response = service.ask(
-                    AiAskRequest(query="CUSTOMER_ID"), profile="strict", request_id=f"quota-{reason}"
+                    AiAskRequest(query="AUTHORITATIVE_FIELD_11"), profile="strict", request_id=f"quota-{reason}"
                 )
                 self.assertEqual("generation_unavailable", response.status)
                 self.assertEqual(reason, response.reason_code)
@@ -515,7 +515,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             plan=plan,
             answer={
                 "questionType": "general",
-                "claims": [{"assetId": 7, "fieldId": 11, "relevance": "related"}],
+                "claims": [{"candidateKey": "e1", "relevance": "related"}],
             },
             responses={
                 "相关字段查询": search_response("相关字段查询", [FIELD_7]),
@@ -667,7 +667,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual([], assets.batch_calls)
         self.assertFalse(any(event == "answer" for event, _data in events))
 
-    def test_field_only_candidate_allows_parent_table_claim_and_deduplicates_claims(self):
+    def test_field_only_candidate_allows_explicit_parent_table_key(self):
         plan = {
             "queryType": "natural_language",
             "keyConcepts": ["平均客单价"],
@@ -677,9 +677,8 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         answer = {
             "questionType": "field_explanation",
             "claims": [
-                {"assetType": "table", "assetId": 7, "fieldId": None, "relevance": "direct"},
-                {"assetType": "field", "assetId": 7, "fieldId": 11, "relevance": "related"},
-                {"assetType": "field", "assetId": 7, "fieldId": 11, "relevance": "direct"},
+                {"candidateKey": "e2", "relevance": "direct"},
+                {"candidateKey": "e1", "relevance": "direct"},
             ],
         }
         responses = {

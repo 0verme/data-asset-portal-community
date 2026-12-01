@@ -29,7 +29,7 @@ class FirstCandidate:
             query = user_payload["query"]
             return json.dumps(dict(queryType="natural_language", queries=[query], keyConcepts=[query]))
         return json.dumps(dict(questionType="field_explanation", claims=[
-            {k: candidates[0][k] for k in ("assetType", "assetId", "fieldId")} | {"relevance": "direct"}
+            {"candidateKey": candidates[0]["candidateKey"], "relevance": "direct"}
         ] if candidates else []))
 
 

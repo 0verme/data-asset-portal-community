@@ -101,7 +101,7 @@ class HybridCrossRepoTests(unittest.TestCase):
             table_id = fixture._sql("SELECT asset_id FROM dwp.p_asset_table")[0][0]
             llm = (OpenAICompatibleLLMProvider() if os.getenv("LAB_TEST_REAL_LLM") == "1"
                    else StubLLMProvider(answer={"questionType": "asset_list", "claims": [
-                       {"assetType": "table", "assetId": table_id, "relevance": "direct"},
+                       {"candidateKey": "e1", "relevance": "direct"},
                    ]}))
             executor = AIAskExecutionService(AIAskService(provider, llm, fixture.assets), fixture.assets)
             events = []

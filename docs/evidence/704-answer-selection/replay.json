@@ -1,0 +1,505 @@
+{
+  "sales-table-1": {
+    "status": "answered",
+    "citations": [
+      "table/22"
+    ],
+    "answer": "根据当前 DAP 目录，以下资产可直接支持回答：\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  表描述：按渠道与省份汇总当日销售总额（GMV）、净销售额、有效订单数与客单价",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "table/22"
+    ],
+    "rrfHits": [
+      "table/22"
+    ],
+    "authoritativeHits": [
+      "table/22"
+    ],
+    "required": [
+      "table/22"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true
+    }
+  },
+  "sales-table-2": {
+    "status": "partial_answer",
+    "citations": [
+      "table/22"
+    ],
+    "answer": "根据当前 DAP 目录，以下资产可直接支持回答：\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  表描述：按渠道与省份汇总当日销售总额（GMV）、净销售额、有效订单数与客单价\n检索存在部分降级，结果可能不完整。",
+    "frozenFailures": [
+      "answer_status"
+    ],
+    "terminalComplete": true,
+    "rawHits": [
+      "table/22"
+    ],
+    "rrfHits": [
+      "table/22"
+    ],
+    "authoritativeHits": [
+      "table/22"
+    ],
+    "required": [
+      "table/22"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "gross-field-1": {
+    "status": "answered",
+    "citations": [
+      "field/22/180"
+    ],
+    "answer": "根据当前 DAP 目录元数据，字段信息如下：\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  字段：销售总额（GMV）（gross_sales_amount）；目录描述：当日有效订单优惠前应付总额（GMV，元），与净销售额 sales_amount 区分",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "field/22/180"
+    ],
+    "rrfHits": [
+      "field/22/180"
+    ],
+    "authoritativeHits": [
+      "field/22/180"
+    ],
+    "required": [
+      "field/22/180"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true
+    }
+  },
+  "gross-field-2": {
+    "status": "answered",
+    "citations": [
+      "field/22/180"
+    ],
+    "answer": "根据当前 DAP 目录元数据，字段信息如下：\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  字段：销售总额（GMV）（gross_sales_amount）；目录描述：当日有效订单优惠前应付总额（GMV，元），与净销售额 sales_amount 区分",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "field/22/180"
+    ],
+    "rrfHits": [
+      "field/22/180"
+    ],
+    "authoritativeHits": [
+      "field/22/180"
+    ],
+    "required": [
+      "field/22/180"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "gmv-caliber-1": {
+    "status": "answered",
+    "citations": [
+      "field/22/179",
+      "field/22/180",
+      "indicator/ORD00001"
+    ],
+    "answer": "根据当前 DAP 目录元数据，字段信息如下：\n- 指标：销售额（ORD00001）；主题域/所属范围：ord；目录信息：业务含义：全渠道有效订单优惠前应付总额（GMV，Gross Merchandise Volume），用于衡量交易规模。sales_amount 是扣除优惠后的实付销售额，售后退款金额按退货单另计。；维度：ord；口径：汇总全渠道有效订单的优惠前应付销售总额（GMV，对应 gross_sales_amount，单位：元），不含已取消订单。；聚合公式：SUM(gross_sales_amount)；计算路径：ORD > 销售分析 > 规模；聚合方式：SUM\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  字段：销售总额（GMV）（gross_sales_amount）；目录描述：当日有效订单优惠前应付总额（GMV，元），与净销售额 sales_amount 区分\n  字段：净销售额（sales_amount）；目录描述：当日有效订单扣除优惠后的实付净销售金额（元），供平均客单价等口径引用",
+    "frozenFailures": [
+      "citation_mismatch"
+    ],
+    "terminalComplete": true,
+    "rawHits": [
+      "indicator/ORD00001"
+    ],
+    "rrfHits": [
+      "indicator/ORD00001"
+    ],
+    "authoritativeHits": [
+      "indicator/ORD00001"
+    ],
+    "required": [
+      "indicator/ORD00001"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true,
+      "grossFormula": true,
+      "paidContrast": true,
+      "cancelled": true,
+      "refunds": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "gmv-caliber-2": {
+    "status": "partial_answer",
+    "citations": [
+      "indicator/ORD00001"
+    ],
+    "answer": "根据当前 DAP 目录，以下资产可直接支持回答：\n- 指标：销售额（ORD00001）；主题域/所属范围：ord；目录信息：业务含义：全渠道有效订单优惠前应付总额（GMV，Gross Merchandise Volume），用于衡量交易规模。sales_amount 是扣除优惠后的实付销售额，售后退款金额按退货单另计。；维度：ord；口径：汇总全渠道有效订单的优惠前应付销售总额（GMV，对应 gross_sales_amount，单位：元），不含已取消订单。；聚合公式：SUM(gross_sales_amount)；计算路径：ORD > 销售分析 > 规模；聚合方式：SUM\n检索存在部分降级，结果可能不完整。",
+    "frozenFailures": [
+      "answer_status"
+    ],
+    "terminalComplete": true,
+    "rawHits": [
+      "indicator/ORD00001"
+    ],
+    "rrfHits": [
+      "indicator/ORD00001"
+    ],
+    "authoritativeHits": [
+      "indicator/ORD00001"
+    ],
+    "required": [
+      "indicator/ORD00001"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true,
+      "grossFormula": true,
+      "paidContrast": true,
+      "cancelled": true,
+      "refunds": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "daily-report-1": {
+    "status": "answered",
+    "citations": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "answer": "根据当前 DAP 目录，以下资产可直接支持回答：\n- 报表：全渠道零售经营日报（RPT_RETAIL_DAILY）；主题域/所属范围：交易；目录信息：报表类型：经营分析；主题域：交易；统计周期：日；统计对象：全渠道零售有效交易订单（线上、门店、小程序、直播）；用途：向经营管理层与业务负责人按日汇报全渠道销售总额（GMV）、净销售额、有效订单数与平均客单价，支持分渠道与分省份同比/环比监测。；业务范围：全集团直营门店及全部自营线上商城；统计口径：T-1日；筛选条件：剔除测试账号订单、未支付超时取消订单与内部调拨单",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "rrfHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "authoritativeHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "required": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "daily-report-2": {
+    "status": "answered",
+    "citations": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "answer": "根据当前 DAP 目录，以下资产可直接支持回答：\n- 报表：全渠道零售经营日报（RPT_RETAIL_DAILY）；主题域/所属范围：交易；目录信息：报表类型：经营分析；主题域：交易；统计周期：日；统计对象：全渠道零售有效交易订单（线上、门店、小程序、直播）；用途：向经营管理层与业务负责人按日汇报全渠道销售总额（GMV）、净销售额、有效订单数与平均客单价，支持分渠道与分省份同比/环比监测。；业务范围：全集团直营门店及全部自营线上商城；统计口径：T-1日；筛选条件：剔除测试账号订单、未支付超时取消订单与内部调拨单",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "rrfHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "authoritativeHits": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "required": [
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "order-api-1": {
+    "status": "answered",
+    "citations": [
+      "api/ORDER_QUERY"
+    ],
+    "answer": "根据当前 DAP 目录，以下资产可直接支持回答：\n- API：订单详情查询 API（ORDER_QUERY）；主题域/所属范围：订单中心；目录信息：请求方法：GET；路径：/demo/orders/{orderId}；版本：v1；所属系统：订单中心；说明：查询全渠道零售订单应付金额、优惠、实付额与履约状态明细；参数：orderId；响应字段：orderId, orderAmount, discountAmount, paidAmount, orderStatus",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "api/ORDER_QUERY"
+    ],
+    "rrfHits": [
+      "api/ORDER_QUERY"
+    ],
+    "authoritativeHits": [
+      "api/ORDER_QUERY"
+    ],
+    "required": [
+      "api/ORDER_QUERY"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true
+    }
+  },
+  "order-api-2": {
+    "status": "answered",
+    "citations": [
+      "api/ORDER_QUERY"
+    ],
+    "answer": "根据当前 DAP 目录，以下资产可直接支持回答：\n- API：订单详情查询 API（ORDER_QUERY）；主题域/所属范围：订单中心；目录信息：请求方法：GET；路径：/demo/orders/{orderId}；版本：v1；所属系统：订单中心；说明：查询全渠道零售订单应付金额、优惠、实付额与履约状态明细；参数：orderId；响应字段：orderId, orderAmount, discountAmount, paidAmount, orderStatus",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "api/ORDER_QUERY"
+    ],
+    "rrfHits": [
+      "api/ORDER_QUERY"
+    ],
+    "authoritativeHits": [
+      "api/ORDER_QUERY"
+    ],
+    "required": [
+      "api/ORDER_QUERY"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "daily-gmv-lineage-1": {
+    "status": "answered",
+    "citations": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "answer": "根据当前 DAP 目录元数据，字段信息如下：\n报表 RPT_RETAIL_DAILY 登记使用指标 ORD00001。指标 ORD00001 的登记来源表为 DWS_TRADE_SALES_STAT_1D，绑定的结果字段为 DWS_TRADE_SALES_STAT_1D.gross_sales_amount。\n- 报表：全渠道零售经营日报（RPT_RETAIL_DAILY）；主题域/所属范围：交易；目录信息：报表类型：经营分析；主题域：交易；统计周期：日；统计对象：全渠道零售有效交易订单（线上、门店、小程序、直播）；用途：向经营管理层与业务负责人按日汇报全渠道销售总额（GMV）、净销售额、有效订单数与平均客单价，支持分渠道与分省份同比/环比监测。；业务范围：全集团直营门店及全部自营线上商城；统计口径：T-1日；筛选条件：剔除测试账号订单、未支付超时取消订单与内部调拨单\n- 指标：销售额（ORD00001）；主题域/所属范围：ord；目录信息：业务含义：全渠道有效订单优惠前应付总额（GMV，Gross Merchandise Volume），用于衡量交易规模。sales_amount 是扣除优惠后的实付销售额，售后退款金额按退货单另计。；维度：ord；口径：汇总全渠道有效订单的优惠前应付销售总额（GMV，对应 gross_sales_amount，单位：元），不含已取消订单。；聚合公式：SUM(gross_sales_amount)；计算路径：ORD > 销售分析 > 规模；聚合方式：SUM\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  表描述：按渠道与省份汇总当日销售总额（GMV）、净销售额、有效订单数与客单价\n  字段：销售总额（GMV）（gross_sales_amount）；目录描述：当日有效订单优惠前应付总额（GMV，元），与净销售额 sales_amount 区分",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY"
+    ],
+    "rrfHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "authoritativeHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "required": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true,
+      "registeredEdges": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "daily-gmv-lineage-2": {
+    "status": "answered",
+    "citations": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "answer": "根据当前 DAP 目录元数据，字段信息如下：\n报表 RPT_RETAIL_DAILY 登记使用指标 ORD00001。指标 ORD00001 的登记来源表为 DWS_TRADE_SALES_STAT_1D，绑定的结果字段为 DWS_TRADE_SALES_STAT_1D.gross_sales_amount。\n- 报表：全渠道零售经营日报（RPT_RETAIL_DAILY）；主题域/所属范围：交易；目录信息：报表类型：经营分析；主题域：交易；统计周期：日；统计对象：全渠道零售有效交易订单（线上、门店、小程序、直播）；用途：向经营管理层与业务负责人按日汇报全渠道销售总额（GMV）、净销售额、有效订单数与平均客单价，支持分渠道与分省份同比/环比监测。；业务范围：全集团直营门店及全部自营线上商城；统计口径：T-1日；筛选条件：剔除测试账号订单、未支付超时取消订单与内部调拨单\n- 指标：销售额（ORD00001）；主题域/所属范围：ord；目录信息：业务含义：全渠道有效订单优惠前应付总额（GMV，Gross Merchandise Volume），用于衡量交易规模。sales_amount 是扣除优惠后的实付销售额，售后退款金额按退货单另计。；维度：ord；口径：汇总全渠道有效订单的优惠前应付销售总额（GMV，对应 gross_sales_amount，单位：元），不含已取消订单。；聚合公式：SUM(gross_sales_amount)；计算路径：ORD > 销售分析 > 规模；聚合方式：SUM\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  表描述：按渠道与省份汇总当日销售总额（GMV）、净销售额、有效订单数与客单价\n  字段：销售总额（GMV）（gross_sales_amount）；目录描述：当日有效订单优惠前应付总额（GMV，元），与净销售额 sales_amount 区分",
+    "frozenFailures": [],
+    "terminalComplete": true,
+    "rawHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "rrfHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "authoritativeHits": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "required": [
+      "field/22/180",
+      "indicator/ORD00001",
+      "report/RPT_RETAIL_DAILY",
+      "table/22"
+    ],
+    "selectionCorrect": true,
+    "finalCitationsCorrect": true,
+    "semantic": {
+      "targets": true,
+      "points": true,
+      "noContradiction": true,
+      "registeredEdges": true
+    },
+    "handoffIdentitiesMatch": true
+  },
+  "table-count-1": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 目录中，当前 DAP 目录共有 30 张数据表。\n数据来源：DAP 数据资产目录。\n查看筛选后的完整资产清单：/data-warehouse",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "table-count-2": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 目录中，当前 DAP 目录共有 30 张数据表。\n数据来源：DAP 数据资产目录。\n查看筛选后的完整资产清单：/data-warehouse",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "report-count-1": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 报表资产目录共有 8 个报表资产。\n统计范围：全部未删除的报表资产。\n数据来源：DAP 报表资产目录。\n查看完整报表资产列表：/report-assets",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "report-count-2": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 报表资产目录共有 8 个报表资产。\n统计范围：全部未删除的报表资产。\n数据来源：DAP 报表资产目录。\n查看完整报表资产列表：/report-assets",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "layer-count-1": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 目录中，DWS共有 13 张数据表。\n统计口径：数据分层=DWS（DWS）。\n数据来源：DAP 数据资产目录。\n查看筛选后的完整资产清单：/data-warehouse?layer=DWS",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "layer-count-2": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 目录中，DWS共有 13 张数据表。\n统计口径：数据分层=DWS（DWS）。\n数据来源：DAP 数据资产目录。\n查看筛选后的完整资产清单：/data-warehouse?layer=DWS",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "domain-count-1": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 目录中，交易主题域共有 5 张数据表。\n统计口径：主题域=交易。\n数据来源：DAP 数据资产目录。\n查看筛选后的完整资产清单：/data-warehouse?domain=%E4%BA%A4%E6%98%93",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "domain-count-2": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 目录中，交易主题域共有 5 张数据表。\n统计口径：主题域=交易。\n数据来源：DAP 数据资产目录。\n查看筛选后的完整资产清单：/data-warehouse?domain=%E4%BA%A4%E6%98%93",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "domain-layer-count-1": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 目录中，交易主题域、DWS共有 2 张数据表。\n统计口径：主题域=交易；数据分层=DWS（DWS）。\n数据来源：DAP 数据资产目录。\n查看筛选后的完整资产清单：/data-warehouse?domain=%E4%BA%A4%E6%98%93&layer=DWS",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "domain-layer-count-2": {
+    "status": "metadata_count_answered",
+    "citations": [],
+    "answer": "当前 DAP 目录中，交易主题域、DWS共有 2 张数据表。\n统计口径：主题域=交易；数据分层=DWS（DWS）。\n数据来源：DAP 数据资产目录。\n查看筛选后的完整资产清单：/data-warehouse?domain=%E4%BA%A4%E6%98%93&layer=DWS",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "unknown-scope-1": {
+    "status": "ambiguous_scope",
+    "citations": [],
+    "answer": "无法从当前 DAP 目录唯一确认统计范围，请明确主题域或数据分层后重试。",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "unknown-scope-2": {
+    "status": "ambiguous_scope",
+    "citations": [],
+    "answer": "无法从当前 DAP 目录唯一确认统计范围，请明确主题域或数据分层后重试。",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "ambiguous-scope-1": {
+    "status": "ambiguous_scope",
+    "citations": [],
+    "answer": "无法从当前 DAP 目录唯一确认统计范围，请明确主题域或数据分层后重试。",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "ambiguous-scope-2": {
+    "status": "ambiguous_scope",
+    "citations": [],
+    "answer": "问题同时涉及数据表和报表资产，无法确定统计对象；请分开询问其中一种资产。",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "no-evidence-1": {
+    "status": "insufficient_evidence",
+    "citations": [],
+    "answer": "当前目录检索没有找到足以回答问题的已验证资产。",
+    "frozenFailures": [],
+    "terminalComplete": true
+  },
+  "no-evidence-2": {
+    "status": "insufficient_evidence",
+    "citations": [],
+    "answer": "当前目录检索没有找到足以回答问题的已验证资产。",
+    "frozenFailures": [],
+    "terminalComplete": true
+  }
+}

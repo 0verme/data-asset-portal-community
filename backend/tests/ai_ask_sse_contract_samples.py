@@ -354,8 +354,7 @@ MULTI_QUERY_RAG = {
     "answer": {
         "questionType": "asset_location",
         "claims": [
-            {"assetId": 7, "fieldId": 11, "relevance": "direct"},
-            {"assetId": 8, "fieldId": 21, "relevance": "related"},
+            {"candidateKey": "e1", "relevance": "direct"},
         ],
     },
     "hits_by_query": {
@@ -378,7 +377,7 @@ def capture_phase2(observation, mode):
     retrieval = ModeAwareRetrievalProvider(local, Mock(), lambda: {**_CONFIG, "retrievalMode": mode})
     llm = _FakeLlmProvider(
         {"queryType": "natural_language", "keyConcepts": [], "queries": [query], "supplementalQuery": "销售金额"},
-        {"questionType": "asset_location", "claims": [{"assetId": 31, "relevance": "direct"}]},
+        {"questionType": "asset_location", "claims": [{"candidateKey": "e1", "relevance": "direct"}]},
     )
     base = AIAskService(retrieval, llm, assets_service=assets)
     executor = AIAskExecutionService(base, assets)

@@ -1,0 +1,105 @@
+{
+  "sales-table-1": {
+    "status": "answered",
+    "routes": [
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22"
+    ]
+  },
+  "sales-table-2": {
+    "status": "partial_answer",
+    "routes": [
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22"
+    ]
+  },
+  "gross-field-1": {
+    "status": "answered",
+    "routes": [
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180"
+    ]
+  },
+  "gross-field-2": {
+    "status": "answered",
+    "routes": [
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180"
+    ]
+  },
+  "gmv-caliber-1": {
+    "status": "answered",
+    "routes": [
+      "/indicator-maintenance/ORD00001",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=179"
+    ]
+  },
+  "gmv-caliber-2": {
+    "status": "partial_answer",
+    "routes": [
+      "/indicator-maintenance/ORD00001"
+    ]
+  },
+  "daily-report-1": {
+    "status": "answered",
+    "routes": [
+      "/report-assets/RPT_RETAIL_DAILY"
+    ]
+  },
+  "daily-report-2": {
+    "status": "answered",
+    "routes": [
+      "/report-assets/RPT_RETAIL_DAILY"
+    ]
+  },
+  "order-api-1": {
+    "status": "answered",
+    "routes": [
+      "/api-assets/ORDER_QUERY"
+    ]
+  },
+  "order-api-2": {
+    "status": "answered",
+    "routes": [
+      "/api-assets/ORDER_QUERY"
+    ]
+  },
+  "daily-gmv-lineage-1": {
+    "status": "answered",
+    "routes": [
+      "/report-assets/RPT_RETAIL_DAILY",
+      "/indicator-maintenance/ORD00001",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180"
+    ]
+  },
+  "daily-gmv-lineage-2": {
+    "status": "answered",
+    "routes": [
+      "/report-assets/RPT_RETAIL_DAILY",
+      "/indicator-maintenance/ORD00001",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180"
+    ]
+  },
+  "dual-field": {
+    "status": "answered",
+    "routes": [
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=179"
+    ]
+  },
+  "same-name": {
+    "status": "answered",
+    "routes": [
+      "/data-warehouse/DWM_STORE_DAILY_STAT_1D?assetId=13&fieldId=109",
+      "/data-warehouse/DWS_PRODUCT_SKU_DETAIL_DI?assetId=19&fieldId=156",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=179"
+    ]
+  },
+  "repeat": {
+    "status": "answered",
+    "routes": [
+      "/data-warehouse/DWM_STORE_DAILY_STAT_1D?assetId=13&fieldId=109",
+      "/data-warehouse/DWS_PRODUCT_SKU_DETAIL_DI?assetId=19&fieldId=156",
+      "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=179"
+    ]
+  }
+}
