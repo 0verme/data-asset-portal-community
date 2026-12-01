@@ -790,7 +790,7 @@ jobs:
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/upstream-workspace-visual-playwright
           VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/upstream-visual.spec.ts e2e/shared-shell-visual.spec.ts --project=chromium --workers=1
+        run: npm run test:browser -- e2e/upstream-visual.spec.ts e2e/shared-shell-visual.spec.ts e2e/workspace-layout.spec.ts --project=chromium --workers=1
 
       - name: Data warehouse workspace accessibility and visual evidence (Chromium)
         if: matrix.lane == 'a'

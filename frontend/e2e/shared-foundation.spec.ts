@@ -196,9 +196,9 @@ for (const { width, height, theme, accent } of [
     const sidebar = page.locator("#mobile-sidebar");
     const panel = sidebar.locator(":scope > .sidebar-panel");
     const measureSurface = () => panel.evaluate(el => {
-      const { x, y, width, height } = el.getBoundingClientRect();
+      const { y, width, height } = el.getBoundingClientRect();
       const { backgroundColor, borderRadius, boxShadow, backdropFilter } = getComputedStyle(el);
-      return { x, y, width, height, backgroundColor, borderRadius, boxShadow, backdropFilter };
+      return { y, width, height, backgroundColor, borderRadius, boxShadow, backdropFilter };
     });
     let baseline: Awaited<ReturnType<typeof measureSurface>> | undefined;
     for (const route of workspaceRoutes) {

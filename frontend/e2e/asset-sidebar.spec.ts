@@ -257,7 +257,7 @@ test("warehouse facets share one desktop surface and remain reachable in the dra
   const panel = rail.locator(":scope > .sidebar-panel");
   const groups = panel.locator(".warehouse-sidebar > .asset-sidebar-filter-group");
   const transparent = "rgba(0, 0, 0, 0)";
-  await expect(rail).toHaveCSS("width", "244px");
+  await expect(rail).toHaveCSS("width", "230px");
   await expect(rail).toHaveCSS("background-color", transparent);
   await expect(panel).not.toHaveCSS("background-color", transparent);
   await expect(panel).toHaveCSS("border-radius", "16px");

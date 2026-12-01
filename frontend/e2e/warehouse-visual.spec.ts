@@ -32,11 +32,9 @@ async function expectNoPageOverflow(page: Page) {
     viewport: window.innerWidth,
     document: document.documentElement.scrollWidth,
     main: document.querySelector("main")!.scrollWidth - document.querySelector("main")!.clientWidth,
-    content: document.querySelector(".main-inner")?.getBoundingClientRect().width ?? 0,
   }));
   expect(width.document).toBeLessThanOrEqual(width.viewport + 1);
   expect(width.main).toBeLessThanOrEqual(1);
-  if (width.viewport > 1320) expect(width.content).toBeLessThanOrEqual(1321);
 }
 
 async function capture(page: Page, info: TestInfo, name: string) {
