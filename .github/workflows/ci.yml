@@ -209,6 +209,11 @@ jobs:
       - name: Community backend unit tests (0 failures, 0 errors)
         run: python -m unittest discover -s backend/tests
 
+      - name: Agent Kit offline contract tests
+        run: |
+          python -m pip install -r examples/metadata_ingestion/requirements.txt
+          python -m unittest examples.metadata_ingestion.test_agent_kit
+
       - name: Database contract tests (schema / Core / portability)
         run: |
           python -m unittest backend.tests.test_database_contracts

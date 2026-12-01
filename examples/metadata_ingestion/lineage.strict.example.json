@@ -1,0 +1,15 @@
+{
+  "contractVersion": "1.0",
+  "source": {"type": "postgresql", "name": "agent-kit-demo", "namespace": null, "instance": null},
+  "collector": {"name": "etl-example", "version": "1.0"},
+  "snapshot": {"externalSnapshotId": "kit-demo-1", "importId": null, "mode": "replace", "generatedAt": "2026-08-22T10:00:00Z"},
+  "nodes": [
+    {"externalId": "public.orders", "qualifiedName": null, "type": "table", "name": "orders", "namespace": null, "schema": "public", "attributes": "{\"layer\":\"source\"}"},
+    {"externalId": "public.orders_daily", "qualifiedName": null, "type": "table", "name": "orders_daily", "namespace": null, "schema": "public", "attributes": null}
+  ],
+  "edges": [{
+    "externalId": null, "sourceId": "public.orders", "targetId": "public.orders_daily", "type": "table_lineage",
+    "evidence": {"type": "mapping", "sourceRecordId": "orders-daily", "description": null},
+    "confidence": "high", "diagnostics": ["{\"reviewed\":true}"]
+  }]
+}

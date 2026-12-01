@@ -1,0 +1,3 @@
+# Offline Agent Kit validation only. The HTTP client uses the standard library.
+jsonschema==4.26.0
+rfc3339-validator==0.1.4

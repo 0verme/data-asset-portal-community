@@ -187,7 +187,7 @@ External System (ETL / 数据治理脚本 / lakehouse-toolkit)
 - **外部系统负责**：数据源连接、筛选、资产识别、血缘解析、定时调度与失败重试；
 - **DAP 负责**：接收（Receive）、结构校验（Validate）、归一化（Normalize）、幂等更新（Idempotency）、持久化（Persist）、操作审计（Audit）与目录展示（Expose）。
 
-只需几分钟即可从一份 JSON 完成首次资产导入：请参考 [Metadata API 最小资产导入 Demo](./examples/metadata_ingestion/README.md) 与示例载荷 [assets.example.json](./examples/metadata_ingestion/assets.example.json)。完整字段语义见 [Metadata Ingestion Contract](./docs/metadata-ingestion.md) 与 [ADR-001](./docs/adr/001-metadata-ingestion-contract.md)。
+只需几分钟即可从一份 JSON 完成首次资产导入：请参考 [Metadata API 最小资产导入 Demo](./examples/metadata_ingestion/README.md) 与示例载荷 [assets.example.json](./examples/metadata_ingestion/assets.example.json)。从 DDL、数据字典或 ETL 生成载荷时，可用 [Agent Ingestion Kit](./examples/metadata_ingestion/AGENT-INGESTION.md) 选择 canonical 或 OpenAI strict 输出格式并离线校验。完整字段语义见 [Metadata Ingestion Contract](./docs/metadata-ingestion.md) 与 [ADR-001](./docs/adr/001-metadata-ingestion-contract.md)。
 
 ---
 
