@@ -680,7 +680,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [a, b]
+        lane: [a, b, c]
     defaults:
       run:
         working-directory: frontend
@@ -725,7 +725,7 @@ jobs:
           VITE_API_MODE=remote npm run test:browser -- e2e/global-ux.spec.ts --grep "Remote UX" --workers=2
 
       - name: Homepage and catalog navigation and footer (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'c'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/header-footer-playwright
           VITE_API_MODE: mock
@@ -781,7 +781,7 @@ jobs:
         run: npm run test:browser -- e2e/system-list-pagination.spec.ts
 
       - name: Upstream workspace visual and responsive evidence (Chromium)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'c'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/upstream-workspace-visual-playwright
           VITE_API_MODE: mock
@@ -865,7 +865,7 @@ jobs:
         run: npm run test:browser -- e2e/kumo-overlays.spec.ts e2e/select-reset.spec.ts e2e/table-pagination.spec.ts --workers=2
 
       - name: Appearance preferences and theme browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'c'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/appearance-playwright
           VITE_API_MODE: mock
@@ -892,14 +892,14 @@ jobs:
             ${{ runner.temp }}/ai-ask-playwright/**/field-*.png
 
       - name: Upload Appearance screenshots
-        if: always() && matrix.lane == 'b'
+        if: always() && matrix.lane == 'c'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appearance-screenshots
           path: ${{ runner.temp }}/appearance-playwright/**/appearance-*.png
 
       - name: Upload upstream workspace visual screenshots
-        if: always() && matrix.lane == 'a'
+        if: always() && matrix.lane == 'c'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: upstream-workspace-visual-screenshots
@@ -917,7 +917,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload failed Appearance traces
-        if: failure() && matrix.lane == 'b'
+        if: failure() && matrix.lane == 'c'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appearance-failure-traces-${{ github.run_attempt }}
@@ -925,8 +925,8 @@ jobs:
           if-no-files-found: ignore
 
   frontend-gate:
-    # Keep the original required check context. It must fail if EITHER
-    # browser shard or ANY frontend core matrix entry fails, skips or cancels,
+    # Keep the original required check context. It must fail if any
+    # browser shard or frontend core matrix entry fails, skips or cancels,
     # except when heavy frontend jobs are intentionally skipped on a verified docs-only PR.
     name: Frontend / Node 22
     runs-on: ubuntu-latest
