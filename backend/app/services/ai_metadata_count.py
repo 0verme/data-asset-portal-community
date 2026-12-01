@@ -18,8 +18,10 @@ _FIELD_COUNT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_TABLE_QUANTITY = r"(?:多少|几)\s*(?:张|个)?\s*(?:数据\s*)?表"
+
 _COUNT_PATTERNS = (
-    re.compile(r"(?:多少|几)\s*(?:张|个)?\s*(?:数据\s*)?(?<!报)表", re.IGNORECASE),
+    re.compile(_TABLE_QUANTITY, re.IGNORECASE),
     re.compile(r"(?<!报)(?:数据\s*)?表\s*(?:的\s*)?(?:数量|总数|个数)", re.IGNORECASE),
     re.compile(r"(?<!报)(?:数据\s*)?表(?!示).{0,8}(?:多少|几|数量|总数|个数)", re.IGNORECASE),
     re.compile(r"\bhow\s+many\s+(?:data\s+)?tables?\b", re.IGNORECASE),
@@ -46,15 +48,24 @@ _COUNT_CUE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_WAREHOUSE = r"(?:请问\s*)?(?:当前\s*)?(?:数仓|数据仓库)"
+_LOCATION_LINK = r"(?:\s*(?:[中里]\s*的?|的)\s*|\s+)"
+_WAREHOUSE_LOCATION = re.compile(_WAREHOUSE + _LOCATION_LINK)
+_WAREHOUSE_TOTAL = re.compile(
+    rf"{_WAREHOUSE}(?:{_LOCATION_LINK})?"
+    rf"(?:(?:一共|总共|共)?\s*有?\s*{_TABLE_QUANTITY}|"
+    r"(?:数据\s*)?表\s*的?\s*(?:数量|总数|个数)(?:是多少)?)\s*[？?。]?"
+)
+
 # These are generic question words, not business-domain aliases. Dimension
 # aliases always come from the live catalog, never from this list.
 _GENERIC_REMAINDERS = (
     "当前数据资产目录", "当前dap目录", "数据资产目录", "资产目录", "当前目录", "dap目录",
     "当前系统", "目前系统", "现有系统", "本系统", "全系统", "整个系统", "本目录",
-    "数据表", "报表资产", "报表", "数据", "主题域", "分层", "数据层", "层", "表",
+    "数据表", "报表资产", "报表", "数据", "表",
     "how many", "total number of", "number of", "count of", "table count", "tables count", "count", "number",
     "data tables", "data table", "tables", "table", "reports", "report", "catalog", "assets", "asset", "data",
-    "一共", "总共", "总计", "共有", "所有", "全部", "某个", "多少张", "几张", "多少个", "多少份", "几份", "份",
+    "一共", "总共", "总计", "共有", "所有", "全部", "多少张", "几张", "多少个", "多少份", "几份", "份",
     "是多少", "多少", "几", "数量", "总数", "个数", "有", "的", "中", "当前", "现在", "请问",
     "帮我", "能否", "可以", "是", "和", "在", "按", "what", "are", "the", "all", "how", "many", "total",
     "please", "in", "of", "has", "have", "do", "we", "you", "current", "currently", "system",
@@ -268,23 +279,23 @@ def _select_dimension(
 def _remove_matches(query: str, matches: list[_Match]) -> str:
     chars = list(query)
     for item in matches:
-        for index in range(item.start, item.end):
+        # Bind optional labels to the actual facet. A second, unresolved
+        # “主题域” or “层” must survive even if the first facet was recognized.
+        label = "主题域" if item.dimension == "domain" else r"(?:数据)?分?层"
+        modifier = re.search(rf"(?:某个\s*|{label}\s*[:：=]?\s*)$", query[:item.start])
+        suffix = re.match(rf"\s*(?:的\s*)?{label}", query[item.end:])
+        start = modifier.start() if modifier else item.start
+        end = item.end + suffix.end() if suffix else item.end
+        for index in range(start, end):
             chars[index] = " "
     return "".join(chars)
 
 
 def _has_unknown_scope(remainder: str, *, allow_vague_modifier: bool = False) -> bool:
     normalized = remainder.casefold()
-    # Do not let the supported generic phrase "当前系统" erase an explicit,
-    # unresolved theme-domain condition.
-    if re.search(r"(?:当前|目前|现有)?系统\s*(?:的\s*)?(?:主题域|业务域)", normalized):
-        return True
-    # "某个" is harmless only alongside a recognized catalog dimension (e.g.
-    # "某个集市"). Without one, preserve it so "某个主题域" cannot degrade to
-    # an unfiltered global count.
     generic_words = [
         word for word in _GENERIC_REMAINDERS
-        if allow_vague_modifier or word not in {"某个", "数据"}
+        if allow_vague_modifier or word != "数据"
     ]
     # Remove generic grammar longest-first. These words do not resolve a
     # dimension; any meaningful residue is an unrecognized scope and must fail
@@ -333,6 +344,14 @@ def resolve_metadata_count_intent(
 
     selected_matches = [*domain_matches, *layer_matches]
     remainder = _remove_matches(normalized, selected_matches)
+    # A warehouse location may introduce a catalog facet or a complete global
+    # table-count question. Never strip it from an unresolved business name.
+    if selected_matches:
+        first_facet = min(item.start for item in selected_matches)
+        if _WAREHOUSE_LOCATION.fullmatch(normalized[:first_facet]):
+            remainder = remainder[first_facet:]
+    elif _WAREHOUSE_TOTAL.fullmatch(normalized):
+        return MetadataCountIntent()
     if _has_unknown_scope(
         remainder,
         allow_vague_modifier=domain is not None or layer is not None,
