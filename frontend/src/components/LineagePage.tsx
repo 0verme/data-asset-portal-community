@@ -279,8 +279,9 @@ export function LineagePage({
   const selected = graph.nodes.find((node) => node.id === selectedNodeId)
     || graph.nodes.find((node) => node.id === graph.rootId);
   const related = graph.edges.filter((edge) => edge.sourceId === selected?.id || edge.targetId === selected?.id);
-  const upstreamCount = graph.edges.filter((edge) => edge.targetId === selected?.id).length;
-  const downstreamCount = graph.edges.filter((edge) => edge.sourceId === selected?.id).length;
+  const upstreamCount = new Set(graph.edges.filter((edge) => edge.targetId === selected?.id).map((edge) => edge.sourceId)).size;
+  const downstreamCount = new Set(graph.edges.filter((edge) => edge.sourceId === selected?.id).map((edge) => edge.targetId)).size;
+  const unverified = graph.businessFactStatus === "unverified";
   const root = graph.nodes.find((node) => node.id === graph.rootId);
   const sourceLabel = t(bootstrap?.mode === "persistent" ? "persistent" : "demo");
 
@@ -335,6 +336,7 @@ export function LineagePage({
       ) : null}
       {notice ? <p className="lineage-notice" role="status">{notice}</p> : null}
       <ActionErrorBanner title={t("errorTitle")} message={errorMessage} />
+      {unverified ? <p className="lineage-notice" role="status">{t("businessFactsUnverified")}</p> : null}
       {graph.truncated ? <p className="lineage-notice" role="status">{t("truncated")}</p> : null}
       {graph.diagnostics?.length ? <details className="lineage-diagnostics"><summary>{t("diagnostics", { count: graph.diagnostics.length })}</summary><ul>{graph.diagnostics.map((item, index) => { const diagnostic = diagnosticValue(item); return <li key={diagnosticKey(item, index)}><b>{diagnostic.code || "DIAGNOSTIC"}</b>{diagnostic.message || String(item)}</li>; })}</ul></details> : null}
       <div className="lineage-layout" data-inspecting={detailOpen} ref={workspaceRef}>
@@ -363,8 +365,8 @@ export function LineagePage({
             <dl>
               <dt>{t("stableId")}</dt><dd className="mono">{selected.id}</dd>
               {selectedLabel.namespace && <><dt>{t("namespace")}</dt><dd>{selectedLabel.namespace}</dd></>}
-              <dt>{t("upstream")}</dt><dd>{upstreamCount}</dd>
-              <dt>{t("downstream")}</dt><dd>{downstreamCount}</dd>
+              <dt>{t("upstream")}</dt><dd>{unverified ? t("unverifiedCount") : upstreamCount}</dd>
+              <dt>{t("downstream")}</dt><dd>{unverified ? t("unverifiedCount") : downstreamCount}</dd>
               <dt>{t("dwf")}</dt><dd>{selected.attributes?.["dwfBoundary"] || ["dwf", "dws_dwf"].includes(selected.namespace) ? t("yes") : t("no")}</dd>
               <dt>{t("snapshotTime")}</dt><dd><LineageSnapshotTime value={graph.snapshot.generatedAt} /></dd>
             </dl>

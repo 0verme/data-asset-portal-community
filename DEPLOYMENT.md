@@ -704,7 +704,7 @@ location /api/ {
 
 `location /api/` 与带 `/api/` 的 `proxy_pass` 会把 `/api/assets/tables` 原样转发为 FastAPI 的 `/api/assets/tables`；不要删除 `proxy_pass` 末尾的 `/api/`，也不要再拼接一层 `/api`。`try_files` 保证直接刷新 `/assets`、`/indicators`、`/reports`、`/system/...` 等 React client-side route 时回到 `index.html` 而不是 404。
 
-示例还将 `client_max_body_size` 设为 `16m`，与应用默认请求体限制保持一致；如部署方有不同限制，应同时评估 Nginx 和应用配置。
+示例 Nginx 的 `client_max_body_size` 为 `128m`，全局 ASGI 默认 128 MiB。metadata ingestion 默认 96 MiB，有效请求体上限取外部网关、Nginx、ASGI 和 metadata 限制中的最小值。
 
 ### 9.2 HTTPS Production
 

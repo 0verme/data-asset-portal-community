@@ -24,6 +24,10 @@ from pydantic import (  # pyright: ignore[reportMissingImports]
 MAX_ASSETS_PER_REQUEST = 1_000
 MAX_FIELDS_PER_ASSET = 1_000
 MAX_TOTAL_FIELDS = 10_000
+BUSINESS_FACT_KIND = "business_fact_v1"
+BUSINESS_PROGRAM_EVIDENCE = "business_fact_program"
+PAIRED_TOOLKIT_COLLECTOR = ("lakehouse-toolkit-dap-lineage", "dap-lineage-adapter-v2")
+
 MAX_LINEAGE_NODES = 30_000
 MAX_LINEAGE_EDGES = 75_000
 MAX_METADATA_BODY_BYTES = 96 * 1024 * 1024

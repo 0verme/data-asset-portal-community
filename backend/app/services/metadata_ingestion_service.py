@@ -22,6 +22,9 @@ from ..application.errors import ApplicationError
 from ..contracts.metadata_ingestion import (  # type: ignore
     AssetMetadataIngestionRequest,
     LineageMetadataIngestionRequest,
+    BUSINESS_FACT_KIND,
+    BUSINESS_PROGRAM_EVIDENCE,
+    PAIRED_TOOLKIT_COLLECTOR,
     MAX_ASSETS_PER_REQUEST,
     MAX_FIELDS_PER_ASSET,
     MAX_LINEAGE_EDGES,
@@ -801,8 +804,15 @@ class MetadataIngestionService(AuditActorMixin):
             node_map[node_id] = normalized
             nodes.append(normalized)
 
+        environments = [node["attributes"].get("environment") for node in nodes]
+        if any(env is not None and not isinstance(env, str) for env in environments):
+            raise MetadataValidationError("lineage environment must be a string")
+        if len({env for env in environments if env}) > 1:
+            raise MetadataValidationError("lineage snapshot cannot span multiple environments")
+
         edges: list[dict[str, Any]] = []
         edge_map: dict[str, dict[str, Any]] = {}
+        fact_ids = {}
         for index, edge in enumerate(request.edges):
             source_id = edge.source_id.strip()
             target_id = edge.target_id.strip()
@@ -821,6 +831,20 @@ class MetadataIngestionService(AuditActorMixin):
                 "description": edge.evidence.description.strip(),
             }
             edge_id = (edge.external_id or "").strip() or self._digest({"source": source_id, "target": target_id, "type": edge.edge_type, "evidence": evidence, "confidence": confidence})[:48]
+            if edge.edge_type.strip() == BUSINESS_FACT_KIND:
+                program_id = evidence["sourceRecordId"]
+                expected = ((source_id, "table"), (program_id, "task"), (target_id, "table"))
+                scope = (request.source.namespace, request.source.name)
+                if (not (edge.external_id or "").strip() or not all(scope)
+                        or evidence["type"] != BUSINESS_PROGRAM_EVIDENCE
+                        or any(node_map.get(ref, {}).get("type") != kind for ref, kind in expected)):
+                    raise MetadataValidationError("business fact requires a stable ID, two tables and a program in the snapshot")
+                for ref, _ in expected:
+                    attrs = node_map[ref]["attributes"]
+                    if (attrs.get("environment"), attrs.get("sourceProfile")) != scope:
+                        raise MetadataValidationError("business fact endpoint is outside the snapshot environment/profile")
+                if fact_ids.setdefault((source_id, program_id, target_id), edge_id) != edge_id:
+                    raise MetadataConflictError("business fact pairing has conflicting IDs")
             normalized = {
                 "id": edge_id,
                 "sourceId": source_id,
@@ -837,6 +861,17 @@ class MetadataIngestionService(AuditActorMixin):
                 raise MetadataConflictError("lineage edge identity is duplicated with different content", details=[{"index": index, "externalKey": edge_id, "code": "DUPLICATE_EDGE"}])
             edge_map[edge_id] = normalized
             edges.append(normalized)
+
+        if (request.collector.name, request.collector.version) == PAIRED_TOOLKIT_COLLECTOR:
+            # A paired producer may omit topology. Any supplied read/write half
+            # must be supported by at least one explicit fact in this snapshot.
+            inputs = {(src, program) for src, program, _ in fact_ids}
+            outputs = {(program, dst) for _, program, dst in fact_ids}
+            for edge in edges:
+                ends = (edge["sourceId"], edge["targetId"])
+                if ((edge["type"] == "table_to_task" and ends not in inputs)
+                        or (edge["type"] == "task_to_table" and ends not in outputs)):
+                    raise MetadataValidationError("program relationship lacks a supporting business fact")
 
         import_id = (request.snapshot.import_id or request.snapshot.external_snapshot_id or "").strip()
         import_batch_id = self._digest({"source": source_key, "importId": import_id})[:64]

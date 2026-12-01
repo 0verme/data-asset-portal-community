@@ -317,7 +317,7 @@ Snapshot identity 是 `(source, importId/externalSnapshotId)`。相同 import �
 
 默认 lineage capacity 以已观测的约 17514 nodes / 45407 semantic edges 为基准，并分别设置 30000 nodes、75000 edges 与 96 MiB request body 的有限上限，为快照波动留出余量。`METADATA_MAX_LINEAGE_NODES` / `METADATA_MAX_LINEAGE_EDGES` 可在 hard ceiling 内按部署调节；`METADATA_MAX_BODY_MB` 最高 128，实际值还受 `APP_MAX_CONTENT_LENGTH_MB` 与反向代理限制。示例 Nginx 配置为 128m。超限在发布前返回 413，不会先停用现有 ACTIVE snapshot。
 
-persistent lineage bootstrap 从 ACTIVE snapshot 读取元数据、node/edge 计数和 deterministic root；search 在数据库侧限定 ACTIVE snapshot、table/task kind、名称和有限结果数；subgraph 使用 bounded frontier adjacency reads + application BFS，只 materialize 所选子图所需的节点和关系。表级视图只投影当前 frontier 触及的 task，并保留 `viaJobs` 与 DWF upstream boundary。development/test POC fixture 继续使用 in-memory 路径。
+persistent lineage bootstrap 从 ACTIVE snapshot 读取元数据、node/edge 计数和 deterministic root；search 在数据库侧限定 ACTIVE snapshot、table/task kind、名称和有限结果数；subgraph 使用 bounded frontier adjacency reads + application BFS，只 materialize 所选子图所需的节点和关系。表级视图只读取显式正式直边。程序归因、旧 V1 兼容与发布顺序见[离线业务事实 ADR](lineage-business-facts-adr.md)。development/test POC fixture 继续使用 in-memory 路径。
 
 ## Result and error model
 

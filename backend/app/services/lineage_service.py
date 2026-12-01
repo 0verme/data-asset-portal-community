@@ -12,10 +12,10 @@ of collapsing into demo data.
 from __future__ import annotations
 
 from copy import deepcopy
-import hashlib
 import json
 import logging
 
+from ..contracts.metadata_ingestion import PAIRED_TOOLKIT_COLLECTOR
 from ..db.facade import database_transaction, get_db_profile, resolve_db_profile_name
 from ..db.registry import get_provider
 from ..db.service import CoreAccess
@@ -27,8 +27,6 @@ LINEAGE_SEARCH_DEFAULT_LIMIT = 100
 LINEAGE_SEARCH_MAX_LIMIT = 300
 MAX_LINEAGE_SUBGRAPH_EDGE_ROWS = 10_000
 LINEAGE_SUBGRAPH_EDGE_READS_PER_NODE = 16
-MAX_LINEAGE_TABLE_VIEW_TASKS = 800
-MAX_LINEAGE_TABLE_PROJECTION_PAIRS = 20_000
 
 
 class LineageValidationError(ValueError):
@@ -306,7 +304,7 @@ class _PersistentAdjacencyBudget:
         self.rows_read = 0
         self.truncated = False
 
-    def fetch(self, reader, snapshot_id, node_ids, direction, available_nodes):
+    def fetch(self, reader, snapshot_id, node_ids, direction, available_nodes, view):
         if not node_ids:
             return []
         remaining = MAX_LINEAGE_SUBGRAPH_EDGE_ROWS - self.rows_read
@@ -317,7 +315,7 @@ class _PersistentAdjacencyBudget:
             remaining,
             max(1, available_nodes) * LINEAGE_SUBGRAPH_EDGE_READS_PER_NODE,
         )
-        rows = reader.adjacent(snapshot_id, node_ids, direction, desired + 1)
+        rows = reader.adjacent(snapshot_id, node_ids, direction, desired + 1, view=view)
         if len(rows) > desired:
             self.truncated = True
             rows = rows[:desired]
@@ -325,47 +323,8 @@ class _PersistentAdjacencyBudget:
         return rows
 
 
-def _merge_projected_path(projected, source_id, target_id, task, input_edge, output_edge):
-    if source_id == target_id:
-        return
-    item = projected.setdefault(
-        (source_id, target_id),
-        {"jobs": [], "evidence": None, "diagnostics": []},
-    )
-    if task["name"] not in item["jobs"]:
-        item["jobs"].append(task["name"])
-    if item["evidence"] is None:
-        item["evidence"] = deepcopy(input_edge["evidence"])
-    item["diagnostics"].extend(input_edge.get("diagnostics", []))
-    item["diagnostics"].extend(output_edge.get("diagnostics", []))
-
-
-def _render_projected_edges(projected, generated_at):
-    edges = []
-    for (source_id, target_id), item in sorted(projected.items()):
-        jobs = sorted(item["jobs"])
-        evidence = item["evidence"] or {"sourceRecordId": None, "description": ""}
-        digest = hashlib.sha256(f"{source_id}\x1f{target_id}".encode("utf-8")).hexdigest()[:24]
-        edges.append({
-            "id": f"edge:table_lineage:{digest}",
-            "sourceId": source_id,
-            "targetId": target_id,
-            "kind": "table_lineage",
-            "viaJobs": jobs,
-            "evidence": {
-                "type": "derived_job_path",
-                "sourceRecordId": evidence.get("sourceRecordId"),
-                "description": f"经过作业：{'、'.join(jobs)}；{evidence.get('description') or ''}",
-            },
-            "confidence": "high",
-            "generatedAt": generated_at,
-            "diagnostics": deepcopy(item["diagnostics"]),
-        })
-    return edges
-
-
-def _walk_persistent_detail(
-    reader, snapshot_id, root, direction, depth, max_nodes, selected_nodes, edges, budget
+def _walk_persistent_graph(
+    reader, snapshot_id, root, direction, depth, max_nodes, selected_nodes, edges, budget, view
 ):
     branches = ("upstream", "downstream") if direction == "both" else (direction,)
     for branch in branches:
@@ -398,6 +357,7 @@ def _walk_persistent_detail(
                     expandable,
                     branch,
                     max_nodes - len(selected_nodes),
+                    view,
                 )
                 for row in rows:
                     neighbor = _database_node(row, joined=True)
@@ -421,223 +381,13 @@ def _walk_persistent_detail(
                 # preserves cycles and cross-links without loading unrelated edges.
                 for row in rows:
                     edge = _database_edge(row, joined=True)
+                    if view == "table":
+                        edge["programId"] = row["program_id"]
+                        edge["viaJobs"] = [row["program_name"]]
                     if edge["sourceId"] in selected_nodes and edge["targetId"] in selected_nodes:
                         edges.setdefault(edge["id"], edge)
 
             if not next_costs:
-                break
-            if len(selected_nodes) >= max_nodes:
-                budget.truncated = True
-                break
-            frontier = list(next_costs.items())
-
-
-def _walk_persistent_table(
-    reader,
-    snapshot_id,
-    root,
-    direction,
-    depth,
-    max_nodes,
-    selected_nodes,
-    direct_edges,
-    projected,
-    task_budget,
-    projection_budget,
-    budget,
-):
-    branches = ("upstream", "downstream") if direction == "both" else (direction,)
-    for branch in branches:
-        best_cost = {root["id"]: 0}
-        expanded = set()
-        frontier = [(root["id"], 0)]
-        while frontier:
-            grouped = {}
-            for node_id, table_depth in frontier:
-                grouped.setdefault(table_depth, []).append(node_id)
-            next_costs = {}
-            for table_depth, node_ids in grouped.items():
-                frontier_ids = list(dict.fromkeys(node_ids))
-                expandable = [
-                    node_id
-                    for node_id in frontier_ids
-                    if node_id in selected_nodes
-                    and node_id not in expanded
-                    and not (branch == "upstream" and _is_dwf_node(selected_nodes[node_id]))
-                    and table_depth < depth
-                ]
-                if not expandable:
-                    continue
-                expanded.update(expandable)
-
-                free_nodes = max_nodes - len(selected_nodes)
-                first_rows = budget.fetch(
-                    reader, snapshot_id, expandable, branch, free_nodes
-                )
-                tasks = {}
-                direct_candidates = {}
-                for row in first_rows:
-                    edge = _database_edge(row, joined=True)
-                    neighbor = _database_node(row, joined=True)
-                    if neighbor["kind"] == "table":
-                        neighbor_id = neighbor["id"]
-                        if (
-                            branch == "downstream" and edge["sourceId"] in expandable
-                        ) or (
-                            branch == "upstream" and edge["targetId"] in expandable
-                        ):
-                            direct_edges.setdefault(edge["id"], edge)
-                            direct_candidates.setdefault(neighbor_id, neighbor)
-                    elif neighbor["kind"] == "task":
-                        task_id = neighbor["id"]
-                        if (
-                            branch == "downstream"
-                            and edge["sourceId"] in expandable
-                            and edge["targetId"] == task_id
-                        ) or (
-                            branch == "upstream"
-                            and edge["targetId"] in expandable
-                            and edge["sourceId"] == task_id
-                        ):
-                            tasks.setdefault(task_id, neighbor)
-
-                task_ids = list(tasks)
-                max_tasks = MAX_LINEAGE_TABLE_VIEW_TASKS
-                new_task_capacity = max(0, max_tasks - len(task_budget))
-                admitted_new_tasks = [
-                    task_id for task_id in task_ids if task_id not in task_budget
-                ][:new_task_capacity]
-                if len(admitted_new_tasks) < len(
-                    [task_id for task_id in task_ids if task_id not in task_budget]
-                ):
-                    budget.truncated = True
-                task_budget.update(admitted_new_tasks)
-                allowed_task_ids = [task_id for task_id in task_ids if task_id in task_budget]
-                if allowed_task_ids:
-                    second_rows = budget.fetch(
-                        reader,
-                        snapshot_id,
-                        allowed_task_ids,
-                        branch,
-                        max_nodes - len(selected_nodes),
-                    )
-                else:
-                    second_rows = []
-
-                inputs_by_task = {}
-                outputs_by_task = {}
-                table_nodes = dict(direct_candidates)
-                second_nodes_by_edge = {}
-                if branch == "downstream":
-                    for row in first_rows:
-                        edge = _database_edge(row, joined=True)
-                        node = _database_node(row, joined=True)
-                        if (
-                            node["kind"] == "task"
-                            and edge["sourceId"] in expandable
-                            and edge["targetId"] in allowed_task_ids
-                        ):
-                            inputs_by_task.setdefault(edge["targetId"], []).append(edge)
-                    for row in second_rows:
-                        edge = _database_edge(row, joined=True)
-                        node = _database_node(row, joined=True)
-                        second_nodes_by_edge[edge["id"]] = node
-                        if (
-                            edge["sourceId"] in allowed_task_ids
-                            and node["kind"] == "table"
-                        ):
-                            outputs_by_task.setdefault(edge["sourceId"], []).append(edge)
-                            table_nodes.setdefault(node["id"], node)
-                else:
-                    for row in first_rows:
-                        edge = _database_edge(row, joined=True)
-                        node = _database_node(row, joined=True)
-                        if (
-                            node["kind"] == "task"
-                            and edge["sourceId"] == node["id"]
-                            and edge["targetId"] in expandable
-                        ):
-                            outputs_by_task.setdefault(edge["sourceId"], []).append(edge)
-                    for row in second_rows:
-                        edge = _database_edge(row, joined=True)
-                        node = _database_node(row, joined=True)
-                        second_nodes_by_edge[edge["id"]] = node
-                        if (
-                            edge["targetId"] in allowed_task_ids
-                            and node["kind"] == "table"
-                        ):
-                            inputs_by_task.setdefault(edge["targetId"], []).append(edge)
-                            table_nodes.setdefault(node["id"], node)
-
-                layer_projection = {}
-                stop_projection = False
-                for task_id in allowed_task_ids:
-                    task = tasks[task_id]
-                    for input_edge in inputs_by_task.get(task_id, []):
-                        for output_edge in outputs_by_task.get(task_id, []):
-                            if projection_budget["used"] >= MAX_LINEAGE_TABLE_PROJECTION_PAIRS:
-                                budget.truncated = True
-                                stop_projection = True
-                                break
-                            projection_budget["used"] += 1
-                            source_id = input_edge["sourceId"]
-                            target_id = output_edge["targetId"]
-                            if source_id == target_id:
-                                continue
-                            _merge_projected_path(
-                                projected,
-                                source_id,
-                                target_id,
-                                task,
-                                input_edge,
-                                output_edge,
-                            )
-                            _merge_projected_path(
-                                layer_projection,
-                                source_id,
-                                target_id,
-                                task,
-                                input_edge,
-                                output_edge,
-                            )
-                            neighbor_id = target_id if branch == "downstream" else source_id
-                            neighbor_node = second_nodes_by_edge.get(
-                                output_edge["id"] if branch == "downstream" else input_edge["id"]
-                            )
-                            if neighbor_node is not None:
-                                table_nodes.setdefault(neighbor_id, neighbor_node)
-                        if stop_projection:
-                            break
-                    if stop_projection:
-                        break
-
-                candidates = dict(direct_candidates)
-                for source_id, target_id in sorted(layer_projection):
-                    neighbor_id = target_id if branch == "downstream" else source_id
-                    node = table_nodes.get(neighbor_id)
-                    if node is not None:
-                        candidates.setdefault(neighbor_id, node)
-
-                next_depth = table_depth + 1
-                if next_depth > depth:
-                    continue
-                for neighbor_id, neighbor in candidates.items():
-                    previous = best_cost.get(neighbor_id)
-                    if previous is not None and previous <= next_depth:
-                        continue
-                    if neighbor_id not in selected_nodes:
-                        if len(selected_nodes) >= max_nodes:
-                            budget.truncated = True
-                            continue
-                        selected_nodes[neighbor_id] = neighbor
-                    best_cost[neighbor_id] = next_depth
-                    if neighbor_id not in next_costs or next_depth < next_costs[neighbor_id]:
-                        next_costs[neighbor_id] = next_depth
-
-            if not next_costs:
-                break
-            if len(selected_nodes) >= max_nodes:
-                budget.truncated = True
                 break
             frontier = list(next_costs.items())
 
@@ -689,48 +439,12 @@ def _database_subgraph(
 
     selected_nodes = {root["id"]: root}
     budget = _PersistentAdjacencyBudget()
-    detail_edges = {}
-    direct_edges = {}
-    projected = {}
-    if view == "detail":
-        _walk_persistent_detail(
-            reader,
-            snapshot_id,
-            root,
-            direction,
-            depth,
-            max_nodes,
-            selected_nodes,
-            detail_edges,
-            budget,
-        )
-        visible_edges = [
-            edge for edge in detail_edges.values()
-            if edge["sourceId"] in selected_nodes and edge["targetId"] in selected_nodes
-        ]
-    else:
-        _walk_persistent_table(
-            reader,
-            snapshot_id,
-            root,
-            direction,
-            depth,
-            max_nodes,
-            selected_nodes,
-            direct_edges,
-            projected,
-            set(),
-            {"used": 0},
-            budget,
-        )
-        visible_edges = [
-            edge for edge in direct_edges.values()
-            if edge["sourceId"] in selected_nodes and edge["targetId"] in selected_nodes
-        ]
-        visible_edges.extend(
-            edge for edge in _render_projected_edges(projected, str(active_snapshot["generated_at"]))
-            if edge["sourceId"] in selected_nodes and edge["targetId"] in selected_nodes
-        )
+    edges = {}
+    _walk_persistent_graph(reader, snapshot_id, root, direction, depth, max_nodes,
+                           selected_nodes, edges, budget, view)
+    visible_edges = list(edges.values())
+    collector = (active_snapshot["generator_name"], active_snapshot["generator_version"])
+    explicit = bool(visible_edges) or collector == PAIRED_TOOLKIT_COLLECTOR
 
     nodes = sorted(selected_nodes.values(), key=lambda node: node["id"])
     visible_edges.sort(key=lambda edge: edge["id"])
@@ -745,6 +459,7 @@ def _database_subgraph(
         },
         "rootId": root_id,
         "view": view,
+        **({"businessFactStatus": "explicit" if explicit else "unverified"} if view == "table" else {}),
         "nodes": deepcopy(nodes),
         "edges": deepcopy(visible_edges),
         "truncated": budget.truncated,

@@ -247,6 +247,44 @@ class MetadataSqlitePersistenceTests(unittest.TestCase):
         self.assertGreaterEqual(candidates["summary"]["deleteCandidate"], 1)
         self.assertEqual(2, self._asset_count())
 
+    def test_paired_golden_is_exact_with_and_without_program_topology(self):
+        path = Path(__file__).resolve().parents[2] / "examples/metadata_ingestion/toolkit-business-facts.golden.json"
+        request = LineageMetadataIngestionRequest.model_validate_json(path.read_bytes())
+        with TestClient(create_fastapi_app()) as client:
+            for direct_only in (False, True):
+                if direct_only:
+                    request.edges = [e for e in request.edges if e.edge_type == "business_fact_v1"]
+                    request.snapshot.external_snapshot_id = "direct-only"
+                result = self.service.ingest_lineage(request)
+                self.assertEqual("completed", result["status"])
+                for src, dst in (("A", "X"), ("B", "Y")):
+                    root = f"table:DEMO:DEMO.{src}"
+                    response = client.get("/api/lineage/subgraph", params={"rootId": root, "direction": "downstream"})
+                    self.assertEqual(200, response.status_code, response.text)
+                    graph = response.json()["data"]
+                    self.assertEqual("explicit", graph["businessFactStatus"])
+                    edge, = graph["edges"]
+                    self.assertEqual((root, f"table:DEMO:DEMO.{dst}", ["JOB"], "unknown"),
+                                     (edge["sourceId"], edge["targetId"], edge["viaJobs"], edge["confidence"]))
+                    self.assertNotIn("sourceRecordId", edge["evidence"])
+                    self.assertNotIn("diagnostics", edge)
+        active = self._active_snapshot_rows()
+        fact = request.edges[0]
+        program_id = fact.evidence.source_record_id
+        for invalid in ("missing-task", fact.target_id):
+            fact.evidence.source_record_id = invalid
+            with self.assertRaises(MetadataValidationError):
+                self.service.ingest_lineage(request)
+        fact.evidence.source_record_id = program_id
+        program = next(node for node in request.nodes if node.external_id == program_id)
+        program.attributes["environment"] = "OTHER"
+        with self.assertRaises(MetadataValidationError):
+            self.service.ingest_lineage(request)
+        program.attributes.update(environment="DEMO", sourceProfile="other")
+        with self.assertRaises(MetadataValidationError):
+            self.service.ingest_lineage(request)
+        self.assertEqual(active, self._active_snapshot_rows())
+
     def test_lineage_schema_persists_in_existing_node_attributes_without_migration(self):
         request = lineage_request(import_id="run-schema")
         request.nodes[0] = request.nodes[0].model_copy(update={"schema_name": "public"})

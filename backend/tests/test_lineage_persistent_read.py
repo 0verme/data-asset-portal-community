@@ -254,7 +254,8 @@ class PersistentLineageReadTests(unittest.TestCase):
         table = lineage_service.search_nodes("DWM.M_JJQD_LIST", limit=1)[0]
         table_graph = lineage_service.get_subgraph(table["id"], "both", 1, 20, "table")
         self.assertEqual(table["id"], table_graph["rootId"])
-        self.assertIn("table:input_a", {node["id"] for node in table_graph["nodes"]})
+        self.assertEqual("unverified", table_graph["businessFactStatus"])
+        self.assertEqual([], table_graph["edges"])
 
         task = lineage_service.search_nodes("JOB_M_JJQD_LIST", limit=10)[0]
         detail_graph = lineage_service.get_subgraph(task["id"], "both", 1, 20, "detail")
@@ -366,43 +367,16 @@ class PersistentLineageReadTests(unittest.TestCase):
         with self.assertRaises(lineage_service.LineageNotFoundError):
             lineage_service.get_subgraph("missing-root", view="detail")
 
-    def test_table_projection_keeps_via_jobs_multi_input_output_shared_paths_and_self_loops(self):
-        graph = lineage_service.get_subgraph(
-            "table:input_a", "downstream", 1, 20, "table"
-        )
-        self.assertEqual(
-            {"table:input_a", "table:out_a", "table:out_b"},
-            {node["id"] for node in graph["nodes"]},
-        )
-        projected = {
-            (edge["sourceId"], edge["targetId"]): edge
-            for edge in graph["edges"]
-            if edge["kind"] == "table_lineage"
-        }
-        self.assertEqual(
-            ["JOB_ALTERNATE", "JOB_SHARED"],
-            projected[("table:input_a", "table:out_a")]["viaJobs"],
-        )
-        self.assertEqual(
-            ["JOB_SHARED"],
-            projected[("table:input_a", "table:out_b")]["viaJobs"],
-        )
-        self.assertIn(
-            ("table:input_a", "table:input_a"),
-            {(edge["sourceId"], edge["targetId"]) for edge in graph["edges"]},
-        )
-
-        other_input = lineage_service.get_subgraph(
-            "table:input_b", "downstream", 1, 20, "table"
-        )
-        self.assertIn(
-            ("table:input_b", "table:out_a"),
-            {(edge["sourceId"], edge["targetId"]) for edge in other_input["edges"]},
-        )
+    def test_legacy_topology_does_not_establish_business_facts(self):
+        for root in ("table:input_a", "table:input_b"):
+            graph = lineage_service.get_subgraph(root, "downstream", 1, 20, "table")
+            self.assertEqual([root], [node["id"] for node in graph["nodes"]])
+            self.assertEqual([], graph["edges"])
+            self.assertEqual("unverified", graph["businessFactStatus"])
 
     def test_dwf_upstream_boundary_stops_before_older_tables(self):
         graph = lineage_service.get_subgraph(
-            "table:lineage_root", "upstream", 3, 20, "table"
+            "table:lineage_root", "upstream", 3, 20, "detail"
         )
         ids = {node["id"] for node in graph["nodes"]}
         self.assertIn("table:dwf_boundary", ids)
