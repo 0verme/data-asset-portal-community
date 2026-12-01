@@ -1,5 +1,6 @@
 """Evaluate observed wire evidence. The final candidate list contains only cited assets."""
 
+import codecs
 import json
 import re
 from urllib.parse import parse_qsl, urlsplit
@@ -16,7 +17,8 @@ EVENTS = {"step_start", "step_complete", "step_error", "answer", "done", "keep_a
 def parse_sse(raw):
     """Dispatch only blank-line-terminated SSE records; tolerate comments and CRLF."""
     event, lines = "", []
-    for line in raw.decode("utf-8-sig").splitlines():
+    for encoded in raw.removeprefix(codecs.BOM_UTF8).splitlines():
+        line = encoded.decode("utf-8")
         if not line:
             if lines:
                 if event not in EVENTS:
@@ -33,7 +35,7 @@ def parse_sse(raw):
         raise EvalError("truncated_event")
 
 
-def safe_ref(ref, known_codes):
+def safe_ref(ref, catalog_ids):
     kind = ref.get("assetType", ref.get("entityType"))
     key = ref.get("assetId")
     fid = ref.get("fieldId")
@@ -44,11 +46,24 @@ def safe_ref(ref, known_codes):
             raise EvalError("invalid_identity")
     elif not isinstance(key, str) or not key:
         raise EvalError("invalid_identity")
-    elif key not in known_codes:
+    elif (kind, key, None) not in catalog_ids:
         key = "redacted-" + digest(key)[:12]
     if (kind == "field" and (type(fid) is not int or fid < 1)) or (kind != "field" and fid is not None):
         raise EvalError("invalid_identity")
     return {"assetType": kind, "assetId": key, **({"fieldId": fid} if fid is not None else {})}
+
+
+def ranked_hits(raw_hits, catalog_ids):
+    hits = []
+    ranks = set()
+    for hit in raw_hits:
+        rank = hit["rank"]
+        if type(rank) is not int or rank <= 0 or rank in ranks:
+            raise EvalError("invalid_candidate_rank")
+        ranks.add(rank)
+        ref = safe_ref(hit, catalog_ids)
+        hits.append(dict(rank=rank, catalogVerified=identity(ref) in catalog_ids, **ref))
+    return sorted(hits, key=lambda h: h["rank"])
 
 
 def expected(case):
@@ -78,7 +93,7 @@ def count_match(spec, count, answer):
             and sorted(query) == sorted(expected_query.items()))
 
 
-def observe(sample, frames, case, gold, known_codes, k):
+def observe(sample, frames, case, gold, catalog_ids, k):
     """Preserve observations even when the stream or the business answer fails."""
     req = None
     names, steps = [], set()
@@ -107,30 +122,23 @@ def observe(sample, frames, case, gold, known_codes, k):
         if name.startswith("step_"):
             steps.add(step)
         if name == "step_complete" and step.startswith("search-") and data.get("hits"):
-            hits = []
-            ranks = set()
-            for hit in data["hits"]:
-                rank = hit["rank"]
-                if type(rank) is not int or rank <= 0 or rank in ranks:
-                    raise EvalError("invalid_candidate_rank")
-                ranks.add(rank)
-                hits.append(dict(rank=rank, **safe_ref(hit, known_codes)))
-            observed = {identity(hit) for hit in hits if hit["rank"] <= k}
-            sample["searches"].append(dict(hits=sorted(hits, key=lambda h: h["rank"]),
-                                           recalled=len(required & observed), relevant=len(required)))
+            hits = ranked_hits(data["hits"], catalog_ids)
+            if any(not hit["catalogVerified"] for hit in hits):
+                failure("stale_search_hit")
+            observed = {identity(hit) for hit in hits if hit["catalogVerified"] and hit["rank"] <= k}
+            sample["searches"].append(dict(hits=hits, recalled=len(required & observed), relevant=len(required)))
         if name == "answer":
             if step != "answer":
                 raise EvalError("invalid_answer_event")
             wire = data["response"]
             for item in wire["citations"]:
-                ref = safe_ref(item, known_codes)
-                ref["correct"] = identity(ref) in allowed and item.get("source") == "dap_catalog"
+                ref = safe_ref(item, catalog_ids)
+                ref["goldMatch"] = identity(ref) in allowed and item.get("source") == "dap_catalog"
+                ref["correct"] = False
                 sample["citations"].append(ref)
             try:
                 response = AiAskResponse.model_validate(wire, strict=True)
             except ValidationError:
-                for citation in sample["citations"]:
-                    citation["correct"] = False
                 raise EvalError("invalid_answer_contract") from None
             sample.update(status=response.status, reason=response.reason_code, retrieval=response.retrieval_status,
                           generation=response.generation_status, answerDigest=digest(response.answer))
@@ -138,8 +146,8 @@ def observe(sample, frames, case, gold, known_codes, k):
             if not required <= refs:
                 for ref in sample["citations"]:
                     if identity(ref) not in required:
-                        ref["correct"] = False
-            if not required <= refs or not all(c["correct"] for c in sample["citations"]):
+                        ref["goldMatch"] = False
+            if not required <= refs or not all(c["goldMatch"] for c in sample["citations"]):
                 failure("citation_mismatch")
             if response.status != expected(case):
                 failure("answer_status")

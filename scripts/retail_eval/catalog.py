@@ -82,6 +82,11 @@ def project_catalog(collections):
     return {kind: sorted(rows) for kind, rows in catalog.items()}
 
 
+def catalog_identities(catalog):
+    ids = {(kind, row[0], None) for kind in COLLECTION for row in catalog[kind]}
+    return ids | {("field", parent, field_id) for parent, _, field_id, *_ in catalog["field"]}
+
+
 def detail_facts(kind, row):
     if kind == "report":
         return [row["code"], row["name"], row["statPeriod"], row["dateCaliber"], row["specialRule"],

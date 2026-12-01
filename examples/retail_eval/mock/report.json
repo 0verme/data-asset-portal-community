@@ -11,8 +11,8 @@
     "api": 10
   },
   "product": {
-    "productVersion": "v0.2.7",
-    "buildSha": "34a6d824d7e3e08869c6aa7d37ec5f5ca61222aa"
+    "productVersion": "v0.2.8",
+    "buildSha": "0b384b2025cae873d861a2f30e04eacca3b0a8b7"
   },
   "preflight": "PASS",
   "mode": "local",
@@ -42,6 +42,7 @@
         {
           "assetType": "table",
           "assetId": 22,
+          "goldMatch": true,
           "correct": true
         }
       ],
@@ -50,21 +51,25 @@
           "hits": [
             {
               "rank": 1,
+              "catalogVerified": true,
               "assetType": "table",
               "assetId": 22
             },
             {
               "rank": 2,
+              "catalogVerified": true,
               "assetType": "indicator",
               "assetId": "ORD00001"
             },
             {
               "rank": 3,
+              "catalogVerified": true,
               "assetType": "indicator",
               "assetId": "ORD00003"
             },
             {
               "rank": 4,
+              "catalogVerified": true,
               "assetType": "indicator",
               "assetId": "ORD00004"
             }
@@ -125,7 +130,7 @@
       "terminalComplete": true,
       "failures": [],
       "timeout": false,
-      "latencyMs": 33.34,
+      "latencyMs": 32.71,
       "retrieval": "available",
       "generation": "completed",
       "answerDigest": "ddd9b625eca7365306a40a01a6490c57a543817f44c9de0119069b38c285d86b",
@@ -155,6 +160,7 @@
         {
           "assetType": "table",
           "assetId": 22,
+          "goldMatch": false,
           "correct": false
         }
       ],
@@ -163,17 +169,20 @@
           "hits": [
             {
               "rank": 1,
+              "catalogVerified": true,
               "assetType": "table",
               "assetId": 22
             },
             {
               "rank": 2,
+              "catalogVerified": true,
               "assetType": "field",
               "assetId": 22,
               "fieldId": 180
             },
             {
               "rank": 3,
+              "catalogVerified": true,
               "assetType": "indicator",
               "assetId": "ORD00001"
             }
@@ -242,7 +251,7 @@
         "missing_point"
       ],
       "timeout": false,
-      "latencyMs": 25.66,
+      "latencyMs": 26.39,
       "retrieval": "available",
       "generation": "completed",
       "answerDigest": "ddd9b625eca7365306a40a01a6490c57a543817f44c9de0119069b38c285d86b",
@@ -269,6 +278,7 @@
         {
           "assetType": "api",
           "assetId": "ORDER_QUERY",
+          "goldMatch": true,
           "correct": true
         }
       ],
@@ -277,6 +287,7 @@
           "hits": [
             {
               "rank": 1,
+              "catalogVerified": true,
               "assetType": "api",
               "assetId": "ORDER_QUERY"
             }
@@ -338,7 +349,7 @@
       "terminalComplete": true,
       "failures": [],
       "timeout": false,
-      "latencyMs": 22.72,
+      "latencyMs": 24.26,
       "retrieval": "available",
       "generation": "completed",
       "answerDigest": "651417dc1cc27e289803642a3f94f5664724c7b1aab05d148d5473b636b01c71",
@@ -373,7 +384,7 @@
       "terminalComplete": true,
       "failures": [],
       "timeout": false,
-      "latencyMs": 6.02,
+      "latencyMs": 6.47,
       "retrieval": "not_run",
       "generation": "not_run",
       "answerDigest": "507efbb43804621f31dddebb146bdffc87647a0ad8752dfaa734572edfccef23",
@@ -412,7 +423,7 @@
       "terminalComplete": true,
       "failures": [],
       "timeout": false,
-      "latencyMs": 1.44,
+      "latencyMs": 1.77,
       "retrieval": "not_run",
       "generation": "not_run",
       "answerDigest": "43f0107bc7ce9fe1aaf6b2988f502383490076667a6152812cff320d57a05f8b",
@@ -482,11 +493,11 @@
       "n": 5
     },
     "p50LatencyMs": {
-      "value": 22.72,
+      "value": 24.26,
       "n": 5
     },
     "p95LatencyMs": {
-      "value": 33.34,
+      "value": 32.71,
       "n": 5
     }
   }

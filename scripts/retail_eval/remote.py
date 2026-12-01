@@ -7,7 +7,7 @@ import time
 import httpx
 
 from backend.app.build_info import ProductVersion
-from .catalog import COLLECTION, EvalError, detail_facts, detail_paths, digest, identity, project_catalog
+from .catalog import COLLECTION, EvalError, catalog_identities, detail_facts, detail_paths, digest, identity, project_catalog
 from .scoring import new_sample, observe, parse_sse
 
 
@@ -69,6 +69,7 @@ async def preflight(client, report, gold, catalog, facts, mode, sha):
 
 async def verify_details(client, sample, response, gold, facts, probe_routes):
     assets = {identity(ref): ref for ref in gold["assets"].values()}
+    citations = {identity(c): c for c in sample["citations"]}
     for candidate in response.candidates:
         # Candidates and citations are sets in the public contract, not necessarily ordered.
         key = (candidate.asset_type, candidate.asset_id, candidate.field_id)
@@ -87,9 +88,7 @@ async def verify_details(client, sample, response, gold, facts, probe_routes):
         result["catalog"] = bound and digest(detail_facts(kind, item)) == digest(baseline)
         if not result["catalog"]:
             sample["failures"].append("detail_identity")
-            for actual in sample["citations"]:
-                if identity(actual) == key:
-                    actual["correct"] = False
+        citations[key]["correct"] = citations[key]["goldMatch"] and result["catalog"]
         if probe_routes:
             result["routeHttp"] = False
             await read(client, "GET", route, media="text/html")
@@ -99,7 +98,7 @@ async def verify_details(client, sample, response, gold, facts, probe_routes):
 async def evaluate(client, case, question, repeat, gold, catalog, facts, k, timeout, probe_routes=True, mode=None):
     sample = new_sample(case, question, repeat, gold)
     start = time.monotonic()
-    codes = {r[0] for kind in ("report", "api", "indicator") for r in catalog[kind]}
+    catalog_ids = catalog_identities(catalog)
     wire = bytearray()
     try:
         async with asyncio.timeout(timeout):
@@ -111,7 +110,7 @@ async def evaluate(client, case, question, repeat, gold, catalog, facts, k, time
         sample["timeout"] |= code == "timeout"
     sample["latencyMs"] = round((time.monotonic() - start) * 1000, 2)
     try:
-        response = observe(sample, parse_sse(wire), case, gold, codes, k)
+        response = observe(sample, parse_sse(wire), case, gold, catalog_ids, k)
     except OBSERVATION_ERRORS as exc:
         sample["failures"].append(failure_code(exc))
         return sample

@@ -13,7 +13,7 @@ from unittest.mock import patch
 import httpx
 
 from scripts.retail_eval.__main__ import isolated_origin, main
-from scripts.retail_eval.catalog import EvalError, load_gold
+from scripts.retail_eval.catalog import EvalError, catalog_identities, load_gold
 from scripts.retail_eval.fixtures import mock_transport
 from scripts.retail_eval.remote import evaluate, preflight
 from scripts.retail_eval.report import metrics
@@ -128,9 +128,22 @@ class RetailEvalTests(unittest.TestCase):
                           ("done", dict(request_id="a", step_id="done", data={"status": "completed", "stepCount": 0}))]
                 row = new_sample(case, "test", 1, self.gold)
                 observe(row, events, case, self.gold, set(), 1)
-                self.assertEqual(parent == 22 and field == 180, row["citations"][0]["correct"])
+                self.assertEqual(parent == 22 and field == 180, row["citations"][0]["goldMatch"])
                 self.assertEqual("gross_sales_amount" not in text, "missing_point" in row["failures"])
                 self.assertEqual([], row["searches"])
+
+    def test_only_ranked_hits_bound_to_current_catalog_enter_recall(self):
+        case = self.cases["gross-field"]
+        ids = catalog_identities(self.catalog)
+        for targets, recall in (([(999, 180)], None), ([(22, None), (22, 180)], 0), ([(22, 180)], 1)):
+            row = new_sample(case, "test", 1, self.gold)
+            hits = [dict(rank=i, entityType="field" if field else "table", assetId=table, fieldId=field)
+                    for i, (table, field) in enumerate(targets, 1)]
+            observe(row, [("step_complete", dict(request_id="r", step_id="search-1", data={"hits": hits}))],
+                    case, self.gold, ids, 1)
+            row["latencyMs"] = 1
+            self.assertEqual(recall, metrics([row], 1)["recall@1"]["value"])
+            self.assertEqual(recall is None, "stale_search_hit" in row["failures"])
 
     def test_partial_stream_timeout_closes_before_follow_up_and_redacts(self):
         first = self.contract["events"][0]
@@ -138,6 +151,8 @@ class RetailEvalTests(unittest.TestCase):
         class Stall(httpx.AsyncByteStream):
             async def __aiter__(self):
                 yield f"event: {first['event']}\ndata: {first['data']}\n\n".encode()
+                # Disconnect halfway through a multibyte character of the next event.
+                yield b"event: answer\ndata: " + "问".encode()[:1]
                 await asyncio.sleep(10)
 
             async def aclose(self):

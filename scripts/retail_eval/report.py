@@ -11,7 +11,7 @@ def rate(correct, n):
 
 def metrics(rows, k):
     latencies = sorted(row["latencyMs"] for row in rows)
-    searches = [s for r in rows for s in r["searches"] if s["relevant"]]
+    searches = [s for r in rows for s in r["searches"] if s["relevant"] and any(h["catalogVerified"] for h in s["hits"])]
     cites = [c for r in rows for c in r["citations"]]
     points = [p for r in rows for p in r["points"]]
     counts = [r["countCorrect"] for r in rows if "countCorrect" in r]
