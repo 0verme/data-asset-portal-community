@@ -46,7 +46,7 @@ class RetailEvalTests(unittest.TestCase):
     def test_live_requires_explicit_target_authorization_and_budget_before_io(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             main(["live"])
-        for url in ("https://data.overme.cn.", "https://person@retail.test", "https://retail.test/?secret=1",
+        for url in ("https://data.overme.cn.", "https://person@demo.invalid", "https://retail.test/?secret=1",
                     "http://retail.test"):
             with self.subTest(url=url), self.assertRaises(argparse.ArgumentTypeError):
                 isolated_origin(url)

@@ -12,8 +12,7 @@
   },
   "product": {
     "productVersion": "v0.2.7",
-    "buildSha": "11f88a6e63dc0a8d0aea528b9630f37a1004a633",
-    "apiContractVersion": "0.2.0"
+    "buildSha": "34a6d824d7e3e08869c6aa7d37ec5f5ca61222aa"
   },
   "preflight": "PASS",
   "mode": "local",
@@ -126,10 +125,13 @@
       "terminalComplete": true,
       "failures": [],
       "timeout": false,
-      "latencyMs": 35.43,
+      "latencyMs": 33.34,
       "retrieval": "available",
       "generation": "completed",
-      "answerDigest": "ddd9b625eca7365306a40a01a6490c57a543817f44c9de0119069b38c285d86b"
+      "answerDigest": "ddd9b625eca7365306a40a01a6490c57a543817f44c9de0119069b38c285d86b",
+      "citationSources": [
+        "local"
+      ]
     },
     {
       "case": "gross-field",
@@ -240,10 +242,13 @@
         "missing_point"
       ],
       "timeout": false,
-      "latencyMs": 29.04,
+      "latencyMs": 25.66,
       "retrieval": "available",
       "generation": "completed",
-      "answerDigest": "ddd9b625eca7365306a40a01a6490c57a543817f44c9de0119069b38c285d86b"
+      "answerDigest": "ddd9b625eca7365306a40a01a6490c57a543817f44c9de0119069b38c285d86b",
+      "citationSources": [
+        "local"
+      ]
     },
     {
       "case": "order-api",
@@ -333,10 +338,13 @@
       "terminalComplete": true,
       "failures": [],
       "timeout": false,
-      "latencyMs": 24.2,
+      "latencyMs": 22.72,
       "retrieval": "available",
       "generation": "completed",
-      "answerDigest": "651417dc1cc27e289803642a3f94f5664724c7b1aab05d148d5473b636b01c71"
+      "answerDigest": "651417dc1cc27e289803642a3f94f5664724c7b1aab05d148d5473b636b01c71",
+      "citationSources": [
+        "local"
+      ]
     },
     {
       "case": "table-count",
@@ -365,7 +373,7 @@
       "terminalComplete": true,
       "failures": [],
       "timeout": false,
-      "latencyMs": 6.19,
+      "latencyMs": 6.02,
       "retrieval": "not_run",
       "generation": "not_run",
       "answerDigest": "507efbb43804621f31dddebb146bdffc87647a0ad8752dfaa734572edfccef23",
@@ -374,7 +382,8 @@
         "metric": "table_count",
         "value": 30,
         "filters": {}
-      }
+      },
+      "citationSources": []
     },
     {
       "case": "report-count",
@@ -403,7 +412,7 @@
       "terminalComplete": true,
       "failures": [],
       "timeout": false,
-      "latencyMs": 1.68,
+      "latencyMs": 1.44,
       "retrieval": "not_run",
       "generation": "not_run",
       "answerDigest": "43f0107bc7ce9fe1aaf6b2988f502383490076667a6152812cff320d57a05f8b",
@@ -412,10 +421,24 @@
         "metric": "report_count",
         "value": 8,
         "filters": {}
-      }
+      },
+      "citationSources": []
     }
   ],
   "realModel": "NOT RUN",
+  "parameters": {
+    "cases": [
+      "sales-table",
+      "gross-field",
+      "order-api",
+      "table-count",
+      "report-count"
+    ],
+    "variant": "technical",
+    "repeat": 1,
+    "concurrency": 1,
+    "timeout": 60
+  },
   "observedMode": "local",
   "observedCounts": {
     "table": 30,
@@ -459,11 +482,11 @@
       "n": 5
     },
     "p50LatencyMs": {
-      "value": 24.2,
+      "value": 22.72,
       "n": 5
     },
     "p95LatencyMs": {
-      "value": 35.43,
+      "value": 33.34,
       "n": 5
     }
   }

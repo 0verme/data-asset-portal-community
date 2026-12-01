@@ -44,7 +44,7 @@ def render(report):
              f"- 种子摘要 `{report['seedDigest']}` · 预检 {report['preflight']}",
              f"- DAP {fmt(report['product'].get('productVersion'))} · 构建 {fmt(report['product'].get('buildSha'))}",
              f"- 目标模式 {report['mode']} · 实测配置 {fmt(report.get('observedMode'))}",
-             f"- 模型标识{fmt(report.get('model'))} · 索引代次（操作者声明）{fmt(report.get('indexGeneration'))}",
+             f"- 模型标识 {fmt(report.get('model'))} · 索引代次（操作者声明） {fmt(report.get('indexGeneration'))}",
              f"- 问答预算 {report['budget']} · 已发起 {len(report['samples'])} 次", "",
              "| 指标 | 值 | 分母 / 样本量 |", "|---|---:|---:|"]
     for key, item in report["metrics"].items():

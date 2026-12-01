@@ -45,7 +45,7 @@ OBSERVATION_ERRORS = (EvalError, httpx.HTTPError, TimeoutError, ValueError, KeyE
 
 async def preflight(client, report, gold, catalog, facts, mode, sha):
     version = ProductVersion.model_validate(await get_json(client, "/api/version"))
-    report["product"] = version.model_dump()
+    report["product"] = version.model_dump(include={"productVersion", "buildSha"})
     if not version.productVersion or not version.buildSha or (sha and version.buildSha != sha):
         raise EvalError("target_build_mismatch")
     configured = (await get_json(client, "/api/system/rag-search-config"))["data"]["retrievalMode"]
@@ -96,7 +96,7 @@ async def verify_details(client, sample, response, gold, facts, probe_routes):
             result["routeHttp"] = True
 
 
-async def evaluate(client, case, question, repeat, gold, catalog, facts, k, timeout, probe_routes=True):
+async def evaluate(client, case, question, repeat, gold, catalog, facts, k, timeout, probe_routes=True, mode=None):
     sample = new_sample(case, question, repeat, gold)
     start = time.monotonic()
     codes = {r[0] for kind in ("report", "api", "indicator") for r in catalog[kind]}
@@ -104,7 +104,7 @@ async def evaluate(client, case, question, repeat, gold, catalog, facts, k, time
     try:
         async with asyncio.timeout(timeout):
             await read(client, "POST", "/api/ai/ask/stream", media="text/event-stream",
-                              payload=dict(query=question, scope="all", topK=k), body=wire)
+                       payload=dict(query=question, scope="all", topK=k), body=wire)
     except OBSERVATION_ERRORS as exc:
         code = failure_code(exc)
         sample["failures"].append(code)
@@ -115,6 +115,10 @@ async def evaluate(client, case, question, repeat, gold, catalog, facts, k, time
     except OBSERVATION_ERRORS as exc:
         sample["failures"].append(failure_code(exc))
         return sample
+    sources = {c.retrieval_source for c in response.candidates} if response else set()
+    sample["citationSources"] = sorted(sources)
+    if mode in {"local", "external"} and sources - {mode}:
+        sample["failures"].append("citation_source_mode_mismatch")
     if response and response.citations:
         try:
             async with asyncio.timeout(timeout):

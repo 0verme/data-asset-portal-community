@@ -5,9 +5,9 @@
 - 数据集 retail-v1 · SHA-256 `83f027ca942b10b09d8529927021b21024afd750e615e938c2390bd248143ea8`
 - 基线 {'table': 30, 'field': 251, 'indicator': 16, 'report': 8, 'api': 10} · 目录实测 {'table': 30, 'report': 8, 'indicator': 16, 'api': 10, 'field': 251}
 - 种子摘要 `8700c9c9bb03373585da539ddc175c95888b980047fb05a1835fab915032f2cd` · 预检 PASS
-- DAP v0.2.7 · 构建 11f88a6e63dc0a8d0aea528b9630f37a1004a633
+- DAP v0.2.7 · 构建 34a6d824d7e3e08869c6aa7d37ec5f5ca61222aa
 - 目标模式 local · 实测配置 local
-- 模型标识deterministic-first-candidate · 索引代次（操作者声明）NOT RUN
+- 模型标识 deterministic-first-candidate · 索引代次（操作者声明） NOT RUN
 - 问答预算 5 · 已发起 5 次
 
 | 指标 | 值 | 分母 / 样本量 |
@@ -18,8 +18,8 @@
 | exactCountAccuracy | 1.0 | 2 |
 | sseTerminalIntegrity | 1.0 | 5 |
 | timeoutRate | 0.0 | 5 |
-| p50LatencyMs | 24.2 | 5 |
-| p95LatencyMs | 35.43 | 5 |
+| p50LatencyMs | 22.72 | 5 |
+| p95LatencyMs | 33.34 | 5 |
 
 ## sales-table · 第 1 次
 
@@ -27,7 +27,7 @@ DWS_TRADE_SALES_STAT_1D
 
 - 预期 answered · 引用 table/22
 - 实际 answered · 引用 table/22
-- SSE completed · 35.43 ms · PASS
+- SSE completed · 33.34 ms · PASS
 - ✓ DWS_TRADE_SALES_STAT_1D
 - ✓ 全渠道销售汇总日表
 - `/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22` · 入口 HTTP NOT RUN · 详情身份 True · 浏览器 NOT RUN
@@ -38,7 +38,7 @@ gross_sales_amount
 
 - 预期 answered · 引用 field/22/180
 - 实际 answered · 引用 table/22
-- SSE completed · 29.04 ms · citation_mismatch, missing_point
+- SSE completed · 25.66 ms · citation_mismatch, missing_point
 - × gross_sales_amount
 - ✓ DWS_TRADE_SALES_STAT_1D
 - × 优惠前 / 折扣前 / 折前
@@ -50,7 +50,7 @@ ORDER_QUERY
 
 - 预期 answered · 引用 api/ORDER_QUERY
 - 实际 answered · 引用 api/ORDER_QUERY
-- SSE completed · 24.2 ms · PASS
+- SSE completed · 22.72 ms · PASS
 - ✓ 订单详情查询 / ORDER_QUERY
 - ✓ GET
 - ✓ /demo/orders/{orderId}
@@ -62,7 +62,7 @@ ORDER_QUERY
 
 - 预期 metadata_count_answered · 引用 —
 - 实际 metadata_count_answered · 引用 —
-- SSE completed · 6.19 ms · PASS
+- SSE completed · 6.02 ms · PASS
 - 统计预期 `{'metric': 'table_count', 'value': 30, 'filters': {}}` · 实际 `{'metric': 'table_count', 'value': 30, 'filters': {}}`
 
 ## report-count · 第 1 次
@@ -71,5 +71,5 @@ ORDER_QUERY
 
 - 预期 metadata_count_answered · 引用 —
 - 实际 metadata_count_answered · 引用 —
-- SSE completed · 1.68 ms · PASS
+- SSE completed · 1.44 ms · PASS
 - 统计预期 `{'metric': 'report_count', 'value': 8, 'filters': {}}` · 实际 `{'metric': 'report_count', 'value': 8, 'filters': {}}`

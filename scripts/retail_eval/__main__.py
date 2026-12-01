@@ -75,6 +75,8 @@ def parse_args(argv=None):
 async def execute(args, report):
     gold, catalog, facts = load_gold()
     if args.command == "audit":
+        report["observedCounts"] = {kind: len(rows) for kind, rows in catalog.items()}
+        report["verifiedSeedDigest"] = gold["seedDigest"]
         report["preflight"] = "local seed PASS"
         return
     if args.command == "faults":
@@ -119,7 +121,7 @@ async def execute(args, report):
             async def run(item):
                 async with limit:
                     return await evaluate(client, *item, gold, catalog, facts, args.top_k, args.timeout,
-                                          probe_routes=not mock)
+                                          probe_routes=not mock, mode=report["mode"])
 
             report["samples"] = await asyncio.gather(*(run(item) for item in work))
             if not mock:
@@ -138,6 +140,8 @@ def main(argv=None):
                   indexGeneration=getattr(args, "index_generation", None), targetDigest=digest(args.target)
                   if hasattr(args, "target") else None, budget=getattr(args, "budget", 0),
                   topK=getattr(args, "top_k", 10), samples=[], realModel="NOT RUN")
+    report["parameters"] = {key: getattr(args, key) for key in
+                            ("expect_sha", "cases", "variant", "repeat", "concurrency", "timeout") if hasattr(args, key)}
     try:
         asyncio.run(execute(args, report))
         report["result"] = "PASS"
