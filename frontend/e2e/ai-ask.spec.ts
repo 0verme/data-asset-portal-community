@@ -521,7 +521,8 @@ test("a restored signed-in session cannot replace an editable draft during hydra
   });
   await page.goto("/?q=previous");
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
-  await expect(input).not.toBeEditable();
+  await expect(page.getByRole("heading", { name: "准备公开目录" })).toBeVisible();
+  await expect(input).toHaveCount(0);
   releaseIdentity();
   await input.fill("new signed-in question");
   await page.getByRole("button", { name: "问 AI", exact: true }).click();

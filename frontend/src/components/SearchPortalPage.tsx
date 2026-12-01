@@ -1035,7 +1035,6 @@ export function SearchPortalPage({
             </span>
             <Input
               ref={inputRef}
-              readOnly={!publicAccessReady}
               type="text"
               value={query}
               onChange={(event) => {
