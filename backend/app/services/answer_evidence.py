@@ -220,8 +220,10 @@ def answer_scope(query, candidates, edges, *, is_list=False):
             if scoped:
                 eligible = [c for c in eligible if c.asset_id in scoped]
                 named = _named_targets(query, eligible)
-        mentions = Counter(value.casefold() for c in named for value in {c.name, c.display_name}
-                           if _mentioned(query, value))
+        mentions = Counter()
+        for candidate in named:
+            mentions.update({value.casefold() for value in (candidate.name, candidate.display_name)
+                             if _mentioned(query, value)})
         ambiguous = any(count > 1 for count in mentions.values())
         return AnswerScope("explanation", named or eligible, named, single=len(named) <= 1,
                            gap="同名目标匹配多项，请补充所属目录或父表。" if ambiguous else "")

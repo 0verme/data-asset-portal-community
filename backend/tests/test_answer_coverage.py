@@ -125,6 +125,15 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual("partial_answer", listing.status)
         self.assertEqual("bounded_list", self.steps["generating"]["coverageReason"])
 
+    def test_case_only_display_alias_counts_one_identity(self):
+        self.assets.details[1]["fields"][0]["cn"] = "DRY_TEMP"
+        for items, bounded in (([self.fields[0]], False), ([*self.items, self.fields[0]], True)):
+            self.items = items
+            response = self.ask("dry_temp 字段的含义是什么？")
+            self.assertEqual("answered", response.status)
+            self.assertEqual(bounded, response.results_truncated)
+            self.assertEqual([(1, 301)], [(c.asset_id, c.field_id) for c in response.citations])
+
     def test_unverified_competitor_cannot_be_excluded_by_a_model_choice(self):
         # The needed keyword branch contains more tables than the detail cap.
         # Even a unique match among the first five is insufficient.
