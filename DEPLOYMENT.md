@@ -280,6 +280,42 @@ backend/.venv/bin/uvicorn \
   --port 15099
 ```
 
+### 可选的 SQLite 目录快照监听
+
+常规门户沿用上面的启动命令。需要向外部构建工作负载交付目录时，在相同 DAP 版本、
+参数库及策略配置下，另启一个由 DAP 管理的进程。只支持已初始化的文件型 SQLite。
+内存 SQLite、PostgreSQL、MySQL、GaussDB/DWS 的快照装配会以 `CAPTURE_UNSUPPORTED`
+退出。快照进程只注册签发、分页及 manifest，不需要浏览器会话密钥或外部 RAG 服务。
+
+1. 由运维 PKI 签发服务器证书（SAN 匹配固定 origin）和专用 workload 客户端证书。
+   向 DAP 提供服务器证书链及受限访问的服务器私钥、客户端 CA 和登记的客户端叶证书
+   PEM。消费者保管对应客户端私钥，并信任服务器 CA。两侧分别控制各自私钥。
+2. 在 DAP RBAC 中建立专用账号并授予 `metadata:read`。将其用户名登记为
+   `--workload-id`；`--projection workload` 同时要求当前 `asset:read`。
+   公共目录构建可显式选 `--projection public`，此时还受公开目录导出开关约束。
+   `--catalog-id` 是此目录的稳定命名空间，另一个独立目录需使用自己的 ID。
+3. 在仓库根目录运行以下命令。示例路径指向运维提供的文件。默认绑定回环，
+   跨主机使用指定的受控接口，或使用 TLS 透传到该监听。客户端必须直达该 TLS 终点。
+   切勿在 HTTP 反向代理、浏览器或调试代理中终止此次 mTLS。
+
+```bash
+backend/.venv/bin/python -m backend.asgi \
+  --host 127.0.0.1 --port 15443 \
+  --server-cert /run/dap-pki/server-chain.pem --server-key /run/dap-pki/server.key \
+  --client-ca /run/dap-pki/client-ca.pem --workload-cert /run/dap-pki/builder.pem \
+  --workload-id catalog-builder --catalog-id community-catalog --projection workload
+```
+
+每个 catalog 仅运行一个专用 worker/副本；门户可以独立扩缩容。部署侧 `--page-size`
+取 1–200（默认 100），`--ttl-seconds` 取 1–300（默认 300）。TLS 私钥、Authorization、
+响应 body 均不得进入代理、日志或追踪。监听禁用 access log、代理头、文档 UI。
+若部署缺少可信客户端证书、私钥或服务器证书验证条件，快照交付为 **BLOCKED**，维持默认关闭。
+
+停止监听即可回滚，已有 proof 随进程退出全部失效。更换或撤销叶证书/CA、切换数据库、
+调整环境变量中的公开投影策略时，先停快照进程，再以与门户一致的新配置启动。RBAC
+用户/角色/权限变更在每次读取和最终确认时直接查库。消费者调用和错 worker 恢复步骤见
+[快照契约](./docs/catalog-snapshot.md)。
+
 ## 5. Database Migration
 
 应用启动**不会自动执行 schema migration**。必须先完成配置、依赖安装和 migration，再创建管理员、启动服务。

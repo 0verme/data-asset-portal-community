@@ -86,4 +86,9 @@ def create_native_app(
 
 
 load_runtime_env()
-app = create_native_app()
+if __name__ == "__main__":
+    from backend.app.fastapi.snapshot_listener import run_snapshot_listener
+
+    run_snapshot_listener()
+else:
+    app = create_native_app()

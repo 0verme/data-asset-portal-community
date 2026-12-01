@@ -68,6 +68,14 @@ class SnapshotBinding(SnapshotWire):
     purpose: Literal["snapshot-read"]
 
 
+class SnapshotGrant(SnapshotWire):
+    """One-time delivery envelope on the workload channel; never persist or log."""
+
+    binding: SnapshotBinding
+    expiresAt: AwareDatetime
+    proof: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{43}$", repr=False)
+
+
 class IndexDocument(SnapshotWire):
     ref: EntityRef
     projectionHash: Digest = digest_field()

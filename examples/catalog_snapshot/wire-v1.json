@@ -1,0 +1,147 @@
+{
+  "grant": {
+    "binding": {
+      "contractVersion": "1.0",
+      "catalogId": "synthetic-catalog",
+      "scopeId": "8f0b9771cbfd714d2f1c8a46bca047a01f45f567e0d5ffc8be11f1e0167a5c03",
+      "snapshotId": "synthetic-snapshot-00001",
+      "projectionVersion": "catalog-business-v1",
+      "policyRevision": "f32d770c6bd432335f9ada2ff0bdc20b4a62d23446a3080e4418e7fdf6f1b28e",
+      "dataRevision": "1db1e8369c08c54f615e4475559e2bf1005e1faa38d6721dfbbe33c18fb51e54",
+      "workloadId": "snapshot-owner",
+      "purpose": "snapshot-read"
+    },
+    "expiresAt": "2026-01-01T00:05:00Z",
+    "proof": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "pages": [
+    {
+      "binding": {
+        "contractVersion": "1.0",
+        "catalogId": "synthetic-catalog",
+        "scopeId": "8f0b9771cbfd714d2f1c8a46bca047a01f45f567e0d5ffc8be11f1e0167a5c03",
+        "snapshotId": "synthetic-snapshot-00001",
+        "projectionVersion": "catalog-business-v1",
+        "policyRevision": "f32d770c6bd432335f9ada2ff0bdc20b4a62d23446a3080e4418e7fdf6f1b28e",
+        "dataRevision": "1db1e8369c08c54f615e4475559e2bf1005e1faa38d6721dfbbe33c18fb51e54",
+        "workloadId": "snapshot-owner",
+        "purpose": "snapshot-read"
+      },
+      "capturedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:05:00Z",
+      "pageNumber": 0,
+      "pageSize": 2,
+      "items": [
+        {
+          "ref": {
+            "entityType": "table",
+            "assetId": 1
+          },
+          "projectionHash": "38d3d73f598a20ffe8f3c9ee77a2190d94afa6fd696cebda2e24361393d1d409",
+          "name": "orders",
+          "displayName": "中文表名",
+          "description": "Source table description",
+          "domain": "Synthetic domain",
+          "layer": "DWD",
+          "layerDisplayName": "Synthetic layer",
+          "grain": null,
+          "cycle": null,
+          "fieldSetState": "catalog-complete",
+          "sourceFieldSetState": "unknown"
+        },
+        {
+          "ref": {
+            "entityType": "field",
+            "assetId": 1,
+            "fieldId": 1
+          },
+          "projectionHash": "70210fe0d4db9e3085548da7b701c708c4532898e2825a1b9f874fc158bb95be",
+          "name": "amount",
+          "displayName": "中文字段名",
+          "description": "Source field description",
+          "domain": "Synthetic domain",
+          "layer": "DWD",
+          "layerDisplayName": "Synthetic layer",
+          "grain": null,
+          "cycle": null,
+          "dataType": "INTEGER",
+          "nullable": true,
+          "primaryKey": false,
+          "partitionKey": false,
+          "enumeration": null,
+          "parentName": "orders",
+          "parentDisplayName": "中文表名",
+          "parentDescription": "Source table description",
+          "parentProjectionHash": "38d3d73f598a20ffe8f3c9ee77a2190d94afa6fd696cebda2e24361393d1d409"
+        }
+      ],
+      "nextCursor": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "final": false
+    },
+    {
+      "binding": {
+        "contractVersion": "1.0",
+        "catalogId": "synthetic-catalog",
+        "scopeId": "8f0b9771cbfd714d2f1c8a46bca047a01f45f567e0d5ffc8be11f1e0167a5c03",
+        "snapshotId": "synthetic-snapshot-00001",
+        "projectionVersion": "catalog-business-v1",
+        "policyRevision": "f32d770c6bd432335f9ada2ff0bdc20b4a62d23446a3080e4418e7fdf6f1b28e",
+        "dataRevision": "1db1e8369c08c54f615e4475559e2bf1005e1faa38d6721dfbbe33c18fb51e54",
+        "workloadId": "snapshot-owner",
+        "purpose": "snapshot-read"
+      },
+      "capturedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:05:00Z",
+      "pageNumber": 1,
+      "pageSize": 2,
+      "items": [
+        {
+          "ref": {
+            "entityType": "field",
+            "assetId": 1,
+            "fieldId": 2
+          },
+          "projectionHash": "769ae64e483eac7d231f41538464fdccaa8475df484a8f2ff2d078003e25bc81",
+          "name": "identifier",
+          "displayName": "identifier",
+          "description": null,
+          "domain": "Synthetic domain",
+          "layer": "DWD",
+          "layerDisplayName": "Synthetic layer",
+          "grain": null,
+          "cycle": null,
+          "dataType": "INTEGER",
+          "nullable": true,
+          "primaryKey": false,
+          "partitionKey": false,
+          "enumeration": null,
+          "parentName": "orders",
+          "parentDisplayName": "中文表名",
+          "parentDescription": "Source table description",
+          "parentProjectionHash": "38d3d73f598a20ffe8f3c9ee77a2190d94afa6fd696cebda2e24361393d1d409"
+        }
+      ],
+      "nextCursor": null,
+      "final": true,
+      "manifestHash": "1db1e8369c08c54f615e4475559e2bf1005e1faa38d6721dfbbe33c18fb51e54",
+      "documentCount": 3
+    }
+  ],
+  "manifest": {
+    "binding": {
+      "contractVersion": "1.0",
+      "catalogId": "synthetic-catalog",
+      "scopeId": "8f0b9771cbfd714d2f1c8a46bca047a01f45f567e0d5ffc8be11f1e0167a5c03",
+      "snapshotId": "synthetic-snapshot-00001",
+      "projectionVersion": "catalog-business-v1",
+      "policyRevision": "f32d770c6bd432335f9ada2ff0bdc20b4a62d23446a3080e4418e7fdf6f1b28e",
+      "dataRevision": "1db1e8369c08c54f615e4475559e2bf1005e1faa38d6721dfbbe33c18fb51e54",
+      "workloadId": "snapshot-owner",
+      "purpose": "snapshot-read"
+    },
+    "capturedAt": "2026-01-01T00:00:00Z",
+    "expiresAt": "2026-01-01T00:05:00Z",
+    "manifestHash": "1db1e8369c08c54f615e4475559e2bf1005e1faa38d6721dfbbe33c18fb51e54",
+    "documentCount": 3
+  }
+}
