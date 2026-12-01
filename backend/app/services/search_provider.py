@@ -43,6 +43,7 @@ from ..security.public_field_policy import (
 from ..settings import get_public_catalog_profile
 from .asset_field_match import asset_field_match_value
 from .providers import entity_module_codes, list_search_entities, module_scope_aliases
+from .search_synonyms import expand_search_query
 from .system_management_service import system_management_service
 
 
@@ -554,6 +555,128 @@ class KeywordSearchProvider(SearchProvider):
             "items": items,
         }
 
+    def _run_keyword_search(
+        self,
+        connection_state,
+        configs,
+        keyword,
+        normalized_limit,
+        selected_profile,
+        *,
+        include_field_ids=False,
+    ):
+        groups, failed_groups = [], []
+        for index, config in enumerate(configs):
+            conn = connection_state.connection
+            if conn is None:
+                failed_groups.append(config["type"])
+                continue
+            try:
+                search_options = {"include_field_ids": True} if include_field_ids else {}
+                group = self._search_one_safe(
+                    conn,
+                    config,
+                    keyword,
+                    normalized_limit,
+                    selected_profile,
+                    **search_options,
+                )
+            except SearchDataSourceError:
+                failed_groups.append(config["type"])
+            else:
+                groups.append(group)
+            # Search groups are read-only and independently useful. Close
+            # their transaction boundary before reusing the session; if a
+            # JDBC rollback fails, replace the connection rather than let
+            # one aborted group poison the rest of the request.
+            self._recover_connection_after_group(
+                connection_state, has_more_groups=index + 1 < len(configs)
+            )
+        return groups, failed_groups
+
+    def _run_expanded_search(
+        self,
+        connection_state,
+        configs,
+        expansion,
+        normalized_limit,
+        selected_profile,
+        *,
+        include_field_ids=False,
+    ):
+        merged_by_type = {
+            config["type"]: {
+                "type": config["type"],
+                "label": config["label"],
+                "module": config["module"],
+                "items": [],
+                "seen_ids": set(),
+                "count": 0,
+                "hasMore": False,
+            }
+            for config in configs
+        }
+        used_terms: list[str] = []
+
+        for term in expansion.terms:
+            term_groups, _failed = self._run_keyword_search(
+                connection_state,
+                configs,
+                term,
+                normalized_limit,
+                selected_profile,
+                include_field_ids=include_field_ids,
+            )
+            term_hit = False
+            for group in term_groups:
+                if group["count"] <= 0:
+                    continue
+                term_hit = True
+                bucket = merged_by_type[group["type"]]
+                added_here = 0
+                for item in group["items"]:
+                    item_key = (item.get("type"), item.get("id"))
+                    if item_key in bucket["seen_ids"]:
+                        continue
+                    bucket["seen_ids"].add(item_key)
+                    added_here += 1
+                    existing_matches = list(item.get("matchedFields") or [])
+                    expansion_badge = {
+                        "label": expansion.label,
+                        "value": f"{expansion.original} → {term}",
+                    }
+                    annotated = {
+                        **item,
+                        "matchedFields": [expansion_badge, *existing_matches],
+                    }
+                    if len(bucket["items"]) < normalized_limit:
+                        bucket["items"].append(annotated)
+                    else:
+                        bucket["hasMore"] = True
+                if group.get("hasMore"):
+                    bucket["hasMore"] = True
+                bucket["count"] = max(
+                    len(bucket["seen_ids"]),
+                    bucket["count"] + max(0, group["count"] - len(group["items"])),
+                )
+            if term_hit and term not in used_terms:
+                used_terms.append(term)
+
+        groups = []
+        for config in configs:
+            bucket = merged_by_type[config["type"]]
+            groups.append(
+                {
+                    "type": bucket["type"],
+                    "label": bucket["label"],
+                    "module": bucket["module"],
+                    "count": bucket["count"],
+                    "hasMore": bucket["hasMore"] or bucket["count"] > len(bucket["items"]),
+                    "items": bucket["items"],
+                }
+            )
+        return groups, used_terms
+
     def search(
         self,
         query: str,
@@ -574,32 +697,38 @@ class KeywordSearchProvider(SearchProvider):
         configs = self._visible_configs(normalized_scope)
         if not configs:
             return {"query": keyword, "scope": normalized_scope, "groups": [], "total": 0}
-        groups, failed_groups = [], []
+
+        expanded_from: str | None = None
+        expanded_terms: list[str] = []
         with self._connection() as connection_state:
-            for index, config in enumerate(configs):
-                conn = connection_state.connection
-                if conn is None:
-                    failed_groups.append(config["type"])
-                    continue
-                try:
-                    search_options = {"include_field_ids": True} if include_field_ids else {}
-                    group = self._search_one_safe(
-                        conn, config, keyword, normalized_limit, selected_profile,
-                        **search_options,
+            groups, failed_groups = self._run_keyword_search(
+                connection_state,
+                configs,
+                keyword,
+                normalized_limit,
+                selected_profile,
+                include_field_ids=include_field_ids,
+            )
+            if not groups and failed_groups:
+                raise SearchDataSourceError("搜索模块暂时不可用，请稍后重试。")
+
+            exact_total = sum(group["count"] for group in groups)
+            if exact_total == 0 and not failed_groups:
+                expansion = expand_search_query(keyword)
+                if expansion is not None:
+                    expanded_groups, used_terms = self._run_expanded_search(
+                        connection_state,
+                        configs,
+                        expansion,
+                        normalized_limit,
+                        selected_profile,
+                        include_field_ids=include_field_ids,
                     )
-                except SearchDataSourceError:
-                    failed_groups.append(config["type"])
-                else:
-                    groups.append(group)
-                # Search groups are read-only and independently useful. Close
-                # their transaction boundary before reusing the session; if a
-                # JDBC rollback fails, replace the connection rather than let
-                # one aborted group poison the rest of the request.
-                self._recover_connection_after_group(
-                    connection_state, has_more_groups=index + 1 < len(configs)
-                )
-        if not groups and failed_groups:
-            raise SearchDataSourceError("搜索模块暂时不可用，请稍后重试。")
+                    if sum(group["count"] for group in expanded_groups) > 0:
+                        groups = expanded_groups
+                        expanded_from = expansion.original
+                        expanded_terms = used_terms
+
         if normalized_scope == SCOPE_ALL:
             groups = [group for group in groups if group["count"] > 0]
         matched_total = sum(group["count"] for group in groups)
@@ -614,6 +743,11 @@ class KeywordSearchProvider(SearchProvider):
             "total": matched_total,
             "estimatedTotal": matched_total,
             "hasMore": has_more,
+            **(
+                {"expandedFrom": expanded_from, "expandedTerms": expanded_terms}
+                if expanded_from and expanded_terms
+                else {}
+            ),
             **({"partial": True, "failedGroups": failed_groups} if failed_groups else {}),
         }
 

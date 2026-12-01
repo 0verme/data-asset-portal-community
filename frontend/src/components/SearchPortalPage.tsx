@@ -1298,6 +1298,11 @@ export function SearchPortalPage({
               <div className="sp-business-group-title">资产搜索结果</div>
               <div className="sp-result-summary">
                 {result?.partial ? "已加载" : "共"} <b>{result?.total}</b> 条结果，匹配 “{searchedTerm}”
+                {result?.expandedTerms?.length ? (
+                  <span className="sp-result-expansion">
+                    （已按同义词/别名扩展：{result.expandedTerms.join("、")}）
+                  </span>
+                ) : null}
               </div>
               {groups.map((group) => (
                 <div key={group.type} className="sp-group">

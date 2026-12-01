@@ -37,6 +37,9 @@ from backend.app.migrations.schema import (
     initialize,
     verify_database,
 )
+from backend.app.migrations.search_hot_keyword_seed import (
+    DEFAULT_SEARCH_HOT_KEYWORD_SEEDS,
+)
 from backend.tests.dws_fake_database import (
     FakeDwsDatabase,
     OPEN_MODULE_TABLES,
@@ -578,7 +581,10 @@ class DwsLegacyUpgradeTests(unittest.TestCase):
             1,
             sum(row.get("category_code") == "AI_LLM_QUOTA_CONFIG" for row in all_code_items),
         )
-        self.assertEqual(3, len(database.table("p_search_hot_keyword").rows))
+        self.assertEqual(
+            len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS),
+            len(database.table("p_search_hot_keyword").rows),
+        )
         self.assertEqual(repository_head(), verify_database(database, CONFIG, "dws"))
 
     def test_mixed_legacy_resumes_from_first_gap(self):
@@ -743,10 +749,13 @@ class DwsSearchHotKeywordMigrationTests(unittest.TestCase):
 
         self.assertEqual("apply", results[0].action)
         rows = database.table("p_search_hot_keyword").rows
-        self.assertEqual(3, len(rows))
+        self.assertEqual(1 + len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS), len(rows))
         self.assertEqual("N", rows[0]["enabled"])
         self.assertEqual(91, rows[0]["id"])
-        self.assertEqual(["系统", "字段"], [row["keyword"] for row in rows[1:]])
+        self.assertEqual(
+            [seed["keyword"] for seed in DEFAULT_SEARCH_HOT_KEYWORD_SEEDS],
+            [row["keyword"] for row in rows[1:]],
+        )
         self.assertEqual(repository_head(), database.ledger)
 
     def test_0012_creates_a_missing_table_from_canonical_dws_ddl(self):
@@ -761,7 +770,7 @@ class DwsSearchHotKeywordMigrationTests(unittest.TestCase):
 
         self.assertTrue(database.has_table("p_search_hot_keyword"))
         self.assertEqual(
-            ["资产", "系统", "字段"],
+            [seed["keyword"] for seed in DEFAULT_SEARCH_HOT_KEYWORD_SEEDS],
             [row["keyword"] for row in database.table("p_search_hot_keyword").rows],
         )
         self.assertTrue(
@@ -1355,7 +1364,10 @@ class DwsFailureRecoveryTests(unittest.TestCase):
         self.assertEqual(repository_head(), error.exception.revision)
         self.assertIn("full head schema verification failed", str(error.exception))
         self.assertEqual("0016_root_example", database.ledger)
-        self.assertEqual(3, len(database.table("p_search_hot_keyword").rows))
+        self.assertEqual(
+            len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS),
+            len(database.table("p_search_hot_keyword").rows),
+        )
 
     def test_head_stamp_waits_for_all_prior_revision_postconditions(self):
         database = FakeDwsDatabase().seed_from_baseline()
@@ -1370,7 +1382,10 @@ class DwsFailureRecoveryTests(unittest.TestCase):
         self.assertEqual("0009_upstream_option_contract", error.exception.revision)
         self.assertIn("post-condition", str(error.exception))
         self.assertEqual("0016_root_example", database.ledger)
-        self.assertEqual(3, len(database.table("p_search_hot_keyword").rows))
+        self.assertEqual(
+            len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS),
+            len(database.table("p_search_hot_keyword").rows),
+        )
 
     def test_ledger_update_failure_keeps_prior_revision_and_retry_adopts_ddl(self):
         database = FakeDwsDatabase().seed_from_baseline()
