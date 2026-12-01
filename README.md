@@ -252,6 +252,7 @@ DAP 使用两个等级界定数据库支持范围：
 | [ADR-001](./docs/adr/001-metadata-ingestion-contract.md) | Metadata Ingestion Contract 架构决策记录 |
 | [单轮 AI 数据资产问答](./docs/ai-ask-mvp.md) | AI 问答接口契约、状态语义、额度控制与验收边界 |
 | [权威资产目录统计](./docs/ai-metadata-count.md) | 表数 / 字段数统计意图识别、歧义处理与失败降级 |
+| [零售问答金标与 Remote 评测](./docs/ai-ask-retail-eval.md) | 种子预检、隔离实例问答评测、故障回归与 JSON / Markdown 报告 |
 | [AI 问答静态 Mock 演示](./docs/ai-ask-static-mock.md) | 前端 Mock 模式（`VITE_API_MODE=mock`）本地适配器与隔离约束 |
 | [智能问数与语义推荐](./docs/semantic-recommendation-roadmap.md) | 语义推荐底座与演进路线图 |
 | [资产风险联动设计](./docs/asset-risk-integration-design.md) | 外部审计结果接入边界与设计提案 |

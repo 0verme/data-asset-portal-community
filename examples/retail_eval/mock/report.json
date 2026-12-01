@@ -1,0 +1,504 @@
+{
+  "source": "mock",
+  "dataset": "retail-v1",
+  "datasetDigest": "83f027ca942b10b09d8529927021b21024afd750e615e938c2390bd248143ea8",
+  "seedDigest": "8700c9c9bb03373585da539ddc175c95888b980047fb05a1835fab915032f2cd",
+  "expectedCounts": {
+    "table": 30,
+    "field": 251,
+    "indicator": 16,
+    "report": 8,
+    "api": 10
+  },
+  "product": {
+    "productVersion": "v0.2.8",
+    "buildSha": "0b384b2025cae873d861a2f30e04eacca3b0a8b7"
+  },
+  "preflight": "PASS",
+  "mode": "local",
+  "model": "deterministic-first-candidate",
+  "indexGeneration": null,
+  "targetDigest": null,
+  "budget": 5,
+  "topK": 10,
+  "samples": [
+    {
+      "case": "sales-table",
+      "question": "DWS_TRADE_SALES_STAT_1D",
+      "repeat": 1,
+      "expectedStatus": "answered",
+      "expectedAssets": [
+        {
+          "assetType": "table",
+          "assetId": 22,
+          "name": "DWS_TRADE_SALES_STAT_1D",
+          "displayName": "全渠道销售汇总日表"
+        }
+      ],
+      "expectedCount": null,
+      "status": "answered",
+      "reason": null,
+      "citations": [
+        {
+          "assetType": "table",
+          "assetId": 22,
+          "goldMatch": true,
+          "correct": true
+        }
+      ],
+      "searches": [
+        {
+          "hits": [
+            {
+              "rank": 1,
+              "catalogVerified": true,
+              "assetType": "table",
+              "assetId": 22
+            },
+            {
+              "rank": 2,
+              "catalogVerified": true,
+              "assetType": "indicator",
+              "assetId": "ORD00001"
+            },
+            {
+              "rank": 3,
+              "catalogVerified": true,
+              "assetType": "indicator",
+              "assetId": "ORD00003"
+            },
+            {
+              "rank": 4,
+              "catalogVerified": true,
+              "assetType": "indicator",
+              "assetId": "ORD00004"
+            }
+          ],
+          "recalled": 1,
+          "relevant": 1
+        }
+      ],
+      "points": [
+        {
+          "accepted": [
+            "DWS_TRADE_SALES_STAT_1D"
+          ],
+          "matched": "DWS_TRADE_SALES_STAT_1D"
+        },
+        {
+          "accepted": [
+            "全渠道销售汇总日表"
+          ],
+          "matched": "全渠道销售汇总日表"
+        }
+      ],
+      "details": [
+        {
+          "route": "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22",
+          "detailApi": "/api/assets/22",
+          "catalog": true,
+          "routeHttp": null,
+          "browser": "NOT RUN"
+        }
+      ],
+      "events": [
+        "step_start/planning",
+        "step_complete/planning",
+        "step_start/rag",
+        "step_start/search",
+        "step_start/catalog",
+        "step_complete/catalog",
+        "step_complete/search",
+        "step_complete/rag",
+        "step_complete/merge",
+        "step_start/verification",
+        "step_start/asset",
+        "step_complete/asset",
+        "step_start/asset",
+        "step_complete/asset",
+        "step_start/asset",
+        "step_complete/asset",
+        "step_start/asset",
+        "step_complete/asset",
+        "step_complete/verification",
+        "step_start/generating",
+        "step_complete/generating",
+        "answer/answer",
+        "done/done"
+      ],
+      "done": "completed",
+      "terminalComplete": true,
+      "failures": [],
+      "timeout": false,
+      "latencyMs": 32.71,
+      "retrieval": "available",
+      "generation": "completed",
+      "answerDigest": "ddd9b625eca7365306a40a01a6490c57a543817f44c9de0119069b38c285d86b",
+      "citationSources": [
+        "local"
+      ]
+    },
+    {
+      "case": "gross-field",
+      "question": "gross_sales_amount",
+      "repeat": 1,
+      "expectedStatus": "answered",
+      "expectedAssets": [
+        {
+          "assetType": "field",
+          "assetId": 22,
+          "fieldId": 180,
+          "name": "gross_sales_amount",
+          "displayName": "销售总额（GMV）",
+          "parent": "DWS_TRADE_SALES_STAT_1D"
+        }
+      ],
+      "expectedCount": null,
+      "status": "answered",
+      "reason": null,
+      "citations": [
+        {
+          "assetType": "table",
+          "assetId": 22,
+          "goldMatch": false,
+          "correct": false
+        }
+      ],
+      "searches": [
+        {
+          "hits": [
+            {
+              "rank": 1,
+              "catalogVerified": true,
+              "assetType": "table",
+              "assetId": 22
+            },
+            {
+              "rank": 2,
+              "catalogVerified": true,
+              "assetType": "field",
+              "assetId": 22,
+              "fieldId": 180
+            },
+            {
+              "rank": 3,
+              "catalogVerified": true,
+              "assetType": "indicator",
+              "assetId": "ORD00001"
+            }
+          ],
+          "recalled": 1,
+          "relevant": 1
+        }
+      ],
+      "points": [
+        {
+          "accepted": [
+            "gross_sales_amount"
+          ],
+          "matched": null
+        },
+        {
+          "accepted": [
+            "DWS_TRADE_SALES_STAT_1D"
+          ],
+          "matched": "DWS_TRADE_SALES_STAT_1D"
+        },
+        {
+          "accepted": [
+            "优惠前",
+            "折扣前",
+            "折前"
+          ],
+          "matched": null
+        }
+      ],
+      "details": [
+        {
+          "route": "/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22",
+          "detailApi": "/api/assets/22",
+          "catalog": true,
+          "routeHttp": null,
+          "browser": "NOT RUN"
+        }
+      ],
+      "events": [
+        "step_start/planning",
+        "step_complete/planning",
+        "step_start/rag",
+        "step_start/search",
+        "step_start/catalog",
+        "step_complete/catalog",
+        "step_complete/search",
+        "step_complete/rag",
+        "step_complete/merge",
+        "step_start/verification",
+        "step_start/asset",
+        "step_complete/asset",
+        "step_complete/field",
+        "step_start/asset",
+        "step_complete/asset",
+        "step_complete/verification",
+        "step_start/generating",
+        "step_complete/generating",
+        "answer/answer",
+        "done/done"
+      ],
+      "done": "completed",
+      "terminalComplete": true,
+      "failures": [
+        "citation_mismatch",
+        "missing_point"
+      ],
+      "timeout": false,
+      "latencyMs": 26.39,
+      "retrieval": "available",
+      "generation": "completed",
+      "answerDigest": "ddd9b625eca7365306a40a01a6490c57a543817f44c9de0119069b38c285d86b",
+      "citationSources": [
+        "local"
+      ]
+    },
+    {
+      "case": "order-api",
+      "question": "ORDER_QUERY",
+      "repeat": 1,
+      "expectedStatus": "answered",
+      "expectedAssets": [
+        {
+          "assetType": "api",
+          "assetId": "ORDER_QUERY",
+          "displayName": "订单详情查询 API"
+        }
+      ],
+      "expectedCount": null,
+      "status": "answered",
+      "reason": null,
+      "citations": [
+        {
+          "assetType": "api",
+          "assetId": "ORDER_QUERY",
+          "goldMatch": true,
+          "correct": true
+        }
+      ],
+      "searches": [
+        {
+          "hits": [
+            {
+              "rank": 1,
+              "catalogVerified": true,
+              "assetType": "api",
+              "assetId": "ORDER_QUERY"
+            }
+          ],
+          "recalled": 1,
+          "relevant": 1
+        }
+      ],
+      "points": [
+        {
+          "accepted": [
+            "订单详情查询",
+            "ORDER_QUERY"
+          ],
+          "matched": "订单详情查询"
+        },
+        {
+          "accepted": [
+            "GET"
+          ],
+          "matched": "GET"
+        },
+        {
+          "accepted": [
+            "/demo/orders/{orderId}"
+          ],
+          "matched": "/demo/orders/{orderId}"
+        }
+      ],
+      "details": [
+        {
+          "route": "/api-assets/ORDER_QUERY",
+          "detailApi": "/api/api-assets/ORDER_QUERY",
+          "catalog": true,
+          "routeHttp": null,
+          "browser": "NOT RUN"
+        }
+      ],
+      "events": [
+        "step_start/planning",
+        "step_complete/planning",
+        "step_start/rag",
+        "step_start/search",
+        "step_start/catalog",
+        "step_complete/catalog",
+        "step_complete/search",
+        "step_complete/rag",
+        "step_complete/merge",
+        "step_start/verification",
+        "step_start/asset",
+        "step_complete/asset",
+        "step_complete/verification",
+        "step_start/generating",
+        "step_complete/generating",
+        "answer/answer",
+        "done/done"
+      ],
+      "done": "completed",
+      "terminalComplete": true,
+      "failures": [],
+      "timeout": false,
+      "latencyMs": 24.26,
+      "retrieval": "available",
+      "generation": "completed",
+      "answerDigest": "651417dc1cc27e289803642a3f94f5664724c7b1aab05d148d5473b636b01c71",
+      "citationSources": [
+        "local"
+      ]
+    },
+    {
+      "case": "table-count",
+      "question": "数据表总数是多少？",
+      "repeat": 1,
+      "expectedStatus": "metadata_count_answered",
+      "expectedAssets": [],
+      "expectedCount": {
+        "metric": "table_count",
+        "value": 30,
+        "filters": {}
+      },
+      "status": "metadata_count_answered",
+      "reason": null,
+      "citations": [],
+      "searches": [],
+      "points": [],
+      "details": [],
+      "events": [
+        "step_start/metadata",
+        "step_complete/metadata",
+        "answer/answer",
+        "done/done"
+      ],
+      "done": "completed",
+      "terminalComplete": true,
+      "failures": [],
+      "timeout": false,
+      "latencyMs": 6.47,
+      "retrieval": "not_run",
+      "generation": "not_run",
+      "answerDigest": "507efbb43804621f31dddebb146bdffc87647a0ad8752dfaa734572edfccef23",
+      "countCorrect": true,
+      "actualCount": {
+        "metric": "table_count",
+        "value": 30,
+        "filters": {}
+      },
+      "citationSources": []
+    },
+    {
+      "case": "report-count",
+      "question": "报表资产总数是多少？",
+      "repeat": 1,
+      "expectedStatus": "metadata_count_answered",
+      "expectedAssets": [],
+      "expectedCount": {
+        "metric": "report_count",
+        "value": 8,
+        "filters": {}
+      },
+      "status": "metadata_count_answered",
+      "reason": null,
+      "citations": [],
+      "searches": [],
+      "points": [],
+      "details": [],
+      "events": [
+        "step_start/metadata",
+        "step_complete/metadata",
+        "answer/answer",
+        "done/done"
+      ],
+      "done": "completed",
+      "terminalComplete": true,
+      "failures": [],
+      "timeout": false,
+      "latencyMs": 1.77,
+      "retrieval": "not_run",
+      "generation": "not_run",
+      "answerDigest": "43f0107bc7ce9fe1aaf6b2988f502383490076667a6152812cff320d57a05f8b",
+      "countCorrect": true,
+      "actualCount": {
+        "metric": "report_count",
+        "value": 8,
+        "filters": {}
+      },
+      "citationSources": []
+    }
+  ],
+  "realModel": "NOT RUN",
+  "parameters": {
+    "cases": [
+      "sales-table",
+      "gross-field",
+      "order-api",
+      "table-count",
+      "report-count"
+    ],
+    "variant": "technical",
+    "repeat": 1,
+    "concurrency": 1,
+    "timeout": 60
+  },
+  "observedMode": "local",
+  "observedCounts": {
+    "table": 30,
+    "report": 8,
+    "indicator": 16,
+    "api": 10,
+    "field": 251
+  },
+  "verifiedSeedDigest": "8700c9c9bb03373585da539ddc175c95888b980047fb05a1835fab915032f2cd",
+  "result": "FAIL (sample_failed)",
+  "metrics": {
+    "recall@10": {
+      "value": 1.0,
+      "numerator": 3,
+      "n": 3,
+      "searches": 3
+    },
+    "citationPrecision": {
+      "value": 0.6667,
+      "numerator": 2,
+      "n": 3
+    },
+    "requiredPointCoverage": {
+      "value": 0.75,
+      "numerator": 6,
+      "n": 8
+    },
+    "exactCountAccuracy": {
+      "value": 1.0,
+      "numerator": 2,
+      "n": 2
+    },
+    "sseTerminalIntegrity": {
+      "value": 1.0,
+      "numerator": 5,
+      "n": 5
+    },
+    "timeoutRate": {
+      "value": 0.0,
+      "numerator": 0,
+      "n": 5
+    },
+    "p50LatencyMs": {
+      "value": 24.26,
+      "n": 5
+    },
+    "p95LatencyMs": {
+      "value": 32.71,
+      "n": 5
+    }
+  }
+}
