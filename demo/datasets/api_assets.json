@@ -16,12 +16,71 @@
       {
         "type": "table",
         "code": "DWD_PRODUCT_SKU",
-        "name": "商品 SKU 明细"
+        "name": "商品 SKU 明细",
+        "id": 1
       },
       {
         "type": "indicator",
         "code": "PRD00001",
-        "name": "在售商品数"
+        "name": "在售商品数",
+        "id": 2
+      }
+    ],
+    "params": [
+      {
+        "name": "skuId",
+        "in": "path",
+        "dataType": "integer",
+        "required": true,
+        "description": "商品目录中的 SKU 标识",
+        "id": 101
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "skuId",
+        "dataType": "integer",
+        "description": "规格单元标识",
+        "sourceFields": [
+          "DWD_PRODUCT_SKU.sku_id"
+        ],
+        "id": 101
+      },
+      {
+        "name": "skuName",
+        "dataType": "string",
+        "description": "商品 SKU 展示名称",
+        "sourceFields": [
+          "DWD_PRODUCT_SKU.sku_name"
+        ],
+        "id": 102
+      },
+      {
+        "name": "categoryCode",
+        "dataType": "string",
+        "description": "所属末级类目编码",
+        "sourceFields": [
+          "DWD_PRODUCT_SKU.category_code"
+        ],
+        "id": 103
+      },
+      {
+        "name": "salePrice",
+        "dataType": "decimal",
+        "description": "当前零售单价（元）",
+        "sourceFields": [
+          "DWD_PRODUCT_SKU.sale_price"
+        ],
+        "id": 104
+      },
+      {
+        "name": "listingStatus",
+        "dataType": "string",
+        "description": "当前上下架状态",
+        "sourceFields": [
+          "DWD_PRODUCT_SKU.listing_status"
+        ],
+        "id": 105
       }
     ]
   },
@@ -42,12 +101,95 @@
       {
         "type": "table",
         "code": "DWS_PRODUCT_LISTING_STATUS_DD",
-        "name": "在售商品状态日全量表"
+        "name": "在售商品状态日全量表",
+        "id": 3
       },
       {
         "type": "table",
         "code": "DWS_PRODUCT_SKU_DETAIL_DI",
-        "name": "商品 SKU 明细日增量表"
+        "name": "商品 SKU 明细日增量表",
+        "id": 4
+      }
+    ],
+    "params": [
+      {
+        "name": "statDate",
+        "in": "query",
+        "dataType": "date",
+        "required": true,
+        "description": "查询的业务自然日（YYYY-MM-DD）",
+        "id": 201
+      },
+      {
+        "name": "keyword",
+        "in": "query",
+        "dataType": "string",
+        "required": false,
+        "description": "SKU 名称包含的关键词",
+        "id": 202
+      },
+      {
+        "name": "categoryCode",
+        "in": "query",
+        "dataType": "string",
+        "required": false,
+        "description": "末级类目编码筛选条件",
+        "id": 203
+      },
+      {
+        "name": "listingStatus",
+        "in": "query",
+        "dataType": "string",
+        "required": false,
+        "description": "日终上下架状态筛选条件",
+        "id": 204
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "items[].skuId",
+        "dataType": "integer",
+        "description": "匹配的 SKU 标识",
+        "sourceFields": [
+          "DWS_PRODUCT_SKU_DETAIL_DI.sku_id"
+        ],
+        "id": 201
+      },
+      {
+        "name": "items[].skuName",
+        "dataType": "string",
+        "description": "匹配的商品规格名称",
+        "sourceFields": [
+          "DWS_PRODUCT_SKU_DETAIL_DI.sku_name"
+        ],
+        "id": 202
+      },
+      {
+        "name": "items[].listingStatus",
+        "dataType": "string",
+        "description": "该 SKU 日终上下架状态",
+        "sourceFields": [
+          "DWS_PRODUCT_SKU_DETAIL_DI.listing_status"
+        ],
+        "id": 203
+      },
+      {
+        "name": "items[].salesQty",
+        "dataType": "integer",
+        "description": "该 SKU 当日销售件数",
+        "sourceFields": [
+          "DWS_PRODUCT_SKU_DETAIL_DI.sales_qty"
+        ],
+        "id": 204
+      },
+      {
+        "name": "categoryOnSaleCount",
+        "dataType": "integer",
+        "description": "查询日所选类目的在售 SKU 总数，按日终快照统计",
+        "sourceFields": [
+          "DWS_PRODUCT_LISTING_STATUS_DD.on_sale_count"
+        ],
+        "id": 205
       }
     ]
   },
@@ -68,12 +210,79 @@
       {
         "type": "table",
         "code": "DWS_MEMBER_PROFILE_FULL_DD",
-        "name": "会员画像全量日表"
+        "name": "会员画像全量日表",
+        "id": 5
       },
       {
         "type": "indicator",
         "code": "MEM00002",
-        "name": "活跃会员数"
+        "name": "活跃会员数",
+        "id": 6
+      },
+      {
+        "type": "table",
+        "code": "DWS_TRADE_ORDER_DETAIL_DI",
+        "name": "零售订单明细日增量表",
+        "id": 21
+      }
+    ],
+    "params": [
+      {
+        "name": "memberId",
+        "in": "path",
+        "dataType": "integer",
+        "required": true,
+        "description": "合成会员的数仓标识",
+        "id": 301
+      },
+      {
+        "name": "statDate",
+        "in": "query",
+        "dataType": "date",
+        "required": true,
+        "description": "查询的业务自然日（YYYY-MM-DD）",
+        "id": 302
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "memberLevel",
+        "dataType": "string",
+        "description": "快照日的会员等级",
+        "sourceFields": [
+          "DWS_MEMBER_PROFILE_FULL_DD.member_level"
+        ],
+        "id": 301
+      },
+      {
+        "name": "registerChannel",
+        "dataType": "string",
+        "description": "首次注册渠道",
+        "sourceFields": [
+          "DWS_MEMBER_PROFILE_FULL_DD.register_channel"
+        ],
+        "id": 302
+      },
+      {
+        "name": "lastActiveDate",
+        "dataType": "date",
+        "description": "截至快照日的最近活跃日期",
+        "sourceFields": [
+          "DWS_MEMBER_PROFILE_FULL_DD.last_active_date"
+        ],
+        "id": 303
+      },
+      {
+        "name": "repeatBuyer30d",
+        "dataType": "boolean",
+        "description": "截至快照日近 30 天内有至少两笔不同有效支付订单",
+        "sourceFields": [
+          "DWS_TRADE_ORDER_DETAIL_DI.member_id",
+          "DWS_TRADE_ORDER_DETAIL_DI.order_status",
+          "DWS_TRADE_ORDER_DETAIL_DI.order_id",
+          "DWS_TRADE_ORDER_DETAIL_DI.dt"
+        ],
+        "id": 304
       }
     ]
   },
@@ -94,12 +303,77 @@
       {
         "type": "table",
         "code": "DWS_TRADE_ORDER_DETAIL_DI",
-        "name": "零售订单明细日增量表"
+        "name": "零售订单明细日增量表",
+        "id": 7
       },
       {
         "type": "indicator",
         "code": "ORD00003",
-        "name": "有效订单数"
+        "name": "有效订单数",
+        "id": 8
+      },
+      {
+        "type": "table",
+        "code": "DWD_TRADE_ORDER",
+        "name": "统一订单明细",
+        "id": 22
+      }
+    ],
+    "params": [
+      {
+        "name": "orderId",
+        "in": "path",
+        "dataType": "integer",
+        "required": true,
+        "description": "统一订单的数仓标识",
+        "id": 401
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "orderId",
+        "dataType": "integer",
+        "description": "统一订单标识",
+        "sourceFields": [
+          "DWS_TRADE_ORDER_DETAIL_DI.order_id"
+        ],
+        "id": 401
+      },
+      {
+        "name": "orderAmount",
+        "dataType": "decimal",
+        "description": "优惠前应付订单总额（元）",
+        "sourceFields": [
+          "DWS_TRADE_ORDER_DETAIL_DI.order_amount"
+        ],
+        "id": 402
+      },
+      {
+        "name": "discountAmount",
+        "dataType": "decimal",
+        "description": "订单使用的优惠金额（元）",
+        "sourceFields": [
+          "DWD_TRADE_ORDER.discount_amount"
+        ],
+        "id": 403
+      },
+      {
+        "name": "paidAmount",
+        "dataType": "decimal",
+        "description": "付款时实际支付的金额（元），售后退款单独记录",
+        "sourceFields": [
+          "DWS_TRADE_ORDER_DETAIL_DI.paid_amount"
+        ],
+        "id": 404
+      },
+      {
+        "name": "orderStatus",
+        "dataType": "string",
+        "description": "订单支付及履约阶段，例如已支付、已发货、已完成",
+        "sourceFields": [
+          "DWS_TRADE_ORDER_DETAIL_DI.order_status"
+        ],
+        "id": 405
       }
     ]
   },
@@ -120,12 +394,76 @@
       {
         "type": "table",
         "code": "DWS_STORE_TARGET_PROGRESS_1D",
-        "name": "门店目标达成进度日表"
+        "name": "门店目标达成进度日表",
+        "id": 9
       },
       {
         "type": "indicator",
         "code": "STR00002",
-        "name": "门店目标达成率"
+        "name": "门店目标达成率",
+        "id": 10
+      },
+      {
+        "type": "table",
+        "code": "DWM_STORE_DAILY_STAT_1D",
+        "name": "门店经营日统计表",
+        "id": 23
+      }
+    ],
+    "params": [
+      {
+        "name": "storeId",
+        "in": "path",
+        "dataType": "string",
+        "required": true,
+        "description": "门店业务编码，与进度日表 store_code 一致",
+        "id": 501
+      },
+      {
+        "name": "statDate",
+        "in": "query",
+        "dataType": "date",
+        "required": true,
+        "description": "查询的业务自然日（YYYY-MM-DD）",
+        "id": 502
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "actualAmount",
+        "dataType": "decimal",
+        "description": "门店当日实际销售额（元）",
+        "sourceFields": [
+          "DWS_STORE_TARGET_PROGRESS_1D.actual_amount"
+        ],
+        "id": 501
+      },
+      {
+        "name": "targetAmount",
+        "dataType": "decimal",
+        "description": "门店当日销售目标（元）",
+        "sourceFields": [
+          "DWS_STORE_TARGET_PROGRESS_1D.target_amount"
+        ],
+        "id": 502
+      },
+      {
+        "name": "achievementRate",
+        "dataType": "decimal",
+        "description": "实际销售额除以目标额，目标为零时为空",
+        "sourceFields": [
+          "DWS_STORE_TARGET_PROGRESS_1D.achievement_rate"
+        ],
+        "id": 503
+      },
+      {
+        "name": "avgReceiptAmount",
+        "dataType": "decimal",
+        "description": "门店当日平均每笔小票金额（元）",
+        "sourceFields": [
+          "DWM_STORE_DAILY_STAT_1D.avg_receipt_amount"
+        ],
+        "id": 504
       }
     ]
   },
@@ -146,12 +484,79 @@
       {
         "type": "table",
         "code": "DWS_INVENTORY_STOCK_SNAP_DD",
-        "name": "仓店库存快照日表"
+        "name": "仓店库存快照日表",
+        "id": 11
       },
       {
         "type": "indicator",
         "code": "INV00001",
-        "name": "可售库存量"
+        "name": "可售库存量",
+        "id": 12
+      }
+    ],
+    "params": [
+      {
+        "name": "skuId",
+        "in": "path",
+        "dataType": "integer",
+        "required": true,
+        "description": "商品目录中的 SKU 标识",
+        "id": 601
+      },
+      {
+        "name": "statDate",
+        "in": "query",
+        "dataType": "date",
+        "required": true,
+        "description": "查询的业务自然日（YYYY-MM-DD）",
+        "id": 602
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "locations[].warehouseCode",
+        "dataType": "string",
+        "description": "仓库库存的仓库编码",
+        "sourceFields": [
+          "DWS_INVENTORY_STOCK_SNAP_DD.warehouse_code"
+        ],
+        "id": 601
+      },
+      {
+        "name": "locations[].storeCode",
+        "dataType": "string",
+        "description": "门店库存的门店编码",
+        "sourceFields": [
+          "DWS_INVENTORY_STOCK_SNAP_DD.store_code"
+        ],
+        "id": 602
+      },
+      {
+        "name": "locations[].availableQty",
+        "dataType": "integer",
+        "description": "快照时点可售件数",
+        "sourceFields": [
+          "DWS_INVENTORY_STOCK_SNAP_DD.available_qty"
+        ],
+        "id": 603
+      },
+      {
+        "name": "locations[].lockedQty",
+        "dataType": "integer",
+        "description": "已锁定待履约件数",
+        "sourceFields": [
+          "DWS_INVENTORY_STOCK_SNAP_DD.locked_qty"
+        ],
+        "id": 604
+      },
+      {
+        "name": "locations[].stockStatus",
+        "dataType": "string",
+        "description": "地点库存状态，含低库存和缺货预警",
+        "sourceFields": [
+          "DWS_INVENTORY_STOCK_SNAP_DD.stock_status"
+        ],
+        "id": 605
       }
     ]
   },
@@ -172,12 +577,71 @@
       {
         "type": "table",
         "code": "DWS_MARKETING_CONVERSION_STAT_1D",
-        "name": "营销转化统计日表"
+        "name": "营销转化统计日表",
+        "id": 13
       },
       {
         "type": "indicator",
         "code": "MKT00003",
-        "name": "活动转化率"
+        "name": "活动转化率",
+        "id": 14
+      }
+    ],
+    "params": [
+      {
+        "name": "campaignId",
+        "in": "path",
+        "dataType": "string",
+        "required": true,
+        "description": "营销活动业务编码",
+        "id": 701
+      },
+      {
+        "name": "statDate",
+        "in": "query",
+        "dataType": "date",
+        "required": true,
+        "description": "查询的业务自然日（YYYY-MM-DD）",
+        "id": 702
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "exposureCount",
+        "dataType": "integer",
+        "description": "各渠道当日活动曝光次数合计",
+        "sourceFields": [
+          "DWS_MARKETING_CONVERSION_STAT_1D.exposure_count"
+        ],
+        "id": 701
+      },
+      {
+        "name": "clickCount",
+        "dataType": "integer",
+        "description": "各渠道当日有效点击数合计",
+        "sourceFields": [
+          "DWS_MARKETING_CONVERSION_STAT_1D.click_count"
+        ],
+        "id": 702
+      },
+      {
+        "name": "attributedOrders",
+        "dataType": "integer",
+        "description": "当日归因于活动的成交订单数",
+        "sourceFields": [
+          "DWS_MARKETING_CONVERSION_STAT_1D.order_count"
+        ],
+        "id": 703
+      },
+      {
+        "name": "conversionRate",
+        "dataType": "decimal",
+        "description": "引导订单总数除以有效点击总数，零分母为空",
+        "sourceFields": [
+          "DWS_MARKETING_CONVERSION_STAT_1D.order_count",
+          "DWS_MARKETING_CONVERSION_STAT_1D.click_count"
+        ],
+        "id": 704
       }
     ]
   },
@@ -198,12 +662,77 @@
       {
         "type": "table",
         "code": "DWS_FULFILLMENT_ROUTE_EVENT_DI",
-        "name": "物流路由事件日增量表"
+        "name": "物流路由事件日增量表",
+        "id": 15
       },
       {
         "type": "indicator",
         "code": "FUL00002",
-        "name": "准时履约率"
+        "name": "准时履约率",
+        "id": 16
+      },
+      {
+        "type": "table",
+        "code": "DWD_FULFILLMENT_PACKAGE",
+        "name": "履约包裹明细",
+        "id": 24
+      }
+    ],
+    "params": [
+      {
+        "name": "packageId",
+        "in": "path",
+        "dataType": "integer",
+        "required": true,
+        "description": "包裹的数仓标识",
+        "id": 801
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "carrierCode",
+        "dataType": "string",
+        "description": "发运包裹的承运商编码",
+        "sourceFields": [
+          "DWD_FULFILLMENT_PACKAGE.carrier_code"
+        ],
+        "id": 801
+      },
+      {
+        "name": "promisedAt",
+        "dataType": "datetime",
+        "description": "承诺送达的最迟时间",
+        "sourceFields": [
+          "DWD_FULFILLMENT_PACKAGE.promised_at"
+        ],
+        "id": 802
+      },
+      {
+        "name": "events[].node",
+        "dataType": "string",
+        "description": "按发生时间排列的物流节点",
+        "sourceFields": [
+          "DWS_FULFILLMENT_ROUTE_EVENT_DI.route_node"
+        ],
+        "id": 803
+      },
+      {
+        "name": "events[].time",
+        "dataType": "datetime",
+        "description": "路由事件发生时间",
+        "sourceFields": [
+          "DWS_FULFILLMENT_ROUTE_EVENT_DI.event_time"
+        ],
+        "id": 804
+      },
+      {
+        "name": "events[].exception",
+        "dataType": "boolean",
+        "description": "该路由事件是否发生异常",
+        "sourceFields": [
+          "DWS_FULFILLMENT_ROUTE_EVENT_DI.exception_flag"
+        ],
+        "id": 805
       }
     ]
   },
@@ -224,12 +753,77 @@
       {
         "type": "table",
         "code": "DWS_SERVICE_RETURN_REQUEST_DI",
-        "name": "退货申请明细日增量表"
+        "name": "退货申请明细日增量表",
+        "id": 17
       },
       {
         "type": "indicator",
         "code": "SVC00002",
-        "name": "商品退货率"
+        "name": "商品退货率",
+        "id": 18
+      }
+    ],
+    "params": [
+      {
+        "name": "orderCode",
+        "in": "body",
+        "dataType": "string",
+        "required": true,
+        "description": "申请退货的订单业务编号",
+        "id": 901
+      },
+      {
+        "name": "skuId",
+        "in": "body",
+        "dataType": "integer",
+        "required": true,
+        "description": "订单中申请退货的 SKU 标识",
+        "id": 902
+      },
+      {
+        "name": "returnQty",
+        "in": "body",
+        "dataType": "integer",
+        "required": true,
+        "description": "申请退货件数，须大于零",
+        "id": 903
+      },
+      {
+        "name": "reasonCode",
+        "in": "body",
+        "dataType": "string",
+        "required": true,
+        "description": "退货原因字典编码",
+        "id": 904
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "returnId",
+        "dataType": "integer",
+        "description": "新建的退货申请标识",
+        "sourceFields": [
+          "DWS_SERVICE_RETURN_REQUEST_DI.return_id"
+        ],
+        "id": 901
+      },
+      {
+        "name": "returnStatus",
+        "dataType": "string",
+        "description": "受理时状态为 APPLIED",
+        "sourceFields": [
+          "DWS_SERVICE_RETURN_REQUEST_DI.return_status"
+        ],
+        "id": 902
+      },
+      {
+        "name": "appliedAt",
+        "dataType": "datetime",
+        "description": "售后系统登记申请的时间",
+        "sourceFields": [
+          "DWS_SERVICE_RETURN_REQUEST_DI.apply_time"
+        ],
+        "id": 903
       }
     ]
   },
@@ -250,12 +844,64 @@
       {
         "type": "table",
         "code": "DWS_SERVICE_REVIEW_DI",
-        "name": "商品评价明细日增量表"
+        "name": "商品评价明细日增量表",
+        "id": 19
       },
       {
         "type": "indicator",
         "code": "SVC00005",
-        "name": "商品平均评分"
+        "name": "商品平均评分",
+        "id": 20
+      }
+    ],
+    "params": [
+      {
+        "name": "skuId",
+        "in": "path",
+        "dataType": "integer",
+        "required": true,
+        "description": "商品目录中的 SKU 标识",
+        "id": 1001
+      },
+      {
+        "name": "statDate",
+        "in": "query",
+        "dataType": "date",
+        "required": true,
+        "description": "查询的业务自然日（YYYY-MM-DD）",
+        "id": 1002
+      }
+    ],
+    "responseFields": [
+      {
+        "name": "reviewCount",
+        "dataType": "integer",
+        "description": "当日有效人工评价条数",
+        "sourceFields": [
+          "DWS_SERVICE_REVIEW_DI.review_id",
+          "DWS_SERVICE_REVIEW_DI.valid_review"
+        ],
+        "id": 1001
+      },
+      {
+        "name": "averageRating",
+        "dataType": "decimal",
+        "description": "有效人工评价平均星级（1 至 5），无评价时为空",
+        "sourceFields": [
+          "DWS_SERVICE_REVIEW_DI.rating_score",
+          "DWS_SERVICE_REVIEW_DI.valid_review"
+        ],
+        "id": 1002
+      },
+      {
+        "name": "starCounts",
+        "dataType": "object",
+        "description": "以 1 至 5 星为键、对应有效评价条数为值的分布",
+        "sourceFields": [
+          "DWS_SERVICE_REVIEW_DI.rating_score",
+          "DWS_SERVICE_REVIEW_DI.valid_review"
+        ],
+        "id": 1003
       }
     ]
   }

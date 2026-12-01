@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ class DemoSqlManifestCoverageTests(unittest.TestCase):
         cls.dataset_names = [entry.stem for entry in cls.dataset_entries]
 
     def test_manifest_entries_are_unique_valid_and_present(self):
-        self.assertEqual(3, self.manifest["version"])
+        self.assertEqual(4, self.manifest["version"])
         self.assertTrue(self.manifest["theme"].strip())
         self.assertTrue(self.dataset_entries)
         self.assertEqual(len(self.dataset_names), len(set(self.dataset_names)))
@@ -70,6 +71,19 @@ class DemoSqlManifestCoverageTests(unittest.TestCase):
             ]
             expected_includes = [f"\\i {name}.sql" for name in self.dataset_names]
             self.assertEqual(expected_includes, include_lines)
+
+    def test_dataset_sql_preserves_nested_contracts_and_sparse_indicator_sources(self):
+        from demo.generate_demo_sql import build_dataset_sql
+
+        with sqlite3.connect(":memory:") as db:
+            db.execute("ATTACH ':memory:' AS public")
+            for name, key in (("api_assets", "params"), ("indicators", "additionalSources")):
+                rows = json.loads((DATASET_ROOT / f"{name}.json").read_text())
+                sql = build_dataset_sql(name, rows).replace("TRUNCATE TABLE", "DELETE FROM")
+                db.executescript(sql)
+                actual = db.execute(f'SELECT code, "{key}" FROM public.{name}').fetchall()
+                self.assertEqual({r["code"]: r.get(key) for r in rows},
+                                 {code: json.loads(value) if value else None for code, value in actual})
 
     def test_database_seed_repairs_legacy_demo_auth_for_each_supported_sql_dialect(self):
         for dialect in ("postgres", "dws"):

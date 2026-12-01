@@ -46,17 +46,19 @@ COMMUNITY_CONFIG = ROOT / "configs" / "database.community.yaml"
 # Expected deterministic demo volumes (aligned with demo/validate_demo_data.py).
 EXPECTED_COUNTS = {
     "p_asset_table": 30,
-    "p_asset_field": 251,
+    "p_asset_field": 265,
     "p_code_category": 11,
     "p_code_item": 49,
     "p_indicator_path_config": 62,
     "p_root_item": 40,
     "p_indicator_item": 16,
-    "p_indicator_source": 16,
+    "p_indicator_source": 18,
     "p_system": 8,
     "p_data_source": 8,
+    "p_api_param": 21,
+    "p_api_response_field": 43,
     "p_api_asset": 10,
-    "p_api_relation": 20,
+    "p_api_relation": 24,
     "p_menu": 11,
     "p_upstream_system": 8,
     "p_upstream_unload_time": 19,
@@ -69,7 +71,7 @@ EXPECTED_COUNTS = {
     "p_manual_code_table": 3,
     "p_lineage_snapshot": 1,
     "p_lineage_node": 67,
-    "p_lineage_edge": 66,
+    "p_lineage_edge": 79,
 }
 
 COUNT_QUERIES = {
@@ -83,6 +85,8 @@ COUNT_QUERIES = {
     "p_indicator_source": "SELECT COUNT(*) FROM p_indicator_source",
     "p_system": "SELECT COUNT(*) FROM p_system",
     "p_data_source": "SELECT COUNT(*) FROM p_data_source",
+    "p_api_param": "SELECT COUNT(*) FROM p_api_param",
+    "p_api_response_field": "SELECT COUNT(*) FROM p_api_response_field",
     "p_api_asset": "SELECT COUNT(*) FROM p_api_asset",
     "p_api_relation": "SELECT COUNT(*) FROM p_api_relation",
     "p_menu": "SELECT COUNT(*) FROM p_menu",

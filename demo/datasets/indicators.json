@@ -4,30 +4,39 @@
     "name": "在售商品数",
     "meaning": "统计周期内全渠道处于上架可售状态的 SKU 总数，用于衡量商品池供给规模。",
     "table": "DWS_PRODUCT_LISTING_STATUS_DD",
-    "field": "listing_status",
-    "aggregation": "COUNT_DISTINCT",
+    "field": "on_sale_count",
+    "aggregation": "SUM",
     "semanticState": "certified",
-    "caliber": "统计当前处于上架状态（listing_status = 'ON_SALE'）的去重 SKU 数量。",
-    "caliberFormula": "COUNT(DISTINCT CASE WHEN listing_status = 'ON_SALE' THEN sku_id END)",
-    "caliberSql": "SELECT COUNT(DISTINCT sku_id) AS on_sale_sku_cnt FROM dws.DWS_PRODUCT_LISTING_STATUS_DD WHERE dt = '${biz_date}' AND listing_status = 'ON_SALE'",
+    "caliber": "按日终快照汇总各末级类目在售 SKU 数，每个 SKU 仅归属一个类目。",
+    "caliberFormula": "COALESCE(SUM(on_sale_count), 0) WHERE listing_status = 'ON_SALE'",
+    "caliberSql": "SELECT COALESCE(SUM(on_sale_count), 0) AS on_sale_sku_cnt FROM dws.DWS_PRODUCT_LISTING_STATUS_DD WHERE dt = '${biz_date}' AND listing_status = 'ON_SALE'",
     "pathDesc": "PRD > 商品运营 > 规模",
     "registrar": "商品数据组",
-    "registeredDate": "2026-09-12"
+    "registeredDate": "2026-09-12",
+    "id": 1
   },
   {
     "code": "PRD00002",
     "name": "商品动销率",
     "meaning": "衡量在售商品池中实际产生有效成交的 SKU 占比，反映选品效率与滞销风险。",
     "table": "DWS_PRODUCT_SKU_DETAIL_DI",
-    "field": "sale_price",
+    "field": "sales_qty",
     "aggregation": "NONE",
     "semanticState": "certified",
-    "caliber": "统计周期内发生有效成交（sale_price > 0）的去重 SKU 数占同期在售商品数（PRD00001）的比例。",
-    "caliberFormula": "动销 SKU 数 / 在售商品数(PRD00001)",
-    "caliberSql": "SELECT ROUND(COUNT(DISTINCT CASE WHEN sale_price > 0 THEN sku_id END) * 1.0 / NULLIF(COUNT(DISTINCT sku_id), 0), 4) AS sell_through_rate FROM dws.DWS_PRODUCT_SKU_DETAIL_DI WHERE dt = '${biz_date}'",
+    "caliber": "当日有有效销量且日终仍在售的去重 SKU 数除以同日日终在售 SKU 数（PRD00001）。",
+    "caliberFormula": "日终在售且 sales_qty > 0 的去重 SKU 数 / NULLIF(同日在售商品数, 0)",
+    "caliberSql": "SELECT ROUND(COUNT(DISTINCT sku_id) * 1.0 / NULLIF((SELECT SUM(on_sale_count) FROM dws.DWS_PRODUCT_LISTING_STATUS_DD WHERE dt = '${biz_date}' AND listing_status = 'ON_SALE'), 0), 4) AS sell_through_rate FROM dws.DWS_PRODUCT_SKU_DETAIL_DI WHERE dt = '${biz_date}' AND listing_status = 'ON_SALE' AND sales_qty > 0",
     "pathDesc": "PRD > 商品运营 > 动销",
     "registrar": "商品数据组",
-    "registeredDate": "2026-09-18"
+    "registeredDate": "2026-09-18",
+    "id": 2,
+    "additionalSources": [
+      {
+        "id": 17,
+        "table": "DWS_PRODUCT_LISTING_STATUS_DD",
+        "field": "on_sale_count"
+      }
+    ]
   },
   {
     "code": "MEM00001",
@@ -38,11 +47,12 @@
     "aggregation": "COUNT_DISTINCT",
     "semanticState": "certified",
     "caliber": "统计注册日期（join_date）落在统计周期内的去重会员数量。",
-    "caliberFormula": "COUNT(DISTINCT CASE WHEN join_date = stat_date THEN member_id END)",
+    "caliberFormula": "COUNT(DISTINCT member_id) WHERE join_date = dt",
     "caliberSql": "SELECT COUNT(DISTINCT member_id) AS new_member_cnt FROM dws.DWS_MEMBER_PROFILE_FULL_DD WHERE dt = '${biz_date}' AND join_date = '${biz_date}'",
     "pathDesc": "MEM > 会员增长 > 新增",
     "registrar": "会员增长数据组",
-    "registeredDate": "2026-09-20"
+    "registeredDate": "2026-09-20",
+    "id": 3
   },
   {
     "code": "MEM00002",
@@ -57,7 +67,8 @@
     "caliberSql": "SELECT SUM(active_member_count) AS active_member_cnt FROM dws.DWS_MEMBER_ACTIVITY_STAT_1D WHERE dt = '${biz_date}'",
     "pathDesc": "MEM > 会员活跃 > 活跃",
     "registrar": "会员增长数据组",
-    "registeredDate": "2026-09-25"
+    "registeredDate": "2026-09-25",
+    "id": 4
   },
   {
     "code": "MEM00003",
@@ -72,12 +83,13 @@
     "caliberSql": "SELECT ROUND(SUM(repurchase_count) * 1.0 / NULLIF(SUM(active_member_count), 0), 4) AS repurchase_rate FROM dws.DWS_MEMBER_ACTIVITY_STAT_1D WHERE dt = '${biz_date}'",
     "pathDesc": "MEM > 会员价值 > 复购",
     "registrar": "会员增长数据组",
-    "registeredDate": "2026-10-08"
+    "registeredDate": "2026-10-08",
+    "id": 5
   },
   {
     "code": "ORD00001",
     "name": "销售额",
-    "meaning": "全渠道有效订单产生的含优惠前销售总额（GMV，Gross Merchandise Volume），用于衡量整体交易规模；与同表净销售额字段 sales_amount（扣除优惠后的实付额）区分。",
+    "meaning": "全渠道有效订单优惠前应付总额（GMV，Gross Merchandise Volume），用于衡量交易规模。sales_amount 是扣除优惠后的实付销售额，售后退款金额按退货单另计。",
     "table": "DWS_TRADE_SALES_STAT_1D",
     "field": "gross_sales_amount",
     "aggregation": "SUM",
@@ -87,7 +99,8 @@
     "caliberSql": "SELECT SUM(gross_sales_amount) AS gmv_amount FROM dws.DWS_TRADE_SALES_STAT_1D WHERE dt = '${biz_date}'",
     "pathDesc": "ORD > 销售分析 > 规模",
     "registrar": "交易数仓组",
-    "registeredDate": "2026-09-10"
+    "registeredDate": "2026-09-10",
+    "id": 6
   },
   {
     "code": "ORD00003",
@@ -102,7 +115,8 @@
     "caliberSql": "SELECT SUM(order_count) AS valid_order_cnt FROM dws.DWS_TRADE_SALES_STAT_1D WHERE dt = '${biz_date}'",
     "pathDesc": "ORD > 销售分析 > 订单",
     "registrar": "交易数仓组",
-    "registeredDate": "2026-09-14"
+    "registeredDate": "2026-09-14",
+    "id": 7
   },
   {
     "code": "ORD00004",
@@ -114,10 +128,11 @@
     "semanticState": "certified",
     "caliber": "按实付净销售额（对应 DWS_TRADE_ORDER_DETAIL_DI.paid_amount，汇总层等同于 DWS_TRADE_SALES_STAT_1D.sales_amount 净销售额）除以有效订单数（ORD00003）计算。",
     "caliberFormula": "SUM(paid_amount) / NULLIF(COUNT(DISTINCT order_id), 0)",
-    "caliberSql": "SELECT ROUND(SUM(paid_amount) * 1.0 / NULLIF(COUNT(DISTINCT order_id), 0), 2) AS avg_order_value FROM dws.DWS_TRADE_ORDER_DETAIL_DI WHERE dt = '${biz_date}' AND order_status IN ('PAID', 'SHIPPED', 'COMPLETED')",
+    "caliberSql": "SELECT ROUND(SUM(paid_amount) * 1.0 / NULLIF(COUNT(DISTINCT order_id), 0), 2) AS avg_order_value FROM dws.DWS_TRADE_ORDER_DETAIL_DI WHERE dt = '${biz_date}' AND order_status IN ('PAID', 'SHIPPED', 'COMPLETED', 'AFTER_SALE')",
     "pathDesc": "ORD > 销售分析 > 效率",
     "registrar": "交易数仓组",
-    "registeredDate": "2026-09-22"
+    "registeredDate": "2026-09-22",
+    "id": 8
   },
   {
     "code": "STR00002",
@@ -128,11 +143,12 @@
     "aggregation": "NONE",
     "semanticState": "certified",
     "caliber": "按门店当日实际销售额除以当日销售目标额计算达成率。",
-    "caliberFormula": "SUM(actual_sales_amount) / NULLIF(SUM(target_sales_amount), 0)",
-    "caliberSql": "SELECT ROUND(SUM(actual_sales_amount) * 1.0 / NULLIF(SUM(target_sales_amount), 0), 4) AS achievement_rate FROM dws.DWS_STORE_TARGET_PROGRESS_1D WHERE dt = '${biz_date}'",
+    "caliberFormula": "SUM(actual_amount) / NULLIF(SUM(target_amount), 0)",
+    "caliberSql": "SELECT ROUND(SUM(actual_amount) * 1.0 / NULLIF(SUM(target_amount), 0), 4) AS achievement_rate FROM dws.DWS_STORE_TARGET_PROGRESS_1D WHERE dt = '${biz_date}'",
     "pathDesc": "STR > 门店经营 > 目标",
     "registrar": "门店经营分析组",
-    "registeredDate": "2026-10-05"
+    "registeredDate": "2026-10-05",
+    "id": 9
   },
   {
     "code": "INV00001",
@@ -147,7 +163,8 @@
     "caliberSql": "SELECT SUM(available_qty) AS total_available_qty FROM dws.DWS_INVENTORY_STOCK_SNAP_DD WHERE dt = '${biz_date}'",
     "pathDesc": "INV > 库存健康 > 库存",
     "registrar": "供应链数据组",
-    "registeredDate": "2026-10-11"
+    "registeredDate": "2026-10-11",
+    "id": 10
   },
   {
     "code": "INV00002",
@@ -157,12 +174,13 @@
     "field": "available_qty",
     "aggregation": "COUNT_DISTINCT",
     "semanticState": "certified",
-    "caliber": "统计日终快照中可售库存量（available_qty）小于等于 0 的去重 SKU 数量。",
-    "caliberFormula": "COUNT(DISTINCT CASE WHEN available_qty <= 0 THEN sku_id END)",
-    "caliberSql": "SELECT COUNT(DISTINCT sku_id) AS out_of_stock_sku_cnt FROM dws.DWS_INVENTORY_STOCK_SNAP_DD WHERE dt = '${biz_date}' AND available_qty <= 0",
+    "caliber": "统计至少一处仓店可售库存已归零或为负、且日终处于在售状态的去重 SKU 数。",
+    "caliberFormula": "COUNT(DISTINCT sku_id) WHERE available_qty <= 0 AND listing_status = 'ON_SALE'",
+    "caliberSql": "SELECT COUNT(DISTINCT sku_id) AS out_of_stock_sku_cnt FROM dws.DWS_INVENTORY_STOCK_SNAP_DD WHERE dt = '${biz_date}' AND available_qty <= 0 AND listing_status = 'ON_SALE'",
     "pathDesc": "INV > 库存健康 > 缺货",
     "registrar": "供应链数据组",
-    "registeredDate": "2026-10-15"
+    "registeredDate": "2026-10-15",
+    "id": 11
   },
   {
     "code": "MKT00003",
@@ -173,11 +191,12 @@
     "aggregation": "NONE",
     "semanticState": "certified",
     "caliber": "按营销活动归因带来的有效成交订单数除以同期活动有效点击数计算。",
-    "caliberFormula": "SUM(converted_order_count) / NULLIF(SUM(click_count), 0)",
-    "caliberSql": "SELECT ROUND(SUM(converted_order_count) * 1.0 / NULLIF(SUM(click_count), 0), 4) AS conversion_rate FROM dws.DWS_MARKETING_CONVERSION_STAT_1D WHERE dt = '${biz_date}'",
+    "caliberFormula": "SUM(order_count) / NULLIF(SUM(click_count), 0)",
+    "caliberSql": "SELECT ROUND(SUM(order_count) * 1.0 / NULLIF(SUM(click_count), 0), 4) AS conversion_rate FROM dws.DWS_MARKETING_CONVERSION_STAT_1D WHERE dt = '${biz_date}'",
     "pathDesc": "MKT > 活动效果 > 转化",
     "registrar": "营销归因数据组",
-    "registeredDate": "2026-10-22"
+    "registeredDate": "2026-10-22",
+    "id": 12
   },
   {
     "code": "FUL00002",
@@ -187,12 +206,13 @@
     "field": "on_time_rate",
     "aggregation": "NONE",
     "semanticState": "certified",
-    "caliber": "统计在承诺送达时间内完成签收或自提的包裹数占总签收包裹数的比例。",
-    "caliberFormula": "SUM(on_time_package_count) / NULLIF(SUM(delivered_package_count), 0)",
-    "caliberSql": "SELECT ROUND(SUM(on_time_package_count) * 1.0 / NULLIF(SUM(delivered_package_count), 0), 4) AS on_time_rate FROM dws.DWS_FULFILLMENT_DELIVERY_STAT_1D WHERE dt = '${biz_date}'",
+    "caliber": "统计在承诺送达时间内完成签收或自提的包裹数占总签收包裹数的比例。分子和分母均按签收日归属，揽收量不进入分母。",
+    "caliberFormula": "SUM(on_time_count) / NULLIF(SUM(delivered_package_count), 0)",
+    "caliberSql": "SELECT ROUND(SUM(on_time_count) * 1.0 / NULLIF(SUM(delivered_package_count), 0), 4) AS on_time_rate FROM dws.DWS_FULFILLMENT_DELIVERY_STAT_1D WHERE dt = '${biz_date}'",
     "pathDesc": "FUL > 配送效率 > 时效",
     "registrar": "履约物流数据组",
-    "registeredDate": "2026-10-28"
+    "registeredDate": "2026-10-28",
+    "id": 13
   },
   {
     "code": "FUL00004",
@@ -203,11 +223,12 @@
     "aggregation": "COUNT_DISTINCT",
     "semanticState": "candidate",
     "caliber": "统计当日物流路由事件中异常标记（exception_flag = 'Y'）的去重包裹数量。",
-    "caliberFormula": "COUNT(DISTINCT CASE WHEN exception_flag = 'Y' THEN package_id END)",
-    "caliberSql": "SELECT COUNT(DISTINCT package_id) AS exception_pkg_cnt FROM dws.DWS_FULFILLMENT_ROUTE_EVENT_DI WHERE dt = '${biz_date}' AND exception_flag = 'Y'",
+    "caliberFormula": "COUNT(DISTINCT CASE WHEN exception_flag = TRUE THEN package_id END)",
+    "caliberSql": "SELECT COUNT(DISTINCT package_id) AS exception_pkg_cnt FROM dws.DWS_FULFILLMENT_ROUTE_EVENT_DI WHERE dt = '${biz_date}' AND exception_flag = TRUE",
     "pathDesc": "FUL > 履约质量 > 异常",
     "registrar": "履约物流数据组",
-    "registeredDate": "2026-11-06"
+    "registeredDate": "2026-11-06",
+    "id": 14
   },
   {
     "code": "SVC00002",
@@ -215,14 +236,22 @@
     "meaning": "衡量售后退货件数占已售商品件数的比例，用于识别品控问题与尺码描述偏差。",
     "table": "DWS_SERVICE_RETURN_REQUEST_DI",
     "field": "return_qty",
-    "aggregation": "SUM",
+    "aggregation": "NONE",
     "semanticState": "certified",
     "caliber": "按统计周期内退货申请通过的商品总件数（return_qty）除以同期已售商品总件数计算。",
-    "caliberFormula": "SUM(return_qty) / 同期已售商品总件数",
-    "caliberSql": "SELECT SUM(return_qty) AS total_return_qty FROM dws.DWS_SERVICE_RETURN_REQUEST_DI WHERE dt = '${biz_date}' AND return_status IN ('APPROVED', 'COMPLETED')",
+    "caliberFormula": "已批准或已退款的退货件数 / NULLIF(同期有效销量, 0)",
+    "caliberSql": "SELECT ROUND(COALESCE(SUM(return_qty), 0) * 1.0 / NULLIF((SELECT SUM(sales_qty) FROM dws.DWS_PRODUCT_SKU_DETAIL_DI WHERE dt = '${biz_date}'), 0), 4) AS return_rate FROM dws.DWS_SERVICE_RETURN_REQUEST_DI WHERE dt = '${biz_date}' AND return_status IN ('APPROVED', 'REFUNDED')",
     "pathDesc": "SVC > 退换货 > 质量",
     "registrar": "客户体验数据组",
-    "registeredDate": "2026-11-12"
+    "registeredDate": "2026-11-12",
+    "id": 15,
+    "additionalSources": [
+      {
+        "id": 18,
+        "table": "DWS_PRODUCT_SKU_DETAIL_DI",
+        "field": "sales_qty"
+      }
+    ]
   },
   {
     "code": "SVC00005",
@@ -233,10 +262,11 @@
     "aggregation": "AVG",
     "semanticState": "candidate",
     "caliber": "统计有效商品评价记录的星级算术平均值（剔除系统默认好评与作废评价）。",
-    "caliberFormula": "AVG(rating_score)",
-    "caliberSql": "SELECT ROUND(AVG(rating_score), 2) AS avg_rating_score FROM dws.DWS_SERVICE_REVIEW_DI WHERE dt = '${biz_date}'",
+    "caliberFormula": "AVG(rating_score) WHERE valid_review = TRUE",
+    "caliberSql": "SELECT ROUND(AVG(rating_score), 2) AS avg_rating_score FROM dws.DWS_SERVICE_REVIEW_DI WHERE dt = '${biz_date}' AND valid_review = TRUE",
     "pathDesc": "SVC > 客户声音 > 评价",
     "registrar": "客户体验数据组",
-    "registeredDate": "2026-11-18"
+    "registeredDate": "2026-11-18",
+    "id": 16
   }
 ]

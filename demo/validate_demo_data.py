@@ -18,15 +18,18 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 from pathlib import Path
 
-from safety_scan import GUARD_DIRS, GUARD_FILES, scan_file
-
 try:
+    from .retail_integrity import retail_integrity_errors
+    from .safety_scan import GUARD_DIRS, GUARD_FILES, scan_file
     from .indicator_path_contract import indicator_path_contract_errors
 except ImportError:  # invoked as `python demo/validate_demo_data.py`
+    from retail_integrity import retail_integrity_errors
+    from safety_scan import GUARD_DIRS, GUARD_FILES, scan_file
     from indicator_path_contract import indicator_path_contract_errors
 
 ROOT = Path(__file__).resolve().parent
@@ -93,30 +96,12 @@ def load_datasets():
 
 
 def validate_relations(datasets):
-    risks = []
-    system_ids = {item["id"] for item in datasets["systems.json"]}
-    source_ids = {item["id"] for item in datasets["data_sources.json"]}
-    upstream_ids = {item["id"] for item in datasets["systems.json"]}
-    indicator_codes = {item["code"] for item in datasets["indicators.json"]}
-    report_codes = {item["code"] for item in datasets["reports.json"]}
+    return retail_integrity_errors(datasets)
 
-    for item in datasets["api_assets.json"]:
-        if item["systemId"] not in system_ids:
-            risks.append(f"api_assets.json: unknown systemId {item['systemId']}")
-    for item in datasets["mappings.json"]:
-        if item["dataSourceId"] not in source_ids:
-            risks.append(f"mappings.json: unknown dataSourceId {item['dataSourceId']}")
-        if item.get("upstreamSystemId") not in upstream_ids:
-            risks.append(f"mappings.json: unknown upstreamSystemId {item.get('upstreamSystemId')}")
-        field_ids = [field["id"] for field in item.get("fields", [])]
-        if len(field_ids) != len(set(field_ids)):
-            risks.append(f"mappings.json: duplicate field id in mapping {item['id']}")
-    lineage_targets = {item["target"] for item in datasets["lineage.json"]}
-    if not indicator_codes.intersection(lineage_targets):
-        risks.append("lineage.json: no indicator target")
-    if not report_codes.intersection(lineage_targets):
-        risks.append("lineage.json: no report target")
-    return risks
+
+def dataset_digest(datasets):
+    payload = json.dumps(datasets, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _dataset_size(datasets: dict, name: str) -> int:
@@ -127,27 +112,31 @@ def _dataset_size(datasets: dict, name: str) -> int:
     return len(items)
 
 
+def contains_sensitive_value(value):
+    """Fictional catalog metadata must never carry credential values."""
+    if isinstance(value, dict):
+        sensitive_keys = {"password", "passwd", "token", "secret", "apikey", "privatekey", "authorization"}
+        return any(
+            (key.lower().replace("_", "").replace("-", "") in sensitive_keys and bool(child))
+            or contains_sensitive_value(child)
+            for key, child in value.items()
+        )
+    return isinstance(value, list) and any(contains_sensitive_value(child) for child in value)
+
+
 def validate_demo_surfaces():
     """Original demo + frontend data validation. Returns list of risk strings."""
     risks = []
     manifest, datasets = load_datasets()
-    if manifest.get("version") != 3 or "全渠道零售" not in manifest.get("theme", ""):
-        risks.append("manifest.json: expected version 3 full-channel retail theme")
+    if manifest.get("version") != 4 or "全渠道零售" not in manifest.get("theme", ""):
+        risks.append("manifest.json: expected version 4 full-channel retail theme")
+    if manifest.get("classification") != "synthetic" or dataset_digest(datasets) != manifest.get("contentSha256"):
+        risks.append("manifest.json: synthetic classification or dataset digest mismatch")
     for name, minimum in MINIMUM_COUNTS.items():
         actual = _dataset_size(datasets, name)
         if actual < minimum:
             risks.append(f"datasets/{name}: expected at least {minimum}, got {actual}")
     risks.extend(validate_relations(datasets))
-
-    # Field plan must reference asset tables that exist and keep unique names.
-    asset_tables = {item["table"] for item in datasets["assets.json"]}
-    for spec in datasets.get("fields.json", []):
-        table = spec.get("table")
-        if table not in asset_tables:
-            risks.append(f"fields.json: unknown asset table {table}")
-        names = [field.get("name") for field in spec.get("fields", [])]
-        if len(names) != len(set(names)):
-            risks.append(f"fields.json: duplicate field name in {table}")
 
     # Common-code categories and items must stay internally consistent.
     for category in datasets.get("common_codes.json", []):
@@ -163,6 +152,12 @@ def validate_demo_surfaces():
     )
 
     dataset_files = [ROOT / relative for relative in manifest["datasets"]]
+    for path in dataset_files:
+        if contains_sensitive_value(datasets[path.name]):
+            risks.append(f"{path.name}: credential value in synthetic dataset")
+        for finding in scan_file(path, REPO_ROOT):
+            if finding["severity"] in {"BLOCKER", "SUSPICIOUS"}:
+                risks.append(f"{path.name}: suspected sensitive {finding['category']} content")
     seed_files = [ROOT / "seed_postgres.py", ROOT / "seed_sqlite.py"]
     for path in [*dataset_files, *PUBLIC_FRONTEND_FILES, *seed_files]:
         if not path.exists():
@@ -240,6 +235,7 @@ def main():
         print(f"演示数据风险数量：{len(risks)}")
         return 1
 
+    print("指标 SQL 已在空目录结构上静态绑定，未执行数仓业务 SQL。")
     if args.dirs_only:
         print("演示数据校验通过：无风险")
         return 0
