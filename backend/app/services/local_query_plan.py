@@ -7,6 +7,8 @@ import re
 from .search_synonyms import GENERIC_SEARCH_VOCABULARY
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*(?:[.-][A-Za-z0-9_$]+)*")
+# Shared with the existing fast path for a whole literal identifier.
+IDENTIFIER_ONLY = re.compile(r"[`\"']?[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)*[`\"']?\Z")
 _TERM = re.compile(r"[\u3400-\u9fff]+|[A-Za-z_][A-Za-z0-9_$]*")
 _VOCABULARY = frozenset(term for group in GENERIC_SEARCH_VOCABULARY for term in group.terms)
 # Asset types and question words provide little evidence of entity identity.

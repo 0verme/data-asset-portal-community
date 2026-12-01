@@ -41,7 +41,7 @@ from .ai_ask_service import (
     _SYSTEM_PROMPT,
 )
 from .ai_llm_provider import LLMProviderError
-from .local_query_plan import local_keywords, preferred_scope
+from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
 from .ai_metadata_count import classify_count_query
 
@@ -66,7 +66,6 @@ JSON schema：
 queries 只列真正准备执行的 0–3 个候选短查询；避免重复、空泛或仅改变标点/空格的查询。supplementalQuery 是最多一个可选的不同角度查询，仅在首轮所有查询均无已授权命中时才会执行。不要生成答案或资产名称断言。"""
 
 _PLANNER_QUERY_TYPE = {"exact_identifier", "natural_language", "complex"}
-_IDENTIFIER_ONLY = re.compile(r"[`\"']?[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)*[`\"']?\Z")
 
 
 class _DeadlineExceeded(RuntimeError):
@@ -292,7 +291,7 @@ class AIAskExecutionService(AIAskService):
                 seen_concepts.add(key)
                 safe_concepts.append(value)
         clean_queries = cls._clean_queries(queries, original_query)
-        if _IDENTIFIER_ONLY.fullmatch(original_query.strip()) or (query_type == "exact_identifier" and not local):
+        if IDENTIFIER_ONLY.fullmatch(original_query.strip()) or (query_type == "exact_identifier" and not local):
             clean_queries = [original_query.strip()]
             query_type = "exact_identifier"
             safe_concepts = [original_query.strip()]
@@ -324,11 +323,11 @@ class AIAskExecutionService(AIAskService):
         cancel_signal: _CancelSignal,
         local: bool = False,
     ) -> dict[str, Any]:
-        if _IDENTIFIER_ONLY.fullmatch(query.strip()):
+        if IDENTIFIER_ONLY.fullmatch(query.strip()):
             return {
                 "queryType": "exact_identifier",
                 "keyConcepts": [query.strip()],
-                "queries": [query.strip()],
+                "queries": [query.strip().strip("`'\"") if local else query.strip()],
                 "supplementalQuery": None,
                 "planningMode": "exact_identifier",
                 "fallbackReason": None,
@@ -339,7 +338,8 @@ class AIAskExecutionService(AIAskService):
                 user_payload={"query": query},
                 cancel_event=cancel_signal,
             )
-            return self._parse_plan(raw, query, local=local)
+            plan = self._parse_plan(raw, query, local=local)
+            reason = None
         except LLMProviderError as error:
             if error.reason_code == "cancelled":
                 if cancel_signal._deadline.is_set():
@@ -353,14 +353,23 @@ class AIAskExecutionService(AIAskService):
             reason = "invalid_plan"
         except Exception:
             reason = "llm_unavailable"
-        return {
-            "queryType": "natural_language",
-            "keyConcepts": [],
-            "queries": [query],
-            "supplementalQuery": None,
-            "planningMode": "raw_query_fallback",
-            "fallbackReason": reason,
-        }
+        if reason:
+            plan = {
+                "queryType": "natural_language",
+                "keyConcepts": [],
+                "queries": [query],
+                "supplementalQuery": None,
+                "planningMode": "raw_query_fallback",
+                "fallbackReason": reason,
+            }
+        if local:
+            keywords = local_keywords(query, plan["keyConcepts"], plan["queries"], _MAX_INITIAL_QUERIES)
+            supplemental = plan["supplementalQuery"]
+            if supplemental:
+                alternatives = local_keywords(query, [], [supplemental], _MAX_TOTAL_SEARCHES)
+                plan["supplementalQuery"] = next((term for term in alternatives if term not in keywords), None)
+            plan["queries"] = keywords
+        return plan
 
     @staticmethod
     def _unavailable_response(
@@ -483,7 +492,7 @@ class AIAskExecutionService(AIAskService):
             if retrieval.mode == "local" and isinstance(provider, LocalSearchProvider):
                 local_options["include_sources"] = include_sources
                 # Keep the last query open across types for additional entities.
-                if query != searches[-1][0] and not _IDENTIFIER_ONLY.fullmatch(query):
+                if query != searches[-1][0] and not IDENTIFIER_ONLY.fullmatch(query):
                     local_options["scope"] = local_scope
             future = executor.submit(
                 provider.recommend,
@@ -1120,13 +1129,6 @@ class AIAskExecutionService(AIAskService):
                     status="generation_unavailable", retrieval_status="not_run", generation_status="disabled",
                 ))
             plan = self._plan_queries(query, cancel_signal=cancel_signal, local=retrieval.mode == "local")
-            if retrieval.mode == "local":
-                keywords = local_keywords(query, plan["keyConcepts"], plan["queries"], _MAX_INITIAL_QUERIES)
-                supplemental = plan["supplementalQuery"]
-                if supplemental:
-                    alternatives = local_keywords(query, [], [supplemental], _MAX_TOTAL_SEARCHES)
-                    plan["supplementalQuery"] = next((term for term in alternatives if term not in keywords), None)
-                plan["queries"] = keywords
             if hybrid:
                 # The planner normalizes the original query as its last entry.
                 original = plan["queries"][-1]

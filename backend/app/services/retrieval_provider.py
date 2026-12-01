@@ -451,14 +451,15 @@ class LocalSearchProvider:
                         normalized_query, "service_unavailable", (time.monotonic() - started) * 1000
                     )
                 identity = (asset_type, hint_id, None)
+                collect_sources = (
+                    include_sources and asset_type == "indicator" and hint_id.casefold() == normalized_query.casefold()
+                    and search_result.get("canReadSourceAssets") is True
+                )
+                edges = [] if collect_sources else None
                 try:
                     candidate = self._typed_recommendation(
                         asset_type, hint_id, match_evidence, profile=profile,
-                        source_hints=source_hints if (
-                            include_sources and asset_type == "indicator"
-                            and hint_id.casefold() == normalized_query.casefold()
-                            and search_result.get("canReadSourceAssets") is True
-                        ) else None,
+                        source_hints=edges,
                     )
                 except Exception:
                     candidate = None
@@ -474,6 +475,8 @@ class LocalSearchProvider:
                     continue
                 seen.add(identity)
                 recommendations_by_type[asset_type].append(candidate)
+                if edges:
+                    source_hints.extend(edges)
 
         # Do not spend another search or detail-read budget on following links.
         has_more = has_more or len(source_hints) > normalized_top_k
@@ -481,16 +484,16 @@ class LocalSearchProvider:
             if parent not in table_order:
                 recalled_count += 1
                 table_order.append(parent)
+                evidence_by_identity[(parent, None)] = []
             if field is not None and field not in fields_by_table.get(parent, ()):
                 recalled_count += 1
                 fields_by_table.setdefault(parent, set()).add(field)
+                evidence_by_identity[(parent, field)] = []
         if len(table_order) > _MAX_LOCAL_TABLE_IDS:
             table_order = table_order[:_MAX_LOCAL_TABLE_IDS]
             fields_by_table = {k: v for k, v in fields_by_table.items() if k in table_order}
             has_more = True
-        unique_recalled = len(table_order) + sum(len(values) for values in fields_by_table.values()) + sum(
-            len(items) for items in typed_hints.values()
-        )
+        unique_recalled = len(evidence_by_identity) + sum(len(items) for items in typed_hints.values())
         field_total = sum(len(values) for values in fields_by_table.values())
         if field_total > _MAX_LOCAL_FIELD_IDS:
             remaining = _MAX_LOCAL_FIELD_IDS

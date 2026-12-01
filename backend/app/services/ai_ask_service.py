@@ -33,6 +33,7 @@ from .ai_metadata_count import (
     resolve_report_count_intent,
 )
 from .ai_llm_daily_quota import quota_scoped_ai_ask
+from .local_query_plan import IDENTIFIER_ONLY
 from .ai_llm_provider import LLMProviderError, OpenAICompatibleLLMProvider
 from .assets_service import AssetFilterCatalogChangedError
 
@@ -591,7 +592,7 @@ class AIAskService:
         except Exception:
             return respond(status="retrieval_unavailable", answer=_RETRIEVAL_UNAVAILABLE_ANSWER,
                            retrieval_status="unavailable", generation_status="not_run", reason_code="retrieval_unavailable")
-        if retrieval_plan.mode in {"local", "hybrid"}:
+        if retrieval_plan.mode == "hybrid" or (retrieval_plan.mode == "local" and not IDENTIFIER_ONLY.fullmatch(query)):
             from .ai_ask_execution_service import AIAskExecutionService
 
             executor = AIAskExecutionService(self, self._assets_service)
