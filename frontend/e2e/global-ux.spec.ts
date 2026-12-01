@@ -401,6 +401,45 @@ test.describe("Remote UX lineage", () => {
     });
   }
 
+  test("restoring the displayed root supersedes a pending navigation", async ({ page }) => {
+    await routeLineage(page, (url) => {
+      expect(url.searchParams.get("maxNodes")).toBe("100");
+      const id = url.searchParams.get("rootId") || rootId;
+      return { json: { data: {
+        bootstrap: bootstrap("ready", 2), noticeCode: null,
+        graph: {
+          snapshot: { snapshotId: "test-snapshot", generatedAt: snapshotAt, generator: { name: "fixture", version: "1" } },
+          rootId: id, view: "table", edges: [], truncated: false, diagnostics: [],
+          nodes: [{ id, kind: "table", name: id, displayName: id, namespace: "", attributes: {} }],
+        },
+      } } };
+    });
+    await page.goto("/lineage?rootId=" + encodeURIComponent(rootId));
+    await expect(page.locator(".lineage-card-head").first()).toContainText(rootId);
+    const original = page.url();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const requested = page.waitForRequest(request => request.url().includes("rootId=other") && request.url().includes("initial-view"));
+    await page.route("**/api/lineage/initial-view?**rootId=other**", async route => {
+      await pending;
+      await route.fallback();
+    });
+    await page.evaluate(() => {
+      history.pushState({}, "", "/lineage?rootId=other");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await requested;
+    await page.goBack();
+    await expect(page).toHaveURL(original);
+    await expect(page.locator(".lineage-card")).toHaveAttribute("aria-busy", "false");
+    const response = page.waitForResponse(result => result.url().includes("rootId=other"));
+    release();
+    await (await response).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page).toHaveURL(original);
+    await expect(page.locator(".lineage-card-head").first()).toContainText(rootId);
+  });
+
   for (const status of ["no_active_snapshot", "empty_snapshot", "unavailable", "forbidden"] as const) {
     test(`renders and retries ${status} without falling back to Mock`, async ({ page }) => {
       await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));

@@ -11,6 +11,7 @@ import {
 import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
 import { LineageCanvas } from "./lineage/LineageCanvas.tsx";
+import { LineageSnapshotTime } from "./lineage/LineageSnapshotTime.tsx";
 import { LineageInspector } from "./lineage/LineageInspector.tsx";
 import { lineageUnavailableState } from "./lineage/lineageUnavailableState.ts";
 import { describeLineageNode, lineageNodeKindKey } from "./lineage/lineageNodePresentation.ts";
@@ -193,7 +194,13 @@ export function LineagePage({
 
   React.useEffect(() => {
     const key = routeKey(route);
-    if (appliedRouteRef.current !== key) void loadGraph(route);
+    if (appliedRouteRef.current !== key) {
+      void loadGraph(route);
+    } else {
+      // Back/forward can restore the displayed graph while another root is loading.
+      requestSequenceRef.current += 1;
+      setLoading(false);
+    }
   }, [loadGraph, route]);
 
   React.useEffect(() => {
@@ -271,9 +278,13 @@ export function LineagePage({
 
   const selected = graph.nodes.find((node) => node.id === selectedNodeId)
     || graph.nodes.find((node) => node.id === graph.rootId);
+  const related = graph.edges.filter((edge) => edge.sourceId === selected?.id || edge.targetId === selected?.id);
+  const upstreamCount = graph.edges.filter((edge) => edge.targetId === selected?.id).length;
+  const downstreamCount = graph.edges.filter((edge) => edge.sourceId === selected?.id).length;
   const root = graph.nodes.find((node) => node.id === graph.rootId);
   const sourceLabel = t(bootstrap?.mode === "persistent" ? "persistent" : "demo");
 
+  const selectedLabel = selected && describeLineageNode(selected);
   const inspectNode = (id: string) => {
     onSelectedNodeChange(id);
     setDetailOpen(true);
@@ -347,7 +358,18 @@ export function LineagePage({
             })}
           </ul> : <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
-        {detailOpen && selected && <LineageInspector graph={graph} selected={selected} modules={modules} onClose={closeDetail} onSelect={onSelectedNodeChange} />}
+        {detailOpen && selected && selectedLabel && <LineageInspector graph={graph} selected={selected} related={related} modules={modules} onClose={closeDetail} onSelect={onSelectedNodeChange}>
+          <details className="lineage-tech"><summary>{t("technical")}</summary>
+            <dl>
+              <dt>{t("stableId")}</dt><dd className="mono">{selected.id}</dd>
+              {selectedLabel.namespace && <><dt>{t("namespace")}</dt><dd>{selectedLabel.namespace}</dd></>}
+              <dt>{t("upstream")}</dt><dd>{upstreamCount}</dd>
+              <dt>{t("downstream")}</dt><dd>{downstreamCount}</dd>
+              <dt>{t("dwf")}</dt><dd>{selected.attributes?.["dwfBoundary"] || ["dwf", "dws_dwf"].includes(selected.namespace) ? t("yes") : t("no")}</dd>
+              <dt>{t("snapshotTime")}</dt><dd><LineageSnapshotTime value={graph.snapshot.generatedAt} /></dd>
+            </dl>
+          </details>
+        </LineageInspector>}
       </div>
     </div>
   );

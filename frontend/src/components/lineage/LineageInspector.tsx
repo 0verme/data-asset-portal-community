@@ -5,7 +5,6 @@ import type { LineageNode, LineageSubgraph } from "../../api/lineage.ts";
 import { Button } from "../../ui/index.ts";
 import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
 import { describeLineageNode, lineageNodeKindKey } from "./lineageNodePresentation.ts";
-import { LineageSnapshotTime } from "./LineageSnapshotTime.tsx";
 
 function CatalogLink({ node, modules }: { node: LineageNode; modules: string[] }) {
   const { t } = useTranslation("lineage");
@@ -40,17 +39,18 @@ function CatalogLink({ node, modules }: { node: LineageNode; modules: string[] }
 interface InspectorProps {
   graph: LineageSubgraph;
   selected: LineageNode;
+  related: LineageSubgraph["edges"];
+  children: React.ReactNode;
   modules: string[];
   onClose: () => void;
   onSelect: (id: string) => void;
 }
 
-export function LineageInspector({ graph, selected, modules, onClose, onSelect }: InspectorProps) {
+export function LineageInspector({ graph, selected, related, children, modules, onClose, onSelect }: InspectorProps) {
   const { t } = useTranslation("lineage");
   const closeButton = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => { closeButton.current?.focus(); }, []);
   const label = describeLineageNode(selected);
-  const related = graph.edges.filter(edge => edge.sourceId === selected.id || edge.targetId === selected.id);
   const layer = selected.attributes?.["layer"];
   return <aside id="lineage-inspector" className="lineage-detail" aria-label={t("detail")} onKeyDown={event => {
     if (event.key === "Escape") { event.stopPropagation(); onClose(); }
@@ -82,11 +82,7 @@ export function LineageInspector({ graph, selected, modules, onClose, onSelect }
           {peer && <Button size="sm" onClick={() => onSelect(peerId)}>{describeLineageNode(peer).title}</Button>}
         </details>;
       })}
-      <details className="lineage-tech"><summary>{t("technical")}</summary><dl>
-        <dt>{t("stableId")}</dt><dd className="mono">{selected.id}</dd>
-        <dt>{t("namespace")}</dt><dd>{selected.namespace || t("missing")}</dd>
-        <dt>{t("snapshotTime")}</dt><dd><LineageSnapshotTime value={graph.snapshot.generatedAt} /></dd>
-      </dl></details>
+      {children}
     </div>
   </aside>;
 }
