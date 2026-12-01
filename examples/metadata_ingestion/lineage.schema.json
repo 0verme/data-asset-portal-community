@@ -1,6 +1,42 @@
 {
   "$defs": {
     "LineageEdge": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "business_fact_v1"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "properties": {
+                  "sourceRecordId": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "business_fact_program"
+                  }
+                },
+                "required": [
+                  "sourceRecordId"
+                ]
+              },
+              "externalId": {
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "required": [
+              "externalId"
+            ]
+          }
+        }
+      ],
       "description": "An edge whose endpoints must resolve to nodes in the same snapshot.",
       "properties": {
         "confidence": {

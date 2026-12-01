@@ -28,24 +28,24 @@ test("qualified titles and redundant display names are presented once without ch
   const other = { ...table, id: "table:billing:orders", name: "ORDERS", schema: "billing", namespace: "billing", displayName: "订单" };
   const graph = toViewerGraph({ nodes: [table, other], edges: [] });
   assert.deepEqual(graph.nodes.map(({ id, label, subtitle }) => ({ id, label, subtitle })), [
-    { id: table.id, label: table.name, subtitle: undefined },
-    { id: other.id, label: "billing.ORDERS", subtitle: "订单" },
+    { id: table.id, label: "—", subtitle: table.name },
+    { id: other.id, label: "订单", subtitle: "billing.ORDERS" },
   ]);
   assert.equal(table.displayName, "ANALYTICS.ORDERS");
   assert.deepEqual(graph.nodes[0]?.metadata?.["attributes"], table.attributes);
 });
 
-test("full names and meaningful subtitles survive canvas shortening, with no inferred schema", () => {
+test("full names and meaningful subtitles remain available to the viewer, with no inferred schema", () => {
   const name = "long_identifier_".repeat(8);
   const displayName = "较长的中文业务名称".repeat(6);
   const legacy = { ...table, name, displayName, schema: undefined };
   const graph = toViewerGraph({ nodes: [legacy], edges: [] });
   const node = graph.nodes[0];
   assert.equal(describeLineageNode(legacy).namespace, "analytics");
-  assert.equal(node?.metadata?.["fullLabel"], name);
-  assert.equal(node?.metadata?.["fullSubtitle"], displayName);
-  assert.match(node?.label ?? "", /…$/);
-  assert.match(node?.subtitle ?? "", /…$/);
+  assert.equal(node?.metadata?.["fullLabel"], displayName);
+  assert.equal(node?.metadata?.["fullSubtitle"], name);
+  assert.equal(node?.label, displayName);
+  assert.equal(node?.subtitle, name);
 });
 
 test("other asset kinds retain their identity without inheriting a viewer type", () => {

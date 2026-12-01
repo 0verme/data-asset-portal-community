@@ -93,14 +93,14 @@ export function LineageAssetSidebar({
           <button
             type="button"
             onClick={() => setExpandedKeys(setAllLineageSchemasExpanded(groups, true))}
-            disabled={loading || groups.length === 0 || allExpanded}
+            disabled={loading || searchActive || groups.length === 0 || allExpanded}
           >
             {t("sidebar.expand")}
           </button>
           <button
             type="button"
             onClick={() => setExpandedKeys(setAllLineageSchemasExpanded(groups, false))}
-            disabled={loading || groups.length === 0 || allCollapsed}
+            disabled={loading || searchActive || groups.length === 0 || allCollapsed}
           >
             {t("sidebar.collapse")}
           </button>
@@ -125,6 +125,7 @@ export function LineageAssetSidebar({
                 <button
                   type="button"
                   className="lineage-schema-heading"
+                  disabled={searchActive}
                   aria-expanded={tablesVisible}
                   aria-controls={groupListItemId}
                   title={group.schemaName || groupLabel}
@@ -148,11 +149,12 @@ export function LineageAssetSidebar({
                           type="button"
                           className="lineage-table-item side-item"
                           data-sidebar-dismiss
-                          title={label.title}
-                          aria-label={t("sidebar.tableLabel", { name: label.tableName, schema: groupLabel, id: node.id })}
+                          title={[label.subtitle, label.title].filter(Boolean).join(" · ")}
+                          aria-label={t("sidebar.tableLabel", { name: [label.subtitle, label.tableName].filter(Boolean).join(" · "), schema: groupLabel, id: node.id })}
                           aria-pressed={selectedNodeId === node.id}
                           onClick={() => onSelectNode(node.id)}
                         >
+                          {label.subtitle && <strong className="lineage-business-label">{label.subtitle}</strong>}
                           <span className="lineage-table-label">{label.tableName}</span>
                         </button>
                       </li>

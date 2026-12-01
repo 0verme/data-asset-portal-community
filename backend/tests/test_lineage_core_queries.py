@@ -23,11 +23,12 @@ class LineageCoreQueryTests(unittest.TestCase):
         reader.search_nodes("S1", "%table%", 100)
         reader.node("S1", "table:one")
         reader.adjacent("S1", ["table:one", "task:two"], "downstream", 101)
-        self.assertEqual(10, db.fetch_rows.call_count)
+        reader.adjacent("S1", ["table:one"], "upstream", 101, view="table")
+        self.assertEqual(11, db.fetch_rows.call_count)
 
         for call in db.fetch_rows.call_args_list:
             statement = call.args[0]
-            for dialect in (sqlite.dialect(), postgresql.dialect(), mysql.dialect()):
+            for dialect in (sqlite.dialect(), postgresql.dialect(), postgresql.dialect(paramstyle="qmark"), mysql.dialect()):
                 compiled = statement.compile(dialect=dialect)
                 sql = str(compiled).lower()
                 self.assertIn("__app__.p_lineage_", sql)
@@ -78,7 +79,7 @@ class LineageCoreQueryTests(unittest.TestCase):
             exact_name="f_accr_day_sum_r",
         )
         statement = db.fetch_rows.call_args.args[0]
-        for dialect in (sqlite.dialect(), postgresql.dialect(), mysql.dialect()):
+        for dialect in (sqlite.dialect(), postgresql.dialect(), postgresql.dialect(paramstyle="qmark"), mysql.dialect()):
             compiled = statement.compile(dialect=dialect)
             sql = str(compiled)
             self.assertIn("ESCAPE '!'", sql)

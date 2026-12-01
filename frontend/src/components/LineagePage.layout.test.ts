@@ -21,11 +21,11 @@ test("lineage layout keeps the graph independent from the detail panel", async (
 
   assert.match(
     styles,
-    /\.lineage-layout \{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(300px, 340px\);[^}]*align-items: start;/,
+    /\.lineage-layout \{[^}]*grid-template-columns: minmax\(0, 1fr\);[^}]*align-items: start;/,
   );
   assert.match(
     styles,
-    /\.lineage-canvas \{[^}]*display: flex;[^}]*height: clamp\(420px, 62vh, 720px\);[^}]*overflow: hidden;/,
+    /\.lineage-canvas \{[^}]*display: flex;[^}]*height: max\(420px, calc\(100dvh - 350px\)\);[^}]*overflow: hidden;/,
   );
   assert.match(
     styles,
@@ -37,7 +37,7 @@ test("lineage layout keeps the graph independent from the detail panel", async (
   );
 });
 
-test("initial lineage view uses the shared root-neighborhood fit", async () => {
+test("initial lineage view fits the graph and retains root-neighborhood navigation", async () => {
   const canvas = await readFile(canvasPath, "utf8");
 
   assert.match(canvas, /getRootNeighborhoodNodeIds/);
@@ -45,9 +45,8 @@ test("initial lineage view uses the shared root-neighborhood fit", async () => {
     canvas,
     /const ROOT_NEIGHBORHOOD_FIT_OPTIONS = \{ padding: 48, maxScale: 1 \}/,
   );
-  assert.match(canvas, /fitOnLoad: false/);
-  assert.match(canvas, /initialFit=\{rootNodeIds\}/);
-  assert.match(canvas, /initialFitOptions=\{ROOT_NEIGHBORHOOD_FIT_OPTIONS\}/);
+  assert.match(canvas, /fitOnLoad: true/);
+  assert.match(canvas, /initialFit="view"/);
   assert.doesNotMatch(
     canvas,
     /document\.createElement|replaceChildren|destroy\(\)/,
@@ -64,12 +63,12 @@ test("viewport controls remain host-owned and accessible", async () => {
   assert.match(canvas, /viewerRef\.current\?\.fitView\(\)/);
 });
 
-test("domain adapter bounds labels and preserves viewer metadata", async () => {
+test("domain adapter retains full labels and preserves viewer metadata", async () => {
   const adapter = await readFile(adapterPath, "utf8");
 
   assert.match(adapter, /@lineage-viewer\/domain-adapter/);
-  assert.match(adapter, /maxLabelLength: 24/);
-  assert.match(adapter, /maxSubtitleLength: 24/);
+  assert.match(adapter, /maxLabelLength: null/);
+  assert.match(adapter, /maxSubtitleLength: null/);
   assert.match(adapter, /push_delivery/);
 });
 

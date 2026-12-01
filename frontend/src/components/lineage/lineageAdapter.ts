@@ -3,12 +3,14 @@ import {
   type DomainLineageGraph,
 } from "@lineage-viewer/domain-adapter";
 
+import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
 import { describeLineageNode } from "./lineageNodePresentation.ts";
 
 export function toViewerGraph(
   graph: DomainLineageGraph,
+  missing = "—",
 ): ReturnType<typeof adaptDomainGraph> {
-  return adaptDomainGraph(graph, {
+  const result = adaptDomainGraph(graph, {
     nodeTypes: ({ kind }) => {
       switch (kind) {
         case "table": return "table";
@@ -17,11 +19,22 @@ export function toViewerGraph(
         default: return undefined;
       }
     },
-    nodeLabel: (node) => describeLineageNode(node).title,
-    nodeSubtitle: (node) => describeLineageNode(node).subtitle,
+    nodeLabel: (node) => describeLineageNode(node).subtitle || missing,
+    nodeSubtitle: (node) => describeLineageNode(node).title,
     edgeTypes: (edge) =>
       edge.kind === "push_delivery" ? "dependency" : "lineage",
-    maxLabelLength: 24,
-    maxSubtitleLength: 24,
+    maxLabelLength: null,
+    maxSubtitleLength: null,
   });
+  // The viewer renders card context from kind, explicit schema and layer.
+  result.nodes.forEach((card, index) => {
+    const source = graph.nodes[index]!;
+    const layer = source.attributes?.["layer"];
+    delete card.layer;
+    if (source.kind === "table") {
+      card.layer = typeof layer === "string" && layer.trim() ? layer : missing;
+      card.metadata = { ...card.metadata, schema: resolveLineageNodeSchema(source) || missing };
+    }
+  });
+  return result;
 }

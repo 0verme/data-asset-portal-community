@@ -1,4 +1,6 @@
 {
+  "unverifiedCount": "无法验证",
+  "businessFactsUnverified": "此快照未提供可验证的业务配对。可切换至详图查看已记录的程序关系。",
   "title": "血缘分析",
   "snapshotDescription": "表级漫游与作业排障 · 当前快照 {{id}}",
   "view": "视图",
@@ -46,7 +48,7 @@
   "demoSource": "演示血缘数据（非数据库真实血缘）",
   "noSource": "血缘数据源尚未配置",
   "graphHeading": "{{source}}：{{root}} · {{view}}",
-  "graphCount": "{{nodes}} 节点 / {{edges}} 关系",
+  "graphCount": "当前子图 · {{nodes}} 节点 / {{edges}} 关系",
   "detail": "节点详情",
   "kind": {
     "table": "表",
@@ -77,9 +79,9 @@
   "canvas": "任务血缘图",
   "sidebar": {
     "title": "血缘资产导航",
-    "searchLabel": "Schema 名和表名搜索",
-    "searchPlaceholder": "搜索 Schema 或表名",
-    "tableCount": "{{count}} 张表",
+    "searchLabel": "搜索 Schema、表名或业务名称",
+    "searchPlaceholder": "搜索 Schema、表名或业务名称",
+    "tableCount": "当前子图 · {{count}} 张表",
     "filteredCount": "{{visible}} / {{total}} 张表",
     "actions": "Schema 展开操作",
     "expand": "全部展开",
@@ -96,5 +98,21 @@
     "snapshotAt": "更新时间",
     "nodeCount": "节点数量",
     "edgeCount": "关系数量"
-  }
+  },
+  "missing": "未提供",
+  "openAsset": "查看资产详情",
+  "catalogError": "资产目录查询失败",
+  "close": "收起",
+  "assetInGraph": "子图资产",
+  "assetType": "资产类型",
+  "physical": "物理名称",
+  "layer": "数仓分层",
+  "technical": "技术信息",
+  "fullscreen": "全屏",
+  "exitFullscreen": "退出全屏",
+  "fullscreenError": "无法切换全屏",
+  "showGraph": "查看图谱",
+  "showList": "资产清单",
+  "noBinding": "未关联可确认的目录资产",
+  "ambiguousBinding": "目录中存在同名资产，无法确定绑定关系"
 }

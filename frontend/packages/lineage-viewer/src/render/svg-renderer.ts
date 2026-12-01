@@ -28,7 +28,7 @@ export class SvgRenderer {
   private viewportWidth = 0;
   private viewportHeight = 0;
   private readonly markerId = `lineage-viewer-arrow-${++rendererCount}`;
-  private readonly nodeRenderer = new NodeRenderer(this.markerId);
+  private readonly nodeRenderer = new NodeRenderer();
   private readonly edgesGroup: SVGGElement;
   private readonly nodesGroup: SVGGElement;
   private readonly edgeElements = new Map<string, EdgeElements>();
@@ -107,13 +107,13 @@ export class SvgRenderer {
       }
 
     const activeNodeIds = new Set<string>();
-    for (const [index, item] of scene.nodes.entries()) {
+    for (const item of scene.nodes) {
       activeNodeIds.add(item.id);
       const signature = nodeSignature(item);
       let element = this.nodeElements.get(item.id);
       if (element === undefined || element.signature !== signature) {
         element?.group.remove();
-        element = { group: this.nodeRenderer.render(item, index), signature };
+        element = { group: this.nodeRenderer.render(item), signature };
         this.nodeElements.set(item.id, element);
       }
       this.nodesGroup.append(element.group);
@@ -263,6 +263,9 @@ function nodeSignature(item: RenderNode): string {
     item.node.subtitle,
     item.node.type,
     item.node.status,
+    item.node.layer,
+    metadataString(item.node.metadata, "schema"),
+    metadataString(item.node.metadata, "kind"),
     metadataString(item.node.metadata, "fullLabel"),
     metadataString(item.node.metadata, "fullSubtitle"),
     item.node.fields?.map((field) => [field.id, field.label, field.dataType, field.description]),

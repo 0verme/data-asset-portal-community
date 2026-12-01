@@ -1,4 +1,6 @@
 {
+  "unverifiedCount": "Unverified",
+  "businessFactsUnverified": "Business pairings are unverified here. Open the detail view to inspect recorded program relationships.",
   "title": "Lineage",
   "snapshotDescription": "Table exploration and job troubleshooting · Snapshot {{id}}",
   "view": "View",
@@ -46,7 +48,7 @@
   "demoSource": "Demo lineage data (sample relationships)",
   "noSource": "Lineage source unavailable",
   "graphHeading": "{{source}}: {{root}} · {{view}}",
-  "graphCount": "{{nodes}} nodes / {{edges}} relationships",
+  "graphCount": "Subgraph · {{nodes}} nodes / {{edges}} edges",
   "detail": "Node details",
   "kind": {
     "table": "Table",
@@ -77,9 +79,9 @@
   "canvas": "Lineage graph",
   "sidebar": {
     "title": "Lineage assets",
-    "searchLabel": "Search schemas and tables",
-    "searchPlaceholder": "Search schema or table names",
-    "tableCount": "{{count}} tables",
+    "searchLabel": "Search schema, table or business name",
+    "searchPlaceholder": "Search schema, table or business name",
+    "tableCount": "Subgraph · {{count}} tables",
     "filteredCount": "{{visible}} / {{total}} tables",
     "actions": "Schema expansion controls",
     "expand": "Expand all",
@@ -96,5 +98,21 @@
     "snapshotAt": "Updated",
     "nodeCount": "Nodes",
     "edgeCount": "Relationships"
-  }
+  },
+  "missing": "Not provided",
+  "openAsset": "View asset details",
+  "catalogError": "Catalog lookup failed",
+  "close": "Close",
+  "assetInGraph": "Asset in this graph",
+  "assetType": "Asset type",
+  "physical": "Physical name",
+  "layer": "Warehouse layer",
+  "technical": "Technical details",
+  "fullscreen": "Full screen",
+  "exitFullscreen": "Exit full screen",
+  "fullscreenError": "Could not change full screen mode",
+  "showGraph": "Show graph",
+  "showList": "Asset list",
+  "noBinding": "No verified catalog binding",
+  "ambiguousBinding": "Multiple catalog assets match this name"
 }

@@ -23,7 +23,7 @@ export interface LineageNode {
 
 export interface LineageEdgeEvidence {
   type: string;
-  sourceRecordId: string;
+  sourceRecordId?: string;
   description: string;
 }
 
@@ -35,7 +35,8 @@ export interface LineageEdge {
   evidence: LineageEdgeEvidence;
   confidence: string;
   generatedAt: string;
-  diagnostics: unknown[];
+  diagnostics?: unknown[];
+  programId?: string;
   viaJobs?: string[] | undefined;
 }
 
@@ -109,6 +110,7 @@ const tableEdges: LineageEdge[] = [
 ];
 
 export interface LineageSubgraph {
+  businessFactStatus?: "explicit" | "unverified";
   snapshot: {
     snapshotId: string;
     generatedAt: string;
@@ -119,7 +121,7 @@ export interface LineageSubgraph {
   nodes: LineageNode[];
   edges: LineageEdge[];
   truncated: boolean;
-  diagnostics: unknown[];
+  diagnostics?: unknown[];
 }
 
 export interface LineageBootstrap {

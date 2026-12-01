@@ -326,6 +326,10 @@ test.describe("Remote UX lineage", () => {
       } } }));
       await page.goto("/lineage");
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      if (width < 600) {
+        await expect(page.locator(".lineage-node-list button")).toHaveCount(count);
+        await page.getByRole("button", { name: english ? "Show graph" : "查看图谱" }).click();
+      }
       const viewer = page.locator("lineage-viewer");
       const svg = viewer.locator("svg");
       const fit = page.getByRole("button", { name: english ? "Fit entire graph" : "适应全部" });
@@ -334,7 +338,6 @@ test.describe("Remote UX lineage", () => {
         const style = getComputedStyle(el);
         return style.getPropertyValue("--lineage-background").trim() === style.getPropertyValue("--surface-2").trim();
       })).toBe(true);
-      await fit.click();
       const readTransform = () => viewer.locator(".viewport").evaluate((el) => {
         const value = (el as SVGGraphicsElement).transform.baseVal.consolidate()?.matrix;
         return { scale: value?.a ?? 0, x: value?.e ?? 0, y: value?.f ?? 0 };
@@ -372,11 +375,16 @@ test.describe("Remote UX lineage", () => {
       expect((await readTransform()).scale).toBeLessThan(initialFit.scale);
       await fit.click();
       expect(await readTransform()).toEqual(initialFit);
-      await expect(viewer.locator(`g.node[data-node-id="${rootId}"] > title`)).toHaveText(rootName);
-      await expect(viewer.locator(`g.node[data-node-id="${rootId}"] .node-subtitle`)).toHaveCount(0);
-      await expect(viewer.locator('g.node[data-node-id="table:billing:0"] > title')).toHaveText(`billing.${longChineseName}`);
-      await expect(page.locator(".lineage-detail h2")).toHaveText(rootName);
-      await expect(page.locator(".lineage-detail-content > p")).toHaveCount(0);
+      await expect(viewer.locator(`g.node[data-node-id="${rootId}"] .node-heading`)).toHaveAttribute("title", new RegExp(rootName));
+      await expect(viewer.locator('g.node[data-node-id="table:billing:0"] .node-subtitle')).toHaveText(`billing.${longChineseName}`);
+      await page.locator("[aria-controls=lineage-inspector]").click();
+      await expect(page.locator(".lineage-detail dd.mono").first()).toHaveText(rootName);
+      await expect(page.locator(".lineage-detail button").first()).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[aria-controls=lineage-inspector]")).toBeFocused();
+      await expect(page.locator(".lineage-detail")).toHaveCount(0);
+      await page.keyboard.press("Enter");
+      await page.locator(".lineage-tech summary").click();
       await expect(page.locator(".lineage-detail")).toContainText("2026-07-20 10:00:00 +08:00");
       if (count === 100) await expect(page.locator(".lineage-notice")).toContainText("Results were truncated");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -393,19 +401,60 @@ test.describe("Remote UX lineage", () => {
     });
   }
 
-  for (const status of ["no_active_snapshot", "empty_snapshot", "unavailable"] as const) {
+  test("restoring the displayed root supersedes a pending navigation", async ({ page }) => {
+    await routeLineage(page, (url) => {
+      expect(url.searchParams.get("maxNodes")).toBe("100");
+      const id = url.searchParams.get("rootId") || rootId;
+      return { json: { data: {
+        bootstrap: bootstrap("ready", 2), noticeCode: null,
+        graph: {
+          snapshot: { snapshotId: "test-snapshot", generatedAt: snapshotAt, generator: { name: "fixture", version: "1" } },
+          rootId: id, view: "table", edges: [], truncated: false, diagnostics: [],
+          nodes: [{ id, kind: "table", name: id, displayName: id, namespace: "", attributes: {} }],
+        },
+      } } };
+    });
+    await page.goto("/lineage?rootId=" + encodeURIComponent(rootId));
+    await expect(page.locator(".lineage-card-head").first()).toContainText(rootId);
+    const original = page.url();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const requested = page.waitForRequest(request => request.url().includes("rootId=other") && request.url().includes("initial-view"));
+    await page.route("**/api/lineage/initial-view?**rootId=other**", async route => {
+      await pending;
+      await route.fallback();
+    });
+    await page.evaluate(() => {
+      history.pushState({}, "", "/lineage?rootId=other");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await requested;
+    await page.goBack();
+    await expect(page).toHaveURL(original);
+    await expect(page.locator(".lineage-card")).toHaveAttribute("aria-busy", "false");
+    const response = page.waitForResponse(result => result.url().includes("rootId=other"));
+    release();
+    await (await response).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page).toHaveURL(original);
+    await expect(page.locator(".lineage-card-head").first()).toContainText(rootId);
+  });
+
+  for (const status of ["no_active_snapshot", "empty_snapshot", "unavailable", "forbidden"] as const) {
     test(`renders and retries ${status} without falling back to Mock`, async ({ page }) => {
       await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
       let requests = 0;
       await routeLineage(page, () => {
         requests++;
-        return status === "unavailable" && requests === 1
+        return status === "forbidden" && requests === 1
+          ? { status: 403, json: { message: "Permission denied" } }
+          : status === "unavailable" && requests === 1
           ? { status: 503, json: { message: "Fixture snapshot read failed" } }
-          : { json: { data: { bootstrap: bootstrap(status === "unavailable" ? "no_active_snapshot" : status), graph: null, noticeCode: null } } };
+          : { json: { data: { bootstrap: bootstrap(["unavailable", "forbidden"].includes(status) ? "no_active_snapshot" : status), graph: null, noticeCode: null } } };
       });
       await page.goto("/lineage");
-      if (status === "unavailable") {
-        await expect(page.getByRole("alert").filter({ hasText: "Could not load lineage" })).toContainText("Fixture snapshot read failed");
+      if (status === "unavailable" || status === "forbidden") {
+        await expect(page.getByRole("alert").filter({ hasText: "Could not load lineage" })).toContainText(status === "forbidden" ? "Permission denied" : "Fixture snapshot read failed");
         await expect(page.locator("lineage-viewer")).toHaveCount(0);
         await expect(page.getByText("Demo lineage data", { exact: true })).toHaveCount(0);
       } else {

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from sqlalchemy import and_, case, func, or_, select
 
+from ..contracts.metadata_ingestion import BUSINESS_FACT_KIND, BUSINESS_PROGRAM_EVIDENCE
 from ..db.tables import lineage_edge, lineage_node, lineage_snapshot
 
 
@@ -272,7 +273,7 @@ class LineageDatabaseReader:
         )
         return rows[0] if rows else None
 
-    def adjacent(self, snapshot_id: str, node_ids: list[str], direction: str, limit: int) -> list[dict]:
+    def adjacent(self, snapshot_id: str, node_ids: list[str], direction: str, limit: int, *, view: str = "detail") -> list[dict]:
         """Fetch one bounded adjacency batch plus the opposite endpoint node."""
         if not node_ids or limit <= 0:
             return []
@@ -307,6 +308,18 @@ class LineageDatabaseReader:
             .order_by(lineage_edge.c.edge_id)
             .limit(limit)
         )
+        if view == "table":
+            program = lineage_node.alias("fact_program")
+            statement = (statement.join(program, and_(
+                program.c.snapshot_id == lineage_edge.c.snapshot_id,
+                program.c.node_id == lineage_edge.c.source_record_id,
+                program.c.kind_code == "task",
+            )).where(lineage_edge.c.kind_code == BUSINESS_FACT_KIND,
+                     lineage_edge.c.evidence_type == BUSINESS_PROGRAM_EVIDENCE,
+                     neighbor.c.kind_code == "table")
+                .add_columns(program.c.node_id.label("program_id"), program.c.node_name.label("program_name")))
+        else:
+            statement = statement.where(lineage_edge.c.kind_code != BUSINESS_FACT_KIND)
         return self._db.fetch_rows(statement)
 
 

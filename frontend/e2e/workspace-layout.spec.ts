@@ -61,7 +61,18 @@ for (const [route, ready, layout] of routes) {
         }
         if (route === "/lineage") {
           const canvas = await main.locator(".lineage-canvas").boundingBox();
-          expect(canvas!.width).toBe(content!.width - 358);
+          const card = (await main.locator(".lineage-card").boundingBox())!;
+          expect(card.width).toBe(content!.width);
+          expect(canvas!.width).toBe(card.width - 2);
+
+          const toggle = main.locator("[aria-controls=lineage-inspector]");
+          await toggle.click();
+          const detail = (await main.locator(".lineage-detail").boundingBox())!;
+          const inspectedCard = (await main.locator(".lineage-card").boundingBox())!;
+          expect(detail.x + detail.width).toBeCloseTo(content!.x + content!.width, 1);
+          expect(detail.x - inspectedCard.x - inspectedCard.width).toBe(16);
+          expect((await main.locator(".lineage-canvas").boundingBox())!.width).toBe(inspectedCard.width - 2);
+          await toggle.click();
         }
         const pagination = main.locator(".dap-table-pagination").first();
         if (await pagination.isVisible()) {

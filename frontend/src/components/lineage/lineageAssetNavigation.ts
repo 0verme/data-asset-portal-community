@@ -91,7 +91,7 @@ export function filterLineageSchemaGroups(
       .some((value) => value?.toLowerCase().includes(normalizedQuery) === true);
     const tables = schemaMatches
       ? group.tables
-      : group.tables.filter((node) => node.name.toLowerCase().includes(normalizedQuery));
+      : group.tables.filter((node) => [node.name, node.displayName].some((name) => name?.toLowerCase().includes(normalizedQuery)));
     if (tables.length) filtered.push({ ...group, tables });
   }
   return filtered;

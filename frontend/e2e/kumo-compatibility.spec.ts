@@ -294,6 +294,7 @@ test("existing DAP Portal, assets, dense table, form, admin, and Lineage render 
   for (const route of existingRoutes) {
     await page.goto(route.path);
     await expect(page.locator(".main"), `${route.name} content`).toContainText(route.marker, { timeout: 20_000 });
+    if (route.name === "lineage") await page.locator("[aria-controls=lineage-inspector]").click();
     const measurements = await page.evaluate(() => {
       const body = getComputedStyle(document.body);
       const title = document.querySelector(".page-title");
