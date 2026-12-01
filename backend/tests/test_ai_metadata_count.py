@@ -5,13 +5,16 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qsl, urlsplit
 
 from backend.app.contracts.ai_ask import AiAskRequest
 from backend.app.contracts.rag_search import RagRecommendation, RagRecommendationsResponse
 from backend.app.db.facade import clear_engine_cache, connect_with_profile
 from backend.app.migrations.schema import initialize, verify_database
+from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService
+from backend.app.services.ai_llm_daily_quota import DailyLLMQuotaService
 from backend.app.services.ai_metadata_count import (
     classify_count_query,
     is_metadata_count_query,
@@ -21,6 +24,8 @@ from backend.app.services.ai_metadata_count import (
 )
 from backend.app.services.report_service import ReportService
 from backend.app.services.assets_service import AssetsService
+from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
+from demo.seed_sqlite import seed
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMUNITY_CONFIG = ROOT / "configs" / "database.community.yaml"
@@ -126,9 +131,29 @@ class MetadataCountIntentTests(unittest.TestCase):
             resolve_metadata_count_intent("财务集市有几张表？", overlapping_catalog)
         )
 
+    def test_warehouse_wording_cannot_erase_a_business_scope(self):
+        for query in (
+            "数仓主题域有几张表？",
+            "数据仓库的某个主题域有几张表？",
+            "火星数仓的 MART 层共有多少张表？",
+            "数仓的月球矿业主题域 MART 层有多少张表？",
+            "数仓的 MART 层和月球矿业主题域共有多少张表？",
+            "数仓的 MART 层和某个主题域共有多少张表？",
+            "数仓的 MART 层和某个层共有多少张表？",
+            "数仓的 MART 层和数据层共有多少张表？",
+            "数仓运营主题域有几张表？",
+            "数仓的 MART 和 DETAIL 层共有多少张表？",
+        ):
+            with self.subTest(query=query):
+                self.assertIsNone(resolve_metadata_count_intent(query, self.catalog))
+        self.assertFalse(resolve_report_count_intent("数仓的 DWS 层有多少份报表？"))
 
-class AssetCountCatalogIntegrationTests(unittest.TestCase):
-    """Exercise authoritative COUNT and list totals on an isolated synthetic DB."""
+        self.catalog["domains"].append({"code": "WH", "name": "数仓"})
+        intent = resolve_metadata_count_intent("数仓主题域有几张表？", self.catalog)
+        self.assertEqual("WH", intent.domain.code)
+
+
+class CountCatalogTestCase(unittest.TestCase):
 
     def setUp(self):
         root = os.environ.get("DAP_521_TEST_DIR")
@@ -163,9 +188,65 @@ class AssetCountCatalogIntegrationTests(unittest.TestCase):
             self.assertEqual("0001_baseline", verify_database(connection, config, "sqlite"))
         finally:
             connection.close()
-        self._insert_synthetic_assets()
         self.service = AssetsService()
         self.report_service = ReportService()
+
+
+class RetailCountScopeTests(CountCatalogTestCase):
+    def test_natural_questions_match_live_list_filters_and_totals_in_all_modes(self):
+        seed(self.database)
+        # Keep the catalog facets valid while making one intersection empty.
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE p_asset_table SET is_deleted='Y' WHERE domain_code='TRADE' AND layer_code='DWM'"
+            )
+        self.assertEqual(0, self.service.get_asset_table_page(domain="交易", layer="DWM")["total"])
+        cases = (
+            ("数仓的 DWS 层一共有多少张表？", "table_count", {"layer": "DWS"}),
+            ("DWS 层共有多少张数据表？", "table_count", {"layer": "DWS"}),
+            ("数据仓库中 DWS 层有几张表？", "table_count", {"layer": "DWS"}),
+            ("交易主题域 DWS 层有多少张表？", "table_count", {"domain": "交易", "layer": "DWS"}),
+            ("数仓一共有多少张表？", "table_count", {}),
+            ("共有多少份报表？", "report_count", {}),
+            ("数仓的交易主题域 DWM 层有多少张表？", "table_count", {"domain": "交易", "layer": "DWM"}),
+        )
+        local, external, llm = Mock(), Mock(), Mock()
+        with patch.object(DailyLLMQuotaService, "reserve") as reserve:
+            for mode in ("local", "external", "hybrid"):
+                config = Mock(return_value={"enabled": True, "retrievalMode": mode})
+                provider = ModeAwareRetrievalProvider(local, external, config)
+                base = AIAskService(provider, llm, self.service, self.report_service)
+                executor = AIAskExecutionService(base, self.service)
+                for query, metric, filters in cases:
+                    with self.subTest(mode=mode, query=query):
+                        result = executor.ask(
+                            AiAskRequest(query=query), profile="strict", request_id="count"
+                        )
+                        self.assertEqual("metadata_count_answered", result.status)
+                        self.assertEqual("not_run", result.retrieval_status)
+                        self.assertEqual("not_run", result.generation_status)
+                        count = result.metadata_count
+                        self.assertEqual(metric, count.metric)
+                        link = urlsplit(count.source_link)
+                        self.assertEqual(filters, dict(parse_qsl(link.query)))
+                        if metric == "report_count":
+                            self.assertEqual("/report-assets", link.path)
+                            page = self.report_service.get_report_page(page=1, page_size=1)
+                        else:
+                            self.assertEqual("/data-warehouse", link.path)
+                            page = self.service.get_asset_table_page(**filters, page=1, page_size=1)
+                        self.assertEqual(page["total"], count.value)
+                config.assert_not_called()
+            reserve.assert_not_called()
+        self.assertEqual(([], [], []), (local.mock_calls, external.mock_calls, llm.mock_calls))
+
+
+class AssetCountCatalogIntegrationTests(CountCatalogTestCase):
+    """Exercise authoritative COUNT and list totals on an isolated synthetic DB."""
+
+    def setUp(self):
+        super().setUp()
+        self._insert_synthetic_assets()
 
     def _insert_synthetic_reports(self):
         connection = sqlite3.connect(self.database)
