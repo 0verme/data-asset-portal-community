@@ -13,13 +13,15 @@ from pydantic import ValidationError
 
 from ..contracts.ai_ask import AiAskCandidate, AiGeneratedAnswer
 from .ai_llm_provider import LLMProviderError
+from .local_query_plan import IDENTIFIER_ONLY
 
 LOGGER = logging.getLogger(__name__)
 Identity = tuple[str, int | str, int | None]
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_$-]*")
-_COMPARISON = re.compile(r"比较|对比|区别|差异|compare|difference", re.I)
+_QUALIFIED = re.compile(r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])")
+_COMPARISON = re.compile(r"比较|对比|区别|差异|\b(?:compare|differences?)\b", re.I)
 _TRACE = re.compile(
-    r"追溯|溯源|血缘|lineage|指标.*(?:来源|来自|汇总哪)|(?:报表|[日周月季年]报).*?(?:关联|使用|对应|包含|登记).*?指标"
+    r"追溯|溯源|血缘|\blineage\b|指标.*(?:来源|来自|汇总哪)|(?:报表|[日周月季年]报).*?(?:关联|使用|对应|包含|登记).*?指标"
     r"|(?:指标|indicator).*?(?:来源表|source table)", re.I,
 )
 _KIND = {
@@ -146,8 +148,7 @@ def _comparison_scope(query, candidates, edges):
         fields = [c for c in fields if c.asset_id in parents]
     elif parents:
         fields = [c for c in fields if c.asset_id in parents]
-    qualified = {(p.casefold(), f.casefold()) for p, f in re.findall(
-        r"([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)", query)}
+    qualified = set(_QUALIFIED.findall(query.casefold()))
     if qualified:
         qualified_names = {f for _, f in qualified}
         fields = [c for c in fields if c.name.casefold() not in qualified_names or
@@ -163,21 +164,33 @@ def _comparison_scope(query, candidates, edges):
     return AnswerScope("comparison", nodes, nodes, gap="缺少可核实的比较对象或其父表绑定。" if missing else "")
 
 
+def qualified_lookup(query):
+    match = _QUALIFIED.fullmatch(query.strip("`'\" ").casefold())
+    return match.groups() if match else None
+
+
 def needs_registered_edges(query):
-    return bool(_TRACE.search(query) or _COMPARISON.search(query))
+    return not IDENTIFIER_ONLY.fullmatch(query) and bool(_TRACE.search(query) or _COMPARISON.search(query))
 
 
 def answer_scope(query, candidates, edges, *, is_list=False):
+    literal = query.strip("`'\" ").casefold()
+    exact = [c for c in candidates if literal in {c.name.casefold(), (c.display_name or "").casefold()}]
+    if exact:
+        return AnswerScope("location", exact, exact)
     if _TRACE.search(query):
         return _trace_scope(query, candidates, edges)
     if _COMPARISON.search(query):
         return _comparison_scope(query, candidates, edges)
     if is_list:
         return AnswerScope("list", candidates)
-    literal = query.strip("`'\" ").casefold()
-    exact = [c for c in candidates if literal in {c.name.casefold(), (c.display_name or "").casefold()}]
-    if exact:
-        return AnswerScope("location", exact, exact)
+    qualified = set(_QUALIFIED.findall(query.casefold()))
+    if qualified:
+        fields = [c for c in candidates if c.asset_type == "field"
+                  and (c.table_name.casefold(), c.name.casefold()) in qualified]
+        found = {(c.table_name.casefold(), c.name.casefold()) for c in fields}
+        return AnswerScope("location", fields, fields,
+                           gap="" if found == qualified else "未能在指定父表下核实所问字段。")
     if _TOKEN.fullmatch(literal) and _explicit_codes(literal):
         return AnswerScope("location", [], gap="当前可见目录未找到与该标识符精确匹配的资产。")
     named = [c for c in candidates if _named(query, c)]

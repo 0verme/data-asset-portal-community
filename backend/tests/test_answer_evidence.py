@@ -86,6 +86,18 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(answer_scope(query.replace("SENSOR_LOG", "MISSING_TABLE"), self.nodes, edges).allowed)
         self.assertEqual([self.a, self.homonym], answer_scope("dry_temp", self.nodes, edges).required)
 
+    def test_qualified_location_and_intent_words_in_identifiers(self):
+        for question in ("SENSOR_LOG.dry_temp", "解释 SENSOR_LOG.dry_temp 的含义"):
+            scope = answer_scope(question, self.nodes, RegisteredEdges())
+            self.assertEqual([self.a], scope.allowed)
+            self.assertEqual([self.a], scope.required)
+        self.assertFalse(answer_scope("MISSING_TABLE.dry_temp", self.nodes, RegisteredEdges()).allowed)
+        for code in ("lineage_id", "compare_flag"):
+            column = self.a.model_copy(update={"name": code, "field_name": code})
+            scope = answer_scope(code, [column, self.m, self.t], RegisteredEdges())
+            self.assertEqual([column], scope.required)
+            self.assertFalse(scope.gap)
+
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
         scope = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",
@@ -158,6 +170,7 @@ class EvidenceTests(unittest.TestCase):
             with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
                 for suffix in ("", "/progress", "/stream"):
                     for question, expected in ((DUAL, {(22, 179), (22, 180)}),
+                                               ("DWS_TRADE_SALES_STAT_1D.sales_amount", {(22, 179)}),
                                                ("sales_amount", {(13, 109), (19, 156), (22, 179)})):
                         for selector.revoke in (False, True):
                             enabled = True

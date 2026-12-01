@@ -32,7 +32,7 @@ from .ai_metadata_count import (
 )
 from .ai_llm_daily_quota import quota_scoped_ai_ask
 from .local_query_plan import IDENTIFIER_ONLY
-from .answer_evidence import CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, select_evidence
+from .answer_evidence import CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, qualified_lookup, select_evidence
 from .ai_llm_provider import LLMProviderError, OpenAICompatibleLLMProvider
 from .assets_service import AssetFilterCatalogChangedError
 
@@ -510,7 +510,7 @@ class AIAskService:
             return respond(status="retrieval_unavailable", answer=_RETRIEVAL_UNAVAILABLE_ANSWER,
                            retrieval_status="unavailable", generation_status="not_run", reason_code="retrieval_unavailable")
         if (retrieval_plan.mode == "hybrid"
-                or (retrieval_plan.mode == "local" and not IDENTIFIER_ONLY.fullmatch(query))
+                or (retrieval_plan.mode == "local" and (not IDENTIFIER_ONLY.fullmatch(query) or qualified_lookup(query)))
                 or (retrieval_plan.mode == "external" and needs_registered_edges(query))):
             from .ai_ask_execution_service import AIAskExecutionService
 

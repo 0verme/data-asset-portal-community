@@ -38,7 +38,7 @@ from .ai_ask_service import (
     _MAX_CANDIDATES,
     _ProgressReporter,
 )
-from .answer_evidence import CatalogAccessRevoked, RegisteredEdges, answer_scope, select_evidence
+from .answer_evidence import CatalogAccessRevoked, RegisteredEdges, answer_scope, qualified_lookup, select_evidence
 from .ai_llm_provider import LLMProviderError
 from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
@@ -1184,13 +1184,25 @@ class AIAskExecutionService(AIAskService):
             combined = list(initial)
             merged = self._merge_results(combined, preserve_types=hybrid)
             rounds = 1
-            if not merged and plan["supplementalQuery"] and len(combined) < _MAX_TOTAL_SEARCHES:
-                supplemental = plan["supplementalQuery"]
+            supplemental = plan["supplementalQuery"] if not merged else None
+            qualified = qualified_lookup(query) if retrieval.mode == "local" else None
+            if qualified:
+                # A whole parent.column can hit only a metric description. Spend at most
+                # one remaining search on the field; selection still requires the exact pair.
+                parent, column = qualified
+                recs = (item["recommendation"] for item in merged)
+                matched = any(r.name.casefold() == f"{parent}.{column}" or (
+                    r.asset_type == "field" and r.related_table and r.related_table.name.casefold() == parent
+                    and r.name.casefold() == column) for r in recs)
+                if not matched:
+                    supplemental = column
+            if supplemental and len(combined) < _MAX_TOTAL_SEARCHES:
                 supplemental_searches = retrieval.searches([supplemental], _MAX_TOTAL_SEARCHES - len(initial))
                 rounds = 2
                 events.complete(
                     "rag-round-1",
-                    "首轮检索未找到已授权资产，依据查询计划执行一次补充检索。",
+                    ("首轮检索未核实指定的父表字段，按字段名补查一次。" if qualified
+                     else "首轮检索未找到已授权资产，依据查询计划执行一次补充检索。"),
                     {
                         "round": 1,
                         "queryCount": query_count,
