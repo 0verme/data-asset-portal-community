@@ -102,6 +102,7 @@ class RagSearchHttpClient:
         timeout_ms: int,
         json_body: dict[str, Any] | None = None,
         cancel_event: threading.Event | None = None,
+        expected_generation: str | None = None,
         on_request_start: Callable[[], None] | None = None,
     ) -> bytes:
         if not token:
@@ -139,10 +140,13 @@ class RagSearchHttpClient:
             try:
                 if cancel_event is not None and cancel_event.is_set():
                     raise RagHttpClientError("cancelled")
+                headers = self._headers(token)
+                if expected_generation is not None:
+                    headers["If-Index-Generation"] = expected_generation
                 request = self._client.build_request(
                     method,
                     url,
-                    headers=self._headers(token),
+                    headers=headers,
                     json=json_body,
                     timeout=max(0.001, timeout_ms / 1000),
                 )
@@ -175,6 +179,10 @@ class RagSearchHttpClient:
                     raise RagHttpClientError("cancelled") from None
                 raise RagHttpClientError("service_unavailable") from None
             content = bytes(chunks)
+            if response.status_code == 409 and expected_generation is not None:
+                raise RagHttpClientError("index_generation_conflict")
+            if response.status_code == 404 and method == "GET" and url.endswith("/api/v1/index-status"):
+                raise RagHttpClientError("index_source_unverified")
             self._raise_for_status(response.status_code, content)
             return content
         finally:
@@ -192,6 +200,7 @@ class RagSearchHttpClient:
         token: str,
         query: str,
         cancel_event: threading.Event | None = None,
+        expected_generation: str | None = None,
         on_request_start: Callable[[], None] | None = None,
     ) -> RagHttpSearchResponse:
         try:
@@ -206,15 +215,24 @@ class RagSearchHttpClient:
             self._endpoint(config, "/api/v1/search"),
             token=token,
             timeout_ms=config.timeout_ms,
+            expected_generation=expected_generation,
             json_body=request.model_dump(by_alias=True),
             cancel_event=cancel_event,
             on_request_start=on_request_start,
         )
         body = self._decode_json(content)
+        if expected_generation is not None and body.get("indexGeneration") != expected_generation:
+            raise RagHttpClientError("index_generation_conflict")
         try:
             return RagHttpSearchResponse.model_validate(body)
         except ValidationError:
             raise RagHttpClientError("invalid_response") from None
+
+    def index_status(self, config: RagSearchConfig, *, token: str, cancel_event=None) -> dict:
+        return self._decode_json(self._request(
+            "GET", self._endpoint(config, "/api/v1/index-status"), token=token,
+            timeout_ms=config.timeout_ms, cancel_event=cancel_event,
+        ))
 
     def diagnostics(
         self,

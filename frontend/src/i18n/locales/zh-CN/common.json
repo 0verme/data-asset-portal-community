@@ -132,6 +132,38 @@
     "newParam": "新增参数"
   },
   "aiManagement": {
+    "index": {
+      "reason": "原因代码",
+      "title": "索引一致性",
+      "generation": "运行代次",
+      "revision": "来源目录版本",
+      "coverage": "索引覆盖（已索引 / 来源）",
+      "counts": "表 {{tables}} / {{allTables}} · 字段 {{fields}} / {{allFields}}",
+      "model": "索引模型",
+      "verified": "最近成功核验（当前管理主体）",
+      "states": {
+        "consistent": "一致",
+        "stale": "内容过期",
+        "scope": "作用域或策略不匹配",
+        "partial": "覆盖不完整",
+        "unknown": "来源未知",
+        "review": "待复核",
+        "disabled": "外部服务已关闭",
+        "model": "模型不匹配",
+        "unavailable": "服务不可用"
+      },
+      "actions": {
+        "consistent": "本次核验适用于当前管理主体。每次问答都会按提问者的权限重新核验。",
+        "stale": "当前授权目录与索引内容不同。按 RAG 发布流程从新快照重建并验收。",
+        "scope": "核对快照监听的目录、工作负载、投影及当前账号权限，再执行 verify。",
+        "partial": "比较下方表和字段数量，使用完整覆盖的索引重新发布。",
+        "unknown": "核对门户部署的目录和工作负载标识，确认服务支持 index-status 且已发布授权快照索引。",
+        "review": "核对文件型 SQLite、目录大小及 RAG 发布状态，再运行 verify 并重新检查。",
+        "disabled": "要检查外部索引，请先配置并启用外部服务。",
+        "model": "核对 RAG 运行模型与已发布索引的模型标识、指纹和维度。",
+        "unavailable": "检查服务连通性、Token、超时和容量，然后重新检查。"
+      }
+    },
     "title": "AI 管理",
     "description": "管理全站共享的每日 AI 问答额度，以及 AI 检索和 RAG 服务配置。",
     "readOnly": "当前账号具有参数读取权限；修改操作需要 system:param:write 权限。",
@@ -194,11 +226,13 @@
       "saved": "AI 问答检索与 RAG 配置已保存。普通关键词搜索保持不变。",
       "unknownReason": "未知原因",
       "status": {
+        "not_checked": "外部服务未探测",
         "disabled": "外部服务未启用",
         "ready": "外部服务就绪",
         "unavailable": "外部服务暂不可用"
       },
       "statusDescription": {
+        "not_checked": "当前为 Local 模式，未向外部服务发出探测请求。",
         "disabled": "外部 RAG 服务未启用；普通关键词搜索和 AI 本地检索不受影响。",
         "ready": "DAP 已通过 HTTP 完成外部服务存活与就绪检查；返回的资产仍会按当前目录重新验证。",
         "unavailable": "外部 RAG HTTP 服务暂不可用（{{reason}}）；普通关键词搜索和 AI 本地检索不受影响，外部模式不会回退到本地。"

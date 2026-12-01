@@ -171,9 +171,9 @@ class AIAskService:
         self._assets_service = assets_service
         self._reports_service = reports_service
 
-    def _question_retrieval(self, profile: str, subject: AuthorizationSubject | None) -> QuestionRetrieval:
+    def _question_retrieval(self, profile: str, subject: AuthorizationSubject | None, cancel_event=None) -> QuestionRetrieval:
         if isinstance(self._rag_service, ModeAwareRetrievalProvider):
-            return self._rag_service.for_question(profile, subject)
+            return self._rag_service.for_question(profile, subject, cancel_event)
         return QuestionRetrieval(None, profile, subject, (("external", self._rag_service),))
 
     def enabled(self, retrieval: QuestionRetrieval | None = None) -> bool:
@@ -587,7 +587,7 @@ class AIAskService:
             )
 
         try:
-            retrieval_plan = self._question_retrieval(profile, subject)
+            retrieval_plan = self._question_retrieval(profile, subject, cancel_event)
         except Exception:
             return respond(status="retrieval_unavailable", answer=_RETRIEVAL_UNAVAILABLE_ANSWER,
                            retrieval_status="unavailable", generation_status="not_run", reason_code="retrieval_unavailable")
@@ -1113,6 +1113,7 @@ class AIAskService:
 # The global runtime composes the mode-aware adapter with the existing DAP
 # search/metadata services. Local calls the in-process SearchProvider; External
 # keeps the established HTTP-only RAG implementation and contract.
+from .rag_index_verification import current_catalog_access
 from .rag_search_service import rag_search_service
 from .search_provider import search_provider
 from .system_management_service import system_management_service
@@ -1145,6 +1146,7 @@ ai_retrieval_provider = ModeAwareRetrievalProvider(
     local_provider=local_retrieval_provider,
     external_provider=rag_search_service,
     config_getter=system_management_service.get_rag_search_config,
+    access_checker=current_catalog_access,
 )
 ai_ask_service = AIAskService(
     rag_service=ai_retrieval_provider,

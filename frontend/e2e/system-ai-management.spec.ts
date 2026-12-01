@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 type PermissionMode = "admin" | "readonly" | "none";
 type FixtureOptions = {
+  publishedIndex?: boolean;
   brandingReadGate?: () => Promise<void>;
   brandingReadStatus?: (attempt: number) => number;
 };
@@ -63,7 +64,10 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
     : mode === "readonly" ? ["system:param:read"] : [];
   const requests: Array<{ method: string; path: string; body?: unknown }> = [];
   let brandingReadAttempts = 0;
-  let savedRag = { ...ragConfig };
+  let savedRag = options.publishedIndex ? {
+    ...ragConfig, enabled: true, retrievalMode: "hybrid", serviceUrl: "http://127.0.0.1:8081", tokenConfigured: true,
+  } : { ...ragConfig };
+  let checks = 0;
 
   await page.addInitScript((selectedLanguage) => {
     localStorage.removeItem("dap_auth");
@@ -123,6 +127,18 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       return route.fulfill({ json: { data: savedRag } });
     }
     if (path === "/system/rag-search-config/diagnostics") {
+      if (options.publishedIndex) {
+        const reason = checks++ === 0 ? null : "index_content_stale";
+        return route.fulfill({ json: { data: {
+          status: "ready", health: "ok", ready: true, tokenConfigured: true, dapMode: "hybrid",
+          eligibleBranches: reason ? ["local"] : ["local", "external"], externalStrategy: "auto",
+          externalBlockReason: reason, indexConsistency: {
+            reason, indexGeneration: "gen-3319d1c40fa3ca8c1ea84d69", sourceRevision: "a39de28c".repeat(8),
+            indexedTables: 1, sourceTables: 1, indexedFields: 2, sourceFields: 2,
+            modelId: "BAAI/bge-small-zh-v1.5", verifiedAt: reason ? undefined : "2026-12-01T12:00:00Z",
+          },
+        } } });
+      }
       return route.fulfill({ json: { data: {
         status: "disabled", reasonCode: "disabled", health: "unknown", ready: false, tokenConfigured: false,
         dapMode: savedRag.retrievalMode, eligibleBranches: ["local"], externalStrategy: savedRag.strategy,
@@ -211,6 +227,23 @@ test("admin explicitly saves Hybrid and sees the effective Local branch", async 
   const screenshot = testInfo.outputPath("hybrid-settings.png");
   await panel.screenshot({ path: screenshot });
   await testInfo.attach("hybrid-settings", { path: screenshot, contentType: "image/png" });
+});
+
+test("published index shows coverage and a stale recheck closes External", async ({ page }, testInfo) => {
+  await installFixtures(page, "admin", "zh-CN", { publishedIndex: true });
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  await page.goto("/system-management/ai");
+  const panel = page.locator(".rag-config-panel").filter({ has: page.locator(".rag-index-status") });
+  await expect(panel).toContainText("local + external");
+  await expect(panel).toContainText("索引一致性 · 一致");
+  await expect(panel).toContainText("表 1 / 1 · 字段 2 / 2");
+  await expect(panel).toContainText("BAAI/bge-small-zh-v1.5");
+  await panel.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await panel.screenshot({ path: testInfo.outputPath("verified-index.png") });
+  await panel.getByRole("button", { name: "检查 RAG Service" }).click();
+  await expect(panel).toContainText("内容过期");
+  await expect(panel).not.toContainText("local + external");
+  await expect(panel).toContainText("从新快照重建");
 });
 
 test("read-only users can inspect AI settings but cannot change them; English copy is available", async ({ page }) => {

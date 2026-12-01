@@ -132,6 +132,38 @@
     "newParam": "New parameter"
   },
   "aiManagement": {
+    "index": {
+      "reason": "Reason code",
+      "title": "Index consistency",
+      "generation": "Running generation",
+      "revision": "Source catalog revision",
+      "coverage": "Coverage (indexed / source)",
+      "counts": "Tables {{tables}} / {{allTables}} · Fields {{fields}} / {{allFields}}",
+      "model": "Embedding model",
+      "verified": "Last successful check for this administrator",
+      "states": {
+        "consistent": "Consistent",
+        "stale": "Stale content",
+        "scope": "Scope or policy mismatch",
+        "partial": "Partial coverage",
+        "unknown": "Unknown source",
+        "review": "Review required",
+        "disabled": "External service disabled",
+        "model": "Model mismatch",
+        "unavailable": "Service unavailable"
+      },
+      "actions": {
+        "consistent": "This check applies to your account. Each question is verified with the permissions of the person asking it.",
+        "stale": "The authorized catalog has changed. Rebuild from a fresh snapshot and validate the published index.",
+        "scope": "Check the catalog, workload, projection and account permissions, then run verify.",
+        "partial": "Compare the table and field counts below and publish an index with full coverage.",
+        "unknown": "Check the portal catalog and workload settings. Confirm the service supports index-status and serves a published snapshot index.",
+        "review": "Check the SQLite deployment, catalog size and release state. Run verify and check again.",
+        "disabled": "Configure and enable the external service to inspect its index.",
+        "model": "Check the model ID, fingerprint and dimension against the published index.",
+        "unavailable": "Check connectivity, service token, timeout and capacity, then check again."
+      }
+    },
     "title": "AI management",
     "description": "Manage the shared daily AI question quota and AI retrieval and RAG service settings.",
     "readOnly": "This account can read system parameters. Changes require system:param:write permission.",
@@ -194,11 +226,13 @@
       "saved": "AI retrieval and RAG settings were saved. Ordinary keyword search is unchanged.",
       "unknownReason": "unknown reason",
       "status": {
+        "not_checked": "External service unchecked",
         "disabled": "External service disabled",
         "ready": "External service ready",
         "unavailable": "External service unavailable"
       },
       "statusDescription": {
+        "not_checked": "Local mode skips external HTTP checks.",
         "disabled": "The external RAG service is disabled. Ordinary keyword search and local AI retrieval are unaffected.",
         "ready": "DAP completed the external service health and readiness checks over HTTP. Returned assets are still verified against the current catalog.",
         "unavailable": "The external RAG HTTP service is unavailable ({{reason}}). Ordinary keyword search and local AI retrieval are unaffected; external mode does not fall back to local retrieval."
