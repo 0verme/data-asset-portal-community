@@ -1,4 +1,5 @@
 {
+  "unverifiedCount": "无法验证",
   "businessFactsUnverified": "此快照未提供可验证的业务配对。可切换至详图查看已记录的程序关系。",
   "title": "血缘分析",
   "snapshotDescription": "表级漫游与作业排障 · 当前快照 {{id}}",

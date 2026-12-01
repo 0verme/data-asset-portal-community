@@ -41,3 +41,19 @@ python -m unittest backend.tests.test_metadata_ingestion backend.tests.test_line
 ```
 
 回放从合成 DWSBusinessEdgeRow 调用实际 exporter，逐字节校验 golden，经过 DTO、dry-run、事务写入、临时 SQLite、FastAPI 路由和证据过滤。真实 DWS 环境需独立验收。
+
+## P1a 隔离验收
+
+基线 DAP b6a8842、Toolkit 7115d13。producer PR #170 与 consumer PR #711 联调。测试按实际运行环境分列。
+
+| 验收 | 结果 |
+| --- | --- |
+| 共享 JOB、交换、同一对表多个程序、读写边与正式边并存 | SQLite API 每个根的结果逐条匹配输入三元组，虚假边 0，unknown 保留。只含正式边的包也可查询。 |
+| Diamond、Cycle、自引用、上下游、both、深度与截断 | 有界 API 回放通过，重复到达节点按 ID 去重，保留真实自环。 |
+| schema、profile、environment、TMP | 同名异 schema 在图中可区分；换环境后旧根返回 404，换 profile 后程序 ID 改变；Toolkit 物化测试覆盖显式临时节点及正式 TMP 命名表。 |
+| 无快照、旧 V1、证据、权限、失败回滚 | DAP 后端测试覆盖旧包降级、无 ACTIVE、Public Catalog 多角色、写入失败以及 ACTIVE 切换失败回滚。 |
+| 容量 | 默认 10,000 / 10,001 / 30,000 nodes 接受，30,001 拒绝；75,000 edges 接受，75,001 拒绝。两端对同一 payload 预检；ASGI 专项覆盖 body 边界及更小的全局限制。反代按仓库配置核对。 |
+| PostgreSQL 18 / MySQL 8.0.46 | 两个隔离数据库分别从空库 apply / verify，真实导入同一 golden，重复导入 already_applied，HTTP 返回 A→X、B→Y 及 JOB、unknown。 |
+| DWS | 方言 SQL 编译、Toolkit DWS store 与 DAP DWS 兼容套件通过；真实 DWS **NOT RUN**，本次没有隔离的 DWS 实例。 |
+
+生产者 [PR #170](https://github.com/0verme/lakehouse-toolkit/pull/170) 与消费者 [PR #711](https://github.com/0verme/data-asset-portal-community/pull/711) 保留各自提交及检查状态。
