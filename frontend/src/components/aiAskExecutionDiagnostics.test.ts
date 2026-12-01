@@ -96,3 +96,13 @@ test("retains safe generation failure diagnostic codes such as invalid_citation"
     reasonCode: "invalid_citation",
   });
 });
+
+test("safe branch diagnostics retain correlated counters and drop remote content", () => {
+  const data = { dapMode: "hybrid", providerBranch: "external", searchId: "0123456789abcdef",
+    physicalSearchCount: 1, resultCount: 5, verifiedCount: 3, deduplicatedCount: 4, durationMs: 15,
+    errorCode: "index_source_unverified", effectiveMode: "vector" };
+  const parsed = JSON.parse(formatSafeAiAskDiagnostics([event({ data: {
+    ...data, hits: [], channelsUsed: ["private-channel"], token: "secret",
+  } })], "completed", ""));
+  assert.deepEqual(parsed.events[0].data, { ...data, hitCountObserved: 0 });
+});

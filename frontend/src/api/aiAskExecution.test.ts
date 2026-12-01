@@ -165,3 +165,14 @@ test("catalog progress events accept the directory verification fields the backe
   }, "catalog-0123456789abcdef"));
   assert.equal(completed.data?.["verifiedAssetCount"], 2);
 });
+
+test("Hybrid search frames distinguish DAP, physical source and external strategy", () => {
+  const frame = { dapMode: "hybrid", providerBranch: "external", effectiveMode: "hybrid",
+    searchId: "0123456789abcdef", resultCount: 12, deduplicatedCount: 8, verifiedCount: 6,
+    physicalSearchCount: 1, requestCount: 1, durationMs: 16.5 };
+  assert.deepEqual(parseAiAskExecutionEvent(event("step_complete", frame)).data, frame);
+  for (const invalid of [{ dapMode: ["local"] }, { providerBranch: "hybrid" },
+    { physicalSearchCount: -1 }, { remoteEvidence: "private" }]) {
+    assert.throws(() => parseAiAskExecutionEvent(event("step_complete", { ...frame, ...invalid })));
+  }
+});

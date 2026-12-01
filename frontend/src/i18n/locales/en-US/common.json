@@ -185,7 +185,7 @@
     },
     "rag": {
       "title": "AI retrieval and RAG settings",
-      "description": "Configure local or external retrieval for AI questions and optional related asset recommendations on the search page. AI answers and citations are still checked against current DAP metadata.",
+      "description": "Choose retrieval sources for AI questions and manage semantic recommendations on the search page. DAP verifies citations against the current catalog.",
       "mockNotice": "Mock mode shows defaults and the disabled state only. Persistent settings and service diagnostics require a backend connection.",
       "reading": "Loading settings…",
       "readFailed": "Could not load RAG settings.",
@@ -206,9 +206,9 @@
       "retrievalMode": "AI question retrieval mode",
       "retrievalModes": {
         "local": "Built-in local retrieval (DAP catalog)",
-        "external": "External RAG Search Service"
+        "external": "External RAG Search Service",
+        "hybrid": "Hybrid retrieval"
       },
-      "retrievalModeDescription": "Allowed values: local or external. Local uses the current DAP catalog and does not depend on an external service. External uses the configured, enabled service and does not fall back to local retrieval on failure. This setting controls AI retrieval, not ordinary keyword search.",
       "enabled": "Enable external RAG Search Service",
       "enabledDescription": "Controls external service calls and provides the service for optional related asset recommendations on the search page.",
       "enabledValues": "Allowed values: enabled or disabled. Configure a service URL before enabling external retrieval.",
@@ -239,7 +239,16 @@
       "check": "Check RAG service",
       "saving": "Saving…",
       "save": "Save settings",
-      "footnote": "The management page or a manual check requests /healthz and /readyz; ordinary search does not run diagnostics. External service errors, a missing token, or catalog validation failures fail closed without affecting deterministic keyword search. DAP does not load the index or call the RAG CLI; the RAG server controls its retrieval algorithm."
+      "footnote": "The management page or a manual check requests /healthz and /readyz; ordinary search does not run diagnostics. External service errors, a missing token, or catalog validation failures fail closed without affecting deterministic keyword search. DAP does not load the index or call the RAG CLI; the RAG server controls its retrieval algorithm.",
+      "retrievalModeDescription": {
+        "local": "Search tables, fields, indicators, reports and APIs in the current DAP catalog.",
+        "external": "Find tables and fields through the external service. Service failures are reported.",
+        "hybrid": "Search the original question first, with up to four calls and two concurrent branches. External table and field recall requires verified index provenance and authorization."
+      },
+      "routing": "Saved DAP mode {{mode}} · Eligible branches {{branches}} · Configured external strategy {{strategy}}",
+      "branchDetail": "DAP mode {{mode}} · Retrieval branch {{branch}}",
+      "effectiveStrategy": "External retrieval strategy",
+      "sourceUnverified": "External index provenance is unverified. Hybrid questions use authorized Local retrieval only."
     }
   },
   "language": {

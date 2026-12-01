@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+import uuid
 from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any
@@ -12,6 +13,7 @@ from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
+from ..authorization.core import AuthorizationSubject
 from ..contracts.ai_llm_quota import AI_LLM_QUOTA_FAILURE_MESSAGES
 from ..contracts.ai_ask import (
     AiAskCandidate,
@@ -127,6 +129,17 @@ class _ProgressReporter:
         self._emit(step_id, "completed", elapsedMs=elapsed_ms, **values)
         self._active = None
 
+    def finish(self, response: AiAskResponse) -> None:
+        failed = response.status in {"retrieval_unavailable", "generation_unavailable"}
+        if self._active:
+            if failed:
+                self.fail(self._active[0])
+            else:
+                self.complete(self._active[0])
+        if not failed:
+            self.start("completed")
+            self.complete("completed")
+
     def fail(self, step_id: str, error_code: str = "unavailable") -> None:
         active = self._active
         elapsed_ms = (
@@ -158,12 +171,20 @@ class AIAskService:
         self._assets_service = assets_service
         self._reports_service = reports_service
 
-    def enabled(self) -> bool:
+    def _question_retrieval(self, profile: str, subject: AuthorizationSubject | None) -> QuestionRetrieval:
+        if isinstance(self._rag_service, ModeAwareRetrievalProvider):
+            return self._rag_service.for_question(profile, subject)
+        return QuestionRetrieval(None, profile, subject, (("external", self._rag_service),))
+
+    def enabled(self, retrieval: QuestionRetrieval | None = None) -> bool:
         try:
-            return bool(
-                self._llm_provider.is_enabled()
-                and self._rag_service.is_configured()
-            )
+            if not self._llm_provider.is_enabled():
+                return False
+            if retrieval is None:
+                return self._rag_service.is_configured()
+            if retrieval.mode == "hybrid":
+                return True  # Report branch failures as retrieval outcomes.
+            return retrieval.branches[0][1].is_configured()
         except Exception:
             return False
 
@@ -480,6 +501,7 @@ class AIAskService:
         request: AiAskRequest,
         *,
         profile: str,
+        subject: AuthorizationSubject | None = None,
         progress_callback: Callable[[AiAskProgressStep], None] | None = None,
         cancel_event: threading.Event | None = None,
     ) -> AiAskResponse:
@@ -564,7 +586,20 @@ class AIAskService:
                 respond=respond,
             )
 
-        if not self.enabled():
+        try:
+            retrieval_plan = self._question_retrieval(profile, subject)
+        except Exception:
+            return respond(status="retrieval_unavailable", answer=_RETRIEVAL_UNAVAILABLE_ANSWER,
+                           retrieval_status="unavailable", generation_status="not_run", reason_code="retrieval_unavailable")
+        if retrieval_plan.mode == "hybrid":
+            from .ai_ask_execution_service import AIAskExecutionService
+
+            executor = AIAskExecutionService(self, self._assets_service)
+            return executor.ask(
+                request, profile=profile, request_id=uuid.uuid4().hex, retrieval=retrieval_plan,
+                cancel_event=cancel_event, progress=progress,
+            )
+        if not self.enabled(retrieval_plan):
             return respond(
                 status="generation_unavailable",
                 answer=_GENERATION_UNAVAILABLE_ANSWER,
@@ -580,7 +615,7 @@ class AIAskService:
                 if cancel_event is not None
                 else {}
             )
-            retrieval = self._rag_service.recommend(
+            retrieval = retrieval_plan.branches[0][1].recommend(
                 query,
                 profile=profile,
                 top_k=(
@@ -1081,7 +1116,7 @@ class AIAskService:
 from .rag_search_service import rag_search_service
 from .search_provider import search_provider
 from .system_management_service import system_management_service
-from .retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
+from .retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider, QuestionRetrieval
 from .assets_service import assets_service
 from .report_service import report_service
 from .indicator_service import indicator_service

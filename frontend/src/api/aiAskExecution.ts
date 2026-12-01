@@ -24,7 +24,7 @@ const EXECUTION_DATA_KEYS = new Set([
   "queryType", "keyConcepts", "queries", "planningMode", "fallbackReason",
   "round", "queryCount", "maxRequests", "requestCount", "resultCount",
   "supplementalQuery", "searchId", "startedAt", "finishedAt", "durationMs",
-  "retrievalMode", "requestedMode", "effectiveMode", "channelsUsed", "verifiedCount",
+  "physicalSearchCount", "dapMode", "providerBranch", "retrievalMode", "requestedMode", "effectiveMode", "channelsUsed", "verifiedCount",
   "hits", "retrievalRounds", "deduplicatedCount", "selectedAssetIds", "fusionMethod",
   "maxTables", "candidateCount", "verifiedTableCount", "verifiedFieldCount",
   "errorCount", "truncated", "source", "indexEvidenceOnly", "assetId", "nameHint",
@@ -58,6 +58,7 @@ const STAGE_TIMING_KEYS = new Set(["httpSearchMs", "catalogValidationMs"]);
  * 允许 `undefined`（字段未上报），但一旦出现就必须是整数，不能是字符串、浮点或负数。
  */
 const EXECUTION_COUNT_KEYS = [
+  "physicalSearchCount",
   "stepCount", "round", "queryCount", "maxRequests", "requestCount", "resultCount",
   "verifiedCount", "retrievalRounds", "deduplicatedCount", "maxTables", "candidateCount",
   "verifiedTableCount", "verifiedFieldCount", "errorCount", "fieldCount", "evidenceCount",
@@ -234,6 +235,12 @@ export function parseAiAskExecutionEvent(event: RemoteServerSentEvent): AiAskExe
   }
   // 步骤级结构化校验放在专用分支之后，以保留各步骤更精确的错误语义。
   if (data && event.event.startsWith("step_")) {
+    if (data["dapMode"] !== undefined && data["dapMode"] !== "local" && data["dapMode"] !== "external" && data["dapMode"] !== "hybrid") {
+      contractError("AI 问答检索模式无效。");
+    }
+    if (data["providerBranch"] !== undefined && data["providerBranch"] !== "local" && data["providerBranch"] !== "external") {
+      contractError("AI 问答检索分支无效。");
+    }
     assertCountFields(data);
     assertPhase(data);
     assertStageTimings(data);

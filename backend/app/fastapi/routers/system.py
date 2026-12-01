@@ -12,6 +12,8 @@ from fastapi.responses import JSONResponse
 
 from ...application import RequestContext
 from ...contracts import SystemResponse, validate_contract
+from ...contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
+from ...services.retrieval_provider import hybrid_external_block_reason
 from ...services.system_management_service import (
     MenuAlreadyExistsError,
     MenuNotFoundError,
@@ -712,10 +714,20 @@ def _register_system_management_routes(
             config = current_service.get_rag_search_config()
         except SystemManagementError as error:
             return _system_error_response(error)
+        parsed = RagSearchConfig.model_validate(config)
+        mode = resolve_retrieval_mode(parsed)
         if rag_search_service is None:
             diagnostics = {"status": "disabled", "reasonCode": "disabled"}
         else:
             diagnostics = rag_search_service.diagnostics(config)
+        # Health describes the independent RAG service. Eligibility is an Ask
+        # routing decision; only per-question search events attest actual calls.
+        reason = hybrid_external_block_reason(parsed, "strict", None) if mode == "hybrid" else None
+        branches = ["local"] if mode in {"local", "hybrid"} else []
+        if mode != "local" and not reason and parsed.enabled:
+            branches.append("external")
+        diagnostics = {**diagnostics, "dapMode": mode, "externalStrategy": parsed.strategy,
+                       "eligibleBranches": branches, "externalBlockReason": reason}
         return JSONResponse(content=validate_contract({"data": diagnostics}, SystemResponse))
 
     @router.get("/ai-llm-daily-quota", response_model=None)

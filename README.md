@@ -157,7 +157,7 @@ VITE_API_MODE=mock npm --prefix frontend run dev
 
 - **数据采集与任务调度外置**：DAP 不主动扫描业务数据库、不承担 ETL 编排或真实下游文件推送执行；由现有治理程序或 ETL 平台整理好元数据后通过 API 导入。
 - **血缘解析外置**：DAP 不内置 SQL / DAG 自动血缘解析引擎，仅接收、校验并可视化展示已导入的 self-contained 血缘快照。
-- **向量引擎与模型推理外置**：DAP **不内置**向量数据库、Embedding 模型推理，也不提供自然语言转 SQL（NL2SQL）或可执行问数引擎；相关资产推荐与 AI 问答均作为**可选**的外部 HTTP 服务接入。
+- **向量引擎与模型推理外置**：DAP **不内置**向量数据库、Embedding 模型推理，也不提供自然语言转 SQL（NL2SQL）或可执行问数引擎；语义推荐和问答生成可接入外部 HTTP 服务，Local 问答检索使用进程内目录。
 - **高级 IAM 与数据质量外置**：当前不包含多角色叠加/ABAC/行级数据范围授权、外部 SSO/IAM 以及数据质量 Profiling。
 
 ---
@@ -197,12 +197,12 @@ DAP 提供三条互不干扰的检索与问答路径，**默认仅开启传统�
 | --- | --- | --- | --- | --- |
 | **传统关键词搜索** | 全局搜索框、结果页「搜索结果」Tab | `GET /api/search` | **默认可用** | 无（进程内完成，**不依赖 RAG**，也**不依赖 LLM**） |
 | **可选 RAG 相关资产推荐** | 结果页「相关资产推荐」分组 | `GET /api/search/recommendations` | **默认关闭** | 可选外部 RAG HTTP 服务 |
-| **可选单轮 AI 资产问答** | 结果页「AI 问答」Tab、「问 AI 找资产」 | UI 使用 `POST /api/ai/ask/stream`；`POST /api/ai/ask`、`POST /api/ai/ask/progress` 为兼容接口；`GET /api/ai/status` 提供能力开关 | **默认关闭** | 上述 RAG 服务 + 可选 OpenAI-compatible LLM |
+| **可选单轮 AI 资产问答** | 结果页「AI 问答」Tab、「问 AI 找资产」 | UI 使用 `POST /api/ai/ask/stream`；`POST /api/ai/ask`、`POST /api/ai/ask/progress` 为兼容接口；`GET /api/ai/status` 提供能力开关 | **默认关闭** | 生成回答使用 OpenAI-compatible LLM；外部 RAG 按检索模式选配 |
 
 ### 核心设计原则
 
-1. **默认关闭，故障零传染**：`AI_ASK_ENABLED` 默认 `false`（Community Demo 与前端 Mock 模式均不会自动连接真实 AI）。只有当该开关开启、LLM Provider 配置完整且 RAG 服务与 Token 就绪时，`GET /api/ai/status` 才返回启用状态；未启用或外部服务超时，前端自动隐藏入口或仅降级推荐分组，绝不影响传统关键词检索。
-2. **目录权威校验（防幻觉）**：DAP 仅作为 HTTP Client 调用外部 `dap-rag-lab` 检索服务与 OpenAI-compatible 模型端点。远端与模型只能返回候选稳定 `assetId` / `fieldId`；最终展示的表名、字段名、中文描述和引用卡全部由 DAP 按当前 `PUBLIC_CATALOG_PROFILE` 回查自身元数据库重建，模型无法编造不存在的资产。
+1. **问答默认关闭**。管理员在「系统管理 → AI 管理」选择检索模式。Local 在 DAP 内检索表、字段、指标、报表和 API。External 通过外部服务检索表和字段，故障时返回失败。Hybrid 显式组合两类来源，Community 当前仅执行获准的 Local 分支，并在回答和执行记录中说明外部索引来源尚未核实。
+2. **引用来自当前目录**。DAP 按资产类型、稳定 ID 和字段所属表核验候选，使用当前用户的目录可见范围生成回答。精确表数和报表数直接查询目录。模式、预算和真实双路启用条件见 [AI 检索配置](./docs/configuration.md#ai-ask-retrieval-modes)。
 3. **额度管控与契约边界**：内置全站每日默认问答额度控制、SSE 阶段进度反馈与受控目录统计意图。目前仓库 `main` 的 CI 自动化覆盖全部接口契约、鉴权与降级行为，外部 RAG / LLM 端点的真实联调验收与回答质量由各部署方按实际环境配置验证。完整配置、状态语义与路线图详见 [单轮 AI 数据资产问答](./docs/ai-ask-mvp.md)、[权威资产目录统计](./docs/ai-metadata-count.md)、[智能问数与语义推荐路线](./docs/semantic-recommendation-roadmap.md)、[后端配置](./docs/configuration.md) 及 [部署说明](./DEPLOYMENT.md#36-optional-single-turn-ai-asset-qa)。
 
 ---

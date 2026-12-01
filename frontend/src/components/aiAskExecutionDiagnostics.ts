@@ -2,6 +2,7 @@ import type { AiAskExecutionEvent, AiAskExecutionStatus } from "../api/aiAskExec
 
 const MAX_EVENTS = 200;
 const COUNT_KEYS = [
+  "physicalSearchCount",
   "stepCount", "round", "queryCount", "maxRequests", "requestCount", "resultCount",
   "verifiedCount", "retrievalRounds", "deduplicatedCount", "maxTables", "candidateCount",
   "verifiedTableCount", "verifiedFieldCount", "errorCount", "fieldCount", "evidenceCount",
@@ -19,7 +20,7 @@ const SAFE_DIAGNOSTIC_CODES = new Set([
   "partial_results", "retrieval_degraded_without_evidence", "retrieval_disabled",
   "retrieval_timeout", "retrieval_unavailable", "service_auth_not_configured",
   "service_unavailable", "service_unauthorized", "timeout", "unavailable",
-  "visibility_unavailable", "index_not_ready",
+  "visibility_unavailable", "index_not_ready", "index_source_unverified", "scope_mismatch", "policy_mismatch", "partial_search_failure", "results_truncated",
 ]);
 const VALID_EVENTS = new Set(["step_start", "step_complete", "step_error", "answer", "done", "keep_alive"]);
 const VALID_STATUSES = new Set(["running", "completed", "failed", "cancelled"]);
@@ -56,6 +57,17 @@ function safeEventData(data: Record<string, unknown> | undefined): Record<string
   }
   if (typeof data["reasonCode"] === "string" && SAFE_DIAGNOSTIC_CODES.has(data["reasonCode"])) {
     safe["reasonCode"] = data["reasonCode"];
+  }
+  if (data["dapMode"] === "local" || data["dapMode"] === "external" || data["dapMode"] === "hybrid") {
+    safe["dapMode"] = data["dapMode"];
+  }
+  if (data["providerBranch"] === "external" || data["providerBranch"] === "local") {
+    safe["providerBranch"] = data["providerBranch"];
+    if (typeof data["searchId"] === "string" && /^[a-f0-9]{16}$/.test(data["searchId"])) safe["searchId"] = data["searchId"];
+    for (const key of ["requestedMode", "effectiveMode"] as const) {
+      const value = data[key];
+      if (typeof value === "string" && ["local", "auto", "keyword", "hybrid", "vector"].includes(value)) safe[key] = value;
+    }
   }
   if (data["phase"] === "database") safe["phase"] = "database";
   if (data["intent"] === "metadata_count") safe["intent"] = "metadata_count";
