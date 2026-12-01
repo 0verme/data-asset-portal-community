@@ -20,7 +20,8 @@ const SAFE_DIAGNOSTIC_CODES = new Set([
   "partial_results", "retrieval_degraded_without_evidence", "retrieval_disabled",
   "retrieval_timeout", "retrieval_unavailable", "service_auth_not_configured",
   "service_unavailable", "service_unauthorized", "timeout", "unavailable",
-  "visibility_unavailable", "index_not_ready", "index_source_unverified", "scope_mismatch", "policy_mismatch", "partial_search_failure", "results_truncated",
+  "index_generation_conflict", "index_content_stale", "index_coverage_incomplete", "index_review_required",
+  "scope_policy_mismatch", "visibility_unavailable", "index_not_ready", "index_source_unverified", "scope_mismatch", "policy_mismatch", "partial_search_failure", "results_truncated",
 ]);
 const VALID_EVENTS = new Set(["step_start", "step_complete", "step_error", "answer", "done", "keep_alive"]);
 const VALID_STATUSES = new Set(["running", "completed", "failed", "cancelled"]);

@@ -132,13 +132,17 @@ In **System management → AI management**, save the desired Ask mode. Configura
 | --- | --- | --- |
 | Local | Built-in table, field, indicator, report and API search | None |
 | External | External table and field search only | Enabled HTTP v1 endpoint and deployment token. Errors stay on this path. |
-| Hybrid | Authorized Local recall plus eligible external table and field recall | External search requires proof binding the index to the catalog snapshot, requesting subject/profile, scope and policy before dispatch. Community currently reports `index_source_unverified` and runs Local only. |
+| Hybrid | Authorized Local recall plus eligible external table and field recall | File-backed SQLite, full table/field coverage, current subject authorization and a matching published RAG Lab generation. A failed check leaves the authorized Local branch available. |
 
 The external-service toggle also controls independent search-page recommendations. The saved external `strategy` is a compatibility field. HTTP v1 sends only the question and top K. The external service selects and reports its own requested/effective strategy. Its `hybrid` value is independent of the DAP Ask mode.
 
 `GET /api/ai/status` reports Ask configuration availability. Admin diagnostics show the saved DAP mode, eligible branches, configured external strategy and external service health. Actual per-question branch counts and search IDs are available in execution details and copied diagnostics. Token presence, ready probes and an index generation string cannot establish provenance or user authorization.
 
-![Hybrid selected in the AI management panel, showing Local eligibility in a browser test fixture](./images/ai-hybrid-settings.png)
+Set `DAP_SNAPSHOT_CATALOG_ID` and `DAP_SNAPSHOT_WORKLOAD_ID` on the portal to the deployment identities registered on the snapshot listener. Each Hybrid question reads authenticated `GET /api/v1/index-status` once, then pins its generation across all searches, including supplemental queries. DAP recomputes the authorized `catalog-business-v1` manifest using the same SQLite capture and projection as the issuer. A new snapshot ID with the same authorized content is eligible. A changed description at the same ID invalidates the proof. Each external POST rechecks before dispatch and after receipt. HTTP 409 or a missing/different response generation discards that search. Legacy External questions send their original HTTP request without a status probe or generation precondition. Local questions and Local-mode diagnostics make zero RAG HTTP requests.
+
+Admin diagnostics require `system:param:read` and use the signed-in subject. Health, readiness, source coverage and DAP verification are separate observations. The last successful admin timestamp is display-only. It is scoped to the same account, origin and generation, and may be empty after a restart. For the SQLite limits, model support and remediation steps, see the [deployment guide](../DEPLOYMENT.md#启用-hybrid-运行索引核验).
+
+![AI management showing complete coverage and both branches in a browser contract fixture](./images/ai-hybrid-index-consistency.png)
 
 Three request transports share one service and one evidence contract:
 

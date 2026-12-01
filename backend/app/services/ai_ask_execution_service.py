@@ -979,9 +979,14 @@ class AIAskExecutionService(AIAskService):
 
         degradation_notes: list[str] = []
 
+        def access_revoked():
+            return retrieval is not None and retrieval.access_check is not None and not retrieval.access_check()
+
         def emit_answer(response: AiAskResponse) -> AiAskResponse:
             if cancel_event is not None and cancel_event.is_set():
                 raise AIAskCancelled("request_cancelled")
+            if (response.candidates or response.citations) and access_revoked():
+                response = unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。")
             if degradation_notes:
                 notes = " ".join(degradation_notes)
                 response = response.model_copy(update={"answer": response.answer[:1999 - len(notes)] + "\n" + notes})
@@ -1090,9 +1095,9 @@ class AIAskExecutionService(AIAskService):
                     "llm_unavailable", _GENERATION_UNAVAILABLE_ANSWER,
                     status="generation_unavailable", retrieval_status="not_run", generation_status="unavailable",
                 ))
-            retrieval = retrieval or self._question_retrieval(profile, subject)
+            retrieval = retrieval or self._question_retrieval(profile, subject, cancel_signal)
             hybrid = retrieval.mode == "hybrid"
-            if hybrid and profile == "disabled":
+            if hybrid and (profile == "disabled" or access_revoked()):
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             if not self.enabled(retrieval):
                 events.error("planning", "问答服务未启用，未调用检索或模型。", {"errorCode": "ai_disabled"})
@@ -1105,6 +1110,8 @@ class AIAskExecutionService(AIAskService):
                 # The planner normalizes the original query as its last entry.
                 original = plan["queries"][-1]
                 plan["queries"] = [original, *plan["queries"][:-1]]
+            if access_revoked():
+                return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             initial_budget = _MAX_TOTAL_SEARCHES if hybrid else _MAX_INITIAL_QUERIES
             searches = retrieval.searches(plan["queries"], initial_budget)
             scheduled_queries = list(dict.fromkeys(item[0] for item in searches))
@@ -1268,6 +1275,8 @@ class AIAskExecutionService(AIAskService):
                 events=events,
                 cancel_signal=cancel_signal,
             )
+            if access_revoked():
+                return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             if not verified:
                 events.error(
                     "verification",

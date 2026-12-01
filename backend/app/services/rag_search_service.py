@@ -25,6 +25,7 @@ from ..contracts.rag_search import (
     RagSearchConfig,
 )
 from ..fastapi.public_catalog import project_public_catalog_value
+from .rag_index_verification import IndexDecision, verify_index
 from .rag_search_http_client import RagHttpClientError, RagSearchHttpClient
 
 LOGGER = logging.getLogger(__name__)
@@ -51,7 +52,9 @@ class RagSearchService:
         token_getter: Callable[[], str] | None = None,
         *,
         http_client: RagSearchHttpClient | None = None,
+        index_decision: IndexDecision | None = None,
     ) -> None:
+        self._index_decision = index_decision
         self._assets_service = assets_service
         self._config_getter = config_getter
         self._token_getter = token_getter or (lambda: "")
@@ -81,10 +84,21 @@ class RagSearchService:
             reasonCode=reason_code,
         )
 
-    def for_question(self, config: RagSearchConfig) -> RagSearchService:
+    def verify_index(self, config, profile, subject, cancel_event=None) -> IndexDecision:
+        if not config.enabled:
+            return IndexDecision("disabled")
+        token = self._safe_token()
+        if not token:
+            return IndexDecision("service_auth_not_configured")
+        return verify_index(self._assets_service, lambda: self._http_client.index_status(
+            config, token=token, cancel_event=cancel_event,
+        ), profile, subject)
+
+    def for_question(self, config: RagSearchConfig, decision: IndexDecision | None = None) -> RagSearchService:
         # Share client capacity and connection limits across requests.
         return RagSearchService(
             self._assets_service, lambda: config, self._token_getter, http_client=self._http_client,
+            index_decision=decision,
         )
 
     def _config(self) -> RagSearchConfig:
@@ -179,6 +193,12 @@ class RagSearchService:
                 if cancel_event is not None
                 else {}
             )
+            if self._index_decision is not None:
+                decision = self._index_decision
+                if decision.reason or not decision.generation or not decision.recheck:
+                    raise RagHttpClientError("index_source_unverified")
+                decision.recheck()
+                search_options["expected_generation"] = decision.generation
             remote = self._http_client.search(
                 config,
                 token=token,
@@ -186,6 +206,8 @@ class RagSearchService:
                 on_request_start=on_http_request_start,
                 **search_options,
             )
+            if self._index_decision and self._index_decision.recheck:
+                self._index_decision.recheck()
         except RagHttpClientError as error:
             reason_code = (
                 "service_unavailable"
@@ -632,6 +654,8 @@ class RagSearchService:
             config = RagSearchConfig.model_validate(raw_config)
         except ValidationError:
             return {"status": "unavailable", "reasonCode": "service_unavailable"}
+        if config.enabled and config.retrieval_mode == "local":
+            return {"status": "not_checked", "health": "unknown", "tokenConfigured": bool(self._safe_token())}
         if not config.enabled:
             return {
                 "status": "disabled",

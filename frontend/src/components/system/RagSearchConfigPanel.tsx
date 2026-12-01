@@ -12,8 +12,23 @@ import {
 } from "../../api/ragSearchConfig.ts";
 import { Button, Select } from "../../ui/index.ts";
 
+function indexStateFor(reason: string | null) {
+  switch (reason) {
+    case null: return "consistent";
+    case "index_content_stale": return "stale";
+    case "scope_policy_mismatch":
+    case "visibility_unavailable": return "scope";
+    case "index_coverage_incomplete": return "partial";
+    case "index_source_unverified": return "unknown";
+    case "index_review_required": return "review";
+    case "disabled": return "disabled";
+    case "model_mismatch": return "model";
+    default: return "unavailable";
+  }
+}
+
 export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const [config, setConfig] = useState<RagSearchConfig>({ ...DEFAULT_RAG_SEARCH_CONFIG });
   const [diagnostics, setDiagnostics] = useState<RagSearchDiagnostics>({
     status: "disabled",
@@ -32,6 +47,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
   const statusLabel = (status: RagSearchDiagnostics["status"]): string =>
     t(`aiManagement.rag.status.${status}`);
   const statusDescription = (status: RagSearchDiagnostics): string => {
+    if (status.status === "not_checked") return t("aiManagement.rag.statusDescription.not_checked");
     if (status.status === "disabled") return t("aiManagement.rag.statusDescription.disabled");
     if (status.status === "ready") return t("aiManagement.rag.statusDescription.ready");
     return t("aiManagement.rag.statusDescription.unavailable", { reason: status.reasonCode || t("aiManagement.rag.unknownReason") });
@@ -91,6 +107,9 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
       setChecking(false);
     }
   };
+
+  const index = diagnostics.indexConsistency;
+  const indexState = indexStateFor(index?.reason ?? null);
 
   return (
     <details className="rag-config-panel" open>
@@ -208,13 +227,31 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
               strategy: diagnostics.externalStrategy || "—",
             })}</span>
           ) : null}
-          {diagnostics.externalBlockReason === "index_source_unverified" ? (
+          {!index && diagnostics.externalBlockReason === "index_source_unverified" ? (
             <strong>{t("aiManagement.rag.sourceUnverified")}</strong>
           ) : null}
           <strong>{statusLabel(diagnostics.status)}</strong>
           <span>{statusDescription(diagnostics)}</span>
           <span>{t("aiManagement.rag.tokenStatus", { status: diagnostics.tokenConfigured ? t("aiManagement.rag.configured") : t("aiManagement.rag.notConfigured") })}</span>
         </div>
+
+        {index && (
+          <section className="rag-index-status" aria-label={t("aiManagement.index.title")} aria-live="polite">
+            <h3>{t("aiManagement.index.title")} · {t(`aiManagement.index.states.${indexState}`)}</h3>
+            <p>{t(`aiManagement.index.actions.${indexState}`)}</p>
+            <dl>
+              {index.reason && <div><dt>{t("aiManagement.index.reason")}</dt><dd>{index.reason}</dd></div>}
+              <div><dt>{t("aiManagement.index.generation")}</dt><dd>{index.indexGeneration ?? "—"}</dd></div>
+              <div><dt>{t("aiManagement.index.revision")}</dt><dd>{index.sourceRevision ?? "—"}</dd></div>
+              <div><dt>{t("aiManagement.index.coverage")}</dt><dd>{index.sourceTables === undefined ? "—" :
+                t("aiManagement.index.counts", { tables: index.indexedTables, allTables: index.sourceTables,
+                  fields: index.indexedFields, allFields: index.sourceFields })}</dd></div>
+              <div><dt>{t("aiManagement.index.model")}</dt><dd>{index.modelId ?? "—"}</dd></div>
+              <div><dt>{t("aiManagement.index.verified")}</dt><dd>{index.verifiedAt ?
+                new Date(index.verifiedAt).toLocaleString(i18n.language) : "—"}</dd></div>
+            </dl>
+          </section>
+        )}
 
         <div className="rag-config-actions">
           <Button

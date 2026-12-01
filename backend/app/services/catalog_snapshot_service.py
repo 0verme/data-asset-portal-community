@@ -263,6 +263,35 @@ class CatalogSnapshotService:
             if self._expired(snapshot):
                 del self._snapshots[key]
 
+    def _capture_projection(self, issuer, identity, authorization, deadline):
+        profile, policy_revision, _ = authorization
+        tables, fields = self.assets.capture_catalog_rows(
+            max_documents=self.max_documents, max_text_length=MAX_TEXT_LENGTH,
+            max_bytes=self.max_bytes, timeout_seconds=self.capture_timeout,
+        )
+        documents = self._project(tables, fields, profile)
+        binding = {
+            "catalogId": self.catalog_id, "projectionVersion": PROJECTION_VERSION,
+            "scopeId": content_hash({"catalogId": self.catalog_id, "profile": profile,
+                                     "projectionVersion": PROJECTION_VERSION}),
+            "policyRevision": policy_revision,
+        }
+        binding["dataRevision"] = manifest_hash(binding, map(json.loads, documents))
+        if self._current_authorization(issuer, identity) != authorization:
+            raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+        if self._clock() >= deadline:
+            raise SnapshotError("CAPTURE_TIMEOUT")
+        return binding, documents, len(tables), len(fields)
+
+    def current_projection(self, *, issuer, identity, profile):
+        """Compare a query subject's current authorized content without issuing a lease."""
+        deadline = self._clock() + self.capture_timeout
+        authorization = self._current_authorization(issuer, identity)
+        if authorization[0] != profile:
+            raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+        binding, _, tables, fields = self._capture_projection(issuer, identity, authorization, deadline)
+        return binding, tables, fields
+
     def issue(self, *, issuer: Identity, identity: Identity | None, workload_id: str,
               page_size: int = 100, ttl_seconds: int = 300) -> SnapshotLease:
         if (not isinstance(workload_id, str) or not _NAME.fullmatch(workload_id)
@@ -282,27 +311,13 @@ class CatalogSnapshotService:
                     raise SnapshotError("SNAPSHOT_BUSY")
             captured_at = self._now()
             deadline = self._clock() + ttl_seconds
-            tables, fields = self.assets.capture_catalog_rows(
-                max_documents=self.max_documents, max_text_length=MAX_TEXT_LENGTH,
-                max_bytes=self.max_bytes, timeout_seconds=self.capture_timeout,
+            binding, documents, _, _ = self._capture_projection(
+                issuer, identity, (profile, policy_revision, fence), capture_deadline,
             )
-            documents = self._project(tables, fields, profile)
-            if self._clock() >= capture_deadline:
-                raise SnapshotError("CAPTURE_TIMEOUT")
             size_bytes = sum(map(len, documents))
-            if size_bytes > self.max_bytes:
-                raise SnapshotError("SNAPSHOT_LIMIT")
-            if self._current_authorization(issuer, identity) != (profile, policy_revision, fence):
-                raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
             snapshot_id = secrets.token_urlsafe(24)
-            binding = {
-                "contractVersion": CONTRACT_VERSION, "catalogId": self.catalog_id,
-                "scopeId": content_hash({"catalogId": self.catalog_id, "profile": profile,
-                                         "projectionVersion": PROJECTION_VERSION}),
-                "snapshotId": snapshot_id, "projectionVersion": PROJECTION_VERSION,
-                "policyRevision": policy_revision, "workloadId": workload_id, "purpose": "snapshot-read",
-            }
-            binding["dataRevision"] = manifest_hash(binding, map(json.loads, documents))
+            binding.update(contractVersion=CONTRACT_VERSION, snapshotId=snapshot_id,
+                           workloadId=workload_id, purpose="snapshot-read")
             binding = SnapshotBinding.model_validate(binding).wire()
             proof = secrets.token_urlsafe(32)
             pages = max(1, (len(documents) + page_size - 1) // page_size)

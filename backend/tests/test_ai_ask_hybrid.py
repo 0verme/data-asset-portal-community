@@ -1,4 +1,4 @@
-"""Hybrid execution contracts. The allow decision below exists only in tests."""
+"""Hybrid execution contracts. These executor tests use an explicit contract double."""
 
 import json
 import threading
@@ -16,6 +16,7 @@ from backend.app.contracts.rag_search import RagRecommendation
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskCancelled, AIAskService
+from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.rag_search_http_client import RagSearchHttpClient
 from backend.app.services.rag_search_service import RagSearchService
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
@@ -23,7 +24,8 @@ from backend.tests.test_ai_ask_execution_service import (
     FIELD_7, TABLE_7, StubAssetsService, StubLLMProvider, StubRagService, search_response,
 )
 
-GATE = "backend.app.services.retrieval_provider.hybrid_external_block_reason"
+GATE = "backend.app.services.retrieval_provider.hybrid_index_decision"
+VERIFIED = IndexDecision(None, generation="fixture", recheck=lambda: None)
 CONFIG = {"enabled": True, "retrievalMode": "hybrid", "serviceUrl": "https://rag.example.invalid"}
 QUESTION = "ASSET_FIELD"
 
@@ -83,7 +85,7 @@ class HybridTests(unittest.TestCase):
         stale_config = Mock(side_effect=AssertionError("provider re-read the deployment config"))
         self.external = RagSearchService(self.assets, stale_config, lambda: "fixture", http_client=client)
         self.local.responses.clear()
-        with patch(GATE, return_value=None):
+        with patch(GATE, return_value=VERIFIED):
             result = self.ask()
         self.assertEqual("partial_answer", result.status)
         self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in result.citations])
@@ -106,7 +108,7 @@ class HybridTests(unittest.TestCase):
             authorization_service_instance=AuthorizationService(),
             ai_ask_service_instance=base, ai_ask_execution_service_instance=executor,
         ))
-        with patch(GATE, return_value=None) as proof:
+        with patch(GATE, return_value=VERIFIED) as proof:
             for suffix in ("", "/progress", "/stream"):
                 with self.subTest(suffix=suffix):
                     r = client.post("/api/ai/ask" + suffix, json={"query": QUESTION})
@@ -126,13 +128,13 @@ class HybridTests(unittest.TestCase):
                     self.assertEqual("dap_catalog", result["citations"][0]["source"])
                     self.assertEqual("AUTHORITATIVE_TABLE_7", result["candidates"][0]["tableName"])
                     self.assertEqual(("internal", AuthorizationSubject("fixture-admin", "admin")),
-                                     proof.call_args.args[1:])
+                                     proof.call_args.args[2:4])
         self.assertEqual(3, self.config.call_count)
         self.assertEqual(3, len(self.external.calls))
         self.assertEqual(3, self.local.load_candidate_catalog.call_count)
 
     def test_mismatched_or_unavailable_proof_never_submits_external_query(self):
-        for decision in (lambda *_: "scope_mismatch", lambda *_: "policy_mismatch",
+        for decision in (lambda *_: IndexDecision("scope_policy_mismatch"), lambda *_: IndexDecision("scope_policy_mismatch"),
                          Mock(side_effect=RuntimeError("private verifier error"))):
             with patch(GATE, side_effect=decision):
                 result = self.ask()
@@ -141,7 +143,7 @@ class HybridTests(unittest.TestCase):
             self.assertNotIn("private verifier error", str(self.events))
 
     def test_branch_diagnostics_keep_counts_and_remove_external_free_text(self):
-        with patch(GATE, return_value=None):
+        with patch(GATE, return_value=VERIFIED):
             result = self.ask()
         self.assertEqual("answered", result.status)
         completed = [p["data"] for event, p in self.events
@@ -175,7 +177,7 @@ class HybridTests(unittest.TestCase):
             return search_response(query)
         self.local.recommend = self.external.recommend = search
         self.config.side_effect = [CONFIG, AssertionError("configuration was read again")]
-        with patch(GATE, return_value=None):
+        with patch(GATE, return_value=VERIFIED):
             result = self.ask(original)
         self.assertEqual("insufficient_evidence", result.status)
         self.assertEqual([original, original], [item[0] for item in observed[:2]])
@@ -188,7 +190,7 @@ class HybridTests(unittest.TestCase):
     def test_supplement_uses_only_remaining_calls(self):
         self.llm.plan = {"queryType": "natural_language", "keyConcepts": [], "queries": [],
                          "supplementalQuery": "补充查询"}
-        with patch(GATE, return_value=None):
+        with patch(GATE, return_value=VERIFIED):
             result = self.ask("查询字段")
         self.assertEqual("insufficient_evidence", result.status)
         for provider in (self.local, self.external):
@@ -196,7 +198,7 @@ class HybridTests(unittest.TestCase):
 
     def test_unavailable_empty_and_one_sided_evidence(self):
         failure = search_response(QUESTION, status="unavailable", reason="timeout")
-        with patch(GATE, return_value=None):
+        with patch(GATE, return_value=VERIFIED):
             for local, external, expected in (
                 (failure, failure, "retrieval_unavailable"),
                 (failure, search_response(QUESTION), "insufficient_evidence"),
@@ -222,7 +224,7 @@ class HybridTests(unittest.TestCase):
             stopped.set()
             return search_response(query, [TABLE_7])
         self.external.recommend = slow
-        with patch(GATE, return_value=None), patch(
+        with patch(GATE, return_value=VERIFIED), patch(
             "backend.app.services.ai_ask_execution_service._QUERY_ROUND_TIMEOUT_SECONDS", 0.1
         ):
             result = self.ask()
@@ -243,7 +245,7 @@ class HybridTests(unittest.TestCase):
             self.assertTrue(cancel_event.is_set())
             stopped.append(search_id)
             return search_response(query, [FIELD_7])
-        with patch(GATE, return_value=None), patch.object(self.local, "recommend", until_cancelled), patch.object(
+        with patch(GATE, return_value=VERIFIED), patch.object(self.local, "recommend", until_cancelled), patch.object(
             self.external, "recommend", until_cancelled
         ):
             with self.assertRaises(AIAskCancelled):

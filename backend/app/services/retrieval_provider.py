@@ -17,6 +17,7 @@ from ..contracts.rag_search import (
     RagRecommendationsResponse,
     resolve_retrieval_mode,
 )
+from .rag_index_verification import IndexDecision
 from .rag_search_service import RagSearchService
 
 LOGGER = logging.getLogger(__name__)
@@ -694,6 +695,7 @@ class QuestionRetrieval:
     subject: AuthorizationSubject | None
     branches: tuple[tuple[str, Any], ...]
     external_block_reason: str | None = None
+    access_check: Callable[[], bool] | None = None
 
     def searches(self, queries: list[str], budget: int) -> list[tuple[str, str, Any]]:
         return [
@@ -703,12 +705,12 @@ class QuestionRetrieval:
         ][:budget]
 
 
-def hybrid_external_block_reason(config: RagSearchConfig, profile: str, subject: AuthorizationSubject | None) -> str | None:
-    # HTTP v1 cannot attest the index source, scope and policy *before* sending
-    # the question. A future verifier must bind these to this exact request.
+def hybrid_index_decision(external, config, profile, subject, cancel_event=None) -> IndexDecision:
     if profile == "disabled":
-        return "visibility_unavailable"
-    return "index_source_unverified"
+        return IndexDecision("visibility_unavailable")
+    if not isinstance(external, RagSearchService):
+        return IndexDecision("index_source_unverified")
+    return external.verify_index(config, profile, subject, cancel_event)
 
 
 class ModeAwareRetrievalProvider:
@@ -719,24 +721,30 @@ class ModeAwareRetrievalProvider:
         local_provider: LocalSearchProvider,
         external_provider: RagSearchService,
         config_getter: Callable[[], dict[str, Any]],
+        access_checker: Callable | None = None,
     ) -> None:
         self._local_provider = local_provider
         self._external_provider = external_provider
         self._config_getter = config_getter
+        self._access_checker = access_checker
 
     def selected_mode(self) -> str:
         return resolve_retrieval_mode(self._config_getter())
 
-    def for_question(self, profile: str, subject: AuthorizationSubject | None) -> QuestionRetrieval:
+    def for_question(self, profile: str, subject: AuthorizationSubject | None, cancel_event=None) -> QuestionRetrieval:
         config = RagSearchConfig.model_validate(self._config_getter())
         mode = resolve_retrieval_mode(config)
         branches = []
         reason = None
+        decision = None
         if mode in {"local", "hybrid"}:
             branches.append(("local", self._local_provider))
         if mode == "hybrid":
             try:
-                reason = hybrid_external_block_reason(config, profile, subject)
+                decision = hybrid_index_decision(self._external_provider, config, profile, subject, cancel_event)
+                reason = decision.reason
+                if reason is None and (not decision.generation or not decision.recheck):
+                    reason = "index_source_unverified"
             except Exception:
                 reason = "index_source_unverified"
             if reason is None and not config.enabled:
@@ -744,9 +752,12 @@ class ModeAwareRetrievalProvider:
         if mode == "external" or (mode == "hybrid" and reason is None):
             external = self._external_provider
             if isinstance(external, RagSearchService):
-                external = external.for_question(config)
+                external = external.for_question(config, decision)
             branches.append(("external", external))
-        return QuestionRetrieval(mode, profile, subject, tuple(branches), reason)
+        check = None
+        if mode == "hybrid" and self._access_checker:
+            check = lambda: self._access_checker(profile, subject)
+        return QuestionRetrieval(mode, profile, subject, tuple(branches), reason, check)
 
     def is_configured(self) -> bool:
         try:

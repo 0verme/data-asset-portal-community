@@ -61,7 +61,12 @@ def catalog_access_for_request(
 ) -> tuple[PublicCatalogProfile, AuthorizationSubject | None]:
     """Freeze the authenticated subject and its projection in one decision."""
     decision = _authenticated_decision(context, authorization)
-    return ("internal", decision.subject) if decision else (get_public_catalog_profile(), None)
+    if decision:
+        return "internal", decision.subject
+    # Preserve the ordinary public fallback, but distinguish a rejected signed
+    # identity from a guest when deciding whether a question may leave DAP.
+    unresolved = AuthorizationSubject(context.identity.user, role_code=None) if context.identity else None
+    return get_public_catalog_profile(), unresolved
 
 
 def _authenticated_decision(context: RequestContext, authorization: AuthorizationService):

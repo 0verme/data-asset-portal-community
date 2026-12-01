@@ -12,7 +12,7 @@
 | `POST /api/ai/ask` | 已实现，JSON 响应；兼容接口，当前 UI 不直接使用 | 同上 |
 | `POST /api/ai/ask/progress` | 已实现，SSE `progress` + 单个 `result`；兼容接口，当前 UI 不直接使用 | `test_progress_endpoint_emits_safe_sse_and_keeps_existing_json_api` |
 | `POST /api/ai/ask/stream` | 已实现；**当前前端 UI 实际使用的传输**（`frontend/src/api/aiAskExecution.ts`），SSE 真实阶段 + 单个 `answer` + 终止 `done` | `test_execution_stream_*`；`frontend/e2e/ai-ask.spec.ts` |
-| 显式 Hybrid | 三入口共用基于 RRF 的有界检索执行器；外部来源未核实时仅允许 Local。真实双路联调 BLOCKED / NOT RUN。 | [配置与启用条件](./configuration.md#ai-ask-retrieval-modes) |
+| 显式 Hybrid | 三入口共用有界检索执行器和 RRF。文件型 SQLite 的授权投影与已发布代次一致时执行两路，外部结果限表和字段。 | [配置与启用条件](./configuration.md#ai-ask-retrieval-modes) |
 | 搜索页结果区 Tab | 「搜索结果」与「AI 问答」双 Tab，带 `role="tablist"` 与方向键导航 | `frontend/src/components/SearchPortalPage.tsx` |
 | 统计意图（表数/字段数） | 已实现，走 DAP 目录精确 COUNT，不复用 RAG 候选计数 | `docs/ai-metadata-count.md`；`backend/app/services/ai_metadata_count.py` |
 | Mock 演示适配器 | `VITE_API_MODE=mock` 专用，动态导入；Remote 零回退 | `frontend/src/mock/aiAsk.ts`；`frontend/scripts/verify-remote-ai-isolation.mjs` |

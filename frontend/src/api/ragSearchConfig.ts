@@ -20,12 +20,26 @@ export interface RagSearchConfig {
   tokenConfigured: boolean;
 }
 
+export interface IndexConsistency {
+  reason: string | null;
+  indexGeneration?: string;
+  sourceRevision?: string;
+  indexedTables?: number;
+  sourceTables?: number;
+  indexedFields?: number;
+  sourceFields?: number;
+  modelId?: string;
+  modelDimension?: number;
+  verifiedAt?: string;
+}
+
 export interface RagSearchDiagnostics {
+  indexConsistency?: IndexConsistency;
   dapMode?: RagSearchConfig["retrievalMode"];
   eligibleBranches?: ("local" | "external")[];
   externalStrategy?: RagSearchConfig["strategy"];
   externalBlockReason?: string | null;
-  status: "disabled" | "ready" | "unavailable";
+  status: "disabled" | "ready" | "unavailable" | "not_checked";
   reasonCode?: string | null;
   health?: "ok" | "unknown" | "unavailable";
   ready?: boolean;

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from threading import Lock
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, FastAPI, File, Query, UploadFile
@@ -13,7 +14,8 @@ from fastapi.responses import JSONResponse
 from ...application import RequestContext
 from ...contracts import SystemResponse, validate_contract
 from ...contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
-from ...services.retrieval_provider import hybrid_external_block_reason
+from ...services.rag_index_verification import current_catalog_access
+from ...services.retrieval_provider import hybrid_index_decision
 from ...services.system_management_service import (
     MenuAlreadyExistsError,
     MenuNotFoundError,
@@ -48,7 +50,7 @@ from ..dependencies import (
     require_permission,
 )
 from ..errors import _service_error_response
-from ..public_catalog import is_authenticated_request, public_navigation_menus
+from ..public_catalog import catalog_access_for_request, is_authenticated_request, public_navigation_menus
 from ...settings import get_public_catalog_profile
 from ...utils.pagination import resolve_paging
 
@@ -120,6 +122,10 @@ def _register_system_management_routes(
         prefix="/api/system",
         tags=["system-management-migration"],
     )
+
+    # Display history only. Retrieval never reads the admin diagnostic timestamp.
+    last_index_check = None
+    index_history_lock = Lock()
 
     def get_service() -> Any:
         return service
@@ -707,13 +713,15 @@ def _register_system_management_routes(
 
     @router.get("/rag-search-config/diagnostics", response_model=None)
     def get_rag_search_diagnostics(
-        _context: RequestContext = Depends(require_permission("system:param:read")),
+        context: RequestContext = Depends(require_permission("system:param:read")),
+        authorization: Any = Depends(get_authorization_service),
         current_service: Any = Depends(get_service),
     ):
         try:
             config = current_service.get_rag_search_config()
         except SystemManagementError as error:
             return _system_error_response(error)
+        nonlocal last_index_check
         parsed = RagSearchConfig.model_validate(config)
         mode = resolve_retrieval_mode(parsed)
         if rag_search_service is None:
@@ -722,13 +730,29 @@ def _register_system_management_routes(
             diagnostics = rag_search_service.diagnostics(config)
         # Health describes the independent RAG service. Eligibility is an Ask
         # routing decision; only per-question search events attest actual calls.
-        reason = hybrid_external_block_reason(parsed, "strict", None) if mode == "hybrid" else None
-        branches = ["local"] if mode in {"local", "hybrid"} else []
-        if mode != "local" and not reason and parsed.enabled:
+        reason = None
+        local_allowed = mode in {"local", "hybrid"}
+        if mode in {"hybrid", "external"}:
+            profile, subject = catalog_access_for_request(context, authorization)
+            decision = hybrid_index_decision(rag_search_service, parsed, profile, subject)
+            if mode == "hybrid":
+                local_allowed = current_catalog_access(profile, subject)
+                reason = decision.reason
+            index = {**decision.details, "reason": decision.reason}
+            history_key = (context.identity.user, parsed.service_url, index.get("indexGeneration"))
+            with index_history_lock:
+                if index.get("verifiedAt"):
+                    last_index_check = (history_key, index["verifiedAt"])
+                elif last_index_check and history_key == last_index_check[0]:
+                    index["verifiedAt"] = last_index_check[1]
+            diagnostics["indexConsistency"] = index
+        branches = ["local"] if local_allowed else []
+        if mode != "local" and not reason and parsed.enabled and (mode == "hybrid" or diagnostics.get("ready")):
             branches.append("external")
         diagnostics = {**diagnostics, "dapMode": mode, "externalStrategy": parsed.strategy,
                        "eligibleBranches": branches, "externalBlockReason": reason}
-        return JSONResponse(content=validate_contract({"data": diagnostics}, SystemResponse))
+        return JSONResponse(content=validate_contract({"data": diagnostics}, SystemResponse),
+                            headers={"Cache-Control": "no-store"})
 
     @router.get("/ai-llm-daily-quota", response_model=None)
     def get_ai_llm_daily_quota(

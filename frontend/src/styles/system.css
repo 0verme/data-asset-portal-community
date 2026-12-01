@@ -287,6 +287,12 @@
   .rag-config-toggle { display: flex; align-items: center; gap: 8px; min-height: 36px; color: var(--ink); font-size: 12px; }
   .rag-config-toggle input { width: auto; margin: 0; }
   .rag-config-diagnostic { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 14px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--ink-2); font-size: 12px; line-height: 1.5; }
+  .rag-index-status { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .rag-index-status h3 { margin: 0; color: var(--ink); font-size: 14px; }
+  .rag-index-status p { margin: 6px 0 12px; color: var(--ink-2); font-size: 13px; }
+  .rag-index-status dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px 20px; margin: 0; }
+  .rag-index-status dt { color: var(--ink-3); font-size: 12px; }
+  .rag-index-status dd { margin: 2px 0 0; color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
   .rag-config-diagnostic strong { color: var(--ink); }
   .rag-config-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
   .rag-config-message, .rag-config-error { margin: 10px 0; padding: 9px 11px; border-radius: var(--radius-sm); font-size: 12px; }
