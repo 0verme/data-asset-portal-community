@@ -1,0 +1,26 @@
+{
+  "origin": "https://dap.overme.cn",
+  "locales": {
+    "zh-CN": { "prefix": "", "ogLocale": "zh_CN" },
+    "en-US": { "prefix": "en/", "ogLocale": "en_US" }
+  },
+  "pages": [
+    {
+      "id": "home",
+      "slug": "",
+      "published": ["zh-CN"],
+      "image": "assets/media/01-asset-search.jpg",
+      "preload": "assets/media/01-asset-search.webp"
+    },
+    {
+      "id": "data-catalog",
+      "slug": "data-catalog/",
+      "published": ["zh-CN"],
+      "copy": "catalog",
+      "breadcrumb": "catalog.title",
+      "stylesheet": "catalog.css",
+      "image": "assets/media/catalog.webp",
+      "preload": "assets/media/catalog-preview.webp"
+    }
+  ]
+}

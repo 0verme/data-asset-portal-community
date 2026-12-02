@@ -175,6 +175,10 @@ os._exit(0)
                 columns = ", ".join(plan[table]["columns"])
                 rows[table] = db.execute(f"SELECT {columns} FROM {table} ORDER BY 1").fetchall()
                 self.assertEqual(rows[table], sorted(map(tuple, plan[table]["rows"])))
+            for table in ("p_lineage_snapshot", "p_lineage_node", "p_lineage_edge"):
+                columns = ", ".join(plan[table]["columns"])
+                rows[table] = db.execute(f"SELECT {columns} FROM {table} ORDER BY 1, 2").fetchall()
+                self.assertEqual(rows[table], sorted(map(tuple, plan[table]["rows"])))
             rag, = db.execute("SELECT ext_json FROM p_code_item WHERE category_code=?",
                               ("RAG_SEARCH_CONFIG",)).fetchone()
             self.assertEqual(json.loads(rag), self.override)

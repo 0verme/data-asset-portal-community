@@ -31,12 +31,33 @@ class RetailIntegrityTests(unittest.TestCase):
             ("reports", lambda rows: rows[0]["relatedIndicators"][0].update(indicatorId="missing"), "invalid relatedIndicators"),
             ("fields", lambda rows: rows[1]["fields"][0].update(id=1), "duplicate id"),
             ("lineage", lambda rows: rows[0].update(source="missing"), "invalid endpoints"),
+            ("lineage", lambda rows: rows[0].update(program=""), "missing fixture program"),
         )
         for file, mutate, reason in cases:
             with self.subTest(file=file, reason=reason):
                 _, data = load_datasets()
                 mutate(data[file + ".json"])
                 self.assertIn(reason, "\n".join(validate_relations(data)))
+
+    def test_seed_shared_program_preserves_pairs_and_rejects_bad_scope(self):
+        from backend.app.services.metadata_ingestion_service import MetadataValidationError
+        from demo.retail_lineage import SCOPE, lineage_seed_rows
+
+        nodes = {code: dict(externalId=code, name=code, type="table", namespace="dwd",
+                            attributes={**SCOPE, "schema": "dwd", "displayName": code})
+                 for code in ("A", "B", "X", "Y")}
+        facts = [dict(source=src, target=dst, type="business_fact_v1", desc="合成归因",
+                      program="FIXTURE_SHARED", programName="共享演示程序")
+                 for src, dst in (("A", "X"), ("B", "Y"))]
+        snapshot, _, edges = lineage_seed_rows(facts, nodes)
+        replay_snapshot, _, replay_edges = lineage_seed_rows(list(reversed(facts)), nodes)
+        self.assertEqual(snapshot, replay_snapshot)
+        self.assertEqual(edges, replay_edges)
+        self.assertEqual({("A", "X"), ("B", "Y")}, {(e[2], e[3]) for e in edges if e[4] == "business_fact_v1"})
+        self.assertEqual(6, len(edges))
+        nodes["Y"]["attributes"]["sourceProfile"] = "another-fixture"
+        with self.assertRaisesRegex(MetadataValidationError, "environment/profile"):
+            lineage_seed_rows(facts, nodes)
 
     def test_sql_binds_catalog_names_and_reports_unsupported_dialect(self):
         item = self.data["indicators.json"][0]

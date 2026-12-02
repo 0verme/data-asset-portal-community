@@ -52,15 +52,23 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
             "p_push_system",
             "p_report_asset",
             "p_lineage_node",
+            "p_lineage_snapshot",
         )
         plan = {table: {"rows": []} for table in tables}
         plan.update({
+            "p_lineage_snapshot": {"rows": [("demo",)]},
             "p_code_category": {"rows": [{"category_code": "DEMO"}]},
             "p_code_item": {"rows": [{"category_code": "DEMO"}]},
         })
         with closing(sqlite3.connect(database)) as connection:
             for table in tables:
-                connection.execute(f"CREATE TABLE {table} (id INTEGER)")
+                if table.startswith("p_lineage_"):
+                    connection.execute(f"CREATE TABLE {table} (snapshot_id TEXT, status_code TEXT)")
+                else:
+                    connection.execute(f"CREATE TABLE {table} (id INTEGER)")
+            connection.execute("INSERT INTO p_lineage_snapshot VALUES ('demo', 'ACTIVE')")
+            connection.execute("INSERT INTO p_lineage_snapshot VALUES ('previous', 'INACTIVE')")
+            connection.execute("INSERT INTO p_lineage_node VALUES ('previous', NULL)")
             connection.execute(
                 "CREATE TABLE p_code_category "
                 "(category_code TEXT, category_name TEXT, is_active TEXT)"

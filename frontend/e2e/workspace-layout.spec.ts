@@ -41,10 +41,12 @@ for (const [route, ready, layout] of routes) {
         expect(await main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
 
+        // WebKit can reserve a native scrollbar inside the main pane.
+        const scrollbarWidth = await main.evaluate(el => el.offsetWidth - el.clientWidth);
         if (viewport.width < 960) {
           await expect(page.locator("#mobile-sidebar")).toBeHidden();
           expect(content!.x).toBe(12);
-          expect(content!.width).toBe(viewport.width - 24);
+          expect(content!.width).toBe(viewport.width - 24 - scrollbarWidth);
           return;
         }
         const outerWidth = Math.min(viewport.width - 48, layout === "standard" ? 1656 : Infinity);
@@ -52,7 +54,7 @@ for (const [route, ready, layout] of routes) {
         expect(panel!.x).toBe(edge);
         expect(panel!.width).toBe(230);
         expect(content!.x - panel!.x - panel!.width).toBe(24);
-        expect(content!.width).toBe(outerWidth - 254);
+        expect(content!.width).toBe(outerWidth - 254 - scrollbarWidth);
         const header = await page.locator(".topbar").boundingBox();
         expect(header!.x + header!.width / 2).toBe(edge + outerWidth / 2);
         if (route.startsWith("/upstream")) {

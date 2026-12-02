@@ -17,6 +17,9 @@ const ROOT_NEIGHBORHOOD_FIT_OPTIONS = { padding: 48, maxScale: 1 };
 export interface LineageCanvasProps {
     graph: DomainLineageGraph;
     selectedNodeId: string | null;
+    inspectedEdgeId: string | null;
+    direction: "both" | "upstream" | "downstream";
+    onInspectEdge: (id: string) => void;
     focusRequest: { nodeId: string; sequence: number } | null;
     onFocusRequestHandled: (sequence: number) => void;
     onSelect: (nodeId: string) => void;
@@ -32,7 +35,7 @@ export interface LineageCanvasHandle {
 export const LineageCanvas = React.forwardRef<
     LineageCanvasHandle,
     LineageCanvasProps
->(function LineageCanvas({ graph, selectedNodeId, focusRequest, onFocusRequestHandled, onSelect }, ref) {
+>(function LineageCanvas({ graph, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
     const { t } = useTranslation("lineage");
     const viewerRef = React.useRef<LineageViewerCanvasHandle | null>(null);
     const viewerGraph = React.useMemo(() => toViewerGraph(graph, t("missing")), [graph, t]);
@@ -46,27 +49,22 @@ export const LineageCanvas = React.forwardRef<
             fitOnLoad: true,
             nodeWidth: 260,
             nodeHeight: 72,
-            highlightMode: "connected",
+            highlightMode: direction,
+            showSelfLoops: true,
             validationMode: "strict",
         }),
-        [],
+        [direction],
     );
 
     React.useEffect(() => {
-        const viewer = viewerRef.current;
-        const host = viewer?.getElement();
-        if (!host || !viewer) return;
-        // Refit the bounded result when its available space changes, including
-        // after a manual pan/zoom followed by opening the inspector.
-        const observer = new ResizeObserver(() => viewer.fitView());
-        observer.observe(host);
-        return () => observer.disconnect();
-    }, []);
-
-    React.useEffect(() => {
+        if (inspectedEdgeId !== null) {
+            viewerRef.current?.clearSelection();
+            viewerRef.current?.getElement()?.inspectEdgeById(inspectedEdgeId);
+            return;
+        }
         if (!selectedNodeId || !graph.nodes.some((node) => node.id === selectedNodeId)) return;
         viewerRef.current?.selectNode(selectedNodeId);
-    }, [graph.nodes, selectedNodeId, viewerGraph]);
+    }, [graph.nodes, selectedNodeId, inspectedEdgeId, viewerGraph]);
 
     React.useEffect(() => {
         const viewer = viewerRef.current;
@@ -149,6 +147,9 @@ export const LineageCanvas = React.forwardRef<
                 data={viewerGraph}
                 options={viewerOptions}
                 initialFit="view"
+                onEdgeSelect={({ edge }) => {
+                    if (edge.id !== undefined) onInspectEdge(edge.id);
+                }}
                 onNodeSelect={({ nodeId }) => onSelect(nodeId)}
             />
         </div>

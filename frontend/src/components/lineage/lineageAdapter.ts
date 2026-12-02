@@ -21,6 +21,9 @@ export function toViewerGraph(
     },
     nodeLabel: (node) => describeLineageNode(node).subtitle || missing,
     nodeSubtitle: (node) => describeLineageNode(node).title,
+    // Schema 1.0 includes label in its deduplication key. Keep separate facts
+    // for different programs on the same pair. DAP shows kind in the inspector.
+    edgeLabel: (edge) => edge.id ?? edge.kind,
     edgeTypes: (edge) =>
       edge.kind === "push_delivery" ? "dependency" : "lineage",
     maxLabelLength: null,

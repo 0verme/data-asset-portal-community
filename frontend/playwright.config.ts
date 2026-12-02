@@ -6,6 +6,10 @@ if (!outputDir) throw new Error("Set DAP_KUMO_TEST_OUTPUT to an issue-specific t
 const baseURL = process.env["DAP_KUMO_BASE_URL"] || "http://127.0.0.1:4178";
 const serverPort = new URL(baseURL).port || "4178";
 
+const liveLineage = process.env["DAP_LINEAGE_REMOTE_E2E"] === "1";
+const backendPort = Number(process.env["DAP_LINEAGE_TEST_PORT"] || 18726);
+const backendURL = `http://127.0.0.1:${backendPort}`;
+
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.ts",
@@ -32,12 +36,22 @@ export default defineConfig({
       use: { ...devices["Desktop Safari"], browserName: "webkit" },
     },
   ],
-  webServer: {
-    command: `npm run dev -- --host 127.0.0.1 --port ${serverPort} --strictPort`,
-    env: { NODE_ENV: "development" },
-    url: `${baseURL}/__kumo-spike`,
-    // Never silently attach to another worktree's dev server on the default port.
-    reuseExistingServer: false,
-    timeout: 60_000,
-  },
+  webServer: [
+    ...(liveLineage ? [{
+      command: `python e2e/fixtures/lineage_remote.py --port ${backendPort}`,
+      url: `${backendURL}/healthz`,
+      reuseExistingServer: false,
+    }] : []),
+    {
+      command: `npm run dev -- --host 127.0.0.1 --port ${serverPort} --strictPort`,
+      env: {
+        NODE_ENV: "development",
+        ...(liveLineage ? { VITE_API_MODE: "remote", VITE_BACKEND_URL: backendURL } : {}),
+      },
+      url: `${baseURL}/__kumo-spike`,
+      // Never silently attach to another worktree's dev server on the default port.
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+  ],
 });

@@ -26,6 +26,8 @@ from backend.app.db.write_target import WriteTargetError, resolve_write_target  
 if sys.stdout.encoding and sys.stdout.encoding.lower() not in {"utf-8", "utf8"}:
     sys.stdout.reconfigure(encoding="utf-8")
 
+from demo.retail_lineage import snapshot_transition_sql
+
 try:
     from seed_loader import (  # noqa: E402
         DEMO_PUSH_AUTH_TYPE,
@@ -153,6 +155,12 @@ def main():
     print(
         "-- backend/scripts/reset_all_user_passwords.py after first startup."
     )
+    snapshot = seed_plan["p_lineage_snapshot"]
+    content_hash = snapshot["rows"][0][snapshot["columns"].index("content_hash")]
+    table_name = f"{schema}.p_lineage_snapshot"
+    print(f"LOCK TABLE {table_name} IN SHARE ROW EXCLUSIVE MODE;")
+    for statement in snapshot_transition_sql(table_name, content_hash):
+        print(statement + ";")
     for table, spec in seed_plan.items():
         if not spec["rows"]:
             continue

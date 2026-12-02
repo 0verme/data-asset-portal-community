@@ -128,8 +128,8 @@ def validate_demo_surfaces():
     """Original demo + frontend data validation. Returns list of risk strings."""
     risks = []
     manifest, datasets = load_datasets()
-    if manifest.get("version") != 4 or "全渠道零售" not in manifest.get("theme", ""):
-        risks.append("manifest.json: expected version 4 full-channel retail theme")
+    if manifest.get("version") != 5 or "全渠道零售" not in manifest.get("theme", ""):
+        risks.append("manifest.json: expected version 5 full-channel retail theme")
     if manifest.get("classification") != "synthetic" or dataset_digest(datasets) != manifest.get("contentSha256"):
         risks.append("manifest.json: synthetic classification or dataset digest mismatch")
     for name, minimum in MINIMUM_COUNTS.items():

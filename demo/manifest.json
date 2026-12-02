@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "theme": "完全虚构的全渠道零售数据治理",
   "datasets": [
     "datasets/systems.json",
@@ -17,5 +17,5 @@
     "datasets/push_systems.json"
   ],
   "classification": "synthetic",
-  "contentSha256": "5ec528a2989fc96f8a098f59daf4d4f426e404fb39dab66c4e8d163b58dc3564"
+  "contentSha256": "b2bdd5b69d06a8a69c7ff8b1b20848172605e942ea95d5566fafb1bf4c80da08"
 }

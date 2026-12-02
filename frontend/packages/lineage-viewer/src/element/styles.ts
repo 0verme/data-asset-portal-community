@@ -26,14 +26,14 @@ svg { position:absolute; inset:0; display:block; width:100%; height:100%; backgr
   font-family:var(--font); text-align:start; cursor:grab; touch-action:none; }
 svg[data-panning] { cursor:grabbing; }
 .edge-hit-area { fill:none; stroke:transparent; stroke-width:12; pointer-events:stroke; cursor:pointer; }
-.edge { fill:none; stroke:var(--wire); stroke-width:1.25; pointer-events:none; }
+.edge { fill:none; stroke:var(--wire); stroke-width:1.25; pointer-events:stroke; cursor:pointer; }
 .column-edge { stroke-width:1.4; }
 .arrow { fill:var(--lineage-arrow-color,var(--wire)); }
 @supports (fill:context-stroke) { .arrow { fill:var(--lineage-arrow-color,context-stroke); } }
 .edge-label { pointer-events:none; fill:var(--secondary); font:10.5px var(--mono); paint-order:stroke; stroke:var(--canvas); stroke-width:3px; stroke-linejoin:round; }
 .edge[data-dimmed],.edge[data-search-dimmed],.edge-label[data-dimmed],.edge-label[data-search-dimmed] { opacity:var(--lineage-dimmed-opacity,.38); }
 .edge[data-highlighted] { stroke:var(--related); stroke-width:1.8; opacity:1; }
-.edge-hit-area:hover + .edge,.edge[data-inspected] { stroke:var(--selected); stroke-width:2.4; opacity:1; }
+.edge:hover,.edge[data-hovered],.edge[data-inspected] { stroke:var(--selected); stroke-width:2.4; opacity:1; }
 .edge-label[data-highlighted],.edge-label[data-inspected] { fill:var(--selected); opacity:1; }
 .edge[data-flowing] { stroke:var(--flow); stroke-width:2; stroke-dasharray:5 4; }
 .edge[data-flight-pending] { stroke:color-mix(in srgb,var(--related) 58%,var(--canvas)); }

@@ -115,8 +115,13 @@ export function LineagePage({
   const [noticeCode, setNoticeCode] = React.useState<string | null>(null);
   const [impactRoot, setImpactRoot] = React.useState<LineageNode | null>(null);
   const [listView, setListView] = React.useState(() => window.matchMedia("(max-width: 600px)").matches);
+  const [inspectedEdgeId, setInspectedEdgeId] = React.useState<string | null>(null);
   React.useEffect(() => {
-    if (focusRequest) { setListView(false); setImpactRoot(null); }
+    if (focusRequest) {
+      setListView(false);
+      setInspectedEdgeId(null);
+      setImpactRoot(null);
+    }
   }, [focusRequest]);
   const [detailOpen, setDetailOpen] = React.useState(false);
   const toggleRef = React.useRef<HTMLButtonElement>(null);
@@ -137,6 +142,7 @@ export function LineagePage({
   };
   const closeDetail = () => {
     setDetailOpen(false);
+    setInspectedEdgeId(null);
     toggleRef.current?.focus();
   };
   const appliedRouteRef = React.useRef<string | null>(null);
@@ -161,6 +167,7 @@ export function LineagePage({
         maxNodes: MAX_NODES,
       });
       if (requestSequenceRef.current !== sequence) return;
+      setInspectedEdgeId(null);
       setBootstrap(result.bootstrap);
       onBootstrap(result.bootstrap);
       if (!result.graph) {
@@ -293,7 +300,18 @@ export function LineagePage({
     onBack={() => setImpactRoot(null)} onReload={() => void loadGraph(route)} />;
   const canAnalyze = bootstrap?.mode === "persistent" && modules.includes("dwm");
   const selectedLabel = selected && describeLineageNode(selected);
+  const inspectedEdge = graph.edges.find(edge => edge.id === inspectedEdgeId);
+  const inspectEdge = (id: string) => {
+    const edge = graph.edges.find(candidate => candidate.id === id);
+    if (!edge) return;
+    if (selectedNodeId !== edge.sourceId && selectedNodeId !== edge.targetId) {
+      onSelectedNodeChange(edge.sourceId);
+    }
+    setInspectedEdgeId(id);
+    setDetailOpen(true);
+  };
   const inspectNode = (id: string) => {
+    setInspectedEdgeId(null);
     onSelectedNodeChange(id);
     setDetailOpen(true);
   };
@@ -366,9 +384,9 @@ export function LineagePage({
                 <small>{label.title}</small>
               </button></li>;
             })}
-          </ul> : <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
+          </ul> : <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId} direction={route.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
-        {detailOpen && selected && selectedLabel && <LineageInspector graph={graph} selected={selected} related={related} modules={modules} onClose={closeDetail} onSelect={onSelectedNodeChange}>
+        {detailOpen && selected && selectedLabel && <LineageInspector graph={graph} selected={selected} related={related} modules={modules} edge={inspectedEdge} onInspectEdge={inspectEdge} onClose={closeDetail} onSelect={inspectNode}>
           {canAnalyze && selected.kind === "table" && <Button size="sm" onClick={() => setImpactRoot(selected)}>{t("impact.title")}</Button>}
           <details className="lineage-tech"><summary>{t("technical")}</summary>
             <dl>

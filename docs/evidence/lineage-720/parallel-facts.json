@@ -1,0 +1,30 @@
+{
+  "chromium": [
+    {
+      "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]",
+      "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+      "source": "table:DEMO:DEMO.A",
+      "target": "table:DEMO:DEMO.X"
+    },
+    {
+      "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"fixture:alternate-fact\"]",
+      "id": "fixture:alternate-fact",
+      "source": "table:DEMO:DEMO.A",
+      "target": "table:DEMO:DEMO.X"
+    }
+  ],
+  "webkit": [
+    {
+      "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]",
+      "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+      "source": "table:DEMO:DEMO.A",
+      "target": "table:DEMO:DEMO.X"
+    },
+    {
+      "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"fixture:alternate-fact\"]",
+      "id": "fixture:alternate-fact",
+      "source": "table:DEMO:DEMO.A",
+      "target": "table:DEMO:DEMO.X"
+    }
+  ]
+}

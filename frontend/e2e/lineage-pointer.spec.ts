@@ -1,0 +1,167 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { LineageEdgeClickEventDetail, LineageViewerElement, ViewportTransform } from "lineage-viewer";
+import type { LineageInitialViewResult } from "../src/api/lineage";
+
+test.skip(process.env["DAP_LINEAGE_REMOTE_E2E"] !== "1", "Requires the disposable DAP SQLite server");
+const root = "table:DEMO:DEMO.A";
+const target = "table:DEMO:DEMO.X";
+const location = "/lineage?view=table&depth=1&direction=downstream&rootId=" + encodeURIComponent(root);
+
+async function point(path: Locator, offset = 0) {
+  return path.evaluate((element, distance) => {
+    const curve = element as SVGPathElement;
+    const middle = curve.getTotalLength() / 2;
+    const p = curve.getPointAtLength(middle);
+    const next = curve.getPointAtLength(middle + 1);
+    const dx = next.x - p.x, dy = next.y - p.y;
+    const length = Math.hypot(dx, dy);
+    const screen = new DOMPoint(p.x - distance * dy / length, p.y + distance * dx / length)
+      .matrixTransform(curve.getScreenCTM()!);
+    const hit = (curve.getRootNode() as ShadowRoot).elementFromPoint(screen.x, screen.y);
+    return { x: screen.x, y: screen.y, hit: hit?.getAttribute("class"), key: hit?.getAttribute("data-edge-key") };
+  }, offset);
+}
+
+async function clickCurve(page: Page, path: Locator, offset = 0) {
+  const p = await point(path, offset);
+  expect(p.key).toBe(await path.getAttribute("data-edge-key"));
+  expect(p.hit).toContain(offset ? "edge-hit-area" : "table-edge");
+  await page.mouse.click(p.x, p.y);
+}
+
+declare global {
+  interface Window {
+    pointerLog: { key: string; id: string | undefined; source: string; target: string }[];
+    viewportEvent?: ViewportTransform;
+  }
+}
+
+test("Remote SVG clicks identify parallel facts, preserve zoom on inspect and ignore slow pans", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.addInitScript(() => {
+    localStorage.setItem("dap-language", "en-US");
+    window.pointerLog = [];
+    document.addEventListener("lineage-edge-click", event => {
+      const { edgeKey, edge, source, target } = (event as CustomEvent<LineageEdgeClickEventDetail>).detail;
+      window.pointerLog.push({ key: edgeKey, id: edge.id, source: source.nodeId, target: target.nodeId });
+    });
+    document.addEventListener("lineage-viewport-change", event => {
+      window.viewportEvent = (event as CustomEvent<ViewportTransform>).detail;
+    });
+  });
+  const request = page.waitForResponse(r => r.url().includes("/api/lineage/initial-view?"));
+  await page.goto(location);
+  const response = await request;
+  expect(new URL(response.url()).searchParams.get("maxNodes")).toBe("100");
+  const { graph, bootstrap } = (await response.json()).data as LineageInitialViewResult;
+  expect(bootstrap.mode).toBe("persistent");
+  expect(graph?.businessFactStatus).toBe("explicit");
+  const facts = graph!.edges.filter(edge => edge.sourceId === root && edge.targetId === target);
+  expect(facts).toHaveLength(2);
+  const viewer = page.locator("lineage-viewer");
+  const paths = viewer.locator(`.edge[data-edge-target="${target}"]`);
+  await expect(paths).toHaveCount(2);
+  const log = () => page.evaluate(() => window.pointerLog);
+  const viewport = () => viewer.evaluate(el => (el as LineageViewerElement).getViewportTransform()!);
+
+  await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+  const before = await viewport();
+  const p = await point(paths.first());
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 24, p.y, { steps: 32 });
+  await page.mouse.up();
+  await expect.poll(async () => (await viewport()).translateX).toBeCloseTo(before.translateX + 24, 1);
+  expect(await log()).toEqual([]);
+  const panel = page.locator(".lineage-relation");
+  for (const [index, offset] of [[0, 0], [1, 4]] as const) {
+    await clickCurve(page, paths.nth(index), offset);
+    const events = await log();
+    expect(events).toHaveLength(index + 1);
+    const fact = facts.find(edge => edge.id === events[index]!.id)!;
+    expect(events[index]).toEqual({ key: await paths.nth(index).getAttribute("data-edge-key"), id: fact.id, source: root, target });
+    await expect(panel).toHaveAttribute("data-relation-id", fact.id);
+    for (const text of [fact.sourceId, fact.targetId, fact.kind, fact.confidence, fact.programId!, ...fact.viaJobs!]) {
+      await expect(panel).toContainText(text);
+    }
+    if (fact.evidence.description) await expect(panel).toContainText(fact.evidence.description);
+    expect(await viewport()).toEqual(await page.evaluate(() => window.viewportEvent));
+    expect((await viewport()).scale).toBeCloseTo(before.scale, 5);
+    await expect(viewer.locator(".edge[data-inspected]")).toHaveCount(1);
+  }
+  const events = await log();
+  expect(new Set(events.map(e => e.id))).toEqual(new Set(facts.map(e => e.id)));
+  await info.attach("pointer-events.json", { body: JSON.stringify(events, null, 2), contentType: "application/json" });
+  await panel.getByRole("button", { name: "DEMO.X" }).click();
+  await expect(page.locator(".lineage-picker select")).toHaveValue(target);
+  await expect(viewer.locator(".edge[data-inspected]")).toHaveCount(0);
+  const keyboard = page.getByRole("button", { name: /ALT_JOB/ });
+  await keyboard.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toHaveAttribute("data-relation-id", facts.find(e => e.viaJobs?.includes("ALT_JOB"))!.id);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[aria-controls=lineage-inspector]")).toBeFocused();
+  expect(await log()).toEqual(events);
+});
+
+test("the Remote workbench renders only its bounded result for a high fan-out root", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const pending = page.waitForResponse(r => r.url().includes("/api/lineage/initial-view?"));
+  await page.goto("/lineage?view=table&depth=5&direction=downstream&rootId=table:DEMO:DEMO.B");
+  const response = await pending;
+  expect(new URL(response.url()).searchParams.get("maxNodes")).toBe("100");
+  const { graph, bootstrap } = (await response.json()).data as LineageInitialViewResult;
+  expect(bootstrap.nodeCount).toBeGreaterThan(100);
+  expect(graph?.truncated).toBe(true);
+  expect(graph?.nodes).toHaveLength(100);
+  await expect(page.locator("lineage-viewer .node")).toHaveCount(100);
+  await expect(page.locator(".lineage-notice")).toContainText("Results were truncated");
+});
+
+test("a painted curve wins inside an adjacent halo, and field and node clicks stay distinct", async ({ page }) => {
+  await page.goto(location);
+  const host = page.locator("lineage-viewer");
+  await expect(host.locator(".edge").first()).toBeAttached();
+  // The production contract has no field rows. Exercise the installed public component
+  // independently, without adding any fields to the persisted DAP graph.
+  await host.evaluate(() => {
+    const probe = document.createElement("lineage-viewer") as LineageViewerElement;
+    probe.id = "field-probe";
+    probe.style.cssText = "position:fixed;inset:0;width:800px;height:500px;z-index:9999";
+    document.body.append(probe);
+    const fields = [{ id: "amount" }, { id: "total" }];
+    probe.data = {
+      nodes: ["a", "b"].map(id => ({ id, label: id, fields })),
+      edges: [
+        { id: "sum", source: "a", target: "b", sourceField: "amount", targetField: "total" },
+        { id: "copy", source: "a", target: "b", sourceField: "total", targetField: "amount" },
+      ],
+    };
+    for (const name of ["lineage-node-click", "lineage-field-click", "lineage-edge-click"]) {
+      probe.addEventListener(name, event => {
+        const detail = (event as CustomEvent).detail;
+        probe.dataset["events"] = JSON.stringify([
+          ...JSON.parse(probe.dataset["events"] || "[]"), detail.edge?.id || detail.fieldId || detail.nodeId,
+        ]);
+      });
+    }
+  });
+  const probe = page.locator("#field-probe");
+  for (const field of ["amount", "total"]) {
+    const path = probe.locator(`.edge[data-edge-source-field="${field}"]`);
+    const p = await path.evaluate(el => {
+      const curve = el as SVGPathElement;
+      const pt = curve.getPointAtLength(curve.getTotalLength() * 0.45);
+      const halo = Array.from((curve.getRootNode() as ShadowRoot).querySelectorAll<SVGPathElement>(".edge-hit-area"))
+        .find(hit => hit.dataset["edgeKey"] !== curve.dataset["edgeKey"]);
+      const screen = pt.matrixTransform(curve.getScreenCTM()!);
+      return { x: screen.x, y: screen.y, overlaps: halo?.isPointInStroke(pt) };
+    });
+    expect(p.overlaps).toBe(true);
+    await page.mouse.click(p.x, p.y);
+  }
+  const node = probe.locator('.node[data-node-id="a"]');
+  await node.locator(".node-title").click();
+  await node.locator('.field-row[data-field-id="amount"]').click();
+  await expect(probe).toHaveAttribute("data-events", JSON.stringify(["sum", "copy", "a", "amount"]));
+});

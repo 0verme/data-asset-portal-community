@@ -19,6 +19,7 @@
     <meta name="twitter:title" content="数据资产门户 DAP — 面向数仓团队的轻量数据资产目录">
     <meta name="twitter:description" content="面向数据仓库团队的轻量数据资产目录。DAP 把表、字段、指标口径与血缘快照集中到一个可搜索、可维护的界面里，内网单机即可运行。">
     <meta name="twitter:image" content="https://dap.overme.cn/assets/media/01-asset-search.jpg">
+    <meta name="twitter:image:alt" content="数据资产门户中的资产搜索界面">
     <link rel="preload" as="image" href="./assets/media/01-asset-search.webp" fetchpriority="high">
     <link rel="stylesheet" href="./styles.css">
     <script src="./app.js" defer></script>
@@ -126,7 +127,9 @@
         <div class="container section">
           <h2 id="features-title">从目录找到资产，再核对它的定义</h2>
           <div class="entry-grid">
-            <a class="entry-link" href="https://data.overme.cn/data-warehouse"><strong>表和字段目录 →</strong><span>按主题域和数仓分层浏览表，查看粒度、负责人、字段说明与枚举。</span></a>
+            <article class="entry-link"><strong>表和字段目录 →</strong><span>按主题域和数仓分层浏览表，查看粒度、负责人、字段说明与枚举。</span>
+              <div class="entry-actions"><a href="./data-catalog/">查看数据资产目录详解</a><a href="https://data.overme.cn/data-warehouse">体验在线目录</a></div>
+            </article>
             <a class="entry-link" href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field"><strong>字段映射 →</strong><span>对照源系统、源字段、数仓目标字段和已登记的转换规则。</span></a>
             <a class="entry-link" href="https://data.overme.cn/indicator-maintenance/ORD00001"><strong>指标与业务语义 →</strong><span>查指标的业务口径、认证状态与出数表。词根和标准码表为团队提供命名依据。</span></a>
             <a class="entry-link" href="https://data.overme.cn/lineage?rootId=DWD_TRADE_ORDER&amp;direction=both&amp;depth=2"><strong>血缘快照 →</strong><span>从根资产浏览已导入的子图，沿关系查看快照中登记的上下游。</span></a>
