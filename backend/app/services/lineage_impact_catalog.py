@@ -371,6 +371,9 @@ def catalog_relations(reader, snapshot, nodes, visible, budget):
                     row["relation_pk"],
                     "/api-assets/" + quote(code, safe=""),
                 )
+    # An unread source indicator may be the only predecessor of a report.
+    if "report" in visible and status["indicator"] == "partial":
+        status["report"] = "partial"
     if (bindings or indicators) and "report" in visible:
         if "indicator" not in visible:
             status["report"] = "partial"

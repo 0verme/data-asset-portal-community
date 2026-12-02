@@ -14,7 +14,7 @@
 | snapshot / root / visibility | 快照 ID、生成时间、可披露的来源作用域、起始表和当前权限投影。 |
 | coverage | snapshot 表示已配对 Toolkit adapter v2 所发布的作用域。local 仅表示本根发现了正式边。unverified 表示没有可验证的下游加工事实。后两种均不能证明快照全量。 |
 | summary | direct 为最短加工距离 1 的唯一表数，indirect 为距离 ≥2 的唯一表数，maxDepth 为已验证的最远加工距离。layers 按显式数仓分层分布，空键为未登记。根表不计数。 |
-| consumers | 每类单列去重数量、接入或可见状态。每个数量只描述登记的关联。权限限制和未绑定来源返回 null。 |
+| consumers | 每类单列去重数量、接入或可见状态。每个数量只描述登记的关联。指标登记读取不全时，依赖指标的报表同时标为 partial，已核实的直接报表仍保留。加工遍历截断或节点预算丢弃某类证据路径时，相应的已登记数量仅为发现数。partial 且尚未发现时返回 null，权限受限和未绑定来源也返回 null。 |
 | paths / assets / items | 每个已发现资产保留一个前驱；沿 target → source 可复核到根。按层遍历，菱形、多路径和环按稳定 ID 去重。同一保留加工跳的多程序事实独立列出，保留每个事实 ID、程序与原 confidence。清单在最多 299 个结果内筛选、分页。 |
 | truncated / reasons | depth、maxNodes、edgeBudget、catalogBudget 分开报告。边界探测仅发现已访问表时视为自然终点。读取预算不足以继续证明时提前停止。 |
 | tableCountsComplete | 只有获得快照覆盖证明且加工遍历穷尽时为 true。此时零张下游表才可解释为该快照内没有下游加工影响。 |

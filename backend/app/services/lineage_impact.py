@@ -197,6 +197,13 @@ def _analyze(
                 paths[key] = {"source": parent, "target": key, "evidence": [ref]}
                 levels[level + 1].append(key)
 
+    # Counts describe retained witnesses. A skipped indicator can also hide the
+    # only path to an otherwise known report, even after the catalog was fully read.
+    omitted_kinds = {target["kind"] for _, target, _ in candidates if target["id"] not in assets}
+    for kind, status in statuses.items():
+        if (table_truncated or kind in omitted_kinds) and status in ("registered", "observed"):
+            statuses[kind] = "partial"
+
     by_type = Counter(a["kind"] for k, a in assets.items() if k != root_key)
     direct = sum(d == 1 for d in distances.values())
     stats = {

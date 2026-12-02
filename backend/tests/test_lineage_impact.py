@@ -159,13 +159,98 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual("report_indicator", via["evidence"][0]["kind"])
         self.assertNotIn(data["root"]["id"], data["items"])
 
+    def test_indicator_catalog_budget_propagates_to_report_witnesses(self):
+        payload = retail_fixture()
+        payload["edges"] = [e for e in payload["edges"] if (e["sourceId"], e["targetId"]) == ("3", "12")]
+        self.publish(payload)
+        with closing(sqlite3.connect(self.db.database)) as db, db:
+            db.execute("UPDATE p_indicator_item SET is_deleted='Y'")
+            db.execute(
+                "UPDATE p_report_asset SET related_tables_json='[]', related_indicators_json='[]'"
+            )
+            db.executemany(
+                """INSERT INTO p_indicator_item (indicator_pk,indicator_id,indicator_name,dimension_code,
+                       status_code,registrar_name,registered_date) VALUES (?,?,?,'test','enabled','test','2026-01-01')""",
+                [(9000 + i, f"B{i:02}", f"Budget {i}") for i in range(65)],
+            )
+            db.executemany(
+                "INSERT INTO p_indicator_source (indicator_pk,source_asset_id) VALUES (?,12)",
+                [(9000 + i,) for i in range(65)],
+            )
+            db.execute(
+                "UPDATE p_report_asset SET related_indicators_json=? WHERE report_code='RPT_STORE_WEEKLY'",
+                (json.dumps([{"indicatorId": "B64"}]),),
+            )
+
+        # maxNodes=16 gives a 64-row catalog budget. Only B64 links to the report.
+        result = self.query("3", maxNodes=16)
+        summary = result["summary"]["consumers"]
+        self.assertIn("catalogBudget", result["reasons"])
+        self.assertEqual("partial", summary["indicator"]["status"])
+        self.assertEqual({"status": "partial", "count": None}, summary["report"])
+        self.assertNotIn("report/RPT_STORE_WEEKLY", result["items"])
+
+        self.sql(
+            "UPDATE p_report_asset SET related_tables_json=? WHERE report_code='RPT_RETAIL_DAILY'",
+            (json.dumps([{"assetId": 3}]),),
+        )
+        result = self.query("3", maxNodes=16)
+        self.assertEqual({"status": "partial", "count": 1}, result["summary"]["consumers"]["report"])
+        direct = next(p for p in result["paths"] if p["target"] == "report/RPT_RETAIL_DAILY")
+        self.assertEqual(("table/3", "report_table"), (direct["source"], direct["evidence"][0]["kind"]))
+
+        # 20 nodes can read all 65 indicators, but cannot display all their witnesses.
+        limited = self.query("3", maxNodes=20)
+        self.assertEqual(["maxNodes"], limited["reasons"])
+        self.assertEqual({"status": "partial", "count": 1}, limited["summary"]["consumers"]["report"])
+        self.assertEqual("partial", limited["summary"]["consumers"]["indicator"]["status"])
+
+        complete = self.query("3", maxNodes=100)
+        self.assertFalse(complete["truncated"])
+        counts = complete["summary"]["consumers"]
+        self.assertEqual({"status": "registered", "count": 65}, counts["indicator"])
+        self.assertEqual({"status": "registered", "count": 2}, counts["report"])
+        steps = {p["target"]: p for p in complete["paths"]}
+        self.assertEqual("table/3", steps["report/RPT_RETAIL_DAILY"]["source"])
+        self.assertEqual("indicator/B64", steps["report/RPT_STORE_WEEKLY"]["source"])
+        self.assertEqual("table/12", steps["indicator/B64"]["source"])
+
+        self.sql("UPDATE p_menu SET is_active='N' WHERE menu_code='indicator'")
+        hidden = self.query("3", maxNodes=16)
+        counts = hidden["summary"]["consumers"]
+        self.assertEqual({"status": "restricted", "count": None}, counts["indicator"])
+        self.assertEqual({"status": "partial", "count": 1}, counts["report"])
+        self.assertNotIn("B64", json.dumps(hidden))
+        self.sql("UPDATE p_menu SET is_active='N' WHERE menu_code='report'")
+        self.assertEqual(
+            {"status": "restricted", "count": None}, self.query("3")["summary"]["consumers"]["report"]
+        )
+
+    def test_omitted_tables_and_consumers_cannot_certify_empty_registries(self):
+        self.publish(retail_fixture())
+        # All four types have known candidates in the full traversal.
+        full = self.query("3")["summary"]["consumers"]
+        self.assertTrue(all(summary["count"] for summary in full.values()))
+        limited = self.query("3", maxNodes=4)
+        self.assertEqual(["maxNodes"], limited["reasons"])
+        for summary in limited["summary"]["consumers"].values():
+            self.assertEqual({"status": "partial", "count": None}, summary)
+        shallow = self.query("3", depth=0)
+        self.assertIn("depth", shallow["reasons"])
+        self.assertEqual({"status": "partial", "count": 1}, shallow["summary"]["consumers"]["api"])
+        self.assertEqual({"status": "unbound", "count": None}, shallow["summary"]["consumers"]["push"])
+
     def test_no_name_matching_or_cross_scope_registration(self):
         payload = retail_fixture()
         payload["nodes"][0]["attributes"].pop("assetId")
         payload["nodes"][-1]["attributes"]["sourceProfile"] = "other"
+        # Keep 22 a terminal table so uniqueness can be checked without a depth cutoff.
+        payload["edges"] = [e for e in payload["edges"] if (e["sourceId"], e["targetId"]) != ("22", "3")]
         self.publish(payload)
         data = self.query("3", depth=0)
-        self.assertTrue(all(c["count"] is None for c in data["summary"]["consumers"].values()))
+        self.assertTrue(
+            all(c == {"status": "unbound", "count": None} for c in data["summary"]["consumers"].values())
+        )
         self.assertIsNone(self.query("3")["summary"]["consumers"]["push"]["count"])
         # Exact table code registrations become ambiguous across schemas.
         self.sql(
