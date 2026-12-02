@@ -227,7 +227,7 @@ class Reset:
         ], env=env)
         self.stage = "seed"
         self.check_target(self.replacement_identity)
-        run_command([sys.executable, "demo/seed_sqlite.py", "--database", str(self.database)], env=env)
+        run_command([sys.executable, "demo/seed_sqlite.py", "--with-governance", "--database", str(self.database)], env=env)
         self.stage = "restore-personal-overrides"
         self.check_target(self.replacement_identity)
         run_command([

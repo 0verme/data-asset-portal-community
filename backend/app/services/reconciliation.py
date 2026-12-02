@@ -52,7 +52,7 @@ def _replay(key, checksum):
     return {"status": "already_applied", "batch": key}
 
 
-def publish(publication: Publication):
+def publish(publication: Publication, *, transaction=None):
     package = publication.package
     key = digest([package.collector, package.publication_id])
     data = publication.model_dump()
@@ -65,7 +65,7 @@ def publish(publication: Publication):
     header = package.model_dump(exclude={"rows", "target_summaries", "targets"})
     header["target_count"] = len(package.target_summaries)
     try:
-        with database_transaction():
+        with database_transaction(existing=transaction):
             replay = _replay(key, checksum)
             if replay:
                 return replay
@@ -122,6 +122,8 @@ def publish(publication: Publication):
                     )
                 db.execute_many(row.insert(), records)
     except Unavailable:
+        if transaction is not None:
+            raise
         # Concurrent writers may race on the immutable publication key.
         replay = _replay(key, checksum)
         if replay:

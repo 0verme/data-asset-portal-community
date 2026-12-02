@@ -50,7 +50,7 @@ def replay(key, checksum):
         return {"batch": key, "status": "already_applied"}
 
 
-def publish(publication: Publication):
+def publish(publication: Publication, *, transaction=None):
     pkg = publication.package
     scope = digest([pkg.environment, pkg.source_profile])
     key = digest([pkg.collector, scope, pkg.publication_id])
@@ -62,7 +62,7 @@ def publish(publication: Publication):
     header = pkg.model_dump(exclude={"rows", "row_count", "rows_sha256"})
     header["graph_snapshot"] = publication.graph_snapshot
     try:
-        with database_transaction():
+        with database_transaction(existing=transaction):
             existing = replay(key, checksum)
             if existing:
                 return existing
@@ -107,6 +107,8 @@ def publish(publication: Publication):
                     )
                 db.execute_many(fact.insert(), records)
     except Unavailable:
+        if transaction is not None:
+            raise
         existing = replay(key, checksum)
         if existing:
             return existing

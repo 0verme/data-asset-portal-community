@@ -44,12 +44,12 @@ def _replay(key, checksum):
     return {"batch": key, "status": "already_applied"}
 
 
-def publish(body: CoveragePublication):
+def publish(body: CoveragePublication, *, transaction=None):
     p = body.package
     key = digest([p.collector, p.publication_id])
     checksum = digest(body.model_dump())
     try:
-        with database_transaction():
+        with database_transaction(existing=transaction):
             prior = _replay(key, checksum)
             if prior:
                 return prior
@@ -64,6 +64,8 @@ def publish(body: CoveragePublication):
                 )
             )
     except Unavailable:
+        if transaction is not None:
+            raise
         prior = _replay(key, checksum)
         if prior:
             return prior
