@@ -115,6 +115,24 @@ try {
       accepted: 2,
       asset: new URL(page.url()).pathname,
     });
+    if (width === 2560) {
+      const program = "FIXTURE_BUILD_DWD_TRADE_ORDER";
+      const task = "task:RETAIL_DEMO:retail-fixture:" + program;
+      await page.goto(base + "/lineage?" + new URLSearchParams({
+        rootId: task, view: "detail", direction: "upstream", depth: "1",
+      }));
+      await page.locator(".lineage-canvas").waitFor();
+      await open.click();
+      const locate = witness.getByRole("button", { name: "Locate in current graph" });
+      // The member program and its target are both outside this upstream subgraph.
+      await rows.filter({ hasText: "FIXTURE_BUILD_DWD_MEMBER_PROFILE" }).getByRole("button").click();
+      await witness.getByText("FIXTURE_BUILD_DWD_MEMBER_PROFILE", { exact: false }).waitFor();
+      assert.equal(await locate.count(), 0);
+      // Only the order program is in the subgraph. Its target table is downstream.
+      await rows.filter({ hasText: "Self-reference" }).getByRole("button").click();
+      await locate.click();
+      assert.equal(await page.locator("#lineage-inspector select").inputValue(), task);
+    }
     const video = page.video();
     await context.close();
     if (video)

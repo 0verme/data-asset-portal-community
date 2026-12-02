@@ -289,8 +289,12 @@ export function LineagePage({
       <Button size="sm" aria-pressed={audit} onClick={() => { setComparison(null); setAudit(true); }}>{t("audit.title")}</Button>
     </nav>
   );
-  if (audit) return <>{modes}<LineageAuditPanel graph={bootstrap?.mode === "persistent" && graph?.businessFactStatus === "explicit" ? graph : null}
-    onLocate={(id) => { setAudit(false); setListView(false); setInspectedEdgeId(null); onSelectedNodeChange(id); setDetailOpen(true); }} /></>;
+  if (audit) {
+    const canLocate = !loading && error === null && bootstrap?.mode === "persistent"
+      && (graph?.view === "detail" || graph?.businessFactStatus === "explicit");
+    return <>{modes}<LineageAuditPanel graph={canLocate ? graph : null}
+      onLocate={(id) => { setAudit(false); setListView(false); setInspectedEdgeId(null); onSelectedNodeChange(id); setDetailOpen(true); }} /></>;
+  }
   if (comparison) return <>{modes}<ReconciliationPanel origin={comparison === "all" ? null : comparison} onBack={() => setComparison(null)}/></>;
   if (!graph) {
     const state = lineageUnavailableState(loading, error, bootstrap?.status);
