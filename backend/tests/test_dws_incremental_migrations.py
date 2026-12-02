@@ -833,6 +833,7 @@ class DwsFieldMappingQueryIndexTests(unittest.TestCase):
                 ("0016_root_example", "adopt"),
                 ("0017_indicator_source_lineage", "adopt"),
                 ("0018_lineage_impact_index", "adopt"),
+                ("0019_reconciliation", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -875,6 +876,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0016_root_example", "adopt"),
                 ("0017_indicator_source_lineage", "adopt"),
                 ("0018_lineage_impact_index", "adopt"),
+                ("0019_reconciliation", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -947,6 +949,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0016_root_example", "adopt"),
                 ("0017_indicator_source_lineage", "adopt"),
                 ("0018_lineage_impact_index", "adopt"),
+                ("0019_reconciliation", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -999,7 +1002,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         category = next(
@@ -1051,7 +1054,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("73", next(
@@ -1126,7 +1129,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("VARCHAR(2000)", database.table("p_root_item").columns["root_example"].type_name)
@@ -1145,7 +1148,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt")], [
             (item.revision, item.action) for item in adopted
         ])
         self.assertFalse(any("ADD COLUMN root_example" in sql for sql, _ in database.executed))

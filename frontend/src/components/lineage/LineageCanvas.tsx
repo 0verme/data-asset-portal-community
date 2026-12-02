@@ -16,6 +16,7 @@ const ROOT_NEIGHBORHOOD_FIT_OPTIONS = { padding: 48, maxScale: 1 };
 
 export interface LineageCanvasProps {
     graph: DomainLineageGraph;
+    comparison?: boolean;
     selectedNodeId: string | null;
     inspectedEdgeId: string | null;
     direction: "both" | "upstream" | "downstream";
@@ -35,10 +36,24 @@ export interface LineageCanvasHandle {
 export const LineageCanvas = React.forwardRef<
     LineageCanvasHandle,
     LineageCanvasProps
->(function LineageCanvas({ graph, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
+>(function LineageCanvas({ graph, comparison = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
     const { t } = useTranslation("lineage");
     const viewerRef = React.useRef<LineageViewerCanvasHandle | null>(null);
-    const viewerGraph = React.useMemo(() => toViewerGraph(graph, t("missing")), [graph, t]);
+    const viewerGraph = React.useMemo(() => {
+        const adapted = toViewerGraph(graph, t("missing"));
+        if (comparison) adapted.nodes.forEach((card, index) => {
+            const asset = graph.nodes[index]!;
+            card.label = asset.displayName || asset.name;
+            card.subtitle = asset.displayName ? asset.name : "";
+            delete card.layer;
+        });
+        if (comparison) adapted.edges.forEach((edge, index) => {
+            const kind = graph.edges[index]!.kind;
+            edge.metadata = { ...edge.metadata, styleToken: kind.toLowerCase().replaceAll("_", "-") };
+            edge.label = kind;
+        });
+        return adapted;
+    }, [graph, t, comparison]);
     const rootNodeIds = React.useMemo(
         () => getRootNeighborhoodNodeIds(graph),
         [graph],

@@ -45,6 +45,11 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         "/api/lineage/assets",
         "/api/lineage/subgraph",
         "/api/lineage/impact",
+        "/api/lineage/reconciliation/current",
+        "/api/lineage/reconciliation/rows",
+        "/api/lineage/reconciliation/overlay",
+        "/api/lineage/reconciliation/relations/{relation_id}",
+
         "/api/lineage/initial-view",
         "/api/roots",
         "/api/roots/_page",

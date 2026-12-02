@@ -518,3 +518,35 @@ CREATE TABLE IF NOT EXISTS dap.p_lineage_edge (
 CREATE INDEX idx_p_lineage_edge_source ON dap.p_lineage_edge (snapshot_id, source_node_id);
 CREATE INDEX idx_p_lineage_impact_source ON dap.p_lineage_edge (snapshot_id, kind_code, source_node_id, edge_id);
 CREATE INDEX idx_p_lineage_edge_target ON dap.p_lineage_edge (snapshot_id, target_node_id);
+
+CREATE TABLE IF NOT EXISTS dap.p_recon_batch (
+    batch_key VARCHAR(64) NOT NULL,
+    generated_at VARCHAR(32) NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    catalog_visible VARCHAR(1) NOT NULL,
+    header_json TEXT NOT NULL,
+    PRIMARY KEY (batch_key)
+) DISTRIBUTE BY HASH (batch_key);
+CREATE INDEX idx_p_recon_generated ON dap.p_recon_batch (generated_at, batch_key);
+CREATE TABLE IF NOT EXISTS dap.p_recon_target (
+    batch_key VARCHAR(64) NOT NULL,
+    target_table VARCHAR(250) NOT NULL,
+    summary_status VARCHAR(16) NOT NULL,
+    asset_id INTEGER,
+    PRIMARY KEY (batch_key, target_table)
+) DISTRIBUTE BY HASH (batch_key);
+CREATE TABLE IF NOT EXISTS dap.p_recon_row (
+    batch_key VARCHAR(64) NOT NULL,
+    relation_id VARCHAR(64) NOT NULL,
+    source_table VARCHAR(250) NOT NULL,
+    target_table VARCHAR(250) NOT NULL,
+    target_schema VARCHAR(250) NOT NULL,
+    category VARCHAR(16) NOT NULL,
+    raw_status VARCHAR(16) NOT NULL,
+    final_status VARCHAR(16) NOT NULL,
+    is_public VARCHAR(1) NOT NULL,
+    evidence_json TEXT NOT NULL,
+    PRIMARY KEY (batch_key, relation_id)
+) DISTRIBUTE BY HASH (batch_key);
+CREATE INDEX idx_p_recon_target ON dap.p_recon_row (batch_key, target_table, source_table);
+CREATE INDEX idx_p_recon_status ON dap.p_recon_row (batch_key, category, raw_status, is_public);

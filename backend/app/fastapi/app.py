@@ -52,6 +52,7 @@ from .routers.field_mappings import _register_field_mapping_routes
 from .routers.indicators import _register_indicator_routes
 from .routers.indicator_path import _register_indicator_path_routes
 from .routers.infrastructure import _register_infrastructure_routes
+from .routers.reconciliation import router as reconciliation_router
 from .routers.lineage import _register_lineage_routes, lineage_service
 from .routers.manual_code_tables import _register_manual_code_table_routes
 from .routers.metadata import _register_metadata_routes  # type: ignore
@@ -215,6 +216,7 @@ def create_fastapi_app(
     _register_manual_code_table_routes(app, manual_code_table)
     _register_report_routes(app, report)
     _register_api_asset_routes(app, api_asset)
+    app.include_router(reconciliation_router)
     _register_lineage_routes(app, lineage)
     _register_metadata_routes(app, metadata_ingestion)
     _register_system_management_routes(

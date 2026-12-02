@@ -1,0 +1,13 @@
+{
+  "batch_id": "retail-schedule-fixture-001",
+  "source_profile": "retail-config",
+  "observed_at": "2026-12-02T02:45:00+08:00",
+  "jobs": [
+    ["ORDER_LOAD", "ODS.ONLINE_ORDER", "DWD.DWD_TRADE_ORDER"],
+    ["ORDER_REFRESH", "ODS.ONLINE_ORDER", "DWD.DWD_TRADE_ORDER"],
+    ["ORDER_LOAD", "DWD.DWD_MEMBER_PROFILE", "DWD.DWD_TRADE_ORDER"],
+    ["SKU_LOAD", "ODS.PRODUCT_CATALOG", "DWD.DWD_PRODUCT_SKU"],
+    ["TRADE_DETAIL", "DWD.DWD_TRADE_ORDER", "DWM.DWM_TRADE_ORDER_DETAIL_DI"],
+    ["STORE_STAT", "DWD.DWD_STORE_POS_ORDER", "DWM.DWM_STORE_DAILY_STAT_1D"]
+  ]
+}
