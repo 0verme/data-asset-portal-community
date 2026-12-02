@@ -18,7 +18,7 @@
 
 ## 发布、权限及迁移
 
-同身份同内容重放返回 already_applied；内容或授权改变返回 409。SQLite 真实触发器拒绝新写入后，上一条发布仍可读。限制性新批次替换公开包、不同环境/来源的精确隔离、严格游客、表目录权限不足、陈旧令牌、读取中业务快照变化和 64 KiB 入口限制均有独立断言。业务图谱使用独立快照 ID，报告批次与其同时可见。未按程序身份关联两者的指标。
+同身份同内容重放返回 already_applied；内容或授权改变返回 409。SQLite 真实触发器拒绝新写入后，上一条发布仍可读。三库均验证了真实 INSERT 之后、事务提交之前注入故障的路径：FastAPI 返回 503，失败键落库 0 行，上一发布仍为当前。限制性新批次替换公开包、不同环境/来源的精确隔离、严格游客、表目录权限不足、陈旧令牌、读取中业务快照变化和 64 KiB 入口限制均有独立断言。业务图谱使用独立快照 ID，报告批次与其同时可见。未按程序身份关联两者的指标。
 
 三库执行空库 apply/verify 及重复 apply，并从 P4a 的真实 0020 基线升级至 0021_lineage_coverage 后重复校验。四方言离线 baseline 均为 48 张表。DWS/GaussDB 使用既有离线 catalog 与增量迁移模拟器。真实 DWS/GaussDB **NOT RUN**。生产日批尚未接入，历史混合口径的报表只能发布为不可验证。
 
@@ -33,8 +33,8 @@
 | 1440×1024 | English、深色、Purple | [全量](images/lineage-coverage/all-1440.png) |
 | 390×844 | 中文、深色、Green | [全量](images/lineage-coverage/all-390.png) |
 
-[未接入](images/lineage-coverage/not-connected.png) · [增量](images/lineage-coverage/rebuilt.png) · [零分母](images/lineage-coverage/empty.png) · [部分扫描](images/lineage-coverage/partial.png) · [缺失分母](images/lineage-coverage/missing.png) · [网络错误](images/lineage-coverage/network.png) · [浏览器记录](images/lineage-coverage/browser.json)
+[未接入](images/lineage-coverage/not-connected.png) · [增量](images/lineage-coverage/rebuilt.png) · [零分母](images/lineage-coverage/empty.png) · [部分扫描](images/lineage-coverage/partial.png) · [缺失分母](images/lineage-coverage/missing.png) · [网络错误](images/lineage-coverage/network.png) · [来源及高级诊断](images/lineage-coverage/source-and-diagnostics.png) · [浏览器记录](images/lineage-coverage/browser.json)
 
-P1–P3 回归包括真实图谱点击、并行关系和有界高扇出查询，P2 四档浏览器的影响图、证据及资产跳转，P3 的按上游过滤与关系证据。在零售样例上 P2 仍为直接下游 2、间接下游 4。Chromium 与 WebKit 已通过覆盖及既有关系线和对账用例。DAP 稳定 Release v0.2.9、前端 package 和 lockfile 版本一致。
+P1–P3 回归包括真实图谱点击、并行关系和有界高扇出查询，P2 四档浏览器的影响图、证据及资产跳转，P3 的按上游过滤与关系证据。在零售样例上 P2 仍为直接下游 2、间接下游 4。Chromium 与 WebKit 的审计、解析覆盖、关系线及对账组合用例共 12 项通过。DAP 稳定 Release v0.2.9、前端 package 和 lockfile 版本一致。
 
 最终集成以 P4a 合并后的 main 为基线，重放 0020 → 0021、Remote 页签与 CI。两个 PR 均由维护者决定后续合并。

@@ -1030,5 +1030,28 @@
     "sqlite": "demo-lineage-20261202-001",
     "postgresql": null,
     "mysql": null
+  },
+  "publication_checks": {
+    "SQLite": {
+      "scope": "DEMO-ATOMIC",
+      "same_identity_changed_visibility": 409,
+      "failed_publication": 503,
+      "previous_publication_retained": true,
+      "failed_publication_rows": 0
+    },
+    "PostgreSQL": {
+      "scope": "DEMO-ATOMIC",
+      "same_identity_changed_visibility": 409,
+      "failed_publication": 503,
+      "previous_publication_retained": true,
+      "failed_publication_rows": 0
+    },
+    "MySQL": {
+      "scope": "DEMO-ATOMIC",
+      "same_identity_changed_visibility": 409,
+      "failed_publication": 503,
+      "previous_publication_retained": true,
+      "failed_publication_rows": 0
+    }
   }
 }
