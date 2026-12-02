@@ -208,3 +208,5 @@ V1 lineage 只支持 self-contained `replace` snapshot：新 snapshot 先以 `IN
 ## 当前边界与后续 Issue
 
 仓库已有模块均默认进入统一的 route、repository-module capability contract、schema、seed、search 和 portal statistics contract。`backend/configs/database.community.yaml` 提供本地演示的数据库 profile 示例；`p_menu.status` 仍是实例级可见性配置。WAIT_DB 或外部存储/驱动未配置时，模块 route 仍存在，由现有 Service error contract 返回可诊断状态。
+
+血缘工作台由 DAP 查询有界且授权的子图，维护稳定业务 ID、对账分类、证据与页面导航。React 封装拥有 Viewer 实例，DAP 通过公开元素接口提供主动路径追踪及已加载图谱下载，在实例旁挂载小地图。语义缩放、路径计算、绘图和图片编码由 npm lineage-viewer 1.4.0 提供。[接口与模式矩阵](evidence/lineage-742-v2/README.md)

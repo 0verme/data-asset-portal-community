@@ -1430,6 +1430,16 @@
   .lineage-canvas { display: flex; width: 100%; min-width: 0; height: max(420px, calc(100dvh - 350px)); overflow: hidden; }
   .lineage-canvas > lineage-viewer { display: block; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; --lineage-background: var(--surface-2); --lineage-node-background: var(--surface); --lineage-node-border: var(--line-strong); --lineage-node-selected-border: var(--accent); --lineage-node-selected-shadow: var(--accent-line); --lineage-mono-font-family: var(--mono); --lineage-canvas-pattern: radial-gradient(var(--line) 1px, transparent 1px); --lineage-node-text: var(--ink); --lineage-node-subtitle: var(--ink-2); --lineage-edge-color: var(--line-strong); --lineage-edge-highlight-color: var(--accent); --lineage-font-family: var(--sans); }
   [data-theme="dark"] .lineage-canvas > lineage-viewer { --lineage-color-scheme: dark; }
+  .lineage-canvas-shell { position: relative; }
+  .lineage-minimap-slot {
+    position: absolute; inset-inline-end: 8px; bottom: 8px; max-width: calc(100% - 16px);
+    --lineage-minimap-background: var(--surface);
+    --lineage-minimap-text: var(--ink);
+    --lineage-minimap-border: var(--line-strong);
+    --lineage-minimap-scene: var(--surface-2);
+    --lineage-minimap-nodes: var(--ink-3);
+    --lineage-minimap-accent: var(--accent);
+  }
   .lineage-view-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding: 8px 12px; }
   .lineage-view-tool { min-height: 30px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-2); font: inherit; cursor: pointer; box-shadow: var(--shadow-sm); }
   .lineage-view-tool:hover, .lineage-view-tool:focus-visible { background: var(--surface-2); color: var(--ink); }

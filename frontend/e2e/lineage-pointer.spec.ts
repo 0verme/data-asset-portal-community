@@ -88,6 +88,15 @@ test("Remote SVG clicks identify parallel facts, preserve zoom on inspect and ig
     expect(await viewport()).toEqual(await page.evaluate(() => window.viewportEvent));
     expect((await viewport()).scale).toBeCloseTo(before.scale, 5);
     await expect(viewer.locator(".edge[data-inspected]")).toHaveCount(1);
+    const projection = await viewer.evaluate(async element => {
+      const graph = element as LineageViewerElement;
+      const snapshot = await (await graph.exportSvg({ scope: "scene" })).text();
+      const xml = new DOMParser().parseFromString(snapshot, "image/svg+xml");
+      return Array.from(xml.querySelectorAll("path[marker-end]"), path => path.getAttribute("d"));
+    });
+    const livePaths = await paths.evaluateAll(edges => edges.map(edge => edge.getAttribute("d")));
+    expect(new Set(livePaths).size).toBe(2);
+    for (const path of livePaths) expect(projection.filter(d => d === path)).toHaveLength(1);
   }
   const events = await log();
   expect(new Set(events.map(e => e.id))).toEqual(new Set(facts.map(e => e.id)));
@@ -126,6 +135,26 @@ test("the Remote workbench renders only its bounded result for a high fan-out ro
   expect(await scale()).toBeCloseTo(fitted * 1.2, 5);
   await page.getByRole("button", { name: "Fit entire graph" }).click();
   expect(await scale()).toBeCloseTo(fitted, 5);
+  const map = page.getByRole("application", { name: "MiniMap" });
+  await expect(map).toBeVisible();
+  await map.press("+");
+  expect(await scale()).toBeGreaterThan(fitted);
+  await map.press("Home");
+  expect(await scale()).toBeCloseTo(fitted, 5);
+  await expect(viewer.locator('.node[data-node-id="table:DEMO:LEAF_0"] .node-title')).toHaveText("LEAF_0");
+  const detail = await viewer.evaluate(el => {
+    const v = el as LineageViewerElement;
+    const signature = JSON.stringify(v.getSceneOverview()?.nodes);
+    const subtitle = v.shadowRoot!.querySelector(".node-subtitle")!;
+    const far = getComputedStyle(subtitle).display;
+    const selected = v.selectedNodeId;
+    v.zoomBy(1 / v.getViewportTransform()!.scale);
+    return { far, near: getComputedStyle(subtitle).display, sameSelection: v.selectedNodeId === selected,
+      sameGeometry: JSON.stringify(v.getSceneOverview()?.nodes) === signature };
+  });
+  expect(detail.far).toBe("none");
+  expect(detail.near).not.toBe("none");
+  expect(detail.sameSelection && detail.sameGeometry).toBe(true);
 });
 
 test("a painted curve wins inside an adjacent halo, and field and node clicks stay distinct", async ({ page }) => {
@@ -174,4 +203,91 @@ test("a painted curve wins inside an adjacent halo, and field and node clicks st
   await node.locator(".node-title").click();
   await node.locator('.field-row[data-field-id="amount"]').click();
   await expect(probe).toHaveAttribute("data-events", JSON.stringify(["sum", "copy", "a", "amount"]));
+});
+
+for (const motion of ["reduce", "no-preference"] as const) {
+  test(`Viewer 1.4 host controls, exports and cleanup (${motion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+    await page.goto(location);
+    const canvas = page.locator("lineage-viewer");
+    const map = page.getByRole("application", { name: "MiniMap" });
+    await expect(map).toBeVisible();
+    const transform = () => canvas.evaluate(el => (el as LineageViewerElement).getViewportTransform()!);
+    const fit = await transform();
+    await map.press("+");
+    await expect.poll(async () => (await transform()).scale).toBeGreaterThan(fit.scale);
+    await map.press("Home");
+    await map.press("Escape");
+    await expect(map).toBeHidden();
+    await page.keyboard.press("Enter");
+    await expect(map).toBeVisible();
+    await canvas.evaluate((el, id) => (el as LineageViewerElement).selectNode(id), root);
+    expect(await canvas.evaluate(el => (el as LineageViewerElement).options.semanticZoom)).toBe(true);
+    const play = page.getByRole("button", { name: "Trace path", exact: true });
+    await play.click();
+    if (motion === "reduce") {
+      await expect(page.getByText("Showing the static path highlight.")).toBeVisible();
+    } else {
+      await page.getByRole("button", { name: "Stop trace" }).click();
+    }
+    await page.getByRole("button", { name: "Replay trace" }).click();
+    for (const format of ["SVG", "PNG"]) {
+      await page.getByRole("button", { name: "Export", exact: true }).click();
+      const download = page.waitForEvent("download");
+      await page.getByRole("menuitem", { name: `Loaded graph · ${format}` }).click();
+      const file = await download;
+      expect(file.suggestedFilename()).toContain("lineage-table_DEMO_DEMO.A-table-loaded-");
+      const stream = await file.createReadStream();
+      const chunks = [];
+      for await (const chunk of stream!) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      const result = await page.evaluate(async ({ content, format }) => {
+        const image = new Image();
+        image.src = `data:image/${format === "PNG" ? "png" : "svg+xml"};base64,${content}`;
+        await image.decode();
+        return image.width * image.height;
+      }, { content: bytes.toString("base64"), format });
+      expect(result).toBeGreaterThan(0);
+      if (format === "SVG") {
+        expect(bytes.toString()).toContain("<path");
+        expect(bytes.toString()).toContain("DEMO.A");
+      }
+    }
+    await page.getByRole("button", { name: "Asset list", exact: true }).click();
+    await expect(page.locator(".lineage-minimap-slot")).toHaveCount(0);
+    await page.getByRole("button", { name: "Show graph" }).click();
+    await expect(map).toHaveCount(1);
+    expect(await canvas.evaluate(el => (el as LineageViewerElement).options.flowAnimation)).toBe("off");
+  });
+}
+
+test("pending, forbidden and empty subgraphs have no image or map controls", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await page.goto(location);
+  await expect(page.getByRole("application", { name: "MiniMap" })).toBeVisible();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    await pending;
+    await route.fulfill({ status: 403, json: { detail: "Forbidden" } });
+  });
+  await refresh.click();
+  await expect(page.locator(".lineage-minimap-slot")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
+  release();
+  await expect(page.locator("lineage-viewer")).toHaveCount(0);
+  await page.unroute("**/api/lineage/initial-view?*");
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    const original = await route.fetch();
+    const body = await original.json();
+    body.data.graph = null;
+    body.data.bootstrap.status = "empty_snapshot";
+    await route.fulfill({ json: body });
+  });
+  await page.reload();
+  await expect(page.getByText(/active snapshot has no nodes/i)).toBeVisible();
+  await expect(page.locator(".lineage-minimap-slot")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
 });

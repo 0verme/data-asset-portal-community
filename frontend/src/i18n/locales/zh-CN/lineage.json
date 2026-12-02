@@ -1,4 +1,16 @@
 {
+  "v2": {
+    "map": "小地图",
+    "keys": "方向键平移，加减键缩放，Home 适配画布，Esc 收起。",
+    "play": "追踪路径",
+    "stop": "停止追踪",
+    "replay": "重新追踪",
+    "static": "当前使用静态路径高亮。",
+    "export": "导出",
+    "save": "已加载图谱 · {{format}}",
+    "pngSize": "图像超出 PNG 尺寸限制，请选择 SVG。",
+    "exportError": "当前图谱导出失败。"
+  },
   "unverifiedCount": "无法验证",
   "businessFactsUnverified": "此快照未提供可验证的业务配对。可切换至详图查看已记录的程序关系。",
   "title": "血缘分析",

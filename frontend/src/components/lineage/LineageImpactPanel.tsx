@@ -88,7 +88,7 @@ function ImpactResults({ data }: { data: ImpactResult }) {
             onPageSizeChange={n => { setPageSize(n); setPage(1); }} />}
         </> : <div className="impact-graph">
           {view === "path" && <b>{t("impact.selectedPath")}</b>}
-          <LineageCanvas {...edgeSelection} graph={graph} selectedNodeId={selectedId || data.root.id} focusRequest={null}
+          <LineageCanvas mode={view === "path" ? "impact-path" : "impact"} truncated={data.truncated} {...edgeSelection} graph={graph} selectedNodeId={selectedId || data.root.id} focusRequest={null}
             onFocusRequestHandled={() => {}} onSelect={id => select(id)} />
         </div>}
       </section>

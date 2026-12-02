@@ -1,0 +1,44 @@
+{
+  "before": [
+    {
+      "scale": 1.1012145748987854,
+      "translateX": 24,
+      "translateY": 90.32793522267207
+    },
+    {
+      "scale": 1.3973214285714286,
+      "translateX": 29.72321428571422,
+      "translateY": 24
+    }
+  ],
+  "after": [
+    {
+      "scale": 1.1012145748987854,
+      "translateX": 24,
+      "translateY": 90.32793522267207
+    },
+    {
+      "scale": 1.7466517857142858,
+      "translateX": -142.84598214285722,
+      "translateY": -54.25
+    }
+  ],
+  "countAfterUnmount": 1,
+  "detail": {
+    "selection": "DWD_TRADE_ORDER",
+    "far": {
+      "scale": 0.11012145748987855,
+      "subtitle": "none",
+      "id": "DWD_TRADE_ORDER",
+      "geometry": true
+    },
+    "near": {
+      "scale": 1.3214574898785425,
+      "subtitle": "block",
+      "id": "DWD_TRADE_ORDER",
+      "geometry": true
+    }
+  },
+  "apiRequestsDuringDownloads": [],
+  "detailFlight": true
+}

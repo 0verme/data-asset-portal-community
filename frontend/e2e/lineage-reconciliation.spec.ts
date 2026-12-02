@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { LineageViewerElement } from "lineage-viewer";
 import type { Evidence, Rows } from "../src/api/reconciliation";
 
 test("the Remote comparison graph obeys the upstream filter and selects the same public evidence", async ({
@@ -72,6 +73,42 @@ for (const [kind, target, dash, legendStyle] of [
     expect(evidence.provenance).toBeNull();
     await expect(panel.locator(".rec-witness")).toContainText(kind);
     await expect(line).toHaveAttribute("data-inspected", "");
+    // The image API snapshots the inspected relationship. Match visible directed geometry
+    // to the exported paths, then decode the PNG and its vector reference in this browser.
+    const snapshot = await panel.locator("lineage-viewer").evaluate(async element => {
+      const viewer = element as LineageViewerElement;
+      const svg = await viewer.exportSvg({ scope: "scene" });
+      const png = await viewer.exportPng({ scope: "scene" });
+      const xml = new DOMParser().parseFromString(await svg.text(), "image/svg+xml");
+      const exported = Array.from(xml.querySelectorAll("path[marker-end]"));
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      const strokes = (value: string) => { ctx.fillStyle = value; return ctx.fillStyle; };
+      const painted = Array.from(viewer.shadowRoot!.querySelectorAll("path.edge"));
+      const geometryAndStyle = painted.every(edge => {
+        const match = exported.find(path => path.getAttribute("d") === edge.getAttribute("d"));
+        const style = getComputedStyle(edge);
+        return match && strokes(match.getAttribute("stroke")!) === strokes(style.stroke) &&
+          (match.getAttribute("stroke-dasharray") || "none") === style.strokeDasharray;
+      });
+      async function pixels(blob: Blob) {
+        const image = new Image();
+        const url = URL.createObjectURL(blob);
+        try {
+          image.src = url;
+          await image.decode();
+          ctx.canvas.width = image.width;
+          ctx.canvas.height = image.height;
+          ctx.drawImage(image, 0, 0);
+          return ctx.getImageData(0, 0, image.width, image.height).data;
+        } finally { URL.revokeObjectURL(url); }
+      }
+      const vector = await pixels(svg);
+      const raster = await pixels(png);
+      return { count: exported.length, geometryAndStyle,
+        safe: !xml.querySelector("script,foreignObject,image,metadata"),
+        pixelsEqual: raster.length === vector.length && raster.every((v, i) => v === vector[i]) };
+    });
+    expect(snapshot).toEqual({ count: rows.items.length, geometryAndStyle: true, safe: true, pixelsEqual: true });
     await panel.locator(".rec-witness").getByRole("button").click();
     await expect(line).not.toHaveAttribute("data-inspected", "");
     await info.attach("relation.json", { contentType: "application/json",

@@ -1,4 +1,16 @@
 {
+  "v2": {
+    "map": "MiniMap",
+    "keys": "Arrow keys pan, +/− zoom, Home fits the graph, Escape collapses the map.",
+    "play": "Trace path",
+    "stop": "Stop trace",
+    "replay": "Replay trace",
+    "static": "Showing the static path highlight.",
+    "export": "Export",
+    "save": "Loaded graph · {{format}}",
+    "pngSize": "This image exceeds the PNG limit. Choose SVG.",
+    "exportError": "Could not export the current graph."
+  },
   "unverifiedCount": "Unverified",
   "businessFactsUnverified": "Business pairings are unverified here. Open the detail view to inspect recorded program relationships.",
   "title": "Lineage",

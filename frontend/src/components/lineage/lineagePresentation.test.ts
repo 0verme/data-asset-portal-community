@@ -28,11 +28,23 @@ test("qualified titles and redundant display names are presented once without ch
   const other = { ...table, id: "table:billing:orders", name: "ORDERS", schema: "billing", namespace: "billing", displayName: "订单" };
   const graph = toViewerGraph({ nodes: [table, other], edges: [] });
   assert.deepEqual(graph.nodes.map(({ id, label, subtitle }) => ({ id, label, subtitle })), [
-    { id: table.id, label: "—", subtitle: table.name },
+    { id: table.id, label: "ORDERS", subtitle: table.name },
     { id: other.id, label: "订单", subtitle: "billing.ORDERS" },
   ]);
   assert.equal(table.displayName, "ANALYTICS.ORDERS");
   assert.deepEqual(graph.nodes[0]?.metadata?.["attributes"], table.attributes);
+});
+
+test("tasks without a business name retain a visible physical title at far zoom", () => {
+  for (const displayName of [undefined, "BUILD_ORDERS"]) {
+    const [node] = toViewerGraph({
+      nodes: [{ id: "job:17", kind: "task", name: "BUILD_ORDERS", ...(displayName && { displayName }) }],
+      edges: [],
+    }).nodes;
+    assert.equal(node?.label, "BUILD_ORDERS");
+    assert.equal(node?.subtitle, undefined);
+    assert.equal(node?.id, "job:17");
+  }
 });
 
 test("full names and meaningful subtitles remain available to the viewer, with no inferred schema", () => {

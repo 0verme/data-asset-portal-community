@@ -7,6 +7,7 @@ Copyright 2026 0verme. Licensed under the Apache License, Version 2.0.
 Upstream project: https://github.com/0verme/lineage-viewer
 The frontend distribution includes the Apache license and upstream NOTICE
 (including the Magpie MIT attribution) in licenses/lineage-viewer.txt.
+The Viewer provides MiniMap, Magpie flight, semantic zoom and image export.
 DAP maintains the host adapter, business views and evidence handling.
 
 This product includes software developed at

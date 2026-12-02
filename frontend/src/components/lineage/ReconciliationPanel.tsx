@@ -261,6 +261,8 @@ function Results({
             {overlay?.data ? (
               model.nodes.length ? (
                 <LineageCanvas
+                  mode="reconciliation"
+                  truncated={overlay.data.truncated}
                   comparison
                   graph={model}
                   selectedNodeId={null}
