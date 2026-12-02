@@ -10,9 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from backend.app.contracts.lineage_audit import Publication, digest
+from backend.app.contracts.lineage_audit import Program, Publication, digest
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services import lineage_audit as audit
 from backend.tests import test_metadata_ingestion
@@ -153,6 +153,26 @@ class LineageAuditTests(unittest.TestCase):
         )
         with self.assertRaises(audit.PermissionDeniedError):
             audit.overview(CATALOG)
+
+    def test_program_filter_preserves_canonical_svn_identity_and_rejects_machine_paths(self):
+        program = TypeAdapter(Program)
+        name = "SVN/demo/零售/" + "a" * 150 + ".py"
+        self.assertEqual(program.validate_python(name), name)
+        with TestClient(create_fastapi_app()) as client:
+            batch = self.publish()["batch"]
+            response = client.get("/api/lineage/audit/issues", params={"batch": batch, "program": name})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["data"]["total"], 0)
+        for value in (
+            "SVN/../../private.py",
+            "SVN//etc/private.py",
+            "SVN/C:/tmp/a.py",
+            "SVN/jobs/https://host/a.py",
+            "SVN/jobs/a.PY",
+            "/private/tmp/job.py",
+        ):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                program.validate_python(value)
 
     def test_identity_manifest_and_nested_allowlist(self):
         for change in (

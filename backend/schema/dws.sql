@@ -566,7 +566,7 @@ CREATE TABLE IF NOT EXISTS dap.p_audit_fact (
     batch_key VARCHAR(64) NOT NULL,
     stable_key VARCHAR(64) NOT NULL,
     issue_type VARCHAR(40) NOT NULL,
-    program VARCHAR(128) NOT NULL,
+    program VARCHAR(512) NOT NULL,
     severity VARCHAR(128) NOT NULL,
     confidence VARCHAR(8) NOT NULL,
     disposition VARCHAR(16) NOT NULL,

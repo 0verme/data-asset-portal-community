@@ -1,8 +1,10 @@
 """Wire contract for a Toolkit ACTIVE lineage_issue publication."""
 
+from pathlib import PurePosixPath
+import re
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from .reconciliation import Contract, Count, Digest, Snapshot, TableKey, Token, digest, instant
 
@@ -39,6 +41,24 @@ NODE_TYPES = {
 }
 
 
+def validate_program_identity(value):
+    if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*", value):
+        return value
+    if value.startswith("SVN/"):
+        relative = value[4:]
+        parts = relative.split("/")
+        if (
+            relative == relative.casefold()
+            and PurePosixPath(relative).suffix == ".py"
+            and all(part not in (".", "..") and re.fullmatch(r"[\w .()-]+", part) for part in parts)
+        ):
+            return value
+    raise ValueError("unsupported program identity")
+
+
+Program = Annotated[str, StringConstraints(max_length=512), AfterValidator(validate_program_identity)]
+
+
 class Evidence(Contract):
     cycle_nodes_count: Count | None = None
     branch_nodes_count: Count | None = None
@@ -54,7 +74,7 @@ class Evidence(Contract):
 class Fact(Contract):
     stable_key: Digest
     issue_type: IssueType
-    program: Token
+    program: Program
     severity: Token
     confidence: Confidence
     disposition: Disposition
@@ -101,7 +121,7 @@ class Package(Contract):
     environment: Token
     source_profile: Token
     generated_at: Annotated[str, Field(max_length=40)]
-    program_scope: Token | None
+    program_scope: Program | None
     history: Literal["NOT_PROVIDED"]
     lifecycle: Literal["NOT_PROVIDED"]
     snapshot: Snapshot | None
