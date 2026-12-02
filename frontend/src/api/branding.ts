@@ -264,7 +264,15 @@ export async function updateAdminBrandingConfig(config: BrandingConfig): Promise
   if (API_MODE !== 'remote') throw new Error('Branding settings can only be saved in Remote mode.');
   return parseAdminBrandingConfig(await requestRemote<unknown>('/system/branding-config', {
     method: 'PUT',
-    body: config,
+    body: {
+      ...config,
+      // A standalone frontend upgrade can still be paired with an older backend.
+      site: {
+        ...config.site,
+        logo_url: config.site.logo_url === DEFAULT_LOGO_URL ? '/brand-icon.svg' : config.site.logo_url,
+        favicon_url: config.site.favicon_url === DEFAULT_FAVICON_URL ? '/favicon.ico' : config.site.favicon_url,
+      },
+    },
   }));
 }
 
