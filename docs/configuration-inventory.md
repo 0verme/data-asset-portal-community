@@ -190,8 +190,8 @@
 | `branding.site.announcement` | DEFAULTED | 双语空串 | 可省，公共接口可返回内置品牌 |
 | `branding.site.default_accent` | DEFAULTED | purple | 可省，公共接口可返回内置品牌 |
 | `branding.site.display_name` | DEFAULTED | 数据资产门户 / Data Asset Portal | 可省，公共接口可返回内置品牌 |
-| `branding.site.favicon_url` | DEFAULTED | /favicon.ico | 可省，公共接口可返回内置品牌 |
-| `branding.site.logo_url` | DEFAULTED | /brand-icon.svg | 可省，公共接口可返回内置品牌 |
+| `branding.site.favicon_url` | DEFAULTED | /brand/favicon.ico | 可省，公共接口可返回内置品牌 |
+| `branding.site.logo_url` | DEFAULTED | /brand/logo.svg | 可省，公共接口可返回内置品牌 |
 | `branding.site.title` | DEFAULTED | 数据资产门户 / Data Asset Portal | 可省，公共接口可返回内置品牌 |
 | `rag.enabled` | CONDITIONAL | false | 外部检索需 true |
 | `rag.retrievalMode` | CONDITIONAL | 无字段：enabled 为真推导 external，否则 local | Hybrid 必须显式选择 |

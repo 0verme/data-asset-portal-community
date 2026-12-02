@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./frontend/public/brand/logo-512.png" alt="DAP" width="112" height="112">
+
 # 数据资产门户 · Data Asset Portal (DAP)
 
 **面向数据仓库团队的轻量级数据资产目录 —— 单机、内网、离线环境即刻可用。**

@@ -18,8 +18,8 @@ const brandingConfig = {
     title: { "zh-CN": "代理测试站点", "en-US": "Proxy test site" },
     display_name: { "zh-CN": "代理测试门户", "en-US": "Proxy test portal" },
     announcement: { "zh-CN": "", "en-US": "" },
-    logo_url: "/brand-icon.svg",
-    favicon_url: "/favicon.ico",
+    logo_url: "/brand/logo.svg",
+    favicon_url: "/brand/favicon.ico",
   },
   hero: {
     title: { "zh-CN": "代理测试首页", "en-US": "Proxy test home" },

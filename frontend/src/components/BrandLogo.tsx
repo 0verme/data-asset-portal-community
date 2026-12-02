@@ -1,4 +1,5 @@
 import React from 'react';
+import { DEFAULT_LOGO_URL, resolveBrandingAssetUrl } from '../api/branding.ts';
 
 export interface BrandLogoProps {
   src: string;
@@ -11,7 +12,7 @@ export function BrandLogo({ src, alt, className }: BrandLogoProps): React.ReactE
   React.useEffect(() => setFailed(false), [src]);
   return (
     <img
-      src={failed ? '/brand-icon.svg' : src}
+      src={resolveBrandingAssetUrl(failed ? DEFAULT_LOGO_URL : src)}
       alt={alt}
       className={className}
       onError={() => setFailed(true)}

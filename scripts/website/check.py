@@ -28,7 +28,7 @@ BUILD_TAG = "v" + json.loads((WEBSITE.parent / "frontend/package.json").read_tex
 SITEMAP = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 MIME = {
     ".css": {"text/css"}, ".js": {"text/javascript", "application/javascript"},
-    ".svg": {"image/svg+xml"}, ".webp": {"image/webp"}, ".jpg": {"image/jpeg"},
+    ".svg": {"image/svg+xml"}, ".ico": {"image/x-icon", "image/vnd.microsoft.icon"}, ".webp": {"image/webp"}, ".jpg": {"image/jpeg"},
     ".png": {"image/png"}, ".mp4": {"video/mp4"}, ".json": {"application/json"},
 }
 

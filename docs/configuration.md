@@ -58,9 +58,12 @@ machine translated.
 
 A fresh install uses **数据资产门户** for the Chinese browser/site title,
 product display name, and home title, and **Data Asset Portal** for all three
-English fields. Restoring all defaults returns these names. Existing saved
-branding remains authoritative when the application starts; changing these
-repository defaults does not rewrite database values or administrator edits.
+English fields. Restoring all defaults returns these names and the bundled
+DAP Nebula assets at `/brand/logo.svg` and `/brand/favicon.ico`. The service
+recognizes the exact stored defaults `/brand-icon.svg` and `/favicon.ico`
+for their respective fields and resolves them to the current bundled assets
+on read. Uploaded content-addressed URLs and custom titles and display names
+remain authoritative. Reads do not write database values.
 
 Logo and Favicon uploads accept PNG and a strict static SVG subset under 200 KB.
 Files are content-addressed in `uploads/branding/` relative to the backend's

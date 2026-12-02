@@ -16,6 +16,7 @@ import { VITE_API_MODE } from "./config/apiMode.ts";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DEFAULT_FAVICON_URL, resolveBrandingAssetUrl } from "./api/branding.ts";
 import type { LineageBootstrap, LineageNode } from "./api/lineage.ts";
 import { getMenus, MENUS_CHANGED_EVENT } from "./api/menus.ts";
 import type { MenuItem } from "./data/menus.ts";
@@ -251,8 +252,8 @@ function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): 
 
   useEffect(() => {
     document.title = branding.site.title || tCommon("app.documentTitle");
-    const favicon = branding.site.favicon_url || "/favicon.ico";
-    const faviconUrl = new URL(favicon, window.location.origin);
+    const favicon = branding.site.favicon_url || DEFAULT_FAVICON_URL;
+    const faviconUrl = new URL(resolveBrandingAssetUrl(favicon), document.baseURI);
     faviconUrl.searchParams.set("v", branding.version);
     const existingIcons = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'));
     const icon = existingIcons[0] || document.createElement("link");

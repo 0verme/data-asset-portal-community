@@ -31,8 +31,8 @@ const brandingConfig = {
     title: { "zh-CN": "测试站点", "en-US": "Test site" },
     display_name: { "zh-CN": "测试门户", "en-US": "Test portal" },
     announcement: { "zh-CN": "", "en-US": "" },
-    logo_url: "/brand-icon.svg",
-    favicon_url: "/favicon.ico",
+    logo_url: "/brand/logo.svg",
+    favicon_url: "/brand/favicon.ico",
   },
   hero: {
     title: { "zh-CN": "测试首页", "en-US": "Test home" },
@@ -96,8 +96,8 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
           title: isEnglish ? "Test site" : "测试站点",
           display_name: isEnglish ? "Test portal" : "测试门户",
           announcement: "",
-          logo_url: "/brand-icon.svg",
-          favicon_url: "/favicon.ico",
+          logo_url: "/brand/logo.svg",
+          favicon_url: "/brand/favicon.ico",
         },
         hero: {
           title: isEnglish ? "Test home" : "测试首页",

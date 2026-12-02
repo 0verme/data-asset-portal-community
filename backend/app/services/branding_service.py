@@ -26,8 +26,9 @@ BRANDING_CATEGORY_NAME = "站点品牌配置"
 BRANDING_ITEM_NAME = "站点 Branding 配置"
 BRANDING_UPLOAD_LIMIT = 200 * 1024
 SUPPORTED_LOCALES = ("zh-CN", "en-US")
-DEFAULT_LOGO_URL = "/brand-icon.svg"
-DEFAULT_FAVICON_URL = "/favicon.ico"
+DEFAULT_LOGO_URL = "/brand/logo.svg"
+DEFAULT_FAVICON_URL = "/brand/favicon.ico"
+_LEGACY_BRANDING_DEFAULTS = {"logo_url": "/brand-icon.svg", "favicon_url": "/favicon.ico"}
 DEFAULT_ACCENT_PRESET = "purple"
 SUPPORTED_ACCENT_PRESETS = ("purple", "green", "blue", "orange")
 _BRANDING_UPLOAD_DIRECTORY = Path.cwd() / "uploads" / "branding"
@@ -183,6 +184,8 @@ def _safe_branding_url(value: Any, key: str) -> str:
     if not isinstance(value, str):
         raise BrandingValidationError("品牌图片路径无效", [{"field": key, "message": "必须为站内资源路径"}])
     normalized = value.strip()
+    if normalized == _LEGACY_BRANDING_DEFAULTS[key]:
+        return default
     if normalized == default or _BRANDING_URL_RE.fullmatch(normalized):
         return normalized
     raise BrandingValidationError("品牌图片路径无效", [{"field": key, "message": "仅支持默认资源或本站已上传的品牌图片"}])
@@ -458,6 +461,8 @@ class BrandingService(AuditActorMixin):
                         merged[section][key][locale] = normalized
         for key, default in (("logo_url", DEFAULT_LOGO_URL), ("favicon_url", DEFAULT_FAVICON_URL)):
             value = values.get("site", {}).get(key) if isinstance(values.get("site"), dict) else None
+            if value == _LEGACY_BRANDING_DEFAULTS[key]:
+                value = default
             if isinstance(value, str) and (value == default or _BRANDING_URL_RE.fullmatch(value)):
                 merged["site"][key] = value
         raw_accent = values.get("site", {}).get("default_accent") if isinstance(values.get("site"), dict) else None

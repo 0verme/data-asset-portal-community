@@ -46,6 +46,16 @@ export interface PublicBrandingConfig {
   version: string;
 }
 
+export const DEFAULT_LOGO_URL = '/brand/logo.svg';
+export const DEFAULT_FAVICON_URL = '/brand/favicon.ico';
+
+export function resolveBrandingAssetUrl(url: string): string {
+  if (url === DEFAULT_LOGO_URL || url === DEFAULT_FAVICON_URL) {
+    return (import.meta.env?.BASE_URL || '/') + url.slice(1);
+  }
+  return url;
+}
+
 const BASE_BRANDING: BrandingConfig = {
   site: {
     title: {
@@ -57,8 +67,8 @@ const BASE_BRANDING: BrandingConfig = {
       'en-US': 'Data Asset Portal',
     },
     announcement: { 'zh-CN': '', 'en-US': '' },
-    logo_url: '/brand-icon.svg',
-    favicon_url: '/favicon.ico',
+    logo_url: DEFAULT_LOGO_URL,
+    favicon_url: DEFAULT_FAVICON_URL,
     default_accent: 'purple',
   },
   hero: {
@@ -136,7 +146,6 @@ function getText(record: Record<string, unknown>, key: string, fallback: string,
 
 function safeBrandingUrl(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;
-  if (value === '/brand-icon.svg' || value === '/favicon.ico') return value;
   return /^\/static\/branding\/[0-9a-f]{64}\.(?:png|svg)$/.test(value) ? value : fallback;
 }
 

@@ -51,13 +51,23 @@ test('public branding parser falls back per field and discards unknown or unsafe
   assert.equal(parsed.site.title, getDefaultPublicBranding('en-US').site.title);
   assert.equal(parsed.site.display_name, 'Custom Portal');
   assert.equal(parsed.site.announcement, '<img src=x onerror=alert(1)>');
-  assert.equal(parsed.site.logo_url, '/brand-icon.svg');
+  assert.equal(parsed.site.logo_url, '/brand/logo.svg');
   assert.match(parsed.site.favicon_url, /^\/static\/branding\/[a-f0-9]{64}\.svg$/);
   assert.equal(parsed.hero.subtitle, getDefaultPublicBranding('en-US').hero.subtitle);
   assert.equal(parsed.login.hint, 'Ask your administrator');
   assert.equal(parsed.login.quick_demo_login_enabled, false);
   assert.equal((parsed as PublicBrandingConfig & { databasePassword?: string }).databasePassword, undefined);
   assert.equal(JSON.stringify(parsed).includes('never expose'), false);
+});
+
+test('legacy frontend defaults resolve to the current defaults independently of custom brand fields', () => {
+  const parsed = parsePublicBrandingConfig({
+    site: { logo_url: '/brand-icon.svg', favicon_url: '/favicon.ico', display_name: 'Existing portal' },
+  }, 'en-US');
+
+  assert.equal(parsed.site.logo_url, '/brand/logo.svg');
+  assert.equal(parsed.site.favicon_url, '/brand/favicon.ico');
+  assert.equal(parsed.site.display_name, 'Existing portal');
 });
 
 test('malformed public branding payload falls back to a complete localized config', () => {

@@ -15,6 +15,7 @@ from backend.app.db.sqlite_adapter import connect
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
 from backend.app.services.branding_service import (
+    BRANDING_ITEM_CODE,
     DEFAULT_BRANDING_CONFIG,
     BrandingService,
     default_public_branding,
@@ -93,6 +94,44 @@ class BrandingRoutesSqliteTests(unittest.TestCase):
 
         self.assertEqual(401, self.anonymous.get("/api/system/branding-config").status_code)
         self.assertEqual(401, self.anonymous.put("/api/system/branding-config", json={}).status_code)
+
+    def test_legacy_defaults_upgrade_on_read_without_rewriting_saved_branding(self):
+        default = default_public_branding("en-US")["site"]
+        custom_logo = "/static/branding/" + "a" * 64 + ".svg"
+        custom_favicon = "/static/branding/" + "b" * 64 + ".png"
+        endpoint = "/api/system/branding-config"
+        legacy_logo, legacy_favicon = "/brand-icon.svg", "/favicon.ico"
+        for logo, favicon, wanted_logo, wanted_favicon in (
+            (legacy_logo, legacy_favicon, default["logo_url"], default["favicon_url"]),
+            (legacy_logo, custom_favicon, default["logo_url"], custom_favicon),
+            (custom_logo, legacy_favicon, custom_logo, default["favicon_url"]),
+            (custom_logo, custom_favicon, custom_logo, custom_favicon),
+        ):
+            with self.subTest(logo=logo, favicon=favicon):
+                payload = {"site": {
+                    "logo_url": logo,
+                    "favicon_url": favicon,
+                    "title": {"en-US": "Existing title"},
+                    "display_name": {"en-US": "Existing portal"},
+                }}
+                self.assertEqual(200, self.admin.put(endpoint, json=payload).status_code)
+                # Simulate ext_json written by the older service.
+                stored = json.dumps(payload)
+                self.connection.execute(
+                    "UPDATE dwp.p_code_item SET ext_json = ? WHERE item_code = ?",
+                    (stored, BRANDING_ITEM_CODE),
+                )
+                self.connection.commit()
+                self.assertEqual(stored, self.branding._reserved_rows()[0]["ext_json"])
+                view = self.anonymous.get("/api/system/public-config?lang=en-US").json()["data"]["site"]
+                self.assertEqual(wanted_logo, view["logo_url"])
+                self.assertEqual(wanted_favicon, view["favicon_url"])
+                self.assertEqual("Existing title", view["title"])
+                self.assertEqual("Existing portal", view["display_name"])
+                admin = self.admin.get(endpoint).json()["data"]["config"]["site"]
+                self.assertEqual(wanted_logo, admin["logo_url"])
+                self.assertEqual(wanted_favicon, admin["favicon_url"])
+                self.assertEqual(stored, self.branding._reserved_rows()[0]["ext_json"])
 
     def test_admin_update_public_read_reset_defaults_and_audit(self):
         before_count = self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0]

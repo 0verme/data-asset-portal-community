@@ -1,7 +1,7 @@
 {
   "seo.title": "Data Asset Portal | Open-source data catalog for warehouse teams",
   "seo.description": "Find warehouse tables and columns, trace a metric to its definition and explore imported lineage in Data Asset Portal, an open-source catalog you can run on your own network.",
-  "seo.ogImageAlt": "Table and column search in the Chinese-language Data Asset Portal demo",
+  "seo.ogImageAlt": "DAP Nebula logo for Data Asset Portal",
   "hero.eyebrow": "Open-source data catalog for warehouse teams",
   "hero.title.line1": "Find the column",
   "hero.title.line3": "behind a metric.",
