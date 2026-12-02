@@ -69,7 +69,7 @@ The following routes intentionally accept anonymous requests:
 | `GET /api/search` | `200`; public search result projection |
 | `GET /api/search/hot-keywords` | `200`; public hot keyword list; profile-projected |
 | `GET /api/search/recommendations` | `200`; shares the `/api/search` public-catalog gate and per-request profile. Returns `status=disabled` with an empty list when RAG is not enabled; never bypasses `PUBLIC_CATALOG_PROFILE` |
-| `GET /api/ai/status` | `200`; browser-safe `{"enabled": boolean}` only. `enabled=true` requires `AI_ASK_ENABLED`, a complete LLM provider configuration, and an enabled RAG configuration with its server token; it does not probe live health |
+| `GET /api/ai/status` | `200`. The browser receives effective readiness for the model and selected retrieval mode. Emergency stop or unreadable model settings returns `{"enabled": false}`. An eligible admin may also receive `indicatorDevelopment: true` |
 | `POST /api/ai/ask`, `POST /api/ai/ask/progress`, `POST /api/ai/ask/stream` | Same public-catalog gate and per-request profile as `/api/search`. Single-turn metadata Q&A only; disabled by default; no conversation state, no SQL, no business values. All model citations are re-validated against DAP-verified candidate identities |
 | `GET /api/system/menus` | `200`; enabled, non-management navigation entries only; `disabled` returns an empty list |
 | `GET /api/assets/*` | `200`; tables, fields, DDL, facets, and summaries |

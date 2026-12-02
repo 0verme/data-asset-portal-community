@@ -203,8 +203,8 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 1. 在隔离测试部署中同步本 PR 的 DAP 后端/前端代码；确认 `dap-rag-lab` 的 HTTP Search Service v1 已实现、可用、且与 DAP #508 客户端契约匹配（当前 GitHub dap-rag-lab #14 仍 OPEN，执行前必须复核）。
 2. 使用测试元数据和明确批准的目录访问 profile 配置现有 RAG Search；服务端注入 RAG Token，验证 `/api/search/recommendations` 本身能返回 DAP 回查后的真实 synthetic test assetId/fieldId。
-3. 在 DAP 后端 Secret 中配置 LLM API Key；受保护的部署配置注入 HTTPS Base URL、模型名、timeout、max tokens/concurrency，并先保持 `AI_ASK_ENABLED=false`。
-4. 用隔离测试账户启用 RAG 后验证 `GET /api/ai/status` 返回 `{enabled:true}`；通过 UI 显式提问，检查浏览器只访问 DAP `/api/ai/*`，不会请求 Provider URL，响应卡片 ID 与 DAP 详情接口一致。
+3. 在 DAP 后端 Secret 中配置 LLM API Key；受保护的部署配置注入 HTTPS Base URL、模型名、timeout、max tokens/concurrency，并在串测准备阶段保持 `AI_LLM_FORCE_DISABLED=true`。
+4. 在隔离部署准备就绪后，解除应急停用并更新测试进程。用测试账户启用后台模型开关及 RAG，然后验证 `GET /api/ai/status` 返回 `{enabled:true}`；通过 UI 显式提问，检查浏览器只访问 DAP `/api/ai/*`，不会请求 Provider URL，响应卡片 ID 与 DAP 详情接口一致。
 5. 依次对正常候选、空检索、错误/失效 ID、含 prompt-injection 的合成描述、RAG 超时、LLM 超时/错误注入验证拒答与显式降级；确认 GET `/api/search` 在上述故障下仍可用。
 6. 保存脱敏日志、精确 SHA、RAG/LLM 版本和实际检查结果；任何没有实际运行的项记 `NOT RUN`。本 PR 的外网 Mock CI 不替代这些证据。
 
@@ -212,7 +212,7 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 ## 部署、功能关闭与回滚（Issue #513 初版配置边界）
 
-> 本节记录初版 #513 的 AI 开关行为。每日额度的数据库升级与管理操作见文末 Issue #549 补充；该增量不改变下列 `AI_ASK_ENABLED` / RAG 配置安全边界。
+> 部署级应急停用覆盖后台模型开关。旧部署的 `AI_ASK_ENABLED` 在尚未保存模型配置时生效。额度升级见文末 Issue #549 补充。
 
 - 没有 Schema/Migration/Seed 或新运行依赖；关闭 AI 不影响现有 `/api/search` / RAG 推荐配置和使用。
 - 部署应急停用：在全部 API 和 Worker 上设置 `AI_LLM_FORCE_DISABLED=true` 并替换旧环境的进程；`GET /api/ai/status` 应返回 `{enabled:false}`，前端隐藏按钮。

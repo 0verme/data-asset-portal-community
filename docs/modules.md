@@ -141,7 +141,7 @@
 
 搜索页保留单一关键词入口：确定性资产搜索结果在前，可选的“相关资产推荐”独立成组并以 canonical asset/field ID 导航；两者按资产身份去重。RAG 默认关闭且通过独立 HTTP Service 调用，失败不影响关键词搜索；不展示检索分数。DAP 后端每次按当前目录 profile 复核远端 ID 与父子关系，并仅使用 DAP 权威公开元数据。DAP 不加载 RAG 模型/索引；与 dap-rag-lab #14 的最终契约和真实联调尚未验收。
 
-结果区使用两个 Tab：「搜索结果」与「AI 问答」。传统搜索（Enter /「搜索」）永不自动调用模型；「问 AI」是显式动作，走 `POST /api/ai/ask/stream`（SSE 阶段进度 + 完整最终答案，不逐 token 流式输出），`POST /api/ai/ask` 与 `POST /api/ai/ask/progress` 作为兼容接口保留。AI 默认关闭：`AI_ASK_ENABLED=false` 或 LLM / RAG 配置不完整时，`GET /api/ai/status` 返回 `{"enabled": false}`，前端隐藏入口。全站每日默认共享 50 次 AI 问答额度，按北京时间重置；每个问答最多计一次，与内部模型 HTTP 调用次数无关。回答状态、证据校验与统计意图详见 [单轮 AI 数据资产问答](./ai-ask-mvp.md) 与 [权威资产目录统计](./ai-metadata-count.md)；公网静态 Demo 的问答是前端演示适配器，不调用 RAG 或 LLM。
+结果区使用两个 Tab：「搜索结果」与「AI 问答」。传统搜索（Enter /「搜索」）永不自动调用模型；「问 AI」是显式动作，走 `POST /api/ai/ask/stream`（SSE 阶段进度 + 完整最终答案，不逐 token 流式输出），`POST /api/ai/ask` 与 `POST /api/ai/ask/progress` 作为兼容接口保留。AI 默认关闭。部署应急停用、有效主开关关闭、LLM 或当前检索模式配置不可用时，`GET /api/ai/status` 返回 `{"enabled": false}`，前端隐藏入口。全站每日默认共享 50 次 AI 问答额度，按北京时间重置；每个问答最多计一次，与内部模型 HTTP 调用次数无关。回答状态、证据校验与统计意图详见 [单轮 AI 数据资产问答](./ai-ask-mvp.md) 与 [权威资产目录统计](./ai-metadata-count.md)；公网静态 Demo 的问答是前端演示适配器，不调用 RAG 或 LLM。
 
 ## 13. 认证
 

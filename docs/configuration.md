@@ -132,7 +132,7 @@ deadline and quota. A reserved attempt stopped before dispatch uses the normal r
 Removing the override and replacing the affected processes restores the saved switches.
 No row update or schema migration is required.
 
-For settings sourced from the environment, the listed defaults apply when the variable is unset or blank. `AI_LLM_DISABLE_THINKING`
+For numeric settings sourced from the environment, the listed defaults apply when the variable is unset or blank. `AI_LLM_DISABLE_THINKING`
 remains opt-in and the defaults do not depend on a Provider accepting that
 unverified parameter. Reasoning tokens may consume the output-token budget, so
 3072 reduces (but cannot eliminate) `invalid_model_output` truncation.

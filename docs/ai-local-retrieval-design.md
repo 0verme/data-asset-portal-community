@@ -43,7 +43,7 @@ For Local field recall, add an opt-in internal field-ID projection to the existi
 | Empty, wrong-type, or unknown mode | Invalid configuration; fail closed | Do not infer another mode or start an LLM request. |
 | AI explicitly disabled or LLM configuration incomplete | AI unavailable | Do not start a semantic LLM request, regardless of retrieval mode. |
 
-The system parameter is the only mode source; no competing mode environment variable is added. `AI_ASK_ENABLED` and the existing LLM configuration remain the generation gate. The deterministic COUNT branch remains before semantic generation and is not changed into an LLM request.
+The system parameter is the only mode source; no competing mode environment variable is added. Model generation follows the effective LLM settings, including the deployment emergency stop. See [configuration precedence](./configuration.md#effective-model-settings-and-emergency-stop). The deterministic COUNT branch remains before semantic generation and is not changed into an LLM request.
 
 Rollback requires no schema downgrade. Older code ignores the optional JSON key and retains its former RAG configuration. If an older version is restored while RAG was previously enabled, that version will continue its former External behavior; operators who do not want that behavior must disable the existing RAG configuration before rollback.
 
