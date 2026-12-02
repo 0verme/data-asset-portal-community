@@ -1,6 +1,6 @@
 # DAP 官网
 
-Cloudflare Pages 直接发布已提交的 `website/`。构建命令留空，生产分支为 `main`，PR 分支有独立预览。页面在构建时生成，正文、导航和案例支持禁用 JavaScript 浏览。首页和数据资产目录均采用尾斜杠规范地址。
+Cloudflare Pages 直接发布已提交的 `website/`。构建命令留空，生产分支为 `main`，PR 分支有独立预览。页面在构建时生成，正文、导航和案例支持禁用 JavaScript 浏览。首页、数据资产目录和元数据接入指南共用页面注册表。
 
 ## 构建、预览与验收
 
@@ -14,7 +14,7 @@ python3 scripts/website/check.py
 python3 scripts/website/serve.py --port 8080
 ```
 
-在浏览器打开 `http://127.0.0.1:8080/` 或 `http://127.0.0.1:8080/data-catalog/`。本地服务器会在未命中时以 404 返回品牌错误页。下面两条命令分别验收本地、Cloudflare 提供的**本次提交**预览。合并发布后用部署对应的源码对生产域运行相同检查，省略 `--preview`。
+在浏览器打开 `http://127.0.0.1:8080/` 、`http://127.0.0.1:8080/data-catalog/` 或 `http://127.0.0.1:8080/metadata-ingestion/`。本地服务器会在未命中时以 404 返回品牌错误页。下面两条命令分别验收本地、Cloudflare 提供的**本次提交**预览。合并发布后用部署对应的源码对生产域运行相同检查，省略 `--preview`。
 
 ```sh
 curl -i http://127.0.0.1:8080/a-missing/path/
@@ -51,3 +51,12 @@ node website/scripts/refresh-readiness.mjs && node website/build.mjs
 - 两段历史操作录屏与原始 JPG 来自 [录屏素材提交](https://github.com/0verme/data-asset-portal-community/commit/17501e84ff4339ad2ae464d5506c6fedd8fca7b7)。该提交标识素材来源，录屏中运行的产品构建未记录。首屏 WebP 海报由原 JPG 缩放生成。原分享图 URL 继续可用。
 
 - 目录页的真实表清单截图、日报引用和金额字段对照附有[取证快照](evidence/catalog.json)。更新时以匿名访客打开记录中的公开页面，并 GET 对应的只读接口，逐个核对 ID、类型、口径、映射和报表关联。记录采样时间与前后端版本，再替换原图与首屏缩略图。
+
+
+## 更新元数据接入示例和生态关系
+
+[接入页取证记录](evidence/ingestion.json) 固定了示例来源提交、文件 SHA-256、契约版本、实测构建与四次响应摘要。正文命令从同一提交启动独立 Community 实例。要更新，先在新的本地 SQLite 演示库中使用 [Kit](../examples/metadata_ingestion/AGENT-INGESTION.md) 校验原文件和 strict fixture，再按[资产导入 Demo](../examples/metadata_ingestion/README.md) 预演、正式提交、重放、修改一个 source-owned 描述并回查三次批次。分别检查预演前后业务记录和审计，验证非法输入与未登录请求；在真实数据仓库界面按表名和字段名核对结果。从同一次运行替换截图、缩略图和证据，复核公开文件只有合成技术元数据。
+
+示例里的 `contractVersion`、后端报告的 API 版本、Kit 所在 Git 提交和页脚稳定 Release 各自有独立含义。v0.2.8 标签附带基础 Schema。v0.2.9 标签指向本次验收的 50009cd，其中包含 strict 转换与完整离线校验；取证时本地包元数据仍显示 v0.2.8。稳定版继续由现有 Release 同步流程生成，演示版通过既有就绪度快照记录，网站构建只读取本地文件。
+
+复核生态文案时，检查 Toolkit 的[血缘导出范围](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md)、[Viewer 宿主接口](https://github.com/0verme/lineage-viewer/blob/main/docs/production-integration.md)及官方 npm Registry 的三个包，并对照 DAP 前端 workspace 锁定版本。只有实际可复跑的接入路径才标为已支持，进行中的跨仓功能链接到 [#705](https://github.com/0verme/data-asset-portal-community/issues/705)。

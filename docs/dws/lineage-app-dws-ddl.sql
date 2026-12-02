@@ -50,5 +50,7 @@ CREATE INDEX idx_p_lineage_node_lookup
     ON dwp.p_lineage_node (snapshot_id, kind_code, node_name);
 CREATE INDEX idx_p_lineage_edge_source
     ON dwp.p_lineage_edge (snapshot_id, source_node_id);
+CREATE INDEX idx_p_lineage_impact_source
+    ON dwp.p_lineage_edge (snapshot_id, kind_code, source_node_id, edge_id);
 CREATE INDEX idx_p_lineage_edge_target
     ON dwp.p_lineage_edge (snapshot_id, target_node_id);

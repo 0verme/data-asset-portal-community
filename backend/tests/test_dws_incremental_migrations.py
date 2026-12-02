@@ -334,7 +334,7 @@ class DwsIndicatorSourceLineageTests(unittest.TestCase):
 
     def test_additive_lineage_migration_copies_only_stable_ids_and_is_adoptable(self):
         database = FakeDwsDatabase().seed_from_baseline()
-        downgrade_to_prefix(database, set(REVISION_ORDER[:-1]))
+        downgrade_to_prefix(database, set(REVISION_ORDER[:REVISION_ORDER.index(self.REVISION)]))
         _seed_legacy_business_rows(database)
         _seed_required_rows_through_0014(database)
         database.ledger = "0014_rag_search_config"
@@ -362,7 +362,7 @@ class DwsIndicatorSourceLineageTests(unittest.TestCase):
         database.ledger = "0015_ai_llm_daily_quota"
 
         result = apply_revisions(
-            database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
+            database, CONFIG, "0015_ai_llm_daily_quota", self.REVISION
         )
 
         self.assertEqual(
@@ -382,7 +382,7 @@ class DwsIndicatorSourceLineageTests(unittest.TestCase):
 
         database.ledger = "0015_ai_llm_daily_quota"
         adopted = apply_revisions(
-            database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
+            database, CONFIG, "0015_ai_llm_daily_quota", self.REVISION
         )
         self.assertEqual(
             [("0016_root_example", "adopt"), (self.REVISION, "adopt")],
@@ -392,7 +392,7 @@ class DwsIndicatorSourceLineageTests(unittest.TestCase):
 
     def test_incompatible_formula_column_fails_closed(self):
         database = FakeDwsDatabase().seed_from_baseline()
-        downgrade_to_prefix(database, set(REVISION_ORDER[:-1]))
+        downgrade_to_prefix(database, set(REVISION_ORDER[:REVISION_ORDER.index(self.REVISION)]))
         database.add_column("p_indicator_item", "caliber_formula", "VARCHAR(512)")
 
         inspection = inspect_revision(database, CONFIG, self.REVISION)
@@ -451,7 +451,7 @@ class DwsLegacyUpgradeTests(unittest.TestCase):
             all(
                 action == "apply"
                 for revision, action in actions.items()
-                if revision not in {"0011_push_job_freq_desc_capacity", "0013_field_filter_index"}
+                if revision not in {"0011_push_job_freq_desc_capacity", "0013_field_filter_index", "0018_lineage_impact_index"}
             )
         )
         self.assertEqual(repository_head(), database.ledger)
@@ -832,6 +832,7 @@ class DwsFieldMappingQueryIndexTests(unittest.TestCase):
                 ("0015_ai_llm_daily_quota", "apply"),
                 ("0016_root_example", "adopt"),
                 ("0017_indicator_source_lineage", "adopt"),
+                ("0018_lineage_impact_index", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -873,6 +874,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0015_ai_llm_daily_quota", "apply"),
                 ("0016_root_example", "adopt"),
                 ("0017_indicator_source_lineage", "adopt"),
+                ("0018_lineage_impact_index", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -944,6 +946,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0015_ai_llm_daily_quota", "apply"),
                 ("0016_root_example", "adopt"),
                 ("0017_indicator_source_lineage", "adopt"),
+                ("0018_lineage_impact_index", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -996,7 +999,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         category = next(
@@ -1048,7 +1051,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("73", next(
@@ -1123,7 +1126,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("VARCHAR(2000)", database.table("p_root_item").columns["root_example"].type_name)
@@ -1142,7 +1145,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt")], [
             (item.revision, item.action) for item in adopted
         ])
         self.assertFalse(any("ADD COLUMN root_example" in sql for sql, _ in database.executed))
@@ -1363,7 +1366,7 @@ class DwsFailureRecoveryTests(unittest.TestCase):
 
         self.assertEqual(repository_head(), error.exception.revision)
         self.assertIn("full head schema verification failed", str(error.exception))
-        self.assertEqual("0016_root_example", database.ledger)
+        self.assertEqual(REVISION_ORDER[-2], database.ledger)
         self.assertEqual(
             len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS),
             len(database.table("p_search_hot_keyword").rows),
@@ -1381,7 +1384,7 @@ class DwsFailureRecoveryTests(unittest.TestCase):
 
         self.assertEqual("0009_upstream_option_contract", error.exception.revision)
         self.assertIn("post-condition", str(error.exception))
-        self.assertEqual("0016_root_example", database.ledger)
+        self.assertEqual(REVISION_ORDER[-2], database.ledger)
         self.assertEqual(
             len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS),
             len(database.table("p_search_hot_keyword").rows),

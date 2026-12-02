@@ -48,7 +48,7 @@
   "catalog.ask.record": "查看这次问答的原始记录",
   "catalog.setup.title": "把自己的数仓元数据接入 DAP",
   "catalog.setup.body": "已有采集脚本或工具可将表名、字段类型和注释整理为 Metadata Contract，用 dryRun 预检后导入。团队在门户里补充中文名、负责人、主题域和枚举说明。后续同步技术元数据时，这些人工维护项会保留。",
-  "catalog.setup.link": "阅读元数据接入契约",
+  "catalog.setup.link": "跟随本地示例导入三张表",
   "catalog.faq.title": "使用与部署常见问题",
   "catalog.faq.value.q": "能在这里查到昨天实际卖了多少钱吗？",
   "catalog.faq.value.a": "目录能查到销售额的计算公式、来源字段和引用报表。要取得某一天的营业金额，请在有权限的数仓或报表系统中按核实的口径查询。",

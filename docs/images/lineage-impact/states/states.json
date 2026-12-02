@@ -1,0 +1,13 @@
+{
+  "verified": [
+    "unverified",
+    "loading",
+    "old request invalidation",
+    "depth limit",
+    "snapshot changed",
+    "no downstream",
+    "permission",
+    "503 and retry",
+    "no ACTIVE"
+  ]
+}

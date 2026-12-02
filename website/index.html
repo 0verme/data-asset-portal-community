@@ -70,7 +70,7 @@
               <span class="eyebrow-dot" aria-hidden="true"></span>
               <span>面向数据仓库团队的轻量数据资产目录</span>
               <span class="eyebrow-sep" aria-hidden="true">·</span>
-              <span class="eyebrow-version">稳定版 v0.2.8</span>
+              <span class="eyebrow-version">稳定版 v0.2.9</span>
             </p>
             <h1 id="hero-title">
               <span>查表和字段，</span>
@@ -222,92 +222,44 @@
           <div class="onboarding-heading">
             <p class="section-index">开源生态与接入</p>
             <h2 id="onboarding-title">把已有元数据<br>接进同一个目录。</h2>
-            <p class="section-description">采集工具整理表和字段，按公开契约预检并导入 DAP。字段映射和血缘快照使用各自的导入接口。</p>
+            <p class="section-description">已有数据字典或 ETL 元数据时，只需部署 DAP。沿下图把表名、字段类型和注释送入目录，业务明细留在原系统。</p>
           </div>
-          <ol class="flow-list" aria-label="元数据接入流程">
-            <li class="flow-node">
-              <span class="flow-step">STEP 01</span>
-              <h3>外部采集与调度</h3>
-              <p>ETL 平台、调度脚本、SQL 解析器</p>
-            </li>
-            <li class="flow-arrow" aria-hidden="true"></li>
-            <li class="flow-node">
-              <span class="flow-step">STEP 02</span>
-              <h3>整理后的元数据</h3>
-              <p>表和字段的描述、类型与自然键</p>
-            </li>
-            <li class="flow-arrow" aria-hidden="true"></li>
-            <li class="flow-node">
-              <span class="flow-step">STEP 03</span>
-              <h3>Metadata Contract</h3>
-              <p>版本化 JSON 载荷规范（v1.0）</p>
-              <a class="flow-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">查看 Contract 规范 →</a>
-            </li>
-            <li class="flow-arrow" aria-hidden="true"></li>
-            <li class="flow-node">
-              <span class="flow-step">STEP 04</span>
-              <h3>Metadata API</h3>
-              <p>批量幂等写入与 dryRun 预检</p>
-              <a class="flow-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/README.md">查看最小导入示例 →</a>
-            </li>
-            <li class="flow-arrow" aria-hidden="true"></li>
-            <li class="flow-node flow-node-highlight">
-              <span class="flow-step">STEP 05</span>
-              <h3>DAP</h3>
-              <p>校验 · 归一化 · 幂等比对 · 持久化 · 审计 · 门户展示</p>
-            </li>
-          </ol>
-
-          <p class="section-subnote"><a href="https://github.com/0verme/lakehouse-toolkit">Lakehouse Toolkit</a> 可导出血缘快照。 <a href="https://github.com/0verme/lineage-viewer">Lineage Viewer</a> 提供图谱浏览组件。 <a href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">元数据接入 Agent Kit</a> 提供 Schema、样例和预检步骤。</p>
-          <details class="disclosure"><summary>展开接入载荷与职责分工</summary>
-          <div class="contract-grid" id="contract-sample">
-            <article class="code-panel contract-panel" aria-labelledby="contract-title">
-              <div class="panel-heading">
-                <div>
-                  <h3 id="contract-title">Metadata Ingestion 载荷样例</h3>
-                  <p>POST /api/metadata/assets/ingestions</p>
-                </div>
-                <span class="sample-label">contractVersion 1.0</span>
+          <div id="contract-sample" class="ecosystem" aria-labelledby="onboarding-title">
+            <ol class="flow-list" aria-label="已支持的资产接入路径">
+              <li class="flow-node">
+                <h3>外部元数据生产者</h3>
+                <p>从数据字典、ETL 或自定义脚本取出技术元数据，为每张表保留稳定标识。</p>
+              </li>
+              <li class="flow-arrow" aria-hidden="true"></li>
+              <li class="flow-node">
+                <h3>Metadata Contract</h3>
+                <p>把表和字段整理为 v1.0 JSON。可用 Agent Kit 的 Schema、提示词和转换脚本离线校验。</p>
+                <a class="flow-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">查看 Agent Ingestion Kit</a>
+              </li>
+              <li class="flow-arrow" aria-hidden="true"></li>
+              <li class="flow-node flow-node-highlight">
+                <h3>DAP</h3>
+                <p>用授权会话预演变更，再提交同一载荷。通过批次审计追踪结果，在目录里查表和字段。</p>
+                <a class="flow-link" href="./data-catalog/">查看数据资产目录</a>
+              </li>
+            </ol>
+            <dl class="ecosystem-roles">
+              <div>
+                <dt><a href="https://github.com/0verme/lakehouse-toolkit">Lakehouse Toolkit</a></dt>
+                <dd>独立的湖仓开发与审计工具，可解析血缘并离线导出指定范围的 DAP 血缘快照。资产表与字段走上方的 JSON 接入路径。 <a href="https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md">血缘导出说明</a></dd>
               </div>
-              <pre class="code-block"><code>{
-  "contractVersion": "1.0",
-  "source": {
-    "type": "postgresql",
-    "name": "warehouse-prod",
-    "namespace": "retail"
-  },
-  "assets": [
-    {
-      "externalId": "dws.trade_user_stat_d",
-      "qualifiedName": "dws.trade_user_stat_d",
-      "displayName": "用户交易日汇总表",
-      "layer": "DWS",
-      "fields": [
-        {
-          "fieldName": "order_user_cnt",
-          "dataType": "bigint",
-          "description": "当日下单去重用户数"
-        }
-      ]
-    }
-  ]
-}</code></pre>
-              <p class="sample-note">支持按 (source, assetType, externalId) 自然键幂等更新与跨源隔离。完整字段定义与批量限制详见 <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">docs/metadata-ingestion.md</a>。</p>
-            </article>
-            <div class="responsibility-list">
-              <div class="responsibility-card">
-                <span class="responsibility-tag">Upstream Producer</span>
-                <h3>外部系统负责</h3>
-                <p>数据源连接、调度触发、SQL/DAG 解析，以及产出符合 Metadata Contract 的结构化 JSON。</p>
+              <div>
+                <dt><a href="https://github.com/0verme/lineage-viewer">Lineage Viewer</a></dt>
+                <dd>独立的血缘可视化组件。DAP 在前端内嵌 Viewer 展示查询到的子图。已有图数据的应用也可以单独嵌入组件。 <a href="https://lineage.overme.cn/">独立组件演示</a></dd>
               </div>
-              <div class="responsibility-card responsibility-card-primary">
-                <span class="responsibility-tag">DAP Core</span>
-                <h3>DAP 门户负责</h3>
-                <p>Schema 校验、字段归一化、幂等变更比对、持久化存储、操作审计与全站检索展示。</p>
+              <div>
+                <dt>可选 AI 服务</dt>
+                <dd>需要语义推荐或生成式问答时，再配置相应服务。资产导入和普通搜索可独立运行。 <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/configuration.md#ai-ask-retrieval-modes">服务配置</a></dd>
               </div>
-            </div>
+            </dl>
+            <p class="ecosystem-planned"><strong>血缘专项进行中</strong> 下游影响分析等跨仓能力按专项逐项验收，进度见 <a href="https://github.com/0verme/data-asset-portal-community/issues/705">#705</a></p>
           </div>
-          </details>
+          <a class="button button-primary" href="./metadata-ingestion/">用本地实例完成首次导入</a>
         </div>
       </section>
 
@@ -337,7 +289,7 @@
             <p>对应：业务说明 · 加工背景 · 血缘快照</p>
           </article>
         </div>
-        <p class="section-subnote">血缘探索工作台按根资产、方向和深度查询已导入的快照。可在图谱或资产清单中选择节点，查看关联资产和关系证据。</p>
+        <p class="section-subnote">从一张表查看可信加工事实影响的直接和间接下游表，核验已登记的消费资产、传播路径与证据。查询会标明快照覆盖和截断范围。</p>
         <div class="boundary-note">
           <strong>ETL 能把数据自动送进仓库。</strong>
           <span>但责任、语义和经验，只能靠人有意识地留下来。DAP，就是为后面这三样做的。</span>
@@ -507,7 +459,7 @@ cd data-asset-portal-community
           <p>数据资产门户 DAP · Apache-2.0 开源项目</p>
         </div>
         <div class="footer-meta">
-          <p>当前稳定版本 v0.2.8 · 演示站点均采用虚构零售数据集</p>
+          <p>当前稳定版本 v0.2.9 · 演示站点均采用虚构零售数据集</p>
           <nav class="footer-links" aria-label="页脚导航">
             <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
             <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/README.md">文档</a>

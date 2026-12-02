@@ -122,90 +122,42 @@
             <h2 id="onboarding-title">{{onboarding.title.line1}}<br>{{onboarding.title.line2}}</h2>
             <p class="section-description">{{onboarding.description}}</p>
           </div>
-          <ol class="flow-list" aria-label="{{@onboarding.flowLabel}}">
-            <li class="flow-node">
-              <span class="flow-step">STEP 01</span>
-              <h3>{{onboarding.externalSystem}}</h3>
-              <p>{{onboarding.externalSystem.detail}}</p>
-            </li>
-            <li class="flow-arrow" aria-hidden="true"></li>
-            <li class="flow-node">
-              <span class="flow-step">STEP 02</span>
-              <h3>{{onboarding.metadata}}</h3>
-              <p>{{onboarding.metadata.detail}}</p>
-            </li>
-            <li class="flow-arrow" aria-hidden="true"></li>
-            <li class="flow-node">
-              <span class="flow-step">STEP 03</span>
-              <h3>Metadata Contract</h3>
-              <p>{{onboarding.contract.detail}}</p>
-              <a class="flow-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">{{onboarding.contract.link}}</a>
-            </li>
-            <li class="flow-arrow" aria-hidden="true"></li>
-            <li class="flow-node">
-              <span class="flow-step">STEP 04</span>
-              <h3>Metadata API</h3>
-              <p>{{onboarding.api.detail}}</p>
-              <a class="flow-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/README.md">{{onboarding.api.link}}</a>
-            </li>
-            <li class="flow-arrow" aria-hidden="true"></li>
-            <li class="flow-node flow-node-highlight">
-              <span class="flow-step">STEP 05</span>
-              <h3>DAP</h3>
-              <p>{{onboarding.dap.detail}}</p>
-            </li>
-          </ol>
-
-          <p class="section-subnote"><a href="https://github.com/0verme/lakehouse-toolkit">{{eco.toolkit}}</a>{{eco.toolkit.body}} <a href="https://github.com/0verme/lineage-viewer">{{eco.viewer}}</a>{{eco.viewer.body}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">{{eco.kit}}</a>{{eco.kit.body}}</p>
-          <details class="disclosure"><summary>{{eco.contract}}</summary>
-          <div class="contract-grid" id="contract-sample">
-            <article class="code-panel contract-panel" aria-labelledby="contract-title">
-              <div class="panel-heading">
-                <div>
-                  <h3 id="contract-title">{{onboarding.contract.title}}</h3>
-                  <p>POST /api/metadata/assets/ingestions</p>
-                </div>
-                <span class="sample-label">contractVersion 1.0</span>
+          <div id="contract-sample" class="ecosystem" aria-labelledby="onboarding-title">
+            <ol class="flow-list" aria-label="{{@onboarding.flowLabel}}">
+              <li class="flow-node">
+                <h3>{{eco.producer}}</h3>
+                <p>{{eco.producer.body}}</p>
+              </li>
+              <li class="flow-arrow" aria-hidden="true"></li>
+              <li class="flow-node">
+                <h3>Metadata Contract</h3>
+                <p>{{eco.contract.body}}</p>
+                <a class="flow-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">{{eco.kit}}</a>
+              </li>
+              <li class="flow-arrow" aria-hidden="true"></li>
+              <li class="flow-node flow-node-highlight">
+                <h3>DAP</h3>
+                <p>{{eco.dap}}</p>
+                <a class="flow-link" href="{{@site.catalog}}">{{eco.catalog}}</a>
+              </li>
+            </ol>
+            <dl class="ecosystem-roles">
+              <div>
+                <dt><a href="https://github.com/0verme/lakehouse-toolkit">Lakehouse Toolkit</a></dt>
+                <dd>{{eco.toolkit.body}} <a href="https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md">{{eco.export}}</a></dd>
               </div>
-              <pre class="code-block"><code>{
-  "contractVersion": "1.0",
-  "source": {
-    "type": "postgresql",
-    "name": "warehouse-prod",
-    "namespace": "retail"
-  },
-  "assets": [
-    {
-      "externalId": "dws.trade_user_stat_d",
-      "qualifiedName": "dws.trade_user_stat_d",
-      "displayName": "{{onboarding.contract.comment.table}}",
-      "layer": "DWS",
-      "fields": [
-        {
-          "fieldName": "order_user_cnt",
-          "dataType": "bigint",
-          "description": "{{onboarding.contract.comment.field}}"
-        }
-      ]
-    }
-  ]
-}</code></pre>
-              <p class="sample-note">{{onboarding.contract.note}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">docs/metadata-ingestion.md</a>。</p>
-            </article>
-            <div class="responsibility-list">
-              <div class="responsibility-card">
-                <span class="responsibility-tag">{{onboarding.external.tag}}</span>
-                <h3>{{onboarding.external.responsibility}}</h3>
-                <p>{{onboarding.external.responsibility.body}}</p>
+              <div>
+                <dt><a href="https://github.com/0verme/lineage-viewer">Lineage Viewer</a></dt>
+                <dd>{{eco.viewer.body}} <a href="https://lineage.overme.cn/">{{eco.viewer.demo}}</a></dd>
               </div>
-              <div class="responsibility-card responsibility-card-primary">
-                <span class="responsibility-tag">{{onboarding.dap.tag}}</span>
-                <h3>{{onboarding.dap.responsibility}}</h3>
-                <p>{{onboarding.dap.responsibility.body}}</p>
+              <div>
+                <dt>{{eco.ai}}</dt>
+                <dd>{{eco.ai.body}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/configuration.md#ai-ask-retrieval-modes">{{eco.ai.docs}}</a></dd>
               </div>
-            </div>
+            </dl>
+            <p class="ecosystem-planned"><strong>{{eco.planned}}</strong> {{eco.planned.body}} <a href="https://github.com/0verme/data-asset-portal-community/issues/705">#705</a></p>
           </div>
-          </details>
+          <a class="button button-primary" href="{{@site.home}}metadata-ingestion/">{{eco.guide}}</a>
         </div>
       </section>
 

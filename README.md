@@ -73,7 +73,7 @@ A lightweight, intranet-ready data asset catalog built for data warehouse teams.
 - **📊 数仓资产目录与字段映射**
   - **门户首页与数据仓库**：聚合展示全站资产统计、分类导航、表级/字段级元数据与物理 DDL。
   - **字段映射（Field Mapping）**：维护跨系统、跨数仓分层的字段级来源、映射关系与加工转换口径。
-  - **血缘浏览（Lineage Viewer）**：对已导入的血缘快照提供上下游拓扑可视化、多跳路径过滤与影响查看（详见 [血缘快照采集与发布指南](./docs/lineage_bulk_import_guide.md)）。
+  - **血缘探索与下游影响分析**：从表进入有界下游分析，分别查看正式加工事实和已登记的指标、报表、推送及 API 关联，按资产核验传播路径与证据。[查询口径与来源](./docs/lineage-impact.md)
 - **📐 数据标准与指标口径**
   - **词根管理**：维护标准命名词根与英文缩写规范，辅助数仓建模命名对齐。
   - **指标资产**：沉淀业务指标定义、计算口径、加工路径与关联表归属。
@@ -180,14 +180,16 @@ VITE_API_MODE=mock npm --prefix frontend run dev
 ### 契约式元数据接入（Metadata Ingestion）
 
 ```text
-External System (ETL / 数据治理脚本 / lakehouse-toolkit)
+External System (ETL / 数据治理工具 / 自定义脚本)
     ──▶ 已整理的 Metadata JSON ──▶ DAP Metadata Contract (/api) ──▶ 校验 · 归一化 · 幂等持久化 · 审计 · 目录展示
 ```
 
 - **外部系统负责**：数据源连接、筛选、资产识别、血缘解析、定时调度与失败重试；
 - **DAP 负责**：接收（Receive）、结构校验（Validate）、归一化（Normalize）、幂等更新（Idempotency）、持久化（Persist）、操作审计（Audit）与目录展示（Expose）。
 
-只需几分钟即可从一份 JSON 完成首次资产导入：请参考 [Metadata API 最小资产导入 Demo](./examples/metadata_ingestion/README.md) 与示例载荷 [assets.example.json](./examples/metadata_ingestion/assets.example.json)。从 DDL、数据字典或 ETL 生成载荷时，可用 [Agent Ingestion Kit](./examples/metadata_ingestion/AGENT-INGESTION.md) 选择 canonical 或 OpenAI strict 输出格式并离线校验。完整字段语义见 [Metadata Ingestion Contract](./docs/metadata-ingestion.md) 与 [ADR-001](./docs/adr/001-metadata-ingestion-contract.md)。
+第一次导入可按[官网元数据接入指南](https://dap.overme.cn/metadata-ingestion/)启动本地 Community 实例，使用[三张合成表的 JSON](./examples/metadata_ingestion/assets.example.json) 离线校验、预演、导入和重放，再用批次编号回查审计，在数据仓库搜索 `customer_info` 并核对 `customer_id`。[最小 API Demo](./examples/metadata_ingestion/README.md) 给出 HTTP 请求，[Agent Ingestion Kit](./examples/metadata_ingestion/AGENT-INGESTION.md) 提供 Schema、提示词和 strict 转 canonical 工具。契约语义以 [Metadata Ingestion Contract](./docs/metadata-ingestion.md) 和 [ADR-001](./docs/adr/001-metadata-ingestion-contract.md) 为准。
+
+已有表和字段清单时，部署 DAP 即可。[Lakehouse Toolkit](https://github.com/0verme/lakehouse-toolkit) 可独立用于湖仓开发、审计和血缘整理，其[离线导出器](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md) 生成 DAP 血缘快照。已有节点与边、只需在自己的产品内嵌图时，可直接使用 [Lineage Viewer](https://github.com/0verme/lineage-viewer)。DAP 的血缘页使用前端工作区内的 Viewer 组件，所需服务随 DAP 一起部署。
 
 ---
 
