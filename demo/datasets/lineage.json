@@ -2,212 +2,282 @@
   {
     "source": "PRODUCT_CATALOG",
     "target": "DWD_PRODUCT_SKU",
-    "type": "table",
-    "desc": "商品中心主数据表每日增量同步入仓"
+    "type": "business_fact_v1",
+    "desc": "商品中心主数据表每日增量同步入仓",
+    "program": "FIXTURE_BUILD_DWD_PRODUCT_SKU",
+    "programName": "演示加工 · 商品 SKU 明细"
   },
   {
     "source": "MEMBER_PROFILE",
     "target": "DWD_MEMBER_PROFILE",
-    "type": "table",
-    "desc": "会员中心档案库同步至会员明细层"
+    "type": "business_fact_v1",
+    "desc": "会员中心档案库同步至会员明细层",
+    "program": "FIXTURE_BUILD_DWD_MEMBER_PROFILE",
+    "programName": "演示加工 · 会员档案明细"
   },
   {
     "source": "ONLINE_ORDER",
     "target": "DWD_TRADE_ORDER",
-    "type": "table",
-    "desc": "线上订单头表标准化接入统一订单明细"
+    "type": "business_fact_v1",
+    "desc": "线上订单头表标准化接入统一订单明细",
+    "program": "FIXTURE_BUILD_DWD_TRADE_ORDER",
+    "programName": "演示加工 · 统一订单明细"
   },
   {
     "source": "POS_RECEIPT",
     "target": "DWD_TRADE_ORDER",
-    "type": "table",
-    "desc": "门店 POS 收银小票归并接入统一订单明细"
+    "type": "business_fact_v1",
+    "desc": "门店 POS 收银小票归并接入统一订单明细",
+    "program": "FIXTURE_BUILD_DWD_TRADE_ORDER",
+    "programName": "演示加工 · 统一订单明细"
   },
   {
     "source": "ONLINE_ORDER",
     "target": "DWD_TRADE_ORDER_ITEM",
-    "type": "table",
-    "desc": "线上订单行明细拆解写入订单商品明细"
+    "type": "business_fact_v1",
+    "desc": "线上订单行明细拆解写入订单商品明细",
+    "program": "FIXTURE_BUILD_DWD_TRADE_ORDER_ITEM",
+    "programName": "演示加工 · 订单商品明细"
   },
   {
     "source": "POS_RECEIPT",
     "target": "DWD_STORE_POS_ORDER",
-    "type": "table",
-    "desc": "门店 POS 原始小票清洗入仓"
+    "type": "business_fact_v1",
+    "desc": "门店 POS 原始小票清洗入仓",
+    "program": "FIXTURE_BUILD_DWD_STORE_POS_ORDER",
+    "programName": "演示加工 · 门店 POS 小票明细"
   },
   {
     "source": "STOCK_SNAPSHOT",
     "target": "DWD_INVENTORY_STOCK",
-    "type": "table",
-    "desc": "仓店日终库存快照同步至库存明细层"
+    "type": "business_fact_v1",
+    "desc": "仓店日终库存快照同步至库存明细层",
+    "program": "FIXTURE_BUILD_DWD_INVENTORY_STOCK",
+    "programName": "演示加工 · 仓店库存明细"
   },
   {
     "source": "CAMPAIGN_EVENT",
     "target": "DWD_MARKETING_INTERACTION",
-    "type": "table",
-    "desc": "营销埋点事件流清洗落盘至活动互动明细"
+    "type": "business_fact_v1",
+    "desc": "营销埋点事件流清洗落盘至活动互动明细",
+    "program": "FIXTURE_BUILD_DWD_MARKETING_INTERACTION",
+    "programName": "演示加工 · 活动互动明细"
   },
   {
     "source": "PACKAGE_EVENT",
     "target": "DWD_FULFILLMENT_PACKAGE",
-    "type": "table",
-    "desc": "履约包裹与路由事件接入履约明细层"
+    "type": "business_fact_v1",
+    "desc": "履约包裹与路由事件接入履约明细层",
+    "program": "FIXTURE_BUILD_DWD_FULFILLMENT_PACKAGE",
+    "programName": "演示加工 · 履约包裹明细"
   },
   {
     "source": "SERVICE_FEEDBACK",
     "target": "DWD_SERVICE_RETURN",
-    "type": "table",
-    "desc": "售后退货申请单归档同步至退货明细层"
+    "type": "business_fact_v1",
+    "desc": "售后退货申请单归档同步至退货明细层",
+    "program": "FIXTURE_BUILD_DWD_SERVICE_RETURN",
+    "programName": "演示加工 · 退货申请明细"
   },
   {
     "source": "DWD_PRODUCT_SKU",
     "target": "DWM_PRODUCT_SKU_DETAIL_DI",
-    "type": "table",
-    "desc": "关联商品主数据加工 SKU 日增量中间表"
+    "type": "business_fact_v1",
+    "desc": "关联商品主数据加工 SKU 日增量中间表",
+    "program": "FIXTURE_BUILD_DWM_PRODUCT_SKU_DETAIL_DI",
+    "programName": "演示加工 · 商品 SKU 明细中间表"
   },
   {
     "source": "DWD_TRADE_ORDER_ITEM",
     "target": "DWM_PRODUCT_SKU_DETAIL_DI",
-    "type": "table",
-    "desc": "汇总订单商品行销量与实付额计算 SKU 毛利"
+    "type": "business_fact_v1",
+    "desc": "汇总订单商品行销量与实付额计算 SKU 毛利",
+    "program": "FIXTURE_BUILD_DWM_PRODUCT_SKU_DETAIL_DI",
+    "programName": "演示加工 · 商品 SKU 明细中间表"
   },
   {
     "source": "DWD_MEMBER_PROFILE",
     "target": "DWM_MEMBER_ACTIVITY_STAT_1D",
-    "type": "table",
-    "desc": "关联会员等级画像构建会员日活跃中间表"
+    "type": "business_fact_v1",
+    "desc": "关联会员等级画像构建会员日活跃中间表",
+    "program": "FIXTURE_BUILD_DWM_MEMBER_ACTIVITY_STAT_1D",
+    "programName": "演示加工 · 会员活跃统计日表"
   },
   {
     "source": "DWD_TRADE_ORDER",
     "target": "DWM_MEMBER_ACTIVITY_STAT_1D",
-    "type": "table",
-    "desc": "基于统一订单汇总会员当日下单与复购行为"
+    "type": "business_fact_v1",
+    "desc": "基于统一订单汇总会员当日下单与复购行为",
+    "program": "FIXTURE_BUILD_DWM_MEMBER_ACTIVITY_STAT_1D",
+    "programName": "演示加工 · 会员活跃统计日表"
   },
   {
     "source": "DWD_TRADE_ORDER",
     "target": "DWM_TRADE_ORDER_DETAIL_DI",
-    "type": "table",
-    "desc": "统一订单头清洗去重生成零售订单中间表"
+    "type": "business_fact_v1",
+    "desc": "统一订单头清洗去重生成零售订单中间表",
+    "program": "FIXTURE_BUILD_DWM_TRADE_ORDER_DETAIL_DI",
+    "programName": "演示加工 · 零售订单明细中间表"
   },
   {
     "source": "DWD_TRADE_ORDER_ITEM",
     "target": "DWM_TRADE_ORDER_DETAIL_DI",
-    "type": "table",
-    "desc": "聚合订单行件数与优惠分摊补全订单中间表"
+    "type": "business_fact_v1",
+    "desc": "聚合订单行件数与优惠分摊补全订单中间表",
+    "program": "FIXTURE_BUILD_DWM_TRADE_ORDER_DETAIL_DI",
+    "programName": "演示加工 · 零售订单明细中间表"
   },
   {
     "source": "DWD_STORE_POS_ORDER",
     "target": "DWM_STORE_DAILY_STAT_1D",
-    "type": "table",
-    "desc": "按门店汇总 POS 小票营收与订单量"
+    "type": "business_fact_v1",
+    "desc": "按门店汇总 POS 小票营收与订单量",
+    "program": "FIXTURE_BUILD_DWM_STORE_DAILY_STAT_1D",
+    "programName": "演示加工 · 门店经营日统计表"
   },
   {
     "source": "DWD_INVENTORY_STOCK",
     "target": "DWM_INVENTORY_STOCK_SNAP_DD",
-    "type": "table",
-    "desc": "仓店库存明细聚合生成每日库存快照中间表"
+    "type": "business_fact_v1",
+    "desc": "仓店库存明细聚合生成每日库存快照中间表",
+    "program": "FIXTURE_BUILD_DWM_INVENTORY_STOCK_SNAP_DD",
+    "programName": "演示加工 · 仓店库存快照日表"
   },
   {
     "source": "DWD_MARKETING_INTERACTION",
     "target": "DWM_MARKETING_CAMPAIGN_1D",
-    "type": "table",
-    "desc": "按活动与渠道汇总曝光、点击与领券行为"
+    "type": "business_fact_v1",
+    "desc": "按活动与渠道汇总曝光、点击与领券行为",
+    "program": "FIXTURE_BUILD_DWM_MARKETING_CAMPAIGN_1D",
+    "programName": "演示加工 · 营销活动日统计表"
   },
   {
     "source": "DWD_FULFILLMENT_PACKAGE",
     "target": "DWM_FULFILLMENT_DELIVERY_1D",
-    "type": "table",
-    "desc": "按承运商与线路汇总履约时效指标"
+    "type": "business_fact_v1",
+    "desc": "按承运商与线路汇总履约时效指标",
+    "program": "FIXTURE_BUILD_DWM_FULFILLMENT_DELIVERY_1D",
+    "programName": "演示加工 · 履约时效日统计表"
   },
   {
     "source": "DWD_SERVICE_RETURN",
     "target": "DWM_SERVICE_AFTER_SALE_1D",
-    "type": "table",
-    "desc": "汇总售后退货工单量与退款金额"
+    "type": "business_fact_v1",
+    "desc": "汇总售后退货工单量与退款金额",
+    "program": "FIXTURE_BUILD_DWM_SERVICE_AFTER_SALE_1D",
+    "programName": "演示加工 · 售后服务日统计表"
   },
   {
     "source": "DWD_PRODUCT_SKU",
     "target": "DWS_PRODUCT_LISTING_STATUS_DD",
-    "type": "table",
-    "desc": "每日切片商品上下架状态生成在售商品日全量表"
+    "type": "business_fact_v1",
+    "desc": "每日切片商品上下架状态生成在售商品日全量表",
+    "program": "FIXTURE_BUILD_DWS_PRODUCT_LISTING_STATUS_DD",
+    "programName": "演示加工 · 在售商品状态日全量表"
   },
   {
     "source": "DWM_PRODUCT_SKU_DETAIL_DI",
     "target": "DWS_PRODUCT_SKU_DETAIL_DI",
-    "type": "table",
-    "desc": "SKU 交易中间表聚合输出商品日销售汇总"
+    "type": "business_fact_v1",
+    "desc": "SKU 交易中间表聚合输出商品日销售汇总",
+    "program": "FIXTURE_BUILD_DWS_PRODUCT_SKU_DETAIL_DI",
+    "programName": "演示加工 · 商品 SKU 明细日增量表"
   },
   {
     "source": "DWD_MEMBER_PROFILE",
     "target": "DWS_MEMBER_PROFILE_FULL_DD",
-    "type": "table",
-    "desc": "生成全量会员画像与注册增长日表"
+    "type": "business_fact_v1",
+    "desc": "生成全量会员画像与注册增长日表",
+    "program": "FIXTURE_BUILD_DWS_MEMBER_PROFILE_FULL_DD",
+    "programName": "演示加工 · 会员画像全量日表"
   },
   {
     "source": "DWM_MEMBER_ACTIVITY_STAT_1D",
     "target": "DWS_MEMBER_ACTIVITY_STAT_1D",
-    "type": "table",
-    "desc": "按会员等级聚合活跃与复购日汇总"
+    "type": "business_fact_v1",
+    "desc": "按会员等级聚合活跃与复购日汇总",
+    "program": "FIXTURE_BUILD_DWS_MEMBER_ACTIVITY_STAT_1D",
+    "programName": "演示加工 · 会员活跃统计日表"
   },
   {
     "source": "DWM_TRADE_ORDER_DETAIL_DI",
     "target": "DWS_TRADE_SALES_STAT_1D",
-    "type": "table",
-    "desc": "按渠道与省份汇总全渠道 GMV、净销售额与有效订单数"
+    "type": "business_fact_v1",
+    "desc": "按渠道与省份汇总全渠道 GMV、净销售额与有效订单数",
+    "program": "FIXTURE_BUILD_DWS_TRADE_SALES_STAT_1D",
+    "programName": "演示加工 · 全渠道销售汇总日表"
   },
   {
     "source": "DWM_TRADE_ORDER_DETAIL_DI",
     "target": "DWS_TRADE_ORDER_DETAIL_DI",
-    "type": "table",
-    "desc": "输出面向分析的零售订单明细日增量集市表"
+    "type": "business_fact_v1",
+    "desc": "输出面向分析的零售订单明细日增量集市表",
+    "program": "FIXTURE_BUILD_DWS_TRADE_ORDER_DETAIL_DI",
+    "programName": "演示加工 · 零售订单明细日增量表"
   },
   {
     "source": "DWM_STORE_DAILY_STAT_1D",
     "target": "DWS_STORE_TARGET_PROGRESS_1D",
-    "type": "table",
-    "desc": "关联门店经营目标核算日达成进度"
+    "type": "business_fact_v1",
+    "desc": "关联门店经营目标核算日达成进度",
+    "program": "FIXTURE_BUILD_DWS_STORE_TARGET_PROGRESS_1D",
+    "programName": "演示加工 · 门店目标达成进度日表"
   },
   {
     "source": "DWM_INVENTORY_STOCK_SNAP_DD",
     "target": "DWS_INVENTORY_STOCK_SNAP_DD",
-    "type": "table",
-    "desc": "汇总仓店可售库存水位与缺货状态"
+    "type": "business_fact_v1",
+    "desc": "汇总仓店可售库存水位与缺货状态",
+    "program": "FIXTURE_BUILD_DWS_INVENTORY_STOCK_SNAP_DD",
+    "programName": "演示加工 · 仓店库存快照日表"
   },
   {
     "source": "DWM_MARKETING_CAMPAIGN_1D",
     "target": "DWS_MARKETING_CONVERSION_STAT_1D",
-    "type": "table",
-    "desc": "关联引导成交订单核算活动转化率日汇总"
+    "type": "business_fact_v1",
+    "desc": "关联引导成交订单核算活动转化率日汇总",
+    "program": "FIXTURE_BUILD_DWS_MARKETING_CONVERSION_STAT_1D",
+    "programName": "演示加工 · 营销转化统计日表"
   },
   {
     "source": "DWM_TRADE_ORDER_DETAIL_DI",
     "target": "DWS_MARKETING_CONVERSION_STAT_1D",
-    "type": "table",
-    "desc": "提供活动归因有效订单数用于转化率计算"
+    "type": "business_fact_v1",
+    "desc": "提供活动归因有效订单数用于转化率计算",
+    "program": "FIXTURE_BUILD_DWS_MARKETING_CONVERSION_STAT_1D",
+    "programName": "演示加工 · 营销转化统计日表"
   },
   {
     "source": "DWM_FULFILLMENT_DELIVERY_1D",
     "target": "DWS_FULFILLMENT_DELIVERY_STAT_1D",
-    "type": "table",
-    "desc": "汇总全渠道准时履约率与平均签收时长"
+    "type": "business_fact_v1",
+    "desc": "汇总全渠道准时履约率与平均签收时长",
+    "program": "FIXTURE_BUILD_DWS_FULFILLMENT_DELIVERY_STAT_1D",
+    "programName": "演示加工 · 履约时效统计日表"
   },
   {
     "source": "DWD_FULFILLMENT_PACKAGE",
     "target": "DWS_FULFILLMENT_ROUTE_EVENT_DI",
-    "type": "table",
-    "desc": "提取包裹异常路由节点生成物流异常日增量表"
+    "type": "business_fact_v1",
+    "desc": "提取包裹异常路由节点生成物流异常日增量表",
+    "program": "FIXTURE_BUILD_DWS_FULFILLMENT_ROUTE_EVENT_DI",
+    "programName": "演示加工 · 物流路由事件日增量表"
   },
   {
     "source": "DWD_SERVICE_RETURN",
     "target": "DWS_SERVICE_RETURN_REQUEST_DI",
-    "type": "table",
-    "desc": "从退货明细传递申请单状态、退货数量、退款金额和申请时间"
+    "type": "business_fact_v1",
+    "desc": "从退货明细传递申请单状态、退货数量、退款金额和申请时间",
+    "program": "FIXTURE_BUILD_DWS_SERVICE_RETURN_REQUEST_DI",
+    "programName": "演示加工 · 退货申请明细日增量表"
   },
   {
     "source": "SERVICE_FEEDBACK",
     "target": "DWS_SERVICE_REVIEW_DI",
-    "type": "table",
-    "desc": "从售后反馈归档提取商品评价及有效性标识"
+    "type": "business_fact_v1",
+    "desc": "从售后反馈归档提取商品评价及有效性标识",
+    "program": "FIXTURE_BUILD_DWS_SERVICE_REVIEW_DI",
+    "programName": "演示加工 · 商品评价明细日增量表"
   },
   {
     "source": "DWS_PRODUCT_LISTING_STATUS_DD",
@@ -410,20 +480,26 @@
   {
     "source": "DWD_PRODUCT_SKU",
     "target": "DWS_INVENTORY_STOCK_SNAP_DD",
-    "type": "table",
-    "desc": "关联日终上架状态，区分在售缺货与下架库存"
+    "type": "business_fact_v1",
+    "desc": "关联日终上架状态，区分在售缺货与下架库存",
+    "program": "FIXTURE_BUILD_DWS_INVENTORY_STOCK_SNAP_DD",
+    "programName": "演示加工 · 仓店库存快照日表"
   },
   {
     "source": "DWD_PRODUCT_SKU",
     "target": "DWS_PRODUCT_SKU_DETAIL_DI",
-    "type": "table",
-    "desc": "补充日终上下架状态用于统计在售 SKU 动销"
+    "type": "business_fact_v1",
+    "desc": "补充日终上下架状态用于统计在售 SKU 动销",
+    "program": "FIXTURE_BUILD_DWS_PRODUCT_SKU_DETAIL_DI",
+    "programName": "演示加工 · 商品 SKU 明细日增量表"
   },
   {
     "source": "DWD_FULFILLMENT_PACKAGE",
     "target": "DWS_FULFILLMENT_DELIVERY_STAT_1D",
-    "type": "table",
-    "desc": "按包裹签收及承诺送达时间核算实际签收分母与准时分子"
+    "type": "business_fact_v1",
+    "desc": "按包裹签收及承诺送达时间核算实际签收分母与准时分子",
+    "program": "FIXTURE_BUILD_DWS_FULFILLMENT_DELIVERY_STAT_1D",
+    "programName": "演示加工 · 履约时效统计日表"
   },
   {
     "source": "ORD00001",

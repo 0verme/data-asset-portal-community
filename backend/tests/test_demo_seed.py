@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from io import StringIO
 import tempfile
 import unittest
@@ -70,8 +70,8 @@ EXPECTED_COUNTS = {
     "p_report_asset": 8,
     "p_manual_code_table": 3,
     "p_lineage_snapshot": 1,
-    "p_lineage_node": 67,
-    "p_lineage_edge": 79,
+    "p_lineage_node": 97,
+    "p_lineage_edge": 147,
 }
 
 COUNT_QUERIES = {
@@ -234,6 +234,87 @@ class CommunityDemoSeedTests(unittest.TestCase):
         self.assertEqual(first, second)
         for table, count in EXPECTED_COUNTS.items():
             self.assertEqual(second[table], count, f"unexpected volume for {table}")
+
+    def test_retail_graph_matches_declared_pairs_and_program_topology(self):
+        from backend.app.services.lineage_service import get_initial_view, get_subgraph
+
+        self._seed()
+        relations = _load_dataset("lineage.json")
+        expected = {(r["source"], r["program"], r["target"]) for r in relations
+                    if r["type"] == "business_fact_v1"}
+        view = get_initial_view()
+        self.assertEqual((97, 147), (view["bootstrap"]["nodeCount"], view["bootstrap"]["edgeCount"]))
+        self.assertEqual("explicit", view["graph"]["businessFactStatus"])
+        self.assertEqual((4, 3), (len(view["graph"]["nodes"]), len(view["graph"]["edges"])))
+        reads, writes, facts = set(), set(), set()
+        for source in {s for s, _, _ in expected}:
+            graph = get_subgraph(root_id=source, direction="downstream", depth=1)
+            for edge in graph["edges"]:
+                self.assertEqual("business_fact_v1", edge["kind"])
+                self.assertEqual("business_fact_program", edge["evidence"]["type"])
+                self.assertEqual("unknown", edge["confidence"])
+                program, = edge["viaJobs"]
+                self.assertEqual(f"task:RETAIL_DEMO:retail-fixture:{program}", edge["programId"])
+                facts.add((edge["sourceId"], program, edge["targetId"]))
+        for program in {p for _, p, _ in expected}:
+            program_id = f"task:RETAIL_DEMO:retail-fixture:{program}"
+            graph = get_subgraph(root_id=program_id, view="detail", depth=1)
+            for edge in graph["edges"]:
+                if edge["kind"] == "table_to_task":
+                    self.assertEqual(program_id, edge["targetId"])
+                    reads.add((edge["sourceId"], program))
+                else:
+                    self.assertEqual("task_to_table", edge["kind"])
+                    self.assertEqual(program_id, edge["sourceId"])
+                    writes.add((program, edge["targetId"]))
+        self.assertEqual(expected, facts)
+        self.assertEqual({(s, p) for s, p, _ in expected}, reads)
+        self.assertEqual({(p, t) for _, p, t in expected}, writes)
+
+    def test_retail_snapshot_replacement_replay_and_conflict(self):
+        from demo.retail_lineage import SNAPSHOT_ID
+
+        previous = "demo-lineage-20261125-001"
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("INSERT INTO p_lineage_snapshot "
+                       "(snapshot_id, generated_at, generator_name, generator_version, import_batch_id, status_code) "
+                       "VALUES (?, '2026-11-25', 'demo-seed', '1.0', ?, 'ACTIVE')", (previous, previous))
+            db.commit()
+            self._seed()
+            self.assertEqual([(previous, "INACTIVE"), (SNAPSHOT_ID, "ACTIVE")], db.execute(
+                "SELECT snapshot_id, status_code FROM p_lineage_snapshot ORDER BY snapshot_id").fetchall())
+
+            db.execute("UPDATE p_lineage_snapshot SET status_code='INACTIVE' WHERE snapshot_id=?", (SNAPSHOT_ID,))
+            db.execute("UPDATE p_lineage_snapshot SET status_code='ACTIVE' WHERE snapshot_id=?", (previous,))
+            db.commit()
+            self._seed()
+            self.assertEqual([(previous,)], db.execute(
+                "SELECT snapshot_id FROM p_lineage_snapshot WHERE status_code='ACTIVE'").fetchall())
+            db.execute("UPDATE p_lineage_snapshot SET content_hash='different' WHERE snapshot_id=?", (SNAPSHOT_ID,))
+            db.commit()
+            with self.assertRaisesRegex(ValueError, "Conflicting retail snapshot"):
+                self._seed()
+
+    def test_seed_keeps_foreign_active_and_rolls_back_failed_replacement(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("INSERT INTO p_lineage_snapshot "
+                       "(snapshot_id, generated_at, generator_name, generator_version, import_batch_id, status_code) "
+                       "VALUES ('other', '2026-12-01', 'other', '1', 'other', 'ACTIVE')")
+            db.commit()
+            with self.assertRaisesRegex(ValueError, "unrelated ACTIVE"):
+                self._seed()
+            self.assertEqual([("other", "ACTIVE")], db.execute(
+                "SELECT snapshot_id, status_code FROM p_lineage_snapshot").fetchall())
+            db.execute("UPDATE p_lineage_snapshot SET snapshot_id='demo-lineage-20261125-001', "
+                       "import_batch_id='demo-lineage-20261125-001', generator_name='demo-seed', generator_version='1.0'")
+            db.execute("CREATE TRIGGER fail_lineage BEFORE INSERT ON p_lineage_edge "
+                       "BEGIN SELECT RAISE(ABORT, 'injected edge failure'); END")
+            db.commit()
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "injected edge failure"):
+                self._seed()
+            self.assertEqual([("demo-lineage-20261125-001", "ACTIVE")], db.execute(
+                "SELECT snapshot_id, status_code FROM p_lineage_snapshot").fetchall())
+            self.assertEqual((0,), db.execute("SELECT count(*) FROM p_lineage_node").fetchone())
 
     def test_field_plan_matches_assets_and_field_count(self):
         self._seed()

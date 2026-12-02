@@ -173,7 +173,7 @@ def retail_integrity_errors(data):
         table = m["targetTable"]
         source = sources.get(m["dataSourceId"])
         # Community upstream PK and data source FK are both the source id.
-        if not source or m["upstreamSystemId"] != m["dataSourceId"] or (source, table, "table") not in edges:
+        if not source or m["upstreamSystemId"] != m["dataSourceId"] or (source, table, "business_fact_v1") not in edges:
             errors.append(f"{m['sourceTable']}: upstream, data source or lineage mismatch")
         if tables.get(table, {}).get("layer") != m["targetLayer"]:
             errors.append(f"{table}: mapping target schema mismatch")
@@ -214,12 +214,23 @@ def retail_integrity_errors(data):
     if report_edges != {e for e in edges if e[2] == "report"}:
         errors.append("lineage: report edges differ from related indicators")
 
+    programs = {}
+    for relation in rows("lineage"):
+        if relation["type"] != "business_fact_v1":
+            continue
+        code, name = relation.get("program", ""), relation.get("programName", "")
+        if not code.startswith("FIXTURE_") or not name.strip() or not relation.get("desc", "").strip():
+            errors.append(f"lineage: missing fixture program or processing evidence for {relation['target']}")
+        if programs.setdefault(code, name) != name:
+            errors.append(f"lineage: inconsistent fixture program name for {code}")
+
     jobs = {f"JOB_{p['code'].removeprefix('DEMO_')}_{p['id']:02d}" for p in rows("push_systems")}
-    if len(edges) != len(rows("lineage")):
-        errors.append("lineage: duplicate edge")
+    identities = [(r["type"], r["source"], r.get("program") if r["type"] == "business_fact_v1" else None,
+                   r["target"]) for r in rows("lineage")]
+    _unique(identities, "lineage edge", errors)
     for source, target, kind in sorted(edges):
         valid = False
-        if kind == "table":
+        if kind == "business_fact_v1":
             valid = (source in tables or source in sources.values()) and target in tables
         elif kind == "indicator":
             valid = source in tables and target in indicators
