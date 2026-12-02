@@ -45,7 +45,22 @@
 | Hybrid 问答，双路均可用 | 7 | 6 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY, RAG_SEARCH_SERVICE_TOKEN, DAP_SNAPSHOT_CATALOG_ID, DAP_SNAPSHOT_WORKLOAD_ID | 后台配置 hybrid 和模型；外部服务部署、匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。 |
 | 指标研发辅助（首页与内部流式入口） | 5 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用 AI 及指标研发子开关，配置模型，管理员须有 indicator:read。 |
 | 无公网的门户源码构建 | 2 | 1 | DAP_RELEASE_TAG | — | 预置已核验的正式标签以及匹配本机的完整构建依赖。无 Git 的归档可另给完整 SHA 供诊断。 |
-| Python 静态代理 + SQLite Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 搭配已初始化的 SQLite 与管理员。代理使用默认路径、端口、后端上游；生产 HTTPS 由受信入口终止。 |
+| Python 静态代理 + SQLite Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 搭配已初始化的 SQLite 与管理员。代理使用默认路径、端口、后端上游；生产 HTTPS 由受信入口终止。 自定义 API 前缀需外层重写，上传品牌资源需单独路由到后端。 |
+
+| 场景 | 回归入口 | 验收边界 |
+| --- | --- | --- |
+| 纯前端静态 Mock | [api-mode.test.mjs](../frontend/scripts/api-mode.test.mjs) | 显式双开关产物可在后端不可用时演示登录；静态站点发布由部署方验收。 |
+| SQLite Community Demo | [test_community_demo_bootstrap.py](../backend/tests/test_community_demo_bootstrap.py) | 引导环境、隔离 SQLite 和 Remote 模式；公网数据范围与 HTTPS 在现场验收。 |
+| SQLite 正式 Remote | [test_startup_profile_contract.py](../backend/tests/test_startup_profile_contract.py) | 默认 YAML、迁移、管理员、真实 ASGI 与浏览器登录使用隔离 SQLite。 |
+| PostgreSQL 正式 Remote | [test_postgres_dsn_contract.py](../backend/tests/test_postgres_dsn_contract.py) | 隔离 PostgreSQL 认证、DSN 覆盖与迁移；生产数据库 NOT VERIFIED。 |
+| MySQL 正式 Remote | [test_mysql_integration.py](../backend/tests/test_mysql_integration.py) | CI 使用 MySQL 8 服务执行初始化和读写；生产数据库 NOT VERIFIED。 |
+| GaussDB/DWS 内网正式部署 | [test_startup_profile_contract.py](../backend/tests/test_startup_profile_contract.py) | 自定义 YAML 与占位驱动路径、离线构建。真实厂商驱动、JVM 连接与内网 DWS NOT VERIFIED。 |
+| Local AI 问答 | [test_ai_ask_execution_service.py](../backend/tests/test_ai_ask_execution_service.py) | 本地检索和合成 Provider 验证授权、配额及错误处理；真实付费模型 NOT VERIFIED。 |
+| External RAG 独立检索 | [test_retrieval_provider.py](../backend/tests/test_retrieval_provider.py) | 合成 HTTP/检索响应和故障路径；现场检索服务、索引、证书 NOT VERIFIED。 |
+| Hybrid 问答，双路均可用 | [test_ai_ask_hybrid.py](../backend/tests/test_ai_ask_hybrid.py) | 合成双路、来源校验和降级；实际跨仓 BGE 权重、mTLS 与生产索引 NOT VERIFIED。 |
+| 指标研发辅助（首页与内部流式入口） | [test_indicator_development_execution.py](../backend/tests/test_indicator_development_execution.py) | 合成调用验证管理员、权限、后台子开关与应急停用；真实模型 NOT VERIFIED。 |
+| 无公网的门户源码构建 | [release-metadata.test.mjs](../frontend/scripts/release-metadata.test.mjs) | 阻断外联，用完整本机缓存重建归档及正式标签；企业镜像完整性由部署方验收。 |
+| Python 静态代理 + SQLite Remote | [test_serve_dist_linux.py](../frontend/tests/test_serve_dist_linux.py) | 回环代理、预构建 dist、SQLite 登录与 SSE；生产 TLS、外层重写和上传品牌链路 NOT VERIFIED。 |
 
 ## 检查范围与例外
 

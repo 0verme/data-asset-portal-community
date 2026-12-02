@@ -103,7 +103,7 @@ profiles:
     database: /var/lib/data-asset-portal/portal.sqlite
 ```
 
-编辑 `backend/configs/database.yaml` 中的 `primary` profile，填写目标数据库的 type、host、port、database、schema、user 和 password。`change_me` 等模板值不是生产凭据；真实值应由受控文件或 secret store 提供。GaussDB/DWS 还需要自行获取 JDBC 驱动（仓库不分发商业驱动）：profile 推荐使用相对于 `backend/` 的 `jar_path: resources/jars/gaussdb200.jar`；也可通过 `ASSET_DB_JAR_PATH` 提供环境特定绝对路径，该变量优先于 YAML 配置。
+采用服务型数据库时，按对应 provider 的示例填写 `primary` profile 中的地址、库名、schema 与认证信息。`change_me` 等模板值不是生产凭据；真实值应由受控文件或 secret store 提供。GaussDB/DWS 还需要自行获取 JDBC 驱动（仓库不分发商业驱动）：profile 推荐使用相对于 `backend/` 的 `jar_path: resources/jars/gaussdb200.jar`；也可通过 `ASSET_DB_JAR_PATH` 提供环境特定绝对路径，该变量优先于 YAML 配置。
 
 `APP_SECRET_KEY` 是必填的 signed-session 密钥。请使用密码管理器、部署平台 secret store 或受控终端生成并保存强随机值；不要把真实值写进 Git、日志或命令历史。若使用 secret store 将它注入进程环境，请从 `backend/.env.local` 删除对应的占位行，保持 Secret 的来源清晰；若使用受控 `.env.local` 保存，则将占位符替换为真实值并限制文件权限。
 
@@ -613,6 +613,8 @@ python3 frontend/serve-dist-linux.py
 | `DAP_BACKEND_URL` | `http://127.0.0.1:15099` | 后端 HTTP(S) origin；不接受 URL 凭据、路径、query 或 fragment。按现场后端监听配置显式设置。 |
 | `DAP_HOST` | `0.0.0.0` | 监听地址。建议只让可信入口访问；经 Nginx 暴露时可绑定 loopback。 |
 | `DAP_PORT` | `15198` | 监听 TCP 端口，必须为 1–65535。 |
+
+Python 入口按固定的 `/api` 前缀转发业务请求。若前端使用自定义 API 前缀，需要在外层入口配置相应的路由重写。使用后台上传的品牌图片时，将 `/static/branding/` 单独路由到后端，参见仓库的 Nginx 示例。
 
 本代理对 `text/event-stream` 使用 HTTP/1.1 chunked 转发并逐段 flush；若前面还有 Nginx/负载均衡器，应单独确认该层也关闭 SSE 响应缓冲。代理不提供 TLS、身份认证或授权，不应被当作后端安全边界；需要登录/session 的正式环境应继续使用 HTTPS 与受控入口。它会拒绝 chunked 请求体（避免误读），保留 JSON/API 状态与 Cookie 透传，并忽略客户端伪造的 forwarded headers。
 

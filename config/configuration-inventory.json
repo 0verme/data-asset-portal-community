@@ -2365,7 +2365,7 @@
       "invalid_behavior": "解析失败，构建或后端版本模型报错",
       "precedence": "后端 stamp 优先；无 stamp 或前端构建：ENV > Git HEAD > null",
       "effective_source": "诊断用 buildSha，不进入产品版本号",
-      "restart_required": "重新构建或重启开发服务器",
+      "restart_required": "门户前端需重建，开发服务器需重启；源码后端重启后重新解析，已打包后端由随包 build-info.json 决定",
       "secret": false,
       "admin_entry": "无",
       "consumer_boundary": "本仓源码",
@@ -2942,8 +2942,8 @@
       "blank_behavior": "非 Release 事件查询 API",
       "invalid_behavior": "有值而非法即中止；backend stamp 优先",
       "precedence": "前端发布事件 > 显式可信标签 > GitHub latest 稳定 Release；后端 stamp > ENV > 已同步 package 快照",
-      "effective_source": "离线覆盖只校验格式，来源真实性需交付流程保证；官网单独读取 package 快照",
-      "restart_required": "重新构建或重启开发服务器",
+      "effective_source": "前端：正式 published 事件 > 已核验覆盖标签 > 在线 latest 并校验 npm 快照。后端：随包 stamp > 显式标签 > 同步的 npm 快照。官网从同步后的 package.json 生成。",
+      "restart_required": "门户前端需重建，开发服务器需重启；源码后端重启后重新解析，已打包后端由随包 build-info.json 决定",
       "secret": false,
       "admin_entry": "无",
       "consumer_boundary": "本仓源码",
@@ -7450,7 +7450,9 @@
         "DAP_STATIC_MOCK_BUILD"
       ],
       "runtime": [],
-      "prerequisites": "静态演示需要显式 mock 和保护位 1；联网取得正式 Release。"
+      "prerequisites": "静态演示需要显式 mock 和保护位 1；联网取得正式 Release。",
+      "test": "frontend/scripts/api-mode.test.mjs",
+      "verification_scope": "显式双开关产物可在后端不可用时演示登录；静态站点发布由部署方验收。"
     },
     {
       "id": 2,
@@ -7458,7 +7460,9 @@
       "p0": 0,
       "build": [],
       "runtime": [],
-      "prerequisites": "引导生成专用 SQLite、Secret 和 Remote 环境。公开站点另行设置 strict/disabled 与 HTTPS。"
+      "prerequisites": "引导生成专用 SQLite、Secret 和 Remote 环境。公开站点另行设置 strict/disabled 与 HTTPS。",
+      "test": "backend/tests/test_community_demo_bootstrap.py",
+      "verification_scope": "引导环境、隔离 SQLite 和 Remote 模式；公网数据范围与 HTTPS 在现场验收。"
     },
     {
       "id": 3,
@@ -7469,7 +7473,9 @@
         "APP_SECRET_KEY",
         "ASSET_DB_PROFILE"
       ],
-      "prerequisites": "准备 primary SQLite YAML、迁移、创建管理员并配置 HTTPS。"
+      "prerequisites": "准备 primary SQLite YAML、迁移、创建管理员并配置 HTTPS。",
+      "test": "backend/tests/test_startup_profile_contract.py",
+      "verification_scope": "默认 YAML、迁移、管理员、真实 ASGI 与浏览器登录使用隔离 SQLite。"
     },
     {
       "id": 4,
@@ -7480,7 +7486,9 @@
         "APP_SECRET_KEY",
         "ASSET_DB_PROFILE"
       ],
-      "prerequisites": "准备 PG profile、schema 和认证；独立密码 Secret +1。"
+      "prerequisites": "准备 PG profile、schema 和认证；独立密码 Secret +1。",
+      "test": "backend/tests/test_postgres_dsn_contract.py",
+      "verification_scope": "隔离 PostgreSQL 认证、DSN 覆盖与迁移；生产数据库 NOT VERIFIED。"
     },
     {
       "id": 5,
@@ -7491,7 +7499,9 @@
         "APP_SECRET_KEY",
         "ASSET_DB_PROFILE"
       ],
-      "prerequisites": "准备 MySQL profile 和认证；独立密码 Secret +1。"
+      "prerequisites": "准备 MySQL profile 和认证；独立密码 Secret +1。",
+      "test": "backend/tests/test_mysql_integration.py",
+      "verification_scope": "CI 使用 MySQL 8 服务执行初始化和读写；生产数据库 NOT VERIFIED。"
     },
     {
       "id": 6,
@@ -7504,7 +7514,9 @@
         "APP_SECRET_KEY",
         "ASSET_DB_PROFILE"
       ],
-      "prerequisites": "隔离构建依赖、已核验 Release 标签、可读厂商 JAR 和 JDBC profile；独立密码 Secret +1。预构建 dist 减去标签。"
+      "prerequisites": "隔离构建依赖、已核验 Release 标签、可读厂商 JAR 和 JDBC profile；独立密码 Secret +1。预构建 dist 减去标签。",
+      "test": "backend/tests/test_startup_profile_contract.py",
+      "verification_scope": "自定义 YAML 与占位驱动路径、离线构建。真实厂商驱动、JVM 连接与内网 DWS NOT VERIFIED。"
     },
     {
       "id": 7,
@@ -7516,7 +7528,9 @@
         "ASSET_DB_PROFILE",
         "AI_LLM_API_KEY"
       ],
-      "prerequisites": "后台启用主开关并配置模型地址与模型名；旧部署纯 ENV 路径另加主开关、地址、模型名。"
+      "prerequisites": "后台启用主开关并配置模型地址与模型名；旧部署纯 ENV 路径另加主开关、地址、模型名。",
+      "test": "backend/tests/test_ai_ask_execution_service.py",
+      "verification_scope": "本地检索和合成 Provider 验证授权、配额及错误处理；真实付费模型 NOT VERIFIED。"
     },
     {
       "id": 8,
@@ -7528,7 +7542,9 @@
         "ASSET_DB_PROFILE",
         "RAG_SEARCH_SERVICE_TOKEN"
       ],
-      "prerequisites": "后台选择 external 并配置服务地址；外部问答生成另需模型 Secret 和后台模型配置。"
+      "prerequisites": "后台选择 external 并配置服务地址；外部问答生成另需模型 Secret 和后台模型配置。",
+      "test": "backend/tests/test_retrieval_provider.py",
+      "verification_scope": "合成 HTTP/检索响应和故障路径；现场检索服务、索引、证书 NOT VERIFIED。"
     },
     {
       "id": 9,
@@ -7543,7 +7559,9 @@
         "DAP_SNAPSHOT_CATALOG_ID",
         "DAP_SNAPSHOT_WORKLOAD_ID"
       ],
-      "prerequisites": "后台配置 hybrid 和模型；外部服务部署、匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。"
+      "prerequisites": "后台配置 hybrid 和模型；外部服务部署、匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。",
+      "test": "backend/tests/test_ai_ask_hybrid.py",
+      "verification_scope": "合成双路、来源校验和降级；实际跨仓 BGE 权重、mTLS 与生产索引 NOT VERIFIED。"
     },
     {
       "id": 10,
@@ -7555,7 +7573,9 @@
         "ASSET_DB_PROFILE",
         "AI_LLM_API_KEY"
       ],
-      "prerequisites": "后台启用 AI 及指标研发子开关，配置模型，管理员须有 indicator:read。"
+      "prerequisites": "后台启用 AI 及指标研发子开关，配置模型，管理员须有 indicator:read。",
+      "test": "backend/tests/test_indicator_development_execution.py",
+      "verification_scope": "合成调用验证管理员、权限、后台子开关与应急停用；真实模型 NOT VERIFIED。"
     },
     {
       "id": 11,
@@ -7565,7 +7585,9 @@
         "DAP_RELEASE_TAG"
       ],
       "runtime": [],
-      "prerequisites": "预置已核验的正式标签以及匹配本机的完整构建依赖。无 Git 的归档可另给完整 SHA 供诊断。"
+      "prerequisites": "预置已核验的正式标签以及匹配本机的完整构建依赖。无 Git 的归档可另给完整 SHA 供诊断。",
+      "test": "frontend/scripts/release-metadata.test.mjs",
+      "verification_scope": "阻断外联，用完整本机缓存重建归档及正式标签；企业镜像完整性由部署方验收。"
     },
     {
       "id": 12,
@@ -7576,7 +7598,9 @@
         "APP_SECRET_KEY",
         "ASSET_DB_PROFILE"
       ],
-      "prerequisites": "搭配已初始化的 SQLite 与管理员。代理使用默认路径、端口、后端上游；生产 HTTPS 由受信入口终止。"
+      "prerequisites": "搭配已初始化的 SQLite 与管理员。代理使用默认路径、端口、后端上游；生产 HTTPS 由受信入口终止。 自定义 API 前缀需外层重写，上传品牌资源需单独路由到后端。",
+      "test": "frontend/tests/test_serve_dist_linux.py",
+      "verification_scope": "回环代理、预构建 dist、SQLite 登录与 SSE；生产 TLS、外层重写和上传品牌链路 NOT VERIFIED。"
     }
   ]
 }

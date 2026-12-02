@@ -274,7 +274,7 @@ Defaults are shown for orientation and are implemented by the runtime.
 | Variable | Purpose | Default / scope |
 |---|---|---|
 | `ASSET_SCHEMA_PREFIX` | logical schema prefix for asset services | unset; optional |
-| `APP_LOG_MAX_BYTES`, `APP_LOG_BACKUP_COUNT` | log rotation | `2097152`, `5` |
+| `APP_LOG_MAX_BYTES`, `APP_LOG_BACKUP_COUNT` | optional file-handler rotation | Handler defaults are `2097152` and `5`. Both names are UNKNOWN for deployment: the standard ASGI path does not initialize this handler, and external launchers require separate verification. |
 | `ASSET_DB_PASSWORD` | database password secret override for the selected YAML profile | YAML `password`; secret manager |
 | `ASSET_DB_JAR_PATH` | GaussDB JDBC driver path | profile/default; GaussDB only |
 | `METADATA_MAX_BODY_MB` | finite metadata-ingestion body cap; effective cap is the minimum of this and `APP_MAX_CONTENT_LENGTH_MB` | `96`; hard max `128` MiB |

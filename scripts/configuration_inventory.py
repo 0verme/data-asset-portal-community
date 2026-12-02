@@ -86,6 +86,8 @@ def validate(data):
     if {s["id"] for s in data["scenarios"]} != set(range(1, 13)) or len(data["scenarios"]) != 12:
         raise ValueError("expected the twelve distinct deployment scenarios")
     for s in data["scenarios"]:
+        if not s["verification_scope"].strip() or not (ROOT / s["test"]).is_file():
+            raise ValueError(f"missing scenario evidence: {s['title']}")
         keys = s["build"] + s["runtime"]
         if len(set(keys)) != len(keys) or any(k not in assets or assets[k]["kind"] != "环境" or
                 assets[k]["lifecycle"] in {"REMOVED", "UNKNOWN"} for k in keys):
@@ -99,6 +101,8 @@ def check_templates(root, assets):
         for name in re.findall(r"^(?:#\s*)?([A-Z][A-Z0-9_]+)=", source, re.M):
             if name not in assets or assets[name]["lifecycle"] in {"REMOVED", "UNKNOWN", "DEPRECATED_ACTIVE"}:
                 raise ValueError(f"{file}: unregistered or deprecated template name {name}")
+        if file.startswith("backend/") and not re.search(r"^ASSET_DB_PROFILE=primary$", source, re.M):
+            raise ValueError(f"{file}: ordinary deployment must select primary")
         if set(ASSIGNMENT.findall(source)) != expected:
             raise ValueError(f"{file}: unexpected first-deployment assignments")
     for file in ("docs/configuration.md", "DEPLOYMENT.md"):
@@ -112,6 +116,12 @@ def python_reads(source):
     constants = {target.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
                  and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
                  for target in node.targets if isinstance(target, ast.Name)}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("db.facade"):
+            for alias in node.names:
+                profiles = {"DEFAULT_PROFILE_ENV": "ASSET_DB_PROFILE", "AUTH_PROFILE_ENV": "ASSET_AUTH_DB_PROFILE"}
+                if alias.name in profiles:
+                    constants[alias.asname or alias.name] = profiles[alias.name]
     scopes = {}
     for func in ast.walk(tree):
         if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -200,6 +210,10 @@ def render(data):
     for s in data["scenarios"]:
         b, r = s["build"], s["runtime"]
         lines.append(f"| {s['title']} | {s['p0']} | {len(b)+len(r)} | {', '.join(b) or '—'} | {', '.join(r) or '—'} | {s['prerequisites']} |")
+    lines.extend(["", "| 场景 | 回归入口 | 验收边界 |", "| --- | --- | --- |"])
+    for s in data["scenarios"]:
+        path = s["test"]
+        lines.append(f"| {s['title']} | [{Path(path).name}](../{path}) | {s['verification_scope']} |")
     lines.extend(["", "## 检查范围与例外", ""] + ["- " + note for note in SCAN_NOTES])
     for scope in sorted({r["scope"] for r in rows}):
         group = [r for r in rows if r["scope"] == scope]
