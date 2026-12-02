@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import time
 import tempfile
 import threading
 import unittest
@@ -14,12 +15,13 @@ import httpx
 from fastapi.testclient import TestClient
 
 from backend.app.application import Identity, RequestContext
-from backend.app.authorization.core import AuthorizationService
+from backend.app.authorization.core import AuthorizationService, AuthorizationSubject
 from backend.app.authorization.repository import DatabaseAuthorizationRepository
 from backend.app.contracts.indicator_development import IndicatorDevelopmentRequest
 from backend.app.db.facade import clear_engine_cache, connect_with_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
+from backend.app.services.ai_ask_worker import AIAskProcessWorker
 from backend.app.services.ai_ask_service import AIAskCancelled, AIAskService
 from backend.app.services.ai_llm_daily_quota import DailyLLMQuotaUnavailable, daily_llm_quota_service
 from backend.app.services.ai_llm_provider import LLMProviderError, OpenAICompatibleLLMProvider
@@ -298,6 +300,32 @@ class DevelopmentExecutionTests(unittest.TestCase):
             self.responses.append({"ok": True})
             self.provider.complete_json(system_prompt="fixture", user_payload={})
         self.assertEqual(len(self.calls), 1)
+
+    def test_spawned_ask_and_development_workers_observe_deployment_stop(self):
+        self.seed_settings_row()
+        url = "/api/system/ai-llm-daily-quota"
+        self.assertEqual(self.client.put(url, json={"enabled": True, "indicatorDevelopmentEnabled": True}).status_code, 200)
+        with patch.dict(os.environ, {"AI_LLM_FORCE_DISABLED": "true"}):
+            for mode in ("ask", "development"):
+                with self.subTest(mode=mode):
+                    payload = {"query": "研发有效订单率"}
+                    if mode == "development":
+                        payload["intent"] = "indicator_development"
+                    worker = AIAskProcessWorker(mode=mode, payload=payload, profile="pr2",
+                                                subject=AuthorizationSubject("admin", "admin"))
+                    worker.start()
+                    try:
+                        deadline = time.monotonic() + 20
+                        while time.monotonic() < deadline:
+                            message = worker.get_message(timeout=0.2)
+                            if message and message[0] == "result":
+                                self.assertEqual(message[1]["reasonCode"], "ai_disabled")
+                                break
+                        else:
+                            self.fail("isolated worker did not return a result")
+                    finally:
+                        worker.join_after_completion()
+        self.assertEqual(self.calls, [])
 
     def test_unreadable_settings_deny_both_intents_with_both_env_switches_on(self):
         body = {"intent": "indicator_development", "query": "研发有效订单率"}

@@ -112,6 +112,8 @@ index or let the browser access the LLM endpoint.
 
 Use **System management → AI management** to save both switches and the non-secret model settings. These changes take effect on the next request across API and worker processes. The Indicator Development Assistant requires enabled Ask AI, a configured Provider, and an administrator with an explicit `indicator:read` grant. Disabling Ask AI preserves the child setting. The administrative switch does not grant production release approval.
 
+### Effective model settings and emergency stop
+
 The protected management endpoint returns the saved switches, a configuration source
 and effective model availability. An absent row (`absent`) and the historical
 quota-only seed with SQL NULL (`quota_only`) use the deployment defaults. A valid

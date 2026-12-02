@@ -213,6 +213,28 @@ test("system parameter dictionary is clean and AI and branding have independent 
   expect(requests.some(({ path }) => path === "/system/branding-config")).toBe(true);
 });
 
+test("AI management shows emergency and storage states while preserving the saved switches", async ({ page }) => {
+  await installFixtures(page, "admin");
+  let unavailable = false;
+  await page.route("**/api/system/ai-llm-daily-quota", (route) => {
+    if (unavailable) {
+      return route.fulfill({ status: 500, json: { error: { code: "SYSTEM_DATA_SOURCE_ERROR", message: "AI 配置存储不可用，模型调用已停用。" } } });
+    }
+    return route.fulfill({ json: { data: { ...quota, enabled: true, indicatorDevelopmentEnabled: true, availability: "forced_off" } } });
+  });
+  await page.goto("/system-management/ai");
+  const panel = page.locator(".llm-quota-panel");
+  const master = panel.getByRole("checkbox", { name: "启用 AI 问答服务" });
+  await expect(master).toBeChecked();
+  await expect(panel.getByRole("checkbox", { name: "启用指标研发辅助" })).toBeChecked();
+  await expect(panel).toContainText("部署已应急停用模型调用");
+  unavailable = true;
+  await page.reload();
+  await expect(panel.getByRole("alert")).toContainText("AI 配置存储不可用");
+  await expect(master).toBeDisabled();
+  await expect(panel.getByRole("button")).toBeDisabled();
+});
+
 test("the LLM panel saves the child switch and preserves it when Ask AI is turned off", async ({ page }) => {
   const requests = await installFixtures(page, "admin");
   await page.goto("/system-management/ai");

@@ -209,7 +209,7 @@ DAP 提供三条互不干扰的检索与问答路径，**默认仅开启传统�
 ### 核心设计原则
 
 1. **问答默认关闭**。`AI_ASK_ENABLED` 默认 `false`。管理员在「系统管理 → AI 管理」选择检索模式。Local 在 DAP 内检索表、字段、指标、报表和 API。External 通过外部服务检索表和字段，故障时返回失败。Hybrid 在文件型 SQLite 上核对当前主体、授权目录摘要和运行索引代次。完整匹配时执行 Local + External，外部覆盖表和字段；失配时显示降级原因。[配置与管理诊断](./docs/configuration.md#ai-ask-retrieval-modes)
-   部署应急停用时，将所有 API 和 Worker 的 `AI_LLM_FORCE_DISABLED` 设为 `true` 并更新进程。新模型调用停止，解除后恢复后台原设置。存储故障或配置损坏时普通问答和指标研发均停用。[停用与恢复](./docs/configuration.md#ai-ask-retrieval-modes)
+   部署应急停用时，将所有 API 和 Worker 的 `AI_LLM_FORCE_DISABLED` 设为 `true` 并更新进程。新模型调用停止，解除后恢复后台原设置。存储故障或配置损坏时普通问答和指标研发均停用。[停用与恢复](./docs/configuration.md#effective-model-settings-and-emergency-stop)
 
    在同一面板启停「启用指标研发辅助」，保存即生效。它共享普通问答的模型和额度，仅向有指标读取权限的管理员开放。后台保存值优先，旧配置缺少该字段时回退到 `AI_INDICATOR_DEVELOPMENT_ENABLED`，默认关闭。[指标研发辅助与放行状态](./docs/ai-indicator-development.md)
 2. **引用来自当前目录**。DAP 按资产类型、稳定 ID 和字段所属表核验候选，使用当前用户的目录可见范围生成回答。精确表数和报表数直接查询目录。模式、预算和真实双路启用条件见 [AI 检索配置](./docs/configuration.md#ai-ask-retrieval-modes)。
