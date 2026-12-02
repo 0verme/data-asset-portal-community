@@ -1,0 +1,122 @@
+[
+  {
+    "version": "V1",
+    "runs": [
+      {
+        "readyMs": 182.79999995231628,
+        "scale": 0.060611928737412855,
+        "svgMs": 12.399999856948853,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      },
+      {
+        "readyMs": 185.90000009536743,
+        "scale": 0.060611928737412855,
+        "svgMs": 11.799999952316284,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      },
+      {
+        "readyMs": 172.10000014305115,
+        "scale": 0.060611928737412855,
+        "svgMs": 10.300000190734863,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      },
+      {
+        "readyMs": 272.90000009536743,
+        "scale": 0.060611928737412855,
+        "svgMs": 14.299999952316284,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      },
+      {
+        "readyMs": 178.30000019073486,
+        "scale": 0.060611928737412855,
+        "svgMs": 14.400000095367432,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      }
+    ]
+  },
+  {
+    "version": "V2",
+    "runs": [
+      {
+        "readyMs": 189.30000019073486,
+        "scale": 0.060611928737412855,
+        "svgMs": 13.600000143051147,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      },
+      {
+        "readyMs": 168.59999990463257,
+        "scale": 0.060611928737412855,
+        "svgMs": 8.900000095367432,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      },
+      {
+        "readyMs": 168.70000004768372,
+        "scale": 0.060611928737412855,
+        "svgMs": 12.100000143051147,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      },
+      {
+        "readyMs": 193.40000009536743,
+        "scale": 0.060611928737412855,
+        "svgMs": 13.799999952316284,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      },
+      {
+        "readyMs": 189.09999990463257,
+        "scale": 0.060611928737412855,
+        "svgMs": 14,
+        "exportEdges": 99,
+        "png": {
+          "width": 664,
+          "height": 10336,
+          "withinPngBudget": false
+        }
+      }
+    ]
+  }
+]

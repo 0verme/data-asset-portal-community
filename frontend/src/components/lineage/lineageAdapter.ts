@@ -19,8 +19,14 @@ export function toViewerGraph(
         default: return undefined;
       }
     },
-    nodeLabel: (node) => describeLineageNode(node).subtitle || missing,
-    nodeSubtitle: (node) => describeLineageNode(node).title,
+    nodeLabel: (node) => {
+      const { subtitle, tableName, title } = describeLineageNode(node);
+      return subtitle || tableName || title || missing;
+    },
+    nodeSubtitle: (node) => {
+      const { subtitle, tableName, title } = describeLineageNode(node);
+      return subtitle || title !== tableName ? title : undefined;
+    },
     edgeLabel: (edge) => edge.kind,
     edgeTypes: (edge) =>
       edge.kind === "push_delivery" ? "dependency" : "lineage",

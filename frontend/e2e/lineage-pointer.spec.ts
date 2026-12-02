@@ -141,6 +141,7 @@ test("the Remote workbench renders only its bounded result for a high fan-out ro
   expect(await scale()).toBeGreaterThan(fitted);
   await map.press("Home");
   expect(await scale()).toBeCloseTo(fitted, 5);
+  await expect(viewer.locator('.node[data-node-id="table:DEMO:LEAF_0"] .node-title')).toHaveText("LEAF_0");
   const detail = await viewer.evaluate(el => {
     const v = el as LineageViewerElement;
     const signature = JSON.stringify(v.getSceneOverview()?.nodes);
