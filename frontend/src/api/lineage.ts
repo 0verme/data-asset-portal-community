@@ -8,6 +8,8 @@ const API_MODE = (
     : 'mock'
 ).trim().toLowerCase();
 
+export const supportsRemoteReconciliation = API_MODE === "remote";
+
 const runInitialViewRequest = createInFlightRequestGroup();
 const rootId = 'table:dws:DWS_TRADE_SALES_STAT_1D';
 

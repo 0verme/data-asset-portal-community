@@ -5,7 +5,8 @@ from sqlalchemy import Column, Index, Integer, PrimaryKeyConstraint, String, Tab
 from .metadata import metadata
 
 batch = Table(
-    "p_recon_batch", metadata,
+    "p_recon_batch",
+    metadata,
     Column("batch_key", String(64), nullable=False),
     Column("generated_at", String(32), nullable=False),
     Column("content_hash", String(64), nullable=False),
@@ -16,7 +17,8 @@ batch = Table(
 )
 
 target = Table(
-    "p_recon_target", metadata,
+    "p_recon_target",
+    metadata,
     Column("batch_key", String(64), nullable=False),
     Column("target_table", String(250), nullable=False),
     Column("summary_status", String(16), nullable=False),
@@ -25,7 +27,8 @@ target = Table(
 )
 
 row = Table(
-    "p_recon_row", metadata,
+    "p_recon_row",
+    metadata,
     Column("batch_key", String(64), nullable=False),
     Column("relation_id", String(64), nullable=False),
     Column("source_table", String(250), nullable=False),

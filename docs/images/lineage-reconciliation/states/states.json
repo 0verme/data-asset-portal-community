@@ -1,0 +1,12 @@
+{
+  "no-data": "当前目录尚无可用对账发布。",
+  "cancelled": {
+    "old": "DWM",
+    "current": "DWD.DWD_TRADE_ORDER",
+    "target": "DWD.DWD_TRADE_ORDER"
+  },
+  "changed": true,
+  "missing-side": "调度侧缺少可验证的 ACTIVE 快照。",
+  "network": "对账请求失败，请重试。",
+  "strict": "当前访问权限无法读取依赖对账。"
+}

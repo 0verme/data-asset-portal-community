@@ -15,11 +15,18 @@ Count = Annotated[int, Field(ge=0, le=2147483647)]
 RawStatus = Literal["MATCH", "SQL_ONLY", "SCHEDULE_ONLY"]
 FinalStatus = Literal["MATCH", "SQL_ONLY", "SCHEDULE_ONLY", "SUPPRESSED"]
 Category = Literal["NORMAL", "SUPPRESSED", "SELF_REFERENCE"]
-ErrorCode = Literal["SQL_ACTIVE_SNAPSHOT_NOT_FOUND", "SCHEDULE_ACTIVE_SNAPSHOT_NOT_FOUND"]
+ErrorCode = Literal[
+    "SQL_ACTIVE_SNAPSHOT_NOT_FOUND",
+    "SCHEDULE_ACTIVE_SNAPSHOT_NOT_FOUND",
+    "SQL_SNAPSHOT_INCOMPLETE",
+    "RECONCILIATION_SNAPSHOT_CHANGED",
+]
 
 
 def digest(value) -> str:
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 def instant(value: str) -> str:
@@ -63,16 +70,21 @@ class Row(Contract):
     def check_evidence(self):
         presence = {"MATCH": (True, True), "SQL_ONLY": (True, False), "SCHEDULE_ONLY": (False, True)}
         suppressed = self.final_status == "SUPPRESSED"
-        expected_category = ("SELF_REFERENCE" if self.source_table == self.target_table
-                             else "SUPPRESSED" if suppressed else "NORMAL")
-        if (presence[self.raw_status] != (self.sql_present, self.schedule_present)
-                or self.sql_present != bool(self.sql_fact_count)
-                or self.schedule_present != bool(self.schedule_fact_count)
-                or self.sql_program_count > self.sql_fact_count
-                or self.schedule_process_count > self.schedule_fact_count
-                or self.category != expected_category
-                or suppressed != bool(self.suppression_reason)
-                or (self.raw_status != ("SQL_ONLY" if suppressed else self.final_status))):
+        expected_category = (
+            "SELF_REFERENCE"
+            if self.source_table == self.target_table
+            else "SUPPRESSED" if suppressed else "NORMAL"
+        )
+        if (
+            presence[self.raw_status] != (self.sql_present, self.schedule_present)
+            or self.sql_present != bool(self.sql_fact_count)
+            or self.schedule_present != bool(self.schedule_fact_count)
+            or self.sql_program_count > self.sql_fact_count
+            or self.schedule_process_count > self.schedule_fact_count
+            or self.category != expected_category
+            or suppressed != bool(self.suppression_reason)
+            or (self.raw_status != ("SQL_ONLY" if suppressed else self.final_status))
+        ):
             raise ValueError("inconsistent row evidence")
         return self
 
@@ -117,7 +129,13 @@ class Package(Contract):
         if self.row_count != len(self.rows) or self.rows_sha256 != digest(ordered):
             raise ValueError("row manifest mismatch")
         if self.error:
-            if self.rows or self.target_summaries or self.sql_snapshot or self.schedule_snapshot or self.classifier_version:
+            if (
+                self.rows
+                or self.target_summaries
+                or self.sql_snapshot
+                or self.schedule_snapshot
+                or self.classifier_version
+            ):
                 raise ValueError("unavailable publication must have no results")
             return self
         if self.sql_snapshot is None or self.schedule_snapshot is None:
@@ -125,8 +143,10 @@ class Package(Contract):
         seen = set()
         counts = defaultdict(Counter)
         for row in self.rows:
-            if (row.relation_id in seen or
-                    digest([self.environment, row.source_table, row.target_table]) != row.relation_id):
+            if (
+                row.relation_id in seen
+                or digest([self.environment, row.source_table, row.target_table]) != row.relation_id
+            ):
                 raise ValueError("duplicate or invalid relation identity")
             if row.suppression_reason and not self.classifier_version:
                 raise ValueError("missing suppression classifier")
@@ -135,15 +155,23 @@ class Package(Contract):
             if row.category == "NORMAL":
                 count[row.raw_status] += 1
         names = {s.target_table for s in self.target_summaries}
-        if (names != (targets or set(counts)) or len(names) != len(self.target_summaries)
-                or not counts.keys() <= names):
+        if (
+            names != (targets or set(counts))
+            or len(names) != len(self.target_summaries)
+            or not counts.keys() <= names
+        ):
             raise ValueError("target coverage mismatch")
         for item in self.target_summaries:
             count = counts[item.target_table]
             m, s, c = (count[key] for key in ("MATCH", "SQL_ONLY", "SCHEDULE_ONLY"))
-            if ((item.match_count, item.sql_only_count, item.schedule_only_count,
-                 item.sql_actual_count, item.schedule_configured_count, item.status)
-                    != (m, s, c, m+s, m+c, "DIFFERENT" if s+c else "CONSISTENT")):
+            if (
+                item.match_count,
+                item.sql_only_count,
+                item.schedule_only_count,
+                item.sql_actual_count,
+                item.schedule_configured_count,
+                item.status,
+            ) != (m, s, c, m + s, m + c, "DIFFERENT" if s + c else "CONSISTENT"):
                 raise ValueError("target summary mismatch")
         return self
 
@@ -153,15 +181,22 @@ class Publication(Contract):
     # Explicit release decisions owned by the DAP catalog administrator.
     catalog_visible: bool = False
     public_relations: list[Digest] = Field(default_factory=list, max_length=50_000)
-    catalog_bindings: dict[TableKey, Annotated[int, Field(gt=0)]] = Field(default_factory=dict, max_length=100_000)
+    catalog_bindings: dict[TableKey, Annotated[int, Field(gt=0)]] = Field(
+        default_factory=dict, max_length=100_000
+    )
 
     @model_validator(mode="after")
     def check_release_scope(self):
         rows = self.package.rows
         allowed = set(self.public_relations)
-        if ((allowed and not self.catalog_visible) or len(allowed) != len(self.public_relations)
-                or not allowed.issubset(row.relation_id for row in rows)):
+        if (
+            (allowed and not self.catalog_visible)
+            or len(allowed) != len(self.public_relations)
+            or not allowed.issubset(row.relation_id for row in rows)
+        ):
             raise ValueError("invalid catalog release set")
-        if not self.catalog_bindings.keys() <= {key for row in rows for key in (row.source_table, row.target_table)}:
+        if not self.catalog_bindings.keys() <= {
+            key for row in rows for key in (row.source_table, row.target_table)
+        }:
             raise ValueError("unknown catalog binding")
         return self

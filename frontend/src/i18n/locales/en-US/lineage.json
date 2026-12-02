@@ -244,6 +244,8 @@
     "unavailable": "The snapshots could not be verified.",
     "ready": "Verified",
     "SQL_ACTIVE_SNAPSHOT_NOT_FOUND": "No verified active SQL snapshot.",
-    "SCHEDULE_ACTIVE_SNAPSHOT_NOT_FOUND": "No verified active schedule snapshot."
+    "SCHEDULE_ACTIVE_SNAPSHOT_NOT_FOUND": "No verified active schedule snapshot.",
+    "SQL_SNAPSHOT_INCOMPLETE": "The SQL snapshot did not pass completeness verification.",
+    "RECONCILIATION_SNAPSHOT_CHANGED": "A source snapshot changed during export. A new comparison is required."
   }
 }

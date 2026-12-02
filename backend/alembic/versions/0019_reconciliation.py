@@ -25,9 +25,11 @@ def upgrade():
             raise RuntimeError(f"Incompatible reconciliation table {table.name}")
         for col in table.columns:
             actual = columns[col.name]
-            if (actual["type"]._type_affinity != col.type._type_affinity
-                    or getattr(actual["type"], "length", None) != getattr(col.type, "length", None)
-                    or bool(actual["nullable"]) != col.nullable):
+            if (
+                actual["type"]._type_affinity != col.type._type_affinity
+                or getattr(actual["type"], "length", None) != getattr(col.type, "length", None)
+                or bool(actual["nullable"]) != col.nullable
+            ):
                 raise RuntimeError(f"Incompatible reconciliation column {table.name}.{col.name}")
         indexes = {i["name"]: i for i in inspector.get_indexes(table.name, schema=schema)}
         for index in table.indexes:

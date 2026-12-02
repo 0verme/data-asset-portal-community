@@ -27,7 +27,7 @@ SQL Actual 来自静态解析；SQL_ONLY 可用于复核调度遗漏，SCHEDULE_
 | /overlay | 必传 batch 和 target_table，默认 NORMAL，最多 50 行，返回总量及截断标志。 |
 | /relations/{relation_id} | 必传 batch。使用完全相同的授权集合，受限及不存在的关系均返回 404。 |
 
-版本 1 验证生产者、UTC 可换算的显式时区、两个独立 profile、两侧 ACTIVE 观察、严格字段集、关系身份、全行数量与 SHA-256、目标覆盖和 NORMAL 摘要。完整行摘要按 relation_id 排序后以紧凑、键有序的 UTF-8 JSON 序列化。上限 50,000 行，Toolkit 紧凑包限 24 MiB，DAP 流式请求上限取部署限制和 32 MiB 的较小者。支持 FULL 和列出目标名的 TARGETS。无法验证快照的诊断包保留两种 ACTIVE_SNAPSHOT_NOT_FOUND 错误之一，不提供摘要。失败重试保留上次成功事务。
+版本 1 验证生产者、UTC 可换算的显式时区、两个独立 profile、两侧 ACTIVE 观察、严格字段集、关系身份、全行数量与 SHA-256、目标覆盖和 NORMAL 摘要。完整行摘要按 relation_id 排序后以紧凑、键有序的 UTF-8 JSON 序列化。上限 50,000 行，Toolkit 紧凑包限 24 MiB，DAP 流式请求上限取部署限制和 32 MiB 的较小者。支持 FULL 和列出目标名的 TARGETS。导出在读取完成后再核对两侧 ACTIVE 的批次、时间及作用域。SQL 侧要求 complete FULL；Schedule 完整性限于已登记的 ACTIVE 配置读取范围。诊断包保留缺失侧错误码、SQL_SNAPSHOT_INCOMPLETE 或 RECONCILIATION_SNAPSHOT_CHANGED，不提供摘要。失败重试保留上次成功事务。
 
 0019 在 0018 后创建 p_recon_batch、p_recon_target、p_recon_row。当前记录按 UTC generated_at、批次键降序确定，迟到的历史发布不会覆盖较新的观察。批次键是 collector 和 publication_id 的 JSON 数组哈希，发布内容哈希包含权限及绑定。已发布结果不可编辑，操作方需用新 ID 和新的生成时间发布更正。原业务快照、Metadata Ingestion V1 和 P2 遍历继续使用既有表。SQLite、PostgreSQL、MySQL 使用现有 Core 事务及 Alembic，DWS 使用独立增量适配器。
 
@@ -37,6 +37,7 @@ SQL Actual 来自静态解析；SQL_ONLY 可用于复核调度遗漏，SCHEDULE_
 
 ```sh
 PYTHONPATH="/path/to/lakehouse-toolkit:." python -m demo.export_retail_reconciliation /tmp/retail-reconciliation.json
+PYTHONPATH="/path/to/lakehouse-toolkit:." python -m demo.export_retail_reconciliation /tmp/missing.json --missing-side schedule
 python -m unittest backend.tests.test_reconciliation
 ```
 

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   findLineageNodes,
+  supportsRemoteReconciliation,
   getLineageInitialView,
   type LineageBootstrap,
   type LineageNode,
@@ -279,7 +280,7 @@ export function LineagePage({
 
   const errorMessage = error === null ? "" : error || t("errorDescription");
   if (comparison) return <ReconciliationPanel origin={comparison === "all" ? null : comparison} onBack={() => setComparison(null)}/>;
-  const comparisonEntry = modules.includes("dwm") && <Button size="sm" onClick={() => setComparison("all")}>{t("rec.title")}</Button>;
+  const comparisonEntry = supportsRemoteReconciliation && modules.includes("dwm") && <Button size="sm" onClick={() => setComparison("all")}>{t("rec.title")}</Button>;
   if (!graph) {
     const state = lineageUnavailableState(loading, error, bootstrap?.status);
     const retry = () => void loadGraph(route);
@@ -287,7 +288,7 @@ export function LineagePage({
       return <LoadingState title={t("loadingTitle")} desc={t("loadingDescription")} />;
     }
     if (state === "error") {
-      return <ErrorState title={t("errorTitle")} desc={errorMessage} retryText={t("retry")} onRetry={retry} />;
+      return <>{comparisonEntry}<ErrorState title={t("errorTitle")} desc={errorMessage} retryText={t("retry")} onRetry={retry} /></>;
     }
     return <>{comparisonEntry}<EmptyState title={t("emptyTitle")} desc={t(state)} actionText={t("retry")} actionIcon="refresh" onAction={retry} /></>;
   }

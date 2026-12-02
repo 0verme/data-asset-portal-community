@@ -244,6 +244,8 @@
     "unavailable": "快照无法验证。",
     "ready": "可验证",
     "SQL_ACTIVE_SNAPSHOT_NOT_FOUND": "SQL 侧缺少可验证的 ACTIVE 快照。",
-    "SCHEDULE_ACTIVE_SNAPSHOT_NOT_FOUND": "调度侧缺少可验证的 ACTIVE 快照。"
+    "SCHEDULE_ACTIVE_SNAPSHOT_NOT_FOUND": "调度侧缺少可验证的 ACTIVE 快照。",
+    "SQL_SNAPSHOT_INCOMPLETE": "SQL 侧快照未通过完整性校验。",
+    "RECONCILIATION_SNAPSHOT_CHANGED": "读取过程中来源快照已切换，需要重新导出。"
   }
 }

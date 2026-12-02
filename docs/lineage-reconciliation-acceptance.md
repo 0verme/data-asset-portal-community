@@ -1,6 +1,6 @@
 # P3 依赖对账隔离验收
 
-DAP 立项基线 f5a15e7，Toolkit 基线 b0805c1，Viewer 基线 10a0dfd。DAP 仅同步 Viewer e67d3df 的通用 CSS part 和边签名，保留在库 1.1.0 工作区包与原事件处理。生产者为 Toolkit 478c792，使用既有 reconciliation、suppression 和正式 Web view model。
+DAP 立项基线 f5a15e7，Toolkit 基线 b0805c1，Viewer 基线 10a0dfd。DAP 仅同步 Viewer e67d3df 的通用 CSS part 和边签名，保留在库 1.1.0 工作区包与原事件处理。生产者为 Toolkit 694915e，使用既有 reconciliation、suppression 和正式 Web view model。
 
 ## 数据库与契约
 
@@ -22,3 +22,9 @@ DAP 立项基线 f5a15e7，Toolkit 基线 b0805c1，Viewer 基线 10a0dfd。DAP 
 ## 合成规模
 
 一次本机 SQLite 测量，64 个目标各有 64 个上游，Toolkit 生成 4,096 条去重关系。发布持久化耗时 715 ms，约 5,729 行/秒。完整授权摘要 10.31 ms。差异列表第七页返回 25/1,024 行，9.54 ms。按目标返回 25/64 行，10.97 ms。叠加图读取 50/64 行，11.87 ms。Core 返回到服务层的行数分别为 16、39、40、65，包含权限、批次和聚合结果。SQLite 目标查询计划使用覆盖索引 idx_p_recon_target。以上耗时不含生产采集或网络传输。
+
+## 回归及异常状态
+
+真实 Remote 再次走通 P2 四档视口和资产路由。DWD_TRADE_ORDER 的正式加工下游为直接 2 表、间接 4 表，跨资产结果为 23 节点、22 个证据步骤。原始零售快照保留 38 条业务事实。Chromium 与 WebKit 六个真实 SVG 用例验证相邻曲线、同对不同程序、拖动和高扇出有界读取。P3 行写入从未触及 p_lineage_edge。
+
+独立 SQLite 环境验证[无发布](images/lineage-reconciliation/states/no-data.png)、[缺调度快照](images/lineage-reconciliation/states/missing-side.png)、[当前批次切换](images/lineage-reconciliation/states/changed.png)、[严格目录受限](images/lineage-reconciliation/states/strict.png)和[浏览器断网](images/lineage-reconciliation/states/network.png)。真实网络延迟下连续切换目标搜索，旧请求触发 ERR_ABORTED，列表保留最新目标。[状态记录](images/lineage-reconciliation/states/states.json)
