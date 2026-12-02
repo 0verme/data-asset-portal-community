@@ -16,7 +16,7 @@
     {
       "id": "home",
       "slug": "",
-      "image": "assets/media/01-asset-search.jpg",
+      "image": "assets/brand/logo-512.png",
       "preload": "assets/media/01-asset-search.webp",
       "copy": "home"
     },
@@ -26,7 +26,7 @@
       "copy": "catalog",
       "breadcrumb": "catalog.title",
       "stylesheet": "catalog.css",
-      "image": "assets/media/catalog.webp",
+      "image": "assets/brand/logo-512.png",
       "preload": "assets/media/catalog-preview.webp"
     },
     {
@@ -35,7 +35,7 @@
       "copy": "ingestion",
       "breadcrumb": "ingestion.title",
       "stylesheet": "catalog.css",
-      "image": "assets/media/ingested-field.webp",
+      "image": "assets/brand/logo-512.png",
       "preload": "assets/media/ingested-field-preview.webp"
     }
   ]

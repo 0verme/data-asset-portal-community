@@ -110,7 +110,13 @@ async function handleBackendRequest(request: IncomingMessage, response: ServerRe
   }
   if (requestUrl.pathname === "/api/system/branding-config" && method === "PUT") {
     const body = await readRequestBody(request);
-    backendConfig = JSON.parse(body) as typeof brandingConfig;
+    const requested = JSON.parse(body) as typeof brandingConfig;
+    if (![brandingConfig.site.logo_url, logoUrl].includes(requested.site.logo_url)
+      || ![brandingConfig.site.favicon_url, faviconUrl].includes(requested.site.favicon_url)) {
+      sendJson(response, { message: "Unknown branding asset" }, 422);
+      return;
+    }
+    backendConfig = requested;
     backendVersion += 1;
     sendJson(response, { data: { config: backendConfig, version: `proxy-v${backendVersion}` } });
     return;
@@ -185,7 +191,7 @@ test.afterAll(async () => {
   else process.env["VITE_BACKEND_URL"] = oldBackendUrl;
 });
 
-test("Remote Vite proxies uploaded branding assets and displays the returned Logo and Favicon", async ({ page }) => {
+test("Remote Vite preserves legacy defaults and proxies uploaded branding assets", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.removeItem("dap_auth");
     localStorage.setItem("dap-language", "en-US");
@@ -193,6 +199,12 @@ test("Remote Vite proxies uploaded branding assets and displays the returned Log
   await page.goto(`${viteBaseUrl}/system-management/branding`);
   await expect(page.locator(".page-title")).toHaveText("Site branding settings");
   await expect(page.locator("input[type=file]")).toHaveCount(2);
+
+  await expect(page.locator(".topbar-brand .brand-mark img")).toHaveAttribute("src", "/brand/logo-96.png");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Site branding settings were saved" })).toBeVisible();
+  expect(backendConfig.site.logo_url).toBe(brandingConfig.site.logo_url);
+  expect(backendConfig.site.favicon_url).toBe(brandingConfig.site.favicon_url);
 
   const inputs = page.locator(".branding-file-input input[type=file]");
   await inputs.nth(0).setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
@@ -207,7 +219,7 @@ test("Remote Vite proxies uploaded branding assets and displays the returned Log
 
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Site branding settings were saved" })).toBeVisible();
-  await expect(page.locator('link[rel~="icon"]').first()).toHaveAttribute("href", `${faviconUrl}?v=proxy-v2`);
+  await expect(page.locator('link[rel~="icon"]').first()).toHaveAttribute("href", `${faviconUrl}?v=proxy-v3`);
 
   expect(backendRequests.some(({ method, url }) => method === "POST" && url === "/api/system/branding-config/assets/logo")).toBe(true);
   expect(backendRequests.some(({ method, url }) => method === "POST" && url === "/api/system/branding-config/assets/favicon")).toBe(true);

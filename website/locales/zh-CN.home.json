@@ -1,7 +1,7 @@
 {
   "seo.title": "数据资产门户 DAP — 面向数仓团队的轻量数据资产目录",
   "seo.description": "面向数据仓库团队的轻量数据资产目录。DAP 把表、字段、指标口径与血缘快照集中到一个可搜索、可维护的界面里，内网单机即可运行。",
-  "seo.ogImageAlt": "数据资产门户中的资产搜索界面",
+  "seo.ogImageAlt": "数据资产门户 DAP Nebula 品牌标识",
   "hero.eyebrow": "面向数据仓库团队的轻量数据资产目录",
   "hero.title.line1": "查表和字段，",
   "hero.title.line3": "找到指标的出处。",

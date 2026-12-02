@@ -4,6 +4,8 @@ Cloudflare Pages 直接发布已提交的 `website/`。构建命令留空，生�
 
 ## 构建、预览与验收
 
+`node website/build.mjs` 同时从 `frontend/public/brand/` 同步官网使用的标识母版、Favicon 和社交分享 PNG；`--check` 核对发布资源的字节。
+
 从仓库根目录运行。Node 使用仓库 CI 的 22 或 24，HTTP 检查使用 Python 3 标准库。
 
 ```sh

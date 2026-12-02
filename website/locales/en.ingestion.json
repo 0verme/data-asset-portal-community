@@ -1,7 +1,7 @@
 {
   "seo.title": "Metadata Ingestion API | Import tables and columns into DAP",
   "seo.description": "Validate a three-table payload against the DAP Metadata Ingestion Contract, preview changes, replay an import and inspect its audit record and catalog entries.",
-  "seo.ogImageAlt": "The imported customer_info table and customer_id column in a local DAP instance",
+  "seo.ogImageAlt": "DAP Nebula logo for Data Asset Portal",
   "catalog.crumb": "Breadcrumb",
   "ingestion.title": "Metadata Ingestion",
   "ingestion.lead": "Start with a data dictionary. Put table names, column types and descriptions in a JSON file, preview the changes in your Community instance, then open the imported columns in the Data Catalog.",

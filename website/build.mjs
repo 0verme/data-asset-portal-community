@@ -186,20 +186,25 @@ outputs.set("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap
 // Cloudflare canonicalizes /index.html itself. Explicitly normalize bare directory routes.
 outputs.set("_redirects", [...routes].filter(Boolean).map(route => "/" + route.slice(0, -1) + " /" + route + " 301\n").join(""));
 
+// Pages publishes the checked-in website directory directly. Copy from the app's brand master.
+for (const file of ["logo.svg", "favicon.ico", "logo-512.png"]) {
+  outputs.set("assets/brand/" + file, await readFile(new URL("../frontend/public/brand/" + file, import.meta.url)));
+}
+
 for (const [file, generated] of outputs) {
   const output = path.join(websiteDir, file);
   if (checkOnly) {
-    const current = await readFile(output, "utf8").catch(error => {
+    const current = await readFile(output).catch(error => {
       if (error.code !== "ENOENT") throw error;
       return null;
     });
-    if (current !== generated) {
+    if (!current?.equals(Buffer.from(generated))) {
       console.error("Out of date: website/" + file + ". Run: node website/build.mjs");
       process.exitCode = 1;
     }
   } else {
     await mkdir(path.dirname(output), { recursive: true });
-    await writeFile(output, generated, "utf8");
+    await writeFile(output, generated);
     console.log("Generated website/" + file);
   }
 }

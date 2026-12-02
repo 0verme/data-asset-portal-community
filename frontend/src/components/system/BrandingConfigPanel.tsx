@@ -10,6 +10,8 @@ import {
   uploadBrandingAsset,
   type BrandingConfig,
   type LocalizedBrandingText,
+  DEFAULT_LOGO_URL,
+  DEFAULT_FAVICON_URL,
 } from '../../api/branding.ts';
 import { BRANDING_CONFIG_CHANGED_EVENT } from '../../hooks/usePublicBrandingConfig.ts';
 import { normalizeLanguage, type SupportedLanguage } from '../../i18n/locale.ts';
@@ -239,7 +241,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
                 <span>{uploading === 'logo' ? t('branding.uploading') : t('branding.uploadLogo')}</span>
                 <input type="file" accept=".png,.svg,image/png,image/svg+xml" disabled={controlsDisabled} onChange={(event) => { void upload('logo', event.target.files?.[0]); event.currentTarget.value = ''; }} />
               </label>
-              <Button type="button" variant="tertiary" size="sm" disabled={controlsDisabled} onClick={() => setConfig((current) => ({ ...current, site: { ...current.site, logo_url: '/brand-icon.svg' } }))}>{t('branding.restoreLogo')}</Button>
+              <Button type="button" variant="tertiary" size="sm" disabled={controlsDisabled} onClick={() => setConfig((current) => ({ ...current, site: { ...current.site, logo_url: DEFAULT_LOGO_URL } }))}>{t('branding.restoreLogo')}</Button>
             </div>
 
             <div className="branding-asset-field">
@@ -252,7 +254,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
                 <span>{uploading === 'favicon' ? t('branding.uploading') : t('branding.uploadFavicon')}</span>
                 <input type="file" accept=".png,.svg,image/png,image/svg+xml" disabled={controlsDisabled} onChange={(event) => { void upload('favicon', event.target.files?.[0]); event.currentTarget.value = ''; }} />
               </label>
-              <Button type="button" variant="tertiary" size="sm" disabled={controlsDisabled} onClick={() => setConfig((current) => ({ ...current, site: { ...current.site, favicon_url: '/favicon.ico' } }))}>{t('branding.restoreFavicon')}</Button>
+              <Button type="button" variant="tertiary" size="sm" disabled={controlsDisabled} onClick={() => setConfig((current) => ({ ...current, site: { ...current.site, favicon_url: DEFAULT_FAVICON_URL } }))}>{t('branding.restoreFavicon')}</Button>
             </div>
           </div>
 

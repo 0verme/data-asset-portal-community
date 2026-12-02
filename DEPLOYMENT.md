@@ -620,6 +620,8 @@ python3 frontend/serve-dist-linux.py
 
 Python 入口按固定的 `/api` 前缀转发业务请求。若前端使用自定义 API 前缀，需要在外层入口配置相应的路由重写。使用后台上传的品牌图片时，将 `/static/branding/` 单独路由到后端，参见仓库的 Nginx 示例。
 
+内置品牌随前端构建发布。前端路由沿用根路径。Vite `--base` 可指定内置品牌等静态资源的挂载前缀；使用子路径发布静态资源时，按该前缀提供 `brand/` 与其他静态文件。上传的自定义品牌沿用同源 `/static/branding/` 后端路由。若 Vite 配置完整静态资源 URL，应用源站仍需提供 `/brand/manifest.webmanifest` 与清单引用的 PNG，以便快捷方式正确启动根路由。
+
 本代理对 `text/event-stream` 使用 HTTP/1.1 chunked 转发并逐段 flush；若前面还有 Nginx/负载均衡器，应单独确认该层也关闭 SSE 响应缓冲。代理不提供 TLS、身份认证或授权，不应被当作后端安全边界；需要登录/session 的正式环境应继续使用 HTTPS 与受控入口。它会拒绝 chunked 请求体（避免误读），保留 JSON/API 状态与 Cookie 透传，并忽略客户端伪造的 forwarded headers。
 
 响应语义（PR #541 修复后）：

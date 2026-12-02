@@ -1,7 +1,7 @@
 {
   "seo.title": "元数据接入指南 · 从 JSON 导入表和字段 | DAP 数据资产门户",
   "seo.description": "用公开的三表样例在本地部署 DAP Community，校验 Metadata Contract v1.0，预演并导入表和字段，重放载荷、查询批次审计并在目录中查看结果。",
-  "seo.ogImageAlt": "本地 DAP 目录中导入后的客户表和字段详情",
+  "seo.ogImageAlt": "数据资产门户 DAP Nebula 品牌标识",
   "catalog.crumb": "面包屑导航",
   "ingestion.title": "把表和字段接入 DAP",
   "ingestion.lead": "从一份已有的数据字典开始。把表名、字段类型和注释整理成 JSON，在自己的 Community 实例预演变更，再到资产目录中打开刚导入的字段。",

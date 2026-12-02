@@ -46,6 +46,22 @@ export interface PublicBrandingConfig {
   version: string;
 }
 
+export const DEFAULT_LOGO_URL = '/brand/logo.svg';
+export const DEFAULT_FAVICON_URL = '/brand/favicon.ico';
+
+const viteAssetBase = import.meta.env?.BASE_URL || '/';
+// Keep a relative Vite base anchored to the entry document across SPA navigation.
+const brandAssetBase = viteAssetBase.startsWith('.') && typeof document !== 'undefined'
+  ? new URL(viteAssetBase, document.baseURI).pathname
+  : viteAssetBase;
+
+export function resolveBrandingAssetUrl(url: string): string {
+  if (url.startsWith('/brand/')) {
+    return brandAssetBase + url.slice(1);
+  }
+  return url;
+}
+
 const BASE_BRANDING: BrandingConfig = {
   site: {
     title: {
@@ -57,8 +73,8 @@ const BASE_BRANDING: BrandingConfig = {
       'en-US': 'Data Asset Portal',
     },
     announcement: { 'zh-CN': '', 'en-US': '' },
-    logo_url: '/brand-icon.svg',
-    favicon_url: '/favicon.ico',
+    logo_url: DEFAULT_LOGO_URL,
+    favicon_url: DEFAULT_FAVICON_URL,
     default_accent: 'purple',
   },
   hero: {
@@ -136,7 +152,6 @@ function getText(record: Record<string, unknown>, key: string, fallback: string,
 
 function safeBrandingUrl(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;
-  if (value === '/brand-icon.svg' || value === '/favicon.ico') return value;
   return /^\/static\/branding\/[0-9a-f]{64}\.(?:png|svg)$/.test(value) ? value : fallback;
 }
 
@@ -249,7 +264,15 @@ export async function updateAdminBrandingConfig(config: BrandingConfig): Promise
   if (API_MODE !== 'remote') throw new Error('Branding settings can only be saved in Remote mode.');
   return parseAdminBrandingConfig(await requestRemote<unknown>('/system/branding-config', {
     method: 'PUT',
-    body: config,
+    body: {
+      ...config,
+      // A standalone frontend upgrade can still be paired with an older backend.
+      site: {
+        ...config.site,
+        logo_url: config.site.logo_url === DEFAULT_LOGO_URL ? '/brand-icon.svg' : config.site.logo_url,
+        favicon_url: config.site.favicon_url === DEFAULT_FAVICON_URL ? '/favicon.ico' : config.site.favicon_url,
+      },
+    },
   }));
 }
 
