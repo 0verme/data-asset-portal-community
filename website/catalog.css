@@ -1,0 +1,72 @@
+.catalog-hero { padding-block: clamp(26px, 4vw, 58px) clamp(36px, 5vw, 68px); }
+
+.catalog-crumb {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 24px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.catalog-hero h1,
+.catalog .section h2,
+.catalog .boundary-item h3 { margin-top: 0; }
+
+.catalog-screen { display: block; width: 100%; height: auto; }
+.catalog-hero .window-bar { border-top: 1px solid var(--line); border-bottom: 0; }
+.catalog-hero figcaption a { font-size: 0.9375rem; }
+
+.catalog-walk,
+.catalog-organize {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 5vw, 64px);
+}
+
+.catalog-walk { margin-top: 28px; }
+
+.catalog-steps {
+  display: grid;
+  gap: 24px;
+  margin: 0;
+  padding-left: 1.6em;
+}
+
+.catalog-steps li::marker { color: var(--accent); font-weight: 700; }
+.catalog-steps li { padding-left: 4px; }
+.catalog-steps a { font-weight: 650; font-size: 1.125rem; }
+
+.catalog-steps p,
+.catalog-relations p,
+.catalog-fields dd p {
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+}
+
+.catalog-fields { margin: 0; padding: 2px 22px 0; }
+.catalog-fields > div { padding-block: 14px; border-bottom: 1px solid var(--line); }
+.catalog-fields dt { font-weight: 700; }
+.catalog-fields small { margin-left: 8px; color: var(--muted); font-size: 0.875rem; font-weight: 500; }
+.catalog-fields dd { margin: 0; }
+.catalog-fields code { color: var(--deep); }
+.catalog-recording { max-width: 780px; }
+.catalog-organize > div > p { color: var(--ink-soft); }
+.catalog-relations article + article { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line-strong); }
+.catalog-relations h3 { margin: 0; font-size: 1.3rem; }
+.catalog-relations a,
+.catalog .boundary-item a { display: inline-block; margin-top: 10px; }
+.catalog-faq-title { margin: 36px 0 0; font-size: 1.3rem; }
+.catalog-proof { margin: 24px 0 0; font-size: .9375rem; color: var(--muted); }
+.catalog-back { margin: 16px 0 0; }
+
+@media (max-width: 900px) {
+  .catalog-walk,
+  .catalog-organize { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 720px) {
+  .catalog-crumb { margin-bottom: 18px; }
+  .catalog-hero { padding-block: 24px 36px; }
+}

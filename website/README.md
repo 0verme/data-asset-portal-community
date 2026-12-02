@@ -1,14 +1,38 @@
 # DAP 官网
 
-官网直接托管此目录。中文文案位于 `locales/zh-CN.json`，页面结构位于 `page.template.html`。从仓库根目录运行：
+Cloudflare Pages 直接发布已提交的 `website/`。构建命令留空，生产分支为 `main`，PR 分支有独立预览。页面在构建时生成，正文、导航和案例支持禁用 JavaScript 浏览。首页和数据资产目录均采用尾斜杠规范地址。
+
+## 构建、预览与验收
+
+从仓库根目录运行。Node 使用仓库 CI 的 22 或 24，HTTP 检查使用 Python 3 标准库。
 
 ```sh
 node website/build.mjs
 node website/build.mjs --check
 node --test website/scripts/readiness.test.mjs
+python3 scripts/website/check.py
+python3 scripts/website/serve.py --port 8080
 ```
 
-提交生成的 `index.html`。稳定发行标签沿用 Release 工作流同步的 `frontend/package.json` 和 `{releaseTag}`。演示实例的版本取自采样记录。
+在浏览器打开 `http://127.0.0.1:8080/` 或 `http://127.0.0.1:8080/data-catalog/`。本地服务器会在未命中时以 404 返回品牌错误页。下面两条命令分别验收本地、Cloudflare 提供的**本次提交**预览。合并发布后用部署对应的源码对生产域运行相同检查，省略 `--preview`。
+
+```sh
+curl -i http://127.0.0.1:8080/a-missing/path/
+python3 scripts/website/check.py --base "https://${PAGES_PREVIEW_HOST}" --preview --json /tmp/dap-http.json
+```
+
+CI 会比对提交的 HTML、robots、sitemap 和重定向文件，并启动临时 HTTP 服务逐页校验状态码、内容类型、分享元数据、锚点和静态资源。预览检查还会校验真实的重定向、目录和随机 404、页面及媒体响应正文，以及 Pages 原生的 `X-Robots-Tag: noindex`。在 Pages 预览通过后由维护者决定何时合并。正式域的 robots 另有 Cloudflare 的爬虫策略前缀，变更策略需要维护者审核。
+
+## 新增产品页和语言
+
+1. 在[页面注册表](../scripts/website/routes.json)新增一项。`id` 对应正文模板名，`slug` 填以斜杠结尾的目录（例如 `data-catalog/`），`published` 明确列出已经审校并可发布的 locale。
+2. 将正文放在 `scripts/website/templates/<id>.html`，包含一个 `<main id="main">` 和一个 H1。公共 head、跳过导航、页头、主导航和页脚均由同目录的 `page.template.html` 提供。模板放在发布根目录外，线上只暴露生成后的页面。样式沿用 `styles.css` 的 token 和组件。必要的页面专用样式通过注册表的 `stylesheet` 按页加载。
+3. 通用文案及首页在 `locales/<locale>.json`，功能页的 `copy` 对应 `locales/<locale>.<copy>.json`。使用已有的 `{{key}}` 文本或经维护者审阅的带标记文案，HTML 属性用 `{{@key}}` 转义。资源用 `{{@site.assetPrefix}}`，本语言首页用 `{{@site.home}}`。在相关的已发布页面增加有意义的详情入口。
+4. 每页写独立的 `seo.title`、`seo.description` 和 `seo.ogImageAlt`。在注册表填真实分享图 `image`，可选填首屏图片 `preload`。canonical 和 OG URL 由正式域、语言前缀、页面路径生成。含可见面包屑时，`breadcrumb` 指向当前页名称，构建生成与之相符的 BreadcrumbList。首页未声明软件富结果所需的价格或评价，未输出 SoftwareApplication 富结果标记。
+5. 运行构建和检查，一起提交生成文件。每个已发布页面自动生成规范目录及 sitemap 条目；没有可靠的逐页修改日期时省略 lastmod。撤回页面时移除注册并删除原生成 HTML，检查会报告多余文件。根级 `404.html` 禁用 Pages 的 SPA 回退，错误页使用根相对资源地址，在任意深度都能显示。
+6. 语言前缀已为 `zh-CN`（根）和 `en-US`（`en/`）保留。英文草稿在发布目录外独立预览。英文文案审校、产品链接和快照译名确认后才能加入 `published`，届时同步补齐真实对应页之间的双向 hreflang 和语言切换。当前公开页面使用各自 canonical。
+
+稳定发行标签沿用 Release 工作流同步的 `frontend/package.json` 和 `{releaseTag}`，工作流同时更新页面和 404。演示实例的版本与采样时间取自各自的证据记录。
 
 ## 更新资产就绪度
 
@@ -25,3 +49,5 @@ node website/scripts/refresh-readiness.mjs && node website/build.mjs
 - 销售额和包裹状态截图于 2026-12-02 在公开演示 v0.2.8（前后端 `eef31ab`）取证。销售额图展示展开抽屉内的公式，包裹图保留源字段、目标字段与转换规则各列。按名称搜索「销售额」与「履约包裹」，检查 ORD00001 的来源字段和 PACKAGE_INFO 的映射行，核对技术名、中文名和页面焦点后再更新书签与截图。源数据变化时可保留搜索入口并更新操作指引。
 - [AI 回答摘录](evidence/ask-field.json) 与 `assets/media/ask-field.webp` 对应北京时间 2026-12-02 01:24 的同一次公开问答。录制时页脚为 v0.2.7，精确构建未知。回答原文中的「订单总额」沿用当时的目录注释。
 - 两段历史操作录屏与原始 JPG 来自 [录屏素材提交](https://github.com/0verme/data-asset-portal-community/commit/17501e84ff4339ad2ae464d5506c6fedd8fca7b7)。该提交标识素材来源，录屏中运行的产品构建未记录。首屏 WebP 海报由原 JPG 缩放生成。原分享图 URL 继续可用。
+
+- 目录页的真实表清单截图、日报引用和金额字段对照附有[取证快照](evidence/catalog.json)。更新时以匿名访客打开记录中的公开页面，并 GET 对应的只读接口，逐个核对 ID、类型、口径、映射和报表关联。记录采样时间与前后端版本，再替换原图与首屏缩略图。

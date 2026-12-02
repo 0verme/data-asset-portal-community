@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN" data-palette="purple">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="用 DAP 的零售数仓示例，从“销售额”找到来源表，分清优惠前总额与实付金额，核对字段映射和报表引用。了解如何按分层与主题域组织元数据，以及如何在内网接入自己的目录。">
+    <title>开源数据资产目录：表与字段检索、指标口径 | DAP</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+    <link rel="canonical" href="https://dap.overme.cn/data-catalog/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="数据资产门户">
+    <meta property="og:locale" content="zh_CN">
+    <meta property="og:title" content="开源数据资产目录：表与字段检索、指标口径 | DAP">
+    <meta property="og:description" content="用 DAP 的零售数仓示例，从“销售额”找到来源表，分清优惠前总额与实付金额，核对字段映射和报表引用。了解如何按分层与主题域组织元数据，以及如何在内网接入自己的目录。">
+    <meta property="og:url" content="https://dap.overme.cn/data-catalog/">
+    <meta property="og:image" content="https://dap.overme.cn/assets/media/catalog.webp">
+    <meta property="og:image:alt" content="DAP 零售演示站的数据资产目录，左侧为数仓分层和主题域，右侧为表清单">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="开源数据资产目录：表与字段检索、指标口径 | DAP">
+    <meta name="twitter:description" content="用 DAP 的零售数仓示例，从“销售额”找到来源表，分清优惠前总额与实付金额，核对字段映射和报表引用。了解如何按分层与主题域组织元数据，以及如何在内网接入自己的目录。">
+    <meta name="twitter:image" content="https://dap.overme.cn/assets/media/catalog.webp">
+    <meta name="twitter:image:alt" content="DAP 零售演示站的数据资产目录，左侧为数仓分层和主题域，右侧为表清单">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"首页","item":"https://dap.overme.cn/"},{"@type":"ListItem","position":2,"name":"数据资产目录","item":"https://dap.overme.cn/data-catalog/"}]}</script>
+    <link rel="preload" as="image" href="../assets/media/catalog-preview.webp" fetchpriority="high">
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../catalog.css">
+    <script src="../app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+    <div class="ambient-glow" aria-hidden="true"></div>
+
+    <header class="site-header" id="top">
+      <div class="header-bar">
+        <a class="brand" href="../" aria-label="数据资产门户 DAP 首页">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" class="brand-icon">
+              <rect x="3" y="4" width="18" height="5" rx="2" fill="currentColor"/>
+              <rect x="3" y="11" width="11" height="4" rx="1.75" fill="currentColor" fill-opacity="0.78"/>
+              <rect x="16" y="11" width="5" height="4" rx="1.75" fill="currentColor" fill-opacity="0.45"/>
+              <rect x="3" y="17" width="7" height="3.5" rx="1.5" fill="currentColor" fill-opacity="0.55"/>
+              <rect x="12" y="17" width="9" height="3.5" rx="1.5" fill="currentColor" fill-opacity="0.55"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">数据资产门户</span>
+            <span class="brand-badge">DAP</span>
+          </span>
+        </a>
+        <nav class="primary-nav" aria-label="主导航">
+          <a href="../#cases">案例</a>
+          <a href="../#features">能力</a>
+          <a href="../#readiness">就绪度</a>
+          <a href="../#deployment">部署</a>
+          <a href="../#onboarding">接入</a>
+          <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
+        </nav>
+        <div class="header-actions">
+          <a class="header-cta" href="https://data.overme.cn/">
+            <span>在线演示</span>
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="catalog">
+      <section class="container hero catalog-hero" aria-labelledby="catalog-title">
+        <nav class="catalog-crumb" aria-label="面包屑导航">
+          <a href="../">首页</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">数据资产目录</span>
+        </nav>
+        <div class="hero-intro">
+          <div class="hero-copy">
+            <h1 id="catalog-title">数据资产目录</h1>
+            <p class="hero-description">报表要用“销售额”，汇总表里却有两个金额字段。用 DAP 搜业务词、读字段释义、核对指标引用，写 SQL 前先弄清该取哪一列。</p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="https://data.overme.cn/data-warehouse">打开演示目录</a>
+              <a class="button button-secondary" href="#walk">跟着案例查字段</a>
+            </div>
+          </div>
+          <figure class="recording-window">
+            <img class="catalog-screen" fetchpriority="high" width="800" height="500" src="../assets/media/catalog-preview.webp" alt="数仓目录的分层与主题域筛选，以及履约包裹、仓店库存等表的中文说明">
+            <figcaption class="window-bar">
+              <span class="window-title">零售演示站 · 数仓表目录</span>
+              <a href="../assets/media/catalog.webp">查看原图</a>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="tinted-section" id="walk" aria-labelledby="walk-title">
+        <div class="container section">
+          <h2 id="walk-title">从“销售额”查到来源字段</h2>
+          <p class="section-subnote">在公开零售演示里，按下面的顺序可以重走这条路径。</p>
+          <div class="catalog-walk">
+            <ol class="catalog-steps">
+              <li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">搜索业务词“销售额”</a><p>在统一搜索里按结果类型查看命中项。选指标组里的“销售额”，进入团队登记口径的地方。</p></li>
+              <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001">核对指标 ORD00001</a><p>这个已认证指标按有效订单的优惠前应付金额汇总，排除已取消订单。详情里登记的公式为 <code>SUM(gross_sales_amount)</code>。</p></li>
+              <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">打开“全渠道销售汇总日表”的来源字段</a><p>从指标的来源引用进入表详情，会直接定位到字段 180。将它与同表的字段 179 对照，就能分清应付额和实付额。</p></li>
+            </ol>
+            <aside class="sample-panel" aria-labelledby="fields-title">
+              <div class="panel-heading"><div><h3 id="fields-title">同一张表，两种金额</h3><p><code>DWS_TRADE_SALES_STAT_1D</code></p></div></div>
+              <dl class="catalog-fields">
+                <div>
+                  <dt>销售总额（GMV） <small>字段 180</small></dt>
+                  <dd><code>gross_sales_amount</code><p>当日有效订单优惠前应付总额，单位为元。指标“销售额”引用这一列。</p></dd>
+                </div>
+                <div>
+                  <dt>净销售额 <small>字段 179</small></dt>
+                  <dd><code>sales_amount</code><p>当日有效订单扣除优惠后的实付金额，单位为元。核对打折后的实收金额时看这一列。</p></dd>
+                </div>
+              </dl>
+              <p class="sample-note">两列的数据类型均为 NUMERIC(18,2)，业务口径要读字段说明和指标公式。</p>
+            </aside>
+          </div>
+          <details class="disclosure">
+            <summary>观看产品录屏：从关键词打开表和字段</summary>
+            <figure class="recording-window catalog-recording">
+              <figcaption class="window-bar"><span class="window-title">产品录屏 · 从关键词找到表和字段</span></figcaption>
+              <div class="window-screen"><video width="1920" height="1080" controls playsinline preload="none" poster="../assets/media/01-asset-search.webp" src="../assets/media/01-asset-search.mp4" aria-label="资产搜索操作录屏，可播放或暂停；在搜索框输入关键词，打开命中资产并查看字段说明。"></video></div>
+            </figure>
+          </details>
+        </div>
+      </section>
+
+      <section class="container section" aria-labelledby="organize-title">
+        <div class="catalog-organize">
+          <div>
+            <h2 id="organize-title">按数仓分层和主题域找表</h2>
+            <p class="section-description">接手一个新主题时，从表清单出发。先选“履约”缩小业务范围，再选 DWD 明细层。打开“履约包裹明细”，可以从负责人、记录粒度读到字段类型和状态枚举。</p>
+            <p>零售演示的其他层级有 DWM 中间层和 DWS 汇总层。查交易指标的汇总字段时，可以切换到 DWS，再看表上的业务说明和更新周期。</p>
+            <a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69">查看履约包裹的状态字段</a>
+          </div>
+          <div class="catalog-relations">
+            <article>
+              <h3>从源字段核对转换规则</h3>
+              <p>在履约平台的字段映射里，源列 <code>PACKAGE_INFO.PACKAGE_STATUS</code> 映射到 <code>DWD_FULFILLMENT_PACKAGE.package_status</code>。规则登记为“状态字典转换”。打开目标字段 69，还能查到 SIGNED 代表“已签收”。</p>
+              <a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field">查看这条字段映射</a>
+            </article>
+            <article>
+              <h3>确认哪些下游资产引用这张表</h3>
+              <p>“全渠道零售经营日报”在关联表中登记了全渠道销售汇总日表，在关联指标中登记了销售额 ORD00001。交接报表时，可以从日报反查指标，再核对结果字段。</p>
+              <a href="https://data.overme.cn/report-assets/RPT_RETAIL_DAILY">查看日报登记的关联</a>
+              <p>血缘工作台可按根表、方向和深度浏览已有快照。判断下游用途时，逐项核对快照中的关系和资产详情里的登记记录。</p>
+              <a href="https://data.overme.cn/lineage?rootId=DWD_TRADE_ORDER&amp;direction=both&amp;depth=2">浏览已导入的血缘快照</a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="tinted-section" aria-labelledby="search-title">
+        <div class="container section">
+          <h2 id="search-title">有关键词时直接搜，有完整问题时用 Ask AI</h2>
+          <div class="evidence-grid">
+            <article class="boundary-item"><h3>普通搜索</h3><p>已知表名、字段英文名或指标名称时，直接输入它即可查看命中项。即使没有配置 AI 服务，仍可用关键词定位资产。</p></article>
+            <article class="boundary-item"><h3>Ask AI</h3><p>不知道字段名时，可以问“全渠道销售汇总日表的订单总额在哪个字段？”。保留的访客问答引用了表 22 的字段 180。打开引用，可核对目录当前维护的字段名与说明。</p><a href="../evidence/ask-field.json">查看这次问答的原始记录</a></article>
+          </div>
+        </div>
+      </section>
+
+      <section class="container section" aria-labelledby="setup-title">
+        <h2 id="setup-title">把自己的数仓元数据接入 DAP</h2>
+        <p class="section-description">已有采集脚本或工具可将表名、字段类型和注释整理为 Metadata Contract，用 dryRun 预检后导入。团队在门户里补充中文名、负责人、主题域和枚举说明。后续同步技术元数据时，这些人工维护项会保留。</p>
+        <p><a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">阅读元数据接入契约</a></p>
+        <h3 class="catalog-faq-title">使用与部署常见问题</h3>
+        <details class="disclosure"><summary>能在这里查到昨天实际卖了多少钱吗？</summary><p>目录能查到销售额的计算公式、来源字段和引用报表。要取得某一天的营业金额，请在有权限的数仓或报表系统中按核实的口径查询。</p></details>
+        <details class="disclosure"><summary>能在内网单机使用吗？</summary><p>可以。静态前端、FastAPI 服务和关系型数据库可以部署在内网。入门演示可用 SQLite，部署手册列出了生产数据库、反向代理和离线构建方式。</p></details>
+        <details class="disclosure"><summary>哪些工作需要团队已有的平台配合？</summary><p>DAP 适合维护数据资产目录、交接表和字段、核对指标与映射。数据库采集、ETL 调度、生产数据处理和血缘解析由上游工具执行，DAP 接收元数据及快照供团队查阅。</p></details>
+        <div class="hero-actions">
+          <a class="button button-primary" href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">打开安装与部署手册</a>
+          <a class="button button-secondary" href="https://github.com/0verme/data-asset-portal-community">查看 GitHub 源码</a>
+        </div>
+        <p class="catalog-proof">目录截图、金额字段和日报引用核对自 2026 年 12 月 2 日的公开零售演示。 <a href="../evidence/catalog.json">查看取证记录</a></p>
+        <p class="catalog-back"><a href="../#cases">返回首页查看零售案例</a></p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <span class="footer-mark" aria-hidden="true">DAP</span>
+          <p>数据资产门户 DAP · Apache-2.0 开源项目</p>
+        </div>
+        <div class="footer-meta">
+          <p>当前稳定版本 v0.2.8 · 演示站点均采用虚构零售数据集</p>
+          <nav class="footer-links" aria-label="页脚导航">
+            <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
+            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/README.md">文档</a>
+            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">部署指南</a>
+            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">安全策略</a>
+          </nav>
+        </div>
+      </div>
+    </footer>
+
+  </body>
+</html>

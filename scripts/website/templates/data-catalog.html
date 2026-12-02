@@ -1,0 +1,112 @@
+    <main id="main" class="catalog">
+      <section class="container hero catalog-hero" aria-labelledby="catalog-title">
+        <nav class="catalog-crumb" aria-label="{{@catalog.crumb.label}}">
+          <a href="{{@site.home}}">{{catalog.crumb.home}}</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">{{catalog.title}}</span>
+        </nav>
+        <div class="hero-intro">
+          <div class="hero-copy">
+            <h1 id="catalog-title">{{catalog.title}}</h1>
+            <p class="hero-description">{{catalog.hero.lead}}</p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="https://data.overme.cn/data-warehouse">{{catalog.hero.demo}}</a>
+              <a class="button button-secondary" href="#walk">{{catalog.hero.walk}}</a>
+            </div>
+          </div>
+          <figure class="recording-window">
+            <img class="catalog-screen" fetchpriority="high" width="800" height="500" src="{{@site.assetPrefix}}assets/media/catalog-preview.webp" alt="{{@catalog.hero.alt}}">
+            <figcaption class="window-bar">
+              <span class="window-title">{{catalog.hero.caption}}</span>
+              <a href="{{@site.assetPrefix}}assets/media/catalog.webp">{{catalog.hero.original}}</a>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="tinted-section" id="walk" aria-labelledby="walk-title">
+        <div class="container section">
+          <h2 id="walk-title">{{catalog.walk.title}}</h2>
+          <p class="section-subnote">{{catalog.walk.intro}}</p>
+          <div class="catalog-walk">
+            <ol class="catalog-steps">
+              <li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">{{catalog.walk.search}}</a><p>{{catalog.walk.search.body}}</p></li>
+              <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001">{{catalog.walk.metric}}</a><p>{{catalog.walk.metric.body}}</p></li>
+              <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">{{catalog.walk.field}}</a><p>{{catalog.walk.field.body}}</p></li>
+            </ol>
+            <aside class="sample-panel" aria-labelledby="fields-title">
+              <div class="panel-heading"><div><h3 id="fields-title">{{catalog.fields.title}}</h3><p><code>DWS_TRADE_SALES_STAT_1D</code></p></div></div>
+              <dl class="catalog-fields">
+                <div>
+                  <dt>{{catalog.fields.gross}} <small>{{catalog.fields.gross.id}}</small></dt>
+                  <dd><code>gross_sales_amount</code><p>{{catalog.fields.gross.desc}}</p></dd>
+                </div>
+                <div>
+                  <dt>{{catalog.fields.net}} <small>{{catalog.fields.net.id}}</small></dt>
+                  <dd><code>sales_amount</code><p>{{catalog.fields.net.desc}}</p></dd>
+                </div>
+              </dl>
+              <p class="sample-note">{{catalog.fields.type}}</p>
+            </aside>
+          </div>
+          <details class="disclosure">
+            <summary>{{catalog.video.summary}}</summary>
+            <figure class="recording-window catalog-recording">
+              <figcaption class="window-bar"><span class="window-title">{{media.search}}</span></figcaption>
+              <div class="window-screen"><video width="1920" height="1080" controls playsinline preload="none" poster="{{@site.assetPrefix}}assets/media/01-asset-search.webp" src="{{@site.assetPrefix}}assets/media/01-asset-search.mp4" aria-label="{{@media.search.alt}}"></video></div>
+            </figure>
+          </details>
+        </div>
+      </section>
+
+      <section class="container section" aria-labelledby="organize-title">
+        <div class="catalog-organize">
+          <div>
+            <h2 id="organize-title">{{catalog.organize.title}}</h2>
+            <p class="section-description">{{catalog.organize.body}}</p>
+            <p>{{catalog.organize.layers}}</p>
+            <a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69">{{catalog.organize.link}}</a>
+          </div>
+          <div class="catalog-relations">
+            <article>
+              <h3>{{catalog.mapping.title}}</h3>
+              <p>{{catalog.mapping.body}}</p>
+              <a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field">{{catalog.mapping.link}}</a>
+            </article>
+            <article>
+              <h3>{{catalog.usage.title}}</h3>
+              <p>{{catalog.usage.body}}</p>
+              <a href="https://data.overme.cn/report-assets/RPT_RETAIL_DAILY">{{catalog.usage.report}}</a>
+              <p>{{catalog.usage.note}}</p>
+              <a href="https://data.overme.cn/lineage?rootId=DWD_TRADE_ORDER&amp;direction=both&amp;depth=2">{{catalog.usage.lineage}}</a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="tinted-section" aria-labelledby="search-title">
+        <div class="container section">
+          <h2 id="search-title">{{catalog.ask.title}}</h2>
+          <div class="evidence-grid">
+            <article class="boundary-item"><h3>{{catalog.ask.search}}</h3><p>{{catalog.ask.search.body}}</p></article>
+            <article class="boundary-item"><h3>{{catalog.ask.ai}}</h3><p>{{catalog.ask.ai.body}}</p><a href="{{@site.assetPrefix}}evidence/ask-field.json">{{catalog.ask.record}}</a></article>
+          </div>
+        </div>
+      </section>
+
+      <section class="container section" aria-labelledby="setup-title">
+        <h2 id="setup-title">{{catalog.setup.title}}</h2>
+        <p class="section-description">{{catalog.setup.body}}</p>
+        <p><a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">{{catalog.setup.link}}</a></p>
+        <h3 class="catalog-faq-title">{{catalog.faq.title}}</h3>
+        <details class="disclosure"><summary>{{catalog.faq.value.q}}</summary><p>{{catalog.faq.value.a}}</p></details>
+        <details class="disclosure"><summary>{{catalog.faq.offline.q}}</summary><p>{{catalog.faq.offline.a}}</p></details>
+        <details class="disclosure"><summary>{{catalog.faq.scope.q}}</summary><p>{{catalog.faq.scope.a}}</p></details>
+        <div class="hero-actions">
+          <a class="button button-primary" href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">{{catalog.links.install}}</a>
+          <a class="button button-secondary" href="https://github.com/0verme/data-asset-portal-community">{{catalog.links.github}}</a>
+        </div>
+        <p class="catalog-proof">{{catalog.evidence.date}} <a href="{{@site.assetPrefix}}evidence/catalog.json">{{catalog.evidence.link}}</a></p>
+        <p class="catalog-back"><a href="{{@site.home}}#cases">{{catalog.links.cases}}</a></p>
+      </section>
+    </main>
