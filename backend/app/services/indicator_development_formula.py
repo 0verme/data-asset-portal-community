@@ -1,0 +1,155 @@
+"""Conservative binding of registered formula parts. Formula text is never executed."""
+
+from __future__ import annotations
+
+import ast
+import re
+
+from ..contracts.indicator_development import (
+    AssetMatch,
+    Evidence,
+    FormulaPart,
+    FormulaReference,
+    Registration,
+    ZeroDenominatorPolicy,
+)
+
+
+def _binary_parts(formula: str):
+    """One outer binary operator and two intact sides. Reject ambiguous SQL syntax."""
+    if not re.fullmatch(r"[\w\s(),.+*/÷-]+", formula):
+        return None
+    depth = 0
+    op = None
+    for i, char in enumerate(formula):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif not depth and char in "+-*/÷":
+            if op is not None:
+                return None
+            op = i
+    if depth or op is None:
+        return None
+    left, right = formula[:op].strip(), formula[op + 1 :].strip()
+    if not left or not right:
+        return None
+    return formula[op], left, right
+
+
+# Only an explicit relation inside one registered clause can ground a side.
+_TEXT_OPERATORS = {
+    "/": r"除以|÷|占",
+    "÷": r"除以|÷|占",
+    "+": r"加上|加",
+    "-": r"减去|减",
+    "*": r"乘以",
+}
+
+
+def bind_formula_reference(
+    parent: Registration, *, operand: str, part: FormulaPart, fragment: str, quote: str
+) -> FormulaReference | None:
+    parts = _binary_parts(parent.caliberFormula)
+    if not parts or not quote or not operand:
+        return None
+    operator, left, right = parts
+    names = ("numerator", "denominator") if operator in "/÷" else ("left", "right")
+    if part not in names:
+        return None
+    index = names.index(part)
+    if fragment != (left, right)[index] or left == right:
+        return None
+    # Require the operand label and quote on the same side of the same relation.
+    # Never accept generic prose shared by both operands or a quote spanning both.
+    clauses = re.finditer(r"[^，,。；;！？!?\n]+", parent.caliber)
+    bindings = []
+    relations = 0
+    for clause in clauses:
+        sides = re.split(_TEXT_OPERATORS[operator], clause.group())
+        relations += len(sides) - 1
+        if len(sides) != 2:
+            continue
+        side, other = sides[index], sides[1 - index]
+        if operand in side and operand not in other and operand in quote and quote in side:
+            bindings.append(clause.start() + clause.group().index(quote))
+    if relations != 1 or len(bindings) != 1 or parent.caliber.count(quote) != 1:
+        return None
+    return FormulaReference(
+        parent=parent,
+        part=part,
+        fragment=fragment,
+        formulaOffset=(
+            parent.caliberFormula.index(left) if index == 0 else parent.caliberFormula.rindex(right)
+        ),
+        evidence=Evidence(field="caliber", quote=quote),
+        evidenceOffset=bindings[0],
+    )
+
+
+_ZERO = r"分母(?:为|等于)(?:0|零)时[，, ]*(?:返回|取)(?P<value>NULL|空值|0|零)"
+_CLAUSE_BOUNDARY = r"[。；;！？!?，,]"
+
+
+def _zero_rules(text: str, prefix: str = "") -> list[re.Match[str]]:
+    # Match the whole condition and action before checking the trailing boundary.
+    # Leave that boundary available as the start of the next independent clause.
+    pattern = rf"(?:^|{_CLAUSE_BOUNDARY})\s*{prefix}(?P<rule>{_ZERO})\s*(?=$|{_CLAUSE_BOUNDARY})"
+    return list(re.finditer(pattern, text, re.I))
+
+
+def zero_policy(
+    expression: str, target: AssetMatch, query: str, *, multi_branch: bool
+) -> ZeroDenominatorPolicy:
+    # The plan has already validated this arithmetic. A constant non-zero divisor
+    # has no zero-denominator policy to settle.
+    divisions = [
+        n
+        for n in ast.walk(ast.parse(expression, mode="eval"))
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div)
+    ]
+    if not any(not isinstance(n.right, ast.Constant) or n.right.value == 0 for n in divisions):
+        return ZeroDenominatorPolicy(status="not_applicable")
+    # A quoted, negated or branch-ambiguous request cannot establish a policy.
+    # Match a whole affirmative clause, not just a convenient substring.
+    scope = r"(?:两种公式均|各分支均|" + re.escape(expression) + r"\s*)" if multi_branch else ""
+    user_rules = _zero_rules(query, scope + r"(?:我要求|要求|明确|新指标)?")
+    user = user_rules[0] if len(user_rules) == 1 else None
+    user_value = _value(user) if user else None
+    status = "user_specified" if user else "pending"
+    policy = ZeroDenominatorPolicy(status=status, userRequirement=user["rule"] if user else None)
+    if len(target.candidates) != 1:
+        return policy
+    registration = target.candidates[0].registration
+    text_rules = _zero_rules(registration.caliber)
+    parts = _binary_parts(registration.caliberFormula)
+    nullif = (
+        parts
+        and parts[0] in "/÷"
+        and re.fullmatch(r"NULLIF\s*\(\s*(?:\w+|\w+\([^()]*\))\s*,\s*0\s*\)", parts[2], re.I)
+    )
+    if not text_rules and not nullif:
+        return policy
+    values = {_value(rule) for rule in text_rules}
+    if nullif:
+        values.add("NULL")
+    if user:
+        values.add(user_value)
+    evidence = (
+        Evidence(field="caliber", quote=text_rules[0]["rule"])
+        if text_rules
+        else Evidence(field="caliberFormula", quote=registration.caliberFormula)
+    )
+    return ZeroDenominatorPolicy(
+        status="conflict" if len(values) > 1 else "registered",
+        parent=registration.citation,
+        registeredEvidence=evidence,
+        userRequirement=policy.userRequirement,
+    )
+
+
+def _value(match: re.Match) -> str:
+    return "ZERO" if match["value"] in {"0", "零"} else "NULL"
