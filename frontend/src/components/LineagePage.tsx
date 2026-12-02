@@ -11,6 +11,7 @@ import {
 } from "../api/lineage.ts";
 import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
+import LineageCoveragePanel from "./lineage/LineageCoveragePanel.tsx";
 import { LineageAuditPanel } from "./lineage/LineageAuditPanel.tsx";
 import { ReconciliationPanel } from "./lineage/ReconciliationPanel.tsx";
 import { resolveLineageNodeSchema } from "./lineage/lineageAssetNavigation.ts";
@@ -289,7 +290,7 @@ export function LineagePage({
       <Button size="sm" aria-pressed={audit} onClick={() => { setComparison(null); setAudit(true); }}>{t("audit.title")}</Button>
     </nav>
   );
-  if (audit) return <>{modes}<LineageAuditPanel graph={bootstrap?.mode === "persistent" && graph?.businessFactStatus === "explicit" ? graph : null}
+  if (audit) return <>{modes}<LineageAuditPanel coveragePanel={<LineageCoveragePanel />} graph={bootstrap?.mode === "persistent" && graph?.businessFactStatus === "explicit" ? graph : null}
     onLocate={(id) => { setAudit(false); setListView(false); setInspectedEdgeId(null); onSelectedNodeChange(id); setDetailOpen(true); }} /></>;
   if (comparison) return <>{modes}<ReconciliationPanel origin={comparison === "all" ? null : comparison} onBack={() => setComparison(null)}/></>;
   if (!graph) {
