@@ -6,6 +6,8 @@ DAP 立项基线 f5a15e7，Toolkit 基线 b0805c1，Viewer 基线 10a0dfd。DAP 
 
 同一合成离线包在 SQLite、PostgreSQL 18、MySQL 8.0 的真实 FastAPI 管理员路由发布并重放，每库通过 6 页读取及 40 次证据查询逐字段比对。三库得到 4/25/1 条正式 MATCH/SQL_ONLY/SCHEDULE_ONLY，9 条抑制与 1 条自关联。三库均从空库执行迁移，另从 0018 实例升级到 0019 并重复 apply/verify。DWS/GaussDB 已跑 DWS 增量适配器及四方言离线验证，真实引擎 **NOT RUN**。没有生产数据、内网日批或调度日志验收。
 
+在三种实际数据库的 0018 库中预置不兼容的同名表，0019 在执行 DDL 前拒绝，ledger 仍为 0018，原 11 条菜单及哨兵行保留。清除本次隔离实验的冲突后，两次 apply/verify 均通过。MySQL 的 DDL 使用兼容对象复用及重试机制。
+
 真实 SQLite 触发器中止行写入后，批次与目标记录一起回滚。冲突 ID 返回 409，同内容重放保持原结果，新发布可声明快照不可用，旧令牌查询返回 409。游客投影只计显式公开行，单条证据同范围；严格匿名访问和隐藏表菜单被拒绝。Toolkit 测试包含 scope、显式 legacy namespace、TMP 业务资产、双侧 batch 与 classifier 不匹配和自关联优先级。
 
 ## 工作台
@@ -28,3 +30,5 @@ DAP 立项基线 f5a15e7，Toolkit 基线 b0805c1，Viewer 基线 10a0dfd。DAP 
 真实 Remote 再次走通 P2 四档视口和资产路由。DWD_TRADE_ORDER 的正式加工下游为直接 2 表、间接 4 表，跨资产结果为 23 节点、22 个证据步骤。原始零售快照保留 38 条业务事实。Chromium 与 WebKit 六个真实 SVG 用例验证相邻曲线、同对不同程序、拖动和高扇出有界读取。P3 行写入从未触及 p_lineage_edge。
 
 独立 SQLite 环境验证[无发布](images/lineage-reconciliation/states/no-data.png)、[缺调度快照](images/lineage-reconciliation/states/missing-side.png)、[当前批次切换](images/lineage-reconciliation/states/changed.png)、[严格目录受限](images/lineage-reconciliation/states/strict.png)和[浏览器断网](images/lineage-reconciliation/states/network.png)。真实网络延迟下连续切换目标搜索，旧请求触发 ERR_ABORTED，列表保留最新目标。[状态记录](images/lineage-reconciliation/states/states.json)
+
+P3 的 Remote Chromium 和 WebKit 回归也已加入既有关系线 CI 通道，检查上游筛选后只返回同一条授权关系，键盘可打开同一证据且访客看不到高级来源。两引擎合计八项通过。

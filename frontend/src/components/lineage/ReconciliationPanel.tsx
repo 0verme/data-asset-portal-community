@@ -103,6 +103,12 @@ function Results({
     "consistent_targets",
     "different_targets",
   ] as const;
+  if (failure)
+    return (
+      <div role="alert">
+        {t(`rec.${failure}`)} <Button onClick={refresh}>{t("retry")}</Button>
+      </div>
+    );
   const snapshots = overview.snapshots;
   return (
     <>
@@ -141,228 +147,229 @@ function Results({
           <p>{t("rec.restricted")}</p>
         )}
       </details>
-      {failure ? (
-        <div role="alert">
-          {t(`rec.${failure}`)} <Button onClick={refresh}>{t("retry")}</Button>
-        </div>
-      ) : (
-        <section className="impact-inventory">
-          <div className="impact-toolbar">
-            <h3>
-              {rows?.data?.target?.name && rows.data.target.name + " · "}
-              {target || t("rec.relations")}
-            </h3>
-            {target && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  choose("");
-                  setFilter("DIFFERENCES");
-                  setGraph(false);
-                }}
-              >
-                {t("rec.allTargets")}
-              </Button>
-            )}
+      <section className="impact-inventory">
+        <div className="impact-toolbar">
+          <h3>
+            {rows?.data?.target?.name && rows.data.target.name + " · "}
+            {target || t("rec.relations")}
+          </h3>
+          {target && (
             <Button
               size="sm"
-              aria-pressed={graph}
-              disabled={!target && !rows?.data?.items.length}
               onClick={() => {
-                if (!graph && !target) choose(rows?.data?.items[0]?.target_table || "");
-                setGraph(!graph);
+                choose("");
+                setFilter("DIFFERENCES");
+                setGraph(false);
               }}
             >
-              {t(graph ? "showList" : "rec.overlay")}
+              {t("rec.allTargets")}
             </Button>
-          </div>
-          <div className="impact-filters rec-filters">
-            <label>
-              {t("rec.target")}
-              <Input
-                value={search}
-                onChange={(e) => {
-                  setTarget("");
-                  setGraph(false);
-                  setSearch(e.target.value);
+          )}
+          <Button
+            size="sm"
+            aria-pressed={graph}
+            disabled={!target && !rows?.data?.items.length}
+            onClick={() => {
+              if (!graph && !target) {
+                setTarget(rows?.data?.items[0]?.target_table || "");
+                setSearch("");
+                reset();
+              }
+              setGraph(!graph);
+            }}
+          >
+            {t(graph ? "showList" : "rec.overlay")}
+          </Button>
+        </div>
+        <div className="impact-filters rec-filters">
+          <label>
+            {t("rec.target")}
+            <Input
+              aria-label={t("rec.target")}
+              value={search}
+              onChange={(e) => {
+                setTarget("");
+                setGraph(false);
+                setSearch(e.target.value);
+                reset();
+              }}
+            />
+          </label>
+          <label>
+            {t("rec.upstream")}
+            <Input
+              aria-label={t("rec.upstream")}
+              value={source}
+              onChange={(e) => {
+                setSource(e.target.value);
+                setGraph(false);
+                reset();
+              }}
+            />
+          </label>
+          <label>
+            Schema
+            <Input
+              aria-label="Schema"
+              value={schema}
+              onChange={(e) => {
+                setSchema(e.target.value);
+                setGraph(false);
+                reset();
+              }}
+            />
+          </label>
+          <label>
+            {t("rec.status")}
+            <Select<Filter>
+              aria-label={t("rec.status")}
+              value={filter}
+              items={filters.map((value) => ({ value, label: t(`rec.${value}`) }))}
+              onValueChange={(value) => {
+                if (value) {
+                  setFilter(value);
                   reset();
-                }}
-              />
-            </label>
-            <label>
-              {t("rec.upstream")}
-              <Input
-                value={source}
-                onChange={(e) => {
-                  setSource(e.target.value);
-                  setGraph(false);
-                  reset();
-                }}
-              />
-            </label>
-            <label>
-              Schema
-              <Input
-                value={schema}
-                onChange={(e) => {
-                  setSchema(e.target.value);
-                  setGraph(false);
-                  reset();
-                }}
-              />
-            </label>
-            <label>
-              {t("rec.status")}
-              <Select<Filter>
-                aria-label={t("rec.status")}
-                value={filter}
-                items={filters.map((value) => ({ value, label: t(`rec.${value}`) }))}
-                onValueChange={(value) => {
-                  if (value) {
-                    setFilter(value);
-                    reset();
-                  }
-                }}
-              />
-            </label>
-          </div>
-          <div className="rec-evidence-tabs">
-            {(["SUPPRESSED", "SELF_REFERENCE"] as const).map((k) => (
-              <Button
-                key={k}
-                size="sm"
-                aria-pressed={filter === k}
-                onClick={() => {
-                  setFilter(k);
-                  reset();
-                }}
-              >
-                {t(`rec.${k}`)} · {overview.summary[k]}
-              </Button>
-            ))}
-          </div>
-          {graph && (
-            <div className="impact-graph">
-              <div className="rec-legend">
-                {categories.map((k) => (
-                  <span key={k} data-kind={k}>
-                    {t(`rec.${k}`)}
-                  </span>
-                ))}
-              </div>
-              {overlay?.data ? (
-                model.nodes.length ? (
-                  <LineageCanvas
-                    comparison
-                    graph={model}
-                    selectedNodeId={null}
-                    inspectedEdgeId={selected || null}
-                    direction="upstream"
-                    onInspectEdge={select}
-                    onSelect={() => {}}
-                    focusRequest={null}
-                    onFocusRequestHandled={() => {}}
-                  />
-                ) : (
-                  <p>{t("rec.empty")}</p>
-                )
-              ) : (
-                <p>{t("loadingTitle")}</p>
-              )}
-              {overlay?.data?.truncated && (
-                <p>{t("rec.bounded", { count: overlay.data.items.length, total: overlay.data.total })}</p>
-              )}
+                }
+              }}
+            />
+          </label>
+        </div>
+        <div className="rec-evidence-tabs">
+          {(["SUPPRESSED", "SELF_REFERENCE"] as const).map((k) => (
+            <Button
+              key={k}
+              size="sm"
+              aria-pressed={filter === k}
+              onClick={() => {
+                setFilter(k);
+                reset();
+              }}
+            >
+              {t(`rec.${k}`)} · {overview.summary[k]}
+            </Button>
+          ))}
+        </div>
+        {graph && (
+          <div className="impact-graph">
+            <div className="rec-legend">
+              {categories.map((k) => (
+                <span key={k} data-kind={k}>
+                  {t(`rec.${k}`)}
+                </span>
+              ))}
             </div>
-          )}
-          {selected && (
-            <aside className="impact-witness rec-witness" aria-live="polite">
-              <div className="impact-toolbar">
-                <h3>{t("rec.evidence")}</h3>
-                <Button size="sm" onClick={() => select("")}>
-                  {t("close")}
-                </Button>
-              </div>
-              {evidence?.data ? (
-                <>
-                  <h4>
-                    {evidence.data.target.name} {evidence.data.target.identity}
-                  </h4>
-                  <p>
-                    {evidence.data.source_table} → {evidence.data.target.identity}
-                  </p>
-                  <p>
-                    {t("rec.raw")} {evidence.data.raw_status} · {t("rec.final")} {evidence.data.final_status}{" "}
-                    · {evidence.data.category}
-                  </p>
-                  {evidence.data.provenance ? (
-                    <>
-                      <p>{t("rec.provenance", evidence.data.provenance)}</p>
-                      {evidence.data.provenance.suppression_reason && (
-                        <p>
-                          NO_INTERNAL_PROGRAM · {t("rec.reason")} · {snapshots?.classifier_version}
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <p>{t("rec.restricted")}</p>
-                  )}
-                  {evidence.data.target.detail && (
-                    <a href={evidence.data.target.detail}>{t("rec.openAsset")}</a>
-                  )}
-                </>
+            {overlay?.data ? (
+              model.nodes.length ? (
+                <LineageCanvas
+                  comparison
+                  graph={model}
+                  selectedNodeId={null}
+                  inspectedEdgeId={selected || null}
+                  direction="upstream"
+                  onInspectEdge={select}
+                  onSelect={() => {}}
+                  focusRequest={null}
+                  onFocusRequestHandled={() => {}}
+                />
               ) : (
-                t("loadingTitle")
-              )}
-            </aside>
-          )}
-          <WideTableScroll ariaLabel={t("rec.relations")}>
-            <table className="rec-table">
-              <thead>
-                <tr>
-                  {(["target", "upstream", "sql_actual", "configured", "status", "evidence"] as const).map(
-                    (k) => (
-                      <th key={k}>{t(`rec.${k}`)}</th>
-                    ),
-                  )}
+                <p>{t("rec.empty")}</p>
+              )
+            ) : (
+              <p>{t("loadingTitle")}</p>
+            )}
+            {overlay?.data?.truncated && (
+              <p>{t("rec.bounded", { count: overlay.data.items.length, total: overlay.data.total })}</p>
+            )}
+          </div>
+        )}
+        {selected && (
+          <aside className="impact-witness rec-witness" aria-live="polite">
+            <div className="impact-toolbar">
+              <h3>{t("rec.evidence")}</h3>
+              <Button size="sm" onClick={() => select("")}>
+                {t("close")}
+              </Button>
+            </div>
+            {evidence?.data ? (
+              <>
+                <h4>
+                  {evidence.data.target.name} {evidence.data.target.identity}
+                </h4>
+                <p>
+                  {evidence.data.source_table} → {evidence.data.target.identity}
+                </p>
+                <p>
+                  {t("rec.raw")} {evidence.data.raw_status} · {t("rec.final")} {evidence.data.final_status} ·{" "}
+                  {evidence.data.category}
+                </p>
+                {evidence.data.provenance ? (
+                  <>
+                    <p>{t("rec.provenance", evidence.data.provenance)}</p>
+                    {evidence.data.provenance.suppression_reason && (
+                      <p>
+                        NO_INTERNAL_PROGRAM · {t("rec.reason")} · {snapshots?.classifier_version}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p>{t("rec.restricted")}</p>
+                )}
+                {evidence.data.target.detail && (
+                  <a href={evidence.data.target.detail}>{t("rec.openAsset")}</a>
+                )}
+              </>
+            ) : (
+              t("loadingTitle")
+            )}
+          </aside>
+        )}
+        <WideTableScroll ariaLabel={t("rec.relations")}>
+          <table className="rec-table">
+            <thead>
+              <tr>
+                {(["target", "upstream", "sql_actual", "configured", "status", "evidence"] as const).map(
+                  (k) => (
+                    <th key={k}>{t(`rec.${k}`)}</th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows?.data?.items.map((r) => (
+                <tr key={r.relation_id}>
+                  <td>
+                    <button onClick={() => choose(r.target_table)}>{r.target_table}</button>
+                  </td>
+                  <td>{r.source_table}</td>
+                  <td>{t(r.sql_present ? "rec.yes" : "rec.no")}</td>
+                  <td>{t(r.schedule_present ? "rec.yes" : "rec.no")}</td>
+                  <td>{t(`rec.${r.category === "NORMAL" ? r.raw_status : r.category}`)}</td>
+                  <td>
+                    <Button size="sm" onClick={() => select(r.relation_id)}>
+                      {t("rec.evidence")}
+                    </Button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {rows?.data?.items.map((r) => (
-                  <tr key={r.relation_id}>
-                    <td>
-                      <button onClick={() => choose(r.target_table)}>{r.target_table}</button>
-                    </td>
-                    <td>{r.source_table}</td>
-                    <td>{t(r.sql_present ? "rec.yes" : "rec.no")}</td>
-                    <td>{t(r.schedule_present ? "rec.yes" : "rec.no")}</td>
-                    <td>{t(`rec.${r.category === "NORMAL" ? r.raw_status : r.category}`)}</td>
-                    <td>
-                      <Button size="sm" onClick={() => select(r.relation_id)}>
-                        {t("rec.evidence")}
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </WideTableScroll>
-          {!rows?.data?.items.length && <p role="status">{t(rows?.data ? "rec.empty" : "loadingTitle")}</p>}
-          <TablePagination
-            page={page}
-            pageSize={size}
-            total={rows?.data?.total ?? null}
-            onPageChange={(p) => {
-              setPage(p);
-              select("");
-            }}
-            onPageSizeChange={(n) => {
-              setSize(n);
-              reset();
-            }}
-            loading={!rows}
-          />
-        </section>
-      )}
+              ))}
+            </tbody>
+          </table>
+        </WideTableScroll>
+        {!rows?.data?.items.length && <p role="status">{t(rows?.data ? "rec.empty" : "loadingTitle")}</p>}
+        <TablePagination
+          page={page}
+          pageSize={size}
+          total={rows?.data?.total ?? null}
+          onPageChange={(p) => {
+            setPage(p);
+            select("");
+          }}
+          onPageSizeChange={(n) => {
+            setSize(n);
+            reset();
+          }}
+          loading={!rows}
+        />
+      </section>
     </>
   );
 }
