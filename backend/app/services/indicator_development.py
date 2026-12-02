@@ -191,10 +191,18 @@ def _advice(
     return CandidateAdvice(kind=kind, evidence=evidence, requirement=conflict or requirement)
 
 
+def requests_registration(row: Registration, label: str, requirement: str) -> bool:
+    if label not in requirement:
+        return False
+    if label in (row.name, row.citation.asset_id):
+        return True
+    # An explicit time-qualified ratio can be an operand in its own right.
+    return label.endswith(row.name) and bool(re.fullmatch(r"(?:当|本|该|每|上)[日周月季年]", label.removesuffix(row.name)))
+
+
 def _only_formula_source(row: Registration, parents: set[str], label: str, requirement: str) -> bool:
     derived = row.citation.asset_id in parents or is_derived_registration(row)
-    explicitly_requested = label in (row.name, row.citation.asset_id) and label in requirement
-    return derived and not explicitly_requested
+    return derived and not requests_registration(row, label, requirement)
 
 
 def _resolve_role(
@@ -215,14 +223,15 @@ def _resolve_role(
     if (ids | parents) - rows.keys() or proposed.advice.keys() - ids:
         coverage = "verification_incomplete"
     candidates = []
+    literal_id = r"[A-Za-z][A-Za-z0-9_.-]*"
+    requested_codes = set()
+    for text in (label, requirement):
+        if re.fullmatch(literal_id, text) and re.search(r"[0-9_]", text):
+            requested_codes.add(text)
+        requested_codes.update(re.findall(r"(?:编码|编号|代码)\s*[:：]?\s*(" + literal_id + r")", text))
     for code in dict.fromkeys(lookup.candidate_ids):
         row = rows.get(code)
-        if (
-            row
-            and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", requirement)
-            and re.search(r"[0-9_]", requirement)
-            and code != requirement
-        ):
+        if row and requested_codes and code not in requested_codes:
             coverage = "insufficient_evidence"
             continue
         if row and operand and _only_formula_source(row, parents, label, requirement):
@@ -267,6 +276,11 @@ def _resolve_role(
     ), refs
 
 
+def comparison_evidence(rows, metadata):
+    """Snapshot all projected evidence used for role selection, excluding the read timestamp."""
+    return {code: (row.model_dump(exclude={"verifiedAt"}), metadata[code]) for code, row in rows.items()}
+
+
 class DevelopmentReview:
     """Request-local authority boundary created before retrieval, never a shared cache."""
 
@@ -283,14 +297,15 @@ class DevelopmentReview:
             item.sourceQuote not in request.query for item in plan.operands.values()
         ):
             raise ValueError("development plan needs a source excerpt for each role")
-        for item in plan.operands.values():
-            # Only the user's own wording or a verified citation may carry an ID.
-            identifiers = re.findall(r"[A-Za-z][A-Za-z0-9_]*", item.label)
-            if any(
-                token not in request.query and (token.isupper() or re.search(r"[0-9_]", token))
-                for token in identifiers
-            ):
-                raise ValueError("unbound identifier in inferred label")
+        # Substrings of identifiers are not user-provided codes (e.g. CODE12 in CODE12-INVALID).
+        token_pattern = r"[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*"
+        query_tokens = set(re.findall(token_pattern, request.query))
+        labels = [plan.target, *(item.label for item in plan.operands.values()),
+                  *(item.sourceQuote for item in plan.operands.values())]
+        for label in labels:
+            if any(token not in query_tokens and (token.isupper() or re.search(r"[0-9_]", token))
+                   for token in re.findall(token_pattern, label)):
+                raise ValueError("unbound identifier in development plan")
         if any(condition not in request.query for condition in plan.conditions):
             raise ValueError("conditions must quote the original request")
         self.request = request.model_copy(deep=True)
@@ -381,11 +396,10 @@ class DevelopmentReview:
             scopes = [lookup.operands[k] for k in self.plan.operands if k in lookup.operands]
             scopes.extend(lookup.targets[e] for e in self.plan.expressions if e in lookup.targets)
             codes = {c for scope in scopes for c in (*scope.candidate_ids, *scope.formula_parent_ids)}
-            rows, _ = self._read_rows(codes, self.access[0], check_cancelled)
+            rows, metadata = self._read_rows(codes, self.access[0], check_cancelled)
             if baseline is not None:
-                # A registration edited during comparison can change the identity of a role.
-                rows = {code: row for code, row in rows.items() if code in baseline
-                        and row.model_dump(exclude={"verifiedAt"}) == baseline[code].model_dump(exclude={"verifiedAt"})}
+                current = comparison_evidence(rows, metadata)
+                rows = {code: row for code, row in rows.items() if current[code] == baseline.get(code)}
         if not readable or self._current_access() != self.access:
             lookup = self.lookup(directory="verification_incomplete")
             comparison, rows = Comparison(), {}

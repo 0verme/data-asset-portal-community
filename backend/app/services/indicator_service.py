@@ -20,7 +20,7 @@ import re
 from copy import deepcopy
 from datetime import date
 
-from sqlalchemy import and_, exists, false, func, insert, or_, select, update
+from sqlalchemy import and_, case, exists, false, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from ..db.service import CoreAccess
@@ -817,7 +817,7 @@ class IndicatorService(AuditActorMixin):
 
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
-                           dimension_unassigned=False):
+                           dimension_unassigned=False, *, exact_first=False):
         page, page_size = resolve_paging(page, page_size)
         filters = self._build_indicator_filters(
             keyword, dimension, status, dimension_unassigned=dimension_unassigned,
@@ -830,12 +830,20 @@ class IndicatorService(AuditActorMixin):
         }
         column = columns.get(sort_key, indicator_item.c.indicator_id)
         order = column.desc() if str(sort_direction).lower() == "desc" else column.asc()
+        ordering = [order, indicator_item.c.indicator_id.asc()]
+        if exact_first and keyword:
+            term = str(keyword).strip().lower()
+            ordering.insert(0, case(
+                (func.lower(indicator_item.c.indicator_id) == term, 0),
+                (func.lower(indicator_item.c.indicator_name) == term, 1),
+                else_=2,
+            ))
         # Both joins target unique primary keys, never the asset's one-to-many fields.
         # COUNT uses the exact same FROM/WHERE as the page (including resolved-name search).
         base = self._item_statement().where(*filters)
         with database_transaction():
             count = self._fetch_rows(select(func.count().label("total")).select_from(base.subquery()))
-            rows = self._fetch_rows(base.order_by(order, indicator_item.c.indicator_id.asc())
+            rows = self._fetch_rows(base.order_by(*ordering)
                                     .limit(page_size).offset((page - 1) * page_size))
             buckets = self._fetch_rows(select(
                 indicator_item.c.dimension_code, indicator_item.c.status_code, func.count().label("total")

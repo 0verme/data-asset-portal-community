@@ -460,3 +460,128 @@ class DevelopmentExecutionTests(unittest.TestCase):
         # The parenthetical comma separates this proposed excerpt from the registered division.
         self.assertEqual(numerator["formula_reference"], [])
         self.assertEqual(b["operands"]["b"]["match"]["candidates"][0]["advice"]["kind"], "confirm_conditions")
+
+    def test_literal_code_cannot_be_shortened_to_a_nearby_registration(self):
+        q = "研发复合指标，核验编码 ORD00001-INVALID 与有效订单数之比。"
+        plan = {
+            "target": "复合指标",
+            "operands": {
+                "a": {
+                    "label": "ORD00001-INVALID",
+                    "sourceQuote": "编码 ORD00001-INVALID",
+                    "searchTerms": ["销售额"],
+                },
+                "b": {"label": "有效订单数", "sourceQuote": "有效订单数"},
+            },
+            "expressions": ["a/b"],
+        }
+        row = self.catalog.get_indicator_detail("ORD00001")
+        compare = {
+            "operands": {
+                "a": {
+                    "advice": {
+                        "ORD00001": {
+                            "kind": "evaluate_reuse",
+                            "evidence": {"field": "caliber", "quote": row["caliber"]},
+                        }
+                    }
+                }
+            }
+        }
+        b = self.execute(q, plan, compare)["development"]["branches"][0]
+        self.assertEqual(b["operands"]["a"]["match"]["status"], "UNKNOWN")
+        self.assertFalse(b["operands"]["a"]["match"]["candidates"])
+        self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")
+
+    def test_natural_measure_alias_and_explicit_ratio_operand(self):
+        q = "开发支付产出指数，日优惠前GMV除以全渠道有效订单数，再乘当日商品动销率。"
+        labels = dict(a="日优惠前GMV", b="全渠道有效订单数", c="当日商品动销率")
+        ids = dict(a="ORD00001", b="ORD00003", c="PRD00002")
+        plan = {
+            "target": "支付产出指数",
+            "expressions": ["(a/b)*c"],
+            "operands": {k: {"label": name, "sourceQuote": name} for k, name in labels.items()},
+        }
+
+        def compare():
+            evidence = json.loads(self.calls[-1]["messages"][-1]["content"])
+            result = {}
+            for key, code in ids.items():
+                self.assertIn(code, evidence["operandPools"][key])
+                quote = evidence["registrations"][code]["caliber"]
+                result[key] = {
+                    "advice": {
+                        code: {"kind": "confirm_conditions", "evidence": {"field": "caliber", "quote": quote}}
+                    }
+                }
+            return {"operands": result}
+
+        branch = self.execute(q, plan, compare)["development"]["branches"][0]
+        for key, code in ids.items():
+            self.assertIn(
+                code,
+                [
+                    c["registration"]["citation"]["assetId"]
+                    for c in branch["operands"][key]["match"]["candidates"]
+                ],
+            )
+
+    def test_exact_name_and_id_precede_broad_keyword_limit(self):
+        template = FIXTURE["boundary"][0]["registration"]
+        self.add_rows(
+            [
+                {
+                    **template,
+                    "id": f"A{i:03}",
+                    "name": f"参照项{i}",
+                    "meaning": "此项登记提到了有效订单数和 ORD00003。",
+                }
+                for i in range(105)
+            ]
+        )
+        self.assertNotIn(
+            "ORD00003", {r["id"] for r in self.catalog.get_indicator_page(page_size=100)["items"]}
+        )
+        for term in ("有效订单数", "ORD00003"):
+            with self.subTest(term=term):
+                plan = {
+                    "target": term,
+                    "operands": {"a": {"label": term, "sourceQuote": term}},
+                    "expressions": ["a"],
+                }
+                b = self.execute(f"研发测试指标，核验{term}。", plan)["development"]["branches"][0]
+                for match in (b["target"], b["operands"]["a"]["match"]):
+                    self.assertIn(
+                        "ORD00003", [c["registration"]["citation"]["assetId"] for c in match["candidates"]]
+                    )
+                    self.assertTrue(match["search"]["truncated"])
+                    self.assertEqual(match["search"]["directory"], "catalog_incomplete")
+
+    def test_sql_or_source_only_changes_invalidate_affected_role(self):
+        q = "开发复合指标，用有效订单数除以在售商品数。"
+        labels = {"a": "有效订单数", "b": "在售商品数"}
+        plan = {
+            "target": "复合指标",
+            "expressions": ["a/b"],
+            "operands": {k: {"label": v, "sourceQuote": v} for k, v in labels.items()},
+        }
+        original = self.catalog.get_indicator_detail
+        for field in ("caliberSql", "resultTableName", "resultFieldName", "sources"):
+            with self.subTest(field=field):
+                changed = threading.Event()
+
+                def detail(code):
+                    row = original(code)
+                    if code == "ORD00003" and changed.is_set():
+                        row[field] = (
+                            [{"availability": "available", "tableName": "updated", "fieldName": "amount"}]
+                            if field == "sources"
+                            else "updated"
+                        )
+                    return row
+
+                with patch.object(self.catalog, "get_indicator_detail", side_effect=detail):
+                    b = self.execute(q, plan, lambda: changed.set() or {})["development"]["branches"][0]
+                self.assertEqual(b["operands"]["a"]["match"]["status"], "UNKNOWN")
+                self.assertFalse(b["operands"]["a"]["match"]["search"]["detailsComplete"])
+                self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")

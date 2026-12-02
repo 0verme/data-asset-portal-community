@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from ..contracts.indicator_development import Coverage, Registration
-from .indicator_development import RoleLookup, RoleProposal
+from .indicator_development import RoleLookup, RoleProposal, requests_registration
 from .indicator_development_formula import bind_formula_reference, is_derived_registration
 from .indicator_service import IndicatorDataSourceError
 
@@ -22,6 +24,18 @@ _SEARCH_ERRORS = (
 )
 
 
+def recall_tokens(text):
+    """Preserve identifier-like words; use adjacent pairs for unsegmented CJK text."""
+    tokens = set()
+    for word in re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]+", text.casefold()):
+        if word.isascii():
+            if len(word) > 1:
+                tokens.add(word)
+        else:
+            tokens.update(word[i : i + 2] for i in range(len(word) - 1))
+    return tokens
+
+
 @dataclass(frozen=True)
 class Page:
     items: dict[str, dict]
@@ -35,7 +49,9 @@ class Page:
 
 def read_page(catalog, profile, limit, keyword=None):
     try:
-        page = catalog.get_indicator_page(keyword=keyword, page=1, page_size=limit, profile=profile)
+        page = catalog.get_indicator_page(
+            keyword=keyword, page=1, page_size=limit, profile=profile, exact_first=True
+        )
         items = {row["id"]: row for row in page["items"] if isinstance(row.get("id"), str) and row["id"]}
         if len(items) != len(page["items"]) or type(page["total"]) is not int or page["total"] < len(items):
             raise ValueError("invalid directory page")
@@ -69,7 +85,11 @@ class Pool:
             if row is None:
                 continue
             exact = self.label.casefold() in {row.name.casefold(), code.casefold()}
-            if operand and is_derived_registration(row) and not exact:
+            if (
+                operand
+                and is_derived_registration(row)
+                and not requests_registration(row, self.label, source or "")
+            ):
                 parents.append(code)
                 # A near composite with no proven operand binding may itself be an alternative.
                 if not any(
@@ -110,6 +130,11 @@ class IndicatorSearch:
         self.check = check_cancelled
         self.directory = read_page(catalog, profile, _DIRECTORY_LIMIT)
         self.pages = {}
+        self.tokens = {
+            code: recall_tokens(" ".join(row.get(k) or "" for k in ("name", "meaning", "caliber")))
+            for code, row in self.directory.items.items()
+        }
+        self.frequencies = Counter(token for tokens in self.tokens.values() for token in tokens)
 
     def coverage_at_publication(self):
         if not self.directory.complete:
@@ -134,6 +159,7 @@ class IndicatorSearch:
             truncated |= page.total > len(page.items)
         # A bounded directory scan recovers close names even if none of the
         # keyword rewrites matches a whole string. Exact names precede near hits.
+        query_tokens = set().union(*(recall_tokens(term) for term in terms))
         ranked = []
         for code, row in (self.directory.items | hits).items():
             name = row["name"].casefold()
@@ -150,11 +176,17 @@ class IndicatorSearch:
                     similarity = SequenceMatcher(None, term, name, autojunk=False)
                     if similarity.ratio() >= 0.52 or similarity.find_longest_match().size >= 3:
                         rank = max(rank, 1)
+            # A short name may be unrelated lexically while its registered caliber
+            # contains the requested measure. Prefer distinctive overlapping terms.
+            overlap = query_tokens & self.tokens.get(code, set())
+            lexical = sum(1 / self.frequencies[token] for token in sorted(overlap))
+            if len(overlap) >= 2 or any(token.isascii() or token in name for token in overlap):
+                rank = max(rank, 1)
             if rank:
-                ranked.append((-rank, code))
+                ranked.append((-rank, -lexical, code))
         ranked.sort()
         return Pool(
-            tuple(code for _, code in ranked[:_ROLE_LIMIT]),
+            tuple(code for _, _, code in ranked[:_ROLE_LIMIT]),
             terms,
             label,
             truncated or len(ranked) > _ROLE_LIMIT,

@@ -14,29 +14,37 @@ from .ai_ask_service import AIAskCancelled, AIAskService
 from .ai_llm_daily_quota import quota_scoped_ai_ask
 from .ai_llm_provider import LLMProviderError
 from .ai_metadata_count import classify_count_query
-from .indicator_development import Comparison, DevelopmentReview, RoleProposal
+from .indicator_development import Comparison, DevelopmentReview, RoleProposal, comparison_evidence
 from .indicator_development_search import IndicatorSearch
 from .indicator_service import indicator_service
 
 _DEVELOPMENT = re.compile(
-    r"(?:研发|开发|设计|构建|新建).{0,32}(?:指标|率|价|额|数|量|均值|余额)"
+    r"(?:研发|开发|设计|构建|新建|做).{0,32}(?:指标|率|价|额|数|量|均值|比值|比例|占比)"
+    r"|(?:我需要|我要|计算|比较).{0,48}(?:比值|比例|占比)"
+    r"|(?:把|用|按|以|想|求).{0,48}(?:除以|乘以|减去|加上)"
+    r"|先(?:减|加|乘|除).{1,48}再(?:减|加|乘|除)"
+    r"|(?:能否组成|作为.{0,8}输入|(?:核对|核验).{0,36}能否.{0,6}复用)"
+    r"|分析.{1,24}(?:指标|率).{0,12}需要"
     r"|(?:如何|怎么|应该|需要|帮我|请|指标).{0,16}(?:拆解|拆分)"
     r"|(?:指标|率|价|均值).{0,18}(?:拆解|拆分)"
     r"|(?:哪些|需要|复用|分析).{0,12}(?:底层|基础|原子)指标"
     r"|(?:指标|比率).{0,24}(?:复用分析|现成的?计算逻辑)"
+    r"|(?:算|计算|核算|求|比较|算出).{0,64}(?:之差|之和|比重|比例|占比|减|除以|乘|÷|×)"
+    r"|(?:分子.{1,32}[，,；;].{0,4}分母|公式是.{1,60}[÷×+*/－-])"
+    r"|(?:可否沿用|能否沿用|能否复用|能复用|想用.{1,24}算)"
     r"|分母.{0,32}(?:还是|两种)"
     r"|(?:design|develop|decompose|break down).{0,45}(?:metric|indicator)"
     r"|(?:base|underlying) (?:metrics?|indicators?).{0,30}reuse",
-    re.I,
+    re.IGNORECASE,
 )
 
 
 def development_intent(query):
     if classify_count_query(query) is not None:
         return False
-    if re.search(r"^(?:请)?(?:查找|查询|解释|定位)|(?:是什么|是什么意思|如何定义)[？?]?$", query):
-        if not re.search(r"拆解|拆分|底层指标|基础指标|原子指标|复用分析|两种公式", query):
-            return False
+    ordinary = re.search(r"^(?:请)?(?:查找|查询|解释|定位)|(?:是什么|是什么意思|如何定义)[？?]?$", query)
+    if ordinary and not re.search(r"拆解|拆分|底层指标|基础指标|原子指标|复用分析|两种公式", query):
+        return False
     return bool(_DEVELOPMENT.search(query))
 
 
@@ -158,6 +166,7 @@ class IndicatorDevelopmentExecution:
         metadata.update(extra_metadata)
         events.complete("retrieving", "已完成可见目录检索与详情回查。")
 
+        baseline = comparison_evidence(rows, metadata)
         comparison, reason = Comparison(), None
         if rows and review.access_is_current() and development_allowed(self.context, self.authorization):
             events.start("generating", "对照权威登记生成研发建议。")
@@ -190,12 +199,7 @@ class IndicatorDevelopmentExecution:
 
             def evidence_unchanged():
                 current, current_meta = review.read_evidence(set(rows), check_cancelled=check)
-                return metadata == current_meta and all(
-                    code in current
-                    and row.model_dump(exclude={"verifiedAt"})
-                    == current[code].model_dump(exclude={"verifiedAt"})
-                    for code, row in rows.items()
-                )
+                return baseline == comparison_evidence(current, current_meta)
 
             try:
                 comparison = model(
@@ -233,7 +237,7 @@ class IndicatorDevelopmentExecution:
                 for expr in plan.expressions
             },
         )
-        result = review.publish(lookup, comparison, baseline=rows, check_cancelled=check)
+        result = review.publish(lookup, comparison, baseline=baseline, check_cancelled=check)
         check()
         events.complete("verifying", "结果核验完成。")
         partial = any(
