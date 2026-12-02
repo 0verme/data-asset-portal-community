@@ -49,9 +49,15 @@ export interface PublicBrandingConfig {
 export const DEFAULT_LOGO_URL = '/brand/logo.svg';
 export const DEFAULT_FAVICON_URL = '/brand/favicon.ico';
 
+const viteAssetBase = import.meta.env?.BASE_URL || '/';
+// Keep a relative Vite base anchored to the entry document across SPA navigation.
+const brandAssetBase = viteAssetBase.startsWith('.') && typeof document !== 'undefined'
+  ? new URL(viteAssetBase, document.baseURI).pathname
+  : viteAssetBase;
+
 export function resolveBrandingAssetUrl(url: string): string {
   if (url === DEFAULT_LOGO_URL || url === DEFAULT_FAVICON_URL) {
-    return (import.meta.env?.BASE_URL || '/') + url.slice(1);
+    return brandAssetBase + url.slice(1);
   }
   return url;
 }
