@@ -73,4 +73,3 @@ class ImpactData(BaseModel):
 
 class ImpactResponse(BaseModel):
     data: ImpactData
-

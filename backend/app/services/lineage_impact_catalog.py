@@ -216,6 +216,8 @@ def catalog_relations(reader, snapshot, nodes, visible, budget):
                 add(parent, "api", code, row["api_name"], "api_table_registration", row["relation_pk"],
                     "/api-assets/" + quote(code, safe=""))
     if (bindings or indicators) and "report" in visible:
+        if "indicator" not in visible:
+            status["report"] = "partial"
         if indicators and status["report"] == "unbound":
             status["report"] = "partial"
         for row in bounded(reader.reports(budget + 1), "report"):
@@ -257,4 +259,3 @@ def catalog_relations(reader, snapshot, nodes, visible, budget):
             else:
                 bounded(rows, "push")
     return bindings, candidates, status, reasons
-

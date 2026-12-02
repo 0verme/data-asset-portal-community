@@ -143,7 +143,7 @@ def _analyze(reader, active, root_id, expected, depth, max_nodes, permissions, a
         "indirect": len(nodes) - 1 - direct if coverage != "unverified" else None,
         "maxDepth": max(distances.values()) if coverage != "unverified" else None,
         "layers": dict(Counter(a["layer"] or "" for k, a in assets.items() if k != root_key and a["kind"] == "table")),
-        "consumers": {k: {"status": statuses[k], "count": None if statuses[k] in ("restricted", "unbound") else by_type[k]}
+        "consumers": {k: {"status": statuses[k], "count": None if statuses[k] in ("restricted", "unbound") or (statuses[k] == "partial" and not by_type[k]) else by_type[k]}
                       for k in CONSUMERS},
     }
     # Keep the path nodes even if the caller only requests a particular type.
@@ -182,4 +182,3 @@ def get_impact(root_id, snapshot_id, depth, max_nodes, permissions, admin, profi
     return _run_persistent_read(lineage_storage_status()["profile"],
         lambda reader, active: _analyze(reader, active, root_id, snapshot_id, depth, max_nodes,
             permissions, admin, profile, asset_type), reader_type=ImpactReader)
-

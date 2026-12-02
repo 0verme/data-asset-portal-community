@@ -45,4 +45,3 @@ node frontend/scripts/verify-lineage-impact-remote.mjs http://127.0.0.1:PORT /tm
 ```
 
 浏览器脚本需要已启动的 Remote 前端和临时 FastAPI 数据库。默认从 DWD_TRADE_ORDER 进入，并跟随 RPT_RETAIL_DAILY 的目录详情。可通过第三、第四个参数指定合成根表名和报表码。规模测试在临时 SQLite 中加入 4,000 扇出和 4,000 跳链，记录实际返回给 reader 的 SQL 行数、SQLite VM 指令抽样与服务调用耗时。完整数据库查询与展示采用同一接口；截图与集成记录见本 PR 的验收材料。
-

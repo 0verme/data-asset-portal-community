@@ -36,4 +36,3 @@ export async function queryImpact(rootId: string, snapshotId: string, depth: num
   });
   return result.data;
 }
-

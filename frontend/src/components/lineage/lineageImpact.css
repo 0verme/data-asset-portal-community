@@ -45,4 +45,3 @@
   .impact-list button { grid-template-columns: 4em minmax(0,1fr); gap: 4px 8px; }
   .impact-list button > span:last-child { grid-column: 2; }
 }
-

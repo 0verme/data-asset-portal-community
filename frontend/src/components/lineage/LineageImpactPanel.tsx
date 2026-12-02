@@ -21,6 +21,7 @@ function ImpactResults({ data }: { data: ImpactResult }) {
   const items = data.items.map(id => assets.get(id)!).filter(a =>
     (!kind || a.kind === kind) && (!layer || (a.layer || "unknown") === layer) &&
     (!distance || (a.kind === "table" && (distance === "direct" ? a.distance === 1 : a.distance > 1))));
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(items.length / pageSize)));
   const active = assets.get(selectedId);
   const path = React.useMemo(() => {
     const result: ImpactStep[] = [];
@@ -45,6 +46,7 @@ function ImpactResults({ data }: { data: ImpactResult }) {
     { label: "layer", value: layer, set: setLayer, options: Object.keys(data.summary.layers).map(k => [k || "unknown", k || t("missing")]) },
     { label: "distance", value: distance, set: setDistance, options: (["direct", "indirect"] as const).map(k => [k, t(`impact.${k}`)]) },
   ];
+  const edgeSelection = { direction: "downstream" as const, inspectedEdgeId: selectedId || null, onInspectEdge: select };
   const pick = (a: ImpactAsset) => { select(a.id); };
   return <>
     <div className="impact-summary" aria-label={t("impact.summary")}>
@@ -73,16 +75,16 @@ function ImpactResults({ data }: { data: ImpactResult }) {
               <option value="">{t("impact.all")}</option>{f.options.map(([value, label]) =>
                 <option key={value} value={value}>{label}</option>)}
             </select></label>)}</div>
-          {items.length ? <ul className="impact-list">{items.slice((page - 1) * pageSize, page * pageSize).map(a =>
+          {items.length ? <ul className="impact-list">{items.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(a =>
             <li key={a.id}><button type="button" aria-pressed={a.id === selectedId} onClick={() => pick(a)}>
               <span className="impact-kind">{t(`impact.kind.${a.kind}`)}</span><span><b>{a.title}</b>{a.title !== a.name && <small>{a.name}</small>}</span>
               <span>{a.layer ? a.layer + " · " : ""}{t("impact.hops", { count: a.distance })}</span></button></li>)}</ul>
             : <p className="impact-empty">{t(kind || layer || distance ? "impact.noMatch" : "impact.noRows")}</p>}
-          {items.length > 0 && <TablePagination page={page} pageSize={pageSize} total={items.length} onPageChange={setPage}
+          {items.length > 0 && <TablePagination page={currentPage} pageSize={pageSize} total={items.length} onPageChange={setPage}
             onPageSizeChange={n => { setPageSize(n); setPage(1); }} />}
         </> : <div className="impact-graph">
           {view === "path" && <b>{t("impact.selectedPath")}</b>}
-          <LineageCanvas graph={graph} selectedNodeId={selectedId || data.root.id} focusRequest={null}
+          <LineageCanvas {...edgeSelection} graph={graph} selectedNodeId={selectedId || data.root.id} focusRequest={null}
             onFocusRequestHandled={() => {}} onSelect={id => select(id)} />
         </div>}
       </section>
@@ -130,4 +132,3 @@ export function LineageImpactPanel({ rootId, title, snapshot, onBack, onReload }
     </div> : state.result && <ImpactResults data={state.result} />}
   </section>;
 }
-

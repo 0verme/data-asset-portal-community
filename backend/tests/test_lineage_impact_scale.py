@@ -73,4 +73,3 @@ class ImpactScaleTests(unittest.TestCase):
                     self.assertEqual(["depth"], result["reasons"])
                 print(f"impact scale root={root} nodes={len(result['assets'])} reads={dict(rows)} "
                       f"median_ms={median(times):.2f} max_ms={max(times):.2f}")
-

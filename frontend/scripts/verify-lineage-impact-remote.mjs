@@ -78,4 +78,3 @@ try {
   }
   await writeFile(path.join(output, "remote.json"), JSON.stringify(checks, null, 2) + "\n");
 } finally { await browser.close(); }
-

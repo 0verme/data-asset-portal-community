@@ -161,4 +161,3 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual("NO_ACTIVE_SNAPSHOT", code())
         self.sql("ALTER TABLE p_lineage_snapshot RENAME TO missing_snapshot")
         self.assertEqual("LINEAGE_DATA_SOURCE_ERROR", code())
-

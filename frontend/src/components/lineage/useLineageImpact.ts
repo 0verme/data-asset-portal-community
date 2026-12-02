@@ -30,4 +30,3 @@ export function useLineageImpact(root: string, snapshot: string, depth: number, 
   }, [key, root, snapshot, depth, budget]);
   return state?.key === key ? state.value : null;
 }
-
