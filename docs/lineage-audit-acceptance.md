@@ -23,4 +23,3 @@
 | 390 × 844 | 中文、深色紫色 | [清单](images/lineage-audit/list-390.png) | [证据](images/lineage-audit/evidence-390.png) |
 
 重复采集证据时，用隔离管理员的 DAP_TEST_USER 和 DAP_TEST_PASSWORD_FILE 运行 `node frontend/scripts/verify-audit-remote.mjs <Remote门户地址> <输出目录>`。演示前先发布仓库中的 retail-audit.json。
-

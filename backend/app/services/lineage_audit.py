@@ -212,7 +212,7 @@ def list_rows(access, key, *, search="", schema="", page=1, size=25, **filters):
         if search:
             predicates.append(
                 or_(
-                    fact.c.program.contains(search, autoescape=True),
+                    func.upper(fact.c.program).contains(search.upper(), autoescape=True),
                     fact.c.target_table.contains(search.upper(), autoescape=True),
                 )
             )

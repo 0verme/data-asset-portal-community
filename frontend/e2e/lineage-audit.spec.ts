@@ -36,4 +36,3 @@ test("Remote audit filters retain the current authorized query when an older req
   await expect(panel.locator(".audit-witness code")).toHaveText(/^[a-f0-9]{64}$/);
   await expect(rows.first()).toContainText("FIXTURE_AUDIT_EMPTY");
 });
-
