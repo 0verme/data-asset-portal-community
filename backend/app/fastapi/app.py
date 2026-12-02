@@ -202,6 +202,7 @@ def create_fastapi_app(
         ai_ask,
         ai_ask_execution,
         isolate_execution=isolate_ai_ask_execution,
+        indicator_catalog=indicator,
     )
     # Every router shipped in this repository is part of the default runtime.
     # External dependencies report their own diagnostic errors at request time;
