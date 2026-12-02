@@ -1,0 +1,403 @@
+{
+  "phases": [
+    "before",
+    "after"
+  ],
+  "equal": true,
+  "observationsPerPhase": {
+    "appearance": [
+      {
+        "width": 390,
+        "height": 844,
+        "theme": "dark",
+        "accent": "purple",
+        "lang": "zh-CN",
+        "view": "table",
+        "root": "DWD_TRADE_ORDER",
+        "nodes": 9,
+        "edges": 8,
+        "fullscreen": true,
+        "overflow": false
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "theme": "dark",
+        "accent": "purple",
+        "lang": "zh-CN",
+        "view": "detail",
+        "root": "task:RETAIL_DEMO:retail-fixture:FIXTURE_BUILD_DWD_TRADE_ORDER",
+        "nodes": 8,
+        "edges": 7,
+        "fullscreen": true,
+        "overflow": false
+      },
+      {
+        "width": 1440,
+        "height": 900,
+        "theme": "light",
+        "accent": "blue",
+        "lang": "en-US",
+        "view": "table",
+        "root": "DWD_TRADE_ORDER",
+        "nodes": 9,
+        "edges": 8,
+        "fullscreen": true,
+        "overflow": false
+      },
+      {
+        "width": 1440,
+        "height": 900,
+        "theme": "light",
+        "accent": "blue",
+        "lang": "en-US",
+        "view": "detail",
+        "root": "task:RETAIL_DEMO:retail-fixture:FIXTURE_BUILD_DWD_TRADE_ORDER",
+        "nodes": 8,
+        "edges": 7,
+        "fullscreen": true,
+        "overflow": false
+      },
+      {
+        "width": 1920,
+        "height": 1080,
+        "theme": "dark",
+        "accent": "orange",
+        "lang": "en-US",
+        "view": "table",
+        "root": "DWD_TRADE_ORDER",
+        "nodes": 9,
+        "edges": 8,
+        "fullscreen": true,
+        "overflow": false
+      },
+      {
+        "width": 1920,
+        "height": 1080,
+        "theme": "dark",
+        "accent": "orange",
+        "lang": "en-US",
+        "view": "detail",
+        "root": "task:RETAIL_DEMO:retail-fixture:FIXTURE_BUILD_DWD_TRADE_ORDER",
+        "nodes": 8,
+        "edges": 7,
+        "fullscreen": true,
+        "overflow": false
+      },
+      {
+        "width": 2560,
+        "height": 1440,
+        "theme": "light",
+        "accent": "green",
+        "lang": "zh-CN",
+        "view": "table",
+        "root": "DWD_TRADE_ORDER",
+        "nodes": 9,
+        "edges": 8,
+        "fullscreen": true,
+        "overflow": false
+      },
+      {
+        "width": 2560,
+        "height": 1440,
+        "theme": "light",
+        "accent": "green",
+        "lang": "zh-CN",
+        "view": "detail",
+        "root": "task:RETAIL_DEMO:retail-fixture:FIXTURE_BUILD_DWD_TRADE_ORDER",
+        "nodes": 8,
+        "edges": 7,
+        "fullscreen": true,
+        "overflow": false
+      }
+    ],
+    "impact": [
+      {
+        "width": 1920,
+        "height": 1080,
+        "lang": "zh-CN",
+        "theme": "light",
+        "accent": "purple",
+        "root": "DWD_TRADE_ORDER",
+        "snapshot": "demo-lineage-20261202-001",
+        "summary": {
+          "direct": 2,
+          "indirect": 4,
+          "maxDepth": 2,
+          "layers": {
+            "DWM": 2,
+            "DWS": 4
+          },
+          "consumers": {
+            "indicator": {
+              "status": "partial",
+              "count": 6
+            },
+            "report": {
+              "status": "partial",
+              "count": 4
+            },
+            "push": {
+              "status": "observed",
+              "count": 3
+            },
+            "api": {
+              "status": "partial",
+              "count": 3
+            }
+          }
+        },
+        "graphNodes": 23,
+        "witnessSteps": 22,
+        "detail": "/report-assets/RPT_RETAIL_DAILY"
+      },
+      {
+        "width": 2560,
+        "height": 1440,
+        "lang": "en-US",
+        "theme": "light",
+        "accent": "green",
+        "root": "DWD_TRADE_ORDER",
+        "snapshot": "demo-lineage-20261202-001",
+        "summary": {
+          "direct": 2,
+          "indirect": 4,
+          "maxDepth": 2,
+          "layers": {
+            "DWM": 2,
+            "DWS": 4
+          },
+          "consumers": {
+            "indicator": {
+              "status": "partial",
+              "count": 6
+            },
+            "report": {
+              "status": "partial",
+              "count": 4
+            },
+            "push": {
+              "status": "observed",
+              "count": 3
+            },
+            "api": {
+              "status": "partial",
+              "count": 3
+            }
+          }
+        },
+        "graphNodes": 23,
+        "witnessSteps": 22,
+        "detail": "/report-assets/RPT_RETAIL_DAILY"
+      },
+      {
+        "width": 1440,
+        "height": 1024,
+        "lang": "en-US",
+        "theme": "dark",
+        "accent": "green",
+        "root": "DWD_TRADE_ORDER",
+        "snapshot": "demo-lineage-20261202-001",
+        "summary": {
+          "direct": 2,
+          "indirect": 4,
+          "maxDepth": 2,
+          "layers": {
+            "DWM": 2,
+            "DWS": 4
+          },
+          "consumers": {
+            "indicator": {
+              "status": "partial",
+              "count": 6
+            },
+            "report": {
+              "status": "partial",
+              "count": 4
+            },
+            "push": {
+              "status": "observed",
+              "count": 3
+            },
+            "api": {
+              "status": "partial",
+              "count": 3
+            }
+          }
+        },
+        "graphNodes": 23,
+        "witnessSteps": 22,
+        "detail": "/report-assets/RPT_RETAIL_DAILY"
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "lang": "zh-CN",
+        "theme": "dark",
+        "accent": "purple",
+        "root": "DWD_TRADE_ORDER",
+        "snapshot": "demo-lineage-20261202-001",
+        "summary": {
+          "direct": 2,
+          "indirect": 4,
+          "maxDepth": 2,
+          "layers": {
+            "DWM": 2,
+            "DWS": 4
+          },
+          "consumers": {
+            "indicator": {
+              "status": "partial",
+              "count": 6
+            },
+            "report": {
+              "status": "partial",
+              "count": 4
+            },
+            "push": {
+              "status": "observed",
+              "count": 3
+            },
+            "api": {
+              "status": "partial",
+              "count": 3
+            }
+          }
+        },
+        "graphNodes": 23,
+        "witnessSteps": 22,
+        "detail": "/report-assets/RPT_RETAIL_DAILY"
+      }
+    ],
+    "reconciliation": [
+      {
+        "width": 1920,
+        "height": 1080,
+        "lang": "zh-CN",
+        "theme": "light",
+        "accent": "purple",
+        "edgeClick": {
+          "x": 1088.8343505859375,
+          "y": 747.603271484375
+        },
+        "detail": "/data-warehouse/DWD_TRADE_ORDER"
+      },
+      {
+        "width": 2560,
+        "height": 1440,
+        "lang": "en-US",
+        "theme": "light",
+        "accent": "green",
+        "edgeClick": {
+          "x": 1409.1962890625,
+          "y": 983.1600341796875
+        },
+        "detail": "/data-warehouse/DWD_TRADE_ORDER"
+      },
+      {
+        "width": 1440,
+        "height": 1024,
+        "lang": "en-US",
+        "theme": "dark",
+        "accent": "green",
+        "edgeClick": {
+          "x": 848.4095458984375,
+          "y": 706.5484619140625
+        },
+        "detail": "/data-warehouse/DWD_TRADE_ORDER"
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "lang": "zh-CN",
+        "theme": "dark",
+        "accent": "purple",
+        "edgeClick": {
+          "x": 195.38975524902344,
+          "y": 477.09368896484375
+        },
+        "detail": "/data-warehouse/DWD_TRADE_ORDER"
+      }
+    ],
+    "audit": [
+      {
+        "width": 1920,
+        "height": 1080,
+        "lang": "zh-CN",
+        "theme": "light",
+        "accent": "purple",
+        "facts": 8,
+        "accepted": 2,
+        "asset": "/data-warehouse/DWD_TRADE_ORDER"
+      },
+      {
+        "width": 2560,
+        "height": 1440,
+        "lang": "en-US",
+        "theme": "light",
+        "accent": "green",
+        "facts": 8,
+        "accepted": 2,
+        "asset": "/data-warehouse/DWD_TRADE_ORDER"
+      },
+      {
+        "width": 1440,
+        "height": 1024,
+        "lang": "en-US",
+        "theme": "dark",
+        "accent": "green",
+        "facts": 8,
+        "accepted": 2,
+        "asset": "/data-warehouse/DWD_TRADE_ORDER"
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "lang": "zh-CN",
+        "theme": "dark",
+        "accent": "purple",
+        "facts": 8,
+        "accepted": 2,
+        "asset": "/data-warehouse/DWD_TRADE_ORDER"
+      }
+    ],
+    "coverage": [
+      {
+        "width": 1920,
+        "height": 1080,
+        "lang": "zh-CN",
+        "theme": "light",
+        "accent": "purple",
+        "rate": "28.57%",
+        "auditBatch": "6930a911b74f211fc72d42afbe9d2601a253f247c8df816c328ff50f2789ea14"
+      },
+      {
+        "width": 2560,
+        "height": 1440,
+        "lang": "en-US",
+        "theme": "light",
+        "accent": "green",
+        "rate": "28.57%",
+        "auditBatch": "6930a911b74f211fc72d42afbe9d2601a253f247c8df816c328ff50f2789ea14"
+      },
+      {
+        "width": 1440,
+        "height": 1024,
+        "lang": "en-US",
+        "theme": "dark",
+        "accent": "purple",
+        "rate": "28.57%",
+        "auditBatch": "6930a911b74f211fc72d42afbe9d2601a253f247c8df816c328ff50f2789ea14"
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "lang": "zh-CN",
+        "theme": "dark",
+        "accent": "green",
+        "rate": "28.57%",
+        "auditBatch": "6930a911b74f211fc72d42afbe9d2601a253f247c8df816c328ff50f2789ea14"
+      }
+    ]
+  }
+}

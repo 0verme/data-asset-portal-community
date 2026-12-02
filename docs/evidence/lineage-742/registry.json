@@ -1,0 +1,63 @@
+[
+  {
+    "name": "lineage-viewer",
+    "version": "1.4.0",
+    "resolved": "https://registry.npmjs.org/lineage-viewer/-/lineage-viewer-1.4.0.tgz",
+    "integrity": "sha512-/puPi2UEyhO4v6fSrlOI6br/Ltx1ucNP9tuc0MlJ59kDkbhnFZJGVarpkNS31/eLCxRIjRTgT9cGPnu8wyFQHA==",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/lineage-viewer.js"
+      },
+      "./define": {
+        "types": "./dist/define.d.ts",
+        "import": "./dist/define.js"
+      },
+      "./minimap": {
+        "types": "./dist/minimap.d.ts",
+        "import": "./dist/minimap.js"
+      },
+      "./package.json": "./package.json"
+    },
+    "peers": {},
+    "core": "node_modules/lineage-viewer/package.json",
+    "symlink": false
+  },
+  {
+    "name": "@lineage-viewer/domain-adapter",
+    "version": "1.4.0",
+    "resolved": "https://registry.npmjs.org/@lineage-viewer/domain-adapter/-/domain-adapter-1.4.0.tgz",
+    "integrity": "sha512-TfLUOqJ5FsrzkgomMDe7WG1AamZ4QaKJJ+N9tpidA31ZEV7jKe1icZ+R737q15zk73QcImA5EG4nQqMUvOUnsA==",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./package.json": "./package.json"
+    },
+    "peers": {
+      "lineage-viewer": "^1.4.0"
+    },
+    "core": "node_modules/lineage-viewer/package.json",
+    "symlink": false
+  },
+  {
+    "name": "@lineage-viewer/react",
+    "version": "1.4.0",
+    "resolved": "https://registry.npmjs.org/@lineage-viewer/react/-/react-1.4.0.tgz",
+    "integrity": "sha512-F1XQX+pNhd5WjR8MrNBaGQkySMhhDj+patlopuinYXJ6/z9GXEwpwhOr/2/jD0VPoHTdC26QFHcX3y7MenxrgQ==",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./package.json": "./package.json"
+    },
+    "peers": {
+      "lineage-viewer": "^1.4.0",
+      "react": "^18.3.0 || ^19.0.0"
+    },
+    "core": "node_modules/lineage-viewer/package.json",
+    "symlink": false
+  }
+]
