@@ -28,7 +28,7 @@ export function LineageImageMenu({ viewer, asset, mode, truncated }: {
             const blob = format === "svg" ? await viewer.exportSvg(options) : await viewer.exportPng(options);
             if (!active.current) return;
             const link = document.createElement("a");
-            const safeAsset = Array.from(asset.replace(/[^\p{L}\p{N}._-]+/gu, "_")).slice(0, 64).join("");
+            const safeAsset = Array.from(asset.replace(/[^\p{L}\p{N}._-]+/gu, "_")).slice(0, 42).join("");
             const timestamp = new Date().toISOString().replace(/:/g, "-");
             link.download = `lineage-${safeAsset}-${mode}-${truncated ? "truncated" : "loaded"}-${timestamp}.${format}`;
             link.href = URL.createObjectURL(blob);

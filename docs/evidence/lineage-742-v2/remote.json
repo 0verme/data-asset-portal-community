@@ -6,11 +6,11 @@
     "lang": "en-US",
     "theme": "light",
     "accent": "blue",
-    "readyMs": 258.7000000476837,
+    "readyMs": 217.79999995231628,
     "fit": 1.1012145748987854,
     "nodes": 7,
     "overflow": 0,
-    "zoomFrameMs": 16.800000190734863
+    "zoomFrameMs": 16.899999856948853
   },
   {
     "version": "V2",
@@ -19,13 +19,13 @@
     "lang": "en-US",
     "theme": "light",
     "accent": "blue",
-    "readyMs": 134.79999995231628,
+    "readyMs": 135.70000004768372,
     "fit": 1.1012145748987854,
     "nodes": 7,
     "overflow": 0,
-    "zoomFrameMs": 16.799999952316284,
+    "zoomFrameMs": 16.699999809265137,
     "SVGMs": 67,
-    "PNGMs": 85
+    "PNGMs": 86
   },
   {
     "version": "V1",
@@ -34,11 +34,11 @@
     "lang": "zh-CN",
     "theme": "dark",
     "accent": "purple",
-    "readyMs": 121.39999985694885,
+    "readyMs": 140,
     "fit": 1.5223214285714286,
     "nodes": 7,
     "overflow": 0,
-    "zoomFrameMs": 16.800000190734863
+    "zoomFrameMs": 16.90000009536743
   },
   {
     "version": "V2",
@@ -47,13 +47,13 @@
     "lang": "zh-CN",
     "theme": "dark",
     "accent": "purple",
-    "readyMs": 124.10000014305115,
+    "readyMs": 147,
     "fit": 1.5223214285714286,
     "nodes": 7,
     "overflow": 0,
-    "zoomFrameMs": 16.799999952316284,
-    "SVGMs": 58,
-    "PNGMs": 89
+    "zoomFrameMs": 17,
+    "SVGMs": 66,
+    "PNGMs": 90
   },
   {
     "version": "V1",
@@ -62,11 +62,11 @@
     "lang": "en-US",
     "theme": "light",
     "accent": "green",
-    "readyMs": 123.20000004768372,
+    "readyMs": 125.70000004768372,
     "fit": 2.2348178137651824,
     "nodes": 7,
     "overflow": 0,
-    "zoomFrameMs": 16.800000190734863
+    "zoomFrameMs": 17
   },
   {
     "version": "V2",
@@ -75,12 +75,12 @@
     "lang": "en-US",
     "theme": "light",
     "accent": "green",
-    "readyMs": 121.69999980926514,
+    "readyMs": 120.40000009536743,
     "fit": 2.2348178137651824,
     "nodes": 7,
     "overflow": 0,
-    "zoomFrameMs": 16.799999952316284,
-    "SVGMs": 57,
+    "zoomFrameMs": 16.700000047683716,
+    "SVGMs": 61,
     "PNGMs": 86
   },
   {
@@ -90,11 +90,11 @@
     "lang": "zh-CN",
     "theme": "dark",
     "accent": "orange",
-    "readyMs": 170.90000009536743,
+    "readyMs": 219.39999985694885,
     "fit": 0.31983805668016196,
     "nodes": 7,
     "overflow": 0,
-    "zoomFrameMs": 16.899999856948853
+    "zoomFrameMs": 17
   },
   {
     "version": "V2",
@@ -103,12 +103,12 @@
     "lang": "zh-CN",
     "theme": "dark",
     "accent": "orange",
-    "readyMs": 219.19999980926514,
+    "readyMs": 169.29999995231628,
     "fit": 0.31983805668016196,
     "nodes": 7,
     "overflow": 0,
-    "zoomFrameMs": 16.799999952316284,
-    "SVGMs": 74,
-    "PNGMs": 88
+    "zoomFrameMs": 17.09999990463257,
+    "SVGMs": 59,
+    "PNGMs": 85
   }
 ]

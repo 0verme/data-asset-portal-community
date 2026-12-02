@@ -88,6 +88,15 @@ test("Remote SVG clicks identify parallel facts, preserve zoom on inspect and ig
     expect(await viewport()).toEqual(await page.evaluate(() => window.viewportEvent));
     expect((await viewport()).scale).toBeCloseTo(before.scale, 5);
     await expect(viewer.locator(".edge[data-inspected]")).toHaveCount(1);
+    const projection = await viewer.evaluate(async element => {
+      const graph = element as LineageViewerElement;
+      const snapshot = await (await graph.exportSvg({ scope: "scene" })).text();
+      const xml = new DOMParser().parseFromString(snapshot, "image/svg+xml");
+      return Array.from(xml.querySelectorAll("path[marker-end]"), path => path.getAttribute("d"));
+    });
+    const livePaths = await paths.evaluateAll(edges => edges.map(edge => edge.getAttribute("d")));
+    expect(new Set(livePaths).size).toBe(2);
+    for (const path of livePaths) expect(projection.filter(d => d === path)).toHaveLength(1);
   }
   const events = await log();
   expect(new Set(events.map(e => e.id))).toEqual(new Set(facts.map(e => e.id)));
@@ -126,6 +135,25 @@ test("the Remote workbench renders only its bounded result for a high fan-out ro
   expect(await scale()).toBeCloseTo(fitted * 1.2, 5);
   await page.getByRole("button", { name: "Fit entire graph" }).click();
   expect(await scale()).toBeCloseTo(fitted, 5);
+  const map = page.getByRole("application", { name: "MiniMap" });
+  await expect(map).toBeVisible();
+  await map.press("+");
+  expect(await scale()).toBeGreaterThan(fitted);
+  await map.press("Home");
+  expect(await scale()).toBeCloseTo(fitted, 5);
+  const detail = await viewer.evaluate(el => {
+    const v = el as LineageViewerElement;
+    const signature = JSON.stringify(v.getSceneOverview()?.nodes);
+    const subtitle = v.shadowRoot!.querySelector(".node-subtitle")!;
+    const far = getComputedStyle(subtitle).display;
+    const selected = v.selectedNodeId;
+    v.zoomBy(1 / v.getViewportTransform()!.scale);
+    return { far, near: getComputedStyle(subtitle).display, sameSelection: v.selectedNodeId === selected,
+      sameGeometry: JSON.stringify(v.getSceneOverview()?.nodes) === signature };
+  });
+  expect(detail.far).toBe("none");
+  expect(detail.near).not.toBe("none");
+  expect(detail.sameSelection && detail.sameGeometry).toBe(true);
 });
 
 test("a painted curve wins inside an adjacent halo, and field and node clicks stay distinct", async ({ page }) => {
@@ -232,3 +260,33 @@ for (const motion of ["reduce", "no-preference"] as const) {
     expect(await canvas.evaluate(el => (el as LineageViewerElement).options.flowAnimation)).toBe("off");
   });
 }
+
+test("pending, forbidden and empty subgraphs have no image or map controls", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await page.goto(location);
+  await expect(page.getByRole("application", { name: "MiniMap" })).toBeVisible();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    await pending;
+    await route.fulfill({ status: 403, json: { detail: "Forbidden" } });
+  });
+  await refresh.click();
+  await expect(page.locator(".lineage-minimap-slot")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
+  release();
+  await expect(page.locator("lineage-viewer")).toHaveCount(0);
+  await page.unroute("**/api/lineage/initial-view?*");
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    const original = await route.fetch();
+    const body = await original.json();
+    body.data.graph = null;
+    body.data.bootstrap.status = "empty_snapshot";
+    await route.fulfill({ json: body });
+  });
+  await page.reload();
+  await expect(page.getByText(/active snapshot has no nodes/i)).toBeVisible();
+  await expect(page.locator(".lineage-minimap-slot")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
+});
