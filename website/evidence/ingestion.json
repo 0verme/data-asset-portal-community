@@ -1,0 +1,102 @@
+{
+  "measuredAt": "2026-12-02T04:35:25.803086+00:00",
+  "environment": "Isolated SQLite Community Demo / remote UI",
+  "backend": {
+    "productVersion": "v0.2.8",
+    "buildSha": "50009cd411ef8180828bad834e1c46979aa6a104",
+    "apiContractVersion": "0.2.0"
+  },
+  "contractVersion": "1.0",
+  "fixture": "https://github.com/0verme/data-asset-portal-community/blob/50009cd411ef8180828bad834e1c46979aa6a104/examples/metadata_ingestion/assets.example.json",
+  "fixtureSha256": "0447759e268ec3706383d87205c0619b9aa61d47fee8a57d867e0b8b5337aa98",
+  "source": {
+    "type": "governance-platform",
+    "name": "customer-domain-catalog",
+    "namespace": "customer-domain",
+    "instance": "community-demo"
+  },
+  "changedProperty": "/assets/0/description",
+  "businessAndAuditUnchangedAfterDryRun": true,
+  "assetAndFieldIdsStable": true,
+  "steps": [
+    {
+      "operation": "dryRun",
+      "ingestionId": "preview-cce3d913-c6e8-49a6-8689-d41ed32bab7a",
+      "summary": {
+        "received": 3,
+        "valid": 3,
+        "create": 3,
+        "update": 0,
+        "unchanged": 0,
+        "conflict": 0,
+        "invalid": 0,
+        "failed": 0,
+        "deleteCandidate": 0,
+        "nodes": 0,
+        "edges": 0
+      }
+    },
+    {
+      "operation": "create",
+      "ingestionId": "completed-66efe762-4304-482c-9196-8a495229cd81",
+      "summary": {
+        "received": 3,
+        "valid": 3,
+        "create": 3,
+        "update": 0,
+        "unchanged": 0,
+        "conflict": 0,
+        "invalid": 0,
+        "failed": 0,
+        "deleteCandidate": 0,
+        "nodes": 0,
+        "edges": 0
+      }
+    },
+    {
+      "operation": "replay",
+      "ingestionId": "completed-31a64dff-934b-40a8-b775-b1250103709d",
+      "summary": {
+        "received": 3,
+        "valid": 3,
+        "create": 0,
+        "update": 0,
+        "unchanged": 3,
+        "conflict": 0,
+        "invalid": 0,
+        "failed": 0,
+        "deleteCandidate": 0,
+        "nodes": 0,
+        "edges": 0
+      }
+    },
+    {
+      "operation": "changeDescription",
+      "ingestionId": "completed-230ddc43-026e-4938-8b40-39ebef566de1",
+      "summary": {
+        "received": 3,
+        "valid": 3,
+        "create": 0,
+        "update": 1,
+        "unchanged": 2,
+        "conflict": 0,
+        "invalid": 0,
+        "failed": 0,
+        "deleteCandidate": 0,
+        "nodes": 0,
+        "edges": 0
+      }
+    }
+  ],
+  "browser": {
+    "table": "customer_info",
+    "assetId": 31,
+    "field": "customer_id",
+    "fieldId": 266,
+    "type": "BIGINT",
+    "primaryKey": true,
+    "nullable": false,
+    "beforeMatchingTables": 0,
+    "screenshot": "../assets/media/ingested-field.webp"
+  }
+}

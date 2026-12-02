@@ -163,7 +163,7 @@
       <section class="container section" aria-labelledby="setup-title">
         <h2 id="setup-title">把自己的数仓元数据接入 DAP</h2>
         <p class="section-description">已有采集脚本或工具可将表名、字段类型和注释整理为 Metadata Contract，用 dryRun 预检后导入。团队在门户里补充中文名、负责人、主题域和枚举说明。后续同步技术元数据时，这些人工维护项会保留。</p>
-        <p><a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">阅读元数据接入契约</a></p>
+        <p><a href="../metadata-ingestion/">跟随本地示例导入三张表</a></p>
         <h3 class="catalog-faq-title">使用与部署常见问题</h3>
         <details class="disclosure"><summary>能在这里查到昨天实际卖了多少钱吗？</summary><p>目录能查到销售额的计算公式、来源字段和引用报表。要取得某一天的营业金额，请在有权限的数仓或报表系统中按核实的口径查询。</p></details>
         <details class="disclosure"><summary>能在内网单机使用吗？</summary><p>可以。静态前端、FastAPI 服务和关系型数据库可以部署在内网。入门演示可用 SQLite，部署手册列出了生产数据库、反向代理和离线构建方式。</p></details>

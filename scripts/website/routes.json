@@ -21,6 +21,16 @@
       "stylesheet": "catalog.css",
       "image": "assets/media/catalog.webp",
       "preload": "assets/media/catalog-preview.webp"
+    },
+    {
+      "id": "metadata-ingestion",
+      "slug": "metadata-ingestion/",
+      "published": ["zh-CN"],
+      "copy": "ingestion",
+      "breadcrumb": "ingestion.title",
+      "stylesheet": "catalog.css",
+      "image": "assets/media/ingested-field.webp",
+      "preload": "assets/media/ingested-field-preview.webp"
     }
   ]
 }
