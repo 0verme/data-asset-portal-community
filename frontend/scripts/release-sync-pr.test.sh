@@ -44,7 +44,9 @@ sync_fixture() {
 }
 remote_head() { git --git-dir="$tmp/origin.git" rev-parse "$ref"; }
 
-if DENY_CREATE=1 sync_fixture 1.1.0; then exit 1; fi
+# Capture the expected Actions annotation so the passing CI test is quiet.
+if DENY_CREATE=1 sync_fixture 1.1.0 > "$tmp/denied.log" 2>&1; then exit 1; fi
+grep -q '^::error::Could not open the PR' "$tmp/denied.log"
 first=$(remote_head)
 grep -q 'compare/main' "$GITHUB_STEP_SUMMARY"
 [[ -z $(cat "$PR_FIXTURE") ]]
