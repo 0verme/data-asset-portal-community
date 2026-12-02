@@ -1313,3 +1313,7 @@ Base Path: `/api/lineage`
 - 模块的页面与数据表对照请维护在 [modules.md](./modules.md)，避免与本文重复描述同一套接口。
 
 管理员通过 `POST /api/metadata/reconciliation/ingestions` 发布离线包。查询入口为 `GET /api/lineage/reconciliation/current`。[查询参数、授权和发布契约](lineage-reconciliation.md)
+
+## 血缘审计
+
+/api/lineage/audit 下提供当前发布、分页问题及授权证据三个 GET 接口。离线发布需要管理员和 metadata:write。[契约与使用说明](lineage-audit.md)

@@ -564,3 +564,33 @@ CREATE TABLE IF NOT EXISTS p_recon_row (
 );
 CREATE INDEX idx_p_recon_target ON p_recon_row (batch_key, target_table, source_table);
 CREATE INDEX idx_p_recon_status ON p_recon_row (batch_key, category, raw_status, is_public);
+
+CREATE TABLE IF NOT EXISTS p_audit_batch (
+    batch_key VARCHAR(64) NOT NULL,
+    scope_key VARCHAR(64) NOT NULL,
+    generated_at VARCHAR(32) NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    catalog_visible VARCHAR(1) NOT NULL,
+    header_json TEXT NOT NULL,
+    PRIMARY KEY (batch_key)
+);
+CREATE INDEX idx_p_audit_scope ON p_audit_batch (scope_key, generated_at, batch_key);
+CREATE INDEX idx_p_audit_latest ON p_audit_batch (generated_at, batch_key);
+CREATE TABLE IF NOT EXISTS p_audit_fact (
+    batch_key VARCHAR(64) NOT NULL,
+    stable_key VARCHAR(64) NOT NULL,
+    issue_type VARCHAR(40) NOT NULL,
+    program VARCHAR(512) NOT NULL,
+    program_search VARCHAR(512) NOT NULL,
+    severity VARCHAR(128) NOT NULL,
+    confidence VARCHAR(8) NOT NULL,
+    disposition VARCHAR(16) NOT NULL,
+    target_schema VARCHAR(250),
+    target_table VARCHAR(250),
+    is_public VARCHAR(1) NOT NULL,
+    detail_json TEXT NOT NULL,
+    PRIMARY KEY (batch_key, stable_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE INDEX idx_p_audit_release ON p_audit_fact (batch_key, is_public, issue_type);
+CREATE INDEX idx_p_audit_target ON p_audit_fact (batch_key, target_table);
+CREATE INDEX idx_p_audit_program ON p_audit_fact (batch_key, program);

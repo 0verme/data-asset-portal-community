@@ -158,3 +158,7 @@ After `NOT_APPLIED` execution the adapter is inspected again; the ledger advance
 * **`0016_root_example` adds one nullable word-root example column; `0017_indicator_source_lineage` adds formula/SQL documentation and multi-source identity rows additively**; the one-time lineage copy retains legacy stable IDs, does not invent formulas, and does not remove existing associations. Rollback is forward-only so application rollback cannot erase source rows written after upgrade. No live GaussDB/DWS execution has been performed for these revisions.
 * **Check-constraint detection for `0007` and `0012`** uses `pg_constraint` + `pg_get_constraintdef`; both target-table queries are part of the maintainer's real-DWS validation checklist.
 * **DDL transactionality is assumed unsafe.** The runner commits each revision only after its post-condition is confirmed; if DWS auto-commits DDL, an interrupted revision is re-inspected and either safely resumed or reported as a conflict.
+
+## 血缘审计
+
+0020_lineage_audit 在 0019 后新增两张独立表及授权范围、来源和实体索引。DWS 已做离线检查，真实服务 NOT RUN。[契约与使用说明](../../docs/lineage-audit.md)

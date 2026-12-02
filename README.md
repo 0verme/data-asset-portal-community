@@ -75,6 +75,7 @@ A lightweight, intranet-ready data asset catalog built for data warehouse teams.
   - **字段映射（Field Mapping）**：维护跨系统、跨数仓分层的字段级来源、映射关系与加工转换口径。
   - **血缘探索与下游影响分析**：从表进入有界下游分析，分别查看正式加工事实和已登记的指标、报表、推送及 API 关联，按资产核验传播路径与证据。[查询口径与来源](./docs/lineage-impact.md)
   - **依赖对账**：在工作台比较静态 SQL 和调度配置，按目标、状态和证据类别查看差异。[对账契约与使用指南](docs/lineage-reconciliation.md)
+  - **血缘审计**：按授权范围查询 Toolkit 的 ACTIVE 审计事实、风险策略和处置证据。[审计指南与实测截图](docs/lineage-audit.md)
 - **📐 数据标准与指标口径**
   - **词根管理**：维护标准命名词根与英文缩写规范，辅助数仓建模命名对齐。
   - **指标资产**：沉淀业务指标定义、计算口径、加工路径与关联表归属。

@@ -11,6 +11,7 @@ import {
 } from "../api/lineage.ts";
 import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
+import { LineageAuditPanel } from "./lineage/LineageAuditPanel.tsx";
 import { ReconciliationPanel } from "./lineage/ReconciliationPanel.tsx";
 import { resolveLineageNodeSchema } from "./lineage/lineageAssetNavigation.ts";
 import { LineageImpactPanel } from "./lineage/LineageImpactPanel.tsx";
@@ -117,6 +118,7 @@ export function LineagePage({
   const [bootstrap, setBootstrap] = React.useState<LineageBootstrap | null>(null);
   const [noticeCode, setNoticeCode] = React.useState<string | null>(null);
   const [comparison, setComparison] = React.useState<null | {table: string; environment: string; sql_profile: string} | "all">(null);
+  const [audit, setAudit] = React.useState(false);
   const [impactRoot, setImpactRoot] = React.useState<LineageNode | null>(null);
   const [listView, setListView] = React.useState(() => window.matchMedia("(max-width: 600px)").matches);
   const [inspectedEdgeId, setInspectedEdgeId] = React.useState<string | null>(null);
@@ -126,6 +128,7 @@ export function LineagePage({
       setInspectedEdgeId(null);
       setImpactRoot(null);
       setComparison(null);
+      setAudit(false);
     }
   }, [focusRequest]);
   const [detailOpen, setDetailOpen] = React.useState(false);
@@ -279,8 +282,20 @@ export function LineagePage({
   };
 
   const errorMessage = error === null ? "" : error || t("errorDescription");
-  if (comparison) return <ReconciliationPanel origin={comparison === "all" ? null : comparison} onBack={() => setComparison(null)}/>;
-  const comparisonEntry = supportsRemoteReconciliation && modules.includes("dwm") && <Button size="sm" onClick={() => setComparison("all")}>{t("rec.title")}</Button>;
+  const modes = supportsRemoteReconciliation && modules.includes("dwm") && (
+    <nav className="impact-toolbar lineage-modes" aria-label={t("audit.modes")}>
+      <Button size="sm" aria-pressed={!comparison && !audit} onClick={() => { setAudit(false); setComparison(null); }}>{t("audit.explore")}</Button>
+      <Button size="sm" aria-pressed={!!comparison} onClick={() => { setAudit(false); setComparison("all"); }}>{t("rec.title")}</Button>
+      <Button size="sm" aria-pressed={audit} onClick={() => { setComparison(null); setAudit(true); }}>{t("audit.title")}</Button>
+    </nav>
+  );
+  if (audit) {
+    const canLocate = !loading && error === null && bootstrap?.mode === "persistent"
+      && (graph?.view === "detail" || graph?.businessFactStatus === "explicit");
+    return <>{modes}<LineageAuditPanel graph={canLocate ? graph : null}
+      onLocate={(id) => { setAudit(false); setListView(false); setInspectedEdgeId(null); onSelectedNodeChange(id); setDetailOpen(true); }} /></>;
+  }
+  if (comparison) return <>{modes}<ReconciliationPanel origin={comparison === "all" ? null : comparison} onBack={() => setComparison(null)}/></>;
   if (!graph) {
     const state = lineageUnavailableState(loading, error, bootstrap?.status);
     const retry = () => void loadGraph(route);
@@ -288,9 +303,9 @@ export function LineagePage({
       return <LoadingState title={t("loadingTitle")} desc={t("loadingDescription")} />;
     }
     if (state === "error") {
-      return <>{comparisonEntry}<ErrorState title={t("errorTitle")} desc={errorMessage} retryText={t("retry")} onRetry={retry} /></>;
+      return <>{modes}<ErrorState title={t("errorTitle")} desc={errorMessage} retryText={t("retry")} onRetry={retry} /></>;
     }
-    return <>{comparisonEntry}<EmptyState title={t("emptyTitle")} desc={t(state)} actionText={t("retry")} actionIcon="refresh" onAction={retry} /></>;
+    return <>{modes}<EmptyState title={t("emptyTitle")} desc={t(state)} actionText={t("retry")} actionIcon="refresh" onAction={retry} /></>;
   }
 
   const selected = graph.nodes.find((node) => node.id === selectedNodeId)
@@ -327,6 +342,7 @@ export function LineagePage({
 
   return (
     <div className="lineage-page">
+      {modes}
       <div className="page-head">
         <div>
           <div className="page-title">{t("title")}</div>
@@ -375,7 +391,6 @@ export function LineagePage({
         <section className="lineage-card" aria-busy={loading}>
           <div className="lineage-card-head"><span>{t("graphHeading", { source: sourceLabel, root: root ? describeLineageNode(root).title : graph.rootId, view: t(`viewType.${route.view}`) })}</span><span className="tag tag-info">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>
             <div className="lineage-panel-actions">
-              {comparisonEntry}
               {canAnalyze && root?.kind === "table" && !detailOpen && <Button size="sm" onClick={() => setImpactRoot(root)}>{t("impact.title")}</Button>}
               <Button size="sm" onClick={() => setListView(!listView)}>{t(listView ? "showGraph" : "showList")}</Button>
               <Button size="sm" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}>{t("detail")}</Button>

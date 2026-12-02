@@ -1,0 +1,42 @@
+[
+  {
+    "width": 1920,
+    "height": 1080,
+    "lang": "zh-CN",
+    "theme": "light",
+    "accent": "purple",
+    "facts": 8,
+    "accepted": 2,
+    "asset": "/data-warehouse/DWD_TRADE_ORDER"
+  },
+  {
+    "width": 2560,
+    "height": 1440,
+    "lang": "en-US",
+    "theme": "light",
+    "accent": "green",
+    "facts": 8,
+    "accepted": 2,
+    "asset": "/data-warehouse/DWD_TRADE_ORDER"
+  },
+  {
+    "width": 1440,
+    "height": 1024,
+    "lang": "en-US",
+    "theme": "dark",
+    "accent": "green",
+    "facts": 8,
+    "accepted": 2,
+    "asset": "/data-warehouse/DWD_TRADE_ORDER"
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "lang": "zh-CN",
+    "theme": "dark",
+    "accent": "purple",
+    "facts": 8,
+    "accepted": 2,
+    "asset": "/data-warehouse/DWD_TRADE_ORDER"
+  }
+]
