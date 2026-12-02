@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T08:00:00+00:00",
+  "coverage_scope": "ALL_PROGRAMS",
+  "sample_only": false,
+  "sample_limit": null,
+  "profiles": [
+    {
+      "environment": "DEMO",
+      "source_profile": "coverage-fixture",
+      "program_count": 7,
+      "total_programs": 7,
+      "programs_with_sql_candidates": 5,
+      "programs_with_sql_steps": 4,
+      "programs_with_write_target": 3,
+      "programs_with_physical_nodes": 4,
+      "programs_with_physical_edges": 3,
+      "programs_with_lineage_edges": 2,
+      "programs_with_business_boundary_only": 1,
+      "sql_candidate_count": 8,
+      "sql_step_count": 7,
+      "write_target_count": 6,
+      "physical_node_count": 13,
+      "physical_edge_count": 9,
+      "lineage_edge_count": 5,
+      "target_resolved": 2,
+      "target_unresolved": 5,
+      "step_resolved": 2,
+      "step_missing": 5,
+      "step_invalid": 0,
+      "custom_suffix": 1,
+      "multi_step_target_count": 1,
+      "max_steps_per_target": 2,
+      "non_contiguous_step_groups": 1,
+      "ratios": {
+        "sql_candidate_program_ratio": 0.714286,
+        "sql_step_program_ratio": 0.571429,
+        "write_target_program_ratio": 0.428571,
+        "physical_node_program_ratio": 0.571429,
+        "physical_edge_program_ratio": 0.428571,
+        "lineage_edge_program_ratio": 0.285714,
+        "business_boundary_only_program_ratio": 0.142857
+      },
+      "failure_reasons": {
+        "EMPTY_SCRIPT": 1,
+        "PYTHON_PARSE_FAILED": 0,
+        "PYTHON_PARSE_RECOVERED": 0,
+        "NO_SQL_CANDIDATE": 0,
+        "SQL_CALL_NOT_RECOGNIZED": 1,
+        "SQL_ARGUMENT_DYNAMIC": 1,
+        "SQL_ARGUMENT_MISSING": 0,
+        "SQL_ARGUMENT_NOT_SQL": 0,
+        "SQL_RETURN_DYNAMIC": 0,
+        "SQL_RETURN_NOT_SQL": 0,
+        "NO_SQL_STEP": 0,
+        "READ_ONLY_SQL": 1,
+        "WRITE_TARGET_NOT_FOUND": 0,
+        "TARGET_WITHOUT_SOURCE": 0,
+        "UNSUPPORTED_STATEMENT": 0,
+        "NO_PHYSICAL_EDGE": 0
+      },
+      "lineage_failure_reasons": {
+        "NO_LINEAGE_EDGE": 0
+      }
+    }
+  ],
+  "observation_version": 1,
+  "complete": true,
+  "batch_id": "coverage-fixture-all",
+  "observed_at": "2026-12-01T08:00:00+00:00",
+  "pipeline_version": "lineage-pipeline-v16-dynamic-write-target",
+  "source_program_count": 7
+}

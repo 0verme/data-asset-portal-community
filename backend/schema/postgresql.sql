@@ -614,3 +614,15 @@ CREATE TABLE IF NOT EXISTS dap.p_audit_fact (
 CREATE INDEX IF NOT EXISTS idx_p_audit_release ON dap.p_audit_fact (batch_key, is_public, issue_type);
 CREATE INDEX IF NOT EXISTS idx_p_audit_target ON dap.p_audit_fact (batch_key, target_table);
 CREATE INDEX IF NOT EXISTS idx_p_audit_program ON dap.p_audit_fact (batch_key, program);
+
+CREATE TABLE IF NOT EXISTS dap.p_lineage_coverage (
+    batch_key VARCHAR(64) NOT NULL,
+    scope_key VARCHAR(64) NOT NULL,
+    generated_at VARCHAR(32) NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    catalog_visible VARCHAR(1) NOT NULL,
+    package_json TEXT NOT NULL,
+    PRIMARY KEY (batch_key)
+);
+CREATE INDEX IF NOT EXISTS idx_p_cov_current ON dap.p_lineage_coverage (generated_at, batch_key);
+CREATE INDEX IF NOT EXISTS idx_p_cov_scope ON dap.p_lineage_coverage (scope_key, generated_at, batch_key);

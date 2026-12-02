@@ -42,6 +42,7 @@ REVISION_ORDER = (
     "0018_lineage_impact_index",
     "0019_reconciliation",
     "0020_lineage_audit",
+    "0021_lineage_coverage",
 )
 
 OPEN_MODULE_TABLES = (
@@ -807,7 +808,9 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0020_lineage_audit":
+    if revision == "0021_lineage_coverage":
+        database.remove_table("p_lineage_coverage")
+    elif revision == "0020_lineage_audit":
         for table in ("p_audit_batch", "p_audit_fact"):
             database.remove_table(table)
     elif revision == "0019_reconciliation":

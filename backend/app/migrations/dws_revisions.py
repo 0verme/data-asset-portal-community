@@ -2109,6 +2109,11 @@ class ReconciliationTables(OpenRepositoryModules):
         return result
 
 
+class LineageCoverageTables(ReconciliationTables):
+    revision = "0021_lineage_coverage"
+    tables = ("p_lineage_coverage",)
+
+
 class LineageAuditTables(ReconciliationTables):
     revision = "0020_lineage_audit"
     tables = ("p_audit_batch", "p_audit_fact")
@@ -2137,6 +2142,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     LineageImpactSourceIndex(),
     ReconciliationTables(),
     LineageAuditTables(),
+    LineageCoverageTables(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {
