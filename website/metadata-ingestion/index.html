@@ -92,11 +92,11 @@
           <div class="evidence-grid">
             <article class="code-panel">
               <div class="panel-heading"><h3>1. 启动独立实例</h3></div>
-              <p class="sample-note">在新目录中使用本次验收的源码和 SQLite 演示库。等待前后端就绪，保留此终端。第二个终端从相同的父目录开始。</p>
+              <p class="sample-note">在新目录启动 SQLite 演示库。固定提交中的前端包标记为 v0.2.8，命令沿用该标记以复现截图。等待前后端就绪，保留此终端。第二个终端从相同的父目录开始。</p>
               <pre class="code-block" tabindex="0" aria-label="1. 启动独立实例"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
 cd dap-local
 git switch --detach 50009cd411ef8180828bad834e1c46979aa6a104
-./scripts/demo.sh --backend-port 15937 --frontend-port 5197</code></pre>
+DAP_RELEASE_TAG=v0.2.8 ./scripts/demo.sh --backend-port 15937 --frontend-port 5197</code></pre>
               <p class="sample-note"><a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">其他平台与 Community 启动说明</a></p>
             </article>
             <article class="code-panel">

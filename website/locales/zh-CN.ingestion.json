@@ -13,7 +13,7 @@
   "run.title": "在本地导入三张表",
   "run.intro": "示例包含一个合成来源、三张表、十二个字段。以下命令适用于 macOS 或 Linux，使用 Python 3.11+、Node.js 22.13+、npm 10+、Git 和 curl。",
   "setup.title": "1. 启动独立实例",
-  "setup.note": "在新目录中使用本次验收的源码和 SQLite 演示库。等待前后端就绪，保留此终端。第二个终端从相同的父目录开始。",
+  "setup.note": "在新目录启动 SQLite 演示库。固定提交中的前端包标记为 v0.2.8，命令沿用该标记以复现截图。等待前后端就绪，保留此终端。第二个终端从相同的父目录开始。",
   "setup.docs": "其他平台与 Community 启动说明",
   "schema.title": "2. 离线校验 JSON",
   "schema.note": "在第二个终端加载 Kit 依赖。校验器读取本地 canonical Schema 和载荷，成功时打印 Validated assets。后续步骤继续用这个终端。",
