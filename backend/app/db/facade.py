@@ -93,12 +93,17 @@ class _DatabaseTransaction:
 
 
 @contextmanager
-def database_transaction():
+def database_transaction(*, existing=None):
     """Share one connection until the enclosing operation succeeds or fails.
 
     The first database call selects the profile.  Nested scopes are rejected so
     an inner operation cannot silently commit an outer operation.
     """
+    if existing is not None:
+        if existing is not _ACTIVE_TRANSACTION.get():
+            raise DatabaseTransactionError("Transaction is not active in this context")
+        yield existing
+        return
     if _ACTIVE_TRANSACTION.get() is not None:
         raise DatabaseTransactionError("Nested database transactions are not supported")
     transaction = _DatabaseTransaction()

@@ -67,13 +67,6 @@ def _assert_existing_indicator_seed_rows_compatible(connection, seed_plan):
         spec = seed_plan[table]
         columns = spec["columns"]
         selected = ", ".join(f'"{column}"' for column in columns)
-        table_exists = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-            (table,),
-        ).fetchone()
-        if not table_exists:
-            continue
-
         expected_by_id = {row[0]: tuple(row) for row in spec["rows"]}
         natural_index = 2 if table == "p_indicator_path_config" else 1
         expected_by_natural_key = {
@@ -97,47 +90,60 @@ def _assert_existing_indicator_seed_rows_compatible(connection, seed_plan):
                 )
 
 
+def prepare_snapshot(connection, seed_plan):
+    snapshot = seed_plan["p_lineage_snapshot"]
+    content_hash = snapshot["rows"][0][snapshot["columns"].index("content_hash")]
+    try:
+        for statement in snapshot_transition_sql("p_lineage_snapshot", content_hash):
+            connection.execute(statement)
+    except sqlite3.IntegrityError as error:
+        raise ValueError("Conflicting retail snapshot content or unrelated ACTIVE lineage snapshot") from error
+
+
+def insert_rows(connection, seed_plan):
+    for table, spec in seed_plan.items():
+        columns = ", ".join(spec["columns"])
+        placeholders = ", ".join("?" for _ in spec["columns"])
+        statement = (
+            f"INSERT OR IGNORE INTO {table} ({columns}) VALUES ({placeholders})"
+        )
+        for row in spec["rows"]:
+            connection.execute(statement, row)
+
+
+def seed_rows(connection, database):
+    seed_plan = community_seed_plan()
+    _assert_existing_indicator_seed_rows_compatible(connection, seed_plan)
+    seed_rbac(
+        connection,
+        {"type": "sqlite", "database": str(database)},
+        schema="",
+        commit=False,
+    )
+    prepare_snapshot(connection, seed_plan)
+    connection.execute(
+        "INSERT OR IGNORE INTO p_admin_user "
+        "(id,username,password_hash,display_name,role,status) VALUES (?,?,?,?,?,?)",
+        (
+            ADMIN_USER["id"],
+            ADMIN_USER["username"],
+            generate_password_hash(ADMIN_USER["password"]),
+            ADMIN_USER["display_name"],
+            ADMIN_USER["role"],
+            ADMIN_USER["status"],
+        ),
+    )
+    insert_rows(connection, seed_plan)
+    repair_legacy_demo_push_auth(connection)
+
+
 def seed(database: Path):
     if not database.is_absolute():
         raise ValueError("--database must be an absolute path")
-    seed_plan = community_seed_plan()
     connection = sqlite3.connect(database)
     connection.execute("PRAGMA foreign_keys = ON")
     try:
-        _assert_existing_indicator_seed_rows_compatible(connection, seed_plan)
-        seed_rbac(
-            connection,
-            {"type": "sqlite", "database": str(database)},
-            schema="",
-        )
-        snapshot = seed_plan["p_lineage_snapshot"]
-        content_hash = snapshot["rows"][0][snapshot["columns"].index("content_hash")]
-        try:
-            for statement in snapshot_transition_sql("p_lineage_snapshot", content_hash):
-                connection.execute(statement)
-        except sqlite3.IntegrityError as error:
-            raise ValueError("Conflicting retail snapshot content or unrelated ACTIVE lineage snapshot") from error
-        connection.execute(
-            "INSERT OR IGNORE INTO p_admin_user "
-            "(id,username,password_hash,display_name,role,status) VALUES (?,?,?,?,?,?)",
-            (
-                ADMIN_USER["id"],
-                ADMIN_USER["username"],
-                generate_password_hash(ADMIN_USER["password"]),
-                ADMIN_USER["display_name"],
-                ADMIN_USER["role"],
-                ADMIN_USER["status"],
-            ),
-        )
-        for table, spec in seed_plan.items():
-            columns = ", ".join(spec["columns"])
-            placeholders = ", ".join("?" for _ in spec["columns"])
-            statement = (
-                f"INSERT OR IGNORE INTO {table} ({columns}) VALUES ({placeholders})"
-            )
-            for row in spec["rows"]:
-                connection.execute(statement, row)
-        repair_legacy_demo_push_auth(connection)
+        seed_rows(connection, database)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -149,8 +155,15 @@ def seed(database: Path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--database", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--with-governance", action="store_true")
+    mode.add_argument("--upgrade-lineage", action="store_true")
     args = parser.parse_args()
-    seed(args.database.resolve())
+    if args.with_governance or args.upgrade_lineage:
+        from demo.seed_governance import seed_demo
+        seed_demo(args.database.resolve(), lineage_only=args.upgrade_lineage)
+    else:
+        seed(args.database.resolve())
     print("community demo seed=ok")
 
 

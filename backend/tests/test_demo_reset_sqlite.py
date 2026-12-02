@@ -179,6 +179,11 @@ os._exit(0)
                 columns = ", ".join(plan[table]["columns"])
                 rows[table] = db.execute(f"SELECT {columns} FROM {table} ORDER BY 1, 2").fetchall()
                 self.assertEqual(rows[table], sorted(map(tuple, plan[table]["rows"])))
+            for table, expected in (("p_recon_row", 40), ("p_audit_fact", None), ("p_lineage_coverage", 1)):
+                rows[table] = db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()
+                self.assertTrue(rows[table])
+                if expected is not None:
+                    self.assertEqual(len(rows[table]), expected)
             rag, = db.execute("SELECT ext_json FROM p_code_item WHERE category_code=?",
                               ("RAG_SEARCH_CONFIG",)).fetchone()
             self.assertEqual(json.loads(rag), self.override)

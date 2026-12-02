@@ -454,6 +454,7 @@ def initialize_demo(
         [
             str(python),
             str(paths.root / "demo" / "seed_sqlite.py"),
+            "--with-governance",
             "--database",
             str(paths.database),
         ],

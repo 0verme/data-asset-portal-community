@@ -198,6 +198,7 @@ def seed_rbac(
     config: dict[str, Any],
     *,
     schema: str | None = None,
+    commit: bool = True,
 ) -> RbacSeedSummary:
     """Insert the registry and built-in mappings without overwriting rows.
 
@@ -281,7 +282,8 @@ def seed_rbac(
                     values=(role_code, permission_code),
                     placeholder=placeholder,
                 )
-        connection.commit()
+        if commit:
+            connection.commit()
     except Exception:
         connection.rollback()
         raise
