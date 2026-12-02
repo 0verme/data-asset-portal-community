@@ -1,0 +1,47 @@
+.lineage-modes {
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+.lineage-modes button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.audit-panel .audit-summary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+}
+.audit-filters {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  margin: 14px 0;
+}
+.audit-filters label {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.audit-panel .rec-table small {
+  display: block;
+  color: var(--ink-2);
+}
+.audit-witness {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.audit-witness dl {
+  display: grid;
+  grid-template-columns: minmax(6em, auto) 1fr;
+  gap: 6px 18px;
+}
+.audit-witness dd {
+  margin: 0;
+}
+.audit-witness dt {
+  color: var(--ink-2);
+}
+.audit-field {
+  display: contents;
+}
+
+.audit-filter-group { margin: 12px 0; }
+.audit-filter-group summary { width: fit-content; cursor: pointer; color: var(--ink-2); }

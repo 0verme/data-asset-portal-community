@@ -2105,8 +2105,13 @@ class ReconciliationTables(OpenRepositoryModules):
                     or any(not _non_unique_index(observed, key, index.columns)
                            for key, index in expected.indexes.items() if not index.unique)):
                 return RevisionInspection(self.revision, RevisionState.CONFLICT,
-                                          f"Incompatible reconciliation table {name}")
+                                          f"Incompatible governance table {name}")
         return result
+
+
+class LineageAuditTables(ReconciliationTables):
+    revision = "0020_lineage_audit"
+    tables = ("p_audit_batch", "p_audit_fact")
 
 
 # Registry
@@ -2131,6 +2136,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     IndicatorSourceLineage(),
     LineageImpactSourceIndex(),
     ReconciliationTables(),
+    LineageAuditTables(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {
