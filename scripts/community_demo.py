@@ -490,7 +490,21 @@ def initialize_demo(
         environment=environment,
         label="Seed Community demo data",
     )
-    verify_demo_database(paths.database)
+    # The seed contract uses backend DTOs. Keep the one-command launcher
+    # usable with a pristine system Python, including on first install.
+    _run(
+        [
+            str(python), "-c",
+            "from pathlib import Path\n"
+            "import sys\n"
+            "from scripts.community_demo import verify_demo_database\n"
+            "verify_demo_database(Path(sys.argv[1]))",
+            str(paths.database),
+        ],
+        cwd=paths.root,
+        environment=environment,
+        label="Verify Community demo data",
+    )
     return environment, python
 
 
