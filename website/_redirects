@@ -1,2 +1,5 @@
 /data-catalog /data-catalog/ 301
 /metadata-ingestion /metadata-ingestion/ 301
+/en /en/ 301
+/en/data-catalog /en/data-catalog/ 301
+/en/metadata-ingestion /en/metadata-ingestion/ 301

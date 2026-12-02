@@ -19,10 +19,12 @@ from serve import WEBSITE, server
 
 REGISTRY = json.loads(Path(__file__).with_name("routes.json").read_text())
 ORIGIN = REGISTRY["origin"]
-ROUTES = {
-    "/" + REGISTRY["locales"][lang]["prefix"] + page["slug"]: lang
-    for page in REGISTRY["pages"] for lang in page["published"]
+GROUPS = {
+    page["id"]: {lang: "/" + config["prefix"] + page["slug"] for lang, config in REGISTRY["locales"].items()}
+    for page in REGISTRY["pages"]
 }
+ROUTES = {path: lang for group in GROUPS.values() for lang, path in group.items()}
+BUILD_TAG = "v" + json.loads((WEBSITE.parent / "frontend/package.json").read_text())["version"]
 SITEMAP = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 MIME = {
     ".css": {"text/css"}, ".js": {"text/javascript", "application/javascript"},
@@ -43,6 +45,14 @@ class Document(HTMLParser):
         self.ids = []
         self.meta = {}
         self.canonicals = []
+        self.alternates = []
+        self.switches = []
+        self.in_switcher = False
+        self.in_footer = False
+        self.footer = []
+        self.structured_data = []
+        self.reading_schema = False
+        self.robot_directives = []
         self.parts = {"title": [], "h1": []}
         self.counts = Counter()
         self.reading = None
@@ -53,6 +63,16 @@ class Document(HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         self.counts[tag] += 1
+        if tag == "nav":
+            self.in_switcher = "language-switcher" in a.get("class", "").split()
+        if tag == "a" and self.in_switcher:
+            self.switches.append(a)
+        if tag == "footer":
+            self.in_footer = True
+        if tag == "script" and a.get("type") == "application/ld+json":
+            self.reading_schema = True
+        if tag == "link" and a.get("rel") == "alternate" and "hreflang" in a:
+            self.alternates.append((a["hreflang"], a.get("href")))
         if tag in self.parts:
             self.reading = tag
         if "id" in a:
@@ -60,7 +80,10 @@ class Document(HTMLParser):
         if tag == "html":
             self.lang = a.get("lang")
         if tag == "meta":
-            self.meta[a.get("name") or a.get("property")] = a.get("content", "")
+            key = (a.get("name") or a.get("property") or "").lower()
+            self.meta[key] = a.get("content", "")
+            if key in {"robots", "googlebot", "bingbot"}:
+                self.robot_directives.append(self.meta[key])
         if tag == "img":
             require(a.get("alt", "").strip(), "Image missing alt: " + str(a))
         if tag == "link" and a.get("rel") == "canonical":
@@ -70,15 +93,25 @@ class Document(HTMLParser):
                 self.links.append(a[key])
 
     def handle_endtag(self, tag):
+        if tag == "nav":
+            self.in_switcher = False
+        if tag == "footer":
+            self.in_footer = False
+        if tag == "script":
+            self.reading_schema = False
         if self.reading == tag:
             self.reading = None
 
     def handle_data(self, data):
+        if self.in_footer:
+            self.footer.append(data)
+        if self.reading_schema:
+            self.structured_data.append(json.loads(data))
         if self.reading:
             self.parts[self.reading].append(data.strip())
 
     def title(self, tag):
-        return "".join(self.parts[tag]).strip()
+        return " ".join(piece for piece in self.parts[tag] if piece)
 
 
 class RedirectsOff(HTTPRedirectHandler):
@@ -119,6 +152,32 @@ class Audit:
         require(row["location"] and urljoin(self.base + path, row["location"]) == self.base + target,
                 f"{path}: unexpected redirect {row['location']}")
 
+    def translations(self, path, lang, doc, row):
+        page = next(page for page in REGISTRY["pages"] if GROUPS[page["id"]][lang] == path)
+        group = GROUPS[page["id"]]
+        expected = [(language, ORIGIN + target) for language, target in group.items()]
+        require(Counter(doc.alternates) == Counter(expected), f"{path}: hreflang differs from page group")
+        switches = [(a.get("hreflang"), urljoin(self.base + path, a.get("href", "")), a.get("aria-current"))
+                    for a in doc.switches if a.get("href")]
+        expected_switches = [(language, self.base + target, "page" if lang == language else None)
+                             for language, target in group.items()]
+        require(Counter(switches) == Counter(expected_switches), f"{path}: invalid language switch")
+        require(re.findall(r"\bv\d+\.\d+\.\d+\b", " ".join(doc.footer)) == [BUILD_TAG],
+                f"{path}: footer version differs from {BUILD_TAG}")
+        require(doc.meta.get("og:locale") == REGISTRY["locales"][lang]["ogLocale"], f"{path}: og:locale")
+        row.update(hreflang=dict(doc.alternates), switches=dict((lang, url) for lang, url, _ in switches),
+                   release=BUILD_TAG)
+        if page.get("breadcrumb"):
+            require(len(doc.structured_data) == 1, f"{path}: missing breadcrumb")
+            schema = doc.structured_data[0]
+            items = schema.get("itemListElement", [])
+            require(schema.get("@type") == "BreadcrumbList" and
+                    [(i.get("position"), i.get("item")) for i in items] ==
+                    [(1, ORIGIN + GROUPS["home"][lang]), (2, ORIGIN + path)] and
+                    all(i.get("name") and i.get("@type") == "ListItem" for i in items),
+                    f"{path}: breadcrumb differs from page group")
+            row["breadcrumb"] = items
+
     def pages(self):
         for path, lang in ROUTES.items():
             body, row = self.get(path, {200}, {"text/html"})
@@ -128,8 +187,9 @@ class Audit:
             require(doc.lang == lang and doc.counts["h1"] == 1 and row["h1"], f"{path}: lang or H1")
             require(doc.counts["main"] == 1 and doc.counts["title"] == 1 and row["title"], f"{path}: title/main")
             require(row["description"] and doc.canonicals == [ORIGIN + path], f"{path}: metadata")
+            self.translations(path, lang, doc, row)
             require(len(doc.ids) == len(set(doc.ids)), f"{path}: duplicate id")
-            require(not re.search(r'\b(noindex|none)\b', doc.meta.get("robots", ""), re.I), f"{path}: robots meta")
+            require(not re.search(r'\b(noindex|none)\b', " ".join(doc.robot_directives), re.I), f"{path}: robots meta")
             require(self.preview == bool(re.search(r'\b(noindex|none)\b', row["robots"])), f"{path}: X-Robots-Tag {row['robots']!r}")
             require(doc.meta.get("og:url") == ORIGIN + path and doc.meta.get("twitter:card") == "summary_large_image",
                     f"{path}: sharing metadata")
@@ -197,9 +257,8 @@ class Audit:
         parser.parse(robots.splitlines())
         require(parser.site_maps() == [ORIGIN + "/sitemap.xml"], "Incorrect Sitemap in robots.txt")
         require(all(parser.can_fetch("*", ORIGIN + p) for p in ROUTES), "Public page disallowed")
-        missing = ["/missing-" + uuid.uuid4().hex + "/nested/", "/page.template"]
-        missing += ["/" + locale["prefix"] + page["slug"] for lang, locale in REGISTRY["locales"].items()
-                    for page in REGISTRY["pages"] if lang not in page["published"]]
+        unknown = "missing-" + uuid.uuid4().hex + "/nested/"
+        missing = [prefix + unknown for prefix in GROUPS["home"].values()] + ["/page.template"]
         for path in missing:
             body, _ = self.get(path, {404}, {"text/html"})
             require(body == (WEBSITE / "404.html").read_bytes(), f"{path}: missing branded 404")

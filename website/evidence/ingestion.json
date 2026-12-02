@@ -98,5 +98,17 @@
     "nullable": false,
     "beforeMatchingTables": 0,
     "screenshot": "../assets/media/ingested-field.webp"
-  }
+  },
+  "errorResponses": [
+    {
+      "step": "anonymous-write",
+      "status": 401,
+      "code": "UNAUTHORIZED"
+    },
+    {
+      "step": "unsupported-contract",
+      "status": 422,
+      "code": "METADATA_CONTRACT_INVALID"
+    }
+  ]
 }
