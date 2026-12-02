@@ -114,11 +114,9 @@ class AiAskContractTests(unittest.TestCase):
         })
         self.assertEqual("partial_answer", partial.status)
         self.assertTrue(partial.results_truncated)
-        with self.assertRaises(ValidationError):
-            AiAskResponse.model_validate({
-                **response.model_dump(by_alias=True),
-                "resultsTruncated": True,
-            })
+        self.assertTrue(AiAskResponse.model_validate({
+            **response.model_dump(by_alias=True), "resultsTruncated": True,
+        }).results_truncated)
         with self.assertRaises(ValidationError):
             AiAskResponse.model_validate({
                 **response.model_dump(by_alias=True),

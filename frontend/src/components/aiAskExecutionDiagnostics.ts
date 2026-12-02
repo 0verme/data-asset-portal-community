@@ -1,4 +1,4 @@
-import type { AiAskExecutionEvent, AiAskExecutionStatus } from "../api/aiAskExecution.ts";
+import { COVERAGE_REASONS, type AiAskExecutionEvent, type AiAskExecutionStatus } from "../api/aiAskExecution.ts";
 
 const MAX_EVENTS = 200;
 const COUNT_KEYS = [
@@ -50,8 +50,11 @@ function safeEventData(data: Record<string, unknown> | undefined): Record<string
     const value = data[key];
     if (typeof value === "number" && Number.isFinite(value) && value >= 0) safe[key] = value;
   }
-  for (const key of ["truncated", "indexEvidenceOnly"] as const) {
+  for (const key of ["truncated", "resultsTruncated", "answerComplete", "indexEvidenceOnly"] as const) {
     if (typeof data[key] === "boolean") safe[key] = data[key];
+  }
+  if (typeof data["coverageReason"] === "string" && COVERAGE_REASONS.has(data["coverageReason"])) {
+    safe["coverageReason"] = data["coverageReason"];
   }
   if (typeof data["errorCode"] === "string" && SAFE_DIAGNOSTIC_CODES.has(data["errorCode"])) {
     safe["errorCode"] = data["errorCode"];

@@ -324,7 +324,9 @@ function AiAskSection({
       <div className="sp-ai-question">问题：{query}</div>
       {loading || failureMessage ? null : response ? (
         <>
-          {response.retrievalStatus === "degraded" ? (
+          {response.status === "answered" && response.resultsTruncated ? (
+            <div className="sp-ai-state" role="status">候选范围受限，已核实本题所需的目录证据。</div>
+          ) : response.retrievalStatus === "degraded" ? (
             <div className="sp-ai-state" role="status">检索部分降级；下方仅展示通过当前 DAP 目录校验的候选资产。</div>
           ) : null}
           {response.statisticalResult ? <AiAskStatisticalCard result={response.statisticalResult} /> : null}

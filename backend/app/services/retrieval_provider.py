@@ -148,13 +148,16 @@ class LocalSearchProvider:
         return code
 
     @staticmethod
-    def _metadata_summary(parts: list[tuple[str, Any]], *, limit: int = 2000) -> str:
+    def _metadata_summary(parts: list[tuple[str, Any]], *, limit: int = 2000) -> tuple[str, bool]:
         values = []
+        clipped = False
         for label, raw_value in parts:
-            text = _safe_text(raw_value, 500)
+            text = _safe_text(raw_value, 501)
+            clipped |= len(text) > 500
             if text:
-                values.append(f"{label}：{text}")
-        return _safe_text("；".join(values), limit)
+                values.append(f"{label}：{text[:500]}")
+        summary = "；".join(values)
+        return summary[:limit], clipped or len(summary) > limit
 
     def _typed_recommendation(
         self,
@@ -183,7 +186,7 @@ class LocalSearchProvider:
             ]
             if edges is not None:
                 edges.report_indicators.update((canonical_id, code) for code in related)
-            description = self._metadata_summary([
+            description, clipped = self._metadata_summary([
                 ("报表类型", detail.get("type")),
                 ("主题域", detail.get("domain")),
                 ("统计周期", detail.get("freq")),
@@ -216,7 +219,7 @@ class LocalSearchProvider:
                     if field is not None and (parent, field) == result:
                         edges.result_fields.add((canonical_id, parent, field))
             domain = _safe_text(detail.get("dimension"), 256)
-            description = self._metadata_summary([
+            description, clipped = self._metadata_summary([
                 ("业务含义", detail.get("meaning")),
                 ("维度", detail.get("dimension")),
                 ("口径", detail.get("caliber")),
@@ -239,7 +242,7 @@ class LocalSearchProvider:
                 if isinstance(field, dict) and _safe_text(field.get("name"), 96)
             )
             domain = _safe_text(system.get("name"), 256) or _safe_text(detail.get("ownerDept"), 256)
-            description = self._metadata_summary([
+            description, clipped = self._metadata_summary([
                 ("请求方法", detail.get("method")),
                 ("路径", detail.get("path")),
                 ("版本", detail.get("version")),
@@ -248,7 +251,7 @@ class LocalSearchProvider:
                 ("参数", param_summary),
                 ("响应字段", response_summary),
             ])
-        return RagRecommendation(
+        candidate = RagRecommendation(
             assetId=canonical_id,
             assetType=asset_type,
             name=canonical_id,
@@ -260,6 +263,13 @@ class LocalSearchProvider:
             matchEvidence=match_evidence[:8],
             evidence=["已按类型化稳定 ID 读取并核实当前 DAP 权威详情"],
         )
+
+        if asset_type == "indicator" and not clipped and all(
+            isinstance(detail.get(key), str) and detail[key].strip() for key in ("meaning", "caliber", "caliberFormula")
+        ):
+            candidate._registered_caliber = _safe_text(detail["caliber"])
+        candidate._detail_clipped = clipped
+        return candidate
 
     def recommend(
         self,

@@ -18,6 +18,9 @@ export type AiAskExecutionResult =
   | { status: "completed" | "failed"; response: AiAskResponse }
   | { status: "cancelled"; response: null };
 
+export const COVERAGE_REASONS = new Set(["target_verified", "target_evidence_gap", "coverage_unproven",
+  "bounded_list", "retrieval_failure", "verification_failure"]);
+
 const EXECUTION_DATA_KEYS = new Set([
   "response", "status", "stepCount", "errorCode", "query", "originalQuery",
   "queryType", "keyConcepts", "queries", "planningMode", "fallbackReason",
@@ -28,7 +31,7 @@ const EXECUTION_DATA_KEYS = new Set([
   "maxTables", "candidateCount", "verifiedTableCount", "verifiedFieldCount",
   "errorCount", "truncated", "source", "indexEvidenceOnly", "assetId", "nameHint",
   "tableName", "fieldCount", "fieldId", "fieldName", "evidenceCount", "assetIds",
-  "selectedEvidenceCount", "citationIds", "intent", "tableCount", "reportCount", "elapsedMs",
+  "answerComplete", "coverageReason", "selectedEvidenceCount", "citationIds", "intent", "tableCount", "reportCount", "elapsedMs",
   // 阶段与目录核验统计。来源为后端实际发出的字段：
   // backend/app/services/rag_search_service.py（catalog_*、search complete）与
   // backend/app/services/ai_ask_execution_service.py（verification、asset-*、metadata-count）。
@@ -244,6 +247,13 @@ export function parseAiAskExecutionEvent(event: RemoteServerSentEvent): AiAskExe
       event.event !== "step_complete" || !stepId.startsWith("search-") || typeof data["resultsTruncated"] !== "boolean"
     )) {
       contractError("AI 问答进度事件包含不支持的数据。");
+    }
+    if ("coverageReason" in data || "answerComplete" in data) {
+      if (event.event !== "step_complete" || stepId !== "generating"
+        || typeof data["coverageReason"] !== "string" || !COVERAGE_REASONS.has(data["coverageReason"])
+        || data["answerComplete"] !== (data["coverageReason"] === "target_verified")) {
+        contractError("AI 问答完整性诊断无效。");
+      }
     }
     assertCountFields(data);
     assertPhase(data);

@@ -187,3 +187,12 @@ test("search completion accepts only boolean truncation metadata", () => {
   }
   assert.throws(() => parseAiAskExecutionEvent(event("step_start", { resultsTruncated: true })));
 });
+
+test("generation coverage requires a matching boolean and bounded reason", () => {
+  for (const reason of ["target_verified", "target_evidence_gap", "coverage_unproven", "bounded_list"]) {
+    const data = { coverageReason: reason, answerComplete: reason === "target_verified" };
+    assert.deepEqual(parseAiAskExecutionEvent(event("step_complete", data, "generating")).data, data);
+    assert.throws(() => parseAiAskExecutionEvent(event("step_complete", { ...data, answerComplete: !data.answerComplete }, "generating")));
+    assert.throws(() => parseAiAskExecutionEvent(event("step_complete", data, "merge")));
+  }
+});

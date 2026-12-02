@@ -482,8 +482,8 @@ export function parseAiAskResponse(value: unknown): AiAskResponse {
   if (new Set(citationIds).size !== citationIds.length) {
     throw new Error("Duplicate AI ask citation.");
   }
-  if (resultsTruncated && status !== "partial_answer" && !statisticalResult) {
-    throw new Error("Truncated AI results must use an explicit partial-answer status.");
+  if (resultsTruncated && status !== "partial_answer" && status !== "answered") {
+    throw new Error("Truncated AI results must carry a cited answer.");
   }
   if (status === "metadata_count_answered") {
     if (
