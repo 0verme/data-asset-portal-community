@@ -589,7 +589,7 @@ CREATE TABLE IF NOT EXISTS p_audit_fact (
     is_public VARCHAR(1) NOT NULL,
     detail_json TEXT NOT NULL,
     PRIMARY KEY (batch_key, stable_key)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 CREATE INDEX idx_p_audit_release ON p_audit_fact (batch_key, is_public, issue_type);
 CREATE INDEX idx_p_audit_target ON p_audit_fact (batch_key, target_table);
 CREATE INDEX idx_p_audit_program ON p_audit_fact (batch_key, program);

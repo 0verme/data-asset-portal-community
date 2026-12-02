@@ -397,11 +397,12 @@ function AuditFindings(props: Props) {
         >
           <label>
             {t("rec.scope")}{" "}
-            <Input value={env} onChange={(e) => setEnv(e.target.value)} />
+            <Input aria-label={t("rec.scope")} value={env} onChange={(e) => setEnv(e.target.value)} />
           </label>
           <label>
             {t("audit.profile")}{" "}
             <Input
+              aria-label={t("audit.profile")}
               value={profile}
               onChange={(e) => setProfile(e.target.value)}
             />

@@ -36,4 +36,7 @@ fact = Table(
     Index("idx_p_audit_release", "batch_key", "is_public", "issue_type"),
     Index("idx_p_audit_target", "batch_key", "target_table"),
     Index("idx_p_audit_program", "batch_key", "program"),
+    mysql_engine="InnoDB",
+    mysql_charset="utf8mb4",
+    mysql_collate="utf8mb4_bin",
 )
