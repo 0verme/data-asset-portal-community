@@ -12,7 +12,7 @@ DAP 立项基线 f5a15e7，Toolkit 基线 b0805c1，Viewer 基线 10a0dfd。DAP 
 
 ## 工作台
 
-浏览器连接真实 SQLite、FastAPI 与 Remote 生产构建，DPR 为 1。四档使用 Purple/Green、明暗和中英文。操作涉及搜索、按目标选入清单、点击真实曲线、展开快照、抑制与自关联、进入同一目录资产。 [完整录屏](images/lineage-reconciliation/walkthrough.webm) · [实际浏览器记录](images/lineage-reconciliation/browser.json)
+浏览器连接真实 SQLite、FastAPI 与 Remote 生产构建，DPR 为 1。四档使用 Purple/Green、明暗和中英文。29 秒录屏依次展示摘要、目标搜索、仅调度筛选、目标清单、点击真实曲线、双侧快照、抑制与自关联证据，以及对应目录资产。也已实测从血缘节点「统一订单明细」携带 RETAIL_DEMO 环境及 retail-fixture SQL profile 进入该目标的两条正式关系。 [完整录屏](images/lineage-reconciliation/walkthrough.webm) · [实际浏览器记录](images/lineage-reconciliation/browser.json)
 
 | 视口 | 清单 | 差异叠加图 |
 | --- | --- | --- |

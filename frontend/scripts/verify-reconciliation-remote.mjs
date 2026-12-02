@@ -36,29 +36,39 @@ try {
       { lang, theme, accent },
     );
     const page = await ctx.newPage();
+    // Keep each recorded state visible long enough to inspect in the walkthrough.
+    const pause = () => (record ? page.waitForTimeout(2300) : Promise.resolve());
     await page.goto(base + "/lineage");
     const open = page.getByRole("button", {
       name: lang === "zh-CN" ? "依赖对账" : "Dependency reconciliation",
       exact: true,
     });
+    await open.waitFor();
+    await pause();
     await open.click();
     const panel = page.locator(".rec-panel");
     await panel.locator(".rec-table tbody tr").first().waitFor();
     assert.equal(await panel.locator(".impact-summary strong").first().innerText(), "29");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: path.join(output, `list-${width}.png`) });
-    const pause = () => (record ? page.waitForTimeout(650) : Promise.resolve());
+    await pause();
     const inputs = panel.locator(".rec-filters input");
     await inputs.first().fill("DWD.DWD_TRADE_ORDER");
     const target = "DWD.DWD_TRADE_ORDER";
-    await panel.getByRole("button", { name: target, exact: true }).first().click();
+    const targetButton = panel.getByRole("button", { name: target, exact: true }).first();
+    await targetButton.waitFor();
+    await panel.locator(".rec-filters").getByRole("combobox").click();
+    const scheduleOnly = page.getByRole("option", { name: lang === "zh-CN" ? "仅调度" : "Schedule only", exact: true });
+    await scheduleOnly.click();
+    await panel.getByText("DWD.DWD_MEMBER_PROFILE", { exact: true }).first().waitFor();
+    await pause();
+    await targetButton.click();
+    await pause();
     await panel.getByRole("button", { name: lang === "zh-CN" ? "差异叠加图" : "Comparison graph" }).click();
     const edge = panel.locator('path[part~="edge-match"]').first();
     await edge.waitFor();
-    const coords = await edge.evaluate((el) => {
-      const p = el.getPointAtLength(el.getTotalLength() * 0.52).matrixTransform(el.getScreenCTM());
-      return { x: p.x, y: p.y };
-    });
+    await panel.locator(".impact-graph").scrollIntoViewIfNeeded();
+    await pause();
     await edge.scrollIntoViewIfNeeded();
     const point = await edge.evaluate((el) => {
       const p = el.getPointAtLength(el.getTotalLength() * 0.52).matrixTransform(el.getScreenCTM());
@@ -68,6 +78,8 @@ try {
     const witness = panel.locator(".rec-witness");
     await witness.getByRole("link").waitFor();
     assert.match(await witness.innerText(), /MATCH/);
+    await witness.scrollIntoViewIfNeeded();
+    await pause();
     await panel.locator(".rec-snapshots summary").click();
     assert.match(await panel.locator(".rec-snapshots").innerText(), /retail-schedule-fixture-001/);
     await pause();
@@ -83,20 +95,24 @@ try {
       await styled.waitFor({ state: "attached" });
       assert.ok(await styled.evaluate((el) => el.getTotalLength() > 0));
       assert.notEqual(await styled.evaluate((e) => getComputedStyle(e).strokeDasharray), "none");
+      await panel.locator(".impact-graph").scrollIntoViewIfNeeded();
+      await pause();
       await panel.locator(".rec-table tbody tr").first().getByRole("button").last().click();
       await witness.getByRole("link").waitFor();
+      await witness.scrollIntoViewIfNeeded();
       if (kind === "suppressed") assert.match(await witness.innerText(), /NO_INTERNAL_PROGRAM/);
       await pause();
     }
     await witness.getByRole("link").click();
     await page.waitForURL(/data-warehouse\/DWD_TRADE_ORDER\?assetId=/);
+    await pause();
     checks.push({
       width,
       height,
       lang,
       theme,
       accent,
-      edgeClick: coords,
+      edgeClick: point,
       detail: new URL(page.url()).pathname,
     });
     const video = page.video();
