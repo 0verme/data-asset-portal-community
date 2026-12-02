@@ -11,6 +11,35 @@ from demo.seed_sqlite import insert_rows, prepare_snapshot, seed_rows
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "metadata_ingestion"
 
 
+def complete_retail_fields(connection, plan):
+    """Add missing V5 fields only to exact, unbound retail seed tables."""
+    fields = plan["p_asset_field"]
+    assets = plan["p_asset_table"]
+    asset_columns = ", ".join(assets["columns"])
+    field_columns = ", ".join(fields["columns"])
+    for asset in assets["rows"]:
+        asset_id = asset[assets["columns"].index("asset_id")]
+        expected = {tuple(row) for row in fields["rows"] if row[1] == asset_id}
+        stored = set(connection.execute(
+            f"SELECT {field_columns} FROM p_asset_field WHERE asset_id=?", (asset_id,)
+        ))
+        if stored == expected:
+            continue
+        current = connection.execute(
+            f"SELECT {asset_columns} FROM p_asset_table WHERE asset_id=? AND is_deleted='N' "
+            "AND source_key IS NULL AND external_id IS NULL", (asset_id,)
+        ).fetchone()
+        # Only the count can differ on a recognized legacy seed table.
+        old_asset = list(asset)
+        old_asset[assets["columns"].index("field_count")] = len(stored)
+        if current != tuple(old_asset) or not stored.issubset(expected):
+            raise ValueError("Cannot complete fields on a modified or externally bound retail asset")
+        missing = sorted(expected - stored)
+        marks = ", ".join("?" for _ in fields["columns"])
+        connection.executemany(f"INSERT INTO p_asset_field ({field_columns}) VALUES ({marks})", missing)
+        connection.execute("UPDATE p_asset_table SET field_count=? WHERE asset_id=?", (len(expected), asset_id))
+
+
 def upgrade_lineage(connection):
     plan = community_seed_plan()
     tables = ("p_lineage_snapshot", "p_lineage_node", "p_lineage_edge")
@@ -30,6 +59,7 @@ def upgrade_lineage(connection):
     for row in assets["rows"]:
         if actual.get(row[assets["columns"].index("asset_id")]) != row[assets["columns"].index("table_name")]:
             raise ValueError("Retail asset identity differs from the Demo catalog")
+    complete_retail_fields(connection, plan)
     prepare_snapshot(connection, plan)
     insert_rows(connection, {table: plan[table] for table in tables})
     for table in tables:

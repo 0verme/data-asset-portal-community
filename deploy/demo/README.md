@@ -124,7 +124,9 @@ and canonical database path, and take a verified SQLite backup. Rehearse on a
 private copy with a separate profile configuration. Use the deployment Python,
 the verified ASSET_DB_CONFIG_PATH, and ASSET_DB_PROFILE=public_demo to run
 `python demo/seed_sqlite.py --upgrade-lineage --database <canonical-path>`.
-This checks retail asset identities and the current snapshot, writes only the
-graph and governance tables, and rolls back the transaction on publication
-failure. A full seed also validates indicator definitions and may refuse
+This checks retail asset identities and the current snapshot, completes missing V5 fields only on matching unbound retail tables, then publishes
+the graph and governance packages. A conflict rolls back the entire transaction.
+After upgrading the catalog compare the LanceDB documents with the live table and
+field metadata. Rebuild through dap-rag only when the indexed catalog differs,
+retain the previous generation and verify readiness after restarting the service. A full seed also validates indicator definitions and may refuse
 older definitions. Preserve those settings during a lineage-only upgrade.
