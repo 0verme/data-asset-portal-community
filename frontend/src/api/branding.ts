@@ -56,7 +56,7 @@ const brandAssetBase = viteAssetBase.startsWith('.') && typeof document !== 'und
   : viteAssetBase;
 
 export function resolveBrandingAssetUrl(url: string): string {
-  if (url === DEFAULT_LOGO_URL || url === DEFAULT_FAVICON_URL) {
+  if (url.startsWith('/brand/')) {
     return brandAssetBase + url.slice(1);
   }
   return url;

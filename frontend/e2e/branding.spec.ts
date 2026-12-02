@@ -112,7 +112,7 @@ test("public branding request failure preserves the default anonymous experience
   await expect(page.getByRole("textbox", { name: "搜索数据资产" })).toBeVisible();
   await expect(page.locator(".app-announcement")).toHaveCount(0);
   const logo = page.locator(".topbar-brand .brand-mark img");
-  await expect(logo).toHaveAttribute("src", "/brand/logo.svg");
+  await expect(logo).toHaveAttribute("src", "/brand/logo-96.png");
   await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", /^\/brand\/favicon\.ico\?v=/);
 

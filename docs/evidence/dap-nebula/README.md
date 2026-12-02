@@ -4,7 +4,7 @@
 
 | 现有文件或引用 | 场景 | 替换或保留依据 |
 | --- | --- | --- |
-| `frontend/public/brand-icon.svg`、`BrandLogo`、`AppHeader`、`AuthControls` | 首页和业务工作台共用导航，含移动端；管理员登录弹窗；加载失败回退 | 删除旧 SVG。复用现有组件和图标框，统一加载 `frontend/public/brand/logo.svg`。移动抽屉使用同一个头部。 |
+| `frontend/public/brand-icon.svg`、`BrandLogo`、`AppHeader`、`AuthControls` | 首页和业务工作台共用导航，含移动端；管理员登录弹窗；加载失败回退 | 删除旧 SVG。复用现有组件和图标框，小图使用与 `logo.svg` 同源的 96 px PNG。移动抽屉使用同一个头部。 |
 | `frontend/public/favicon.ico`、`favicon-16.png`、`favicon-32.png`、`apple-touch-icon.png`、`frontend/index.html`、`App.tsx` | 浏览器标签、移动快捷方式 | 使用新多帧 ICO 与 192 px PNG。补充 Web App Manifest 及 192/512 px 图标声明。 |
 | `branding_service.py`、`api/branding.ts`、`BrandingConfigPanel.tsx`、配置清单 | 新部署和旧部署默认值、后台预览、恢复默认、上传优先级 | 固定旧路径按字段映射为当前默认值。保留内容哈希上传路径、自定义名称及其余设置。读操作不写库。 |
 | `scripts/website/templates/page.template.html`、`website/styles.css`、`website/assets/favicon.svg` | 共用顶部标识、页脚 DAP 图块、Favicon；中英文首页、数据资产目录、元数据接入页及 404 | 由构建把应用资源复制到 `website/assets/brand/`，经共享模板渲染。首页素材使用同一布局。 |
@@ -17,7 +17,7 @@
 
 ## 资源与引用
 
-`frontend/public/brand/` 管理原始 SVG、ICO、16/24/32/48/192/512/1024 px PNG 和 Web App Manifest。Vite 将目录原样复制到应用构建。官网构建复制 SVG、ICO 和 512 px PNG 到发布目录。运行 `node website/build.mjs --check` 可逐字节核对生成物。品牌包中的 64/96/256 px PNG 目前无独立使用场景，浏览器按需从 ICO 选择内置帧。
+`frontend/public/brand/` 管理原始 SVG、ICO、16/24/32/48/96/192/512/1024 px PNG 和 Web App Manifest。Vite 将目录原样复制到应用构建。官网构建复制 SVG、ICO 和 512 px PNG 到发布目录。运行 `node website/build.mjs --check` 可逐字节核对生成物。品牌包中的 64/256 px PNG 目前无独立使用场景，浏览器按需从 ICO 选择内置帧。
 
 旧默认地址只用于配置兼容、回归测试及文档说明。所有当前应用和官网头部均引用 Nebula。历史截图含拍摄时的标识。
 

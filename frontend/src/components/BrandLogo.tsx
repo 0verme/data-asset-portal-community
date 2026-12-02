@@ -10,9 +10,11 @@ export interface BrandLogoProps {
 export function BrandLogo({ src, alt, className }: BrandLogoProps): React.ReactElement {
   const [failed, setFailed] = React.useState(false);
   React.useEffect(() => setFailed(false), [src]);
+  const useBundledLogo = failed || src === DEFAULT_LOGO_URL;
+  const imageUrl = useBundledLogo ? '/brand/logo-96.png' : src;
   return (
     <img
-      src={resolveBrandingAssetUrl(failed ? DEFAULT_LOGO_URL : src)}
+      src={resolveBrandingAssetUrl(imageUrl)}
       alt={alt}
       className={className}
       onError={() => setFailed(true)}

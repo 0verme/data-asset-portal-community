@@ -61,6 +61,24 @@ function kumoResolvedTheme() {
   };
 }
 
+function appManifestLink() {
+  let href;
+  return {
+    name: "dap-app-manifest",
+    configResolved({ base }) {
+      // The manifest and its root start URL must share the application origin.
+      const manifestBase = /^(?:https?:)?\/\//i.test(base) ? "/" : base;
+      href = `${manifestBase}brand/manifest.webmanifest`;
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler() {
+        return [{ tag: "link", attrs: { rel: "manifest", href }, injectTo: "head" }];
+      },
+    },
+  };
+}
+
 export default defineConfig(async ({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const apiMode = resolveFrontendApiMode(env, command);
@@ -70,7 +88,7 @@ export default defineConfig(async ({ mode, command }) => {
 
   return {
     plugins: [
-      react(), appearanceBootstrap(), kumoResolvedTheme(),
+      react(), appearanceBootstrap(), kumoResolvedTheme(), appManifestLink(),
       {
         name: "dap-build-info",
         generateBundle() {
