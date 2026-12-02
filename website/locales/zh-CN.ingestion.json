@@ -50,6 +50,6 @@
   "own.graph.body": "Toolkit 可把已整理的业务血缘离线导出为 DAP 的完整快照，使用独立的血缘接入接口。已有节点和边且只需嵌图时，可直接使用 Viewer 的图数据格式。DAP 自身的血缘页面已内嵌 Viewer。",
   "own.ecosystem": "查看生态关系图",
   "own.errors": "预演报错时，先看哪里？",
-  "own.errors.body": "401 或 403 先检查登录会话与权限。422 检查载荷结构，409 检查重复自然键等冲突。修正后再预演，批次中的错误项可用于定位输入。",
+  "own.errors.body": "本次实测中，未登录提交返回 401（UNAUTHORIZED），提交 contractVersion 2.0 返回 422（METADATA_CONTRACT_INVALID），该主版本尚不受支持。403 先检查权限，409 检查重复自然键等冲突。修正后再预演，批次中的错误项可用于定位输入。",
   "own.api": "完整接口契约"
 }

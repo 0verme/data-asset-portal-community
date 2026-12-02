@@ -455,19 +455,19 @@ for (const administrator of [false, true]) {
   });
 }
 
-test("long username and long brand name truncate cleanly without overflowing AppHeader across routes", async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "dap_auth",
-      JSON.stringify({
-        role: "admin",
-        user: "admin_super_long_enterprise_account_identifier_2026",
-        name: "超长企业数据治理管理员账号名称测试",
-      }),
-    );
-  });
+for (const path of ["/", "/data-warehouse", "/no-such-page"]) {
+  test(`long username and long brand name truncate cleanly on ${path}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "dap_auth",
+        JSON.stringify({
+          role: "admin",
+          user: "admin_super_long_enterprise_account_identifier_2026",
+          name: "超长企业数据治理管理员账号名称测试",
+        }),
+      );
+    });
 
-  for (const path of ["/", "/data-warehouse", "/no-such-page"]) {
     for (const width of [1440, 1024, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
@@ -507,5 +507,5 @@ test("long username and long brand name truncate cleanly without overflowing App
       expect(metrics.userOverflow).toBe("ellipsis");
       expect(metrics.userWhiteSpace).toBe("nowrap");
     }
-  }
-});
+  });
+}

@@ -1,6 +1,6 @@
 # DAP 官网
 
-Cloudflare Pages 直接发布已提交的 `website/`。构建命令留空，生产分支为 `main`，PR 分支有独立预览。页面在构建时生成，正文、导航和案例支持禁用 JavaScript 浏览。首页、数据资产目录和元数据接入指南共用页面注册表。
+Cloudflare Pages 直接发布已提交的 `website/`。构建命令留空，生产分支为 `main`，PR 分支有独立预览。页面在构建时生成，正文、导航和案例支持禁用 JavaScript 浏览。中文与英文首页、数据资产目录和元数据接入指南共用页面注册表及正文模板。
 
 ## 构建、预览与验收
 
@@ -14,7 +14,7 @@ python3 scripts/website/check.py
 python3 scripts/website/serve.py --port 8080
 ```
 
-在浏览器打开 `http://127.0.0.1:8080/` 、`http://127.0.0.1:8080/data-catalog/` 或 `http://127.0.0.1:8080/metadata-ingestion/`。本地服务器会在未命中时以 404 返回品牌错误页。下面两条命令分别验收本地、Cloudflare 提供的**本次提交**预览。合并发布后用部署对应的源码对生产域运行相同检查，省略 `--preview`。
+在浏览器打开 `http://127.0.0.1:8080/` 或 `http://127.0.0.1:8080/en/`，用页头的语言导航在同一内容页的两种语言之间切换。本地服务器会在未命中时以 404 返回品牌错误页。下面两条命令分别验收本地、Cloudflare 提供的**本次提交**预览。合并发布后用部署对应的源码对生产域运行相同检查，省略 `--preview`。
 
 ```sh
 curl -i http://127.0.0.1:8080/a-missing/path/
@@ -25,12 +25,12 @@ CI 会比对提交的 HTML、robots、sitemap 和重定向文件，并启动临�
 
 ## 新增产品页和语言
 
-1. 在[页面注册表](../scripts/website/routes.json)新增一项。`id` 对应正文模板名，`slug` 填以斜杠结尾的目录（例如 `data-catalog/`），`published` 明确列出已经审校并可发布的 locale。
+1. 在[页面注册表](../scripts/website/routes.json)新增一项。`id` 对应正文模板名，`slug` 填以斜杠结尾的目录（例如 `data-catalog/`）。注册表中的每页都会生成所有已启用语言的版本，审校完成后再登记。
 2. 将正文放在 `scripts/website/templates/<id>.html`，包含一个 `<main id="main">` 和一个 H1。公共 head、跳过导航、页头、主导航和页脚均由同目录的 `page.template.html` 提供。模板放在发布根目录外，线上只暴露生成后的页面。样式沿用 `styles.css` 的 token 和组件。必要的页面专用样式通过注册表的 `stylesheet` 按页加载。
-3. 通用文案及首页在 `locales/<locale>.json`，功能页的 `copy` 对应 `locales/<locale>.<copy>.json`。使用已有的 `{{key}}` 文本或经维护者审阅的带标记文案，HTML 属性用 `{{@key}}` 转义。资源用 `{{@site.assetPrefix}}`，本语言首页用 `{{@site.home}}`。在相关的已发布页面增加有意义的详情入口。
+3. 通用导航、页脚和共用媒体文案在 `locales/<locale>.json`，每页的 `copy` 对应 `locales/<locale>.<copy>.json`。使用已有的 `{{key}}` 文本或经维护者审阅的带标记文案，HTML 属性用 `{{@key}}` 转义。资源用 `{{@site.assetPrefix}}`，本语言首页用 `{{@site.home}}`。使用 `{{@site.<id>}}` 链接同语言的已发布页面。
 4. 每页写独立的 `seo.title`、`seo.description` 和 `seo.ogImageAlt`。在注册表填真实分享图 `image`，可选填首屏图片 `preload`。canonical 和 OG URL 由正式域、语言前缀、页面路径生成。含可见面包屑时，`breadcrumb` 指向当前页名称，构建生成与之相符的 BreadcrumbList。首页未声明软件富结果所需的价格或评价，未输出 SoftwareApplication 富结果标记。
 5. 运行构建和检查，一起提交生成文件。每个已发布页面自动生成规范目录及 sitemap 条目；没有可靠的逐页修改日期时省略 lastmod。撤回页面时移除注册并删除原生成 HTML，检查会报告多余文件。根级 `404.html` 禁用 Pages 的 SPA 回退，错误页使用根相对资源地址，在任意深度都能显示。
-6. 语言前缀已为 `zh-CN`（根）和 `en-US`（`en/`）保留。英文草稿在发布目录外独立预览。英文文案审校、产品链接和快照译名确认后才能加入 `published`，届时同步补齐真实对应页之间的双向 hreflang 和语言切换。当前公开页面使用各自 canonical。
+6. 中文位于根目录，英文位于 `/en/`。每个页面 ID 自动生成自引用及互返的 `zh-CN`、`en` hreflang 和指向同一主机的语言切换链接。站点没有自动语言分发或中立选择页，因此省略 `x-default`。sitemap 仅列正式域的规范 URL。增加语言时，在注册表填写前缀、语言标签及 OG locale，补齐所有文案及首页就绪度快照中的定义翻译，再运行上述检查。定义原文变化时，构建会指出需要重新审校的词条。专业用语见[官网术语表](../scripts/website/GLOSSARY.md)。
 
 稳定发行标签沿用 Release 工作流同步的 `frontend/package.json` 和 `{releaseTag}`，工作流同时更新页面和 404。演示实例的版本与采样时间取自各自的证据记录。
 

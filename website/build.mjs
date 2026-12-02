@@ -34,7 +34,7 @@ function escapeAttribute(value) {
     .replaceAll(">", "&gt;");
 }
 
-function snapshotStrings(copy) {
+function snapshotStrings(copy, locale) {
   const highlightIds = ["data-warehouse", "root", "lineage"];
   // Preserve existing fragment links to module rows.
   const anchors = {"data-warehouse": "table", indicator: "metric", codeTable: "code"};
@@ -47,7 +47,11 @@ function snapshotStrings(copy) {
     const value = ready ? `${numerator} / ${denominator} · ${percentage}%` : copy["status." + status];
     const bar = ready ? `<div class="readiness-track" aria-hidden="true"><span style="width: ${percentage}%"></span></div>` : "";
     const notes = [`${copy["stats.scope"]} · ${scope}`];
-    if (definition) notes.push(escapeAttribute(definition));
+    if (definition) {
+      const translated = locale === "zh-CN" ? definition : copy.readinessDefinitions?.[definition];
+      if (!translated) throw new Error(`Missing readiness definition in ${locale}: ${definition}`);
+      notes.push(escapeAttribute(translated));
+    }
     if (excludedDisabledCount > 0) notes.push(`${copy["stats.excluded"]} ${excludedDisabledCount}`);
     if (updatedAt) notes.push(`${copy["stats.updated"]} ${escapeAttribute(updatedAt)}`);
     return {
@@ -89,44 +93,63 @@ const layout = await template("page.template");
 const metadata = await template("metadata");
 const outputs = new Map();
 const routes = new Set();
-const catalogSlug = pages.find(page => page.id === "data-catalog").slug;
-for (const page of pages) {
-  for (const lang of page.published) {
-    if (!Object.hasOwn(locales, lang)) throw new Error("Unknown locale " + lang + " on " + page.id);
-  }
-}
 const slashPath = /^(?:[a-z0-9-]+\/)*$/;
+const languageEntries = Object.entries(locales);
+if (locales["zh-CN"]?.prefix !== "" || locales.en?.prefix !== "en/") {
+  throw new Error("The published Chinese and English URL prefixes must be preserved");
+}
+if (!pages.some(page => page.id === "home" && page.slug === "") ||
+    pages.some(page => !slashPath.test(page.slug)) ||
+    new Set(pages.map(page => page.id)).size !== pages.length) {
+  throw new Error("Invalid page registry");
+}
+
+// One page ID identifies every translation, including when linking from a preview host.
+function translations(page, current, label) {
+  const alternates = [];
+  const links = [];
+  for (const [lang, { prefix, label: name }] of languageEntries) {
+    const pathname = "/" + prefix + page.slug;
+    alternates.push(`    <link rel="alternate" hreflang="${lang}" href="${escapeAttribute(new URL(pathname, origin).href)}">`);
+    const active = lang === current ? ' aria-current="page"' : "";
+    links.push(`<a lang="${lang}" hreflang="${lang}" href="${pathname}"${active}>${escapeAttribute(name)}</a>`);
+  }
+  return {
+    "head.alternates": alternates.join("\n"),
+    "language.switcher": `          <nav class="language-switcher" aria-label="${escapeAttribute(label)}">${links.join("")}</nav>`,
+  };
+}
+
 function registerPage(route, html) {
   if (!slashPath.test(route) || routes.has(route)) throw new Error("Invalid or duplicate route: /" + route);
   routes.add(route);
   outputs.set(route + "index.html", html);
 }
 
-for (const [locale, { prefix, ogLocale }] of Object.entries(locales)) {
-  const published = pages.filter(page => page.published.includes(locale));
-  if (!published.length) continue;
-  if (!slashPath.test(prefix) || !published.some(page => page.id === "home" && page.slug === "")) {
-    throw new Error("Missing locale home or invalid prefix: " + locale);
-  }
+for (const [locale, { prefix, ogLocale }] of languageEntries) {
+  if (!slashPath.test(prefix)) throw new Error("Invalid locale prefix: " + prefix);
   const common = await readJSON(path.join(localesDir, locale + ".json"));
-  for (const page of published) {
+  if (!common["footer.description"]?.includes("{releaseTag}")) {
+    throw new Error("Missing website build version in " + locale + " footer");
+  }
+  for (const page of pages) {
     const route = prefix + page.slug;
     const root = route ? "../".repeat(route.split("/").length - 1) : "./";
     const home = page.slug ? "../".repeat(page.slug.split("/").length - 1) : "./";
-    const featureCopy = page.copy ? await readJSON(path.join(localesDir, locale + "." + page.copy + ".json")) : common;
+    const featureCopy = await readJSON(path.join(localesDir, locale + "." + page.copy + ".json"));
     for (const key of ["seo.title", "seo.description", "seo.ogImageAlt"]) {
       if (!featureCopy[key]) throw new Error("Missing " + locale + "/" + page.id + ": " + key);
     }
     const canonical = new URL(route, origin).href;
     const strings = {
-      ...common, ...featureCopy,
-      "site.assetPrefix": root, "site.home": home,
+      ...common, ...featureCopy, ...translations(page, locale, common["language.label"]),
+      ...Object.fromEntries(pages.map(target => ["site." + target.id, home + target.slug])),
+      "site.assetPrefix": root,
       "site.homeNav": page.slug ? home : "", "site.brandLink": page.slug ? home : "#top",
-      "site.catalog": home + catalogSlug,
       "seo.url": canonical, "seo.image": new URL(page.image, origin).href,
       "seo.htmlLang": locale, "seo.ogLocale": ogLocale,
     };
-    if (page.id === "home") Object.assign(strings, snapshotStrings(common));
+    if (page.id === "home") Object.assign(strings, snapshotStrings(strings, locale));
     let head = render(metadata, strings, locale).trimEnd();
     if (page.breadcrumb) {
       if (!strings[page.breadcrumb]) throw new Error("Missing breadcrumb for " + page.id);
@@ -149,7 +172,7 @@ const errorLocale = "zh-CN";
 const copy = await readJSON(path.join(localesDir, errorLocale + ".json"));
 const errorStrings = {
   ...copy, "site.assetPrefix": "/", "site.home": "/", "site.homeNav": "/", "site.brandLink": "/",
-  "site.catalog": "/" + catalogSlug, "seo.htmlLang": errorLocale,
+  "site.data-catalog": "/" + pages.find(page => page.id === "data-catalog").slug, "language.switcher": "", "seo.htmlLang": errorLocale,
   "seo.title": copy["error.title"], "seo.description": copy["error.description"],
   "head.metadata": '    <meta name="robots" content="noindex">', "head.preload": "", "head.styles": "",
 };
