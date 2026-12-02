@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Reset every portal user's password to their current username.",
     )
-    parser.add_argument("--profile", help="database profile (defaults to auth/default/primary profile)")
+    parser.add_argument("--profile", help="select the first configured profile from --profile, ASSET_DB_PROFILE, then primary")
     parser.add_argument("--config", help="database profile YAML path")
     parser.add_argument(
         "--apply",

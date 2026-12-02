@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { VITE_API_MODE } from "../config/apiMode.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   deletePushJob,
@@ -200,7 +201,7 @@ export function usePushModule({
         ...DEFAULT_FREQ_TYPE_OPTIONS,
         ...result.options.freqTypes,
       ]);
-      const deptItems = fallbackOptions(import.meta.env?.['VITE_API_MODE'] === 'mock' ? [...UPSTREAM_DEPT_OPTIONS, ...result.options.depts] : result.options.depts);
+      const deptItems = fallbackOptions(VITE_API_MODE === 'mock' ? [...UPSTREAM_DEPT_OPTIONS, ...result.options.depts] : result.options.depts);
       setPushPageData(result);
       setPushSystems(result.items);
       setPushProtocolOptions(protocolItems);

@@ -1,6 +1,7 @@
 // Copyright 2025 Jearhe
 // Licensed under the Apache License, Version 2.0.
 
+import { VITE_API_MODE } from "./apiMode.ts";
 import mockCommonCodes, { type CommonCodeItem } from "../data/commonCodes.ts";
 import { REPORTS, type MockReportItem } from "../data/reports.ts";
 import type { RemoteReportOptions } from "../api/report.ts";
@@ -51,7 +52,7 @@ export function buildReportOptionSets(
   remoteOptions?: RemoteReportOptions,
 ): ReportOptionSets {
   const reportTypeValues = reportValues(reports, "type");
-  const isMock = import.meta.env?.['VITE_API_MODE'] === "mock";
+  const isMock = VITE_API_MODE === "mock";
   if (!isMock) {
     return {
       reportTypes: optionsFromValues([...(remoteOptions?.reportTypes || []), ...reportTypeValues]),

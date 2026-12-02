@@ -4,6 +4,17 @@
 runtime knob. Advanced settings remain supported in code and are listed here for
 operators who need them.
 
+## Minimum SQLite Remote deployment
+
+```env
+APP_SECRET_KEY=<strong-random-secret>
+ASSET_DB_PROFILE=primary
+```
+
+Prepare the SQLite `primary` profile in `backend/configs/database.yaml`, migrate it, create an administrator and serve over HTTPS. Production builds default to Remote. Development servers default to Mock. An explicit Mock build requires both `VITE_API_MODE=mock` and `DAP_STATIC_MOCK_BUILD=1`. An explicit empty or unknown build mode fails.
+
+See the [configuration inventory and deployment matrix](configuration-inventory.md) for conditional inputs, including database passwords, AI credentials and the offline Release tag.
+
 ## Application configuration contract
 
 The native runtime reads only `APP_SECRET_KEY`, `APP_ENV`, `APP_DEBUG`,
@@ -263,7 +274,7 @@ Defaults are shown for orientation and are implemented by the runtime.
 | Variable | Purpose | Default / scope |
 |---|---|---|
 | `ASSET_SCHEMA_PREFIX` | logical schema prefix for asset services | unset; optional |
-| `APP_LOG_MAX_BYTES`, `APP_LOG_BACKUP_COUNT` | log rotation | `2097152`, `5` |
+| `APP_LOG_MAX_BYTES`, `APP_LOG_BACKUP_COUNT` | optional file-handler rotation | Handler defaults are `2097152` and `5`. Both names are UNKNOWN for deployment: the standard ASGI path does not initialize this handler, and external launchers require separate verification. |
 | `ASSET_DB_PASSWORD` | database password secret override for the selected YAML profile | YAML `password`; secret manager |
 | `ASSET_DB_JAR_PATH` | GaussDB JDBC driver path | profile/default; GaussDB only |
 | `METADATA_MAX_BODY_MB` | finite metadata-ingestion body cap; effective cap is the minimum of this and `APP_MAX_CONTENT_LENGTH_MB` | `96`; hard max `128` MiB |
@@ -312,7 +323,7 @@ you need an absolute, environment-specific YAML (such as
 `ASSET_DB_PROFILE` is the single database profile selector for all modules,
 including authentication, RBAC authorization, and lineage; the legacy
 `ASSET_AUTH_DB_PROFILE` variable is deprecated, cannot select a separate
-database, and should be removed from deployment environments.
+database, and should be removed from deployment environments. Its lifecycle is `DEPRECATED_ACTIVE`. A matching legacy name is accepted with a warning; a conflicting or unknown name, or a legacy selector alone, stops selection. Check the intended profile and authentication tables, set `ASSET_DB_PROFILE`, then remove the legacy assignment from the service and all four environment files. Verify authentication against the intended database after restarting. Removal of the compatibility check is deferred until supported upgrade paths have migrated and a deprecation window with conflict regression tests has completed.
 
 Resolution is:
 

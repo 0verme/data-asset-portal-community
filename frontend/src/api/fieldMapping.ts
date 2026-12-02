@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
 import { FIELD_MAPPING_ROWS, type FieldMappingRow } from '../data/fieldMappings.ts';
@@ -20,12 +21,6 @@ import {
   hasConfiguredFieldMappingValue,
   isCompleteFieldMappingTableConfig,
 } from './fieldMappingModel.ts';
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 export const FIELD_MAPPING_PAGE_SIZE_OPTIONS: readonly number[] = [50, 100, 150] as const;
 export const FIELD_MAPPING_DEFAULT_PAGE_SIZE = FIELD_MAPPING_PAGE_SIZE_OPTIONS[0] ?? 50;

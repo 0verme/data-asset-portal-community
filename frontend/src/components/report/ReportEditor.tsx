@@ -1,3 +1,4 @@
+import { VITE_API_MODE } from "../../config/apiMode.ts";
 import React from "react";
 
 import { getAssetTables, getDomains, type AssetTableItem } from "../../api/assets.ts";
@@ -211,7 +212,7 @@ export function ReportEditor({
   onClearServerFieldError,
 }: ReportEditorProps) {
   const isEdit = mode === "edit";
-  const isRemoteMode = import.meta.env?.['VITE_API_MODE'] === "remote";
+  const isRemoteMode = VITE_API_MODE === "remote";
   const [form, setForm] = React.useState<ReportFormData>(() => createFormState(initial));
   const [touched, setTouched] = React.useState(false);
   const formRef = React.useRef<HTMLDivElement>(null);

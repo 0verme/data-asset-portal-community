@@ -1,3 +1,4 @@
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { normalizeLanguage, type SupportedLanguage } from '../i18n/locale.ts';
 import type { AccentPreset } from '../appearance/preferences.ts';
@@ -44,12 +45,6 @@ export interface PublicBrandingConfig {
   };
   version: string;
 }
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 const BASE_BRANDING: BrandingConfig = {
   site: {

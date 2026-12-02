@@ -4,6 +4,8 @@
 
 后端唯一通过 `uvicorn backend.asgi:app` 运行 FastAPI Native；所有仓库模块 route 与 infrastructure routes 由 FastAPI 处理，外部 database/credential/storage readiness 通过 Service error contract 表达。Flask compatibility runtime 与 `backend/run.py` 已退休，当前没有 Flask/WSGI fallback。认证与数据统一使用 database profile，演示用的 mock 数据位于前端（`VITE_API_MODE=mock`）。外部元数据通过 [Metadata Ingestion Contract](../docs/metadata-ingestion.md) 的 `/api/metadata` 接入，Collector 不直接依赖 DAP 内部 schema。
 
+普通 SQLite Remote 部署的后端环境只需填写 `APP_SECRET_KEY`、`ASSET_DB_PROFILE=primary`。前端 `npm run build` 缺省使用 Remote。部署前还需配置数据库 YAML、初始化 schema、创建管理员并启用 HTTPS。[部署步骤](../DEPLOYMENT.md) · [配置台账及场景矩阵](../docs/configuration-inventory.md)
+
 ## 安装
 
 ```powershell

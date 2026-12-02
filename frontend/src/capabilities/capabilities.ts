@@ -13,16 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "../config/apiMode.ts";
 import { listModuleCodes, resolveRepositoryModuleCodes } from '../modules/moduleRegistry.ts';
 import { requestRemote } from '../api/http.ts';
-
-function readApiMode(): string {
-  try {
-    return String(import.meta.env?.['VITE_API_MODE'] || 'mock').trim().toLowerCase();
-  } catch (_error) {
-    return 'mock';
-  }
-}
 
 /**
  * A capability contract request failure must not turn repository modules into
@@ -32,7 +25,7 @@ function readApiMode(): string {
 export const SAFE_FALLBACK_MODULES: readonly string[] = Object.freeze(listModuleCodes());
 
 export function isRemoteCapabilitiesMode(): boolean {
-  return readApiMode() === 'remote';
+  return API_MODE === 'remote';
 }
 
 export interface OpenModuleItem {

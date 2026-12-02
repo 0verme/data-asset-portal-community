@@ -38,12 +38,12 @@ cd frontend
 npm run build:lineage       # lineage-viewer -> domain-adapter -> react
 npm run typecheck:lineage
 npm test
-VITE_API_MODE=remote npm run build  # build:lineage + root frontend production build
+npm run build  # build:lineage + root frontend production build
 npm run verify:lineage-packages
 ```
 
-发布构建必须显式设置 `VITE_API_MODE=remote`；漏设、`mock` 或未知值会停止构建。
-PowerShell 对应执行 `$env:VITE_API_MODE='remote'; npm run build`。
+生产构建缺省使用 Remote，开发服务器缺省使用 Mock。显式静态 Mock 构建同时需要 `VITE_API_MODE=mock` 和 `DAP_STATIC_MOCK_BUILD=1`。生产构建拒绝空值和未知模式。
+PowerShell 同样可直接执行 `npm run build`。
 本地演示继续使用 `VITE_API_MODE=mock` 的开发服务器，不生成 Mock 发布包。
 
 前端版本在 Vite 启动/构建时从 GitHub 最新稳定 Release 解析，API 不可用时会明确报错而不回退到固定版本。需要模拟版本时，可显式设置 `DAP_RELEASE_TAG=v0.2.6`；该覆盖仅用于本次本地验证，不会修改 npm 包版本。实际提交可在生产包的 `build-info.json` 及后端 `/api/version` 核对。完整规则见[产品版本与构建追溯](./docs/release-versioning.md)。

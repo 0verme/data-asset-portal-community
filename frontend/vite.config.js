@@ -20,14 +20,15 @@ import { appearanceBootstrap } from "./appearance-bootstrap.js";
 import { resolveBuildInfo } from "./scripts/build-info.mjs";
 
 export function resolveFrontendApiMode(env, command) {
-  const mode = env.VITE_API_MODE?.trim().toLowerCase();
-  if (mode && !["remote", "mock"].includes(mode)) {
+  const explicit = env.VITE_API_MODE?.trim().toLowerCase();
+  const mode = command === "build" ? (explicit ?? "remote") : (explicit || "mock");
+  if (mode !== "remote" && mode !== "mock") {
     throw new Error("VITE_API_MODE must be remote or mock");
   }
-  if (command === "build" && mode !== "remote" && !(mode === "mock" && env.DAP_STATIC_MOCK_BUILD === "1")) {
-    throw new Error("Production builds require VITE_API_MODE=remote; static Mock builds additionally require VITE_API_MODE=mock DAP_STATIC_MOCK_BUILD=1");
+  if (command === "build" && mode === "mock" && env.DAP_STATIC_MOCK_BUILD !== "1") {
+    throw new Error("Static Mock builds require VITE_API_MODE=mock and DAP_STATIC_MOCK_BUILD=1");
   }
-  return mode || "mock";
+  return mode;
 }
 
 function resolveFrontendApiBaseUrl(env) {

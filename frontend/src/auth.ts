@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "./config/apiMode.ts";
 import { getCurrentRemoteUser, loginRemote, logoutRemote, type AuthSession } from './api/auth.ts';
 import {
   getEffectivePermissions,
@@ -23,11 +24,7 @@ import {
 export { hasPermission } from './auth/permissions.ts';
 
 // 认证模式跟随数据模式 VITE_API_MODE：remote → 真实登录(db)，其余 → 演示登录(mock)
-export const AUTH_MODE: 'db' | 'mock' = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase() === 'remote'
+export const AUTH_MODE: 'db' | 'mock' = API_MODE === 'remote'
   ? 'db'
   : 'mock';
 

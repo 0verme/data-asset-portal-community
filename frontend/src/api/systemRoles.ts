@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import {
@@ -29,12 +30,6 @@ import {
   PERMISSION_CODES,
   type PermissionCode,
 } from '../auth/permissions.ts';
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 const PERMISSION_LABELS: Readonly<Record<PermissionCode, string>> = Object.freeze({
   'asset:read': '数据资产读取',

@@ -653,9 +653,7 @@ jobs:
       - name: Linux static/API proxy and live SSE integration tests
         run: python3 -m unittest discover -s tests -p 'test_serve_dist_linux.py' -v
 
-      - name: Frontend production build
-        env:
-          VITE_API_MODE: remote
+      - name: Frontend production build (default Remote)
         run: |
           npm run build:frontend
           node - <<'JS'

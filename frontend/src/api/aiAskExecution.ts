@@ -1,3 +1,4 @@
+import { API_MODE } from "../config/apiMode.ts";
 import { AI_ASK_REQUEST_TIMEOUT } from "../config/request.ts";
 import { requestRemoteEventStream, type RemoteServerSentEvent } from "./http.ts";
 import { containsControlCharacters, parseAiAskResponse, type AiAskResponse } from "./aiAsk.ts";
@@ -87,12 +88,6 @@ export class AiAskExecutionContractError extends Error {
     this.name = "AiAskExecutionContractError";
   }
 }
-
-const API_MODE = (
-  typeof import.meta !== "undefined" && import.meta.env?.["VITE_API_MODE"]
-    ? String(import.meta.env["VITE_API_MODE"])
-    : "mock"
-).trim().toLowerCase();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

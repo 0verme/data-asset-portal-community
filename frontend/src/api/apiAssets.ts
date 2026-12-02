@@ -1,12 +1,9 @@
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { API_ASSETS, type MockApiAsset, type ApiAssetParam, type ApiAssetResponseField, type ApiAssetRelation } from '../data/apiAssets.ts';
 import { SYSTEMS, type MockSystem } from '../data/systems.ts';
 
-const remote = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase() === 'remote';
+const remote = API_MODE === 'remote';
 
 function clone<T>(value: T): T {
   try {

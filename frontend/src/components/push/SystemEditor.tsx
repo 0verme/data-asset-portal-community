@@ -1,3 +1,4 @@
+import { VITE_API_MODE } from "../../config/apiMode.ts";
 import React from "react";
 
 import type { PushSystemItem } from "../../data/pushSystems.ts";
@@ -88,7 +89,7 @@ export function SystemEditor({
   const normalizedProtocolOptions = normalizeDictOptions(protocolOptions);
   const normalizedAuthOptions = normalizeDictOptions(authOptions);
   const normalizedStatusOptions = normalizeDictOptions(statusOptions);
-  const remoteApi = import.meta.env?.["VITE_API_MODE"] === "remote";
+  const remoteApi = VITE_API_MODE === "remote";
   const defaultProtocol = normalizedProtocolOptions[0]?.value || (remoteApi ? "" : DEFAULT_PROTOCOL_OPTIONS[0] || "HTTP");
   const defaultAuth = normalizedAuthOptions[0]?.value || (remoteApi ? "" : DEFAULT_AUTH_OPTIONS[0] || "密钥认证");
   const defaultStatus = normalizedStatusOptions[0]?.value || "enabled";

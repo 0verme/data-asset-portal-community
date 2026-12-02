@@ -1,13 +1,8 @@
 /// <reference types="vite/client" />
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import { MANUAL_CODE_TABLES, type MockManualCodeTable } from '../data/manualCodeTables.ts';
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 let mockItems: MockManualCodeTable[] = structuredClone(MANUAL_CODE_TABLES as MockManualCodeTable[]);
 

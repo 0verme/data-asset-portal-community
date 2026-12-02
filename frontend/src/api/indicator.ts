@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import {
@@ -26,12 +27,6 @@ import {
   resolveIndicatorDimension,
 } from '../data/indicatorDimensions.ts';
 import { INDICATOR_PATH_OPTIONS } from '../data/indicatorPathOptions.ts';
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 let mockIndicators: MockIndicatorItem[] = clone(INDICATORS);
 
