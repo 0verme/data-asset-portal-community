@@ -41,11 +41,14 @@ NODE_TYPES = {
 }
 
 
+SUBVERSION_PROGRAM_PREFIX = "SVN/"
+
+
 def validate_program_identity(value):
     if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*", value):
         return value
-    if value.startswith("SVN/"):
-        relative = value[4:]
+    if value.startswith(SUBVERSION_PROGRAM_PREFIX):
+        relative = value.removeprefix(SUBVERSION_PROGRAM_PREFIX)
         parts = relative.split("/")
         if (
             relative == relative.casefold()

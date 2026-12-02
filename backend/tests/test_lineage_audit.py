@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
-from backend.app.contracts.lineage_audit import Program, Publication, digest
+from backend.app.contracts.lineage_audit import SUBVERSION_PROGRAM_PREFIX, Program, Publication, digest
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services import lineage_audit as audit
 from backend.tests import test_metadata_ingestion
@@ -154,9 +154,9 @@ class LineageAuditTests(unittest.TestCase):
         with self.assertRaises(audit.PermissionDeniedError):
             audit.overview(CATALOG)
 
-    def test_program_filter_preserves_canonical_svn_identity_and_rejects_machine_paths(self):
+    def test_program_filter_preserves_canonical_subversion_identity_and_rejects_machine_paths(self):
         program = TypeAdapter(Program)
-        name = "SVN/demo/零售/" + "a" * 150 + ".py"
+        name = SUBVERSION_PROGRAM_PREFIX + "demo/零售/" + "a" * 150 + ".py"
         self.assertEqual(program.validate_python(name), name)
         with TestClient(create_fastapi_app()) as client:
             batch = self.publish()["batch"]
@@ -164,11 +164,11 @@ class LineageAuditTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json()["data"]["total"], 0)
         for value in (
-            "SVN/../../private.py",
-            "SVN//etc/private.py",
-            "SVN/C:/tmp/a.py",
-            "SVN/jobs/https://host/a.py",
-            "SVN/jobs/a.PY",
+            SUBVERSION_PROGRAM_PREFIX + "../../private.py",
+            SUBVERSION_PROGRAM_PREFIX + "/etc/private.py",
+            SUBVERSION_PROGRAM_PREFIX + "C:/tmp/a.py",
+            SUBVERSION_PROGRAM_PREFIX + "jobs/https://host/a.py",
+            SUBVERSION_PROGRAM_PREFIX + "jobs/a.PY",
             "/private/tmp/job.py",
         ):
             with self.subTest(value=value), self.assertRaises(ValidationError):
