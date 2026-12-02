@@ -301,13 +301,25 @@ Resolution is:
    final `ASSET_DB_PROFILE` configuration; they have no independent profile
    override.
 4. `ASSET_DB_JAR_PATH` overrides a GaussDB `jar_path`.
-5. A relative GaussDB `jar_path` is resolved against `backend/` (the parent of
-   `configs/`); with the default `backend/configs/database.yaml`,
-   `resources/jars/gaussdb200.jar` resolves to `backend/resources/jars/gaussdb200.jar`,
-   independent of process cwd.
-   Use `ASSET_DB_JAR_PATH` for an environment-specific absolute path.
-6. PostgreSQL uses `dsn` when present; otherwise it uses host, port, database,
-   user, and password.
+5. Resolve a relative JAR against the **parent of the directory containing the
+   selected YAML**. For example, both the default `backend/configs/database.yaml`
+   and an external `/srv/dap/configs/profiles.yaml` resolve `resources/jars/driver.jar`
+   under their respective `backend/` and `/srv/dap/` directories. Absolute JAR paths
+   work as supplied. The existing fallback is the packaged default JAR location
+   when present. Supply the licensed driver separately.
+6. PostgreSQL DSN mode gets its address, user and credentials from libpq.
+   A nonblank `ASSET_DB_PASSWORD` overrides its password. The separate YAML
+   `password` applies only in field mode. Worker timeout settings take precedence
+   over the profile, YAML defaults and provider defaults (30 s connect, 120000 ms
+   statement). A positive, shorter DSN `connect_timeout` further limits the
+   connection. A DSN value of zero cannot disable the limit. DAP supplies
+   libpq `options` from the profile schema and effective statement timeout,
+   replacing any DSN `options`. Other DSN connection parameters pass through.
+   SQLAlchemy connections, online migrations and raw driver calls share the adapter.
+
+ASGI loads the four deployment files before composing application services.
+Explicit process values, including empty strings, take precedence. Spawned AI
+workers inherit the resulting environment and install their own database limits.
 
 ### GaussDB/DWS JDBC Java compatibility
 
