@@ -7,6 +7,10 @@ import { LineageSnapshotTime } from "./LineageSnapshotTime.tsx";
 import { useLineageImpact } from "./useLineageImpact.ts";
 import "./lineageImpact.css";
 
+function physicalName(asset: ImpactAsset) {
+  return asset.schema && !asset.name.startsWith(asset.schema + ".") ? asset.schema + "." + asset.name : asset.name;
+}
+
 function ImpactResults({ data }: { data: ImpactResult }) {
   const { t } = useTranslation("lineage");
   const [view, setView] = React.useState<"list" | "graph" | "path">("list");
@@ -77,7 +81,7 @@ function ImpactResults({ data }: { data: ImpactResult }) {
             </select></label>)}</div>
           {items.length ? <ul className="impact-list">{items.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(a =>
             <li key={a.id}><button type="button" aria-pressed={a.id === selectedId} onClick={() => pick(a)}>
-              <span className="impact-kind">{t(`impact.kind.${a.kind}`)}</span><span><b>{a.title}</b>{a.title !== a.name && <small>{a.name}</small>}</span>
+              <span className="impact-kind">{t(`impact.kind.${a.kind}`)}</span><span><b>{a.title}</b>{a.title !== physicalName(a) && <small>{physicalName(a)}</small>}</span>
               <span>{a.layer ? a.layer + " · " : ""}{t("impact.hops", { count: a.distance })}</span></button></li>)}</ul>
             : <p className="impact-empty">{t(kind || layer || distance ? "impact.noMatch" : "impact.noRows")}</p>}
           {items.length > 0 && <TablePagination page={currentPage} pageSize={pageSize} total={items.length} onPageChange={setPage}
@@ -91,6 +95,7 @@ function ImpactResults({ data }: { data: ImpactResult }) {
       <aside className="impact-witness"><h3>{t("impact.evidence")}</h3>
         {!active ? <p>{t("impact.select")}</p> : <>
           <h4>{active.title}</h4>
+          {active.title !== physicalName(active) && <p className="mono">{physicalName(active)}</p>}
           {path.length > 0 && <><Button size="sm" onClick={() => setView("path")}>{t("impact.locate")}</Button>
             <ol className="impact-path"><li>{data.root.title}</li>{path.map(s => <li key={s.target}>
               <strong>{assets.get(s.target)?.title}</strong>

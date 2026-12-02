@@ -516,4 +516,5 @@ CREATE TABLE IF NOT EXISTS dap.p_lineage_edge (
     PRIMARY KEY (snapshot_id, edge_id)
 ) DISTRIBUTE BY HASH (snapshot_id);
 CREATE INDEX idx_p_lineage_edge_source ON dap.p_lineage_edge (snapshot_id, source_node_id);
+CREATE INDEX idx_p_lineage_impact_source ON dap.p_lineage_edge (snapshot_id, kind_code, source_node_id, edge_id);
 CREATE INDEX idx_p_lineage_edge_target ON dap.p_lineage_edge (snapshot_id, target_node_id);

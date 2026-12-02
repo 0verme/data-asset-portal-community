@@ -322,7 +322,7 @@ class LineageDatabaseReader:
             if view == "impact":
                 # Stream the source index up to the row budget. Sorting a high-fanout
                 # neighborhood by fact ID before LIMIT would read every program.
-                statement = statement.order_by(None).order_by(lineage_edge.c.source_node_id).add_columns(
+                statement = statement.order_by(None).order_by(lineage_edge.c.source_node_id, lineage_edge.c.edge_id).add_columns(
                     program.c.attributes_json.label("program_attributes_json"))
         else:
             statement = statement.where(lineage_edge.c.kind_code != BUSINESS_FACT_KIND)

@@ -8,9 +8,15 @@ from urllib.parse import quote
 from ..contracts.metadata_ingestion import PAIRED_TOOLKIT_COLLECTOR
 from .lineage_impact_catalog import CONSUMERS, ImpactReader, catalog_relations
 from .lineage_service import (
-    LINEAGE_SUBGRAPH_EDGE_READS_PER_NODE, MAX_LINEAGE_SUBGRAPH_EDGE_ROWS,
-    LineageNoActiveSnapshotError, LineageNotFoundError, LineageValidationError,
-    _database_node, _decode_json, _run_persistent_read, lineage_storage_status,
+    LINEAGE_SUBGRAPH_EDGE_READS_PER_NODE,
+    MAX_LINEAGE_SUBGRAPH_EDGE_ROWS,
+    LineageNoActiveSnapshotError,
+    LineageNotFoundError,
+    LineageValidationError,
+    _database_node,
+    _decode_json,
+    _run_persistent_read,
+    lineage_storage_status,
 )
 
 
@@ -18,14 +24,27 @@ class ImpactSnapshotChanged(LineageValidationError):
     status_code = 409
 
     def to_dict(self):
-        return {"code": "LINEAGE_SNAPSHOT_CHANGED", "message": "Refresh the root from the current snapshot."}
+        return {
+            "code": "LINEAGE_SNAPSHOT_CHANGED",
+            "message": "Refresh the root from the current snapshot.",
+        }
 
 
 class ImpactRestricted(LineageValidationError):
     status_code = 403
 
     def to_dict(self):
-        return {"code": "LINEAGE_IMPACT_RESTRICTED", "message": "Impact analysis is outside your visible catalog."}
+        return {
+            "code": "LINEAGE_IMPACT_RESTRICTED",
+            "message": "Impact analysis is outside your visible catalog.",
+        }
+
+
+def _scope(attrs):
+    return tuple(
+        v if isinstance(v, str) and v.strip() else None
+        for v in (attrs.get("environment"), attrs.get("sourceProfile"))
+    )
 
 
 def _walk(reader, snapshot_id, root, depth, max_nodes):
@@ -35,7 +54,7 @@ def _walk(reader, snapshot_id, root, depth, max_nodes):
     evidence = defaultdict(list)
     reasons = set()
     frontier = [root["id"]]
-    scope = (root["attributes"].get("environment"), root["attributes"].get("sourceProfile"))
+    scope = _scope(root["attributes"])
     remaining = min(MAX_LINEAGE_SUBGRAPH_EDGE_ROWS, max_nodes * LINEAGE_SUBGRAPH_EDGE_READS_PER_NODE)
     found_fact = False
     scope_valid = True
@@ -48,8 +67,7 @@ def _walk(reader, snapshot_id, root, depth, max_nodes):
         for row in sorted(rows[:remaining], key=lambda row: row["edge_edge_id"]):
             node = _database_node(row, joined=True)
             program = _decode_json(row["program_attributes_json"], {})
-            if not all(scope) or any((attrs.get("environment"), attrs.get("sourceProfile")) != scope
-                                     for attrs in (node["attributes"], program)):
+            if not all(scope) or any(_scope(attrs) != scope for attrs in (node["attributes"], program)):
                 scope_valid = False
                 continue
             src, dst = row["edge_source_node_id"], node["id"]
@@ -66,9 +84,15 @@ def _walk(reader, snapshot_id, root, depth, max_nodes):
                 parents[dst] = src
                 next_level.append(dst)
             if parents.get(dst) == src:
-                evidence[dst].append({"kind": "business_fact_v1", "id": row["edge_edge_id"],
-                    "programId": row["program_id"], "program": row["program_name"],
-                    "confidence": row["edge_confidence_code"]})
+                evidence[dst].append(
+                    {
+                        "kind": "business_fact_v1",
+                        "id": row["edge_edge_id"],
+                        "programId": row["program_id"],
+                        "program": row["program_name"],
+                        "confidence": row["edge_confidence_code"],
+                    }
+                )
         if incomplete:
             reasons.add("edgeBudget")
             # An incomplete frontier cannot establish shortest distances beyond it.
@@ -78,7 +102,9 @@ def _walk(reader, snapshot_id, root, depth, max_nodes):
     return nodes, distances, parents, evidence, reasons, found_fact, scope_valid
 
 
-def _analyze(reader, active, root_id, expected, depth, max_nodes, permissions, admin, profile, asset_type):
+def _analyze(
+    reader, active, root_id, expected, depth, max_nodes, permissions, admin, profile, asset_type
+):
     visible = reader.visible_kinds(permissions, admin)
     if "table" not in visible:
         raise ImpactRestricted()
@@ -93,13 +119,20 @@ def _analyze(reader, active, root_id, expected, depth, max_nodes, permissions, a
     root = _database_node(root_row)
     if root["kind"] != "table":
         raise LineageValidationError("Impact analysis requires a table root.")
-    nodes, distances, parents, evidence, reasons, has_fact, scope_valid = _walk(reader, snapshot_id, root, depth, max_nodes)
+    nodes, distances, parents, evidence, reasons, has_fact, scope_valid = _walk(
+        reader, snapshot_id, root, depth, max_nodes
+    )
     table_truncated = bool(reasons)
-    scope = {k: root["attributes"].get(k) for k in ("environment", "sourceProfile")}
-    full = (active["generator_name"], active["generator_version"]) == PAIRED_TOOLKIT_COLLECTOR and all(scope.values()) and scope_valid
+    scope = dict(zip(("environment", "sourceProfile"), _scope(root["attributes"])))
+    full = (
+        (active["generator_name"], active["generator_version"]) == PAIRED_TOOLKIT_COLLECTOR
+        and all(scope.values())
+        and scope_valid
+    )
     coverage = "snapshot" if full else "local" if has_fact else "unverified"
     bindings, candidates, statuses, catalog_reasons = catalog_relations(
-        reader, active, list(nodes.values()), visible, min(1200, max(64, max_nodes * 4)))
+        reader, active, list(nodes.values()), visible, min(1200, max(64, max_nodes * 4))
+    )
     reasons.update(catalog_reasons)
     paths = {}
     assets = {}
@@ -108,12 +141,38 @@ def _analyze(reader, active, root_id, expected, depth, max_nodes, permissions, a
         key = "table/" + ident
         binding = bindings.get(ident)
         layer = node["attributes"].get("layer") or (binding and binding["layer_code"])
-        detail = ("/data-warehouse/" + quote(binding["table_name"], safe="") + "?assetId=" + str(binding["asset_id"])) if binding else None
-        assets[key] = {"id": key, "kind": "table", "name": node["name"], "title": (binding and binding["table_cn_name"]) or node["attributes"].get("displayName") or node["displayName"] or node["name"],
-                       "schema": node.get("schema"), "layer": layer if isinstance(layer, str) else None,
-                       "distance": distances[ident], "detail": detail}
+        detail = (
+            (
+                "/data-warehouse/"
+                + quote(binding["table_name"], safe="")
+                + "?assetId="
+                + str(binding["asset_id"])
+            )
+            if binding
+            else None
+        )
+        labels = (
+            binding and binding["table_cn_name"],
+            node["attributes"].get("displayName"),
+            node["displayName"],
+        )
+        title = next((v for v in labels if isinstance(v, str) and v.strip()), node["name"])
+        assets[key] = {
+            "id": key,
+            "kind": "table",
+            "name": node["name"],
+            "title": title,
+            "schema": node.get("schema"),
+            "layer": layer if isinstance(layer, str) else None,
+            "distance": distances[ident],
+            "detail": detail,
+        }
         if ident in parents:
-            paths[key] = {"source": "table/" + parents[ident], "target": key, "evidence": evidence[ident]}
+            paths[key] = {
+                "source": "table/" + parents[ident],
+                "target": key,
+                "evidence": evidence[ident],
+            }
 
     # Process outgoing registrations in increasing distance. Keeping the first
     # predecessor preserves one shortest witness, including direct report links.
@@ -125,7 +184,9 @@ def _analyze(reader, active, root_id, expected, depth, max_nodes, permissions, a
         levels[asset["distance"]].append(asset["id"])
     for level in range(depth + 2):
         for parent in sorted(levels[level]):
-            for target, ref in sorted(outgoing.get(parent, ()), key=lambda pair: (pair[0]["id"], pair[1]["id"])):
+            for target, ref in sorted(
+                outgoing.get(parent, ()), key=lambda pair: (pair[0]["id"], pair[1]["id"])
+            ):
                 key = target["id"]
                 if key in assets:
                     continue
@@ -142,13 +203,29 @@ def _analyze(reader, active, root_id, expected, depth, max_nodes, permissions, a
         "direct": direct if coverage != "unverified" else None,
         "indirect": len(nodes) - 1 - direct if coverage != "unverified" else None,
         "maxDepth": max(distances.values()) if coverage != "unverified" else None,
-        "layers": dict(Counter(a["layer"] or "" for k, a in assets.items() if k != root_key and a["kind"] == "table")),
-        "consumers": {k: {"status": statuses[k], "count": None if statuses[k] in ("restricted", "unbound") or (statuses[k] == "partial" and not by_type[k]) else by_type[k]}
-                      for k in CONSUMERS},
+        "layers": dict(
+            Counter(
+                a["layer"] or "" for k, a in assets.items() if k != root_key and a["kind"] == "table"
+            )
+        ),
+        "consumers": {
+            k: {
+                "status": statuses[k],
+                "count": (
+                    None
+                    if statuses[k] in ("restricted", "unbound")
+                    or (statuses[k] == "partial" and not by_type[k])
+                    else by_type[k]
+                ),
+            }
+            for k in CONSUMERS
+        },
     }
     # Keep the path nodes even if the caller only requests a particular type.
-    items = sorted((k for k, a in assets.items() if k != root_key and (not asset_type or asset_type == a["kind"])),
-                   key=lambda k: (assets[k]["distance"], k))
+    items = sorted(
+        (k for k, a in assets.items() if k != root_key and (not asset_type or asset_type == a["kind"])),
+        key=lambda k: (assets[k]["distance"], k),
+    )
     latest = reader.active_snapshot()
     if not latest or latest["snapshot_id"] != snapshot_id:
         raise ImpactSnapshotChanged()
@@ -157,6 +234,7 @@ def _analyze(reader, active, root_id, expected, depth, max_nodes, permissions, a
         # Use opaque references within this projection, including predecessor links.
         def opaque(value):
             return sha256(str(value).encode()).hexdigest()
+
         for asset in assets.values():
             asset["id"] = opaque(asset["id"])
             asset.pop("schema", None)
@@ -170,15 +248,36 @@ def _analyze(reader, active, root_id, expected, depth, max_nodes, permissions, a
                 ref.pop("program", None)
         items = [opaque(k) for k in items]
         scope = {}
-    return {"snapshot": {"id": snapshot_id, "generatedAt": str(active["generated_at"]), "scope": scope},
-            "catalogObservedAt": datetime.now(timezone.utc).isoformat(), "root": assets[root_key],
-            "coverage": coverage, "tableCountsComplete": bool(full and not table_truncated),
-            "truncated": bool(reasons), "reasons": sorted(reasons),
-            "visibility": {"profile": profile, "restricted": len(visible) != 5 or profile == "strict"},
-            "summary": stats, "assets": list(assets.values()), "paths": list(paths.values()), "items": items}
+    return {
+        "snapshot": {"id": snapshot_id, "generatedAt": str(active["generated_at"]), "scope": scope},
+        "catalogObservedAt": datetime.now(timezone.utc).isoformat(),
+        "root": assets[root_key],
+        "coverage": coverage,
+        "tableCountsComplete": bool(full and not table_truncated),
+        "truncated": bool(reasons),
+        "reasons": sorted(reasons),
+        "visibility": {"profile": profile, "restricted": len(visible) != 5 or profile == "strict"},
+        "summary": stats,
+        "assets": list(assets.values()),
+        "paths": list(paths.values()),
+        "items": items,
+    }
 
 
 def get_impact(root_id, snapshot_id, depth, max_nodes, permissions, admin, profile, asset_type=None):
-    return _run_persistent_read(lineage_storage_status()["profile"],
-        lambda reader, active: _analyze(reader, active, root_id, snapshot_id, depth, max_nodes,
-            permissions, admin, profile, asset_type), reader_type=ImpactReader)
+    return _run_persistent_read(
+        lineage_storage_status()["profile"],
+        lambda reader, active: _analyze(
+            reader,
+            active,
+            root_id,
+            snapshot_id,
+            depth,
+            max_nodes,
+            permissions,
+            admin,
+            profile,
+            asset_type,
+        ),
+        reader_type=ImpactReader,
+    )

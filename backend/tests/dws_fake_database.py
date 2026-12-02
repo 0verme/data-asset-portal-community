@@ -39,6 +39,7 @@ REVISION_ORDER = (
     "0015_ai_llm_daily_quota",
     "0016_root_example",
     "0017_indicator_source_lineage",
+    "0018_lineage_impact_index",
 )
 
 OPEN_MODULE_TABLES = (
@@ -804,7 +805,9 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0017_indicator_source_lineage":
+    if revision == "0018_lineage_impact_index":
+        database.remove_index("p_lineage_edge", "idx_p_lineage_impact_source")
+    elif revision == "0017_indicator_source_lineage":
         database.remove_table("p_indicator_source")
         for column in ("caliber_formula", "caliber_sql"):
             database.remove_column("p_indicator_item", column)

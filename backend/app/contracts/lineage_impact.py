@@ -1,8 +1,8 @@
 """Read contract for one bounded downstream assessment."""
+
 from typing import Literal
 
 from pydantic import BaseModel, Field
-
 
 ImpactKind = Literal["table", "indicator", "report", "push", "api"]
 
