@@ -408,7 +408,7 @@ export function LineagePage({
                 <small>{label.title}</small>
               </button></li>;
             })}
-          </ul> : <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId} direction={route.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
+          </ul> : <LineageCanvas mode={graph.view} truncated={graph.truncated} pending={loading || querying || !!error} traceable={graph.view === "detail" || graph.businessFactStatus === "explicit"} graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId} direction={route.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
         {detailOpen && selected && selectedLabel && <LineageInspector graph={graph} selected={selected} related={related} modules={modules} edge={inspectedEdge} onInspectEdge={inspectEdge} onClose={closeDetail} onSelect={inspectNode}>
           {canAnalyze && selected.kind === "table" && typeof selected.attributes["environment"] === "string" &&

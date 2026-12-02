@@ -8,7 +8,10 @@ import {
     LineageViewerCanvas,
     type LineageViewerCanvasHandle,
 } from "@lineage-viewer/react";
-import type { LineageViewerOptions } from "lineage-viewer";
+import { LineageMiniMap } from "./LineageMiniMap.tsx";
+import { Button } from "../../ui/index.ts";
+import { LineageImageMenu } from "./LineageImageMenu.tsx";
+import type { FlowStatus, LineageViewerElement, LineageViewerOptions } from "lineage-viewer";
 
 import { toViewerGraph } from "./lineageAdapter.ts";
 
@@ -17,6 +20,10 @@ const ROOT_NEIGHBORHOOD_FIT_OPTIONS = { padding: 48, maxScale: 1 };
 export interface LineageCanvasProps {
     graph: DomainLineageGraph;
     comparison?: boolean;
+    mode: string;
+    truncated: boolean;
+    pending?: boolean;
+    traceable?: boolean;
     selectedNodeId: string | null;
     inspectedEdgeId: string | null;
     direction: "both" | "upstream" | "downstream";
@@ -36,9 +43,50 @@ export interface LineageCanvasHandle {
 export const LineageCanvas = React.forwardRef<
     LineageCanvasHandle,
     LineageCanvasProps
->(function LineageCanvas({ graph, comparison = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
+>(function LineageCanvas({ graph, comparison = false, mode, truncated, pending = false, traceable = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
     const { t } = useTranslation("lineage");
     const viewerRef = React.useRef<LineageViewerCanvasHandle | null>(null);
+    const [viewer, setViewer] = React.useState<LineageViewerElement | null>(null);
+    const [selection, setSelection] = React.useState<string | null>(null);
+    const [flow, setFlow] = React.useState<FlowStatus>("idle");
+    const [ready, setReady] = React.useState(false);
+    React.useEffect(() => {
+        setViewer(viewerRef.current?.getElement() ?? null);
+    }, []);
+    React.useEffect(() => {
+        if (!viewer) return;
+        const sync = () => setReady(Boolean(viewer.getSceneOverview()?.nodes.length));
+        sync();
+        viewer.addEventListener("lineage-ready", sync);
+        viewer.addEventListener("lineage-scene-change", sync);
+        viewer.addEventListener("lineage-error", sync);
+        return () => {
+            viewer.removeEventListener("lineage-ready", sync);
+            viewer.removeEventListener("lineage-scene-change", sync);
+            viewer.removeEventListener("lineage-error", sync);
+        };
+    }, [viewer]);
+    const available = ready && !pending && graph.nodes.length > 0;
+    React.useEffect(() => {
+        if (!viewer || !traceable || !available) return;
+        const disarm = () => {
+            if (viewer.options.flowAnimation !== "off") viewer.setOptions({ flowAnimation: "off" });
+        };
+        const onSelection = () => {
+            disarm();
+            setSelection(viewer.selectedNodeId);
+            setFlow("idle");
+        };
+        const onFlow = (event: Event) => setFlow((event as CustomEvent<FlowStatus>).detail);
+        onSelection();
+        viewer.addEventListener("lineage-selection-change", onSelection);
+        viewer.addEventListener("lineage-flow-status", onFlow);
+        return () => {
+            viewer.removeEventListener("lineage-selection-change", onSelection);
+            viewer.removeEventListener("lineage-flow-status", onFlow);
+            disarm();
+        };
+    }, [viewer, traceable, available, graph, direction, mode]);
     const viewerGraph = React.useMemo(() => {
         const adapted = toViewerGraph(graph, t("missing"));
         if (comparison) adapted.nodes.forEach((card, index) => {
@@ -61,6 +109,9 @@ export const LineageCanvas = React.forwardRef<
         () => ({
             direction: "LR",
             fitOnLoad: true,
+            semanticZoom: true,
+            flowAnimationStyle: "flight",
+            flowAnimation: "off",
             nodeWidth: 260,
             nodeHeight: 72,
             highlightMode: direction,
@@ -154,6 +205,18 @@ export const LineageCanvas = React.forwardRef<
                 >
                     {t("fit")}
                 </button>
+                {available && viewer && traceable && <Button size="sm" className="lineage-view-tool"
+                    disabled={!selection || !graph.edges.some(edge =>
+                        (direction !== "upstream" && edge.sourceId === selection) ||
+                        (direction !== "downstream" && edge.targetId === selection))}
+                    onClick={() => {
+                        if (flow === "playing") viewer.stopFlowAnimation();
+                        else if (viewer.options.flowAnimation === "selection") viewer.replayFlowAnimation();
+                        else viewer.setOptions({ flowAnimation: "selection" });
+                    }}>{t(flow === "playing" ? "v2.stop" : flow === "idle" ? "v2.play" : "v2.replay")}</Button>}
+                {available && viewer && <LineageImageMenu key={JSON.stringify([graph.rootId, mode, direction, truncated])}
+                    viewer={viewer} asset={graph.rootId || graph.nodes[0]!.id} mode={mode} truncated={truncated} />}
+                {available && traceable && flow.startsWith("static-") && <span role="status">{t("v2.static")}</span>}
             </div>
             <LineageViewerCanvas
                 ref={viewerRef}
@@ -167,6 +230,7 @@ export const LineageCanvas = React.forwardRef<
                 }}
                 onNodeSelect={({ nodeId }) => onSelect(nodeId)}
             />
+            {available && viewer && <LineageMiniMap viewer={viewer} />}
         </div>
     );
 });
