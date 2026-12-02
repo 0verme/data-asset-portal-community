@@ -167,13 +167,6 @@ function Results({
     attempt,
   );
   const failure = rows?.error || witness?.error;
-  if (failure)
-    return (
-      <p role="alert">
-        {t("audit." + failure, failure)}{" "}
-        <Button onClick={refresh}>{t("retry")}</Button>
-      </p>
-    );
   const cols = [
     "issue_type",
     "program",
@@ -185,26 +178,30 @@ function Results({
   ];
   return (
     <>
-      <div className="impact-summary audit-summary">
-        {[
-          "total",
-          "OPEN",
-          "highRisk",
-          "ACCEPTED",
-          "FALSE_POSITIVE",
-          "RESOLVED",
-        ].map((key) => (
-          <div key={key}>
-            <span>{t("audit." + key, key)}</span>
-            <strong>{info.summary[key === "highRisk" ? "HIGH" : key]}</strong>
+      {!failure && (
+        <>
+          <div className="impact-summary audit-summary">
+            {[
+              "total",
+              "OPEN",
+              "highRisk",
+              "ACCEPTED",
+              "FALSE_POSITIVE",
+              "RESOLVED",
+            ].map((key) => (
+              <div key={key}>
+                <span>{t("audit." + key, key)}</span>
+                <strong>{info.summary[key === "highRisk" ? "HIGH" : key]}</strong>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <p className="impact-scope">
-        {info.environment} / {info.source_profile} ·{" "}
-        {t("audit." + info.coverage, info.coverage)} {info.program_scope} ·{" "}
-        {t("rec." + info.visibility, info.visibility)} · {t("audit.active")}
-      </p>
+          <p className="impact-scope">
+            {info.environment} / {info.source_profile} ·{" "}
+            {t("audit." + info.coverage, info.coverage)} {info.program_scope} ·{" "}
+            {t("rec." + info.visibility, info.visibility)} · {t("audit.active")}
+          </p>
+        </>
+      )}
       <section className="impact-inventory">
         <h3>{t("audit.issues")}</h3>
         <details className="audit-filter-group" open={!window.matchMedia("(max-width: 600px)").matches}>
@@ -248,81 +245,90 @@ function Results({
           ))}
         </div>
         </details>
-        <WideTableScroll ariaLabel={t("audit.issues")}>
-          <table className="rec-table">
-            <thead>
-              <tr>
-                {cols.map((k) => (
-                  <th key={k}>{t("audit." + k, k)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows?.data?.items.map((r) => (
-                <tr key={r.stable_key}>
-                  <td>{t("audit.types." + r.issue_type, r.issue_type)}</td>
-                  <td>
-                    {r.program}
-                    <small>{r.target_table}</small>
-                  </td>
-                  <td>
-                    <span
-                      className={r.severity === "HIGH" ? "tag tag-warn" : "tag"}
-                    >
-                      {r.severity}
-                    </span>
-                  </td>
-                  <td>{r.confidence}</td>
-                  <td>{t("audit." + r.disposition, r.disposition)}</td>
-                  <td>{info.snapshot.batch_id}</td>
-                  <td>
-                    <Button
-                      size="sm"
-                      aria-pressed={selected === r.stable_key}
-                      onClick={() => select(r.stable_key)}
-                    >
-                      {t("audit.evidence")}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </WideTableScroll>
-        {!rows && <p role="status">{t("loadingTitle")}</p>}
-        {rows?.data?.total === 0 && (
-          <p role="status">
-            {t(
-              Object.keys(filters).length
-                ? "audit.filteredEmpty"
-                : info.visibility === "catalog"
-                  ? "audit.catalogEmpty"
-                  : info.coverage === "PROGRAM"
-                    ? "audit.partialEmpty"
-                    : "audit.empty",
-            )}
+        {failure ? (
+          <p role="alert">
+            {t("audit." + failure, failure)}{" "}
+            <Button onClick={refresh}>{t("retry")}</Button>
           </p>
+        ) : (
+          <>
+            <WideTableScroll ariaLabel={t("audit.issues")}>
+              <table className="rec-table">
+                <thead>
+                  <tr>
+                    {cols.map((k) => (
+                      <th key={k}>{t("audit." + k, k)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows?.data?.items.map((r) => (
+                    <tr key={r.stable_key}>
+                      <td>{t("audit.types." + r.issue_type, r.issue_type)}</td>
+                      <td>
+                        {r.program}
+                        <small>{r.target_table}</small>
+                      </td>
+                      <td>
+                        <span
+                          className={r.severity === "HIGH" ? "tag tag-warn" : "tag"}
+                        >
+                          {r.severity}
+                        </span>
+                      </td>
+                      <td>{r.confidence}</td>
+                      <td>{t("audit." + r.disposition, r.disposition)}</td>
+                      <td>{info.snapshot.batch_id}</td>
+                      <td>
+                        <Button
+                          size="sm"
+                          aria-pressed={selected === r.stable_key}
+                          onClick={() => select(r.stable_key)}
+                        >
+                          {t("audit.evidence")}
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </WideTableScroll>
+            {!rows && <p role="status">{t("loadingTitle")}</p>}
+            {rows?.data?.total === 0 && (
+              <p role="status">
+                {t(
+                  Object.keys(filters).length
+                    ? "audit.filteredEmpty"
+                    : info.visibility === "catalog"
+                      ? "audit.catalogEmpty"
+                      : info.coverage === "PROGRAM"
+                        ? "audit.partialEmpty"
+                        : "audit.empty",
+                )}
+              </p>
+            )}
+            {rows?.data?.truncated && (
+              <p>{t("audit.budget", { count: rows.data.accessible })}</p>
+            )}
+            <TablePagination
+              page={page}
+              pageSize={size}
+              total={rows?.data?.accessible ?? null}
+              loading={!rows}
+              onPageChange={(p) => {
+                setPage(p);
+                select("");
+              }}
+              onPageSizeChange={(n) => {
+                setSize(n);
+                setPage(1);
+                select("");
+              }}
+            />
+          </>
         )}
-        {rows?.data?.truncated && (
-          <p>{t("audit.budget", { count: rows.data.accessible })}</p>
-        )}
-        <TablePagination
-          page={page}
-          pageSize={size}
-          total={rows?.data?.accessible ?? null}
-          loading={!rows}
-          onPageChange={(p) => {
-            setPage(p);
-            select("");
-          }}
-          onPageSizeChange={(n) => {
-            setSize(n);
-            setPage(1);
-            select("");
-          }}
-        />
       </section>
-      {witness?.data && <Witness item={witness.data} {...props} />}
+      {!failure && witness?.data && <Witness item={witness.data} {...props} />}
     </>
   );
 }

@@ -36,3 +36,25 @@ test("Remote audit filters retain the current authorized query when an older req
   await expect(panel.locator(".audit-witness code")).toHaveText(/^[a-f0-9]{64}$/);
   await expect(rows.first()).toContainText("FIXTURE_AUDIT_EMPTY");
 });
+
+test("Remote audit filters can be corrected after the API rejects a query", async ({ page }) => {
+  test.skip(process.env["DAP_LINEAGE_REMOTE_E2E"] !== "1", "Requires the materialized retail snapshot");
+  await page.goto("/lineage");
+  await page.getByRole("button", { name: "血缘审计", exact: true }).click();
+  const panel = page.locator(".audit-panel");
+  const rows = panel.locator("tbody tr");
+  await expect(rows).toHaveCount(8);
+  const severity = panel.getByRole("textbox", { name: "风险等级" });
+  const rejected = page.waitForResponse(response =>
+    new URL(response.url()).pathname.endsWith("/audit/issues") && response.status() === 422,
+  );
+  await severity.fill("HIGH ");
+  await rejected;
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await expect(severity).toBeEditable();
+  await severity.fill("HIGH");
+  await expect(rows).toHaveCount(3);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await severity.clear();
+  await expect(rows).toHaveCount(8);
+});
