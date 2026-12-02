@@ -95,22 +95,56 @@ def _ratio_roles(expression: str) -> dict[str, str]:
     return roles
 
 
-def _role_conditions(query: str, requirement: str, role: str | None, *, single_operand: bool) -> str:
-    """Keep explicit role clauses and the role's own source excerpt. Never pool unrelated operands."""
-    conditions = []
+def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> dict[str, str]:
+    """Distribute original clauses to their branch and subject before comparing registrations."""
+    sources = {key: operand.sourceQuote for key, operand in plan.operands.items()}
+    sources["target"] = plan.target
+    conditions = {key: [] for key in sources}
+    roles = {role: key for key, role in _ratio_roles(expression).items()}
+    roles.update({"目标": "target", "目标指标": "target"})
+    subjects: dict[str, set[str]] = {}
+    for key, source in sources.items():
+        subjects.setdefault(source, set()).add(key)
+        if key != "target":
+            subjects.setdefault(plan.operands[key].label, set()).add(key)
+    # Longest first distinguishes a specific name from another name contained in it.
+    names = re.compile("|".join(re.escape(name) for name in sorted(subjects, key=len, reverse=True)))
+    formulas = sorted({"".join(expr.split()) for expr in plan.expressions}, key=len, reverse=True)
+    formula_patterns = [r"[ \t]*".join(map(re.escape, formula)) for formula in formulas]
+    selector = re.compile(r"^(" + "|".join(formula_patterns) + r")(?![A-Za-z0-9_().+*/-])\s*[：:]?\s*")
+    current = "".join(expression.split())
     for clause in re.split(r"[，,。；;！？!?\n]", query):
         clause = clause.strip()
-        if not clause:
-            continue
-        qualifier = re.match(r"(分子|分母|目标)(?:指标)?", clause)
+        branch = selector.match(clause)
+        if branch:
+            if "".join(branch[1].split()) != current:
+                continue
+            clause = clause[branch.end() :]
+        qualifier = re.match(r"(分子|分母|目标指标|目标)", clause)
         if qualifier:
-            if qualifier[1] == role:
-                conditions.append(clause[qualifier.end() :])
-        elif single_operand or clause in requirement:
-            conditions.append(clause)
-        elif requirement in clause:
-            conditions.append(requirement)
-    return "，".join(conditions)
+            key = roles.get(qualifier[1])
+            if key:
+                conditions[key].append(clause[qualifier.end() :])
+            continue
+        # A name in the excluded object does not identify the subject.
+        predicate = re.search(r"不要|排除|不含|不计入|不算", clause)
+        mentions = list(names.finditer(clause, endpos=predicate.start() if predicate else len(clause)))
+        owners = {key for mention in mentions for key in subjects[mention[0]]}
+        if len(owners) == 1:
+            key = next(iter(owners))
+            # Keep conditions beyond a short sourceQuote, including a suffix
+            # exclusion whose value follows the named subject.
+            tail = clause[mentions[0].end() :].strip() if mentions[0].start() == 0 else ""
+            conditions[key].append(clause)
+            if tail:
+                conditions[key].append(tail.removeprefix("的"))
+        else:
+            for key, source in sources.items():
+                if clause in source or (not owners and len(plan.operands) == 1 and key != "target"):
+                    conditions[key].append(clause)
+                elif source in clause:
+                    conditions[key].append(source)
+    return {key: "，".join(clauses) for key, clauses in conditions.items()}
 
 
 def _excluded_condition(query: str, caliber: str) -> str | None:
@@ -325,17 +359,12 @@ class DevelopmentReview:
             lookup = self.lookup(directory="verification_incomplete")
             comparison, rows = Comparison(), {}
 
-        def resolve(label, requirement, lookup_role, proposal, qualifier, operand=False):
+        def resolve(label, requirement, lookup_role, proposal, conditions, operand=False):
             return _resolve_role(
                 label=label,
                 requirement=requirement,
                 query=self.request.query,
-                conditions=_role_conditions(
-                    self.request.query,
-                    requirement,
-                    qualifier,
-                    single_operand=operand and len(self.plan.operands) == 1,
-                ),
+                conditions=conditions,
                 lookup=lookup_role or RoleLookup(),
                 directory=lookup.directory,
                 proposed=proposal or RoleProposal(),
@@ -345,7 +374,7 @@ class DevelopmentReview:
 
         branches = []
         for expr in self.plan.expressions:
-            qualifiers = _ratio_roles(expr)
+            conditions = _branch_conditions(self.request.query, self.plan, expr)
             operands = {}
             for key in expression_operands(expr):
                 concept = self.plan.operands[key]
@@ -354,7 +383,7 @@ class DevelopmentReview:
                     concept.sourceQuote,
                     lookup.operands.get(key),
                     comparison.operands.get(key),
-                    qualifiers.get(key),
+                    conditions[key],
                     operand=True,
                 )
                 operands[key] = OperandResult(
@@ -369,7 +398,7 @@ class DevelopmentReview:
                 self.plan.target,
                 lookup.targets.get(expr),
                 comparison.targets.get(expr),
-                "目标",
+                conditions["target"],
             )
             branches.append(
                 FormulaBranch(

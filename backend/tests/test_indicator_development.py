@@ -457,9 +457,9 @@ class IndicatorDevelopmentTests(unittest.TestCase):
 
     def test_scoped_exclusions_do_not_override_another_operand_or_the_target(self):
         base = FIXTURE["boundary"][0]["registration"]
-        north = {**base, "id": "N01", "name": "北区订单数", "caliber": "北区订单数，覆盖北区"}
+        north = {**base, "id": "N01", "name": "北区订单数", "caliber": "北区订单数，覆盖北区，含补录"}
         south = {**base, "id": "S01", "name": "南区订单数", "caliber": "南区订单数，含北区补录"}
-        target = {**base, "id": "T01", "name": "跨区比率", "caliber": "跨区比率，覆盖北区与南区"}
+        target = {**base, "id": "T01", "name": "跨区比率", "caliber": "跨区比率，覆盖北区与南区，含补录"}
         rows = {r["id"]: r for r in (north, south, target)}
 
         def suggestion(row):
@@ -472,9 +472,17 @@ class IndicatorDevelopmentTests(unittest.TestCase):
                 }
             }
 
-        for scope, conflicting in [("分母", "b"), ("分子", "a"), ("目标指标", "target")]:
+        for scope, condition, first, second in [
+            ("分母", "不含北区", "b", "a"),
+            ("分子", "不含北区", "a", "b"),
+            ("目标指标", "不含北区", "target", "target"),
+            ("北区订单数", "不含补录", "a", "a"),
+            ("a/b 分母", "不含北区", "b", None),
+            ("b / a：分子", "不含北区", None, "b"),
+            ("b/a 北区订单数", "不含补录", None, "a"),
+        ]:
             with self.subTest(scope=scope):
-                query = "跨区比率，北区订单数除以南区订单数，" + scope + "不含北区"
+                query = "跨区比率，北区订单数除以南区订单数，" + scope + condition
                 session = review(
                     query,
                     {"a": north["name"], "b": south["name"]},
@@ -495,15 +503,13 @@ class IndicatorDevelopmentTests(unittest.TestCase):
                     ),
                 )
                 for branch in results.branches:
-                    expected = conflicting
-                    if branch.expression == "b/a" and conflicting != "target":
-                        expected = "a" if conflicting == "b" else "b"
+                    expected = first if branch.expression == "a/b" else second
                     matches = {key: item.match for key, item in branch.operands.items()}
                     for key, match in {**matches, "target": branch.target}.items():
                         candidate = match.candidates[0]
                         if key == expected:
                             self.assertEqual(candidate.advice.kind, "caliber_differs")
-                            self.assertIn("不含北区", candidate.advice.requirement)
+                            self.assertIn(condition, candidate.advice.requirement)
                         else:
                             self.assertEqual(candidate.advice.kind, "evaluate_reuse")
                             self.assertEqual(candidate.advice.requirement, candidate.registration.name)
