@@ -1,0 +1,110 @@
+{
+  "origin": "https://data.overme.cn",
+  "method": "匿名 GET 读取下列公开接口，保留与正文有关的字段。Chrome 访客打开数据仓库和日报详情核对展示。",
+  "observedAt": "2026-12-02T03:30:29.060Z",
+  "versionSources": [
+    "/build-info.json",
+    "/api/version"
+  ],
+  "frontend": {
+    "productVersion": "v0.2.8",
+    "buildSha": "eef31abaaad37789bef054c60b7b4b4e59ed9352"
+  },
+  "backend": {
+    "productVersion": "v0.2.8",
+    "buildSha": "eef31abaaad37789bef054c60b7b4b4e59ed9352",
+    "apiContractVersion": "0.2.0"
+  },
+  "screenshot": {
+    "page": "https://data.overme.cn/data-warehouse",
+    "browser": "Chrome 158.0.8127.91",
+    "viewport": [
+      1440,
+      900
+    ],
+    "devicePixelRatio": 1,
+    "locale": "zh-CN",
+    "capture": "数据资产表清单载入后的完整视口。",
+    "image": "/assets/media/catalog.webp",
+    "preview": "/assets/media/catalog-preview.webp",
+    "originalPngSha256": "df013a75c4a6b9c79635c191b8cdce54101bd8f5ccf83f8dc6ffbc30e7fc1dc9"
+  },
+  "sales": {
+    "source": "/api/indicators/ORD00001",
+    "page": "https://data.overme.cn/indicator-maintenance/ORD00001",
+    "id": "ORD00001",
+    "semanticState": "certified",
+    "caliberFormula": "SUM(gross_sales_amount)",
+    "registeredSource": {
+      "assetId": 22,
+      "tableName": "DWS_TRADE_SALES_STAT_1D",
+      "fieldId": 180,
+      "fieldName": "gross_sales_amount",
+      "fieldCn": "销售总额（GMV）"
+    },
+    "fieldSource": "/api/assets/22/fields",
+    "fieldPage": "https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180",
+    "fields": [
+      {
+        "fieldId": 179,
+        "name": "sales_amount",
+        "cn": "净销售额",
+        "description": "当日有效订单扣除优惠后的实付净销售金额（元），供平均客单价等口径引用",
+        "type": "NUMERIC(18,2)"
+      },
+      {
+        "fieldId": 180,
+        "name": "gross_sales_amount",
+        "cn": "销售总额（GMV）",
+        "description": "当日有效订单优惠前应付总额（GMV，元），与净销售额 sales_amount 区分",
+        "type": "NUMERIC(18,2)"
+      }
+    ]
+  },
+  "dailyReport": {
+    "source": "/api/reports/RPT_RETAIL_DAILY",
+    "page": "https://data.overme.cn/report-assets/RPT_RETAIL_DAILY",
+    "code": "RPT_RETAIL_DAILY",
+    "name": "全渠道零售经营日报",
+    "relatedTable": {
+      "assetId": 22,
+      "tableName": "DWS_TRADE_SALES_STAT_1D",
+      "tableCn": "全渠道销售汇总日表",
+      "layer": "DWS"
+    },
+    "relatedIndicator": {
+      "indicatorId": "ORD00001",
+      "indicatorName": "销售额"
+    },
+    "relatedIndicatorSource": {
+      "assetId": 22,
+      "fieldId": 180
+    }
+  },
+  "packageMapping": {
+    "observedAt": "2026-12-02T03:34:31.235263+00:00",
+    "source": "/api/field-mappings/fields?targetField=package_status",
+    "targetSource": "/api/assets/8/fields",
+    "page": "https://data.overme.cn/field-mapping?sourceSystemId=7&sourceTable=PACKAGE_INFO&tablePk=7&tab=field",
+    "targetPage": "https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&fieldId=69",
+    "tablePk": 7,
+    "sourceSystemId": 7,
+    "srcTable": "PACKAGE_INFO",
+    "srcField": "PACKAGE_STATUS",
+    "targetTable": "DWD_FULFILLMENT_PACKAGE",
+    "targetField": "package_status",
+    "mappingRule": "状态字典转换",
+    "target": {
+      "assetId": 8,
+      "fieldId": 69,
+      "name": "package_status",
+      "cn": "包裹状态",
+      "enum": "CREATED-已创建 / SHIPPED-运输中 / DELIVERING-派送中 / SIGNED-已签收 / EXCEPTION-异常"
+    }
+  },
+  "references": {
+    "reportAndIndicatorRelations": "https://github.com/0verme/data-asset-portal-community/blob/3d7fbbb3d2677fdbca198b112bda51da6b9f0c22/docs/retail-integrity-691.md",
+    "metadataOwnership": "https://github.com/0verme/data-asset-portal-community/blob/3d7fbbb3d2677fdbca198b112bda51da6b9f0c22/docs/metadata-ingestion.md",
+    "historicalAsk": "/evidence/ask-field.json"
+  }
+}

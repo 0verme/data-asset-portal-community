@@ -1,0 +1,11 @@
+# Build sources and public evidence can be downloaded, but only rendered pages should rank.
+/locales/*
+  X-Robots-Tag: noindex
+/scripts/*
+  X-Robots-Tag: noindex
+/evidence/*
+  X-Robots-Tag: noindex
+/build.mjs
+  X-Robots-Tag: noindex
+/README.md
+  X-Robots-Tag: noindex

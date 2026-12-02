@@ -1404,3 +1404,6 @@ a.entry-link:hover {
     padding-block: 38px;
   }
 }
+
+.entry-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+.error-page { min-height: 54vh; }

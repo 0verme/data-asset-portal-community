@@ -585,7 +585,11 @@ jobs:
       - name: Verify npm package versions match the latest stable Release
         run: |
           npm run release:check
+
+      - name: Verify generated website, SEO and HTTP routes
+        run: |
           node ../website/build.mjs --check
+          python3 ../scripts/website/check.py
           node --test ../website/scripts/readiness.test.mjs
 
       - name: Build Lineage workspace packages from source
