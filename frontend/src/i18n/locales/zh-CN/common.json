@@ -279,6 +279,8 @@
       "saveFailed": "保存 AI 问答配置失败。",
       "enabled": "启用 AI 问答服务",
       "enabledDescription": "开启后，前端将展示 AI 问答入口并调用下方配置的 OpenAI 兼容模型接口，保存后热生效。",
+      "forcedOff": "部署已应急停用模型调用。这里保留的开关设置将在解除停用后生效。",
+      "invalidDeployment": "部署配置无效或缺少模型凭据，模型调用已停用。",
       "enabledRequirement": "启用前须填写有效的模型接口地址与模型名称，并在后端环境变量中配置 AI_LLM_API_KEY。",
       "indicatorDevelopment": "启用指标研发辅助",
       "indicatorDevelopmentDescription": "支持复合指标拆解、已有指标资产匹配、计算逻辑参考及研发建议。当前仅向具有指标读取权限的管理员开放。",

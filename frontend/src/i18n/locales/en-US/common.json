@@ -279,6 +279,8 @@
       "saveFailed": "Could not save AI Q&A settings.",
       "enabled": "Enable AI Q&A service",
       "enabledDescription": "When enabled, AI Q&A calls the OpenAI-compatible model endpoint below and takes effect immediately after saving.",
+      "forcedOff": "Model calls are disabled by the deployment. Saved switches take effect when the emergency stop is lifted.",
+      "invalidDeployment": "Model calls are disabled because deployment settings or model credentials are invalid or missing.",
       "enabledRequirement": "A valid base URL, model name, and backend secret env AI_LLM_API_KEY are required before enabling.",
       "indicatorDevelopment": "Enable Indicator Development Assistant",
       "indicatorDevelopmentDescription": "Decompose composite indicators, match existing indicator assets, review calculation logic, and get development suggestions. Available to administrators with indicator read permission.",

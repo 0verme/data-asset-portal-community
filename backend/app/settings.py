@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -162,7 +162,7 @@ class AIAskLLMConfig:
     enabled: bool
     base_url: str
     model: str
-    api_key: str
+    api_key: str = field(repr=False)
     timeout_ms: int
     max_tokens: int
     max_concurrency: int
@@ -211,6 +211,23 @@ def get_indicator_development_default() -> bool:
     return parse_bool(get_string_env("AI_INDICATOR_DEVELOPMENT_ENABLED"))
 
 
+def ai_llm_force_disabled() -> bool:
+    """Unknown explicit values deny dispatch, including an explicitly empty value."""
+    value = os.getenv("AI_LLM_FORCE_DISABLED")
+    return value is not None and value.strip().lower() not in {"0", "false", "no", "off"}
+
+
+def get_ai_llm_max_concurrency() -> int | None:
+    value = get_string_env("AI_LLM_MAX_CONCURRENCY")
+    if not value:
+        return 2
+    try:
+        parsed = int(value)
+    except ValueError:
+        return None
+    return parsed if 1 <= parsed <= 16 else None
+
+
 def get_ai_llm_config() -> AIAskLLMConfig | None:
     """Read LLM settings from deployment configuration without exposing them.
 
@@ -234,7 +251,6 @@ def get_ai_llm_config() -> AIAskLLMConfig | None:
     raw_limits = (
         ("AI_LLM_TIMEOUT_MS", 30000, 250, 60000),
         ("AI_LLM_MAX_TOKENS", 3072, 64, 4096),
-        ("AI_LLM_MAX_CONCURRENCY", 2, 1, 16),
     )
     limits: list[int] = []
     for name, default, minimum, maximum in raw_limits:
@@ -250,6 +266,9 @@ def get_ai_llm_config() -> AIAskLLMConfig | None:
             return None
         limits.append(parsed_value)
 
+    concurrency = get_ai_llm_max_concurrency()
+    if concurrency is None:
+        return None
     return AIAskLLMConfig(
         enabled=parse_bool(os.getenv("AI_ASK_ENABLED")),
         base_url=base_url,
@@ -257,7 +276,7 @@ def get_ai_llm_config() -> AIAskLLMConfig | None:
         api_key=api_key,
         timeout_ms=limits[0],
         max_tokens=limits[1],
-        max_concurrency=limits[2],
+        max_concurrency=concurrency,
         disable_thinking=parse_bool(os.getenv("AI_LLM_DISABLE_THINKING")),
     )
 

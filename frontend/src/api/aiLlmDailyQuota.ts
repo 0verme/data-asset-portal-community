@@ -9,6 +9,7 @@ const API_MODE = (
 ).trim().toLowerCase();
 
 export interface AiLlmDailyQuota {
+  availability?: "forced_off" | "invalid_deployment" | "enabled" | "disabled";
   parameterCode: "AI_LLM_DAILY_LIMIT";
   dailyLimit: number;
   used: number;
@@ -96,7 +97,13 @@ function unwrap(payload: unknown): AiLlmDailyQuota {
   ) {
     throw new Error("AI 问答配置接口字段无效。");
   }
+  const availability = value["availability"];
+  if (availability !== undefined && availability !== "forced_off" && availability !== "invalid_deployment"
+      && availability !== "enabled" && availability !== "disabled") {
+    throw new Error("AI 问答配置状态无效。");
+  }
   return {
+    ...(availability === undefined ? {} : { availability }),
     parameterCode: "AI_LLM_DAILY_LIMIT",
     dailyLimit: value["dailyLimit"],
     used: value["used"],

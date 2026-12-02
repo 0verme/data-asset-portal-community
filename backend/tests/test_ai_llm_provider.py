@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import unittest
@@ -253,6 +254,30 @@ class OpenAICompatibleLLMProviderTests(unittest.TestCase):
         self.assertEqual("llm_timeout", raised.exception.reason_code)
         self.assertEqual(1, quota.reservations)
         self.assertEqual(1, len(quota.refunds))
+
+    def test_emergency_stop_during_reservation_refunds_without_http(self):
+        with patch.dict(os.environ, {"AI_LLM_FORCE_DISABLED": "false"}):
+            def stop():
+                os.environ["AI_LLM_FORCE_DISABLED"] = "true"
+            quota = _FakeQuotaService(on_reserve=stop)
+            provider = self._provider(lambda _: self.fail("stopped call reached HTTP"), quota_service=quota)
+            with self.assertRaises(LLMProviderError) as raised:
+                provider.complete_json(system_prompt="fixture", user_payload={})
+            self.assertEqual("ai_disabled", raised.exception.reason_code)
+            self.assertEqual((1, 1), (quota.reservations, len(quota.refunds)))
+
+    def test_sent_call_finishes_and_next_attempt_observes_stop(self):
+        with patch.dict(os.environ, {"AI_LLM_FORCE_DISABLED": "false"}):
+            def on_dispatch(_request):
+                os.environ["AI_LLM_FORCE_DISABLED"] = "true"
+                return success_response()
+            quota = _FakeQuotaService()
+            provider = self._provider(on_dispatch, quota_service=quota)
+            self.assertTrue(provider.complete_json(system_prompt="fixture", user_payload={}))
+            with self.assertRaises(LLMProviderError) as raised:
+                provider.complete_json(system_prompt="fixture", user_payload={})
+            self.assertEqual("ai_disabled", raised.exception.reason_code)
+            self.assertEqual((1, 0), (quota.reservations, len(quota.refunds)))
 
     def test_pre_dispatch_cancellation_refunds_but_dispatched_failure_counts(self):
         cancellation = threading.Event()

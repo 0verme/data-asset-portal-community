@@ -365,7 +365,7 @@ Base Path: `/api/search`
 
 ### 全站每日 AI 问答次数额度（Issue #549 后续语义修正）
 
-- `GET /api/system/ai-llm-daily-quota` 要求 `system:param:read`，响应 envelope 的 `data` 包含 `parameterCode`、`dailyLimit`、`used`、`remaining`、`businessDate`、`timezone` 以及 `enabled`、`indicatorDevelopmentEnabled`、`baseUrl`、`model`、`timeoutMs`、`maxTokens`、`disableThinking`、`apiKeyConfigured`。子开关返回后台选择或环境回退值，总开关关闭时仍保留该值。首页按会话读取 `GET /api/ai/status` 的有效能力。
+- `GET /api/system/ai-llm-daily-quota` 要求 `system:param:read`，响应 envelope 的 `data` 包含 `parameterCode`、`dailyLimit`、`used`、`remaining`、`businessDate`、`timezone` 以及 `enabled`、`indicatorDevelopmentEnabled`、`baseUrl`、`model`、`timeoutMs`、`maxTokens`、`disableThinking`、`apiKeyConfigured`。管理响应同时返回 `configurationSource`（`absent / quota_only / legacy / stored`）与模型 `availability`（`disabled / enabled / forced_off / invalid_deployment`）。损坏 JSON、无效字段或读库失败返回带安全错误说明的 500。子开关返回后台选择或环境回退值，总开关关闭时仍保留该值。首页按会话读取 `GET /api/ai/status` 的有效能力。
 - `used` / `remaining` 的单位是问答次数，不是 LLM HTTP 请求次数。
 - `PUT /api/system/ai-llm-daily-quota` 要求 `system:param:write`，支持部分更新，如 `{"indicatorDevelopmentEnabled": false}` 或 `{"dailyLimit": 50}`。开关使用 JSON 布尔值，遗漏字段保留原配置及回退行为。额度为 1–2,147,483,647 的整数，保存在 `p_code_item.item_value`。非敏感 LLM 配置保存在同一行的 `ext_json`，更新与 `p_operation_log` 审计使用同一事务。API Key 由后端 Secret 提供。参数编码 `AI_LLM_DAILY_LIMIT` 不变，管理员界面名称为「每日 AI 问答上限」。
 - 默认上限 50 次，按 Asia/Shanghai 自然日，全站及跨应用实例共享。`/api/ai/ask`、`/api/ai/ask/progress`、`/api/ai/ask/stream` 每个实际发起至少一次真实 Provider HTTP 调用的合法问答最多计一次；内部规划、生成和重试的模型 HTTP 调用次数与配额解耦。没有发起 LLM HTTP 请求的纯目录统计等请求不扣减；已发起调用后失败/超时/取消仍计一次。普通搜索、RAG 推荐、前端 Mock 演示不消耗额度。

@@ -85,7 +85,7 @@ Phase 0 复核 PR #514 合入后的实现，确认根因是回答策略和证据
 {"enabled": false}
 ```
 
-`enabled=true` 要求 `AI_ASK_ENABLED`、有效 LLM provider 配置及当前模式所需的检索配置就绪（External 还需已启用 RAG 配置和服务 Token）；不主动探测外部服务健康度。配置缺失、禁用或无法读取时前端 fail closed 并隐藏“问 AI”。服务运行时故障仍会由问答响应明确提示。
+`enabled=true` 要求有效主开关已启用、有效 LLM provider 配置及当前模式所需的检索配置就绪（External 还需已启用 RAG 配置和服务 Token）；不主动探测外部服务健康度。配置缺失、禁用或无法读取时前端 fail closed 并隐藏“问 AI”。服务运行时故障仍会由问答响应明确提示。
 
 ### `POST /api/ai/ask`
 
@@ -168,7 +168,7 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 | 环境变量 | 默认/范围 | 说明 |
 |---|---|---|
-| `AI_ASK_ENABLED` | `false` | 显式启用开关；默认关闭。 |
+| `AI_ASK_ENABLED` | `false` | 后台尚无模型配置时的主开关。 |
 | `AI_LLM_BASE_URL` | 无 | OpenAI-compatible API base URL（例如经过批准的 HTTPS endpoint；本机 HTTP 仅限 loopback）。后端使用 `{base}/chat/completions`。 |
 | `AI_LLM_MODEL` | 无 | 部署提供的模型标识，例如 DeepSeek Flash 实例对应的兼容模型名。 |
 | `AI_LLM_API_KEY` | 无 | 可选 Provider 的服务端密钥；只由部署 Secret 注入，不写数据库、前端、仓库或日志。当前实现要求非空。 |
@@ -180,7 +180,7 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 | `AI_ASK_MAX_QUEUE` | `4`；0–128 | 每个 ASGI worker 的有界等待队列。 |
 | `AI_ASK_QUEUE_WAIT_MS` | `5000`；0–10000 | 等待准入的最大时长。 |
 
-配置不完整、URL 不安全、取值超界或 `AI_ASK_ENABLED` 未开启时功能不可用。RAG 的 Service URL、TopK、Timeout 与 `RAG_SEARCH_SERVICE_TOKEN` 仍使用既有配置体系，LLM 配置不会覆盖它。
+配置不完整、URL 不安全、取值超界、有效主开关关闭或部署应急停用时功能不可用。RAG 的 Service URL、TopK、Timeout 与 `RAG_SEARCH_SERVICE_TOKEN` 仍使用既有配置体系，LLM 配置不会覆盖它。
 
 ## 搜索与 AI 共存交互
 
@@ -203,8 +203,8 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 1. 在隔离测试部署中同步本 PR 的 DAP 后端/前端代码；确认 `dap-rag-lab` 的 HTTP Search Service v1 已实现、可用、且与 DAP #508 客户端契约匹配（当前 GitHub dap-rag-lab #14 仍 OPEN，执行前必须复核）。
 2. 使用测试元数据和明确批准的目录访问 profile 配置现有 RAG Search；服务端注入 RAG Token，验证 `/api/search/recommendations` 本身能返回 DAP 回查后的真实 synthetic test assetId/fieldId。
-3. 在 DAP 后端 Secret 中配置 LLM API Key；受保护的部署配置注入 HTTPS Base URL、模型名、timeout、max tokens/concurrency，并先保持 `AI_ASK_ENABLED=false`。
-4. 用隔离测试账户启用 RAG 后验证 `GET /api/ai/status` 返回 `{enabled:true}`；通过 UI 显式提问，检查浏览器只访问 DAP `/api/ai/*`，不会请求 Provider URL，响应卡片 ID 与 DAP 详情接口一致。
+3. 在 DAP 后端 Secret 中配置 LLM API Key；受保护的部署配置注入 HTTPS Base URL、模型名、timeout、max tokens/concurrency，并在串测准备阶段保持 `AI_LLM_FORCE_DISABLED=true`。
+4. 在隔离部署准备就绪后，解除应急停用并更新测试进程。用测试账户启用后台模型开关及 RAG，然后验证 `GET /api/ai/status` 返回 `{enabled:true}`；通过 UI 显式提问，检查浏览器只访问 DAP `/api/ai/*`，不会请求 Provider URL，响应卡片 ID 与 DAP 详情接口一致。
 5. 依次对正常候选、空检索、错误/失效 ID、含 prompt-injection 的合成描述、RAG 超时、LLM 超时/错误注入验证拒答与显式降级；确认 GET `/api/search` 在上述故障下仍可用。
 6. 保存脱敏日志、精确 SHA、RAG/LLM 版本和实际检查结果；任何没有实际运行的项记 `NOT RUN`。本 PR 的外网 Mock CI 不替代这些证据。
 
@@ -212,12 +212,12 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 ## 部署、功能关闭与回滚（Issue #513 初版配置边界）
 
-> 本节记录初版 #513 的 AI 开关行为。每日额度的数据库升级与管理操作见文末 Issue #549 补充；该增量不改变下列 `AI_ASK_ENABLED` / RAG 配置安全边界。
+> 部署级应急停用覆盖后台模型开关。旧部署的 `AI_ASK_ENABLED` 在尚未保存模型配置时生效。额度升级见文末 Issue #549 补充。
 
 - 没有 Schema/Migration/Seed 或新运行依赖；关闭 AI 不影响现有 `/api/search` / RAG 推荐配置和使用。
-- 部署默认/回滚：`AI_ASK_ENABLED=false`（或 unset）、移除对应 LLM Secret/环境配置并重启 DAP 后端；`GET /api/ai/status` 应返回 `{enabled:false}`，前端隐藏按钮。
+- 部署应急停用：在全部 API 和 Worker 上设置 `AI_LLM_FORCE_DISABLED=true` 并替换旧环境的进程；`GET /api/ai/status` 应返回 `{enabled:false}`，前端隐藏按钮。
 - 若 RAG/LLM 异常，保留服务状态并按日志外的安全错误码定位；不把原始问题、LLM 响应体、URL 或 Key 写入日志。恢复时先在隔离环境验证，再按普通配置流程启用。
-- 回滚代码时先将 `AI_ASK_ENABLED=false` 并滚动重启，再部署上一个 DAP 版本；没有数据库回滚步骤。不要删除或更改现有 RAG 配置表/目录。
+- 回滚到不支持应急变量的版本前，还须在后台停用已保存的主开关、关闭 ENV 回退并确认旧版本不会调用模型；没有数据库回滚步骤。不要删除或更改现有 RAG 配置表/目录。
 - 不执行生产部署、数据库操作或自动合并。
 
 ## 本地验证结果（历史记录 · Issue #513 当次 PR）
@@ -255,4 +255,4 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 - Provider 在发出 HTTP 请求前通过共享数据库原子预留**问答**额度；Provider 调用以问答级作用域共享该预留，多个 API、规划、生成、重试不会重复扣减。使用一次针对 `p_ai_llm_daily_usage` 的条件 UPDATE 原子更新/日切，不再对参数字典行执行无效 no-op UPDATE；SQLite/PostgreSQL/MySQL/GaussDB-DWS 的计数存储不可用或配置无效时 fail closed，返回 `llm_quota_unavailable`；额度耗尽返回 `llm_daily_quota_exceeded`。不新增 Redis、用户/IP 配额、数据库连接配置或依赖。
 - 模拟问答适配器、`VITE_API_MODE=mock`、普通 Remote 搜索及 Remote RAG 推荐不经过真实 LLM Provider，因此不读、不改、不消耗该额度；不会把 Mock 的成功结果写入额度表。
 - `GET /api/system/ai-llm-daily-quota` 的 `used` / `remaining` 表示已用/剩余问答次数，不是底层模型 HTTP 调用数；`AI_LLM_DAILY_LIMIT` 参数编码和 50 次默认值保持不变，专用管理面板显示为「每日 AI 问答上限」，不为改名增加数据库 Migration。已部署数据库中隐藏字典行的旧名称可继续保留，种子/迁移校验兼容该旧名且不改写管理员值。降低上限不会取消已发起的模型调用或抹去既有 usage；只要当前 `used >= new limit`，当天后续新问答中的 Provider 调用即会被拒绝。
-- 该语义调整不增加数据库 Migration。旧版本在当前北京时间自然日积累的 `used_count` 是 Provider HTTP 请求数，升级后无法还原成问答数；为避免升级瞬间释放额度，系统保守沿用该计数到当日结束，午夜后按新语义自然重置。不要在部署时手工清零该行。存储缺失或损坏时 Provider 请求拒绝而不是绕过限额。关闭 `AI_ASK_ENABLED` 仍保持问答禁用，且不影响传统搜索。
+- 该语义调整不增加数据库 Migration。旧版本在当前北京时间自然日积累的 `used_count` 是 Provider HTTP 请求数，升级后无法还原成问答数；为避免升级瞬间释放额度，系统保守沿用该计数到当日结束，午夜后按新语义自然重置。不要在部署时手工清零该行。存储缺失或损坏时 Provider 请求拒绝而不是绕过限额。部署应急开关 `AI_LLM_FORCE_DISABLED=true` 可强制停用模型调用，且不影响传统搜索。

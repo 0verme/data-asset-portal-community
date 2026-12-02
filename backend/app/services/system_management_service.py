@@ -45,7 +45,6 @@ from ..authorization import permissions as permission_contract
 from ..db.service import CoreAccess
 from ..settings import (
     get_ai_llm_api_key,
-    get_ai_llm_config,
     get_rag_search_service_token,
 )
 from ..db.tables import (
@@ -57,7 +56,8 @@ from ..db.tables import (
     rbac_role_permission,
 )
 from .auth_service import build_password_hash
-from .ai_llm_daily_quota import DailyLLMQuotaUnavailable, daily_llm_quota_service
+from .ai_llm_daily_quota import DailyLLMQuotaUnavailable, StoredLLMConfigInvalid, daily_llm_quota_service
+from .ai_llm_settings import ResolvedLLMSettings, resolve_llm_settings
 from .common_code_service import common_code_service
 from .operation_log_service import (
     OPERATION_TYPE_CREATE,
@@ -1072,37 +1072,25 @@ class SystemManagementService(AuditActorMixin):
             page_size,
         )
 
-    def _read_ai_llm_settings(self) -> AiAskLlmStoredConfig:
+    def _read_ai_llm_settings(self) -> ResolvedLLMSettings:
         try:
-            stored_raw = daily_llm_quota_service.read_stored_llm_config()
+            return resolve_llm_settings()
+        except StoredLLMConfigInvalid as exc:
+            raise SystemDataSourceError(str(exc)) from None
         except DailyLLMQuotaUnavailable:
-            raise SystemDataSourceError("Daily LLM quota storage is unavailable") from None
-        if stored_raw is not None:
-            try:
-                return AiAskLlmStoredConfig.model_validate(stored_raw)
-            except (TypeError, ValueError):
-                raise SystemDataSourceError("Stored AI Ask LLM configuration is invalid") from None
-        env_config = get_ai_llm_config()
-        if env_config is not None:
-            return AiAskLlmStoredConfig(
-                enabled=env_config.enabled,
-                baseUrl=env_config.base_url,
-                model=env_config.model,
-                timeoutMs=env_config.timeout_ms,
-                maxTokens=env_config.max_tokens,
-                disableThinking=env_config.disable_thinking,
-            )
-        return AiAskLlmStoredConfig()
+            raise SystemDataSourceError("AI 配置存储不可用，模型调用已停用。") from None
 
     def get_ai_llm_daily_quota(self):
+        settings = self._read_ai_llm_settings()
         try:
             snapshot = daily_llm_quota_service.snapshot().as_dict()
         except DailyLLMQuotaUnavailable:
             raise SystemDataSourceError("Daily LLM quota storage is unavailable") from None
-        settings = self._read_ai_llm_settings()
         return {
             **snapshot,
-            **settings.model_dump(by_alias=True),
+            **settings.preferences.model_dump(by_alias=True),
+            "configurationSource": settings.source,
+            "availability": settings.availability,
             "apiKeyConfigured": bool(get_ai_llm_api_key()),
         }
 
@@ -1153,7 +1141,7 @@ class SystemManagementService(AuditActorMixin):
             )
             # Read after locking the shared row so concurrent partial updates compose.
             # An omitted child switch must continue following the deployment fallback.
-            before_settings = self._read_ai_llm_settings().model_dump(by_alias=True, exclude_unset=True)
+            before_settings = self._read_ai_llm_settings().preferences.model_dump(by_alias=True, exclude_unset=True)
             merged_settings_dict = before_settings
             if llm_patch:
                 try:
