@@ -1,0 +1,184 @@
+{
+  "catalog_bindings": {
+    "DWD.DWD_MEMBER_PROFILE": 2,
+    "DWD.DWD_TRADE_ORDER": 3
+  },
+  "catalog_visible": true,
+  "graph_bindings": {
+    "table:DWD.DWD_MEMBER_PROFILE": "DWD_MEMBER_PROFILE",
+    "table:DWD.DWD_TRADE_ORDER": "DWD_TRADE_ORDER",
+    "task:FIXTURE_BUILD_DWD_MEMBER_PROFILE": "task:RETAIL_DEMO:retail-fixture:FIXTURE_BUILD_DWD_MEMBER_PROFILE",
+    "task:FIXTURE_BUILD_DWD_TRADE_ORDER": "task:RETAIL_DEMO:retail-fixture:FIXTURE_BUILD_DWD_TRADE_ORDER"
+  },
+  "graph_snapshot": "demo-lineage-20261202-001",
+  "package": {
+    "collector": "lakehouse-toolkit",
+    "contract_version": "1",
+    "environment": "RETAIL_DEMO",
+    "error": null,
+    "generated_at": "2026-12-01T18:35:00+00:00",
+    "history": "NOT_PROVIDED",
+    "lifecycle": "NOT_PROVIDED",
+    "program_scope": null,
+    "publication_id": "retail-audit-v1-001",
+    "row_count": 8,
+    "rows": [
+      {
+        "branch_sink": null,
+        "confidence": "HIGH",
+        "cycle_nodes": [],
+        "disposition": "FALSE_POSITIVE",
+        "evidence": {
+          "query_block_index": 0,
+          "statement_index": 0
+        },
+        "issue_type": "STATIC_EMPTY_QUERY",
+        "node_key": "statement:0/query_block:0",
+        "policy_version": "retail-demo-1",
+        "program": "FIXTURE_AUDIT_EMPTY",
+        "rule_version": "audit-rule-v4-dynamic-write-target",
+        "severity": "MEDIUM",
+        "stable_key": "187f22ae087a248f59797657c52e750a59ae4a5ad8bccd0a07f98adcac64898d",
+        "target_table": "DWD.DWD_TRADE_ORDER"
+      },
+      {
+        "branch_sink": null,
+        "confidence": "MEDIUM",
+        "cycle_nodes": [],
+        "disposition": "OPEN",
+        "evidence": {
+          "statement_index": 0
+        },
+        "issue_type": "DYNAMIC_WRITE_TARGET_UNRESOLVED",
+        "node_key": "statement:0",
+        "policy_version": "retail-demo-1",
+        "program": "FIXTURE_AUDIT_DYNAMIC",
+        "rule_version": "audit-rule-v4-dynamic-write-target",
+        "severity": "MEDIUM",
+        "stable_key": "aaa7df537db81c2463a083acce119168db5abfbb9763871a1289acc756e3baf7",
+        "target_table": null
+      },
+      {
+        "branch_sink": null,
+        "confidence": "HIGH",
+        "cycle_nodes": [
+          "TMP_A",
+          "TMP_B"
+        ],
+        "disposition": "OPEN",
+        "evidence": {
+          "cycle_nodes_count": 2
+        },
+        "issue_type": "CYCLE_DETECTED",
+        "node_key": null,
+        "policy_version": "retail-demo-1",
+        "program": "FIXTURE_AUDIT_CYCLE",
+        "rule_version": "audit-rule-v4-dynamic-write-target",
+        "severity": "HIGH",
+        "stable_key": "b2b71f52a0728ff6a5181df94eebb8d417f9f7e641473c0a4c9b4320067fd7a5",
+        "target_table": null
+      },
+      {
+        "branch_sink": "DWD.DWD_MEMBER_PROFILE",
+        "confidence": "HIGH",
+        "cycle_nodes": [],
+        "disposition": "ACCEPTED",
+        "evidence": {
+          "branch_nodes_count": 2
+        },
+        "issue_type": "ORPHAN_BRANCH",
+        "node_key": null,
+        "policy_version": "retail-demo-1",
+        "program": "FIXTURE_AUDIT_MULTI",
+        "rule_version": "audit-rule-v4-dynamic-write-target",
+        "severity": "MEDIUM",
+        "stable_key": "b99383bf5996de457f7a571ed3264496a5e121d136312295971efcc87f7eda7e",
+        "target_table": "DWD.DWD_TRADE_ORDER"
+      },
+      {
+        "branch_sink": null,
+        "confidence": "HIGH",
+        "cycle_nodes": [],
+        "disposition": "OPEN",
+        "evidence": {},
+        "issue_type": "SELF_REFERENCE",
+        "node_key": "DWD.DWD_TRADE_ORDER",
+        "policy_version": "retail-demo-1",
+        "program": "FIXTURE_BUILD_DWD_TRADE_ORDER",
+        "rule_version": "audit-rule-v4-dynamic-write-target",
+        "severity": "HIGH",
+        "stable_key": "bbdbe97278f198571d9c9ae8727156b666e90fd997480a7f3ff2a2667b54d269",
+        "target_table": "DWD.DWD_TRADE_ORDER"
+      },
+      {
+        "branch_sink": null,
+        "confidence": "HIGH",
+        "cycle_nodes": [],
+        "disposition": "OPEN",
+        "evidence": {
+          "actual_business_sinks_count": 1,
+          "written_targets_count": 1
+        },
+        "issue_type": "TARGET_MISMATCH",
+        "node_key": null,
+        "policy_version": "retail-demo-1",
+        "program": "FIXTURE_BUILD_DWD_MEMBER_PROFILE",
+        "rule_version": "audit-rule-v4-dynamic-write-target",
+        "severity": "HIGH",
+        "stable_key": "c20fff2ee12522fc0a274accea771238726556e5c0bea4d72475466306cd10d9",
+        "target_table": "DWD.DWD_MEMBER_PROFILE"
+      },
+      {
+        "branch_sink": "DWD.DWD_MEMBER_PROFILE",
+        "confidence": "HIGH",
+        "cycle_nodes": [],
+        "disposition": "ACCEPTED",
+        "evidence": {
+          "branch_nodes_count": 2
+        },
+        "issue_type": "ORPHAN_BRANCH",
+        "node_key": null,
+        "policy_version": "retail-demo-1",
+        "program": "FIXTURE_BUILD_DWD_TRADE_ORDER",
+        "rule_version": "audit-rule-v4-dynamic-write-target",
+        "severity": "MEDIUM",
+        "stable_key": "cf31ce7356defdd7af7e739856ec81921b9fb9ca0368ae50665cf017a7e09404",
+        "target_table": "DWD.DWD_TRADE_ORDER"
+      },
+      {
+        "branch_sink": null,
+        "confidence": "HIGH",
+        "cycle_nodes": [],
+        "disposition": "OPEN",
+        "evidence": {
+          "sink_count": 2
+        },
+        "issue_type": "MULTI_SINK_CANDIDATE",
+        "node_key": null,
+        "policy_version": "retail-demo-1",
+        "program": "FIXTURE_AUDIT_MULTI",
+        "rule_version": "audit-rule-v4-dynamic-write-target",
+        "severity": "MEDIUM",
+        "stable_key": "e71d80b28a4bd4ddb072782e6633c075f9e793fe8c4f01cf664091363e7901e4",
+        "target_table": "DWD.DWD_TRADE_ORDER"
+      }
+    ],
+    "rows_sha256": "5af7b9b30ab6e4c83104c9901b358df8720c8cd3b66f79feba6544156d245921",
+    "snapshot": {
+      "batch_id": "retail-audit-active-001",
+      "observed_at": "2026-12-01T18:30:00+00:00",
+      "state": "ACTIVE"
+    },
+    "source_profile": "retail-fixture"
+  },
+  "public_facts": [
+    "187f22ae087a248f59797657c52e750a59ae4a5ad8bccd0a07f98adcac64898d",
+    "aaa7df537db81c2463a083acce119168db5abfbb9763871a1289acc756e3baf7",
+    "b2b71f52a0728ff6a5181df94eebb8d417f9f7e641473c0a4c9b4320067fd7a5",
+    "b99383bf5996de457f7a571ed3264496a5e121d136312295971efcc87f7eda7e",
+    "bbdbe97278f198571d9c9ae8727156b666e90fd997480a7f3ff2a2667b54d269",
+    "c20fff2ee12522fc0a274accea771238726556e5c0bea4d72475466306cd10d9",
+    "cf31ce7356defdd7af7e739856ec81921b9fb9ca0368ae50665cf017a7e09404",
+    "e71d80b28a4bd4ddb072782e6633c075f9e793fe8c4f01cf664091363e7901e4"
+  ]
+}

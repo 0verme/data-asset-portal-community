@@ -207,7 +207,7 @@
   "eco.ai.body": "Configure a service when you want semantic recommendations or generated answers. Asset ingestion and keyword search run independently.",
   "eco.ai.docs": "Service configuration",
   "eco.planned": "Lineage development",
-  "eco.planned.body": "For isolated test results and deployment progress on downstream impact analysis and dependency reconciliation, see",
+  "eco.planned.body": "For isolated test results and deployment progress on downstream impact analysis, dependency reconciliation, and read-only lineage auditing, see",
   "eco.guide": "Import three tables into a local instance",
   "sentence.end": ".",
   "readinessDefinitions": {

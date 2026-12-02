@@ -390,3 +390,7 @@ GET /api/metadata/ingestions/{ingestionId}
 Producer 只加载公共 JSON Contract 并通过 HTTP 调用 API，不 import DAP DB schema、Provider 或内部 Service。DAP 只接收和展示已经生成的 self-contained lineage snapshot，不负责解析或计算血缘。
 
 静态 SQL 与调度配置的对账使用独立发布包，在血缘工作台查看授权摘要、目标上游和差异证据。[依赖对账指南](lineage-reconciliation.md)
+
+## 血缘审计
+
+管理员可通过 POST /api/metadata/audit/ingestions 接入经核验的 Toolkit ACTIVE 审计包。[契约与使用说明](lineage-audit.md)

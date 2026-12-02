@@ -19,6 +19,7 @@ METADATA_INGESTION_PATHS = frozenset(
         "/api/metadata/lineage/ingestions",
         "/api/metadata/lineage:snapshots",
         "/api/metadata/reconciliation/ingestions",
+        "/api/metadata/audit/ingestions",
     }
 )
 
@@ -75,7 +76,7 @@ def resolve_request_body_limit(
             else _coerce_limit(metadata_limit)
         )
         effective = min(effective_global, configured_metadata_limit)
-        if path == "/api/metadata/reconciliation/ingestions":
+        if path in ("/api/metadata/reconciliation/ingestions", "/api/metadata/audit/ingestions"):
             effective = min(effective, 32 * 1024 * 1024)
         return RequestBodyLimitPolicy(
             max_bytes=effective,
