@@ -1,0 +1,109 @@
+    <main class="catalog" id="main">
+      <section class="container hero catalog-hero" aria-labelledby="ingestion-title">
+        <nav class="catalog-crumb" aria-label="{{@catalog.crumb}}">
+          <a href="{{@site.home}}">{{breadcrumb.home}}</a><span aria-hidden="true">/</span><span aria-current="page">{{ingestion.title}}</span>
+        </nav>
+        <div class="hero-intro">
+          <div class="hero-copy">
+            <h1 id="ingestion-title">{{ingestion.title}}</h1>
+            <p class="hero-description">{{ingestion.lead}}</p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="#run">{{run.link}}</a>
+              <a class="button button-secondary" href="https://raw.githubusercontent.com/0verme/data-asset-portal-community/50009cd411ef8180828bad834e1c46979aa6a104/examples/metadata_ingestion/assets.example.json">{{sample.link}}</a>
+            </div>
+          </div>
+          <figure class="recording-window">
+            <a href="{{@site.assetPrefix}}assets/media/ingested-field.webp"><img class="catalog-screen" width="800" height="569" fetchpriority="high" src="{{@site.assetPrefix}}assets/media/ingested-field-preview.webp" alt="{{@result.alt}}"></a>
+            <figcaption class="window-bar"><span class="window-title">{{result.caption}}</span><a href="#results">{{result.link}}</a></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="run" class="tinted-section" aria-labelledby="run-title">
+        <div class="container section">
+          <h2 id="run-title">{{run.title}}</h2>
+          <p class="section-description">{{run.intro}}</p>
+          <div class="evidence-grid">
+            <article class="code-panel">
+              <div class="panel-heading"><h3>{{setup.title}}</h3></div>
+              <p class="sample-note">{{setup.note}}</p>
+              <pre class="code-block" tabindex="0" aria-label="{{@setup.title}}"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
+cd dap-local
+git switch --detach 50009cd411ef8180828bad834e1c46979aa6a104
+./scripts/demo.sh --backend-port 15937 --frontend-port 5197</code></pre>
+              <p class="sample-note"><a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">{{setup.docs}}</a></p>
+            </article>
+            <article class="code-panel">
+              <div class="panel-heading"><h3>{{schema.title}}</h3></div>
+              <p class="sample-note">{{schema.note}}</p>
+              <pre class="code-block" tabindex="0" aria-label="{{@schema.title}}"><code>cd dap-local
+KIT=examples/metadata_ingestion
+FILE="$KIT/assets.example.json"
+PY=backend/.venv/bin/python
+"$PY" -m pip install -r "$KIT/requirements.txt"
+"$PY" "$KIT/agent_payload.py" assets "$FILE"</code></pre>
+              <p class="sample-note"><a href="https://github.com/0verme/data-asset-portal-community/blob/50009cd411ef8180828bad834e1c46979aa6a104/examples/metadata_ingestion/AGENT-INGESTION.md">{{schema.docs}}</a></p>
+            </article>
+            <article class="code-panel">
+              <div class="panel-heading"><h3>{{dry.title}}</h3></div>
+              <p class="sample-note">{{dry.note}}</p>
+              <pre class="code-block" tabindex="0" aria-label="{{@dry.title}}"><code>API=http://127.0.0.1:15937/api
+JAR=$(mktemp)
+trap 'rm -f "$JAR"' EXIT
+"$PY" -c 'import getpass,json; print(json.dumps({"username":"admin","password":getpass.getpass()}))' |
+  curl -fsS -o /dev/null -c "$JAR" -H 'Content-Type: application/json' \
+    --data-binary @- "$API/auth/login"
+post_assets() {
+  curl -fsS -b "$JAR" -H 'Content-Type: application/json' \
+    --data-binary "@$FILE" "$API/metadata/assets/ingestions$1"
+}
+post_assets '?dryRun=true'</code></pre>
+            </article>
+            <article class="code-panel">
+              <div class="panel-heading"><h3>{{import.title}}</h3></div>
+              <p class="sample-note">{{import.note}}</p>
+              <pre class="code-block" tabindex="0" aria-label="{{@import.title}}"><code>RESULT=$(post_assets '')
+printf '%s\n' "$RESULT" | "$PY" -m json.tool
+ID=$(printf '%s\n' "$RESULT" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["ingestionId"])')
+curl -fsS -b "$JAR" "$API/metadata/ingestions/$ID"
+post_assets ''</code></pre>
+              <p class="sample-note"><a href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/README.md">{{import.docs}}</a></p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="results" class="container section" aria-labelledby="results-title">
+        <h2 id="results-title">{{result.title}}</h2>
+        <div class="catalog-walk">
+          <ol class="catalog-steps">
+            <li><strong>{{result.table}}</strong><p>{{result.table.body}}</p></li>
+            <li><strong>{{result.field}}</strong><p>{{result.field.body}}</p></li>
+            <li><strong>{{result.update}}</strong><p>{{result.update.body}}</p></li>
+          </ol>
+          <aside class="sample-panel" aria-labelledby="audit-title">
+            <div class="panel-heading"><h3 id="audit-title">{{audit.title}}</h3></div>
+            <dl class="catalog-fields">
+              <div><dt>{{audit.dry}}</dt><dd><code>create = 3</code><p>{{audit.dry.body}}</p></dd></div>
+              <div><dt>{{audit.create}}</dt><dd><code>create = 3</code></dd></div>
+              <div><dt>{{audit.repeat}}</dt><dd><code>unchanged = 3</code></dd></div>
+              <div><dt>{{audit.update}}</dt><dd><code>update = 1 · unchanged = 2</code></dd></div>
+            </dl>
+            <p class="sample-note">{{audit.proof}} <a href="{{@site.assetPrefix}}evidence/ingestion.json">{{audit.record}}</a></p>
+          </aside>
+        </div>
+        <p class="catalog-back"><a href="{{@site.catalog}}">{{result.catalog}}</a></p>
+      </section>
+
+      <section class="tinted-section" aria-labelledby="own-title">
+        <div class="container section">
+          <h2 id="own-title">{{own.title}}</h2>
+          <p class="section-description">{{own.lead}}</p>
+          <details class="disclosure" open><summary>{{own.etl}}</summary><p>{{own.etl.body}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">{{own.contract}}</a></p></details>
+          <details class="disclosure"><summary>{{own.kit}}</summary><p>{{own.kit.body}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">{{schema.docs}}</a></p></details>
+          <details class="disclosure"><summary>{{own.graph}}</summary><p>{{own.graph.body}} <a href="https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md">Lakehouse Toolkit</a> · <a href="https://github.com/0verme/lineage-viewer">Lineage Viewer</a> · <a href="{{@site.home}}#onboarding">{{own.ecosystem}}</a></p></details>
+          <details class="disclosure"><summary>{{own.errors}}</summary><p>{{own.errors.body}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/api-contract.md#13-metadata-ingestion-contract">{{own.api}}</a></p></details>
+          <p class="entry-actions"><a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">{{entry.deployment}}</a><a href="https://github.com/0verme/data-asset-portal-community">{{entry.githubLabel}}</a></p>
+        </div>
+      </section>
+    </main>

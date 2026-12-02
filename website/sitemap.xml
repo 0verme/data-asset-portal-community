@@ -2,4 +2,5 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://dap.overme.cn/</loc></url>
   <url><loc>https://dap.overme.cn/data-catalog/</loc></url>
+  <url><loc>https://dap.overme.cn/metadata-ingestion/</loc></url>
 </urlset>
