@@ -25,6 +25,7 @@ fact = Table(
     Column("stable_key", String(64), nullable=False),
     Column("issue_type", String(40), nullable=False),
     Column("program", String(512), nullable=False),
+    Column("program_search", String(512), nullable=False),
     Column("severity", String(128), nullable=False),
     Column("confidence", String(8), nullable=False),
     Column("disposition", String(16), nullable=False),

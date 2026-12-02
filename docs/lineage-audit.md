@@ -40,7 +40,7 @@ Toolkit 的 `ProgramLineageAuditor.detect_facts()` 从 Physical DAG 产生 Audit
 | 图谱 | graph_snapshot 与 graph_bindings 同时提供；table:限定名或 task:程序身份指向确切 node_id。读取时核对 ACTIVE、来源、节点类型、身份和图谱快照 |
 | 预算 | 生产者 50,000 行、24 MiB，DAP 同一行数限额、32 MiB HTTP 上限及已配置的更低全局限额。SCC 成员最多 512 个，定位内容总长最多 32 KiB |
 
-程序身份最长 512 字符，支持 Toolkit 规范化的 Subversion 仓库相对 Python 文件名。私有工作区根路径、盘符、URL 和父目录跳转均被拒绝，管理员应逐条审核相对程序身份的公开范围。
+程序身份最长 512 字符，支持 Toolkit 规范化的 Subversion 仓库相对 Python 文件名。私有工作区根路径、盘符、URL 和父目录跳转均被拒绝，管理员应逐条审核相对程序身份的公开范围。程序文本搜索在发布和查询时使用同一 Unicode casefold 规则。精确筛选、返回结果与稳定键均使用原始身份。
 
 事实键复算沿用 Toolkit 的 program/branch/node/cycle 规范 JSON。基础部分是 environment、source_profile、program_name、issue_type 和 scope。branch 使用 branch_sink，node 使用 node_key，cycle 使用去重排序的 cycle_nodes。时间、批次、策略、处置、消息和证据均独立于身份。发布键将 collector、来源范围和 publication_id 绑定，内容哈希还包含公开和绑定决策。相同发布重放返回 already_applied，内容或授权变更返回 409。新的授权决策需要新发布。每个来源独立按 generated_at UTC 及批次键选取最新。分页及详情固定批次，在同来源发生切换时返回 409。
 

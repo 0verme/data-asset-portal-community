@@ -99,6 +99,7 @@ def publish(publication: Publication):
                         dict(
                             batch_key=key,
                             **r.model_dump(include=set(LIST_FIELDS)),
+                            program_search=r.program.casefold(),
                             target_schema=r.target_table.split(".")[0] if r.target_table else None,
                             is_public="Y" if r.stable_key in public else "N",
                             detail_json=json.dumps(detail, separators=(",", ":")),
@@ -212,7 +213,7 @@ def list_rows(access, key, *, search="", schema="", page=1, size=25, **filters):
         if search:
             predicates.append(
                 or_(
-                    func.upper(fact.c.program).contains(search.upper(), autoescape=True),
+                    fact.c.program_search.contains(search.casefold(), autoescape=True),
                     fact.c.target_table.contains(search.upper(), autoescape=True),
                 )
             )

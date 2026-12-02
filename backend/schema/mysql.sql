@@ -581,6 +581,7 @@ CREATE TABLE IF NOT EXISTS p_audit_fact (
     stable_key VARCHAR(64) NOT NULL,
     issue_type VARCHAR(40) NOT NULL,
     program VARCHAR(512) NOT NULL,
+    program_search VARCHAR(512) NOT NULL,
     severity VARCHAR(128) NOT NULL,
     confidence VARCHAR(8) NOT NULL,
     disposition VARCHAR(16) NOT NULL,

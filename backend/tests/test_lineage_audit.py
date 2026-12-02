@@ -12,7 +12,13 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
-from backend.app.contracts.lineage_audit import SUBVERSION_PROGRAM_PREFIX, Program, Publication, digest
+from backend.app.contracts.lineage_audit import (
+    SUBVERSION_PROGRAM_PREFIX,
+    Fact,
+    Program,
+    Publication,
+    digest,
+)
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services import lineage_audit as audit
 from backend.tests import test_metadata_ingestion
@@ -173,6 +179,27 @@ class LineageAuditTests(unittest.TestCase):
         ):
             with self.subTest(value=value), self.assertRaises(ValidationError):
                 program.validate_python(value)
+
+    def test_unicode_program_search_preserves_the_original_identity(self):
+        row = next(r for r in self.pkg["rows"] if r["issue_type"] == "SELF_REFERENCE")
+        name = SUBVERSION_PROGRAM_PREFIX + "零售/café_job.py"
+        row["program"] = name
+        row["stable_key"] = Fact.model_validate(row).identity(
+            self.pkg["environment"], self.pkg["source_profile"]
+        )
+        self.pkg.update(rows=[row], row_count=1, rows_sha256=digest([row]))
+        self.fixture.update(
+            public_facts=[row["stable_key"]], graph_snapshot=None, graph_bindings={}, catalog_bindings={}
+        )
+        batch = self.publish()["batch"]
+        for search in ("café", "CAFÉ", "零售/CAFÉ_", name.swapcase()):
+            with self.subTest(search=search):
+                matches = audit.list_rows(CATALOG, batch, search=search)["items"]
+                self.assertEqual(
+                    [(r["program"], r["stable_key"]) for r in matches], [(name, row["stable_key"])]
+                )
+        for search in ("caf_", "café%"):
+            self.assertEqual(audit.list_rows(CATALOG, batch, search=search)["total"], 0)
 
     def test_identity_manifest_and_nested_allowlist(self):
         for change in (
