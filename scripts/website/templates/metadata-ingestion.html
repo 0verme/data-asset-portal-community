@@ -27,7 +27,7 @@
             <article class="code-panel">
               <div class="panel-heading"><h3>{{setup.title}}</h3></div>
               <p class="sample-note">{{setup.note}}</p>
-              <pre class="code-block" tabindex="0" aria-label="{{@setup.title}}"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
+              <pre class="code-block" tabindex="0" role="region" aria-label="{{@setup.title}}"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
 cd dap-local
 git switch --detach 50009cd411ef8180828bad834e1c46979aa6a104
 DAP_RELEASE_TAG=v0.2.8 ./scripts/demo.sh --backend-port 15937 --frontend-port 5197</code></pre>
@@ -36,7 +36,7 @@ DAP_RELEASE_TAG=v0.2.8 ./scripts/demo.sh --backend-port 15937 --frontend-port 51
             <article class="code-panel">
               <div class="panel-heading"><h3>{{schema.title}}</h3></div>
               <p class="sample-note">{{schema.note}}</p>
-              <pre class="code-block" tabindex="0" aria-label="{{@schema.title}}"><code>cd dap-local
+              <pre class="code-block" tabindex="0" role="region" aria-label="{{@schema.title}}"><code>cd dap-local
 KIT=examples/metadata_ingestion
 FILE="$KIT/assets.example.json"
 PY=backend/.venv/bin/python
@@ -47,7 +47,7 @@ PY=backend/.venv/bin/python
             <article class="code-panel">
               <div class="panel-heading"><h3>{{dry.title}}</h3></div>
               <p class="sample-note">{{dry.note}}</p>
-              <pre class="code-block" tabindex="0" aria-label="{{@dry.title}}"><code>API=http://127.0.0.1:15937/api
+              <pre class="code-block" tabindex="0" role="region" aria-label="{{@dry.title}}"><code>API=http://127.0.0.1:15937/api
 JAR=$(mktemp)
 trap 'rm -f "$JAR"' EXIT
 "$PY" -c 'import getpass,json; print(json.dumps({"username":"admin","password":getpass.getpass()}))' |
@@ -62,7 +62,7 @@ post_assets '?dryRun=true'</code></pre>
             <article class="code-panel">
               <div class="panel-heading"><h3>{{import.title}}</h3></div>
               <p class="sample-note">{{import.note}}</p>
-              <pre class="code-block" tabindex="0" aria-label="{{@import.title}}"><code>RESULT=$(post_assets '')
+              <pre class="code-block" tabindex="0" role="region" aria-label="{{@import.title}}"><code>RESULT=$(post_assets '')
 printf '%s\n' "$RESULT" | "$PY" -m json.tool
 ID=$(printf '%s\n' "$RESULT" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["ingestionId"])')
 curl -fsS -b "$JAR" "$API/metadata/ingestions/$ID"
@@ -92,7 +92,7 @@ post_assets ''</code></pre>
             <p class="sample-note">{{audit.proof}} <a href="{{@site.assetPrefix}}evidence/ingestion.json">{{audit.record}}</a></p>
           </aside>
         </div>
-        <p class="catalog-back"><a href="{{@site.catalog}}">{{result.catalog}}</a></p>
+        <p class="catalog-back"><a href="{{@site.data-catalog}}">{{result.catalog}}</a></p>
       </section>
 
       <section class="tinted-section" aria-labelledby="own-title">

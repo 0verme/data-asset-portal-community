@@ -7,6 +7,8 @@
     <title>数据资产门户 DAP — 面向数仓团队的轻量数据资产目录</title>
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
     <link rel="canonical" href="https://dap.overme.cn/">
+    <link rel="alternate" hreflang="zh-CN" href="https://dap.overme.cn/">
+    <link rel="alternate" hreflang="en" href="https://dap.overme.cn/en/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="数据资产门户">
     <meta property="og:locale" content="zh_CN">
@@ -54,6 +56,7 @@
           <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
         </nav>
         <div class="header-actions">
+          <nav class="language-switcher" aria-label="语言"><a lang="zh-CN" hreflang="zh-CN" href="/" aria-current="page">中文</a><a lang="en" hreflang="en" href="/en/">EN</a></nav>
           <a class="header-cta" href="https://data.overme.cn/">
             <span>在线演示</span>
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -132,7 +135,7 @@
             </article>
             <a class="entry-link" href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field"><strong>字段映射 →</strong><span>对照源系统、源字段、数仓目标字段和已登记的转换规则。</span></a>
             <a class="entry-link" href="https://data.overme.cn/indicator-maintenance/ORD00001"><strong>指标与业务语义 →</strong><span>查指标的业务口径、认证状态与出数表。词根和标准码表为团队提供命名依据。</span></a>
-            <a class="entry-link" href="https://data.overme.cn/lineage?rootId=DWD_TRADE_ORDER&amp;direction=both&amp;depth=2"><strong>血缘快照 →</strong><span>从根资产探索已导入的加工关系。接入双侧快照后，可按目标表查看静态 SQL 与调度配置差异。</span></a>
+            <a class="entry-link" href="https://data.overme.cn/lineage?rootId=DWD_TRADE_ORDER&amp;direction=both&amp;depth=2"><strong>血缘快照 →</strong><span>从根资产探索已导入的加工关系。主分支接入双侧快照后，可按目标表核对静态 SQL 与调度配置中的依赖差异。</span></a>
           </div>
         </div>
       </section>
@@ -289,7 +292,7 @@
             <p>对应：业务说明 · 加工背景 · 血缘快照</p>
           </article>
         </div>
-        <p class="section-subnote">从一张表查看可信加工事实影响的直接和间接下游表，核验已登记的消费资产、传播路径与证据。查询会标明快照覆盖和截断范围。</p>
+        <p class="section-subnote">当前主分支的下游影响分析可从一张表核验加工路径、已登记的消费资产和查询覆盖范围。本文的公网录屏与截图仅展示已取证的血缘快照浏览。</p>
         <div class="boundary-note">
           <strong>ETL 能把数据自动送进仓库。</strong>
           <span>但责任、语义和经验，只能靠人有意识地留下来。DAP，就是为后面这三样做的。</span>
@@ -382,7 +385,7 @@
             </div>
             <span class="sample-label">Linux · macOS · Windows</span>
           </div>
-          <pre class="code-block"><code>git clone https://github.com/0verme/data-asset-portal-community.git
+          <pre class="code-block" tabindex="0" role="region" aria-labelledby="demo-run-title"><code>git clone https://github.com/0verme/data-asset-portal-community.git
 cd data-asset-portal-community
 ./scripts/demo.sh</code></pre>
           <p class="run-panel-foot">准备 Python、Node.js 与 npm 后运行。Windows 使用 scripts/demo.ps1。服务地址见终端输出。内网部署详见 <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">DEPLOYMENT.md</a> · <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">Community Demo 指南</a>。</p>

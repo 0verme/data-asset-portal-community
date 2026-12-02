@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en" data-palette="purple">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Validate a three-table payload against the DAP Metadata Ingestion Contract, preview changes, replay an import and inspect its audit record and catalog entries.">
+    <title>Metadata Ingestion API | Import tables and columns into DAP</title>
+    <link rel="icon" type="image/svg+xml" href="../../assets/favicon.svg">
+    <link rel="canonical" href="https://dap.overme.cn/en/metadata-ingestion/">
+    <link rel="alternate" hreflang="zh-CN" href="https://dap.overme.cn/metadata-ingestion/">
+    <link rel="alternate" hreflang="en" href="https://dap.overme.cn/en/metadata-ingestion/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Data Asset Portal">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:title" content="Metadata Ingestion API | Import tables and columns into DAP">
+    <meta property="og:description" content="Validate a three-table payload against the DAP Metadata Ingestion Contract, preview changes, replay an import and inspect its audit record and catalog entries.">
+    <meta property="og:url" content="https://dap.overme.cn/en/metadata-ingestion/">
+    <meta property="og:image" content="https://dap.overme.cn/assets/media/ingested-field.webp">
+    <meta property="og:image:alt" content="The imported customer_info table and customer_id column in a local DAP instance">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Metadata Ingestion API | Import tables and columns into DAP">
+    <meta name="twitter:description" content="Validate a three-table payload against the DAP Metadata Ingestion Contract, preview changes, replay an import and inspect its audit record and catalog entries.">
+    <meta name="twitter:image" content="https://dap.overme.cn/assets/media/ingested-field.webp">
+    <meta name="twitter:image:alt" content="The imported customer_info table and customer_id column in a local DAP instance">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://dap.overme.cn/en/"},{"@type":"ListItem","position":2,"name":"Metadata Ingestion","item":"https://dap.overme.cn/en/metadata-ingestion/"}]}</script>
+    <link rel="preload" as="image" href="../../assets/media/ingested-field-preview.webp" fetchpriority="high">
+    <link rel="stylesheet" href="../../styles.css">
+    <link rel="stylesheet" href="../../catalog.css">
+    <script src="../../app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="ambient-glow" aria-hidden="true"></div>
+
+    <header class="site-header" id="top">
+      <div class="header-bar">
+        <a class="brand" href="../" aria-label="Data Asset Portal DAP home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" class="brand-icon">
+              <rect x="3" y="4" width="18" height="5" rx="2" fill="currentColor"/>
+              <rect x="3" y="11" width="11" height="4" rx="1.75" fill="currentColor" fill-opacity="0.78"/>
+              <rect x="16" y="11" width="5" height="4" rx="1.75" fill="currentColor" fill-opacity="0.45"/>
+              <rect x="3" y="17" width="7" height="3.5" rx="1.5" fill="currentColor" fill-opacity="0.55"/>
+              <rect x="12" y="17" width="9" height="3.5" rx="1.5" fill="currentColor" fill-opacity="0.55"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">Data Asset Portal</span>
+            <span class="brand-badge">DAP</span>
+          </span>
+        </a>
+        <nav class="primary-nav" aria-label="Main navigation">
+          <a href="../#cases">Examples</a>
+          <a href="../#features">Features</a>
+          <a href="../#readiness">Readiness</a>
+          <a href="../#deployment">Deploy</a>
+          <a href="../#onboarding">Ingestion</a>
+          <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
+        </nav>
+        <div class="header-actions">
+          <nav class="language-switcher" aria-label="Language"><a lang="zh-CN" hreflang="zh-CN" href="/metadata-ingestion/">中文</a><a lang="en" hreflang="en" href="/en/metadata-ingestion/" aria-current="page">EN</a></nav>
+          <a class="header-cta" href="https://data.overme.cn/">
+            <span>Live Demo</span>
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="catalog" id="main">
+      <section class="container hero catalog-hero" aria-labelledby="ingestion-title">
+        <nav class="catalog-crumb" aria-label="Breadcrumb">
+          <a href="../">Home</a><span aria-hidden="true">/</span><span aria-current="page">Metadata Ingestion</span>
+        </nav>
+        <div class="hero-intro">
+          <div class="hero-copy">
+            <h1 id="ingestion-title">Metadata Ingestion</h1>
+            <p class="hero-description">Start with a data dictionary. Put table names, column types and descriptions in a JSON file, preview the changes in your Community instance, then open the imported columns in the Data Catalog.</p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="#run">Run the local example</a>
+              <a class="button button-secondary" href="https://raw.githubusercontent.com/0verme/data-asset-portal-community/50009cd411ef8180828bad834e1c46979aa6a104/examples/metadata_ingestion/assets.example.json">Download the sample JSON</a>
+            </div>
+          </div>
+          <figure class="recording-window">
+            <a href="../../assets/media/ingested-field.webp"><img class="catalog-screen" width="800" height="569" fetchpriority="high" src="../../assets/media/ingested-field-preview.webp" alt="The customer_id column of customer_info in a local Community instance. Open the full screenshot for details."></a>
+            <figcaption class="window-bar"><span class="window-title">Local example · customer_info / customer_id</span><a href="#results">Verify the result</a></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="run" class="tinted-section" aria-labelledby="run-title">
+        <div class="container section">
+          <h2 id="run-title">Import three tables locally</h2>
+          <p class="section-description">The sample contains one fictional source, three tables and twelve columns. On macOS or Linux, use Python 3.11 or later, Node.js 22.13 or later, npm 10 or later, Git and curl.</p>
+          <div class="evidence-grid">
+            <article class="code-panel">
+              <div class="panel-heading"><h3>1. Start a separate instance</h3></div>
+              <p class="sample-note">Clone the project in a fresh directory and start the SQLite demo. The pinned commit records v0.2.8 in its frontend package. The command uses that version to reproduce this example. Wait for both services and keep the terminal open. Open a second terminal in the same parent directory.</p>
+              <pre class="code-block" tabindex="0" role="region" aria-label="1. Start a separate instance"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
+cd dap-local
+git switch --detach 50009cd411ef8180828bad834e1c46979aa6a104
+DAP_RELEASE_TAG=v0.2.8 ./scripts/demo.sh --backend-port 15937 --frontend-port 5197</code></pre>
+              <p class="sample-note"><a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">Community setup and instructions for other platforms</a></p>
+            </article>
+            <article class="code-panel">
+              <div class="panel-heading"><h3>2. Check the JSON against the metadata schema</h3></div>
+              <p class="sample-note">Install the Kit dependencies in the second terminal. The validator reads the local canonical schema and payload and prints “Validated assets” on success. Continue in this terminal.</p>
+              <pre class="code-block" tabindex="0" role="region" aria-label="2. Check the JSON against the metadata schema"><code>cd dap-local
+KIT=examples/metadata_ingestion
+FILE="$KIT/assets.example.json"
+PY=backend/.venv/bin/python
+"$PY" -m pip install -r "$KIT/requirements.txt"
+"$PY" "$KIT/agent_payload.py" assets "$FILE"</code></pre>
+              <p class="sample-note"><a href="https://github.com/0verme/data-asset-portal-community/blob/50009cd411ef8180828bad834e1c46979aa6a104/examples/metadata_ingestion/AGENT-INGESTION.md">Agent Ingestion Kit schema, prompts and strict-format conversion</a></p>
+            </article>
+            <article class="code-panel">
+              <div class="panel-heading"><h3>3. Sign in and preview the changes</h3></div>
+              <p class="sample-note">When prompted, enter the demo password from the local startup terminal. The session needs metadata:write permission. The first dry run should propose creating three tables. Check the summary and each externalId.</p>
+              <pre class="code-block" tabindex="0" role="region" aria-label="3. Sign in and preview the changes"><code>API=http://127.0.0.1:15937/api
+JAR=$(mktemp)
+trap 'rm -f "$JAR"' EXIT
+"$PY" -c 'import getpass,json; print(json.dumps({"username":"admin","password":getpass.getpass()}))' |
+  curl -fsS -o /dev/null -c "$JAR" -H 'Content-Type: application/json' \
+    --data-binary @- "$API/auth/login"
+post_assets() {
+  curl -fsS -b "$JAR" -H 'Content-Type: application/json' \
+    --data-binary "@$FILE" "$API/metadata/assets/ingestions$1"
+}
+post_assets '?dryRun=true'</code></pre>
+            </article>
+            <article class="code-panel">
+              <div class="panel-heading"><h3>4. Import, check the audit record and replay</h3></div>
+              <p class="sample-note">Once the preview matches your expectations, submit the same file. Save the returned batch ID and read the audit record with metadata:read permission. The final command submits the original file a second time.</p>
+              <pre class="code-block" tabindex="0" role="region" aria-label="4. Import, check the audit record and replay"><code>RESULT=$(post_assets '')
+printf '%s\n' "$RESULT" | "$PY" -m json.tool
+ID=$(printf '%s\n' "$RESULT" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["ingestionId"])')
+curl -fsS -b "$JAR" "$API/metadata/ingestions/$ID"
+post_assets ''</code></pre>
+              <p class="sample-note"><a href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/README.md">Full demo and Python import tool</a></p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="results" class="container section" aria-labelledby="results-title">
+        <h2 id="results-title">Verify the catalog and the batch record</h2>
+        <div class="catalog-walk">
+          <ol class="catalog-steps">
+            <li><strong>Find the imported table</strong><p>Open http://127.0.0.1:5197, choose the warehouse (数据仓库), search for customer_info and open the customer information table.</p></li>
+            <li><strong>Check the column definition</strong><p>Under 字段信息 (column details), filter by customer_id. Verify the BIGINT type, the primary key flag and the description 客户唯一标识 (unique customer identifier). The screenshot uses the same public payload. The recorded run opened asset 31, field 266.</p></li>
+            <li><strong>Change one property and run the preview again</strong><p>Copy assets.example.json, change only the first table’s description and point FILE to the copy. Keep source and externalId. Repeat the preview in step 3 and the first submission in step 4. Compare the items in the two batch records.</p></li>
+          </ol>
+          <aside class="sample-panel" aria-labelledby="audit-title">
+            <div class="panel-heading"><h3 id="audit-title">Results from the local test</h3></div>
+            <dl class="catalog-fields">
+              <div><dt>First preview</dt><dd><code>create = 3</code><p>The business tables and batch audit had no new rows.</p></dd></div>
+              <div><dt>First submission</dt><dd><code>create = 3</code></dd></div>
+              <div><dt>Replay of the same file</dt><dd><code>unchanged = 3</code></dd></div>
+              <div><dt>One property changed</dt><dd><code>update = 1 · unchanged = 2</code></dd></div>
+            </dl>
+            <p class="sample-note">December 2, 2026 · Synthetic assets · Contract 1.0 <a href="../../evidence/ingestion.json">Inspect the results and source commit</a></p>
+          </aside>
+        </div>
+        <p class="catalog-back"><a href="../data-catalog/">Explore table details, columns and registered references in the Data Catalog</a></p>
+      </section>
+
+      <section class="tinted-section" aria-labelledby="own-title">
+        <div class="container section">
+          <h2 id="own-title">Use your team’s metadata</h2>
+          <p class="section-description">If you have a table inventory, start with the contract. For metadata from a database, SQL files or job configuration, use your existing tools with the appropriate source permissions to collect and format the records.</p>
+          <details class="disclosure" open><summary>What should our ETL or governance tool export?</summary><p>Export technical metadata and assign each table a stable externalId within its source. DAP uses the source, asset type and external ID to identify the asset across imports. Technical descriptions can follow source updates. Your catalog team continues to maintain business names and owners. <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/metadata-ingestion.md">Field definitions and update rules</a></p></details>
+          <details class="disclosure"><summary>How do we check JSON from a model or script?</summary><p>Validate standard JSON against the canonical schema. For Kit strict-format output, run agent_payload.py with --from-strict and preview the resulting canonical file in DAP. The Kit supplies local files and scripts. Your team controls collection, scheduling and submission. <a href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">Agent Ingestion Kit schema, prompts and strict-format conversion</a></p></details>
+          <details class="disclosure"><summary>Which tool accepts Data Lineage records?</summary><p>Lakehouse Toolkit can export prepared business lineage as a full DAP snapshot for the separate lineage ingestion endpoint. If you already have nodes and edges and need an embedded graph, use the Lineage Viewer graph format. DAP embeds Viewer in its own lineage page. <a href="https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md">Lakehouse Toolkit</a> · <a href="https://github.com/0verme/lineage-viewer">Lineage Viewer</a> · <a href="../#onboarding">See how the projects fit together</a></p></details>
+          <details class="disclosure"><summary>Where should I look when a preview fails?</summary><p>In the recorded test, submitting without a session returned 401 (UNAUTHORIZED). Submitting contractVersion 2.0 returned 422 (METADATA_CONTRACT_INVALID) because the major version was unsupported. For 403, check permissions. For 409, check for conflicts such as duplicate natural keys. Correct the input and retry the dry run. <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/api-contract.md#13-metadata-ingestion-contract">Full API contract</a></p></details>
+          <p class="entry-actions"><a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">Deployment guide</a><a href="https://github.com/0verme/data-asset-portal-community">GitHub</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <span class="footer-mark" aria-hidden="true">DAP</span>
+          <p>Data Asset Portal · Apache-2.0</p>
+        </div>
+        <div class="footer-meta">
+          <p>Website build for v0.2.9 · The demo uses fictional retail data.</p>
+          <nav class="footer-links" aria-label="Project links">
+            <a href="https://github.com/0verme/data-asset-portal-community/releases/latest">Latest stable release</a>
+            <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
+            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/README.md">Documentation</a>
+            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">Deployment guide</a>
+            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">Security</a>
+          </nav>
+        </div>
+      </div>
+    </footer>
+
+  </body>
+</html>

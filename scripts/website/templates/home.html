@@ -64,7 +64,7 @@
           <h2 id="features-title">{{features.title}}</h2>
           <div class="entry-grid">
             <article class="entry-link"><strong>{{features.catalog}}</strong><span>{{features.catalog.body}}</span>
-              <div class="entry-actions"><a href="{{@site.catalog}}">{{features.catalog.details}}</a><a href="https://data.overme.cn/data-warehouse">{{features.catalog.demo}}</a></div>
+              <div class="entry-actions"><a href="{{@site.data-catalog}}">{{features.catalog.details}}</a><a href="https://data.overme.cn/data-warehouse">{{features.catalog.demo}}</a></div>
             </article>
             <a class="entry-link" href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field"><strong>{{features.mapping}}</strong><span>{{features.mapping.body}}</span></a>
             <a class="entry-link" href="https://data.overme.cn/indicator-maintenance/ORD00001"><strong>{{features.metric}}</strong><span>{{features.metric.body}}</span></a>
@@ -81,7 +81,7 @@
             <p class="section-description">{{ask.description}}</p>
             <h3 id="evidence-title">{{ask.question}}</h3>
             <blockquote>{{ask.excerpt}}</blockquote>
-            <p>{{ask.citation}} <a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">{{ask.field}}</a>。</p>
+            <p>{{ask.citation}} <a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">{{ask.field}}</a>{{sentence.end}}</p>
             <p><a href="https://data.overme.cn/">{{ask.live}}</a> · <a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">{{ask.search}}</a></p>
           </div>
           <figure class="recording-window">
@@ -138,7 +138,7 @@
               <li class="flow-node flow-node-highlight">
                 <h3>DAP</h3>
                 <p>{{eco.dap}}</p>
-                <a class="flow-link" href="{{@site.catalog}}">{{eco.catalog}}</a>
+                <a class="flow-link" href="{{@site.data-catalog}}">{{eco.catalog}}</a>
               </li>
             </ol>
             <dl class="ecosystem-roles">
@@ -157,7 +157,7 @@
             </dl>
             <p class="ecosystem-planned"><strong>{{eco.planned}}</strong> {{eco.planned.body}} <a href="https://github.com/0verme/data-asset-portal-community/issues/705">#705</a></p>
           </div>
-          <a class="button button-primary" href="{{@site.home}}metadata-ingestion/">{{eco.guide}}</a>
+          <a class="button button-primary" href="{{@site.metadata-ingestion}}">{{eco.guide}}</a>
         </div>
       </section>
 
@@ -280,10 +280,10 @@
             </div>
             <span class="sample-label">Linux · macOS · Windows</span>
           </div>
-          <pre class="code-block"><code>git clone https://github.com/0verme/data-asset-portal-community.git
+          <pre class="code-block" tabindex="0" role="region" aria-labelledby="demo-run-title"><code>git clone https://github.com/0verme/data-asset-portal-community.git
 cd data-asset-portal-community
 ./scripts/demo.sh</code></pre>
-          <p class="run-panel-foot">{{deployment.runIntro}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">DEPLOYMENT.md</a> · <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">{{deployment.demoGuide}}</a>。</p>
+          <p class="run-panel-foot">{{deployment.runIntro}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">DEPLOYMENT.md</a> · <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">{{deployment.demoGuide}}</a>{{sentence.end}}</p>
         </div>
 
         <details class="disclosure"><summary>{{deployment.specs}}</summary>

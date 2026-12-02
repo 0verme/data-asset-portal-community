@@ -1,21 +1,28 @@
 {
   "origin": "https://dap.overme.cn",
   "locales": {
-    "zh-CN": { "prefix": "", "ogLocale": "zh_CN" },
-    "en-US": { "prefix": "en/", "ogLocale": "en_US" }
+    "zh-CN": {
+      "prefix": "",
+      "ogLocale": "zh_CN",
+      "label": "中文"
+    },
+    "en": {
+      "prefix": "en/",
+      "ogLocale": "en_US",
+      "label": "EN"
+    }
   },
   "pages": [
     {
       "id": "home",
       "slug": "",
-      "published": ["zh-CN"],
       "image": "assets/media/01-asset-search.jpg",
-      "preload": "assets/media/01-asset-search.webp"
+      "preload": "assets/media/01-asset-search.webp",
+      "copy": "home"
     },
     {
       "id": "data-catalog",
       "slug": "data-catalog/",
-      "published": ["zh-CN"],
       "copy": "catalog",
       "breadcrumb": "catalog.title",
       "stylesheet": "catalog.css",
@@ -25,7 +32,6 @@
     {
       "id": "metadata-ingestion",
       "slug": "metadata-ingestion/",
-      "published": ["zh-CN"],
       "copy": "ingestion",
       "breadcrumb": "ingestion.title",
       "stylesheet": "catalog.css",
