@@ -31,11 +31,15 @@ remote=$(git ls-remote --heads origin "$ref")
 expected=${remote%%$'\t'*}
 tree=$(git write-tree)
 previous_tree=
+previous_base=
 if [[ -n $expected ]]; then
-  git fetch --no-tags --depth=1 origin "$ref"
+  git fetch --no-tags --depth=2 origin "$ref"
   previous_tree=$(git rev-parse 'FETCH_HEAD^{tree}')
+  previous_base=$(git rev-parse --verify -q 'FETCH_HEAD^' || true)
 fi
-if [[ $tree != "$previous_tree" ]]; then
+# A retained head may have been merged and then reverted on main. Its tree
+# still matches, but it cannot open a new PR unless based on the current main.
+if [[ $tree != "$previous_tree" || $(git rev-parse HEAD) != "$previous_base" ]]; then
   git -c user.name='github-actions[bot]' \
     -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit -m "chore(release): sync product metadata to v$(node -p "require('./frontend/package.json').version")"

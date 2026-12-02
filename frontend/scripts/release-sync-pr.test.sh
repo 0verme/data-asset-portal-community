@@ -59,4 +59,16 @@ sync_fixture 1.2.0
 git checkout -q --detach "$base"
 bash "$script"
 [[ ! -s "$PR_FIXTURE" ]]
-echo 'PASS: denied PR creation, retry, duplicate, newer release, nested route, already synchronized, protected target untouched.'
+# Retain a merged sync branch, then revert the release on main.
+merged=$(remote_head)
+git checkout -q main
+git merge -q --no-ff -m "merge synchronization" "$merged"
+git revert --no-edit -m 1 HEAD
+git push -q origin main
+base=$(git rev-parse HEAD)
+sync_fixture 1.2.0
+restored=$(remote_head)
+[[ $restored != "$merged" && $(git rev-parse "$restored^") == "$base" ]]
+[[ $(git rev-parse "$restored^{tree}") == "$(git rev-parse "$merged^{tree}")" ]]
+[[ $(git --git-dir="$tmp/origin.git" rev-parse main) == "$base" && -s "$PR_FIXTURE" ]]
+echo 'PASS: denied PR creation, retry, duplicate, newer release, nested route, merged-then-reverted sync, already synchronized, protected target untouched.'
