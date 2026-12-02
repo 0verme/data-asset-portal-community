@@ -8,16 +8,16 @@ on:
 permissions:
   contents: read
 
-# Pending events can be coalesced. Every invocation reads releases/latest on main.
-concurrency:
-  group: sync-frontend-release-version
-  cancel-in-progress: false
-
 jobs:
   sync-frontend-version:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease)
+    # Skipped prereleases and off-main dispatches must not displace a queued
+    # stable-release job. Eligible jobs reconcile releases/latest when started.
+    concurrency:
+      group: sync-frontend-release-version
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
