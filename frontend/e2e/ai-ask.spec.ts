@@ -1230,3 +1230,50 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test("indicator development selects one intent, renders each V03 branch and clears revoked evidence", async ({ page }) => {
+  const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
+  const { query } = sample.development;
+  const fact = sample.development.branches[0].operands.a.match.candidates[0].registration;
+  fact.name += "加长的指标名称".repeat(20);
+  fact.caliberFormula += " /*" + "aggregate_".repeat(45) + "*/";
+  let grant = true;
+  const requests: unknown[] = [];
+  await mockPortalApis(page);
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: grant } }));
+  await page.route("**/api/ai/ask/stream", async route => {
+    const request = route.request().postDataJSON();
+    requests.push(request);
+    await route.fulfill(request.intent ? {
+      contentType: "text/event-stream",
+      body: executionEvent("step_start", "planning", "拆解公式", { intent: "indicator_development" })
+        + executionEvent("step_complete", "planning", "拆解完成", {})
+        + executionEvent("answer", "answer", "", { response: sample })
+        + executionEvent("done", "done", "", { status: "completed" }),
+    } : sseResponse(answer(request.query), request.query));
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  const mode = page.getByRole("button", { name: "指标研发", exact: true });
+  await expect(mode).toHaveAttribute("aria-pressed", "false");
+  const input = page.locator(".sp-search-field input");
+  await input.fill("普通问答"); await page.locator(".sp-ask-btn").click();
+  await expect(page.locator(".sp-ai-summary")).toBeVisible();
+  await mode.click(); await input.fill(query); await page.locator(".sp-ask-btn").click();
+  const result = page.locator(".sp-development");
+  await expect(result.locator(".sp-dev-branch")).toHaveCount(2);
+  await expect(result.locator(".sp-dev-counts dd")).toHaveText(["3", "2", "0", "0"]);
+  await expect(result.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB303");
+  await expect(result).toContainText("业务口径有差异");
+  await expect(result).toContainText("需求未明确，待确认");
+  await expectNoHorizontalOverflow(page);
+  expect(requests).toEqual([{ query: "普通问答", scope: "all", topK: 10 }, { query, intent: "indicator_development" }]);
+  expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
+  expect(new URL(page.url()).search).toBe("");
+  grant = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(mode).toHaveCount(0);
+  await expect(result).toHaveCount(0);
+  await expect(input).toHaveValue("");
+  await expect(page.locator("body")).not.toContainText("LIB303");
+});

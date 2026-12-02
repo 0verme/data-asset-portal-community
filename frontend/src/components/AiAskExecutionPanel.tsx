@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "../ui/index.ts";
 import type { AiAskExecutionEvent, AiAskExecutionStatus } from "../api/aiAskExecution.ts";
 import { receivedTerminalEvent } from "../api/aiAskExecutionSummary.ts";
@@ -14,6 +15,7 @@ import {
 import "../styles/aiAskExecution.css";
 
 interface AiAskExecutionPanelProps {
+  developmentRun?: boolean;
   events: AiAskExecutionEvent[];
   status: AiAskExecutionStatus | null;
   runId: number;
@@ -29,7 +31,8 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-export function AiAskExecutionPanel({ events, status, runId, loading, citationCount, query, onCancel }: AiAskExecutionPanelProps) {
+export function AiAskExecutionPanel({ developmentRun, events, status, runId, loading, citationCount, query, onCancel }: AiAskExecutionPanelProps) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(status === "running");
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState("");
@@ -86,6 +89,7 @@ export function AiAskExecutionPanel({ events, status, runId, loading, citationCo
       ? status === "completed" ? "completed" : "failed"
       : step.status,
   }));
+  const developmentSteps = developmentRun && steps.some(step => step.data?.["intent"] === "indicator_development");
   const collapsedSummary = formatCompletedSummary(groupSteps(displayedSteps), citationCount);
   const completedAndCollapsed = status === "completed" && !expanded;
 
@@ -130,7 +134,7 @@ export function AiAskExecutionPanel({ events, status, runId, loading, citationCo
             </>
           ) : (
             <>
-              <span>问答执行过程</span>
+              <span>{developmentRun ? t("development.progress") : "问答执行过程"}</span>
               <span className="sp-ai-execution-overall">{overallLabel}</span>
             </>
           )}
@@ -142,7 +146,14 @@ export function AiAskExecutionPanel({ events, status, runId, loading, citationCo
         ) : null}
         {steps.length ? (
           <>
-            <StepSummary steps={displayedSteps} />
+            {developmentSteps ? <ol className="sp-ai-stage-list">
+              {displayedSteps.map(step => <li key={step.id} className={`sp-ai-stage sp-ai-stage-${step.status}`}>
+                <span className="sp-ai-stage-marker" aria-hidden="true" />
+                <span className="sp-ai-stage-content"><strong>{step.id === "planning" || step.id === "retrieving"
+                  || step.id === "generating" || step.id === "verifying" ? t(`development.stages.${step.id}`) : step.message}</strong>
+                  <span className="sp-ai-stage-status">{t(`development.stageStatus.${step.status}`)}</span></span>
+              </li>)}
+            </ol> : <StepSummary steps={displayedSteps} />}
             <details
               className="sp-ai-execution-details"
               key={runId}
@@ -152,13 +163,13 @@ export function AiAskExecutionPanel({ events, status, runId, loading, citationCo
               }}
             >
               <summary>{detailsExpanded ? AI_ASK_EXECUTION_COPY.hideFullSteps : AI_ASK_EXECUTION_COPY.fullSteps}</summary>
-              <StepDetail steps={displayedSteps} />
+              <StepDetail steps={displayedSteps} messagesOnly={Boolean(developmentSteps)} />
             </details>
           </>
         ) : <p className="sp-ai-execution-waiting" role="status">{AI_ASK_EXECUTION_COPY.noSteps}</p>}
         {loading ? (
           <Button variant="tertiary" type="button" className="sp-ai-execution-cancel" onClick={onCancel}>
-            取消问答
+            {developmentRun ? t("development.cancelAction") : "取消问答"}
           </Button>
         ) : null}
       </details>

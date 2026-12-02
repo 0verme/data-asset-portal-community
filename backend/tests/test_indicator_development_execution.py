@@ -220,6 +220,32 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/ai/ask", json=body).status_code, 422)
         self.assertEqual(self.calls, [])
 
+    def test_browser_capability_matches_current_database_grant_and_feature_flags(self):
+        def check(allowed):
+            response = self.client.get("/api/ai/status")
+            self.assertEqual(response.headers["cache-control"], "private, no-store")
+            self.assertEqual(response.json().get("indicatorDevelopment", False), allowed)
+            if not allowed:
+                self.assertEqual(self.client.post(STREAM, json={
+                    "query": "研发有效订单率", "intent": "indicator_development",
+                }).status_code, 403)
+
+        check(True)
+        with patch.dict(os.environ, {"AI_INDICATOR_DEVELOPMENT_ENABLED": "false"}):
+            check(False)
+        self.identity = None
+        check(False)
+        self.identity = Identity(role="admin", user="admin")
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("UPDATE p_admin_user SET role='maintainer' WHERE username='admin'")
+        check(False)
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("UPDATE p_admin_user SET role='admin' WHERE username='admin'")
+            conn.execute("DELETE FROM p_role_permission WHERE role_code='admin' AND permission_code='indicator:read'")
+        check(False)
+        self.assertEqual(self.calls, [])
+        self.assertTrue(development_intent("Which underlying indicators can I reuse for the omnichannel valid order rate?"))
+
     def test_partial_failure_and_truncation_preserve_exact_asset(self):
         q = "研发测试指标，有效订单数与某甲、某乙"
         plan = {
