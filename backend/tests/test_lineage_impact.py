@@ -292,7 +292,12 @@ class ImpactTests(unittest.TestCase):
         self.assertNotEqual(old["snapshot"]["id"], self.query("3")["snapshot"]["id"])
 
     def test_old_absent_missing_and_error(self):
-        data = self.query("DWS_TRADE_SALES_STAT_1D")
+        legacy = json.loads(GOLDEN.read_text())
+        legacy["collector"]["version"] = "dap-lineage-adapter-v1"
+        legacy["snapshot"]["externalSnapshotId"] = "legacy-shared-job"
+        legacy["edges"] = [edge for edge in legacy["edges"] if edge["type"] != "business_fact_v1"]
+        self.publish(legacy)
+        data = self.query("table:DEMO:DEMO.A")
         self.assertEqual("unverified", data["coverage"])
         self.assertIsNone(data["summary"]["direct"])
 

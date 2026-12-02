@@ -46,9 +46,19 @@ try {
     assert.equal(appearance.accent, accent);
     await page.screenshot({ path: path.join(output, `summary-${width}.png`) });
     await pauseForRecording();
+    await panel.getByRole("button", { name: lang === "zh-CN" ? "查看图谱" : "Show graph", exact: true }).click();
+    await panel.locator(".impact-graph [data-node-id]").first().waitFor();
+    assert.equal(await panel.locator(".impact-graph [data-node-id]").count(), data.assets.length);
+    await page.screenshot({ path: path.join(output, `graph-${width}.png`) });
+    await pauseForRecording();
+    await panel.getByRole("button", { name: lang === "zh-CN" ? "资产清单" : "Asset list", exact: true }).click();
     if (record) {
       const next = panel.locator(".dap-table-pagination").getByRole("button", {name: /下一页/});
-      if (await next.count() && await next.isEnabled()) await next.click();
+      if (data.items.length > 10) {
+        const first = await panel.locator(".impact-list li").first().textContent();
+        await next.click();
+        assert.notEqual(await panel.locator(".impact-list li").first().textContent(), first);
+      }
     }
     await panel.locator(".impact-filters select").first().selectOption("report");
     await pauseForRecording();
