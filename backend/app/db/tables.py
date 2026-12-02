@@ -437,6 +437,7 @@ lineage_edge = _table(
     Column("confidence_code", String(32)),
     Column("generated_at", DateTime),
     Column("diagnostics_json", Text),
+    Index("idx_p_lineage_impact_source", "snapshot_id", "kind_code", "source_node_id", "edge_id"),
 )
 
 operation_log = _table(

@@ -1,0 +1,158 @@
+[
+  {
+    "width": 1920,
+    "height": 1080,
+    "lang": "zh-CN",
+    "theme": "light",
+    "accent": "purple",
+    "root": "DWD_TRADE_ORDER",
+    "snapshot": "demo-lineage-20261202-001",
+    "summary": {
+      "direct": 2,
+      "indirect": 4,
+      "maxDepth": 2,
+      "layers": {
+        "DWM": 2,
+        "DWS": 4
+      },
+      "consumers": {
+        "indicator": {
+          "status": "partial",
+          "count": 6
+        },
+        "report": {
+          "status": "partial",
+          "count": 4
+        },
+        "push": {
+          "status": "observed",
+          "count": 3
+        },
+        "api": {
+          "status": "partial",
+          "count": 3
+        }
+      }
+    },
+    "graphNodes": 23,
+    "witnessSteps": 22,
+    "detail": "/report-assets/RPT_RETAIL_DAILY"
+  },
+  {
+    "width": 2560,
+    "height": 1440,
+    "lang": "en-US",
+    "theme": "light",
+    "accent": "green",
+    "root": "DWD_TRADE_ORDER",
+    "snapshot": "demo-lineage-20261202-001",
+    "summary": {
+      "direct": 2,
+      "indirect": 4,
+      "maxDepth": 2,
+      "layers": {
+        "DWM": 2,
+        "DWS": 4
+      },
+      "consumers": {
+        "indicator": {
+          "status": "partial",
+          "count": 6
+        },
+        "report": {
+          "status": "partial",
+          "count": 4
+        },
+        "push": {
+          "status": "observed",
+          "count": 3
+        },
+        "api": {
+          "status": "partial",
+          "count": 3
+        }
+      }
+    },
+    "graphNodes": 23,
+    "witnessSteps": 22,
+    "detail": "/report-assets/RPT_RETAIL_DAILY"
+  },
+  {
+    "width": 1440,
+    "height": 1024,
+    "lang": "en-US",
+    "theme": "dark",
+    "accent": "green",
+    "root": "DWD_TRADE_ORDER",
+    "snapshot": "demo-lineage-20261202-001",
+    "summary": {
+      "direct": 2,
+      "indirect": 4,
+      "maxDepth": 2,
+      "layers": {
+        "DWM": 2,
+        "DWS": 4
+      },
+      "consumers": {
+        "indicator": {
+          "status": "partial",
+          "count": 6
+        },
+        "report": {
+          "status": "partial",
+          "count": 4
+        },
+        "push": {
+          "status": "observed",
+          "count": 3
+        },
+        "api": {
+          "status": "partial",
+          "count": 3
+        }
+      }
+    },
+    "graphNodes": 23,
+    "witnessSteps": 22,
+    "detail": "/report-assets/RPT_RETAIL_DAILY"
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "lang": "zh-CN",
+    "theme": "dark",
+    "accent": "purple",
+    "root": "DWD_TRADE_ORDER",
+    "snapshot": "demo-lineage-20261202-001",
+    "summary": {
+      "direct": 2,
+      "indirect": 4,
+      "maxDepth": 2,
+      "layers": {
+        "DWM": 2,
+        "DWS": 4
+      },
+      "consumers": {
+        "indicator": {
+          "status": "partial",
+          "count": 6
+        },
+        "report": {
+          "status": "partial",
+          "count": 4
+        },
+        "push": {
+          "status": "observed",
+          "count": 3
+        },
+        "api": {
+          "status": "partial",
+          "count": 3
+        }
+      }
+    },
+    "graphNodes": 23,
+    "witnessSteps": 22,
+    "detail": "/report-assets/RPT_RETAIL_DAILY"
+  }
+]

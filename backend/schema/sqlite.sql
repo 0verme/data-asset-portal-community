@@ -553,5 +553,7 @@ CREATE TABLE IF NOT EXISTS dwp.p_lineage_edge (
 );
 CREATE INDEX IF NOT EXISTS dwp.idx_p_lineage_edge_source
     ON p_lineage_edge (snapshot_id, source_node_id);
+CREATE INDEX IF NOT EXISTS dwp.idx_p_lineage_impact_source
+    ON p_lineage_edge (snapshot_id, kind_code, source_node_id, edge_id);
 CREATE INDEX IF NOT EXISTS dwp.idx_p_lineage_edge_target
     ON p_lineage_edge (snapshot_id, target_node_id);

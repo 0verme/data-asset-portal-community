@@ -44,6 +44,7 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         "/api/lineage/bootstrap",
         "/api/lineage/assets",
         "/api/lineage/subgraph",
+        "/api/lineage/impact",
         "/api/lineage/initial-view",
         "/api/roots",
         "/api/roots/_page",

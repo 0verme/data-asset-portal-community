@@ -1575,11 +1575,10 @@ class SearchHotKeywords(DwsRevisionAdapter):
 # ---------------------------------------------------------------------------
 
 
-class FieldMappingFieldFilterIndex(DwsRevisionAdapter):
-    revision = "0013_field_filter_index"
-    table = "p_field_mapping_field"
-    index = "idx_p_field_mapping_field_table_deleted"
-    columns = ("table_pk", "is_deleted")
+class OrderedLookupIndex(DwsRevisionAdapter):
+    table: str
+    index: str
+    columns: tuple[str, ...]
 
     def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
         table = ctx.table(self.table)
@@ -1618,7 +1617,7 @@ class FieldMappingFieldFilterIndex(DwsRevisionAdapter):
             raise DwsMigrationError(
                 self.revision,
                 observed=f"{self.table} is missing",
-                reason="the field-mapping field table must exist before this revision",
+                reason=f"{self.table} must exist before this revision",
             )
         if self.index in table.indexes:
             raise DwsMigrationError(
@@ -1633,8 +1632,22 @@ class FieldMappingFieldFilterIndex(DwsRevisionAdapter):
             )
         ctx.execute(
             f"CREATE INDEX {self.index} ON {ctx.qualified(self.table)} "
-            "(table_pk, is_deleted)"
+            f"({', '.join(self.columns)})"
         )
+
+
+class FieldMappingFieldFilterIndex(OrderedLookupIndex):
+    revision = "0013_field_filter_index"
+    table = "p_field_mapping_field"
+    index = "idx_p_field_mapping_field_table_deleted"
+    columns = ("table_pk", "is_deleted")
+
+
+class LineageImpactSourceIndex(OrderedLookupIndex):
+    revision = "0018_lineage_impact_index"
+    table = "p_lineage_edge"
+    index = "idx_p_lineage_impact_source"
+    columns = ("snapshot_id", "kind_code", "source_node_id", "edge_id")
 
 
 # ---------------------------------------------------------------------------
@@ -2096,6 +2109,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     AILlmDailyQuota(),
     RootExampleColumn(),
     IndicatorSourceLineage(),
+    LineageImpactSourceIndex(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

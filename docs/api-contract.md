@@ -1262,6 +1262,7 @@ Base Path: `/api/lineage`
 - `GET /api/lineage/bootstrap`：返回当前快照状态、默认根节点和节点/边数量。
 - `GET /api/lineage/initial-view`：一次读取当前快照并返回初始化状态与有限血缘子图，供页面首次进入、刷新和筛选使用。
 - `GET /api/lineage/assets?name=...`：按名称模糊搜索表或作业节点；persistent 模式返回最多 100 条，不分页，以保持搜索读取有界。POC 模式仍返回全部匹配项。
+- `GET /api/lineage/impact` 按 ACTIVE 快照、有界下游事实和当前可见目录返回路径、统计与覆盖状态。[完整契约](lineage-impact.md)
 - `GET /api/lineage/subgraph`：返回有限血缘子图。
 
 `initial-view` 与 `subgraph` 参数：

@@ -84,3 +84,5 @@ Chrome，DPR 1，本地 FastAPI + SQLite + Remote 构建，访客。订单表图
 | 1920 × 1080 | [8 节点 / 8 边](images/lineage-719/table-1920.png) | [10 节点 / 9 边](images/lineage-719/detail-1920.png) |
 | 2560 × 1440 | [展开业务事实证据](images/lineage-719/table-2560.png) | [展开程序归因](images/lineage-719/detail-2560.png) |
 | 1440 × 1024 | [表图](images/lineage-719/table-1440.png) | [详图](images/lineage-719/detail-1440.png) |
+
+根表和节点详情可进入[下游影响分析](lineage-impact.md)，其查询预算、路径和统计独立于当前探索子图。

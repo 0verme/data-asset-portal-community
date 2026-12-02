@@ -172,12 +172,12 @@ def _database_edge(row, *, joined=False):
     }
 
 
-def _run_persistent_read(profile, operation):
+def _run_persistent_read(profile, operation, *, reader_type=LineageDatabaseReader):
     db = CoreAccess(
         profile_getter=lambda: profile,
         error_factory=LineageDataSourceError,
     )
-    reader = LineageDatabaseReader(db)
+    reader = reader_type(db)
     try:
         with database_transaction():
             return operation(reader, reader.active_snapshot())

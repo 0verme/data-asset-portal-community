@@ -39,7 +39,7 @@
   "philosophy.item3.title": "让经验入仓",
   "philosophy.item3.body": "最难交接的不是怎么做，是为什么这么做、为什么那段“多余”的逻辑没人敢删、为什么这个任务失败了不能直接重跑。这些判断来自事故和历史，不写下来，人一走就归零。DAP 要做的，是让经验依附于资产留存，而不是依附于某个人。",
   "philosophy.item3.meta": "对应：业务说明 · 加工背景 · 血缘快照",
-  "philosophy.lineage": "血缘探索工作台按根资产、方向和深度查询已导入的快照。可在图谱或资产清单中选择节点，查看关联资产和关系证据。",
+  "philosophy.lineage": "从一张表查看可信加工事实影响的直接和间接下游表，核验已登记的消费资产、传播路径与证据。查询会标明快照覆盖和截断范围。",
   "philosophy.closing.lead": "ETL 能把数据自动送进仓库。",
   "philosophy.closing.tail": "但责任、语义和经验，只能靠人有意识地留下来。DAP，就是为后面这三样做的。",
   "philosophy.article.label": "全文：《数仓困境》 →",

@@ -84,6 +84,7 @@ class LineageDatabaseReader:
                 lineage_snapshot.c.generated_at,
                 lineage_snapshot.c.generator_name,
                 lineage_snapshot.c.generator_version,
+                lineage_snapshot.c.source_key,
             )
             .where(lineage_snapshot.c.status_code == "ACTIVE")
             .order_by(
@@ -308,7 +309,7 @@ class LineageDatabaseReader:
             .order_by(lineage_edge.c.edge_id)
             .limit(limit)
         )
-        if view == "table":
+        if view in {"table", "impact"}:
             program = lineage_node.alias("fact_program")
             statement = (statement.join(program, and_(
                 program.c.snapshot_id == lineage_edge.c.snapshot_id,
@@ -318,6 +319,11 @@ class LineageDatabaseReader:
                      lineage_edge.c.evidence_type == BUSINESS_PROGRAM_EVIDENCE,
                      neighbor.c.kind_code == "table")
                 .add_columns(program.c.node_id.label("program_id"), program.c.node_name.label("program_name")))
+            if view == "impact":
+                # Stream the source index up to the row budget. Sorting a high-fanout
+                # neighborhood by fact ID before LIMIT would read every program.
+                statement = statement.order_by(None).order_by(lineage_edge.c.source_node_id, lineage_edge.c.edge_id).add_columns(
+                    program.c.attributes_json.label("program_attributes_json"))
         else:
             statement = statement.where(lineage_edge.c.kind_code != BUSINESS_FACT_KIND)
         return self._db.fetch_rows(statement)

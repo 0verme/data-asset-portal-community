@@ -530,4 +530,5 @@ CREATE TABLE IF NOT EXISTS p_lineage_edge (
     FOREIGN KEY (snapshot_id) REFERENCES p_lineage_snapshot(snapshot_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE INDEX idx_p_lineage_edge_source ON p_lineage_edge (snapshot_id, source_node_id);
+CREATE INDEX idx_p_lineage_impact_source ON p_lineage_edge (snapshot_id, kind_code, source_node_id, edge_id);
 CREATE INDEX idx_p_lineage_edge_target ON p_lineage_edge (snapshot_id, target_node_id);
