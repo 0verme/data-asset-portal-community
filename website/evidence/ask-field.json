@@ -1,0 +1,22 @@
+{
+  "source": "公网 Chromium 访客实际互动；answer 与 done 从同一次 SSE 摘录。",
+  "run": {
+    "url": "https://data.overme.cn/api/ai/ask/stream",
+    "question": "全渠道销售汇总日表的订单总额在哪个字段？",
+    "timestamp": "2026-12-01T17:24:19.082Z",
+    "responseBodySha256": "63eb069e39b842708a88a23767d176ddadb7a125b2660c21d23c8e1de7baa2fe",
+    "status": "answered",
+    "answer": "根据当前 DAP 目录元数据，字段信息如下：\n- 数据表：全渠道销售汇总日表（DWS_TRADE_SALES_STAT_1D）\n  字段：订单总额（gross_sales_amount）；目录描述：当日订单应付总额（元）",
+    "citations": [
+      {
+        "assetId": 22,
+        "assetType": "field",
+        "fieldId": 180,
+        "source": "dap_catalog"
+      }
+    ],
+    "terminalStatus": "completed"
+  },
+  "observedFrontendFooter": "v0.2.7",
+  "buildSha": null
+}
