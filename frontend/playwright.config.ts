@@ -27,6 +27,7 @@ export default defineConfig({
     video: "off",
   },
   projects: [
+    ...(liveLineage ? [{ name: "firefox", use: { ...devices["Desktop Firefox"] } }] : []),
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"], browserName: "chromium" },

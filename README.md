@@ -192,7 +192,7 @@ External System (ETL / 数据治理工具 / 自定义脚本)
 
 第一次导入可按[官网元数据接入指南](https://dap.overme.cn/metadata-ingestion/)启动本地 Community 实例，使用[三张合成表的 JSON](./examples/metadata_ingestion/assets.example.json) 离线校验、预演、导入和重放，再用批次编号回查审计，在数据仓库搜索 `customer_info` 并核对 `customer_id`。[最小 API Demo](./examples/metadata_ingestion/README.md) 给出 HTTP 请求，[Agent Ingestion Kit](./examples/metadata_ingestion/AGENT-INGESTION.md) 提供 Schema、提示词和 strict 转 canonical 工具。契约语义以 [Metadata Ingestion Contract](./docs/metadata-ingestion.md) 和 [ADR-001](./docs/adr/001-metadata-ingestion-contract.md) 为准。
 
-已有表和字段清单时，部署 DAP 即可。[Lakehouse Toolkit](https://github.com/0verme/lakehouse-toolkit) 可独立用于湖仓开发、审计和血缘整理，其[离线导出器](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md) 生成 DAP 血缘快照。已有节点与边、只需在自己的产品内嵌图时，可直接使用 [Lineage Viewer](https://github.com/0verme/lineage-viewer)。DAP 的血缘页使用前端工作区内的 Viewer 组件，所需服务随 DAP 一起部署。
+已有表和字段清单时，部署 DAP 即可。[Lakehouse Toolkit](https://github.com/0verme/lakehouse-toolkit) 可独立用于湖仓开发、审计和血缘整理，其[离线导出器](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md) 生成 DAP 血缘快照。已有节点与边、只需在自己的产品内嵌图时，可直接使用 [Lineage Viewer](https://github.com/0verme/lineage-viewer)。DAP 的血缘页使用官方 npm 1.4.0 的 Viewer 组件，所需服务随 DAP 一起部署。
 
 ---
 

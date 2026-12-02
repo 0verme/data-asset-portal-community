@@ -59,4 +59,4 @@ node website/scripts/refresh-readiness.mjs && node website/build.mjs
 
 示例里的 `contractVersion`、后端报告的 API 版本、Kit 所在 Git 提交和页脚稳定 Release 各自有独立含义。v0.2.8 标签附带基础 Schema。v0.2.9 标签指向本次验收的 50009cd，其中包含 strict 转换与完整离线校验；取证时本地包元数据仍显示 v0.2.8。稳定版继续由现有 Release 同步流程生成，演示版通过既有就绪度快照记录，网站构建只读取本地文件。
 
-复核生态文案时，检查 Toolkit 的[血缘导出范围](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md)、[Viewer 宿主接口](https://github.com/0verme/lineage-viewer/blob/main/docs/production-integration.md)及官方 npm Registry 的三个包，并对照 DAP 前端 workspace 锁定版本。只有实际可复跑的接入路径才标为已支持，进行中的跨仓功能链接到 [#705](https://github.com/0verme/data-asset-portal-community/issues/705)。
+复核生态文案时，检查 Toolkit 的[血缘导出范围](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md)、[Viewer 宿主接口](https://github.com/0verme/lineage-viewer/blob/main/docs/production-integration.md)及官方 npm Registry 的三个包，并对照 DAP 前端 package-lock.json 锁定版本。只有实际可复跑的接入路径才标为已支持，进行中的跨仓功能链接到 [#705](https://github.com/0verme/data-asset-portal-community/issues/705)。

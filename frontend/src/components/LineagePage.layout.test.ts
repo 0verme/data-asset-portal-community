@@ -72,15 +72,15 @@ test("domain adapter retains full labels and preserves viewer metadata", async (
   assert.match(adapter, /push_delivery/);
 });
 
-test("lineage packages are fixed at 1.1.0 and vendor sync is removed", async () => {
+test("lineage packages are fixed at 1.4.0 and vendor sync is removed", async () => {
   const packageJson = JSON.parse(await readFile(packagePath, "utf8"));
 
-  assert.equal(packageJson.dependencies["lineage-viewer"], "1.1.0");
+  assert.equal(packageJson.dependencies["lineage-viewer"], "1.4.0");
   assert.equal(
     packageJson.dependencies["@lineage-viewer/domain-adapter"],
-    "1.1.0",
+    "1.4.0",
   );
-  assert.equal(packageJson.dependencies["@lineage-viewer/react"], "1.1.0");
+  assert.equal(packageJson.dependencies["@lineage-viewer/react"], "1.4.0");
   assert.equal(packageJson.scripts["sync:lineage-viewer"], undefined);
 });
 

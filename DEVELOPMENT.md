@@ -4,16 +4,14 @@
 
 ## 环境要求
 
-- **Node.js** 22.13+ —— 前端 Vite 开发与构建（`lineage-viewer` workspace 要求 `>=22.13.0`，推荐 Node 24）
-- **npm** 10+ —— 安装前端依赖（npm workspaces 需要）
+- **Node.js** 22.13+ —— 前端 Vite 开发与构建（官方 Viewer 包要求 `>=22.13.0`，推荐 Node 24）
+- **npm** 10+ —— 安装前端依赖
 - **Python** 3.10+ —— 运行 FastAPI Native runtime
 - **PostgreSQL** 或 **GaussDB / DWS** —— Community/完整部署的 remote 联调按 profile 选择
 - **MySQL 8.0** —— 通过独立 PyMySQL 依赖和 profile 进行数据库契约验证
 - **SQLite** —— Community/local 隔离运行与一键 Demo，Python 标准库已提供驱动
 
-前端依赖定义在 `frontend/package.json`（`lineage-viewer`、`@lineage-viewer/react`、
-`@lineage-viewer/domain-adapter` 为仓库内 npm workspaces，源码在 `frontend/packages/`，
-不依赖公共 npm registry 上的同名包），后端依赖定义在 `backend/requirements.txt`。
+前端依赖由 `frontend/package.json` 与 lockfile 管理，后端依赖见 `backend/requirements.txt`。
 
 ## 安装依赖
 
@@ -24,22 +22,13 @@ cd frontend
 npm ci
 ```
 
-> 三个 lineage package 是仓库内置的 npm workspace（`frontend/packages/`），
-> `npm ci` 会从本地源码链接它们，无需也不可能从 npm registry 安装。
-
-#### Lineage workspace source / artifact policy
-
-三个 workspace 的 `src/`、配置、文档和示例是 Git source of truth；`dist/` 是由 package
-build 生成的 runtime/type/release output，不是 checkout 的输入。为避免 source/artifact drift，
-三个 `dist/` 目录不提交，由显式、按依赖顺序的脚本重建：
+通用 Viewer 的唯一来源为官方 npm 发布包。DAP 精确依赖 `lineage-viewer@1.4.0`、`@lineage-viewer/react@1.4.0` 和 `@lineage-viewer/domain-adapter@1.4.0`。两个封装共用根依赖中的核心。更换 checkout 或锁文件后运行 `npm ci`，从发布包加载 JavaScript 和类型声明。
 
 ```bash
-cd frontend
-npm run build:lineage       # lineage-viewer -> domain-adapter -> react
-npm run typecheck:lineage
+npm ls --all lineage-viewer @lineage-viewer/react @lineage-viewer/domain-adapter
+npm run typecheck
 npm test
-npm run build  # build:lineage + root frontend production build
-npm run verify:lineage-packages
+npm run build
 ```
 
 生产构建缺省使用 Remote，开发服务器缺省使用 Mock。显式静态 Mock 构建同时需要 `VITE_API_MODE=mock` 和 `DAP_STATIC_MOCK_BUILD=1`。生产构建拒绝空值和未知模式。
@@ -47,28 +36,6 @@ PowerShell 同样可直接执行 `npm run build`。
 本地演示继续使用 `VITE_API_MODE=mock` 的开发服务器，不生成 Mock 发布包。
 
 前端版本在 Vite 启动/构建时从 GitHub 最新稳定 Release 解析，API 不可用时会明确报错而不回退到固定版本。需要模拟版本时，可显式设置 `DAP_RELEASE_TAG=v0.2.6`；该覆盖仅用于本次本地验证，不会修改 npm 包版本。实际提交可在生产包的 `build-info.json` 及后端 `/api/version` 核对。完整规则见[产品版本与构建追溯](./docs/release-versioning.md)。
-
-| Artifact | Repository policy | Producer / consumer |
-|---|---|---|
-| `src/`、TypeScript/TSX source、配置、docs/examples | `KEEP` | 人工维护；workspace build、typecheck 和 frontend 消费 |
-| `dist/*.js`、`dist/*.d.ts`、Vite hashed bundles | `IGNORE` | package build 生成；root frontend 和 npm pack 在 build 后消费 |
-| `dist/*.map` | `IGNORE` | Vite/TypeScript 生成；不进入 Git，随 `files: ["dist"]` 作为 release 调试 artifact 保留在 npm package |
-| npm `.tgz` tarball | `RELEASE ONLY` | `npm pack` / `npm publish` 临时生成；不提交、不部署到 frontend repository |
-
-`package.json` 的 `main`、`module`、`types`、`exports` 继续指向 `dist/`，`files` 继续把
-`dist/` 放入 npm package。因此 `npm ci` 后必须先运行 Lineage build，不能把 workspace
-symlink 的存在误认为 runtime output 已经存在。当前仓库没有 npm publish 自动化；发布前从
-干净 checkout 执行上述 build、typecheck、verify，再在各 package 目录运行
-`npm pack --dry-run` 或按发布流程 `npm publish`。生产 frontend 的 source-map 配置不因本策略改变。
-
-旧 checkout 若依赖已提交的 `dist/`，迁移方式为：
-
-```text
-npm ci -> npm run build:lineage -> npm run build / npm run verify:lineage-packages
-```
-
-回滚不需要数据迁移：revert 本策略 commit 即可恢复原先的 tracked `dist/`，或在隔离分支
-重新生成并恢复需要的 release artifact。
 
 ### 后端
 
@@ -347,19 +314,16 @@ python backend/scripts/db_to_init_sql.py --profile <source-profile> --dialect pg
 ### 前端渐进 TypeScript 采用
 
 **当前状态：主应用已完成 P5 Strict Hardening 与 JavaScript 清零。**
-仓库里三个区域的 TypeScript 成熟度并不相同，描述时应分别说明：
 
 | 区域 | 当前状态 |
 | --- | --- |
 | `frontend/src/`（主应用） | 业务模块、顶层容器与测试全部采用 TypeScript/TSX；业务 JS/JSX 为 0，`allowJs: false`，并启用完整 strict 规则 |
-| `frontend/packages/lineage-viewer*` | 完整 TypeScript（三个 npm workspace） |
 
-主应用 `frontend/src/` 已进入 **全量 TypeScript** 状态，不再保留 JavaScript fallback。`frontend/tsconfig.app.json` 覆盖主应用与 Node 测试的 TypeScript 文件；主应用边界和既有 lineage workspace 可以分别检查，也可以用统一命令检查：
+主应用 `frontend/src/` 已进入 **全量 TypeScript** 状态，不再保留 JavaScript fallback。`frontend/tsconfig.app.json` 覆盖主应用与 Node 测试的 TypeScript 文件。宿主通过官方声明检查适配层：
 
 ```bash
 cd frontend
-npm run typecheck:app      # main-app TypeScript boundary only
-npm run typecheck          # app boundary + lineage workspaces
+npm run typecheck
 ```
 
 | 区域 | 默认策略 |
@@ -369,7 +333,6 @@ npm run typecheck          # app boundary + lineage workspaces
 | `frontend/src/` 既有 hooks、components、views 与 tests | 仅使用 TypeScript/TSX；不再新增或保留 JS/JSX fallback |
 | `frontend` 配置与 Node tooling（`*.config.js`、`scripts/`） | 按各自 runtime contract 维护，不计入 `frontend/src` 业务 JS 清零 |
 | `src/App.tsx`、`src/main.tsx` 与 `src/components/app/*` | P4C 已迁移；P5 已完成测试 TypeScript 化、兼容入口移除与 strict 收口 |
-| `packages/lineage-viewer*` | 继续遵循现有 workspace TypeScript policy |
 
 新增代码不应仅为更换扩展名制造 churn；迁移应当带来边界类型价值。边界可以用靠近 legacy JS 配置的 `.d.ts` 描述文件接入，但不复制完整后端 schema。已有 URL、API/auth wire contract 和模块代码保持不变。Node 22+ 的原生 type stripping 用于加载 `frontend/src/` 下的 TypeScript Node tests，不引入 `ts-node`、`tsx` 或新的测试运行时。
 

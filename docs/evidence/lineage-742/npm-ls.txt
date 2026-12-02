@@ -1,0 +1,6 @@
+data-asset-portal@0.2.9
+├─┬ @lineage-viewer/domain-adapter@1.4.0
+│ └── lineage-viewer@1.4.0 deduped
+├─┬ @lineage-viewer/react@1.4.0
+│ └── lineage-viewer@1.4.0 deduped
+└── lineage-viewer@1.4.0

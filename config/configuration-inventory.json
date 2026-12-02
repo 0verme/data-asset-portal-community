@@ -952,36 +952,6 @@
       "requirement": "retired"
     },
     {
-      "name": "ASSETS",
-      "kind": "平台绑定",
-      "scope": "运行平台",
-      "lifecycle": "PLATFORM",
-      "phase": "平台或工具运行期",
-      "default": "Cloudflare 静态资源绑定",
-      "required_when": "可省略",
-      "allowed_values": "lineage-viewer Worker 对象，调用 .fetch",
-      "blank_behavior": "见平台缺省及调用点；Cloudflare 静态资源绑定",
-      "invalid_behavior": "由调用方/平台校验；lineage-viewer Worker 对象，调用 .fetch",
-      "precedence": "由对应运行平台或工具解释",
-      "effective_source": "由对应运行平台或工具解释",
-      "restart_required": "下次执行时读取",
-      "secret": false,
-      "admin_entry": "无",
-      "consumer_boundary": "平台/第三方工具消费；本仓可观察位置为注入、引用或清除",
-      "consumers": [
-        "frontend/packages/lineage-viewer/src/worker.ts"
-      ],
-      "references": [],
-      "documentation": [
-        "docs/configuration-inventory.md"
-      ],
-      "tests": [
-        "backend/tests/test_asset_layer_seed_data.py"
-      ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "optional"
-    },
-    {
       "name": "ASSET_ADMIN_DISPLAY_NAME",
       "kind": "环境",
       "scope": "历史接口",
@@ -2126,9 +2096,6 @@
         "docs/todo.md",
         "docs/ui-evidence/p2-data-warehouse/README.md",
         "frontend/DESIGN.md",
-        "frontend/packages/lineage-viewer/README.en.md",
-        "frontend/packages/lineage-viewer/README.md",
-        "frontend/packages/lineage-viewer/docs/milestones-m1-m2.md",
         "website/README.md"
       ],
       "tests": [

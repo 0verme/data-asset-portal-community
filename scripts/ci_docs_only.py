@@ -75,8 +75,6 @@ ALLOWED_DOC_PATH_PATTERNS = (
     # Frontend top-level and component/UI documentation (e.g. frontend/DESIGN.md, frontend/src/ui/README.md)
     re.compile(r"^frontend/[A-Za-z0-9_.-]+\.md$"),
     re.compile(r"^frontend/src/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.md$"),
-    re.compile(r"^frontend/packages/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.md$"),
-    re.compile(r"^frontend/packages/[A-Za-z0-9_.-]+/docs/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.md$"),
     # Backend documentation (excluding alembic/versions, scripts, tests, configs)
     re.compile(r"^backend/[A-Za-z0-9_.-]+\.md$"),
     re.compile(r"^backend/alembic/[A-Za-z0-9_.-]+\.md$"),

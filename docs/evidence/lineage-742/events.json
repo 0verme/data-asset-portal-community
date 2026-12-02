@@ -1,0 +1,942 @@
+{
+  "before": {
+    "chromium / Remote SVG clicks identify parallel facts, preserve zoom on inspect and ignore slow pans": [
+      {
+        "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]",
+        "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      },
+      {
+        "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"fixture:alternate-fact\"]",
+        "id": "fixture:alternate-fact",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      }
+    ],
+    "webkit / Remote SVG clicks identify parallel facts, preserve zoom on inspect and ignore slow pans": [
+      {
+        "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]",
+        "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      },
+      {
+        "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"fixture:alternate-fact\"]",
+        "id": "fixture:alternate-fact",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      }
+    ],
+    "firefox / Remote SVG clicks identify parallel facts, preserve zoom on inspect and ignore slow pans": [
+      {
+        "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]",
+        "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      },
+      {
+        "key": "[\"table:DEMO:DEMO.A\",\"table:DEMO:DEMO.X\",\"lineage\",\"fixture:alternate-fact\"]",
+        "id": "fixture:alternate-fact",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      }
+    ],
+    "chromium / Remote MATCH line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.ONLINE_ORDER",
+        "category": "NORMAL",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "sql_present": true,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 767,
+        "y": 367.875
+      },
+      "stroke": "rgb(29, 116, 66)",
+      "dash": "none",
+      "legendStyle": "solid",
+      "evidence": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.ONLINE_ORDER",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "webkit / Remote MATCH line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.ONLINE_ORDER",
+        "category": "NORMAL",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "sql_present": true,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 762,
+        "y": 369.125
+      },
+      "stroke": "rgb(29, 116, 66)",
+      "dash": "none",
+      "legendStyle": "solid",
+      "evidence": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.ONLINE_ORDER",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "firefox / Remote MATCH line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.ONLINE_ORDER",
+        "category": "NORMAL",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "sql_present": true,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 767,
+        "y": 369.1333312988281
+      },
+      "stroke": "rgb(29, 116, 66)",
+      "dash": "none",
+      "legendStyle": "solid",
+      "evidence": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.ONLINE_ORDER",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "chromium / Remote SQL_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target_table": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "category": "NORMAL",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 767,
+        "y": 367.875
+      },
+      "stroke": "rgb(37, 99, 235)",
+      "dash": "8px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target": {
+          "name": "履约时效日统计表",
+          "identity": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+          "detail": "/data-warehouse/DWM_FULFILLMENT_DELIVERY_1D?assetId=16"
+        },
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "webkit / Remote SQL_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target_table": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "category": "NORMAL",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 762,
+        "y": 368.125
+      },
+      "stroke": "rgb(37, 99, 235)",
+      "dash": "8px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target": {
+          "name": "履约时效日统计表",
+          "identity": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+          "detail": "/data-warehouse/DWM_FULFILLMENT_DELIVERY_1D?assetId=16"
+        },
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "firefox / Remote SQL_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target_table": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "category": "NORMAL",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 767,
+        "y": 368
+      },
+      "stroke": "rgb(37, 99, 235)",
+      "dash": "8px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target": {
+          "name": "履约时效日统计表",
+          "identity": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+          "detail": "/data-warehouse/DWM_FULFILLMENT_DELIVERY_1D?assetId=16"
+        },
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "chromium / Remote SCHEDULE_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "category": "NORMAL",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "sql_present": false,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 767,
+        "y": 367.71771240234375
+      },
+      "stroke": "rgb(180, 83, 9)",
+      "dash": "2px, 3px",
+      "legendStyle": "dotted",
+      "evidence": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "webkit / Remote SCHEDULE_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "category": "NORMAL",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "sql_present": false,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 762,
+        "y": 367.96771240234375
+      },
+      "stroke": "rgb(180, 83, 9)",
+      "dash": "2px, 3px",
+      "legendStyle": "dotted",
+      "evidence": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "firefox / Remote SCHEDULE_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "category": "NORMAL",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "sql_present": false,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 767,
+        "y": 367.989990234375
+      },
+      "stroke": "rgb(180, 83, 9)",
+      "dash": "2px, 3px",
+      "legendStyle": "dotted",
+      "evidence": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "chromium / Remote SUPPRESSED line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.POS_RECEIPT",
+        "category": "SUPPRESSED",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 767,
+        "y": 367.875
+      },
+      "stroke": "rgb(65, 82, 104)",
+      "dash": "8px, 3px, 2px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.POS_RECEIPT",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "category": "SUPPRESSED",
+        "provenance": null
+      }
+    },
+    "webkit / Remote SUPPRESSED line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.POS_RECEIPT",
+        "category": "SUPPRESSED",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 762,
+        "y": 368.125
+      },
+      "stroke": "rgb(65, 82, 104)",
+      "dash": "8px, 3px, 2px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.POS_RECEIPT",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "category": "SUPPRESSED",
+        "provenance": null
+      }
+    },
+    "firefox / Remote SUPPRESSED line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.POS_RECEIPT",
+        "category": "SUPPRESSED",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 767,
+        "y": 368
+      },
+      "stroke": "rgb(65, 82, 104)",
+      "dash": "8px, 3px, 2px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.POS_RECEIPT",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "category": "SUPPRESSED",
+        "provenance": null
+      }
+    }
+  },
+  "after": {
+    "chromium / Remote SVG clicks identify parallel facts, preserve zoom on inspect and ignore slow pans": [
+      {
+        "key": "[\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]",
+        "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      },
+      {
+        "key": "[\"fixture:alternate-fact\"]",
+        "id": "fixture:alternate-fact",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      }
+    ],
+    "webkit / Remote SVG clicks identify parallel facts, preserve zoom on inspect and ignore slow pans": [
+      {
+        "key": "[\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]",
+        "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      },
+      {
+        "key": "[\"fixture:alternate-fact\"]",
+        "id": "fixture:alternate-fact",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      }
+    ],
+    "chromium / Remote MATCH line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.ONLINE_ORDER",
+        "category": "NORMAL",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "sql_present": true,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 767,
+        "y": 367.875
+      },
+      "stroke": "rgb(29, 116, 66)",
+      "dash": "none",
+      "legendStyle": "solid",
+      "evidence": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.ONLINE_ORDER",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "webkit / Remote MATCH line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.ONLINE_ORDER",
+        "category": "NORMAL",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "sql_present": true,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 762,
+        "y": 369.125
+      },
+      "stroke": "rgb(29, 116, 66)",
+      "dash": "none",
+      "legendStyle": "solid",
+      "evidence": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.ONLINE_ORDER",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "chromium / Remote SQL_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target_table": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "category": "NORMAL",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 767,
+        "y": 367.875
+      },
+      "stroke": "rgb(37, 99, 235)",
+      "dash": "8px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target": {
+          "name": "履约时效日统计表",
+          "identity": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+          "detail": "/data-warehouse/DWM_FULFILLMENT_DELIVERY_1D?assetId=16"
+        },
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "webkit / Remote SQL_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target_table": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "category": "NORMAL",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 762,
+        "y": 368.125
+      },
+      "stroke": "rgb(37, 99, 235)",
+      "dash": "8px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target": {
+          "name": "履约时效日统计表",
+          "identity": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+          "detail": "/data-warehouse/DWM_FULFILLMENT_DELIVERY_1D?assetId=16"
+        },
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "chromium / Remote SCHEDULE_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "category": "NORMAL",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "sql_present": false,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 767,
+        "y": 367.71771240234375
+      },
+      "stroke": "rgb(180, 83, 9)",
+      "dash": "2px, 3px",
+      "legendStyle": "dotted",
+      "evidence": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "webkit / Remote SCHEDULE_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "category": "NORMAL",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "sql_present": false,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 762,
+        "y": 367.96771240234375
+      },
+      "stroke": "rgb(180, 83, 9)",
+      "dash": "2px, 3px",
+      "legendStyle": "dotted",
+      "evidence": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "chromium / Remote SUPPRESSED line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.POS_RECEIPT",
+        "category": "SUPPRESSED",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 767,
+        "y": 367.875
+      },
+      "stroke": "rgb(65, 82, 104)",
+      "dash": "8px, 3px, 2px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.POS_RECEIPT",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "category": "SUPPRESSED",
+        "provenance": null
+      }
+    },
+    "webkit / Remote SUPPRESSED line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.POS_RECEIPT",
+        "category": "SUPPRESSED",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 762,
+        "y": 368.125
+      },
+      "stroke": "rgb(65, 82, 104)",
+      "dash": "8px, 3px, 2px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.POS_RECEIPT",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "category": "SUPPRESSED",
+        "provenance": null
+      }
+    },
+    "firefox / Remote SVG clicks identify parallel facts, preserve zoom on inspect and ignore slow pans": [
+      {
+        "key": "[\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]",
+        "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      },
+      {
+        "key": "[\"fixture:alternate-fact\"]",
+        "id": "fixture:alternate-fact",
+        "source": "table:DEMO:DEMO.A",
+        "target": "table:DEMO:DEMO.X"
+      }
+    ],
+    "firefox / Remote MATCH line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.ONLINE_ORDER",
+        "category": "NORMAL",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "sql_present": true,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 767,
+        "y": 369.1333312988281
+      },
+      "stroke": "rgb(29, 116, 66)",
+      "dash": "none",
+      "legendStyle": "solid",
+      "evidence": {
+        "relation_id": "ca3a95df59a735f786af8d07cb6d9e61ae0a88542273d091dca86418d3cae286",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.ONLINE_ORDER",
+        "raw_status": "MATCH",
+        "final_status": "MATCH",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "firefox / Remote SQL_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target_table": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "category": "NORMAL",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 767,
+        "y": 368
+      },
+      "stroke": "rgb(37, 99, 235)",
+      "dash": "8px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "299b563b9d6a82a23e8707a46678157f23e1ab335a42fd188a968e07e75c7d11",
+        "target": {
+          "name": "履约时效日统计表",
+          "identity": "DWM.DWM_FULFILLMENT_DELIVERY_1D",
+          "detail": "/data-warehouse/DWM_FULFILLMENT_DELIVERY_1D?assetId=16"
+        },
+        "source_table": "DWD.DWD_FULFILLMENT_PACKAGE",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SQL_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "firefox / Remote SCHEDULE_ONLY line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "category": "NORMAL",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "sql_present": false,
+        "schedule_present": true
+      },
+      "point": {
+        "x": 767,
+        "y": 367.989990234375
+      },
+      "stroke": "rgb(180, 83, 9)",
+      "dash": "2px, 3px",
+      "legendStyle": "dotted",
+      "evidence": {
+        "relation_id": "85688728d0f6e5a9883a770452d3c11d45948164f1e87cbbbe2ceb45d0541e61",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "DWD.DWD_MEMBER_PROFILE",
+        "raw_status": "SCHEDULE_ONLY",
+        "final_status": "SCHEDULE_ONLY",
+        "category": "NORMAL",
+        "provenance": null
+      }
+    },
+    "firefox / Remote SUPPRESSED line agrees with its legend and opens the published relation": {
+      "fact": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target_table": "DWD.DWD_TRADE_ORDER",
+        "source_table": "ODS.POS_RECEIPT",
+        "category": "SUPPRESSED",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "sql_present": true,
+        "schedule_present": false
+      },
+      "point": {
+        "x": 767,
+        "y": 368
+      },
+      "stroke": "rgb(65, 82, 104)",
+      "dash": "8px, 3px, 2px, 3px",
+      "legendStyle": "dashed",
+      "evidence": {
+        "relation_id": "465aa9c76446cc65136ecd4d46bd7294fe052b0960bb5959a0e443000bc1ec91",
+        "target": {
+          "name": "统一订单明细",
+          "identity": "DWD.DWD_TRADE_ORDER",
+          "detail": "/data-warehouse/DWD_TRADE_ORDER?assetId=3"
+        },
+        "source_table": "ODS.POS_RECEIPT",
+        "raw_status": "SQL_ONLY",
+        "final_status": "SUPPRESSED",
+        "category": "SUPPRESSED",
+        "provenance": null
+      }
+    },
+    "firefox / public relationship focus uses a business ID and preserves selection and zoom": {
+      "inspected": [
+        {
+          "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+          "key": "[\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]"
+        },
+        {
+          "id": "fixture:alternate-fact",
+          "key": "[\"fixture:alternate-fact\"]"
+        }
+      ],
+      "before": {
+        "scale": 1.4146341463414633,
+        "translateX": 24,
+        "translateY": 40.243902439024396
+      },
+      "afterInspect": {
+        "scale": 1.4146341463414633,
+        "translateX": 24,
+        "translateY": 40.243902439024396
+      },
+      "afterFocus": {
+        "scale": 1.4146341463414633,
+        "translateX": 24,
+        "translateY": 130.78048780487805
+      },
+      "clicks": 0
+    },
+    "chromium / public relationship focus uses a business ID and preserves selection and zoom": {
+      "inspected": [
+        {
+          "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+          "key": "[\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]"
+        },
+        {
+          "id": "fixture:alternate-fact",
+          "key": "[\"fixture:alternate-fact\"]"
+        }
+      ],
+      "before": {
+        "scale": 1.4146341463414633,
+        "translateX": 24,
+        "translateY": 40.243902439024396
+      },
+      "afterInspect": {
+        "scale": 1.4146341463414633,
+        "translateX": 24,
+        "translateY": 40.243902439024396
+      },
+      "afterFocus": {
+        "scale": 1.4146341463414633,
+        "translateX": 24,
+        "translateY": 130.78048780487805
+      },
+      "clicks": 0
+    },
+    "webkit / public relationship focus uses a business ID and preserves selection and zoom": {
+      "inspected": [
+        {
+          "id": "1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48",
+          "key": "[\"1bf5ae9863af43bf5871fe1b06ea95591e7269fb52bc0622a42a8303edcbab48\"]"
+        },
+        {
+          "id": "fixture:alternate-fact",
+          "key": "[\"fixture:alternate-fact\"]"
+        }
+      ],
+      "before": {
+        "scale": 1.399390243902439,
+        "translateX": 24,
+        "translateY": 42.07317073170731
+      },
+      "afterInspect": {
+        "scale": 1.399390243902439,
+        "translateX": 24,
+        "translateY": 42.07317073170731
+      },
+      "afterFocus": {
+        "scale": 1.399390243902439,
+        "translateX": 24,
+        "translateY": 131.6341463414634
+      },
+      "clicks": 0
+    }
+  }
+}

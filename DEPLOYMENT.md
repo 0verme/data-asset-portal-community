@@ -35,7 +35,7 @@ Database Provider → PostgreSQL / MySQL / GaussDB-DWS / SQLite
 
 | 部件 | 生产部署契约 |
 | --- | --- |
-| 前端源码 / 构建器 | React + Vite；`npm run build` 会先构建 lineage workspaces，再执行 Vite build |
+| 前端源码 / 构建器 | React + Vite；`npm ci` 安装官方 Viewer，`npm run build` 执行 Vite build |
 | 前端产物 | `frontend/dist/`，入口文件为 `frontend/dist/index.html` |
 | 后端 | FastAPI Native |
 | ASGI entrypoint | `backend.asgi:app` |
@@ -59,7 +59,7 @@ Database Provider → PostgreSQL / MySQL / GaussDB-DWS / SQLite
 - Linux、systemd 和 Nginx。
 - Python 3.10 或更高版本。
 - PostgreSQL、MySQL 8.0、GaussDB/DWS 或受支持的 SQLite 数据库；正式内网部署通常使用 PostgreSQL、MySQL 或 GaussDB/DWS。
-- Node.js **22.13+** 和 npm **10+**，仅在服务器构建前端时需要。版本要求来自 `frontend/package.json` 的 `engines.node` 和 lineage workspace。
+- Node.js **22.13+** 和 npm **10+**，仅在服务器构建前端时需要。版本要求来自 `frontend/package.json` 的 `engines.node`。
 - 一个专用的服务账号，例如示例中的 `dataasset`；请按组织账号规范替换。
 
 将防火墙或安全组配置为只暴露 Nginx 的 80/443（按部署模式选择）；后端固定监听 loopback，不要将 `15099` 作为外部入口暴露。
@@ -489,7 +489,11 @@ test -f dist/index.html
 cat dist/build-info.json
 ```
 
-`npm run build` 等价于先按顺序构建三个仓库内 lineage workspaces，再执行 Vite production build；不要用单独的 `vite build` 或 `npm run build:frontend` 替代它。最终产物是：
+三个 Viewer 依赖统一使用 npm 官方 1.4.0 发布产物，项目锁文件记录下载地址和 SHA-512。内网可通过 npm 镜像代理公共 Registry，配置默认源及 `@lineage-viewer` 的源，让无 scope 核心与两个封装均可获取。认证信息由构建环境注入。镜像须保留原 tarball 字节。
+
+离线交付时，在相同操作系统、CPU 架构和 Node/npm 环境运行 `npm ci --include=dev --cache /path/to/dap-cache`。随源码交付完整缓存、锁文件和经核验的 DAP Release 标签。在离线机运行 `npm ci --offline --include=dev --cache /path/to/dap-cache`，设置该 `DAP_RELEASE_TAG` 后执行 `npm run build`。构建模式默认为 Remote。[版本与离线构建约定](docs/release-versioning.md)
+
+最终产物包括
 
 ```text
 /opt/data-asset-portal/frontend/dist/index.html
@@ -581,7 +585,7 @@ if (-not (Test-Path "$BackupDir\index.html")) { throw "备份失败，停止部�
 
 验收检查表（HTTP 地址、端口、API 路径按现场实际配置）：
 
-1. `npm ci` 退出码为 **0**，`npm run build` 退出码为 **0**，完整 workspace + Vite 构建成功；记录源码 commit/zip 标识、构建时刻及 `dist` 清单/哈希，与部署后的静态资源核对。
+1. `npm ci` 退出码为 **0**，`npm run build` 退出码为 **0**，Vite 生产构建成功；记录源码 commit/zip 标识、构建时刻及 `dist` 清单/哈希，与部署后的静态资源核对。
 2. 打开 `http://127.0.0.1:5173/`（或实际入口），SPA 返回 200；直接访问一个前端路由并刷新，确保 SPA fallback 正常。
 3. 从实际返回的 `index.html` 提取引用的 JS/CSS URL，逐个检查 HTTP **200**、Content-Type 合理、内容不是 HTML fallback；必要时与新 `dist` 的文件名/哈希对比，避免命中浏览器或服务端旧缓存。
 4. 用实际存在的 API 端点验证 `/api` 被反代到既有后端且返回预期 JSON，而不是 `index.html`；同时直接检查 `http://127.0.0.1:15099/healthz`（如现场后端端口不同则替换）。`healthz` 只表明进程健康，不能单独证明业务 API 正常。

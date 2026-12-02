@@ -593,56 +593,12 @@ jobs:
           python3 ../scripts/website/check.py
           node --test ../website/scripts/readiness.test.mjs
 
-      - name: Build Lineage workspace packages from source
-        run: npm run build:lineage
 
       - name: Typecheck frontend adoption boundaries
         run: npm run typecheck
 
-      - name: Verify Lineage package contracts
-        run: npm run verify:lineage-packages
-
-      - name: Ensure generated Lineage output is not tracked
-        run: |
-          set -euo pipefail
-          for path in \
-            packages/lineage-viewer/dist/index.d.ts \
-            packages/lineage-viewer/dist/lineage-viewer.js \
-            packages/lineage-viewer-react/dist/index.d.ts \
-            packages/lineage-viewer-react/dist/index.js \
-            packages/lineage-viewer-domain-adapter/dist/index.d.ts \
-            packages/lineage-viewer-domain-adapter/dist/index.js; do
-            test -f "$path"
-            git check-ignore -q "$path"
-          done
-          if git ls-files 'packages/lineage-viewer*/dist/**' | grep -q .; then
-            echo "Generated Lineage dist/ must not be tracked" >&2
-            exit 1
-          fi
-
-      - name: Lineage workspace packages resolve inside the repository
-        run: |
-          npm ls lineage-viewer \
-            @lineage-viewer/react \
-            @lineage-viewer/domain-adapter \
-            --depth=0
-          node - <<'EOF'
-          const fs = require("fs");
-          for (const pkg of [
-            "lineage-viewer",
-            "@lineage-viewer/react",
-            "@lineage-viewer/domain-adapter",
-          ]) {
-            const p = require.resolve(`${pkg}/package.json`);
-            if (!p.includes(`${process.cwd()}/packages/`)) {
-              console.error(
-                `workspace package ${pkg} resolved outside repository: ${p}`
-              );
-              process.exit(1);
-            }
-            console.log(`${pkg} -> ${p}`);
-          }
-          EOF
+      - name: Verify installed Viewer dependencies
+        run: npm ls --all lineage-viewer @lineage-viewer/react @lineage-viewer/domain-adapter
 
       - name: Frontend lint
         run: npm run lint
@@ -655,7 +611,7 @@ jobs:
 
       - name: Frontend production build (default Remote)
         run: |
-          npm run build:frontend
+          npm run build
           node - <<'JS'
           const assert = require("node:assert/strict");
           const stamp = require("./dist/build-info.json");
@@ -674,7 +630,7 @@ jobs:
           VITE_API_MODE: mock
           DAP_STATIC_MOCK_BUILD: "1"
         run: |
-          npm run build:frontend
+          npm run build
           cmp dist/build-info.json "$RUNNER_TEMP/dap-remote-build-info.json"
 
       - name: Dependency audit gate (Critical/High)
@@ -706,10 +662,12 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: npm ci (clean install from lockfile)
         run: npm ci
-      - name: Build Lineage workspace packages from source
-        run: npm run build:lineage
       - name: Install Playwright browsers for API asset validation
         run: npx playwright install --with-deps chromium webkit
+
+      - name: Install Firefox for the Remote lineage suite
+        if: matrix.lane == 'b'
+        run: npx playwright install --with-deps firefox
 
       - name: Set up Python for the disposable lineage database
         if: matrix.lane == 'b'
@@ -719,7 +677,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
-      - name: Persisted lineage SVG pointer regression (Chromium and WebKit)
+      - name: Persisted lineage regression (Chromium, Firefox and WebKit)
         if: matrix.lane == 'b'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/lineage-pointer

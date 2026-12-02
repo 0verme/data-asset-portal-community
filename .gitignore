@@ -5,10 +5,6 @@ node_modules
 frontend/dist
 /backend/build-info.json
 
-# Lineage workspace outputs are rebuilt from src before app builds and package releases.
-frontend/packages/lineage-viewer/dist/
-frontend/packages/lineage-viewer-react/dist/
-frontend/packages/lineage-viewer-domain-adapter/dist/
 *.tgz
 
 # 缓存

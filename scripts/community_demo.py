@@ -37,16 +37,6 @@ DEFAULT_BACKEND_PORT = 15099
 DEFAULT_FRONTEND_PORT = 5173
 PYTHON_MINIMUM = (3, 10)
 NODE_MINIMUM = (22, 13, 0)
-LINEAGE_WORKSPACE_ENTRYPOINTS = (
-    "packages/lineage-viewer/dist/lineage-viewer.js",
-    "packages/lineage-viewer/dist/define.js",
-    "packages/lineage-viewer/dist/index.d.ts",
-    "packages/lineage-viewer/dist/define.d.ts",
-    "packages/lineage-viewer-react/dist/index.js",
-    "packages/lineage-viewer-react/dist/index.d.ts",
-    "packages/lineage-viewer-domain-adapter/dist/index.js",
-    "packages/lineage-viewer-domain-adapter/dist/index.d.ts",
-)
 
 
 def _print_demo_admin() -> None:
@@ -403,9 +393,23 @@ def ensure_frontend_dependencies(paths: DemoPaths, npm: str) -> None:
         / ("vite.cmd" if os.name == "nt" else "vite")
     )
     if vite_entry.is_file():
-        return
+        frontend = paths.root / "frontend"
+        dependencies = json.loads((frontend / "package.json").read_text(encoding="utf-8"))["dependencies"]
+        for name in ("lineage-viewer", "@lineage-viewer/react", "@lineage-viewer/domain-adapter"):
+            package = frontend / "node_modules" / name
+            manifest = package / "package.json"
+            if package.is_symlink() or not manifest.is_file():
+                break
+            try:
+                version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+            except (OSError, ValueError, KeyError, TypeError):
+                break
+            if version != dependencies[name]:
+                break
+        else:
+            return
     print(
-        "[demo] frontend dependencies are missing; running npm ci in frontend/",
+        "[demo] installing locked frontend dependencies; running npm ci in frontend/",
         flush=True,
     )
     _run(
@@ -414,38 +418,6 @@ def ensure_frontend_dependencies(paths: DemoPaths, npm: str) -> None:
         environment=_npm_environment(),
         label="Install frontend dependencies",
     )
-
-
-def _missing_lineage_workspace_entries(paths: DemoPaths) -> list[str]:
-    frontend_root = paths.root / "frontend"
-    return [
-        relative_path
-        for relative_path in LINEAGE_WORKSPACE_ENTRYPOINTS
-        if not (frontend_root / relative_path).is_file()
-    ]
-
-
-def ensure_lineage_workspace(paths: DemoPaths, npm: str) -> None:
-    missing = _missing_lineage_workspace_entries(paths)
-    if not missing:
-        return
-
-    print(
-        "[demo] lineage workspace package entries are missing; running npm run build:lineage",
-        flush=True,
-    )
-    _run(
-        [npm, "run", "build:lineage"],
-        cwd=paths.root / "frontend",
-        environment=_npm_environment(),
-        label="Build lineage workspace packages",
-    )
-    missing = _missing_lineage_workspace_entries(paths)
-    if missing:
-        raise BootstrapError(
-            "Lineage workspace build did not produce required entries: "
-            + ", ".join(missing)
-        )
 
 
 def initialize_demo(
@@ -459,7 +431,6 @@ def initialize_demo(
     node, npm = find_node_and_npm()
     python = ensure_backend_python(paths)
     ensure_frontend_dependencies(paths, npm)
-    ensure_lineage_workspace(paths, npm)
     secret = prepare_demo_runtime(paths)
     environment = build_demo_environment(
         os.environ, paths, secret, backend_port, frontend_port
