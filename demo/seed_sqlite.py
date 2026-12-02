@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
 
+from demo.retail_lineage import snapshot_transition_sql
+
 try:
     from backend.app.authorization.persistence import seed_rbac  # noqa: E402
     from demo.seed_loader import (  # noqa: E402
@@ -108,6 +110,13 @@ def seed(database: Path):
             {"type": "sqlite", "database": str(database)},
             schema="",
         )
+        snapshot = seed_plan["p_lineage_snapshot"]
+        content_hash = snapshot["rows"][0][snapshot["columns"].index("content_hash")]
+        try:
+            for statement in snapshot_transition_sql("p_lineage_snapshot", content_hash):
+                connection.execute(statement)
+        except sqlite3.IntegrityError as error:
+            raise ValueError("Conflicting retail snapshot content or unrelated ACTIVE lineage snapshot") from error
         connection.execute(
             "INSERT OR IGNORE INTO p_admin_user "
             "(id,username,password_hash,display_name,role,status) VALUES (?,?,?,?,?,?)",

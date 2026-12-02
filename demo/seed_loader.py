@@ -411,6 +411,7 @@ def community_seed_plan() -> dict[str, dict]:
     push_field_rows = []
     push_change_rows = []
     push_job_name_by_code = {}
+    push_source_by_job = {}
     for item in load_dataset("push_systems.json"):
         # pi-lens-ignore: unchecked-throwing-call-python
         system_id = int(item["id"])
@@ -425,6 +426,7 @@ def community_seed_plan() -> dict[str, dict]:
         job_code = f"JOB_{abbr}_{system_id:02d}"
         job_name = f"{item['name']}每日推送"
         push_job_name_by_code[job_code] = job_name
+        push_source_by_job[job_code] = src_table
         push_system_rows.append(
             (
                 system_id, system_id, code, item["name"], abbr, item["protocol"],
@@ -504,71 +506,32 @@ def community_seed_plan() -> dict[str, dict]:
         (3, "DELIVERY_MODE", "履约方式", "map", "履约物流数据组", "disabled", "仓配直发、门店自提与同城即时配履约方式历史映射表（已归档停用）。", "demo", "2026-11-12 15:20:00", "demo", "2026-11-12 15:20:00"),
     ]
 
-    lineage_snapshot_id = "demo-lineage-20261125-001"
-    lineage_generated_at = "2026-11-25T02:30:00+08:00"
-    lineage_edges_source = load_dataset("lineage.json")
-    source_name_by_code = {item["code"]: item["name"] for item in load_dataset("data_sources.json")}
-    lineage_nodes = {}
+    from demo.retail_lineage import SCOPE, lineage_seed_rows
 
-    def _register_lineage_node(node_id: str, edge_type: str, is_target: bool) -> None:
-        if node_id in lineage_nodes:
-            return
-        if node_id in asset_meta_by_table:
-            meta = asset_meta_by_table[node_id]
-            kind = "table"
-            display_name = meta["tableCn"]
-            namespace = meta["schemaName"]
-            attrs = {
-                "schema": meta["schemaName"],
-                "layer": meta["layer"],
-                "domain": meta["domain"],
-                "timezone": "Asia/Shanghai",
-            }
-        elif node_id in source_name_by_code:
-            kind = "table"
-            display_name = source_name_by_code[node_id]
-            namespace = "ods"
-            attrs = {"schema": "ods", "layer": "ODS", "timezone": "Asia/Shanghai"}
-        elif node_id in indicator_name_by_code:
-            kind = "indicator"
-            display_name = indicator_name_by_code[node_id]
-            namespace = "indicator"
-            attrs = {"indicatorId": node_id, "timezone": "Asia/Shanghai"}
-        elif node_id in report_name_by_code:
-            kind = "report"
-            display_name = report_name_by_code[node_id]
-            namespace = "report"
-            attrs = {"reportCode": node_id, "timezone": "Asia/Shanghai"}
-        elif node_id in push_job_name_by_code:
-            kind = "push_job"
-            display_name = push_job_name_by_code[node_id]
-            namespace = "push_job"
-            attrs = {"jobCode": node_id, "timezone": "Asia/Shanghai"}
-        else:
-            kind = {"indicator": "indicator", "report": "report", "push": "push_job"}.get(
-                edge_type if is_target else "table", "table"
-            )
-            display_name = node_id
-            namespace = kind
-            attrs = {"timezone": "Asia/Shanghai"}
-        lineage_nodes[node_id] = (
-            lineage_snapshot_id, node_id, kind, node_id, display_name, namespace,
-            json.dumps(attrs, ensure_ascii=False),
-        )
+    registry = {}
 
-    for relation in lineage_edges_source:
-        _register_lineage_node(relation["source"], relation["type"], is_target=False)
-        _register_lineage_node(relation["target"], relation["type"], is_target=True)
-    lineage_node_rows = list(lineage_nodes.values())
-    lineage_edge_rows = [
-        (
-            lineage_snapshot_id, f"demo-lineage-edge-{index}", relation["source"], relation["target"],
-            relation["type"], "demo_dataset", f"demo-lineage-{index}",
-            relation.get("desc") or f"{relation['source']} -> {relation['target']} 加工依赖",
-            "high", lineage_generated_at, "[]",
-        )
-        for index, relation in enumerate(lineage_edges_source, start=1)
-    ]
+    def register(code, kind, display_name, namespace, **attrs):
+        registry[code] = {
+            "externalId": code, "type": kind, "name": code, "namespace": namespace,
+            "attributes": {**SCOPE, "displayName": display_name, "timezone": "Asia/Shanghai", **attrs},
+        }
+
+    for code, meta in asset_meta_by_table.items():
+        register(code, "table", meta["tableCn"], meta["schemaName"], schema=meta["schemaName"],
+                 layer=meta["layer"], domain=meta["domain"])
+    for source in load_dataset("data_sources.json"):
+        register(source["code"], "table", source["name"], "ods", schema="ods", layer="ODS")
+    for code, name in indicator_name_by_code.items():
+        register(code, "indicator", name, "indicator", indicatorId=code)
+    for code, name in report_name_by_code.items():
+        register(code, "report", name, "report", reportCode=code)
+    for code, name in push_job_name_by_code.items():
+        register(code, "push_job", name, "push_job", jobCode=code)
+    relations = load_dataset("lineage.json")
+    for relation in relations:
+        if relation["type"] == "push" and push_source_by_job.get(relation["target"]) != relation["source"]:
+            raise ValueError(f"lineage differs from push job source: {relation['target']}")
+    snapshot_row, lineage_node_rows, lineage_edge_rows = lineage_seed_rows(relations, registry)
 
     return {
         "p_menu": spec(
@@ -787,8 +750,9 @@ def community_seed_plan() -> dict[str, dict]:
             manual_code_table_rows,
         ),
         "p_lineage_snapshot": spec(
-            ("snapshot_id", "generated_at", "generator_name", "generator_version", "import_batch_id", "status_code"),
-            [(lineage_snapshot_id, lineage_generated_at, "demo-seed", "1.0", lineage_snapshot_id, "ACTIVE")],
+            ("snapshot_id", "generated_at", "generator_name", "generator_version", "import_batch_id",
+             "source_key", "content_hash", "status_code"),
+            [snapshot_row],
         ),
         "p_lineage_node": spec(
             ("snapshot_id", "node_id", "kind_code", "node_name", "display_name", "namespace_name", "attributes_json"),

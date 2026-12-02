@@ -490,7 +490,21 @@ def initialize_demo(
         environment=environment,
         label="Seed Community demo data",
     )
-    verify_demo_database(paths.database)
+    # The seed contract uses backend DTOs. Keep the one-command launcher
+    # usable with a pristine system Python, including on first install.
+    _run(
+        [
+            str(python), "-c",
+            "from pathlib import Path\n"
+            "import sys\n"
+            "from scripts.community_demo import verify_demo_database\n"
+            "verify_demo_database(Path(sys.argv[1]))",
+            str(paths.database),
+        ],
+        cwd=paths.root,
+        environment=environment,
+        label="Verify Community demo data",
+    )
     return environment, python
 
 
@@ -597,9 +611,22 @@ def verify_demo_database(database: Path) -> dict[str, int]:
                 "Community database is missing the single inactive, valid AI LLM quota item"
             )
 
+        snapshot_id = plan["p_lineage_snapshot"]["rows"][0][0]
+        active = connection.execute(
+            "SELECT snapshot_id FROM p_lineage_snapshot WHERE status_code = 'ACTIVE'"
+        ).fetchall()
+        if active != [(snapshot_id,)]:
+            raise BootstrapError("Expected exactly the current retail seed as ACTIVE lineage snapshot")
+
         counts: dict[str, int] = {}
         for table, spec in plan.items():
-            count = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            if table in ("p_lineage_snapshot", "p_lineage_node", "p_lineage_edge"):
+                # Historical snapshots remain available after an in-place retail seed upgrade.
+                count = connection.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE snapshot_id = ?", (snapshot_id,)
+                ).fetchone()[0]
+            else:
+                count = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             # The migration-owned inactive configuration rows are intentionally
             # outside the deterministic Community demo seed plan.
             expected = len(spec["rows"]) + {
@@ -772,6 +799,7 @@ def run_demo(
 
         print("\nCommunity Demo ready\n", flush=True)
         print(f"Frontend:    http://127.0.0.1:{frontend_port}/", flush=True)
+        print(f"Retail lineage: http://127.0.0.1:{frontend_port}/lineage?rootId=DWM_TRADE_ORDER_DETAIL_DI", flush=True)
         print(f"Backend/API: http://127.0.0.1:{backend_port}", flush=True)
         _print_demo_admin()
         print(f"Database:    {paths.database}", flush=True)
