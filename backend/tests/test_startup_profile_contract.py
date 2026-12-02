@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -60,9 +62,10 @@ class StartupProfileContractTests(unittest.TestCase):
             jar = configs.parent / "synthetic.jar"
             jar.touch()
             profile = configs / "profiles.yaml"
-            profile.write_text("profiles:\n  dw:\n    type: dws\n    schema: dap\n"
-                               "    jdbc_url: jdbc:gaussdb://localhost:25308/synthetic\n"
-                               "    user: fixture\n    password: fixture\n    jar_path: synthetic.jar\n")
+            template = ROOT / "backend/configs/database.example.yaml"
+            fixture = yaml.safe_load(template.read_text(encoding="utf-8"))["profiles"]["gauss_primary"]
+            fixture["jar_path"] = jar.name
+            profile.write_text(yaml.safe_dump({"profiles": {"dw": fixture}}))
             values = {"AI_ASK_MAX_CONCURRENCY": "7", "AI_ASK_MAX_QUEUE": "3",
                       "AI_ASK_QUEUE_WAIT_MS": "4800", "ASSET_SCHEMA_PREFIX": "test_",
                       "ASSET_DB_CONFIG_PATH": str(profile)}
