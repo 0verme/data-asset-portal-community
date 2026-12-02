@@ -1447,7 +1447,9 @@
   .lineage-detail dd { margin: 0; overflow-wrap: anywhere; }
   .lineage-evidence-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
   .lineage-evidence { margin: 0 16px 8px; padding: 10px; background: var(--surface-2); border-radius: var(--radius-sm); font-size: 12px; }
-  .lineage-evidence span, .lineage-evidence small { color: var(--ink-2); }
+  .lineage-evidence { text-align: start; cursor: pointer; }
+  .lineage-evidence small, .lineage-relation code { display: block; color: var(--ink-2); }
+  .lineage-endpoint { color: var(--accent); text-align: start; text-decoration: underline; cursor: pointer; }
   .lineage-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .lineage-actions label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
   .lineage-actions select { height: 34px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: var(--radius-sm); padding: 0 8px; font-family: var(--sans); }

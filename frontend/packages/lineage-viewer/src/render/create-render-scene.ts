@@ -23,18 +23,32 @@ export function createLayeredRenderScene(
     node: graph.nodeById.get(position.id)!,
   }));
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const edges: RenderEdge[] = graph.edges.flatMap((edge) => {
-    const source = byId.get(edge.source);
-    const target = byId.get(edge.target);
-    return source === undefined || target === undefined
-      ? []
-      : [
-          {
-            key: edge.key,
-            edge,
-            ...routeEdge(source, target, edge, options.direction),
-          },
-        ];
+  // Spread parallel asset facts along the node face. Field edges already have row ports.
+  const parallelEdges = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.sourceField !== undefined) continue;
+    const pair = JSON.stringify([edge.source, edge.target]);
+    const group = parallelEdges.get(pair);
+    if (group) group.push(edge.key);
+    else parallelEdges.set(pair, [edge.key]);
+  }
+  const portFractions = new Map<string, number>();
+  for (const group of parallelEdges.values()) {
+    if (group.length < 2) continue;
+    group.forEach((key, i) => portFractions.set(key, (i + 1) / (group.length + 1) - 0.5));
+  }
+  const vertical = options.direction === "TB" || options.direction === "BT";
+  const port = (node: RenderNode, fraction: number): RenderNode => vertical
+    ? { ...node, x: node.x + node.width * fraction }
+    : { ...node, y: node.y + node.height * fraction };
+  const edges: RenderEdge[] = graph.edges.map(edge => {
+    const source = byId.get(edge.source)!;
+    const target = byId.get(edge.target)!;
+    const fraction = portFractions.get(edge.key);
+    const route = fraction === undefined
+      ? routeEdge(source, target, edge, options.direction)
+      : routeEdge(port(source, fraction), port(target, fraction), edge, options.direction);
+    return { key: edge.key, edge, ...route };
   });
   const scene = { width: layout.width, height: layout.height, nodes, edges };
   const graphCache = sceneCache.get(graph) ?? new Map<string, RenderScene>();

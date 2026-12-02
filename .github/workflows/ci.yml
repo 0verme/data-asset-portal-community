@@ -707,6 +707,23 @@ jobs:
       - name: Install Playwright browsers for API asset validation
         run: npx playwright install --with-deps chromium webkit
 
+      - name: Set up Python for the disposable lineage database
+        if: matrix.lane == 'b'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Persisted lineage SVG pointer regression (Chromium and WebKit)
+        if: matrix.lane == 'b'
+        env:
+          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/lineage-pointer
+          DAP_LINEAGE_REMOTE_E2E: "1"
+        run: |
+          python -m pip install -r ../backend/requirements.txt
+          npm run test:browser -- e2e/lineage-pointer.spec.ts
+
       - name: DataOrb component and fallback (Chromium and WebKit)
         if: matrix.lane == 'b'
         env:
