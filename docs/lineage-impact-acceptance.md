@@ -2,6 +2,21 @@
 
 验收日期为 2026-12-02。任务见 [#721](https://github.com/0verme/data-asset-portal-community/issues/721)，总控见 [#705](https://github.com/0verme/data-asset-portal-community/issues/705)。[领域语义、关系来源、统计口径和权限契约](lineage-impact.md)。
 
+## Review 修复复验
+
+复验基线为主分支的 `3d7fbbb`（#722）。本地合并树同时包含 #725 的产品提交 `033b72c`、#723 的 `df35a50` 和 #724 的 `efc8a7b`。取证时 #723 和 #724 仍开放。
+
+| 条件 | 真实接口和页面观测 |
+| --- | --- |
+| 65 个来源指标，目录预算 64，唯一报表只引用第 65 个指标 | 报表返回 `partial / null`，页面显示部分登记及横线。[截图](images/lineage-impact/review/partial-report.png) |
+| 同一数据另外登记根表直接消费报表 | 报表返回 `partial / 1`，保留 `table/3 → report/RPT_RETAIL_DAILY` 和关系证据。[截图](images/lineage-impact/review/partial-direct.png) |
+| 提高预算、隐藏指标、隐藏报表 | 读取完整时可列出第 65 个指标连接的报表。隐藏指标时仍显示已登记的直接报表；隐藏报表后其计数为 null。[浏览器实测响应](images/lineage-impact/review/review-remote.json) |
+| 表节点预算用尽 | 真实 API 回归验证：已登记但未保留见证路径的消费资产标为 partial；通过已省略指标才能到达的报表计数保留未知。 |
+
+重新生成的零售 Seed 有 38 条正式加工事实。Remote 默认表图为 explicit；浏览器在真实 SVG 曲线上点击后核验事实 ID 和程序，选中根表节点后从 Inspector 发起分析。四种视口均走通报表详情，另外验证了五类目录跳转和同页快速切根真实取消旧请求。Chromium 和 WebKit 对同一表对的多个程序事实、曲线点击与有界大图的 6 项检查均通过。
+
+SQLite、PostgreSQL 18、MySQL 8.0 分别从最新主分支安装至 0017，再升级至 0018；在各自独立空库从零安装至 0018。两条路径均重复 apply / verify 成功。PostgreSQL、MySQL 的正式演示响应与 SQLite 一致。四方言离线基线和 88 项 DWS / GaussDB 相关迁移与安全测试通过，真实 DWS **NOT RUN**。组合树后端发现 1,546 项、通过并按环境跳过 30 项；前端类型检查、lint、601 项单测及 Remote 构建通过。
+
 ## 三项改动的集成范围
 
 在独立工作树实合并 P2 功能、[P1c 演示事实 df35a50](https://github.com/0verme/data-asset-portal-community/pull/723) 和 [P1d Viewer efc8a7b](https://github.com/0verme/data-asset-portal-community/pull/724)。以合并后的演示 Seed 初始化临时 SQLite，启动 FastAPI 并提供 Remote 生产构建。下列图片、录屏和统计均来自运行中的组合版本。取证时 P1c 和 P1d 均尚待合并到 GitHub 主分支。P2 的独立分支不携带两项上游改动。
