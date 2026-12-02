@@ -8,6 +8,9 @@ from fastapi import APIRouter, Depends, FastAPI, Query
 from fastapi.responses import JSONResponse
 
 from ...application import RequestContext
+from ...authorization.permissions import ADMIN_ROLE
+from ...contracts.lineage_impact import ImpactKind, ImpactResponse
+from ...services.lineage_impact import get_impact
 from ...contracts import LineageResponse, validate_contract
 from ...services.lineage import (
     LineageValidationError,
@@ -88,6 +91,26 @@ def _register_lineage_routes(app: FastAPI, service: Any) -> None:
         except LineageValidationError as error:
             return error_response(error)
         return JSONResponse(content=validate_contract({"data": data}, LineageResponse))
+
+    @router.get("/impact", response_model=ImpactResponse, response_model_exclude_unset=True)
+    def get_downstream_impact(
+        root_id: str = Query(alias="rootId", min_length=1, max_length=256),
+        snapshot_id: str | None = Query(default=None, alias="snapshotId", max_length=128),
+        depth: int = Query(default=3, ge=0, le=5),
+        max_nodes: int = Query(default=100, alias="maxNodes", ge=1, le=300),
+        asset_type: ImpactKind | None = Query(default=None, alias="assetType"),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        auth = authorization.authenticate(context.identity)
+        permissions = authorization.get_permissions(context.identity, authentication=auth)
+        admin = bool(auth.allowed and auth.subject and auth.subject.role_code == ADMIN_ROLE)
+        profile = "internal" if auth.allowed and auth.authenticated else profile_for_request(context, authorization)
+        try:
+            data = get_impact(root_id, snapshot_id, depth, max_nodes, permissions, admin, profile, asset_type)
+        except LineageValidationError as error:
+            return error_response(error)
+        return {"data": redact_public_lineage(data, profile=profile)}
 
     @router.get("/subgraph", response_model=None)
     def get_subgraph(

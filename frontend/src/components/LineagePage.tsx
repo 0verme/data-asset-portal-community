@@ -10,6 +10,7 @@ import {
 } from "../api/lineage.ts";
 import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
+import { LineageImpactPanel } from "./lineage/LineageImpactPanel.tsx";
 import { LineageCanvas } from "./lineage/LineageCanvas.tsx";
 import { LineageSnapshotTime } from "./lineage/LineageSnapshotTime.tsx";
 import { LineageInspector } from "./lineage/LineageInspector.tsx";
@@ -112,9 +113,10 @@ export function LineagePage({
   const [error, setError] = React.useState<string | null>(null);
   const [bootstrap, setBootstrap] = React.useState<LineageBootstrap | null>(null);
   const [noticeCode, setNoticeCode] = React.useState<string | null>(null);
+  const [impactRoot, setImpactRoot] = React.useState<LineageNode | null>(null);
   const [listView, setListView] = React.useState(() => window.matchMedia("(max-width: 600px)").matches);
   React.useEffect(() => {
-    if (focusRequest) setListView(false);
+    if (focusRequest) { setListView(false); setImpactRoot(null); }
   }, [focusRequest]);
   const [detailOpen, setDetailOpen] = React.useState(false);
   const toggleRef = React.useRef<HTMLButtonElement>(null);
@@ -146,6 +148,7 @@ export function LineagePage({
   const loadGraph = React.useCallback(async (nextRoute: LineageRoute): Promise<void> => {
     const sequence = requestSequenceRef.current + 1;
     requestSequenceRef.current = sequence;
+    setImpactRoot(null);
     setLoading(true);
     setError(null);
     setNoticeCode(null);
@@ -285,6 +288,10 @@ export function LineagePage({
   const root = graph.nodes.find((node) => node.id === graph.rootId);
   const sourceLabel = t(bootstrap?.mode === "persistent" ? "persistent" : "demo");
 
+  if (impactRoot && !loading) return <LineageImpactPanel key={JSON.stringify([impactRoot.id, graph.snapshot.snapshotId])}
+    rootId={impactRoot.id} title={impactRoot.displayName || impactRoot.name} snapshot={graph.snapshot.snapshotId}
+    onBack={() => setImpactRoot(null)} onReload={() => void loadGraph(route)} />;
+  const canAnalyze = bootstrap?.mode === "persistent" && modules.includes("dwm");
   const selectedLabel = selected && describeLineageNode(selected);
   const inspectNode = (id: string) => {
     onSelectedNodeChange(id);
@@ -343,6 +350,7 @@ export function LineagePage({
         <section className="lineage-card" aria-busy={loading}>
           <div className="lineage-card-head"><span>{t("graphHeading", { source: sourceLabel, root: root ? describeLineageNode(root).title : graph.rootId, view: t(`viewType.${route.view}`) })}</span><span className="tag tag-info">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>
             <div className="lineage-panel-actions">
+              {canAnalyze && root?.kind === "table" && !detailOpen && <Button size="sm" onClick={() => setImpactRoot(root)}>{t("impact.title")}</Button>}
               <Button size="sm" onClick={() => setListView(!listView)}>{t(listView ? "showGraph" : "showList")}</Button>
               <Button size="sm" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}>{t("detail")}</Button>
               {document.fullscreenEnabled && <Button size="sm" onClick={() => void toggleFullscreen()}>{t(fullscreen ? "exitFullscreen" : "fullscreen")}</Button>}
@@ -361,6 +369,7 @@ export function LineagePage({
           </ul> : <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
         {detailOpen && selected && selectedLabel && <LineageInspector graph={graph} selected={selected} related={related} modules={modules} onClose={closeDetail} onSelect={onSelectedNodeChange}>
+          {canAnalyze && selected.kind === "table" && <Button size="sm" onClick={() => setImpactRoot(selected)}>{t("impact.title")}</Button>}
           <details className="lineage-tech"><summary>{t("technical")}</summary>
             <dl>
               <dt>{t("stableId")}</dt><dd className="mono">{selected.id}</dd>

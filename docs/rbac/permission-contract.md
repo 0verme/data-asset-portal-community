@@ -141,7 +141,7 @@ for P3; ordinary public catalog reads are now governed by Issue #180.
 | code table | `POST /api/manual-code-tables`, `PUT /api/manual-code-tables/{table_id}`, `PATCH /api/manual-code-tables/{table_id}/status`, `DELETE /api/manual-code-tables/{table_id}` | No | Yes | Yes | Yes | Yes | `code_table:write` |
 | field mapping | `GET /api/field-mappings/source-systems`, `GET /api/field-mappings/stats`, `GET /api/field-mappings/fields`, `GET /api/field-mappings/tables` | Yes | — | — | — | No | Public; `field_mapping:read` inherited |
 | field mapping | `POST /api/field-mappings/import` | No | Yes | Yes | Yes | Yes | `field_mapping:write` |
-| lineage | `GET /api/lineage/bootstrap`, `GET /api/lineage/assets`, `GET /api/lineage/subgraph`, `GET /api/lineage/initial-view` | Yes | — | — | — | No | Public; `lineage:read` inherited |
+| lineage | `GET /api/lineage/bootstrap`, `GET /api/lineage/assets`, `GET /api/lineage/subgraph`, `GET /api/lineage/initial-view`, `GET /api/lineage/impact` | Yes | — | — | — | No | Public; `lineage:read` inherited |
 | metadata | `POST /api/metadata/assets/ingestions`, hidden alias `POST /api/metadata/assets:bulk-upsert` | No | Yes | Yes | Yes | Yes | `metadata:write` |
 | metadata | `POST /api/metadata/lineage/ingestions`, hidden alias `POST /api/metadata/lineage:snapshots` | No | Yes | Yes | Yes | Yes | `metadata:write` |
 | metadata | `GET /api/metadata/ingestions/{ingestion_id}` | No | Yes | Yes | Yes | No | `metadata:read` |

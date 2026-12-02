@@ -114,5 +114,77 @@
   "showGraph": "Show graph",
   "showList": "Asset list",
   "noBinding": "No verified catalog binding",
-  "ambiguousBinding": "Multiple catalog assets match this name"
+  "ambiguousBinding": "Multiple catalog assets match this name",
+  "impact": {
+    "title": "Downstream impact",
+    "summary": "Impact summary",
+    "direct": "Direct tables",
+    "indirect": "Indirect tables",
+    "maxDepth": "Deepest table hop",
+    "kind": {
+      "table": "Table",
+      "indicator": "Indicators",
+      "report": "Reports",
+      "push": "Push jobs",
+      "api": "APIs"
+    },
+    "status": {
+      "restricted": "Access restricted",
+      "unbound": "No verified binding",
+      "partial": "Partial registry",
+      "registered": "Catalog registrations",
+      "observed": "Explicit registrations"
+    },
+    "coverage": {
+      "snapshot": "Table facts cover the published snapshot.",
+      "local": "Only locally verified table facts are counted. Snapshot-wide coverage is unknown.",
+      "unverified": "No verified downstream table facts are available for this root."
+    },
+    "restricted": "Results reflect your catalog and evidence permissions.",
+    "truncated": "Discovered results only ({{reasons}}).",
+    "reason": {
+      "depth": "depth limit",
+      "maxNodes": "node budget",
+      "edgeBudget": "fact read budget",
+      "catalogBudget": "registry read budget"
+    },
+    "noDownstream": "No downstream tables in the verified snapshot.",
+    "assets": "Affected assets",
+    "type": "Asset type",
+    "layer": "Layer",
+    "distance": "Processing impact",
+    "all": "All",
+    "hops": "{{count}} hops",
+    "evidence": "Propagation path and evidence",
+    "select": "Select an asset to trace its path from the root.",
+    "locate": "Show this path",
+    "selectedPath": "Selected propagation path",
+    "program": "Program",
+    "confidence": "Confidence",
+    "relation": {
+      "business_fact_v1": "Verified processing fact",
+      "snapshot_indicator": "Snapshot indicator registration",
+      "indicator_source": "Registered indicator source",
+      "indicator_legacy_source": "Registered indicator source (legacy ID)",
+      "report_table": "Registered report table",
+      "report_indicator": "Registered report indicator",
+      "push_registration": "Registered push source",
+      "api_table_registration": "API table registration"
+    },
+    "scope": "Snapshot and visible scope",
+    "catalogAt": "Catalog observed",
+    "depth": "Table depth",
+    "budget": "Node budget",
+    "back": "Back to exploration",
+    "noMatch": "No discovered assets match these filters.",
+    "noRows": "No visible assets were discovered within this query.",
+    "unverifiedShort": "Unverified",
+    "error": {
+      "changed": "The active snapshot changed. Reload the root to run the analysis again.",
+      "noSnapshot": "No active lineage snapshot.",
+      "missingRoot": "The root is unavailable in this snapshot.",
+      "denied": "Impact analysis is outside your visible catalog.",
+      "failed": "The impact query failed. Retry to read the current snapshot."
+    }
+  }
 }

@@ -114,5 +114,77 @@
   "showGraph": "查看图谱",
   "showList": "资产清单",
   "noBinding": "未关联可确认的目录资产",
-  "ambiguousBinding": "目录中存在同名资产，无法确定绑定关系"
+  "ambiguousBinding": "目录中存在同名资产，无法确定绑定关系",
+  "impact": {
+    "title": "下游影响分析",
+    "summary": "影响摘要",
+    "direct": "直接影响表",
+    "indirect": "间接影响表",
+    "maxDepth": "最远加工层级",
+    "kind": {
+      "table": "数据表",
+      "indicator": "指标",
+      "report": "报表",
+      "push": "下游推送",
+      "api": "API"
+    },
+    "status": {
+      "restricted": "权限受限",
+      "unbound": "无可核验绑定",
+      "partial": "部分目录登记",
+      "registered": "目录登记",
+      "observed": "显式登记"
+    },
+    "coverage": {
+      "snapshot": "表级事实覆盖本次发布快照。",
+      "local": "仅统计已核验的局部表级事实，快照整体覆盖范围未知。",
+      "unverified": "当前根资产缺少可验证的下游加工事实。"
+    },
+    "restricted": "结果限于当前可见目录和证据权限。",
+    "truncated": "仅展示已发现范围（{{reasons}}）。",
+    "reason": {
+      "depth": "查询深度",
+      "maxNodes": "节点预算",
+      "edgeBudget": "事实读取预算",
+      "catalogBudget": "目录读取预算"
+    },
+    "noDownstream": "已核验，本快照内没有下游加工表。",
+    "assets": "受影响资产",
+    "type": "资产类型",
+    "layer": "数仓分层",
+    "distance": "加工影响",
+    "all": "全部",
+    "hops": "{{count}} 跳",
+    "evidence": "传播路径与证据",
+    "select": "选择一项资产，查看从根资产到该资产的传播依据。",
+    "locate": "在图中定位路径",
+    "selectedPath": "选中的传播路径",
+    "program": "归因程序",
+    "confidence": "置信度",
+    "relation": {
+      "business_fact_v1": "正式加工事实",
+      "snapshot_indicator": "快照登记的指标来源",
+      "indicator_source": "指标来源登记",
+      "indicator_legacy_source": "指标来源登记（旧版 ID）",
+      "report_table": "报表直接登记的表",
+      "report_indicator": "报表登记的指标",
+      "push_registration": "推送来源登记",
+      "api_table_registration": "API 表关联登记"
+    },
+    "scope": "快照与可见范围",
+    "catalogAt": "目录读取时间",
+    "depth": "加工深度",
+    "budget": "节点预算",
+    "back": "返回探索",
+    "noMatch": "已发现资产中没有符合筛选条件的结果。",
+    "noRows": "本次查询范围内尚未发现可见的受影响资产。",
+    "unverifiedShort": "未验证",
+    "error": {
+      "changed": "ACTIVE 快照已切换。请刷新根资产后重新分析。",
+      "noSnapshot": "当前没有 ACTIVE 血缘快照。",
+      "missingRoot": "当前快照中找不到根资产。",
+      "denied": "当前权限无法访问此影响分析。",
+      "failed": "影响查询失败，请重试以重新读取当前快照。"
+    }
+  }
 }
