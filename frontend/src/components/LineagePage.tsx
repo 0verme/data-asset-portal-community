@@ -10,6 +10,8 @@ import {
 } from "../api/lineage.ts";
 import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
+import { ReconciliationPanel } from "./lineage/ReconciliationPanel.tsx";
+import { resolveLineageNodeSchema } from "./lineage/lineageAssetNavigation.ts";
 import { LineageImpactPanel } from "./lineage/LineageImpactPanel.tsx";
 import { LineageCanvas } from "./lineage/LineageCanvas.tsx";
 import { LineageSnapshotTime } from "./lineage/LineageSnapshotTime.tsx";
@@ -113,6 +115,7 @@ export function LineagePage({
   const [error, setError] = React.useState<string | null>(null);
   const [bootstrap, setBootstrap] = React.useState<LineageBootstrap | null>(null);
   const [noticeCode, setNoticeCode] = React.useState<string | null>(null);
+  const [comparison, setComparison] = React.useState<null | {table: string; environment: string; sql_profile: string} | "all">(null);
   const [impactRoot, setImpactRoot] = React.useState<LineageNode | null>(null);
   const [listView, setListView] = React.useState(() => window.matchMedia("(max-width: 600px)").matches);
   const [inspectedEdgeId, setInspectedEdgeId] = React.useState<string | null>(null);
@@ -121,6 +124,7 @@ export function LineagePage({
       setListView(false);
       setInspectedEdgeId(null);
       setImpactRoot(null);
+      setComparison(null);
     }
   }, [focusRequest]);
   const [detailOpen, setDetailOpen] = React.useState(false);
@@ -274,6 +278,8 @@ export function LineagePage({
   };
 
   const errorMessage = error === null ? "" : error || t("errorDescription");
+  if (comparison) return <ReconciliationPanel origin={comparison === "all" ? null : comparison} onBack={() => setComparison(null)}/>;
+  const comparisonEntry = modules.includes("dwm") && <Button size="sm" onClick={() => setComparison("all")}>{t("rec.title")}</Button>;
   if (!graph) {
     const state = lineageUnavailableState(loading, error, bootstrap?.status);
     const retry = () => void loadGraph(route);
@@ -283,7 +289,7 @@ export function LineagePage({
     if (state === "error") {
       return <ErrorState title={t("errorTitle")} desc={errorMessage} retryText={t("retry")} onRetry={retry} />;
     }
-    return <EmptyState title={t("emptyTitle")} desc={t(state)} actionText={t("retry")} actionIcon="refresh" onAction={retry} />;
+    return <>{comparisonEntry}<EmptyState title={t("emptyTitle")} desc={t(state)} actionText={t("retry")} actionIcon="refresh" onAction={retry} /></>;
   }
 
   const selected = graph.nodes.find((node) => node.id === selectedNodeId)
@@ -368,6 +374,7 @@ export function LineagePage({
         <section className="lineage-card" aria-busy={loading}>
           <div className="lineage-card-head"><span>{t("graphHeading", { source: sourceLabel, root: root ? describeLineageNode(root).title : graph.rootId, view: t(`viewType.${route.view}`) })}</span><span className="tag tag-info">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>
             <div className="lineage-panel-actions">
+              {comparisonEntry}
               {canAnalyze && root?.kind === "table" && !detailOpen && <Button size="sm" onClick={() => setImpactRoot(root)}>{t("impact.title")}</Button>}
               <Button size="sm" onClick={() => setListView(!listView)}>{t(listView ? "showGraph" : "showList")}</Button>
               <Button size="sm" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}>{t("detail")}</Button>
@@ -387,6 +394,13 @@ export function LineagePage({
           </ul> : <LineageCanvas graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId} direction={route.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
         {detailOpen && selected && selectedLabel && <LineageInspector graph={graph} selected={selected} related={related} modules={modules} edge={inspectedEdge} onInspectEdge={inspectEdge} onClose={closeDetail} onSelect={inspectNode}>
+          {canAnalyze && selected.kind === "table" && typeof selected.attributes["environment"] === "string" &&
+            typeof selected.attributes["sourceProfile"] === "string" && resolveLineageNodeSchema(selected) && <Button size="sm" onClick={() => {
+              const schema = resolveLineageNodeSchema(selected);
+              const table = selected.name.includes(".") ? selected.name : schema + "." + selected.name;
+              setComparison({table: table.toUpperCase(), environment: String(selected.attributes["environment"]),
+                sql_profile: String(selected.attributes["sourceProfile"])});
+            }}>{t("rec.target")} · {t("rec.title")}</Button>}
           {canAnalyze && selected.kind === "table" && <Button size="sm" onClick={() => setImpactRoot(selected)}>{t("impact.title")}</Button>}
           <details className="lineage-tech"><summary>{t("technical")}</summary>
             <dl>

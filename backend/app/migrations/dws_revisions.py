@@ -2089,6 +2089,26 @@ class RootExampleColumn(DwsRevisionAdapter):
             )
 
 
+class ReconciliationTables(OpenRepositoryModules):
+    revision = "0019_reconciliation"
+    tables = ("p_recon_batch", "p_recon_target", "p_recon_row")
+
+    def inspect(self, ctx):
+        result = super().inspect(ctx)
+        if result.state != RevisionState.APPLIED:
+            return result
+        baseline = baseline_schema("dws", ctx.root)
+        for name in self.tables:
+            observed = ctx.table(name)
+            expected = baseline.tables[name]
+            if (observed.columns != expected.columns or observed.primary_key != expected.primary_key
+                    or any(not _non_unique_index(observed, key, index.columns)
+                           for key, index in expected.indexes.items() if not index.unique)):
+                return RevisionInspection(self.revision, RevisionState.CONFLICT,
+                                          f"Incompatible reconciliation table {name}")
+        return result
+
+
 # Registry
 # ---------------------------------------------------------------------------
 
@@ -2110,6 +2130,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     RootExampleColumn(),
     IndicatorSourceLineage(),
     LineageImpactSourceIndex(),
+    ReconciliationTables(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

@@ -1310,3 +1310,5 @@ Base Path: `/api/lineage`
 - 后端返回结构尽量严格遵循本文，不要模块间各自定义一套包装格式。
 - 本文是仓库内唯一的 API 契约文档；新增接口请在对应模块章节内补充，不再新开平行契约文件。
 - 模块的页面与数据表对照请维护在 [modules.md](./modules.md)，避免与本文重复描述同一套接口。
+
+管理员通过 `POST /api/metadata/reconciliation/ingestions` 发布离线包。查询入口为 `GET /api/lineage/reconciliation/current`。[查询参数、授权和发布契约](lineage-reconciliation.md)
