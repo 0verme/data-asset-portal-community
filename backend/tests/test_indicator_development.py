@@ -454,3 +454,81 @@ class IndicatorDevelopmentTests(unittest.TestCase):
         self.assertEqual(first.zeroDenominator.status, "user_specified")
         self.assertEqual(first.zeroDenominator.userRequirement, "分母为零时, 返回0")
         self.assertEqual(second.zeroDenominator.status, "pending")
+
+    def test_scoped_exclusions_do_not_override_another_operand_or_the_target(self):
+        base = FIXTURE["boundary"][0]["registration"]
+        north = {**base, "id": "N01", "name": "北区订单数", "caliber": "北区订单数，覆盖北区"}
+        south = {**base, "id": "S01", "name": "南区订单数", "caliber": "南区订单数，含北区补录"}
+        target = {**base, "id": "T01", "name": "跨区比率", "caliber": "跨区比率，覆盖北区与南区"}
+        rows = {r["id"]: r for r in (north, south, target)}
+
+        def suggestion(row):
+            return {
+                "advice": {
+                    row["id"]: {
+                        "kind": "evaluate_reuse",
+                        "evidence": {"field": "caliber", "quote": row["caliber"]},
+                    }
+                }
+            }
+
+        for scope, conflicting in [("分母", "b"), ("分子", "a"), ("目标指标", "target")]:
+            with self.subTest(scope=scope):
+                query = "跨区比率，北区订单数除以南区订单数，" + scope + "不含北区"
+                session = review(
+                    query,
+                    {"a": north["name"], "b": south["name"]},
+                    target=target["name"],
+                    expressions=["a/b", "b/a"],
+                    read=rows.__getitem__,
+                )
+                lookup = session.lookup(
+                    "complete",
+                    {"a": RoleLookup("complete", ("N01",)), "b": RoleLookup("complete", ("S01",))},
+                    {e: RoleLookup("complete", ("T01",)) for e in session.plan.expressions},
+                )
+                results = session.publish(
+                    lookup,
+                    Comparison(
+                        operands={"a": suggestion(north), "b": suggestion(south)},
+                        targets={e: suggestion(target) for e in session.plan.expressions},
+                    ),
+                )
+                for branch in results.branches:
+                    expected = conflicting
+                    if branch.expression == "b/a" and conflicting != "target":
+                        expected = "a" if conflicting == "b" else "b"
+                    matches = {key: item.match for key, item in branch.operands.items()}
+                    for key, match in {**matches, "target": branch.target}.items():
+                        candidate = match.candidates[0]
+                        if key == expected:
+                            self.assertEqual(candidate.advice.kind, "caliber_differs")
+                            self.assertIn("不含北区", candidate.advice.requirement)
+                        else:
+                            self.assertEqual(candidate.advice.kind, "evaluate_reuse")
+                            self.assertEqual(candidate.advice.requirement, candidate.registration.name)
+
+    def test_registered_suffix_exclusion_matches_the_requested_exclusion(self):
+        row = FIXTURE["v03"]["registrations"]["LIB301"]
+        label = "成功借出的册次"
+        query = label + "，不含续借与预约"
+        session = review(query, {"a": label}, read={row["id"]: row}.__getitem__)
+        proposed = Comparison(
+            operands={
+                "a": {
+                    "advice": {
+                        row["id"]: {
+                            "kind": "evaluate_reuse",
+                            "evidence": {"field": "caliber", "quote": row["caliber"]},
+                        }
+                    }
+                }
+            }
+        )
+        leaf = (
+            session.publish(session.lookup("complete", {"a": RoleLookup("complete", (row["id"],))}), proposed)
+            .branches[0]
+            .operands["a"]
+        )
+        self.assertEqual(leaf.match.candidates[0].advice.kind, "evaluate_reuse")
+        self.assertIn("续借与预约不计入", leaf.match.candidates[0].advice.evidence.quote)

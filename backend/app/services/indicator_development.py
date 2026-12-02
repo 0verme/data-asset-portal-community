@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -80,6 +81,38 @@ class Comparison(DevelopmentContract):
     targets: dict[str, RoleProposal] = Field(default_factory=dict, max_length=8)
 
 
+def _ratio_roles(expression: str) -> dict[str, str]:
+    """Bind role words only to a named operand on one side of this branch's outer division."""
+    root = ast.parse(expression, mode="eval").body
+    if not isinstance(root, ast.BinOp) or not isinstance(root.op, ast.Div):
+        return {}
+    roles = {}
+    for side, other, role in ((root.left, root.right, "分子"), (root.right, root.left, "分母")):
+        if isinstance(side, ast.Name) and not any(
+            isinstance(n, ast.Name) and n.id == side.id for n in ast.walk(other)
+        ):
+            roles[side.id] = role
+    return roles
+
+
+def _role_conditions(query: str, requirement: str, role: str | None, *, single_operand: bool) -> str:
+    """Keep explicit role clauses and the role's own source excerpt. Never pool unrelated operands."""
+    conditions = []
+    for clause in re.split(r"[，,。；;！？!?\n]", query):
+        clause = clause.strip()
+        if not clause:
+            continue
+        qualifier = re.match(r"(分子|分母|目标)(?:指标)?", clause)
+        if qualifier:
+            if qualifier[1] == role:
+                conditions.append(clause[qualifier.end() :])
+        elif single_operand or clause in requirement:
+            conditions.append(clause)
+        elif requirement in clause:
+            conditions.append(requirement)
+    return "，".join(conditions)
+
+
 def _excluded_condition(query: str, caliber: str) -> str | None:
     # Generic, clause-local exclusion syntax. Return the actual condition to review.
     prefix = r"(?:不要|排除|不含|不计入)([^，,。；;？！\s]+)"
@@ -87,19 +120,23 @@ def _excluded_condition(query: str, caliber: str) -> str | None:
     for pattern in (prefix, suffix):
         for match in re.finditer(pattern, query):
             value = match[1]
-            if value in caliber and not re.search(r"(?:排除|不含|不计入)" + re.escape(value), caliber):
+            literal = re.escape(value)
+            already_excluded = re.search(
+                rf"(?:不要|排除|不含|不计入){literal}|{literal}(?:一概|均|都)?(?:不算|不计入)", caliber
+            )
+            if value in caliber and not already_excluded:
                 return match.group().strip("，,。；; ")
     return None
 
 
 def _advice(
-    row: Registration, proposal: AdviceProposal | None, query: str, requirement: str
+    row: Registration, proposal: AdviceProposal | None, query: str, requirement: str, conditions: str
 ) -> CandidateAdvice:
     evidence = proposal.evidence if proposal else None
     if evidence and evidence.quote not in getattr(row, evidence.field):
         evidence = None
     kind = proposal.kind if proposal and evidence else "confirm_conditions"
-    conflict = _excluded_condition(query, row.caliber)
+    conflict = _excluded_condition(conditions, row.caliber)
     if conflict:
         kind = "caliber_differs"
         evidence = Evidence(field="caliber", quote=row.caliber)
@@ -131,6 +168,7 @@ def _resolve_role(
     label: str,
     requirement: str,
     query: str,
+    conditions: str,
     lookup: RoleLookup,
     directory: Coverage,
     proposed: RoleProposal,
@@ -161,7 +199,7 @@ def _resolve_role(
             candidates.append(
                 Candidate(
                     registration=row,
-                    advice=_advice(row, proposed.advice.get(code), query, requirement),
+                    advice=_advice(row, proposed.advice.get(code), query, requirement, conditions),
                 )
             )
     refs: list[FormulaReference] = []
@@ -287,44 +325,56 @@ class DevelopmentReview:
             lookup = self.lookup(directory="verification_incomplete")
             comparison, rows = Comparison(), {}
 
-        def resolve(label, requirement, role, proposal, operand=False):
+        def resolve(label, requirement, lookup_role, proposal, qualifier, operand=False):
             return _resolve_role(
                 label=label,
                 requirement=requirement,
                 query=self.request.query,
-                lookup=role or RoleLookup(),
+                conditions=_role_conditions(
+                    self.request.query,
+                    requirement,
+                    qualifier,
+                    single_operand=operand and len(self.plan.operands) == 1,
+                ),
+                lookup=lookup_role or RoleLookup(),
                 directory=lookup.directory,
                 proposed=proposal or RoleProposal(),
                 rows=rows,
                 operand=operand,
             )
 
-        operands = {}
-        for key, concept in self.plan.operands.items():
-            match, refs = resolve(
-                concept.label,
-                concept.sourceQuote,
-                lookup.operands.get(key),
-                comparison.operands.get(key),
-                True,
-            )
-            operands[key] = OperandResult(
-                label=concept.label,
-                requirement=concept.sourceQuote,
-                sourceOffset=self.request.query.index(concept.sourceQuote),
-                match=match,
-                formula_reference=refs,
-            )
-
         branches = []
         for expr in self.plan.expressions:
+            qualifiers = _ratio_roles(expr)
+            operands = {}
+            for key in expression_operands(expr):
+                concept = self.plan.operands[key]
+                match, refs = resolve(
+                    concept.label,
+                    concept.sourceQuote,
+                    lookup.operands.get(key),
+                    comparison.operands.get(key),
+                    qualifiers.get(key),
+                    operand=True,
+                )
+                operands[key] = OperandResult(
+                    label=concept.label,
+                    requirement=concept.sourceQuote,
+                    sourceOffset=self.request.query.index(concept.sourceQuote),
+                    match=match,
+                    formula_reference=refs,
+                )
             target, _ = resolve(
-                self.plan.target, self.plan.target, lookup.targets.get(expr), comparison.targets.get(expr)
+                self.plan.target,
+                self.plan.target,
+                lookup.targets.get(expr),
+                comparison.targets.get(expr),
+                "目标",
             )
             branches.append(
                 FormulaBranch(
                     expression=expr,
-                    operands={key: operands[key] for key in expression_operands(expr)},
+                    operands=operands,
                     target=target,
                     zeroDenominator=zero_policy(
                         expr, target, self.request.query, multi_branch=len(self.plan.expressions) > 1
