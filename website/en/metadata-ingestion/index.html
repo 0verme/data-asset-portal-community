@@ -34,7 +34,7 @@
 
     <header class="site-header" id="top">
       <div class="header-bar">
-        <a class="brand" href="../" aria-label="Data Asset Portal home">
+        <a class="brand" href="../" aria-label="Data Asset Portal DAP home">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" class="brand-icon">
               <rect x="3" y="4" width="18" height="5" rx="2" fill="currentColor"/>
@@ -96,7 +96,7 @@
             <article class="code-panel">
               <div class="panel-heading"><h3>1. Start a separate instance</h3></div>
               <p class="sample-note">Clone the project in a fresh directory and start the SQLite demo. The pinned commit records v0.2.8 in its frontend package. The command uses that version to reproduce this example. Wait for both services and keep the terminal open. Open a second terminal in the same parent directory.</p>
-              <pre class="code-block" tabindex="0" aria-label="1. Start a separate instance"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
+              <pre class="code-block" tabindex="0" role="region" aria-label="1. Start a separate instance"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
 cd dap-local
 git switch --detach 50009cd411ef8180828bad834e1c46979aa6a104
 DAP_RELEASE_TAG=v0.2.8 ./scripts/demo.sh --backend-port 15937 --frontend-port 5197</code></pre>
@@ -105,7 +105,7 @@ DAP_RELEASE_TAG=v0.2.8 ./scripts/demo.sh --backend-port 15937 --frontend-port 51
             <article class="code-panel">
               <div class="panel-heading"><h3>2. Check the JSON against the metadata schema</h3></div>
               <p class="sample-note">Install the Kit dependencies in the second terminal. The validator reads the local canonical schema and payload and prints “Validated assets” on success. Continue in this terminal.</p>
-              <pre class="code-block" tabindex="0" aria-label="2. Check the JSON against the metadata schema"><code>cd dap-local
+              <pre class="code-block" tabindex="0" role="region" aria-label="2. Check the JSON against the metadata schema"><code>cd dap-local
 KIT=examples/metadata_ingestion
 FILE="$KIT/assets.example.json"
 PY=backend/.venv/bin/python
@@ -116,7 +116,7 @@ PY=backend/.venv/bin/python
             <article class="code-panel">
               <div class="panel-heading"><h3>3. Sign in and preview the changes</h3></div>
               <p class="sample-note">When prompted, enter the demo password from the local startup terminal. The session needs metadata:write permission. The first dry run should propose creating three tables. Check the summary and each externalId.</p>
-              <pre class="code-block" tabindex="0" aria-label="3. Sign in and preview the changes"><code>API=http://127.0.0.1:15937/api
+              <pre class="code-block" tabindex="0" role="region" aria-label="3. Sign in and preview the changes"><code>API=http://127.0.0.1:15937/api
 JAR=$(mktemp)
 trap 'rm -f "$JAR"' EXIT
 "$PY" -c 'import getpass,json; print(json.dumps({"username":"admin","password":getpass.getpass()}))' |
@@ -131,7 +131,7 @@ post_assets '?dryRun=true'</code></pre>
             <article class="code-panel">
               <div class="panel-heading"><h3>4. Import, check the audit record and replay</h3></div>
               <p class="sample-note">Once the preview matches your expectations, submit the same file. Save the returned batch ID and read the audit record with metadata:read permission. The final command submits the original file a second time.</p>
-              <pre class="code-block" tabindex="0" aria-label="4. Import, check the audit record and replay"><code>RESULT=$(post_assets '')
+              <pre class="code-block" tabindex="0" role="region" aria-label="4. Import, check the audit record and replay"><code>RESULT=$(post_assets '')
 printf '%s\n' "$RESULT" | "$PY" -m json.tool
 ID=$(printf '%s\n' "$RESULT" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["ingestionId"])')
 curl -fsS -b "$JAR" "$API/metadata/ingestions/$ID"

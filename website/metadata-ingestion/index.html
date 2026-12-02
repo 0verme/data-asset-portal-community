@@ -96,7 +96,7 @@
             <article class="code-panel">
               <div class="panel-heading"><h3>1. 启动独立实例</h3></div>
               <p class="sample-note">在新目录启动 SQLite 演示库。固定提交中的前端包标记为 v0.2.8，命令沿用该标记以复现截图。等待前后端就绪，保留此终端。第二个终端从相同的父目录开始。</p>
-              <pre class="code-block" tabindex="0" aria-label="1. 启动独立实例"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
+              <pre class="code-block" tabindex="0" role="region" aria-label="1. 启动独立实例"><code>git clone https://github.com/0verme/data-asset-portal-community dap-local
 cd dap-local
 git switch --detach 50009cd411ef8180828bad834e1c46979aa6a104
 DAP_RELEASE_TAG=v0.2.8 ./scripts/demo.sh --backend-port 15937 --frontend-port 5197</code></pre>
@@ -105,7 +105,7 @@ DAP_RELEASE_TAG=v0.2.8 ./scripts/demo.sh --backend-port 15937 --frontend-port 51
             <article class="code-panel">
               <div class="panel-heading"><h3>2. 离线校验 JSON</h3></div>
               <p class="sample-note">在第二个终端加载 Kit 依赖。校验器读取本地 canonical Schema 和载荷，成功时打印 Validated assets。后续步骤继续用这个终端。</p>
-              <pre class="code-block" tabindex="0" aria-label="2. 离线校验 JSON"><code>cd dap-local
+              <pre class="code-block" tabindex="0" role="region" aria-label="2. 离线校验 JSON"><code>cd dap-local
 KIT=examples/metadata_ingestion
 FILE="$KIT/assets.example.json"
 PY=backend/.venv/bin/python
@@ -116,7 +116,7 @@ PY=backend/.venv/bin/python
             <article class="code-panel">
               <div class="panel-heading"><h3>3. 登录并预演差异</h3></div>
               <p class="sample-note">按提示输入本地启动终端给出的演示密码。会话需具备 metadata:write 权限。首次预演应显示三张表将被创建，先核对 summary 和每个 externalId。</p>
-              <pre class="code-block" tabindex="0" aria-label="3. 登录并预演差异"><code>API=http://127.0.0.1:15937/api
+              <pre class="code-block" tabindex="0" role="region" aria-label="3. 登录并预演差异"><code>API=http://127.0.0.1:15937/api
 JAR=$(mktemp)
 trap 'rm -f "$JAR"' EXIT
 "$PY" -c 'import getpass,json; print(json.dumps({"username":"admin","password":getpass.getpass()}))' |
@@ -131,7 +131,7 @@ post_assets '?dryRun=true'</code></pre>
             <article class="code-panel">
               <div class="panel-heading"><h3>4. 导入、查审计、原样重放</h3></div>
               <p class="sample-note">预演结果符合预期后，提交相同文件，保存返回的批次编号并用 metadata:read 权限回查。最后一行再次提交原文件。</p>
-              <pre class="code-block" tabindex="0" aria-label="4. 导入、查审计、原样重放"><code>RESULT=$(post_assets '')
+              <pre class="code-block" tabindex="0" role="region" aria-label="4. 导入、查审计、原样重放"><code>RESULT=$(post_assets '')
 printf '%s\n' "$RESULT" | "$PY" -m json.tool
 ID=$(printf '%s\n' "$RESULT" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["ingestionId"])')
 curl -fsS -b "$JAR" "$API/metadata/ingestions/$ID"

@@ -167,7 +167,7 @@
   "module.data-warehouse": "Warehouse tables",
   "scope.data-warehouse": "Cataloged warehouse tables excluding deleted records",
   "module.mapping": "Field mappings",
-  "scope.mapping": "Source columns registered under active source systems and tables",
+  "scope.mapping": "Source fields, excluding deleted fields, source tables and systems",
   "module.root": "Naming roots",
   "scope.root": "Naming roots excluding deleted records",
   "module.indicator": "Metric definitions",
@@ -212,7 +212,7 @@
   "sentence.end": ".",
   "readinessDefinitions": {
     "计入：有负责人和表说明": "Counts tables with an owner and a description",
-    "计入：已完成目标字段映射": "Counts source columns with a target column and a mapping rule",
+    "计入：已完成目标字段映射": "Counts source fields with a target column name",
     "计入：有英文全称和词根说明": "Counts roots with a full English name and a description",
     "计入：有口径文本和出数表": "Counts metrics with a written definition and a source table",
     "计入：有负责人和码表说明": "Counts code lists with an owner and a description",
