@@ -19,9 +19,7 @@
     <meta name="twitter:title" content="数据资产门户 DAP — 面向数仓团队的轻量数据资产目录">
     <meta name="twitter:description" content="面向数据仓库团队的轻量数据资产目录。DAP 把表、字段、指标口径与血缘快照集中到一个可搜索、可维护的界面里，内网单机即可运行。">
     <meta name="twitter:image" content="https://dap.overme.cn/assets/media/01-asset-search.jpg">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preload" as="image" href="./assets/media/01-asset-search.webp" fetchpriority="high">
     <link rel="stylesheet" href="./styles.css">
     <script src="./app.js" defer></script>
   </head>
@@ -47,11 +45,11 @@
           </span>
         </a>
         <nav class="primary-nav" aria-label="主导航">
-          <a href="#ask">能力</a>
+          <a href="#cases">案例</a>
+          <a href="#features">能力</a>
           <a href="#readiness">就绪度</a>
           <a href="#deployment">部署</a>
           <a href="#onboarding">接入</a>
-          <a href="https://github.com/0verme/data-asset-portal-community/tree/main/docs">文档</a>
           <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
         </nav>
         <div class="header-actions">
@@ -71,361 +69,147 @@
               <span class="eyebrow-dot" aria-hidden="true"></span>
               <span>面向数据仓库团队的轻量数据资产目录</span>
               <span class="eyebrow-sep" aria-hidden="true">·</span>
-              <span class="eyebrow-version">v0.2.8 · Apache-2.0</span>
+              <span class="eyebrow-version">稳定版 v0.2.8</span>
             </p>
             <h1 id="hero-title">
-              <span>表在哪、</span>
-              <span>字段什么意思、</span>
-              <span class="accent-text">口径从哪来。</span>
+              <span>查表和字段，</span>
+              <span class="accent-text">找到指标的出处。</span>
             </h1>
-            <p class="hero-description">DAP 把分散在文档、表格与脚本里的数仓元数据收拢到一个可搜索、可追溯、可维护的门户。<strong>内网、离线、一台机器也能跑。</strong></p>
+            <p class="hero-description">在同一份数据资产目录里查找来源表、核对业务口径、读懂字段映射。<strong>支持内网单机部署。</strong></p>
             <div class="hero-actions">
               <a class="button button-primary" href="https://data.overme.cn/">
                 <span>打开在线演示</span>
                 <svg viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4 9h10m0 0L9.75 4.75M14 9l-4.25 4.25" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </a>
-              <a class="button button-secondary" href="https://github.com/0verme/data-asset-portal-community">
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="button-icon"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
-                <span>在 GitHub 查看</span>
+              <a class="button button-secondary" href="#cases">
+                <span>看零售案例</span>
               </a>
             </div>
           </div>
 
-          <aside class="spec-panel" aria-label="核心规格">
-            <div class="spec-grid">
-              <div class="spec-item">
-                <span class="spec-label">开源许可</span>
-                <strong class="spec-value">Apache-2.0</strong>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">部署形态</span>
-                <strong class="spec-value">内网 · 离线 · 单机</strong>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">零外部中间件依赖</span>
-                <div class="tag-list"><span>无需消息队列</span><span>无需独立搜索引擎</span></div>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">CI 已验证数据库</span>
-                <div class="database-list"><span>PostgreSQL 16</span><span>MySQL 8.0</span><span>SQLite</span></div>
-              </div>
-            </div>
-          </aside>
+          <figure class="recording-window">
+            <figcaption class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">产品录屏 · 从关键词找到表和字段</span></figcaption>
+            <div class="window-screen"><video width="1920" height="1080" controls playsinline preload="none" poster="./assets/media/01-asset-search.webp" src="./assets/media/01-asset-search.mp4" aria-label="资产搜索操作录屏，可播放或暂停；在搜索框输入关键词，打开命中资产并查看字段说明。"></video></div>
+          </figure>
         </div>
-
-        <dap-recording name="asset-search" class="hero-recording"></dap-recording>
       </section>
 
-      <section class="section container current-section" id="current" aria-labelledby="current-title">
-        <div class="section-lead">
-          <p class="section-index">01 / 为什么需要 DAP</p>
-          <h2 id="current-title">这几件事，做过数仓的人都经历过。</h2>
-          <p class="section-subnote">当元数据散落在个人文档和口头交接里，每一次找表和对齐口径都在重复消耗团队精力。</p>
+      <section class="section container" id="cases" aria-labelledby="cases-title">
+        <h2 id="cases-title">零售数仓里的两个问题</h2>
+        <p class="section-subnote">跟着公开演示中的登记记录，从一个业务问题走到具体字段。</p>
+        <div class="evidence-grid">
+          <article class="sample-panel">
+            <div class="panel-heading"><h3>销售额取哪个金额？</h3></div>
+            <div class="case-copy">
+              <p>同一张日汇总表里，优惠前应付和优惠后实付是两个字段。</p>
+              <ol><li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">搜索「销售额」，在指标结果中选择 ORD00001。</a></li>
+                <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001">打开已认证的销售额指标</a>，查看登记公式 SUM(gross_sales_amount)。</li>
+                <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">点击来源，定位表 22 的字段 180</a>。gross_sales_amount 是销售总额（GMV），字段 179 sales_amount 是净销售额。</li></ol>
+            </div>
+            <a class="asset-shot" href="./assets/media/indicator.webp"><img loading="lazy" decoding="async" src="./assets/media/indicator.webp" width="1440" height="1024" alt="销售额指标详情，展示已认证状态、计算公式和来源字段。点击查看原图。"></a>
+          </article>
+          <article class="sample-panel">
+            <div class="panel-heading"><h3>包裹状态从哪里来？</h3></div>
+            <div class="case-copy">
+              <p>核对履约平台登记的来源字段、转换规则和数仓目标字段。</p>
+              <ol><li><a href="https://data.overme.cn/?q=%E5%B1%A5%E7%BA%A6%E5%8C%85%E8%A3%B9">搜索「履约包裹」，打开包裹明细表。</a></li>
+                <li><a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field">进入「字段映射 → 履约平台 → PACKAGE_INFO」</a>，找到 PACKAGE_STATUS 行，登记规则为「状态字典转换」。</li>
+                <li><a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69">核对目标字段 package_status</a>。DWD_FULFILLMENT_PACKAGE 的字段 69 登记了 SIGNED（已签收）等状态。</li></ol>
+            </div>
+            <a class="asset-shot" href="./assets/media/package-mapping.webp"><img loading="lazy" decoding="async" src="./assets/media/package-mapping.webp" width="1440" height="1024" alt="履约平台包裹信息的字段映射，PACKAGE_STATUS 行指向数仓包裹状态。点击查看原图。"></a>
+          </article>
         </div>
-        <ol class="pain-list">
-          <li>
-            <span class="list-number">01</span>
-            <div>
-              <strong>新人上手慢。</strong>
-              <p>一张表能不能用、更新频率是什么，要先找到写表的人问一圈。</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">02</span>
-            <div>
-              <strong>同一指标两份口径。</strong>
-              <p>两张报表的「下单用户数」对不上，没人说得清哪份才是权威定义。</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">03</span>
-            <div>
-              <strong>人一走，知识就断层。</strong>
-              <p>核心字段的业务含义、枚举码值和加工背景，留在离职同事的脑子里。</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">04</span>
-            <div>
-              <strong>业务问数缺少可信底座。</strong>
-              <p>没有经过校验的资产与口径出处，同一个问题换个人或换个模型查，口径就变了。</p>
-            </div>
-          </li>
-        </ol>
+        <p class="sample-note">案例及截图采自 2026-12-02 公开零售演示，前端 v0.2.8（eef31ab）。如书签随演示数据更新而变化，可从每个案例的搜索入口按名称复查。</p>
       </section>
 
-      <section class="section container philosophy-section" id="philosophy" aria-labelledby="philosophy-title">
-        <div class="boundary-heading">
-          <p class="section-index">理念 / DAP 的由来</p>
-          <h2 id="philosophy-title">数据可以入仓，但<br>责任、语义和经验不会自动入仓。</h2>
-          <p class="section-description">DAP 不是从竞品分析里来的。它来自一段真实的数仓经历：180 多个上游系统、3800 多张表入仓，向下支撑 100 多个业务系统。做到这个规模后发现，SQL 反而是最省心的部分——真正耗人的，全在 SQL 之外。表总能建，数据总能接。难的是几年以后，系统换了、人也换了，还能不能回答清楚：这份数据为什么在这里，这个口径为什么这么定，谁在用，谁负责，上游变了会影响谁。</p>
-        </div>
-        <div class="boundary-grid">
-          <article class="boundary-item">
-            <span class="boundary-index">01</span>
-            <h3>让责任入仓</h3>
-            <p>数据出了问题，最难的往往不是修，是说不清该谁负责：谁认业务定义、谁保障生产、谁在使用、出了争议谁拍板。DAP 把负责人、使用关系和影响范围跟着资产一起沉淀，而不是等出事了再拉群找人。</p>
-            <p>对应：负责人维护 · 血缘探索 · 操作审计</p>
-          </article>
-          <article class="boundary-item">
-            <span class="boundary-index">02</span>
-            <h3>让语义入仓</h3>
-            <p>口径很少是开发前就定好的，多数是在开发、测试、上线后对数的过程中慢慢“长”出来的。如果不趁那一刻记下来，它就只活在当事人的记忆里。DAP 让口径定义、字段释义、码值含义直接挂在资产上，并给出处。</p>
-            <p>对应：指标口径 · 字段释义 · 标准词根与码值 · 证据链</p>
-          </article>
-          <article class="boundary-item">
-            <span class="boundary-index">03</span>
-            <h3>让经验入仓</h3>
-            <p>最难交接的不是怎么做，是为什么这么做、为什么那段“多余”的逻辑没人敢删、为什么这个任务失败了不能直接重跑。这些判断来自事故和历史，不写下来，人一走就归零。DAP 要做的，是让经验依附于资产留存，而不是依附于某个人。</p>
-            <p>对应：业务说明 · 加工背景 · 血缘快照</p>
-          </article>
-        </div>
-        <p class="section-subnote">血缘探索工作台按根资产、方向和深度查询已导入的快照。可在图谱或资产清单中选择节点，查看关联资产和关系证据。</p>
-        <div class="boundary-note">
-          <strong>ETL 能把数据自动送进仓库。</strong>
-          <span>但责任、语义和经验，只能靠人有意识地留下来。DAP，就是为后面这三样做的。</span>
-        </div>
-        <p class="section-subnote"><a href="https://overme.cn/blog/data-warehouse-dilemma">全文：《数仓困境》 →</a></p>
-      </section>
-
-      <section class="tinted-section" id="ask" aria-labelledby="ask-title">
-        <div class="container section ask-section">
-          <div class="ask-intro">
-            <div class="ask-copy">
-              <p class="section-index">02 / 检索与问资产</p>
-              <h2 id="ask-title">问资产，<br>不是盲目问数。</h2>
-              <p class="section-description">DAP 默认提供确定性关键词检索；开启可选 AI 问答后，也绝不直接编造业务数字，而是用可追溯的证据链锁定哪张表、哪个字段、口径写在哪、数据从哪来，并把校验后的资产结构交给上层应用。</p>
-              <ul class="principle-list">
-                <li>全链路透明：清晰呈现检索词拆解、检索轮次、命中资产与目录证据来源。</li>
-                <li>目录权威校验：所有返回的候选资产均按当前目录稳定 ID 回查核验，拒绝自由文本幻觉。</li>
-                <li>按需渐进启用：确定性搜索零外部依赖开箱即用；RAG 推荐与单轮 AI 问答默认关闭、可独立插拔。</li>
-              </ul>
-            </div>
-            <dap-recording name="ai-rag"></dap-recording>
-          </div>
-
-          <div class="evidence-grid">
-            <article class="sample-panel" aria-labelledby="evidence-title">
-              <div class="panel-heading">
-                <div>
-                  <h3 id="evidence-title">证据链追踪样本</h3>
-                  <p>一次「问资产」从问题拆解到目录回查的完整链路</p>
-                </div>
-                <span class="sample-label">零售演示数据</span>
-              </div>
-              <ol class="evidence-steps">
-                <li class="evidence-step">
-                  <span class="step-index">1 / 检索词拆解</span>
-                  <p class="question-sample">近 30 天下单用户数的口径是什么、从哪张表出？</p>
-                  <p class="secondary-label">提取的关键检索词</p>
-                  <div class="keyword-list"><code>下单用户数</code><code>30天</code><code>口径</code></div>
-                </li>
-                <li class="evidence-step">
-                  <span class="step-index">2 / 多轮混合检索</span>
-                  <div class="round-list">
-                    <p><b>R1</b><code>exact</code><span>“下单用户数” → 命中 1 项指标定义</span></p>
-                    <p><b>R2</b><code>keyword</code><span>“下单 用户 30天” → 命中 3 项汇总表与字段</span></p>
-                    <p><b>R3</b><code>hybrid</code><span>“下单用户 去重 口径” → 命中 1 条语义关联证据</span></p>
-                  </div>
-                </li>
-                <li class="evidence-step">
-                  <span class="step-index">3 / 目录权威校验命中</span>
-                  <dl class="asset-list">
-                    <div><dt>指标资产</dt><dd><code>order_user_cnt_30d</code></dd></div>
-                    <div><dt>出数主题表</dt><dd><code>dws.trade_user_stat_d</code></dd></div>
-                    <div><dt>结果字段</dt><dd><code>dws.trade_user_stat_d.order_user_cnt</code></dd></div>
-                  </dl>
-                </li>
-                <li class="evidence-step">
-                  <span class="step-index">4 / 溯源证据锚点</span>
-                  <dl class="asset-list evidence-sources">
-                    <div><dt>指标口径定义</dt><dd><code>order_user_cnt_30d</code></dd></div>
-                    <div><dt>物理字段注释</dt><dd><code>order_user_cnt</code></dd></div>
-                    <div><dt>已导入血缘快照</dt><dd><code>dwd.trade_order_d → dws.trade_user_stat_d</code></dd></div>
-                  </dl>
-                </li>
-              </ol>
-              <p class="sample-note">所有候选资产均由 DAP 按当前目录稳定主键（assetId / fieldId）回查重建。上方表名与指标来自仓库内置零售演示数据集。</p>
-            </article>
-
-            <article class="code-panel" aria-labelledby="api-title">
-              <div class="panel-heading">
-                <div>
-                  <h3 id="api-title">结构化证据响应（节选）</h3>
-                  <p>面向 BI 与上层问数应用的稳定引用载荷</p>
-                </div>
-                <span class="sample-label">JSON Contract</span>
-              </div>
-              <pre class="code-block"><code>{
-  "status": "answered",
-  "question": "近30天下单用户数的口径是什么、从哪张表出？",
-  "rounds": [
-    { "n": 1, "mode": "exact",   "query": "下单用户数",        "hits": 1 },
-    { "n": 2, "mode": "keyword", "query": "下单 用户 30天",     "hits": 3 },
-    { "n": 3, "mode": "hybrid",  "query": "下单用户 去重 口径", "hits": 1 }
-  ],
-  "assets": [
-    { "type": "metric", "id": "order_user_cnt_30d" },
-    { "type": "table",  "id": "dws.trade_user_stat_d" },
-    { "type": "field",  "id": "dws.trade_user_stat_d.order_user_cnt" }
-  ],
-  "evidence": [
-    { "asset": "order_user_cnt_30d", "source": "metric_definition",
-      "text": "近30天内成功下单的去重用户数" },
-    { "asset": "dws.trade_user_stat_d.order_user_cnt", "source": "field_comment" },
-    { "asset": "dws.trade_user_stat_d", "source": "lineage_snapshot",
-      "path": "dwd.trade_order_d -> dws.trade_user_stat_d" }
-  ]
-}</code></pre>
-              <div class="api-explainer">
-                <h4>上层应用拿到的，不是一句模糊回答</h4>
-                <p>而是一组带权威出处的结构化资产引用：每一项都能精确定位到指标口径、字段注释或血缘快照。上层应用既可据此安全拼接查询，也可在证据不足时明确拒答。</p>
-                <p class="api-path"><span>核心检索与问答端点：</span><code>GET /api/search</code> · <code>POST /api/ai/ask/stream</code></p>
-              </div>
-            </article>
+      <section class="tinted-section" id="features" aria-labelledby="features-title">
+        <div class="container section">
+          <h2 id="features-title">从目录找到资产，再核对它的定义</h2>
+          <div class="entry-grid">
+            <a class="entry-link" href="https://data.overme.cn/data-warehouse"><strong>表和字段目录 →</strong><span>按主题域和数仓分层浏览表，查看粒度、负责人、字段说明与枚举。</span></a>
+            <a class="entry-link" href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field"><strong>字段映射 →</strong><span>对照源系统、源字段、数仓目标字段和已登记的转换规则。</span></a>
+            <a class="entry-link" href="https://data.overme.cn/indicator-maintenance/ORD00001"><strong>指标与业务语义 →</strong><span>查指标的业务口径、认证状态与出数表。词根和标准码表为团队提供命名依据。</span></a>
+            <a class="entry-link" href="https://data.overme.cn/lineage?rootId=DWD_TRADE_ORDER&amp;direction=both&amp;depth=2"><strong>血缘快照 →</strong><span>从根资产浏览已导入的子图，沿关系查看快照中登记的上下游。</span></a>
           </div>
         </div>
       </section>
 
-      <section class="section container readiness-section" id="readiness" aria-labelledby="readiness-title">
-        <div class="readiness-intro">
+      <section class="container section" id="ask" aria-labelledby="ask-title">
+        <div class="ask-intro">
+          <div>
+            <p class="section-index">Ask AI 资产助手</p>
+            <h2 id="ask-title">问资产，不是问数。</h2>
+            <p class="section-description">输入自然语言问题，顺着回答里的引用回到目录。下面保留了一次访客问答的原话。</p>
+            <h3 id="evidence-title">全渠道销售汇总日表的订单总额在哪个字段？</h3>
+            <blockquote>字段：订单总额（gross_sales_amount）；目录描述：当日订单应付总额（元）</blockquote>
+            <p>当次回答直接引用 DWS_TRADE_SALES_STAT_1D 的字段 180。当前目录已将中文名更新为「销售总额（GMV）」。 <a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">核对当前字段</a>。</p>
+            <p><a href="https://data.overme.cn/">打开演示并选择「问 AI」</a> · <a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">使用普通资产搜索</a></p>
+          </div>
+          <figure class="recording-window">
+            <a class="asset-shot" href="./assets/media/ask-field.webp"><img loading="lazy" decoding="async" src="./assets/media/ask-field.webp" width="1440" height="1024" alt="历史演示回答中给出的订单总额字段及其目录引用。点击打开原始尺寸截图。"></a>
+            <figcaption class="panel-heading"><p>问答实录 · 2026-12-02 01:24（北京时间）。当时页脚 v0.2.7，精确构建未公开。 <a id="api-title" href="./evidence/ask-field.json">查看回答与引用记录</a></p></figcaption>
+          </figure>
+        </div>
+        <details class="disclosure"><summary>播放历史产品操作录屏</summary>
+          <figure class="recording-window">
+            <figcaption class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">操作录屏 · 从资产问答查看引用</span></figcaption>
+            <div class="window-screen"><video width="1920" height="1080" controls playsinline preload="none" poster="./assets/media/02-ai-rag.jpg" src="./assets/media/02-ai-rag.mp4" aria-label="资产问答操作录屏，可播放或暂停；输入问题后，查看命中资产和证据来源。"></video></div>
+          </figure>
+        </details>
+      </section>
+
+      <section class="tinted-section" id="readiness" aria-labelledby="readiness-title">
+        <div class="section container readiness-intro">
           <div class="readiness-copy">
-            <p class="section-index">03 / 资产就绪度</p>
-            <h2 id="readiness-title">用着用着，<br>就把资产补全了。</h2>
-            <p class="section-description">不需要搞运动式的治理专项。每个模块里有多少资产说得清楚、口径有出处，直接用就绪度百分比直观呈现——不绑架审批流，用最小的认知成本告诉团队哪里还缺。</p>
-            <dap-recording name="readiness"></dap-recording>
+            <h2 id="readiness-title">哪些资产资料已经齐备？</h2>
+            <p class="section-description">就绪度与产品侧栏共用模块统计。分子是满足该模块计入条件的记录数，分母是参与统计的记录数。</p>
+            <p>最近一次有效演示快照 · 北京时间 <time datetime="2026-12-02T01:32:29.699Z">2026-12-02 09:32</time></p>
+            <p class="sample-note">演示前端 v0.2.8 (eef31ab)<br>演示后端 v0.2.8 (eef31ab)</p>
+            <p><a href="./evidence/readiness.json">下载采样记录</a> · <a href="https://data.overme.cn/api/portal/readiness">查看公开统计接口</a></p>
           </div>
           <div class="readiness-panel">
-            <div class="panel-heading">
-              <div>
-                <h3>各模块资产就绪度</h3>
-                <p>基于完备性规则实时计算的目录健康度概览</p>
-              </div>
-              <span class="sample-label">零售演示数据</span>
-            </div>
-            <ul class="readiness-list">
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-table">表资产</span><span>82%</span></div>
-                <div class="readiness-track" role="progressbar" aria-labelledby="ready-table" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82" aria-valuetext="零售演示数据，表资产就绪度 82%"><span style="width: 82%"></span></div>
-                <p>计入标准：已维护负责人与表业务说明</p>
+            <div class="panel-heading"><h3>公开演示 · 按模块查看</h3></div>
+            <ul class="readiness-list"><li class="readiness-row" id="ready-table">
+                <div class="readiness-meta"><span>表资产</span><span>30 / 30 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 未删除的数仓表 · 计入：有负责人和表说明</p>
               </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-field">字段含义</span><span>64%</span></div>
-                <div class="readiness-track" role="progressbar" aria-labelledby="ready-field" aria-valuemin="0" aria-valuemax="100" aria-valuenow="64" aria-valuetext="零售演示数据，字段含义就绪度 64%"><span style="width: 64%"></span></div>
-                <p>计入标准：已填写字段中文业务释义</p>
+              <li class="readiness-row" id="ready-root">
+                <div class="readiness-meta"><span>词根定义</span><span>40 / 40 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 未删除的词根 · 计入：有英文全称和词根说明</p>
               </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-metric">指标口径</span><span>71%</span></div>
-                <div class="readiness-track" role="progressbar" aria-labelledby="ready-metric" aria-valuemin="0" aria-valuemax="100" aria-valuenow="71" aria-valuetext="零售演示数据，指标口径就绪度 71%"><span style="width: 71%"></span></div>
-                <p>计入标准：已维护口径定义文本并绑定出数表与字段</p>
+              <li class="readiness-row" id="ready-lineage">
+                <div class="readiness-meta"><span>血缘快照覆盖</span><span>30 / 30 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 未删除的数仓表 · 计入：已导入快照的表占比</p>
+              </li></ul>
+            <details class="disclosure"><summary>查看其余模块与适用状态</summary><ul class="readiness-list"><li class="readiness-row" id="ready-mapping">
+                <div class="readiness-meta"><span>字段映射</span><span>48 / 48 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 有效源系统及源表下的映射字段 · 计入：已完成目标字段映射</p>
               </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-code">标准码值</span><span>90%</span></div>
-                <div class="readiness-track" role="progressbar" aria-labelledby="ready-code" aria-valuemin="0" aria-valuemax="100" aria-valuenow="90" aria-valuetext="零售演示数据，标准码值就绪度 90%"><span style="width: 90%"></span></div>
-                <p>计入标准：已维护码值枚举明细与业务说明</p>
+              <li class="readiness-row" id="ready-metric">
+                <div class="readiness-meta"><span>指标口径</span><span>16 / 16 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 启用的指标 · 计入：有口径文本和出数表</p>
               </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-report">报表与 API</span><span>55%</span></div>
-                <div class="readiness-track is-low" role="progressbar" aria-labelledby="ready-report" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55" aria-valuetext="零售演示数据，报表与 API 就绪度 55%"><span style="width: 55%"></span></div>
-                <p>计入标准：已建立与底层表或指标的来源关联 <span class="status-pending">优先补齐</span></p>
+              <li class="readiness-row" id="ready-code">
+                <div class="readiness-meta"><span>标准码表</span><span>2 / 2 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 启用的手工码表 · 计入：有负责人和码表说明 · 排除停用记录 1</p>
               </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-lineage">血缘快照</span><span>38%</span></div>
-                <div class="readiness-track is-low" role="progressbar" aria-labelledby="ready-lineage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" aria-valuetext="零售演示数据，血缘快照就绪度 38%"><span style="width: 38%"></span></div>
-                <p>计入标准：已导入激活态上下游血缘快照的表占比 <span class="status-pending">优先补齐</span></p>
+              <li class="readiness-row" id="ready-report">
+                <div class="readiness-meta"><span>报表关联</span><span>7 / 7 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 启用的报表 · 计入：已关联具体表或指标资产 · 排除停用记录 1</p>
               </li>
-            </ul>
-            <p class="chart-note">就绪度 = 满足完备性规则的资产数 ÷ 该模块资产总数；低于 60% 自动标记「优先补齐」，引导日常高频维护。</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="tinted-section boundary-section" id="boundaries" aria-labelledby="boundary-title">
-        <div class="section container">
-          <div class="boundary-heading">
-            <p class="section-index">04 / 架构取舍与边界</p>
-            <h2 id="boundary-title">专注资产目录，<br>把重型链路留在外部。</h2>
-            <p class="section-description">DAP 之所以能在 2GB 内存的内网单机上轻松跑起来，是因为我们只聚焦「数仓资产目录」这一件事，主动对以下四类重型能力做减法：</p>
-          </div>
-          <div class="boundary-grid">
-            <article class="boundary-item">
-              <span class="boundary-index">边界 01</span>
-              <h3>不内置数据采集与任务调度</h3>
-              <p>不侵入企业既有的 ETL 编排或文件推送执行。由外部系统整理好元数据后，通过版本化 Metadata Contract 标准导入。</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">边界 02</span>
-              <h3>不主动连接或扫描生产库</h3>
-              <p>DAP 不持有业务生产库凭据，不主动探查库表，也不在运行时解析复杂业务 SQL，从根源上降低内网安全合规顾虑。</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">边界 03</span>
-              <h3>不内置重型血缘计算引擎</h3>
-              <p>专注于流畅浏览与检索已导入的血缘快照（支持最多 30,000 节点 / 75,000 边的快照替换），把方言解析交给上游采集器。</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">边界 04</span>
-              <h3>不绑架质量检测与审批流</h3>
-              <p>不内置重型数据 Profiling 与工单审批流转。资产就绪度只做轻量透明的健康提示，让数据团队保持敏捷。</p>
-            </article>
-          </div>
-          <div class="boundary-note">
-            <strong>如果你需要覆盖数百个连接器与全套治理工作流，OpenMetadata 或 DataHub 会是更合适的选择。</strong>
-            <span>DAP 选择用更少的组件与更低的运维成本，为数仓团队交付一个开箱即用的轻量目录。</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="section container deployment-section" id="deployment" aria-labelledby="deployment-title">
-        <div class="deployment-intro">
-          <div>
-            <p class="section-index">05 / 部署与信任</p>
-            <h2 id="deployment-title">一台内网机器，<br>数据不出门，运维零负担。</h2>
-            <p class="section-description">一个前端静态包、一个 FastAPI 进程加上你现有的关系型数据库即可上线。无需维护 Kafka、Elasticsearch 或向量数据库集群。</p>
-          </div>
-          <dl class="trust-list">
-            <div><dt>部署形态</dt><dd>支持完全离线的内网单机部署（systemd + Nginx）</dd></div>
-            <div><dt>运行时依赖</dt><dd>单 Web 进程 + 单关系型数据库，零消息中间件与外部搜索依赖</dd></div>
-            <div><dt>权限与审计</dt><dd>基于权限码的 RBAC 强制授权（含公开目录只读与受控管理态）及全量操作审计</dd></div>
-            <div><dt>安全策略</dt><dd><a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">遵循 SECURITY.md 漏洞私有披露流程与 CI 敏感数据守卫 →</a></dd></div>
-            <div><dt>开源许可</dt><dd>Apache-2.0</dd></div>
-            <div><dt>轻量资源占用</dt><dd>2 核 CPU · 约 2 GB 内存 · 约 50 GB 磁盘即可流畅运行<br><span>内置零售演示集：30 张主题表、265 个字段、16 个指标、40 个标准词根</span></dd></div>
-            <div><dt>可选 AI / RAG 扩展</dt><dd>独立 HTTP 客户端解耦接入；外部 RAG 实测仅需约 0.4 GB 内存、1.8 GB 磁盘</dd></div>
-            <div><dt>快速体验</dt><dd>执行 ./scripts/demo.sh 一键初始化 SQLite 演示库与前后端服务</dd></div>
-          </dl>
-        </div>
-
-        <div class="code-panel run-panel" aria-labelledby="demo-run-title">
-          <div class="panel-heading">
-            <div>
-              <h3 id="demo-run-title">三行命令，本地跑起完整演示</h3>
-              <p>包含真实 FastAPI 后端、SQLite 演示库与 8 大零售主题域完整数据集</p>
-            </div>
-            <span class="sample-label">Linux · macOS · Windows</span>
-          </div>
-          <pre class="code-block"><code>git clone https://github.com/0verme/data-asset-portal-community.git
-cd data-asset-portal-community
-./scripts/demo.sh</code></pre>
-          <p class="run-panel-foot">启动完成后按终端提示打开浏览器（本地演示管理员 admin / 123456）。生产环境部署详见 <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">DEPLOYMENT.md</a> · <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">Community Demo 指南</a>。</p>
-        </div>
-
-        <div class="compatibility">
-          <div class="compatibility-heading">
-            <h3>数据库兼容性分级透明</h3>
-            <p>Verified 代表通过真实数据库实例的 CI 自动化回归测试；Compatible 代表完成离线 DDL 与静态迁移契约校验。</p>
-          </div>
-          <div class="table-scroll" tabindex="0" role="region" aria-label="数据库兼容表，可横向滚动">
-            <table>
-              <thead>
-                <tr><th scope="col">数据库</th><th scope="col">支持档位</th><th scope="col">验证依据与适用场景</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row"><code>PostgreSQL</code></th><td><span class="badge-verified">Verified</span></td><td>GitHub Actions 真实 PostgreSQL 16 实例全量迁移、种子数据与集成测试覆盖（推荐生产使用）</td></tr>
-                <tr><th scope="row"><code>MySQL 8.0</code></th><td><span class="badge-verified">Verified</span></td><td>GitHub Actions 真实 MySQL 8.0 实例基线迁移、CRUD、分页、唯一约束与事务回滚契约覆盖</td></tr>
-                <tr><th scope="row"><code>SQLite</code></th><td><span class="badge-verified">Verified</span></td><td>Community 本地开发、一键 Demo 与快速 CI 验证默认引擎（非生产并发目标）</td></tr>
-                <tr><th scope="row"><code>GaussDB / DWS</code></th><td><span class="badge-compatible">Compatible</span></td><td>通过 schema_migrate.py --offline --dialect dws 离线静态 DDL 与增量迁移安全校验</td></tr>
-              </tbody>
-            </table>
+              <li class="readiness-row" id="ready-apiAsset">
+                <div class="readiness-meta"><span>API 关联</span><span>9 / 9 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 启用的 API · 计入：已关联具体表或指标资产 · 排除停用记录 1</p>
+              </li>
+              <li class="readiness-row" id="ready-push">
+                <div class="readiness-meta"><span>推送作业</span><span>5 / 5 · 100%</span></div>
+                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>统计范围 · 启用系统下的启用作业 · 计入：已填写源/目标路径和作业说明 · 排除停用记录 1</p>
+              </li>
+              <li class="readiness-row" id="ready-system">
+                <div class="readiness-meta"><span>系统管理</span><span>不适用</span></div>
+                <p>统计范围 · 系统管理没有资产统计分母</p>
+              </li></ul></details>
+            <p class="chart-note" id="ready-field">不同模块各按自己的分母计算。血缘数值衡量快照对目录表的覆盖情况。采样时间是读取接口的时间。 字段释义完整率尚无独立统计。</p>
           </div>
         </div>
       </section>
@@ -433,9 +217,9 @@ cd data-asset-portal-community
       <section class="tinted-section onboarding-section" id="onboarding" aria-labelledby="onboarding-title">
         <div class="section container">
           <div class="onboarding-heading">
-            <p class="section-index">06 / 开放接入契约</p>
-            <h2 id="onboarding-title">采集在外面，<br>DAP 只管幂等接收与权威展示。</h2>
-            <p class="section-description">无论你用的是自研 Python 脚本、Airflow 调度还是现有治理平台，只需按版本化 JSON Contract 提交 HTTP 请求，即可把元数据持续同步进 DAP。</p>
+            <p class="section-index">开源生态与接入</p>
+            <h2 id="onboarding-title">把已有元数据<br>接进同一个目录。</h2>
+            <p class="section-description">采集工具整理表和字段，按公开契约预检并导入 DAP。字段映射和血缘快照使用各自的导入接口。</p>
           </div>
           <ol class="flow-list" aria-label="元数据接入流程">
             <li class="flow-node">
@@ -447,7 +231,7 @@ cd data-asset-portal-community
             <li class="flow-node">
               <span class="flow-step">STEP 02</span>
               <h3>整理后的元数据</h3>
-              <p>表、字段、指标口径、血缘快照</p>
+              <p>表和字段的描述、类型与自然键</p>
             </li>
             <li class="flow-arrow" aria-hidden="true"></li>
             <li class="flow-node">
@@ -471,6 +255,8 @@ cd data-asset-portal-community
             </li>
           </ol>
 
+          <p class="section-subnote"><a href="https://github.com/0verme/lakehouse-toolkit">Lakehouse Toolkit</a> 可导出血缘快照。 <a href="https://github.com/0verme/lineage-viewer">Lineage Viewer</a> 提供图谱浏览组件。 <a href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">元数据接入 Agent Kit</a> 提供 Schema、样例和预检步骤。</p>
+          <details class="disclosure"><summary>展开接入载荷与职责分工</summary>
           <div class="contract-grid" id="contract-sample">
             <article class="code-panel contract-panel" aria-labelledby="contract-title">
               <div class="panel-heading">
@@ -518,12 +304,171 @@ cd data-asset-portal-community
               </div>
             </div>
           </div>
+          </details>
         </div>
       </section>
 
+      <section class="section container philosophy-section" id="philosophy" aria-labelledby="philosophy-title">
+        <div class="boundary-heading">
+          <p class="section-index">理念 / DAP 的由来</p>
+          <h2 id="philosophy-title">数据可以入仓，但<br>责任、语义和经验不会自动入仓。</h2>
+          <p class="section-description">DAP 不是从竞品分析里来的。它来自一段真实的数仓经历：180 多个上游系统、3800 多张表入仓，向下支撑 100 多个业务系统。做到这个规模后发现，SQL 反而是最省心的部分——真正耗人的，全在 SQL 之外。表总能建，数据总能接。难的是几年以后，系统换了、人也换了，还能不能回答清楚：这份数据为什么在这里，这个口径为什么这么定，谁在用，谁负责，上游变了会影响谁。</p>
+        </div>
+        <div class="boundary-grid">
+          <article class="boundary-item">
+            <span class="boundary-index">01</span>
+            <h3>让责任入仓</h3>
+            <p>数据出了问题，先要知道谁认业务定义、谁保障生产。DAP 把负责人、登记的来源关系和维护记录放在资产旁，交接时可以逐项核对。</p>
+            <p>对应：负责人维护 · 血缘探索 · 操作审计</p>
+          </article>
+          <article class="boundary-item">
+            <span class="boundary-index">02</span>
+            <h3>让语义入仓</h3>
+            <p>口径很少是开发前就定好的，多数是在开发、测试、上线后对数的过程中慢慢“长”出来的。如果不趁那一刻记下来，它就只活在当事人的记忆里。DAP 让口径定义、字段释义、码值含义直接挂在资产上，并给出处。</p>
+            <p>对应：指标口径 · 字段释义 · 标准词根与码值 · 证据链</p>
+          </article>
+          <article class="boundary-item">
+            <span class="boundary-index">03</span>
+            <h3>让经验入仓</h3>
+            <p>最难交接的不是怎么做，是为什么这么做、为什么那段“多余”的逻辑没人敢删、为什么这个任务失败了不能直接重跑。这些判断来自事故和历史，不写下来，人一走就归零。DAP 要做的，是让经验依附于资产留存，而不是依附于某个人。</p>
+            <p>对应：业务说明 · 加工背景 · 血缘快照</p>
+          </article>
+        </div>
+        <p class="section-subnote">血缘探索工作台按根资产、方向和深度查询已导入的快照。可在图谱或资产清单中选择节点，查看关联资产和关系证据。</p>
+        <div class="boundary-note">
+          <strong>ETL 能把数据自动送进仓库。</strong>
+          <span>但责任、语义和经验，只能靠人有意识地留下来。DAP，就是为后面这三样做的。</span>
+        </div>
+        <p class="section-subnote"><a href="https://overme.cn/blog/data-warehouse-dilemma">全文：《数仓困境》 →</a></p>
+        <details class="disclosure"><summary id="current-title">这几件事，做过数仓的人都经历过。</summary>
+          <div id="current"><p>当元数据散落在个人文档和口头交接里，每一次找表和对齐口径都在重复消耗团队精力。</p>
+        <ol class="pain-list">
+          <li>
+            <span class="list-number">01</span>
+            <div>
+              <strong>新人上手慢。</strong>
+              <p>一张表能不能用、更新频率是什么，要先找到写表的人问一圈。</p>
+            </div>
+          </li>
+          <li>
+            <span class="list-number">02</span>
+            <div>
+              <strong>同一指标两份口径。</strong>
+              <p>两张报表的「下单用户数」对不上，没人说得清哪份才是权威定义。</p>
+            </div>
+          </li>
+          <li>
+            <span class="list-number">03</span>
+            <div>
+              <strong>人一走，知识就断层。</strong>
+              <p>核心字段的业务含义、枚举码值和加工背景，留在离职同事的脑子里。</p>
+            </div>
+          </li>
+          <li>
+            <span class="list-number">04</span>
+            <div>
+              <strong>业务问数缺少可信底座。</strong>
+              <p>没有经过校验的资产与口径出处，同一个问题换个人或换个模型查，口径就变了。</p>
+            </div>
+          </li>
+        </ol>
+          </div>
+        </details>
+      </section>
+
+      <section class="tinted-section boundary-section" id="boundaries" aria-labelledby="boundary-title">
+        <div class="section container">
+          <div class="boundary-heading">
+            <p class="section-index">适用边界</p>
+            <h2 id="boundary-title">专注资产目录，<br>把重型链路留在外部。</h2>
+            <p class="section-description">DAP 聚焦数仓元数据登记和查询，以下工作由团队现有系统承担。</p>
+          </div>
+          <div class="boundary-grid">
+            <article class="boundary-item">
+              <span class="boundary-index">边界 01</span>
+              <h3>不内置数据采集与任务调度</h3>
+              <p>不侵入企业既有的 ETL 编排或文件推送执行。由外部系统整理好元数据后，通过版本化 Metadata Contract 标准导入。</p>
+            </article>
+            <article class="boundary-item">
+              <span class="boundary-index">边界 02</span>
+              <h3>不主动连接或扫描生产库</h3>
+              <p>DAP 不持有业务生产库凭据，不主动探查库表，也不在运行时解析复杂业务 SQL，从根源上降低内网安全合规顾虑。</p>
+            </article>
+            <article class="boundary-item">
+              <span class="boundary-index">边界 03</span>
+              <h3>不内置重型血缘计算引擎</h3>
+              <p>专注于流畅浏览与检索已导入的血缘快照（支持最多 30,000 节点 / 75,000 边的快照替换），把方言解析交给上游采集器。</p>
+            </article>
+            <article class="boundary-item">
+              <span class="boundary-index">边界 04</span>
+              <h3>不绑架质量检测与审批流</h3>
+              <p>不内置重型数据 Profiling 与工单审批流转。资产就绪度只做轻量透明的健康提示，让数据团队保持敏捷。</p>
+            </article>
+          </div>
+          <div class="boundary-note">
+            <strong>如果你需要覆盖数百个连接器与全套治理工作流，OpenMetadata 或 DataHub 会是更合适的选择。</strong>
+            <span>DAP 选择用更少的组件与更低的运维成本，为数仓团队交付一个开箱即用的轻量目录。</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section container deployment-section" id="deployment" aria-labelledby="deployment-title">
+        <div class="boundary-heading">
+          <p class="section-index">部署与文档</p>
+          <h2 id="deployment-title">在自己的环境里<br>运行 DAP。</h2>
+          <p class="section-description">一个前端静态包、一个 FastAPI 进程加上你现有的关系型数据库即可上线。无需维护 Kafka、Elasticsearch 或向量数据库集群。</p>
+        </div>
+
+        <div class="code-panel run-panel" aria-labelledby="demo-run-title">
+          <div class="panel-heading">
+            <div>
+              <h3 id="demo-run-title">三行命令，本地跑起完整演示</h3>
+              <p>包含真实 FastAPI 后端、SQLite 演示库与 8 大零售主题域完整数据集</p>
+            </div>
+            <span class="sample-label">Linux · macOS · Windows</span>
+          </div>
+          <pre class="code-block"><code>git clone https://github.com/0verme/data-asset-portal-community.git
+cd data-asset-portal-community
+./scripts/demo.sh</code></pre>
+          <p class="run-panel-foot">准备 Python、Node.js 与 npm 后运行。Windows 使用 scripts/demo.ps1。服务地址见终端输出。内网部署详见 <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">DEPLOYMENT.md</a> · <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">Community Demo 指南</a>。</p>
+        </div>
+
+        <details class="disclosure"><summary>查看部署规格、权限与数据库兼容性</summary>
+          <dl class="trust-list">
+            <div><dt>部署形态</dt><dd>支持完全离线的内网单机部署（systemd + Nginx）</dd></div>
+            <div><dt>运行时依赖</dt><dd>单 Web 进程 + 单关系型数据库，零消息中间件与外部搜索依赖</dd></div>
+            <div><dt>权限与审计</dt><dd>通过权限码区分公开目录读取与管理操作，管理端可查看操作日志。</dd></div>
+            <div><dt>安全策略</dt><dd><a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">遵循 SECURITY.md 漏洞私有披露流程与 CI 敏感数据守卫 →</a></dd></div>
+            <div><dt>开源许可</dt><dd>Apache-2.0</dd></div>
+            <div><dt>轻量资源占用</dt><dd>既有内网单机验证环境为 2 核 CPU、约 2 GB 内存和约 50 GB 磁盘；实际容量随资产规模变化。<br><span>内置虚构零售元数据，覆盖交易、履约等数仓主题域。</span></dd></div>
+            <div><dt>可选 AI / RAG 扩展</dt><dd>按需配置公开 HTTP 接口，资产目录和关键词检索可独立运行。</dd></div>
+            <div><dt>快速体验</dt><dd>执行 ./scripts/demo.sh 一键初始化 SQLite 演示库与前后端服务</dd></div>
+          </dl>
+        <div class="compatibility">
+          <div class="compatibility-heading">
+            <h3>数据库兼容性分级透明</h3>
+            <p>Verified 代表通过真实数据库实例的 CI 自动化回归测试；Compatible 代表完成离线 DDL 与静态迁移契约校验。</p>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="数据库兼容表，可横向滚动">
+            <table>
+              <thead>
+                <tr><th scope="col">数据库</th><th scope="col">支持档位</th><th scope="col">验证依据与适用场景</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row"><code>PostgreSQL</code></th><td><span class="badge-verified">Verified</span></td><td>GitHub Actions 真实 PostgreSQL 16 实例全量迁移、种子数据与集成测试覆盖（推荐生产使用）</td></tr>
+                <tr><th scope="row"><code>MySQL 8.0</code></th><td><span class="badge-verified">Verified</span></td><td>GitHub Actions 真实 MySQL 8.0 实例基线迁移、CRUD、分页、唯一约束与事务回滚契约覆盖</td></tr>
+                <tr><th scope="row"><code>SQLite</code></th><td><span class="badge-verified">Verified</span></td><td>Community 本地开发、一键 Demo 与快速 CI 验证默认引擎（非生产并发目标）</td></tr>
+                <tr><th scope="row"><code>GaussDB / DWS</code></th><td><span class="badge-compatible">Compatible</span></td><td>通过 schema_migrate.py --offline --dialect dws 离线静态 DDL 与增量迁移安全校验</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        </details>
+      </section>
+
       <section class="section container open-source-section" id="opensource" aria-labelledby="opensource-title">
-        <p class="section-index">07 / 开源生态与入口</p>
-        <h2 id="opensource-title">Apache-2.0 开源，代码、文档与在线演示全部公开。</h2>
+        <p class="section-index">项目入口</p>
+        <h2 id="opensource-title">代码、部署手册与演示入口</h2>
         <div class="entry-grid">
           <a class="entry-link" href="https://github.com/0verme/data-asset-portal-community">
             <span class="entry-label">GitHub</span>
@@ -533,7 +478,7 @@ cd data-asset-portal-community
             <span class="entry-label">在线演示</span>
             <span class="entry-url">data.overme.cn（含 8 大主题域零售演示数据） <span aria-hidden="true">→</span></span>
           </a>
-          <a class="entry-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/README.md">
+          <a class="entry-link" href="https://github.com/0verme/data-asset-portal-community/tree/main/docs">
             <span class="entry-label">文档</span>
             <span class="entry-url">github.com/0verme/data-asset-portal-community/tree/main/docs <span aria-hidden="true">→</span></span>
           </a>
@@ -542,6 +487,13 @@ cd data-asset-portal-community
             <span class="entry-url">内网单机 systemd + Nginx 与离线构建完整手册 <span aria-hidden="true">→</span></span>
           </a>
         </div>
+      </section>
+
+      <section class="container section" id="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">常见问题</h2>
+        <details class="disclosure"><summary>接入时要上传业务明细吗？</summary><p>接入契约接收表和字段的元数据描述。采集端保管源库连接，门户展示导入的目录记录。</p></details>
+        <details class="disclosure"><summary>内网没有 AI 服务，还能查资产吗？</summary><p>可以。普通搜索支持检索已登记的资产和指标，AI 资产问答是按需配置的扩展。</p></details>
+        <details class="disclosure"><summary>如何核对发行版与演示实例？</summary><p>页首稳定版随 GitHub Release 同步。就绪度快照单独保存了采样时的演示前后端版本和构建标识。 <a href="https://github.com/0verme/data-asset-portal-community/releases/latest">稳定发行版</a> · <a href="#readiness">演示实例快照</a></p></details>
       </section>
     </main>
 
@@ -563,15 +515,5 @@ cd data-asset-portal-community
       </div>
     </footer>
 
-    <template id="recording-window-template">
-      <figure class="recording-window">
-        <figcaption class="window-bar">
-          <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="window-title"></span>
-          <span class="window-step"></span>
-        </figcaption>
-        <div class="window-screen"></div>
-      </figure>
-    </template>
   </body>
 </html>

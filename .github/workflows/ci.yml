@@ -586,6 +586,7 @@ jobs:
         run: |
           npm run release:check
           node ../website/build.mjs --check
+          node --test ../website/scripts/readiness.test.mjs
 
       - name: Build Lineage workspace packages from source
         run: npm run build:lineage

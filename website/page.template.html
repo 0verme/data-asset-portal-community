@@ -19,9 +19,7 @@
     <meta name="twitter:title" content="{{@seo.title}}">
     <meta name="twitter:description" content="{{@seo.description}}">
     <meta name="twitter:image" content="https://dap.overme.cn/assets/media/01-asset-search.jpg">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preload" as="image" href="{{@site.assetPrefix}}assets/media/01-asset-search.webp" fetchpriority="high">
     <link rel="stylesheet" href="{{@site.assetPrefix}}styles.css">
     <script src="{{@site.assetPrefix}}app.js" defer></script>
   </head>
@@ -47,11 +45,11 @@
           </span>
         </a>
         <nav class="primary-nav" aria-label="{{@nav.label}}">
-          <a href="#ask">{{nav.features}}</a>
+          <a href="#cases">{{nav.cases}}</a>
+          <a href="#features">{{nav.features}}</a>
           <a href="#readiness">{{nav.readiness}}</a>
           <a href="#deployment">{{nav.deployment}}</a>
           <a href="#onboarding">{{nav.contract}}</a>
-          <a href="https://github.com/0verme/data-asset-portal-community/tree/main/docs">{{nav.docs}}</a>
           <a href="https://github.com/0verme/data-asset-portal-community">{{entry.githubLabel}}</a>
         </nav>
         <div class="header-actions">
@@ -75,7 +73,6 @@
             </p>
             <h1 id="hero-title">
               <span>{{hero.title.line1}}</span>
-              <span>{{hero.title.line2}}</span>
               <span class="accent-text">{{hero.title.line3}}</span>
             </h1>
             <p class="hero-description">{{hero.description.lead}}<strong>{{hero.description.emphasis}}</strong></p>
@@ -84,348 +81,97 @@
                 <span>{{hero.action.demo}}</span>
                 <svg viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4 9h10m0 0L9.75 4.75M14 9l-4.25 4.25" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </a>
-              <a class="button button-secondary" href="https://github.com/0verme/data-asset-portal-community">
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="button-icon"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
-                <span>{{hero.action.github}}</span>
+              <a class="button button-secondary" href="#cases">
+                <span>{{hero.action.cases}}</span>
               </a>
             </div>
           </div>
 
-          <aside class="spec-panel" aria-label="{{@spec.title}}">
-            <div class="spec-grid">
-              <div class="spec-item">
-                <span class="spec-label">{{spec.license}}</span>
-                <strong class="spec-value">Apache-2.0</strong>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">{{spec.deployment}}</span>
-                <strong class="spec-value">{{spec.deployment.value}}</strong>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">{{spec.dependencies}}</span>
-                <div class="tag-list"><span>{{spec.dependency.messaging}}</span><span>{{spec.dependency.search}}</span></div>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">{{spec.verified}}</span>
-                <div class="database-list"><span>PostgreSQL 16</span><span>MySQL 8.0</span><span>SQLite</span></div>
-              </div>
-            </div>
-          </aside>
+          <figure class="recording-window">
+            <figcaption class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">{{media.search}}</span></figcaption>
+            <div class="window-screen"><video width="1920" height="1080" controls playsinline preload="none" poster="{{@site.assetPrefix}}assets/media/01-asset-search.webp" src="{{@site.assetPrefix}}assets/media/01-asset-search.mp4" aria-label="{{@media.search.alt}}"></video></div>
+          </figure>
         </div>
-
-        <dap-recording name="asset-search" class="hero-recording"></dap-recording>
       </section>
 
-      <section class="section container current-section" id="current" aria-labelledby="current-title">
-        <div class="section-lead">
-          <p class="section-index">{{current.index}}</p>
-          <h2 id="current-title">{{current.title}}</h2>
-          <p class="section-subnote">{{current.subtitle}}</p>
+      <section class="section container" id="cases" aria-labelledby="cases-title">
+        <h2 id="cases-title">{{cases.title}}</h2>
+        <p class="section-subnote">{{cases.intro}}</p>
+        <div class="evidence-grid">
+          <article class="sample-panel">
+            <div class="panel-heading"><h3>{{sales.title}}</h3></div>
+            <div class="case-copy">
+              <p>{{sales.lead}}</p>
+              <ol><li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">{{sales.search}}</a></li>
+                <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001">{{sales.metric}}</a>{{sales.formula}}</li>
+                <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">{{sales.field}}</a>{{sales.compare}}</li></ol>
+            </div>
+            <a class="asset-shot" href="{{@site.assetPrefix}}assets/media/indicator.webp"><img loading="lazy" decoding="async" src="{{@site.assetPrefix}}assets/media/indicator.webp" width="1440" height="1024" alt="{{@sales.alt}}"></a>
+          </article>
+          <article class="sample-panel">
+            <div class="panel-heading"><h3>{{package.title}}</h3></div>
+            <div class="case-copy">
+              <p>{{package.lead}}</p>
+              <ol><li><a href="https://data.overme.cn/?q=%E5%B1%A5%E7%BA%A6%E5%8C%85%E8%A3%B9">{{package.search}}</a></li>
+                <li><a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field">{{package.mapping}}</a>{{package.rule}}</li>
+                <li><a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69">{{package.target}}</a>{{package.enum}}</li></ol>
+            </div>
+            <a class="asset-shot" href="{{@site.assetPrefix}}assets/media/package-mapping.webp"><img loading="lazy" decoding="async" src="{{@site.assetPrefix}}assets/media/package-mapping.webp" width="1440" height="1024" alt="{{@package.alt}}"></a>
+          </article>
         </div>
-        <ol class="pain-list">
-          <li>
-            <span class="list-number">01</span>
-            <div>
-              <strong>{{current.pain1.lead}}</strong>
-              <p>{{current.pain1.body}}</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">02</span>
-            <div>
-              <strong>{{current.pain2.lead}}</strong>
-              <p>{{current.pain2.body}}</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">03</span>
-            <div>
-              <strong>{{current.pain3.lead}}</strong>
-              <p>{{current.pain3.body}}</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">04</span>
-            <div>
-              <strong>{{current.pain4.lead}}</strong>
-              <p>{{current.pain4.body}}</p>
-            </div>
-          </li>
-        </ol>
+        <p class="sample-note">{{cases.capture}}</p>
       </section>
 
-      <section class="section container philosophy-section" id="philosophy" aria-labelledby="philosophy-title">
-        <div class="boundary-heading">
-          <p class="section-index">{{philosophy.index}}</p>
-          <h2 id="philosophy-title">{{philosophy.title.line1}}<br>{{philosophy.title.line2}}</h2>
-          <p class="section-description">{{philosophy.lead}}</p>
-        </div>
-        <div class="boundary-grid">
-          <article class="boundary-item">
-            <span class="boundary-index">{{philosophy.item1.index}}</span>
-            <h3>{{philosophy.item1.title}}</h3>
-            <p>{{philosophy.item1.body}}</p>
-            <p>{{philosophy.item1.meta}}</p>
-          </article>
-          <article class="boundary-item">
-            <span class="boundary-index">{{philosophy.item2.index}}</span>
-            <h3>{{philosophy.item2.title}}</h3>
-            <p>{{philosophy.item2.body}}</p>
-            <p>{{philosophy.item2.meta}}</p>
-          </article>
-          <article class="boundary-item">
-            <span class="boundary-index">{{philosophy.item3.index}}</span>
-            <h3>{{philosophy.item3.title}}</h3>
-            <p>{{philosophy.item3.body}}</p>
-            <p>{{philosophy.item3.meta}}</p>
-          </article>
-        </div>
-        <p class="section-subnote">{{philosophy.lineage}}</p>
-        <div class="boundary-note">
-          <strong>{{philosophy.closing.lead}}</strong>
-          <span>{{philosophy.closing.tail}}</span>
-        </div>
-        <p class="section-subnote"><a href="https://overme.cn/blog/data-warehouse-dilemma">{{philosophy.article.label}}</a></p>
-      </section>
-
-      <section class="tinted-section" id="ask" aria-labelledby="ask-title">
-        <div class="container section ask-section">
-          <div class="ask-intro">
-            <div class="ask-copy">
-              <p class="section-index">{{ask.index}}</p>
-              <h2 id="ask-title">{{ask.title.line1}}<br>{{ask.title.line2}}</h2>
-              <p class="section-description">{{ask.description}}</p>
-              <ul class="principle-list">
-                <li>{{ask.principle.steps}}</li>
-                <li>{{ask.principle.reasoning}}</li>
-                <li>{{ask.principle.optional}}</li>
-              </ul>
-            </div>
-            <dap-recording name="ai-rag"></dap-recording>
-          </div>
-
-          <div class="evidence-grid">
-            <article class="sample-panel" aria-labelledby="evidence-title">
-              <div class="panel-heading">
-                <div>
-                  <h3 id="evidence-title">{{ask.evidence.title}}</h3>
-                  <p>{{ask.evidence.subtitle}}</p>
-                </div>
-                <span class="sample-label">{{sample.label}}</span>
-              </div>
-              <ol class="evidence-steps">
-                <li class="evidence-step">
-                  <span class="step-index">{{ask.evidence.step1}}</span>
-                  <p class="question-sample">{{ask.evidence.question}}</p>
-                  <p class="secondary-label">{{ask.evidence.keywords}}</p>
-                  <div class="keyword-list"><code>{{ask.keyword.users}}</code><code>{{ask.keyword.days}}</code><code>{{ask.keyword.definition}}</code></div>
-                </li>
-                <li class="evidence-step">
-                  <span class="step-index">{{ask.evidence.step2}}</span>
-                  <div class="round-list">
-                    <p><b>R1</b><code>exact</code><span>{{ask.evidence.round1}}</span></p>
-                    <p><b>R2</b><code>keyword</code><span>{{ask.evidence.round2}}</span></p>
-                    <p><b>R3</b><code>hybrid</code><span>{{ask.evidence.round3}}</span></p>
-                  </div>
-                </li>
-                <li class="evidence-step">
-                  <span class="step-index">{{ask.evidence.step3}}</span>
-                  <dl class="asset-list">
-                    <div><dt>{{ask.asset.metric}}</dt><dd><code>order_user_cnt_30d</code></dd></div>
-                    <div><dt>{{ask.asset.table}}</dt><dd><code>dws.trade_user_stat_d</code></dd></div>
-                    <div><dt>{{ask.asset.field}}</dt><dd><code>dws.trade_user_stat_d.order_user_cnt</code></dd></div>
-                  </dl>
-                </li>
-                <li class="evidence-step">
-                  <span class="step-index">{{ask.evidence.step4}}</span>
-                  <dl class="asset-list evidence-sources">
-                    <div><dt>{{ask.evidence.metricDefinition}}</dt><dd><code>order_user_cnt_30d</code></dd></div>
-                    <div><dt>{{ask.evidence.fieldComment}}</dt><dd><code>order_user_cnt</code></dd></div>
-                    <div><dt>{{ask.evidence.lineageLabel}}</dt><dd><code>dwd.trade_order_d → dws.trade_user_stat_d</code></dd></div>
-                  </dl>
-                </li>
-              </ol>
-              <p class="sample-note">{{ask.evidence.note}}</p>
-            </article>
-
-            <article class="code-panel" aria-labelledby="api-title">
-              <div class="panel-heading">
-                <div>
-                  <h3 id="api-title">{{ask.api.title}}</h3>
-                  <p>{{ask.api.subtitle}}</p>
-                </div>
-                <span class="sample-label">{{ask.api.badge}}</span>
-              </div>
-              <pre class="code-block"><code>{
-  "status": "answered",
-  "question": "{{ask.api.question}}",
-  "rounds": [
-    { "n": 1, "mode": "exact",   "query": "{{ask.api.query.users}}",        "hits": 1 },
-    { "n": 2, "mode": "keyword", "query": "{{ask.api.query.usersDays}}",     "hits": 3 },
-    { "n": 3, "mode": "hybrid",  "query": "{{ask.api.query.deduplicated}}", "hits": 1 }
-  ],
-  "assets": [
-    { "type": "metric", "id": "order_user_cnt_30d" },
-    { "type": "table",  "id": "dws.trade_user_stat_d" },
-    { "type": "field",  "id": "dws.trade_user_stat_d.order_user_cnt" }
-  ],
-  "evidence": [
-    { "asset": "order_user_cnt_30d", "source": "metric_definition",
-      "text": "{{ask.api.evidence.metricText}}" },
-    { "asset": "dws.trade_user_stat_d.order_user_cnt", "source": "field_comment" },
-    { "asset": "dws.trade_user_stat_d", "source": "lineage_snapshot",
-      "path": "dwd.trade_order_d -> dws.trade_user_stat_d" }
-  ]
-}</code></pre>
-              <div class="api-explainer">
-                <h4>{{ask.api.explainer.title}}</h4>
-                <p>{{ask.api.explainer.body}}</p>
-                <p class="api-path"><span>{{ask.api.pathLabel}}</span><code>GET /api/search</code> · <code>POST /api/ai/ask/stream</code></p>
-              </div>
-            </article>
+      <section class="tinted-section" id="features" aria-labelledby="features-title">
+        <div class="container section">
+          <h2 id="features-title">{{features.title}}</h2>
+          <div class="entry-grid">
+            <a class="entry-link" href="https://data.overme.cn/data-warehouse"><strong>{{features.catalog}}</strong><span>{{features.catalog.body}}</span></a>
+            <a class="entry-link" href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field"><strong>{{features.mapping}}</strong><span>{{features.mapping.body}}</span></a>
+            <a class="entry-link" href="https://data.overme.cn/indicator-maintenance/ORD00001"><strong>{{features.metric}}</strong><span>{{features.metric.body}}</span></a>
+            <a class="entry-link" href="https://data.overme.cn/lineage?rootId=DWD_TRADE_ORDER&amp;direction=both&amp;depth=2"><strong>{{features.lineage}}</strong><span>{{features.lineage.body}}</span></a>
           </div>
         </div>
       </section>
 
-      <section class="section container readiness-section" id="readiness" aria-labelledby="readiness-title">
-        <div class="readiness-intro">
+      <section class="container section" id="ask" aria-labelledby="ask-title">
+        <div class="ask-intro">
+          <div>
+            <p class="section-index">{{ask.index}}</p>
+            <h2 id="ask-title">{{ask.title}}</h2>
+            <p class="section-description">{{ask.description}}</p>
+            <h3 id="evidence-title">{{ask.question}}</h3>
+            <blockquote>{{ask.excerpt}}</blockquote>
+            <p>{{ask.citation}} <a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">{{ask.field}}</a>。</p>
+            <p><a href="https://data.overme.cn/">{{ask.live}}</a> · <a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">{{ask.search}}</a></p>
+          </div>
+          <figure class="recording-window">
+            <a class="asset-shot" href="{{@site.assetPrefix}}assets/media/ask-field.webp"><img loading="lazy" decoding="async" src="{{@site.assetPrefix}}assets/media/ask-field.webp" width="1440" height="1024" alt="{{@ask.alt}}"></a>
+            <figcaption class="panel-heading"><p>{{ask.provenance}} <a id="api-title" href="{{@site.assetPrefix}}evidence/ask-field.json">{{ask.record}}</a></p></figcaption>
+          </figure>
+        </div>
+        <details class="disclosure"><summary>{{ask.video}}</summary>
+          <figure class="recording-window">
+            <figcaption class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">{{media.ai}}</span></figcaption>
+            <div class="window-screen"><video width="1920" height="1080" controls playsinline preload="none" poster="{{@site.assetPrefix}}assets/media/02-ai-rag.jpg" src="{{@site.assetPrefix}}assets/media/02-ai-rag.mp4" aria-label="{{@media.ai.alt}}"></video></div>
+          </figure>
+        </details>
+      </section>
+
+      <section class="tinted-section" id="readiness" aria-labelledby="readiness-title">
+        <div class="section container readiness-intro">
           <div class="readiness-copy">
-            <p class="section-index">{{readiness.index}}</p>
-            <h2 id="readiness-title">{{readiness.title.line1}}<br>{{readiness.title.line2}}</h2>
+            <h2 id="readiness-title">{{readiness.title}}</h2>
             <p class="section-description">{{readiness.description}}</p>
-            <dap-recording name="readiness"></dap-recording>
+            <p>{{readiness.sample}} <time datetime="{{@snapshot.iso}}">{{snapshot.date}}</time></p>
+            <p class="sample-note">{{readiness.frontend}} {{snapshot.frontend}}<br>{{readiness.backend}} {{snapshot.backend}}</p>
+            <p><a href="{{@site.assetPrefix}}evidence/readiness.json">{{readiness.file}}</a> · <a href="https://data.overme.cn/api/portal/readiness">{{readiness.api}}</a></p>
           </div>
           <div class="readiness-panel">
-            <div class="panel-heading">
-              <div>
-                <h3>{{readiness.panel.title}}</h3>
-                <p>{{readiness.panel.subtitle}}</p>
-              </div>
-              <span class="sample-label">{{sample.label}}</span>
-            </div>
-            <ul class="readiness-list">
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-table">{{readiness.assetTables}}</span><span>82%</span></div>
-                <div class="readiness-track" role="progressbar" aria-labelledby="ready-table" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82" aria-valuetext="{{@readiness.assetTables.aria}}"><span style="width: 82%"></span></div>
-                <p>{{readiness.assetTables.rule}}</p>
-              </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-field">{{readiness.fieldMeaning}}</span><span>64%</span></div>
-                <div class="readiness-track" role="progressbar" aria-labelledby="ready-field" aria-valuemin="0" aria-valuemax="100" aria-valuenow="64" aria-valuetext="{{@readiness.fieldMeaning.aria}}"><span style="width: 64%"></span></div>
-                <p>{{readiness.fieldMeaning.rule}}</p>
-              </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-metric">{{readiness.metricDefinition}}</span><span>71%</span></div>
-                <div class="readiness-track" role="progressbar" aria-labelledby="ready-metric" aria-valuemin="0" aria-valuemax="100" aria-valuenow="71" aria-valuetext="{{@readiness.metricDefinition.aria}}"><span style="width: 71%"></span></div>
-                <p>{{readiness.metricDefinition.rule}}</p>
-              </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-code">{{readiness.codeValues}}</span><span>90%</span></div>
-                <div class="readiness-track" role="progressbar" aria-labelledby="ready-code" aria-valuemin="0" aria-valuemax="100" aria-valuenow="90" aria-valuetext="{{@readiness.codeValues.aria}}"><span style="width: 90%"></span></div>
-                <p>{{readiness.codeValues.rule}}</p>
-              </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-report">{{readiness.reportsApi}}</span><span>55%</span></div>
-                <div class="readiness-track is-low" role="progressbar" aria-labelledby="ready-report" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55" aria-valuetext="{{@readiness.reportsApi.aria}}"><span style="width: 55%"></span></div>
-                <p>{{readiness.reportsApi.rule}} <span class="status-pending">{{readiness.pending}}</span></p>
-              </li>
-              <li class="readiness-row">
-                <div class="readiness-meta"><span id="ready-lineage">{{readiness.lineage}}</span><span>38%</span></div>
-                <div class="readiness-track is-low" role="progressbar" aria-labelledby="ready-lineage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" aria-valuetext="{{@readiness.lineage.aria}}"><span style="width: 38%"></span></div>
-                <p>{{readiness.lineage.rule}} <span class="status-pending">{{readiness.pending}}</span></p>
-              </li>
-            </ul>
-            <p class="chart-note">{{readiness.note}}</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="tinted-section boundary-section" id="boundaries" aria-labelledby="boundary-title">
-        <div class="section container">
-          <div class="boundary-heading">
-            <p class="section-index">{{boundary.index}}</p>
-            <h2 id="boundary-title">{{boundary.title.line1}}<br>{{boundary.title.line2}}</h2>
-            <p class="section-description">{{boundary.description}}</p>
-          </div>
-          <div class="boundary-grid">
-            <article class="boundary-item">
-              <span class="boundary-index">{{boundary.item1.index}}</span>
-              <h3>{{boundary.item1.title}}</h3>
-              <p>{{boundary.item1.body}}</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">{{boundary.item2.index}}</span>
-              <h3>{{boundary.item2.title}}</h3>
-              <p>{{boundary.item2.body}}</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">{{boundary.item3.index}}</span>
-              <h3>{{boundary.item3.title}}</h3>
-              <p>{{boundary.item3.body}}</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">{{boundary.item4.index}}</span>
-              <h3>{{boundary.item4.title}}</h3>
-              <p>{{boundary.item4.body}}</p>
-            </article>
-          </div>
-          <div class="boundary-note">
-            <strong>{{boundary.note.lead}}</strong>
-            <span>{{boundary.note.tail}}</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="section container deployment-section" id="deployment" aria-labelledby="deployment-title">
-        <div class="deployment-intro">
-          <div>
-            <p class="section-index">{{deployment.index}}</p>
-            <h2 id="deployment-title">{{deployment.title.line1}}<br>{{deployment.title.line2}}</h2>
-            <p class="section-description">{{deployment.description}}</p>
-          </div>
-          <dl class="trust-list">
-            <div><dt>{{spec.deployment}}</dt><dd>{{trust.deployment.value}}</dd></div>
-            <div><dt>{{trust.dependencies}}</dt><dd>{{trust.dependencies.value}}</dd></div>
-            <div><dt>{{trust.accessAudit}}</dt><dd>{{trust.accessAudit.value}}</dd></div>
-            <div><dt>{{trust.security}}</dt><dd><a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">{{trust.security.value}}</a></dd></div>
-            <div><dt>{{spec.license}}</dt><dd>Apache-2.0</dd></div>
-            <div><dt>{{trust.verifiedEnvironment}}</dt><dd>{{trust.verifiedEnvironment.value}}<br><span>{{trust.verifiedEnvironment.data}}</span></dd></div>
-            <div><dt>{{trust.ragExtension}}</dt><dd>{{trust.ragExtension.value}}</dd></div>
-            <div><dt>{{trust.rolloutTime}}</dt><dd>{{trust.rolloutTime.value}}</dd></div>
-          </dl>
-        </div>
-
-        <div class="code-panel run-panel" aria-labelledby="demo-run-title">
-          <div class="panel-heading">
-            <div>
-              <h3 id="demo-run-title">{{deployment.runTitle}}</h3>
-              <p>{{deployment.runSubtitle}}</p>
-            </div>
-            <span class="sample-label">Linux · macOS · Windows</span>
-          </div>
-          <pre class="code-block"><code>git clone https://github.com/0verme/data-asset-portal-community.git
-cd data-asset-portal-community
-./scripts/demo.sh</code></pre>
-          <p class="run-panel-foot">{{deployment.runIntro}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">DEPLOYMENT.md</a> · <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">{{deployment.demoGuide}}</a>。</p>
-        </div>
-
-        <div class="compatibility">
-          <div class="compatibility-heading">
-            <h3>{{compatibility.title}}</h3>
-            <p>{{compatibility.description}}</p>
-          </div>
-          <div class="table-scroll" tabindex="0" role="region" aria-label="{{@compatibility.tableLabel}}">
-            <table>
-              <thead>
-                <tr><th scope="col">{{compatibility.column.database}}</th><th scope="col">{{compatibility.column.tier}}</th><th scope="col">{{compatibility.column.evidence}}</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row"><code>PostgreSQL</code></th><td><span class="badge-verified">Verified</span></td><td>{{compatibility.postgres}}</td></tr>
-                <tr><th scope="row"><code>MySQL 8.0</code></th><td><span class="badge-verified">Verified</span></td><td>{{compatibility.mysql}}</td></tr>
-                <tr><th scope="row"><code>SQLite</code></th><td><span class="badge-verified">Verified</span></td><td>{{compatibility.sqlite}}</td></tr>
-                <tr><th scope="row"><code>GaussDB / DWS</code></th><td><span class="badge-compatible">Compatible</span></td><td>{{compatibility.gaussdb}}</td></tr>
-              </tbody>
-            </table>
+            <div class="panel-heading"><h3>{{readiness.panel.title}}</h3></div>
+            <ul class="readiness-list">{{snapshot.highlights}}</ul>
+            <details class="disclosure"><summary>{{readiness.more}}</summary><ul class="readiness-list">{{snapshot.others}}</ul></details>
+            <p class="chart-note" id="ready-field">{{readiness.note}} {{readiness.fields}}</p>
           </div>
         </div>
       </section>
@@ -471,6 +217,8 @@ cd data-asset-portal-community
             </li>
           </ol>
 
+          <p class="section-subnote"><a href="https://github.com/0verme/lakehouse-toolkit">{{eco.toolkit}}</a>{{eco.toolkit.body}} <a href="https://github.com/0verme/lineage-viewer">{{eco.viewer}}</a>{{eco.viewer.body}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">{{eco.kit}}</a>{{eco.kit.body}}</p>
+          <details class="disclosure"><summary>{{eco.contract}}</summary>
           <div class="contract-grid" id="contract-sample">
             <article class="code-panel contract-panel" aria-labelledby="contract-title">
               <div class="panel-heading">
@@ -518,7 +266,166 @@ cd data-asset-portal-community
               </div>
             </div>
           </div>
+          </details>
         </div>
+      </section>
+
+      <section class="section container philosophy-section" id="philosophy" aria-labelledby="philosophy-title">
+        <div class="boundary-heading">
+          <p class="section-index">{{philosophy.index}}</p>
+          <h2 id="philosophy-title">{{philosophy.title.line1}}<br>{{philosophy.title.line2}}</h2>
+          <p class="section-description">{{philosophy.lead}}</p>
+        </div>
+        <div class="boundary-grid">
+          <article class="boundary-item">
+            <span class="boundary-index">{{philosophy.item1.index}}</span>
+            <h3>{{philosophy.item1.title}}</h3>
+            <p>{{philosophy.item1.body}}</p>
+            <p>{{philosophy.item1.meta}}</p>
+          </article>
+          <article class="boundary-item">
+            <span class="boundary-index">{{philosophy.item2.index}}</span>
+            <h3>{{philosophy.item2.title}}</h3>
+            <p>{{philosophy.item2.body}}</p>
+            <p>{{philosophy.item2.meta}}</p>
+          </article>
+          <article class="boundary-item">
+            <span class="boundary-index">{{philosophy.item3.index}}</span>
+            <h3>{{philosophy.item3.title}}</h3>
+            <p>{{philosophy.item3.body}}</p>
+            <p>{{philosophy.item3.meta}}</p>
+          </article>
+        </div>
+        <p class="section-subnote">{{philosophy.lineage}}</p>
+        <div class="boundary-note">
+          <strong>{{philosophy.closing.lead}}</strong>
+          <span>{{philosophy.closing.tail}}</span>
+        </div>
+        <p class="section-subnote"><a href="https://overme.cn/blog/data-warehouse-dilemma">{{philosophy.article.label}}</a></p>
+        <details class="disclosure"><summary id="current-title">{{current.title}}</summary>
+          <div id="current"><p>{{current.subtitle}}</p>
+        <ol class="pain-list">
+          <li>
+            <span class="list-number">01</span>
+            <div>
+              <strong>{{current.pain1.lead}}</strong>
+              <p>{{current.pain1.body}}</p>
+            </div>
+          </li>
+          <li>
+            <span class="list-number">02</span>
+            <div>
+              <strong>{{current.pain2.lead}}</strong>
+              <p>{{current.pain2.body}}</p>
+            </div>
+          </li>
+          <li>
+            <span class="list-number">03</span>
+            <div>
+              <strong>{{current.pain3.lead}}</strong>
+              <p>{{current.pain3.body}}</p>
+            </div>
+          </li>
+          <li>
+            <span class="list-number">04</span>
+            <div>
+              <strong>{{current.pain4.lead}}</strong>
+              <p>{{current.pain4.body}}</p>
+            </div>
+          </li>
+        </ol>
+          </div>
+        </details>
+      </section>
+
+      <section class="tinted-section boundary-section" id="boundaries" aria-labelledby="boundary-title">
+        <div class="section container">
+          <div class="boundary-heading">
+            <p class="section-index">{{boundary.index}}</p>
+            <h2 id="boundary-title">{{boundary.title.line1}}<br>{{boundary.title.line2}}</h2>
+            <p class="section-description">{{boundary.description}}</p>
+          </div>
+          <div class="boundary-grid">
+            <article class="boundary-item">
+              <span class="boundary-index">{{boundary.item1.index}}</span>
+              <h3>{{boundary.item1.title}}</h3>
+              <p>{{boundary.item1.body}}</p>
+            </article>
+            <article class="boundary-item">
+              <span class="boundary-index">{{boundary.item2.index}}</span>
+              <h3>{{boundary.item2.title}}</h3>
+              <p>{{boundary.item2.body}}</p>
+            </article>
+            <article class="boundary-item">
+              <span class="boundary-index">{{boundary.item3.index}}</span>
+              <h3>{{boundary.item3.title}}</h3>
+              <p>{{boundary.item3.body}}</p>
+            </article>
+            <article class="boundary-item">
+              <span class="boundary-index">{{boundary.item4.index}}</span>
+              <h3>{{boundary.item4.title}}</h3>
+              <p>{{boundary.item4.body}}</p>
+            </article>
+          </div>
+          <div class="boundary-note">
+            <strong>{{boundary.note.lead}}</strong>
+            <span>{{boundary.note.tail}}</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section container deployment-section" id="deployment" aria-labelledby="deployment-title">
+        <div class="boundary-heading">
+          <p class="section-index">{{deployment.index}}</p>
+          <h2 id="deployment-title">{{deployment.title.line1}}<br>{{deployment.title.line2}}</h2>
+          <p class="section-description">{{deployment.description}}</p>
+        </div>
+
+        <div class="code-panel run-panel" aria-labelledby="demo-run-title">
+          <div class="panel-heading">
+            <div>
+              <h3 id="demo-run-title">{{deployment.runTitle}}</h3>
+              <p>{{deployment.runSubtitle}}</p>
+            </div>
+            <span class="sample-label">Linux · macOS · Windows</span>
+          </div>
+          <pre class="code-block"><code>git clone https://github.com/0verme/data-asset-portal-community.git
+cd data-asset-portal-community
+./scripts/demo.sh</code></pre>
+          <p class="run-panel-foot">{{deployment.runIntro}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">DEPLOYMENT.md</a> · <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">{{deployment.demoGuide}}</a>。</p>
+        </div>
+
+        <details class="disclosure"><summary>{{deployment.specs}}</summary>
+          <dl class="trust-list">
+            <div><dt>{{spec.deployment}}</dt><dd>{{trust.deployment.value}}</dd></div>
+            <div><dt>{{trust.dependencies}}</dt><dd>{{trust.dependencies.value}}</dd></div>
+            <div><dt>{{trust.accessAudit}}</dt><dd>{{trust.accessAudit.value}}</dd></div>
+            <div><dt>{{trust.security}}</dt><dd><a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">{{trust.security.value}}</a></dd></div>
+            <div><dt>{{spec.license}}</dt><dd>Apache-2.0</dd></div>
+            <div><dt>{{trust.verifiedEnvironment}}</dt><dd>{{trust.verifiedEnvironment.value}}<br><span>{{trust.verifiedEnvironment.data}}</span></dd></div>
+            <div><dt>{{trust.ragExtension}}</dt><dd>{{trust.ragExtension.value}}</dd></div>
+            <div><dt>{{trust.rolloutTime}}</dt><dd>{{trust.rolloutTime.value}}</dd></div>
+          </dl>
+        <div class="compatibility">
+          <div class="compatibility-heading">
+            <h3>{{compatibility.title}}</h3>
+            <p>{{compatibility.description}}</p>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="{{@compatibility.tableLabel}}">
+            <table>
+              <thead>
+                <tr><th scope="col">{{compatibility.column.database}}</th><th scope="col">{{compatibility.column.tier}}</th><th scope="col">{{compatibility.column.evidence}}</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row"><code>PostgreSQL</code></th><td><span class="badge-verified">Verified</span></td><td>{{compatibility.postgres}}</td></tr>
+                <tr><th scope="row"><code>MySQL 8.0</code></th><td><span class="badge-verified">Verified</span></td><td>{{compatibility.mysql}}</td></tr>
+                <tr><th scope="row"><code>SQLite</code></th><td><span class="badge-verified">Verified</span></td><td>{{compatibility.sqlite}}</td></tr>
+                <tr><th scope="row"><code>GaussDB / DWS</code></th><td><span class="badge-compatible">Compatible</span></td><td>{{compatibility.gaussdb}}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        </details>
       </section>
 
       <section class="section container open-source-section" id="opensource" aria-labelledby="opensource-title">
@@ -533,7 +440,7 @@ cd data-asset-portal-community
             <span class="entry-label">{{nav.demo}}</span>
             <span class="entry-url">{{entry.demo.value}} <span aria-hidden="true">→</span></span>
           </a>
-          <a class="entry-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/README.md">
+          <a class="entry-link" href="https://github.com/0verme/data-asset-portal-community/tree/main/docs">
             <span class="entry-label">{{nav.docs}}</span>
             <span class="entry-url">github.com/0verme/data-asset-portal-community/tree/main/docs <span aria-hidden="true">→</span></span>
           </a>
@@ -542,6 +449,13 @@ cd data-asset-portal-community
             <span class="entry-url">{{entry.deployment.value}} <span aria-hidden="true">→</span></span>
           </a>
         </div>
+      </section>
+
+      <section class="container section" id="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">{{faq.title}}</h2>
+        <details class="disclosure"><summary>{{faq.data.q}}</summary><p>{{faq.data.a}}</p></details>
+        <details class="disclosure"><summary>{{faq.ai.q}}</summary><p>{{faq.ai.a}}</p></details>
+        <details class="disclosure"><summary>{{faq.version.q}}</summary><p>{{faq.version.a}} <a href="https://github.com/0verme/data-asset-portal-community/releases/latest">{{faq.release}}</a> · <a href="#readiness">{{faq.snapshot}}</a></p></details>
       </section>
     </main>
 
@@ -563,15 +477,5 @@ cd data-asset-portal-community
       </div>
     </footer>
 
-    <template id="recording-window-template">
-      <figure class="recording-window">
-        <figcaption class="window-bar">
-          <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="window-title"></span>
-          <span class="window-step"></span>
-        </figcaption>
-        <div class="window-screen"></div>
-      </figure>
-    </template>
   </body>
 </html>
