@@ -1,0 +1,131 @@
+.lineage-coverage {
+  min-width: 0;
+  overflow: auto;
+  padding: clamp(12px, 2vw, 28px);
+  color: var(--ink);
+  background: var(--surface);
+}
+.lineage-coverage header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+.lineage-coverage h2,
+.lineage-coverage h3,
+.lineage-coverage dl,
+.lineage-coverage dd {
+  margin: 0;
+}
+.lineage-coverage header span,
+.lineage-coverage p,
+.lineage-coverage dt,
+.lineage-coverage small {
+  color: var(--ink-2);
+}
+.lineage-coverage .cov-notice {
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--ink);
+}
+.cov-summary {
+  margin-top: 14px;
+  padding: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.cov-rate {
+  display: grid;
+}
+.cov-rate strong {
+  font-size: 2rem;
+  color: var(--accent-strong);
+}
+.cov-summary dl,
+.cov-fields {
+  display: grid;
+  gap: 12px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+}
+.cov-summary dl {
+  flex: 1 1 320px;
+}
+.cov-summary dd {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+.lineage-coverage section,
+.lineage-coverage details {
+  margin-top: 20px;
+}
+.lineage-coverage table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.lineage-coverage th,
+.lineage-coverage td {
+  padding: 7px 10px;
+  text-align: start;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.lineage-coverage thead {
+  background: var(--surface-2);
+}
+.lineage-coverage th {
+  font-weight: 600;
+}
+.lineage-coverage summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.lineage-coverage .cov-fields {
+  margin-top: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+.lineage-coverage dd,
+.lineage-coverage code {
+  overflow-wrap: anywhere;
+}
+.lineage-coverage code {
+  display: block;
+  color: var(--ink-2);
+  font-size: 0.83em;
+}
+@media (max-width: 600px) {
+  .lineage-coverage th,
+  .lineage-coverage td {
+    padding: 6px 4px;
+  }
+  .cov-summary {
+    gap: 12px;
+  }
+  .cov-summary dl {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.lineage-coverage header {
+  justify-content: space-between;
+}
+.cov-select form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  padding: 10px 0;
+}
+.cov-select label {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+}
+.cov-provenance {
+  overflow-wrap: anywhere;
+}

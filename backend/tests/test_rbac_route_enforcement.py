@@ -48,6 +48,7 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         "/api/lineage/audit/current",
         "/api/lineage/audit/issues",
         "/api/lineage/audit/issues/{stable_key}",
+        "/api/lineage/coverage/current",
         "/api/lineage/reconciliation/current",
         "/api/lineage/reconciliation/rows",
         "/api/lineage/reconciliation/overlay",

@@ -25,6 +25,8 @@ def serve(directory: Path, port: int) -> None:
     from backend.app.services.metadata_ingestion_service import MetadataIngestionService
     from backend.app.contracts.reconciliation import Publication
     from backend.app.services.reconciliation import publish
+    from backend.app.contracts.lineage_coverage import CoveragePublication
+    from backend.app.services.lineage_coverage import publish as publish_coverage
     from backend.app.contracts.lineage_audit import Publication as AuditPublication
     from backend.app.services.lineage_audit import publish as publish_audit
     from demo.seed_sqlite import seed
@@ -34,6 +36,8 @@ def serve(directory: Path, port: int) -> None:
     seed(database)
     fixture = ROOT / "examples/metadata_ingestion/retail-reconciliation.json"
     publish(Publication.model_validate_json(fixture.read_bytes()))
+    coverage = ROOT / "examples/metadata_ingestion/coverage/rebuilt.publication.json"
+    publish_coverage(CoveragePublication.model_validate_json(coverage.read_bytes()))
     audit = ROOT / "examples/metadata_ingestion/retail-audit.json"
     publish_audit(AuditPublication.model_validate_json(audit.read_bytes()))
     contract = json.loads((ROOT / "examples/metadata_ingestion/toolkit-business-facts.golden.json").read_text())
