@@ -42,7 +42,6 @@ class DatabaseExampleConfigTests(unittest.TestCase):
         environment.update(extra_env or {})
         with (
             patch.dict(os.environ, environment),
-            patch("backend.app.db.facade.CONFIG_PATH", self.config_path),
             patch("backend.app.db.facade.get_db_profile_overrides", return_value={}),
         ):
             yield
@@ -80,16 +79,22 @@ class DatabaseExampleConfigTests(unittest.TestCase):
                     os.chdir(cwd)
                     with self.configured_runtime():
                         profile = get_db_profile("gauss_primary")
-                    self.assertEqual(self.jar_path.resolve(), Path(profile["jar_path"]))
+                    self.assertTrue(self.jar_path.samefile(profile["jar_path"]))
         finally:
             os.chdir(original_cwd)
+
+    def test_default_yaml_uses_its_own_driver_base(self):
+        with self.configured_runtime({"ASSET_DB_CONFIG_PATH": ""}), patch(
+            "backend.app.db.facade.DEFAULT_CONFIG_PATH", self.config_path
+        ):
+            self.assertTrue(self.jar_path.samefile(get_db_profile("gauss_primary")["jar_path"]))
 
     def test_environment_jar_path_overrides_yaml_profile_path(self):
         override = self.backend / "external-driver.jar"
         override.touch()
         with self.configured_runtime({"ASSET_DB_JAR_PATH": str(override)}):
             profile = get_db_profile("gauss_primary")
-        self.assertEqual(override.resolve(), Path(profile["jar_path"]))
+        self.assertTrue(override.samefile(profile["jar_path"]))
 
     def test_ai_database_timeout_overrides_tighten_gaussdb_jdbc_profile(self):
         from urllib.parse import parse_qsl, urlsplit

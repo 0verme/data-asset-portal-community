@@ -230,6 +230,8 @@ DAP 使用两个等级界定数据库支持范围：
 | **GaussDB / DWS** | Compatible | Compatible（离线静态 DDL） | **Static verification only** | CI 仅执行 `schema_migrate.py verify --offline --dialect dws`；生产部署需由部署方自备对应 JVM 版本的商业 JDBC 驱动 |
 | **Cloudflare D1** | 不支持 | — | — | 无适配器，且不在支持计划内 |
 
+服务启动时先加载四层环境文件，再创建后端服务。进程已设置的值优先。PostgreSQL 使用 DSN 时仍接受部署密码和 Worker 超时；外置数据库 YAML 的相对 JAR 路径以该 YAML 所在目录的上一级为基准。[配置优先级](./docs/configuration.md#database-files-and-precedence)
+
 完整兼容矩阵、验证命令与迁移运维规范请参阅 [数据库支持矩阵](./docs/database-support.md) 与 [数据库迁移指南](./backend/schema/README.md)。
 
 ---

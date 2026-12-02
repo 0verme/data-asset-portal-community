@@ -105,6 +105,10 @@ ASSET_TRUST_PROXY_HEADERS=true
 
 `APP_SECRET_KEY` 是必填的 signed-session 密钥。请使用密码管理器、部署平台 secret store 或受控终端生成并保存强随机值；不要把真实值写进 Git、日志或命令历史。若使用 secret store 将它注入进程环境，请从 `backend/.env.local` 删除对应的占位行，让注入值不被本地模板覆盖；若使用受控 `.env.local` 保存，则将占位符替换为真实值并限制文件权限。
 
+使用外置 `/srv/dap/configs/profiles.yaml` 时，相对 JAR 路径从 `/srv/dap/` 解析。通过环境文件或 systemd 指定同一 YAML 时，解析结果相同。
+
+PostgreSQL 选用 `dsn` 时，非空部署 Secret `ASSET_DB_PASSWORD` 优先于 DSN 密码，YAML 分项密码仅用于分项连接。连接和语句超时按 Worker、profile、YAML defaults、驱动适配器默认值的顺序取值。DSN 中更短的正连接超时仍生效。应用用 profile schema 和有效语句超时设置 libpq 的 `options`，覆盖 DSN 中的 `options`。运维验证可查询 `SHOW search_path` 与 `SHOW statement_timeout`，请勿输出连接串或凭据。
+
 ### 3.2 配置加载与环境变量优先级
 
 `backend/asgi.py`、`backend/scripts/schema_migrate.py` 和 `backend/scripts/create_admin.py` 在启动时采用 **进程环境变量优先、环境文件补充缺省值** 的策略。当进程环境未注入某变量时，按以下文件顺序加载，后加载文件覆盖先加载文件：
@@ -113,6 +117,8 @@ ASSET_TRUST_PROXY_HEADERS=true
 2. 仓库根目录 `.env.local`
 3. `backend/.env`
 4. `backend/.env.local`
+
+ASGI 在创建数据库、AI 准入控制器及业务服务之前完成加载。新生成的 AI Worker 继承有效环境。
 
 systemd 示例因此**没有**另设 `EnvironmentFile`，避免 systemd 和应用各维护一套可能冲突的配置。请确保 `backend/.env.local` 对 service `User` 可读，并将其权限限制为只有部署账号/服务账号可读，例如：
 

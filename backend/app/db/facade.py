@@ -140,14 +140,6 @@ def _resolve_config_path() -> Path:
     return DEFAULT_CONFIG_PATH
 
 
-def _resolve_config_paths() -> list[Path]:
-    configured = os.getenv("ASSET_DB_CONFIG_PATH")
-    if configured:
-        return [Path(configured)]
-
-    return [DEFAULT_CONFIG_PATH]
-
-
 def _resolve_default_jar_path() -> Path:
     configured = os.getenv("ASSET_DB_JAR_PATH")
     if configured:
@@ -208,19 +200,12 @@ def resolve_db_profile_name(env_var: str = DEFAULT_PROFILE_ENV, fallback: str | 
     raise RuntimeError(f"Missing required database profile env var: {env_var}")
 
 
-CONFIG_PATH = _resolve_config_path()
-
-
-def load_db_profiles() -> dict:
-    defaults = {}
-    profiles = {}
-    for config_path in _resolve_config_paths():
-        with open(config_path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-
-        defaults.update(data.get("defaults", {}))
-        profiles.update(data.get("profiles", {}))
-
+def load_db_profiles(config_path: Path | None = None) -> dict:
+    source = config_path if config_path is not None else _resolve_config_path()
+    with source.open(encoding="utf-8") as stream:
+        data = yaml.safe_load(stream) or {}
+    defaults = data.get("defaults", {})
+    profiles = data.get("profiles", {})
     merged = {}
     for name, profile in profiles.items():
         config = dict(defaults)
@@ -230,22 +215,27 @@ def load_db_profiles() -> dict:
 
 
 def get_db_profile(profile: str) -> dict:
-    profiles = load_db_profiles()
+    config_path = _resolve_config_path().absolute()
+    profiles = load_db_profiles(config_path)
     if profile not in profiles:
         raise KeyError(f"database profile not found: {profile}")
 
     config = dict(profiles[profile])
-    config.update(get_db_profile_overrides())
     raw_type = config.get("type")
     if raw_type is None or str(raw_type).strip() == "":
         db_type = DEFAULT_DB_TYPE
     else:
         db_type = str(raw_type).strip().lower()
     provider = get_provider(db_type)
+    if provider.name == "postgres" and config.get("dsn"):
+        # DSN authentication historically ignores a separate YAML password.
+        # Only the deployment Secret may replace credentials in the DSN.
+        config.pop("password", None)
+    config.update(get_db_profile_overrides())
     config["type"] = provider.name
     if provider.name == "gaussdb" and os.getenv("ASSET_DB_JAR_PATH"):
         config["jar_path"] = os.environ["ASSET_DB_JAR_PATH"]
-    return provider.validate(profile, config, config_path=CONFIG_PATH)
+    return provider.validate(profile, config, config_path=config_path)
 
 
 def _build_postgres_options(config: dict):

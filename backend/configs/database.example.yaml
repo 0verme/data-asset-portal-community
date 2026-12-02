@@ -36,7 +36,8 @@ profiles:
   gauss_primary:
     type: gaussdb
     driver: com.huawei.gauss200.jdbc.Driver
-    # Relative to backend/. ASSET_DB_JAR_PATH can override this per environment.
+    # Relative to the parent of this YAML directory (backend/ in the default layout).
+    # ASSET_DB_JAR_PATH can override this per environment.
     jar_path: resources/jars/gaussdb200.jar
     jdbc_url: jdbc:gaussdb://127.0.0.1:25308/asset_portal?currentSchema=dap
     schema: dap

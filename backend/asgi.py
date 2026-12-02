@@ -8,12 +8,17 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from backend.app.settings import get_runtime_config, load_runtime_env
+
+# Service modules construct process-wide instances at import time. Bootstrap
+# the environment before importing the ASGI composition and its dependencies.
+load_runtime_env()
+
 from backend.app.authorization.repository import DatabaseAuthorizationRepository
 from backend.app.core.capabilities import resolve_capabilities
 from backend.app.fastapi.auth import get_native_session_identity
 from backend.app.fastapi.request_body import RequestSizeLimitMiddleware
 from backend.app.fastapi_app import create_fastapi_app
-from backend.app.settings import get_runtime_config, load_runtime_env
 from fastapi import FastAPI  # pyright: ignore[reportAttributeAccessIssue]
 from fastapi.middleware.cors import (  # pyright: ignore[reportMissingImports]
     CORSMiddleware,
@@ -85,7 +90,6 @@ def create_native_app(
     )
 
 
-load_runtime_env()
 if __name__ == "__main__":
     from backend.app.fastapi.snapshot_listener import run_snapshot_listener
 
