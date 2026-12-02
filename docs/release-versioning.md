@@ -13,9 +13,17 @@ DAP 的正式产品版本取自 GitHub 已发布的稳定 Release，格式为 `v
 ## 构建和发布
 
 1. 普通构建和 Vite 开发服务沿用 #615 / #617 的解析器，读取最新稳定 Release 并校验 npm 快照。GitHub API 不可用、标签无效或快照不一致会报错。正式 `release.published` 事件校验载荷及 tag ref，直接采用本次发布标签。
-2. 发布后的 `Sync Frontend Release Version` 工作流确认事件仍对应最新稳定 Release，更新 main 上的 npm 快照，并据此重新生成官网 HTML。草稿、预发布与普通合并不触发版本同步。官网标注最新正式产品版本，演示站页脚则反映已部署的前端产物。
+2. 发布后的 `Sync Frontend Release Version` 工作流基于 main 的最新提交生成同步 PR。合并并部署后，官网构建标记和 npm 快照反映本次同步。等待期间，官网保留上一次构建标记，页脚的稳定发行版链接始终指向 GitHub `releases/latest`。
 3. Vite 将标签和 Release 链接嵌入页脚，同时在 `dist/build-info.json` 中写入 `productVersion`、`buildSha`。浏览器在 Mock 和 Remote 模式下均从自身构建显示版本。更新或回滚时应整体替换 `dist/`。
 4. GitHub 的发布标签可以早于 main 上的同步提交。例如 `v0.2.7` 标签内的 npm 快照为 `0.2.6`。重建**某个正式标签或其源码压缩包**时，从该 Release 确认标签和提交，给构建与源码后端设置同一个 `DAP_RELEASE_TAG`；归档没有 `.git` 时也传入 `DAP_BUILD_SHA`。离线构建同样使用这两个输入。显式 tag 会检查格式，并跳过在线查验及 npm 比较；它本身不会发布版本。
+
+## 维护同步 PR
+
+- 每次发布稳定 Release 或在 Actions → Sync Frontend Release Version → Run workflow 选择 main 重试时，工作流都从 GitHub `releases/latest` 读取当前正式标签。队列串行且允许合并待处理事件。历史发布或旧运行重试只能同步执行时的最新稳定版。Draft、Prerelease 不触发写入。
+- 机器人专用分支 `automation/release-version-sync` 基于 main 重新生成。相同文件树沿用原提交和检查，新版本更新同一 PR。分支使用显式租约更新，请将人工修改放在其他分支。官网生成器按已发布路由输出每页及 404；教程和演示快照使用各自的固定证据。
+- 作业使用内置短期 `GITHUB_TOKEN` 的 `contents: write` 和 `pull-requests: write`。维护者可在 Settings → Actions → General → Workflow permissions 开启 **Allow GitHub Actions to create and approve pull requests**。工作流只创建或更新 PR。维持该选项关闭也可使用：打开失败运行 Summary 的 compare 链接，维护者从已经生成的分支提交 PR。若已存在 PR，后续运行会复用它。
+- GitHub 对机器人打开、更新或重新打开的 PR 要求写权限用户在合并框点 **Approve workflows to run**。等待当前提交的全部必需检查、Review 及对话解决，按正常流程合并。检查未出现时，维护者核对 Actions 权限和运行状态，必要时以本人身份重新打开同一 PR 并确认检查归属。合并前比对最新 Release 与 PR 包版本；新 Release 到达时等待同步更新和新一轮 CI。同步期间其他分支也可能因最新 Release 校验失败，合并同步 PR 后需更新基线。
+- 工作流失败会显示 GitHub Actions 错误注解及 Summary 的重试入口。维护者可在仓库 Watch → Custom 订阅 Releases，在 GitHub 通知设置启用 Actions 失败通知并核对订阅范围。修复权限或网络后，从 main 手动运行，无需发布新版本。核对 PR 检查、Pages 生产提交、正式域三页版本，以及演示站的两个版本接口，分别记录。[GitHub Token 触发规则](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
 
 ## 部署核对
 

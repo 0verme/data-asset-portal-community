@@ -11,8 +11,9 @@ export async function syncReleaseVersion(
   frontendRoot = DEFAULT_FRONTEND_ROOT,
   { env = process.env, fetchImpl = globalThis.fetch } = {},
 ) {
-  const { tag: stableTag, version } = parseStableReleaseTag(tag);
+  const requested = tag === undefined ? null : parseStableReleaseTag(tag);
   const latestRelease = await resolveLatestStableRelease({ env, fetchImpl });
+  const { tag: stableTag, version } = requested ?? parseStableReleaseTag(latestRelease.version);
   if (stableTag !== latestRelease.version) {
     return { shouldSync: false, version, latestTag: latestRelease.version };
   }
@@ -39,7 +40,6 @@ export async function syncReleaseVersion(
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const tag = process.argv[2] || process.env.RELEASE_TAG;
-  if (!tag) throw new Error("Usage: node scripts/sync-release-version.mjs vX.Y.Z");
   const result = await syncReleaseVersion(tag);
   const outputPath = process.argv[3] || process.env.GITHUB_OUTPUT;
   if (outputPath) {

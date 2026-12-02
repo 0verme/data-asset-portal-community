@@ -66,12 +66,12 @@ test("API failures and non-stable or malformed tags fail instead of using a fixe
   }
 });
 
-test("Release sync updates only the npm root package and lockfile versions", async () => {
+test("reconciliation reads latest stable and updates only the npm root package and lockfile versions", async () => {
   const frontendRoot = await mkdtemp(resolve(tmpdir(), "dap-release-version-"));
   try {
     await writeFile(resolve(frontendRoot, "package.json"), `${JSON.stringify({ name: "dap", version: "0.2.0" }, null, 2)}\n`);
     await writeFile(resolve(frontendRoot, "package-lock.json"), `${JSON.stringify({ name: "dap", version: "0.2.0", packages: { "": { name: "dap", version: "0.2.0" }, "node_modules/demo": { version: "1.0.0" } } }, null, 2)}\n`);
-    const result = await syncReleaseVersion("v0.2.7", frontendRoot, {
+    const result = await syncReleaseVersion(undefined, frontendRoot, {
       env: {},
       fetchImpl: async () => ({ ok: true, json: async () => ({ draft: false, prerelease: false, tag_name: "v0.2.7" }) }),
     });
@@ -125,6 +125,10 @@ test("prerelease, invalid latest tag, and API failure all fail without writing v
     await assert.rejects(
       syncReleaseVersion("v0.2.6", frontendRoot, { env: {}, fetchImpl: async () => ({ ok: true, json: async () => ({ draft: false, prerelease: false, tag_name: "v0.2.6-beta" }) }) }),
       /vX\.Y\.Z/,
+    );
+    await assert.rejects(
+      syncReleaseVersion(undefined, frontendRoot, { env: {}, fetchImpl: async () => ({ ok: true, json: async () => ({ ...API_RELEASE, draft: true }) }) }),
+      /published stable Release/,
     );
     assert.equal(await readFile(packagePath, "utf8"), packageContents);
     assert.equal(await readFile(lockPath, "utf8"), lockContents);

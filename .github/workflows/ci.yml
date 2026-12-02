@@ -114,7 +114,7 @@ jobs:
               "ci.yml": {"pull_request"},
               "community-metadata.yml": {"issues", "pull_request_target"},
               "release-drafter.yml": {"push"},
-              "release-version-sync.yml": {"release"},
+              "release-version-sync.yml": {"release", "workflow_dispatch"},
           }
           metadata_actions = {
               "actions/first-interaction",
@@ -585,6 +585,7 @@ jobs:
       - name: Verify npm package versions match the latest stable Release
         run: |
           npm run release:check
+          bash scripts/release-sync-pr.test.sh
 
       - name: Verify generated website, SEO and HTTP routes
         run: |
