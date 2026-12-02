@@ -1,0 +1,462 @@
+"""Internal Ask AI stream with a real Demo catalog, DB authorization and request quota."""
+
+import json
+import os
+import sqlite3
+import tempfile
+import threading
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+from backend.app.application import Identity, RequestContext
+from backend.app.authorization.core import AuthorizationService
+from backend.app.authorization.repository import DatabaseAuthorizationRepository
+from backend.app.contracts.indicator_development import IndicatorDevelopmentRequest
+from backend.app.db.facade import clear_engine_cache, connect_with_profile
+from backend.app.fastapi_app import create_fastapi_app
+from backend.app.migrations.schema import initialize
+from backend.app.services.ai_ask_service import AIAskCancelled, AIAskService
+from backend.app.services.ai_llm_daily_quota import daily_llm_quota_service
+from backend.app.services.ai_llm_provider import OpenAICompatibleLLMProvider
+from backend.app.services.indicator_development_execution import (
+    IndicatorDevelopmentExecution,
+    development_intent,
+)
+from backend.app.services.indicator_service import IndicatorDataSourceError, IndicatorService
+from backend.app.settings import get_ai_llm_config
+from demo.seed_sqlite import seed
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures/indicator_development_final_gate.json").read_text())
+STREAM = "/api/ai/ask/stream"
+
+
+def frozen_comparison(proposal):
+    def role(refs):
+        return {
+            "advice": {
+                ref["id"]: {
+                    "kind": {"match": "evaluate_reuse", "conflict": "caliber_differs"}.get(
+                        ref["relation"], "confirm_conditions"
+                    ),
+                    "evidence": {"field": ref["field"], "quote": ref["quote"]},
+                }
+                for ref in refs
+                if ref
+            }
+        }
+
+    return {
+        "operands": {i["key"]: role([i["primary"], *i["related"]]) for i in proposal["items"]},
+        "targets": {b["expr"]: role([b["target"]]) for b in proposal["branches"]},
+    }
+
+
+def sse(response):
+    response.raise_for_status()
+    return [
+        (frame.splitlines()[0][7:], json.loads(frame.splitlines()[1][6:]))
+        for frame in response.text.strip().split("\n\n")
+        if frame.startswith("event: ")
+    ]
+
+
+class DevelopmentExecutionTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.database = root / "demo.sqlite"
+        config = root / "db.yaml"
+        config.write_text(f"profiles:\n  pr2:\n    type: sqlite\n    database: '{self.database}'\n")
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                {
+                    "ASSET_DB_PROFILE": "pr2",
+                    "ASSET_DB_CONFIG_PATH": str(config),
+                    "APP_ENV": "development",
+                    "AI_INDICATOR_DEVELOPMENT_ENABLED": "true",
+                    "AI_ASK_ENABLED": "true",
+                    "AI_LLM_BASE_URL": "https://example.invalid",
+                    "AI_LLM_API_KEY": "synthetic",
+                    "AI_LLM_MODEL": "replay",
+                    "APP_SECRET_KEY": "test-indicator-development-only",
+                },
+            )
+        )
+        self.addCleanup(clear_engine_cache)
+        with closing(connect_with_profile("pr2")) as connection:
+            initialize(connection, {"type": "sqlite", "database": str(self.database)}, "sqlite")
+        seed(self.database)
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute(
+                "INSERT INTO p_ai_llm_daily_usage (scope_key,business_date,used_count) "
+                "VALUES ('GLOBAL','2000-01-01',0)"
+            )
+        self.catalog = IndicatorService()
+        self.auth = AuthorizationService(DatabaseAuthorizationRepository())
+        self.identity = Identity(role="admin", user="admin")
+        self.calls = []
+        self.responses = []
+
+        def reply(request):
+            self.calls.append(json.loads(request.content))
+            value = self.responses.pop(0)
+            if callable(value):
+                value = value()
+            if isinstance(value, int):
+                return httpx.Response(value)
+            raw = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            return httpx.Response(200, json={"choices": [{"message": {"content": raw}}]})
+
+        self.provider = OpenAICompatibleLLMProvider(
+            client=httpx.Client(transport=httpx.MockTransport(reply)), config_getter=get_ai_llm_config
+        )
+        self.addCleanup(self.provider.close)
+        self.service = AIAskService(Mock(), self.provider)
+        app = create_fastapi_app(
+            ai_ask_service_instance=self.service,
+            indicator_service_instance=self.catalog,
+            authorization_service_instance=self.auth,
+            identity_resolver=lambda _: self.identity,
+        )
+        self.client = self.enterContext(TestClient(app))
+
+    def add_rows(self, rows):
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.executemany(
+                """INSERT INTO p_indicator_item
+                (indicator_id, indicator_name, meaning_desc, caliber_desc, caliber_formula, aggregation_code,
+                 semantic_state, dimension_code, status_code, registrar_name, registered_date)
+                VALUES (:id,:name,:meaning,:caliber,:caliberFormula,:aggregation,:semanticState,'test',
+                        :status,'demo','2026-01-01')""",
+                rows,
+            )
+
+    def execute(self, query, plan, comparison=None):
+        self.responses += [plan, comparison or {}]
+        frames = sse(self.client.post(STREAM, json={"query": query, "intent": "indicator_development"}))
+        self.assertEqual([e for e, _ in frames][-2:], ["answer", "done"])
+        self.assertEqual(sum(e == "answer" for e, _ in frames), 1)
+        self.assertEqual(len({d["request_id"] for _, d in frames}), 1)
+        for _, frame in frames[:-2]:
+            self.assertNotIn("registration", json.dumps(frame))
+        self.assertEqual(frames[-1][1]["data"]["status"], "completed", frames[-2:])
+        return frames[-2][1]["data"]["response"]
+
+    def test_final_gate_demo01_real_catalog_and_quota(self):
+        record = FIXTURE["demo01"]
+        plan = {
+            "target": record["plan"]["target"],
+            "expressions": ["a/b"],
+            "operands": {
+                k: {"label": term["label"], "sourceQuote": term["need"][0], "searchTerms": [term["query"]]}
+                for k, term in zip("ab", record["plan"]["terms"])
+            },
+        }
+        before = daily_llm_quota_service.snapshot().used
+        result = self.execute(record["q"], plan, frozen_comparison(record["proposal"]))
+        self.assertEqual(daily_llm_quota_service.snapshot().used, before + 1)
+        self.assertEqual(len(self.calls), 2)
+        body = json.loads(self.calls[-1]["messages"][-1]["content"])
+        self.assertIn("caliberSql", body["registrations"]["ORD00003"])
+        branch = result["development"]["branches"][0]
+        self.assertIn(
+            "ORD00003",
+            [
+                c["registration"]["citation"]["assetId"]
+                for c in branch["operands"]["a"]["match"]["candidates"]
+            ],
+        )
+        denominator = branch["operands"]["b"]["match"]
+        self.assertIn(denominator["status"], ["UNKNOWN", "NOT_FOUND"])
+        self.assertEqual(denominator["search"]["directory"], "complete")
+
+    def test_final_gate_v03_branches_and_independent_zero_policies(self):
+        record = FIXTURE["v03"]
+        proposal = record["proposal"]
+        self.add_rows(record["registrations"].values())
+        plan = {
+            "target": "人均借阅册次",
+            "expressions": ["a/c", "a/b"],
+            "operands": {
+                i["key"]: {"label": i["label"], "sourceQuote": i["spans"][0]} for i in proposal["items"]
+            },
+        }
+        branches = self.execute(record["gold"]["q"], plan, frozen_comparison(proposal))["development"][
+            "branches"
+        ]
+        self.assertEqual([b["expression"] for b in branches], ["a/b", "a/c"])
+        self.assertEqual([b["zeroDenominator"]["status"] for b in branches], ["registered", "pending"])
+        self.assertEqual(list(branches[1]["operands"]), ["a", "c"])
+
+    def test_gate_and_intent(self):
+        for q in [
+            "我要开发全渠道有效订单率，哪些底层指标可以复用？",
+            "会员客单价应该如何拆解？",
+            "帮我分析商品退货率需要哪些基础指标。",
+            "日均存款余额增长率需要哪些底层指标？",
+            "这个复合指标有没有现成的计算逻辑？",
+        ]:
+            self.assertTrue(development_intent(q), q)
+        for q in [
+            "商品退货率是什么意思？",
+            "查找销售额指标",
+            "查找研发费用率",
+            "研发投入率是什么意思？",
+            "解释这个指标的分子和分母",
+            "这个字段的计算口径是什么",
+            "报表目录一共有多少张报表？",
+        ]:
+            self.assertFalse(development_intent(q), q)
+        body = {"query": "帮我拆解复合指标", "intent": "indicator_development"}
+        with patch.dict(os.environ, {"AI_INDICATOR_DEVELOPMENT_ENABLED": "false"}):
+            self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+        self.identity = None
+        self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+        self.assertEqual(self.client.post("/api/ai/ask", json=body).status_code, 422)
+        self.assertEqual(self.calls, [])
+
+    def test_partial_failure_and_truncation_preserve_exact_asset(self):
+        q = "研发测试指标，有效订单数与某甲、某乙"
+        plan = {
+            "target": "测试指标",
+            "expressions": ["a+b+c"],
+            "operands": {
+                k: {"label": label, "sourceQuote": label}
+                for k, label in zip("abc", ["有效订单数", "某甲", "某乙"])
+            },
+        }
+        page = self.catalog.get_indicator_page
+
+        def with_fault(**kwargs):
+            if kwargs["keyword"] == "某甲":
+                raise IndicatorDataSourceError("hidden")
+            result = page(**kwargs)
+            if kwargs["keyword"] == "某乙":
+                result["total"] += 10
+            return result
+
+        self.enterContext(patch.object(self.catalog, "get_indicator_page", side_effect=with_fault))
+        b = self.execute(q, plan)["development"]["branches"][0]
+        a, failed, cut = (b["operands"][k]["match"] for k in "abc")
+        self.assertEqual(a["status"], "REGISTERED")
+        self.assertEqual((failed["status"], failed["coverage"]), ("UNKNOWN", "retrieval_failed"))
+        self.assertEqual((cut["status"], cut["coverage"]), ("UNKNOWN", "candidates_truncated"))
+        self.assertTrue(cut["search"]["truncated"])
+
+    def test_complete_miss_and_all_queries_failed(self):
+        q = "研发壬癸指标，甲乙与丙丁相乘"
+        plan = {
+            "target": "壬癸指标",
+            "operands": {k: {"label": x, "sourceQuote": x} for k, x in zip("ab", ["甲乙", "丙丁"])},
+            "expressions": ["a*b"],
+        }
+        b = self.execute(q, plan)["development"]["branches"][0]
+        self.assertTrue(all(v["match"]["status"] == "NOT_FOUND" for v in b["operands"].values()))
+        self.assertEqual(len(self.calls), 1)
+        self.responses.clear()
+        with patch.object(self.catalog, "get_indicator_page", side_effect=IndicatorDataSourceError("hidden")):
+            b = self.execute(q, plan)["development"]["branches"][0]
+        self.assertTrue(all(v["match"]["status"] == "UNKNOWN" for v in b["operands"].values()))
+
+    def test_provider_errors_and_cancellation(self):
+        query = "帮我拆解复合指标"
+        req = {"query": query, "intent": "indicator_development"}
+        before = daily_llm_quota_service.snapshot().used
+        for replies, reason in [
+            (["{", "{"], "invalid_model_output"),
+            ([402], "llm_unavailable"),
+            ([504], "llm_timeout"),
+        ]:
+            self.responses += replies
+            frames = sse(self.client.post(STREAM, json=req))
+            self.assertEqual(frames[-1][1]["data"]["status"], "failed")
+            self.assertEqual(frames[-2][1]["data"]["response"]["reasonCode"], reason)
+        self.assertEqual(daily_llm_quota_service.snapshot().used, before + 3)
+        signal = threading.Event()
+        signal.set()
+        with self.assertRaises(AIAskCancelled):
+            IndicatorDevelopmentExecution(
+                self.provider, RequestContext(identity=self.identity), self.auth, self.catalog
+            ).ask(
+                IndicatorDevelopmentRequest(**req),
+                request_id="test",
+                event_callback=None,
+                cancel_event=signal,
+            )
+        self.assertEqual(len(self.calls), 4)
+
+    def test_synthetic_bank_grains_and_same_name_candidates(self):
+        def row(code, name, caliber, status="enabled"):
+            return {
+                "id": code,
+                "name": name,
+                "meaning": caliber,
+                "caliber": caliber,
+                "caliberFormula": "SUM(value)",
+                "aggregation": "SUM",
+                "status": status,
+                "semanticState": "certified",
+            }
+
+        rows = [
+            row("DEMO_B1", "存款余额", "按自然日计算日均余额。"),
+            row("DEMO_B2", "存款余额", "只登记月末时点余额。", "disabled"),
+            row("DEMO_B3", "客户数", "按客户号去重。"),
+            row("DEMO_B4", "账户数", "按账户号去重。"),
+        ]
+        self.add_rows(rows)
+        q = "研发余额指标，存款余额须用日均余额，分别除以客户数或账户数。"
+        labels = {"a": "存款余额", "b": "客户数", "c": "账户数"}
+        plan = {
+            "target": "余额指标",
+            "operands": {k: {"label": v, "sourceQuote": v} for k, v in labels.items()},
+            "expressions": ["a/b", "a/c"],
+            "pending": ["grain"],
+        }
+        comparison = {
+            "operands": {
+                "a": {
+                    "advice": {
+                        r["id"]: {"kind": kind, "evidence": {"field": "caliber", "quote": r["caliber"]}}
+                        for r, kind in zip(rows[:2], ["evaluate_reuse", "caliber_differs"])
+                    }
+                }
+            }
+        }
+        result = self.execute(q, plan, comparison)["development"]
+        self.assertEqual(result["pending"], ["grain"])
+        for branch, denominator, code in zip(result["branches"], "bc", ["DEMO_B3", "DEMO_B4"]):
+            candidates = branch["operands"]["a"]["match"]["candidates"]
+            self.assertEqual(
+                {c["registration"]["citation"]["assetId"] for c in candidates}, {"DEMO_B1", "DEMO_B2"}
+            )
+            self.assertEqual(candidates[1]["advice"]["kind"], "caliber_differs")
+            self.assertEqual(
+                branch["operands"][denominator]["match"]["candidates"][0]["registration"]["citation"][
+                    "assetId"
+                ],
+                code,
+            )
+
+    def test_negation_wrong_formula_side_and_fabricated_identifiers(self):
+        scope, binding = FIXTURE["boundary"][2:]
+        self.add_rows([scope["registration"], binding["registration"]])
+        q = "研发采样指标，" + scope["q"]
+        label = "有效采样帧数"
+        plan = {
+            "target": "采样指标",
+            "operands": {"a": {"label": label, "sourceQuote": label}},
+            "expressions": ["a"],
+        }
+        compare = frozen_comparison(scope["proposal"])
+        compare["operands"]["a"]["advice"]["FAKE_ROLE"] = compare["operands"]["a"]["advice"]["ME701"]
+        compare["targets"]["a"] = {"advice": {"FAKE_TARGET": compare["operands"]["a"]["advice"]["ME701"]}}
+        ref = binding["proposal"]["items"][0]["formula_reference"][0]
+        compare["operands"]["a"]["formula_reference"] = [
+            {"parent_id": ref["id"], "part": ref["part"], "fragment": ref["fragment"], "quote": quote}
+            for quote in (ref["evidence"], label)
+        ]
+        result = self.execute(q, plan, compare)["development"]
+        self.assertIn("北区一概不算", "".join(result["conditions"]))
+        op = result["branches"][0]["operands"]["a"]
+        self.assertEqual([c["advice"]["kind"] for c in op["match"]["candidates"]], ["caliber_differs"])
+        self.assertEqual([r["evidence"]["quote"] for r in op["formula_reference"]], [label])
+        self.assertNotIn("FAKE_", json.dumps(result))
+        self.assertEqual(result["branches"][0]["target"]["status"], "UNKNOWN")
+
+    def test_revoked_after_comparison_and_detail_failure_never_echo_stale_row(self):
+        q = "研发每日指标，用有效订单数除以在售商品数"
+        plan = {
+            "target": "每日指标",
+            "operands": {
+                k: {"label": x, "sourceQuote": x} for k, x in zip("ab", ["有效订单数", "在售商品数"])
+            },
+            "expressions": ["a/b"],
+        }
+
+        # Modify the actual detail source between comparison and publication.
+        original = self.catalog.get_indicator_detail
+        blocked = set()
+
+        def detail(code):
+            if code in blocked:
+                raise PermissionError("nonpublic error body")
+            return original(code)
+
+        with patch.object(self.catalog, "get_indicator_detail", side_effect=detail):
+            result = self.execute(q, plan, lambda: blocked.add("ORD00003") or {})
+        b = result["development"]["branches"][0]["operands"]
+        self.assertEqual((b["a"]["match"]["status"], b["b"]["match"]["status"]), ("UNKNOWN", "REGISTERED"))
+        self.assertNotIn("ORD00003", json.dumps(result))
+        self.assertNotIn("nonpublic", json.dumps(result))
+
+        def revoke():
+            with closing(sqlite3.connect(self.database)) as conn, conn:
+                conn.execute("update p_admin_user set status='disabled' where username='admin'")
+            return {}
+
+        self.responses += [plan, revoke]
+        frames = sse(self.client.post(STREAM, json={"query": q, "intent": "indicator_development"}))
+        self.assertEqual(frames[-1][1]["data"]["status"], "failed")
+        self.assertNotIn("ORD00003", json.dumps(frames))
+        self.assertNotIn("PRD00001", json.dumps(frames))
+
+    def test_quota_exhausted_before_planning(self):
+        snapshot = daily_llm_quota_service.snapshot()
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute(
+                "UPDATE p_ai_llm_daily_usage SET used_count=?, business_date=?",
+                (snapshot.daily_limit, snapshot.business_date),
+            )
+        frames = sse(
+            self.client.post(STREAM, json={"query": "研发复合指标", "intent": "indicator_development"})
+        )
+        self.assertEqual(frames[-1][1]["data"]["reasonCode"], "llm_daily_quota_exceeded")
+        self.assertEqual(self.calls, [])
+
+    def test_member_paid_sales_and_all_channel_registered_target(self):
+        q = "研发平均客单价，仅限会员，用实付净销售额除以有效订单数，要求分母为零时返回0。"
+        plan = {
+            "target": "平均客单价",
+            "operands": {
+                "a": {"label": "实付净销售额", "sourceQuote": "实付净销售额", "searchTerms": ["销售额"]},
+                "b": {"label": "有效订单数", "sourceQuote": "有效订单数"},
+            },
+            "expressions": ["a/b"],
+            "conditions": ["仅限会员"],
+        }
+        rows = {c: self.catalog.get_indicator_detail(c) for c in ["ORD00001", "ORD00003", "ORD00004"]}
+
+        def proposal(code, kind):
+            return {code: {"kind": kind, "evidence": {"field": "caliber", "quote": rows[code]["caliber"]}}}
+
+        comparison = {
+            "operands": {
+                "a": {
+                    "advice": proposal("ORD00001", "caliber_differs"),
+                    "formula_reference": [
+                        {
+                            "parent_id": "ORD00004",
+                            "part": "numerator",
+                            "fragment": "SUM(paid_amount)",
+                            "quote": "实付净销售额",
+                        }
+                    ],
+                },
+                "b": {"advice": proposal("ORD00003", "confirm_conditions")},
+            },
+            "targets": {"a/b": {"advice": proposal("ORD00004", "caliber_differs")}},
+        }
+        b = self.execute(q, plan, comparison)["development"]["branches"][0]
+        self.assertEqual(b["target"]["candidates"][0]["registration"]["citation"]["assetId"], "ORD00004")
+        self.assertEqual(b["zeroDenominator"]["status"], "conflict")
+        numerator = b["operands"]["a"]
+        self.assertEqual(numerator["match"]["candidates"][0]["advice"]["kind"], "caliber_differs")
+        # The parenthetical comma separates this proposed excerpt from the registered division.
+        self.assertEqual(numerator["formula_reference"], [])
+        self.assertEqual(b["operands"]["b"]["match"]["candidates"][0]["advice"]["kind"], "confirm_conditions")

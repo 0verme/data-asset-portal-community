@@ -75,8 +75,25 @@ def _ai_ask_process_entry(
     try:
         from .ai_ask_service import ai_ask_service
 
-        request = AiAskRequest.model_validate(payload)
-        if mode == "stream":
+        if mode != "development":
+            request = AiAskRequest.model_validate(payload)
+        if mode == "development":
+            from ..application import Identity, RequestContext
+            from ..authorization.core import AuthorizationService
+            from ..authorization.repository import DatabaseAuthorizationRepository
+            from ..contracts.indicator_development import IndicatorDevelopmentRequest
+            from .indicator_development_execution import IndicatorDevelopmentExecution
+
+            identity = Identity(role=subject.role_code, user=subject.username) if subject else None
+            execution = IndicatorDevelopmentExecution(
+                ai_ask_service._llm_provider, RequestContext(identity=identity),
+                AuthorizationService(DatabaseAuthorizationRepository()),
+            )
+            response = execution.ask(
+                IndicatorDevelopmentRequest.model_validate(payload), request_id=request_id,
+                event_callback=lambda event, data: emit(("event", event, data)), cancel_event=cancel_event,
+            )
+        elif mode == "stream":
             from .ai_ask_execution_service import AIAskExecutionService
             from .assets_service import assets_service
 

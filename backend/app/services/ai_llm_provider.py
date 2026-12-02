@@ -35,7 +35,7 @@ from .ai_llm_daily_quota import (
 
 MAX_LLM_RESPONSE_BYTES = 256_000
 LOGGER = logging.getLogger(__name__)
-JsonStage = Literal["planning", "selection", "repair"]
+JsonStage = Literal["planning", "selection", "repair", "development_plan", "development_compare"]
 _PLAN_EXAMPLE = {"queryType": "natural_language", "keyConcepts": ["topic"],
                  "queries": ["topic"], "supplementalQuery": None}
 _SELECTION_EXAMPLE = {"questionType": "asset_location",
@@ -48,6 +48,8 @@ def diagnostic_request_id(value: str | None) -> str:
 
 
 def _json_system_message(prompt: str, stage: JsonStage) -> str:
+    if stage in {"development_plan", "development_compare"}:
+        return f"{prompt}\nReturn one json object."
     example = json.dumps(_JSON_EXAMPLES[stage], ensure_ascii=False, separators=(",", ":"))
     return f"{prompt}\nReturn one json object. Output format example:\n{example}"
 

@@ -1,4 +1,4 @@
-"""Internal, single-turn indicator development branch. No HTTP route in P1/PR1."""
+"""Internal, single-turn indicator development branch. Internal Ask AI transport."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
 
-from .ai_ask import AiAskCitation, StableTypedAssetId
+from .ai_ask import AiAskCitation, AiAskReason, StableTypedAssetId
 from .models import ContractModel
 
 
@@ -79,12 +79,16 @@ class PlannedOperand(DevelopmentContract):
     # excerpt is kept alongside the inference throughout review.
     label: QueryText
     sourceQuote: QueryText
+    searchTerms: list[QueryText] = Field(default_factory=list, max_length=3)
 
 
 class DevelopmentPlan(DevelopmentContract):
     """Query-only planning stage, created before candidate details are supplied."""
 
     target: QueryText
+    targetTerms: list[QueryText] = Field(default_factory=list, max_length=3)
+    conditions: list[QueryText] = Field(default_factory=list, max_length=16)
+    pending: list[Literal["scope", "grain", "unit", "business_rule"]] = Field(default_factory=list, max_length=4)
     operands: dict[OperandKey, PlannedOperand] = Field(min_length=1, max_length=26)
     expressions: list[str] = Field(min_length=1, max_length=8)
 
@@ -139,9 +143,19 @@ class Candidate(DevelopmentContract):
         return self
 
 
+class SearchEvidence(DevelopmentContract):
+    scope: Literal["visible_indicator_catalog"] = "visible_indicator_catalog"
+    directory: Coverage
+    role: Coverage
+    truncated: bool
+    queryFailed: bool
+    detailsComplete: bool
+
+
 class AssetMatch(DevelopmentContract):
     status: Literal["REGISTERED", "NOT_FOUND", "UNKNOWN"]
     coverage: Coverage
+    search: SearchEvidence | None = None
     candidates: list[Candidate]
     suggestion: Literal["evaluate_new"] | None = None
 
@@ -222,12 +236,16 @@ class IndicatorDevelopmentResult(DevelopmentContract):
     intent: Literal["indicator_development"] = "indicator_development"
     query: QueryText
     target: QueryText
+    conditions: list[QueryText] = Field(default_factory=list, max_length=16)
+    pending: list[Literal["scope", "grain", "unit", "business_rule"]] = Field(default_factory=list, max_length=4)
     branches: list[FormulaBranch] = Field(min_length=1, max_length=8)
 
     @model_validator(mode="after")
     def check_requirement_sources(self) -> Self:
         if self.target not in self.query or len({b.expression for b in self.branches}) != len(self.branches):
             raise ValueError("invalid target or duplicate branch")
+        if any(condition not in self.query for condition in self.conditions):
+            raise ValueError("condition must quote the original request")
         for branch in self.branches:
             if (
                 branch.zeroDenominator.userRequirement
@@ -240,3 +258,11 @@ class IndicatorDevelopmentResult(DevelopmentContract):
             ):
                 raise ValueError("operand must locate its requirement in the original query")
         return self
+
+
+class DevelopmentAnswer(DevelopmentContract):
+    """Successful internal SSE answer. Ordinary failures retain the Ask AI envelope."""
+
+    status: Literal["answered", "partial_answer"]
+    reason_code: AiAskReason | None = Field(default=None, alias="reasonCode")
+    development: IndicatorDevelopmentResult

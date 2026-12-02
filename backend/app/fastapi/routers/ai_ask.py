@@ -13,10 +13,12 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from ...application import RequestContext
+from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
+from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_allowed, development_intent
 from ...contracts.ai_ask import AiAskAvailability, AiAskRequest, AiAskResponse
 from ...services.ai_ask_admission import AIAskAdmissionLease, ai_ask_admission
 from ...services.ai_ask_service import AIAskCancelled, AIAskService
@@ -173,6 +175,7 @@ def _register_ai_ask_routes(
     ai_ask_execution_service: AIAskExecutionService | Any | None = None,
     *,
     isolate_execution: bool = False,
+    indicator_catalog=None,
 ) -> None:
     router = APIRouter(
         prefix="/api/ai",
@@ -403,16 +406,29 @@ def _register_ai_ask_routes(
             },
         )
 
-    @router.post("/ask/stream")
+    @router.post("/ask/stream", response_class=StreamingResponse, responses={
+        200: {"description": "Ask AI SSE. The authorized indicator_development branch returns "
+                             "DevelopmentAnswer in answer.data.response, or an AiAskResponse on failure.",
+              "content": {"text/event-stream": {"schema": {"type": "string"}}}},
+        403: {"description": "Internal indicator development is disabled or unauthorized."},
+    })
     async def ask_ai_stream(
-        payload: AiAskRequest,
+        payload: AiAskRequest | IndicatorDevelopmentRequest,
         request: Request,
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        internal = isinstance(payload, IndicatorDevelopmentRequest)
+        if internal and not await asyncio.to_thread(development_allowed, context, authorization):
+            raise HTTPException(403, detail="指标研发内部入口未授权。")
+        development = internal and development_intent(payload.query)
+        if internal and not development:
+            payload = AiAskRequest(query=payload.query)
         profile, subject = catalog_access_for_request(context, authorization)
         execution_service = ai_ask_execution_service if hasattr(ai_ask_execution_service, "ask") else ai_ask_service
-        subject_options = subject_options_for(execution_service, subject)
+        if development:
+            execution_service = IndicatorDevelopmentExecution(ai_ask_service._llm_provider, context, authorization, indicator_catalog)
+        subject_options = {"subject": subject} if development else subject_options_for(execution_service, subject)
         request_id = uuid.uuid4().hex
 
         async def event_stream():
@@ -444,7 +460,7 @@ def _register_ai_ask_routes(
             worker: AIAskProcessWorker | None = None
             local_worker: asyncio.Task | None = None
             pending: collections.deque = collections.deque()
-            result_response: AiAskResponse | None = None
+            result_response: AiAskResponse | DevelopmentAnswer | None = None
             cancelled = False
 
             def enqueue(event: str, data: dict[str, Any] | None) -> None:
@@ -492,7 +508,7 @@ def _register_ai_ask_routes(
                             "step_id": "answer",
                             "timestamp": timestamp,
                             "message": "已返回兼容问答结果。",
-                            "data": {"response": result.model_dump(by_alias=True)},
+                            "data": {"response": result.model_dump(by_alias=True, mode="json")},
                         })
                 except AIAskCancelled:
                     result = None
@@ -505,7 +521,7 @@ def _register_ai_ask_routes(
                         "step_id": "answer",
                         "timestamp": timestamp,
                         "message": "问答未能完成。",
-                        "data": {"response": result.model_dump(by_alias=True)},
+                        "data": {"response": result.model_dump(by_alias=True, mode="json")},
                     })
                 if result is not None:
                     with step_lock:
@@ -517,7 +533,7 @@ def _register_ai_ask_routes(
                             "step_id": "answer",
                             "timestamp": timestamp,
                             "message": "已返回问答结果。",
-                            "data": {"response": result.model_dump(by_alias=True)},
+                            "data": {"response": result.model_dump(by_alias=True, mode="json")},
                         })
                     success = result.status in DONE_SUCCESS_ASK_STATUSES
                     with step_lock:
@@ -572,7 +588,7 @@ def _register_ai_ask_routes(
                 process_terminal = False
                 if isolate_execution:
                     worker = AIAskProcessWorker(
-                        mode="stream",
+                        mode="development" if development else "stream",
                         payload=payload.model_dump(by_alias=True),
                         profile=profile,
                         **subject_options,
@@ -591,7 +607,7 @@ def _register_ai_ask_routes(
                             "step_id": "answer",
                             "timestamp": timestamp,
                             "message": result_response.answer,
-                            "data": {"response": result_response.model_dump(by_alias=True)},
+                            "data": {"response": result_response.model_dump(by_alias=True, mode="json")},
                         })
                         enqueue("done", {
                             "request_id": request_id,
@@ -660,7 +676,7 @@ def _register_ai_ask_routes(
                                         "step_id": "answer",
                                         "timestamp": timestamp,
                                         "message": result_response.answer,
-                                        "data": {"response": result_response.model_dump(by_alias=True)},
+                                        "data": {"response": result_response.model_dump(by_alias=True, mode="json")},
                                     })
                                 done_data = {
                                     "status": "failed",
@@ -695,7 +711,7 @@ def _register_ai_ask_routes(
                                             "step_id": "answer",
                                             "timestamp": timestamp,
                                             "message": result_response.answer,
-                                            "data": {"response": result_response.model_dump(by_alias=True)},
+                                            "data": {"response": result_response.model_dump(by_alias=True, mode="json")},
                                         })
                                     enqueue("done", {
                                         "request_id": request_id,
@@ -726,7 +742,13 @@ def _register_ai_ask_routes(
                                 report_execution(child_event, child_data)
                             continue
                         if kind == "result":
-                            result_response = AiAskResponse.model_validate(message[1])
+                            try:
+                                if development and isinstance(message[1], dict) and "development" in message[1]:
+                                    result_response = DevelopmentAnswer.model_validate(message[1])
+                                else:
+                                    result_response = AiAskResponse.model_validate(message[1])
+                            except ValueError:
+                                result_response = _generic_failure_response()
                             continue
                         if kind == "cancelled":
                             cancelled = True
@@ -747,7 +769,7 @@ def _register_ai_ask_routes(
                                         "step_id": "answer",
                                         "timestamp": timestamp,
                                         "message": "已返回问答结果。",
-                                        "data": {"response": result_response.model_dump(by_alias=True)},
+                                        "data": {"response": result_response.model_dump(by_alias=True, mode="json")},
                                     })
                                 success = result_response.status in {
                                     "answered", "partial_answer", "insufficient_evidence", "metadata_count_answered",
@@ -766,7 +788,7 @@ def _register_ai_ask_routes(
                                         "step_id": "answer",
                                         "timestamp": timestamp,
                                         "message": result_response.answer,
-                                        "data": {"response": result_response.model_dump(by_alias=True)},
+                                        "data": {"response": result_response.model_dump(by_alias=True, mode="json")},
                                     })
                                 done_data = {"status": "failed", "stepCount": len(step_ids), "reasonCode": "llm_unavailable"}
                             timestamp = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -794,6 +816,16 @@ def _register_ai_ask_routes(
                     if event == "__end__":
                         if local_worker is not None:
                             await local_worker
+                        break
+                    if development and event == "answer" and not await asyncio.to_thread(
+                        development_allowed, context, authorization
+                    ):
+                        fallback = _generic_failure_response()
+                        yield _sse_message("answer", {**data, "message": fallback.answer,
+                                           "data": {"response": fallback.model_dump(by_alias=True)}})
+                        yield _sse_message("done", {**data, "step_id": "done", "message": fallback.answer,
+                                           "data": build_done_data(status="failed", step_count=len(step_ids),
+                                                                   reason_code=fallback.reason_code)})
                         break
                     if data is not None:
                         yield _sse_message(event, data)

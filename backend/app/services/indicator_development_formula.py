@@ -40,6 +40,12 @@ def _binary_parts(formula: str):
     return formula[op], left, right
 
 
+def is_derived_registration(row: Registration) -> bool:
+    return row.aggregation in {"AVG", "RATIO"} or any(c in row.caliberFormula for c in "/÷") or bool(
+        _binary_parts(row.caliberFormula)
+    )
+
+
 # Only an explicit relation inside one registered clause can ground a side.
 _TEXT_OPERATORS = {
     "/": r"除以|÷|占",

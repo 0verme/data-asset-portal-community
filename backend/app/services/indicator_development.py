@@ -29,11 +29,12 @@ from ..contracts.indicator_development import (
     IndicatorDevelopmentResult,
     OperandResult,
     Registration,
+    SearchEvidence,
     expression_operands,
 )
 from ..fastapi.public_catalog import project_public_catalog_value
 from ..settings import get_public_catalog_profile
-from .indicator_development_formula import bind_formula_reference, zero_policy
+from .indicator_development_formula import bind_formula_reference, is_derived_registration, zero_policy
 from .indicator_service import IndicatorDataSourceError, IndicatorNotFoundError, indicator_service
 
 
@@ -48,6 +49,9 @@ class RoleLookup:
     coverage: Coverage = "insufficient_evidence"
     candidate_ids: tuple[str, ...] = ()
     formula_parent_ids: tuple[str, ...] = ()
+    truncated: bool = False
+    query_failed: bool = False
+    details_complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -188,11 +192,7 @@ def _advice(
 
 
 def _only_formula_source(row: Registration, parents: set[str], label: str, requirement: str) -> bool:
-    derived = (
-        row.citation.asset_id in parents
-        or row.aggregation in {"AVG", "RATIO"}
-        or any(c in row.caliberFormula for c in "/÷")
-    )
+    derived = row.citation.asset_id in parents or is_derived_registration(row)
     explicitly_requested = label in (row.name, row.citation.asset_id) and label in requirement
     return derived and not explicitly_requested
 
@@ -209,7 +209,7 @@ def _resolve_role(
     rows: dict[str, Registration],
     operand: bool,
 ):
-    coverage = directory if directory != "complete" else lookup.coverage
+    coverage = lookup.coverage if lookup.coverage != "complete" else directory
     ids = set(lookup.candidate_ids)
     parents = set(lookup.formula_parent_ids)
     if (ids | parents) - rows.keys() or proposed.advice.keys() - ids:
@@ -255,6 +255,13 @@ def _resolve_role(
     return AssetMatch(
         status=status,
         coverage=coverage,
+        search=SearchEvidence(
+            directory=directory, role=lookup.coverage,
+            truncated=lookup.truncated or lookup.coverage == "candidates_truncated",
+            queryFailed=lookup.query_failed or lookup.coverage == "retrieval_failed",
+            detailsComplete=lookup.details_complete and not ((ids | parents) - rows.keys())
+            and directory != "verification_incomplete",
+        ),
         candidates=candidates,
         suggestion="evaluate_new" if status == "NOT_FOUND" else None,
     ), refs
@@ -284,6 +291,8 @@ class DevelopmentReview:
                 for token in identifiers
             ):
                 raise ValueError("unbound identifier in inferred label")
+        if any(condition not in request.query for condition in plan.conditions):
+            raise ValueError("conditions must quote the original request")
         self.request = request.model_copy(deep=True)
         self.plan = plan.model_copy(deep=True)
         self.context = context
@@ -313,9 +322,21 @@ class DevelopmentReview:
             pass
         return None
 
-    def _read_rows(self, codes: set[str], profile) -> dict[str, Registration]:
+    def access_is_current(self) -> bool:
+        return self.access is not None and self._current_access() == self.access
+
+    def read_evidence(self, codes: set[str], *, check_cancelled=lambda: None):
+        """Read projected registrations and comparison-only metadata under the same grant."""
+        if not self.access_is_current():
+            return {}, {}
+        rows, metadata = self._read_rows(codes, self.access[0], check_cancelled)
+        return (rows, metadata) if self.access_is_current() else ({}, {})
+
+    def _read_rows(self, codes, profile, check_cancelled):
         rows = {}
-        for code in codes:
+        metadata = {}
+        for code in sorted(codes):
+            check_cancelled()
             try:
                 raw = self.read_detail(code)
                 if not isinstance(raw, dict) or raw.get("id") != code:
@@ -332,6 +353,12 @@ class DevelopmentReview:
                     semanticState=detail.get("semanticState", ""),
                     status=detail.get("status", ""),
                 )
+                metadata[code] = {key: detail.get(key) for key in ("caliberSql", "resultTableName", "resultFieldName")}
+                metadata[code]["sources"] = [
+                    {k: str(source.get(k) or "")[:128] for k in ("tableName", "fieldName")}
+                    for source in detail.get("sources", [])[:8]
+                    if isinstance(source, dict) and source.get("availability") == "available"
+                ]
             except (
                 IndicatorDataSourceError,
                 IndicatorNotFoundError,
@@ -342,9 +369,9 @@ class DevelopmentReview:
                 ValidationError,
             ):
                 continue
-        return rows
+        return rows, metadata
 
-    def publish(self, lookup: DevelopmentLookup, comparison: Comparison) -> IndicatorDevelopmentResult:
+    def publish(self, lookup: DevelopmentLookup, comparison: Comparison, *, baseline=None, check_cancelled=lambda: None) -> IndicatorDevelopmentResult:
         """Only server-scoped IDs may cause a detail read; model IDs never expand the pool."""
         if lookup.request_key is not self._request_key:
             raise ValueError("lookup belongs to a different development request")
@@ -354,7 +381,11 @@ class DevelopmentReview:
             scopes = [lookup.operands[k] for k in self.plan.operands if k in lookup.operands]
             scopes.extend(lookup.targets[e] for e in self.plan.expressions if e in lookup.targets)
             codes = {c for scope in scopes for c in (*scope.candidate_ids, *scope.formula_parent_ids)}
-            rows = self._read_rows(codes, self.access[0])
+            rows, _ = self._read_rows(codes, self.access[0], check_cancelled)
+            if baseline is not None:
+                # A registration edited during comparison can change the identity of a role.
+                rows = {code: row for code, row in rows.items() if code in baseline
+                        and row.model_dump(exclude={"verifiedAt"}) == baseline[code].model_dump(exclude={"verifiedAt"})}
         if not readable or self._current_access() != self.access:
             lookup = self.lookup(directory="verification_incomplete")
             comparison, rows = Comparison(), {}
@@ -411,6 +442,16 @@ class DevelopmentReview:
                 )
             )
         branches.sort(key=lambda b: b.target.status != "REGISTERED")
+        # Keep explicit restrictions even when the query-only model omits them.
+        conditions = list(self.plan.conditions)
+        for clause in re.split(r"[。；;！？!?\n]", self.request.query):
+            clause = clause.strip()
+            if clause and re.search(r"仅|只|不|除外|排除|剔除|包含|含|必须|限定", clause):
+                if clause not in conditions:
+                    conditions.append(clause)
+        if len(conditions) > 16:
+            conditions = [self.request.query]
         return IndicatorDevelopmentResult(
-            query=self.request.query, target=self.plan.target, branches=branches
+            query=self.request.query, target=self.plan.target, branches=branches,
+            conditions=conditions, pending=self.plan.pending
         )
