@@ -12,6 +12,7 @@ import re
 import uuid
 import threading
 import time
+from dataclasses import replace
 from typing import Any, Literal
 
 import httpx
@@ -22,6 +23,7 @@ from ..settings import (
     _validated_ai_llm_base_url,
     get_ai_llm_api_key,
     get_ai_llm_config,
+    get_indicator_development_default,
     get_int_env,
 )
 from .ai_llm_daily_quota import (
@@ -80,11 +82,12 @@ def get_effective_ai_llm_config() -> AIAskLLMConfig | None:
     try:
         stored_raw = daily_llm_quota_service.read_stored_llm_config()
     except DailyLLMQuotaUnavailable:
-        # When DB is not configured (e.g. isolated unit tests), fall back to env.
+        # Ordinary Ask AI keeps its deployment fallback. Development stays disabled.
         return get_ai_llm_config()
 
     if stored_raw is None:
-        return get_ai_llm_config()
+        config = get_ai_llm_config()
+        return replace(config, indicator_development_enabled=get_indicator_development_default()) if config else None
 
     try:
         stored = AiAskLlmStoredConfig.model_validate(stored_raw)
@@ -99,6 +102,7 @@ def get_effective_ai_llm_config() -> AIAskLLMConfig | None:
 
     return AIAskLLMConfig(
         enabled=stored.enabled,
+        indicator_development_enabled=stored.indicator_development_enabled,
         base_url=base_url,
         model=model,
         api_key=api_key,

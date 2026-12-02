@@ -280,6 +280,9 @@
       "enabled": "启用 AI 问答服务",
       "enabledDescription": "开启后，前端将展示 AI 问答入口并调用下方配置的 OpenAI 兼容模型接口，保存后热生效。",
       "enabledRequirement": "启用前须填写有效的模型接口地址与模型名称，并在后端环境变量中配置 AI_LLM_API_KEY。",
+      "indicatorDevelopment": "启用指标研发辅助",
+      "indicatorDevelopmentDescription": "支持复合指标拆解、已有指标资产匹配、计算逻辑参考及研发建议。当前仅向具有指标读取权限的管理员开放。",
+      "indicatorDevelopmentRequiresAsk": "启用 Ask AI 后可使用此功能。关闭 Ask AI 会保留此设置。",
       "baseUrl": "模型接口地址（Base URL）",
       "baseUrlPlaceholder": "例如 https://api.openai.com/v1 或同机 http://127.0.0.1:8000/v1",
       "baseUrlDescription": "填写 OpenAI 兼容接口根地址（无凭据、无查询参数）。HTTP 仅允许 localhost 或 loopback IP；跨服务器必须使用 HTTPS。",
@@ -306,7 +309,7 @@
       "sharedDescription": "发起模型 HTTP 请求后，无论问答成功、失败或取消均计一次；没有发起模型请求的问答不扣减。达到上限后拒绝新的 LLM 调用。",
       "resetTime": "每日按北京时间（Asia/Shanghai）自然日重置，重置时间为 00:00。",
       "saving": "正在保存…",
-      "save": "保存每日上限",
+      "save": "保存 AI 配置",
       "footnote": "配置继续使用 AI_LLM_DAILY_LIMIT 参数编码并保存在原系统参数表；用量保存在共享业务数据库。修改受 system:param:write 权限保护并写入操作审计。纯目录 COUNT、Mock 问答、普通搜索及 RAG 推荐不消耗此额度。"
     },
     "rag": {

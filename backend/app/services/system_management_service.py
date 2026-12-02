@@ -39,7 +39,6 @@ from ..contracts.ai_llm_quota import (
     AI_LLM_QUOTA_CATEGORY_CODE,
     AiAskLlmConfigUpdate,
     AiAskLlmStoredConfig,
-    DEFAULT_AI_LLM_STORED_CONFIG,
     parse_daily_limit,
 )
 from ..authorization import permissions as permission_contract
@@ -1073,14 +1072,14 @@ class SystemManagementService(AuditActorMixin):
             page_size,
         )
 
-    def _read_ai_llm_settings(self) -> dict[str, object]:
+    def _read_ai_llm_settings(self) -> AiAskLlmStoredConfig:
         try:
             stored_raw = daily_llm_quota_service.read_stored_llm_config()
         except DailyLLMQuotaUnavailable:
             raise SystemDataSourceError("Daily LLM quota storage is unavailable") from None
         if stored_raw is not None:
             try:
-                return AiAskLlmStoredConfig.model_validate(stored_raw).model_dump(by_alias=True)
+                return AiAskLlmStoredConfig.model_validate(stored_raw)
             except (TypeError, ValueError):
                 raise SystemDataSourceError("Stored AI Ask LLM configuration is invalid") from None
         env_config = get_ai_llm_config()
@@ -1092,8 +1091,8 @@ class SystemManagementService(AuditActorMixin):
                 timeoutMs=env_config.timeout_ms,
                 maxTokens=env_config.max_tokens,
                 disableThinking=env_config.disable_thinking,
-            ).model_dump(by_alias=True)
-        return DEFAULT_AI_LLM_STORED_CONFIG.model_dump(by_alias=True)
+            )
+        return AiAskLlmStoredConfig()
 
     def get_ai_llm_daily_quota(self):
         try:
@@ -1103,7 +1102,7 @@ class SystemManagementService(AuditActorMixin):
         settings = self._read_ai_llm_settings()
         return {
             **snapshot,
-            **settings,
+            **settings.model_dump(by_alias=True),
             "apiKeyConfigured": bool(get_ai_llm_api_key()),
         }
 
@@ -1136,53 +1135,7 @@ class SystemManagementService(AuditActorMixin):
                 [{"field": "body", "message": "At least one configuration field is required"}],
             )
 
-        llm_fields = {
-            "enabled",
-            "base_url",
-            "model",
-            "timeout_ms",
-            "max_tokens",
-            "disable_thinking",
-        }
-        has_llm_patch = bool(supplied_fields & llm_fields)
-        before_settings = self._read_ai_llm_settings()
-
-        merged_settings_dict: dict[str, object] = dict(before_settings)
-        if has_llm_patch:
-            field_aliases = {
-                "enabled": "enabled",
-                "base_url": "baseUrl",
-                "model": "model",
-                "timeout_ms": "timeoutMs",
-                "max_tokens": "maxTokens",
-                "disable_thinking": "disableThinking",
-            }
-            for field_name, alias in field_aliases.items():
-                if field_name in supplied_fields:
-                    value = getattr(patch, field_name)
-                    if value is not None:
-                        merged_settings_dict[alias] = value
-            try:
-                validated_settings = AiAskLlmStoredConfig.model_validate(merged_settings_dict)
-            except ValidationError as error:
-                details = [
-                    {
-                        "field": ".".join(str(part) for part in issue.get("loc", ())) or "body",
-                        "message": str(issue.get("msg") or "invalid value"),
-                    }
-                    for issue in error.errors()
-                ]
-                raise SystemValidationError(
-                    "AI Ask configuration validation failed",
-                    details or None,
-                ) from None
-            if validated_settings.enabled and not get_ai_llm_api_key():
-                raise SystemValidationError(
-                    "启用 AI 问答前必须在后端部署 Secret 中配置 AI_LLM_API_KEY",
-                    [{"field": "enabled", "message": "AI_LLM_API_KEY is required before enabling AI Q&A"}],
-                )
-            merged_settings_dict = validated_settings.model_dump(by_alias=True)
-
+        llm_patch = patch.model_dump(by_alias=True, exclude={"daily_limit"}, exclude_unset=True, exclude_none=True)
         with operation_log_service.audit(
             module_name="系统配置",
             operation_type=OPERATION_TYPE_UPDATE,
@@ -1198,6 +1151,31 @@ class SystemManagementService(AuditActorMixin):
                 )
                 .values(item_value=literal_column("item_value"))
             )
+            # Read after locking the shared row so concurrent partial updates compose.
+            # An omitted child switch must continue following the deployment fallback.
+            before_settings = self._read_ai_llm_settings().model_dump(by_alias=True, exclude_unset=True)
+            merged_settings_dict = before_settings
+            if llm_patch:
+                try:
+                    validated_settings = AiAskLlmStoredConfig.model_validate(before_settings | llm_patch)
+                except ValidationError as error:
+                    details = [
+                        {
+                            "field": ".".join(str(part) for part in issue.get("loc", ())) or "body",
+                            "message": str(issue.get("msg") or "invalid value"),
+                        }
+                        for issue in error.errors()
+                    ]
+                    raise SystemValidationError(
+                        "AI Ask configuration validation failed",
+                        details or None,
+                    ) from None
+                if validated_settings.enabled and not get_ai_llm_api_key():
+                    raise SystemValidationError(
+                        "启用 AI 问答前必须在后端部署 Secret 中配置 AI_LLM_API_KEY",
+                        [{"field": "enabled", "message": "AI_LLM_API_KEY is required before enabling AI Q&A"}],
+                    )
+                merged_settings_dict = validated_settings.model_dump(by_alias=True, exclude_unset=True)
             try:
                 before_limit = daily_llm_quota_service.get_daily_limit()
             except DailyLLMQuotaUnavailable:
@@ -1212,7 +1190,7 @@ class SystemManagementService(AuditActorMixin):
                 "updated_by": self._default_operator,
                 "updated_at": func.current_timestamp(),
             }
-            if has_llm_patch:
+            if llm_patch:
                 update_values["ext_json"] = json.dumps(merged_settings_dict, ensure_ascii=False)
             changed = self._core.execute(
                 update(code_item)

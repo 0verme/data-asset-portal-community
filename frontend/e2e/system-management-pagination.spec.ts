@@ -205,11 +205,11 @@ test('daily AI question quota panel reads and saves the shared remote configurat
   await expect(panel).toContainText('每次问答最多计一次');
   await expect(panel).toContainText('今日剩余 46 次');
   await expect(panel.getByText('已用 4 / 剩余 46 次')).toBeVisible();
-  const limit = panel.locator('input[type="number"]');
+  const limit = panel.getByRole('spinbutton', { name: /每日 AI 问答上限/ });
   await expect(limit).toHaveValue('50');
   await limit.fill('75');
-  await panel.getByRole('button', { name: '保存每日上限' }).click();
-  await expect(panel).toContainText('全站每日 AI 问答上限已保存');
+  await panel.getByRole('button', { name: '保存 AI 配置' }).click();
+  await expect(panel).toContainText('AI 问答配置与每日上限已保存');
   expect(api.dailyQuotaUpdates).toBe(1);
   expect(api.dailyQuota['dailyLimit']).toBe(75);
   expect(api.dailyQuota['remaining']).toBe(71);

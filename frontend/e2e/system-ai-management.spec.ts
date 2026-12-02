@@ -68,6 +68,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
     ...ragConfig, enabled: true, retrievalMode: "hybrid", serviceUrl: "http://127.0.0.1:8081", tokenConfigured: true,
   } : { ...ragConfig };
   let checks = 0;
+  let savedQuota = { ...quota };
 
   await page.addInitScript((selectedLanguage) => {
     localStorage.removeItem("dap_auth");
@@ -114,10 +115,11 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20 } });
     }
     if (path === "/system/ai-llm-daily-quota" && method === "GET") {
-      return route.fulfill({ json: { data: quota } });
+      return route.fulfill({ json: { data: savedQuota } });
     }
     if (path === "/system/ai-llm-daily-quota" && method === "PUT") {
-      return route.fulfill({ json: { data: { ...quota, ...body } } });
+      savedQuota = { ...savedQuota, ...body };
+      return route.fulfill({ json: { data: savedQuota } });
     }
     if (path === "/system/rag-search-config" && method === "GET") {
       return route.fulfill({ json: { data: savedRag } });
@@ -211,6 +213,33 @@ test("system parameter dictionary is clean and AI and branding have independent 
   expect(requests.some(({ path }) => path === "/system/branding-config")).toBe(true);
 });
 
+test("the LLM panel saves the child switch and preserves it when Ask AI is turned off", async ({ page }) => {
+  const requests = await installFixtures(page, "admin");
+  await page.goto("/system-management/ai");
+  const panel = page.locator(".llm-quota-panel");
+  const master = panel.getByRole("checkbox", { name: "启用 AI 问答服务" });
+  const child = panel.getByRole("checkbox", { name: "启用指标研发辅助" });
+  const save = panel.getByRole("button");
+  // The fixture initially returns a legacy response without either switch.
+  await expect(child).toBeDisabled();
+  await expect(child).not.toBeChecked();
+  await master.check();
+  await child.check();
+  await save.click();
+  await expect(panel).toContainText("已保存");
+  const updates = () => requests.filter(({ path, method }) => path === "/system/ai-llm-daily-quota" && method === "PUT");
+  expect(updates()[0]?.body).toMatchObject({ enabled: true, indicatorDevelopmentEnabled: true });
+  await master.uncheck();
+  await expect(child).toBeChecked();
+  await expect(child).toBeDisabled();
+  await expect(child).toHaveAccessibleDescription(/关闭 Ask AI 会保留此设置/);
+  await save.click();
+  await expect.poll(() => updates().length).toBe(2);
+  expect(updates()[1]?.body).toMatchObject({ enabled: false });
+  expect(updates()[1]?.body).not.toHaveProperty("indicatorDevelopmentEnabled");
+  await expect(child).toBeChecked();
+});
+
 test("admin explicitly saves Hybrid and sees the effective Local branch", async ({ page }, testInfo) => {
   const requests = await installFixtures(page, "admin");
   await page.setViewportSize({ width: 1440, height: 1100 });
@@ -257,6 +286,7 @@ test("read-only users can inspect AI settings but cannot change them; English co
   await expect(page.getByText(/Changes require system:param:write permission/)).toBeVisible();
   await expect(page.locator(".llm-quota-panel input[type=number]").first()).toBeDisabled();
   await expect(page.locator(".llm-quota-panel button")).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: "Enable Indicator Development Assistant" })).toBeDisabled();
   await expect(page.locator(".rag-config-panel input").first()).toBeDisabled();
   await expect(page.locator(".rag-config-panel button").filter({ hasText: "Save settings" })).toBeDisabled();
   expect(requests.some(({ path, method }) => path === "/system/ai-llm-daily-quota" && method === "PUT")).toBe(false);

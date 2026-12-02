@@ -182,14 +182,9 @@ history, or load RAG indexes/models inside DAP. Keep it disabled until the
 independent RAG HTTP Search Service v1 and the target LLM Provider have been
 verified in an isolated environment.
 
-- Leave `AI_ASK_ENABLED` unset or `false` by default. The browser receives only
-  the non-secret `GET /api/ai/status` boolean; incomplete Provider/RAG
-  configuration fails closed and hides the AI action.
-- For an authorized isolated test deployment, inject `AI_LLM_API_KEY` from the
-  deployment Secret store. Set `AI_LLM_BASE_URL`, `AI_LLM_MODEL`, and bounded
-  timeout/token/concurrency settings through protected backend configuration.
-  Never put a real key or private endpoint into Git, the DAP parameter table,
-  frontend build variables, shell history, logs, or screenshots.
+- Configure the model URL, name, timeout and token limit in **System management → AI management**. Inject `AI_LLM_API_KEY` through the deployment Secret store. Leave `AI_ASK_ENABLED` unset or `false` by default. Enable the saved switches only in an authorized deployment.
+- Use **Enable Indicator Development Assistant** below the Ask AI switch and save. Both switches and a usable Provider are required. Only signed-in administrators with an explicit indicator read grant can see the capability. Turning off Ask AI preserves the child setting. API processes and workers read saved changes from the shared database without restarting.
+- For an existing deployment without the child field, `AI_INDICATOR_DEVELOPMENT_ENABLED` supplies its initial value. An explicitly saved boolean takes precedence, including `false`. The default is off. If configuration storage or authorization cannot be verified, development requests are denied. Production enablement requires separate approval.
 - DAP calls only its server-side OpenAI-compatible adapter. The browser calls
   DAP `/api/ai/ask/stream` (the transport used by the current search page);
   `/api/ai/ask/progress` and `/api/ai/ask` remain available as compatibility

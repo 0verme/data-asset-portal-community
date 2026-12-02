@@ -21,6 +21,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
   const [quota, setQuota] = useState<AiLlmDailyQuota>({ ...DEFAULT_AI_LLM_DAILY_QUOTA });
   const [dailyLimit, setDailyLimit] = useState(DEFAULT_AI_LLM_DAILY_QUOTA.dailyLimit);
   const [enabled, setEnabled] = useState(DEFAULT_AI_LLM_DAILY_QUOTA.enabled);
+  const [indicatorDevelopmentEnabled, setIndicatorDevelopmentEnabled] = useState(DEFAULT_AI_LLM_DAILY_QUOTA.indicatorDevelopmentEnabled);
   const [baseUrl, setBaseUrl] = useState(DEFAULT_AI_LLM_DAILY_QUOTA.baseUrl);
   const [model, setModel] = useState(DEFAULT_AI_LLM_DAILY_QUOTA.model);
   const [timeoutMs, setTimeoutMs] = useState(DEFAULT_AI_LLM_DAILY_QUOTA.timeoutMs);
@@ -39,6 +40,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
     setQuota(current);
     setDailyLimit(current.dailyLimit);
     setEnabled(current.enabled);
+    setIndicatorDevelopmentEnabled(current.indicatorDevelopmentEnabled);
     setBaseUrl(current.baseUrl);
     setModel(current.model);
     setTimeoutMs(current.timeoutMs);
@@ -86,6 +88,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
       const saved = await updateAiLlmDailyQuota({
         dailyLimit,
         enabled,
+        ...(indicatorDevelopmentEnabled !== quota.indicatorDevelopmentEnabled && { indicatorDevelopmentEnabled }),
         baseUrl: baseUrl.trim(),
         model: model.trim(),
         timeoutMs,
@@ -145,6 +148,24 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
           <div className="rag-config-field rag-config-field-wide" role="note">
             <span>{t("aiManagement.quota.enabledDescription")}</span>
             <small>{t("aiManagement.quota.enabledRequirement")}</small>
+          </div>
+
+          <label className="rag-config-toggle">
+            <input
+              type="checkbox"
+              checked={indicatorDevelopmentEnabled}
+              disabled={!enabled || !canEdit || !supported || !loaded || loading || saving}
+              aria-describedby="indicator-development-description"
+              onChange={(event) => {
+                setIndicatorDevelopmentEnabled(event.target.checked);
+                setNotice("");
+              }}
+            />
+            <span>{t("aiManagement.quota.indicatorDevelopment")}</span>
+          </label>
+          <div id="indicator-development-description" className="rag-config-field rag-config-field-wide" role="note">
+            <span>{t("aiManagement.quota.indicatorDevelopmentDescription")}</span>
+            {!enabled && <small>{t("aiManagement.quota.indicatorDevelopmentRequiresAsk")}</small>}
           </div>
 
           <label className="rag-config-field rag-config-field-wide">

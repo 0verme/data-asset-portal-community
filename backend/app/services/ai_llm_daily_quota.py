@@ -328,9 +328,9 @@ class DailyLLMQuotaService:
             payload = raw if isinstance(raw, dict) else json.loads(str(raw))
         except (TypeError, ValueError):
             raise DailyLLMQuotaUnavailable("Stored AI Ask LLM configuration is invalid") from None
-        if not isinstance(payload, dict) or not payload:
-            return None
-        return payload
+        if not isinstance(payload, dict):
+            raise DailyLLMQuotaUnavailable("Stored AI Ask LLM configuration is invalid")
+        return payload or None
 
     def snapshot(self) -> DailyLLMQuotaSnapshot:
         today = self._today()

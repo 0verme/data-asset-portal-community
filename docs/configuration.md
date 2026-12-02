@@ -94,7 +94,8 @@ index or let the browser access the LLM endpoint.
 
 | Setting | Default / bounds | Purpose |
 |---|---|---|
-| `AI_ASK_ENABLED` | `false` | Explicit feature switch. |
+| `AI_ASK_ENABLED` | `false` | Initial Ask AI switch before LLM settings have been saved. |
+| `AI_INDICATOR_DEVELOPMENT_ENABLED` | `false` | Legacy fallback when the stored LLM settings omit `indicatorDevelopmentEnabled`. A saved `false` overrides an environment value of `true`. |
 | `AI_LLM_BASE_URL` | required when enabled | OpenAI-compatible API base URL. HTTPS is required except HTTP loopback; URL credentials, query strings and fragments are rejected. |
 | `AI_LLM_MODEL` | required when enabled | Server-side provider model identifier. |
 | `AI_LLM_API_KEY` | required when enabled | Provider secret, injected from deployment Secret storage only; never stored in DAP parameter rows or returned to the browser. |
@@ -108,8 +109,9 @@ index or let the browser access the LLM endpoint.
 | `AI_ASK_WORKER_TIMEOUT_SECONDS` | `115` (1–600) | Hard deadline for the isolated worker process. |
 | `AI_ASK_DB_TIMEOUT_SECONDS` | `10` (1–60) | Database connect/socket/statement timeout passed into the isolated worker. |
 
-These defaults apply only when the corresponding variable is unset or blank;
-explicit deployment environment values continue to override them. `AI_LLM_DISABLE_THINKING`
+Use **System management → AI management** to save both switches and the non-secret model settings. These changes take effect on the next request across API and worker processes. The Indicator Development Assistant requires enabled Ask AI, a configured Provider, and an administrator with an explicit `indicator:read` grant. Disabling Ask AI preserves the child setting. The administrative switch does not grant production release approval.
+
+For settings sourced from the environment, the listed defaults apply when the variable is unset or blank. `AI_LLM_DISABLE_THINKING`
 remains opt-in and the defaults do not depend on a Provider accepting that
 unverified parameter. Reasoning tokens may consume the output-token budget, so
 3072 reduces (but cannot eliminate) `invalid_model_output` truncation.

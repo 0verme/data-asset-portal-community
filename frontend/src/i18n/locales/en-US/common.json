@@ -280,6 +280,9 @@
       "enabled": "Enable AI Q&A service",
       "enabledDescription": "When enabled, AI Q&A calls the OpenAI-compatible model endpoint below and takes effect immediately after saving.",
       "enabledRequirement": "A valid base URL, model name, and backend secret env AI_LLM_API_KEY are required before enabling.",
+      "indicatorDevelopment": "Enable Indicator Development Assistant",
+      "indicatorDevelopmentDescription": "Decompose composite indicators, match existing indicator assets, review calculation logic, and get development suggestions. Available to administrators with indicator read permission.",
+      "indicatorDevelopmentRequiresAsk": "Enable Ask AI to use this feature. Turning off Ask AI preserves this setting.",
       "baseUrl": "Model endpoint (Base URL)",
       "baseUrlPlaceholder": "e.g. https://api.openai.com/v1 or local http://127.0.0.1:8000/v1",
       "baseUrlDescription": "Enter an OpenAI-compatible HTTP(S) base URL without credentials or query parameters. HTTP is allowed only for localhost or loopback IPs; cross-host endpoints must use HTTPS.",
@@ -306,7 +309,7 @@
       "sharedDescription": "A question counts after it starts a model HTTP request, whether it succeeds, fails, or is cancelled. Questions that make no model request do not consume quota. New LLM calls are rejected at the limit.",
       "resetTime": "Resets every day at 00:00 China Standard Time (Asia/Shanghai).",
       "saving": "Saving…",
-      "save": "Save daily limit",
+      "save": "Save AI configuration",
       "footnote": "The setting keeps the AI_LLM_DAILY_LIMIT parameter code in the existing system parameter table; usage remains in the shared business database. Updates require system:param:write and are recorded in the operation audit. Catalog COUNT, Mock questions, ordinary search, and RAG recommendations do not consume this quota."
     },
     "rag": {
