@@ -84,12 +84,19 @@ viewer.clearSearch();
 returns its fields, and the first result is positioned in the viewport. Use `focusField()` to
 position any other result.
 
+`getViewportTransform(): ViewportTransform | null` returns a copy of the applied
+scale and translation after initialization. The DAP workspace also exposes
+`inspectEdgeById(id: string | null)` for keyboard navigation. Pass the unique
+edge ID in the current graph to mark its stroke and label. A missing ID or
+`null` clears the mark. This method emits no pointer event.
+
 ## Events
 
 All events are bubbling, composed, non-cancelable `CustomEvent`s.
 
 | Event                               | Detail                                                                                                  |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `lineage-viewport-change`           | `{ scale, translateX, translateY }` after the SVG transform is applied                                   |
 | `lineage-ready`                     | `{ nodeCount, edgeCount, state }`                                                                       |
 | `lineage-error` / `lineage-warning` | `{ diagnostics, hasErrors }`                                                                            |
 | `lineage-node-click`                | `{ nodeId, node }`                                                                                      |

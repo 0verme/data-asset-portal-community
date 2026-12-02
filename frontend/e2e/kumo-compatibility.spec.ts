@@ -438,6 +438,11 @@ test("fixture and existing shell remain inside the six requested viewport widths
     for (const [route, marker] of responsiveRoutes) {
       await page.goto(route);
       await expect(page.locator(".main"), `${route} loaded`).toContainText(marker, { timeout: 20_000 });
+      if (width <= 480 && route === "/lineage") {
+        await expect(page.locator(".lineage-node-list")).toBeVisible();
+        await page.getByRole("button", { name: "查看图谱" }).click();
+        await expect(page.locator("lineage-viewer")).toBeVisible();
+      }
       const metrics = await page.evaluate(() => ({
         route: location.pathname,
         width: innerWidth,

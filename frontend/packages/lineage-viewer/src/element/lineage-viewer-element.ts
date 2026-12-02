@@ -8,6 +8,7 @@ import type {
   SceneBounds,
   ViewportFitOptions,
   ViewportSize,
+  ViewportTransform,
 } from "../interactions/viewport-types.js";
 import { unionBounds } from "../interactions/viewport-math.js";
 import { createLayeredRenderScene, type RenderScene, SvgRenderer } from "../render/index.js";
@@ -49,6 +50,7 @@ export class LineageViewerElement extends ElementBase {
   private readonly root: ShadowRoot;
   private renderer: SvgRenderer | null = null;
   private viewport: ViewportController | null = null;
+  private touchPress = false;
   private resizeObserver: ResizeObserver | null = null;
   private state: LineageViewerState = "idle";
   private graph: NormalizedLineageGraph | null = null;
@@ -147,6 +149,13 @@ export class LineageViewerElement extends ElementBase {
   }
   getDiagnostics(): readonly LineageDiagnostic[] {
     return [...this.diagnostics];
+  }
+  getViewportTransform(): ViewportTransform | null {
+    return this.viewport?.getTransform() ?? null;
+  }
+  inspectEdgeById(id: string | null): void {
+    const edge = id === null ? undefined : this.viewGraph?.edges.find(candidate => candidate.id === id);
+    this.renderer?.inspectEdge(edge?.key ?? null);
   }
   fitView(): void {
     if (this.state !== "destroyed") this.viewport?.fit();
@@ -256,9 +265,16 @@ export class LineageViewerElement extends ElementBase {
     container.className = "root";
     this.root.append(style, container);
     this.renderer = new SvgRenderer(this.root);
-    this.viewport = new ViewportController((transform) =>
-      this.renderer?.setViewportTransform(transform),
-    );
+    this.viewport = new ViewportController((transform) => {
+      this.renderer?.setViewportTransform(transform);
+      this.dispatchEvent(
+        new CustomEvent<ViewportTransform>("lineage-viewport-change", {
+          detail: { ...transform },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    });
     this.renderer.svg.addEventListener("wheel", this.onWheel, { passive: false });
     this.renderer.svg.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.svg.addEventListener("pointermove", this.onPointerMove);
@@ -371,6 +387,8 @@ export class LineageViewerElement extends ElementBase {
     );
   }
   private updateSelection(next: string | null, source: "pointer" | "api" | "data"): void {
+    this.renderer?.hideTouchLabel();
+    this.renderer?.inspectEdge(null);
     if (next === this.selectedId && this.selectedFieldRef === null) return;
     const previousSelectedNodeId = this.selectedId;
     const previousSelectedField = this.selectedFieldRef;
@@ -390,6 +408,8 @@ export class LineageViewerElement extends ElementBase {
     next: FieldReference | null,
     source: "pointer" | "api" | "data",
   ): void {
+    this.renderer?.hideTouchLabel();
+    this.renderer?.inspectEdge(null);
     if (
       next?.nodeId === this.selectedFieldRef?.nodeId &&
       next?.fieldId === this.selectedFieldRef?.fieldId &&
@@ -449,10 +469,14 @@ export class LineageViewerElement extends ElementBase {
   private readonly onWheel = (event: WheelEvent): void => {
     if (this.state !== "rendered") return;
     event.preventDefault();
+    this.renderer?.hideTouchLabel();
     const point = this.eventPoint(event);
     this.viewport?.zoom(point, Math.exp(-event.deltaY * 0.002));
   };
   private readonly onPointerDown = (event: PointerEvent): void => {
+    this.suppressClick = false;
+    this.touchPress = event.pointerType === "touch";
+    this.renderer?.hideTouchLabel();
     if (
       event.button !== 0 ||
       this.state !== "rendered" ||
@@ -460,14 +484,20 @@ export class LineageViewerElement extends ElementBase {
     )
       return;
     this.drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
-    this.renderer?.svg.setPointerCapture(event.pointerId);
+    // Keep native click targeted at the painted stroke or its wider hit area.
+    const capture =
+      (event.target instanceof Element && event.target.closest("[data-edge-key]")) ||
+      this.renderer?.svg;
+    capture?.setPointerCapture(event.pointerId);
     this.renderer?.svg.setAttribute("data-panning", "");
   };
   private readonly onPointerMove = (event: PointerEvent): void => {
     if (!this.drag || event.pointerId !== this.drag.pointerId) return;
     const x = event.clientX - this.drag.x;
     const y = event.clientY - this.drag.y;
-    if (Math.abs(x) + Math.abs(y) > 3) this.drag.moved = true;
+    // Until the pan starts, measure from the press, including small successive moves.
+    if (!this.drag.moved && Math.abs(x) + Math.abs(y) <= 3) return;
+    this.drag.moved = true;
     this.drag.x = event.clientX;
     this.drag.y = event.clientY;
     this.viewport?.pan(x, y);
@@ -492,7 +522,10 @@ export class LineageViewerElement extends ElementBase {
     const edgeKey = edgeTarget?.dataset["edgeKey"];
     if (edgeKey !== undefined) {
       const edge = this.viewGraph?.edges.find((candidate) => candidate.key === edgeKey);
-      if (edge !== undefined) this.emitEdgeClick(edge);
+      if (edge !== undefined) {
+        this.renderer?.inspectEdge(edgeKey);
+        this.emitEdgeClick(edge);
+      }
       return;
     }
     const fieldTarget =
@@ -517,6 +550,7 @@ export class LineageViewerElement extends ElementBase {
         }),
       );
       this.updateFieldSelection({ nodeId: id, fieldId }, "pointer");
+      if (this.touchPress && fieldTarget) this.renderer?.showTouchLabel(fieldTarget);
       return;
     }
     if (id && this.graph) {
@@ -530,6 +564,7 @@ export class LineageViewerElement extends ElementBase {
         }),
       );
       this.updateSelection(id, "pointer");
+      if (this.touchPress && target) this.renderer?.showTouchLabel(target);
     } else this.updateSelection(null, "pointer");
   };
   private emitEdgeClick(edge: NormalizedLineageGraph["edges"][number]): void {

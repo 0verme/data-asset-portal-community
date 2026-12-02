@@ -1,3 +1,4 @@
+import type { ViewportTransform } from "../interactions/viewport-types.js";
 import type { LineageDiagnostic } from "../schema/diagnostics.js";
 import type {
   LineageEdge,
@@ -51,6 +52,7 @@ export interface LineageSelectionChangeEventDetail {
   source: "pointer" | "api" | "data";
 }
 export interface LineageViewerEventDetailMap {
+  "lineage-viewport-change": ViewportTransform;
   "lineage-ready": LineageReadyEventDetail;
   "lineage-error": LineageDiagnosticEventDetail;
   "lineage-warning": LineageDiagnosticEventDetail;
@@ -59,11 +61,4 @@ export interface LineageViewerEventDetailMap {
   "lineage-edge-click": LineageEdgeClickEventDetail;
   "lineage-selection-change": LineageSelectionChangeEventDetail;
 }
-export type LineageViewerEventName =
-  | "lineage-ready"
-  | "lineage-error"
-  | "lineage-warning"
-  | "lineage-node-click"
-  | "lineage-field-click"
-  | "lineage-edge-click"
-  | "lineage-selection-change";
+export type LineageViewerEventName = keyof LineageViewerEventDetailMap;

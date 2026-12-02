@@ -1,0 +1,19 @@
+{
+  "point": {
+    "x": 634,
+    "y": 599,
+    "painted": "[\"DWD_TRADE_ORDER\",\"DWM_TRADE_ORDER_DETAIL_DI\",\"lineage\",\"demo-lineage-edge-15\"]",
+    "neighbor": "[\"DWD_TRADE_ORDER_ITEM\",\"DWM_TRADE_ORDER_DETAIL_DI\",\"lineage\",\"demo-lineage-edge-16\"]",
+    "source": "DWD_TRADE_ORDER",
+    "target": "DWM_TRADE_ORDER_DETAIL_DI"
+  },
+  "events": [
+    {
+      "id": "demo-lineage-edge-15",
+      "key": "[\"DWD_TRADE_ORDER\",\"DWM_TRADE_ORDER_DETAIL_DI\",\"lineage\",\"demo-lineage-edge-15\"]",
+      "source": "DWD_TRADE_ORDER",
+      "target": "DWM_TRADE_ORDER_DETAIL_DI"
+    }
+  ],
+  "inspector": "demo-lineage-edge-15"
+}
