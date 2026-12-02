@@ -191,7 +191,7 @@ class Audit:
             require(len(doc.ids) == len(set(doc.ids)), f"{path}: duplicate id")
             require(not re.search(r'\b(noindex|none)\b', " ".join(doc.robot_directives), re.I), f"{path}: robots meta")
             require(self.preview == bool(re.search(r'\b(noindex|none)\b', row["robots"])), f"{path}: X-Robots-Tag {row['robots']!r}")
-            require(doc.meta.get("og:url") == ORIGIN + path and doc.meta.get("twitter:card") == "summary_large_image",
+            require(doc.meta.get("og:url") == ORIGIN + path and doc.meta.get("twitter:card") == "summary",
                     f"{path}: sharing metadata")
             for family in ("og:", "twitter:"):
                 require(doc.meta.get(family + "title") == row["title"] and

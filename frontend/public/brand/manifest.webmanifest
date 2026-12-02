@@ -1,7 +1,6 @@
 {
   "name": "数据资产门户 · Data Asset Portal",
   "short_name": "DAP",
-  "id": "../",
   "start_url": "../",
   "scope": "../",
   "display": "standalone",

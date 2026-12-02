@@ -258,7 +258,9 @@ function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): 
     const existingIcons = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'));
     const icon = existingIcons[0] || document.createElement("link");
     icon.rel = "icon";
-    icon.href = `${faviconUrl.pathname}${faviconUrl.search}`;
+    icon.href = faviconUrl.origin === window.location.origin
+      ? `${faviconUrl.pathname}${faviconUrl.search}`
+      : faviconUrl.href;
     icon.type = favicon.toLowerCase().endsWith(".svg")
       ? "image/svg+xml"
       : favicon.toLowerCase().endsWith(".png") ? "image/png" : "image/x-icon";
