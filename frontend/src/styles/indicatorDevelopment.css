@@ -1,0 +1,36 @@
+.sp-development {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.sp-development > section, .sp-development > header { min-width: 0; }
+.sp-development h2, .sp-development h3, .sp-development h4, .sp-development h5 { margin: 0 0 6px; }
+.sp-development h2 { margin-top: 8px; font-size: 1.35rem; }
+.sp-development h3 { font-size: 1.05rem; }
+.sp-development h4, .sp-development h5 { font-size: .95rem; }
+.sp-development p { margin: 4px 0; white-space: pre-wrap; }
+.sp-development a { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; }
+.sp-development code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp-dev-match, .sp-dev-operand, .sp-dev-branch { display: grid; min-width: 0; gap: 8px; }
+.sp-dev-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.sp-dev-status > span:last-child, .sp-dev-note, .sp-dev-search { font-size: .84rem; color: var(--ink-2); }
+.sp-dev-candidate, .sp-dev-branch { padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.sp-dev-facts { display: grid; grid-template-columns: minmax(6em, max-content) minmax(0, 1fr); gap: 4px 12px; margin: 10px 0; }
+.sp-dev-facts dt, .sp-dev-counts dt { color: var(--ink-2); }
+.sp-dev-facts dd, .sp-dev-counts dd { margin: 0; }
+.sp-dev-advice, .sp-dev-references { padding: 8px 12px; background: var(--accent-soft); border-radius: 8px; }
+.sp-dev-search > summary { cursor: pointer; }
+.sp-dev-counts { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin: 0; gap: 8px; }
+.sp-dev-counts > div { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; }
+.sp-dev-counts dd { font-size: 1.2rem; font-weight: 600; }
+.sp-dev-branch + .sp-dev-branch { margin-top: 12px; }
+.sp-dev-operand { border-top: 1px solid var(--line); padding-top: 10px; }
+@media (max-width: 600px) {
+  .sp-dev-counts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sp-dev-facts { grid-template-columns: minmax(0,1fr); }
+  .sp-dev-facts dd { margin-bottom: 5px; }
+  .sp-dev-branch, .sp-dev-candidate { padding: 10px; }
+}

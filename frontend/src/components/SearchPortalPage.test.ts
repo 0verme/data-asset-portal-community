@@ -220,8 +220,8 @@ test("Ask AI button stays interactive on empty input, focuses the search box wit
 test("AI is explicitly enabled, Enter remains traditional search, and model requests are isolated", async () => {
   const source = await readFile(searchPagePath, "utf8");
 
-  assert.match(source, /getAiAskAvailability\(\)/);
-  assert.match(source, /\.catch\(\(\) => \{[\s\S]*?if \(!cancelled\) \{[\s\S]*?setAiEnabled\(false\)/);
+  assert.match(source, /getAiAskAvailability\(request.signal\)/);
+  assert.match(source, /if \(!request.signal.aborted\) onCapability\(false, false\)/);
   assert.match(source, /if \(event\.key === "Enter" && !event\.nativeEvent\.isComposing && event\.keyCode !== 229\) doSearch\(\)/);
   assert.match(source, /onClick=\{\(\) => runAiAsk\(query\)\}/);
   assert.match(source, /askAiWithExecution\(\s*question/);
@@ -338,7 +338,7 @@ test("AI progress displays real SSE execution, search evidence, authoritative ve
   assert.match(styles, /\.sp-ai-execution-details-link/);
   assert.match(styles, /\.sp-ai-execution-actions/);
   assert.match(api, /requestRemoteEventStream\("\/ai\/ask\/stream"/);
-  assert.match(api, /parseAiAskResponse\(data\["response"\]\)/);
+  assert.match(api, /parseAiAskResponse\(raw\)/);
   assert.match(api, /event\.requestId !== requestId/);
   assert.match(api, /AbortSignal/);
   assert.doesNotMatch(api, /token|apiKey|baseUrl/i);

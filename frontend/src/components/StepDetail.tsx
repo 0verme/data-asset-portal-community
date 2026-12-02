@@ -194,7 +194,7 @@ function StepDetails({ step }: { step: AiAskRawStep }) {
   return null;
 }
 
-export function StepDetail({ steps }: { steps: readonly AiAskRawStep[] }) {
+export function StepDetail({ steps, messagesOnly }: { steps: readonly AiAskRawStep[]; messagesOnly?: boolean }) {
   return (
     <ol className="sp-ai-execution-list">
       {steps.map((step) => (
@@ -205,7 +205,7 @@ export function StepDetail({ steps }: { steps: readonly AiAskRawStep[] }) {
               <strong>{stepLabel(step.id, step.message || "")}</strong>
               <span>{step.status === "running" ? "进行中" : step.status === "completed" ? "已完成" : "失败"}</span>
             </div>
-            <StepDetails step={step} />
+            {!messagesOnly && <StepDetails step={step} />}
           </div>
         </li>
       ))}

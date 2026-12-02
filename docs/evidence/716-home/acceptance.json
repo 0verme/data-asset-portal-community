@@ -1,0 +1,1007 @@
+{
+  "date": "2026-12-02",
+  "base": "7b409ca353d7724928575e37b7595228f72b75ab",
+  "liveSmoke": "PASS",
+  "productionRelease": "NO-GO",
+  "live": [
+    {
+      "case": "live",
+      "query": "研发全渠道每日有效订单率，用已支付未取消的订单数除以含取消和超时的提交订单总数。",
+      "elapsedMs": 4494,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 1440,
+        "root": 1440,
+        "main": 1440,
+        "client": 1440,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a/b",
+          "targetStatus": "UNKNOWN",
+          "targetCandidates": [],
+          "operands": {
+            "a": {
+              "label": "已支付未取消的订单数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "ORD00003": "confirm_conditions",
+                "ORD00001": "avoid_direct_reuse",
+                "ME701": "avoid_direct_reuse"
+              },
+              "formulaReferences": []
+            },
+            "b": {
+              "label": "含取消和超时的提交订单总数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "ORD00003": "confirm_conditions",
+                "ORD00001": "avoid_direct_reuse"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ],
+      "providerCalls": [
+        {
+          "model": "deepseek-flash",
+          "stage": "plan",
+          "http": 200,
+          "elapsedMs": 1387,
+          "usage": {
+            "prompt_tokens": 302,
+            "completion_tokens": 163,
+            "total_tokens": 465,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 302
+          }
+        },
+        {
+          "model": "deepseek-flash",
+          "stage": "compare",
+          "http": 200,
+          "elapsedMs": 2570,
+          "usage": {
+            "prompt_tokens": 2196,
+            "completion_tokens": 529,
+            "total_tokens": 2725,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 2196
+          }
+        }
+      ]
+    },
+    {
+      "case": "live-partial",
+      "query": "研发全渠道每日有效订单率，用已支付未取消的订单数除以含取消和超时的提交订单总数。",
+      "elapsedMs": 5348,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 1440,
+        "root": 1440,
+        "main": 1440,
+        "client": 1440,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a/b",
+          "targetStatus": "UNKNOWN",
+          "targetCandidates": [],
+          "operands": {
+            "a": {
+              "label": "已支付未取消的订单数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "ORD00003": "confirm_conditions",
+                "ORD00001": "avoid_direct_reuse",
+                "ME701": "avoid_direct_reuse"
+              },
+              "formulaReferences": []
+            },
+            "b": {
+              "label": "含取消和超时的提交订单总数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "ORD00003": "confirm_conditions",
+                "ORD00001": "avoid_direct_reuse"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ],
+      "providerCalls": [
+        {
+          "model": "deepseek-flash",
+          "stage": "plan",
+          "http": 200,
+          "elapsedMs": 1587,
+          "usage": {
+            "prompt_tokens": 302,
+            "completion_tokens": 160,
+            "total_tokens": 462,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 174
+          }
+        },
+        {
+          "model": "deepseek-flash",
+          "stage": "compare",
+          "http": 200,
+          "elapsedMs": 2406,
+          "usage": {
+            "prompt_tokens": 2193,
+            "completion_tokens": 523,
+            "total_tokens": 2716,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 2065
+          }
+        }
+      ]
+    },
+    {
+      "case": "live-library",
+      "query": "研发人均借阅册次，请并列两个公式：完成借阅册次除以总馆当天借阅读者数，或除以总馆当周去重读者数。请核对已有目标与口径差异。",
+      "elapsedMs": 6069,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 1920,
+        "root": 1920,
+        "main": 1920,
+        "client": 1920,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a/b",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "LIB303",
+            "LIB301",
+            "LIB302"
+          ],
+          "operands": {
+            "a": {
+              "label": "完成借阅册次",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "LIB301": "confirm_conditions",
+                "LIB302": "avoid_direct_reuse"
+              },
+              "formulaReferences": [
+                {
+                  "part": "numerator",
+                  "fragment": "SUM(checkout_count)",
+                  "evidence": {
+                    "field": "caliber",
+                    "quote": "总馆服务台自然日的完成借阅册次"
+                  },
+                  "parent": "LIB303"
+                }
+              ]
+            },
+            "b": {
+              "label": "总馆当天借阅读者数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "LIB302": "confirm_conditions",
+                "LIB301": "avoid_direct_reuse"
+              },
+              "formulaReferences": []
+            }
+          }
+        },
+        {
+          "expression": "a/c",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "LIB303",
+            "LIB301",
+            "LIB302"
+          ],
+          "operands": {
+            "a": {
+              "label": "完成借阅册次",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "LIB301": "confirm_conditions",
+                "LIB302": "avoid_direct_reuse"
+              },
+              "formulaReferences": [
+                {
+                  "part": "numerator",
+                  "fragment": "SUM(checkout_count)",
+                  "evidence": {
+                    "field": "caliber",
+                    "quote": "总馆服务台自然日的完成借阅册次"
+                  },
+                  "parent": "LIB303"
+                }
+              ]
+            },
+            "c": {
+              "label": "总馆当周去重读者数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "LIB302": "caliber_differs"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ],
+      "providerCalls": [
+        {
+          "model": "deepseek-flash",
+          "stage": "plan",
+          "http": 200,
+          "elapsedMs": 1992,
+          "usage": {
+            "prompt_tokens": 321,
+            "completion_tokens": 241,
+            "total_tokens": 562,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 193
+          }
+        },
+        {
+          "model": "deepseek-flash",
+          "stage": "compare",
+          "http": 200,
+          "elapsedMs": 3543,
+          "usage": {
+            "prompt_tokens": 1128,
+            "completion_tokens": 805,
+            "total_tokens": 1933,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 1000
+          }
+        }
+      ]
+    },
+    {
+      "case": "live-reference",
+      "query": "研发准时履约率，用承诺送达时间内完成签收或自提的包裹数除以总签收包裹数。请分别引用已有父指标中对应的公式片段和登记口径，并区分独立登记。",
+      "elapsedMs": 4460,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 2560,
+        "root": 2560,
+        "main": 2560,
+        "client": 2560,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a/b",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "FUL00002"
+          ],
+          "operands": {
+            "a": {
+              "label": "承诺送达时间内完成签收或自提的包裹数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "FUL00004": "avoid_direct_reuse",
+                "LIB301": "avoid_direct_reuse"
+              },
+              "formulaReferences": []
+            },
+            "b": {
+              "label": "总签收包裹数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "FUL00004": "avoid_direct_reuse"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ],
+      "providerCalls": [
+        {
+          "model": "deepseek-flash",
+          "stage": "plan",
+          "http": 200,
+          "elapsedMs": 1478,
+          "usage": {
+            "prompt_tokens": 320,
+            "completion_tokens": 192,
+            "total_tokens": 512,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 192
+          }
+        },
+        {
+          "model": "deepseek-flash",
+          "stage": "compare",
+          "http": 200,
+          "elapsedMs": 2384,
+          "usage": {
+            "prompt_tokens": 1483,
+            "completion_tokens": 511,
+            "total_tokens": 1994,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 1355
+          }
+        }
+      ]
+    },
+    {
+      "case": "live-unknown",
+      "query": "研发会员黏度率，需要哪些基础指标？未指定统计周期或范围，也未定义黏度。",
+      "elapsedMs": 3085,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 375,
+        "root": 375,
+        "main": 375,
+        "client": 375,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a",
+          "targetStatus": "UNKNOWN",
+          "targetCandidates": [],
+          "operands": {
+            "a": {
+              "label": "会员黏度率",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "MEM00001": "confirm_conditions",
+                "MEM00002": "confirm_conditions"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ],
+      "providerCalls": [
+        {
+          "model": "deepseek-flash",
+          "stage": "plan",
+          "http": 200,
+          "elapsedMs": 1274,
+          "usage": {
+            "prompt_tokens": 299,
+            "completion_tokens": 103,
+            "total_tokens": 402,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 171
+          }
+        },
+        {
+          "model": "deepseek-flash",
+          "stage": "compare",
+          "http": 200,
+          "elapsedMs": 1325,
+          "usage": {
+            "prompt_tokens": 1136,
+            "completion_tokens": 143,
+            "total_tokens": 1279,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 1008
+          }
+        }
+      ]
+    },
+    {
+      "case": "live-conflict",
+      "query": "研发指标：核对有效采样帧数，南区才算，北区一概不算。",
+      "elapsedMs": 3501,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 390,
+        "root": 390,
+        "main": 390,
+        "client": 390,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "ME701",
+            "ME703",
+            "ORD00003"
+          ],
+          "operands": {
+            "a": {
+              "label": "有效采样帧数",
+              "match": "REGISTERED",
+              "coverage": "verification_incomplete",
+              "candidates": {
+                "ME701": "caliber_differs",
+                "ORD00003": "avoid_direct_reuse"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ],
+      "providerCalls": [
+        {
+          "model": "deepseek-flash",
+          "stage": "plan",
+          "http": 200,
+          "elapsedMs": 966,
+          "usage": {
+            "prompt_tokens": 293,
+            "completion_tokens": 97,
+            "total_tokens": 390,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 165
+          }
+        },
+        {
+          "model": "deepseek-flash",
+          "stage": "compare",
+          "http": 200,
+          "elapsedMs": 2113,
+          "usage": {
+            "prompt_tokens": 943,
+            "completion_tokens": 367,
+            "total_tokens": 1310,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 815
+          }
+        }
+      ]
+    }
+  ],
+  "providerReplay": [
+    {
+      "case": "demo01",
+      "query": "研发全渠道每日有效订单率，用已支付未取消的订单数除以含取消和超时的提交订单总数。",
+      "elapsedMs": 1044,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 1440,
+        "root": 1440,
+        "main": 1440,
+        "client": 1440,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a/b",
+          "targetStatus": "UNKNOWN",
+          "targetCandidates": [],
+          "operands": {
+            "a": {
+              "label": "已支付未取消订单数",
+              "match": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "candidates": {
+                "ORD00003": "confirm_conditions"
+              },
+              "formulaReferences": []
+            },
+            "b": {
+              "label": "含取消和超时的提交订单总数",
+              "match": "UNKNOWN",
+              "coverage": "insufficient_evidence",
+              "candidates": {},
+              "formulaReferences": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "V03",
+      "query": "核对读者人均借阅册次，分母选总馆当天借阅读者数，还是总馆当周去重读者数？两种口径请分别说明。",
+      "elapsedMs": 1027,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 1920,
+        "root": 1920,
+        "main": 1920,
+        "client": 1920,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a/b",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "LIB303"
+          ],
+          "operands": {
+            "a": {
+              "label": "借阅册次",
+              "match": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "candidates": {
+                "LIB301": "confirm_conditions"
+              },
+              "formulaReferences": []
+            },
+            "b": {
+              "label": "总馆当天借阅读者数",
+              "match": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "candidates": {
+                "LIB302": "confirm_conditions"
+              },
+              "formulaReferences": []
+            }
+          }
+        },
+        {
+          "expression": "a/c",
+          "targetStatus": "UNKNOWN",
+          "targetCandidates": [],
+          "operands": {
+            "a": {
+              "label": "借阅册次",
+              "match": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "candidates": {
+                "LIB301": "confirm_conditions"
+              },
+              "formulaReferences": []
+            },
+            "c": {
+              "label": "总馆当周去重读者数",
+              "match": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "candidates": {
+                "LIB302": "caliber_differs"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "H11",
+      "query": "研发指标：我要签收日内按承诺送达或自提的包裹占全部签收包裹的比例；目录里是否登记了这个目标？",
+      "elapsedMs": 1780,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 2560,
+        "root": 2560,
+        "main": 2560,
+        "client": 2560,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a/b",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "FUL00002"
+          ],
+          "operands": {
+            "a": {
+              "label": "日内按承诺送达或自提的包裹",
+              "match": "UNKNOWN",
+              "coverage": "verification_incomplete",
+              "candidates": {},
+              "formulaReferences": []
+            },
+            "b": {
+              "label": "全部签收包裹",
+              "match": "UNKNOWN",
+              "coverage": "verification_incomplete",
+              "candidates": {},
+              "formulaReferences": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "composite",
+      "query": "研发准时履约率，需要哪些基础指标？",
+      "elapsedMs": 1108,
+      "status": "answered",
+      "reasonCode": null,
+      "geometry": {
+        "width": 1440,
+        "root": 1440,
+        "main": 1440,
+        "client": 1440,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "FUL00002"
+          ],
+          "operands": {
+            "a": {
+              "label": "准时履约率",
+              "match": "REGISTERED",
+              "coverage": "complete",
+              "candidates": {
+                "FUL00002": "confirm_conditions"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "case": "bound-H11",
+      "query": "研发指标：我要签收日内按承诺送达或自提的包裹占全部签收包裹的比例；目录里是否登记了这个目标？ 分子是承诺送达时间内完成签收或自提的包裹数，分母是总签收包裹数。",
+      "elapsedMs": 1295,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 390,
+        "root": 390,
+        "main": 390,
+        "client": 390,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a/b",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "FUL00002"
+          ],
+          "operands": {
+            "a": {
+              "label": "承诺送达时间内完成签收或自提的包裹数",
+              "match": "UNKNOWN",
+              "coverage": "verification_incomplete",
+              "candidates": {},
+              "formulaReferences": [
+                {
+                  "part": "numerator",
+                  "fragment": "SUM(on_time_count)",
+                  "evidence": {
+                    "field": "caliber",
+                    "quote": "统计在承诺送达时间内完成签收或自提的包裹数"
+                  },
+                  "parent": "FUL00002"
+                }
+              ]
+            },
+            "b": {
+              "label": "总签收包裹数",
+              "match": "UNKNOWN",
+              "coverage": "verification_incomplete",
+              "candidates": {},
+              "formulaReferences": [
+                {
+                  "part": "denominator",
+                  "fragment": "NULLIF(SUM(delivered_package_count), 0)",
+                  "evidence": {
+                    "field": "caliber",
+                    "quote": "总签收包裹数"
+                  },
+                  "parent": "FUL00002"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "negative",
+      "query": "研发指标：核对有效采样帧数，南区才算，北区一概不算。",
+      "elapsedMs": 963,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 390,
+        "root": 390,
+        "main": 390,
+        "client": 390,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "ME701"
+          ],
+          "operands": {
+            "a": {
+              "label": "有效采样帧数",
+              "match": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "candidates": {
+                "ME701": "caliber_differs"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "wrong-side",
+      "query": "研发指标：计算有效采样帧数的参考逻辑。",
+      "elapsedMs": 1203,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 375,
+        "root": 375,
+        "main": 375,
+        "client": 375,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "a",
+          "targetStatus": "REGISTERED",
+          "targetCandidates": [
+            "ME701"
+          ],
+          "operands": {
+            "a": {
+              "label": "有效采样帧数",
+              "match": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "candidates": {
+                "ME701": "confirm_conditions"
+              },
+              "formulaReferences": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "missing",
+      "query": "研发星际指标，需要火星供应件数、冥王星尘埃粒数、土星积压件数。",
+      "elapsedMs": 888,
+      "status": "answered",
+      "reasonCode": null,
+      "geometry": {
+        "width": 390,
+        "root": 390,
+        "main": 390,
+        "client": 390,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "(a+b)/c",
+          "targetStatus": "NOT_FOUND",
+          "targetCandidates": [],
+          "operands": {
+            "a": {
+              "label": "火星供应件数",
+              "match": "NOT_FOUND",
+              "coverage": "complete",
+              "candidates": {},
+              "formulaReferences": []
+            },
+            "b": {
+              "label": "冥王星尘埃粒数",
+              "match": "NOT_FOUND",
+              "coverage": "complete",
+              "candidates": {},
+              "formulaReferences": []
+            },
+            "c": {
+              "label": "土星积压件数",
+              "match": "NOT_FOUND",
+              "coverage": "complete",
+              "candidates": {},
+              "formulaReferences": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "unknown",
+      "query": "研发星际指标，需要星际一号、星际二号、星际三号。",
+      "elapsedMs": 872,
+      "status": "partial_answer",
+      "reasonCode": "partial_results",
+      "geometry": {
+        "width": 375,
+        "root": 375,
+        "main": 375,
+        "client": 375,
+        "overflow": []
+      },
+      "branches": [
+        {
+          "expression": "(a+b)/c",
+          "targetStatus": "NOT_FOUND",
+          "targetCandidates": [],
+          "operands": {
+            "a": {
+              "label": "推断的a",
+              "match": "UNKNOWN",
+              "coverage": "insufficient_evidence",
+              "candidates": {},
+              "formulaReferences": []
+            },
+            "b": {
+              "label": "推断的b",
+              "match": "UNKNOWN",
+              "coverage": "insufficient_evidence",
+              "candidates": {},
+              "formulaReferences": []
+            },
+            "c": {
+              "label": "推断的c",
+              "match": "UNKNOWN",
+              "coverage": "insufficient_evidence",
+              "candidates": {},
+              "formulaReferences": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "payment",
+      "query": "研发全渠道每日有效订单率，用已支付未取消的订单数除以含取消和超时的提交订单总数。",
+      "elapsedMs": 1136,
+      "status": "generation_unavailable",
+      "reasonCode": "llm_unavailable",
+      "geometry": {
+        "width": 1440,
+        "root": 1440,
+        "main": 1440,
+        "client": 1440,
+        "overflow": []
+      },
+      "branches": []
+    },
+    {
+      "case": "timeout",
+      "query": "研发全渠道每日有效订单率，用已支付未取消的订单数除以含取消和超时的提交订单总数。",
+      "elapsedMs": 4544,
+      "status": "generation_unavailable",
+      "reasonCode": "llm_timeout",
+      "geometry": {
+        "width": 1440,
+        "root": 1440,
+        "main": 1440,
+        "client": 1440,
+        "overflow": []
+      },
+      "branches": []
+    },
+    {
+      "case": "cancel",
+      "query": "研发全渠道每日有效订单率，用已支付未取消的订单数除以含取消和超时的提交订单总数。",
+      "elapsedMs": 521,
+      "status": "cancelled",
+      "reasonCode": null,
+      "geometry": {
+        "width": 1440,
+        "root": 1440,
+        "main": 1440,
+        "client": 1440,
+        "overflow": []
+      },
+      "branches": []
+    },
+    {
+      "case": "ordinary",
+      "query": "报表资产总数是多少？",
+      "elapsedMs": 607,
+      "status": "metadata_count_answered",
+      "reasonCode": null,
+      "geometry": {
+        "width": 1440,
+        "root": 1440,
+        "main": 1440,
+        "client": 1440,
+        "overflow": []
+      },
+      "branches": []
+    }
+  ],
+  "authorization": {
+    "anonymous": {
+      "status": {
+        "enabled": true
+      },
+      "cache": "private, no-store",
+      "direct": 403
+    },
+    "admin": {
+      "status": {
+        "enabled": true,
+        "indicatorDevelopment": true
+      },
+      "cache": "private, no-store"
+    },
+    "permissionRevoked": {
+      "status": {
+        "enabled": true
+      },
+      "cache": "private, no-store",
+      "direct": 403
+    },
+    "restored": {
+      "status": {
+        "enabled": true,
+        "indicatorDevelopment": true
+      },
+      "cache": "private, no-store"
+    },
+    "adminRoleChanged": {
+      "status": {
+        "enabled": true
+      },
+      "cache": "private, no-store",
+      "direct": 403
+    }
+  }
+}

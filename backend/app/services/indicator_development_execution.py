@@ -52,9 +52,12 @@ def development_allowed(context, authorization):
     if not parse_bool(get_string_env("AI_INDICATOR_DEVELOPMENT_ENABLED")):
         return False
     try:
-        grant = authorization.authorize(context.identity, "indicator:read")
+        # Catalog reads inherit public permissions. This privileged flow requires
+        # the current role's explicit mapping, so its removal takes effect here.
+        grant = authorization.authenticate(context.identity)
         return bool(
             grant.allowed and grant.authenticated and grant.subject and grant.subject.role_code == ADMIN_ROLE
+            and "indicator:read" in authorization.repository.get_permissions(grant.subject.role_code)
         )
     except Exception:
         return False
@@ -143,7 +146,7 @@ class IndicatorDevelopmentExecution:
 
         if not development_allowed(self.context, self.authorization):
             return _failure("ai_disabled", started)
-        events.start("planning", "拆解指标与公式分支。")
+        events.start("planning", "拆解指标与公式分支。", {"intent": "indicator_development"})
         try:
             review = model("development_plan", _PLAN, {"query": request.query}, make_review)
         except LLMProviderError as exc:

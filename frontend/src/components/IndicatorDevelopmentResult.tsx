@@ -1,0 +1,105 @@
+import { useTranslation } from "react-i18next";
+import { Badge } from "../ui/index.ts";
+import { developmentCounts, type DevelopmentAnswer, type DevelopmentMatch, type IndicatorRegistration } from "../api/indicatorDevelopment.ts";
+import "../styles/indicatorDevelopment.css";
+
+function AssetLink({ fact }: { fact: IndicatorRegistration }) {
+  return <a href={`/indicator-maintenance/${encodeURIComponent(fact.citation.assetId)}`}>
+    {fact.name} <code>{fact.citation.assetId}</code>
+  </a>;
+}
+
+function MatchDetails({ match }: { match: DevelopmentMatch }) {
+  const { t } = useTranslation();
+  const search = match.search;
+  return <div className="sp-dev-match">
+    <div className="sp-dev-status">
+      <Badge tone={match.status === "REGISTERED" ? "info" : "neutral"}>{t(`development.match.${match.status}`)}</Badge>
+      <span>{t(`development.explain.${match.status}`)}</span>
+    </div>
+    {match.candidates.map(({ registration: fact, advice }, index) => <div className="sp-dev-candidate" key={index}>
+      <strong><AssetLink fact={fact} /></strong>
+      <dl className="sp-dev-facts">
+        <dt>{t("development.caliber")}</dt><dd>{fact.caliber || "—"}</dd>
+        <dt>{t("development.meaning")}</dt><dd>{fact.meaning || "—"}</dd>
+        <dt>{t("development.formula")}</dt><dd><code>{fact.caliberFormula || "—"}</code></dd>
+        <dt>{t("development.aggregation")}</dt><dd>{fact.aggregation || "—"}</dd>
+        <dt>{t("development.assetState")}</dt><dd>{fact.semanticState || "—"} · {fact.status || "—"}</dd>
+      </dl>
+      <div className="sp-dev-advice">
+        <strong>{t("development.adviceTitle")} · {t(`development.advice.${advice.kind}`)}</strong>
+        {advice.requirement && <p>{t("development.requirement")} · {advice.requirement}</p>}
+        {advice.evidence && <p>{t("development.evidence")} · {advice.evidence.quote}</p>}
+      </div>
+    </div>)}
+    <details className="sp-dev-search">
+      <summary>{t("development.coverageTitle")} · {t(`development.coverage.${match.coverage}`)}</summary>
+      {search && <p>{t("development.visibleCatalog")} · {t(`development.coverage.${search.directory}`)}
+        <br />{t("development.role")} · {t(`development.coverage.${search.role}`)}
+        {search.truncated && <> · {t("development.coverage.candidates_truncated")}</>}
+        {search.queryFailed && <> · {t("development.coverage.retrieval_failed")}</>}
+        {!search.detailsComplete && <> · {t("development.coverage.verification_incomplete")}</>}
+      </p>}
+    </details>
+  </div>;
+}
+
+export function IndicatorDevelopmentResult({ answer }: { answer: DevelopmentAnswer }) {
+  const { t } = useTranslation();
+  const result = answer.development;
+  const counts = developmentCounts(result);
+  const branches = result.branches;
+  const targets = branches.map((b, i) => ({ b, i })).sort((a, b) =>
+    Number(b.b.target.candidates.length > 0) - Number(a.b.target.candidates.length > 0));
+  return <article className="sp-development" aria-label={t("development.mode")}>
+    <header>
+      <Badge tone={answer.status === "partial_answer" ? "warning" : "info"}>{t(`development.${answer.status}`)}</Badge>
+      <h2>{result.target}</h2><p>{result.query}</p>
+      {answer.reasonCode === "llm_timeout" && <p role="status">{t("development.comparisonTimeout")}</p>}
+    </header>
+    <section><h3>{t("development.targets")}</h3>
+      {targets.map(({ b, i }) => <div key={b.expression}>
+        {branches.length > 1 && <h4>{t("development.branch", { n: i + 1 })} · <code>{b.expression}</code></h4>}
+        <MatchDetails match={b.target} />
+      </div>)}
+    </section>
+    <section><h3>{t("development.overview")}</h3>
+      <dl className="sp-dev-counts">{(["variables", "assets", "missing", "unknown"] as const).map(k =>
+        <div key={k}><dt>{t(`development.count.${k}`)}</dt><dd>{counts[k]}</dd></div>)}</dl>
+      <p className="sp-dev-note">{t("development.countDefinition")}</p>
+    </section>
+    <section><h3>{t("development.branches")}</h3>
+      {result.conditions.length > 0 && <p>{t("development.conditions")} · {result.conditions.join(" · ")}</p>}
+      {branches.map((b, i) => <section className="sp-dev-branch" key={b.expression}>
+        <h4>{t("development.branch", { n: i + 1 })} <code>{b.expression}</code></h4>
+        {Object.entries(b.operands).map(([key, op]) => <div className="sp-dev-operand" key={key}>
+          <h5><code>{key}</code> {op.label}</h5>
+          <p>{t("development.requirement")} · {op.requirement}</p>
+          <MatchDetails match={op.match} />
+          {op.formula_reference.length > 0 && <aside className="sp-dev-references">
+            <strong>{t("development.references")}</strong>
+            {op.formula_reference.map((ref, n) => <div key={n}>
+              <AssetLink fact={ref.parent} />
+              <p>{t(`development.part.${ref.part}`)} · <code>{ref.fragment}</code></p>
+              <p>{t("development.evidence")} · {ref.evidence.quote}</p>
+            </div>)}
+          </aside>}
+        </div>)}
+      </section>)}
+    </section>
+    <section><h3>{t("development.confirm")}</h3>
+      {result.pending.map((k, i) => <p key={i}>{t(`development.pending.${k}`)}</p>)}
+      {branches.map((b, i) => {
+        const zero = b.zeroDenominator;
+        if (zero.status === "not_applicable") return null;
+        return <div key={b.expression}>
+          <strong>{t("development.branch", { n: i + 1 })} · {t("development.zeroTitle")}</strong>
+          <p>{t(`development.zero.${zero.status}`)} {zero.userRequirement}</p>
+          {zero.registeredEvidence && <p>{zero.parent?.assetId} · {zero.registeredEvidence.quote}</p>}
+        </div>;
+      })}
+      {!result.pending.length && branches.every(b => b.zeroDenominator.status === "not_applicable")
+        && <p>{t("development.nonePending")}</p>}
+    </section>
+  </article>;
+}

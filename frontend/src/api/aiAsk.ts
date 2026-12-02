@@ -14,6 +14,7 @@ export type AiRetrievalStatus = "available" | "degraded" | "unavailable" | "not_
 export type AiGenerationStatus = "completed" | "unavailable" | "disabled" | "not_run";
 
 export interface AiAskAvailability {
+  indicatorDevelopment?: true;
   enabled: boolean;
 }
 
@@ -399,7 +400,7 @@ export function parseAiAskAvailability(value: unknown): AiAskAvailability {
   if (!isRecord(value) || typeof value["enabled"] !== "boolean") {
     throw new Error("Invalid AI ask availability response.");
   }
-  return { enabled: value["enabled"] };
+  return { enabled: value["enabled"], ...(value["enabled"] && value["indicatorDevelopment"] === true ? { indicatorDevelopment: true } : {}) };
 }
 
 export function parseAiAskResponse(value: unknown): AiAskResponse {
@@ -580,10 +581,11 @@ export function parseAiAskProgressStep(value: unknown): AiAskProgressStep {
   };
 }
 
-export async function getAiAskAvailability(): Promise<AiAskAvailability> {
+export async function getAiAskAvailability(signal?: AbortSignal): Promise<AiAskAvailability> {
   if (typeof import.meta.env !== "undefined" && import.meta.env.VITE_API_MODE === "mock") return { enabled: true };
   if (API_MODE !== "remote") return { enabled: false };
   const response = await requestRemote<unknown>("/ai/status", {
+    signal, cache: "no-store",
     timeout: 5_000,
     suppressUnauthorizedEvent: true,
   });

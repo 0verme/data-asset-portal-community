@@ -72,6 +72,7 @@ class AiAskAvailability(_AiAskContract):
     """Browser-safe feature availability; provider details are never serialized."""
 
     enabled: bool
+    indicator_development: Literal[True] | None = Field(default=None, alias="indicatorDevelopment")
 
 
 AiAskProgressStepId = Literal[

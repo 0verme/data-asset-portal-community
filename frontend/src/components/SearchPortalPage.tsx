@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useTranslation } from "react-i18next";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
 import { Button, EmptyState, ErrorState, Input, LoadingState, SkeletonLine } from "../ui/index.ts";
 import { ActionErrorBanner } from "./common/ActionErrorBanner.tsx";
@@ -31,6 +31,8 @@ import {
   type AiAskExecutionStatus,
 } from "../api/aiAskExecution.ts";
 import { receivedTerminalEvent } from "../api/aiAskExecutionSummary.ts";
+import type { DevelopmentAnswer } from "../api/indicatorDevelopment.ts";
+import { IndicatorDevelopmentResult } from "./IndicatorDevelopmentResult.tsx";
 import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
 import { useAppearance } from "../appearance/AppearanceProvider.tsx";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
@@ -251,6 +253,8 @@ interface AiAskSectionProps {
   loading: boolean;
   error: string;
   response: AiAskResponse | null;
+  developmentAnswer: DevelopmentAnswer | null;
+  developmentRun: boolean;
   executionEvents: AiAskExecutionEvent[];
   executionStatus: AiAskExecutionStatus | null;
   executionRunId: number;
@@ -263,7 +267,7 @@ function AiAskSection({
   query,
   loading,
   error,
-  response,
+  response, developmentAnswer, developmentRun,
   executionEvents,
   executionStatus,
   executionRunId,
@@ -271,6 +275,7 @@ function AiAskSection({
   onCancel,
   onNavigate,
 }: AiAskSectionProps) {
+  const { t } = useTranslation();
   if (!query) return null;
   const responseFailure = !response?.metadataCount && response?.status === "retrieval_unavailable"
     ? response.reasonCode === "retrieval_timeout"
@@ -289,15 +294,19 @@ function AiAskSection({
         : !response?.metadataCount && response?.status === "metadata_count_unavailable"
           ? response.answer || "当前 DAP 目录统计暂不可用，未返回统计值；请稍后重试。"
           : "";
-  const failureMessage = error || responseFailure;
+  const developmentFailure = developmentRun && response?.status === "generation_unavailable"
+    ? response.reasonCode === "llm_timeout" ? t("development.timeout")
+      : response.reasonCode === "llm_unavailable" ? t("development.unavailable") : ""
+    : "";
+  const failureMessage = error || developmentFailure || responseFailure;
   const sourceCandidates = response
     ? selectVerifiedCitedCandidates(response.candidates, response.citations)
     : [];
   return (
     <section className="sp-ai-group" aria-label="AI 问答结果">
       <div className="sp-group-head">
-        <span className="sp-group-title">AI 回答</span>
-        <span className="sp-group-count">{import.meta.env.VITE_API_MODE === "mock"
+        <span className="sp-group-title">{developmentRun ? t("development.mode") : "AI 回答"}</span>
+        <span className="sp-group-count">{developmentRun ? t("development.singleTurn") : import.meta.env.VITE_API_MODE === "mock"
           ? "模拟演示 · 非真实 AI 回答" : "单轮问答 · 基于已校验资产元数据"}</span>
       </div>
       {loading ? null : failureMessage ? (
@@ -313,6 +322,7 @@ function AiAskSection({
         </div>
       ) : null}
       <AiAskExecutionPanel
+        developmentRun={developmentRun}
         events={executionEvents}
         status={executionStatus}
         runId={executionRunId}
@@ -321,7 +331,8 @@ function AiAskSection({
         query={query}
         onCancel={onCancel}
       />
-      <div className="sp-ai-question">问题：{query}</div>
+      {!developmentAnswer && <div className="sp-ai-question">问题：{query}</div>}
+      {!loading && !failureMessage && developmentAnswer && <IndicatorDevelopmentResult answer={developmentAnswer} />}
       {loading || failureMessage ? null : response ? (
         <>
           {response.status === "answered" && response.resultsTruncated ? (
@@ -448,6 +459,11 @@ export function SearchPortalPage({
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
   const [aiAvailable, setAiEnabled] = useState<boolean | null>(null);
+  const [developmentAllowed, setDevelopmentAllowed] = useState(false);
+  const [developmentMode, setDevelopmentMode] = useState(false);
+  const [developmentDenied, setDevelopmentDenied] = useState(false);
+  const developmentRun = useRef(false);
+  const [developmentAnswer, setDevelopmentAnswer] = useState<DevelopmentAnswer | null>(null);
   const aiEnabled = aiAvailable === true;
   const [aiQuery, setAiQuery] = useState("");
   const [aiResponse, setAiResponse] = useState<AiAskResponse | null>(null);
@@ -467,6 +483,9 @@ export function SearchPortalPage({
     [hotKeywords],
   );
   const askExamples = useMemo(() => {
+    if (developmentMode && developmentAllowed) {
+      return [{ key: "indicator-development", question: t("development.example") }];
+    }
     if (configuredAiExamples.length > 0) {
       return configuredAiExamples.map((item) => ({
         key: String(item.id),
@@ -477,7 +496,7 @@ export function SearchPortalPage({
       key,
       question: t(`portalSearch.askExamples.${key}`),
     })).filter((item) => item.question.trim().length > 0);
-  }, [configuredAiExamples, t, i18n.resolvedLanguage, i18n.language]);
+  }, [developmentMode, developmentAllowed, configuredAiExamples, t, i18n.resolvedLanguage, i18n.language]);
   const primaryAskExample = askExamples[0]?.question ?? "";
   const staticSearchPlaceholder = useMemo(
     () => String(searchPlaceholder || "").trim(),
@@ -628,6 +647,8 @@ export function SearchPortalPage({
     aiRequestSeq.current += 1;
     aiAbortController.current?.abort();
     aiAbortController.current = null;
+    developmentRun.current = false;
+    setDevelopmentAnswer(null);
     setQuery("");
     setScope(preservedScope);
     setResult(null);
@@ -681,7 +702,9 @@ export function SearchPortalPage({
     const seq = ++requestSeq.current;
     setActiveResultTab("search");
     requestResultScroll();
-    if (aiQuery !== keyword) {
+    if (developmentRun.current || aiQuery !== keyword) {
+      developmentRun.current = false;
+      setDevelopmentAnswer(null);
       aiRequestSeq.current += 1;
       aiAbortController.current?.abort();
       aiAbortController.current = null;
@@ -738,7 +761,8 @@ export function SearchPortalPage({
 
   const runAiAsk = (rawQuery = query): void => {
     const question = String(rawQuery ?? "").trim();
-    if (!publicAccessReady || !aiEnabled) return;
+    if (!publicAccessReady || !aiEnabled || (developmentMode && !developmentAllowed)) return;
+    if (aiAbortController.current && aiQuery === question) return;
     if (!question) {
       setEmptyAskPromptVisible(true);
       inputRef.current?.focus();
@@ -755,6 +779,9 @@ export function SearchPortalPage({
     const controller = new AbortController();
     aiAbortController.current = controller;
     setQuery(question);
+    developmentRun.current = developmentMode;
+    setDevelopmentDenied(false);
+    setDevelopmentAnswer(null);
     setAiQuery(question);
     setAiResponse(null);
     setAiLoading(true);
@@ -772,7 +799,8 @@ export function SearchPortalPage({
       setSearchError("");
       setSearchedTerm("");
     }
-    syncSearchUrl(question, scope);
+    if (developmentMode) syncSearchUrl("");
+    else syncSearchUrl(question, scope);
 
     const events: AiAskExecutionEvent[] = [];
     askAiWithExecution(
@@ -783,7 +811,7 @@ export function SearchPortalPage({
         setAiExecutionEvents([...events]);
         if (event.event === "answer") {
           const response = event.data?.["response"];
-          if (response && typeof response === "object") setAiResponse(response as AiAskResponse);
+          if (response && typeof response === "object" && !("development" in response)) setAiResponse(response as AiAskResponse);
         } else if (event.event === "done") {
           const finalStatus = event.data?.["status"];
           if (finalStatus === "completed" || finalStatus === "failed" || finalStatus === "cancelled") {
@@ -794,21 +822,29 @@ export function SearchPortalPage({
       "all",
       10,
       controller.signal,
+      developmentMode ? "indicator_development" : undefined,
     )
       .then(({ response, status }) => {
         if (seq !== aiRequestSeq.current) return;
         aiAbortController.current = null;
-        setAiResponse(response);
+        if (response && "development" in response) setDevelopmentAnswer(response);
+        else setAiResponse(response);
         setAiLoading(false);
         setAiExecutionStatus(status);
-        if (status === "completed") saveCompletedAsk(askHistoryOwner, question, scope, events);
-        if (status === "cancelled") setAiError("问答已取消。");
+        if (status === "completed" && !developmentMode) saveCompletedAsk(askHistoryOwner, question, scope, events);
+        if (status === "cancelled") setAiError(developmentMode ? t("development.cancelled") : "问答已取消。");
         requestResultScroll();
       })
       .catch((error: unknown) => {
         if (seq !== aiRequestSeq.current) return;
         aiAbortController.current = null;
         setAiLoading(false);
+        if (developmentMode && error instanceof Error && "status" in error && (error.status === 403 || error.status === 401)) {
+          discardDevelopment();
+          setDevelopmentDenied(true);
+          setAiExecutionStatus("failed");
+          return;
+        }
         if (controller.signal.aborted) {
           setAiError("问答已取消。");
           setAiExecutionStatus("cancelled");
@@ -831,44 +867,79 @@ export function SearchPortalPage({
     aiAbortController.current.abort();
     aiAbortController.current = null;
     setAiLoading(false);
-    setAiError("问答已取消。");
+    setAiError(developmentRun.current ? t("development.cancelled") : "问答已取消。");
     setAiExecutionStatus("cancelled");
     requestResultScroll();
   };
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!publicAccessReady) {
-      setAiEnabled(null);
-      return () => {
-        cancelled = true;
-      };
+  const discardDevelopment = () => {
+    setDevelopmentAllowed(false);
+    if (developmentMode || developmentRun.current) {
+      resetSearchState();
+      setDevelopmentMode(false);
     }
-    getAiAskAvailability()
-      .then((status) => {
-        if (cancelled) return;
-        setAiEnabled(status.enabled);
-        if (!status.enabled) {
-          setActiveResultTab("search");
-          aiRequestSeq.current += 1;
-          aiAbortController.current?.abort();
-          aiAbortController.current = null;
-          setAiQuery("");
-          setAiResponse(null);
-          setAiLoading(false);
-          setAiError("");
-          setAiExecutionEvents([]);
-          setAiExecutionStatus(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAiEnabled(false);
-          setActiveResultTab("search");
-        }
+  };
+  const onCapability = useEffectEvent((enabled: boolean, allowed: boolean) => {
+    setAiEnabled(enabled);
+    if (allowed) setDevelopmentAllowed(true);
+    else discardDevelopment();
+    if (!enabled) {
+      setActiveResultTab("search");
+      aiRequestSeq.current += 1;
+      aiAbortController.current?.abort();
+      aiAbortController.current = null;
+      setAiQuery("");
+      setAiResponse(null);
+      setAiLoading(false);
+      setAiError("");
+      setAiExecutionEvents([]);
+      setAiExecutionStatus(null);
+    }
+  });
+  const onLeave = useEffectEvent(discardDevelopment);
+
+  useEffect(() => {
+    if (!publicAccessReady) {
+      onCapability(false, false);
+      setAiEnabled(null);
+      return;
+    }
+    let controller: AbortController | undefined;
+    let timer: number | undefined;
+    function refresh() {
+      window.clearTimeout(timer);
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      void getAiAskAvailability(request.signal).then(status => {
+        if (request.signal.aborted) return;
+        onCapability(status.enabled, status.indicatorDevelopment === true);
+        if (status.indicatorDevelopment) timer = window.setTimeout(refresh, 15000);
+      }).catch(() => {
+        if (!request.signal.aborted) onCapability(false, false);
       });
+    }
+    function leave() {
+      controller?.abort();
+      window.clearTimeout(timer);
+      onLeave();
+    }
+    function onVisibility() {
+      if (document.hidden) leave();
+      else refresh();
+    }
+    refresh();
+    window.addEventListener("pageshow", refresh);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      cancelled = true;
+      window.clearTimeout(timer);
+      controller?.abort();
+      window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [publicAccessReady]);
 
@@ -1006,7 +1077,7 @@ export function SearchPortalPage({
   const aiProgressInterrupted = Boolean(aiError)
     && aiExecutionStatus !== "cancelled"
     && !receivedTerminalEvent(aiExecutionEvents);
-  const aiTabStatus = aiLoading ? "问答中" : aiProgressInterrupted ? "进度中断" : aiError || aiResponseFailed ? "执行失败" : aiResponse ? "已完成" : "未提问";
+  const aiTabStatus = aiLoading ? "问答中" : aiExecutionStatus === "cancelled" ? t("development.cancelled") : aiProgressInterrupted ? "进度中断" : aiError || aiResponseFailed ? "执行失败" : aiResponse || developmentAnswer ? "已完成" : "未提问";
   const searchedAssetIds = new Set(
     groups
       .flatMap((group) => group.items.map((item) => item.assetId))
@@ -1128,12 +1199,19 @@ export function SearchPortalPage({
         ))}
       </div>
 
+      {developmentDenied && <div className="sp-ai-state sp-ai-error" role="alert">{t("development.denied")}</div>}
       {aiEnabled && askExamples.length > 0 ? (
         <div className="sp-ask-examples" role="group" aria-label={t("portalSearch.askExamplesAriaLabel")}>
           <span className="sp-ask-examples-label">
             <span aria-hidden="true">✦</span>
             {t("portalSearch.askExamplesLabel")}
           </span>
+          {developmentAllowed && <Button type="button" size="sm" variant={developmentMode ? "primary" : "outline"}
+            aria-pressed={developmentMode} disabled={aiLoading} onClick={() => {
+              if (developmentRun.current) resetSearchState();
+              setDevelopmentDenied(false);
+              setDevelopmentMode(!developmentMode);
+            }}>{t("development.mode")}</Button>}
           {askExamples.map((item) => (
             <Button
               type="button"
@@ -1370,11 +1448,13 @@ export function SearchPortalPage({
           <div className="sp-result-panel sp-ai-panel" role="tabpanel" id="sp-ai-panel" aria-labelledby="sp-ai-tab" hidden={activeResultTab !== "ai"}>
             {aiQuery ? (
               <>
-                <div className="sp-panel-query">问答问题：{aiQuery}</div>
+                {!developmentRun.current && <div className="sp-panel-query">问答问题：{aiQuery}</div>}
                 <AiAskSection
                   query={aiQuery}
                   loading={aiLoading}
                   error={aiError}
+                  developmentAnswer={developmentAnswer}
+                  developmentRun={developmentRun.current}
                   response={aiResponse}
                   executionEvents={aiExecutionEvents}
                   executionStatus={aiExecutionStatus}

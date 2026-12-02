@@ -1,0 +1,286 @@
+{
+  "status": "partial_answer",
+  "reasonCode": "partial_results",
+  "development": {
+    "intent": "indicator_development",
+    "query": "核对读者人均借阅册次，分母选总馆当天借阅读者数，还是总馆当周去重读者数？两种口径请分别说明。",
+    "target": "人均借阅册次",
+    "conditions": [],
+    "pending": [],
+    "branches": [
+      {
+        "expression": "a/b",
+        "operands": {
+          "a": {
+            "label": "借阅册次",
+            "requirement": "读者人均借阅册次",
+            "sourceOffset": 2,
+            "match": {
+              "status": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "search": {
+                "scope": "visible_indicator_catalog",
+                "directory": "complete",
+                "role": "insufficient_evidence",
+                "truncated": false,
+                "queryFailed": false,
+                "detailsComplete": true
+              },
+              "candidates": [
+                {
+                  "registration": {
+                    "citation": {
+                      "assetId": "LIB301",
+                      "assetType": "indicator",
+                      "fieldId": null,
+                      "source": "dap_catalog"
+                    },
+                    "verifiedAt": "2026-12-02T06:53:32.094349Z",
+                    "name": "完成借阅册次",
+                    "caliber": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。",
+                    "caliberFormula": "SUM(checkout_count)",
+                    "meaning": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。",
+                    "aggregation": "SUM",
+                    "semanticState": "certified",
+                    "status": "enabled"
+                  },
+                  "advice": {
+                    "kind": "confirm_conditions",
+                    "evidence": {
+                      "field": "caliber",
+                      "quote": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。"
+                    },
+                    "requirement": "读者人均借阅册次"
+                  }
+                }
+              ],
+              "suggestion": null
+            },
+            "formula_reference": []
+          },
+          "b": {
+            "label": "总馆当天借阅读者数",
+            "requirement": "分母选总馆当天借阅读者数",
+            "sourceOffset": 11,
+            "match": {
+              "status": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "search": {
+                "scope": "visible_indicator_catalog",
+                "directory": "complete",
+                "role": "insufficient_evidence",
+                "truncated": false,
+                "queryFailed": false,
+                "detailsComplete": true
+              },
+              "candidates": [
+                {
+                  "registration": {
+                    "citation": {
+                      "assetId": "LIB302",
+                      "assetType": "indicator",
+                      "fieldId": null,
+                      "source": "dap_catalog"
+                    },
+                    "verifiedAt": "2026-12-02T06:53:32.096031Z",
+                    "name": "借阅读者数",
+                    "caliber": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。",
+                    "caliberFormula": "COUNT(DISTINCT reader_card)",
+                    "meaning": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。",
+                    "aggregation": "COUNT_DISTINCT",
+                    "semanticState": "certified",
+                    "status": "enabled"
+                  },
+                  "advice": {
+                    "kind": "confirm_conditions",
+                    "evidence": {
+                      "field": "caliber",
+                      "quote": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。"
+                    },
+                    "requirement": "分母选总馆当天借阅读者数"
+                  }
+                }
+              ],
+              "suggestion": null
+            },
+            "formula_reference": []
+          }
+        },
+        "target": {
+          "status": "REGISTERED",
+          "coverage": "insufficient_evidence",
+          "search": {
+            "scope": "visible_indicator_catalog",
+            "directory": "complete",
+            "role": "insufficient_evidence",
+            "truncated": false,
+            "queryFailed": false,
+            "detailsComplete": true
+          },
+          "candidates": [
+            {
+              "registration": {
+                "citation": {
+                  "assetId": "LIB303",
+                  "assetType": "indicator",
+                  "fieldId": null,
+                  "source": "dap_catalog"
+                },
+                "verifiedAt": "2026-12-02T06:53:32.098303Z",
+                "name": "人均借阅册次",
+                "caliber": "总馆服务台自然日的完成借阅册次除以当日去重的借阅读者数；没有借阅读者时不计算。",
+                "caliberFormula": "SUM(checkout_count) / NULLIF(COUNT(DISTINCT reader_card),0)",
+                "meaning": "总馆服务台自然日的完成借阅册次除以当日去重的借阅读者数；没有借阅读者时不计算。",
+                "aggregation": "NONE",
+                "semanticState": "certified",
+                "status": "enabled"
+              },
+              "advice": {
+                "kind": "confirm_conditions",
+                "evidence": {
+                  "field": "caliber",
+                  "quote": "总馆服务台自然日的完成借阅册次除以当日去重的借阅读者数；没有借阅读者时不计算。"
+                },
+                "requirement": "人均借阅册次"
+              }
+            }
+          ],
+          "suggestion": null
+        },
+        "zeroDenominator": {
+          "status": "registered",
+          "userRequirement": null,
+          "registeredEvidence": {
+            "field": "caliberFormula",
+            "quote": "SUM(checkout_count) / NULLIF(COUNT(DISTINCT reader_card),0)"
+          },
+          "parent": {
+            "assetId": "LIB303",
+            "assetType": "indicator",
+            "fieldId": null,
+            "source": "dap_catalog"
+          }
+        }
+      },
+      {
+        "expression": "a/c",
+        "operands": {
+          "a": {
+            "label": "借阅册次",
+            "requirement": "读者人均借阅册次",
+            "sourceOffset": 2,
+            "match": {
+              "status": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "search": {
+                "scope": "visible_indicator_catalog",
+                "directory": "complete",
+                "role": "insufficient_evidence",
+                "truncated": false,
+                "queryFailed": false,
+                "detailsComplete": true
+              },
+              "candidates": [
+                {
+                  "registration": {
+                    "citation": {
+                      "assetId": "LIB301",
+                      "assetType": "indicator",
+                      "fieldId": null,
+                      "source": "dap_catalog"
+                    },
+                    "verifiedAt": "2026-12-02T06:53:32.094349Z",
+                    "name": "完成借阅册次",
+                    "caliber": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。",
+                    "caliberFormula": "SUM(checkout_count)",
+                    "meaning": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。",
+                    "aggregation": "SUM",
+                    "semanticState": "certified",
+                    "status": "enabled"
+                  },
+                  "advice": {
+                    "kind": "confirm_conditions",
+                    "evidence": {
+                      "field": "caliber",
+                      "quote": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。"
+                    },
+                    "requirement": "读者人均借阅册次"
+                  }
+                }
+              ],
+              "suggestion": null
+            },
+            "formula_reference": []
+          },
+          "c": {
+            "label": "总馆当周去重读者数",
+            "requirement": "还是总馆当周去重读者数",
+            "sourceOffset": 24,
+            "match": {
+              "status": "REGISTERED",
+              "coverage": "insufficient_evidence",
+              "search": {
+                "scope": "visible_indicator_catalog",
+                "directory": "complete",
+                "role": "insufficient_evidence",
+                "truncated": false,
+                "queryFailed": false,
+                "detailsComplete": true
+              },
+              "candidates": [
+                {
+                  "registration": {
+                    "citation": {
+                      "assetId": "LIB302",
+                      "assetType": "indicator",
+                      "fieldId": null,
+                      "source": "dap_catalog"
+                    },
+                    "verifiedAt": "2026-12-02T06:53:32.096031Z",
+                    "name": "借阅读者数",
+                    "caliber": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。",
+                    "caliberFormula": "COUNT(DISTINCT reader_card)",
+                    "meaning": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。",
+                    "aggregation": "COUNT_DISTINCT",
+                    "semanticState": "certified",
+                    "status": "enabled"
+                  },
+                  "advice": {
+                    "kind": "caliber_differs",
+                    "evidence": {
+                      "field": "caliber",
+                      "quote": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。"
+                    },
+                    "requirement": "还是总馆当周去重读者数"
+                  }
+                }
+              ],
+              "suggestion": null
+            },
+            "formula_reference": []
+          }
+        },
+        "target": {
+          "status": "UNKNOWN",
+          "coverage": "insufficient_evidence",
+          "search": {
+            "scope": "visible_indicator_catalog",
+            "directory": "complete",
+            "role": "insufficient_evidence",
+            "truncated": false,
+            "queryFailed": false,
+            "detailsComplete": true
+          },
+          "candidates": [],
+          "suggestion": null
+        },
+        "zeroDenominator": {
+          "status": "pending",
+          "userRequirement": null,
+          "registeredEvidence": null,
+          "parent": null
+        }
+      }
+    ]
+  }
+}

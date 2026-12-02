@@ -1,4 +1,98 @@
 {
+  "development": {
+    "timeout": "The model timed out. Submit the complete request to try again.",
+    "unavailable": "The model service is unavailable. The analysis could not be completed.",
+    "singleTurn": "Single turn",
+    "cancelled": "Cancelled",
+    "progress": "Development progress",
+    "cancelAction": "Cancel request",
+    "stageStatus": {
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Incomplete"
+    },
+    "mode": "Indicator development",
+    "example": "Which underlying indicators can I reuse for the omnichannel valid order rate?",
+    "match": {
+      "REGISTERED": "Registered",
+      "NOT_FOUND": "No match found",
+      "UNKNOWN": "Unverified"
+    },
+    "explain": {
+      "REGISTERED": "Visible candidate registrations were verified. Confirm suitability for this requirement.",
+      "NOT_FOUND": "The verified visible catalog has no match for this role. Consider a new indicator.",
+      "UNKNOWN": "Available evidence cannot establish whether a matching indicator exists."
+    },
+    "caliber": "Registered definition",
+    "meaning": "Registered meaning",
+    "formula": "Registered formula",
+    "aggregation": "Aggregation",
+    "assetState": "Certification and status",
+    "adviceTitle": "AI development advice",
+    "advice": {
+      "evaluate_reuse": "Evaluate reuse",
+      "confirm_conditions": "Confirm applicability",
+      "caliber_differs": "Definitions differ",
+      "avoid_direct_reuse": "Avoid direct reuse"
+    },
+    "requirement": "Requested definition",
+    "evidence": "Registration evidence",
+    "coverageTitle": "Search coverage",
+    "coverage": {
+      "complete": "Complete",
+      "catalog_incomplete": "Catalog coverage incomplete",
+      "candidates_truncated": "Candidate list truncated",
+      "retrieval_failed": "Retrieval failed",
+      "verification_incomplete": "Verification incomplete",
+      "insufficient_evidence": "Insufficient comparison evidence"
+    },
+    "visibleCatalog": "Visible indicator catalog",
+    "role": "Search for this role",
+    "answered": "Analysis complete",
+    "partial_answer": "Partial result",
+    "comparisonTimeout": "The comparison timed out. Verified results follow.",
+    "targets": "Registered target candidates",
+    "branch": "Branch {{n}}",
+    "overview": "Development overview",
+    "count": {
+      "variables": "Required operands",
+      "assets": "Distinct registered candidates",
+      "missing": "Unmatched occurrences",
+      "unknown": "Unverified occurrences"
+    },
+    "countDefinition": "Operands count distinct variables and candidates count distinct underlying asset IDs. Unmatched and unverified counts include each occurrence across branches.",
+    "branches": "Formulas and underlying indicators",
+    "conditions": "Request conditions",
+    "references": "Parent formula references",
+    "part": {
+      "numerator": "Numerator",
+      "denominator": "Denominator",
+      "left": "Left operand",
+      "right": "Right operand"
+    },
+    "confirm": "Business rules and open questions",
+    "pending": {
+      "scope": "Confirm scope and filters",
+      "grain": "Confirm period and granularity",
+      "unit": "Confirm units",
+      "business_rule": "Confirm business rules"
+    },
+    "zeroTitle": "Zero-denominator policy",
+    "zero": {
+      "pending": "Unspecified. Confirm the desired behavior.",
+      "registered": "The target has a registered policy. Confirm its applicability.",
+      "conflict": "The request conflicts with the registered policy.",
+      "user_specified": "Specified in the request."
+    },
+    "nonePending": "The analysis lists no additional open rules.",
+    "denied": "Indicator development is unavailable for this identity.",
+    "stages": {
+      "planning": "Analyze requirements and formulas",
+      "retrieving": "Search the indicator catalog",
+      "generating": "Compare registered definitions",
+      "verifying": "Verify evidence and assemble results"
+    }
+  },
   "readiness": {
     "title": "Module readiness",
     "updated": "Updated",

@@ -13,7 +13,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 from ...application import RequestContext
@@ -195,14 +195,20 @@ def _register_ai_ask_routes(
             return {"subject": subject}
         return {}
 
-    @router.get("/status", response_model=AiAskAvailability)
-    def get_ai_ask_status():
+    @router.get("/status", response_model=AiAskAvailability, response_model_exclude_none=True)
+    def get_ai_ask_status(
+        response: Response,
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        response.headers["Cache-Control"] = "private, no-store"
         try:
             enabled = bool(ai_ask_service.enabled())
         except Exception:
             # Configuration errors fail closed and never disclose deployment data.
             enabled = False
-        return AiAskAvailability(enabled=enabled)
+        can_develop = enabled and development_allowed(context, authorization)
+        return AiAskAvailability(enabled=enabled, indicatorDevelopment=True if can_develop else None)
 
     @router.post("/ask/progress")
     async def ask_ai_with_progress(
@@ -817,7 +823,7 @@ def _register_ai_ask_routes(
                         if local_worker is not None:
                             await local_worker
                         break
-                    if development and event == "answer" and not await asyncio.to_thread(
+                    if internal and event == "answer" and not await asyncio.to_thread(
                         development_allowed, context, authorization
                     ):
                         fallback = _generic_failure_response()
@@ -843,7 +849,7 @@ def _register_ai_ask_routes(
             event_stream(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "no-cache, no-transform",
+                "Cache-Control": "private, no-store, no-transform" if internal else "no-cache, no-transform",
                 "X-Accel-Buffering": "no",
             },
         )

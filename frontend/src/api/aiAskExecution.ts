@@ -2,6 +2,9 @@ import { AI_ASK_REQUEST_TIMEOUT } from "../config/request.ts";
 import { requestRemoteEventStream, type RemoteServerSentEvent } from "./http.ts";
 import { containsControlCharacters, parseAiAskResponse, type AiAskResponse } from "./aiAsk.ts";
 
+import { parseDevelopmentAnswer, type DevelopmentAnswer } from "./indicatorDevelopment.ts";
+
+export type AskAnswer = AiAskResponse | DevelopmentAnswer;
 export type AiAskExecutionEventName = "step_start" | "step_complete" | "step_error" | "answer" | "done" | "keep_alive";
 export type AiAskExecutionStatus = "running" | "completed" | "failed" | "cancelled";
 
@@ -15,7 +18,7 @@ export interface AiAskExecutionEvent {
 }
 
 export type AiAskExecutionResult =
-  | { status: "completed" | "failed"; response: AiAskResponse }
+  | { status: "completed" | "failed"; response: AskAnswer }
   | { status: "cancelled"; response: null };
 
 export const COVERAGE_REASONS = new Set(["target_verified", "target_evidence_gap", "coverage_unproven",
@@ -174,6 +177,10 @@ function assertCitationIds(data: Record<string, unknown>): void {
 }
 
 export function parseAiAskExecutionEvent(event: RemoteServerSentEvent): AiAskExecutionEvent {
+  return parseExecutionEvent(event);
+}
+
+export function parseExecutionEvent(event: RemoteServerSentEvent, developmentQuery?: string): AiAskExecutionEvent {
   if (!["step_start", "step_complete", "step_error", "answer", "done", "keep_alive"].includes(event.event)) {
     contractError("AI 问答进度流包含未知事件。");
   }
@@ -214,7 +221,16 @@ export function parseAiAskExecutionEvent(event: RemoteServerSentEvent): AiAskExe
       contractError("AI 问答答案事件包含不支持的数据。");
     }
     if (!data || !("response" in data)) contractError("AI 问答进度流缺少完整答案。");
-    data["response"] = parseAiAskResponse(data["response"]);
+    const raw = data["response"];
+    if (developmentQuery !== undefined && isRecord(raw) && "development" in raw) {
+      try {
+        data["response"] = parseDevelopmentAnswer(raw, developmentQuery);
+      } catch {
+        contractError("指标研发结果与请求契约不一致。");
+      }
+    } else {
+      data["response"] = parseAiAskResponse(raw);
+    }
   }
   if (event.event.startsWith("step_") && stepId === "metadata-count") {
     const intent = data?.["intent"];
@@ -293,6 +309,7 @@ export async function askAiWithExecution(
   scope = "all",
   topK = 10,
   signal?: AbortSignal,
+  intent?: "indicator_development",
 ): Promise<AiAskExecutionResult> {
   const normalizedQuery = String(query ?? "").trim();
   if (!normalizedQuery || normalizedQuery.length > 500) {
@@ -306,18 +323,18 @@ export async function askAiWithExecution(
     throw new Error("当前运行模式未启用真实 AI 问答服务。");
   }
 
-  let response: AiAskResponse | null = null;
+  let response: AskAnswer | null = null;
   let requestId: string | null = null;
   let status: AiAskExecutionStatus | null = null;
   await requestRemoteEventStream("/ai/ask/stream", {
     method: "POST",
-    body: { query: normalizedQuery, scope, topK },
+    body: intent ? { query: normalizedQuery, intent } : { query: normalizedQuery, scope, topK },
     timeout: AI_ASK_REQUEST_TIMEOUT,
     suppressUnauthorizedEvent: true,
     suppressTimeoutPayloadLogging: true,
     signal,
   }, (rawEvent) => {
-    const event = parseAiAskExecutionEvent(rawEvent);
+    const event = parseExecutionEvent(rawEvent, intent ? normalizedQuery : undefined);
     if (requestId !== null && event.requestId !== requestId) {
       contractError("AI 问答进度流的请求标识不一致。");
     }
@@ -328,10 +345,13 @@ export async function askAiWithExecution(
       if (response !== null) contractError("AI 问答进度流返回了多个答案。");
       const parsed = event.data?.["response"];
       if (!parsed || typeof parsed !== "object") contractError("AI 问答进度流未返回完整答案。");
-      response = parsed as AiAskResponse;
+      response = parsed as AskAnswer;
     } else if (event.event === "done") {
       if (status !== null) contractError("AI 问答进度流返回了多个结束事件。");
       status = event.data?.["status"] as AiAskExecutionStatus;
+      if (response && "development" in response && status !== "completed") {
+        contractError("指标研发答案与执行终态不一致。");
+      }
     }
     onEvent(event);
   });

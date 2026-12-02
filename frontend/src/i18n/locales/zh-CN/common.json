@@ -1,4 +1,98 @@
 {
+  "development": {
+    "timeout": "模型请求超时，请重新提交完整需求。",
+    "unavailable": "模型服务暂不可用，本次研发分析未完成。",
+    "singleTurn": "单轮问答",
+    "cancelled": "已取消",
+    "progress": "研发执行过程",
+    "cancelAction": "取消问答",
+    "stageStatus": {
+      "running": "进行中",
+      "completed": "已完成",
+      "failed": "未完成"
+    },
+    "mode": "指标研发",
+    "example": "我要开发全渠道有效订单率，有哪些底层指标可以复用？",
+    "match": {
+      "REGISTERED": "已登记",
+      "NOT_FOUND": "未发现匹配",
+      "UNKNOWN": "无法核验"
+    },
+    "explain": {
+      "REGISTERED": "已回查可见候选，适用性仍需确认。",
+      "NOT_FOUND": "本次已核验的可见目录中未找到匹配，可评估新增。",
+      "UNKNOWN": "当前证据不足，仍无法判断是否已有匹配。"
+    },
+    "caliber": "登记业务口径",
+    "meaning": "登记业务含义",
+    "formula": "登记公式",
+    "aggregation": "聚合方式",
+    "assetState": "认证与启停状态",
+    "adviceTitle": "AI 研发建议",
+    "advice": {
+      "evaluate_reuse": "评估复用",
+      "confirm_conditions": "核对适用条件",
+      "caliber_differs": "业务口径有差异",
+      "avoid_direct_reuse": "避免直接复用"
+    },
+    "requirement": "需求原文",
+    "evidence": "登记依据",
+    "coverageTitle": "检索完整性",
+    "coverage": {
+      "complete": "完整",
+      "catalog_incomplete": "目录覆盖不完整",
+      "candidates_truncated": "候选已截断",
+      "retrieval_failed": "检索失败",
+      "verification_incomplete": "详情核验不完整",
+      "insufficient_evidence": "比对证据不足"
+    },
+    "visibleCatalog": "可见指标目录",
+    "role": "当前角色检索",
+    "answered": "已完成研发分析",
+    "partial_answer": "部分结果",
+    "comparisonTimeout": "模型比较超时，以下为已核验结果。",
+    "targets": "目标指标登记候选",
+    "branch": "方案 {{n}}",
+    "overview": "研发概览",
+    "count": {
+      "variables": "所需底层操作数",
+      "assets": "独立登记候选",
+      "missing": "未发现匹配项",
+      "unknown": "无法核验项"
+    },
+    "countDefinition": "操作数按公式变量去重，候选按底层指标编码去重。未匹配和无法核验按各方案的操作数出现次数统计。",
+    "branches": "公式与底层指标",
+    "conditions": "需求条件",
+    "references": "父指标计算逻辑参考",
+    "part": {
+      "numerator": "分子",
+      "denominator": "分母",
+      "left": "左操作数",
+      "right": "右操作数"
+    },
+    "confirm": "业务规则与待确认事项",
+    "pending": {
+      "scope": "确认统计范围和过滤条件",
+      "grain": "确认统计周期与粒度",
+      "unit": "确认计量单位",
+      "business_rule": "确认业务规则"
+    },
+    "zeroTitle": "零分母策略",
+    "zero": {
+      "pending": "需求未明确，待确认。",
+      "registered": "目标登记已有策略，请核对本次需求。",
+      "conflict": "需求与目标登记存在冲突。",
+      "user_specified": "需求已指定。"
+    },
+    "nonePending": "本次分析未列出额外待确认规则。",
+    "denied": "当前身份无权使用指标研发。",
+    "stages": {
+      "planning": "需求与公式拆解",
+      "retrieving": "检索指标目录",
+      "generating": "比对登记口径",
+      "verifying": "核验证据与组装结果"
+    }
+  },
   "readiness": {
     "title": "模块就绪度",
     "updated": "更新时间",
