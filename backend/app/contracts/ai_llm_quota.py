@@ -66,7 +66,7 @@ class AiAskLlmStoredConfig(_AiLlmContractModel):
     AI_LLM_API_KEY is strictly excluded and stays in deployment Secret storage.
     """
 
-    enabled: bool = False
+    enabled: bool = Field(default=False, strict=True)
     indicator_development_enabled: bool = Field(
         default_factory=get_indicator_development_default, alias="indicatorDevelopmentEnabled", strict=True
     )
@@ -84,7 +84,7 @@ class AiAskLlmStoredConfig(_AiLlmContractModel):
         ge=MIN_AI_LLM_MAX_TOKENS,
         le=MAX_AI_LLM_MAX_TOKENS,
     )
-    disable_thinking: bool = Field(default=False, alias="disableThinking")
+    disable_thinking: bool = Field(default=False, alias="disableThinking", strict=True)
 
     @field_validator("base_url")
     @classmethod
@@ -140,6 +140,13 @@ class AiAskLlmConfigUpdate(_AiLlmContractModel):
     timeout_ms: int | None = Field(default=None, alias="timeoutMs")
     max_tokens: int | None = Field(default=None, alias="maxTokens")
     disable_thinking: bool | None = Field(default=None, alias="disableThinking")
+
+    @field_validator("enabled", "disable_thinking", "base_url", "model", "timeout_ms", "max_tokens", mode="before")
+    @classmethod
+    def require_value_if_supplied(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("配置字段不可为 null；保留原值时请省略字段")
+        return value
 
     @field_validator("daily_limit", mode="before")
     @classmethod

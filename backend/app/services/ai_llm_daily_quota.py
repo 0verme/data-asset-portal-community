@@ -22,6 +22,7 @@ from ..contracts.ai_llm_quota import (
     AI_LLM_QUOTA_SCOPE,
     AI_LLM_QUOTA_TIMEZONE,
     DEFAULT_AI_LLM_DAILY_LIMIT,
+    AiAskLlmStoredConfig,
     parse_daily_limit,
 )
 from ..db.facade import database_transaction
@@ -43,6 +44,17 @@ class DailyLLMQuotaExceeded(Exception):
 
 class DailyLLMQuotaUnavailable(Exception):
     """The quota store/config is unavailable or invalid; callers must fail closed."""
+
+
+class StoredLLMConfigInvalid(DailyLLMQuotaUnavailable):
+    """A fixed, credential-free diagnostic that can be shown to administrators."""
+
+
+def _unique_config_keys(pairs):
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("Duplicate configuration field")
+    return values
 
 
 @dataclass(frozen=True)
@@ -283,14 +295,8 @@ class DailyLLMQuotaService:
         except Exception:
             raise DailyLLMQuotaUnavailable("Daily LLM quota storage is unavailable") from None
 
-    def read_stored_llm_config(self) -> dict[str, object] | None:
-        """Read non-secret AI Ask LLM settings persisted in p_code_item.ext_json.
-
-        Returns ``None`` when the settings row is absent or ``ext_json`` has
-        not been configured yet so callers can fall back to environment
-        configuration. Raises ``DailyLLMQuotaUnavailable`` if storage is
-        unavailable or malformed.
-        """
+    def read_stored_llm_config(self) -> tuple[str, AiAskLlmStoredConfig | None]:
+        """Only an absent row or the historical quota-only SQL NULL permits ENV fallback."""
         try:
             rows = self._core.fetch_rows(
                 select(
@@ -312,25 +318,30 @@ class DailyLLMQuotaService:
         except Exception:
             raise DailyLLMQuotaUnavailable("Daily LLM quota storage is unavailable") from None
         if not rows:
-            return None
+            return "absent", None
         if len(rows) != 1:
-            raise DailyLLMQuotaUnavailable("Daily LLM quota configuration is ambiguous")
+            raise StoredLLMConfigInvalid("AI 配置记录不唯一，模型调用已停用。")
         row = rows[0]
         if (
             str(row.get("item_active") or "").upper() != "N"
             or str(row.get("category_active") or "").upper() != "N"
         ):
-            raise DailyLLMQuotaUnavailable("Daily LLM quota configuration is invalid")
-        raw = row.get("ext_json")
-        if raw is None or (isinstance(raw, str) and not raw.strip()):
-            return None
+            raise StoredLLMConfigInvalid("AI 配置记录状态无效，模型调用已停用。")
+        raw = row["ext_json"]
+        if raw is None:
+            return "quota_only", None
         try:
-            payload = raw if isinstance(raw, dict) else json.loads(str(raw))
-        except (TypeError, ValueError):
-            raise DailyLLMQuotaUnavailable("Stored AI Ask LLM configuration is invalid") from None
-        if not isinstance(payload, dict):
-            raise DailyLLMQuotaUnavailable("Stored AI Ask LLM configuration is invalid")
-        return payload or None
+            payload = raw if isinstance(raw, dict) else json.loads(raw, object_pairs_hook=_unique_config_keys)
+        except (TypeError, ValueError, RecursionError):
+            raise StoredLLMConfigInvalid("AI 配置 JSON 损坏，模型调用已停用。") from None
+        if not isinstance(payload, dict) or not payload:
+            raise StoredLLMConfigInvalid("AI 配置字段无效，模型调用已停用。")
+        try:
+            stored = AiAskLlmStoredConfig.model_validate(payload)
+        except ValueError:
+            raise StoredLLMConfigInvalid("AI 配置字段无效，模型调用已停用。") from None
+        source = "stored" if "indicator_development_enabled" in stored.model_fields_set else "legacy"
+        return source, stored
 
     def snapshot(self) -> DailyLLMQuotaSnapshot:
         today = self._today()

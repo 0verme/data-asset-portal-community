@@ -12,6 +12,8 @@
 
 在「系统管理 → AI 管理」的 LLM 配置中启用普通 Ask AI，勾选「启用指标研发辅助」并保存。保存成功后，新请求即时生效。关闭总开关会暂停研发并保留子开关的选择。总开关与子开关均开启、普通模型配置可用，且会话对应有效管理员和显式 `indicator:read` 授权时，`GET /api/ai/status` 返回 `indicatorDevelopment: true`。生产启用仍须由维护者独立放行。
 
+部署应急开关 `AI_LLM_FORCE_DISABLED=true` 同时停用普通问答与指标研发。配置损坏、字段无效或存储不可读时，两者均停止模型调用。
+
 开关保存在保留参数 `AI_LLM_QUOTA_CONFIG/AI_LLM_DAILY_LIMIT` 的 `p_code_item.ext_json.indicatorDevelopmentEnabled`。已保存的布尔值优先，包括显式的 `false`。旧配置缺少该字段时才读取 `AI_INDICATOR_DEVELOPMENT_ENABLED`，两者均缺省时关闭。普通 AI 配置的部分更新保留未提交的子开关，包括旧部署的环境变量回退。API 和 Worker 在准入、模型阶段和答案发送时从共享存储读取配置并复核权限。配置或权限无法核实时撤下能力。状态和研发响应均禁止缓存。
 
 HTTP 403 表示当前会话无研发权限。供应商 HTTP 402 在首次规划时映射为安全的模型不可用结果，界面不能从这个通用错误诊断余额。规划超时或连接中断会结束本轮；比较超时可以保留已核验结果并标注部分成功。重新提交会开始新问题并走正常额度规则。

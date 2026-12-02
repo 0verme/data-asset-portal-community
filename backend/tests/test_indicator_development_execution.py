@@ -22,7 +22,7 @@ from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
 from backend.app.services.ai_ask_service import AIAskCancelled, AIAskService
 from backend.app.services.ai_llm_daily_quota import DailyLLMQuotaUnavailable, daily_llm_quota_service
-from backend.app.services.ai_llm_provider import OpenAICompatibleLLMProvider
+from backend.app.services.ai_llm_provider import LLMProviderError, OpenAICompatibleLLMProvider
 from backend.app.services.indicator_development_execution import (
     IndicatorDevelopmentExecution,
     development_intent,
@@ -272,17 +272,49 @@ class DevelopmentExecutionTests(unittest.TestCase):
             self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
         self.assertEqual(self.calls, [])
 
-    def test_unreadable_settings_deny_development_with_both_env_switches_on(self):
+    def test_deployment_stop_preserves_admin_switches_and_blocks_both_intents(self):
+        url = "/api/system/ai-llm-daily-quota"
+        self.assertEqual(self.client.get(url).json()["data"]["configurationSource"], "absent")
+        self.seed_settings_row()
+        self.assertEqual(self.client.get(url).json()["data"]["configurationSource"], "quota_only")
+        body = {"intent": "indicator_development", "query": "研发有效订单率"}
+        with patch.dict(os.environ, {"AI_LLM_FORCE_DISABLED": "true"}):
+            saved = self.client.put(url, json={"enabled": True, "indicatorDevelopmentEnabled": True})
+            self.assertEqual(saved.status_code, 200, saved.text)
+            data = saved.json()["data"]
+            self.assertTrue(data["enabled"] and data["indicatorDevelopmentEnabled"])
+            self.assertEqual((data["configurationSource"], data["availability"]), ("stored", "forced_off"))
+            self.assertNotIn(os.environ["AI_LLM_API_KEY"], saved.text)
+            for value in ("true", "yes", "1", "", "typo"):
+                with patch.dict(os.environ, {"AI_LLM_FORCE_DISABLED": value}):
+                    self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": False})
+                    self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+                    with self.assertRaises(LLMProviderError):
+                        self.provider.complete_json(system_prompt="fixture", user_payload={})
+            self.assertEqual(self.calls, [])
+        with patch.dict(os.environ, {"AI_ASK_ENABLED": "false"}):
+            restored = self.client.get("/api/ai/status").json()
+            self.assertTrue(restored["enabled"] and restored["indicatorDevelopment"])
+            self.responses.append({"ok": True})
+            self.provider.complete_json(system_prompt="fixture", user_payload={})
+        self.assertEqual(len(self.calls), 1)
+
+    def test_unreadable_settings_deny_both_intents_with_both_env_switches_on(self):
         body = {"intent": "indicator_development", "query": "研发有效订单率"}
         with patch.object(daily_llm_quota_service, "read_stored_llm_config", side_effect=DailyLLMQuotaUnavailable):
-            self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": True})
+            self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": False})
             self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
         self.seed_settings_row()
-        for raw in ('[]', 'null', '{', '{"indicatorDevelopmentEnabled":"true"}'):
+        for raw in ('[]', 'null', '{', '', '{}', '{"enabled":false,"enabled":true}', '{"enabled":"true"}', '{"indicatorDevelopmentEnabled":"true"}'):
             with closing(sqlite3.connect(self.database)) as conn, conn:
                 conn.execute("UPDATE p_code_item SET ext_json=? WHERE item_code='AI_LLM_DAILY_LIMIT'", (raw,))
-            self.assertNotIn("indicatorDevelopment", self.client.get("/api/ai/status").json())
+            self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": False})
             self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+            admin = self.client.get("/api/system/ai-llm-daily-quota")
+            self.assertEqual(admin.status_code, 500)
+            self.assertIn("AI 配置", admin.json()["error"]["message"])
+            with self.assertRaises(LLMProviderError):
+                self.provider.complete_json(system_prompt="fixture", user_payload={})
         self.assertEqual(self.calls, [])
 
     def test_switch_off_during_model_call_withholds_result(self):

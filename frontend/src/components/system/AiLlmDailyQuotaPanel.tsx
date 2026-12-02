@@ -130,6 +130,12 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
         ) : null}
         {loading ? <div className="rag-config-message" role="status">{t("aiManagement.quota.reading")}</div> : null}
         {error ? <div className="rag-config-error" role="alert">{error}</div> : null}
+        {loaded && quota.availability === "forced_off" && (
+          <div className="rag-config-message" role="status">{t("aiManagement.quota.forcedOff")}</div>
+        )}
+        {loaded && quota.availability === "invalid_deployment" && (
+          <div className="rag-config-error" role="alert">{t("aiManagement.quota.invalidDeployment")}</div>
+        )}
         {notice ? <div className="rag-config-message" role="status">{notice}</div> : null}
 
         <div className="rag-config-form">

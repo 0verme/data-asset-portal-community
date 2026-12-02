@@ -95,6 +95,7 @@ index or let the browser access the LLM endpoint.
 | Setting | Default / bounds | Purpose |
 |---|---|---|
 | `AI_ASK_ENABLED` | `false` | Initial Ask AI switch before LLM settings have been saved. |
+| `AI_LLM_FORCE_DISABLED` | unset | Deployment emergency stop for all model dispatch. Unset or explicit `false/0/no/off` permits normal resolution. Any other explicit value (including blank or invalid) stops dispatch. |
 | `AI_INDICATOR_DEVELOPMENT_ENABLED` | `false` | Legacy fallback when the stored LLM settings omit `indicatorDevelopmentEnabled`. A saved `false` overrides an environment value of `true`. |
 | `AI_LLM_BASE_URL` | required when enabled | OpenAI-compatible API base URL. HTTPS is required except HTTP loopback; URL credentials, query strings and fragments are rejected. |
 | `AI_LLM_MODEL` | required when enabled | Server-side provider model identifier. |
@@ -110,6 +111,24 @@ index or let the browser access the LLM endpoint.
 | `AI_ASK_DB_TIMEOUT_SECONDS` | `10` (1–60) | Database connect/socket/statement timeout passed into the isolated worker. |
 
 Use **System management → AI management** to save both switches and the non-secret model settings. These changes take effect on the next request across API and worker processes. The Indicator Development Assistant requires enabled Ask AI, a configured Provider, and an administrator with an explicit `indicator:read` grant. Disabling Ask AI preserves the child setting. The administrative switch does not grant production release approval.
+
+The protected management endpoint returns the saved switches, a configuration source
+and effective model availability. An absent row (`absent`) and the historical
+quota-only seed with SQL NULL (`quota_only`) use the deployment defaults. A valid
+older object (`legacy`) uses its saved LLM settings and inherits only the missing
+indicator switch. A saved indicator switch (`stored`) wins even when false.
+Empty text, JSON null, arrays, empty objects, malformed JSON, invalid field
+types and unreadable storage deny model calls. The admin endpoint reports a
+safe error for damaged or unreadable storage. A missing key or invalid shared
+concurrency also denies calls. Model secrets remain exclusively in backend Secret storage.
+
+To stop model calls on every replica, apply `AI_LLM_FORCE_DISABLED=true` to all
+API and worker process environments and replace or drain processes still running the
+old environment. Confirm `/api/ai/status` reports disabled. A process consults its
+own environment before each dispatch. Calls already sent can finish under their existing
+deadline and quota. A reserved attempt stopped before dispatch uses the normal refund.
+Removing the override and replacing the affected processes restores the saved switches.
+No row update or schema migration is required.
 
 For settings sourced from the environment, the listed defaults apply when the variable is unset or blank. `AI_LLM_DISABLE_THINKING`
 remains opt-in and the defaults do not depend on a Provider accepting that

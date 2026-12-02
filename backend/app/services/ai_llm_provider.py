@@ -12,20 +12,12 @@ import re
 import uuid
 import threading
 import time
-from dataclasses import replace
 from typing import Any, Literal
 
 import httpx
 
-from ..contracts.ai_llm_quota import AiAskLlmStoredConfig
-from ..settings import (
-    AIAskLLMConfig,
-    _validated_ai_llm_base_url,
-    get_ai_llm_api_key,
-    get_ai_llm_config,
-    get_indicator_development_default,
-    get_int_env,
-)
+from ..settings import AIAskLLMConfig, ai_llm_force_disabled
+from .ai_llm_settings import get_effective_ai_llm_config
 from .ai_llm_daily_quota import (
     DailyLLMQuotaAttempt,
     DailyLLMQuotaExceeded,
@@ -71,48 +63,6 @@ def _bad_request_category(chunks: bytearray) -> str:
     return "http_400"
 
 
-def get_effective_ai_llm_config() -> AIAskLLMConfig | None:
-    """Resolve hot-reloadable AI Ask LLM settings from DB, falling back to env.
-
-    Non-secret parameters (enabled, baseUrl, model, timeoutMs, maxTokens,
-    disableThinking) are loaded from ``p_code_item.ext_json`` when configured
-    via Admin UI; ``AI_LLM_API_KEY`` is always read from deployment Secret env.
-    """
-    stored_raw: dict[str, object] | None = None
-    try:
-        stored_raw = daily_llm_quota_service.read_stored_llm_config()
-    except DailyLLMQuotaUnavailable:
-        # Ordinary Ask AI keeps its deployment fallback. Development stays disabled.
-        return get_ai_llm_config()
-
-    if stored_raw is None:
-        config = get_ai_llm_config()
-        return replace(config, indicator_development_enabled=get_indicator_development_default()) if config else None
-
-    try:
-        stored = AiAskLlmStoredConfig.model_validate(stored_raw)
-    except Exception:
-        return None
-
-    api_key = get_ai_llm_api_key()
-    base_url = _validated_ai_llm_base_url(stored.base_url)
-    model = stored.model.strip()
-    if not base_url or not model or not api_key:
-        return None
-
-    return AIAskLLMConfig(
-        enabled=stored.enabled,
-        indicator_development_enabled=stored.indicator_development_enabled,
-        base_url=base_url,
-        model=model,
-        api_key=api_key,
-        timeout_ms=stored.timeout_ms,
-        max_tokens=stored.max_tokens,
-        max_concurrency=get_int_env("AI_LLM_MAX_CONCURRENCY", 2, minimum=1, maximum=16),
-        disable_thinking=stored.disable_thinking,
-    )
-
-
 class LLMProviderError(RuntimeError):
     """Safe, stable failure code with no upstream details."""
 
@@ -138,13 +88,13 @@ class OpenAICompatibleLLMProvider:
         )
         self._config_getter = config_getter
         self._quota_service = quota_service
-        # App composition imports this module before ``load_runtime_env`` in
-        # the ASGI entrypoint. Create the semaphore lazily on the first
-        # configured request so the deployment limit comes from the loaded env.
+        # Allocate capacity only once a configured request needs it.
         self._capacity: threading.BoundedSemaphore | None = None
         self._capacity_lock = threading.Lock()
 
     def is_enabled(self) -> bool:
+        if ai_llm_force_disabled():
+            return False
         try:
             settings = self._config_getter()
         except Exception:
@@ -194,6 +144,8 @@ class OpenAICompatibleLLMProvider:
             raise LLMProviderError("llm_unavailable") from None
         if cancel_event is not None and cancel_event.is_set():
             raise LLMProviderError("cancelled")
+        if ai_llm_force_disabled():
+            raise LLMProviderError("ai_disabled")
         if not isinstance(settings, AIAskLLMConfig) or not settings.configured:
             raise LLMProviderError("llm_not_configured")
         if not settings.enabled:
@@ -291,6 +243,9 @@ class OpenAICompatibleLLMProvider:
                 raise LLMProviderError("cancelled")
             if deadline_expired.is_set() or time.monotonic() >= deadline:
                 raise LLMProviderError("llm_timeout")
+            # An emergency stop during quota reservation must refund the unused slot.
+            if ai_llm_force_disabled():
+                raise LLMProviderError("ai_disabled")
             attempt_number = quota_attempt.mark_dispatched()
             try:
                 with self._client.stream(

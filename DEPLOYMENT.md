@@ -224,10 +224,13 @@ verified in an isolated environment.
 - Verify current GitHub `dap-rag-lab` HTTP Search Service status before enabling;
   external issue #14 is not evidence of a completed/live deployment. DAP
   Client Mock tests do not prove a real HTTP service exists.
-- Search remains usable when AI is disabled or fails. To disable immediately,
-  set `AI_ASK_ENABLED=false` (or remove the LLM Secret/configuration) and restart
-  the backend; confirm `/api/ai/status` reports `enabled=false`. Code rollback
-  requires no schema rollback or data cleanup.
+- For an emergency stop, set `AI_LLM_FORCE_DISABLED=true` in every API and worker
+  deployment. Replace or drain processes with the old environment and confirm
+  `/api/ai/status` reports `enabled=false` on every replica. New dispatches stop;
+  calls already sent may finish. Remove the override and reload those processes
+  to restore the administrator's saved choices. `AI_ASK_ENABLED` remains the
+  initial fallback. Malformed saved configuration or unreadable storage stops
+  calls and reports an error in AI management. Traditional search stays available.
 
 Detailed request/response states, synthetic tests, inter-service verification,
 known unverified work, and rollback notes are in
