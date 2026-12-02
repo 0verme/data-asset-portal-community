@@ -395,3 +395,62 @@ class IndicatorDevelopmentTests(unittest.TestCase):
         session = review("甲", {"a": "甲"}, expressions=["a/5"])
         constant = session.publish(session.lookup(), Comparison())
         self.assertEqual(constant.branches[0].zeroDenominator.status, "not_applicable")
+
+    def test_zero_policy_preserves_condition_action_commas_in_query_and_registration(self):
+        chinese_zero = "分母为零时，返回0"
+        ascii_zero = "分母为零时, 返回0"
+        plain_zero = "分母为零时返回0"
+        chinese_null = "分母为零时，返回NULL"
+        ascii_null = "分母等于0时, 取空值"
+        # The registered formula has no NULLIF fallback: each assertion exercises
+        # the text parser, including the exact evidence returned to the client.
+        cases = [
+            ("仅限有效记录", None, "pending", None, None),
+            ("未指定", chinese_null, "registered", None, chinese_null),
+            (plain_zero, chinese_null, "conflict", plain_zero, chinese_null),
+            (chinese_null, ascii_zero, "conflict", chinese_null, ascii_zero),
+            (ascii_zero, chinese_zero, "registered", ascii_zero, chinese_zero),
+            (
+                "按日统计,我要求" + chinese_zero + "，剔除补录",
+                "按日汇总，" + ascii_null + ",仅限有效记录",
+                "conflict",
+                chinese_zero,
+                ascii_null,
+            ),
+            ("不要求" + chinese_zero, None, "pending", None, None),
+            ("分母为零时，剔除补录，返回0", None, "pending", None, None),
+        ]
+        for rule in (chinese_zero, ascii_zero, plain_zero, chinese_null, ascii_null):
+            cases.extend(
+                [(rule, None, "user_specified", rule, None), ("按日统计", rule, "registered", None, rule)]
+            )
+        source = FIXTURE["boundary"][3]["registration"]
+        for query, caliber, status, user_quote, registered_quote in cases:
+            with self.subTest(query=query, caliber=caliber):
+                row = {
+                    **source,
+                    "caliber": caliber,
+                    "caliberFormula": "SUM(valid_frames) / SUM(total_frames)",
+                }
+                session = review(
+                    "甲除以乙，" + query + "。",
+                    {"a": "甲", "b": "乙"},
+                    expressions=["a/b"],
+                    read={row["id"]: row}.__getitem__,
+                )
+                target = EMPTY if caliber is None else RoleLookup("complete", (row["id"],))
+                result = session.publish(session.lookup("complete", {}, {"a/b": target}), Comparison())
+                zero = result.branches[0].zeroDenominator
+                self.assertEqual(zero.status, status)
+                self.assertEqual(zero.userRequirement, user_quote)
+                self.assertEqual(
+                    zero.registeredEvidence.quote if zero.registeredEvidence else None, registered_quote
+                )
+
+    def test_comma_policy_respects_formula_branch_scope(self):
+        query = "甲、乙和丙按日统计，a/b 分母为零时, 返回0，排除空值"
+        session = review(query, {"a": "甲", "b": "乙", "c": "丙"}, expressions=["a/b", "a/c"])
+        first, second = session.publish(session.lookup(), Comparison()).branches
+        self.assertEqual(first.zeroDenominator.status, "user_specified")
+        self.assertEqual(first.zeroDenominator.userRequirement, "分母为零时, 返回0")
+        self.assertEqual(second.zeroDenominator.status, "pending")

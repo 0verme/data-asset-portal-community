@@ -90,7 +90,15 @@ def bind_formula_reference(
     )
 
 
-_ZERO = re.compile(r"分母(?:为|等于)(?:0|零)时[，, ]*(?:返回|取)(NULL|空值|0|零)", re.I)
+_ZERO = r"分母(?:为|等于)(?:0|零)时[，, ]*(?:返回|取)(?P<value>NULL|空值|0|零)"
+_CLAUSE_BOUNDARY = r"[。；;！？!?，,]"
+
+
+def _zero_rules(text: str, prefix: str = "") -> list[re.Match[str]]:
+    # Match the whole condition and action before checking the trailing boundary.
+    # Leave that boundary available as the start of the next independent clause.
+    pattern = rf"(?:^|{_CLAUSE_BOUNDARY})\s*{prefix}(?P<rule>{_ZERO})\s*(?=$|{_CLAUSE_BOUNDARY})"
+    return list(re.finditer(pattern, text, re.I))
 
 
 def zero_policy(
@@ -108,25 +116,15 @@ def zero_policy(
     # A quoted, negated or branch-ambiguous request cannot establish a policy.
     # Match a whole affirmative clause, not just a convenient substring.
     scope = r"(?:两种公式均|各分支均|" + re.escape(expression) + r"\s*)" if multi_branch else ""
-    user_rules = []
-    for clause in re.split(r"[。；;！？!?，,]", query):
-        explicit = re.fullmatch(
-            scope + r"(?:我要求|要求|明确|新指标)?(" + _ZERO.pattern + ")", clause.strip(), re.I
-        )
-        if explicit:
-            user_rules.append(_ZERO.fullmatch(explicit[1]))
+    user_rules = _zero_rules(query, scope + r"(?:我要求|要求|明确|新指标)?")
     user = user_rules[0] if len(user_rules) == 1 else None
     user_value = _value(user) if user else None
     status = "user_specified" if user else "pending"
-    policy = ZeroDenominatorPolicy(status=status, userRequirement=user.group() if user else None)
+    policy = ZeroDenominatorPolicy(status=status, userRequirement=user["rule"] if user else None)
     if len(target.candidates) != 1:
         return policy
     registration = target.candidates[0].registration
-    text_rules = [
-        rule
-        for clause in re.split(r"[。；;！？!?，,]", registration.caliber)
-        if (rule := _ZERO.fullmatch(clause.strip()))
-    ]
+    text_rules = _zero_rules(registration.caliber)
     parts = _binary_parts(registration.caliberFormula)
     nullif = (
         parts
@@ -141,7 +139,7 @@ def zero_policy(
     if user:
         values.add(user_value)
     evidence = (
-        Evidence(field="caliber", quote=text_rules[0].group())
+        Evidence(field="caliber", quote=text_rules[0]["rule"])
         if text_rules
         else Evidence(field="caliberFormula", quote=registration.caliberFormula)
     )
@@ -154,4 +152,4 @@ def zero_policy(
 
 
 def _value(match: re.Match) -> str:
-    return "ZERO" if match[1] in {"0", "零"} else "NULL"
+    return "ZERO" if match["value"] in {"0", "零"} else "NULL"
