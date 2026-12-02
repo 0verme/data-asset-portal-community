@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -100,7 +101,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
 
     def test_read_only_permission_cannot_update_and_generic_dictionary_hides_reserved_config(self):
         client = self._client({"system:param:read"})
-        denied = client.put("/api/system/ai-llm-daily-quota", json={"dailyLimit": 70})
+        denied = client.put("/api/system/ai-llm-daily-quota", json={"indicatorDevelopmentEnabled": True, "dailyLimit": 70})
         self.assertEqual(403, denied.status_code, denied.text)
         self.assertEqual([], self.service.get_param_dicts(category_code="AI_LLM_QUOTA_CONFIG"))
         self.assertEqual([], [
@@ -111,6 +112,40 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
             "SELECT item_value FROM dwp.p_code_item WHERE item_code = 'AI_LLM_DAILY_LIMIT'"
         ).fetchone()
         self.assertEqual(("50",), value)
+
+    def test_child_switch_preserves_legacy_fallback_until_explicitly_saved(self):
+        url = "/api/system/ai-llm-daily-quota"
+        client = self._client({"system:param:read", "system:param:write"})
+        env_name = "AI_INDICATOR_DEVELOPMENT_ENABLED"
+        with patch.dict(os.environ, {"AI_LLM_API_KEY": "test-key"}):
+            os.environ.pop(env_name, None)
+            self.assertFalse(client.get(url).json()["data"]["indicatorDevelopmentEnabled"])
+            legacy = {"enabled": True, "baseUrl": "https://example.invalid", "model": "fixture",
+                      "maxTokens": 1000, "timeoutMs": 5000, "disableThinking": True}
+            self.connection.execute(
+                "UPDATE dwp.p_code_item SET ext_json = ? WHERE item_code = 'AI_LLM_DAILY_LIMIT'",
+                (json.dumps(legacy),),
+            )
+            self.connection.commit()
+            for env, expected in [("true", True), ("false", False)]:
+                with patch.dict(os.environ, {env_name: env}):
+                    updated = client.put(url, json={"dailyLimit": 42, "timeoutMs": 5000})
+                    self.assertEqual(updated.status_code, 200, updated.text)
+                    self.assertEqual(updated.json()["data"]["indicatorDevelopmentEnabled"], expected)
+                    self.assertEqual(get_effective_ai_llm_config().indicator_development_enabled, expected)
+
+            with patch.dict(os.environ, {env_name: "true"}):
+                for enabled in (True, False):
+                    self.assertEqual(client.put(url, json={"indicatorDevelopmentEnabled": enabled}).status_code, 200)
+                    # Old clients send all the original fields and omit the child.
+                    self.assertEqual(client.put(url, json=legacy).status_code, 200)
+                    fresh_read = SystemManagementService().get_ai_llm_daily_quota()
+                    self.assertEqual(fresh_read["indicatorDevelopmentEnabled"], enabled)
+                    self.assertEqual({k: fresh_read[k] for k in legacy}, legacy)
+                    self.assertEqual(fresh_read["dailyLimit"], 42)
+                    self.assertEqual(get_effective_ai_llm_config().indicator_development_enabled, enabled)
+            for invalid in ("false", None, 1):
+                self.assertEqual(client.put(url, json={"indicatorDevelopmentEnabled": invalid}).status_code, 422)
 
     def test_invalid_limits_are_rejected_without_mutation(self):
         client = self._client({"system:param:read", "system:param:write"})

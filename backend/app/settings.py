@@ -167,6 +167,7 @@ class AIAskLLMConfig:
     max_tokens: int
     max_concurrency: int
     disable_thinking: bool = False
+    indicator_development_enabled: bool = False
 
     @property
     def configured(self) -> bool:
@@ -204,6 +205,10 @@ def _validated_ai_llm_base_url(value: str) -> str:
         if not is_loopback:
             return ""
     return f"{parsed.scheme}://{parsed.netloc}{path}"
+
+
+def get_indicator_development_default() -> bool:
+    return parse_bool(get_string_env("AI_INDICATOR_DEVELOPMENT_ENABLED"))
 
 
 def get_ai_llm_config() -> AIAskLLMConfig | None:

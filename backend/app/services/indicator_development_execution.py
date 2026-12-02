@@ -8,11 +8,10 @@ import time
 from ..application.identity import ADMIN_ROLE
 from ..contracts.ai_ask import AiAskResponse
 from ..contracts.indicator_development import DevelopmentAnswer, DevelopmentPlan
-from ..settings import get_string_env, parse_bool
 from .ai_ask_execution_service import _ExecutionEvents
 from .ai_ask_service import AIAskCancelled, AIAskService
 from .ai_llm_daily_quota import quota_scoped_ai_ask
-from .ai_llm_provider import LLMProviderError
+from .ai_llm_provider import LLMProviderError, get_effective_ai_llm_config
 from .ai_metadata_count import classify_count_query
 from .indicator_development import Comparison, DevelopmentReview, RoleProposal, comparison_evidence
 from .indicator_development_search import IndicatorSearch
@@ -49,9 +48,10 @@ def development_intent(query):
 
 
 def development_allowed(context, authorization):
-    if not parse_bool(get_string_env("AI_INDICATOR_DEVELOPMENT_ENABLED")):
-        return False
     try:
+        config = get_effective_ai_llm_config()
+        if not (config and config.enabled and config.configured and config.indicator_development_enabled):
+            return False
         # Catalog reads inherit public permissions. This privileged flow requires
         # the current role's explicit mapping, so its removal takes effect here.
         grant = authorization.authenticate(context.identity)

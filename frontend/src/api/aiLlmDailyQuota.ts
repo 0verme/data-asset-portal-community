@@ -16,6 +16,7 @@ export interface AiLlmDailyQuota {
   businessDate: string;
   timezone: "Asia/Shanghai";
   enabled: boolean;
+  indicatorDevelopmentEnabled: boolean;
   baseUrl: string;
   model: string;
   timeoutMs: number;
@@ -27,6 +28,7 @@ export interface AiLlmDailyQuota {
 export interface AiLlmDailyQuotaUpdate {
   dailyLimit?: number;
   enabled?: boolean;
+  indicatorDevelopmentEnabled?: boolean;
   baseUrl?: string;
   model?: string;
   timeoutMs?: number;
@@ -42,6 +44,7 @@ export const DEFAULT_AI_LLM_DAILY_QUOTA: AiLlmDailyQuota = {
   businessDate: "",
   timezone: "Asia/Shanghai",
   enabled: false,
+  indicatorDevelopmentEnabled: false,
   baseUrl: "",
   model: "",
   timeoutMs: 30000,
@@ -74,6 +77,7 @@ function unwrap(payload: unknown): AiLlmDailyQuota {
     throw new Error("每日 AI 问答额度接口字段无效。");
   }
   const enabled = value["enabled"] === undefined ? DEFAULT_AI_LLM_DAILY_QUOTA.enabled : value["enabled"];
+  const indicatorDevelopmentEnabled = value["indicatorDevelopmentEnabled"] === undefined ? false : value["indicatorDevelopmentEnabled"];
   const baseUrl = value["baseUrl"] === undefined ? DEFAULT_AI_LLM_DAILY_QUOTA.baseUrl : value["baseUrl"];
   const model = value["model"] === undefined ? DEFAULT_AI_LLM_DAILY_QUOTA.model : value["model"];
   const timeoutMs = value["timeoutMs"] === undefined ? DEFAULT_AI_LLM_DAILY_QUOTA.timeoutMs : value["timeoutMs"];
@@ -82,6 +86,7 @@ function unwrap(payload: unknown): AiLlmDailyQuota {
   const apiKeyConfigured = value["apiKeyConfigured"] === undefined ? DEFAULT_AI_LLM_DAILY_QUOTA.apiKeyConfigured : value["apiKeyConfigured"];
   if (
     typeof enabled !== "boolean"
+    || typeof indicatorDevelopmentEnabled !== "boolean"
     || typeof baseUrl !== "string"
     || typeof model !== "string"
     || typeof timeoutMs !== "number"
@@ -99,6 +104,7 @@ function unwrap(payload: unknown): AiLlmDailyQuota {
     businessDate: value["businessDate"],
     timezone: "Asia/Shanghai",
     enabled,
+    indicatorDevelopmentEnabled,
     baseUrl,
     model,
     timeoutMs,

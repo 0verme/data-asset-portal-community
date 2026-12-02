@@ -209,6 +209,7 @@ DAP 提供三条互不干扰的检索与问答路径，**默认仅开启传统�
 ### 核心设计原则
 
 1. **问答默认关闭**。`AI_ASK_ENABLED` 默认 `false`。管理员在「系统管理 → AI 管理」选择检索模式。Local 在 DAP 内检索表、字段、指标、报表和 API。External 通过外部服务检索表和字段，故障时返回失败。Hybrid 在文件型 SQLite 上核对当前主体、授权目录摘要和运行索引代次。完整匹配时执行 Local + External，外部覆盖表和字段；失配时显示降级原因。[配置与管理诊断](./docs/configuration.md#ai-ask-retrieval-modes)
+   在同一面板启停「启用指标研发辅助」，保存即生效。它共享普通问答的模型和额度，仅向有指标读取权限的管理员开放。后台保存值优先，旧配置缺少该字段时回退到 `AI_INDICATOR_DEVELOPMENT_ENABLED`，默认关闭。[指标研发辅助与放行状态](./docs/ai-indicator-development.md)
 2. **引用来自当前目录**。DAP 按资产类型、稳定 ID 和字段所属表核验候选，使用当前用户的目录可见范围生成回答。精确表数和报表数直接查询目录。模式、预算和真实双路启用条件见 [AI 检索配置](./docs/configuration.md#ai-ask-retrieval-modes)。
 3. **额度管控与契约边界**：内置全站每日默认问答额度控制、SSE 阶段进度反馈与受控目录统计意图。目前仓库 `main` 的 CI 自动化覆盖全部接口契约、鉴权与降级行为，外部 RAG / LLM 端点的真实联调验收与回答质量由各部署方按实际环境配置验证。完整配置、状态语义与路线图详见 [单轮 AI 数据资产问答](./docs/ai-ask-mvp.md)、[权威资产目录统计](./docs/ai-metadata-count.md)、[智能问数与语义推荐路线](./docs/semantic-recommendation-roadmap.md)、[后端配置](./docs/configuration.md) 及 [部署说明](./DEPLOYMENT.md#36-optional-single-turn-ai-asset-qa)。
 

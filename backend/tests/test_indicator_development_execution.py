@@ -21,14 +21,13 @@ from backend.app.db.facade import clear_engine_cache, connect_with_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
 from backend.app.services.ai_ask_service import AIAskCancelled, AIAskService
-from backend.app.services.ai_llm_daily_quota import daily_llm_quota_service
+from backend.app.services.ai_llm_daily_quota import DailyLLMQuotaUnavailable, daily_llm_quota_service
 from backend.app.services.ai_llm_provider import OpenAICompatibleLLMProvider
 from backend.app.services.indicator_development_execution import (
     IndicatorDevelopmentExecution,
     development_intent,
 )
 from backend.app.services.indicator_service import IndicatorDataSourceError, IndicatorService
-from backend.app.settings import get_ai_llm_config
 from demo.seed_sqlite import seed
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/indicator_development_final_gate.json").read_text())
@@ -113,7 +112,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
             return httpx.Response(200, json={"choices": [{"message": {"content": raw}}]})
 
         self.provider = OpenAICompatibleLLMProvider(
-            client=httpx.Client(transport=httpx.MockTransport(reply)), config_getter=get_ai_llm_config
+            client=httpx.Client(transport=httpx.MockTransport(reply))
         )
         self.addCleanup(self.provider.close)
         self.service = AIAskService(Mock(), self.provider)
@@ -245,6 +244,63 @@ class DevelopmentExecutionTests(unittest.TestCase):
         check(False)
         self.assertEqual(self.calls, [])
         self.assertTrue(development_intent("Which underlying indicators can I reuse for the omnichannel valid order rate?"))
+
+    def seed_settings_row(self):
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("INSERT INTO p_code_category (category_id,category_code,category_name,is_active)"
+                         " VALUES (9001,'AI_LLM_QUOTA_CONFIG','AI settings','N')")
+            conn.execute("INSERT INTO p_code_item (item_id,category_code,item_code,item_name,item_value,is_active)"
+                         " VALUES (9001,'AI_LLM_QUOTA_CONFIG','AI_LLM_DAILY_LIMIT','AI settings','50','N')")
+
+    def test_stored_switch_matrix_and_provider_readiness(self):
+        self.seed_settings_row()
+        body = {"intent": "indicator_development", "query": "研发有效订单率"}
+        for master, child in [(False, False), (False, True), (True, False), (True, True)]:
+            with self.subTest(master=master, child=child):
+                update = self.client.put("/api/system/ai-llm-daily-quota", json={
+                    "enabled": master, "indicatorDevelopmentEnabled": child,
+                })
+                self.assertEqual(update.status_code, 200, update.text)
+                self.assertIs(update.json()["data"]["indicatorDevelopmentEnabled"], child)
+                status = self.client.get("/api/ai/status").json()
+                self.assertIs(status["enabled"], master)
+                self.assertIs(status.get("indicatorDevelopment", False), master and child)
+                if not (master and child):
+                    self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+        with patch.dict(os.environ, {"AI_LLM_API_KEY": ""}):
+            self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": False})
+            self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+        self.assertEqual(self.calls, [])
+
+    def test_unreadable_settings_deny_development_with_both_env_switches_on(self):
+        body = {"intent": "indicator_development", "query": "研发有效订单率"}
+        with patch.object(daily_llm_quota_service, "read_stored_llm_config", side_effect=DailyLLMQuotaUnavailable):
+            self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": True})
+            self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+        self.seed_settings_row()
+        for raw in ('[]', 'null', '{', '{"indicatorDevelopmentEnabled":"true"}'):
+            with closing(sqlite3.connect(self.database)) as conn, conn:
+                conn.execute("UPDATE p_code_item SET ext_json=? WHERE item_code='AI_LLM_DAILY_LIMIT'", (raw,))
+            self.assertNotIn("indicatorDevelopment", self.client.get("/api/ai/status").json())
+            self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+        self.assertEqual(self.calls, [])
+
+    def test_switch_off_during_model_call_withholds_result(self):
+        self.seed_settings_row()
+        def disable_and_reply():
+            saved = self.client.put("/api/system/ai-llm-daily-quota", json={"indicatorDevelopmentEnabled": False})
+            self.assertEqual(saved.status_code, 200, saved.text)
+            return {"target": "订单率", "expressions": ["a/b"], "operands": {
+                k: {"label": label, "sourceQuote": label} for k, label in zip("ab", ["有效订单数", "在售商品数"])
+            }}
+        self.responses.append(disable_and_reply)
+        response = self.client.post(STREAM, json={
+            "intent": "indicator_development", "query": "研发订单率，用有效订单数除以在售商品数",
+        })
+        frames = sse(response)
+        self.assertEqual(frames[-1][1]["data"]["status"], "failed")
+        self.assertNotIn("development", frames[-2][1]["data"]["response"])
+        self.assertEqual(len(self.calls), 1)
 
     def test_partial_failure_and_truncation_preserve_exact_asset(self):
         q = "研发测试指标，有效订单数与某甲、某乙"
