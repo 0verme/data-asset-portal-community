@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { VITE_API_MODE } from "../config/apiMode.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteUpstreamSystem,
@@ -218,7 +219,7 @@ export function useUpstreamModule({
       setUpstreamPageData(result);
       setUpstreamSystems(result.items);
       setUpstreamDbTypes(fallbackOptions([...UPSTREAM_DB_TYPE_OPTIONS, ...result.options.dbTypes]));
-      setUpstreamDeptOptions(fallbackOptions(import.meta.env?.['VITE_API_MODE'] === 'mock' ? [...UPSTREAM_DEPT_OPTIONS, ...result.options.depts] : result.options.depts));
+      setUpstreamDeptOptions(fallbackOptions(VITE_API_MODE === 'mock' ? [...UPSTREAM_DEPT_OPTIONS, ...result.options.depts] : result.options.depts));
       setUpstreamLoaded(true);
     } catch (error: unknown) {
       if (sequence === upstreamListSequence.current && latestListKey.current === listKey) {

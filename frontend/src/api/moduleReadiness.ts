@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { API_MODE } from "../config/apiMode.ts";
 import {
   buildModuleReadinessResult,
   getModuleReadinessSkeleton,
@@ -17,12 +18,6 @@ import { getMockManualCodeTableReadinessCounts } from "./manualCodeTables.ts";
 import { getMockPushJobReadinessCounts } from "./push.ts";
 import { getMockReportReadinessCounts } from "./report.ts";
 import { getMockRootReadinessCounts } from "./root.ts";
-
-const API_MODE = (
-  typeof import.meta !== "undefined" && import.meta.env?.["VITE_API_MODE"]
-    ? String(import.meta.env["VITE_API_MODE"])
-    : "mock"
-).trim().toLowerCase();
 
 const VALID_STATUSES: ReadonlySet<ModuleReadinessStatus> = new Set([
   "ready",

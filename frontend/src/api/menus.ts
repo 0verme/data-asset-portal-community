@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import {
   normalizeSystemManagementPage,
@@ -22,12 +23,6 @@ import {
   type SystemManagementPageQuery,
 } from './systemManagementPagination.ts';
 import { MENU_ITEMS, type MenuItem } from '../data/menus.ts';
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 export const MENUS_CHANGED_EVENT = 'data-asset-portal:menus-changed';
 let mockMenus: MenuItem[] = clone(MENU_ITEMS as MenuItem[]);

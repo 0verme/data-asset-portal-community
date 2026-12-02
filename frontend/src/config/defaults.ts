@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "./apiMode.ts";
 import {
   UPSTREAM_DB_TYPE_VALUES,
   UPSTREAM_DEPT_VALUES,
@@ -164,13 +165,7 @@ export const ASSET_VIEW_OPTIONS: ReadonlySet<string> = new Set([
   "card",
   "group",
 ]);
-export const DATA_MODE = (
-  typeof import.meta !== "undefined" && import.meta.env?.["VITE_API_MODE"]
-    ? String(import.meta.env["VITE_API_MODE"])
-    : "mock"
-)
-  .trim()
-  .toLowerCase();
+export const DATA_MODE = API_MODE;
 
 // Compatibility aliases retained for modules that use the defaults namespace.
 // The option values themselves are defined by the local common-code catalog.

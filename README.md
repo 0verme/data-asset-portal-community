@@ -238,6 +238,8 @@ DAP 使用两个等级界定数据库支持范围：
 
 ---
 
+普通 SQLite Remote 部署的后端环境只需填写 `APP_SECRET_KEY`、`ASSET_DB_PROFILE=primary`。前端 `npm run build` 缺省使用 Remote。部署前还需配置数据库 YAML、初始化 schema、创建管理员并启用 HTTPS。[部署步骤](./DEPLOYMENT.md) · [配置台账及场景矩阵](./docs/configuration-inventory.md)
+
 ## 📚 文档导航
 
 ### 使用与部署

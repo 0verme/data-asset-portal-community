@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import {
@@ -23,12 +24,6 @@ import {
   type SystemManagementPageQuery,
 } from './systemManagementPagination.ts';
 import { SYSTEM_USERS, type MockSystemUser } from '../data/systemUsers.ts';
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 let mockUsers: MockSystemUser[] = clone(SYSTEM_USERS as MockSystemUser[]);
 

@@ -1,3 +1,7 @@
+import importlib.util
+import json
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 
@@ -6,6 +10,34 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ConfigurationSurfaceTests(unittest.TestCase):
+    def test_registered_assets_match_deployment_and_build_entries(self):
+        subprocess.run([sys.executable, str(ROOT / "scripts/configuration_inventory.py")],
+                       cwd=ROOT, check=True)
+
+    def test_configuration_drift_is_rejected(self):
+        # Load the checker without changing backend discovery paths.
+        spec = importlib.util.spec_from_file_location("inventory", ROOT / "scripts/configuration_inventory.py")
+        inventory = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inventory)
+        data = json.loads((ROOT / inventory.REGISTRY).read_text(encoding="utf-8"))
+        assets = inventory.validate(data)
+        for path, code in [
+            ("backend/app/settings.py", 'os.getenv("APP_NEW_INPUT")'),
+            ("backend/app/settings.py", 'os.environ["FLASK_SECRET_KEY"]'),
+            ("backend/app/db/facade.py", 'def other(): return os.getenv("ASSET_AUTH_DB_PROFILE")'),
+            ("frontend/vite.config.js", 'env.DAP_NEW_BUILD_FLAG'),
+            ("frontend/src/auth.ts", 'import.meta.env?.["VITE_NEW_MODE"]'),
+            ("scripts/start.sh", 'echo "${ASSET_NEW_INPUT}"'),
+        ]:
+            with self.subTest(path=path, code=code), self.assertRaises(ValueError):
+                inventory.check_reads(path, code, assets)
+        for change in [{"name": "VITE_SECRET_KEY", "secret": True}, {"requirement": "sometimes"},
+                       {"lifecycle": "TYPO"}, {"scope": "?"}, {"required_when": " "}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                inventory.validate(dict(data, assets=[dict(data["assets"][0], **change), *data["assets"][1:]]))
+        with self.assertRaisesRegex(ValueError, "duplicate asset"):
+            inventory.validate(dict(data, assets=[*data["assets"], data["assets"][0]]))
+
     def test_deployment_template_contains_core_only(self):
         template = (ROOT / "backend/.env.example").read_text(encoding="utf-8")
         for removed in (

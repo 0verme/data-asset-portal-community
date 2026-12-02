@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { VITE_API_MODE } from "./config/apiMode.ts";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -634,7 +635,7 @@ function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): 
     auth,
     backToUpstreamList,
     businessAccessReady,
-    askHistoryOwner: JSON.stringify([navigationAuthKey, publicCatalogConfig.profile, import.meta.env.VITE_API_MODE]),
+    askHistoryOwner: JSON.stringify([navigationAuthKey, publicCatalogConfig.profile, VITE_API_MODE]),
     catalogAccessDisabled,
     catalogDataAccessReady,
     catalogExportEnabled: publicCatalogConfig.exportEnabled,

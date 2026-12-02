@@ -87,23 +87,25 @@ cp backend/.env.example backend/.env.local
 cp backend/configs/database.example.yaml backend/configs/database.yaml
 ```
 
-编辑 `backend/.env.local`，至少准备以下生产配置：
+普通联网源码构建运行 `npm ci && npm run build`，缺省产物使用 Remote。后端最小环境为：
 
 ```env
-APP_ENV=production
-APP_SECRET_KEY=<generate-a-strong-random-value>
-APP_DEBUG=false
-
+APP_SECRET_KEY=<strong-random-secret>
 ASSET_DB_PROFILE=primary
-ASSET_DB_CONFIG_PATH=/opt/data-asset-portal/backend/configs/database.yaml
+```
 
-# 只有后端只监听 127.0.0.1 且只能由可信 Nginx 访问时才开启。
-ASSET_TRUST_PROXY_HEADERS=true
+如选 SQLite，将 YAML 中整个 `profiles.primary` 替换为下例，选择服务账号有写权限的持久目录。初始化数据库、创建管理员，然后通过 HTTPS 访问门户。默认 `APP_ENV=production` 使用 Secure 会话 Cookie，生产开启 debug 会拒绝启动。公网 Demo 应显式选择 `PUBLIC_CATALOG_PROFILE=strict` 或 `disabled`，并按公开数据范围审核匿名导出。仅在可信反向代理拓扑中显式启用 `ASSET_TRUST_PROXY_HEADERS`。
+
+```yaml
+profiles:
+  primary:
+    type: sqlite
+    database: /var/lib/data-asset-portal/portal.sqlite
 ```
 
 编辑 `backend/configs/database.yaml` 中的 `primary` profile，填写目标数据库的 type、host、port、database、schema、user 和 password。`change_me` 等模板值不是生产凭据；真实值应由受控文件或 secret store 提供。GaussDB/DWS 还需要自行获取 JDBC 驱动（仓库不分发商业驱动）：profile 推荐使用相对于 `backend/` 的 `jar_path: resources/jars/gaussdb200.jar`；也可通过 `ASSET_DB_JAR_PATH` 提供环境特定绝对路径，该变量优先于 YAML 配置。
 
-`APP_SECRET_KEY` 是必填的 signed-session 密钥。请使用密码管理器、部署平台 secret store 或受控终端生成并保存强随机值；不要把真实值写进 Git、日志或命令历史。若使用 secret store 将它注入进程环境，请从 `backend/.env.local` 删除对应的占位行，让注入值不被本地模板覆盖；若使用受控 `.env.local` 保存，则将占位符替换为真实值并限制文件权限。
+`APP_SECRET_KEY` 是必填的 signed-session 密钥。请使用密码管理器、部署平台 secret store 或受控终端生成并保存强随机值；不要把真实值写进 Git、日志或命令历史。若使用 secret store 将它注入进程环境，请从 `backend/.env.local` 删除对应的占位行，保持 Secret 的来源清晰；若使用受控 `.env.local` 保存，则将占位符替换为真实值并限制文件权限。
 
 使用外置 `/srv/dap/configs/profiles.yaml` 时，相对 JAR 路径从 `/srv/dap/` 解析。通过环境文件或 systemd 指定同一 YAML 时，解析结果相同。
 
@@ -481,8 +483,6 @@ npm ci
 
 # 离线或重建已发布标签时，先 export DAP_RELEASE_TAG 为已核实的正式标签。
 # 源码归档或自建镜像的构建上下文缺少 .git 时，可同时 export DAP_BUILD_SHA 为完整提交。
-VITE_API_MODE=remote \
-VITE_API_BASE_URL=/api \
 npm run build
 
 test -f dist/index.html
@@ -596,7 +596,7 @@ if (-not (Test-Path "$BackupDir\index.html")) { throw "备份失败，停止部�
 从仓库根目录构建前端后，可在**启动进程时**配置入口。下例绑定 loopback，适用于本机验收或同机可信反向代理；需要让局域网客户端直连时，应显式选择受控监听地址、配置防火墙，并由可信 HTTPS 入口承担 TLS，不能把此脚本当作身份认证层：
 
 ```bash
-VITE_API_MODE=remote VITE_API_BASE_URL=/api npm --prefix frontend run build
+npm --prefix frontend run build
 DAP_BACKEND_URL=http://127.0.0.1:15099 \
 DAP_HOST=127.0.0.1 \
 DAP_PORT=15198 \
@@ -797,7 +797,7 @@ HTTPS Production 将上述 `http://` 替换为 `https://`。最终至少确认�
 3. 创建 `backend/.venv` 并安装 `backend/requirements.txt`；MySQL 按需安装可选依赖，GaussDB/DWS 按运行时 Java 版本选择对应 JDBC requirements（见[兼容矩阵](./backend/README.md#gaussdbdws-jdbc-compatibility-by-java-version)），并由部署方提供 JDBC 驱动。
 4. 执行 `schema_migrate.py apply`，再执行 `status`/`verify`。
 5. 执行 `create_admin.py` 创建管理员。
-6. 通过服务器或构建机执行 `cd frontend && npm ci && VITE_API_MODE=remote npm run build`，确认 `frontend/dist/index.html`；或部署已验证的 `frontend/dist` artifact。
+6. 通过服务器或构建机执行 `cd frontend && npm ci && npm run build`，确认 `frontend/dist/index.html`；或部署已验证的 `frontend/dist` artifact。
 7. 安装并启用 systemd unit，确认 backend 监听 `127.0.0.1:15099`。
 8. 安装 Nginx HTTP Demo 或 HTTPS Production 配置，执行 `nginx -t` 并 reload。
 9. 按[验收命令](#10-verification)检查 systemd、`/healthz`、Nginx、首页、`/api` 和 SPA refresh。
@@ -819,7 +819,7 @@ backend/.venv/bin/python backend/scripts/schema_migrate.py apply \
 
 cd frontend
 npm ci
-VITE_API_MODE=remote VITE_API_BASE_URL=/api npm run build
+npm run build
 test -f dist/index.html
 cd ..
 

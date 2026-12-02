@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "../config/apiMode.ts";
 import { DWM_TABLES, type MockDwmTable, type TableField } from '../data/tables.ts';
 import { DOMAIN_ORDER, LAYER_OPTIONS, type LayerOption } from '../config/assets.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
@@ -22,12 +23,6 @@ import { getAssetFieldCount } from '../utils/assetFieldCount.ts';
 import { generateDDLByDialect, getDDLDialectLabel, normalizeDDLResponse, type DDLNormalizedResult } from '../utils/ddlDialect.ts';
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 function clone<T>(value: T): T {
   try {

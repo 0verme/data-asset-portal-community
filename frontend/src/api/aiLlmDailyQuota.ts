@@ -1,12 +1,7 @@
 /// <reference types="vite/client" />
 
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from "./http.ts";
-
-const API_MODE = (
-  typeof import.meta !== "undefined" && import.meta.env?.["VITE_API_MODE"]
-    ? String(import.meta.env["VITE_API_MODE"])
-    : "mock"
-).trim().toLowerCase();
 
 export interface AiLlmDailyQuota {
   availability?: "forced_off" | "invalid_deployment" | "enabled" | "disabled";

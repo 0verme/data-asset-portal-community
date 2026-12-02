@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import {
@@ -28,12 +29,6 @@ import {
   type ParamDictCategory,
   type ParamDictItem,
 } from '../data/paramDicts.ts';
-
-const API_MODE = (
-  typeof import.meta !== 'undefined' && import.meta.env?.['VITE_API_MODE']
-    ? String(import.meta.env['VITE_API_MODE'])
-    : 'mock'
-).trim().toLowerCase();
 
 let mockCategories: ParamDictCategory[] = clone(PARAM_DICT_CATEGORIES as ParamDictCategory[]);
 let mockItems: ParamDictItem[] = clone(PARAM_DICT_ITEMS as ParamDictItem[]);

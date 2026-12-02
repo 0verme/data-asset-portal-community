@@ -4,6 +4,17 @@
 runtime knob. Advanced settings remain supported in code and are listed here for
 operators who need them.
 
+## Minimum SQLite Remote deployment
+
+```env
+APP_SECRET_KEY=<strong-random-secret>
+ASSET_DB_PROFILE=primary
+```
+
+Prepare the SQLite `primary` profile in `backend/configs/database.yaml`, migrate it, create an administrator and serve over HTTPS. Production builds default to Remote. Development servers default to Mock. An explicit Mock build requires both `VITE_API_MODE=mock` and `DAP_STATIC_MOCK_BUILD=1`. An explicit empty or unknown build mode fails.
+
+See the [configuration inventory and deployment matrix](configuration-inventory.md) for conditional inputs, including database passwords, AI credentials and the offline Release tag.
+
 ## Application configuration contract
 
 The native runtime reads only `APP_SECRET_KEY`, `APP_ENV`, `APP_DEBUG`,
@@ -312,7 +323,7 @@ you need an absolute, environment-specific YAML (such as
 `ASSET_DB_PROFILE` is the single database profile selector for all modules,
 including authentication, RBAC authorization, and lineage; the legacy
 `ASSET_AUTH_DB_PROFILE` variable is deprecated, cannot select a separate
-database, and should be removed from deployment environments.
+database, and should be removed from deployment environments. Its lifecycle is `DEPRECATED_ACTIVE`. A matching legacy name is accepted with a warning; a conflicting or unknown name, or a legacy selector alone, stops selection. Check the intended profile and authentication tables, set `ASSET_DB_PROFILE`, then remove the legacy assignment from the service and all four environment files. Verify authentication against the intended database after restarting. Removal of the compatibility check is deferred until supported upgrade paths have migrated and a deprecation window with conflict regression tests has completed.
 
 Resolution is:
 

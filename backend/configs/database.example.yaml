@@ -9,6 +9,9 @@ defaults:
   statement_timeout_ms: 120000
 
 profiles:
+  # For a SQLite Remote installation using ASSET_DB_PROFILE=primary, replace
+  # the entire primary mapping below with the sqlite_local fields and choose
+  # an application-owned, writable database path. Initialize it before use.
   sqlite_local:
     type: sqlite
     database: instance/community.db

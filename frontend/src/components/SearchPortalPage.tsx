@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { VITE_API_MODE } from "../config/apiMode.ts";
 import { useTranslation } from "react-i18next";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
@@ -306,7 +307,7 @@ function AiAskSection({
     <section className="sp-ai-group" aria-label="AI 问答结果">
       <div className="sp-group-head">
         <span className="sp-group-title">{developmentRun ? t("development.mode") : "AI 回答"}</span>
-        <span className="sp-group-count">{developmentRun ? t("development.singleTurn") : import.meta.env.VITE_API_MODE === "mock"
+        <span className="sp-group-count">{developmentRun ? t("development.singleTurn") : VITE_API_MODE === "mock"
           ? "模拟演示 · 非真实 AI 回答" : "单轮问答 · 基于已校验资产元数据"}</span>
       </div>
       {loading ? null : failureMessage ? (

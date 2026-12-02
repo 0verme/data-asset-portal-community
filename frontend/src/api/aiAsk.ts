@@ -1,3 +1,4 @@
+import { API_MODE } from "../config/apiMode.ts";
 import { AI_ASK_REQUEST_TIMEOUT } from "../config/request.ts";
 import { requestRemote, requestRemoteEventStream } from "./http.ts";
 
@@ -119,12 +120,6 @@ export interface AiAskResponse {
   elapsedMs: number;
   statisticalResult?: AiAskStatisticalResult;
 }
-
-const API_MODE = (
-  typeof import.meta !== "undefined" && import.meta.env?.["VITE_API_MODE"]
-    ? String(import.meta.env["VITE_API_MODE"])
-    : "mock"
-).trim().toLowerCase();
 
 const AI_ASK_TIMEOUT_MS = AI_ASK_REQUEST_TIMEOUT;
 const RETRIEVAL_STATUSES = new Set<string>(["available", "degraded", "unavailable", "not_run"]);
