@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import importlib
+import json
 import os
 import sqlite3
 import tempfile
@@ -15,7 +16,6 @@ BootstrapError = _demo.BootstrapError
 DemoPaths = _demo.DemoPaths
 build_demo_environment = _demo.build_demo_environment
 check_ports = _demo.check_ports
-ensure_lineage_workspace = _demo.ensure_lineage_workspace
 parse_args = _demo._parse_args
 prepare_demo_runtime = _demo.prepare_demo_runtime
 verify_demo_database = _demo.verify_demo_database
@@ -392,26 +392,24 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
         self.assertIn("Username: admin", output.getvalue())
         self.assertIn("Password: 123456", output.getvalue())
 
-    def test_missing_lineage_entries_trigger_one_idempotent_workspace_build(self):
-        commands = []
-
-        def fake_run(command, *, cwd, environment, label):
-            commands.append((command, cwd, environment, label))
-            for relative_path in _demo.LINEAGE_WORKSPACE_ENTRYPOINTS:
-                entry = self.paths.root / "frontend" / relative_path
-                entry.parent.mkdir(parents=True, exist_ok=True)
-                entry.write_text("built", encoding="utf-8")
-
-        with patch.object(_demo, "_run", side_effect=fake_run):
-            ensure_lineage_workspace(self.paths, "npm")
-            ensure_lineage_workspace(self.paths, "npm")
-
-        self.assertEqual(1, len(commands))
-        command, cwd, environment, label = commands[0]
-        self.assertEqual(["npm", "run", "build:lineage"], command)
-        self.assertEqual(self.paths.root / "frontend", cwd)
-        self.assertEqual("development", environment["NODE_ENV"])
-        self.assertEqual("Build lineage workspace packages", label)
+    def test_demo_installs_locked_viewer_after_upgrading_a_checkout(self):
+        frontend = self.root / "frontend"
+        modules = frontend / "node_modules"
+        bins = modules / ".bin"
+        bins.mkdir(parents=True)
+        (bins / ("vite.cmd" if os.name == "nt" else "vite")).touch()
+        names = ("lineage-viewer", "@lineage-viewer/react", "@lineage-viewer/domain-adapter")
+        (frontend / "package.json").write_text(json.dumps({"dependencies": dict.fromkeys(names, "1.4.0")}))
+        for name in names:
+            (modules / name).mkdir(parents=True)
+            (modules / name / "package.json").write_text('{"version":"1.1.0"}')
+        with patch.object(_demo, "_run") as run:
+            _demo.ensure_frontend_dependencies(self.paths, "npm")
+            self.assertEqual(run.call_args.args[0], ["npm", "ci"])
+            for name in names:
+                (modules / name / "package.json").write_text('{"version":"1.4.0"}')
+            _demo.ensure_frontend_dependencies(self.paths, "npm")
+            run.assert_called_once()
 
     def test_non_demo_lineage_profile_still_selects_persistent_storage(self):
         lineage_service = importlib.import_module(

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Evidence, Rows } from "../src/api/reconciliation";
 
 test("the Remote comparison graph obeys the upstream filter and selects the same public evidence", async ({
   page,
@@ -26,3 +27,54 @@ test("the Remote comparison graph obeys the upstream filter and selects the same
     /data-warehouse\/DWD_TRADE_ORDER\?assetId=/,
   );
 });
+
+const order = "DWD.DWD_TRADE_ORDER";
+for (const [kind, target, dash, legendStyle] of [
+  ["MATCH", order, "none", "solid"],
+  ["SQL_ONLY", "DWM.DWM_FULFILLMENT_DELIVERY_1D", "8px, 3px", "dashed"],
+  ["SCHEDULE_ONLY", order, "2px, 3px", "dotted"],
+  ["SUPPRESSED", order, "8px, 3px, 2px, 3px", "dashed"],
+] as const) {
+  test(`Remote ${kind} line agrees with its legend and opens the published relation`, async ({ page }, info) => {
+    test.skip(process.env["DAP_LINEAGE_REMOTE_E2E"] !== "1", "Requires the real fixture service");
+    await page.goto("/lineage");
+    await page.getByRole("button", { name: "依赖对账", exact: true }).click();
+    const panel = page.locator(".rec-panel");
+    await panel.locator(".rec-filters input").first().fill(target);
+    await panel.getByRole("button", { name: target, exact: true }).first().click();
+    if (kind === "SUPPRESSED") await panel.locator(".rec-evidence-tabs button").first().click();
+    const overlay = page.waitForResponse(r => r.url().includes("/reconciliation/overlay?") && r.ok());
+    await panel.getByRole("button", { name: "差异叠加图" }).click();
+    const rows: Rows = (await (await overlay).json()).data;
+    const fact = rows.items.find(row => (row.category === "NORMAL" ? row.raw_status : row.category) === kind)!;
+    expect(fact).toBeDefined();
+    const part = "edge-" + kind.toLowerCase().replaceAll("_", "-");
+    const line = panel.locator(`path[part~="${part}"][data-edge-source="${fact.source_table}"]`);
+    await line.scrollIntoViewIfNeeded();
+    const legend = panel.locator(`.rec-legend [data-kind="${kind}"]`);
+    const swatch = await legend.evaluate(el => {
+      const style = getComputedStyle(el, "::before");
+      return { color: style.borderTopColor, pattern: style.borderTopStyle };
+    });
+    expect(swatch.pattern).toBe(legendStyle);
+    await expect(line).toHaveCSS("stroke", swatch.color);
+    await expect(line).toHaveCSS("stroke-dasharray", dash);
+    const point = await line.evaluate(el => {
+      const curve = el as SVGPathElement;
+      const mid = curve.getPointAtLength(curve.getTotalLength() / 2).matrixTransform(curve.getScreenCTM()!);
+      return { x: mid.x, y: mid.y };
+    });
+    const detail = page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/relations/" + fact.relation_id));
+    await page.mouse.click(point.x, point.y);
+    const evidence: Evidence = (await (await detail).json()).data;
+    expect(evidence.source_table).toBe(fact.source_table);
+    expect(evidence.target.identity).toBe(fact.target_table);
+    expect(evidence.provenance).toBeNull();
+    await expect(panel.locator(".rec-witness")).toContainText(kind);
+    await expect(line).toHaveAttribute("data-inspected", "");
+    await panel.locator(".rec-witness").getByRole("button").click();
+    await expect(line).not.toHaveAttribute("data-inspected", "");
+    await info.attach("relation.json", { contentType: "application/json",
+      body: JSON.stringify({ fact, point, stroke: swatch.color, dash, legendStyle, evidence }) });
+  });
+}

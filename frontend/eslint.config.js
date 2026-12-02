@@ -14,7 +14,6 @@ export default [
     ignores: [
       "dist/**",
       "node_modules/**",
-      "packages/**",
       "coverage/**",
       "**/*.generated.*",
     ],

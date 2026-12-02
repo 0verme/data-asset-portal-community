@@ -50,7 +50,6 @@ export const LineageCanvas = React.forwardRef<
         if (comparison) adapted.edges.forEach((edge, index) => {
             const kind = graph.edges[index]!.kind;
             edge.metadata = { ...edge.metadata, styleToken: kind.toLowerCase().replaceAll("_", "-") };
-            edge.label = kind;
         });
         return adapted;
     }, [graph, t, comparison]);
@@ -74,9 +73,10 @@ export const LineageCanvas = React.forwardRef<
     React.useEffect(() => {
         if (inspectedEdgeId !== null) {
             viewerRef.current?.clearSelection();
-            viewerRef.current?.getElement()?.inspectEdgeById(inspectedEdgeId);
+            viewerRef.current?.inspectEdgeById(inspectedEdgeId);
             return;
         }
+        viewerRef.current?.inspectEdgeById(null);
         if (!selectedNodeId || !graph.nodes.some((node) => node.id === selectedNodeId)) return;
         viewerRef.current?.selectNode(selectedNodeId);
     }, [graph.nodes, selectedNodeId, inspectedEdgeId, viewerGraph]);

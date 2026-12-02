@@ -24,7 +24,7 @@
 - npm 10+
 
 Bootstrap 不会安装系统级 Python、Node.js、npm、Homebrew、Chocolatey 或 apt 包。缺少工具时会给出安装提示。
-首次运行时，如果项目依赖不存在，脚本只会在仓库内创建 `backend/.venv` 并执行 `npm ci`；随后检查 lineage workspace 的 package entry。entry 缺失时再执行现有的 `npm run build:lineage`，不会执行 global npm install、sudo 或系统级 pip 安装。构建产物已被 Git 忽略，重复运行时 entry 完整则不会重复构建。
+首次运行时，脚本在仓库内建立缺失的后端虚拟环境，并在 frontend 中通过 `npm ci` 安装锁定的依赖，包括三个官方 Viewer 包。
 
 ## One-command Demo
 
@@ -91,14 +91,6 @@ python scripts/community_demo.py --backend-port 15099 --frontend-port 5173
 
 端口必须在 `1`～`65535` 之间。Windows 某些机器会把 `5041`～`5140` 标记为 excluded/reserved port；即使没有监听进程，socket 检查也可能显示未占用，实际启动仍可能失败并报 `WinError 10013`。当前默认 backend `15099` 已避开该范围；如果自定义其他端口，请确认该端口未被其他服务使用。
 
-Lineage workspace 的 `dist/` 不属于 Git checkout 内容。bootstrap 会检查 `lineage-viewer`、`@lineage-viewer/domain-adapter` 和 `@lineage-viewer/react` 的 package entry；首次 checkout 缺失时自动在 `frontend/` 执行：
-
-```bash
-npm run build:lineage
-```
-
-该步骤只在 entry 缺失时执行，成功后后续启动保持幂等。
-
 ### Init-only
 
 CI 或只想初始化数据库时，不启动常驻服务：
@@ -111,7 +103,7 @@ CI 或只想初始化数据库时，不启动常驻服务：
 .\scripts\demo.ps1 -InitOnly
 ```
 
-该模式会检查 runtime、依赖、lineage workspace package entry、Demo 配置、SQLite、migration、seed，并通过 bootstrap 注入前端 remote 配置，然后退出 `0`。端口参数仍会校验，但不会启动服务或执行端口冲突检查。
+该模式会检查 runtime、依赖、Demo 配置、SQLite、migration、seed，并通过 bootstrap 注入前端 remote 配置，然后退出 `0`。端口参数仍会校验，但不会启动服务或执行端口冲突检查。
 可连续运行多次；第二次会显示 `applied=-`，seed 不会复制用户、资产或关系数据。
 
 ## Generated files and safety
@@ -187,11 +179,7 @@ python -m uvicorn backend.asgi:app --host 127.0.0.1 --port 15100
 
 默认使用纯 FastAPI/Uvicorn runtime。Flask compatibility mode 与 direct Flask runtime 已退休；应用配置只读取 `APP_*` 名称，旧 `FLASK_*` 名称已移除。
 
-前端另开终端，先确保 lineage workspace 已构建，再使用 `frontend/.env.local` 设置：
-
-```bash
-npm --prefix frontend run build:lineage
-```
+前端另开终端，运行 `npm --prefix frontend ci`，然后设置 `frontend/.env.local`。
 
 ```env
 VITE_API_MODE=remote

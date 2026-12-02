@@ -2,13 +2,13 @@
 
 由 `config/configuration-inventory.json` 生成。修改登记后执行 `python3 scripts/configuration_inventory.py --write`，提交 JSON 与本文。
 
-共 233 项资产，183 个环境变量名称。已知有效环境名称 129 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
+共 232 项资产，183 个环境变量名称。已知有效环境名称 129 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
 
 | 类型 | 数量 |
 | --- | ---: |
 | YAML | 23 |
 | 后台字段 | 24 |
-| 平台绑定 | 3 |
+| 平台绑定 | 2 |
 | 环境 | 183 |
 
 | 生命周期 | 全部资产 | 环境名称 |
@@ -20,7 +20,7 @@
 | DEPRECATED_ACTIVE | 1 | 1 |
 | DEV_ONLY | 1 | 1 |
 | OPS_ONLY | 11 | 11 |
-| PLATFORM | 38 | 35 |
+| PLATFORM | 37 | 35 |
 | REMOVED | 52 | 52 |
 | REQUIRED | 2 | 2 |
 | TEST_CI_ONLY | 32 | 32 |
@@ -322,11 +322,10 @@
 | `TEST_MYSQL_DATABASE_CONFIG_PATH` | TEST_CI_ONLY | 无 | 仅对应 fixture、回归或工作流使用；见读取位置 |
 | `TEST_MYSQL_DATABASE_PROFILE` | TEST_CI_ONLY | 无 | 仅对应 fixture、回归或工作流使用；见读取位置 |
 
-## 运行平台（30）
+## 运行平台（29）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
-| `ASSETS` | PLATFORM | Cloudflare 静态资源绑定 | 可省略 |
 | `BASE_URL` | PLATFORM | Vite base，通常 / | 可省略 |
 | `CI` | PLATFORM | 本地未设 | 可省略 |
 | `DEV` | PLATFORM | Vite 按命令生成 | 可省略 |

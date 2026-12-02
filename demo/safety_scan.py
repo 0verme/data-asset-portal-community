@@ -90,7 +90,6 @@ ALLOWLIST_TERMS = ("示例", "example", "demo", "mock", "虚构", "placeholder",
 GUARD_DIRS = (
     "demo/",
     "frontend/src/data/",
-    "frontend/packages/",
     "docs/",
     "backend/configs/",
     "backend/scripts/",

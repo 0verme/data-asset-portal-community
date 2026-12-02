@@ -116,6 +116,16 @@ test("the Remote workbench renders only its bounded result for a high fan-out ro
   expect(graph?.nodes).toHaveLength(100);
   await expect(page.locator("lineage-viewer .node")).toHaveCount(100);
   await expect(page.locator(".lineage-notice")).toContainText("Results were truncated");
+  const viewer = page.locator("lineage-viewer");
+  await page.getByRole("button", { name: "Fit entire graph" }).click();
+  const scale = () => viewer.evaluate(el => (el as LineageViewerElement).getViewportTransform()!.scale);
+  const fitted = await scale();
+  expect(fitted).toBeGreaterThan(0);
+  expect(fitted).toBeLessThan(0.1);
+  await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+  expect(await scale()).toBeCloseTo(fitted * 1.2, 5);
+  await page.getByRole("button", { name: "Fit entire graph" }).click();
+  expect(await scale()).toBeCloseTo(fitted, 5);
 });
 
 test("a painted curve wins inside an adjacent halo, and field and node clicks stay distinct", async ({ page }) => {
