@@ -3,57 +3,55 @@ name: Sync Frontend Release Version
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: sync-frontend-release-version
-  cancel-in-progress: false
-
 jobs:
   sync-frontend-version:
-    if: github.event.release.draft == false && github.event.release.prerelease == false
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease)
+    # Skipped prereleases and off-main dispatches must not displace a queued
+    # stable-release job. Eligible jobs reconcile releases/latest when started.
+    concurrency:
+      group: sync-frontend-release-version
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      RELEASE_TAG: ${{ github.event.release.tag_name }}
-      DAP_RELEASE_TOKEN: ${{ github.token }}
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          fetch-depth: 0
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "22"
 
-      - name: Sync frontend package and lockfile only when this is the latest stable Release
+      - name: Synchronize the latest published stable Release
         id: sync
-        run: node frontend/scripts/sync-release-version.mjs "$RELEASE_TAG" "$GITHUB_OUTPUT"
+        env:
+          DAP_RELEASE_TOKEN: ${{ github.token }}
+        run: node frontend/scripts/sync-release-version.mjs
 
-      - name: Verify the synchronized npm versions
-        if: steps.sync.outputs.should_sync == 'true'
-        run: node frontend/scripts/check-release-version.mjs "$RELEASE_TAG"
-
-      - name: Render the website with the synchronized release tag
-        if: steps.sync.outputs.should_sync == 'true'
-        run: node website/build.mjs
-
-      - name: Commit version metadata only when it changed
-        if: steps.sync.outputs.should_sync == 'true'
+      - name: Render and verify the release snapshot
+        env:
+          RELEASE_TAG: ${{ steps.sync.outputs.latest_tag }}
         run: |
-          set -euo pipefail
-          git diff --check
-          if git diff --quiet -- frontend/package.json frontend/package-lock.json website/404.html ':(glob)website/**/index.html'; then
-            echo "Product version metadata already matches $RELEASE_TAG."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/package.json frontend/package-lock.json website/404.html ':(glob)website/**/index.html'
-          git commit -m "chore(release): sync product metadata to $RELEASE_TAG"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          node frontend/scripts/check-release-version.mjs "$RELEASE_TAG"
+          node website/build.mjs
+          node website/build.mjs --check
+
+      - name: Open or refresh the protected-branch synchronization PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash frontend/scripts/release-sync-pr.sh
+
+      - name: Report synchronization failure
+        if: failure()
+        run: |
+          echo "::error::Release synchronization failed. See the failed step and docs/release-versioning.md."
+          echo 'After correcting the cause, run **Sync Frontend Release Version → Run workflow → main** to reconcile the current stable Release.' >> "$GITHUB_STEP_SUMMARY"
