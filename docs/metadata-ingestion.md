@@ -394,3 +394,5 @@ Producer 只加载公共 JSON Contract 并通过 HTTP 调用 API，不 import DA
 ## 血缘审计
 
 管理员可通过 POST /api/metadata/audit/ingestions 接入经核验的 Toolkit ACTIVE 审计包。[契约与使用说明](lineage-audit.md)
+
+血缘解析覆盖聚合通过独立的管理员入口发布。观察范围、内容哈希、读取权限和样例见[解析覆盖 V1 契约](lineage-coverage.md)。

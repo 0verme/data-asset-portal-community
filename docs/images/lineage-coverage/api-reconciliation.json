@@ -1,0 +1,1057 @@
+{
+  "verified_databases": [
+    "SQLite",
+    "PostgreSQL 18",
+    "MySQL 8.0"
+  ],
+  "observations": [
+    {
+      "fixture": "all",
+      "scope": "ALL_PROGRAMS",
+      "dataset": 7,
+      "programs": 7,
+      "lineage_programs": 2,
+      "ratio": 0.2857142857142857,
+      "units_and_stages": [
+        {
+          "stage": "sql_candidates",
+          "programs": 5,
+          "count": 8,
+          "unit": "candidates"
+        },
+        {
+          "stage": "sql_steps",
+          "programs": 4,
+          "count": 7,
+          "unit": "steps"
+        },
+        {
+          "stage": "write_targets",
+          "programs": 3,
+          "count": 6,
+          "unit": "target_occurrences"
+        },
+        {
+          "stage": "physical_nodes",
+          "programs": 4,
+          "count": 13,
+          "unit": "nodes"
+        },
+        {
+          "stage": "physical_edges",
+          "programs": 3,
+          "count": 9,
+          "unit": "physical_edges"
+        },
+        {
+          "stage": "business_lineage",
+          "programs": 2,
+          "count": 5,
+          "unit": "lineage_edges"
+        }
+      ],
+      "reasons": [
+        {
+          "group": "failure_reasons",
+          "code": "EMPTY_SCRIPT",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_PHYSICAL_EDGE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_CANDIDATE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_STEP",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_FAILED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_RECOVERED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "READ_ONLY_SQL",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_DYNAMIC",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_MISSING",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_CALL_NOT_RECOGNIZED",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_DYNAMIC",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "TARGET_WITHOUT_SOURCE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "UNSUPPORTED_STATEMENT",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "WRITE_TARGET_NOT_FOUND",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "lineage_failure_reasons",
+          "code": "NO_LINEAGE_EDGE",
+          "count": 0,
+          "unit": "programs"
+        }
+      ],
+      "diagnostics": [
+        {
+          "metric": "target_resolved",
+          "count": 2,
+          "unit": "programs"
+        },
+        {
+          "metric": "target_unresolved",
+          "count": 5,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_resolved",
+          "count": 2,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_missing",
+          "count": 5,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_invalid",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "custom_suffix",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "metric": "multi_step_target_count",
+          "count": 1,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "max_steps_per_target",
+          "count": 2,
+          "unit": "step_sequences"
+        },
+        {
+          "metric": "non_contiguous_step_groups",
+          "count": 1,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "programs_with_business_boundary_only",
+          "count": 1,
+          "unit": "programs"
+        }
+      ],
+      "batch": "coverage-fixture-all",
+      "reason": null
+    },
+    {
+      "fixture": "rebuilt",
+      "scope": "REBUILT_PROGRAMS",
+      "dataset": 7,
+      "programs": 1,
+      "lineage_programs": 0,
+      "ratio": 0.0,
+      "units_and_stages": [
+        {
+          "stage": "sql_candidates",
+          "programs": 1,
+          "count": 1,
+          "unit": "candidates"
+        },
+        {
+          "stage": "sql_steps",
+          "programs": 0,
+          "count": 0,
+          "unit": "steps"
+        },
+        {
+          "stage": "write_targets",
+          "programs": 0,
+          "count": 0,
+          "unit": "target_occurrences"
+        },
+        {
+          "stage": "physical_nodes",
+          "programs": 0,
+          "count": 0,
+          "unit": "nodes"
+        },
+        {
+          "stage": "physical_edges",
+          "programs": 0,
+          "count": 0,
+          "unit": "physical_edges"
+        },
+        {
+          "stage": "business_lineage",
+          "programs": 0,
+          "count": 0,
+          "unit": "lineage_edges"
+        }
+      ],
+      "reasons": [
+        {
+          "group": "failure_reasons",
+          "code": "EMPTY_SCRIPT",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_PHYSICAL_EDGE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_CANDIDATE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_STEP",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_FAILED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_RECOVERED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "READ_ONLY_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_DYNAMIC",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_MISSING",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_CALL_NOT_RECOGNIZED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_DYNAMIC",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "TARGET_WITHOUT_SOURCE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "UNSUPPORTED_STATEMENT",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "WRITE_TARGET_NOT_FOUND",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "lineage_failure_reasons",
+          "code": "NO_LINEAGE_EDGE",
+          "count": 0,
+          "unit": "programs"
+        }
+      ],
+      "diagnostics": [
+        {
+          "metric": "target_resolved",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "target_unresolved",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_resolved",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_missing",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_invalid",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "custom_suffix",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "multi_step_target_count",
+          "count": 0,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "max_steps_per_target",
+          "count": 0,
+          "unit": "step_sequences"
+        },
+        {
+          "metric": "non_contiguous_step_groups",
+          "count": 0,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "programs_with_business_boundary_only",
+          "count": 0,
+          "unit": "programs"
+        }
+      ],
+      "batch": "coverage-fixture-rebuilt",
+      "reason": null
+    },
+    {
+      "fixture": "empty",
+      "scope": "ALL_PROGRAMS",
+      "dataset": 0,
+      "programs": 0,
+      "lineage_programs": 0,
+      "ratio": null,
+      "units_and_stages": [
+        {
+          "stage": "sql_candidates",
+          "programs": 0,
+          "count": 0,
+          "unit": "candidates"
+        },
+        {
+          "stage": "sql_steps",
+          "programs": 0,
+          "count": 0,
+          "unit": "steps"
+        },
+        {
+          "stage": "write_targets",
+          "programs": 0,
+          "count": 0,
+          "unit": "target_occurrences"
+        },
+        {
+          "stage": "physical_nodes",
+          "programs": 0,
+          "count": 0,
+          "unit": "nodes"
+        },
+        {
+          "stage": "physical_edges",
+          "programs": 0,
+          "count": 0,
+          "unit": "physical_edges"
+        },
+        {
+          "stage": "business_lineage",
+          "programs": 0,
+          "count": 0,
+          "unit": "lineage_edges"
+        }
+      ],
+      "reasons": [
+        {
+          "group": "failure_reasons",
+          "code": "EMPTY_SCRIPT",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_PHYSICAL_EDGE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_CANDIDATE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_STEP",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_FAILED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_RECOVERED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "READ_ONLY_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_DYNAMIC",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_MISSING",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_CALL_NOT_RECOGNIZED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_DYNAMIC",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "TARGET_WITHOUT_SOURCE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "UNSUPPORTED_STATEMENT",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "WRITE_TARGET_NOT_FOUND",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "lineage_failure_reasons",
+          "code": "NO_LINEAGE_EDGE",
+          "count": 0,
+          "unit": "programs"
+        }
+      ],
+      "diagnostics": [
+        {
+          "metric": "target_resolved",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "target_unresolved",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_resolved",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_missing",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_invalid",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "custom_suffix",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "multi_step_target_count",
+          "count": 0,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "max_steps_per_target",
+          "count": 0,
+          "unit": "step_sequences"
+        },
+        {
+          "metric": "non_contiguous_step_groups",
+          "count": 0,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "programs_with_business_boundary_only",
+          "count": 0,
+          "unit": "programs"
+        }
+      ],
+      "batch": "coverage-fixture-empty",
+      "reason": "EMPTY_SCOPE"
+    },
+    {
+      "fixture": "partial",
+      "scope": "UNVERIFIED",
+      "dataset": 2,
+      "programs": 2,
+      "lineage_programs": 1,
+      "ratio": null,
+      "units_and_stages": [
+        {
+          "stage": "sql_candidates",
+          "programs": 2,
+          "count": 2,
+          "unit": "candidates"
+        },
+        {
+          "stage": "sql_steps",
+          "programs": 1,
+          "count": 1,
+          "unit": "steps"
+        },
+        {
+          "stage": "write_targets",
+          "programs": 1,
+          "count": 1,
+          "unit": "target_occurrences"
+        },
+        {
+          "stage": "physical_nodes",
+          "programs": 1,
+          "count": 2,
+          "unit": "nodes"
+        },
+        {
+          "stage": "physical_edges",
+          "programs": 1,
+          "count": 1,
+          "unit": "physical_edges"
+        },
+        {
+          "stage": "business_lineage",
+          "programs": 1,
+          "count": 1,
+          "unit": "lineage_edges"
+        }
+      ],
+      "reasons": [
+        {
+          "group": "failure_reasons",
+          "code": "EMPTY_SCRIPT",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_PHYSICAL_EDGE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_CANDIDATE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_STEP",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_FAILED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_RECOVERED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "READ_ONLY_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_DYNAMIC",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_MISSING",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_CALL_NOT_RECOGNIZED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_DYNAMIC",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "TARGET_WITHOUT_SOURCE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "UNSUPPORTED_STATEMENT",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "WRITE_TARGET_NOT_FOUND",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "lineage_failure_reasons",
+          "code": "NO_LINEAGE_EDGE",
+          "count": 0,
+          "unit": "programs"
+        }
+      ],
+      "diagnostics": [
+        {
+          "metric": "target_resolved",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "metric": "target_unresolved",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_resolved",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_missing",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_invalid",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "custom_suffix",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "multi_step_target_count",
+          "count": 0,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "max_steps_per_target",
+          "count": 1,
+          "unit": "step_sequences"
+        },
+        {
+          "metric": "non_contiguous_step_groups",
+          "count": 0,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "programs_with_business_boundary_only",
+          "count": 0,
+          "unit": "programs"
+        }
+      ],
+      "batch": "coverage-fixture-partial",
+      "reason": "INCOMPLETE_OBSERVATION"
+    },
+    {
+      "fixture": "missing",
+      "scope": "UNVERIFIED",
+      "dataset": 7,
+      "programs": null,
+      "lineage_programs": 2,
+      "ratio": null,
+      "units_and_stages": [
+        {
+          "stage": "sql_candidates",
+          "programs": 5,
+          "count": 8,
+          "unit": "candidates"
+        },
+        {
+          "stage": "sql_steps",
+          "programs": 4,
+          "count": 7,
+          "unit": "steps"
+        },
+        {
+          "stage": "write_targets",
+          "programs": 3,
+          "count": 6,
+          "unit": "target_occurrences"
+        },
+        {
+          "stage": "physical_nodes",
+          "programs": 4,
+          "count": 13,
+          "unit": "nodes"
+        },
+        {
+          "stage": "physical_edges",
+          "programs": 3,
+          "count": 9,
+          "unit": "physical_edges"
+        },
+        {
+          "stage": "business_lineage",
+          "programs": 2,
+          "count": 5,
+          "unit": "lineage_edges"
+        }
+      ],
+      "reasons": [
+        {
+          "group": "failure_reasons",
+          "code": "EMPTY_SCRIPT",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_PHYSICAL_EDGE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_CANDIDATE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "NO_SQL_STEP",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_FAILED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "PYTHON_PARSE_RECOVERED",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "READ_ONLY_SQL",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_DYNAMIC",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_MISSING",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_ARGUMENT_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_CALL_NOT_RECOGNIZED",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_DYNAMIC",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "SQL_RETURN_NOT_SQL",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "TARGET_WITHOUT_SOURCE",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "UNSUPPORTED_STATEMENT",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "failure_reasons",
+          "code": "WRITE_TARGET_NOT_FOUND",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "group": "lineage_failure_reasons",
+          "code": "NO_LINEAGE_EDGE",
+          "count": 0,
+          "unit": "programs"
+        }
+      ],
+      "diagnostics": [
+        {
+          "metric": "target_resolved",
+          "count": 2,
+          "unit": "programs"
+        },
+        {
+          "metric": "target_unresolved",
+          "count": 5,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_resolved",
+          "count": 2,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_missing",
+          "count": 5,
+          "unit": "programs"
+        },
+        {
+          "metric": "step_invalid",
+          "count": 0,
+          "unit": "programs"
+        },
+        {
+          "metric": "custom_suffix",
+          "count": 1,
+          "unit": "programs"
+        },
+        {
+          "metric": "multi_step_target_count",
+          "count": 1,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "max_steps_per_target",
+          "count": 2,
+          "unit": "step_sequences"
+        },
+        {
+          "metric": "non_contiguous_step_groups",
+          "count": 1,
+          "unit": "logical_targets"
+        },
+        {
+          "metric": "programs_with_business_boundary_only",
+          "count": 1,
+          "unit": "programs"
+        }
+      ],
+      "batch": "coverage-fixture-all",
+      "reason": "MISSING_DENOMINATOR"
+    }
+  ],
+  "business_snapshots": {
+    "sqlite": "demo-lineage-20261202-001",
+    "postgresql": null,
+    "mysql": null
+  },
+  "publication_checks": {
+    "SQLite": {
+      "scope": "DEMO-ATOMIC",
+      "same_identity_changed_visibility": 409,
+      "failed_publication": 503,
+      "previous_publication_retained": true,
+      "failed_publication_rows": 0
+    },
+    "PostgreSQL": {
+      "scope": "DEMO-ATOMIC",
+      "same_identity_changed_visibility": 409,
+      "failed_publication": 503,
+      "previous_publication_retained": true,
+      "failed_publication_rows": 0
+    },
+    "MySQL": {
+      "scope": "DEMO-ATOMIC",
+      "same_identity_changed_visibility": 409,
+      "failed_publication": 503,
+      "previous_publication_retained": true,
+      "failed_publication_rows": 0
+    }
+  }
+}

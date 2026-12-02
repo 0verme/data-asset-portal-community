@@ -1,0 +1,38 @@
+[
+  {
+    "width": 1920,
+    "height": 1080,
+    "lang": "zh-CN",
+    "theme": "light",
+    "accent": "purple",
+    "rate": "28.57%",
+    "auditBatch": "99ebcaca99565849662aac492c504c7e71234b6f08a2933024822a382805a7d4"
+  },
+  {
+    "width": 2560,
+    "height": 1440,
+    "lang": "en-US",
+    "theme": "light",
+    "accent": "green",
+    "rate": "28.57%",
+    "auditBatch": "99ebcaca99565849662aac492c504c7e71234b6f08a2933024822a382805a7d4"
+  },
+  {
+    "width": 1440,
+    "height": 1024,
+    "lang": "en-US",
+    "theme": "dark",
+    "accent": "purple",
+    "rate": "28.57%",
+    "auditBatch": "99ebcaca99565849662aac492c504c7e71234b6f08a2933024822a382805a7d4"
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "lang": "zh-CN",
+    "theme": "dark",
+    "accent": "green",
+    "rate": "28.57%",
+    "auditBatch": "99ebcaca99565849662aac492c504c7e71234b6f08a2933024822a382805a7d4"
+  }
+]
