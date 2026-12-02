@@ -182,3 +182,5 @@
 `VITE_API_MODE=remote` 时，前端统一访问后端 `/api`。后端业务模块始终通过 Database Provider 和 database profile 读写数据，不使用本地 JSON mock；route 默认可达，数据库/驱动/凭据/外部集成 readiness 通过服务错误契约表达。前端 capability loader 的 `loadStatus` / `loadError` 只表示 capability HTTP 请求状态，不改变 registry module set。
 
 Community/local 隔离运行支持 SQLite（`type: sqlite`），其基线由 `backend/schema` + Alembic + seed 流程维护；Community 正式部署推荐 PostgreSQL（`type: postgres`），MySQL 8.0 由独立 profile/driver 支持。部署可使用 PostgreSQL、MySQL、GaussDB/DWS，并按 `docs/pg/`、`docs/dws/` 的方言参考准备对应 profile 与外部依赖。Cloudflare D1 不在支持范围内。
+
+静态 SQL 与调度配置的对账使用独立发布包，在血缘工作台查看授权摘要、目标上游和差异证据。[依赖对账指南](lineage-reconciliation.md)

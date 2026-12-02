@@ -111,7 +111,7 @@ class PushJobFreqDescContractTests(unittest.TestCase):
 
     def test_capacity_revision_precedes_latest_head(self):
         self.assertEqual(
-            "0018_lineage_impact_index", repository_alembic_head()
+            "0019_reconciliation", repository_alembic_head()
         )
         script = ScriptDirectory.from_config(Config(str(REPO_ROOT / "backend" / "alembic.ini")))
         revision = script.get_revision(CAPACITY_REVISION)

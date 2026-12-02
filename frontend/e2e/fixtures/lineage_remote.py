@@ -23,11 +23,15 @@ def serve(directory: Path, port: int) -> None:
     sys.path.insert(0, str(ROOT))
     from backend.app.contracts.metadata_ingestion import LineageMetadataIngestionRequest
     from backend.app.services.metadata_ingestion_service import MetadataIngestionService
+    from backend.app.contracts.reconciliation import Publication
+    from backend.app.services.reconciliation import publish
     from demo.seed_sqlite import seed
 
     subprocess.run([sys.executable, str(ROOT / "backend/scripts/schema_migrate.py"),
                     "apply", "--profile", "viewer", "--config", str(config)], check=True)
     seed(database)
+    fixture = ROOT / "examples/metadata_ingestion/retail-reconciliation.json"
+    publish(Publication.model_validate_json(fixture.read_bytes()))
     contract = json.loads((ROOT / "examples/metadata_ingestion/toolkit-business-facts.golden.json").read_text())
     # Same table pair, different programs. A second target adds a branch to the same query.
     job = next(node for node in contract["nodes"] if node["type"] == "task")

@@ -1,0 +1,117 @@
+.rec-snapshots {
+  padding: 10px 0 16px;
+  color: var(--ink-2);
+}
+.rec-snapshots summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+}
+.rec-snapshots dl,
+.rec-witness {
+  overflow-wrap: anywhere;
+}
+.rec-snapshots dd {
+  margin: 2px 0 8px;
+}
+.rec-filters label {
+  align-items: start;
+  flex-direction: column;
+  min-width: 0;
+}
+.rec-filters input {
+  max-width: 100%;
+}
+.rec-evidence-tabs,
+.rec-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+.rec-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.rec-table th,
+.rec-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.rec-table th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.rec-table td button:not([data-kumo-component]) {
+  font: inherit;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+}
+.rec-witness {
+  margin: 12px 0;
+}
+.rec-panel lineage-viewer::part(edge-match) {
+  stroke: var(--success);
+}
+.rec-panel lineage-viewer::part(edge-sql-only) {
+  stroke: var(--info);
+  stroke-dasharray: 8 3;
+}
+.rec-panel lineage-viewer::part(edge-schedule-only) {
+  stroke: var(--warn);
+  stroke-dasharray: 2 3;
+}
+.rec-panel lineage-viewer::part(edge-suppressed) {
+  stroke: var(--ink-2);
+  stroke-dasharray: 8 3 2 3;
+}
+.rec-panel lineage-viewer::part(edge-self-reference) {
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+}
+.rec-legend span {
+  font-size: 12px;
+}
+.rec-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 20px;
+  border-top: 3px solid var(--success);
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.rec-legend [data-kind="SQL_ONLY"]::before {
+  border-color: var(--info);
+  border-top-style: dashed;
+}
+.rec-legend [data-kind="SCHEDULE_ONLY"]::before {
+  border-color: var(--warn);
+  border-top-style: dotted;
+}
+.rec-legend [data-kind="SUPPRESSED"]::before {
+  border-color: var(--ink-2);
+  border-top-style: dashed;
+}
+.rec-legend [data-kind="SELF_REFERENCE"]::before {
+  border-color: var(--accent);
+  border-top-style: dashed;
+}
+@media (max-width: 700px) {
+  .rec-table {
+    min-width: 650px;
+  }
+  .rec-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rec-panel .impact-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}

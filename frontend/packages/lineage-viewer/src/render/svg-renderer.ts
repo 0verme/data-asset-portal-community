@@ -304,6 +304,7 @@ function edgeSignature(item: RenderEdge): string {
     item.edge.type,
     item.edge.transformType,
     item.edge.expression,
+    edgePart(item),
   ]);
 }
 
@@ -327,10 +328,19 @@ function nodeSignature(item: RenderNode): string {
   ]);
 }
 
+// A single identifier is exposed as a CSS part, never interpreted as CSS.
+function edgePart(item: RenderEdge): string {
+  const token = item.edge.metadata?.["styleToken"];
+  return typeof token === "string" && /^[a-z][a-z0-9-]{0,47}$/.test(token)
+    ? `edge edge-${token}`
+    : "edge";
+}
+
 function updateEdgePath(path: SVGPathElement, item: RenderEdge, markerId: string): void {
   const isColumnEdge = item.edge.sourceField !== undefined && item.edge.targetField !== undefined;
   path.setAttribute("class", isColumnEdge ? "edge column-edge" : "edge table-edge");
   path.setAttribute("d", item.path);
+  path.setAttribute("part", edgePart(item));
   path.setAttribute("marker-end", `url(#${markerId})`);
   path.setAttribute("data-edge-key", item.key);
   path.setAttribute("data-edge-source", item.edge.source);

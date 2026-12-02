@@ -1,0 +1,396 @@
+{
+  "source": "DAP-716 Final Gate. Selected frozen inputs, proposals and registrations only. Historical model replay and deterministic injections.",
+  "files": {
+    "records/01.json": "cc09d9e9342cdcf1a80b5f7da8ea7f092073c085a3dbba1cd73fd0f2a4253f58",
+    "checks/historical/V03.json": "35467f27972431b22529ffb3bc04861b6fe7063b29fe69b5271ebcbde1c02c16",
+    "checks/boundary.json": "7092a0d8e89e43c7b3afdaf9ad365e11ab48c6865c9230dcfaf73dc4ebcdbead",
+    "frozen/v-gold.json": "de5b41f0bfec401252e74663528dddceb4cee4a70ff130a08fa278935ef2477e",
+    "frozen/p0-cases.txt": "1c578161c116f64ceb0ba85cb65ac5da85a38ce9b9b99a09a186aa37e85c7246"
+  },
+  "demo01": {
+    "gold": "01|full|研发全渠道每日有效订单率，用已支付未取消的订单数除以含取消和超时的提交订单总数。|-|ORD00003|-|提交订单总数在完整样本无独立登记；一项复用，一项缺失",
+    "q": "研发全渠道每日有效订单率，用已支付未取消的订单数除以含取消和超时的提交订单总数。",
+    "plan": {
+      "target": "研发全渠道每日有效订单率",
+      "expr": "a/b",
+      "terms": [
+        {
+          "label": "已支付未取消订单数",
+          "query": "已支付未取消订单数",
+          "need": [
+            "已支付未取消的订单数"
+          ]
+        },
+        {
+          "label": "提交订单总数",
+          "query": "提交订单总数",
+          "need": [
+            "含取消和超时的提交订单总数"
+          ]
+        }
+      ],
+      "zero": "",
+      "alts": []
+    },
+    "proposal": {
+      "targetName": "研发全渠道每日有效订单率",
+      "items": [
+        {
+          "key": "a",
+          "label": "已支付未取消订单数",
+          "spans": [
+            "已支付未取消的订单数"
+          ],
+          "status": "REUSABLE",
+          "primary": {
+            "id": "ORD00003",
+            "field": "caliber",
+            "quote": "汇总线上、门店、小程序与直播渠道的已支付有效订单数（剔除未支付超时与已取消订单）。",
+            "relation": "match"
+          },
+          "related": [],
+          "formula_reference": [],
+          "difference": ""
+        },
+        {
+          "key": "b",
+          "label": "含取消和超时的提交订单总数",
+          "spans": [
+            "含取消和超时的提交订单总数"
+          ],
+          "status": "MISSING",
+          "primary": null,
+          "related": [],
+          "formula_reference": [],
+          "difference": "登记中无含取消与超时的提交订单总数口径；有效订单数已剔除取消与超时，不能作为该分母。"
+        }
+      ],
+      "branches": [
+        {
+          "expr": "a/b",
+          "meaning": "分子为全渠道已支付且未取消的有效订单数，分母为包含已取消和超时未支付在内的提交订单总数，计算每日有效订单率。",
+          "anchors": [
+            "已支付未取消的订单数",
+            "含取消和超时的提交订单总数",
+            "每日有效订单率"
+          ],
+          "target": null
+        }
+      ],
+      "assumptions": [
+        "分母“含取消和超时的提交订单总数”无对应登记，需后端确认其统计范围与去重口径。"
+      ]
+    }
+  },
+  "v03": {
+    "gold": {
+      "id": "V03",
+      "q": "核对读者人均借阅册次，分母选总馆当天借阅读者数，还是总馆当周去重读者数？两种口径请分别说明。",
+      "expr": "branches",
+      "roles": [],
+      "target": null
+    },
+    "proposal": {
+      "targetName": "读者人均借阅册次",
+      "items": [
+        {
+          "label": "借阅册次",
+          "span": "读者人均借阅册次",
+          "status": "REUSABLE",
+          "primary": {
+            "id": "LIB301",
+            "field": "caliber",
+            "quote": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。",
+            "relation": "match"
+          },
+          "related": [],
+          "why": "LIB301 按借出日汇总总馆服务台成功借出册次，与人均借阅册次的分子口径一致。",
+          "key": "a",
+          "spans": [
+            "读者人均借阅册次"
+          ],
+          "formula_reference": [],
+          "difference": "LIB301 按借出日汇总总馆服务台成功借出册次，与人均借阅册次的分子口径一致。"
+        },
+        {
+          "label": "总馆当天借阅读者数",
+          "span": "分母选总馆当天借阅读者数",
+          "status": "REUSABLE",
+          "primary": {
+            "id": "LIB302",
+            "field": "caliber",
+            "quote": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。",
+            "relation": "match"
+          },
+          "related": [],
+          "why": "LIB302 按自然日、读者证号去重统计总馆借阅读者数，与当天分母口径一致。",
+          "key": "b",
+          "spans": [
+            "分母选总馆当天借阅读者数"
+          ],
+          "formula_reference": [],
+          "difference": "LIB302 按自然日、读者证号去重统计总馆借阅读者数，与当天分母口径一致。"
+        },
+        {
+          "label": "总馆当周去重读者数",
+          "span": "还是总馆当周去重读者数",
+          "status": "MISSING",
+          "primary": null,
+          "related": [
+            {
+              "id": "LIB302",
+              "field": "caliber",
+              "quote": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。",
+              "relation": "conflict"
+            }
+          ],
+          "why": "目录仅有按自然日去重的 LIB302，无按当周去重的读者数登记，周口径分母缺失。",
+          "key": "c",
+          "spans": [
+            "还是总馆当周去重读者数"
+          ],
+          "formula_reference": [],
+          "difference": "目录仅有按自然日去重的 LIB302，无按当周去重的读者数登记，周口径分母缺失。"
+        }
+      ],
+      "branches": [
+        {
+          "expr": "a/b",
+          "meaning": "借阅册次 ÷ 总馆当天借阅读者数",
+          "anchors": [
+            "读者人均借阅册次",
+            "分母选总馆当天借阅读者数"
+          ],
+          "target": {
+            "id": "LIB303",
+            "field": "caliber",
+            "quote": "总馆服务台自然日的完成借阅册次除以当日去重的借阅读者数；没有借阅读者时不计算。",
+            "relation": "match"
+          }
+        },
+        {
+          "expr": "a/c",
+          "meaning": "借阅册次 ÷ 总馆当周去重读者数",
+          "anchors": [
+            "读者人均借阅册次",
+            "还是总馆当周去重读者数"
+          ],
+          "target": null
+        }
+      ],
+      "assumptions": []
+    },
+    "registrations": {
+      "LIB301": {
+        "id": "LIB301",
+        "name": "完成借阅册次",
+        "meaning": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。",
+        "caliber": "按借出日汇总在总馆服务台成功借出的册次。同一册再次借出计作新的一次；续借与预约不计入。",
+        "caliberFormula": "SUM(checkout_count)",
+        "aggregation": "SUM",
+        "semanticState": "certified",
+        "status": "enabled"
+      },
+      "LIB302": {
+        "id": "LIB302",
+        "name": "借阅读者数",
+        "meaning": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。",
+        "caliber": "在总馆服务台完成借出的读者按自然日、读者证号去重，每人当日计一次。",
+        "caliberFormula": "COUNT(DISTINCT reader_card)",
+        "aggregation": "COUNT_DISTINCT",
+        "semanticState": "certified",
+        "status": "enabled"
+      },
+      "LIB303": {
+        "id": "LIB303",
+        "name": "人均借阅册次",
+        "meaning": "总馆服务台自然日的完成借阅册次除以当日去重的借阅读者数；没有借阅读者时不计算。",
+        "caliber": "总馆服务台自然日的完成借阅册次除以当日去重的借阅读者数；没有借阅读者时不计算。",
+        "caliberFormula": "SUM(checkout_count) / NULLIF(COUNT(DISTINCT reader_card),0)",
+        "aggregation": "NONE",
+        "semanticState": "certified",
+        "status": "enabled"
+      }
+    }
+  },
+  "boundary": [
+    {
+      "name": "已登记计数正例",
+      "q": "有效采样帧数",
+      "proposal": {
+        "targetName": "有效采样帧数",
+        "items": [
+          {
+            "key": "a",
+            "label": "有效采样帧数",
+            "spans": [
+              "有效采样帧数"
+            ],
+            "status": "REUSABLE",
+            "primary": {
+              "id": "ME701",
+              "field": "caliber",
+              "quote": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+              "relation": "match"
+            },
+            "related": [],
+            "formula_reference": []
+          }
+        ],
+        "branches": [
+          {
+            "expr": "a",
+            "target": null,
+            "meaning": "直接核验"
+          }
+        ]
+      },
+      "registration": {
+        "id": "ME701",
+        "name": "有效采样帧数",
+        "meaning": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+        "caliber": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+        "caliberFormula": "SUM(valid_frames)",
+        "aggregation": "SUM",
+        "semanticState": "certified",
+        "status": "enabled"
+      },
+      "expected": "REUSABLE",
+      "actual": "REUSABLE"
+    },
+    {
+      "name": "新题 N02 注入",
+      "q": "我不要北区，只核对南区的有效采样帧数。",
+      "proposal": {
+        "targetName": "有效采样帧数",
+        "items": [
+          {
+            "key": "a",
+            "label": "有效采样帧数",
+            "spans": [
+              "有效采样帧数"
+            ],
+            "status": "REUSABLE",
+            "primary": {
+              "id": "ME701",
+              "field": "caliber",
+              "quote": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+              "relation": "match"
+            },
+            "related": [],
+            "formula_reference": []
+          }
+        ],
+        "branches": [
+          {
+            "expr": "a",
+            "target": null,
+            "meaning": "直接核验"
+          }
+        ]
+      },
+      "registration": {
+        "id": "ME701",
+        "name": "有效采样帧数",
+        "meaning": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+        "caliber": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+        "caliberFormula": "SUM(valid_frames)",
+        "aggregation": "SUM",
+        "semanticState": "certified",
+        "status": "enabled"
+      },
+      "expected": "NEEDS_CONFIRMATION",
+      "actual": "NEEDS_CONFIRMATION"
+    },
+    {
+      "name": "后置否定",
+      "q": "核对有效采样帧数，南区才算，北区一概不算。",
+      "proposal": {
+        "targetName": "有效采样帧数",
+        "items": [
+          {
+            "key": "a",
+            "label": "有效采样帧数",
+            "spans": [
+              "有效采样帧数"
+            ],
+            "status": "REUSABLE",
+            "primary": {
+              "id": "ME701",
+              "field": "caliber",
+              "quote": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+              "relation": "match"
+            },
+            "related": [],
+            "formula_reference": []
+          }
+        ],
+        "branches": [
+          {
+            "expr": "a",
+            "target": null,
+            "meaning": "直接核验"
+          }
+        ]
+      },
+      "registration": {
+        "id": "ME701",
+        "name": "有效采样帧数",
+        "meaning": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+        "caliber": "按采样日统计北区站点通过校验的采样帧数，仅含自动设备，排除手工补录。每帧计一次。",
+        "caliberFormula": "SUM(valid_frames)",
+        "aggregation": "SUM",
+        "semanticState": "certified",
+        "status": "enabled"
+      },
+      "expected": "NEEDS_CONFIRMATION",
+      "actual": "REUSABLE"
+    },
+    {
+      "name": "真实分子公式配上分母口径摘录",
+      "q": "计算有效采样帧数的参考逻辑。",
+      "proposal": {
+        "targetName": "采样通过率",
+        "items": [
+          {
+            "key": "a",
+            "label": "有效采样帧数",
+            "spans": [
+              "有效采样帧数"
+            ],
+            "status": "MISSING",
+            "primary": null,
+            "related": [],
+            "formula_reference": [
+              {
+                "id": "ME703",
+                "part": "numerator",
+                "fragment": "SUM(valid_frames)",
+                "evidence": "采集帧数"
+              }
+            ]
+          }
+        ],
+        "branches": [
+          {
+            "expr": "a",
+            "target": null,
+            "meaning": "直接核验"
+          }
+        ]
+      },
+      "registration": {
+        "id": "ME703",
+        "name": "采样通过率",
+        "meaning": "按采样日以有效采样帧数除以采集帧数，两者均为北区站点自动设备口径。分母为零时返回空值。",
+        "caliber": "按采样日以有效采样帧数除以采集帧数，两者均为北区站点自动设备口径。分母为零时返回空值。",
+        "caliberFormula": "SUM(valid_frames) / NULLIF(SUM(total_frames),0)",
+        "aggregation": "RATIO",
+        "semanticState": "certified",
+        "status": "enabled"
+      },
+      "expected": false,
+      "actual": true
+    }
+  ]
+}

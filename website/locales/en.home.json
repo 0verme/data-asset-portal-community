@@ -127,7 +127,7 @@
   "features.metric": "Business metrics",
   "features.metric.body": "Look up a metric’s business definition, certification status and source table. Naming roots and code lists document the team’s conventions.",
   "features.lineage": "Lineage snapshots",
-  "features.lineage.body": "Start at a table and trace upstream or downstream relationships in the imported snapshot.",
+  "features.lineage.body": "Trace imported transformations from a root table. With both snapshots loaded, the main branch can compare SQL and scheduler dependencies for a target table.",
   "ask.title": "Ask about your data assets",
   "ask.question": "Which column holds the total order amount in the daily omnichannel sales summary?",
   "ask.excerpt": "Column: total order amount (gross_sales_amount). Catalog description: total amount due for the day’s orders, in yuan.",
@@ -207,7 +207,7 @@
   "eco.ai.body": "Configure a service when you want semantic recommendations or generated answers. Asset ingestion and keyword search run independently.",
   "eco.ai.docs": "Service configuration",
   "eco.planned": "Lineage development",
-  "eco.planned.body": "Cross-project features such as downstream impact analysis have separate acceptance criteria. Follow the work in",
+  "eco.planned.body": "For isolated test results and deployment progress on downstream impact analysis and dependency reconciliation, see",
   "eco.guide": "Import three tables into a local instance",
   "sentence.end": ".",
   "readinessDefinitions": {

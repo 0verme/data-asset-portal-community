@@ -1,0 +1,540 @@
+"""PR1 contract, frozen comparison replay and fault injection. No LLM calls."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from contextlib import closing
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from pydantic import ValidationError
+
+from backend.app.application import Identity, RequestContext
+from backend.app.authorization.core import AuthorizationService, AuthorizationSubject
+from backend.app.contracts.ai_ask import AiAskRequest
+from backend.app.contracts.indicator_development import (
+    AssetMatch,
+    DevelopmentPlan,
+    FormulaBranch,
+    IndicatorDevelopmentRequest,
+    IndicatorDevelopmentResult,
+)
+from backend.app.services.indicator_development import (
+    Comparison,
+    DevelopmentReview,
+    RoleLookup,
+)
+from backend.app.db.facade import clear_engine_cache, connect_with_profile
+from backend.app.migrations.schema import initialize
+from backend.app.services.indicator_service import IndicatorNotFoundError, IndicatorService
+from demo.seed_sqlite import seed
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures/indicator_development_final_gate.json").read_text())
+EMPTY = RoleLookup("complete")
+
+
+def review(query, labels, *, target=None, expressions=("a",), read=None, **access):
+    operands = {k: {"label": v, "sourceQuote": v} if isinstance(v, str) else v for k, v in labels.items()}
+    return DevelopmentReview(
+        IndicatorDevelopmentRequest(intent="indicator_development", query=query),
+        DevelopmentPlan(target=target or query, operands=operands, expressions=list(expressions)),
+        context=access.get("context", RequestContext()),
+        authorization=access.get("authorization", AuthorizationService()),
+        read_detail=read or {}.__getitem__,
+    )
+
+
+def advice(proposal):
+    return {
+        proposal["id"]: {
+            "kind": {"match": "evaluate_reuse", "conflict": "caliber_differs"}[proposal["relation"]],
+            "evidence": {"field": proposal["field"], "quote": proposal["quote"]},
+        }
+    }
+
+
+class IndicatorDevelopmentTests(unittest.TestCase):
+    def setUp(self):
+        profile = patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"})
+        profile.start()
+        self.addCleanup(profile.stop)
+
+    def test_independent_single_turn_contract(self):
+        request = {"intent": "indicator_development", "query": "  test  "}
+        self.assertEqual(IndicatorDevelopmentRequest(**request).query, "test")
+        with self.assertRaises(ValidationError):
+            AiAskRequest(**request)
+        for extra in ({"history": []}, {"coverage": "complete"}, {"query": "  "}):
+            with self.subTest(extra=extra), self.assertRaises(ValidationError):
+                IndicatorDevelopmentRequest(**{**request, **extra})
+        with self.assertRaises(ValidationError):
+            Comparison.model_validate({"operands": {"a": {"candidate_ids": ["made-up"]}}})
+
+    def test_only_complete_arithmetic_branches_with_grounded_labels(self):
+        for expr in ("a / c", "a", "a(b)", "a**b", "1", "a//b", "a; b", "a/1e999+b"):
+            with self.subTest(expr=expr), self.assertRaises(ValueError):
+                review("甲乙", {"a": "甲", "b": "乙"}, expressions=[expr])
+        for item in ("不可见", {"label": "FAKE401", "sourceQuote": "甲"}):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                review("甲", {"a": item})
+        session = review("甲乙丙", {"a": "甲", "b": "乙", "c": "丙"}, expressions=["(c-a)/b"])
+        result = session.publish(session.lookup(), Comparison())
+        self.assertEqual(list(result.branches[0].operands), ["c", "a", "b"])
+        branch = result.branches[0].model_dump()
+        del branch["operands"]["a"]
+        with self.assertRaises(ValidationError):
+            FormulaBranch.model_validate(branch)
+        with self.assertRaises(ValidationError):
+            AssetMatch(
+                status="NOT_FOUND", coverage="candidates_truncated", candidates=[], suggestion="evaluate_new"
+            )
+
+    def test_replay_demo_01_against_current_demo_registration(self):
+        record = FIXTURE["demo01"]
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        database = Path(temp.name) / "demo.sqlite"
+        config = database.with_suffix(".yaml")
+        config.write_text(f"profiles:\n  pr1_demo:\n    type: sqlite\n    database: '{database}'\n")
+        self.enterContext(
+            patch.dict(os.environ, {"ASSET_DB_PROFILE": "pr1_demo", "ASSET_DB_CONFIG_PATH": str(config)})
+        )
+        self.addCleanup(clear_engine_cache)
+        with closing(connect_with_profile("pr1_demo")) as connection:
+            initialize(connection, {"type": "sqlite", "database": str(database)}, "sqlite")
+        seed(database)
+        catalog = IndicatorService()
+        page = catalog.get_indicator_page(page=1, page_size=100)
+        self.assertEqual(page["total"], len(page["items"]))
+        registered = catalog.get_indicator_detail("ORD00003")
+        items = record["proposal"]["items"]
+        session = review(
+            record["q"],
+            {i["key"]: {"label": i["label"], "sourceQuote": i["spans"][0]} for i in items},
+            target=record["plan"]["target"],
+            expressions=["a/b"],
+            read=catalog.get_indicator_detail,
+        )
+        lookup = session.lookup(
+            "complete", {"a": RoleLookup("complete", ("ORD00003",)), "b": EMPTY}, {"a/b": EMPTY}
+        )
+        branch = session.publish(
+            lookup, Comparison(operands={"a": {"advice": advice(items[0]["primary"])}})
+        ).branches[0]
+        candidate = branch.operands["a"].match.candidates[0]
+        self.assertEqual(candidate.registration.citation.asset_id, record["gold"].split("|")[4])
+        self.assertEqual(candidate.registration.caliber, registered["caliber"])
+        self.assertEqual(candidate.advice.evidence.quote, items[0]["primary"]["quote"])
+        self.assertEqual(branch.operands["b"].match.status, "NOT_FOUND")
+        self.assertEqual(branch.zeroDenominator.status, "pending")
+
+    def test_historical_v03_keeps_alternative_denominator_and_registered_target_first(self):
+        record = FIXTURE["v03"]
+        proposal = record["proposal"]
+        first, second = proposal["branches"]
+        labels = {i["key"]: {"label": i["label"], "sourceQuote": i["spans"][0]} for i in proposal["items"]}
+        session = review(
+            record["gold"]["q"],
+            labels,
+            target=proposal["targetName"],
+            expressions=[second["expr"], first["expr"]],
+            read=record["registrations"].__getitem__,
+        )
+        lookup = session.lookup(
+            "complete",
+            {
+                k: RoleLookup("complete", (code,))
+                for k, code in [("a", "LIB301"), ("b", "LIB302"), ("c", "LIB302")]
+            },
+            {"a/b": RoleLookup("complete", ("LIB303",)), "a/c": EMPTY},
+        )
+        roles = {i["key"]: {"advice": advice(i["primary"] or i["related"][0])} for i in proposal["items"]}
+        result = session.publish(
+            lookup, Comparison(operands=roles, targets={"a/b": {"advice": advice(first["target"])}})
+        )
+        daily, weekly = result.branches
+        self.assertEqual(
+            (daily.expression, list(daily.operands), daily.target.status), ("a/b", ["a", "b"], "REGISTERED")
+        )
+        self.assertEqual(daily.zeroDenominator.parent.asset_id, "LIB303")
+        self.assertEqual(daily.zeroDenominator.status, "registered")
+        self.assertEqual(
+            (weekly.expression, list(weekly.operands), weekly.target.status), ("a/c", ["a", "c"], "NOT_FOUND")
+        )
+        self.assertEqual(weekly.operands["c"].match.candidates[0].advice.kind, "caliber_differs")
+        self.assertEqual(weekly.zeroDenominator.status, "pending")
+        self.assertEqual(
+            IndicatorDevelopmentResult.model_validate_json(result.model_dump_json(by_alias=True)), result
+        )
+
+    def test_final_gate_positive_and_both_negations_retain_real_asset(self):
+        for case, expected in zip(
+            FIXTURE["boundary"][:3], ["evaluate_reuse", "caliber_differs", "caliber_differs"]
+        ):
+            with self.subTest(case=case["name"]):
+                row, item = case["registration"], case["proposal"]["items"][0]
+                session = review(case["q"], {"a": item["label"]}, read={row["id"]: row}.__getitem__)
+                result = session.publish(
+                    session.lookup("complete", {"a": RoleLookup("complete", (row["id"],))}),
+                    Comparison(operands={"a": {"advice": advice(item["primary"])}}),
+                )
+                match = result.branches[0].operands["a"].match
+                self.assertEqual(match.status, "REGISTERED")
+                candidate = match.candidates[0]
+                self.assertEqual(candidate.registration.citation.asset_id, row["id"])
+                self.assertEqual(candidate.advice.kind, expected)
+                if expected == "caliber_differs":
+                    self.assertIn("北区", candidate.advice.requirement)
+                    self.assertEqual(candidate.advice.evidence.quote, row["caliber"])
+
+    def test_final_gate_wrong_side_rejected_and_same_side_bound_with_offsets(self):
+        case = FIXTURE["boundary"][3]
+        row = case["registration"]
+        item = case["proposal"]["items"][0]
+        ref = item["formula_reference"][0]
+        session = review(case["q"], {"a": item["label"]}, read={row["id"]: row}.__getitem__)
+        # Include the model's mistaken parent-as-independent selection as well.
+        lookup = session.lookup("complete", {"a": RoleLookup("complete", (row["id"],), (row["id"],))})
+        for fragment, part, quote, accepted in (
+            (ref["fragment"], ref["part"], ref["evidence"], False),
+            (ref["fragment"], "denominator", item["label"], False),
+            ("valid_frames", "numerator", item["label"], False),
+            (ref["fragment"], "numerator", item["label"], True),
+        ):
+            with self.subTest(part=part, quote=quote, fragment=fragment):
+                proposed = {"parent_id": row["id"], "fragment": fragment, "part": part, "quote": quote}
+                leaf = (
+                    session.publish(lookup, Comparison(operands={"a": {"formula_reference": [proposed]}}))
+                    .branches[0]
+                    .operands["a"]
+                )
+                self.assertEqual(leaf.match.status, "NOT_FOUND")
+                self.assertEqual(len(leaf.formula_reference), int(accepted))
+                if accepted:
+                    binding = leaf.formula_reference[0]
+                    self.assertEqual(binding.parent.citation.asset_id, row["id"])
+                    self.assertTrue(row["caliberFormula"].startswith(fragment, binding.formulaOffset))
+                    self.assertTrue(row["caliber"].startswith(quote, binding.evidenceOffset))
+
+    def test_ratio_is_an_independent_operand_only_when_requested_as_such(self):
+        row = FIXTURE["boundary"][3]["registration"]
+        for source, expected in [("采集帧数", "UNKNOWN"), ("采样通过率", "REGISTERED")]:
+            with self.subTest(source=source):
+                session = review(
+                    source, {"a": {"label": row["name"], "sourceQuote": source}}, read=lambda _: row
+                )
+                result = session.publish(
+                    session.lookup("complete", {"a": RoleLookup("complete", (row["id"],))}), Comparison()
+                )
+                self.assertEqual(result.branches[0].operands["a"].match.status, expected)
+
+    def test_both_demo_parent_operands_bind_without_an_independent_registration(self):
+        row = next(
+            r
+            for r in json.loads(
+                (Path(__file__).resolve().parents[2] / "demo/datasets/indicators.json").read_text()
+            )
+            if r["code"] == "FUL00002"
+        )
+        parent = {**row, "id": row["code"], "status": "enabled"}
+        labels = {"a": "在承诺送达时间内完成签收或自提的包裹数", "b": "总签收包裹数"}
+        session = review(
+            "准时履约率，" + "除以".join(labels.values()),
+            labels,
+            target="准时履约率",
+            expressions=["a/b"],
+            read={parent["id"]: parent}.__getitem__,
+        )
+        lookup = session.lookup(
+            "complete",
+            {k: RoleLookup("complete", (), (parent["id"],)) for k in labels},
+            {"a/b": RoleLookup("complete", (parent["id"],))},
+        )
+        roles = {}
+        for key, part, fragment in [
+            ("a", "numerator", "SUM(on_time_count)"),
+            ("b", "denominator", "NULLIF(SUM(delivered_package_count), 0)"),
+        ]:
+            roles[key] = {
+                "formula_reference": [
+                    {"parent_id": parent["id"], "fragment": fragment, "part": part, "quote": labels[key]}
+                ]
+            }
+        branch = session.publish(lookup, Comparison(operands=roles)).branches[0]
+        self.assertEqual(branch.target.candidates[0].registration.name, "准时履约率")
+        for key, leaf in branch.operands.items():
+            self.assertEqual((leaf.match.status, leaf.match.candidates), ("NOT_FOUND", []))
+            self.assertEqual(leaf.formula_reference[0].evidence.quote, labels[key])
+
+    def test_negative_claim_needs_complete_directory_and_role(self):
+        session = review("甲乙", {"a": "甲", "b": "乙"}, expressions=["a/b"])
+        for reason in (
+            "candidates_truncated",
+            "retrieval_failed",
+            "catalog_incomplete",
+            "insufficient_evidence",
+        ):
+            for directory in ("complete", reason):
+                with self.subTest(reason=reason, directory=directory):
+                    lookup = session.lookup(directory, {"a": EMPTY, "b": RoleLookup(reason)}, {"a/b": EMPTY})
+                    branch = session.publish(lookup, Comparison()).branches[0]
+                    self.assertEqual(
+                        branch.operands["a"].match.status,
+                        "NOT_FOUND" if directory == "complete" else "UNKNOWN",
+                    )
+                    self.assertEqual(branch.operands["b"].match.status, "UNKNOWN")
+                    self.assertIsNone(branch.operands["b"].match.suggestion)
+        branch = session.publish(session.lookup("complete"), Comparison()).branches[0]
+        self.assertEqual((branch.target.status, branch.operands["a"].match.status), ("UNKNOWN", "UNKNOWN"))
+
+    def test_out_of_role_and_fabricated_ids_never_cause_reads_or_echo(self):
+        row = FIXTURE["boundary"][0]["registration"]
+        read = Mock(return_value=row)
+        session = review("甲乙", {"a": "甲", "b": "乙"}, expressions=["a/b"], read=read)
+        lookup = session.lookup("complete", {"a": EMPTY, "b": RoleLookup("complete", (row["id"],))})
+        proposal = {"kind": "evaluate_reuse", "evidence": {"field": "caliber", "quote": "hidden diagnostic"}}
+        result = session.publish(
+            lookup,
+            Comparison(
+                operands={
+                    "a": {"advice": {"FAKE401": proposal, row["id"]: proposal}},
+                    "b": {"advice": {row["id"]: proposal}},
+                }
+            ),
+        )
+        read.assert_called_once_with(row["id"])
+        self.assertEqual(result.branches[0].operands["a"].match.status, "UNKNOWN")
+        candidate = result.branches[0].operands["b"].match.candidates[0]
+        self.assertEqual(candidate.advice.kind, "confirm_conditions")
+        self.assertIsNone(candidate.advice.evidence)
+        for secret in ("FAKE401", "hidden diagnostic"):
+            self.assertNotIn(secret, result.model_dump_json())
+
+    def test_partial_revocation_missing_mismatched_id_and_detail_timeout(self):
+        valid = FIXTURE["boundary"][0]["registration"]
+        results = []
+        for missing in (
+            IndicatorNotFoundError("secret"),
+            PermissionError("secret"),
+            TimeoutError("secret"),
+            {"id": "swapped", "name": "secret"},
+        ):
+
+            def read(code):
+                if code == valid["id"]:
+                    return valid
+                if isinstance(missing, Exception):
+                    raise missing
+                return missing
+
+            session = review("甲乙", {"a": "甲", "b": "乙"}, expressions=["a/b"], read=read)
+            mixed = RoleLookup("complete", (valid["id"], "HIDDEN_KEY"))
+            lookup = session.lookup("complete", {"a": mixed, "b": RoleLookup("complete", ("HIDDEN_KEY",))})
+            result = session.publish(lookup, Comparison())
+            retained = result.branches[0].operands["a"].match
+            self.assertEqual((retained.status, retained.coverage), ("REGISTERED", "verification_incomplete"))
+            self.assertEqual(result.branches[0].operands["b"].match.status, "UNKNOWN")
+            payload = result.model_dump(mode="json")
+            del payload["branches"][0]["operands"]["a"]["match"]["candidates"][0]["registration"][
+                "verifiedAt"
+            ]
+            results.append(json.dumps(payload))
+        self.assertEqual(len(set(results)), 1)
+        for secret in ("secret", "swapped", "HIDDEN_KEY"):
+            self.assertNotIn(secret, results[0])
+
+    def test_guest_denial_and_signed_principal_revoked_during_read(self):
+        row = FIXTURE["boundary"][0]["registration"]
+        scopes = {"a": RoleLookup("complete", (row["id"],))}
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+            read = Mock()
+            guest = review("甲", {"a": "甲"}, read=read)
+            lookup = guest.lookup("complete", scopes)
+            denied = guest.publish(lookup, Comparison())
+            read.assert_not_called()
+        repository = Mock()
+        repository.get_subject.return_value = AuthorizationSubject("user", "admin")
+        repository.get_permissions.return_value = ()
+
+        def revoke(code):
+            repository.get_subject.return_value = None
+            return row
+
+        session = review(
+            "甲",
+            {"a": "甲"},
+            read=revoke,
+            context=RequestContext(identity=Identity("admin", "user")),
+            authorization=AuthorizationService(repository),
+        )
+        with self.assertRaisesRegex(ValueError, "different development request"):
+            session.publish(lookup, Comparison())
+        self.assertEqual(
+            session.publish(session.lookup("complete", scopes), Comparison()).model_dump_json(),
+            denied.model_dump_json(),
+        )
+        self.assertNotIn(row["id"], denied.model_dump_json())
+
+    def test_zero_rules_distinguish_new_target_registered_conflict_and_ambiguous_request(self):
+        row = FIXTURE["boundary"][3]["registration"]
+        for tail, target, expected in [
+            ("", EMPTY, "pending"),
+            ("，要求分母为零时返回0", EMPTY, "user_specified"),
+            ("，不要求分母为零时返回0", EMPTY, "pending"),
+            ("，要求分母为零时返回0", RoleLookup("complete", (row["id"],)), "conflict"),
+        ]:
+            session = review("甲乙" + tail, {"a": "甲", "b": "乙"}, expressions=["a/b"], read=lambda _: row)
+            result = session.publish(
+                session.lookup("complete", {}, {"a/b": target}),
+                Comparison(),
+            )
+            self.assertEqual(result.branches[0].zeroDenominator.status, expected)
+        session = review("甲", {"a": "甲"}, expressions=["a/5"])
+        constant = session.publish(session.lookup(), Comparison())
+        self.assertEqual(constant.branches[0].zeroDenominator.status, "not_applicable")
+
+    def test_zero_policy_preserves_condition_action_commas_in_query_and_registration(self):
+        chinese_zero = "分母为零时，返回0"
+        ascii_zero = "分母为零时, 返回0"
+        plain_zero = "分母为零时返回0"
+        chinese_null = "分母为零时，返回NULL"
+        ascii_null = "分母等于0时, 取空值"
+        # The registered formula has no NULLIF fallback: each assertion exercises
+        # the text parser, including the exact evidence returned to the client.
+        cases = [
+            ("仅限有效记录", None, "pending", None, None),
+            ("未指定", chinese_null, "registered", None, chinese_null),
+            (plain_zero, chinese_null, "conflict", plain_zero, chinese_null),
+            (chinese_null, ascii_zero, "conflict", chinese_null, ascii_zero),
+            (ascii_zero, chinese_zero, "registered", ascii_zero, chinese_zero),
+            (
+                "按日统计,我要求" + chinese_zero + "，剔除补录",
+                "按日汇总，" + ascii_null + ",仅限有效记录",
+                "conflict",
+                chinese_zero,
+                ascii_null,
+            ),
+            ("不要求" + chinese_zero, None, "pending", None, None),
+            ("分母为零时，剔除补录，返回0", None, "pending", None, None),
+        ]
+        for rule in (chinese_zero, ascii_zero, plain_zero, chinese_null, ascii_null):
+            cases.extend(
+                [(rule, None, "user_specified", rule, None), ("按日统计", rule, "registered", None, rule)]
+            )
+        source = FIXTURE["boundary"][3]["registration"]
+        for query, caliber, status, user_quote, registered_quote in cases:
+            with self.subTest(query=query, caliber=caliber):
+                row = {
+                    **source,
+                    "caliber": caliber,
+                    "caliberFormula": "SUM(valid_frames) / SUM(total_frames)",
+                }
+                session = review(
+                    "甲除以乙，" + query + "。",
+                    {"a": "甲", "b": "乙"},
+                    expressions=["a/b"],
+                    read={row["id"]: row}.__getitem__,
+                )
+                target = EMPTY if caliber is None else RoleLookup("complete", (row["id"],))
+                result = session.publish(session.lookup("complete", {}, {"a/b": target}), Comparison())
+                zero = result.branches[0].zeroDenominator
+                self.assertEqual(zero.status, status)
+                self.assertEqual(zero.userRequirement, user_quote)
+                self.assertEqual(
+                    zero.registeredEvidence.quote if zero.registeredEvidence else None, registered_quote
+                )
+
+    def test_comma_policy_respects_formula_branch_scope(self):
+        query = "甲、乙和丙按日统计，a/b 分母为零时, 返回0，排除空值"
+        session = review(query, {"a": "甲", "b": "乙", "c": "丙"}, expressions=["a/b", "a/c"])
+        first, second = session.publish(session.lookup(), Comparison()).branches
+        self.assertEqual(first.zeroDenominator.status, "user_specified")
+        self.assertEqual(first.zeroDenominator.userRequirement, "分母为零时, 返回0")
+        self.assertEqual(second.zeroDenominator.status, "pending")
+
+    def test_scoped_exclusions_do_not_override_another_operand_or_the_target(self):
+        base = FIXTURE["boundary"][0]["registration"]
+        north = {**base, "id": "N01", "name": "北区订单数", "caliber": "北区订单数，覆盖北区，含补录"}
+        south = {**base, "id": "S01", "name": "南区订单数", "caliber": "南区订单数，含北区补录"}
+        target = {**base, "id": "T01", "name": "跨区比率", "caliber": "跨区比率，覆盖北区与南区，含补录"}
+        rows = {r["id"]: r for r in (north, south, target)}
+
+        def suggestion(row):
+            return {
+                "advice": {
+                    row["id"]: {
+                        "kind": "evaluate_reuse",
+                        "evidence": {"field": "caliber", "quote": row["caliber"]},
+                    }
+                }
+            }
+
+        for scope, condition, first, second in [
+            ("分母", "不含北区", "b", "a"),
+            ("分子", "不含北区", "a", "b"),
+            ("目标指标", "不含北区", "target", "target"),
+            ("北区订单数", "不含补录", "a", "a"),
+            ("a/b 分母", "不含北区", "b", None),
+            ("b / a：分子", "不含北区", None, "b"),
+            ("b/a 北区订单数", "不含补录", None, "a"),
+        ]:
+            with self.subTest(scope=scope):
+                query = "跨区比率，北区订单数除以南区订单数，" + scope + condition
+                session = review(
+                    query,
+                    {"a": north["name"], "b": south["name"]},
+                    target=target["name"],
+                    expressions=["a/b", "b/a"],
+                    read=rows.__getitem__,
+                )
+                lookup = session.lookup(
+                    "complete",
+                    {"a": RoleLookup("complete", ("N01",)), "b": RoleLookup("complete", ("S01",))},
+                    {e: RoleLookup("complete", ("T01",)) for e in session.plan.expressions},
+                )
+                results = session.publish(
+                    lookup,
+                    Comparison(
+                        operands={"a": suggestion(north), "b": suggestion(south)},
+                        targets={e: suggestion(target) for e in session.plan.expressions},
+                    ),
+                )
+                for branch in results.branches:
+                    expected = first if branch.expression == "a/b" else second
+                    matches = {key: item.match for key, item in branch.operands.items()}
+                    for key, match in {**matches, "target": branch.target}.items():
+                        candidate = match.candidates[0]
+                        if key == expected:
+                            self.assertEqual(candidate.advice.kind, "caliber_differs")
+                            self.assertIn(condition, candidate.advice.requirement)
+                        else:
+                            self.assertEqual(candidate.advice.kind, "evaluate_reuse")
+                            self.assertEqual(candidate.advice.requirement, candidate.registration.name)
+
+    def test_registered_suffix_exclusion_matches_the_requested_exclusion(self):
+        row = FIXTURE["v03"]["registrations"]["LIB301"]
+        label = "成功借出的册次"
+        query = label + "，不含续借与预约"
+        session = review(query, {"a": label}, read={row["id"]: row}.__getitem__)
+        proposed = Comparison(
+            operands={
+                "a": {
+                    "advice": {
+                        row["id"]: {
+                            "kind": "evaluate_reuse",
+                            "evidence": {"field": "caliber", "quote": row["caliber"]},
+                        }
+                    }
+                }
+            }
+        )
+        leaf = (
+            session.publish(session.lookup("complete", {"a": RoleLookup("complete", (row["id"],))}), proposed)
+            .branches[0]
+            .operands["a"]
+        )
+        self.assertEqual(leaf.match.candidates[0].advice.kind, "evaluate_reuse")
+        self.assertIn("续借与预约不计入", leaf.match.candidates[0].advice.evidence.quote)

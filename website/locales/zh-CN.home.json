@@ -127,7 +127,7 @@
   "features.metric": "指标与业务语义 →",
   "features.metric.body": "查指标的业务口径、认证状态与出数表。词根和标准码表为团队提供命名依据。",
   "features.lineage": "血缘快照 →",
-  "features.lineage.body": "从根资产浏览已导入的子图，沿关系查看快照中登记的上下游。",
+  "features.lineage.body": "从根资产探索已导入的加工关系。主分支接入双侧快照后，可按目标表核对静态 SQL 与调度配置中的依赖差异。",
   "ask.title": "问资产，不是问数。",
   "ask.question": "全渠道销售汇总日表的订单总额在哪个字段？",
   "ask.excerpt": "字段：订单总额（gross_sales_amount）；目录描述：当日订单应付总额（元）",
@@ -207,7 +207,7 @@
   "eco.ai.body": "需要语义推荐或生成式问答时，再配置相应服务。资产导入和普通搜索可独立运行。",
   "eco.ai.docs": "服务配置",
   "eco.planned": "血缘专项进行中",
-  "eco.planned.body": "下游影响分析等跨仓能力按专项逐项验收，进度见",
+  "eco.planned.body": "下游影响分析与依赖对账的隔离验收及生产接入进度见",
   "eco.guide": "用本地实例完成首次导入",
   "sentence.end": "。"
 }
