@@ -42,7 +42,7 @@ _REPORT_COUNT_PATTERNS = (
 )
 
 _TABLE_ASSET_REFERENCE_PATTERN = re.compile(r"(?<!报)(?:数据\s*)?表(?!示)", re.IGNORECASE)
-_REPORT_ASSET_REFERENCE_PATTERN = re.compile(r"报表资产|报表|\breports?\b|\breport\b", re.IGNORECASE)
+_REPORT_ASSET_REFERENCE_PATTERN = re.compile(r"报表资产目录|报表目录|报表资产|报表|\breports?\b|\breport\b", re.IGNORECASE)
 _COUNT_CUE_PATTERN = re.compile(
     r"多少|几|数量|总数|个数|一共|总共|共有|\b(?:count|number|total|how\s+many)\b",
     re.IGNORECASE,

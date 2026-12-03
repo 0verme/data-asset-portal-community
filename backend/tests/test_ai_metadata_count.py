@@ -9,9 +9,12 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qsl, urlsplit
 
+from fastapi.testclient import TestClient
+
 from backend.app.contracts.ai_ask import AiAskRequest
 from backend.app.contracts.rag_search import RagRecommendation, RagRecommendationsResponse
 from backend.app.db.facade import clear_engine_cache, connect_with_profile
+from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize, verify_database
 from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService
@@ -27,9 +30,25 @@ from backend.app.services.report_service import ReportService
 from backend.app.services.assets_service import AssetsService
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
 from demo.seed_sqlite import seed
+from scripts.retail_eval.scoring import parse_sse
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMUNITY_CONFIG = ROOT / "configs" / "database.community.yaml"
+
+
+REPORT_TOTAL_QUERIES = (
+    "报表目录一共有多少张报表？",
+    "报表资产目录一共有多少张报表？",
+    "报表资产总数是多少？",
+    "当前有多少份报表？",
+    "当前系统有多少张报表？",
+    "How many reports are in the catalog?",
+)
+FILTERED_REPORT_QUERIES = (
+    "财务主题域有多少份报表？",
+    "启用状态的报表总数是多少？",
+    "财务主题域报表目录有多少张报表？",
+)
 
 
 class MetadataCountIntentTests(unittest.TestCase):
@@ -80,14 +99,19 @@ class MetadataCountIntentTests(unittest.TestCase):
                 self.assertFalse(is_metadata_count_query(query))
 
     def test_report_count_rejects_unimplemented_scope_conditions_and_mixed_asset_counts(self):
-        self.assertTrue(resolve_report_count_intent("当前系统有多少张报表？"))
-        self.assertFalse(resolve_report_count_intent("财务主题域有多少份报表？"))
-        self.assertFalse(resolve_report_count_intent("启用状态的报表总数是多少？"))
+        for query in REPORT_TOTAL_QUERIES:
+            with self.subTest(query=query):
+                self.assertEqual("report_count", classify_count_query(query))
+                self.assertTrue(resolve_report_count_intent(query))
+        for query in FILTERED_REPORT_QUERIES:
+            with self.subTest(query=query):
+                self.assertEqual("report_count", classify_count_query(query))
+                self.assertFalse(resolve_report_count_intent(query))
         self.assertEqual(
             "ambiguous_count",
             classify_count_query("数据表和报表资产分别有多少？"),
         )
-        self.assertEqual("report_count", classify_count_query("报表资产总数是多少？"))
+        self.assertIsNone(classify_count_query("报表有多少个字段？"))
 
     def test_dimensions_are_resolved_only_from_live_catalog_values_and_aliases(self):
         intent = resolve_metadata_count_intent("财务集市有几张表？", self.catalog)
@@ -211,6 +235,7 @@ class RetailCountScopeTests(CountCatalogTestCase):
             ("交易主题域 DWS 层有多少张表？", "table_count", {"domain": "交易", "layer": "DWS"}),
             ("数仓一共有多少张表？", "table_count", {}),
             ("共有多少份报表？", "report_count", {}),
+            *((query, "report_count", {}) for query in REPORT_TOTAL_QUERIES),
             ("数仓的交易主题域 DWM 层有多少张表？", "table_count", {"domain": "交易", "layer": "DWM"}),
         )
         local, external, llm = Mock(), Mock(), Mock()
@@ -333,6 +358,48 @@ class AssetCountCatalogIntegrationTests(CountCatalogTestCase):
             connection.commit()
         finally:
             connection.close()
+
+    def test_report_count_routes_match_public_list_and_respect_disabled_catalog(self):
+        self._insert_synthetic_reports()
+        rag, llm = Mock(), Mock()
+        service = AIAskService(rag, llm, self.service, self.report_service)
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            app = create_fastapi_app(ai_ask_service_instance=service, report_service_instance=self.report_service)
+            with TestClient(app) as client:
+                page = client.get("/api/reports", params={"pageSize": 1})
+                page.raise_for_status()
+                total = page.json()["total"]
+                self.assertEqual(3, total)
+                for query in REPORT_TOTAL_QUERIES:
+                    with self.subTest(query=query):
+                        response = client.post("/api/ai/ask", json={"query": query})
+                        response.raise_for_status()
+                        stream = client.post("/api/ai/ask/stream", json={"query": query})
+                        stream.raise_for_status()
+                        frames = list(parse_sse(stream.content))
+                        self.assertEqual(["answer", "done"], [event for event, _ in frames if event in {"answer", "done"}])
+                        self.assertEqual("done", frames[-1][0])
+                        self.assertEqual("completed", frames[-1][1]["data"]["status"])
+                        for body in (response.json(), frames[-2][1]["data"]["response"]):
+                            self.assertEqual("metadata_count_answered", body["status"])
+                            self.assertEqual({
+                                "metric": "report_count", "value": total,
+                                "source": "dap_catalog", "sourceLink": "/report-assets",
+                                "catalogProfile": "strict", "complete": True,
+                                "filters": {"domain": None, "layer": None},
+                            }, body["metadataCount"])
+                            self.assertEqual(("not_run", "not_run"), (body["generationStatus"], body["retrievalStatus"]))
+                for query in (*FILTERED_REPORT_QUERIES, "数据表和报表资产分别有多少？"):
+                    with self.subTest(query=query):
+                        response = client.post("/api/ai/ask", json={"query": query})
+                        response.raise_for_status()
+                        self.assertEqual("ambiguous_scope", response.json()["status"])
+                        self.assertIsNone(response.json()["metadataCount"])
+                with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+                    self.assertEqual(401, client.get("/api/reports").status_code)
+                    for route in ("/api/ai/ask", "/api/ai/ask/stream"):
+                        self.assertEqual(401, client.post(route, json={"query": REPORT_TOTAL_QUERIES[0]}).status_code)
+        self.assertEqual(([], []), (llm.mock_calls, rag.mock_calls))
 
     def test_count_matches_asset_page_and_is_independent_of_page_size(self):
         count = self.service.count_asset_tables(
