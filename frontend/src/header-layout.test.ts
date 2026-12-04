@@ -81,7 +81,7 @@ test("middle-width navigation derives its visible prefix from measured available
   assert.match(appStyles, /\.search input \{[\s\S]*?height: 39px;[\s\S]*?border-radius: 999px;/);
   assert.match(compactHeader, /\.search \{\s*width: 36px;[\s\S]*?flex-basis: 36px;/);
   assert.match(compactHeader, /\.search:focus-within,[\s\S]*?width: 196px;/);
-  assert.match(appHeader, /new ResizeObserver\(measureNavigation\)/);
+  assert.match(appHeader, /new ResizeObserver\(scheduleMeasurement\)/);
   assert.match(appHeader, /getNavigationPrimaryLimit\(visibleNavMenus, navigationFitMetrics\)/);
   assert.match(appHeader, /data-nav-measure-item=\{item\.code\}/);
   assert.doesNotMatch(appHeader, /maxPrimary:\s*compactHeader\s*\?/);

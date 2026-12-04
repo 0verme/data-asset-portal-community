@@ -1,4 +1,19 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function expectCurrentWarehouseInEnglish(page: Page) {
+  const navigation = page.locator(".topbar").getByRole("navigation");
+  const warehouse = navigation.getByRole("button", { name: "Data Warehouse" });
+  const more = navigation.getByRole("button", { name: "More", exact: true });
+  await expect(warehouse.or(more).first()).toBeVisible();
+  if (await warehouse.isVisible()) {
+    await expect(warehouse).toHaveClass(/active/);
+    return;
+  }
+  await more.click();
+  await expect(page.getByRole("menuitem", { name: "Data Warehouse" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+}
 
 test("desktop language switching is immediate, persistent, and preserves route/search state", async ({ page }, testInfo) => {
   await page.addInitScript(() => {
@@ -39,7 +54,7 @@ test("desktop language switching is immediate, persistent, and preserves route/s
   await expect(page).toHaveTitle("Data Asset Portal");
   await expect(page.locator(".brand-name")).toContainText("Data Asset Portal");
   await expect(page.locator(".page-title")).toContainText("Data Assets");
-  await expect(page.getByRole("button", { name: "Data Warehouse" })).toBeVisible();
+  await expectCurrentWarehouseInEnglish(page);
   await expect(page.getByRole("textbox", { name: "Global search" })).toHaveValue("phase0-state-preservation");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-accent", "purple");
@@ -50,7 +65,7 @@ test("desktop language switching is immediate, persistent, and preserves route/s
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
-  await expect(page.getByRole("button", { name: "Data Warehouse" })).toBeVisible();
+  await expectCurrentWarehouseInEnglish(page);
   await expect(page.getByRole("textbox", { name: "Global search" })).toHaveValue("phase0-state-preservation");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-accent", "purple");
@@ -75,13 +90,7 @@ test("medium desktop exposes language in the sidebar and keeps translated menus 
   await expect(sidebarLanguageSwitcher.getByRole("button", { name: "切换到英文" })).toBeVisible();
   await sidebarLanguageSwitcher.getByRole("button", { name: "切换到英文" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
-  const warehouse = primaryNavigation.getByRole("button", { name: "Data Warehouse" });
-  if (await warehouse.isVisible()) {
-    await expect(warehouse).toHaveClass(/active/);
-  } else {
-    await primaryNavigation.locator(".more-nav-trigger").click();
-    await expect(page.getByRole("menuitem", { name: "Data Warehouse" })).toHaveAttribute("aria-current", "page");
-  }
+  await expectCurrentWarehouseInEnglish(page);
 });
 
 test("mobile navigation provides the language switch without closing or resetting the current module", async ({ page }, testInfo) => {

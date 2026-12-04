@@ -180,15 +180,24 @@ export function AppHeader({
     };
 
     measureNavigation();
-    const observer = new ResizeObserver(measureNavigation);
+    let frame = 0;
+    const scheduleMeasurement = (): void => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        measureNavigation();
+      });
+    };
+    const observer = new ResizeObserver(scheduleMeasurement);
     // Observe inputs, never the tracks resized by measureNavigation.
     for (const input of [header, actions, brandMeasure, measure, more, ...buttons]) observer.observe(input);
     window.addEventListener("resize", measureNavigation);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measureNavigation);
+      window.cancelAnimationFrame(frame);
     };
-  }, [isHome, hasSidebar, module, navigationMenuKey, branding.site.display_name]);
+  }, [isHome, hasSidebar, module, navigationMenuKey, branding.site.display_name, auth.user, auth.name, authReady]);
 
   useEffect(() => {
     setMoreNavOpen(false);
