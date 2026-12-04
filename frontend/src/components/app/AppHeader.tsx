@@ -107,43 +107,55 @@ export function AppHeader({
       (key, defaultValue) => tNavigation(key, { defaultValue }),
     );
 
+  const headerRef = useRef<HTMLElement | null>(null);
+  const brandMeasureRef = useRef<HTMLSpanElement | null>(null);
   const navSlotRef = useRef<HTMLDivElement | null>(null);
   const navMeasureRef = useRef<HTMLElement | null>(null);
   const navActionsRef = useRef<HTMLDivElement | null>(null);
   const [moreNavOpen, setMoreNavOpen] = useState(false);
   const [navigationFitSnapshot, setNavigationFitSnapshot] = useState<NavigationFitSnapshot | null>(null);
 
-  const navigationPrimaryMenuCount = visibleNavMenus.length;
+  const brandText = <>{branding.site.display_name}<small>{tCommon("app.brandTagline")}</small></>;
   const navigationMenuKey = JSON.stringify(
     visibleNavMenus.map((item) => [item.code, displayMenuName(item), item.icon]),
   );
 
   useLayoutEffect(() => {
+    const header = headerRef.current;
     const actions = navActionsRef.current;
+    const slot = navSlotRef.current;
+    const measure = navMeasureRef.current;
+    const brandMeasure = brandMeasureRef.current;
+    if (!header || !actions || !slot || !measure || !brandMeasure) return;
+
+    const brandGroup = header.querySelector<HTMLElement>(".topbar-brand")!;
+    const brandName = brandGroup.querySelector<HTMLElement>(".brand-name")!;
+    const buttons = [...measure.querySelectorAll<HTMLElement>("[data-nav-measure-item]")];
+    const more = measure.querySelector<HTMLElement>("[data-nav-measure-more]")!;
+    const cssPixels = (value: string): number => Number.parseFloat(value) || 0;
     const measureNavigation = (): void => {
-      const slot = navSlotRef.current;
-      const measure = navMeasureRef.current;
-      if (isHome && actions) {
-        // Reserve matching room on both sides of the centered navigation.
-        slot?.parentElement?.style.setProperty("--portal-tools-width", `${actions.getBoundingClientRect().width}px`);
-      }
-      if (!slot || !measure || getComputedStyle(measure).display === "none") return;
-      const availableWidth = slot.getBoundingClientRect().width;
-      if (availableWidth <= 0) return;
-
-      const measuredMenuButtons = [...measure.querySelectorAll<HTMLElement>("[data-nav-measure-item]")];
-      const measuredMoreTrigger = measure.querySelector<HTMLElement>("[data-nav-measure-more]");
-      if (measuredMenuButtons.length !== navigationPrimaryMenuCount || !measuredMoreTrigger) return;
-
+      if (getComputedStyle(header).display !== "grid") return;
       const style = getComputedStyle(measure);
-      const cssPixels = (value: string): number => Number.parseFloat(value) || 0;
+      const chromeWidth = cssPixels(style.paddingLeft) + cssPixels(style.paddingRight)
+        + cssPixels(style.borderLeftWidth) + cssPixels(style.borderRightWidth);
+      const moreTriggerWidth = more.getBoundingClientRect().width;
+
+      // The intrinsic copy always includes the tagline, even when the visible name is clipped.
+      const brandStart = brandName.getBoundingClientRect().left - brandGroup.getBoundingClientRect().left;
+      const brandWidth = Math.ceil(brandStart + brandMeasure.getBoundingClientRect().width);
+      header.style.setProperty("--header-brand-width", `${brandWidth}px`);
+      header.style.setProperty("--header-tools-width", `${actions.getBoundingClientRect().width}px`);
+      header.style.setProperty("--header-nav-min", `${Math.ceil(chromeWidth + moreTriggerWidth)}px`);
+      header.toggleAttribute("data-hide-tagline", brandWidth > brandGroup.getBoundingClientRect().width);
+
+      const availableWidth = slot.getBoundingClientRect().width;
+      if (availableWidth <= 0 || style.display === "none") return;
       const next: NavigationFitSnapshot = {
         menuKey: navigationMenuKey,
         availableWidth,
-        menuWidths: measuredMenuButtons.map((button) => button.getBoundingClientRect().width),
-        moreTriggerWidth: measuredMoreTrigger.getBoundingClientRect().width,
-        chromeWidth: cssPixels(style.paddingLeft) + cssPixels(style.paddingRight)
-          + cssPixels(style.borderLeftWidth) + cssPixels(style.borderRightWidth),
+        menuWidths: buttons.map((button) => button.getBoundingClientRect().width),
+        moreTriggerWidth,
+        chromeWidth,
         gap: cssPixels(style.columnGap),
       };
 
@@ -168,16 +180,24 @@ export function AppHeader({
     };
 
     measureNavigation();
-    const observer = new ResizeObserver(measureNavigation);
-    if (navSlotRef.current) observer.observe(navSlotRef.current);
-    if (navMeasureRef.current) observer.observe(navMeasureRef.current);
-    if (isHome && actions) observer.observe(actions);
+    let frame = 0;
+    const scheduleMeasurement = (): void => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        measureNavigation();
+      });
+    };
+    const observer = new ResizeObserver(scheduleMeasurement);
+    // Observe inputs, never the tracks resized by measureNavigation.
+    for (const input of [header, actions, brandMeasure, measure, more, ...buttons]) observer.observe(input);
     window.addEventListener("resize", measureNavigation);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measureNavigation);
+      window.cancelAnimationFrame(frame);
     };
-  }, [isHome, module, navigationMenuKey, navigationPrimaryMenuCount]);
+  }, [isHome, hasSidebar, module, navigationMenuKey, branding.site.display_name, auth.user, auth.name, authReady]);
 
   useEffect(() => {
     setMoreNavOpen(false);
@@ -202,7 +222,7 @@ export function AppHeader({
   const moreNavActive = moreNavMenus.some((item) => item.code === module);
 
   return (
-    <header className={`topbar${isPortal ? " portal-topbar" : ""}${isHome ? " portal-home-topbar" : ""}`}>
+    <header ref={headerRef} className={`topbar${isPortal ? " portal-topbar" : ""}${isHome ? " portal-home-topbar" : ""}`}>
       <div className="topbar-brand">
         {hasSidebar ? (
           <IconButton
@@ -219,12 +239,15 @@ export function AppHeader({
           />
         ) : null}
 
-        <button type="button" className="brand" aria-label={branding.site.display_name} onClick={onGoHome}>
+        <button type="button" className="brand" title={branding.site.display_name} aria-label={branding.site.display_name} onClick={onGoHome}>
           <span className="brand-mark">
             <BrandLogo src={branding.site.logo_url} alt={branding.site.display_name} />
           </span>
-          <span className="brand-name">{branding.site.display_name}<small>{tCommon("app.brandTagline")}</small></span>
+          <span className="brand-name">{brandText}</span>
         </button>
+        <span className="topbar-measure-clip" aria-hidden="true" inert>
+          <span className="brand-natural" ref={brandMeasureRef}>{brandText}</span>
+        </span>
       </div>
 
       <div className="topbar-nav-slot" ref={navSlotRef}>
@@ -302,31 +325,33 @@ export function AppHeader({
           ) : null}
         </nav>
 
-        <nav ref={navMeasureRef} className="mainnav mainnav-measure" aria-hidden="true" inert>
-          {visibleNavMenus.map((item) => (
-            <Button
-              key={item.code}
-              type="button"
-              variant="tertiary"
-              size="sm"
-              className={module === item.code ? "active" : ""}
-              data-nav-measure-item={item.code}
-            >
-              <Icon name={item.icon} size={15} />{displayMenuName(item)}
-            </Button>
-          ))}
-          <div className="more-nav">
-            <Button
-              type="button"
-              variant="tertiary"
-              size="sm"
-              className="more-nav-trigger active"
-              data-nav-measure-more=""
-            >
-              {tCommon("navigation.more")}<Icon name="chevron" size={13} />
-            </Button>
-          </div>
-        </nav>
+        <div className="topbar-measure-clip">
+          <nav ref={navMeasureRef} className="mainnav mainnav-measure" aria-hidden="true" inert>
+            {visibleNavMenus.map((item) => (
+              <Button
+                key={item.code}
+                type="button"
+                variant="tertiary"
+                size="sm"
+                className={module === item.code ? "active" : ""}
+                data-nav-measure-item={item.code}
+              >
+                <Icon name={item.icon} size={15} />{displayMenuName(item)}
+              </Button>
+            ))}
+            <div className="more-nav">
+              <Button
+                type="button"
+                variant="tertiary"
+                size="sm"
+                className="more-nav-trigger active"
+                data-nav-measure-more=""
+              >
+                {tCommon("navigation.more")}<Icon name="chevron" size={13} />
+              </Button>
+            </div>
+          </nav>
+        </div>
       </div>
 
       <div className="topbar-actions" ref={navActionsRef}>

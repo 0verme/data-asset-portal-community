@@ -1,3 +1,4 @@
+import { MENU_ITEMS } from "../src/data/menus.ts";
 import { expect, test } from "@playwright/test";
 
 const logoHash = "a".repeat(64);
@@ -129,4 +130,75 @@ test("public branding remains applied after an authenticated session loads", asy
   await expect(page).toHaveTitle("DAP QA 中文");
   await expect(page.locator(".brand-name")).toContainText("测试门户");
   await expect(page.locator(".uc-name")).toHaveText("qa-admin");
+});
+
+test("custom branding fits its column across login, language, menu and brand changes", async ({ page }) => {
+  await installRemoteFixtures(page);
+  let name = "见远而行数据资产门户软件";
+  let menus = MENU_ITEMS.filter((menu) => !menu.adminOnly);
+  await page.route("**/api/system/public-config?*", (route) => {
+    const config = publicBranding(new URL(route.request().url()).searchParams.get("lang")!);
+    config.data.site.display_name = name;
+    return route.fulfill({ json: config });
+  });
+  await page.route("**/api/system/menus", (route) => route.fulfill({ json: { items: menus } }));
+  const username = "qa_" + "long_account_".repeat(4);
+  await page.route("**/api/auth/login", (route) => route.fulfill({
+    json: { data: { user: username, role: "maintainer", permissions: [] } },
+  }));
+
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await page.goto("/");
+  const header = page.locator(".portal-home-topbar");
+  const brand = header.locator(".brand");
+  const tagline = brand.locator("small");
+  const assertFits = async () => {
+    await expect(brand).toHaveAttribute("title", name);
+    await expect(header.locator("[data-nav-measure-item]")).toHaveCount(menus.length);
+    await expect.poll(() => header.evaluate((node) => {
+      const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+      const button = rect(".brand");
+      const group = rect(".topbar-brand");
+      const nav = rect(".mainnav");
+      const tools = rect(".topbar-actions");
+      const frame = node.getBoundingClientRect();
+      return button.right <= group.right + 0.5
+        && group.right < nav.left && nav.right < tools.left
+        && tools.right <= frame.right + 0.5
+        && Math.abs(nav.left + nav.width / 2 - frame.left - frame.width / 2) <= 0.5
+        && document.documentElement.scrollWidth <= innerWidth;
+    })).toBe(true);
+  };
+
+  await assertFits();
+  await expect(tagline).toBeVisible();
+  const initial = await header.locator(".mainnav").first().innerText();
+  await header.locator(".login-cta").click();
+  await page.locator("[autocomplete=username]").fill(username);
+  await page.locator("[autocomplete=current-password]").fill("test");
+  await page.locator(".login-btn").click();
+  await expect(header.locator(".uc-name")).toHaveText(username);
+  await assertFits();
+
+  await header.locator(".language-switcher").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  name = "Enterprise Custom Data Asset Portal ".repeat(3).trim();
+  await page.evaluate(() => window.dispatchEvent(new Event("dap:branding-config-changed")));
+  await assertFits();
+  await expect(tagline).toBeHidden();
+  await expect.poll(() => brand.locator(".brand-name").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+
+  menus = menus.slice(1).map((menu, index) => index === 0 ? { ...menu, name: "Custom warehouse navigation" } : menu);
+  await page.evaluate(() => window.dispatchEvent(new Event("data-asset-portal:menus-changed")));
+  await assertFits();
+
+  name = "见远而行数据资产门户软件";
+  menus = MENU_ITEMS.filter((menu) => !menu.adminOnly);
+  await header.locator(".language-switcher").click();
+  await header.locator(".logout-btn").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "退出登录" }).click();
+  await expect(header.locator(".login-cta")).toBeVisible();
+  await assertFits();
+  await expect(tagline).toBeVisible();
+  await expect(header.locator(".mainnav").first()).toHaveText(initial, { useInnerText: true });
 });

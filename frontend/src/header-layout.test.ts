@@ -40,20 +40,25 @@ test("shared header keeps brand, navigation, and actions in stable DOM and V2.2 
   assert.match(headerGrid, /margin:\s*0 auto/);
   assert.match(headerGrid, /padding:\s*0/);
   assert.match(headerGrid, /gap:\s*13px/);
-  assert.match(headerGrid, /grid-template-columns:\s*max-content\s+minmax\(0,\s*1fr\)\s+max-content/);
-  assert.match(homeHeaderGrid, /--portal-header-side:\s*max\(252px,\s*var\(--portal-tools-width,\s*0px\)\)/);
+  assert.match(headerGrid, /minmax\(0, var\(--header-brand-width, max-content\)\)/);
+  assert.match(headerGrid, /minmax\(var\(--header-nav-floor\), 1fr\)/);
+  assert.match(homeHeaderGrid, /--portal-header-side:\s*min\([\s\S]*--header-brand-width[\s\S]*--header-tools-width[\s\S]*100%[\s\S]*--header-nav-floor/);
   assert.match(homeHeaderGrid, /grid-template-columns:\s*var\(--portal-header-side\)\s+minmax\(0,\s*1fr\)\s+var\(--portal-header-side\)/);
   assert.doesNotMatch(homeHeaderGrid, /width:|height:|padding:|brand-mark|brand-name|theme-toggle/);
   assert.match(
     appHeader,
     /<div className="topbar-brand">[\s\S]*?<div className="topbar-nav-slot"[\s\S]*?<nav className="mainnav"[\s\S]*?<div className="topbar-actions" ref={navActionsRef}>/,
   );
+  assert.match(appStyles, /\.brand \{[^}]*min-width: 0; flex: 0 1 auto/);
+  assert.match(appStyles, /\.brand-mark \{[^}]*flex: 0 0 auto/);
+  assert.match(appStyles, /\.brand-natural \{[^}]*width: max-content/);
+  assert.match(appHeader, /className="brand" title=\{branding.site.display_name\}/);
   assert.match(appStyles, /\.topbar-brand\s*\{[^}]*flex:\s*0 0 auto/);
   assert.match(appStyles, /\.topbar-nav-slot\s*\{[^}]*min-width:\s*0;[^}]*width:\s*100%/);
   assert.match(appStyles, /\.topbar-actions\s*\{[^}]*gap:\s*9px;[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap/);
   assert.match(appStyles, /\.brand-mark\s*\{[\s\S]*?width:\s*35px;\s*height:\s*35px;\s*border-radius:\s*10px/);
-  assert.match(appStyles, /\.brand-name\s*\{[^}]*font-size:\s*17px;[^}]*font-weight:\s*600;[^}]*letter-spacing:\s*-0\.02em/);
-  assert.match(appStyles, /\.brand-name small\s*\{[^}]*font-size:\s*11px/);
+  assert.match(appStyles, /\.brand-name, \.brand-natural\s*\{[^}]*font-size:\s*17px;[^}]*font-weight:\s*600;[^}]*letter-spacing:\s*-0\.02em/);
+  assert.match(appStyles, /:is\(\.brand-name, \.brand-natural\) small\s*\{[^}]*font-size:\s*11px/);
   assert.match(appStyles, /\.mainnav\s*\{[^}]*width:\s*max-content;[^}]*max-width:\s*100%/);
   assert.match(appStyles, /\.mainnav button\.active\s*\{[\s\S]*?background:\s*var\(--accent-soft\);[\s\S]*?color:\s*var\(--accent\);[\s\S]*?box-shadow:\s*none;[\s\S]*?font-weight:\s*600/);
   assert.match(appStyles, /\.more-nav-trigger\.active\s*\{[\s\S]*?background:\s*var\(--accent-soft\);[\s\S]*?color:\s*var\(--accent\);[\s\S]*?box-shadow:\s*none;[\s\S]*?font-weight:\s*600/);
@@ -76,7 +81,7 @@ test("middle-width navigation derives its visible prefix from measured available
   assert.match(appStyles, /\.search input \{[\s\S]*?height: 39px;[\s\S]*?border-radius: 999px;/);
   assert.match(compactHeader, /\.search \{\s*width: 36px;[\s\S]*?flex-basis: 36px;/);
   assert.match(compactHeader, /\.search:focus-within,[\s\S]*?width: 196px;/);
-  assert.match(appHeader, /new ResizeObserver\(measureNavigation\)/);
+  assert.match(appHeader, /new ResizeObserver\(scheduleMeasurement\)/);
   assert.match(appHeader, /getNavigationPrimaryLimit\(visibleNavMenus, navigationFitMetrics\)/);
   assert.match(appHeader, /data-nav-measure-item=\{item\.code\}/);
   assert.doesNotMatch(appHeader, /maxPrimary:\s*compactHeader\s*\?/);
