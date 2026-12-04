@@ -346,12 +346,21 @@ Base Path: `/api/search`
 
 当前统一搜索属于 Public Catalog read，匿名请求返回 `200`；已登录用户不需要额外的搜索 `*:read` 权限。搜索结果只返回当前 `PUBLIC_CATALOG_PROFILE` 可展示的字段，不返回连接凭据或管理审计数据。可搜索字段与可展示字段共用同一 profile 策略：`internal` 可搜索 host / db / schema 等安全连接定位元数据，`strict` 下这些字段既不展示也不参与匹配，`matchedFields` 不会返回被隐藏字段的值；`disabled` 拒绝匿名搜索。
 
-### 热门搜索词配置
+### 首页推荐配置 / Homepage Recommendations
 
-- `GET /api/search/hot-keywords` 是只读 Public Catalog 接口，返回 `{ "items": [...] }`；每项仅包含 `id`、`keyword`、`category`、`sortOrder`。
-- 数据由 `p_search_hot_keyword` 管理，服务仅返回 `enabled = 'Y'` 的非空词，并按 `sort_order, id` 稳定排序。`all`（以及未识别的自定义分类）作为全局词；已知分类可按资产、系统、字段、词根、指标、报表、API、血缘和码值表模块过滤。
-- 新库/升级的最小中性种子为“资产、系统、字段”，采用只补缺失项的策略，不覆盖已有分类、排序或启停状态。它们是推荐配置，不代表搜索热度或用户行为统计。
-- 空列表原样返回；前端仅在列表非空时显示“热门”。请求失败或列表为空时整段隐藏，不用本地 demo 词回退，也不影响常规搜索。
+`GET /api/search/hot-keywords` 按 `sort_order, id` 返回已启用的非空记录。旧客户端省略参数时继续获得原有两类内容；新版在支持研发时传入 `includeDevelopment=true`，服务端复核当前能力与角色授权后才返回研发示例。公共响应沿用 `{items: [{id, keyword, category, sortOrder}]}`。普通问答和研发目标各自用专属 category，传统搜索保留历史搜索分类，按当前可见模块过滤；三组各自按内容去重。
+
+| 首页分组 | 管理端 itemType | 存储 category | 点击行为 |
+| --- | --- | --- | --- |
+| 问 AI 示例 / Ask AI Examples | `ai_example` | `ai_example` | 普通 Ask AI，示例参与输入框轮播 |
+| 指标研发 / Metric Development | `indicator_development` | `indicator_development` | 共享流接口，显式发送研发 intent，另有自定义输入 |
+| 热门搜索 / Popular Searches | `hot_keyword` | `all` 或历史搜索范围，如 `asset`、`metric` | 在当前范围搜索，更新 URL |
+
+系统管理的「首页推荐配置」支持分组筛选、搜索、排序、编辑类型及启停。`/api/system/search-hot-keywords` 的 GET 需要 `system:param:read`，POST、PUT、PATCH 状态、DELETE 及 `POST restore-defaults` 需要 `system:param:write` 并沿用操作审计。恢复操作接受 `scope`（任一 itemType 或 `all`），仅按内容和分类补缺。重新进入首页或刷新即可读取保存结果。读取配置失败仍可搜索或输入问题。
+
+静态 Mock 在当前浏览器标签页的 sessionStorage 中模拟三类配置、排序、恢复和审计，使用与后端一致的默认数据。Mock 只提供本地普通问答，研发需要服务端授权；模拟登录无法开启研发能力。
+
+In **System Administration → Homepage Recommendations**, manage the three groups independently. Popular Searches contains administrator-selected terms. Only this group carries an asset search category. Restore defaults adds missing items within the selected group and preserves existing order and disabled status. Reopen or refresh the homepage after saving. AI Management controls capability and the server checks access on each development request. An authorized user can enter a custom goal even when every example is disabled.
 
 ### 可选 RAG 相关资产推荐
 

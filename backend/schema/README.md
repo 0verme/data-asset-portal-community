@@ -7,7 +7,7 @@
 - `dws.sql`
 - `mysql.sql`（MySQL 8.0、InnoDB、`utf8mb4_0900_ai_ci`）
 
-当前 baseline 包含 shared/system、RBAC、dwm、mapping、root、indicator、apiAsset、upstream、push、report、codeTable、lineage、search 和 AI LLM quota 的 42 张表。`p_search_hot_keyword` 由 search 模块拥有，保存只读公开的推荐词配置；`p_ai_llm_daily_usage` 保存全站共享的每日 AI 问答次数（每个实际发起模型 HTTP 调用的问答最多计一次）。`p_indicator_source` 以稳定指标、资产与字段 ID 保存多来源关系，旧单来源列继续兼容。新库和迁移以“资产、系统、字段”作为可覆盖的最小中性种子。`backend/app/db/tables.py` 是 runtime SQLAlchemy Core 查询子集，不是完整 physical schema；职责详见 [ADR-002](../../docs/adr/002-schema-canonical-source.md)。
+当前 baseline 包含 shared/system、RBAC、dwm、mapping、root、indicator、apiAsset、upstream、push、report、codeTable、lineage、search 和 AI LLM quota 的 42 张表。`p_search_hot_keyword` 由 search 模块拥有，保存只读公开的推荐词配置；`p_ai_llm_daily_usage` 保存全站共享的每日 AI 问答次数（每个实际发起模型 HTTP 调用的问答最多计一次）。`p_indicator_source` 以稳定指标、资产与字段 ID 保存多来源关系，旧单来源列继续兼容。新库默认推荐包含订单、会员、库存、销售额、商品及普通问答、研发两组示例。0022 仅初始化缺少的示例分组，管理员可在首页推荐配置中维护。`backend/app/db/tables.py` 是 runtime SQLAlchemy Core 查询子集，不是完整 physical schema；职责详见 [ADR-002](../../docs/adr/002-schema-canonical-source.md)。
 
 PostgreSQL 与 GaussDB(DWS) fresh initialization 均要求显式 Profile `schema`。canonical `postgresql.sql` 与 `dws.sql` 使用平台默认管理 schema `dap`（同时兼容历史 `dwp` / `__app__` 逻辑占位符输入）；受控 renderer 仅将 schema identifier tokens（PostgreSQL 含 `CREATE SCHEMA IF NOT EXISTS` 的目标）映射到 Profile schema，不改写业务列默认值（如 `p_asset_table.schema_name DEFAULT 'dwp'`）、字符串或注释。ledger lookup/stamp、user-table preflight、reflection 与 DDL 使用同一目标，缺失 schema 时在查询/DDL 前拒绝。该机制不修改历史 Alembic revisions；真实目标环境部署仍需独立验收。
 

@@ -41,7 +41,7 @@ from .revision_logic import (
     plan_indicator_reference_backfill,
     plan_upstream_backfill,
 )
-from .search_hot_keyword_seed import plan_search_hot_keyword_seed
+from .search_hot_keyword_seed import plan_example_upgrade, plan_search_hot_keyword_seed
 from .rag_search_config_seed import plan_rag_search_config_seed
 from .ai_llm_quota_seed import plan_ai_llm_quota_seed
 from .schema import (
@@ -1457,6 +1457,7 @@ def _is_nonempty_keyword_check(expression: str) -> bool:
 
 
 class SearchHotKeywords(DwsRevisionAdapter):
+    seed_plan = staticmethod(plan_search_hot_keyword_seed)
     revision = "0012_search_hot_keywords"
     table = "p_search_hot_keyword"
 
@@ -1527,7 +1528,7 @@ class SearchHotKeywords(DwsRevisionAdapter):
             for row in rows
         ]
 
-    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+    def inspect_persistent_postcondition(self, ctx: DwsRevisionContext) -> RevisionInspection:
         if not ctx.has_table(self.table):
             return RevisionInspection(
                 self.revision,
@@ -1542,7 +1543,13 @@ class SearchHotKeywords(DwsRevisionAdapter):
                 f"{self.table} does not match the canonical recommendation schema",
                 details=tuple(conflicts),
             )
-        missing = plan_search_hot_keyword_seed(self._existing_rows(ctx))
+        return RevisionInspection(self.revision, RevisionState.APPLIED, "recommendation table is compatible")
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        structure = self.inspect_persistent_postcondition(ctx)
+        if structure.state != RevisionState.APPLIED:
+            return structure
+        missing = self.seed_plan(self._existing_rows(ctx))
         if missing:
             return RevisionInspection(
                 self.revision,
@@ -1560,7 +1567,7 @@ class SearchHotKeywords(DwsRevisionAdapter):
         if not ctx.has_table(self.table):
             for statement in _baseline_statements(ctx, (self.table,)):
                 ctx.execute(statement)
-        for values in plan_search_hot_keyword_seed(self._existing_rows(ctx)):
+        for values in self.seed_plan(self._existing_rows(ctx)):
             columns = tuple(values)
             placeholders = ", ".join("?" for _ in columns)
             ctx.execute(
@@ -2119,6 +2126,16 @@ class LineageAuditTables(ReconciliationTables):
     tables = ("p_audit_batch", "p_audit_fact")
 
 
+class PortalExamples(SearchHotKeywords):
+    revision = "0022_portal_examples"
+    seed_plan = staticmethod(plan_example_upgrade)
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        if not ctx.has_table(self.table):
+            return RevisionInspection(self.revision, RevisionState.CONFLICT, "recommendation table is missing")
+        return super().inspect(ctx)
+
+
 # Registry
 # ---------------------------------------------------------------------------
 
@@ -2143,6 +2160,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     ReconciliationTables(),
     LineageAuditTables(),
     LineageCoverageTables(),
+    PortalExamples(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

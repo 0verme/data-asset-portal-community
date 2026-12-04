@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, insert
 from sqlalchemy.exc import IntegrityError
@@ -117,7 +118,7 @@ class SearchHotKeywordRepositoryTests(unittest.TestCase):
         self._insert(id=1, keyword="资产", category="all", sort_order=10, enabled="Y")
         self.connection.commit()
 
-        admin_items = self.service.list_admin_items()
+        admin_items = self.service.restore_defaults("ai_example")
         ai_items = [item for item in admin_items if item["category"] == "ai_example"]
         hot_items = [item for item in admin_items if item["category"] != "ai_example"]
         self.assertEqual(5, len(ai_items))
@@ -169,6 +170,45 @@ class SearchHotKeywordRepositoryTests(unittest.TestCase):
 
         restored = self.service.restore_defaults("all")
         self.assertGreaterEqual(len(restored), 8)
+
+
+    def test_each_type_crud_conversion_and_audit(self):
+        with patch.object(self.service, "_audit", wraps=self.service._audit) as audit:
+            for source in ("ai_example", "indicator_development", "metric"):
+                item = self.service.create_item({"keyword": "共同内容", "category": source})
+                for target in ("metric", "ai_example", "indicator_development"):
+                    item = self.service.update_item(item["id"], {"category": target, "sortOrder": -7})
+                    self.assertEqual("hot_keyword" if target == "metric" else target, item["itemType"])
+                    self.assertEqual(-7, item["sortOrder"])
+                    self.service.update_item_status(item["id"], False)
+                    self.assertEqual([], self.service.get_hot_keywords())
+                    self.service.update_item_status(item["id"], True)
+                    self.assertEqual(target, self.service.get_hot_keywords()[0]["category"])
+                self.service.delete_item(item["id"])
+            self.assertTrue(all(call.kwargs["module_name"] == "首页推荐配置" for call in audit.call_args_list))
+            self.assertEqual(33, audit.call_count)
+
+    def test_scoped_restore_and_restart_preserve_choices(self):
+        items = self.service.restore_defaults("indicator_development")
+        self.assertEqual({"indicator_development"}, {item["itemType"] for item in items})
+        kept = self.service.update_item(items[0]["id"], {"sortOrder": -99, "status": "disabled"})
+        self.service.delete_item(items[1]["id"])
+        self.service.restore_defaults("ai_example")
+        restored = self.service.restore_defaults("all")
+        self.assertEqual(13, len(restored))
+        self.assertEqual(kept, restored[0])
+        self.assertEqual(restored, self.service.restore_defaults("all"))
+        for item in restored:
+            if item["itemType"] != "hot_keyword":
+                self.service.delete_item(item["id"])
+        restarted = SearchHotKeywordService(self.repository)
+        self.assertEqual({"hot_keyword"}, {item["itemType"] for item in restarted.list_admin_items()})
+        for payload in ({"category": "bad"}, {"itemType": "bad"},
+                        {"itemType": "hot_keyword", "category": "indicator_development"}):
+            with self.assertRaises(SearchHotKeywordValidationError):
+                restarted.create_item({"keyword": "目标", **payload})
+        with self.assertRaises(SearchHotKeywordValidationError):
+            restarted.restore_defaults("bad")
 
 
 class SearchHotKeywordSeedPlanTests(unittest.TestCase):
@@ -244,12 +284,32 @@ class SearchHotKeywordMigrationTests(unittest.TestCase):
                 ("销售额", "all", 40),
                 ("商品", "all", 50),
             ],
-            [(row[1], row[2], row[3]) for row in self._rows()],
+            [(row[1], row[2], row[3]) for row in self._rows() if row[2] == "all"],
         )
 
         repeated = self._run_apply()
         self.assertEqual(0, repeated.returncode, repeated.stderr)
-        self.assertEqual(5, len(self._rows()))
+        self.assertEqual(13, len(self._rows()))
+
+    def test_previous_head_upgrade_preserves_partial_groups_and_disabled_rows(self):
+        self.assertEqual(0, self._run_apply().returncode)
+        from backend.app.db.sqlite_adapter import connect
+        connection = connect(self.profile_config)
+        try:
+            connection.execute("DELETE FROM dwp.p_search_hot_keyword WHERE category = 'indicator_development'")
+            connection.execute("DELETE FROM dwp.p_search_hot_keyword WHERE category = 'ai_example' AND sort_order > 10")
+            connection.execute("UPDATE dwp.p_search_hot_keyword SET sort_order=-8, enabled='N' WHERE category='ai_example'")
+            connection.execute("UPDATE dwp.alembic_version SET version_num='0021_lineage_coverage'")
+            connection.commit()
+        finally:
+            connection.close()
+        before = self._rows()
+        self.assertEqual(0, self._run_apply().returncode)
+        after = self._rows()
+        self.assertEqual(before, [row for row in after if row[2] != "indicator_development"])
+        self.assertEqual(3, len(after) - len(before))
+        self.assertEqual(0, self._run_apply().returncode)
+        self.assertEqual(after, self._rows())
 
     def test_0011_sqlite_upgrade_creates_a_missing_table_and_seeds_it(self):
         initial = self._run_apply()
@@ -270,7 +330,7 @@ class SearchHotKeywordMigrationTests(unittest.TestCase):
 
         upgraded = self._run_apply()
         self.assertEqual(0, upgraded.returncode, upgraded.stderr)
-        self.assertEqual(5, len(self._rows()))
+        self.assertEqual(13, len(self._rows()))
 
 
 if __name__ == "__main__":

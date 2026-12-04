@@ -63,3 +63,21 @@ test("portal orb follows Mock progress without inventing a generation phase", as
   await page.getByRole("tab", { name: /搜索结果/ }).click();
   await expect(orb).toHaveAttribute("data-status", "idle");
 });
+
+test("Mock recommendations use the same groups and retain edits on returning home", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin" })));
+  await page.goto("/system-management/search-recommendations");
+  await page.locator(".system-category-item").filter({ hasText: "指标研发" }).click();
+  await page.getByRole("button", { name: "新增研发目标" }).click();
+  await page.getByRole("textbox", { name: "推荐内容" }).fill("Mock 研发目标");
+  await page.getByRole("dialog").getByRole("button", { name: "创建", exact: true }).click();
+  await expect(page.locator("tbody")).toContainText("Mock 研发目标");
+  await page.goto("/");
+  await expect(page.getByRole("group", { name: "问 AI 示例", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "热门搜索", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "指标研发", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mock 研发目标" })).toHaveCount(0);
+  await page.goto("/system-management/search-recommendations");
+  await page.locator(".system-category-item").filter({ hasText: "指标研发" }).click();
+  await expect(page.locator("tbody")).toContainText("Mock 研发目标");
+});

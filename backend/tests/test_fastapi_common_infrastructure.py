@@ -270,6 +270,20 @@ class FastApiCommonInfrastructureTests(unittest.TestCase):
         )
         self.hot_keyword_service.get_hot_keywords.assert_called_once_with()
 
+    def test_development_examples_require_both_client_support_and_server_grant(self):
+        example = {"id": 7, "keyword": "设计复购率", "category": "indicator_development", "sortOrder": 10}
+        self.hot_keyword_service.get_hot_keywords.return_value = [example]
+        client = TestClient(self.app())
+        url = "/api/search/hot-keywords"
+        with patch("backend.app.fastapi.routers.infrastructure.development_allowed") as allowed:
+            self.assertEqual([], client.get(url).json()["items"])
+            allowed.assert_not_called()
+            for granted in (False, True):
+                allowed.return_value = granted
+                response = client.get(url, params={"includeDevelopment": "true"})
+                self.assertEqual([example] if granted else [], response.json()["items"])
+                self.assertEqual("private, no-store", response.headers["Cache-Control"])
+
     def test_hot_keyword_data_source_error_uses_the_standard_error_envelope(self):
         from backend.app.services.search_hot_keyword_service import (
             SearchHotKeywordDataSourceError,

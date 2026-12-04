@@ -81,6 +81,8 @@ API 台账记录请求方法、路径、调用系统和业务归属；详情页�
 <details>
 <summary>在线演示站使用真实 AI 问答吗？自建部署需要哪些依赖？</summary>
 
+首页提供三个平级分组。问 AI 示例提交普通问题，指标研发向获授权的管理员展示研发目标和自定义入口，热门搜索直接在所选范围查找资产。管理员可在「系统管理 → 首页推荐配置」维护内容、排序与启停。[配置及接口说明](./docs/api-contract.md#首页推荐配置--homepage-recommendations)
+
 公网演示已验收真实问答，可用性取决于站点配置与额度。自建时 `AI_ASK_ENABLED` 默认 `false`。关键词搜索（`GET /api/search`）不依赖 RAG，也不依赖 LLM；相关资产推荐（`GET /api/search/recommendations`）可选接入外部 RAG。
 
 单轮问答使用 OpenAI-compatible 模型。Local 模式从 DAP 目录检索，External 和 Hybrid 按配置使用外部检索服务。DAP 不内置模型推理或 NL2SQL 执行引擎。界面通过 `GET /api/ai/status` 读取状态，通过 `POST /api/ai/ask/stream` 接收 SSE 进度及回答；`POST /api/ai/ask` 和 `POST /api/ai/ask/progress` 为兼容接口。[检索模式与降级条件](./docs/configuration.md#ai-ask-retrieval-modes)

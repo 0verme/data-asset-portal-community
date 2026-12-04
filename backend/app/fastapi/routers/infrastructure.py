@@ -13,6 +13,7 @@ from fastapi import (  # pyright: ignore[reportAttributeAccessIssue]
     Depends,
     FastAPI,
     Query,
+    Response,
 )
 from fastapi.responses import JSONResponse  # pyright: ignore[reportMissingImports]
 
@@ -20,6 +21,8 @@ from ...application import RequestContext
 from ...build_info import ProductVersion, load_product_version
 from ...core.capabilities import capabilities_public_payload
 from ...services.search_provider import SCOPE_ALL, SearchDataSourceError
+from ...migrations.search_hot_keyword_seed import DEVELOPMENT_CATEGORY
+from ...services.indicator_development_execution import development_allowed
 from ...services.search_hot_keyword_service import SearchHotKeywordDataSourceError
 from ...contracts.models import SearchHotKeywordsResponse
 from ...contracts.rag_search import RagRecommendationsResponse
@@ -141,6 +144,8 @@ def _register_infrastructure_routes(
 
     @search_router.get("/hot-keywords", response_model=SearchHotKeywordsResponse)
     def get_search_hot_keywords(
+        response: Response,
+        include_development: bool = Query(default=False, alias="includeDevelopment"),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
@@ -148,6 +153,10 @@ def _register_infrastructure_routes(
             items = search_hot_keyword_service.get_hot_keywords()
         except SearchHotKeywordDataSourceError as error:
             return _service_error_response(error, 500)
+        # Legacy clients treat every non-AI-example category as a search term.
+        if not include_development or not development_allowed(context, authorization):
+            items = [row for row in items if row["category"] != DEVELOPMENT_CATEGORY]
+        response.headers["Cache-Control"] = "private, no-store"
         profile = profile_for_request(context, authorization)
         return project_public_catalog_value({"items": items}, profile=profile)
 

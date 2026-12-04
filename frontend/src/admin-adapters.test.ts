@@ -85,7 +85,7 @@ test("site branding has an independent system page", () => {
 });
 
 test("portal recommendations has an independent system page backed by p_search_hot_keyword", () => {
-  assert.match(portalRecommendationsPage, /PORTAL_AI_EXAMPLE_CATEGORY/);
+  assert.match(portalRecommendationsPage, /RECOMMENDATION_TYPES/);
   assert.doesNotMatch(portalRecommendationsPage, /p_search_hot_keyword/);
   assert.match(systemView, /<PortalRecommendationsPage query=\{query\} canEdit=\{canManageParams\} \/>/);
   assert.match(systemSidebar, /page: "search-recommendations", label: t\("systemManagement\.searchRecommendations"\), visible: canViewParams/);

@@ -1254,7 +1254,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
   });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
-  const mode = page.getByRole("button", { name: "指标研发", exact: true });
+  const mode = page.getByRole("button", { name: "自定义研发目标", exact: true });
   await expect(mode).toHaveAttribute("aria-pressed", "false");
   const input = page.locator(".sp-search-field input");
   await input.fill("普通问答"); await page.locator(".sp-ask-btn").click();
@@ -1276,4 +1276,40 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await expect(result).toHaveCount(0);
   await expect(input).toHaveValue("");
   await expect(page.locator("body")).not.toContainText("LIB303");
+});
+
+test("switching recommendation groups isolates same-text requests and late answers", async ({ page }) => {
+  const question = "同一推荐内容";
+  const fixture = await mockPortalApis(page);
+  const requests: Array<{ query: string; intent?: string }> = [];
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
+  await page.route("**/api/search/hot-keywords*", route => route.fulfill({ json: {
+    items: ["ai_example", "indicator_development", "all"].map((category, id) => ({ id, category, keyword: question, sortOrder: 10 })),
+  } }));
+  await page.route("**/api/ai/ask/stream", async route => {
+    const request = route.request().postDataJSON();
+    requests.push(request);
+    if (request.intent) await pending;
+    await route.fulfill(sseResponse(answer(request.query), request.query));
+  });
+  await page.goto("/");
+  const group = (label: string) => page.getByRole("group", { name: label, exact: true });
+  const development = group("指标研发").getByRole("button", { name: question });
+  await development.click();
+  await expect(development).toBeDisabled();
+  await expect.poll(() => requests.length).toBe(1);
+  try {
+    await group("问 AI 示例").getByRole("button", { name: question }).click();
+    await expect(page.locator(".sp-ai-summary")).toBeVisible();
+    await expect(page.locator(".sp-mode-toggle")).toHaveAttribute("aria-pressed", "false");
+  } finally {
+    release();
+  }
+  await group("热门搜索").getByRole("button", { name: question }).click();
+  await expect(page.locator("#sp-search-tab")).toHaveAttribute("aria-selected", "true");
+  expect(requests.map(item => item.intent)).toEqual(["indicator_development", undefined]);
+  expect(fixture.searches.map(item => item.query)).toEqual([question]);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(question);
 });

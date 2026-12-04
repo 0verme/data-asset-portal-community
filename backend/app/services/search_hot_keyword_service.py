@@ -1,9 +1,4 @@
-"""Service for administrator-preconfigured search recommendations.
-
-This is not a popularity ranking and does not read search logs.
-Both hot search keywords (category != 'ai_example') and Ask AI example
-questions (category == 'ai_example') are stored in `p_search_hot_keyword`.
-"""
+"""Manage administrator-configured homepage recommendations."""
 
 from __future__ import annotations
 
@@ -16,10 +11,10 @@ from ..application import AuditActorMixin, actor_aware
 from ..db.service import CoreAccess
 from ..migrations.search_hot_keyword_seed import (
     AI_EXAMPLE_CATEGORY,
-    DEFAULT_SEARCH_AI_EXAMPLE_SEEDS,
-    DEFAULT_SEARCH_HOT_KEYWORD_SEEDS,
-    plan_search_ai_example_seed,
-    plan_search_hot_keyword_seed,
+    DEVELOPMENT_CATEGORY,
+    DEFAULTS_BY_TYPE,
+    plan_recommendation_defaults,
+    recommendation_type,
 )
 from ..repositories.search_hot_keyword_repository import SearchHotKeywordRepository
 from .operation_log_service import (
@@ -45,7 +40,7 @@ HOT_KEYWORD_CATEGORIES: tuple[str, ...] = (
     "code_table",
 )
 ALLOWED_RECOMMENDATION_CATEGORIES: frozenset[str] = frozenset(
-    (*HOT_KEYWORD_CATEGORIES, AI_EXAMPLE_CATEGORY)
+    (*HOT_KEYWORD_CATEGORIES, AI_EXAMPLE_CATEGORY, DEVELOPMENT_CATEGORY)
 )
 MAX_KEYWORD_LENGTH = 255
 MIN_SORT_ORDER = -9999
@@ -117,7 +112,7 @@ def _normalize_keyword(value: Any) -> str:
     normalized = value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").strip()
     if not normalized:
         raise SearchHotKeywordValidationError(
-            "推荐内容不能为空", [{"field": "keyword", "message": "请输入搜索词或 AI 示例问题"}]
+            "推荐内容不能为空", [{"field": "keyword", "message": "请输入推荐内容"}]
         )
     if any(ord(char) < 32 and char != "\t" for char in normalized):
         raise SearchHotKeywordValidationError(
@@ -150,6 +145,15 @@ def _normalize_category(value: Any, *, default: str = "all") -> str:
                     "message": f"仅支持 {', '.join(sorted(ALLOWED_RECOMMENDATION_CATEGORIES))}",
                 }
             ],
+        )
+    return category
+
+
+def _payload_category(payload: dict[str, Any], default: str) -> str:
+    category = _normalize_category(payload.get("category"), default=default)
+    if "itemType" in payload and payload["itemType"] != recommendation_type(category):
+        raise SearchHotKeywordValidationError(
+            "推荐类型与分类不匹配", [{"field": "itemType", "message": "请检查推荐类型和分类"}]
         )
     return category
 
@@ -208,8 +212,6 @@ class SearchHotKeywordService(AuditActorMixin):
     def __init__(
         self,
         repository: SearchHotKeywordRepository | None = None,
-        *,
-        auto_seed_ai_examples: bool = False,
     ):
         self._db_profile = os.getenv("ASSET_DB_PROFILE", "").strip()
         db_access = CoreAccess(
@@ -218,8 +220,6 @@ class SearchHotKeywordService(AuditActorMixin):
         )
         self._repository = repository or SearchHotKeywordRepository(db_access)
         self._custom_repository = repository is not None
-        self._auto_seed_ai_examples = auto_seed_ai_examples
-        self._ai_examples_bootstrapped = False
 
     def _audit(self, **kwargs: Any):
         if self._custom_repository and not (
@@ -236,7 +236,7 @@ class SearchHotKeywordService(AuditActorMixin):
             "id": int(row["id"]),
             "keyword": str(row.get("keyword") or "").strip(),
             "category": category,
-            "itemType": "ai_example" if category == AI_EXAMPLE_CATEGORY else "hot_keyword",
+            "itemType": recommendation_type(category),
             "sortOrder": int(row.get("sort_order") or 0),
             "enabled": enabled,
             "status": "enabled" if enabled == "Y" else "disabled",
@@ -244,24 +244,8 @@ class SearchHotKeywordService(AuditActorMixin):
             "updatedAt": _format_timestamp(row.get("updated_at")),
         }
 
-    def _ensure_ai_example_seeds_once(self) -> None:
-        if self._ai_examples_bootstrapped or not self._repository.supports_write:
-            return
-        self._ai_examples_bootstrapped = True
-        all_rows = self._repository.list_all()
-        if any(
-            str(row.get("category") or "").strip() == AI_EXAMPLE_CATEGORY
-            for row in all_rows
-        ):
-            return
-        missing = plan_search_ai_example_seed(all_rows)
-        if missing:
-            self._repository.insert_seed_rows(missing)
-
     def get_hot_keywords(self) -> list[dict[str, Any]]:
         """Return enabled recommendations using the stable public wire shape."""
-        if self._auto_seed_ai_examples:
-            self._ensure_ai_example_seeds_once()
         items = []
         for row in self._repository.list_enabled():
             keyword = str(row.get("keyword") or "").strip()
@@ -278,8 +262,7 @@ class SearchHotKeywordService(AuditActorMixin):
         return items
 
     def list_admin_items(self) -> list[dict[str, Any]]:
-        """Return all configured hot keywords and AI example questions for admin."""
-        self._ensure_ai_example_seeds_once()
+        """Return all configured groups, including disabled items."""
         items = []
         for row in self._repository.list_all():
             keyword = str(row.get("keyword") or "").strip()
@@ -294,9 +277,8 @@ class SearchHotKeywordService(AuditActorMixin):
             raise SearchHotKeywordValidationError(
                 "请求体格式无效", [{"field": "body", "message": "必须为 JSON 对象"}]
             )
-        self._ensure_ai_example_seeds_once()
         keyword = _normalize_keyword(payload.get("keyword"))
-        category = _normalize_category(payload.get("category"), default="all")
+        category = _payload_category(payload, "all")
         raw_sort = (
             payload.get("sortOrder")
             if "sortOrder" in payload
@@ -316,7 +298,7 @@ class SearchHotKeywordService(AuditActorMixin):
             module_name=AUDIT_MODULE_NAME,
             operation_type=OPERATION_TYPE_CREATE,
             operation_object=f"{category}:{keyword[:48]}",
-            operation_desc=f"新增{'AI 示例问题' if category == AI_EXAMPLE_CATEGORY else '热门搜索词'}：{keyword}",
+            operation_desc=f"新增首页推荐项（{recommendation_type(category)}）：{keyword}",
             after={
                 "keyword": keyword,
                 "category": category,
@@ -337,7 +319,7 @@ class SearchHotKeywordService(AuditActorMixin):
                 "id": new_id,
                 "keyword": keyword,
                 "category": category,
-                "itemType": "ai_example" if category == AI_EXAMPLE_CATEGORY else "hot_keyword",
+                "itemType": recommendation_type(category),
                 "sortOrder": sort_order,
                 "enabled": enabled,
                 "status": "enabled" if enabled == "Y" else "disabled",
@@ -362,11 +344,10 @@ class SearchHotKeywordService(AuditActorMixin):
             if "keyword" in payload
             else str(current.get("keyword") or "").strip()
         )
-        category = (
-            _normalize_category(payload["category"])
-            if "category" in payload
-            else str(current.get("category") or "all").strip() or "all"
-        )
+        current_category = str(current.get("category") or "all")
+        category = current_category
+        if "category" in payload or "itemType" in payload:
+            category = _payload_category(payload, "all" if "category" in payload else current_category)
         raw_sort = (
             payload["sortOrder"]
             if "sortOrder" in payload
@@ -452,42 +433,21 @@ class SearchHotKeywordService(AuditActorMixin):
     @actor_aware
     def restore_defaults(self, scope: str | None = None) -> list[dict[str, Any]]:
         normalized_scope = str(scope or "all").strip().lower() or "all"
-        if normalized_scope not in {"all", "hot_keyword", "ai_example"}:
+        if normalized_scope not in {"all", *DEFAULTS_BY_TYPE}:
             raise SearchHotKeywordValidationError(
                 "恢复范围无效",
-                [{"field": "scope", "message": "仅支持 all、hot_keyword 或 ai_example"}],
+                [{"field": "scope", "message": "仅支持 all、hot_keyword、ai_example 或 indicator_development"}],
             )
-        self._ai_examples_bootstrapped = True
-        before_rows = self._repository.list_all()
-        target_seeds: list[dict[str, Any]] = []
-        if normalized_scope in {"all", "hot_keyword"}:
-            target_seeds.extend(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS)
-        if normalized_scope in {"all", "ai_example"}:
-            target_seeds.extend(DEFAULT_SEARCH_AI_EXAMPLE_SEEDS)
-
         with self._audit(
             module_name=AUDIT_MODULE_NAME,
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=f"restore-defaults:{normalized_scope}",
             operation_desc=f"恢复首页推荐默认配置（{normalized_scope}）",
         ):
-            if normalized_scope in {"all", "hot_keyword"}:
-                missing_hot = plan_search_hot_keyword_seed(self._repository.list_all())
-                if missing_hot:
-                    self._repository.insert_seed_rows(missing_hot)
-            if normalized_scope in {"all", "ai_example"}:
-                missing_ai = plan_search_ai_example_seed(self._repository.list_all())
-                if missing_ai:
-                    self._repository.insert_seed_rows(missing_ai)
-            for seed in target_seeds:
-                existing = self._repository.find_by_keyword_and_category(
-                    str(seed["keyword"]),
-                    str(seed["category"]),
-                )
-                if existing is not None and str(existing.get("enabled") or "Y").upper() != "Y":
-                    self._repository.update_enabled(int(existing["id"]), "Y")
+            missing = plan_recommendation_defaults(self._repository.list_all(), normalized_scope)
+            self._repository.insert_seed_rows(missing)
 
         return self.list_admin_items()
 
 
-search_hot_keyword_service = SearchHotKeywordService(auto_seed_ai_examples=True)
+search_hot_keyword_service = SearchHotKeywordService()

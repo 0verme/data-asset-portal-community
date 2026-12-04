@@ -51,9 +51,8 @@ import {
 } from "../api/search.ts";
 import {
   DEFAULT_PORTAL_SCOPE,
-  PORTAL_ASK_AI_EXAMPLE_KEYS,
   PORTAL_SCOPE_CONFIGS,
-  filterPortalAiExamples,
+  filterPortalExamples,
   filterPortalHotKeywordsByModules,
   filterPortalScopesByModules,
   isMonospaceHotKeyword,
@@ -417,6 +416,17 @@ function AiAskSection({
   );
 }
 
+function RecommendationGroup({ label, icon, children }: {
+  label: string;
+  icon: "book" | "layers" | "up";
+  children: React.ReactNode;
+}) {
+  return <div className="sp-recommendation-group" role="group" aria-label={label}>
+    <span className="sp-recommendation-label"><Icon name={icon} size={14} />{label}</span>
+    <div className="sp-recommendation-items">{children}</div>
+  </div>;
+}
+
 export function SearchPortalPage({
   onNavigate,
   availableModules = [],
@@ -427,14 +437,14 @@ export function SearchPortalPage({
   heroSubtitle,
   searchPlaceholder,
 }: SearchPortalPageProps) {
-  const { t, i18n } = useTranslation("common");
+  const { t } = useTranslation("common");
   const { theme, effectiveEffects } = useAppearance();
   const scopeOptions = useMemo(
     () => filterPortalScopesByModules(availableModules),
     [availableModules],
   );
   const validScopeKeys = useMemo(
-    () => new Set(scopeOptions.map((item) => item.key)),
+    () => new Set<string>(scopeOptions.map((item) => item.key)),
     [scopeOptions],
   );
   const initialSearchLocationRef = useRef(readInitialPortalLocationSearch());
@@ -464,6 +474,7 @@ export function SearchPortalPage({
   const [developmentMode, setDevelopmentMode] = useState(false);
   const [developmentDenied, setDevelopmentDenied] = useState(false);
   const developmentRun = useRef(false);
+  const submittedQuestion = useRef("");
   const [developmentAnswer, setDevelopmentAnswer] = useState<DevelopmentAnswer | null>(null);
   const aiEnabled = aiAvailable === true;
   const [aiQuery, setAiQuery] = useState("");
@@ -479,25 +490,15 @@ export function SearchPortalPage({
     () => filterPortalHotKeywordsByModules(hotKeywords, availableModules),
     [hotKeywords, availableModules],
   );
-  const configuredAiExamples = useMemo(
-    () => filterPortalAiExamples(hotKeywords),
+  const developmentExamples = useMemo(
+    () => filterPortalExamples(hotKeywords, "indicator_development"),
     [hotKeywords],
   );
   const askExamples = useMemo(() => {
-    if (developmentMode && developmentAllowed) {
-      return [{ key: "indicator-development", question: t("development.example") }];
-    }
-    if (configuredAiExamples.length > 0) {
-      return configuredAiExamples.map((item) => ({
-        key: String(item.id),
-        question: item.keyword,
-      }));
-    }
-    return PORTAL_ASK_AI_EXAMPLE_KEYS.map((key) => ({
-      key,
-      question: t(`portalSearch.askExamples.${key}`),
-    })).filter((item) => item.question.trim().length > 0);
-  }, [developmentMode, developmentAllowed, configuredAiExamples, t, i18n.resolvedLanguage, i18n.language]);
+    return filterPortalExamples(hotKeywords, "ai_example").map((item) => ({
+      key: String(item.id), question: item.keyword,
+    }));
+  }, [hotKeywords]);
   const primaryAskExample = askExamples[0]?.question ?? "";
   const staticSearchPlaceholder = useMemo(
     () => String(searchPlaceholder || "").trim(),
@@ -505,7 +506,7 @@ export function SearchPortalPage({
   );
 
   useEffect(() => {
-    if (!aiEnabled || query.trim() || askExamples.length === 0) {
+    if (!aiEnabled || developmentMode || query.trim() || askExamples.length === 0) {
       setTypewriterText("");
       return;
     }
@@ -554,7 +555,7 @@ export function SearchPortalPage({
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [aiEnabled, askExamples, effectiveEffects, query, staticSearchPlaceholder, t]);
+  }, [aiEnabled, developmentMode, askExamples, effectiveEffects, query, staticSearchPlaceholder, t]);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const compositionStartValue = useRef<string | null>(null);
@@ -700,10 +701,11 @@ export function SearchPortalPage({
     stopTyping();
     initialSearchBootstrapPendingRef.current = false;
     clearCompletedAsk();
+    setDevelopmentMode(false);
     const seq = ++requestSeq.current;
     setActiveResultTab("search");
     requestResultScroll();
-    if (developmentRun.current || aiQuery !== keyword) {
+    if (aiAbortController.current || developmentRun.current || aiQuery !== keyword) {
       developmentRun.current = false;
       setDevelopmentAnswer(null);
       aiRequestSeq.current += 1;
@@ -760,10 +762,10 @@ export function SearchPortalPage({
       });
   };
 
-  const runAiAsk = (rawQuery = query): void => {
+  const runAiAsk = (rawQuery = query, asDevelopment = developmentMode): void => {
     const question = String(rawQuery ?? "").trim();
-    if (!publicAccessReady || !aiEnabled || (developmentMode && !developmentAllowed)) return;
-    if (aiAbortController.current && aiQuery === question) return;
+    if (!publicAccessReady || !aiEnabled || (asDevelopment && !developmentAllowed)) return;
+    if (aiAbortController.current && submittedQuestion.current === question && developmentRun.current === asDevelopment) return;
     if (!question) {
       setEmptyAskPromptVisible(true);
       inputRef.current?.focus();
@@ -780,7 +782,9 @@ export function SearchPortalPage({
     const controller = new AbortController();
     aiAbortController.current = controller;
     setQuery(question);
-    developmentRun.current = developmentMode;
+    submittedQuestion.current = question;
+    developmentRun.current = asDevelopment;
+    setDevelopmentMode(asDevelopment);
     setDevelopmentDenied(false);
     setDevelopmentAnswer(null);
     setAiQuery(question);
@@ -790,7 +794,7 @@ export function SearchPortalPage({
     setAiExecutionEvents([]);
     setAiExecutionRunId((current) => current + 1);
     setAiExecutionStatus("running");
-    if (searchedTerm !== question) {
+    if (asDevelopment || searchLoading || searchedTerm !== question) {
       requestSeq.current += 1;
       setResult(null);
       setRecommendations(null);
@@ -800,7 +804,7 @@ export function SearchPortalPage({
       setSearchError("");
       setSearchedTerm("");
     }
-    if (developmentMode) syncSearchUrl("");
+    if (asDevelopment) syncSearchUrl("");
     else syncSearchUrl(question, scope);
 
     const events: AiAskExecutionEvent[] = [];
@@ -823,7 +827,7 @@ export function SearchPortalPage({
       "all",
       10,
       controller.signal,
-      developmentMode ? "indicator_development" : undefined,
+      asDevelopment ? "indicator_development" : undefined,
     )
       .then(({ response, status }) => {
         if (seq !== aiRequestSeq.current) return;
@@ -832,15 +836,15 @@ export function SearchPortalPage({
         else setAiResponse(response);
         setAiLoading(false);
         setAiExecutionStatus(status);
-        if (status === "completed" && !developmentMode) saveCompletedAsk(askHistoryOwner, question, scope, events);
-        if (status === "cancelled") setAiError(developmentMode ? t("development.cancelled") : "问答已取消。");
+        if (status === "completed" && !asDevelopment) saveCompletedAsk(askHistoryOwner, question, scope, events);
+        if (status === "cancelled") setAiError(asDevelopment ? t("development.cancelled") : "问答已取消。");
         requestResultScroll();
       })
       .catch((error: unknown) => {
         if (seq !== aiRequestSeq.current) return;
         aiAbortController.current = null;
         setAiLoading(false);
-        if (developmentMode && error instanceof Error && "status" in error && (error.status === 403 || error.status === 401)) {
+        if (asDevelopment && error instanceof Error && "status" in error && (error.status === 403 || error.status === 401)) {
           discardDevelopment();
           setDevelopmentDenied(true);
           setAiExecutionStatus("failed");
@@ -915,7 +919,7 @@ export function SearchPortalPage({
       void getAiAskAvailability(request.signal).then(status => {
         if (request.signal.aborted) return;
         onCapability(status.enabled, status.indicatorDevelopment === true);
-        if (status.indicatorDevelopment) timer = window.setTimeout(refresh, 15000);
+        timer = window.setTimeout(refresh, 15000);
       }).catch(() => {
         if (!request.signal.aborted) onCapability(false, false);
       });
@@ -981,7 +985,7 @@ export function SearchPortalPage({
       };
     }
 
-    getHotKeywords()
+    getHotKeywords(developmentAllowed)
       .then((items) => {
         if (!cancelled) setHotKeywords(items);
       })
@@ -993,7 +997,7 @@ export function SearchPortalPage({
     return () => {
       cancelled = true;
     };
-  }, [publicAccessReady]);
+  }, [publicAccessReady, developmentAllowed]);
 
   useEffect(() => {
     if (!publicAccessReady || !initialSearchBootstrapPendingRef.current) return;
@@ -1032,12 +1036,6 @@ export function SearchPortalPage({
     setEmptyAskPromptVisible(false);
     setQuery(term);
     runSearch(term, scope);
-  };
-
-  const pickAskExample = (question: string): void => {
-    setEmptyAskPromptVisible(false);
-    setQuery(question);
-    runAiAsk(question);
   };
 
   const pickScope = (nextScope: string): void => {
@@ -1137,7 +1135,7 @@ export function SearchPortalPage({
                 // Safari can report isComposing=false for the Enter that commits the candidate.
                 if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) doSearch();
               }}
-              placeholder={effectiveSearchPlaceholder}
+              placeholder={developmentMode ? t("recommendations.goalHint") : effectiveSearchPlaceholder}
               aria-label={t("portalSearch.inputAriaLabel")}
               aria-describedby={emptyAskPromptVisible && aiEnabled ? "sp-ask-empty-hint" : undefined}
               autoFocus
@@ -1180,12 +1178,13 @@ export function SearchPortalPage({
             aria-live="polite"
           >
             <span className="sp-ask-empty-hint-mark" aria-hidden="true">✦</span>
-            <span>{t("portalSearch.emptyAskPrompt", { example: primaryAskExample })}</span>
+            <span>{developmentMode ? t("recommendations.goalHint") : primaryAskExample
+              ? t("portalSearch.emptyAskPrompt", { example: primaryAskExample }) : t("recommendations.questionHint")}</span>
           </div>
         ) : null}
       </div>
 
-      <div className="sp-scopes" role="group" aria-label="搜索范围">
+      <div className="sp-scopes" role="group" aria-label={t("recommendations.searchScope")}>
         {scopeOptions.map((item) => (
           <Button
             key={item.key}
@@ -1195,60 +1194,51 @@ export function SearchPortalPage({
             aria-pressed={scope === item.key}
             onClick={() => pickScope(item.key)}
           >
-            {item.label}
+            {t(`portalSearch.scopes.${item.key}`)}
           </Button>
         ))}
       </div>
 
       {developmentDenied && <div className="sp-ai-state sp-ai-error" role="alert">{t("development.denied")}</div>}
-      {aiEnabled && askExamples.length > 0 ? (
-        <div className="sp-ask-examples" role="group" aria-label={t("portalSearch.askExamplesAriaLabel")}>
-          <span className="sp-ask-examples-label">
-            <span aria-hidden="true">✦</span>
-            {t("portalSearch.askExamplesLabel")}
-          </span>
-          {developmentAllowed && <Button type="button" size="sm" variant={developmentMode ? "primary" : "outline"}
-            aria-pressed={developmentMode} disabled={aiLoading} onClick={() => {
-              if (developmentRun.current) resetSearchState();
-              setDevelopmentDenied(false);
-              setDevelopmentMode(!developmentMode);
-            }}>{t("development.mode")}</Button>}
-          {askExamples.map((item) => (
-            <Button
-              type="button"
-              key={item.key}
-              variant="tertiary"
-              className="sp-ask-pill"
-              disabled={aiLoading && aiQuery === item.question}
-              onClick={() => pickAskExample(item.question)}
-            >
-              <span>{item.question}</span>
-            </Button>
-          ))}
-        </div>
-      ) : null}
-
-      {hotTags.length > 0 ? (
-        <div className="sp-hot">
-          <span className="sp-hot-label">
-            <span aria-hidden="true"><Icon name="up" size={14} /></span>
-            热门
-          </span>
-          {hotTags.map((item) => (
-            <Button
-              type="button"
-              key={item.id}
-              variant="tertiary"
-              className="sp-hot-item"
-              onClick={() => pickHot(item.keyword)}
-            >
-              <span className={isMonospaceHotKeyword(item.keyword) ? "mono" : ""}>
-                {item.keyword}
-              </span>
-            </Button>
-          ))}
-        </div>
-      ) : null}
+      <div className="sp-recommendations">
+        {aiEnabled && askExamples.length > 0 && (
+          <RecommendationGroup label={t("recommendations.ai_example")} icon="book">
+            {askExamples.map((item) => (
+              <Button type="button" key={item.key} variant="tertiary" className="sp-ask-pill"
+                disabled={aiLoading && !developmentRun.current && aiQuery === item.question}
+                onClick={() => runAiAsk(item.question, false)}>
+                <span>{item.question}</span>
+              </Button>
+            ))}
+          </RecommendationGroup>
+        )}
+        {aiEnabled && developmentAllowed && (
+          <RecommendationGroup label={t("recommendations.indicator_development")} icon="layers">
+            <Button type="button" variant="tertiary" className="sp-ask-pill sp-mode-toggle"
+              aria-pressed={developmentMode} onClick={() => {
+                if (aiQuery || searchedTerm) resetSearchState();
+                setDevelopmentDenied(false);
+                setDevelopmentMode(!developmentMode);
+                inputRef.current?.focus();
+              }}>{t("recommendations.customGoal")}</Button>
+            {developmentExamples.map((item) => (
+              <Button type="button" key={item.id} variant="tertiary" className="sp-ask-pill"
+                disabled={aiLoading && developmentRun.current && aiQuery === item.keyword}
+                onClick={() => runAiAsk(item.keyword, true)}>{item.keyword}</Button>
+            ))}
+          </RecommendationGroup>
+        )}
+        {hotTags.length > 0 ? (
+          <RecommendationGroup label={t("recommendations.hot_keyword")} icon="up">
+            {hotTags.map((item) => (
+              <Button type="button" key={item.id} variant="tertiary" className="sp-hot-item"
+                onClick={() => pickHot(item.keyword)}>
+                <span className={isMonospaceHotKeyword(item.keyword) ? "mono" : ""}>{item.keyword}</span>
+              </Button>
+            ))}
+          </RecommendationGroup>
+        ) : null}
+      </div>
 
       {hasSubmittedQuery ? (
         <div className="sp-results" ref={resultContainerRef} aria-live="polite">

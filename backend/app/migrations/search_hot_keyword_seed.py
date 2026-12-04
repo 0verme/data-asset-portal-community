@@ -6,51 +6,38 @@ search activity. Existing values are never overwritten by an upgrade.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
 AI_EXAMPLE_CATEGORY = "ai_example"
+DEVELOPMENT_CATEGORY = "indicator_development"
+HOT_KEYWORD_TYPE = "hot_keyword"
 
-DEFAULT_SEARCH_HOT_KEYWORD_SEEDS: tuple[dict[str, Any], ...] = (
-    {"keyword": "订单", "category": "all", "sort_order": 10, "enabled": "Y"},
-    {"keyword": "会员", "category": "all", "sort_order": 20, "enabled": "Y"},
-    {"keyword": "库存", "category": "all", "sort_order": 30, "enabled": "Y"},
-    {"keyword": "销售额", "category": "all", "sort_order": 40, "enabled": "Y"},
-    {"keyword": "商品", "category": "all", "sort_order": 50, "enabled": "Y"},
+
+def recommendation_type(category: str) -> str:
+    if category in (AI_EXAMPLE_CATEGORY, DEVELOPMENT_CATEGORY):
+        return category
+    return HOT_KEYWORD_TYPE
+
+
+_STARTER_CONTENT = json.loads(
+    (Path(__file__).resolve().parents[3] / "config" / "portal-recommendation-defaults.json").read_text(encoding="utf-8")
 )
 
-DEFAULT_SEARCH_AI_EXAMPLE_SEEDS: tuple[dict[str, Any], ...] = (
-    {
-        "keyword": "我想看每天的销售情况，应该用哪张表哪个指标？",
-        "category": AI_EXAMPLE_CATEGORY,
-        "sort_order": 10,
-        "enabled": "Y",
-    },
-    {
-        "keyword": "销售额怎么算？口径是什么，从哪张表出？",
-        "category": AI_EXAMPLE_CATEGORY,
-        "sort_order": 20,
-        "enabled": "Y",
-    },
-    {
-        "keyword": "活动转化率的定义是什么？用哪张表哪几个字段？",
-        "category": AI_EXAMPLE_CATEGORY,
-        "sort_order": 30,
-        "enabled": "Y",
-    },
-    {
-        "keyword": "可售库存量怎么算？用哪张表哪几个字段？",
-        "category": AI_EXAMPLE_CATEGORY,
-        "sort_order": 40,
-        "enabled": "Y",
-    },
-    {
-        "keyword": "活跃会员数的定义是什么？用哪张表哪几个字段？",
-        "category": AI_EXAMPLE_CATEGORY,
-        "sort_order": 50,
-        "enabled": "Y",
-    },
-)
+
+def _defaults(item_type: str) -> tuple[dict[str, Any], ...]:
+    return tuple(
+        {"keyword": keyword, "category": "all" if item_type == HOT_KEYWORD_TYPE else item_type,
+         "sort_order": position * 10, "enabled": "Y"}
+        for position, keyword in enumerate(_STARTER_CONTENT[item_type], start=1)
+    )
+
+
+DEFAULT_SEARCH_HOT_KEYWORD_SEEDS = _defaults(HOT_KEYWORD_TYPE)
+DEFAULT_SEARCH_AI_EXAMPLE_SEEDS = _defaults(AI_EXAMPLE_CATEGORY)
+DEFAULT_DEVELOPMENT_SEEDS = _defaults(DEVELOPMENT_CATEGORY)
 
 
 def _plan_seeds(
@@ -87,8 +74,22 @@ def plan_search_hot_keyword_seed(
     return _plan_seeds(existing_rows, DEFAULT_SEARCH_HOT_KEYWORD_SEEDS)
 
 
-def plan_search_ai_example_seed(
-    existing_rows: Iterable[Mapping[str, Any]],
-) -> list[dict[str, Any]]:
-    """Return missing default AI example rows with collision-free integer IDs."""
-    return _plan_seeds(existing_rows, DEFAULT_SEARCH_AI_EXAMPLE_SEEDS)
+DEFAULTS_BY_TYPE = {
+    AI_EXAMPLE_CATEGORY: DEFAULT_SEARCH_AI_EXAMPLE_SEEDS,
+    DEVELOPMENT_CATEGORY: DEFAULT_DEVELOPMENT_SEEDS,
+    HOT_KEYWORD_TYPE: DEFAULT_SEARCH_HOT_KEYWORD_SEEDS,
+}
+
+
+def plan_recommendation_defaults(existing_rows, scope="all"):
+    seeds = (tuple(row for group in DEFAULTS_BY_TYPE.values() for row in group)
+             if scope == "all" else DEFAULTS_BY_TYPE[scope])
+    return _plan_seeds(existing_rows, seeds)
+
+
+def plan_example_upgrade(existing_rows):
+    """Populate absent example groups once, at the schema revision boundary."""
+    categories = {row["category"] for row in existing_rows}
+    seeds = tuple(row for group in (DEFAULT_SEARCH_AI_EXAMPLE_SEEDS, DEFAULT_DEVELOPMENT_SEEDS)
+                  for row in group if row["category"] not in categories)
+    return _plan_seeds(existing_rows, seeds)

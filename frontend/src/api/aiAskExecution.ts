@@ -311,6 +311,7 @@ export async function askAiWithExecution(
     throw new Error("问题长度必须为 1–500 个字符。");
   }
   if (typeof import.meta.env !== "undefined" && import.meta.env.VITE_API_MODE === "mock") {
+    if (intent) throw new Error("Metric Development requires an authorized server session.");
     const { askMockAiWithExecution } = await import("../mock/aiAsk.ts");
     return askMockAiWithExecution(normalizedQuery, onEvent, scope, topK, signal);
   }

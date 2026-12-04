@@ -116,7 +116,7 @@ test("portal scope parsing is the shared whitelist parser", async () => {
 test("recommendations load independently, hide when empty or failed, and reuse search clicks", async () => {
   const source = await readFile(searchPagePath, "utf8");
 
-  assert.match(source, /getHotKeywords\(\)/);
+  assert.match(source, /getHotKeywords\(developmentAllowed\)/);
   assert.match(source, /\.catch\(\(\) => \{/);
   assert.match(source, /setHotKeywords\(\[\]\)/);
   assert.match(source, /hotTags\.length > 0 \?/);
@@ -195,12 +195,12 @@ test("Ask AI button stays interactive on empty input, focuses the search box wit
   assert.match(styles, /\.sp-ask-btn\.sp-ask-btn-active \{[\s\S]*?background: linear-gradient\(120deg, var\(--accent\), var\(--accent-strong\)\)/);
 
   // 4 & 5. Placeholder rotates the base search prompt and Ask AI examples separately without concatenating them, and verified example pills trigger normal runAiAsk flow.
-  assert.match(source, /PORTAL_ASK_AI_EXAMPLE_KEYS/);
+  assert.ok(source.includes('filterPortalExamples(hotKeywords, "ai_example")'));
   assert.doesNotMatch(source, /t\("portalSearch\.placeholderAiSuffix"/);
   assert.match(source, /t\("portalSearch\.placeholderAskPrefix"/);
   assert.match(source, /className="sp-ask-pill"/);
-  assert.match(source, /onClick=\{\(\) => pickAskExample\(item\.question\)\}/);
-  assert.match(source, /const pickAskExample = \(question: string\): void => \{\s*setEmptyAskPromptVisible\(false\);\s*setQuery\(question\);\s*runAiAsk\(question\);\s*\}/);
+  assert.ok(source.includes("onClick={() => runAiAsk(item.question, false)}"));
+  assert.ok(source.includes("onClick={() => runAiAsk(item.keyword, true)}"));
 
   const zhQuestions = Object.values(zhLocale.portalSearch.askExamples);
   const enQuestions = Object.values(enLocale.portalSearch.askExamples);
@@ -227,7 +227,7 @@ test("AI is explicitly enabled, Enter remains traditional search, and model requ
   assert.match(source, /askAiWithExecution\(\s*question/);
   assert.match(source, /syncSearchUrl\(question, scope\)/);
   assert.match(source, /setAiQuery\(""\)/);
-  assert.match(source, /if \(searchedTerm !== question\)[\s\S]*?setSearchedTerm\(""\)/);
+  assert.match(source, /if \(asDevelopment \|\| searchLoading \|\| searchedTerm !== question\)[\s\S]*?setSearchedTerm\(""\)/);
   assert.match(source, /response\?\.status === "retrieval_unavailable"/);
   assert.match(source, /response\?\.status === "generation_unavailable"/);
   assert.match(source, /response\.status === "insufficient_evidence"/);

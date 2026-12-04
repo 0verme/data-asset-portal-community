@@ -7,12 +7,8 @@ async function openPage(page: Page, path = "/") {
     localStorage.removeItem("dap_auth");
     sessionStorage.removeItem("dap_auth");
     localStorage.setItem("dap-theme", "light");
+    sessionStorage.setItem("dap-mock-recommendations:v1", JSON.stringify({ items: [], logs: [] }));
   });
-  await page.route("**/api/search/hot-keywords", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ items: [] }),
-  }));
   await page.goto(path);
   await expect(page.locator("footer.app-footer-shell")).toBeVisible();
 }

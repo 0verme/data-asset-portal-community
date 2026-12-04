@@ -43,6 +43,7 @@ REVISION_ORDER = (
     "0019_reconciliation",
     "0020_lineage_audit",
     "0021_lineage_coverage",
+    "0022_portal_examples",
 )
 
 OPEN_MODULE_TABLES = (
