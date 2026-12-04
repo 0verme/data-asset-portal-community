@@ -1285,7 +1285,7 @@ test("switching recommendation groups isolates same-text requests and late answe
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
-  await page.route("**/api/search/hot-keywords", route => route.fulfill({ json: {
+  await page.route("**/api/search/hot-keywords*", route => route.fulfill({ json: {
     items: ["ai_example", "indicator_development", "all"].map((category, id) => ({ id, category, keyword: question, sortOrder: 10 })),
   } }));
   await page.route("**/api/ai/ask/stream", async route => {

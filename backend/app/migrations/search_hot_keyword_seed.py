@@ -7,8 +7,8 @@ search activity. Existing values are never overwritten by an upgrade.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
 AI_EXAMPLE_CATEGORY = "ai_example"
@@ -20,6 +20,7 @@ def recommendation_type(category: str) -> str:
     if category in (AI_EXAMPLE_CATEGORY, DEVELOPMENT_CATEGORY):
         return category
     return HOT_KEYWORD_TYPE
+
 
 _STARTER_CONTENT = json.loads(
     (Path(__file__).resolve().parents[3] / "config" / "portal-recommendation-defaults.json").read_text(encoding="utf-8")

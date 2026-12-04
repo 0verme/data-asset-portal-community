@@ -116,7 +116,7 @@ test("portal scope parsing is the shared whitelist parser", async () => {
 test("recommendations load independently, hide when empty or failed, and reuse search clicks", async () => {
   const source = await readFile(searchPagePath, "utf8");
 
-  assert.match(source, /getHotKeywords\(\)/);
+  assert.match(source, /getHotKeywords\(developmentAllowed\)/);
   assert.match(source, /\.catch\(\(\) => \{/);
   assert.match(source, /setHotKeywords\(\[\]\)/);
   assert.match(source, /hotTags\.length > 0 \?/);
@@ -227,7 +227,7 @@ test("AI is explicitly enabled, Enter remains traditional search, and model requ
   assert.match(source, /askAiWithExecution\(\s*question/);
   assert.match(source, /syncSearchUrl\(question, scope\)/);
   assert.match(source, /setAiQuery\(""\)/);
-  assert.match(source, /if \(asDevelopment \|\| searchedTerm !== question\)[\s\S]*?setSearchedTerm\(""\)/);
+  assert.match(source, /if \(asDevelopment \|\| searchLoading \|\| searchedTerm !== question\)[\s\S]*?setSearchedTerm\(""\)/);
   assert.match(source, /response\?\.status === "retrieval_unavailable"/);
   assert.match(source, /response\?\.status === "generation_unavailable"/);
   assert.match(source, /response\.status === "insufficient_evidence"/);

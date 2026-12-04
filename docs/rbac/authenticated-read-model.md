@@ -67,7 +67,7 @@ The following routes intentionally accept anonymous requests:
 | `GET /api/capabilities` | `200`; bounded source-backed module metadata |
 | `GET /api/portal/stats` | `200`; public catalog-level counts |
 | `GET /api/search` | `200`; public search result projection |
-| `GET /api/search/hot-keywords` | `200`; public hot keyword list; profile-projected |
+| `GET /api/search/hot-keywords` | `200`; profile-projected recommendations; legacy clients receive popular searches and ordinary AI examples. Development goals require includeDevelopment=true and the server-side development grant |
 | `GET /api/search/recommendations` | `200`; shares the `/api/search` public-catalog gate and per-request profile. Returns `status=disabled` with an empty list when RAG is not enabled; never bypasses `PUBLIC_CATALOG_PROFILE` |
 | `GET /api/ai/status` | `200`. The browser receives effective readiness for the model and selected retrieval mode. Emergency stop or unreadable model settings returns `{"enabled": false}`. An eligible admin may also receive `indicatorDevelopment: true` |
 | `POST /api/ai/ask`, `POST /api/ai/ask/progress`, `POST /api/ai/ask/stream` | Same public-catalog gate and per-request profile as `/api/search`. Single-turn metadata Q&A only; disabled by default; no conversation state, no SQL, no business values. All model citations are re-validated against DAP-verified candidate identities |

@@ -58,9 +58,10 @@ function parseAdminRecommendationItem(row: Record<string, unknown>): AdminPortal
 }
 
 /** Remote and the isolated static demo each read their configured items. */
-export async function getHotKeywords(): Promise<PortalHotKeyword[]> {
+export async function getHotKeywords(includeDevelopment = false): Promise<PortalHotKeyword[]> {
   if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).listPublic();
   const payload = await requestRemote<{ items?: unknown }>('/search/hot-keywords', {
+    params: includeDevelopment ? { includeDevelopment: true } : undefined,
     suppressUnauthorizedEvent: true,
   });
   const rows = payload && Array.isArray(payload.items) ? payload.items : [];

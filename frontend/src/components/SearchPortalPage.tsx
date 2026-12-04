@@ -705,7 +705,7 @@ export function SearchPortalPage({
     const seq = ++requestSeq.current;
     setActiveResultTab("search");
     requestResultScroll();
-    if (developmentRun.current || aiQuery !== keyword) {
+    if (aiAbortController.current || developmentRun.current || aiQuery !== keyword) {
       developmentRun.current = false;
       setDevelopmentAnswer(null);
       aiRequestSeq.current += 1;
@@ -794,7 +794,7 @@ export function SearchPortalPage({
     setAiExecutionEvents([]);
     setAiExecutionRunId((current) => current + 1);
     setAiExecutionStatus("running");
-    if (asDevelopment || searchedTerm !== question) {
+    if (asDevelopment || searchLoading || searchedTerm !== question) {
       requestSeq.current += 1;
       setResult(null);
       setRecommendations(null);
@@ -985,7 +985,7 @@ export function SearchPortalPage({
       };
     }
 
-    getHotKeywords()
+    getHotKeywords(developmentAllowed)
       .then((items) => {
         if (!cancelled) setHotKeywords(items);
       })
@@ -997,7 +997,7 @@ export function SearchPortalPage({
     return () => {
       cancelled = true;
     };
-  }, [publicAccessReady]);
+  }, [publicAccessReady, developmentAllowed]);
 
   useEffect(() => {
     if (!publicAccessReady || !initialSearchBootstrapPendingRef.current) return;

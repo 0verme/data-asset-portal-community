@@ -348,7 +348,7 @@ Base Path: `/api/search`
 
 ### 首页推荐配置 / Homepage Recommendations
 
-`GET /api/search/hot-keywords` 按 `sort_order, id` 返回已启用的非空记录。公共响应沿用 `{items: [{id, keyword, category, sortOrder}]}`。普通问答和研发目标各自用专属 category，传统搜索保留历史搜索分类，按当前可见模块过滤；三组各自按内容去重。
+`GET /api/search/hot-keywords` 按 `sort_order, id` 返回已启用的非空记录。旧客户端省略参数时继续获得原有两类内容；新版在支持研发时传入 `includeDevelopment=true`，服务端复核当前能力与角色授权后才返回研发示例。公共响应沿用 `{items: [{id, keyword, category, sortOrder}]}`。普通问答和研发目标各自用专属 category，传统搜索保留历史搜索分类，按当前可见模块过滤；三组各自按内容去重。
 
 | 首页分组 | 管理端 itemType | 存储 category | 点击行为 |
 | --- | --- | --- | --- |
