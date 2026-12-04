@@ -65,17 +65,23 @@ test("desktop language switching is immediate, persistent, and preserves route/s
   await expect(page.locator("html")).toHaveAttribute("data-accent", "purple");
 });
 
-test("medium desktop exposes language in the sidebar without reducing primary navigation", async ({ page }) => {
+test("medium desktop exposes language in the sidebar and keeps translated menus reachable", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 900 });
   await page.goto("/data-warehouse");
   await expect(page.locator(".topbar:not(.portal-topbar) .language-switcher")).toBeHidden();
   const primaryNavigation = page.locator(".topbar-nav-slot > .mainnav:not(.mainnav-measure)");
-  await expect(primaryNavigation.locator("button.dap-ui-button:not(.more-nav-trigger)")).toHaveCount(5);
+  await expect(primaryNavigation.getByRole("button", { name: "数据仓库" })).toBeVisible();
   const sidebarLanguageSwitcher = page.locator("#mobile-sidebar .sidebar-language-switcher");
   await expect(sidebarLanguageSwitcher.getByRole("button", { name: "切换到英文" })).toBeVisible();
   await sidebarLanguageSwitcher.getByRole("button", { name: "切换到英文" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
-  await expect(primaryNavigation.getByRole("button", { name: "Data Warehouse" })).toBeVisible();
+  const warehouse = primaryNavigation.getByRole("button", { name: "Data Warehouse" });
+  if (await warehouse.isVisible()) {
+    await expect(warehouse).toHaveClass(/active/);
+  } else {
+    await primaryNavigation.locator(".more-nav-trigger").click();
+    await expect(page.getByRole("menuitem", { name: "Data Warehouse" })).toHaveAttribute("aria-current", "page");
+  }
 });
 
 test("mobile navigation provides the language switch without closing or resetting the current module", async ({ page }, testInfo) => {
