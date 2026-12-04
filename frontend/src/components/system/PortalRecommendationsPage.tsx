@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -9,7 +10,7 @@ import {
   updateAdminPortalRecommendationStatus,
   type AdminPortalRecommendationItem,
 } from "../../api/hotKeywords.ts";
-import { PORTAL_AI_EXAMPLE_CATEGORY } from "../../config/portalSearch.ts";
+import { HOT_SEARCH_CATEGORIES, RECOMMENDATION_TYPES, type RecommendationType } from "../../config/portalSearch.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { formFieldErrorEntries } from "../../utils/formFieldErrorMapping.ts";
 import {
@@ -34,12 +35,12 @@ import {
   TablePagination,
   Textarea,
 } from "../../ui/index.ts";
-import { PARAM_STATUS_META } from "./constants.ts";
+import type { ApiHttpError } from "../../api/http.ts";
 
-type RecommendationGroupFilter = "all" | "ai_example" | "hot_keyword";
+type RecommendationGroupFilter = "all" | RecommendationType;
 
 interface RecommendationFormState {
-  itemType: "ai_example" | "hot_keyword";
+  itemType: RecommendationType;
   category: string;
   keyword: string;
   sortOrder: string;
@@ -53,42 +54,6 @@ interface RecommendationFieldError {
 
 const RECOMMENDATION_FORM_ID = "portal-recommendation-form";
 
-const RECOMMENDATION_FIELD_LABELS: Readonly<Record<string, string>> = {
-  itemType: "推荐类型",
-  category: "关联搜索分类",
-  keyword: "推荐内容",
-  sortOrder: "排序值",
-  status: "状态",
-};
-
-const HOT_KEYWORD_CATEGORY_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: "all", label: "全部范围（通用）" },
-  { value: "asset", label: "数据仓库 / 资产" },
-  { value: "system", label: "上游系统" },
-  { value: "field", label: "字段映射" },
-  { value: "root", label: "词根管理" },
-  { value: "metric", label: "指标维护" },
-  { value: "report", label: "报表资产" },
-  { value: "api", label: "API 资产" },
-  { value: "downstream", label: "下游推送" },
-  { value: "code_table", label: "手工码表" },
-];
-
-const CATEGORY_LABELS: Readonly<Record<string, string>> = {
-  [PORTAL_AI_EXAMPLE_CATEGORY]: "AI 问答",
-  all: "全部范围",
-  asset: "资产",
-  system: "系统",
-  field: "字段",
-  root: "词根",
-  metric: "指标",
-  report: "报表",
-  api: "API",
-  downstream: "下游推送",
-  lineage: "血缘分析",
-  code_table: "码值表",
-};
-
 export interface PortalRecommendationsPageProps {
   query?: string | undefined;
   canEdit: boolean;
@@ -98,6 +63,15 @@ export function PortalRecommendationsPage({
   query = "",
   canEdit,
 }: PortalRecommendationsPageProps) {
+  const { t } = useTranslation("common", { keyPrefix: "recommendations" });
+  const categoryOptions = HOT_SEARCH_CATEGORIES.map(value => ({ value, label: t(`scopes.${value}`) }));
+  const statusMeta = {
+    enabled: { label: t("enabled"), className: "st-on" },
+    disabled: { label: t("disabled"), className: "st-off" },
+  };
+  const fieldLabels: Record<string, string> = {
+    itemType: t("type"), category: t("scope"), keyword: t("content"), sortOrder: t("sort"), status: t("status"),
+  };
   const [items, setItems] = useState<AdminPortalRecommendationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -144,8 +118,8 @@ export function PortalRecommendationsPage({
     try {
       const loaded = await getAdminPortalRecommendations();
       setItems(loaded);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "读取首页推荐配置失败。");
+    } catch {
+      setError(t("loadError"));
     } finally {
       setLoading(false);
     }
@@ -155,54 +129,29 @@ export function PortalRecommendationsPage({
     void loadItems();
   }, []);
 
-  const aiExampleCount = useMemo(
-    () => items.filter((item) => item.category === PORTAL_AI_EXAMPLE_CATEGORY).length,
-    [items],
-  );
-  const hotKeywordCount = useMemo(
-    () => items.filter((item) => item.category !== PORTAL_AI_EXAMPLE_CATEGORY).length,
-    [items],
-  );
-
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredItems = useMemo(() => {
-    return items.filter((item) => {
-      if (groupFilter === "ai_example" && item.category !== PORTAL_AI_EXAMPLE_CATEGORY) {
-        return false;
-      }
-      if (groupFilter === "hot_keyword" && item.category === PORTAL_AI_EXAMPLE_CATEGORY) {
-        return false;
-      }
-      if (!normalizedQuery) return true;
-      const categoryLabel = CATEGORY_LABELS[item.category] || item.category;
-      const typeLabel = item.category === PORTAL_AI_EXAMPLE_CATEGORY ? "AI 示例问题" : "热门搜索词";
-      return [item.keyword, item.category, categoryLabel, typeLabel].some((val) =>
-        String(val || "").toLowerCase().includes(normalizedQuery),
-      );
-    });
-  }, [groupFilter, items, normalizedQuery]);
+  const filteredItems = items.filter(item => {
+    if (groupFilter !== "all" && item.itemType !== groupFilter) return false;
+    return !normalizedQuery || [item.keyword, item.category, t(item.itemType),
+      categoryOptions.find(option => option.value === item.category)?.label,
+    ].some(value => value?.toLowerCase().includes(normalizedQuery));
+  });
 
-  const pagedItems = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredItems.slice(start, start + pageSize);
-  }, [filteredItems, page, pageSize]);
+  const visiblePage = Math.min(page, Math.max(1, Math.ceil(filteredItems.length / pageSize)));
+  const start = (visiblePage - 1) * pageSize;
+  const pagedItems = filteredItems.slice(start, start + pageSize);
 
   const clearFieldError = (field: string) => {
     setFormErrors((current) => current.filter((entry) => entry.field !== field));
   };
 
-  const openNew = (defaultType?: "ai_example" | "hot_keyword") => {
-    const nextType =
-      defaultType ?? (groupFilter === "hot_keyword" ? "hot_keyword" : "ai_example");
-    const matching = items.filter((item) =>
-      nextType === "ai_example"
-        ? item.category === PORTAL_AI_EXAMPLE_CATEGORY
-        : item.category !== PORTAL_AI_EXAMPLE_CATEGORY,
-    );
+  const openNew = () => {
+    const nextType = groupFilter === "all" ? "ai_example" : groupFilter;
+    const matching = items.filter(item => item.itemType === nextType);
     const maxSort = matching.reduce((acc, item) => Math.max(acc, item.sortOrder), 0);
     setForm({
       itemType: nextType,
-      category: nextType === "ai_example" ? PORTAL_AI_EXAMPLE_CATEGORY : "all",
+      category: "all",
       keyword: "",
       sortOrder: String(maxSort + 10),
       status: "enabled",
@@ -213,10 +162,9 @@ export function PortalRecommendationsPage({
   };
 
   const openEdit = (item: AdminPortalRecommendationItem) => {
-    const isAi = item.category === PORTAL_AI_EXAMPLE_CATEGORY;
     setForm({
-      itemType: isAi ? "ai_example" : "hot_keyword",
-      category: isAi ? "all" : item.category,
+      itemType: item.itemType,
+      category: item.itemType === "hot_keyword" ? item.category : "all",
       keyword: item.keyword,
       sortOrder: String(item.sortOrder),
       status: item.status,
@@ -232,15 +180,12 @@ export function PortalRecommendationsPage({
     if (!trimmedKeyword) {
       nextErrors.push({
         field: "keyword",
-        message:
-          form.itemType === "ai_example"
-            ? "请输入 AI 示例问题内容"
-            : "请输入热门搜索词",
+        message: t(`required.${form.itemType}`),
       });
     } else if (trimmedKeyword.length > 255) {
       nextErrors.push({
         field: "keyword",
-        message: "推荐内容最多 255 个字符",
+        message: t("maxLength"),
       });
     }
 
@@ -248,14 +193,11 @@ export function PortalRecommendationsPage({
     if (!form.sortOrder.trim() || !Number.isInteger(parsedSort) || parsedSort < -9999 || parsedSort > 99999) {
       nextErrors.push({
         field: "sortOrder",
-        message: "排序值需为 -9999 到 99999 之间的整数",
+        message: t("sortError"),
       });
     }
 
-    const effectiveCategory =
-      form.itemType === "ai_example"
-        ? PORTAL_AI_EXAMPLE_CATEGORY
-        : form.category || "all";
+    const effectiveCategory = form.itemType === "hot_keyword" ? form.category : form.itemType;
 
     if (nextErrors.length > 0) {
       setFormErrors(nextErrors);
@@ -273,7 +215,7 @@ export function PortalRecommendationsPage({
           sortOrder: parsedSort,
           status: form.status,
         });
-        setNotice("首页推荐项已更新。");
+        setNotice(t("updated"));
       } else {
         await createAdminPortalRecommendation({
           keyword: trimmedKeyword,
@@ -281,16 +223,16 @@ export function PortalRecommendationsPage({
           sortOrder: parsedSort,
           status: form.status,
         });
-        setNotice("首页推荐项已创建。");
+        setNotice(t("created"));
       }
       setModal({ open: false, mode: "new", initial: null, busy: false });
       await loadItems();
-    } catch (err: unknown) {
+    } catch (error) {
       setModal((current) => ({ ...current, busy: false }));
       setFormErrors([
         {
           field: "keyword",
-          message: err instanceof Error ? err.message : "保存失败，请检查输入内容。",
+          message: t((error as ApiHttpError)?.status === 409 ? "duplicate" : "saveError"),
         },
       ]);
       setFocusRevision((rev) => rev + 1);
@@ -305,10 +247,10 @@ export function PortalRecommendationsPage({
     setNotice("");
     try {
       await updateAdminPortalRecommendationStatus(item.id, nextStatus);
-      setNotice(`已${nextStatus === "enabled" ? "启用" : "停用"}“${item.keyword}”。`);
+      setNotice(t(nextStatus === "enabled" ? "enabledNotice" : "disabledNotice", { name: item.keyword }));
       await loadItems();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "更新状态失败。");
+    } catch {
+      setError(t("toggleError"));
     }
   };
 
@@ -319,14 +261,14 @@ export function PortalRecommendationsPage({
     try {
       await deleteAdminPortalRecommendation(item.id);
       setModal({ open: false, mode: "new", initial: null, busy: false });
-      setNotice(`已删除“${item.keyword}”。`);
+      setNotice(t("deleted", { name: item.keyword }));
       await loadItems();
-    } catch (err: unknown) {
+    } catch {
       setModal((current) => ({ ...current, busy: false }));
       setFormErrors([
         {
           field: "keyword",
-          message: err instanceof Error ? err.message : "删除失败，请稍后重试。",
+          message: t("deleteError"),
         },
       ]);
       setFocusRevision((rev) => rev + 1);
@@ -338,17 +280,11 @@ export function PortalRecommendationsPage({
     setError("");
     setNotice("");
     try {
-      const scope =
-        groupFilter === "ai_example"
-          ? "ai_example"
-          : groupFilter === "hot_keyword"
-            ? "hot_keyword"
-            : "all";
-      const updated = await restoreAdminPortalRecommendationDefaults(scope);
+      const updated = await restoreAdminPortalRecommendationDefaults(groupFilter);
       setItems(updated);
-      setNotice("已恢复默认推荐项并启用。");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "恢复默认推荐项失败。");
+      setNotice(t("restored"));
+    } catch {
+      setError(t("restoreError"));
     } finally {
       setRestoring(false);
     }
@@ -358,8 +294,8 @@ export function PortalRecommendationsPage({
     return (
       <div className="state-card" role="status" aria-live="polite">
         <div className="state-spinner" aria-hidden="true"></div>
-        <h4>加载首页推荐配置</h4>
-        <p>正在加载当前子页面所需数据。</p>
+        <h4>{t("loading")}</h4>
+        <p>{t("loadingHint")}</p>
       </div>
     );
   }
@@ -369,12 +305,10 @@ export function PortalRecommendationsPage({
       <div className="page-head">
         <div>
           <div className="page-title">
-            <span className="pt-code">PORTAL</span>首页推荐配置
+            <span className="pt-code">PORTAL</span>{t("title")}
           </div>
           <div className="page-sub">
-            共 <b>{filteredItems.length}</b> 条推荐项
-            {query ? <>，匹配 “{query}”</> : null}
-            ，维护门户首页的 AI 示例问题与热门搜索词。
+            {t("summary", { count: filteredItems.length })} {query && t("matching", { query })}
           </div>
         </div>
         {canEdit ? (
@@ -386,7 +320,7 @@ export function PortalRecommendationsPage({
               disabled={restoring}
               onClick={() => void handleRestoreDefaults()}
             >
-              {restoring ? "正在恢复…" : "恢复默认推荐"}
+              {restoring ? t("restoring") : t("restore")}
             </Button>
             <Button
               className="btn primary"
@@ -395,7 +329,7 @@ export function PortalRecommendationsPage({
               onClick={() => openNew()}
             >
               <Icon name="plus" size={15} />
-              {groupFilter === "hot_keyword" ? "新增热门搜索词" : "新增推荐项"}
+              {t(`add.${groupFilter}`)}
             </Button>
           </div>
         ) : null}
@@ -403,7 +337,7 @@ export function PortalRecommendationsPage({
 
       {!canEdit ? (
         <div className="rag-config-message" role="status">
-          当前账号仅具读取权限，无法修改首页推荐配置。
+          {t("readonly")}
         </div>
       ) : null}
       {error ? (
@@ -422,105 +356,73 @@ export function PortalRecommendationsPage({
           <div className="system-panel-head">
             <h3>
               <Icon name="search" size={14} />
-              推荐类型
+              {t("type")}
             </h3>
           </div>
           <div className="system-category-list">
-            <button
-              type="button"
-              className={`system-category-item${groupFilter === "all" ? " active" : ""}`}
-              onClick={() => {
-                setGroupFilter("all");
-                setPage(1);
-              }}
-            >
-              <div>
-                <div className="system-category-name">全部推荐</div>
-                <div className="system-category-code">AI 示例与热门搜索词</div>
-              </div>
-              <span className="system-category-count">{items.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`system-category-item${groupFilter === "ai_example" ? " active" : ""}`}
-              onClick={() => {
-                setGroupFilter("ai_example");
-                setPage(1);
-              }}
-            >
-              <div>
-                <div className="system-category-name">✦ 问 AI 示例问题</div>
-                <div className="system-category-code">搜索框轮播与示例问题</div>
-              </div>
-              <span className="system-category-count">{aiExampleCount}</span>
-            </button>
-            <button
-              type="button"
-              className={`system-category-item${groupFilter === "hot_keyword" ? " active" : ""}`}
-              onClick={() => {
-                setGroupFilter("hot_keyword");
-                setPage(1);
-              }}
-            >
-              <div>
-                <div className="system-category-name">↑ 热门搜索词</div>
-                <div className="system-category-code">首页快捷搜索词</div>
-              </div>
-              <span className="system-category-count">{hotKeywordCount}</span>
-            </button>
+            {(["all", ...RECOMMENDATION_TYPES] as const).map(group => (
+              <button key={group} type="button" aria-pressed={groupFilter === group}
+                className={`system-category-item${groupFilter === group ? " active" : ""}`}
+                onClick={() => { setGroupFilter(group); setPage(1); }}>
+                <div>
+                  <div className="system-category-name">{t(group)}</div>
+                  <div className="system-category-code">{t(`description.${group}`)}</div>
+                </div>
+                <span className="system-category-count">{group === "all" ? items.length : items.filter(item => item.itemType === group).length}</span>
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="system-panel system-panel-main">
           {!filteredItems.length ? (
             <EmptyState
-              title="暂无首页推荐项"
+              title={t("empty")}
               desc={
                 query
-                  ? "没有匹配的推荐内容，试试调整搜索关键字。"
-                  : "可以新增 AI 示例问题或热门搜索词，或点击上方“恢复默认推荐”。"
+                  ? t("noMatch")
+                  : t("emptyHint")
               }
-              actionText={canEdit && !query ? "新增推荐项" : ""}
+              actionText={canEdit && !query ? t("new") : ""}
               onAction={canEdit && !query ? () => openNew() : undefined}
             />
           ) : (
             <div className="tbl-wrap">
-              <WideTableScroll ariaLabel="首页推荐配置表格">
+              <WideTableScroll ariaLabel={t("table")}>
                 <table className="dt mobile-card-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 84 }}>排序</th>
-                      <th style={{ width: 130 }}>推荐类型</th>
-                      <th>推荐内容</th>
-                      <th style={{ width: 120 }}>适用范围</th>
-                      <th style={{ width: 96 }}>状态</th>
-                      <th style={{ width: 164 }}>更新时间</th>
-                      <th style={{ width: 180, textAlign: "right" }}>操作</th>
+                      <th style={{ width: 84 }}>{t("order")}</th>
+                      <th style={{ width: 130 }}>{t("type")}</th>
+                      <th>{t("content")}</th>
+                      <th style={{ width: 120 }}>{t("range")}</th>
+                      <th style={{ width: 96 }}>{t("status")}</th>
+                      <th style={{ width: 164 }}>{t("time")}</th>
+                      <th style={{ width: 180, textAlign: "right" }}>{t("actions")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {pagedItems.map((item) => {
-                      const isAiExample = item.category === PORTAL_AI_EXAMPLE_CATEGORY;
                       return (
                         <tr key={item.id}>
-                          <td data-label="排序" className="mono">
+                          <td data-label={t("order")} className="mono">
                             {item.sortOrder}
                           </td>
-                          <td data-label="推荐类型">
+                          <td data-label={t("type")}>
                             <span>
-                              {isAiExample ? "✦ AI 示例问题" : "↑ 热门搜索词"}
+                              {t(item.itemType)}
                             </span>
                           </td>
-                          <td data-label="推荐内容">
+                          <td data-label={t("content")}>
                             <Highlight text={item.keyword} q={query} />
                           </td>
-                          <td data-label="适用范围">
-                            <span>{CATEGORY_LABELS[item.category] || item.category}</span>
+                          <td data-label={t("range")}>
+                            <span>{item.itemType === "hot_keyword" ? categoryOptions.find(option => option.value === item.category)?.label ?? item.category : "—"}</span>
                           </td>
-                          <td data-label="状态">
-                            <StatusBadge status={item.status} metaMap={PARAM_STATUS_META} />
+                          <td data-label={t("status")}>
+                            <StatusBadge status={item.status} metaMap={statusMeta} />
                           </td>
-                          <td data-label="更新时间" className="mono">
+                          <td data-label={t("time")} className="mono">
                             {formatDateTime(item.updatedAt || item.createdAt)}
                           </td>
                           <td
@@ -553,8 +455,8 @@ export function PortalRecommendationsPage({
           )}
 
           <TablePagination
-            ariaLabel="首页推荐配置分页"
-            page={page}
+            ariaLabel={t("pagination")}
+            page={visiblePage}
             pageSize={pageSize}
             total={filteredItems.length}
             onPageChange={setPage}
@@ -568,56 +470,44 @@ export function PortalRecommendationsPage({
 
       <FormModal
         open={modal.open}
-        title={modal.mode === "edit" ? "编辑首页推荐项" : "新增首页推荐项"}
+        title={modal.mode === "edit" ? t("edit") : t("create")}
         subtitle={
           modal.mode === "edit"
-            ? `正在编辑：${modal.initial?.keyword || "-"}`
-            : "创建新的首页推荐项"
+            ? t("editing", { name: modal.initial?.keyword })
+            : t("createHint")
         }
         icon="search"
         onClose={() =>
           !modal.busy && setModal({ open: false, mode: "new", initial: null, busy: false })
         }
         onSubmit={() => void handleSubmit()}
-        submitText={modal.mode === "edit" ? "保存修改" : "创建"}
+        submitText={modal.mode === "edit" ? t("save") : t("submit")}
         busy={modal.busy}
       >
         <div id={RECOMMENDATION_FORM_ID} ref={formRef}>
           <FormErrorSummary
             formId={RECOMMENDATION_FORM_ID}
             errors={fieldErrors}
-            getFieldLabel={(field) => RECOMMENDATION_FIELD_LABELS[field] || "表单内容"}
+            getFieldLabel={(field) => fieldLabels[field] || t("form")}
           />
-          <FormSection title="推荐项配置">
+          <FormSection title={t("section")}>
             <div className="form-grid">
               <FormField
                 className={form.itemType === "hot_keyword" ? "fl" : "fl full"}
                 formId={RECOMMENDATION_FORM_ID}
                 name="itemType"
-                label="推荐类型"
+                label={t("type")}
                 error={fieldErrors["itemType"]}
               >
-                <Select<string>
-                  aria-label="推荐类型"
+                <Select<RecommendationType>
+                  aria-label={t("type")}
                   className="inp"
-                  items={[
-                    { label: "✦ 问 AI 示例问题", value: "ai_example" },
-                    { label: "↑ 热门搜索词", value: "hot_keyword" },
-                  ]}
+                  items={RECOMMENDATION_TYPES.map(value => ({ value, label: t(value) }))}
                   value={form.itemType}
                   onValueChange={(value) => {
-                    const nextType = value === "hot_keyword" ? "hot_keyword" : "ai_example";
+                    if (!value) return;
                     clearFieldError("itemType");
-                    setForm((prev) => ({
-                      ...prev,
-                      itemType: nextType,
-                      category:
-                        nextType === "ai_example"
-                          ? PORTAL_AI_EXAMPLE_CATEGORY
-                          : prev.category === PORTAL_AI_EXAMPLE_CATEGORY
-                            ? "all"
-                            : prev.category || "all",
-                    }));
+                    setForm(prev => ({ ...prev, itemType: value }));
                   }}
                 />
               </FormField>
@@ -627,18 +517,14 @@ export function PortalRecommendationsPage({
                   className="fl"
                   formId={RECOMMENDATION_FORM_ID}
                   name="category"
-                  label="适用范围"
+                  label={t("range")}
                   error={fieldErrors["category"]}
                 >
                   <Select<string>
-                    aria-label="关联搜索分类"
+                    aria-label={t("scope")}
                     className="inp"
-                    items={[...HOT_KEYWORD_CATEGORY_OPTIONS]}
-                    value={
-                      form.category === PORTAL_AI_EXAMPLE_CATEGORY
-                        ? "all"
-                        : form.category || "all"
-                    }
+                    items={categoryOptions}
+                    value={form.category}
                     onValueChange={(value) => {
                       clearFieldError("category");
                       setForm((prev) => ({ ...prev, category: value || "all" }));
@@ -651,30 +537,30 @@ export function PortalRecommendationsPage({
                 className="fl full"
                 formId={RECOMMENDATION_FORM_ID}
                 name="keyword"
-                label={form.itemType === "ai_example" ? "AI 示例问题" : "热门搜索词"}
+                label={t(`field.${form.itemType}`)}
                 error={fieldErrors["keyword"]}
               >
-                {form.itemType === "ai_example" ? (
+                {form.itemType !== "hot_keyword" ? (
                   <Textarea
-                    aria-label="推荐内容"
+                    aria-label={t("content")}
                     className={`ta${fieldErrors["keyword"] ? " invalid" : ""}`}
                     value={form.keyword}
                     onChange={(event) => {
                       clearFieldError("keyword");
                       setForm((prev) => ({ ...prev, keyword: event.target.value }));
                     }}
-                    placeholder="例如：销售额怎么算？口径是什么，从哪张表出？"
+                    placeholder={t(`placeholder.${form.itemType}`)}
                   />
                 ) : (
                   <Input
-                    aria-label="推荐内容"
+                    aria-label={t("content")}
                     className={`inp${fieldErrors["keyword"] ? " invalid" : ""}`}
                     value={form.keyword}
                     onChange={(event) => {
                       clearFieldError("keyword");
                       setForm((prev) => ({ ...prev, keyword: event.target.value }));
                     }}
-                    placeholder="例如：资产、DWS_TRADE_SALES_STAT_1D"
+                    placeholder={t("keywordHint")}
                   />
                 )}
               </FormField>
@@ -683,18 +569,18 @@ export function PortalRecommendationsPage({
                 className="fl"
                 formId={RECOMMENDATION_FORM_ID}
                 name="sortOrder"
-                label="排序值（越小越靠前）"
+                label={t("sortLabel")}
                 error={fieldErrors["sortOrder"]}
               >
                 <Input
-                  aria-label="排序值"
+                  aria-label={t("sort")}
                   className={`inp mono${fieldErrors["sortOrder"] ? " invalid" : ""}`}
                   value={form.sortOrder}
                   onChange={(event) => {
                     clearFieldError("sortOrder");
                     setForm((prev) => ({ ...prev, sortOrder: event.target.value }));
                   }}
-                  placeholder="例如：10"
+                  placeholder={t("sortHint")}
                 />
               </FormField>
 
@@ -702,10 +588,10 @@ export function PortalRecommendationsPage({
                 className="fl"
                 formId={RECOMMENDATION_FORM_ID}
                 name="status"
-                label="状态"
+                label={t("status")}
                 error={fieldErrors["status"]}
               >
-                <div role="group" aria-label="状态">
+                <div role="group" aria-label={t("status")}>
                   <BinaryStatusToggle
                     mode="status"
                     value={form.status}
@@ -730,11 +616,11 @@ export function PortalRecommendationsPage({
 
           {modal.mode === "edit" && modal.initial ? (
             <DangerZone
-              description="删除后门户首页将不再展示该推荐项；若只是临时下线，建议优先禁用。"
+              description={t("danger")}
               actions={[
                 {
                   key: "delete-recommendation",
-                  label: "删除推荐项",
+                  label: t("delete"),
                   icon: "trash",
                   danger: true,
                   onClick: async () => {
@@ -742,11 +628,8 @@ export function PortalRecommendationsPage({
                       modal.initial &&
                       (await confirmDeleteAction({
                         name: modal.initial.keyword,
-                        typeLabel:
-                          modal.initial.category === PORTAL_AI_EXAMPLE_CATEGORY
-                            ? "AI 示例问题"
-                            : "热门搜索词",
-                        impact: "删除后门户首页将不再展示该推荐项。",
+                        typeLabel: t(modal.initial.itemType),
+                        impact: t("impact"),
                       }))
                     ) {
                       await handleDelete(modal.initial);

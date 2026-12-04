@@ -23,7 +23,7 @@
 export const DEFAULT_PORTAL_SCOPE = "all";
 
 export interface PortalScopeConfig {
- key: string;
+ key: "all" | "asset" | "system" | "field" | "root" | "indicator" | "report" | "api" | "downstream" | "codeTable";
  label: string;
  moduleKey?: string;
 }
@@ -44,6 +44,13 @@ export const PORTAL_SCOPE_CONFIGS: readonly PortalScopeConfig[] = [
 
 export const PORTAL_AI_EXAMPLE_CATEGORY = "ai_example";
 
+export const RECOMMENDATION_TYPES = [PORTAL_AI_EXAMPLE_CATEGORY, "indicator_development", "hot_keyword"] as const;
+export type RecommendationType = typeof RECOMMENDATION_TYPES[number];
+
+export function recommendationType(category: string): RecommendationType {
+ return category === "ai_example" || category === "indicator_development" ? category : "hot_keyword";
+}
+
 export interface PortalHotKeyword {
  id: number;
  keyword: string;
@@ -51,7 +58,7 @@ export interface PortalHotKeyword {
  sortOrder: number;
 }
 
-const HOT_KEYWORD_CATEGORY_TO_MODULE: Readonly<Record<string, string>> = {
+const HOT_KEYWORD_CATEGORY_TO_MODULE = {
  asset: "dwm",
  system: "upstream",
  field: "mapping",
@@ -63,6 +70,9 @@ const HOT_KEYWORD_CATEGORY_TO_MODULE: Readonly<Record<string, string>> = {
  lineage: "lineage",
  code_table: "codeTable",
 };
+
+type ScopedCategory = keyof typeof HOT_KEYWORD_CATEGORY_TO_MODULE;
+export const HOT_SEARCH_CATEGORIES = ["all", ...Object.keys(HOT_KEYWORD_CATEGORY_TO_MODULE) as ScopedCategory[]] as const;
 
 /** Search entity type → repository module code used by menu filtering. */
 export const SEARCH_SCOPE_TO_MODULE: Record<string, string> = {
@@ -93,8 +103,9 @@ export function filterPortalHotKeywordsByModules(
  const enabledModules = new Set(moduleKeys);
  const seenKeywords = new Set<string>();
  return items.filter((item) => {
-  if (item.category === PORTAL_AI_EXAMPLE_CATEGORY) return false;
-  const requiredModule = HOT_KEYWORD_CATEGORY_TO_MODULE[item.category];
+  if (recommendationType(item.category) !== "hot_keyword") return false;
+  const requiredModule = Object.hasOwn(HOT_KEYWORD_CATEGORY_TO_MODULE, item.category)
+   ? HOT_KEYWORD_CATEGORY_TO_MODULE[item.category as ScopedCategory] : undefined;
   if (requiredModule && !enabledModules.has(requiredModule)) return false;
   const keyword = item.keyword.trim();
   if (!keyword || seenKeywords.has(keyword)) return false;
@@ -103,12 +114,13 @@ export function filterPortalHotKeywordsByModules(
  });
 }
 
-export function filterPortalAiExamples(
+export function filterPortalExamples(
  items: readonly PortalHotKeyword[],
+ category: Exclude<RecommendationType, "hot_keyword">,
 ): PortalHotKeyword[] {
  const seenQuestions = new Set<string>();
  return items.filter((item) => {
-  if (item.category !== PORTAL_AI_EXAMPLE_CATEGORY) return false;
+  if (item.category !== category) return false;
   const question = item.keyword.trim();
   if (!question || seenQuestions.has(question)) return false;
   seenQuestions.add(question);

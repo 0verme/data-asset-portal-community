@@ -13,9 +13,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { VITE_API_MODE } from '../config/apiMode.ts';
 import { requestRemote } from './http.ts';
 import {
-  PORTAL_AI_EXAMPLE_CATEGORY,
+  recommendationType,
+  type RecommendationType,
   type PortalHotKeyword,
 } from '../config/portalSearch.ts';
 
@@ -23,7 +25,7 @@ export interface AdminPortalRecommendationItem {
   id: number;
   keyword: string;
   category: string;
-  itemType: 'ai_example' | 'hot_keyword';
+  itemType: RecommendationType;
   sortOrder: number;
   enabled: 'Y' | 'N';
   status: 'enabled' | 'disabled';
@@ -46,7 +48,7 @@ function parseAdminRecommendationItem(row: Record<string, unknown>): AdminPortal
     id: Number(row['id']),
     keyword: String(row['keyword'] || '').trim(),
     category,
-    itemType: category === PORTAL_AI_EXAMPLE_CATEGORY ? 'ai_example' : 'hot_keyword',
+    itemType: recommendationType(category),
     sortOrder: Number.isFinite(Number(row['sortOrder'])) ? Number(row['sortOrder']) : 0,
     enabled,
     status: enabled === 'Y' ? 'enabled' : 'disabled',
@@ -55,8 +57,9 @@ function parseAdminRecommendationItem(row: Record<string, unknown>): AdminPortal
   };
 }
 
-/** Load administrator-configured recommendations; there is deliberately no mock fallback. */
+/** Remote and the isolated static demo each read their configured items. */
 export async function getHotKeywords(): Promise<PortalHotKeyword[]> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).listPublic();
   const payload = await requestRemote<{ items?: unknown }>('/search/hot-keywords', {
     suppressUnauthorizedEvent: true,
   });
@@ -73,6 +76,7 @@ export async function getHotKeywords(): Promise<PortalHotKeyword[]> {
 }
 
 export async function getAdminPortalRecommendations(): Promise<AdminPortalRecommendationItem[]> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).listAdmin();
   const payload = await requestRemote<{ items?: unknown }>('/system/search-hot-keywords');
   const rows = payload && Array.isArray(payload.items) ? payload.items : [];
   return rows
@@ -84,6 +88,7 @@ export async function getAdminPortalRecommendations(): Promise<AdminPortalRecomm
 export async function createAdminPortalRecommendation(
   input: AdminPortalRecommendationPayload,
 ): Promise<AdminPortalRecommendationItem> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).save(input);
   const payload = await requestRemote<{ data?: unknown }>('/system/search-hot-keywords', {
     method: 'POST',
     body: {
@@ -103,6 +108,7 @@ export async function updateAdminPortalRecommendation(
   id: number,
   input: AdminPortalRecommendationPayload,
 ): Promise<AdminPortalRecommendationItem> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).save(input, id);
   const payload = await requestRemote<{ data?: unknown }>(`/system/search-hot-keywords/${id}`, {
     method: 'PUT',
     body: {
@@ -122,6 +128,7 @@ export async function updateAdminPortalRecommendationStatus(
   id: number,
   status: 'enabled' | 'disabled',
 ): Promise<AdminPortalRecommendationItem> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).setStatus(id, status);
   const payload = await requestRemote<{ data?: unknown }>(`/system/search-hot-keywords/${id}/status`, {
     method: 'PATCH',
     body: { status },
@@ -133,14 +140,16 @@ export async function updateAdminPortalRecommendationStatus(
 }
 
 export async function deleteAdminPortalRecommendation(id: number): Promise<void> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).remove(id);
   await requestRemote<unknown>(`/system/search-hot-keywords/${id}`, {
     method: 'DELETE',
   });
 }
 
 export async function restoreAdminPortalRecommendationDefaults(
-  scope: 'all' | 'hot_keyword' | 'ai_example' = 'all',
+  scope: 'all' | RecommendationType = 'all',
 ): Promise<AdminPortalRecommendationItem[]> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).restore(scope);
   const payload = await requestRemote<{ items?: unknown }>('/system/search-hot-keywords/restore-defaults', {
     method: 'POST',
     body: { scope },

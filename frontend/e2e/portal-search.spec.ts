@@ -8,16 +8,13 @@ async function openPortal(page: Page, path = "/") {
     localStorage.removeItem("dap_auth");
     sessionStorage.removeItem("dap_auth");
   });
-  await page.route("**/api/search/hot-keywords", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({
-      items: [
-        { id: 1, keyword: ASSET_NAME, category: "asset", sortOrder: 1 },
-        { id: 2, keyword: "PR7-portal-search-smoke", category: "all", sortOrder: 2 },
-      ],
-    }),
-  }));
+  await page.addInitScript((assetName) => {
+    const items = [[assetName, "asset"], ["PR7-portal-search-smoke", "all"]].map(([keyword, category], index) => ({
+      id: index + 1, keyword, category, sortOrder: index + 1, itemType: "hot_keyword",
+      enabled: "Y", status: "enabled", createdAt: "", updatedAt: "",
+    }));
+    sessionStorage.setItem("dap-mock-recommendations:v1", JSON.stringify({ items, logs: [] }));
+  }, ASSET_NAME);
   await page.goto(path);
   await expect(page.getByRole("heading", { name: "数据资产门户" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "搜索数据资产" })).toBeVisible();

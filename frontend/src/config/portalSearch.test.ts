@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   DEFAULT_PORTAL_SCOPE,
-  filterPortalAiExamples,
+  filterPortalExamples,
   filterPortalHotKeywordsByModules,
   isMonospaceHotKeyword,
   filterPortalScopesByModules,
@@ -72,11 +72,20 @@ test("API recommendations follow visible module categories and keep the first du
   ];
   assert.deepEqual(filterPortalHotKeywordsByModules(items, ["dwm"]), items.slice(0, 2));
   assert.deepEqual(filterPortalHotKeywordsByModules(items, []), items.slice(0, 1));
-  assert.deepEqual(filterPortalAiExamples(items), [items[3]]);
+  assert.deepEqual(filterPortalExamples(items, "ai_example"), [items[3]]);
 });
 
 test("code-like long keywords use monospace styling without embedding suggestions", () => {
   assert.equal(isMonospaceHotKeyword("RISK_BLACKLIST_${yyyyMMdd}.txt"), true);
   assert.equal(isMonospaceHotKeyword("/DWS/DWS"), true);
   assert.equal(isMonospaceHotKeyword("监管报送"), false);
+});
+
+test("identical content stays independent across all three recommendation groups", () => {
+  const items = ["ai_example", "indicator_development", "metric", "indicator_development"].map(
+    (category, id) => ({ id, keyword: "同一目标", category, sortOrder: id }),
+  );
+  assert.deepEqual(filterPortalExamples(items, "ai_example"), [items[0]]);
+  assert.deepEqual(filterPortalExamples(items, "indicator_development"), [items[1]]);
+  assert.deepEqual(filterPortalHotKeywordsByModules(items, ["indicator"]), [items[2]]);
 });

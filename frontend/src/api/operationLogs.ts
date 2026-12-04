@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { API_MODE } from "../config/apiMode.ts";
+import { API_MODE, VITE_API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
 import { OPERATION_LOGS, type MockOperationLogItem } from '../data/operationLogs.ts';
@@ -83,6 +83,12 @@ function matchesFilter(log: MockOperationLogItem, filter: OperationLogFilterPara
   return true;
 }
 
+async function mockLogs() {
+  if (VITE_API_MODE !== "mock") return OPERATION_LOGS;
+  const { listAudit } = await import("../mock/portalRecommendations.ts");
+  return [...listAudit(), ...OPERATION_LOGS];
+}
+
 /**
  * 获取操作日志列表。
  */
@@ -103,7 +109,7 @@ export async function getOperationLogList(filter: OperationLogFilterParams = {})
     return normalizeList(payload);
   }
 
-  const all = clone(OPERATION_LOGS)
+  const all = clone(await mockLogs())
     .filter((log) => matchesFilter(log, filter))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const total = all.length;
@@ -122,7 +128,7 @@ export async function getOperationLogDetail(id: number | string): Promise<MockOp
     return normalizeDetail(payload);
   }
 
-  const log = OPERATION_LOGS.find((item) => String(item.id) === String(id));
+  const log = (await mockLogs()).find((item) => String(item.id) === String(id));
   if (!log) throw new Error(`Operation log not found: ${id}`);
   return clone(log);
 }

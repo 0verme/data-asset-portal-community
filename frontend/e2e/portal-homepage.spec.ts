@@ -24,9 +24,15 @@ async function routePortal(page: Page) {
         id: String(index), code, name, path, icon: "database", order: index,
         status: "enabled", adminOnly: false, navPlacement: "primary",
       })) });
-      case "/api/search/hot-keywords": return json({ items: ["catalog_events", "资产目录", "数据质量"].map((keyword, index) => ({
-        id: index + 1, keyword, category: "all", sortOrder: index,
-      })) });
+      case "/api/search/hot-keywords": {
+        const groups = {
+          all: ["catalog_events", "资产目录", "数据质量"],
+          ai_example: ["每日销售情况", "销售额怎么算", "活动转化率的定义是什么", "可售库存量", "活跃会员数"],
+        };
+        const items = Object.entries(groups).flatMap(([category, keywords]) =>
+          keywords.map((keyword, sortOrder) => ({ category, keyword, sortOrder })));
+        return json({ items: items.map((item, index) => ({ ...item, id: index + 1 })) });
+      }
       default: return json({ items: [] });
     }
   });

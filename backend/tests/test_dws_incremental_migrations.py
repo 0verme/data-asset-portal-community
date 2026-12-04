@@ -39,6 +39,7 @@ from backend.app.migrations.schema import (
 )
 from backend.app.migrations.search_hot_keyword_seed import (
     DEFAULT_SEARCH_HOT_KEYWORD_SEEDS,
+    plan_example_upgrade,
 )
 from backend.tests.dws_fake_database import (
     FakeDwsDatabase,
@@ -239,6 +240,7 @@ class DwsFreshAndAdoptionTests(unittest.TestCase):
                     if revision in {
                         "0009_upstream_option_contract",
                         "0012_search_hot_keywords",
+                        "0022_portal_examples",
                         "0014_rag_search_config",
                         "0015_ai_llm_daily_quota",
                     }
@@ -292,6 +294,7 @@ class DwsFreshAndAdoptionTests(unittest.TestCase):
             "0012_search_hot_keywords",
             "0014_rag_search_config",
             "0015_ai_llm_daily_quota",
+            "0022_portal_examples",
         }:
             self.assertEqual("adopt", actions[revision], revision)
         self.assertEqual(repository_head(), database.ledger)
@@ -582,7 +585,7 @@ class DwsLegacyUpgradeTests(unittest.TestCase):
             sum(row.get("category_code") == "AI_LLM_QUOTA_CONFIG" for row in all_code_items),
         )
         self.assertEqual(
-            len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS),
+            (len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS) + len(plan_example_upgrade([]))),
             len(database.table("p_search_hot_keyword").rows),
         )
         self.assertEqual(repository_head(), verify_database(database, CONFIG, "dws"))
@@ -749,12 +752,12 @@ class DwsSearchHotKeywordMigrationTests(unittest.TestCase):
 
         self.assertEqual("apply", results[0].action)
         rows = database.table("p_search_hot_keyword").rows
-        self.assertEqual(1 + len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS), len(rows))
+        self.assertEqual(1 + (len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS) + len(plan_example_upgrade([]))), len(rows))
         self.assertEqual("N", rows[0]["enabled"])
         self.assertEqual(91, rows[0]["id"])
         self.assertEqual(
             [seed["keyword"] for seed in DEFAULT_SEARCH_HOT_KEYWORD_SEEDS],
-            [row["keyword"] for row in rows[1:]],
+            [row["keyword"] for row in rows[1:] if row["category"] == "all"],
         )
         self.assertEqual(repository_head(), database.ledger)
 
@@ -771,7 +774,7 @@ class DwsSearchHotKeywordMigrationTests(unittest.TestCase):
         self.assertTrue(database.has_table("p_search_hot_keyword"))
         self.assertEqual(
             [seed["keyword"] for seed in DEFAULT_SEARCH_HOT_KEYWORD_SEEDS],
-            [row["keyword"] for row in database.table("p_search_hot_keyword").rows],
+            [row["keyword"] for row in database.table("p_search_hot_keyword").rows if row["category"] == "all"],
         )
         self.assertTrue(
             any(
@@ -836,6 +839,7 @@ class DwsFieldMappingQueryIndexTests(unittest.TestCase):
                 ("0019_reconciliation", "adopt"),
                 ("0020_lineage_audit", "adopt"),
                 ("0021_lineage_coverage", "adopt"),
+                ("0022_portal_examples", "apply"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -881,6 +885,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0019_reconciliation", "adopt"),
                 ("0020_lineage_audit", "adopt"),
                 ("0021_lineage_coverage", "adopt"),
+                ("0022_portal_examples", "apply"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -956,6 +961,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0019_reconciliation", "adopt"),
                 ("0020_lineage_audit", "adopt"),
                 ("0021_lineage_coverage", "adopt"),
+                ("0022_portal_examples", "apply"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -1008,7 +1014,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply")], [
             (item.revision, item.action) for item in result
         ])
         category = next(
@@ -1060,7 +1066,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("73", next(
@@ -1135,7 +1141,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("VARCHAR(2000)", database.table("p_root_item").columns["root_example"].type_name)
@@ -1154,7 +1160,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply")], [
             (item.revision, item.action) for item in adopted
         ])
         self.assertFalse(any("ADD COLUMN root_example" in sql for sql, _ in database.executed))
@@ -1377,7 +1383,7 @@ class DwsFailureRecoveryTests(unittest.TestCase):
         self.assertIn("full head schema verification failed", str(error.exception))
         self.assertEqual(REVISION_ORDER[-2], database.ledger)
         self.assertEqual(
-            len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS),
+            (len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS) + len(plan_example_upgrade([]))),
             len(database.table("p_search_hot_keyword").rows),
         )
 
@@ -1395,7 +1401,7 @@ class DwsFailureRecoveryTests(unittest.TestCase):
         self.assertIn("post-condition", str(error.exception))
         self.assertEqual(REVISION_ORDER[-2], database.ledger)
         self.assertEqual(
-            len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS),
+            (len(DEFAULT_SEARCH_HOT_KEYWORD_SEEDS) + len(plan_example_upgrade([]))),
             len(database.table("p_search_hot_keyword").rows),
         )
 

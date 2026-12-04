@@ -11,7 +11,7 @@
       "completed": "Completed",
       "failed": "Incomplete"
     },
-    "mode": "Indicator development",
+    "mode": "Metric Development",
     "example": "Which underlying indicators can I reuse for the omnichannel valid order rate?",
     "match": {
       "REGISTERED": "Registered",
@@ -205,7 +205,7 @@
   "systemManagement": {
     "ai": "AI management",
     "branding": "Site branding",
-    "searchRecommendations": "Portal recommendations",
+    "searchRecommendations": "Homepage Recommendations",
     "loginRequiredTitle": "Sign in to access system management",
     "loginRequiredDescription": "System management, users, roles, configuration, and operation logs are available to authorized accounts only.",
     "login": "Sign in",
@@ -530,7 +530,7 @@
     "emptyAskPrompt": "Enter a question first, for example: {{example}}",
     "placeholderAiSuffix": " — or ask AI: “{{example}}”",
     "placeholderAskPrefix": "Ask AI: {{example}}",
-    "askExamplesLabel": "Ask AI examples",
+    "askExamplesLabel": "Ask AI Examples",
     "askExamplesAriaLabel": "Ask AI example questions",
     "askExamples": {
       "dailySales": "Which table and metric should I use to view daily sales performance?",
@@ -538,6 +538,18 @@
       "campaignConversion": "What is the definition of campaign conversion rate, and which table and fields should I use?",
       "salableInventory": "How is salable inventory calculated, and which table and fields should I use?",
       "activeMembers": "What is the definition of active member count, and which table and fields should I use?"
+    },
+    "scopes": {
+      "all": "All",
+      "asset": "Assets",
+      "system": "Systems",
+      "field": "Fields",
+      "root": "Word roots",
+      "indicator": "Metrics",
+      "report": "Reports",
+      "api": "APIs",
+      "downstream": "Downstream",
+      "codeTable": "Code tables"
     }
   },
   "confirmKeywordHint": "Enter {{keyword}} to confirm deletion.",
@@ -606,5 +618,107 @@
     "relatedIndicators": "Related indicators",
     "noTables": "No matching tables",
     "noIndicators": "No matching indicators"
+  },
+  "recommendations": {
+    "title": "Homepage Recommendations",
+    "type": "Recommendation type",
+    "scope": "Search category",
+    "content": "Content",
+    "sort": "Sort order",
+    "status": "Status",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "loadError": "Could not load recommendations.",
+    "maxLength": "Enter up to 255 characters.",
+    "sortError": "Enter a whole number between -9999 and 99999.",
+    "updated": "Recommendation updated.",
+    "created": "Recommendation created.",
+    "saveError": "Could not save the recommendation.",
+    "toggleError": "Could not update the status.",
+    "deleteError": "Could not delete the recommendation.",
+    "restored": "Missing defaults have been restored.",
+    "restoreError": "Could not restore defaults.",
+    "loading": "Loading homepage recommendations",
+    "loadingHint": "Loading the configured items.",
+    "restoring": "Restoring…",
+    "restore": "Restore defaults",
+    "readonly": "You have read-only access to these recommendations.",
+    "empty": "No recommendations",
+    "noMatch": "No matching recommendations. Try another search.",
+    "emptyHint": "Add an item or restore the defaults for this selection.",
+    "new": "Add recommendation",
+    "table": "Homepage recommendations table",
+    "order": "Order",
+    "range": "Search scope",
+    "time": "Updated",
+    "actions": "Actions",
+    "pagination": "Recommendation pagination",
+    "edit": "Edit recommendation",
+    "create": "New recommendation",
+    "createHint": "Create a homepage recommendation",
+    "save": "Save changes",
+    "submit": "Create",
+    "form": "Form",
+    "section": "Recommendation settings",
+    "sortLabel": "Sort order (lowest first)",
+    "sortHint": "For example, 10",
+    "keywordHint": "For example, orders",
+    "danger": "Delete this item to remove it from the homepage. Disable it to hide it temporarily.",
+    "delete": "Delete recommendation",
+    "impact": "This will remove the item from the homepage.",
+    "ai_example": "Ask AI Examples",
+    "hot_keyword": "Popular Searches",
+    "indicator_development": "Metric Development",
+    "all": "All recommendations",
+    "goalHint": "Enter a metric goal, scope and definition",
+    "questionHint": "Enter a question",
+    "customGoal": "Custom metric goal",
+    "summary": "Recommendations ({{count}})",
+    "matching": "matching “{{query}}”",
+    "editing": "Editing “{{name}}”",
+    "enabledNotice": "Enabled “{{name}}”.",
+    "disabledNotice": "Disabled “{{name}}”.",
+    "deleted": "Deleted “{{name}}”.",
+    "scopes": {
+      "all": "All",
+      "asset": "Assets",
+      "system": "Systems",
+      "field": "Fields",
+      "root": "Word roots",
+      "metric": "Metrics",
+      "report": "Reports",
+      "api": "APIs",
+      "downstream": "Downstream",
+      "lineage": "Lineage",
+      "code_table": "Code tables"
+    },
+    "add": {
+      "all": "Add recommendation",
+      "ai_example": "Add AI example",
+      "indicator_development": "Add metric goal",
+      "hot_keyword": "Add search term"
+    },
+    "description": {
+      "all": "All configured homepage items",
+      "ai_example": "Questions and rotating input hints",
+      "indicator_development": "Goals for the metric development workflow",
+      "hot_keyword": "Shortcuts to asset searches"
+    },
+    "field": {
+      "ai_example": "Example question",
+      "indicator_development": "Metric goal",
+      "hot_keyword": "Search term"
+    },
+    "required": {
+      "ai_example": "Enter an example question.",
+      "indicator_development": "Enter a metric goal.",
+      "hot_keyword": "Enter a search term."
+    },
+    "placeholder": {
+      "ai_example": "For example, how is sales amount calculated?",
+      "indicator_development": "For example, design a repeat purchase rate"
+    },
+    "duplicate": "This category already contains that recommendation.",
+    "searchScope": "Search scope"
   }
 }
