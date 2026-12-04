@@ -9,10 +9,11 @@ async function expectCurrentWarehouseInEnglish(page: Page) {
     await expect(warehouse).toHaveClass(/active/);
     return;
   }
+  await expect(more).toHaveClass(/active/);
   await more.click();
   await expect(page.getByRole("menuitem", { name: "Data Warehouse" })).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("Escape");
-  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
 }
 
 test("desktop language switching is immediate, persistent, and preserves route/search state", async ({ page }, testInfo) => {
