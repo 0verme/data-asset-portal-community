@@ -1,3 +1,4 @@
+import starterGroups from "../../config/portal-recommendation-defaults.json" with { type: "json" };
 import { expect, test, type Page } from "@playwright/test";
 
 test.skip(process.env["VITE_API_MODE"] !== "remote", "Run with the Remote portal stats contract.");
@@ -275,5 +276,21 @@ test("Ask AI example pills trigger the standard authenticated/quota-checked stre
     await expect(page.locator("#sp-ai-tab")).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".sp-searchbox input")).toHaveValue(thirdPillText);
     expect(askedQuestions.at(-1)).toBe(thirdPillText);
+  }
+});
+
+test("all three default groups keep the desktop statistics panel in view", async ({ page }) => {
+  await routePortal(page);
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
+  const items = Object.entries(starterGroups).flatMap(([type, keywords]) => keywords.map((keyword, sortOrder) => ({
+    keyword, sortOrder, category: type === "hot_keyword" ? "all" : type,
+  }))).map((item, id) => ({ ...item, id: id + 1 }));
+  await page.route("**/api/search/hot-keywords*", route => route.fulfill({ json: { items } }));
+  await page.goto("/");
+  await expect(page.locator(".sp-recommendation-group")).toHaveCount(3);
+  await expect(page.locator(".sp-stat-num")).toHaveCount(12);
+  for (const [width, height] of [[1440, 1024], [1920, 1080], [2560, 1440]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator(".sp-stats")).toBeInViewport({ ratio: 1 });
   }
 });

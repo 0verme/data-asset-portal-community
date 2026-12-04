@@ -257,7 +257,7 @@
 .sp-scopes { margin-top: var(--sp-scope-space); }
 .sp-recommendations {
   display: grid;
-  width: min(100%, var(--sp-search-width));
+  width: min(100%, var(--sp-content-width));
   grid-template-columns: fit-content(30%) minmax(0, 1fr);
   gap: 6px 12px;
   margin-top: var(--sp-hot-space);
