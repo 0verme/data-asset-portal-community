@@ -1128,6 +1128,23 @@ test("invalid model output has a specific execution-step explanation", async ({ 
   await expect(page.getByText("模型返回内容无效，无法解析结构化回答")).toBeVisible();
 });
 
+test("a partial answer frame without stream completion keeps the interruption in the header", async ({ page }) => {
+  await openAiPortal(page);
+  const query = "列出销售资产";
+  await page.route("**/api/ai/ask/stream", (route) => route.fulfill({
+    contentType: "text/event-stream",
+    body: executionEvent("answer", "answer", "", { response: answer(query) }),
+  }));
+  await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  const result = page.getByRole("region", { name: "AI 问答结果" });
+  await expect(result.getByRole("alert")).toContainText("问答进度事件解析失败");
+  await expect(result.locator(".sp-ai-answer-status")).toHaveText("进度中断");
+  await expect(result.locator(".sp-ai-summary")).toHaveCount(0);
+  await result.locator(".sp-ai-execution > summary").click();
+  await expect(result.getByText(/未收到后端结束事件/)).toBeVisible();
+});
+
 test("model timeout is distinguished and transient ask errors can be retried", async ({ page }) => {
   const fixtures = await openAiPortal(page, { askFailureCount: 1 });
   const input = page.getByRole("textbox", { name: "搜索数据资产" });

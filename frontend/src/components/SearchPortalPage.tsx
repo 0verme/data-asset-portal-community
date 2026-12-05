@@ -1037,7 +1037,9 @@ export function SearchPortalPage({
     typing: inputTyping && effectiveEffects !== "off",
     focused: inputFocused,
   });
-  const searchTabStatus = searchLoading ? "搜索中" : searchError ? "搜索失败" : searchedTerm ? "已搜索" : "未搜索";
+  const searchTabStatus = t(searchLoading ? "portalSearch.results.status.running"
+    : searchError ? "portalSearch.results.status.failed"
+    : searchedTerm ? "portalSearch.results.status.completed" : "portalSearch.results.status.idle");
   const aiProgressInterrupted = Boolean(aiError)
     && aiExecutionStatus !== "cancelled"
     && !receivedTerminalEvent(aiExecutionEvents);
@@ -1046,8 +1048,9 @@ export function SearchPortalPage({
     : aiProgressInterrupted ? t("aiAsk.status.interrupted")
     : aiError || aiResponseFailed ? t("aiAsk.status.failed")
     : aiResponse || developmentAnswer ? t("aiAsk.status.completed") : t("aiAsk.status.idle");
-  const aiAnswerStatus = !aiLoading && aiResponse?.status === "partial_answer" ? t("aiAsk.partialStatus")
-    : !aiLoading && aiResponse?.status === "insufficient_evidence" ? t("aiAsk.insufficientStatus") : aiTabStatus;
+  const showAnswerStatus = !aiLoading && !aiError && aiExecutionStatus === "completed";
+  const aiAnswerStatus = showAnswerStatus && aiResponse?.status === "partial_answer" ? t("aiAsk.partialStatus")
+    : showAnswerStatus && aiResponse?.status === "insufficient_evidence" ? t("aiAsk.insufficientStatus") : aiTabStatus;
   const searchedAssetIds = new Set(
     groups
       .flatMap((group) => group.items.map((item) => item.assetId))
@@ -1249,7 +1252,7 @@ export function SearchPortalPage({
               className={`sp-result-tab${activeResultTab === "search" ? " active" : ""}`}
               onClick={() => setActiveResultTab("search")}
             >
-              <span>搜索结果</span><span className="sp-result-tab-status">{searchTabStatus}</span>
+              <span>{t("portalSearch.results.tab")}</span><span className="sp-result-tab-status">{searchTabStatus}</span>
             </Button>
             <Button
               variant="tertiary"

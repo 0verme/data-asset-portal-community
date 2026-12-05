@@ -680,6 +680,15 @@
       "salableInventory": "可售库存量怎么算？用哪张表哪几个字段？",
       "activeMembers": "活跃会员数的定义是什么？用哪张表哪几个字段？"
     },
+    "results": {
+      "tab": "搜索结果",
+      "status": {
+        "running": "搜索中",
+        "failed": "搜索失败",
+        "completed": "已搜索",
+        "idle": "未搜索"
+      }
+    },
     "scopes": {
       "all": "全部",
       "asset": "资产",

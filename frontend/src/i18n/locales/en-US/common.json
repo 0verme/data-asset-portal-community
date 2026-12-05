@@ -680,6 +680,15 @@
       "salableInventory": "How is salable inventory calculated, and which table and fields should I use?",
       "activeMembers": "What is the definition of active member count, and which table and fields should I use?"
     },
+    "results": {
+      "tab": "Search results",
+      "status": {
+        "running": "Searching",
+        "failed": "Search failed",
+        "completed": "Search complete",
+        "idle": "Not searched"
+      }
+    },
     "scopes": {
       "all": "All",
       "asset": "Assets",
