@@ -22,6 +22,7 @@ import { getPortalStats, type PortalStatItem } from "../api/portal.ts";
 import { getHotKeywords } from "../api/hotKeywords.ts";
 import {
   getAiAskAvailability,
+  type AiAskAvailability,
   type AiAskResponse,
   type AiAskStatisticalResult,
 } from "../api/aiAsk.ts";
@@ -32,7 +33,6 @@ import {
   type AiAskExecutionStatus,
 } from "../api/aiAskExecution.ts";
 import { receivedTerminalEvent } from "../api/aiAskExecutionSummary.ts";
-import type { AiAskAvailability } from "../api/aiAsk.ts";
 import type { DevelopmentAnswer } from "../api/indicatorDevelopment.ts";
 import { IndicatorDevelopmentResult } from "./IndicatorDevelopmentResult.tsx";
 import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
