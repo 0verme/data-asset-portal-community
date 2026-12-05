@@ -452,12 +452,12 @@ class OperationLogService:
                 self.record_required_batch_audit(connection=connection, actor=resolved, **handle.to_kwargs())
 
     @contextmanager
-    def audit(self, *, module_name, operation_type, operation_object="", before=None, after=None, operation_desc=None, remark=None, actor=None, system_actor=None):
+    def audit(self, *, module_name, operation_type, operation_object="", before=None, after=None, operation_desc=None, remark=None, actor=None, system_actor=None, transaction=None):
         """Run a required-audit management write in one database transaction."""
         resolved = resolve_actor(explicit_actor=actor, system_actor=system_actor)
         handle = _AuditHandle(module_name=module_name, operation_type=operation_type, operation_object=operation_object, before=before, after=after, operation_desc=operation_desc, remark=remark)
         with actor_scope(resolved):
-            with database_transaction():
+            with database_transaction(existing=transaction):
                 try:
                     yield handle
                 except Exception:

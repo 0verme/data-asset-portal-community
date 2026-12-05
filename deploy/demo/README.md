@@ -22,11 +22,10 @@ these checks on the host.
    space for the snapshot and rebuild. Confirm that user can preserve the
    database ownership and mode on a replacement file and can stop/start the
    service using the existing passwordless systemctl commands.
-3. Point the existing host-local `restore-personal-overrides.py` entry point
-   at the corrected tracked helper with a symlink. Both the update and reset
-   can then use the #600 version. The update's existing invocation uses the
-   override file next to the symlink. Confirm the tracked helper is present in
-   both the update target and its rollback revision before enabling the jobs.
+3. Keep the override file beside the existing host-local helper, or pass its
+   absolute path explicitly. The tracked restore command still accepts an
+   unversioned RAG-only file. Stage the 05:00 invocation changes below before
+   linking the host-local helper to this release.
 4. In the host-local 04:00 script, move the existing local/public probes,
    read-only endpoint checks and login smoke into a `smoke_checks` function.
    Remove the old preflight, backup/prune, database removal, migration, seed,
@@ -46,12 +45,13 @@ these checks on the host.
      --authorized-database "$DB_FILE" \
      --backup-dir "$BACKUP_DIR" \
      --overrides "$OPS_DIR/personal-overrides.json" \
+     --prepare-security "$OPS_DIR/prepare-demo-security.sh" \
      -- "$0" --smoke >>"$LOG_FILE" 2>&1
    ```
 
    The helper requires the inherited lock on descriptor 9. It validates the
    target before stopping the service and again before replacing it, migrating,
-   seeding and applying the RAG override. It stops writes, takes a standalone
+   seeding and applying the operational baseline. It stops writes, takes a standalone
    SQLite Backup API snapshot, verifies integrity and rebuilds at the existing
    path with its original ownership and mode. The latest seven backups keep
    the existing database basename and
@@ -60,20 +60,19 @@ these checks on the host.
    sidecars belonging to the failed rebuild. The job still reports failure
    after a successful recovery.
 
-5. Keep the host-local 05:00 update's lock and Git/deploy flow. Add explicit
-   returns for failed commands in the existing functions below. The rollback
-   calls these functions in `if` conditions, where Bash suppresses
-   `set -e` inside the function.
-
-   In `restore_personal_overrides`, use the existing helper command with an
-   explicit failure return before logging success.
-
-   ```bash
-   "$PY" "$OPS_DIR/restore-personal-overrides.py" || {
-     log "FAILURE: stage=restore-personal-overrides"
-     return 1
-   }
-   ```
+5. Move the existing trusted account/RBAC provisioning into a host-local
+   executable such as `prepare-demo-security.sh` and pass it as shown above.
+   Test it against the rebuilt database with the service stopped. The launcher
+   passes the same `ASSET_DB_PROFILE` and `ASSET_DB_CONFIG_PATH` used for seed.
+   The standard business seed runs without its local Community administrator.
+   The hook must complete before the service starts. A failed hook rolls back
+   the reset. Keep required account secrets with the deployment and verify the
+   existing public-account permissions and denied weak login in the smoke step.
+6. Keep the 05:00 shared lock, Git/deploy flow and health checks. Remove
+   `restore_personal_overrides` calls from the update, `NO_UPDATE` and code
+   rollback branches. Code upgrades and rollbacks that retain the database
+   retain its current configuration. A missing or broken database is an
+   initialization/recovery event, with its own backup and explicit restore.
 
    In `restart_and_verify`, retain the existing stage and success logs. Make
    the restart command and all three service/health conditions fail immediately.
@@ -92,10 +91,9 @@ these checks on the host.
 Apply host changes only after approval. Use the existing shared lock for the
 script/helper switch. Check both scripts with `bash -n`, verify the inherited
 lock, helper target and runtime database, then let the scheduled jobs run.
-Check the 04:00 log for Seed version 3, a verified backup, restored service and
+Check the 04:00 log for the current seed version in `demo/manifest.json`, a verified backup, restored service and
 `RESET_END: PASS`. After 05:00, check the update outcome, helper target and
-service health. A full seed reset can restore custom AI quota and Branding
-settings to defaults. Confirm acceptance or track restoration separately.
+service health. The trusted local baseline supplies approved operational settings during the reset.
 
 If the scheduled reset fails before replacement, the current database stays
 in place. If it fails after replacement, check `ROLLBACK` and
@@ -109,8 +107,74 @@ database with the staged copy. Restore its ownership and permissions and
 verify service startup and the existing probes. To roll back the script
 release, restore the saved host-local scripts and helper together under the
 same lock. Keep 04:00 reset disabled if the fallback is the old destructive
-script. Keep the fixed helper available to 05:00, or pause that job while
-recovering the helper.
+script. Keep the 05:00 job paused while restoring a wrapper revision that still invokes configuration restore unconditionally.
+
+## Operational baseline
+
+| Event | Configuration action |
+| --- | --- |
+| First initialization | Apply migrations and standard business seed. Provision the reviewed security setup and explicitly restore a reviewed baseline before exposure. |
+| 04:00 full reset | Back up and verify SQLite, rebuild, carry forward the current Shanghai business-day global AI usage, restore the JSON baseline, provision security and run smoke checks. |
+| Regular code update | Apply ordinary deployment and compatible migrations to the current DB. |
+| 05:00 NO_UPDATE | Release the shared lock after the normal check. |
+| Explicit restore | A trusted operator runs the restore command under the existing shared lock. |
+
+For the showcase host, run the following from the existing deployment shell
+as its operations user after maintenance approval. `PY` is the interpreter
+in the systemd unit and cron launcher. Confirm both launchers use the same
+environment as the unit before continuing. Set shell variables locally
+from the deployed paths, and keep preview output in a private directory.
+
+```bash
+cd /opt/data-asset-portal
+OPS_DIR=/opt/data-asset-portal-ops
+DB_FILE=/opt/data-asset-portal/instance/data-overme.sqlite
+LOCK_FILE=/var/lock/data-asset-portal.lock
+BASELINE="$OPS_DIR/personal-overrides.json"
+umask 077
+preview=$(mktemp "$OPS_DIR/.overrides-preview.XXXXXX")
+flock -x "$LOCK_FILE" "$PY" deploy/demo/export-personal-overrides.py \
+  --authorized-database "$DB_FILE" >"$preview"
+```
+
+Review the complete preview locally against the intended settings. The JSON
+includes public text and endpoint addresses. Review URLs and free-text fields
+for embedded credentials. The CLI excludes the actual secret fields, AI
+usage, provider status, role assignments and operation logs. Confirm
+uploaded branding files are present, back up `uploads/branding/` separately
+from SQLite and keep it across code deployments. This directory is relative
+to the systemd working directory.
+
+```bash
+reviewed=$(sha256sum "$preview" | awk '{print $1}')
+flock -x "$LOCK_FILE" "$PY" deploy/demo/export-personal-overrides.py \
+  --authorized-database "$DB_FILE" --write "$BASELINE" --reviewed-sha256 "$reviewed"
+flock -x "$LOCK_FILE" "$PY" deploy/demo/restore-personal-overrides.py \
+  --authorized-database "$DB_FILE" --overrides "$BASELINE" --check
+rm -f -- "$preview"
+```
+
+If the actual configuration changed after review, the publish command refuses
+the digest. Preview and review again. After an approved write the prior file
+is retained next to the baseline as a timestamped `.bak`. A new file starts
+with mode 0600. Existing owner, group and restricted permissions are retained.
+To explicitly apply the baseline, run the same restore command without
+`--check`. Plan for a maintenance window if other administrators are editing
+the same settings. Reapplying matching settings creates no additional
+configuration rows or successful write audit entries.
+
+[Sanitized schema v1 template](personal-overrides.example.json). Omitted groups
+and object fields preserve current values. A supplied `homepage.items` array
+is the complete recommendation collection, including disabled entries and
+their order. An empty array clears that collection. Leave the group out to
+retain the seeded or current collection. Brand text and image references
+use the management contract. Use explicit `local`, `external` or `hybrid` when
+setting retrieval mode. AI `dailyLimit: null` follows the management no-op
+contract. Omit optional values to leave them alone. For recovery from an
+incompatible baseline, retain the failing file for private diagnosis and
+replace it under the lock with the verified previous baseline. If rolling
+back to the old helper, use its separate RAG-only file and keep the extended
+baseline for the next upgrade.
 
 ### Retail lineage and governance
 

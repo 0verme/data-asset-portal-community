@@ -343,10 +343,10 @@ class DailyLLMQuotaService:
         source = "stored" if "indicator_development_enabled" in stored.model_fields_set else "legacy"
         return source, stored
 
-    def snapshot(self) -> DailyLLMQuotaSnapshot:
+    def snapshot(self, *, transaction=None) -> DailyLLMQuotaSnapshot:
         today = self._today()
         try:
-            with database_transaction():
+            with database_transaction(existing=transaction):
                 daily_limit = self._read_daily_limit()
                 stored_date, stored_count = self._read_usage()
                 used = stored_count if stored_date == today else 0

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import tempfile
 import xml.etree.ElementTree as ET
 import zlib
@@ -570,6 +571,29 @@ class BrandingService(AuditActorMixin):
                     raise BrandingValidationError("快速体验登录保持关闭", [{"field": "login.quick_demo_login_enabled", "message": "此版本不提供快速登录"}])
         return result
 
+    def prepare_baseline(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """Validate a partial brand baseline and its referenced upload bytes."""
+        config = self._normalize_update(patch, self._load_config(public_read=True))
+        for field in ("logo_url", "favicon_url"):
+            url = config["site"][field]
+            if not _BRANDING_URL_RE.fullmatch(url):
+                continue
+            path = self._upload_directory / url.rsplit("/", 1)[1]
+            try:
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_size >= BRANDING_UPLOAD_LIMIT:
+                    raise BrandingValidationError("品牌基线引用的资源文件不合法")
+                data = path.read_bytes()
+                if hashlib.sha256(data).hexdigest() != path.stem:
+                    raise BrandingValidationError("品牌基线引用的资源摘要不匹配")
+                if path.suffix == ".png":
+                    validate_png(data)
+                else:
+                    sanitize_svg(data)
+            except OSError:
+                raise BrandingValidationError("品牌基线引用的资源文件不可用") from None
+        return config
+
     def _persist(self, config: dict[str, Any]) -> None:
         categories = self._core_fetch(
             select(code_category.c.category_id, code_category.c.is_active).where(
@@ -628,7 +652,7 @@ class BrandingService(AuditActorMixin):
         self._core_execute(statements)
 
     @actor_aware
-    def update_admin_config(self, payload: Any) -> dict[str, Any]:
+    def update_admin_config(self, payload: Any, *, transaction=None) -> dict[str, Any]:
         before = self._load_config()
         after = self._normalize_update(payload, before)
         with operation_log_service.audit(
@@ -636,6 +660,7 @@ class BrandingService(AuditActorMixin):
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=BRANDING_CATEGORY_CODE,
             operation_desc="更新站点 Branding 配置",
+            transaction=transaction,
             before=before,
             after=after,
         ):

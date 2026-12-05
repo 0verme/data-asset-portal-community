@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack, closing
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -214,6 +214,46 @@ class Reset:
         self.replace_attempted = True
         replacement.replace(self.database)
 
+    def carry_forward_usage(self):
+        """Preserve the stopped service's current-day global usage from its verified backup."""
+        from backend.app.ai_llm_quota_contract import AI_LLM_QUOTA_SCOPE
+        from backend.app.services.ai_llm_daily_quota import current_business_date
+
+        if database_identity(self.backup) != self.backup_identity:
+            raise Refused("backup file was replaced")
+        with closing(sqlite3.connect(self.backup.as_uri() + "?mode=ro", uri=True)) as source:
+            exists = source.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'p_ai_llm_daily_usage'"
+            ).fetchone()
+            if not exists:
+                return  # A database from before the quota migration has no usage.
+            rows = source.execute(
+                "SELECT scope_key, business_date, used_count FROM p_ai_llm_daily_usage"
+            ).fetchall()
+        if len(rows) != 1:
+            raise Refused("invalid global AI usage in snapshot")
+        scope, business_date, count = rows[0]
+        try:
+            canonical_date = date.fromisoformat(business_date).isoformat()
+        except (TypeError, ValueError):
+            raise Refused("invalid AI business date in snapshot") from None
+        if scope != AI_LLM_QUOTA_SCOPE or canonical_date != business_date or type(count) is not int or count < 0:
+            raise Refused("invalid global AI usage in snapshot")
+        if business_date != current_business_date().isoformat():
+            return
+
+        self.check_target(self.replacement_identity)
+        with closing(sqlite3.connect(self.database.as_uri() + "?mode=rw", uri=True)) as target:
+            with target:
+                result = target.execute(
+                    "UPDATE p_ai_llm_daily_usage SET business_date = ?, used_count = ?, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE scope_key = ?",
+                    (business_date, count, AI_LLM_QUOTA_SCOPE),
+                )
+                if result.rowcount != 1:
+                    raise Refused("could not restore the seeded global AI usage row")
+        log("AI_USAGE: current business-day count preserved")
+
     def rebuild(self):
         env = {
             **os.environ, "ASSET_DB_PROFILE": PROFILE,
@@ -227,14 +267,44 @@ class Reset:
         ], env=env)
         self.stage = "seed"
         self.check_target(self.replacement_identity)
-        run_command([sys.executable, "demo/seed_sqlite.py", "--with-governance", "--database", str(self.database)], env=env)
+        run_command([
+            sys.executable, "demo/seed_sqlite.py", "--with-governance",
+            "--without-demo-admin", "--database", str(self.database),
+        ], env=env)
+        self.stage = "restore-ai-usage"
+        self.carry_forward_usage()
         self.stage = "restore-personal-overrides"
         self.check_target(self.replacement_identity)
         run_command([
             sys.executable, str(REPO / "deploy/demo/restore-personal-overrides.py"),
-            "--overrides", str(self.args.overrides),
+            "--overrides", str(self.args.overrides), "--authorized-database", str(self.database),
         ], env=env)
         self.check_target(self.replacement_identity)
+
+    def prepare_security(self):
+        """Run existing host-managed identity provisioning before exposing the new DB."""
+        from werkzeug.security import check_password_hash
+
+        from demo.seed_loader import ADMIN_USER
+
+        self.check_target(self.replacement_identity)
+        hook = getattr(self.args, "prepare_security", None)
+        if hook:
+            command = canonical(hook)
+            if not command.is_file() or not os.access(command, os.X_OK):
+                raise Refused("security preparation command must be an executable file")
+            run_command([str(command)], env={
+                **os.environ, "ASSET_DB_PROFILE": PROFILE,
+                "ASSET_DB_CONFIG_PATH": str(self.config),
+            })
+        self.check_target(self.replacement_identity)
+        with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as db:
+            row = db.execute(
+                "SELECT password_hash FROM p_admin_user WHERE username = ? AND status = 'ACTIVE'",
+                (ADMIN_USER["username"],),
+            ).fetchone()
+        if row and check_password_hash(row[0], ADMIN_USER["password"]):
+            raise Refused("the public Demo cannot start with the default Community admin credential")
 
     def recover(self, stack):
         if not self.stop_attempted:
@@ -297,7 +367,7 @@ class Reset:
                 self.database = canonical(self.args.authorized_database)
                 self.backups = canonical(self.args.backup_dir)
                 if not self.backups.is_dir() or not self.args.overrides.is_file():
-                    raise Refused("backup directory or RAG override is missing")
+                    raise Refused("backup directory or operational baseline is missing")
                 self.config, configured_target = effective_target()
                 if configured_target != self.database:
                     raise Refused("effective SQLite file differs from the authorized target")
@@ -318,6 +388,8 @@ class Reset:
                 self.stage = "replace-database"
                 self.prepare_replacement(stack)
                 self.rebuild()
+                self.stage = "prepare-security"
+                self.prepare_security()
                 self.stage = "start-service"
                 change_service("start", "active")
                 self.stage = "smoke"
@@ -349,6 +421,7 @@ def main():
     parser.add_argument("--authorized-database", required=True, type=Path)
     parser.add_argument("--backup-dir", required=True, type=Path)
     parser.add_argument("--overrides", required=True, type=Path)
+    parser.add_argument("--prepare-security", type=Path, help="Trusted host identity provisioning command, before start")
     parser.add_argument("smoke", nargs="+", help="Existing host smoke-check command, after --")
     args = parser.parse_args()
     sys.path.insert(0, str(REPO))
