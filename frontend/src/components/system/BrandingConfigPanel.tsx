@@ -125,9 +125,10 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
     try {
       const saved = await updateAdminBrandingConfig(config, savedFooterExternalLinks);
       setConfig(saved.config);
-      setSavedFooterExternalLinks(saved.supportsFooterExternalLinks ? saved.config.site.show_footer_external_links : null);
+      const confirmed = saved.supportsFooterExternalLinks ? saved.config.site.show_footer_external_links : null;
+      setSavedFooterExternalLinks(confirmed);
       setNotice(t('branding.saved'));
-      window.dispatchEvent(new Event(BRANDING_CONFIG_CHANGED_EVENT));
+      window.dispatchEvent(new CustomEvent(BRANDING_CONFIG_CHANGED_EVENT, { detail: confirmed }));
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : t('branding.saveFailed'));
     } finally {
@@ -143,9 +144,10 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
     try {
       const restored = await resetAdminBrandingConfig();
       setConfig(restored.config);
-      setSavedFooterExternalLinks(restored.supportsFooterExternalLinks ? restored.config.site.show_footer_external_links : null);
+      const confirmed = restored.supportsFooterExternalLinks ? restored.config.site.show_footer_external_links : null;
+      setSavedFooterExternalLinks(confirmed);
       setNotice(t('branding.restored'));
-      window.dispatchEvent(new Event(BRANDING_CONFIG_CHANGED_EVENT));
+      window.dispatchEvent(new CustomEvent(BRANDING_CONFIG_CHANGED_EVENT, { detail: confirmed }));
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : t('branding.resetFailed'));
     } finally {

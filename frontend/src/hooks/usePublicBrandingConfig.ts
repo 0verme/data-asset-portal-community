@@ -23,8 +23,9 @@ export function usePublicBrandingConfig(language: unknown): UsePublicBrandingCon
   const config = loaded?.locale === locale ? loaded.config : getDefaultPublicBranding(locale);
   // Keep the link policy across language changes. On first Remote load, show
   // the plain version until public branding confirms the policy.
-  const showFooterExternalLinks = (loaded?.config ?? (isBrandingRemoteMode() ? null : config))
-    ?.site.show_footer_external_links ?? false;
+  const [showFooterExternalLinks, setShowFooterExternalLinks] = useState(
+    () => !isBrandingRemoteMode() && config.site.show_footer_external_links,
+  );
   const activeRequest = useRef<AbortController | null>(null);
   const lastRefreshAt = useRef(0);
 
@@ -37,6 +38,7 @@ export function usePublicBrandingConfig(language: unknown): UsePublicBrandingCon
       const next = await getPublicBrandingConfig(locale, controller.signal);
       if (controller.signal.aborted) return;
       setLoaded({ locale, config: next });
+      setShowFooterExternalLinks(next.site.show_footer_external_links);
       lastRefreshAt.current = Date.now();
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
@@ -54,7 +56,12 @@ export function usePublicBrandingConfig(language: unknown): UsePublicBrandingCon
         void refresh();
       }
     };
-    const refreshAfterUpdate = (): void => { void refresh(); };
+    const refreshAfterUpdate = (event: Event): void => {
+      if (event instanceof CustomEvent && typeof event.detail === 'boolean') {
+        setShowFooterExternalLinks(event.detail);
+      }
+      void refresh();
+    };
     window.addEventListener(BRANDING_CONFIG_CHANGED_EVENT, refreshAfterUpdate);
     window.addEventListener('focus', refreshWhenVisible);
     return () => {

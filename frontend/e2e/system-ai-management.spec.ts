@@ -7,6 +7,7 @@ type FixtureOptions = {
   brandingReadStatus?: (attempt: number) => number;
   brandingWriteStatus?: () => number;
   legacyBranding?: boolean;
+  publicBrandingFallback?: () => boolean;
 };
 
 const quota = {
@@ -106,6 +107,9 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
     }
     if (path === "/system/public-config") {
+      if (options.publicBrandingFallback?.()) {
+        return route.fulfill({ json: { fallback: true, data: { site: { show_footer_external_links: true } } } });
+      }
       const isEnglish = url.searchParams.get("lang") === "en-US";
       return route.fulfill({ json: { data: {
         site: {
@@ -350,7 +354,11 @@ test("read-only users can inspect AI settings but cannot change them; English co
 
 test("footer link visibility follows saved branding and ignores failed changes", async ({ page }) => {
   let writeStatus = 503;
-  const requests = await installFixtures(page, "admin", "en-US", { brandingWriteStatus: () => writeStatus });
+  let useFallback = false;
+  const requests = await installFixtures(page, "admin", "en-US", {
+    brandingWriteStatus: () => writeStatus,
+    publicBrandingFallback: () => useFallback,
+  });
   await page.goto("/system-management/branding");
   const toggle = page.getByRole("switch", { name: "Show GitHub and release links" });
   const save = page.getByRole("button", { name: "Save settings" });
@@ -377,7 +385,9 @@ test("footer link visibility follows saved branding and ignores failed changes",
   await page.evaluate(() => window.dispatchEvent(new Event("dap:branding-config-changed")));
   await oldRequest;
   try {
+    const freshRead = page.waitForResponse("**/api/system/public-config?*");
     await save.click();
+    expect((await (await freshRead).json()).data.site.show_footer_external_links).toBe(false);
     await expect(footer.getByRole("link")).toHaveCount(0);
   } finally {
     finishOldRead();
@@ -390,6 +400,8 @@ test("footer link visibility follows saved branding and ignores failed changes",
   await expect(toggle).toBeEnabled();
   await expect(toggle).not.toBeChecked();
   await expect(footer.getByRole("link")).toHaveCount(0);
+
+  useFallback = true;
   await toggle.click();
   await save.click();
   await expect(footer.getByRole("link", { name: version })).toHaveAttribute("href", new RegExp(`/releases/tag/${version}$`));
