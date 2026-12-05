@@ -1490,7 +1490,7 @@
   .lineage-recommendations h3 { margin: 0 0 3px; padding: 0 8px; color: var(--ink-3); font-size: 11.5px; font-weight: 650; }
   .lineage-recommendations ul { margin: 0; padding: 0; list-style: none; }
   .lineage-asset-search { box-sizing: border-box; width: 100%; min-width: 0; }
-  .lineage-asset-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 0 4px; }
+  .lineage-asset-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; min-width: 0; padding: 0 4px; }
   .lineage-asset-count { min-width: 0; color: var(--ink-3); font-size: 11.5px; white-space: nowrap; }
   .lineage-asset-actions { display: flex; flex: 0 0 auto; gap: 2px; }
   .lineage-asset-actions button { min-height: 28px; padding: 3px 5px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); font: inherit; font-size: 10.5px; cursor: pointer; }
