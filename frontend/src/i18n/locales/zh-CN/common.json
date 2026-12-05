@@ -1,4 +1,13 @@
 {
+  "indicatorAggregation": {
+    "SUM": "求和",
+    "COUNT": "计数",
+    "COUNT_DISTINCT": "去重计数",
+    "AVG": "平均值",
+    "MIN": "最小值",
+    "MAX": "最大值",
+    "NONE": "不聚合"
+  },
   "development": {
     "timeout": "模型请求超时，请重新提交完整需求。",
     "unavailable": "模型服务暂不可用，本次研发分析未完成。",
@@ -27,7 +36,6 @@
     "meaning": "登记业务含义",
     "formula": "登记公式",
     "aggregation": "聚合方式",
-    "assetState": "认证与启停状态",
     "adviceTitle": "AI 研发建议",
     "advice": {
       "evaluate_reuse": "评估复用",
