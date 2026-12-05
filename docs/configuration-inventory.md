@@ -2,7 +2,7 @@
 
 由 `config/configuration-inventory.json` 生成。修改登记后执行 `python3 scripts/configuration_inventory.py --write`，提交 JSON 与本文。
 
-共 233 项资产，183 个环境变量名称。已知有效环境名称 129 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
+共 233 项资产，183 个环境变量名称。已知有效环境名称 122 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
 
 | 类型 | 数量 |
 | --- | ---: |
@@ -13,7 +13,6 @@
 
 | 生命周期 | 全部资产 | 环境名称 |
 | --- | ---: | ---: |
-| ADMIN_FALLBACK | 7 | 7 |
 | BUILD_ONLY | 7 | 7 |
 | CONDITIONAL | 16 | 5 |
 | DEFAULTED | 65 | 28 |
@@ -21,12 +20,12 @@
 | DEV_ONLY | 1 | 1 |
 | OPS_ONLY | 11 | 11 |
 | PLATFORM | 37 | 35 |
-| REMOVED | 52 | 52 |
+| REMOVED | 59 | 59 |
 | REQUIRED | 2 | 2 |
 | TEST_CI_ONLY | 32 | 32 |
 | UNKNOWN | 2 | 2 |
 
-普通后端必填 2 项。门户部署与构建按场景条件必填 12 项，含独立数据库密码、模型 Secret、旧版纯 ENV 启用及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建和后台回退项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
+普通后端必填 2 项。门户部署与构建按场景条件必填 8 项，含独立数据库密码、模型 Secret、旧版纯 ENV 启用及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建和后台回退项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
 
 ## 12 个部署场景
 
@@ -40,7 +39,7 @@
 | PostgreSQL 正式 Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 准备 PG profile、schema 和认证；独立密码 Secret +1。 |
 | MySQL 正式 Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 准备 MySQL profile 和认证；独立密码 Secret +1。 |
 | GaussDB/DWS 内网正式部署 | 4 | 3 | DAP_RELEASE_TAG | APP_SECRET_KEY, ASSET_DB_PROFILE | 隔离构建依赖、已核验 Release 标签、可读厂商 JAR 和 JDBC profile；独立密码 Secret +1。预构建 dist 减去标签。 |
-| Local AI 问答 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用主开关并配置模型地址与模型名；旧部署纯 ENV 路径另加主开关、地址、模型名。 |
+| Local AI 问答 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用主开关并配置模型地址与模型名。旧部署在启动前按迁移手册导入历史 ENV。 |
 | External RAG 独立检索 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, RAG_SEARCH_SERVICE_TOKEN | 后台选择 external 并配置服务地址；外部问答生成另需模型 Secret 和后台模型配置。 |
 | Hybrid 问答，双路均可用 | 7 | 6 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY, RAG_SEARCH_SERVICE_TOKEN, DAP_SNAPSHOT_CATALOG_ID, DAP_SNAPSHOT_WORKLOAD_ID | 后台配置 hybrid 和模型；外部服务部署、匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。 |
 | 指标研发辅助（首页与 Ask AI 流式入口） | 5 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用 AI 及指标研发子开关并配置模型，使用者须有现有指标目录访问权限。 |
@@ -65,7 +64,7 @@
 ## 检查范围与例外
 
 - Python 检查 os.getenv、os.environ 及 settings 包装函数的字面量和模块常量。facade.resolve_db_profile_name 的默认选择器为 ASSET_DB_PROFILE；自定义 CLI 参数需人工复核。
-- settings 的 raw_limits 与 metadata_ingestion_service._lineage_limit 使用枚举调用点。动态字符串拼接、第三方库、外部启动器、CI 注入值和环境字典遍历需代码审查。
+- 七项历史 AI ENV 只允许一次性迁移命令读取。动态字符串拼接、第三方库、外部启动器、CI 注入值和环境字典遍历需代码审查。
 - 前端检查命名 env 属性及字面量下标；Shell/PowerShell 检查应用前缀变量展开。测试、Demo 环境清理、文档迁移引用和平台自动变量不作为正式消费者。
 - ASSET_AUTH_DB_PROFILE 只允许 facade 的旧名一致性检查；两项 UNKNOWN 只在既有日志 handler 内读取。
 
@@ -114,10 +113,17 @@
 | `VITE_BACKEND_URL` | DEV_ONLY | http://127.0.0.1:15099 | 可省略 |
 | `VITE_DEFAULT_ACCENT` | BUILD_ONLY | purple | 可省略 |
 
-## 历史接口（52）
+## 历史接口（59）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
+| `AI_ASK_ENABLED` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.enabled，验证后移除旧赋值。 |
+| `AI_INDICATOR_DEVELOPMENT_ENABLED` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.indicatorDevelopmentEnabled，验证后移除旧赋值。 |
+| `AI_LLM_BASE_URL` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.baseUrl，验证后移除旧赋值。 |
+| `AI_LLM_DISABLE_THINKING` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.disableThinking，验证后移除旧赋值。 |
+| `AI_LLM_MAX_TOKENS` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.maxTokens，验证后移除旧赋值。 |
+| `AI_LLM_MODEL` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.model，验证后移除旧赋值。 |
+| `AI_LLM_TIMEOUT_MS` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.timeoutMs，验证后移除旧赋值。 |
 | `APP_PAGE_SIZE_DEFAULT` | REMOVED | 无生效默认 | 服务自身的默认每页数量 + PAGE_SIZE_MAX=200 |
 | `APP_PAGE_SIZE_MAX` | REMOVED | 无生效默认 | 服务自身的默认每页数量 + PAGE_SIZE_MAX=200 |
 | `APP_SLOW_SERVICE_SECONDS` | REMOVED | 无生效默认 | 时长阈值代码常量 |
@@ -179,7 +185,7 @@
 | `ai.llm.dailyLimit` | DEFAULTED | 50 | 可省略 |
 | `ai.llm.disableThinking` | DEFAULTED | false | 可省略 |
 | `ai.llm.enabled` | CONDITIONAL | false | 启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省 |
-| `ai.llm.indicatorDevelopmentEnabled` | DEFAULTED | 缺失时使用 AI_INDICATOR_DEVELOPMENT_ENABLED | 可省略 |
+| `ai.llm.indicatorDevelopmentEnabled` | DEFAULTED | false | 可省略 |
 | `ai.llm.maxTokens` | DEFAULTED | 3072 | 可省略 |
 | `ai.llm.model` | CONDITIONAL | 空 | 启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省 |
 | `ai.llm.timeoutMs` | DEFAULTED | 30000 | 可省略 |
@@ -201,25 +207,18 @@
 | `rag.timeoutMs` | DEFAULTED | 2000 | 可省 |
 | `rag.topK` | DEFAULTED | 5 | 可省 |
 
-## 后端门户（39）
+## 后端门户（32）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
 | `AI_ASK_DB_TIMEOUT_SECONDS` | DEFAULTED | 10 | 可省略 |
-| `AI_ASK_ENABLED` | ADMIN_FALLBACK | false | 仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省 |
 | `AI_ASK_MAX_CONCURRENCY` | DEFAULTED | 2 | 可省略 |
 | `AI_ASK_MAX_QUEUE` | DEFAULTED | 4 | 可省略 |
 | `AI_ASK_QUEUE_WAIT_MS` | DEFAULTED | 5000 | 可省略 |
 | `AI_ASK_WORKER_TIMEOUT_SECONDS` | DEFAULTED | 115 | 可省略 |
-| `AI_INDICATOR_DEVELOPMENT_ENABLED` | ADMIN_FALLBACK | false | 采用旧部署 ENV 配置且需启用指标研发时 |
 | `AI_LLM_API_KEY` | CONDITIONAL | 无 | 启用真实模型问答或指标研发 |
-| `AI_LLM_BASE_URL` | ADMIN_FALLBACK | 空 | 仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省 |
-| `AI_LLM_DISABLE_THINKING` | ADMIN_FALLBACK | false | 可省略，合法 ENV 回退时使用字段默认 |
 | `AI_LLM_FORCE_DISABLED` | DEFAULTED | 未设置 | 可省略 |
 | `AI_LLM_MAX_CONCURRENCY` | DEFAULTED | 2 | 可省略 |
-| `AI_LLM_MAX_TOKENS` | ADMIN_FALLBACK | 3072 | 可省略，合法 ENV 回退时使用字段默认 |
-| `AI_LLM_MODEL` | ADMIN_FALLBACK | 空 | 仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省 |
-| `AI_LLM_TIMEOUT_MS` | ADMIN_FALLBACK | 30000 | 可省略，合法 ENV 回退时使用字段默认 |
 | `APP_CORS_ORIGINS` | DEFAULTED | [] | 可省略 |
 | `APP_DEBUG` | DEFAULTED | false | 可省略 |
 | `APP_ENV` | DEFAULTED | production | 可省略 |

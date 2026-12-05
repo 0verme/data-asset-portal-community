@@ -610,15 +610,15 @@ def check_public_docs_prose_contracts(repo_root: Path = REPO_ROOT) -> list[str]:
                 errors.append(f"README.md missing required phrase: {required_phrase}")
 
         expectations = {
-            "README.md": "AI_ASK_ENABLED` 默认 `false",
+            "README.md": "AI 问答默认关闭 `false",
             "docs/configuration.md": "disabled by default",
             "docs/ai-ask-mvp.md": "默认关闭",
-            "DEPLOYMENT.md": "`AI_ASK_ENABLED` unset or `false` by default",
+            "DEPLOYMENT.md": "Ask AI switch defaults to `false`",
         }
         for rel, wording in expectations.items():
             text = _read_rel(rel)
-            if "AI_ASK_ENABLED" not in text or "false" not in text or wording not in text:
-                errors.append(f"{rel} must state AI_ASK_ENABLED disabled default ({wording!r})")
+            if "false" not in text or wording not in text:
+                errors.append(f"{rel} must document the disabled AI default ({wording!r})")
 
         if "向量检索、Embedding 与 LLM 语义推荐" in readme:
             errors.append("README.md must not re-assert retired out-of-scope AI claim")

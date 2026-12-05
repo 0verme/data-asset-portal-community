@@ -190,9 +190,9 @@ history, or load RAG indexes/models inside DAP. Keep it disabled until the
 independent RAG HTTP Search Service v1 and the target LLM Provider have been
 verified in an isolated environment.
 
-- Configure the model URL, name, timeout and token limit in **System management → AI management**. Inject `AI_LLM_API_KEY` through the deployment Secret store. Leave `AI_ASK_ENABLED` unset or `false` by default. Enable the saved switches only in an authorized deployment.
-- Use **Enable Indicator Development Assistant** below the Ask AI switch and save. Both switches and a usable Provider are required. Only signed-in administrators with an explicit indicator read grant can see the capability. Turning off Ask AI preserves the child setting. API processes and workers read saved changes from the shared database without restarting.
-- For an existing deployment without the child field, `AI_INDICATOR_DEVELOPMENT_ENABLED` supplies its initial value. An explicitly saved boolean takes precedence, including `false`. The default is off. If configuration storage or authorization cannot be verified, development requests are denied. Production enablement requires separate approval.
+- Configure the model URL, name, timeout and token limit in **System management → AI management**. Inject `AI_LLM_API_KEY` through the deployment Secret store. The saved Ask AI switch defaults to `false`. Enable it only in an authorized deployment.
+- Use **Enable Indicator Development Assistant** below the Ask AI switch and save. Both switches and a usable Provider are required. Availability follows `indicator:read` and the caller's effective catalog scope. Turning off Ask AI preserves the child setting. API processes and workers read saved changes from the shared database without restarting.
+- For an existing deployment with legacy AI environment preferences, [migrate the settings before starting this version](./docs/configuration.md#upgrade-from-legacy-ai-environment-settings). An explicitly saved boolean, including `false`, is preserved. If configuration storage or authorization cannot be verified, development requests are denied.
 - DAP calls only its server-side OpenAI-compatible adapter. The browser calls
   DAP `/api/ai/ask/stream` (the transport used by the current search page);
   `/api/ai/ask/progress` and `/api/ai/ask` remain available as compatibility
@@ -205,13 +205,10 @@ verified in an isolated environment.
   `GET /api/ai/status` reports `enabled=true`.
 - SSE carries real backend stages plus one complete validated answer. Model
   tokens are never streamed, and no conversation history is persisted.
-- When the optional feature is enabled, defaults apply only to unset/blank
-  environment variables: `AI_LLM_MAX_TOKENS=3072`,
-  `AI_LLM_TIMEOUT_MS=30000` per Provider HTTP call,
-  `AI_LLM_MAX_CONCURRENCY=2`, `AI_ASK_MAX_CONCURRENCY=2`,
-  `AI_ASK_MAX_QUEUE=4`, and `AI_ASK_QUEUE_WAIT_MS=5000`.
-  `AI_LLM_DISABLE_THINKING` remains opt-in (`false` by default); DAP does not
-  depend on a Provider accepting an unverified Thinking-disable parameter.
+- The database settings default to `maxTokens=3072`, `timeoutMs=30000`
+  per Provider HTTP call and `disableThinking=false`. The deployment resource
+  defaults are `AI_LLM_MAX_CONCURRENCY=2`, `AI_ASK_MAX_CONCURRENCY=2`,
+  `AI_ASK_MAX_QUEUE=4` and `AI_ASK_QUEUE_WAIT_MS=5000`.
 - The 105-second multi-stage deadline and 115-second default worker deadline
   bound cumulative model/RAG/verification work. The browser AI request timeout
   is at least 125 seconds to include admission wait and worker cleanup. If a
@@ -236,8 +233,7 @@ verified in an isolated environment.
   deployment. Replace or drain processes with the old environment and confirm
   `/api/ai/status` reports `enabled=false` on every replica. New dispatches stop;
   calls already sent may finish. Remove the override and reload those processes
-  to restore the administrator's saved choices. `AI_ASK_ENABLED` remains the
-  initial fallback. Malformed saved configuration or unreadable storage stops
+  to restore the administrator's saved choices. Malformed saved configuration or unreadable storage stops
   calls and reports an error in AI management. Traditional search stays available.
 
 Detailed request/response states, synthetic tests, inter-service verification,

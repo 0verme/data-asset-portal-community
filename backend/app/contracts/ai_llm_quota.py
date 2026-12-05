@@ -17,7 +17,7 @@ from ..ai_llm_quota_contract import (
     MAX_AI_LLM_DAILY_LIMIT,
     parse_daily_limit,
 )
-from ..settings import _validated_ai_llm_base_url, get_indicator_development_default
+from ..settings import _validated_ai_llm_base_url
 from .models import ContractModel
 
 DEFAULT_AI_LLM_TIMEOUT_MS = 30000
@@ -68,7 +68,7 @@ class AiAskLlmStoredConfig(_AiLlmContractModel):
 
     enabled: bool = Field(default=False, strict=True)
     indicator_development_enabled: bool = Field(
-        default_factory=get_indicator_development_default, alias="indicatorDevelopmentEnabled", strict=True
+        default=False, alias="indicatorDevelopmentEnabled", strict=True
     )
     base_url: str = Field(default="", alias="baseUrl", max_length=2048)
     model: str = Field(default="", max_length=128)

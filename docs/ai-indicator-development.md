@@ -14,7 +14,7 @@
 
 部署应急开关 `AI_LLM_FORCE_DISABLED=true` 同时停用普通问答与指标研发。配置损坏、字段无效或存储不可读时，两者均停止模型调用。
 
-开关保存在保留参数 `AI_LLM_QUOTA_CONFIG/AI_LLM_DAILY_LIMIT` 的 `p_code_item.ext_json.indicatorDevelopmentEnabled`。已保存的布尔值优先，包括显式的 `false`。旧配置缺少该字段时才读取 `AI_INDICATOR_DEVELOPMENT_ENABLED`，两者均缺省时关闭。普通 AI 配置的部分更新保留未提交的子开关，包括旧部署的环境变量回退。API 和 Worker 在准入、模型阶段和答案发送时从共享存储读取配置并复核权限。配置或权限无法核实时撤下能力。状态和研发响应均禁止缓存。
+开关保存在保留参数 `AI_LLM_QUOTA_CONFIG/AI_LLM_DAILY_LIMIT` 的 `p_code_item.ext_json.indicatorDevelopmentEnabled`。已保存的布尔值生效，包括显式的 `false`。没有保存该字段时，默认关闭。普通 AI 配置的部分更新保留未提交的子开关。依赖历史 ENV 的部署按[升级手册](configuration.md#upgrade-from-legacy-ai-environment-settings)迁移。API 和 Worker 在准入、模型阶段和答案发送时从共享存储读取配置并复核权限。配置或权限无法核实时撤下能力。状态和研发响应均禁止缓存。
 
 HTTP 403 表示研发未就绪、已关闭或当前会话没有目录访问权限。关闭公开目录时，游客先由 Ask AI 的公共路由门禁返回 HTTP 401。供应商 HTTP 402 在首次规划时映射为安全的模型不可用结果，界面不能从这个通用错误诊断余额。规划超时或连接中断会结束本轮；比较超时可以保留已核验结果并标注部分成功。重新提交会开始新问题并走正常额度规则。
 

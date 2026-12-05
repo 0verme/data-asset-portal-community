@@ -24,7 +24,7 @@ from datetime import datetime
 
 # pi-lens-ignore: python-hallucinated-import
 from pydantic import ValidationError
-from sqlalchemy import delete, func, insert, literal_column, or_, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from ..contracts.rag_search import (
@@ -1131,17 +1131,8 @@ class SystemManagementService(AuditActorMixin):
             operation_desc="更新 AI 问答配置与每日上限",
             transaction=transaction,
         ) as audit:
-            self._core.execute(
-                update(code_item)
-                .where(
-                    code_item.c.category_code == AI_LLM_QUOTA_CATEGORY_CODE,
-                    code_item.c.item_code == AI_LLM_DAILY_LIMIT_CODE,
-                    code_item.c.is_active == "N",
-                )
-                .values(item_value=literal_column("item_value"))
-            )
+            daily_llm_quota_service.lock_configuration()
             # Read after locking the shared row so concurrent partial updates compose.
-            # An omitted child switch must continue following the deployment fallback.
             before_settings = self._read_ai_llm_settings().preferences.model_dump(by_alias=True, exclude_unset=True)
             merged_settings_dict = before_settings
             if llm_patch:

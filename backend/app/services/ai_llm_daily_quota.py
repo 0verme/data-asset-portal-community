@@ -14,7 +14,7 @@ from functools import wraps
 from typing import Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import case, func, insert, literal_column, or_, select, update
 
 from ..contracts.ai_llm_quota import (
     AI_LLM_DAILY_LIMIT_CODE,
@@ -295,8 +295,43 @@ class DailyLLMQuotaService:
         except Exception:
             raise DailyLLMQuotaUnavailable("Daily LLM quota storage is unavailable") from None
 
+    def lock_configuration(self) -> None:
+        """Acquire the reserved configuration row in an existing write transaction."""
+        self._core.execute(
+            update(code_item)
+            .where(
+                code_item.c.category_code == AI_LLM_QUOTA_CATEGORY_CODE,
+                code_item.c.item_code == AI_LLM_DAILY_LIMIT_CODE,
+                code_item.c.is_active == "N",
+            )
+            .values(item_value=literal_column("item_value"))
+        )
+
+    def seed_missing_configuration(self) -> None:
+        """Apply the canonical quota seed to an absent configuration row during migration."""
+        from ..migrations.ai_llm_quota_seed import plan_ai_llm_quota_seed
+
+        plan = plan_ai_llm_quota_seed(
+            self._core.fetch_rows(select(code_category).where(
+                code_category.c.category_code == AI_LLM_QUOTA_CATEGORY_CODE
+            )),
+            self._core.fetch_rows(select(code_item).where(
+                code_item.c.category_code == AI_LLM_QUOTA_CATEGORY_CODE,
+                code_item.c.item_code == AI_LLM_DAILY_LIMIT_CODE,
+            )),
+        )
+        if not plan.safe:
+            raise StoredLLMConfigInvalid("Reserved AI quota seed conflicts with the existing database")
+        for table, rows, primary_key in (
+            (code_category, plan.categories, "category_id"),
+            (code_item, plan.items, "item_id"),
+        ):
+            for row in rows:
+                values = {**row, primary_key: self._core.next_pk(table, table.c[primary_key])}
+                self._core.execute(insert(table).values(**values))
+
     def read_stored_llm_config(self) -> tuple[str, AiAskLlmStoredConfig | None]:
-        """Only an absent row or the historical quota-only SQL NULL permits ENV fallback."""
+        """Distinguish missing preferences from a malformed record or unavailable store."""
         try:
             rows = self._core.fetch_rows(
                 select(

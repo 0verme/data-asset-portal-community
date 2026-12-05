@@ -30,17 +30,23 @@ READERS = {"os.getenv", "os.environ.get", "getenv", "environ.get", "get_int_env"
 JS_READ = re.compile(r"\benv(?:\??\.(" + ENV_KEY + r")\b|\s*(?:\?\.)?\[['\"](" + ENV_KEY + r")['\"]\])")
 APP_PREFIXES = r"(?:APP_|ASSET_|AI_|AUTH_|DAP_|VITE_|METADATA_|PUBLIC_CATALOG_|RAG_|FLASK_)"
 SHELL_READ = re.compile(r"\$(?:\{|env:)?(" + APP_PREFIXES + r"[A-Z0-9_]+)", re.I)
+LEGACY_AI_MIGRATION_INPUTS = {
+    "AI_ASK_ENABLED", "AI_INDICATOR_DEVELOPMENT_ENABLED", "AI_LLM_BASE_URL", "AI_LLM_MODEL",
+    "AI_LLM_TIMEOUT_MS", "AI_LLM_MAX_TOKENS", "AI_LLM_DISABLE_THINKING",
+}
 # Allow a single existing read, scoped to both module and function.
 RESTRICTED_READS = {
     ("RELEASE_TAG", "frontend/scripts/sync-release-version.mjs", ""),
     ("ASSET_AUTH_DB_PROFILE", "backend/app/db/facade.py", "resolve_db_profile_name"),
     ("APP_LOG_MAX_BYTES", "backend/app/logging_config.py", "_build_file_handler"),
     ("APP_LOG_BACKUP_COUNT", "backend/app/logging_config.py", "_build_file_handler"),
+    *((name, "backend/scripts/migrate_ai_llm_env.py", "historical_environment")
+      for name in LEGACY_AI_MIGRATION_INPUTS),
 }
 SCAN_NOTES = [
     "Python 检查 os.getenv、os.environ 及 settings 包装函数的字面量和模块常量。"
     "facade.resolve_db_profile_name 的默认选择器为 ASSET_DB_PROFILE；自定义 CLI 参数需人工复核。",
-    "settings 的 raw_limits 与 metadata_ingestion_service._lineage_limit 使用枚举调用点。"
+    "七项历史 AI ENV 只允许一次性迁移命令读取。"
     "动态字符串拼接、第三方库、外部启动器、CI 注入值和环境字典遍历需代码审查。",
     "前端检查命名 env 属性及字面量下标；Shell/PowerShell 检查应用前缀变量展开。"
     "测试、Demo 环境清理、文档迁移引用和平台自动变量不作为正式消费者。",
@@ -143,11 +149,7 @@ def python_reads(source):
             continue
         if name:
             yield name, scopes.get(node, "")
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "raw_limits" for t in node.targets):
-            for row in getattr(node.value, "elts", []):
-                if isinstance(row, ast.Tuple) and row.elts and (name := literal(row.elts[0])):
-                    yield name, scopes.get(node, "")
+
 
 
 def check_reads(path, source, assets):

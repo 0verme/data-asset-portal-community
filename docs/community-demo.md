@@ -11,7 +11,7 @@
 
 本地 Community Demo、前端 Mock 和公网演示站各有独立的运行方式。
 
-1. **Repository Community/remote Demo**：`scripts/community_demo.py` 使用 Community SQLite baseline + Alembic + seed，通过 `backend/asgi.py` 和 Uvicorn 启动真实 FastAPI API。仓库模块默认按 open repository module contract 注册；数据库驱动、外部依赖、凭据和 persistent storage readiness 可能影响部署能力，但不隐藏源码模块。**该 Demo 不启用 AI 问答与 RAG 推荐**：`AI_ASK_ENABLED` 默认 `false`，RAG 配置 seed 为停用；页面上的「AI 问答」Tab 会显示「暂不可用」。
+1. **Repository Community/remote Demo**：`scripts/community_demo.py` 使用 Community SQLite baseline + Alembic + seed，通过 `backend/asgi.py` 和 Uvicorn 启动真实 FastAPI API。仓库模块默认按 open repository module contract 注册；数据库驱动、外部依赖、凭据和 persistent storage readiness 可能影响部署能力，但不隐藏源码模块。**该 Demo 不启用 AI 问答与 RAG 推荐**：AI 问答数据库默认值为 `false`，RAG 配置 seed 为停用；页面上的「AI 问答」Tab 会显示「暂不可用」。
 2. **Frontend mock mode**：`VITE_API_MODE=mock` 只读取 `frontend/src/data/` 和 API 文件中的受控数据，不需要后端或数据库；默认 registry 可以展示全部源码模块，因此 mock coverage 不能冒充 remote backend deployment readiness。mock 模式下「AI 问答」由本地演示适配器生成，页面会标注“模拟演示 · 非真实 AI 回答”，不会发起任何 `/api/ai/*` 请求。
 3. **公网演示站**使用真实 FastAPI 后端和 Remote API。主机更新任务部署新产物后，页脚才显示该前端的稳定 Release 标签。前后端实际提交可按[产品版本与构建追溯](./release-versioning.md)分别核对。[在线演示](https://data.overme.cn/)
 

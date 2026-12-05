@@ -23,6 +23,8 @@ class ConfigurationSurfaceTests(unittest.TestCase):
         assets = inventory.validate(data)
         for path, code in [
             ("backend/app/settings.py", 'os.getenv("APP_NEW_INPUT")'),
+            ("backend/app/settings.py", 'os.getenv("AI_ASK_ENABLED")'),
+            ("backend/scripts/migrate_ai_llm_env.py", 'os.getenv("AI_LLM_MODEL")'),
             ("backend/app/settings.py", 'os.environ["FLASK_SECRET_KEY"]'),
             ("backend/app/db/facade.py", 'def other(): return os.getenv("ASSET_AUTH_DB_PROFILE")'),
             ("backend/app/service.py", 'from app.db.facade import AUTH_PROFILE_ENV as selector\nos.getenv(selector)'),

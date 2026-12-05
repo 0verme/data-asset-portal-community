@@ -36,46 +36,35 @@
     {
       "name": "AI_ASK_ENABLED",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "ADMIN_FALLBACK",
-      "phase": "请求/模型派发期",
-      "default": "false",
-      "required_when": "仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "一次性升级",
+      "default": "无运行时默认值",
+      "required_when": "旧版本依赖该变量时提供给迁移 CLI",
       "allowed_values": "1/true/yes/on（忽略大小写及首尾空白）为真，其余为假",
-      "blank_behavior": "false",
-      "invalid_behavior": "无效已存字段停止调用；应急停用保留原值",
-      "precedence": "部署应急关闭 > 后台主开关 > 合法回退时的 AI_ASK_ENABLED。恢复时沿用后台选择。",
-      "effective_source": "部署应急关闭 > 后台主开关 > 合法回退时的 AI_ASK_ENABLED。恢复时沿用后台选择。",
-      "restart_required": "保存后下次读取；ENV 回退需重新注入进程",
+      "blank_behavior": "按历史迁移契约处理，运行时忽略",
+      "invalid_behavior": "迁移 CLI 拒绝非法旧值，运行时只接受合法数据库配置",
+      "precedence": "已保存的 DB 配置优先。迁移只补历史上从 ENV 获得的值。",
+      "effective_source": "DB ai.llm.enabled",
+      "restart_required": "迁移完成后以新版重启 API 和 Worker",
       "secret": false,
-      "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota → enabled",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/services/ai_llm_settings.py",
-        "backend/app/settings.py"
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时消费者；仅迁移 CLI 可读",
+      "consumers": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
       ],
-      "references": [],
       "documentation": [
-        "CHANGELOG.md",
-        "DEPLOYMENT.md",
-        "README.md",
-        "backend/AI_ASK_GAUSSDB_VALIDATION.md",
-        "docs/ai-ask-mvp.md",
-        "docs/ai-local-retrieval-design.md",
-        "docs/community-demo.md",
         "docs/configuration.md",
-        "docs/modules.md",
-        "docs/rbac/authenticated-read-model.md",
-        "docs/semantic-recommendation-roadmap.md"
+        "DEPLOYMENT.md"
       ],
       "tests": [
         "backend/tests/test_ai_llm_daily_quota_api.py",
-        "backend/tests/test_ai_llm_provider.py",
-        "backend/tests/test_indicator_development_execution.py",
-        "backend/tests/test_public_docs_consistency.py"
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "limitations": "部署升级前按原进程环境运行并验证迁移",
+      "requirement": "retired",
+      "migration": "使用 migrate_ai_llm_env.py 迁移到 ai.llm.enabled，验证后移除旧赋值。"
     },
     {
       "name": "AI_ASK_MAX_CONCURRENCY",
@@ -247,33 +236,35 @@
     {
       "name": "AI_INDICATOR_DEVELOPMENT_ENABLED",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "ADMIN_FALLBACK",
-      "phase": "启动及请求期",
-      "default": "false",
-      "required_when": "采用旧部署 ENV 配置且需启用指标研发时",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "一次性升级",
+      "default": "无运行时默认值",
+      "required_when": "旧版本依赖该变量时提供给迁移 CLI",
       "allowed_values": "1/true/yes/on（忽略大小写及首尾空白）为真，其余为假",
-      "blank_behavior": "关闭",
-      "invalid_behavior": "未识别为 false",
-      "precedence": "显式保存的子开关 > 合法旧配置中缺省字段的 ENV > false。有效研发能力还需要主开关、应急策略、Ask AI 就绪及现有 indicator:read 授权（含公开目录授权）。",
-      "effective_source": "显式保存的子开关 > 合法旧配置中缺省字段的 ENV > false。有效研发能力还需要主开关、应急策略、Ask AI 就绪及现有 indicator:read 授权（含公开目录授权）。",
-      "restart_required": "环境更新需新进程",
+      "blank_behavior": "按历史迁移契约处理，运行时忽略",
+      "invalid_behavior": "迁移 CLI 拒绝非法旧值，运行时只接受合法数据库配置",
+      "precedence": "已保存的 DB 配置优先。迁移只补历史上从 ENV 获得的值。",
+      "effective_source": "DB ai.llm.indicatorDevelopmentEnabled",
+      "restart_required": "迁移完成后以新版重启 API 和 Worker",
       "secret": false,
-      "admin_entry": "系统管理 → AI 管理 → 指标研发辅助",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/settings.py",
-        "backend/app/services/ai_llm_settings.py"
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时消费者；仅迁移 CLI 可读",
+      "consumers": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
       ],
-      "references": [],
       "documentation": [
-        "docs/ai-indicator-development.md"
+        "docs/configuration.md",
+        "DEPLOYMENT.md"
       ],
       "tests": [
-        "backend/tests/test_indicator_development_execution.py"
+        "backend/tests/test_ai_llm_daily_quota_api.py",
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "limitations": "部署升级前按原进程环境运行并验证迁移",
+      "requirement": "retired",
+      "migration": "使用 migrate_ai_llm_env.py 迁移到 ai.llm.indicatorDevelopmentEnabled，验证后移除旧赋值。"
     },
     {
       "name": "AI_LLM_API_KEY",
@@ -313,70 +304,68 @@
     {
       "name": "AI_LLM_BASE_URL",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "ADMIN_FALLBACK",
-      "phase": "请求/模型派发期",
-      "default": "空",
-      "required_when": "仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "一次性升级",
+      "default": "无运行时默认值",
+      "required_when": "旧版本依赖该变量时提供给迁移 CLI",
       "allowed_values": "合法 HTTPS，或回环 HTTP；≤2048，无凭据、查询及片段",
-      "blank_behavior": "ENV 配置不可用",
-      "invalid_behavior": "整组不可用",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "restart_required": "保存后下次读取；ENV 回退需重新注入进程",
+      "blank_behavior": "按历史迁移契约处理，运行时忽略",
+      "invalid_behavior": "迁移 CLI 拒绝非法旧值，运行时只接受合法数据库配置",
+      "precedence": "已保存的 DB 配置优先。迁移只补历史上从 ENV 获得的值。",
+      "effective_source": "DB ai.llm.baseUrl",
+      "restart_required": "迁移完成后以新版重启 API 和 Worker",
       "secret": false,
-      "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota → baseUrl",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/services/ai_llm_settings.py",
-        "backend/app/settings.py"
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时消费者；仅迁移 CLI 可读",
+      "consumers": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
       ],
-      "references": [],
       "documentation": [
-        "DEPLOYMENT.md",
-        "docs/ai-ask-mvp.md",
-        "docs/configuration.md"
+        "docs/configuration.md",
+        "DEPLOYMENT.md"
       ],
       "tests": [
-        "backend/tests/test_ai_llm_provider.py",
-        "backend/tests/test_indicator_development_execution.py",
-        "frontend/src/components/SearchPortalPage.test.ts"
+        "backend/tests/test_ai_llm_daily_quota_api.py",
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "limitations": "部署升级前按原进程环境运行并验证迁移",
+      "requirement": "retired",
+      "migration": "使用 migrate_ai_llm_env.py 迁移到 ai.llm.baseUrl，验证后移除旧赋值。"
     },
     {
       "name": "AI_LLM_DISABLE_THINKING",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "ADMIN_FALLBACK",
-      "phase": "请求/模型派发期",
-      "default": "false",
-      "required_when": "可省略，合法 ENV 回退时使用字段默认",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "一次性升级",
+      "default": "无运行时默认值",
+      "required_when": "旧版本依赖该变量时提供给迁移 CLI",
       "allowed_values": "1/true/yes/on（忽略大小写及首尾空白）为真，其余为假",
-      "blank_behavior": "false",
-      "invalid_behavior": "未识别为 false",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "restart_required": "保存后下次读取；ENV 回退需重新注入进程",
+      "blank_behavior": "按历史迁移契约处理，运行时忽略",
+      "invalid_behavior": "迁移 CLI 拒绝非法旧值，运行时只接受合法数据库配置",
+      "precedence": "已保存的 DB 配置优先。迁移只补历史上从 ENV 获得的值。",
+      "effective_source": "DB ai.llm.disableThinking",
+      "restart_required": "迁移完成后以新版重启 API 和 Worker",
       "secret": false,
-      "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota → disableThinking",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/services/ai_llm_settings.py",
-        "backend/app/settings.py"
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时消费者；仅迁移 CLI 可读",
+      "consumers": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
       ],
-      "references": [],
       "documentation": [
-        "DEPLOYMENT.md",
-        "docs/ai-ask-mvp.md",
-        "docs/configuration.md"
+        "docs/configuration.md",
+        "DEPLOYMENT.md"
       ],
       "tests": [
-        "backend/tests/test_ai_llm_provider.py"
+        "backend/tests/test_ai_llm_daily_quota_api.py",
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "limitations": "部署升级前按原进程环境运行并验证迁移",
+      "requirement": "retired",
+      "migration": "使用 migrate_ai_llm_env.py 迁移到 ai.llm.disableThinking，验证后移除旧赋值。"
     },
     {
       "name": "AI_LLM_FORCE_DISABLED",
@@ -447,104 +436,101 @@
     {
       "name": "AI_LLM_MAX_TOKENS",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "ADMIN_FALLBACK",
-      "phase": "请求/模型派发期",
-      "default": "3072",
-      "required_when": "可省略，合法 ENV 回退时使用字段默认",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "一次性升级",
+      "default": "无运行时默认值",
+      "required_when": "旧版本依赖该变量时提供给迁移 CLI",
       "allowed_values": "整数 64–4096",
-      "blank_behavior": "3072",
-      "invalid_behavior": "ENV 整组无效",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "restart_required": "保存后下次读取；ENV 回退需重新注入进程",
+      "blank_behavior": "按历史迁移契约处理，运行时忽略",
+      "invalid_behavior": "迁移 CLI 拒绝非法旧值，运行时只接受合法数据库配置",
+      "precedence": "已保存的 DB 配置优先。迁移只补历史上从 ENV 获得的值。",
+      "effective_source": "DB ai.llm.maxTokens",
+      "restart_required": "迁移完成后以新版重启 API 和 Worker",
       "secret": false,
-      "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota → maxTokens",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/services/ai_llm_settings.py",
-        "backend/app/settings.py"
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时消费者；仅迁移 CLI 可读",
+      "consumers": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
       ],
-      "references": [],
       "documentation": [
-        "DEPLOYMENT.md",
-        "backend/README.md",
-        "docs/ai-ask-mvp.md",
-        "docs/configuration.md"
+        "docs/configuration.md",
+        "DEPLOYMENT.md"
       ],
       "tests": [
-        "backend/tests/test_ai_llm_provider.py"
+        "backend/tests/test_ai_llm_daily_quota_api.py",
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "limitations": "部署升级前按原进程环境运行并验证迁移",
+      "requirement": "retired",
+      "migration": "使用 migrate_ai_llm_env.py 迁移到 ai.llm.maxTokens，验证后移除旧赋值。"
     },
     {
       "name": "AI_LLM_MODEL",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "ADMIN_FALLBACK",
-      "phase": "请求/模型派发期",
-      "default": "空",
-      "required_when": "仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "一次性升级",
+      "default": "无运行时默认值",
+      "required_when": "旧版本依赖该变量时提供给迁移 CLI",
       "allowed_values": "1–128 字符，无控制字符",
-      "blank_behavior": "ENV 配置不可用",
-      "invalid_behavior": "整组不可用",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "restart_required": "保存后下次读取；ENV 回退需重新注入进程",
+      "blank_behavior": "按历史迁移契约处理，运行时忽略",
+      "invalid_behavior": "迁移 CLI 拒绝非法旧值，运行时只接受合法数据库配置",
+      "precedence": "已保存的 DB 配置优先。迁移只补历史上从 ENV 获得的值。",
+      "effective_source": "DB ai.llm.model",
+      "restart_required": "迁移完成后以新版重启 API 和 Worker",
       "secret": false,
-      "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota → model",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/services/ai_llm_settings.py",
-        "backend/app/settings.py"
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时消费者；仅迁移 CLI 可读",
+      "consumers": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
       ],
-      "references": [],
       "documentation": [
-        "DEPLOYMENT.md",
-        "docs/ai-ask-mvp.md",
-        "docs/configuration.md"
+        "docs/configuration.md",
+        "DEPLOYMENT.md"
       ],
       "tests": [
-        "backend/tests/test_ai_llm_provider.py",
-        "backend/tests/test_indicator_development_execution.py"
+        "backend/tests/test_ai_llm_daily_quota_api.py",
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "limitations": "部署升级前按原进程环境运行并验证迁移",
+      "requirement": "retired",
+      "migration": "使用 migrate_ai_llm_env.py 迁移到 ai.llm.model，验证后移除旧赋值。"
     },
     {
       "name": "AI_LLM_TIMEOUT_MS",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "ADMIN_FALLBACK",
-      "phase": "请求/模型派发期",
-      "default": "30000",
-      "required_when": "可省略，合法 ENV 回退时使用字段默认",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "一次性升级",
+      "default": "无运行时默认值",
+      "required_when": "旧版本依赖该变量时提供给迁移 CLI",
       "allowed_values": "整数 250–60000",
-      "blank_behavior": "30000",
-      "invalid_behavior": "ENV 整组无效",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "restart_required": "保存后下次读取；ENV 回退需重新注入进程",
+      "blank_behavior": "按历史迁移契约处理，运行时忽略",
+      "invalid_behavior": "迁移 CLI 拒绝非法旧值，运行时只接受合法数据库配置",
+      "precedence": "已保存的 DB 配置优先。迁移只补历史上从 ENV 获得的值。",
+      "effective_source": "DB ai.llm.timeoutMs",
+      "restart_required": "迁移完成后以新版重启 API 和 Worker",
       "secret": false,
-      "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota → timeoutMs",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/services/ai_llm_settings.py",
-        "backend/app/settings.py"
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时消费者；仅迁移 CLI 可读",
+      "consumers": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
       ],
-      "references": [],
       "documentation": [
-        "DEPLOYMENT.md",
-        "backend/README.md",
-        "docs/ai-ask-mvp.md",
-        "docs/configuration.md"
+        "docs/configuration.md",
+        "DEPLOYMENT.md"
       ],
       "tests": [
-        "backend/tests/test_ai_llm_provider.py"
+        "backend/tests/test_ai_llm_daily_quota_api.py",
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "limitations": "部署升级前按原进程环境运行并验证迁移",
+      "requirement": "retired",
+      "migration": "使用 migrate_ai_llm_env.py 迁移到 ai.llm.timeoutMs，验证后移除旧赋值。"
     },
     {
       "name": "APP_CORS_ORIGINS",
@@ -5857,10 +5843,10 @@
       "default": "空",
       "required_when": "启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省",
       "allowed_values": "合法 HTTPS，或回环 HTTP；≤2048，无凭据、查询及片段",
-      "blank_behavior": "部分更新缺字段保留；启用时缺 URL/模型拒绝",
+      "blank_behavior": "字段缺省使用配置契约默认值，空字符串仅可作为未启用时的地址或模型",
       "invalid_behavior": "管理 API 拒绝非法更新；配置损坏或读取失败时停止模型派发",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
+      "precedence": "DB 已保存设置 > 后端配置契约默认值",
+      "effective_source": "保留参数 p_code_item.ext_json 的 DB 设置或缺省时的代码常量",
       "restart_required": "保存提交后供后续读取；客户端需重新取得配置",
       "secret": false,
       "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota",
@@ -5871,7 +5857,9 @@
         "backend/app/services/ai_llm_settings.py",
         "backend/app/services/system_management_service.py"
       ],
-      "references": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
+      ],
       "documentation": [
         "docs/configuration-inventory.md"
       ],
@@ -5921,10 +5909,10 @@
       "default": "false",
       "required_when": "可省略",
       "allowed_values": "严格 JSON 布尔",
-      "blank_behavior": "部分更新缺字段保留；启用时缺 URL/模型拒绝",
+      "blank_behavior": "缺省使用配置契约默认值，非法空值不生效",
       "invalid_behavior": "管理 API 拒绝非法更新；配置损坏或读取失败时停止模型派发",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
+      "precedence": "DB 已保存设置 > 后端配置契约默认值",
+      "effective_source": "保留参数 p_code_item.ext_json 的 DB 设置或缺省时的代码常量",
       "restart_required": "保存提交后供后续读取；客户端需重新取得配置",
       "secret": false,
       "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota",
@@ -5935,7 +5923,9 @@
         "backend/app/services/ai_llm_settings.py",
         "backend/app/services/system_management_service.py"
       ],
-      "references": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
+      ],
       "documentation": [
         "docs/configuration-inventory.md"
       ],
@@ -5954,10 +5944,10 @@
       "default": "false",
       "required_when": "启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省",
       "allowed_values": "严格 JSON 布尔",
-      "blank_behavior": "部分更新缺字段保留；启用时缺 URL/模型拒绝",
+      "blank_behavior": "缺省使用配置契约默认值，非法空值不生效",
       "invalid_behavior": "无效已存字段停止调用；应急停用保留原值",
-      "precedence": "部署应急关闭 > 后台主开关 > 合法回退时的 AI_ASK_ENABLED。恢复时沿用后台选择。",
-      "effective_source": "部署应急关闭 > 后台主开关 > 合法回退时的 AI_ASK_ENABLED。恢复时沿用后台选择。",
+      "precedence": "AI_LLM_FORCE_DISABLED 应急停用 > DB 主开关 > false",
+      "effective_source": "保留参数 p_code_item.ext_json 的 DB 设置或缺省时的代码常量",
       "restart_required": "保存提交后供后续读取；客户端需重新取得配置",
       "secret": false,
       "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota",
@@ -5968,7 +5958,9 @@
         "backend/app/services/ai_llm_settings.py",
         "backend/app/services/system_management_service.py"
       ],
-      "references": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
+      ],
       "documentation": [
         "DEPLOYMENT.md",
         "docs/configuration.md"
@@ -5985,13 +5977,13 @@
       "scope": "后台参数",
       "lifecycle": "DEFAULTED",
       "phase": "请求及模型派发期",
-      "default": "缺失时使用 AI_INDICATOR_DEVELOPMENT_ENABLED",
+      "default": "false",
       "required_when": "可省略",
       "allowed_values": "JSON 布尔值",
-      "blank_behavior": "缺失允许历史回退",
+      "blank_behavior": "缺省使用配置契约默认值，非法空值不生效",
       "invalid_behavior": "已存非法值使配置不可用；PUT 非布尔值返回 422",
-      "precedence": "显式保存的子开关 > 合法旧配置中缺省字段的 ENV > false。有效研发能力还需要主开关、应急策略、Ask AI 就绪及现有 indicator:read 授权（含公开目录授权）。",
-      "effective_source": "API 与独立 Worker 读取有效配置；在途已派发调用可结束",
+      "precedence": "DB 子开关 > false。还需主开关、部署应急策略、Ask AI 就绪及现有 indicator:read 授权（含公开目录授权）。",
+      "effective_source": "保留参数 p_code_item.ext_json 的 DB 设置或缺省时的代码常量",
       "restart_required": "保存后下次读取生效",
       "secret": false,
       "admin_entry": "系统管理 → AI 管理 → 指标研发辅助",
@@ -6000,7 +5992,9 @@
         "backend/app/services/ai_llm_settings.py",
         "backend/app/contracts/ai_llm_quota.py"
       ],
-      "references": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
+      ],
       "documentation": [
         "docs/configuration.md"
       ],
@@ -6020,10 +6014,10 @@
       "default": "3072",
       "required_when": "可省略",
       "allowed_values": "整数 64–4096",
-      "blank_behavior": "部分更新缺字段保留；启用时缺 URL/模型拒绝",
+      "blank_behavior": "缺省使用配置契约默认值，非法空值不生效",
       "invalid_behavior": "管理 API 拒绝非法更新；配置损坏或读取失败时停止模型派发",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
+      "precedence": "DB 已保存设置 > 后端配置契约默认值",
+      "effective_source": "保留参数 p_code_item.ext_json 的 DB 设置或缺省时的代码常量",
       "restart_required": "保存提交后供后续读取；客户端需重新取得配置",
       "secret": false,
       "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota",
@@ -6034,7 +6028,9 @@
         "backend/app/services/ai_llm_settings.py",
         "backend/app/services/system_management_service.py"
       ],
-      "references": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
+      ],
       "documentation": [
         "docs/configuration-inventory.md"
       ],
@@ -6053,10 +6049,10 @@
       "default": "空",
       "required_when": "启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省",
       "allowed_values": "1–128 字符，无控制字符",
-      "blank_behavior": "部分更新缺字段保留；启用时缺 URL/模型拒绝",
+      "blank_behavior": "字段缺省使用配置契约默认值，空字符串仅可作为未启用时的地址或模型",
       "invalid_behavior": "管理 API 拒绝非法更新；配置损坏或读取失败时停止模型派发",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
+      "precedence": "DB 已保存设置 > 后端配置契约默认值",
+      "effective_source": "保留参数 p_code_item.ext_json 的 DB 设置或缺省时的代码常量",
       "restart_required": "保存提交后供后续读取；客户端需重新取得配置",
       "secret": false,
       "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota",
@@ -6067,7 +6063,9 @@
         "backend/app/services/ai_llm_settings.py",
         "backend/app/services/system_management_service.py"
       ],
-      "references": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
+      ],
       "documentation": [
         "DEPLOYMENT.md",
         "docs/configuration.md"
@@ -6088,10 +6086,10 @@
       "default": "30000",
       "required_when": "可省略",
       "allowed_values": "整数 250–60000",
-      "blank_behavior": "部分更新缺字段保留；启用时缺 URL/模型拒绝",
+      "blank_behavior": "缺省使用配置契约默认值，非法空值不生效",
       "invalid_behavior": "管理 API 拒绝非法更新；配置损坏或读取失败时停止模型派发",
-      "precedence": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
-      "effective_source": "后台有效对象提供模型参数；无行或历史额度种子的 SQL NULL 从 ENV 取值。损坏、字段无效或存储故障停止派发。",
+      "precedence": "DB 已保存设置 > 后端配置契约默认值",
+      "effective_source": "保留参数 p_code_item.ext_json 的 DB 设置或缺省时的代码常量",
       "restart_required": "保存提交后供后续读取；客户端需重新取得配置",
       "secret": false,
       "admin_entry": "系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota",
@@ -6102,7 +6100,9 @@
         "backend/app/services/ai_llm_settings.py",
         "backend/app/services/system_management_service.py"
       ],
-      "references": [],
+      "references": [
+        "backend/scripts/migrate_ai_llm_env.py"
+      ],
       "documentation": [
         "docs/configuration-inventory.md"
       ],
@@ -7535,7 +7535,7 @@
         "ASSET_DB_PROFILE",
         "AI_LLM_API_KEY"
       ],
-      "prerequisites": "后台启用主开关并配置模型地址与模型名；旧部署纯 ENV 路径另加主开关、地址、模型名。",
+      "prerequisites": "后台启用主开关并配置模型地址与模型名。旧部署在启动前按迁移手册导入历史 ENV。",
       "test": "backend/tests/test_ai_ask_execution_service.py",
       "verification_scope": "本地检索和合成 Provider 验证授权、配额及错误处理；真实付费模型 NOT VERIFIED。"
     },

@@ -166,16 +166,16 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 ## LLM Provider 配置
 
-| 环境变量 | 默认/范围 | 说明 |
+| 配置 | 默认/范围 | 说明 |
 |---|---|---|
-| `AI_ASK_ENABLED` | `false` | 后台尚无模型配置时的主开关。 |
-| `AI_LLM_BASE_URL` | 无 | OpenAI-compatible API base URL（例如经过批准的 HTTPS endpoint；本机 HTTP 仅限 loopback）。后端使用 `{base}/chat/completions`。 |
-| `AI_LLM_MODEL` | 无 | 部署提供的模型标识，例如 DeepSeek Flash 实例对应的兼容模型名。 |
+| DB `enabled` | `false` | 由系统管理保存的主开关，默认关闭。 |
+| DB `baseUrl` | 无 | OpenAI-compatible API base URL（例如经过批准的 HTTPS endpoint；本机 HTTP 仅限 loopback）。后端使用 `{base}/chat/completions`。 |
+| DB `model` | 无 | 部署提供的模型标识，例如 DeepSeek Flash 实例对应的兼容模型名。 |
 | `AI_LLM_API_KEY` | 无 | 可选 Provider 的服务端密钥；只由部署 Secret 注入，不写数据库、前端、仓库或日志。当前实现要求非空。 |
-| `AI_LLM_TIMEOUT_MS` | `30000`；250–60000 | 单次 Provider HTTP 请求/响应总时限，覆盖流式 body 接收。 |
-| `AI_LLM_MAX_TOKENS` | `3072`；64–4096 | 单次生成 token 上限；提高默认值以降低 Thinking 模型截断结构化输出的概率。 |
+| DB `timeoutMs` | `30000`；250–60000 | 单次 Provider HTTP 请求/响应总时限，覆盖流式 body 接收。 |
+| DB `maxTokens` | `3072`；64–4096 | 单次生成 token 上限；提高默认值以降低 Thinking 模型截断结构化输出的概率。 |
 | `AI_LLM_MAX_CONCURRENCY` | `2`；1–16 | DAP Provider 并发上限；满载立即返回安全的 busy 状态。 |
-| `AI_LLM_DISABLE_THINKING` | `false` | 仅在部署明确验证 Provider 支持后显式启用；默认请求不发送 thinking 参数。 |
+| DB `disableThinking` | `false` | 仅在部署明确验证 Provider 支持后显式启用；默认请求不发送 thinking 参数。 |
 | `AI_ASK_MAX_CONCURRENCY` | `2`；1–16 | 每个 ASGI worker 的活动问答上限。 |
 | `AI_ASK_MAX_QUEUE` | `4`；0–128 | 每个 ASGI worker 的有界等待队列。 |
 | `AI_ASK_QUEUE_WAIT_MS` | `5000`；0–10000 | 等待准入的最大时长。 |
@@ -203,7 +203,7 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 1. 在隔离测试部署中同步本 PR 的 DAP 后端/前端代码；确认 `dap-rag-lab` 的 HTTP Search Service v1 已实现、可用、且与 DAP #508 客户端契约匹配（当前 GitHub dap-rag-lab #14 仍 OPEN，执行前必须复核）。
 2. 使用测试元数据和明确批准的目录访问 profile 配置现有 RAG Search；服务端注入 RAG Token，验证 `/api/search/recommendations` 本身能返回 DAP 回查后的真实 synthetic test assetId/fieldId。
-3. 在 DAP 后端 Secret 中配置 LLM API Key；受保护的部署配置注入 HTTPS Base URL、模型名、timeout、max tokens/concurrency，并在串测准备阶段保持 `AI_LLM_FORCE_DISABLED=true`。
+3. 在 DAP 后端 Secret 中配置 LLM API Key，在 AI 管理保存 HTTPS Base URL、模型名、超时和 token 上限，按部署资源配置并发。串测准备阶段保持 `AI_LLM_FORCE_DISABLED=true`。
 4. 在隔离部署准备就绪后，解除应急停用并更新测试进程。用测试账户启用后台模型开关及 RAG，然后验证 `GET /api/ai/status` 返回 `{enabled:true}`；通过 UI 显式提问，检查浏览器只访问 DAP `/api/ai/*`，不会请求 Provider URL，响应卡片 ID 与 DAP 详情接口一致。
 5. 依次对正常候选、空检索、错误/失效 ID、含 prompt-injection 的合成描述、RAG 超时、LLM 超时/错误注入验证拒答与显式降级；确认 GET `/api/search` 在上述故障下仍可用。
 6. 保存脱敏日志、精确 SHA、RAG/LLM 版本和实际检查结果；任何没有实际运行的项记 `NOT RUN`。本 PR 的外网 Mock CI 不替代这些证据。
@@ -212,7 +212,7 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 ## 部署、功能关闭与回滚（Issue #513 初版配置边界）
 
-> 部署级应急停用覆盖后台模型开关。旧部署的 `AI_ASK_ENABLED` 在尚未保存模型配置时生效。额度升级见文末 Issue #549 补充。
+> 部署级应急停用覆盖后台模型开关。旧部署需在升级前[迁移历史 ENV](configuration.md#upgrade-from-legacy-ai-environment-settings)。额度升级见文末 Issue #549 补充。
 
 - 没有 Schema/Migration/Seed 或新运行依赖；关闭 AI 不影响现有 `/api/search` / RAG 推荐配置和使用。
 - 部署应急停用：在全部 API 和 Worker 上设置 `AI_LLM_FORCE_DISABLED=true` 并替换旧环境的进程；`GET /api/ai/status` 应返回 `{enabled:false}`，前端隐藏按钮。
