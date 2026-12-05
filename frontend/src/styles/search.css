@@ -541,7 +541,10 @@
 .sp-empty-ai-action + .sp-empty-action { margin-top: 8px; }
 
 /* Answer, cited assets, and execution details share the portal's semantic colors. */
-.sp-ai-group { width: 100%; min-width: 0; max-inline-size: 64rem; margin-top: 8px; }
+.sp-ai-group {
+  width: 100%; min-width: 0; padding: 24px;
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: none;
+}
 .sp-ai-answer-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 .sp-ai-answer-head h2 { margin: 0; color: var(--ink); font-size: 20px; line-height: 1.4; font-weight: 650; }
 .sp-ai-answer-status, .sp-ai-mode { color: var(--ink-2); font-size: 12px; line-height: 1.5; }
@@ -585,8 +588,7 @@
 .sp-ai-summary th { background: var(--surface-2); font-weight: 650; }
 .sp-ai-answer-note { margin: 12px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .sp-ai-statistic {
-  min-width: 0; margin-bottom: 10px; padding: 15px 16px; border: 1px solid var(--accent-line);
-  border-radius: var(--radius); background: var(--surface-2); color: var(--ink-2);
+  min-width: 0; color: var(--ink-2);
 }
 .sp-ai-statistic-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; }
 .sp-ai-statistic-head strong { color: var(--accent); font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -600,8 +602,9 @@
   color: var(--ink-2); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
 }
 .sp-ai-error { border-color: var(--danger-line, var(--line)); color: var(--danger); }
+.sp-ai-answer-content > .sp-ai-state { margin: 0; padding: 0; border: 0; background: transparent; }
 .sp-ai-retry { margin-inline-start: 8px; }
-.sp-ai-candidates { margin-top: 24px; min-width: 0; }
+.sp-ai-candidates { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); min-width: 0; }
 .sp-ai-citations-head {
   display: flex; align-items: baseline; gap: 8px;
   color: var(--ink-2); font-size: 12px; line-height: 1.5;
@@ -610,11 +613,11 @@
 .sp-ai-list { margin: 5px 0 0; padding: 0; list-style: none; }
 .sp-ai-citation {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 6px;
-  border-top: 1px solid var(--line);
 }
+.sp-ai-citation + .sp-ai-citation { border-top: 1px solid var(--line); }
 .sp-ai-candidate {
   display: flex; align-items: center; justify-content: flex-start; gap: 8px;
-  width: 100%; min-width: 0; min-height: 36px; height: auto; padding: 6px 4px;
+  width: 100%; min-width: 0; min-height: 36px; height: auto; padding: 6px 4px 6px 0;
   text-align: start; white-space: normal;
 }
 .sp-ai-candidate > svg { flex: none; color: var(--ink-2); }
@@ -626,10 +629,10 @@
 .sp-ai-candidate-relevance { padding: 1px 6px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .sp-ai-candidate-relevance.related { border: 1px solid var(--line); padding-block: 0; background: var(--surface); }
 .sp-ai-citation-toggle {
-  min-height: 36px; height: auto; padding: 4px 6px; gap: 4px; font-size: 12px; color: var(--ink-2);
+  min-height: 36px; height: auto; padding: 4px 0 4px 6px; gap: 4px; font-size: 12px; color: var(--ink-2);
 }
 .sp-ai-citation-details {
-  grid-column: 1 / -1; min-width: 0; padding: 2px 4px 10px;
+  grid-column: 1 / -1; min-width: 0; padding: 2px 0 10px;
   color: var(--ink-2); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere;
 }
 .sp-ai-citation-details p { margin: 4px 0 0; }
@@ -711,8 +714,8 @@
   .sp-result-tab-status { font-size: 10px; }
   .sp-tab-empty { align-items: flex-start; flex-direction: column; gap: 9px; }
   .sp-panel-action { align-self: flex-start; }
+  .sp-ai-group { padding: 16px; }
   .sp-ai-candidate, .sp-ai-citation-toggle { min-height: 44px; }
-  .sp-ai-candidates { margin-top: 20px; }
 }
 
 @media (max-width: 360px) {
