@@ -1,6 +1,9 @@
 // Copyright 2025 Jearhe
 // Licensed under the Apache License, Version 2.0.
 
+export const INDICATOR_AGGREGATION_OPTIONS = ["SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MIN", "MAX", "NONE"] as const;
+export type IndicatorAggregation = typeof INDICATOR_AGGREGATION_OPTIONS[number];
+
 export interface IndicatorDimensionOption {
   value: string;
   label: string;

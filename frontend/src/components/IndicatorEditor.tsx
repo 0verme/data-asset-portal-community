@@ -8,7 +8,7 @@ import {
   normalizeIndicatorDimension,
   type IndicatorPathOptionNode,
 } from "../data/indicatorPathOptions.ts";
-import type { IndicatorSource, MockIndicatorItem } from "../data/indicators.ts";
+import { INDICATOR_AGGREGATION_OPTIONS, type IndicatorAggregation, type IndicatorSource, type MockIndicatorItem } from "../data/indicators.ts";
 import { buildModuleBreadcrumbs } from "../routing/navigation.ts";
 import { ActionErrorBanner, BinaryStatusToggle, DangerZone, FormActionBar, PageHeader } from "./common/index.ts";
 import IndicatorPathCascader, { type IndicatorPathChangeMeta } from "./IndicatorPathCascader.tsx";
@@ -33,14 +33,11 @@ const INDICATOR_FIELD_LABELS: Readonly<Record<string, string>> = {
   registeredAt: "登记日期",
   path: "指标路径",
 };
-const AGGREGATION_OPTIONS = ["SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MIN", "MAX", "NONE"] as const;
 const SEMANTIC_STATE_OPTIONS = [
   { value: "candidate", label: "候选" },
   { value: "certified", label: "已认证" },
   { value: "deprecated", label: "已废弃" },
 ] as const;
-
-type AggregationValue = typeof AGGREGATION_OPTIONS[number];
 
 interface IndicatorFormData {
   id: string;
@@ -412,7 +409,7 @@ export function IndicatorEditor({
 
     const normalizedPath = form.path.trim();
     const derivedDimension = getIndicatorDimensionFromPath(normalizedPath) || normalizeIndicatorDimension(form.dimension);
-    const aggregation = AGGREGATION_OPTIONS.includes(form.aggregation as AggregationValue)
+    const aggregation = INDICATOR_AGGREGATION_OPTIONS.includes(form.aggregation as IndicatorAggregation)
       ? form.aggregation
       : null;
 
@@ -599,7 +596,7 @@ export function IndicatorEditor({
           </> : null}
           <div className="fl">
             <label>聚合方式</label>
-            <Select<string> aria-label="聚合方式" className="inp mono" placeholder="未指定（兼容历史指标）" items={[{ label: "未指定（兼容历史指标）", value: "" }, ...AGGREGATION_OPTIONS.map((value) => ({ label: value, value }))]} value={form.aggregation || ""} onValueChange={(value) => setValue("aggregation", value || "")} />
+            <Select<string> aria-label="聚合方式" className="inp mono" placeholder="未指定（兼容历史指标）" items={[{ label: "未指定（兼容历史指标）", value: "" }, ...INDICATOR_AGGREGATION_OPTIONS.map((value) => ({ label: value, value }))]} value={form.aggregation || ""} onValueChange={(value) => setValue("aggregation", value || "")} />
           </div>
           <div className="fl">
             <label>语义生命周期</label>

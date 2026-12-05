@@ -1,4 +1,13 @@
 {
+  "indicatorAggregation": {
+    "SUM": "Sum",
+    "COUNT": "Count",
+    "COUNT_DISTINCT": "Distinct count",
+    "AVG": "Average",
+    "MIN": "Minimum",
+    "MAX": "Maximum",
+    "NONE": "No aggregation"
+  },
   "development": {
     "timeout": "The model timed out. Submit the complete request to try again.",
     "unavailable": "The model service is unavailable. The analysis could not be completed.",
@@ -27,7 +36,6 @@
     "meaning": "Registered meaning",
     "formula": "Registered formula",
     "aggregation": "Aggregation",
-    "assetState": "Certification and status",
     "adviceTitle": "AI development advice",
     "advice": {
       "evaluate_reuse": "Evaluate reuse",
