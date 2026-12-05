@@ -799,6 +799,12 @@ class DevelopmentExecutionTests(unittest.TestCase):
                         self.assertTrue(match["search"]["truncated"])
                         self.assertEqual(match["search"]["directory"], "catalog_incomplete")
 
+        name = "Échéances clients"
+        self.add_rows([{**template, "id": "ZACCESS01", "name": name}])
+        public_search = IndicatorSearch(self.catalog, "strict", lambda: None, public_only=True)
+        self.assertNotIn("ZACCESS01", public_search.directory.items)
+        self.assertIn("ZACCESS01", public_search.role(name, ()).ids)
+
     def test_sql_or_source_only_changes_invalidate_affected_role(self):
         q = "开发复合指标，用有效订单数除以在售商品数。"
         labels = {"a": "有效订单数", "b": "在售商品数"}

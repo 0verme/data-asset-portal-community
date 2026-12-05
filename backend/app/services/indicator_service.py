@@ -817,15 +817,18 @@ class IndicatorService(AuditActorMixin):
 
     def get_exact_indicator_matches(self, keyword: str, *, limit: int) -> list[dict]:
         """Find candidate IDs and names for a bounded indicator development lookup."""
-        term = keyword.strip().lower()
+        term = keyword.strip()
+        folded = term.lower()
         code = indicator_item.c.indicator_id
         name = indicator_item.c.indicator_name
-        code_matches = func.lower(code) == term
-        name_matches = func.lower(name) == term
+        # SQLite LOWER folds ASCII only. Keep the exact Unicode spelling as a
+        # candidate across database dialects before the projection recheck.
+        code_matches = or_(code == term, func.lower(code) == folded)
+        name_matches = or_(name == term, func.lower(name) == folded)
         statement = (
             select(code.label("id"), name.label("name"))
             .where(*self._build_indicator_filters(), or_(code_matches, name_matches))
-            .order_by(case((code_matches, 0), else_=1), code)
+            .order_by(case((code_matches, 0), (name == term, 1), else_=2), code)
             .limit(limit)
         )
         return self._fetch_rows(statement)
