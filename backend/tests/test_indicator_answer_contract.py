@@ -68,7 +68,8 @@ class IndicatorAnswerContractTests(unittest.TestCase):
                 {"entityType": "field", "assetId": asset, "fieldId": field, "name": "index-only",
                  "retrievalChannels": ["exact"], "score": 1, "evidence": []}
                 for asset, field in ((13, 109), (19, 156), (22, 180), (22, 180))
-            ],
+            ] + [{"entityType": "table", "assetId": 22, "name": "index-only",
+                  "retrievalChannels": ["exact"], "score": 1, "evidence": []}],
         })
 
     def stream(self, query, *, top_k=5):
@@ -218,6 +219,33 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.assertEqual({"external", "local"}, branches)
         self.assertTrue(self.sent)
         self.local.recommend.assert_called()
+
+    def test_generic_definition_keeps_verified_table_explanation_in_both_modes(self):
+        for mode in ("local", "external"):
+            self.mode = mode
+            for query in ("全渠道销售汇总日表的业务含义是什么？", "DWS_TRADE_SALES_STAT_1D 的定义是什么？"):
+                with self.subTest(mode=mode, query=query):
+                    answer, refs, _, frames = self.stream(query)
+                    self.assertIn(TABLE, refs, answer)
+                    self.assertNotIn(METRIC, refs)
+                    self.assertRegex(answer["answer"], "按渠道与省份汇总|全渠道销售汇总日表")
+                    self.assertFalse(any(p["step_id"] == "indicator-evidence" for _, p in frames))
+
+    def test_formula_preserves_registered_whitespace_and_checks_original_length(self):
+        value = "SUM(CASE WHEN channel = 'a  b' THEN amount ELSE 0 END)"
+        self.change_catalog("UPDATE p_indicator_item SET caliber_formula="
+                            "'SUM(CASE WHEN channel = ''a  b'' THEN amount ELSE 0 END)' "
+                            "WHERE indicator_id='ORD00001'")
+        answer, refs, _, _ = self.stream(FORMULA)
+        self.assertEqual(("answered", {METRIC}), (answer["status"], refs))
+        self.assertIn("\n```\n" + value + "\n```", answer["answer"])
+        self.assertNotIn("'a b'", answer["answer"])
+        self.change_catalog("UPDATE p_indicator_item SET caliber_formula=caliber_formula || printf('%600s', ' ') "
+                            "WHERE indicator_id='ORD00001'")
+        answer, _, _, _ = self.stream(FORMULA)
+        self.assertEqual("partial_answer", answer["status"])
+        self.assertIn("尚未核实：登记公式", answer["answer"])
+        self.assertNotIn(value, answer["answer"])
 
     def test_rendered_roles_not_selection_count_determine_completeness(self):
         evidence = IndicatorAnswer(

@@ -1174,7 +1174,7 @@ class AIAskExecutionService(AIAskService):
             metric_subject = None
             if retrieval.mode in {"local", "hybrid"}:
                 metric_subject = metric_request.subject if metric_request else literal_indicator_probe(query)
-            elif metric_request and retrieval.mode == "external":
+            elif metric_request and metric_request.explicit and retrieval.mode == "external":
                 events.complete("indicator-evidence", "External v1 支持表与字段候选，指标登记检索不受支持。",
                                 {"status": "unsupported"})
             if metric_subject:
@@ -1308,7 +1308,7 @@ class AIAskExecutionService(AIAskService):
                             degradation_notes.append(note)
             retrieval_degraded = bool(retrieval.external_block_reason) or retrieval_failed or any(response.status == "degraded" for _, response, _ in combined)
             if not merged:
-                if metric_subject and metric_request:
+                if metric_subject and metric_request and metric_request.explicit:
                     unavailable_lookup = not indicator_matches or indicator_matches.unavailable
                     events.complete("indicator-evidence", "目录精确指标检索未得到可核实目标。",
                                     {"status": "unavailable" if unavailable_lookup else "degraded"})
@@ -1416,7 +1416,9 @@ class AIAskExecutionService(AIAskService):
                 query, verified, edges, is_list=self._is_asset_list_query(query),
                 indicator_matches=indicator_matches,
             )
-            if metric_subject and (metric_request or (indicator_matches and indicator_matches.codes)):
+            if metric_subject and (
+                (metric_request and metric_request.explicit) or (indicator_matches and indicator_matches.codes)
+            ):
                 lookup_unavailable = not indicator_matches or indicator_matches.unavailable
                 evidence_status = "unavailable" if lookup_unavailable else "degraded" if scope.gap else "available"
                 events.complete("indicator-evidence", {

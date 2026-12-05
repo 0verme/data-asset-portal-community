@@ -42,6 +42,7 @@ class IndicatorQuestion:
     subject: str
     roles: frozenset[Role]
     remainder: str = ""
+    explicit: bool = False
 
     def has_unproven_limit(self, verified_names: tuple[str, ...]) -> bool:
         rest = self.remainder
@@ -102,7 +103,8 @@ def indicator_question(query: str) -> IndicatorQuestion | None:
     if re.search(r"(?:从|来自).+(?:数据表|表出)", remainder, re.S):
         roles.add("source")
         remainder = re.sub(r"数据表|表出", "", remainder)
-    return IndicatorQuestion(subject, frozenset(roles), remainder)
+    explicit = "指标" in subject_text or bool(roles & {"formula", "source", "result_field", "inputs"})
+    return IndicatorQuestion(subject, frozenset(roles), remainder, explicit)
 
 
 def asks_for_formula(query: str) -> bool:
@@ -138,10 +140,17 @@ class IndicatorAnswer:
                 continue
             value = fact.value
             if fact.role == "formula":
-                # A CommonMark code span keeps registered operators literal.
-                fence = "`" * (1 + max((len(run) for run in re.findall(r"`+", value)), default=0))
-                value = f"{fence} {value} {fence}"
-            line = f"{LABEL[fact.role]}：{value}"
+                delimiter = 1 + max((len(run) for run in re.findall(r"`+", value)), default=0)
+                if re.search(r"\s{2,}|[\t\r\n]", value):
+                    # A preformatted block also preserves significant whitespace
+                    # inside a registered string literal in Chromium.
+                    fence = "`" * max(3, delimiter)
+                    line = f"{LABEL[fact.role]}：\n{fence}\n{value}\n{fence}"
+                else:
+                    fence = "`" * delimiter
+                    line = f"{LABEL[fact.role]}：{fence} {value} {fence}"
+            else:
+                line = f"{LABEL[fact.role]}：{value}"
             if len("\n".join([*lines, line])) + len(gap) + 96 <= budget:
                 lines.append(line)
                 covered.add(fact.role)

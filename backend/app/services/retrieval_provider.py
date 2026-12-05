@@ -273,8 +273,10 @@ class LocalSearchProvider:
                 text = _safe_text(detail.get(key), 501)
                 return text if len(text) <= 500 else ""
 
+            formula = detail.get("caliberFormula")
             candidate._indicator_registration = IndicatorRegistration(
-                definition=complete_text("meaning"), formula=complete_text("caliberFormula"),
+                definition=complete_text("meaning"),
+                formula=formula if isinstance(formula, str) and formula.strip() and len(formula) <= 500 else "",
                 caliber=complete_text("caliber"), source_table=result[0], result_field=result[1],
             )
         if asset_type == "indicator" and not clipped and all(

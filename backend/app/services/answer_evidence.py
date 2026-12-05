@@ -284,6 +284,15 @@ def answer_scope(query, candidates, edges, *, is_list=False, indicator_matches: 
     literal = query.strip("`'\" ").casefold()
     exact = [c for c in candidates if literal in {c.name.casefold(), (c.display_name or "").casefold()}]
     request = indicator_question(query)
+    if request and not request.explicit and not (indicator_matches and indicator_matches.codes):
+        named_indicator = any(
+            c.asset_type == "indicator" and request.subject.casefold() in {
+                str(c.asset_id).casefold(), (c.display_name or "").casefold(),
+            }
+            for c in candidates
+        )
+        if not named_indicator:
+            request = None
     if request is None and (
         any(c.asset_type == "indicator" for c in exact)
         or (literal_indicator_probe(query) and indicator_matches and indicator_matches.codes)
