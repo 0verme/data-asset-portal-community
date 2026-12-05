@@ -658,7 +658,7 @@ class AiAskServiceTests(unittest.TestCase):
         field_only_retrieval = RagRecommendationsResponse(
             query="平均客单价的定义是什么？用哪张表哪几个字段？",
             status="available",
-            recommendations=[FIELD],
+            recommendations=[FIELD.model_copy(update={"display_name": "平均客单价"})],
             count=1,
         )
         output = json.dumps({
@@ -678,10 +678,11 @@ class AiAskServiceTests(unittest.TestCase):
             profile="strict",
         )
 
-        self.assertEqual("answered", response.status)
+        self.assertEqual("partial_answer", response.status)
+        self.assertIn("未核实该指标的业务口径或计算公式", response.answer)
         self.assertEqual(1, len(llm.calls))
         self.assertEqual(
-            [("table", 7, None), ("field", 7, 11)],
+            [("field", 7, 11), ("table", 7, None)],
             [(item.asset_type, item.asset_id, item.field_id) for item in response.citations],
         )
         self.assertEqual(
