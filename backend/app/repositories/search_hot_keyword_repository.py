@@ -7,7 +7,8 @@ from typing import Any
 
 from sqlalchemy import delete, func, insert, select, update
 
-from ..db.tables import search_hot_keyword
+from ..contracts.recommendation_groups import RECOMMENDATION_GROUP_CATEGORY, RECOMMENDATION_GROUP_ITEM
+from ..db.tables import code_category, code_item, search_hot_keyword
 
 
 class SearchHotKeywordRepository:
@@ -48,6 +49,55 @@ class SearchHotKeywordRepository:
             search_hot_keyword.c.id.asc(),
         )
         return self._db.fetch_rows(statement)
+
+    def group_settings(self) -> list[dict[str, Any]]:
+        return self._db.fetch_rows(
+            select(
+                code_category.c.is_active.label("category_active"),
+                code_item.c.item_id,
+                code_item.c.ext_json,
+                code_item.c.is_active.label("item_active"),
+            )
+            .select_from(code_category.outerjoin(
+                code_item,
+                (code_category.c.category_code == code_item.c.category_code)
+                & (code_item.c.item_code == RECOMMENDATION_GROUP_ITEM),
+            ))
+            .where(code_category.c.category_code == RECOMMENDATION_GROUP_CATEGORY)
+        )
+
+    def save_group_settings(self, stored_json: str, actor: str, *, category_exists: bool, item_id: int | None) -> None:
+        values = {
+            "ext_json": stored_json,
+            "updated_by": actor,
+            "updated_at": func.current_timestamp(),
+        }
+        if item_id is not None:
+            self._db.execute_statements([update(code_item).where(code_item.c.item_id == item_id).values(**values)])
+            return
+
+        statements = []
+        if not category_exists:
+            statements.append(insert(code_category).values(
+                category_id=self._db.next_pk(code_category, code_category.c.category_id),
+                category_code=RECOMMENDATION_GROUP_CATEGORY,
+                category_name="首页推荐分组配置",
+                display_order=999,
+                is_active="N",
+                created_by=actor,
+                updated_by=actor,
+            ))
+        statements.append(insert(code_item).values(
+            item_id=self._db.next_pk(code_item, code_item.c.item_id),
+            category_code=RECOMMENDATION_GROUP_CATEGORY,
+            item_code=RECOMMENDATION_GROUP_ITEM,
+            item_name="首页推荐分组",
+            display_order=1,
+            is_active="N",
+            created_by=actor,
+            **values,
+        ))
+        self._db.execute_statements(statements)
 
     def get_by_id(self, item_id: int) -> dict[str, Any] | None:
         statement = select(

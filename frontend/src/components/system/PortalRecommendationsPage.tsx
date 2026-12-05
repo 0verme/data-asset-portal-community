@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, DotsSixVertical } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -5,16 +6,23 @@ import {
   createAdminPortalRecommendation,
   deleteAdminPortalRecommendation,
   getAdminPortalRecommendations,
+  getAdminRecommendationGroups,
+  saveAdminRecommendationGroups,
   restoreAdminPortalRecommendationDefaults,
   updateAdminPortalRecommendation,
   updateAdminPortalRecommendationStatus,
   type AdminPortalRecommendationItem,
 } from "../../api/hotKeywords.ts";
-import { HOT_SEARCH_CATEGORIES, RECOMMENDATION_TYPES, type RecommendationType } from "../../config/portalSearch.ts";
+import {
+  defaultRecommendationGroups, HOT_SEARCH_CATEGORIES, RECOMMENDATION_TYPES,
+  type RecommendationGroupSettings, type RecommendationType,
+} from "../../config/portalSearch.ts";
+import { nextTableSort, sortMarker, type TableSort } from "../../utils/tableSort.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { formFieldErrorEntries } from "../../utils/formFieldErrorMapping.ts";
 import {
   BinaryStatusToggle,
+  confirmAction,
   confirmDeleteAction,
   DangerZone,
   EmptyState,
@@ -30,14 +38,17 @@ import {
   FormErrorSummary,
   FormField,
   focusFirstFormError,
+  IconButton,
   Input,
   Select,
+  Switch,
   TablePagination,
   Textarea,
 } from "../../ui/index.ts";
 import type { ApiHttpError } from "../../api/http.ts";
 
 type RecommendationGroupFilter = "all" | RecommendationType;
+type RecommendationSortKey = "sortOrder" | "itemType";
 
 interface RecommendationFormState {
   itemType: RecommendationType;
@@ -79,6 +90,12 @@ export function PortalRecommendationsPage({
   const [restoring, setRestoring] = useState(false);
   const [groupFilter, setGroupFilter] = useState<RecommendationGroupFilter>("all");
   const [page, setPage] = useState(1);
+  const [tableSort, setTableSort] = useState<TableSort<RecommendationSortKey>>({ key: "", direction: "asc" });
+  const [groupSettings, setGroupSettings] = useState<RecommendationGroupSettings[] | null>(null);
+  const [groupLoading, setGroupLoading] = useState(true);
+  const [groupSaving, setGroupSaving] = useState(false);
+  const [groupError, setGroupError] = useState("");
+  const [draggedGroup, setDraggedGroup] = useState<RecommendationType | null>(null);
   const [pageSize, setPageSize] = useState(10);
 
   const [modal, setModal] = useState<{
@@ -127,14 +144,33 @@ export function PortalRecommendationsPage({
 
   useEffect(() => {
     void loadItems();
+    let active = true;
+    getAdminRecommendationGroups()
+      .then((groups) => { if (active) setGroupSettings(groups); })
+      .catch(() => { if (active) setGroupError(t("groupLoadError")); })
+      .finally(() => { if (active) setGroupLoading(false); });
+    return () => { active = false; };
   }, []);
 
   const normalizedQuery = query.trim().toLowerCase();
+  const [lastQuery, setLastQuery] = useState(normalizedQuery);
+  if (normalizedQuery !== lastQuery) {
+    setLastQuery(normalizedQuery);
+    setPage(1);
+  }
+  const groups = groupSettings ?? defaultRecommendationGroups();
+  const rankByType = new Map(groups.map((group) => [group.itemType, group.sortOrder]));
   const filteredItems = items.filter(item => {
     if (groupFilter !== "all" && item.itemType !== groupFilter) return false;
     return !normalizedQuery || [item.keyword, item.category, t(item.itemType),
       categoryOptions.find(option => option.value === item.category)?.label,
     ].some(value => value?.toLowerCase().includes(normalizedQuery));
+  }).sort((left, right) => {
+    const groupOrder = (rankByType.get(left.itemType) ?? 0) - (rankByType.get(right.itemType) ?? 0);
+    const itemOrder = left.sortOrder - right.sortOrder;
+    const direction = tableSort.direction === "asc" ? 1 : -1;
+    if (tableSort.key === "sortOrder") return direction * itemOrder || groupOrder || left.id - right.id;
+    return (tableSort.key === "itemType" ? direction : 1) * groupOrder || itemOrder || left.id - right.id;
   });
 
   const visiblePage = Math.min(page, Math.max(1, Math.ceil(filteredItems.length / pageSize)));
@@ -275,13 +311,76 @@ export function PortalRecommendationsPage({
     }
   };
 
+  const groupControlsDisabled = !canEdit || !groupSettings || groupSaving || restoring;
+  const saveGroups = async (next: RecommendationGroupSettings[]) => {
+    if (groupControlsDisabled) return;
+    setGroupSaving(true);
+    setGroupError("");
+    setNotice("");
+    try {
+      setGroupSettings(await saveAdminRecommendationGroups(next));
+      setPage(1);
+      setNotice(t("groupSaved"));
+    } catch {
+      // The response can be lost after commit. Refresh before showing the saved settings.
+      const saved = await getAdminRecommendationGroups().catch(() => null);
+      if (saved) setGroupSettings(saved);
+      setGroupError(t(saved ? "groupSaveError" : "groupSaveUnconfirmed"));
+    } finally {
+      setGroupSaving(false);
+    }
+  };
+
+  const moveGroup = (type: RecommendationType, toIndex: number) => {
+    const fromIndex = groups.findIndex((group) => group.itemType === type);
+    const group = groups[fromIndex];
+    if (!group || fromIndex === toIndex || toIndex < 0 || toIndex >= groups.length) return;
+    const next = groups.filter((entry) => entry.itemType !== type);
+    next.splice(toIndex, 0, group);
+    void saveGroups(next.map((entry, index) => ({ ...entry, sortOrder: (index + 1) * 10 })));
+  };
+
+  const sortButton = (key: RecommendationSortKey, label: string) => (
+    <Button type="button" variant="tertiary" size="sm" className="recommendation-sort-button"
+      aria-label={tableSort.key === key
+        ? label + " " + t(tableSort.direction === "asc" ? "ascending" : "descending")
+        : label}
+      onClick={() => { setTableSort((current) => nextTableSort(current, key)); setPage(1); }}>
+      {label}<span aria-hidden="true">{sortMarker(tableSort, key) || " ↕"}</span>
+    </Button>
+  );
+  const ariaSort = (key: RecommendationSortKey) => tableSort.key === key
+    ? tableSort.direction === "asc" ? "ascending" : "descending"
+    : undefined;
+
+  const filterGroup = (type: RecommendationGroupFilter) => (
+    <button type="button" aria-pressed={groupFilter === type}
+      className={`system-category-item${groupFilter === type ? " active" : ""}`}
+      onClick={() => { setGroupFilter(type); setPage(1); }}>
+      <span>
+        <span className="system-category-name">{t(type)}</span>
+        <span className="system-category-code">{t(`description.${type}`)}</span>
+      </span>
+      <span className="system-category-count">{type === "all"
+        ? items.length : items.filter((item) => item.itemType === type).length}</span>
+    </button>
+  );
+
   const handleRestoreDefaults = async () => {
+    if (!await confirmAction({
+      title: t("restore"),
+      content: t("restoreConfirm", { group: t(groupFilter) }),
+      confirmText: t("restore"),
+    })) return;
     setRestoring(true);
+    setGroupError("");
     setError("");
     setNotice("");
     try {
       const updated = await restoreAdminPortalRecommendationDefaults(groupFilter);
       setItems(updated);
+      setGroupSettings(defaultRecommendationGroups());
+      setPage(1);
       setNotice(t("restored"));
     } catch {
       setError(t("restoreError"));
@@ -290,7 +389,7 @@ export function PortalRecommendationsPage({
     }
   };
 
-  if (loading) {
+  if (loading || groupLoading) {
     return (
       <div className="state-card" role="status" aria-live="polite">
         <div className="state-spinner" aria-hidden="true"></div>
@@ -317,7 +416,7 @@ export function PortalRecommendationsPage({
               className="btn"
               variant="secondary"
               type="button"
-              disabled={restoring}
+              disabled={restoring || groupSaving}
               onClick={() => void handleRestoreDefaults()}
             >
               {restoring ? t("restoring") : t("restore")}
@@ -345,6 +444,7 @@ export function PortalRecommendationsPage({
           {error}
         </div>
       ) : null}
+      {groupError && <div className="rag-config-error" role="alert">{groupError}</div>}
       {notice ? (
         <div className="rag-config-message" role="status">
           {notice}
@@ -360,16 +460,52 @@ export function PortalRecommendationsPage({
             </h3>
           </div>
           <div className="system-category-list">
-            {(["all", ...RECOMMENDATION_TYPES] as const).map(group => (
-              <button key={group} type="button" aria-pressed={groupFilter === group}
-                className={`system-category-item${groupFilter === group ? " active" : ""}`}
-                onClick={() => { setGroupFilter(group); setPage(1); }}>
-                <div>
-                  <div className="system-category-name">{t(group)}</div>
-                  <div className="system-category-code">{t(`description.${group}`)}</div>
+            {filterGroup("all")}
+            {groups.map((group, index) => (
+              <div key={group.itemType} className="recommendation-group-setting" data-group={group.itemType}
+                onDragOver={(event) => {
+                  if (!draggedGroup || groupControlsDisabled) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                }}
+                onDrop={(event) => {
+                  if (!draggedGroup || groupControlsDisabled) return;
+                  event.preventDefault();
+                  moveGroup(draggedGroup, index);
+                  setDraggedGroup(null);
+                }}>
+                {filterGroup(group.itemType)}
+                <div className="recommendation-group-controls">
+                  {canEdit && (
+                    <>
+                      <span className="recommendation-drag-handle" draggable={!groupControlsDisabled}
+                        title={t("dragGroup", { group: t(group.itemType) })}
+                        onDragStart={(event) => {
+                          if (groupControlsDisabled) return;
+                          event.dataTransfer.setData("text/plain", group.itemType);
+                          event.dataTransfer.effectAllowed = "move";
+                          setDraggedGroup(group.itemType);
+                        }}
+                        onDragEnd={() => setDraggedGroup(null)}>
+                        <DotsSixVertical size={17} aria-hidden="true" />
+                      </span>
+                      <IconButton aria-label={t("moveUp", { group: t(group.itemType) })}
+                        variant="tertiary" size="sm" disabled={groupControlsDisabled || index === 0}
+                        onClick={() => moveGroup(group.itemType, index - 1)} icon={<ArrowUp size={15} />} />
+                      <IconButton aria-label={t("moveDown", { group: t(group.itemType) })}
+                        variant="tertiary" size="sm" disabled={groupControlsDisabled || index === groups.length - 1}
+                        onClick={() => moveGroup(group.itemType, index + 1)} icon={<ArrowDown size={15} />} />
+                    </>
+                  )}
+                  <span className="recommendation-group-visibility">
+                    <span aria-hidden="true">{t("showOnHome")}</span>
+                    <Switch checked={group.visible} disabled={groupControlsDisabled}
+                      aria-label={t("groupVisibility", { group: t(group.itemType) })}
+                      onCheckedChange={(visible) => void saveGroups(groups.map((entry) =>
+                        entry.itemType === group.itemType ? { ...entry, visible } : entry))} />
+                  </span>
                 </div>
-                <span className="system-category-count">{group === "all" ? items.length : items.filter(item => item.itemType === group).length}</span>
-              </button>
+              </div>
             ))}
           </div>
         </div>
@@ -388,12 +524,16 @@ export function PortalRecommendationsPage({
             />
           ) : (
             <div className="tbl-wrap">
+              <div className="recommendation-mobile-sort" role="group" aria-label={t("sort")}>
+                {sortButton("sortOrder", t("order"))}
+                {sortButton("itemType", t("type"))}
+              </div>
               <WideTableScroll ariaLabel={t("table")}>
                 <table className="dt mobile-card-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 84 }}>{t("order")}</th>
-                      <th style={{ width: 130 }}>{t("type")}</th>
+                      <th style={{ width: 96 }} aria-sort={ariaSort("sortOrder")}>{sortButton("sortOrder", t("order"))}</th>
+                      <th style={{ width: 152 }} aria-sort={ariaSort("itemType")}>{sortButton("itemType", t("type"))}</th>
                       <th>{t("content")}</th>
                       <th style={{ width: 120 }}>{t("range")}</th>
                       <th style={{ width: 96 }}>{t("status")}</th>

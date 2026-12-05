@@ -145,15 +145,19 @@ def _register_infrastructure_routes(
         dependencies=[Depends(require_public_catalog_access)],
     )
 
-    @search_router.get("/hot-keywords", response_model=SearchHotKeywordsResponse)
+    @search_router.get(
+        "/hot-keywords", response_model=SearchHotKeywordsResponse, response_model_exclude_unset=True,
+    )
     def get_search_hot_keywords(
         response: Response,
         include_development: bool = Query(default=False, alias="includeDevelopment"),
+        include_groups: bool = Query(default=False, alias="includeGroups"),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
             items = search_hot_keyword_service.get_hot_keywords()
+            groups = search_hot_keyword_service.get_groups() if include_groups else None
         except SearchHotKeywordDataSourceError as error:
             return _service_error_response(error, 500)
         # Legacy clients treat every non-AI-example category as a search term.
@@ -161,7 +165,10 @@ def _register_infrastructure_routes(
             items = [row for row in items if row["category"] != DEVELOPMENT_CATEGORY]
         response.headers["Cache-Control"] = "private, no-store"
         profile = profile_for_request(context, authorization)
-        return project_public_catalog_value({"items": items}, profile=profile)
+        payload = {"items": items}
+        if groups is not None:
+            payload["groups"] = groups
+        return project_public_catalog_value(payload, profile=profile)
 
     @search_router.get("/recommendations", response_model=RagRecommendationsResponse)
     def get_rag_recommendations(

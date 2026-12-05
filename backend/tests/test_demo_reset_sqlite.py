@@ -218,7 +218,14 @@ os._exit(0)
             "rag": {"enabled": False, "retrievalMode": "local", "serviceUrl": "", "topK": 7},
             "ai": {"enabled": False, "indicatorDevelopmentEnabled": False, "dailyLimit": 11, "model": ""},
             "branding": {"site": {"show_footer_external_links": False, "default_accent": "green"}},
-            "homepage": {"items": [{"keyword": "QA fixture", "category": "all", "sortOrder": 0, "enabled": "N"}]},
+            "homepage": {
+                "items": [{"keyword": "QA fixture", "category": "all", "sortOrder": 0, "enabled": "N"}],
+                "groups": [
+                    {"itemType": "hot_keyword", "sortOrder": 10, "visible": True},
+                    {"itemType": "indicator_development", "sortOrder": 20, "visible": False},
+                    {"itemType": "ai_example", "sortOrder": 30, "visible": False},
+                ],
+            },
         }
         self.overrides.write_text(json.dumps(payload))
         self.reset(0)
@@ -235,6 +242,10 @@ os._exit(0)
                 db.execute("SELECT keyword, sort_order, enabled FROM p_search_hot_keyword").fetchall(),
                 [("QA fixture", 0, "N")],
             )
+            stored_groups = db.execute(
+                "SELECT ext_json FROM p_code_item WHERE category_code='HOME_RECOMMENDATION_GROUPS'"
+            ).fetchone()
+            self.assertEqual(json.loads(stored_groups[0]), payload["homepage"]["groups"])
             self.assertEqual(db.execute("SELECT username FROM p_admin_user").fetchall(), [])
             old = db.execute("SELECT category_code, ext_json FROM p_code_item ORDER BY item_id").fetchall()
             audit_count = db.execute("SELECT COUNT(*) FROM p_operation_log").fetchone()
@@ -246,7 +257,7 @@ os._exit(0)
         with closing(sqlite3.connect(self.database)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_operation_log").fetchone(), audit_count)
         payload["rag"]["topK"] = 8
-        payload["homepage"]["items"][0]["sortOrder"] = -10000
+        payload["homepage"]["groups"][0]["visible"] = "invalid"
         self.overrides.write_text(json.dumps(payload))
         result = subprocess.run(restore, cwd=REPO, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)

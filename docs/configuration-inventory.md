@@ -2,12 +2,12 @@
 
 由 `config/configuration-inventory.json` 生成。修改登记后执行 `python3 scripts/configuration_inventory.py --write`，提交 JSON 与本文。
 
-共 239 项资产，183 个环境变量名称。已知有效环境名称 122 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
+共 240 项资产，183 个环境变量名称。已知有效环境名称 122 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
 
 | 类型 | 数量 |
 | --- | ---: |
 | YAML | 23 |
-| 后台字段 | 30 |
+| 后台字段 | 31 |
 | 平台绑定 | 2 |
 | 环境 | 183 |
 | 运维文件 | 1 |
@@ -16,7 +16,7 @@
 | --- | ---: | ---: |
 | BUILD_ONLY | 7 | 7 |
 | CONDITIONAL | 16 | 5 |
-| DEFAULTED | 70 | 28 |
+| DEFAULTED | 71 | 28 |
 | DEPRECATED_ACTIVE | 1 | 1 |
 | DEV_ONLY | 1 | 1 |
 | OPS_ONLY | 12 | 11 |
@@ -89,6 +89,7 @@
 | branding.site.title | zh-CN / en-US 双语字符串对象 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | 数据资产门户 / Data Asset Portal | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
 | homepage.category | 枚举字符串 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | all | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
 | homepage.enabled | Y / N | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | Y | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| homepage.groups | 有序数组 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords/groups | p_code_item.ext_json / HOME_RECOMMENDATION_GROUPS / DEFAULT | 问 AI 示例 10、指标研发 20、热门搜索 30；全部显示 | 实时数据库行优先；首次修改时写入 | 否，后续请求读取 | 从经审核的 homepage.groups 恢复；缺省使用新库默认值 | 无 |
 | homepage.items | 有序数组 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 三类标准推荐 Seed | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
 | homepage.keyword | 字符串 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 新增时必填 | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
 | homepage.sortOrder | 整数 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 10（服务默认） | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
@@ -216,7 +217,7 @@
 | `VITE_MOCK_AUTH_ROLE` | REMOVED | 无生效默认 | 显式 Mock 的固定演示身份逻辑 |
 | `VITE_MOCK_AUTH_USER` | REMOVED | 无生效默认 | 显式 Mock 的固定演示身份逻辑 |
 
-## 后台参数（30）
+## 后台参数（31）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
@@ -241,6 +242,7 @@
 | `branding.site.title` | DEFAULTED | 数据资产门户 / Data Asset Portal | 可省，公共接口可返回内置品牌 |
 | `homepage.category` | DEFAULTED | all | 后台可维护 |
 | `homepage.enabled` | DEFAULTED | Y | 后台可维护 |
+| `homepage.groups` | DEFAULTED | 问 AI 示例 10、指标研发 20、热门搜索 30；全部显示 | 后台可维护 |
 | `homepage.items` | DEFAULTED | 三类标准推荐 Seed | 后台可维护 |
 | `homepage.keyword` | DEFAULTED | 新增时必填 | 后台可维护 |
 | `homepage.sortOrder` | DEFAULTED | 10（服务默认） | 后台可维护 |

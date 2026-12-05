@@ -166,12 +166,4 @@ export function isLinkedRoute(
   );
 }
 
-export interface FieldMappingSort {
-  key: string;
-  direction: "asc" | "desc" | string;
-}
-
-export function sortMarker(sort: FieldMappingSort, key: string): string {
-  if (sort.key !== key) return "";
-  return sort.direction === "asc" ? " ↑" : " ↓";
-}
+export { sortMarker, type TableSort as FieldMappingSort } from "../../utils/tableSort.ts";

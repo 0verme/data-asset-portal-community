@@ -27,5 +27,12 @@
       "default_accent": "purple",
       "show_footer_external_links": true
     }
+  },
+  "homepage": {
+    "groups": [
+      { "itemType": "ai_example", "sortOrder": 10, "visible": true },
+      { "itemType": "indicator_development", "sortOrder": 20, "visible": true },
+      { "itemType": "hot_keyword", "sortOrder": 30, "visible": true }
+    ]
   }
 }

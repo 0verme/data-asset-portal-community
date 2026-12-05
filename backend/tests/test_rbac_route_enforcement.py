@@ -169,6 +169,8 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         ("GET", "/api/system/search-hot-keywords"): "system:param:read",
         ("POST", "/api/system/search-hot-keywords"): "system:param:write",
         ("POST", "/api/system/search-hot-keywords/restore-defaults"): "system:param:write",
+        ("GET", "/api/system/search-hot-keywords/groups"): "system:param:read",
+        ("PUT", "/api/system/search-hot-keywords/groups"): "system:param:write",
         ("PUT", "/api/system/search-hot-keywords/{item_id}"): "system:param:write",
         ("PATCH", "/api/system/search-hot-keywords/{item_id}/status"): "system:param:write",
         ("DELETE", "/api/system/search-hot-keywords/{item_id}"): "system:param:write",

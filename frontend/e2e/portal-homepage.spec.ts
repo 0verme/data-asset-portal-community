@@ -307,3 +307,34 @@ test("all three default groups keep the desktop statistics panel in view", async
     await expect(page.locator(".sp-stats")).toBeInViewport({ ratio: 1 });
   }
 });
+
+
+test("saved group settings govern recommendation rows independently of capability and item state", async ({ page }) => {
+  await routePortal(page);
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
+  let groups = [
+    { itemType: "hot_keyword", sortOrder: 10, visible: true },
+    { itemType: "indicator_development", sortOrder: 20, visible: true },
+    { itemType: "ai_example", sortOrder: 30, visible: false },
+  ];
+  await page.route("**/api/search/hot-keywords*", route => {
+    expect(new URL(route.request().url()).searchParams.get("includeGroups")).toBe("true");
+    return route.fulfill({ json: {
+      groups,
+      items: [
+        { id: 1, keyword: "catalog_events", category: "all", sortOrder: 10 },
+        { id: 2, keyword: "每日销售情况", category: "ai_example", sortOrder: 10 },
+      ],
+    } });
+  });
+  await page.goto("/");
+  await expect(page.locator(".sp-recommendation-label")).toHaveText(["热门搜索", "指标研发"]);
+  await expect(page.locator(".sp-mode-toggle")).toBeVisible();
+  await expect(page.locator(".sp-ask-btn")).toBeEnabled();
+
+  groups = groups.map(group => ({ ...group, visible: false }));
+  await page.reload();
+  await expect(page.locator(".sp-recommendations")).toBeHidden();
+  await expect(page.locator(".sp-ask-btn")).toBeEnabled();
+  await expect(page.locator(".sp-stat-num")).toHaveCount(12);
+});

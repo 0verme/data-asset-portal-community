@@ -230,8 +230,13 @@ configuration rows or successful write audit entries.
 [Sanitized schema v1 template](personal-overrides.example.json). Omitted groups
 and object fields preserve current values. A supplied `homepage.items` array
 is the complete recommendation collection, including disabled entries and
-their order. An empty array clears that collection. Leave the group out to
-retain the seeded or current collection. Brand text and image references
+their order. An empty array clears that collection. A supplied `homepage.groups`
+array sets the order and visibility of all three groups. Include these settings
+when exporting and reviewing a baseline that should reproduce the homepage.
+Schema v1 baselines with only `homepage.items` remain valid. Omitted fields retain
+their current value when applying in place, or their default when rebuilding
+the demo database. Ordinary releases and `NO_UPDATE` keep the database settings.
+Brand text and image references
 use the management contract. Use explicit `local`, `external` or `hybrid` when
 setting retrieval mode. AI `dailyLimit: null` follows the management no-op
 contract. Omit optional values to leave them alone. For recovery from an

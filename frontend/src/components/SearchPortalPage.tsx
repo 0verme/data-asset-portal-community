@@ -14,12 +14,12 @@
 
 import { VITE_API_MODE } from "../config/apiMode.ts";
 import { useTranslation } from "react-i18next";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
 import { Button, EmptyState, ErrorState, Input, LoadingState, SkeletonLine } from "../ui/index.ts";
 import { ActionErrorBanner } from "./common/ActionErrorBanner.tsx";
 import { getPortalStats, type PortalStatItem } from "../api/portal.ts";
-import { getHotKeywords } from "../api/hotKeywords.ts";
+import { getPortalRecommendations } from "../api/hotKeywords.ts";
 import {
   getAiAskAvailability,
   type AiAskAvailability,
@@ -61,6 +61,8 @@ import {
   isMonospaceHotKeyword,
   readPortalSearchParams,
   type PortalHotKeyword,
+  type RecommendationGroupSettings,
+  type RecommendationType,
 } from "../config/portalSearch.ts";
 
 type SearchNavigationTarget = SearchResultItem | SearchResultGroup;
@@ -416,6 +418,7 @@ export function SearchPortalPage({
   const [pulseKey, setPulseKey] = useState(0);
   const [scope, setScope] = useState(initialSearchRef.current.scope);
   const [hotKeywords, setHotKeywords] = useState<PortalHotKeyword[]>([]);
+  const [recommendationGroups, setRecommendationGroups] = useState<RecommendationGroupSettings[]>([]);
   const hotKeywordsRequest = useRef(0);
   const [stats, setStats] = useState<PortalStatItem[]>([]);
   const [statsLoading, setStatsLoading] = useState(true);
@@ -941,19 +944,25 @@ export function SearchPortalPage({
     let cancelled = false;
     if (!publicAccessReady) {
       setHotKeywords([]);
+      setRecommendationGroups([]);
       return () => {
         cancelled = true;
       };
     }
 
     const requestId = ++hotKeywordsRequest.current;
-    getHotKeywords(developmentAllowed)
-      .then((items) => {
-        if (!cancelled && requestId === hotKeywordsRequest.current) setHotKeywords(items);
+    getPortalRecommendations(developmentAllowed)
+      .then(({ items, groups }) => {
+        if (cancelled || requestId !== hotKeywordsRequest.current) return;
+        setHotKeywords(items);
+        setRecommendationGroups(groups);
       })
       .catch(() => {
         // Recommendations are optional: a failed request must not block search.
-        if (!cancelled && requestId === hotKeywordsRequest.current) setHotKeywords([]);
+        if (cancelled || requestId !== hotKeywordsRequest.current) return;
+        setHotKeywords([]);
+        // Keep previously loaded settings so a temporary refresh failure cannot
+        // turn a hidden group back on.
       });
 
     return () => {
@@ -1048,6 +1057,46 @@ export function SearchPortalPage({
   const hasQueryText = Boolean(query.trim());
   const askBusy = aiLoading && query.trim() === aiQuery && hasQueryText;
   const effectiveSearchPlaceholder = !hasQueryText && typewriterText ? typewriterText : staticSearchPlaceholder;
+
+  const recommendationContent: Record<RecommendationType, ReactNode> = {
+    ai_example: aiEnabled && askExamples.length > 0 ? (
+      <RecommendationGroup label={t("recommendations.ai_example")} icon="book">
+        {askExamples.map((item) => (
+          <Button type="button" key={item.key} variant="tertiary" className="sp-ask-pill"
+            disabled={aiLoading && !developmentRun.current && aiQuery === item.question}
+            onClick={() => runAiAsk(item.question, false)}>
+            <span>{item.question}</span>
+          </Button>
+        ))}
+      </RecommendationGroup>
+    ) : null,
+    indicator_development: aiEnabled && developmentAllowed ? (
+      <RecommendationGroup label={t("recommendations.indicator_development")} icon="layers">
+        <Button type="button" variant="tertiary" className="sp-ask-pill sp-mode-toggle"
+          aria-pressed={developmentMode} onClick={() => {
+            if (aiQuery || searchedTerm) resetSearchState();
+            setDevelopmentDenied(false);
+            setDevelopmentMode(!developmentMode);
+            inputRef.current?.focus();
+          }}>{t("recommendations.customGoal")}</Button>
+        {developmentExamples.map((item) => (
+          <Button type="button" key={item.id} variant="tertiary" className="sp-ask-pill"
+            disabled={aiLoading && developmentRun.current && aiQuery === item.keyword}
+            onClick={() => runAiAsk(item.keyword, true)}>{item.keyword}</Button>
+        ))}
+      </RecommendationGroup>
+    ) : null,
+    hot_keyword: hotTags.length > 0 ? (
+      <RecommendationGroup label={t("recommendations.hot_keyword")} icon="up">
+        {hotTags.map((item) => (
+          <Button type="button" key={item.id} variant="tertiary" className="sp-hot-item"
+            onClick={() => pickHot(item.keyword)}>
+            <span className={isMonospaceHotKeyword(item.keyword) ? "mono" : ""}>{item.keyword}</span>
+          </Button>
+        ))}
+      </RecommendationGroup>
+    ) : null,
+  };
 
   return (
     <div className={`search-portal${searchedTerm || aiQuery ? " has-search-results" : ""}`}>
@@ -1163,43 +1212,9 @@ export function SearchPortalPage({
 
       {developmentDenied && <div className="sp-ai-state sp-ai-error" role="alert">{t("development.denied")}</div>}
       <div className="sp-recommendations">
-        {aiEnabled && askExamples.length > 0 && (
-          <RecommendationGroup label={t("recommendations.ai_example")} icon="book">
-            {askExamples.map((item) => (
-              <Button type="button" key={item.key} variant="tertiary" className="sp-ask-pill"
-                disabled={aiLoading && !developmentRun.current && aiQuery === item.question}
-                onClick={() => runAiAsk(item.question, false)}>
-                <span>{item.question}</span>
-              </Button>
-            ))}
-          </RecommendationGroup>
-        )}
-        {aiEnabled && developmentAllowed && (
-          <RecommendationGroup label={t("recommendations.indicator_development")} icon="layers">
-            <Button type="button" variant="tertiary" className="sp-ask-pill sp-mode-toggle"
-              aria-pressed={developmentMode} onClick={() => {
-                if (aiQuery || searchedTerm) resetSearchState();
-                setDevelopmentDenied(false);
-                setDevelopmentMode(!developmentMode);
-                inputRef.current?.focus();
-              }}>{t("recommendations.customGoal")}</Button>
-            {developmentExamples.map((item) => (
-              <Button type="button" key={item.id} variant="tertiary" className="sp-ask-pill"
-                disabled={aiLoading && developmentRun.current && aiQuery === item.keyword}
-                onClick={() => runAiAsk(item.keyword, true)}>{item.keyword}</Button>
-            ))}
-          </RecommendationGroup>
-        )}
-        {hotTags.length > 0 ? (
-          <RecommendationGroup label={t("recommendations.hot_keyword")} icon="up">
-            {hotTags.map((item) => (
-              <Button type="button" key={item.id} variant="tertiary" className="sp-hot-item"
-                onClick={() => pickHot(item.keyword)}>
-                <span className={isMonospaceHotKeyword(item.keyword) ? "mono" : ""}>{item.keyword}</span>
-              </Button>
-            ))}
-          </RecommendationGroup>
-        ) : null}
+        {recommendationGroups.map(({ itemType, visible }) => visible && recommendationContent[itemType]
+          ? <Fragment key={itemType}>{recommendationContent[itemType]}</Fragment>
+          : null)}
       </div>
 
       {hasSubmittedQuery ? (

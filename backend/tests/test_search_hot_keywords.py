@@ -9,11 +9,12 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from sqlalchemy import create_engine, insert
+from sqlalchemy import create_engine, func, insert, select
 from sqlalchemy.exc import IntegrityError
 
 from backend.app.db.metadata import LOGICAL_SCHEMA
-from backend.app.db.tables import search_hot_keyword
+from backend.app.contracts.recommendation_groups import default_recommendation_groups
+from backend.app.db.tables import code_category, code_item, search_hot_keyword
 from backend.app.migrations.search_hot_keyword_seed import plan_search_hot_keyword_seed
 from backend.app.repositories.search_hot_keyword_repository import (
     SearchHotKeywordRepository,
@@ -37,6 +38,9 @@ class _SqliteCoreAccess:
     def fetch_rows(self, statement):
         return [dict(row._mapping) for row in self.connection.execute(statement)]
 
+    def next_pk(self, table, column):
+        return self.connection.scalar(select(func.coalesce(func.max(column), 0) + 1).select_from(table))
+
     def execute_statements(self, statements):
         total = 0
         for statement in statements:
@@ -52,7 +56,8 @@ class SearchHotKeywordRepositoryTests(unittest.TestCase):
         self.connection = self.engine.connect().execution_options(
             schema_translate_map={LOGICAL_SCHEMA: None}
         )
-        search_hot_keyword.create(self.connection)
+        for table in (code_category, code_item, search_hot_keyword):
+            table.create(self.connection)
         self.repository = SearchHotKeywordRepository(_SqliteCoreAccess(self.connection))
         self.service = SearchHotKeywordService(self.repository)
 
@@ -209,6 +214,43 @@ class SearchHotKeywordRepositoryTests(unittest.TestCase):
                 restarted.create_item({"keyword": "目标", **payload})
         with self.assertRaises(SearchHotKeywordValidationError):
             restarted.restore_defaults("bad")
+
+    def test_group_settings_preserve_items_and_restore_defaults(self):
+        default = default_recommendation_groups()
+        self.assertEqual(default, self.service.get_groups())
+        self.assertEqual([], self.repository.group_settings())
+        item = self.service.create_item({
+            "keyword": "Custom", "category": "ai_example", "sortOrder": -5, "enabled": False,
+        })
+        groups = [
+            {**default[2], "sortOrder": 5, "visible": False},
+            {**default[0], "sortOrder": 12, "visible": False},
+            default[1],
+        ]
+        self.assertEqual(groups, self.service.update_groups(groups[::-1], system_actor="test"))
+        self.assertEqual(groups, SearchHotKeywordService(self.repository).get_groups())
+        self.assertEqual([item], self.service.list_admin_items())
+        self.assertEqual(6, len(self.service.restore_defaults("ai_example", system_actor="test")))
+        self.assertEqual(default, self.service.get_groups())
+        self.assertEqual(item, self.service.list_admin_items()[0])
+
+    def test_group_settings_reject_invalid_batch_without_mutating_state(self):
+        defaults = default_recommendation_groups()
+        for payload in (
+            defaults[:-1],
+            defaults[:-1] + [defaults[0]],
+            defaults[:-1] + [{**defaults[2], "itemType": "all"}],
+            defaults[:-1] + [{**defaults[2], "sortOrder": defaults[0]["sortOrder"]}],
+            defaults[:-1] + [{**defaults[2], "sortOrder": 1.5}],
+            defaults[:-1] + [{**defaults[2], "sortOrder": True}],
+            defaults[:-1] + [{**defaults[2], "sortOrder": -5}],
+            defaults[:-1] + [{**defaults[2], "visible": "false"}],
+            defaults[:-1] + [{**defaults[2], "extra": 1}],
+        ):
+            with self.subTest(payload=payload), self.assertRaises(SearchHotKeywordValidationError):
+                self.service.update_groups(payload, system_actor="test")
+        self.assertEqual(defaults, self.service.get_groups())
+        self.assertEqual([], self.repository.group_settings())
 
 
 class SearchHotKeywordSeedPlanTests(unittest.TestCase):

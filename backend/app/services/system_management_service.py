@@ -27,6 +27,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
+from ..contracts.recommendation_groups import RECOMMENDATION_GROUP_CATEGORY
 from ..contracts.rag_search import (
     DEFAULT_RAG_SEARCH_CONFIG,
     RagSearchConfig,
@@ -76,6 +77,7 @@ RESERVED_PARAM_CATEGORY_CODES = frozenset({
     "RAG_SEARCH_CONFIG",
     AI_LLM_QUOTA_CATEGORY_CODE,
     "SITE_BRANDING_CONFIG",
+    RECOMMENDATION_GROUP_CATEGORY,
 })
 MENU_STATUSES = {"enabled", "disabled"}
 MENU_NAV_PLACEMENTS = {"primary", "more"}

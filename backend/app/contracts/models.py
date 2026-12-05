@@ -18,6 +18,8 @@ from pydantic import (  # pyright: ignore[reportMissingImports]
     Field,
 )
 
+from .recommendation_groups import RecommendationGroup
+
 
 class ContractModel(BaseModel):
     model_config = ConfigDict(extra="allow", populate_by_name=True)
@@ -56,6 +58,7 @@ class SearchHotKeywordsResponse(ContractModel):
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     items: list[SearchHotKeyword]
+    groups: list[RecommendationGroup] | None = None
 
 
 class DataEnvelope(ContractModel, Generic[T]):

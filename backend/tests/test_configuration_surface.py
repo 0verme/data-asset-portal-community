@@ -45,7 +45,7 @@ class ConfigurationSurfaceTests(unittest.TestCase):
         from backend.app.contracts.ai_llm_quota import AiAskLlmConfigUpdate
         from backend.app.contracts.rag_search import RagSearchConfigUpdate
         from backend.app.services.branding_service import DEFAULT_BRANDING_CONFIG
-        from deploy.demo.personal_overrides import RECOMMENDATION_FIELDS
+        from deploy.demo.personal_overrides import HOMEPAGE_FIELDS, RECOMMENDATION_FIELDS
 
         rows = json.loads((ROOT / "config/configuration-inventory.json").read_text(encoding="utf-8"))["assets"]
         actual = {row["name"] for row in rows if row["kind"] == "后台字段"}
@@ -59,7 +59,7 @@ class ConfigurationSurfaceTests(unittest.TestCase):
             *brand_fields,
             *(f"ai.llm.{key}" for key in AiAskLlmConfigUpdate.model_json_schema()["properties"]),
             *(f"rag.{key}" for key in RagSearchConfigUpdate.model_json_schema()["properties"]),
-            "homepage.items", *(f"homepage.{key}" for key in RECOMMENDATION_FIELDS),
+            *(f"homepage.{key}" for key in (*HOMEPAGE_FIELDS, *RECOMMENDATION_FIELDS)),
         }
         self.assertEqual(actual, expected)
 

@@ -196,6 +196,31 @@ def _register_system_management_routes(
             headers={"Cache-Control": "no-store"},
         )
 
+    @router.get("/search-hot-keywords/groups", response_model=None)
+    def get_admin_recommendation_groups(
+        _context: RequestContext = Depends(require_permission("system:param:read")),
+        current_hot_keyword_service: Any = Depends(get_search_hot_keyword_service),
+    ):
+        try:
+            groups = current_hot_keyword_service.get_groups()
+        except SearchHotKeywordError as error:
+            return _search_hot_keyword_error_response(error)
+        return JSONResponse({"groups": groups}, headers={"Cache-Control": "no-store"})
+
+    @router.put("/search-hot-keywords/groups", response_model=None)
+    def update_admin_recommendation_groups(
+        payload: Any = Body(default=None),
+        _context: RequestContext = Depends(require_permission("system:param:write")),
+        current_hot_keyword_service: Any = Depends(get_search_hot_keyword_service),
+    ):
+        try:
+            groups = current_hot_keyword_service.update_groups(
+                payload.get("groups") if isinstance(payload, dict) and payload.keys() == {"groups"} else None,
+            )
+        except SearchHotKeywordError as error:
+            return _search_hot_keyword_error_response(error)
+        return JSONResponse({"groups": groups}, headers={"Cache-Control": "no-store"})
+
     @router.put("/search-hot-keywords/{item_id}", response_model=None)
     def update_admin_search_hot_keyword(
         item_id: str,
