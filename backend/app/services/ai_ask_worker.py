@@ -90,7 +90,7 @@ def _ai_ask_process_entry(
             execution = IndicatorDevelopmentExecution(
                 ai_ask_service._llm_provider, RequestContext(identity=identity),
                 AuthorizationService(DatabaseAuthorizationRepository()),
-                access=(profile, subject),
+                access=(profile, subject), ask_enabled=ai_ask_service.enabled,
             )
             response = execution.ask(
                 IndicatorDevelopmentRequest.model_validate(payload), request_id=request_id,

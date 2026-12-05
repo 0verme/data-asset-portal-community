@@ -30,6 +30,7 @@ from backend.app.services.indicator_development_execution import (
     development_access,
     development_intent,
 )
+from backend.app.services.indicator_development_search import IndicatorSearch
 from backend.app.services.indicator_service import IndicatorDataSourceError, IndicatorService
 from backend.app.services.search_hot_keyword_service import SearchHotKeywordService
 from demo.seed_sqlite import seed
@@ -236,6 +237,8 @@ class DevelopmentExecutionTests(unittest.TestCase):
             response = self.client.get("/api/ai/status")
             self.assertEqual(response.headers["cache-control"], "private, no-store")
             self.assertEqual(response.json().get("indicatorDevelopment", False), allowed)
+            expected_scope = ("strict" if self.identity is None else "signed_in") if allowed else None
+            self.assertEqual(response.json().get("indicatorDevelopmentScope"), expected_scope)
             keywords = self.client.get("/api/search/hot-keywords", params={"includeDevelopment": True})
             self.assertEqual(any(row["category"] == "indicator_development" for row in keywords.json()["items"]), allowed)
             if not allowed:
@@ -278,6 +281,9 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 for k, label in zip("ab", ["有效订单数", "在售商品数"])
             },
         }
+        public_search = IndicatorSearch(self.catalog, "strict", lambda: None, public_only=True)
+        self.assertNotIn("ORD00003", public_search.role("private-fixture", []).ids)
+        self.assertNotIn("ORD00003", public_search.role("private SQL fixture", []).ids)
         result = self.execute(q, plan)
         self.assertIn("ORD00003", json.dumps(result))
         comparison = json.loads(self.calls[-1]["messages"][-1]["content"])
@@ -428,6 +434,21 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertNotIn("development", frames[-2][1]["data"]["response"])
         self.assertEqual(len(self.calls), 1)
 
+    def test_ask_readiness_lost_after_plan_skips_comparison(self):
+        def lose_readiness():
+            self.service._rag_service.is_configured.return_value = False
+            return {"target": "订单率", "expressions": ["a"], "operands": {
+                "a": {"label": "有效订单数", "sourceQuote": "有效订单数"}
+            }}
+
+        self.responses.append(lose_readiness)
+        frames = sse(self.client.post(STREAM, json={
+            "intent": "indicator_development", "query": "研发订单率，复用有效订单数",
+        }))
+        self.assertEqual(frames[-1][1]["data"]["status"], "failed")
+        self.assertNotIn("development", frames[-2][1]["data"]["response"])
+        self.assertEqual(len(self.calls), 1)
+
     def test_partial_failure_and_truncation_preserve_exact_asset(self):
         q = "研发测试指标，有效订单数与某甲、某乙"
         plan = {
@@ -490,7 +511,8 @@ class DevelopmentExecutionTests(unittest.TestCase):
         context = RequestContext(identity=self.identity)
         with self.assertRaises(AIAskCancelled):
             IndicatorDevelopmentExecution(
-                self.provider, context, self.auth, self.catalog, access=development_access(context, self.auth)
+                self.provider, context, self.auth, self.catalog, access=development_access(context, self.auth),
+                ask_enabled=self.service.enabled,
             ).ask(
                 IndicatorDevelopmentRequest(**req),
                 request_id="test",

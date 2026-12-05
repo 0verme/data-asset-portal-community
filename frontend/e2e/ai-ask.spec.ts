@@ -1238,9 +1238,12 @@ test("indicator development selects one intent, renders each V03 branch and clea
   fact.name += "加长的指标名称".repeat(20);
   fact.caliberFormula += " /*" + "aggregate_".repeat(45) + "*/";
   let grant = true;
+  let developmentScope = "signed_in";
   const requests: unknown[] = [];
   await mockPortalApis(page);
-  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: grant } }));
+  await page.route("**/api/ai/status", route => route.fulfill({
+    json: { enabled: true, indicatorDevelopment: grant, indicatorDevelopmentScope: developmentScope },
+  }));
   await page.route("**/api/ai/ask/stream", async route => {
     const request = route.request().postDataJSON();
     requests.push(request);
@@ -1270,12 +1273,15 @@ test("indicator development selects one intent, renders each V03 branch and clea
   expect(requests).toEqual([{ query: "普通问答", scope: "all", topK: 10 }, { query, intent: "indicator_development" }]);
   expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
   expect(new URL(page.url()).search).toBe("");
-  grant = false;
+  developmentScope = "strict";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(mode).toHaveCount(0);
   await expect(result).toHaveCount(0);
   await expect(input).toHaveValue("");
   await expect(page.locator("body")).not.toContainText("LIB303");
+  await expect(mode).toBeVisible();
+  grant = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(mode).toHaveCount(0);
 });
 
 test("switching recommendation groups isolates same-text requests and late answers", async ({ page }) => {

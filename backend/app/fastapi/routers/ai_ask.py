@@ -207,8 +207,16 @@ def _register_ai_ask_routes(
         except Exception:
             # Configuration errors fail closed and never disclose deployment data.
             enabled = False
-        can_develop = enabled and development_access(context, authorization) is not None
-        return AiAskAvailability(enabled=enabled, indicatorDevelopment=True if can_develop else None)
+        access = development_access(context, authorization) if enabled else None
+        scope = None
+        if access is not None:
+            profile, subject = access
+            scope = "signed_in" if subject is not None else profile
+        return AiAskAvailability(
+            enabled=enabled,
+            indicatorDevelopment=True if access is not None else None,
+            indicatorDevelopmentScope=scope,
+        )
 
     @router.post("/ask/progress")
     async def ask_ai_with_progress(
@@ -440,7 +448,8 @@ def _register_ai_ask_routes(
         execution_service = ai_ask_execution_service if hasattr(ai_ask_execution_service, "ask") else ai_ask_service
         if development:
             execution_service = IndicatorDevelopmentExecution(
-                ai_ask_service._llm_provider, context, authorization, indicator_catalog, access=access,
+                ai_ask_service._llm_provider, context, authorization, indicator_catalog,
+                access=access, ask_enabled=ai_ask_service.enabled,
             )
         subject_options = {"subject": subject} if development else subject_options_for(execution_service, subject)
         request_id = uuid.uuid4().hex

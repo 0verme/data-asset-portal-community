@@ -15,6 +15,7 @@ from .indicator_service import IndicatorDataSourceError
 
 _DIRECTORY_LIMIT = 100
 _ROLE_LIMIT = 8
+_PUBLIC_MATCH_FIELDS = ("id", "name", "meaning", "caliber", "caliberFormula")
 _SEARCH_ERRORS = (
     IndicatorDataSourceError,
     ConnectionError,
@@ -48,7 +49,7 @@ class Page:
         return not self.failed and self.total == len(self.items)
 
 
-def read_page(catalog, profile, limit, keyword=None):
+def read_page(catalog, profile, limit, keyword=None, *, public_only=False):
     try:
         page = catalog.get_indicator_page(
             keyword=keyword, page=1, page_size=limit, profile=profile, exact_first=True
@@ -57,6 +58,8 @@ def read_page(catalog, profile, limit, keyword=None):
         items = {row["id"]: row for row in page["items"] if isinstance(row.get("id"), str) and row["id"]}
         if len(items) != len(page["items"]) or type(page["total"]) is not int or page["total"] < len(items):
             raise ValueError("invalid directory page")
+        if public_only:
+            items = {code: {key: row.get(key) for key in _PUBLIC_MATCH_FIELDS} for code, row in items.items()}
         return Page(items, page["total"])
     except _SEARCH_ERRORS:
         return Page({}, 0, failed=True)
@@ -126,11 +129,12 @@ class Pool:
 
 
 class IndicatorSearch:
-    def __init__(self, catalog, profile, check_cancelled):
+    def __init__(self, catalog, profile, check_cancelled, *, public_only):
         self.catalog = catalog
         self.profile = profile
         self.check = check_cancelled
-        self.directory = read_page(catalog, profile, _DIRECTORY_LIMIT)
+        self.public_only = public_only
+        self.directory = read_page(catalog, profile, _DIRECTORY_LIMIT, public_only=public_only)
         self.pages = {}
         self.tokens = {
             code: recall_tokens(" ".join(row.get(k) or "" for k in ("name", "meaning", "caliber")))
@@ -142,7 +146,7 @@ class IndicatorSearch:
         if not self.directory.complete:
             return "retrieval_failed" if self.directory.failed else "catalog_incomplete"
         self.check()
-        current = read_page(self.catalog, self.profile, _DIRECTORY_LIMIT)
+        current = read_page(self.catalog, self.profile, _DIRECTORY_LIMIT, public_only=self.public_only)
         if current.failed:
             return "retrieval_failed"
         return "complete" if current == self.directory else "catalog_incomplete"
@@ -151,14 +155,23 @@ class IndicatorSearch:
         terms = tuple(dict.fromkeys([label, *synonyms]))
         hits = {}
         truncated = failed = False
-        for term in terms:
-            self.check()
-            if term not in self.pages:
-                self.pages[term] = read_page(self.catalog, self.profile, _ROLE_LIMIT, term)
-            page = self.pages[term]
-            hits.update(page.items)
-            failed |= page.failed
-            truncated |= page.total > len(page.items)
+        if self.public_only:
+            # A database keyword query can match before redaction. Derive hits
+            # and their ranking from the bounded projected directory for guests.
+            folded_terms = tuple(term.casefold() for term in terms)
+            hits = {
+                code: row for code, row in self.directory.items.items()
+                if any(term in (row[key] or "").casefold() for term in folded_terms for key in _PUBLIC_MATCH_FIELDS)
+            }
+        else:
+            for term in terms:
+                self.check()
+                if term not in self.pages:
+                    self.pages[term] = read_page(self.catalog, self.profile, _ROLE_LIMIT, term)
+                page = self.pages[term]
+                hits.update(page.items)
+                failed |= page.failed
+                truncated |= page.total > len(page.items)
         # A bounded directory scan recovers close names even if none of the
         # keyword rewrites matches a whole string. Exact names precede near hits.
         query_tokens = set().union(*(recall_tokens(term) for term in terms))

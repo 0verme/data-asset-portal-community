@@ -364,7 +364,7 @@ In **System Administration → Homepage Recommendations**, manage the three grou
 
 ### 指标研发能力与流式请求
 
-- `GET /api/ai/status` 沿用 Ask AI 的公开目录门禁，响应禁止缓存。Ask AI 就绪、研发子开关开启且当前主体具有 `indicator:read` 时，附带 `indicatorDevelopment: true`。其余可访问状态响应省略该字段。
+- `GET /api/ai/status` 沿用 Ask AI 的公开目录门禁，响应禁止缓存。Ask AI 就绪、研发子开关开启且当前主体具有 `indicator:read` 时，附带 `indicatorDevelopment: true` 和 `indicatorDevelopmentScope`（`signed_in`、`strict` 或 `internal`）。其余可访问状态响应省略这两个字段。投影变化时首页撤回上一范围的研发内容。
 - `POST /api/ai/ask/stream` 接受 `{"intent":"indicator_development","query":"…"}`。关闭公开目录时游客返回 HTTP 401。已到研发准入但任一开关关闭、Ask AI 不可用或目录授权失败时返回 HTTP 403。省略研发意图时沿用普通问答。
 - 游客使用当前公开目录投影。Worker 和答案发送端对照准入时的身份与投影复核。运行中失效时流返回失败终态和安全错误。结果、引用与字段规则见[指标研发契约](./ai-indicator-development.md#api-调用与-sse)。
 

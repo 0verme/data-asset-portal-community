@@ -32,6 +32,7 @@ import {
   type AiAskExecutionStatus,
 } from "../api/aiAskExecution.ts";
 import { receivedTerminalEvent } from "../api/aiAskExecutionSummary.ts";
+import type { AiAskAvailability } from "../api/aiAsk.ts";
 import type { DevelopmentAnswer } from "../api/indicatorDevelopment.ts";
 import { IndicatorDevelopmentResult } from "./IndicatorDevelopmentResult.tsx";
 import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
@@ -474,6 +475,7 @@ export function SearchPortalPage({
   const [developmentMode, setDevelopmentMode] = useState(false);
   const [developmentDenied, setDevelopmentDenied] = useState(false);
   const developmentRun = useRef(false);
+  const [developmentScope, setDevelopmentScope] = useState<AiAskAvailability["indicatorDevelopmentScope"]>();
   const submittedQuestion = useRef("");
   const [developmentAnswer, setDevelopmentAnswer] = useState<DevelopmentAnswer | null>(null);
   const aiEnabled = aiAvailable === true;
@@ -884,10 +886,17 @@ export function SearchPortalPage({
       setDevelopmentMode(false);
     }
   };
-  const onCapability = useEffectEvent((enabled: boolean, allowed: boolean) => {
+  const onCapability = useEffectEvent((status?: AiAskAvailability) => {
+    const enabled = status?.enabled === true;
+    const allowed = status?.indicatorDevelopment === true;
+    const scope = status?.indicatorDevelopmentScope;
     setAiEnabled(enabled);
+    if (!allowed || scope !== developmentScope) discardDevelopment();
+    if (scope !== developmentScope) {
+      if (scope !== undefined && developmentScope !== undefined) setHotKeywords([]);
+      setDevelopmentScope(scope);
+    }
     if (allowed) setDevelopmentAllowed(true);
-    else discardDevelopment();
     if (!enabled) {
       setActiveResultTab("search");
       aiRequestSeq.current += 1;
@@ -905,7 +914,7 @@ export function SearchPortalPage({
 
   useEffect(() => {
     if (!publicAccessReady) {
-      onCapability(false, false);
+      onCapability();
       setAiEnabled(null);
       return;
     }
@@ -918,9 +927,9 @@ export function SearchPortalPage({
       controller = request;
       void getAiAskAvailability(request.signal).then(status => {
         if (request.signal.aborted) return;
-        onCapability(status.enabled, status.indicatorDevelopment === true);
+        onCapability(status);
       }).catch(() => {
-        if (!request.signal.aborted) onCapability(false, false);
+        if (!request.signal.aborted) onCapability();
       }).finally(() => {
         if (!request.signal.aborted) timer = window.setTimeout(refresh, 15000);
       });
@@ -998,7 +1007,7 @@ export function SearchPortalPage({
     return () => {
       cancelled = true;
     };
-  }, [publicAccessReady, developmentAllowed]);
+  }, [publicAccessReady, developmentAllowed, developmentScope]);
 
   useEffect(() => {
     if (!publicAccessReady || !initialSearchBootstrapPendingRef.current) return;

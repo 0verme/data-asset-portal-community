@@ -103,12 +103,16 @@ def _failure(reason, started):
 
 
 class IndicatorDevelopmentExecution:
-    def __init__(self, provider, context, authorization, catalog=None, *, access: IndicatorCatalogAccess):
+    def __init__(
+        self, provider, context, authorization, catalog=None, *,
+        access: IndicatorCatalogAccess, ask_enabled: Callable[[], bool],
+    ):
         self.provider = provider
         self.context = context
         self.authorization = authorization
         self.catalog = catalog or indicator_service
         self.access = access
+        self.ask_enabled = ask_enabled
 
     @quota_scoped_ai_ask
     def ask(self, request, *, request_id, event_callback, cancel_event, **_):
@@ -120,7 +124,9 @@ class IndicatorDevelopmentExecution:
                 raise AIAskCancelled()
 
         def access_is_current():
-            return development_access(self.context, self.authorization) == self.access
+            return development_access(
+                self.context, self.authorization, ask_enabled=self.ask_enabled,
+            ) == self.access
 
         def model(stage, prompt, payload, validate, *, before_retry=None):
             for attempt in range(2):
@@ -175,7 +181,8 @@ class IndicatorDevelopmentExecution:
             return _failure("asset_verification_unavailable", started)
 
         events.start("retrieving", "检索目标及各操作数。", {"phase": "database"})
-        search = IndicatorSearch(self.catalog, review.access[0], check)
+        profile, subject = self.access
+        search = IndicatorSearch(self.catalog, profile, check, public_only=subject is None)
         target = search.role(plan.target, plan.targetTerms)
         rows, metadata = review.read_evidence(set(target.ids), check_cancelled=check)
         operands = {key: search.role(item.label, item.searchTerms) for key, item in plan.operands.items()}

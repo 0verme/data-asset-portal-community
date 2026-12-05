@@ -16,6 +16,7 @@ export type AiGenerationStatus = "completed" | "unavailable" | "disabled" | "not
 
 export interface AiAskAvailability {
   indicatorDevelopment?: true;
+  indicatorDevelopmentScope?: "signed_in" | "strict" | "internal";
   enabled: boolean;
 }
 
@@ -395,7 +396,15 @@ export function parseAiAskAvailability(value: unknown): AiAskAvailability {
   if (!isRecord(value) || typeof value["enabled"] !== "boolean") {
     throw new Error("Invalid AI ask availability response.");
   }
-  return { enabled: value["enabled"], ...(value["enabled"] && value["indicatorDevelopment"] === true ? { indicatorDevelopment: true } : {}) };
+  const result: AiAskAvailability = { enabled: value["enabled"] };
+  if (result.enabled && value["indicatorDevelopment"] === true) {
+    result.indicatorDevelopment = true;
+    const scope = value["indicatorDevelopmentScope"];
+    if (scope === "signed_in" || scope === "strict" || scope === "internal") {
+      result.indicatorDevelopmentScope = scope;
+    }
+  }
+  return result;
 }
 
 export function parseAiAskResponse(value: unknown): AiAskResponse {
