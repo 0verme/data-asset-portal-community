@@ -419,7 +419,7 @@ class BrandingService(AuditActorMixin):
             )
         )
 
-    def _load_config(self) -> dict[str, Any]:
+    def _load_config(self, *, public_read: bool = False) -> dict[str, Any]:
         rows = self._reserved_rows()
         if len(rows) > 1:
             raise BrandingDataSourceError("站点品牌配置存在重复记录")
@@ -431,7 +431,17 @@ class BrandingService(AuditActorMixin):
         try:
             stored = json.loads(row.get("ext_json") or "{}")
         except (TypeError, json.JSONDecodeError):
-            stored = {}
+            stored = None
+        # Admin reads still supply defaults so a damaged record can be repaired.
+        if public_read:
+            if not isinstance(stored, dict):
+                raise BrandingDataSourceError("站点品牌配置无法解析")
+            site = stored.get("site", {})
+            if not isinstance(site, dict) or (
+                "show_footer_external_links" in site
+                and not isinstance(site["show_footer_external_links"], bool)
+            ):
+                raise BrandingDataSourceError("站点品牌页脚配置无法解析")
         return self._merge_config(stored, _copy_config())
 
     @staticmethod
@@ -487,7 +497,7 @@ class BrandingService(AuditActorMixin):
 
     def get_public_config(self, locale: str = "zh-CN") -> dict[str, Any]:
         normalized_locale = locale if locale in SUPPORTED_LOCALES else "zh-CN"
-        config = self._load_config()
+        config = self._load_config(public_read=True)
         return {
             "site": {
                 "title": config["site"]["title"][normalized_locale],

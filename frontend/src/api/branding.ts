@@ -277,7 +277,12 @@ export async function getPublicBrandingConfig(language: unknown, signal?: AbortS
   if (isRecord(payload) && payload['fallback'] === true) {
     throw new Error('Public site branding is temporarily unavailable.');
   }
-  return parsePublicBrandingConfig(payload, locale);
+  const data = isRecord(payload) && 'data' in payload ? payload['data'] : payload;
+  const site = isRecord(data) ? data['site'] : undefined;
+  if (!isRecord(site) || ('show_footer_external_links' in site && typeof site['show_footer_external_links'] !== 'boolean')) {
+    throw new Error('Public site branding response is invalid.');
+  }
+  return parsePublicBrandingConfig(data, locale);
 }
 
 export async function getAdminBrandingConfig(): Promise<AdminBrandingConfigResult> {

@@ -6401,7 +6401,7 @@
       "required_when": "可省，缺省及恢复默认时开启",
       "allowed_values": "JSON true / false",
       "blank_behavior": "缺少字段按 true；部分更新省略该字段时保留已保存值",
-      "invalid_behavior": "管理 API 拒绝非布尔值，读取无效存储值时使用默认值",
+      "invalid_behavior": "管理 API 拒绝非布尔值；无效存储值可在管理端修复，公共读取标记降级并保留已确认的外链设置",
       "precedence": "Remote 已保存布尔值优先，缺省及 Mock 使用内置默认",
       "effective_source": "Remote 写入 p_code_item.ext_json 的 SITE_BRANDING_CONFIG/CONFIG JSON；Mock 使用前端只读默认",
       "restart_required": "无需重启或重新构建；保存后当前页重新读取，其他打开页面按 60 秒周期重新验证",

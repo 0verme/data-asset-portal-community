@@ -161,19 +161,23 @@ test("a saved hidden footer policy does not flash links on first load or languag
   await expect(footer).toHaveText(/QA Portal v\d+\.\d+\.\d+/);
   await expect(footer.getByRole("link")).toHaveCount(0);
 
-  await page.route("**/api/system/public-config?*", (route) => route.fulfill({
-    json: {
+  for (const invalidResponse of [
+    {
       fallback: true,
       data: { site: { show_footer_external_links: true, display_name: "Fallback brand" } },
     },
-  }));
-  const fallbackProcessed = page.waitForEvent("console", {
-    predicate: (message) => message.text().includes("Failed to refresh public site branding."),
-  });
-  await page.evaluate(() => window.dispatchEvent(new Event("dap:branding-config-changed")));
-  await fallbackProcessed;
-  await expect(footer).toHaveText(/QA Portal v\d+\.\d+\.\d+/);
-  await expect(footer.getByRole("link")).toHaveCount(0);
+    { data: null },
+    { data: { site: { show_footer_external_links: "false" } } },
+  ]) {
+    await page.route("**/api/system/public-config?*", (route) => route.fulfill({ json: invalidResponse }), { times: 1 });
+    const fallbackProcessed = page.waitForEvent("console", {
+      predicate: (message) => message.text().includes("Failed to refresh public site branding."),
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("dap:branding-config-changed")));
+    await fallbackProcessed;
+    await expect(footer).toHaveText(/QA Portal v\d+\.\d+\.\d+/);
+    await expect(footer.getByRole("link")).toHaveCount(0);
+  }
 });
 
 test("custom branding fits its column across login, language, menu and brand changes", async ({ page }) => {

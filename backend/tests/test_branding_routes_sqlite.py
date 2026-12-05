@@ -189,6 +189,27 @@ class BrandingRoutesSqliteTests(unittest.TestCase):
         self.assertNotIn("fallback", recovered)
         self.assertIs(recovered["data"]["site"]["show_footer_external_links"], False)
 
+    def test_corrupt_stored_branding_is_public_fallback_and_remains_editable(self):
+        admin_endpoint = "/api/system/branding-config"
+        self.assertEqual(200, self.admin.put(admin_endpoint, json={"site": {"show_footer_external_links": False}}).status_code)
+        for raw in ('{"site":', 'null', '{"site":[]}', '{"site":{"show_footer_external_links":"false"}}'):
+            with self.subTest(raw=raw):
+                self.connection.execute(
+                    "UPDATE dwp.p_code_item SET ext_json = ? WHERE item_code = ?",
+                    (raw, BRANDING_ITEM_CODE),
+                )
+                self.connection.commit()
+                fallback = self.anonymous.get("/api/system/public-config")
+                self.assertEqual(200, fallback.status_code, fallback.text)
+                self.assertIs(fallback.json()["fallback"], True)
+                self.assertEqual(200, self.admin.get(admin_endpoint).status_code)
+                self.assertEqual(200, self.admin.put(
+                    admin_endpoint, json={"site": {"show_footer_external_links": False}}
+                ).status_code)
+                recovered = self.anonymous.get("/api/system/public-config").json()
+                self.assertNotIn("fallback", recovered)
+                self.assertIs(recovered["data"]["site"]["show_footer_external_links"], False)
+
     def test_admin_update_public_read_reset_defaults_and_audit(self):
         before_count = self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0]
         payload = {
