@@ -49,8 +49,9 @@ administrator page uses the existing `system:param:read` and
 `system:param:write` permissions; changes are audited.
 
 `GET /api/system/public-config?lang=zh-CN|en-US` is anonymous and returns only
-the title, display name, announcement, logo/Favicon URLs, home title/subtitle/
-search hint, sign-in hint, a disabled quick-demo flag, and a revision. It does
+the title, display name, announcement, logo/Favicon URLs, default accent,
+footer link switch, home title/subtitle/search hint, sign-in hint, a disabled
+quick-demo flag, and a revision. It does
 not serialize the parameter table. Public responses revalidate in the browser;
 the frontend also refreshes after an administrator save and every 60 seconds.
 English and Chinese copy are independent administrator fields and are never
@@ -66,6 +67,19 @@ on read. Uploaded content-addressed URLs and custom titles and display names
 remain authoritative. Reads do not write database values. When saving settings,
 the frontend sends the legacy aliases for bundled defaults so frontend-only
 upgrades can keep saving against the previous backend.
+
+In **System management → Site branding → Footer settings**, **Show GitHub and
+release links** controls the GitHub repository and release links in the shared
+portal footer. The `site.show_footer_external_links` JSON boolean defaults to
+`true` when omitted by older saved settings. Turning it off keeps the brand
+name and the release version as text. The change applies after saving, and
+restoring all defaults turns the links back on. Other open pages revalidate
+within the existing 60-second refresh interval. Mock shows the read-only defaults.
+During a frontend-only upgrade, the switch is read-only until the backend
+supports it, while existing branding settings can still be saved. If public
+branding cannot be read, the footer keeps its last confirmed link setting or
+shows plain text on a fresh page until the next successful read. A successful
+save or reset confirms the setting for the current page before the public refresh.
 
 Logo and Favicon uploads accept PNG and a strict static SVG subset under 200 KB.
 Files are content-addressed in `uploads/branding/` relative to the backend's

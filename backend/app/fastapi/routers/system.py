@@ -261,10 +261,11 @@ def _register_system_management_routes(
         try:
             data = current_branding_service.get_public_config(locale)
         except BrandingManagementError:
-            # A broken/missing parameter row must never prevent the public SPA
-            # from booting. The frontend retains its last good in-memory value
-            # when the request itself fails.
-            data = default_public_branding(locale)
+            # Keep the fallback copy available without confirming a link policy.
+            return JSONResponse(
+                content={"data": default_public_branding(locale), "fallback": True},
+                headers={"Cache-Control": "no-store"},
+            )
         version = str(data.get("version") or "")
         return JSONResponse(
             content={"data": data},

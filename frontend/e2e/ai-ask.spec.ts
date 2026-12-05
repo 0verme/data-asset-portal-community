@@ -215,6 +215,7 @@ async function mockPortalApis(page: Page, options: {
 
     if (path === "/api/auth/me") return json({ message: "anonymous" }, 401);
     if (path === "/api/public-catalog/config") return json({ profile: "internal", exportEnabled: false });
+    if (path === "/api/system/public-config") return json({ data: { site: { show_footer_external_links: true } } });
     if (path === "/api/system/menus") {
       notifyMenuRequest();
       if (options.holdMenus) await menuResponseGate;

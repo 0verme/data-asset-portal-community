@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   getAdminBrandingConfig,
   getDefaultPublicBranding,
+  getPublicBrandingConfig,
   parsePublicBrandingConfig,
   resetAdminBrandingConfig,
   updateAdminBrandingConfig,
@@ -22,12 +23,20 @@ test('branding defaults use the localized portal name for all three brand fields
     assert.equal(missingConfig.site.title, brandName);
     assert.equal(missingConfig.site.display_name, brandName);
     assert.equal(missingConfig.site.default_accent, 'purple');
+    assert.equal(missingConfig.site.show_footer_external_links, true);
     assert.equal(missingConfig.hero.title, brandName);
   }
   assert.equal(parsePublicBrandingConfig({ site: { default_accent: 'blue' } }, 'zh-CN').site.default_accent, 'blue');
   assert.equal(parsePublicBrandingConfig({ site: { default_accent: 'invalid-color' } }, 'zh-CN').site.default_accent, 'purple');
   assert.match(getDefaultPublicBranding('en-US').hero.search_placeholder, /^Search assets/);
   assert.equal(getDefaultPublicBranding('en-US').login.quick_demo_login_enabled, false);
+});
+
+test('public footer policy preserves booleans and falls back for invalid values', () => {
+  for (const [value, expected] of [[false, false], [true, true], ['false', true], [null, true]]) {
+    const parsed = parsePublicBrandingConfig({ data: { site: { show_footer_external_links: value } } }, 'en-US');
+    assert.equal(parsed.site.show_footer_external_links, expected);
+  }
 });
 
 test('public branding parser falls back per field and discards unknown or unsafe values', () => {
@@ -86,7 +95,9 @@ test('Mock branding remains read-only and never contacts the backend', async () 
     const local = await getAdminBrandingConfig();
     assert.equal(local.version, 'local-default');
     assert.equal(local.config.site.title['zh-CN'], getDefaultPublicBranding('zh-CN').site.title);
-    await assert.rejects(updateAdminBrandingConfig(local.config), /Remote mode/);
+    assert.equal(local.config.site.show_footer_external_links, true);
+    assert.equal((await getPublicBrandingConfig('en-US')).site.show_footer_external_links, true);
+    await assert.rejects(updateAdminBrandingConfig(local.config, true), /Remote mode/);
     await assert.rejects(resetAdminBrandingConfig(), /Remote mode/);
     await assert.rejects(uploadBrandingAsset('logo', new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' })), /Remote mode/);
     assert.equal(fetchCalls, 0);

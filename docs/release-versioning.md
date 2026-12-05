@@ -1,6 +1,8 @@
 # 产品版本与构建追溯
 
-DAP 的正式产品版本取自 GitHub 已发布的稳定 Release，格式为 `vX.Y.Z`。普通 main、PR 和演示站更新沿用最近正式版本。页脚链接到该 Release；同一版本下的不同构建用 SHA 区分。[正式 Release](https://github.com/0verme/data-asset-portal-community/releases/latest)
+DAP 的正式产品版本取自 GitHub 已发布的稳定 Release，格式为 `vX.Y.Z`。普通 main、PR 和演示站更新沿用最近正式版本。页脚默认链接到该 Release，同一版本下的不同构建用 SHA 区分。[正式 Release](https://github.com/0verme/data-asset-portal-community/releases/latest)
+
+在站点品牌配置中关闭页脚外链后，版本号继续取自同一份构建元数据并显示为普通文本。保存设置即可切换链接展示，无需重新构建。[品牌配置说明](configuration.md#site-branding-and-persistent-uploads)
 
 | 标识 | 来源与用途 |
 | --- | --- |
