@@ -35,12 +35,14 @@ import {
 import { receivedTerminalEvent } from "../api/aiAskExecutionSummary.ts";
 import type { DevelopmentAnswer } from "../api/indicatorDevelopment.ts";
 import { IndicatorDevelopmentResult } from "./IndicatorDevelopmentResult.tsx";
+import { AiAskAnswer } from "./AiAskAnswer.tsx";
+import { AiAskCitationList } from "./AiAskCitationList.tsx";
 import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
 import { useAppearance } from "../appearance/AppearanceProvider.tsx";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
 import { clearCompletedAsk, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
-import { askCandidateTarget, selectVerifiedCitedCandidates } from "./aiAskSources.ts";
+import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import {
   getRagRecommendations,
   unifiedSearch,
@@ -227,30 +229,36 @@ function safeCatalogLink(value: string | null | undefined): string | null {
 }
 
 function AiAskStatisticalCard({ result }: { result: AiAskStatisticalResult }) {
+  const { t } = useTranslation();
   const link = safeCatalogLink(result.sourceLink);
   const isReportCount = result.metric === "report_count";
-  const assetType = isReportCount ? "报表资产" : "数据表";
-  const metricLabel = isReportCount ? "个报表资产" : "张表";
-  const sourceLabel = isReportCount ? "DAP 报表资产目录" : "DAP 数据资产目录";
-  const linkLabel = isReportCount ? "查看全部报表资产" : "查看筛选后的全部资产";
+  const assetType = t(isReportCount ? "aiAsk.statistic.reportAsset" : "aiAsk.citations.types.table");
+  const sourceLabel = t(isReportCount ? "aiAsk.statistic.reportCatalog" : "aiAsk.statistic.tableCatalog");
   const filterSummary = result.filters.map((filter) =>
     `${filter.displayName || filter.dimension}=${filter.value}`,
-  ).join("；");
+  ).join(t("aiAsk.statistic.filterSeparator"));
   return (
-    <section className="sp-ai-statistic" aria-label="确定性统计结果">
+    <section className="sp-ai-statistic" aria-label={t("aiAsk.statistic.title")}>
       <div className="sp-ai-statistic-head">
-        <strong>{result.value} {metricLabel}</strong>
-        <span>{result.complete ? "完整统计" : "部分统计"}</span>
+        <strong>{t(isReportCount ? "aiAsk.statistic.reports" : "aiAsk.statistic.tables", { count: result.value })}</strong>
+        <span>{t(result.complete ? "aiAsk.statistic.complete" : "aiAsk.statistic.partial")}</span>
       </div>
-      <p>资产类型：{assetType}</p>
-      <p>数据来源：{sourceLabel}</p>
-      <p>统计范围：{filterSummary || "全量目录"}</p>
-      {link ? <a className="sp-ai-statistic-link" href={link}>{linkLabel}</a> : null}
+      <p>{t("aiAsk.statistic.assetType", { assetType })}</p>
+      <p>{t("aiAsk.statistic.dataSource", { source: sourceLabel })}</p>
+      <p>{t("aiAsk.statistic.scope", { scope: filterSummary || t("aiAsk.statistic.fullCatalog") })}</p>
+      {link && (
+        <a className="sp-ai-statistic-link" href={link}>
+          {t(isReportCount ? "aiAsk.statistic.viewReports" : "aiAsk.statistic.viewAssets")}
+        </a>
+      )}
     </section>
   );
 }
+
 interface AiAskSectionProps {
   query: string;
+  showQuestion: boolean;
+  stateLabel: string;
   loading: boolean;
   error: string;
   response: AiAskResponse | null;
@@ -266,6 +274,8 @@ interface AiAskSectionProps {
 
 function AiAskSection({
   query,
+  showQuestion,
+  stateLabel,
   loading,
   error,
   response, developmentAnswer, developmentRun,
@@ -280,20 +290,20 @@ function AiAskSection({
   if (!query) return null;
   const responseFailure = !response?.metadataCount && response?.status === "retrieval_unavailable"
     ? response.reasonCode === "retrieval_timeout"
-      ? "资产检索超时，无法基于目录回答；传统搜索不受影响。"
-      : "资产检索暂不可用，无法确认候选资产；传统搜索不受影响。"
+      ? t("aiAsk.errors.retrievalTimeout")
+      : t("aiAsk.errors.retrievalUnavailable")
     : !response?.metadataCount && response?.status === "generation_unavailable"
       ? response.reasonCode === "llm_daily_quota_exceeded"
-        ? "今日 AI 问答次数已用完，请明日再试。"
+        ? t("aiAsk.errors.dailyQuotaExceeded")
         : response.reasonCode === "llm_quota_unavailable"
-          ? "每日 AI 问答额度服务暂不可用，请稍后重试。"
+          ? t("aiAsk.errors.quotaUnavailable")
           : response.reasonCode === "llm_timeout"
-            ? "模型生成超时，未生成回答；不会把未筛选候选当作答案。"
-            : "模型暂不可用，未生成回答；不会把未筛选候选当作答案。"
+            ? t("aiAsk.errors.generationTimeout")
+            : t("aiAsk.errors.generationUnavailable")
       : !response?.metadataCount && response?.status === "ambiguous_scope"
-        ? response.answer || "无法从当前目录唯一确认统计范围，请明确主题域或数据分层后重试。"
+        ? response.answer || t("aiAsk.errors.ambiguousScope")
         : !response?.metadataCount && response?.status === "metadata_count_unavailable"
-          ? response.answer || "当前 DAP 目录统计暂不可用，未返回统计值；请稍后重试。"
+          ? response.answer || t("aiAsk.errors.countUnavailable")
           : "";
   const developmentFailure = developmentRun && response?.status === "generation_unavailable"
     ? response.reasonCode === "llm_timeout" ? t("development.timeout")
@@ -303,116 +313,61 @@ function AiAskSection({
   const sourceCandidates = response
     ? selectVerifiedCitedCandidates(response.candidates, response.citations)
     : [];
+  const title = developmentRun ? t("development.mode") : t("aiAsk.title");
+  const answerLabel = response?.status === "partial_answer" ? t("aiAsk.partialAnswer") : t("aiAsk.answerLabel");
+  const answerNote = response?.status === "partial_answer"
+    ? t(response.resultsTruncated ? "aiAsk.notes.partialTruncated" : "aiAsk.notes.partialRelated")
+    : "";
+  const retrievalNote = response?.status === "answered" && response.resultsTruncated
+    ? t("aiAsk.notes.truncated")
+    : response?.retrievalStatus === "degraded" ? t("aiAsk.notes.degraded") : "";
   return (
-    <section className="sp-ai-group" aria-label="AI 问答结果">
-      <div className="sp-group-head">
-        <span className="sp-group-title">{developmentRun ? t("development.mode") : "AI 回答"}</span>
-        <span className="sp-group-count">{developmentRun ? t("development.singleTurn") : VITE_API_MODE === "mock"
-          ? "模拟演示 · 非真实 AI 回答" : "单轮问答 · 基于已校验资产元数据"}</span>
+    <section className="sp-ai-group" aria-label={t("aiAsk.region")}>
+      <header className="sp-ai-answer-head">
+        <h2>{title}</h2>
+        {!developmentRun && VITE_API_MODE === "mock" && (
+          <span className="sp-ai-mode">{t("aiAsk.mock")}</span>
+        )}
+        <span className="sp-ai-answer-status" aria-live="polite" aria-atomic="true">{stateLabel}</span>
+      </header>
+      {showQuestion && <p className="sp-ai-question">{t("aiAsk.question", { query })}</p>}
+      <div className="sp-ai-answer-content">
+        {!loading && failureMessage ? (
+          <div className="sp-ai-state sp-ai-error" role="alert">
+            <span>{error && executionStatus !== "cancelled" ? t("aiAsk.errors.request", { error }) : failureMessage}</span>
+            {executionStatus !== "cancelled" && (
+              <Button variant="tertiary" type="button" className="sp-ai-retry" onClick={onRetry}>
+                {t("aiAsk.retry")}
+              </Button>
+            )}
+          </div>
+        ) : null}
+        {!loading && !failureMessage && developmentAnswer && <IndicatorDevelopmentResult answer={developmentAnswer} />}
+        {!loading && !failureMessage && response && (
+          <>
+            {response.statisticalResult && <AiAskStatisticalCard result={response.statisticalResult} />}
+            {!response.metadataCount && response.answer.trim() && (
+              <AiAskAnswer answer={response.answer} label={answerLabel} />
+            )}
+            {(answerNote || retrievalNote) && (
+              <p className="sp-ai-answer-note">{[answerNote, retrievalNote].filter(Boolean).join(" ")}</p>
+            )}
+            {sourceCandidates.length > 0 && (
+              <AiAskCitationList items={sourceCandidates} onNavigate={(target) => onNavigate?.(target, query)} />
+            )}
+          </>
+        )}
       </div>
-      {loading ? null : failureMessage ? (
-        <div className="sp-ai-state sp-ai-error" role="alert">
-          <span>{error
-            ? executionStatus === "cancelled" ? error : `AI 问答请求失败：${error}`
-            : failureMessage}</span>
-          {executionStatus !== "cancelled" ? (
-            <Button variant="tertiary" type="button" className="sp-ai-retry" onClick={onRetry}>
-              重试
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
       <AiAskExecutionPanel
+        key={executionRunId}
         developmentRun={developmentRun}
         events={executionEvents}
         status={executionStatus}
-        runId={executionRunId}
         loading={loading}
         citationCount={response?.citations.length ?? 0}
         query={query}
         onCancel={onCancel}
       />
-      {!developmentAnswer && <div className="sp-ai-question">问题：{query}</div>}
-      {!loading && !failureMessage && developmentAnswer && <IndicatorDevelopmentResult answer={developmentAnswer} />}
-      {loading || failureMessage ? null : response ? (
-        <>
-          {response.status === "answered" && response.resultsTruncated ? (
-            <div className="sp-ai-state" role="status">候选范围受限，已核实本题所需的目录证据。</div>
-          ) : response.retrievalStatus === "degraded" ? (
-            <div className="sp-ai-state" role="status">检索部分降级；下方仅展示通过当前 DAP 目录校验的候选资产。</div>
-          ) : null}
-          {response.statisticalResult ? <AiAskStatisticalCard result={response.statisticalResult} /> : null}
-          {response.status === "insufficient_evidence" ? (
-            <div className="sp-ai-state" role="status">{response.answer}</div>
-          ) : response.status === "partial_answer" ? (
-            <>
-              <div className="sp-ai-state" role="status">
-                {response.resultsTruncated
-                  ? "部分回答：本次有界检索结果可能不完整；请核对下方已验证候选。"
-                  : "部分回答：仅找到相关线索，尚不足以直接确认问题结论。"}
-              </div>
-              <div className="sp-ai-summary" aria-label="AI 部分回答">{response.answer}</div>
-            </>
-          ) : !response.metadataCount && response.answer.trim() ? (
-            <div className="sp-ai-summary" aria-label="AI 回答摘要">{response.answer}</div>
-          ) : null}
-          {sourceCandidates.length ? (
-            <section className="sp-ai-candidates" aria-label="已核实引用来源">
-              <div className="sp-group-head">
-                <span className="sp-group-title">已核实引用来源</span>
-                <span className="sp-group-count">{sourceCandidates.length} 条</span>
-              </div>
-              <div className="sp-ai-list">
-                {sourceCandidates.map((item) => {
-                  const isField = item.assetType === "field";
-                  const isTableOrField = item.assetType === "table" || isField;
-                  const typeLabel = item.assetType === "report" ? "报表"
-                    : item.assetType === "indicator" ? "指标"
-                      : item.assetType === "api" ? "API"
-                        : isField ? "字段" : "数据表";
-                  const title = isTableOrField
-                    ? isField ? item.fieldDisplayName || item.fieldName || "" : item.tableDisplayName || item.tableName || ""
-                    : item.displayName;
-                  const stableName = isTableOrField
-                    ? isField ? item.fieldName || item.name : item.tableName || item.name
-                    : item.name;
-                  const description = isTableOrField
-                    ? isField ? item.fieldDescription || "" : item.tableDescription || ""
-                    : item.description;
-                  const target = askCandidateTarget(item);
-                  return (
-                    <Button
-                      key={target.id}
-                      variant="tertiary"
-                      type="button"
-                      className="sp-ai-candidate"
-                      aria-label={`查看${typeLabel}详情：${stableName}`}
-                      onClick={() => onNavigate?.(target, query)}
-                    >
-                      <span className="sp-ai-candidate-main">
-                        <span className="sp-ai-candidate-heading">
-                          <span className="sp-ai-candidate-title">{title}</span>
-                          <span className="sp-ai-candidate-type">{typeLabel}</span>
-                          <span className={`sp-ai-candidate-relevance ${item.relevance === "direct" ? "direct" : "related"}`}>
-                            {item.relevance === "direct" ? "直接相关" : "相关线索 · 非直接结论"}
-                          </span>
-                          <span className="sp-ai-candidate-verified">已核实引用</span>
-                        </span>
-                        <span className="sp-ai-candidate-name mono">{stableName}</span>
-                        {isField ? <span className="sp-ai-candidate-meta">所属表：{item.tableDisplayName || item.tableName}（{item.tableName}）</span> : null}
-                        {description ? <span className="sp-ai-candidate-desc">目录信息：{description}</span> : null}
-                        <span className="sp-ai-candidate-meta">目录范围：{[item.domain, item.layer].filter(Boolean).join(" / ") || "未登记"}</span>
-                        <span className="sp-ai-candidate-evidence">证据来源：DAP 资产目录 · {item.matchReason}</span>
-                      </span>
-                      <span className="sp-hit-go" aria-hidden="true"><Icon name="arrow" size={14} /></span>
-                    </Button>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-        </>
-      ) : null}
     </section>
   );
 }
@@ -840,8 +795,7 @@ export function SearchPortalPage({
         setAiLoading(false);
         setAiExecutionStatus(status);
         if (status === "completed" && !asDevelopment) saveCompletedAsk(askHistoryOwner, question, scope, events);
-        if (status === "cancelled") setAiError(asDevelopment ? t("development.cancelled") : "问答已取消。");
-        requestResultScroll();
+        if (status === "cancelled") setAiError(t(asDevelopment ? "development.cancelled" : "aiAsk.errors.cancelled"));
       })
       .catch((error: unknown) => {
         if (seq !== aiRequestSeq.current) return;
@@ -854,18 +808,17 @@ export function SearchPortalPage({
           return;
         }
         if (controller.signal.aborted) {
-          setAiError("问答已取消。");
+          setAiError(t("aiAsk.errors.cancelled"));
           setAiExecutionStatus("cancelled");
           return;
         }
-        const message = error instanceof Error ? error.message : "AI 问答暂不可用，请重试。";
+        const message = error instanceof Error ? error.message : t("aiAsk.errors.generic");
         setAiError(
           error instanceof AiAskExecutionContractError
-            ? `问答进度事件解析失败（前端事件契约，不代表后端检索失败）：${message}`
+            ? t("aiAsk.errors.contract", { message })
             : message,
         );
         setAiExecutionStatus("failed");
-        requestResultScroll();
       });
   };
 
@@ -875,9 +828,8 @@ export function SearchPortalPage({
     aiAbortController.current.abort();
     aiAbortController.current = null;
     setAiLoading(false);
-    setAiError(developmentRun.current ? t("development.cancelled") : "问答已取消。");
+    setAiError(t(developmentRun.current ? "development.cancelled" : "aiAsk.errors.cancelled"));
     setAiExecutionStatus("cancelled");
-    requestResultScroll();
   };
 
   const discardDevelopment = () => {
@@ -1089,7 +1041,13 @@ export function SearchPortalPage({
   const aiProgressInterrupted = Boolean(aiError)
     && aiExecutionStatus !== "cancelled"
     && !receivedTerminalEvent(aiExecutionEvents);
-  const aiTabStatus = aiLoading ? "问答中" : aiExecutionStatus === "cancelled" ? t("development.cancelled") : aiProgressInterrupted ? "进度中断" : aiError || aiResponseFailed ? "执行失败" : aiResponse || developmentAnswer ? "已完成" : "未提问";
+  const aiTabStatus = aiLoading ? t("aiAsk.status.running")
+    : aiExecutionStatus === "cancelled" ? t("development.cancelled")
+    : aiProgressInterrupted ? t("aiAsk.status.interrupted")
+    : aiError || aiResponseFailed ? t("aiAsk.status.failed")
+    : aiResponse || developmentAnswer ? t("aiAsk.status.completed") : t("aiAsk.status.idle");
+  const aiAnswerStatus = !aiLoading && aiResponse?.status === "partial_answer" ? t("aiAsk.partialStatus")
+    : !aiLoading && aiResponse?.status === "insufficient_evidence" ? t("aiAsk.insufficientStatus") : aiTabStatus;
   const searchedAssetIds = new Set(
     groups
       .flatMap((group) => group.items.map((item) => item.assetId))
@@ -1254,11 +1212,11 @@ export function SearchPortalPage({
       </div>
 
       {hasSubmittedQuery ? (
-        <div className="sp-results" ref={resultContainerRef} aria-live="polite">
+        <div className="sp-results" ref={resultContainerRef} aria-live={activeResultTab === "search" ? "polite" : undefined}>
           <div
             className="sp-result-tabs"
             role="tablist"
-            aria-label="搜索与问答结果"
+            aria-label={t("aiAsk.resultsTabs")}
             onKeyDown={(event) => {
               const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)'));
               const currentTab = event.target instanceof HTMLElement
@@ -1305,7 +1263,7 @@ export function SearchPortalPage({
               className={`sp-result-tab${activeResultTab === "ai" ? " active" : ""}`}
               onClick={() => setActiveResultTab("ai")}
             >
-              <span>AI 问答</span><span className="sp-result-tab-status">{aiEnabled || aiQuery ? aiTabStatus : "暂不可用"}</span>
+              <span>{t("aiAsk.tab")}</span><span className="sp-result-tab-status">{aiEnabled || aiQuery ? aiTabStatus : t("aiAsk.status.unavailable")}</span>
             </Button>
           </div>
           <div className="sp-result-panel sp-search-panel" role="tabpanel" id="sp-search-panel" aria-labelledby="sp-search-tab" hidden={activeResultTab !== "search"}>
@@ -1451,33 +1409,32 @@ export function SearchPortalPage({
           </div>
           <div className="sp-result-panel sp-ai-panel" role="tabpanel" id="sp-ai-panel" aria-labelledby="sp-ai-tab" hidden={activeResultTab !== "ai"}>
             {aiQuery ? (
-              <>
-                {!developmentRun.current && <div className="sp-panel-query">问答问题：{aiQuery}</div>}
-                <AiAskSection
-                  query={aiQuery}
-                  loading={aiLoading}
-                  error={aiError}
-                  developmentAnswer={developmentAnswer}
-                  developmentRun={developmentRun.current}
-                  response={aiResponse}
-                  executionEvents={aiExecutionEvents}
-                  executionStatus={aiExecutionStatus}
-                  executionRunId={aiExecutionRunId}
-                  onRetry={() => runAiAsk(aiQuery)}
-                  onCancel={cancelAiAsk}
-                  onNavigate={handleNavigate}
-                />
-              </>
+              <AiAskSection
+                query={aiQuery}
+                showQuestion={!developmentRun.current && query.trim() !== aiQuery}
+                stateLabel={aiAnswerStatus}
+                loading={aiLoading}
+                error={aiError}
+                developmentAnswer={developmentAnswer}
+                developmentRun={developmentRun.current}
+                response={aiResponse}
+                executionEvents={aiExecutionEvents}
+                executionStatus={aiExecutionStatus}
+                executionRunId={aiExecutionRunId}
+                onRetry={() => runAiAsk(aiQuery)}
+                onCancel={cancelAiAsk}
+                onNavigate={handleNavigate}
+              />
             ) : (
               <div className="sp-tab-empty">
                 {aiEnabled ? (
                   <>
-                    <p>{query.trim() ? `尚未对“${query.trim()}”发起 AI 问答。` : "尚未输入要问的问题。"}</p>
+                    <p>{query.trim() ? t("aiAsk.unsubmitted", { query: query.trim() }) : t("aiAsk.emptyQuestion")}</p>
                     <Button variant={hasQueryText ? "primary" : "tertiary"} type="button" className="sp-panel-action" disabled={askBusy} onClick={() => runAiAsk(query)}>
                       {t("portalSearch.startAskAiButton")}
                     </Button>
                   </>
-                ) : <p>AI 问答暂不可用，传统搜索仍可使用。</p>}
+                ) : <p>{t("aiAsk.emptyUnavailable")}</p>}
               </div>
             )}
           </div>

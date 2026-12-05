@@ -230,12 +230,11 @@ test("AI is explicitly enabled, Enter remains traditional search, and model requ
   assert.match(source, /if \(asDevelopment \|\| searchLoading \|\| searchedTerm !== question\)[\s\S]*?setSearchedTerm\(""\)/);
   assert.match(source, /response\?\.status === "retrieval_unavailable"/);
   assert.match(source, /response\?\.status === "generation_unavailable"/);
-  assert.match(source, /response\.status === "insufficient_evidence"/);
-  assert.match(source, /response\.status === "partial_answer"/);
+  assert.match(source, /aiResponse\?\.status === "insufficient_evidence"/);
+  assert.match(source, /response\?\.status === "partial_answer"/);
   assert.match(source, /aiResponseFailed = !aiResponse\?\.metadataCount/);
-  assert.match(source, /response\.statisticalResult \? <AiAskStatisticalCard/);
+  assert.match(source, /response\.statisticalResult && <AiAskStatisticalCard/);
   assert.match(source, /!response\?\.metadataCount && response\?\.status === "ambiguous_scope"/);
-  assert.match(source, /相关线索 · 非直接结论/);
   assert.match(source, /onRetry=\{\(\) => runAiAsk\(aiQuery\)\}/);
   assert.match(source, /onCancel=\{cancelAiAsk\}/);
   assert.match(source, /onNavigate\?\.\(target, query\)/);
@@ -247,7 +246,7 @@ test("submitted search and AI use one mutually exclusive accessible result panel
     readFile(searchPagePath, "utf8"),
     readFile(searchStylesPath, "utf8"),
   ]);
-  assert.match(source, /role="tablist"[\s\S]*?aria-label="搜索与问答结果"/);
+  assert.match(source, /role="tablist"[\s\S]*?aria-label=\{t\("aiAsk.resultsTabs"\)\}/);
   assert.match(source, /role="tab"[\s\S]*?id="sp-search-tab"/);
   assert.match(source, /role="tab"[\s\S]*?id="sp-ai-tab"/);
   assert.match(source, /setActiveResultTab\("search"\)/);
@@ -263,34 +262,27 @@ test("submitted search and AI use one mutually exclusive accessible result panel
 test("statistics cards identify asset type, exact source and the matching catalog entry", async () => {
   const source = await readFile(searchPagePath, "utf8");
   assert.match(source, /result\.metric === "report_count"/);
-  assert.match(source, /资产类型：\{assetType\}/);
-  assert.match(source, /数据来源：\{sourceLabel\}/);
-  assert.match(source, /统计范围：\{filterSummary \|\| "全量目录"\}/);
-  assert.match(source, /查看全部报表资产/);
-  assert.match(source, /查看筛选后的全部资产/);
+  assert.match(source, /aiAsk\.statistic\.assetType.*assetType/);
+  assert.match(source, /aiAsk\.statistic\.dataSource.*sourceLabel/);
+  assert.match(source, /aiAsk\.statistic\.scope.*filterSummary/);
+  assert.match(source, /aiAsk\.statistic\.viewReports/);
+  assert.match(source, /aiAsk\.statistic\.viewAssets/);
 });
 
-test("AI answers remain explanatory while only DAP candidate cards navigate responsively", async () => {
-  const [source, styles, api] = await Promise.all([
+test("AI answers use the catalog projection and keep model URLs out of asset navigation", async () => {
+  const [source, answer, citations, api] = await Promise.all([
     readFile(searchPagePath, "utf8"),
-    readFile(searchStylesPath, "utf8"),
-    readFile(fileURLToPath(new URL("../api/aiAsk.ts", import.meta.url)), "utf8"),
+    readFile(new URL("./AiAskAnswer.tsx", import.meta.url), "utf8"),
+    readFile(new URL("./AiAskCitationList.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../api/aiAsk.ts", import.meta.url), "utf8"),
   ]);
 
-  assert.match(source, /AI 回答摘要/);
-  assert.match(source, /onNavigate=\{handleNavigate\}/);
-  assert.match(source, /aria-label=\{`查看\$\{typeLabel\}详情：/);
-  assert.match(source, /const target = askCandidateTarget\(item\)/);
-  assert.match(source, /证据来源：DAP 资产目录/);
-  assert.match(source, /已核实引用来源/);
   assert.match(source, /selectVerifiedCitedCandidates\(response\.candidates, response\.citations\)/);
-  assert.match(source, /item\.relevance === "direct"/);
-  assert.match(source, /item\.assetType === "report" \? "报表"/);
-  assert.match(source, /item\.assetType === "indicator" \? "指标"/);
-  assert.match(source, /response\.resultsTruncated[\s\S]*?有界检索结果可能不完整/);
-  assert.match(styles, /\.sp-ai-candidate \{[\s\S]*?width: 100%[\s\S]*?min-width: 0/);
-  assert.match(styles, /\.sp-ai-candidate-main \{[\s\S]*?overflow-wrap: anywhere/);
-  assert.match(styles, /@media \(max-width: 600px\)[\s\S]*?\.sp-ai-candidate \{ padding: 12px/);
+  assert.match(source, /<AiAskAnswer answer=\{response\.answer\}/);
+  assert.match(citations, /askCandidateTarget\(item\)/);
+  assert.match(citations, /onNavigate\(target\)/);
+  assert.match(answer, /a: \(\{ children \}\) => <>{children}<\/>/);
+  assert.doesNotMatch(answer, /rehypeRaw|dangerouslySetInnerHTML/);
   assert.match(api, /suppressTimeoutPayloadLogging: true/);
   assert.doesNotMatch(api, /fetch\(.*AI_LLM|AI_LLM_BASE_URL/);
 });
@@ -307,16 +299,11 @@ test("AI progress displays real SSE execution, search evidence, authoritative ve
   ]);
 
   assert.match(source, /askAiWithExecution\(/);
-  assert.match(panel, /open=\{status === "running" \|\| expanded\}/);
-  assert.match(panel, /useState\(status === "running"\)/);
-  assert.match(panel, /setExpanded\(true\)/);
-  assert.match(panel, /previous === "running" && status === "completed"/);
-  assert.match(panel, /setExpanded\(false\)/);
-  assert.match(panel, /formatCompletedSummary\(groupSteps\(displayedSteps\), citationCount\)/);
+  assert.match(panel, /open=\{running \|\| expanded\}/);
+  assert.match(panel, /formatCompletedSummary\(groupSteps\(displayedSteps\), citationCount,/);
   assert.match(panel, /formatSafeAiAskDiagnostics\(events, status, query\)/);
-  assert.match(panel, /AI_ASK_EXECUTION_COPY\.copyDebug/);
-  assert.match(panel, /AI_ASK_EXECUTION_COPY\.details/);
-  assert.match(source, /citationCount=\{response\?\.citations\.length \?\? 0\}/);
+  assert.match(panel, /className="sp-ai-execution-details"[\s\S]*?aiAsk\.progress\.copyDebug/);
+  assert.match(source, /citationCount=\{response\?\.citations.length \?\? 0\}/);
   assert.match(panel, /<StepSummary steps=\{displayedSteps\}/);
   assert.match(panel, /<StepDetail steps=\{displayedSteps\}/);
   assert.match(detail, /retrievalMode|effectiveMode/);
@@ -328,8 +315,8 @@ test("AI progress displays real SSE execution, search evidence, authoritative ve
   assert.match(detail, /reportCount/);
   assert.match(detail, /dap_authoritative_metadata/);
   assert.match(detail, /RRF/);
-  assert.match(panel, /取消问答/);
-  assert.match(summary, /AI_ASK_EXECUTION_COPY\.summary/);
+  assert.match(panel, /aiAsk\.progress\.cancel/);
+  assert.match(summary, /aiAsk\.progress\.stages/);
   assert.match(summary, /TECHNICAL_TERMS/);
   assert.match(grouping, /export function groupSteps/);
   assert.match(styles, /\.sp-ai-stage-list/);
@@ -343,7 +330,6 @@ test("AI progress displays real SSE execution, search evidence, authoritative ve
   assert.match(api, /AbortSignal/);
   assert.doesNotMatch(api, /token|apiKey|baseUrl/i);
   assert.doesNotMatch(api, /setInterval\(/);
-  assert.match(styles, /\.sp-ai-execution \{[^}]*background: var\(--surface\)/);
   assert.match(styles, /\.sp-ai-execution-step-failed[\s\S]*?var\(--danger\)/);
 });
 
@@ -362,11 +348,11 @@ test("AI execution panel never reports an unreported request count as zero reque
 
   // 未收到后端 done 时不得直接断言后端检索失败。
   assert.match(panel, /receivedTerminalEvent\(events\)/);
-  assert.match(panel, /不能据此判断后端检索失败/);
+  assert.match(panel, /aiAsk\.progress\.interruption/);
 
   // 前端契约解析失败与后端失败必须可区分。
   assert.match(source, /AiAskExecutionContractError/);
-  assert.match(source, /不代表后端检索失败/);
+  assert.match(source, /aiAsk\.errors\.contract/);
 });
 
 test("RAG recommendations are a separate business group with asynchronous non-blocking state", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/index.ts";
 import type { AiAskExecutionEvent, AiAskExecutionStatus } from "../api/aiAskExecution.ts";
@@ -7,7 +7,6 @@ import { StepDetail } from "./StepDetail.tsx";
 import { StepSummary } from "./StepSummary.tsx";
 import { formatSafeAiAskDiagnostics } from "./aiAskExecutionDiagnostics.ts";
 import {
-  AI_ASK_EXECUTION_COPY,
   formatCompletedSummary,
   groupSteps,
   type AiAskRawStep,
@@ -18,7 +17,6 @@ interface AiAskExecutionPanelProps {
   developmentRun?: boolean;
   events: AiAskExecutionEvent[];
   status: AiAskExecutionStatus | null;
-  runId: number;
   loading: boolean;
   citationCount: number;
   query: string;
@@ -31,30 +29,10 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-export function AiAskExecutionPanel({ developmentRun, events, status, runId, loading, citationCount, query, onCancel }: AiAskExecutionPanelProps) {
+export function AiAskExecutionPanel({ developmentRun, events, status, loading, citationCount, query, onCancel }: AiAskExecutionPanelProps) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(status === "running");
-  const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState("");
-  const previousRun = useRef(runId);
-  const previousStatus = useRef(status);
-
-  useEffect(() => {
-    if (runId !== previousRun.current) {
-      previousRun.current = runId;
-      setDetailsExpanded(false);
-      setCopyFeedback("");
-      setExpanded(true);
-    }
-  }, [runId]);
-
-  useEffect(() => {
-    const previous = previousStatus.current;
-    previousStatus.current = status;
-    if (previous === "running" && status === "completed") {
-      setExpanded(false);
-    }
-  }, [status]);
+  const [expanded, setExpanded] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<"copied" | "copyFailed" | null>(null);
 
   const steps = useMemo<AiAskRawStep[]>(() => {
     const byId = new Map<string, AiAskRawStep>();
@@ -79,10 +57,9 @@ export function AiAskExecutionPanel({ developmentRun, events, status, runId, loa
   if (!status && !events.length) return null;
   const terminal = status === "completed" || status === "failed" || status === "cancelled";
   const backendTerminated = receivedTerminalEvent(events);
-  const overallLabel = status === "running" ? "执行中"
-    : status === "completed" ? `已完成 ${steps.filter((step) => step.status === "completed").length} 步`
-      : status === "cancelled" ? "已取消"
-        : backendTerminated ? "执行失败" : "进度中断";
+  const running = loading;
+  const overallLabel = status === "cancelled" ? t("aiAsk.progress.cancelled")
+    : t(backendTerminated ? "aiAsk.status.failed" : "aiAsk.status.interrupted");
   const displayedSteps = steps.map((step): AiAskRawStep => ({
     ...step,
     status: terminal && step.status === "running"
@@ -90,19 +67,24 @@ export function AiAskExecutionPanel({ developmentRun, events, status, runId, loa
       : step.status,
   }));
   const developmentSteps = developmentRun && steps.some(step => step.data?.["intent"] === "indicator_development");
-  const collapsedSummary = formatCompletedSummary(groupSteps(displayedSteps), citationCount);
-  const completedAndCollapsed = status === "completed" && !expanded;
+  const collapsedSummary = formatCompletedSummary(groupSteps(displayedSteps), citationCount, {
+    verifiedTables: (count) => t("aiAsk.progress.tableCount", { count }),
+    verifiedFields: (count) => t("aiAsk.progress.fieldCount", { count }),
+    completedVerified: (parts) => t("aiAsk.progress.verified", { details: parts.join(" · ") }),
+    completedWithoutCounts: t("aiAsk.progress.completed"),
+    sourcesTraceable: t("aiAsk.progress.sourcesTraceable"),
+  });
 
   const copyDiagnostics = async (): Promise<void> => {
-    setCopyFeedback("");
+    setCopyFeedback(null);
     try {
       if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
         throw new Error("Clipboard API unavailable");
       }
       await navigator.clipboard.writeText(formatSafeAiAskDiagnostics(events, status, query));
-      setCopyFeedback(AI_ASK_EXECUTION_COPY.copied);
+      setCopyFeedback("copied");
     } catch {
-      setCopyFeedback(AI_ASK_EXECUTION_COPY.copyFailed);
+      setCopyFeedback("copyFailed");
     }
   };
 
@@ -110,75 +92,56 @@ export function AiAskExecutionPanel({ developmentRun, events, status, runId, loa
     <div className="sp-ai-execution-shell">
       <details
         className={`sp-ai-execution sp-ai-execution-${status || "running"}`}
-        open={status === "running" || expanded}
-        onToggle={(event) => {
-          if (event.target !== event.currentTarget) return;
-          if (status === "running") {
-            setExpanded(true);
-            return;
-          }
-          setExpanded(event.currentTarget.open);
-        }}
-        aria-label="AI 问答执行过程"
+        open={running || expanded}
+        aria-label={t("aiAsk.progress.region")}
       >
         <summary
-          className={`sp-ai-execution-summary${completedAndCollapsed ? " is-collapsed" : ""}`}
+          className="sp-ai-execution-summary"
+          aria-disabled={running || undefined}
           onClick={(event) => {
-            if (status === "running") event.preventDefault();
+            event.preventDefault();
+            if (!running) setExpanded((open) => !open);
           }}
         >
-          {completedAndCollapsed ? (
-            <>
-              <span className="sp-ai-execution-collapsed-summary">{collapsedSummary}</span>
-              <span className="sp-ai-execution-details-link">{AI_ASK_EXECUTION_COPY.details}</span>
-            </>
-          ) : (
-            <>
-              <span>{developmentRun ? t("development.progress") : "问答执行过程"}</span>
-              <span className="sp-ai-execution-overall">{overallLabel}</span>
-            </>
-          )}
+          <span className="sp-ai-execution-summary-main">
+            <span>{developmentRun ? t("development.progress") : t("aiAsk.progress.title")}</span>
+            {!running && (
+              <span className="sp-ai-execution-collapsed-summary">
+                {status === "completed" ? collapsedSummary : overallLabel}
+              </span>
+            )}
+          </span>
+          {!running && <span className="sp-ai-execution-details-link">{t(expanded ? "aiAsk.progress.hide" : "aiAsk.progress.details")}</span>}
         </summary>
         {status === "failed" && !backendTerminated ? (
-          <p className="sp-ai-execution-note" role="status">
-            未收到后端结束事件：本次失败可能来自前端事件契约或传输中断，不能据此判断后端检索失败。
-          </p>
+          <p className="sp-ai-execution-note">{t("aiAsk.progress.interruption")}</p>
         ) : null}
-        {steps.length ? (
-          <>
-            {developmentSteps ? <ol className="sp-ai-stage-list">
-              {displayedSteps.map(step => <li key={step.id} className={`sp-ai-stage sp-ai-stage-${step.status}`}>
-                <span className="sp-ai-stage-marker" aria-hidden="true" />
-                <span className="sp-ai-stage-content"><strong>{step.id === "planning" || step.id === "retrieving"
-                  || step.id === "generating" || step.id === "verifying" ? t(`development.stages.${step.id}`) : step.message}</strong>
-                  <span className="sp-ai-stage-status">{t(`development.stageStatus.${step.status}`)}</span></span>
-              </li>)}
-            </ol> : <StepSummary steps={displayedSteps} />}
-            <details
-              className="sp-ai-execution-details"
-              key={runId}
-              open={detailsExpanded}
-              onToggle={(event) => {
-                if (event.target === event.currentTarget) setDetailsExpanded(event.currentTarget.open);
-              }}
-            >
-              <summary>{detailsExpanded ? AI_ASK_EXECUTION_COPY.hideFullSteps : AI_ASK_EXECUTION_COPY.fullSteps}</summary>
-              <StepDetail steps={displayedSteps} messagesOnly={Boolean(developmentSteps)} />
-            </details>
-          </>
-        ) : <p className="sp-ai-execution-waiting" role="status">{AI_ASK_EXECUTION_COPY.noSteps}</p>}
-        {loading ? (
+        {steps.length > 0 ? (
+          developmentSteps ? <ol className="sp-ai-stage-list">
+            {displayedSteps.map(step => <li key={step.id} className={`sp-ai-stage sp-ai-stage-${step.status}`}>
+              <span className="sp-ai-stage-marker" aria-hidden="true" />
+              <span className="sp-ai-stage-content"><strong>{step.id === "planning" || step.id === "retrieving"
+                || step.id === "generating" || step.id === "verifying" ? t(`development.stages.${step.id}`) : step.message}</strong>
+                <span className="sp-ai-stage-status">{t(`development.stageStatus.${step.status}`)}</span></span>
+            </li>)}
+          </ol> : <StepSummary steps={displayedSteps} />
+        ) : <p className="sp-ai-execution-waiting">{t(running ? "aiAsk.progress.noSteps" : "aiAsk.progress.noStepsRecorded")}</p>}
+        {running ? (
           <Button variant="tertiary" type="button" className="sp-ai-execution-cancel" onClick={onCancel}>
-            {developmentRun ? t("development.cancelAction") : "取消问答"}
+            {developmentRun ? t("development.cancelAction") : t("aiAsk.progress.cancel")}
           </Button>
         ) : null}
+        <details className="sp-ai-execution-details">
+          <summary>{t("aiAsk.progress.fullSteps")}</summary>
+          {steps.length > 0 && <StepDetail steps={displayedSteps} messagesOnly={Boolean(developmentSteps)} />}
+          <div className="sp-ai-execution-actions">
+            <Button variant="tertiary" type="button" onClick={() => void copyDiagnostics()}>
+              {t("aiAsk.progress.copyDebug")}
+            </Button>
+            {copyFeedback && <span className="sp-ai-execution-copy-feedback" role="status">{t(`aiAsk.progress.${copyFeedback}`)}</span>}
+          </div>
+        </details>
       </details>
-      <div className="sp-ai-execution-actions">
-        <Button variant="tertiary" type="button" onClick={() => void copyDiagnostics()}>
-          {AI_ASK_EXECUTION_COPY.copyDebug}
-        </Button>
-        {copyFeedback ? <span className="sp-ai-execution-copy-feedback" role="status">{copyFeedback}</span> : null}
-      </div>
     </div>
   );
 }

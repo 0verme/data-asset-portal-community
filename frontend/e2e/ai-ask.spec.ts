@@ -584,7 +584,7 @@ test("production SSE replay renders the Phase 2 answer and server cancellation",
   await input.fill(label);
   await ask.click();
   await expect(page.getByLabel("AI 回答摘要")).toContainText("验收门店兑换核销日表");
-  const source = page.getByRole("button", { name: `查看数据表详情：${label}`, exact: true });
+  const source = page.getByRole("button", { name: `查看数据表详情：${label} · 验收门店兑换核销日表` });
   await expect(source).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("phase2-replayed-answer.png"), fullPage: true });
   await source.click();
@@ -646,10 +646,10 @@ test("list answer is explicitly partial and keeps verified table/field reference
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
 
   await expect(page.getByLabel("AI 部分回答")).toContainText("不代表完整清单");
-  await expect(page.getByRole("status")).toContainText("有界检索结果可能不完整");
+  await expect(page.locator(".sp-ai-answer-note")).toContainText("有界检索结果可能不完整");
   const sources = page.getByRole("region", { name: "已核实引用来源" });
   await expect(sources).toBeVisible();
-  await expect(sources).toContainText("已核实引用");
+  await expect(sources).toContainText("已核实引用来源");
   await expect(page.getByRole("button", { name: `查看字段详情：${longField}` })).toBeVisible();
 });
 
@@ -694,7 +694,7 @@ for (const field of [...salesTable.fields, null]) {
     await page.route("**/api/assets/22", (route) => route.fulfill({ json: { data: salesTable } }));
     await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
     await page.getByRole("button", { name: "问 AI", exact: true }).click();
-    await page.getByRole("button", { name: `查看${field ? "字段" : "数据表"}详情：${name}`, exact: true }).click();
+    await page.getByRole("button", { name: `查看${field ? "字段" : "数据表"}详情：${name} · ${field?.cn ?? salesTable.cn}`, exact: true }).click();
     await expect(page.locator(".dh-en")).toHaveText(salesTable.name);
     const link = new URL(page.url());
     expect(link.searchParams.get("assetId")).toBe("22");
@@ -802,6 +802,98 @@ for (const { assetType, label, path } of [
   });
 }
 
+test("answer Markdown and compact evidence keep their reading order on desktop, tablet and mobile", async ({ page }, testInfo) => {
+  await openAiPortal(page);
+  const markdown = [
+    "# Daily sales",
+    "Use **Sales amount** and `gross_sales_amount`.\nCheck the effective-order scope.",
+    "## Steps\n1. Open the daily report.\n2. Verify the metric.",
+    "- Daily coverage\n- Catalog reference",
+    `| Metric | Period | Scope | Technical identifier |\n| --- | --- | --- | --- |\n| GMV | Day | All channels | \`${longField}\` |`,
+    `\`\`\`sql\nSELECT ${longField} FROM retail_sales\n\`\`\``,
+    "See [model link](https://example.invalid/docs) and ![illustration](https://example.invalid/diagram.png).",
+    "<span data-model-html>Literal model text</span>",
+  ].join("\n\n");
+  const direct = candidate();
+  const related = { ...typedAnswer("indicator").candidates[0]!, relevance: "related" };
+  const response = {
+    ...answer("daily sales"),
+    answer: markdown,
+    candidates: [direct, related],
+    citations: [
+      { assetId: direct.assetId, assetType: "field", fieldId: direct.fieldId, source: direct.source },
+      ...typedAnswer("indicator").citations,
+    ],
+  };
+  await page.route("**/api/ai/ask/stream", (route) => route.fulfill(sseResponse(response, "daily sales")));
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await page.getByRole("textbox", { name: "Search data assets or ask AI a question" }).fill("daily sales");
+  await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+
+  const result = page.getByRole("region", { name: "AI answer result" });
+  const answerBody = result.getByLabel("AI answer text");
+  const citations = result.getByRole("region", { name: "Verified citations" });
+  const progress = result.locator(".sp-ai-execution");
+  await expect(result.getByRole("heading", { name: "AI answer", level: 2 })).toBeVisible();
+  await expect(answerBody.getByRole("heading", { name: "Daily sales", level: 3 })).toBeVisible();
+  await expect(answerBody.getByRole("heading", { name: "Steps", level: 4 })).toBeVisible();
+  await expect(answerBody.locator("strong")).toHaveText("Sales amount");
+  await expect(answerBody.locator("p > code")).toHaveText("gross_sales_amount");
+  await expect(answerBody.locator("p br")).toHaveCount(1);
+  await expect(answerBody.locator("ol > li")).toHaveCount(2);
+  await expect(answerBody.locator("ul > li")).toHaveCount(2);
+  await expect(answerBody.getByRole("table")).toBeVisible();
+  await expect(answerBody.locator("pre")).toContainText(`SELECT ${longField}`);
+  await expect(answerBody).toContainText("model link");
+  await expect(answerBody).toContainText("illustration");
+  await expect(answerBody).toContainText("<span data-model-html>Literal model text</span>");
+  await expect(answerBody.locator("a, img, [data-model-html]")).toHaveCount(0);
+  await expect(result.locator(".sp-ai-question")).toHaveCount(0);
+
+  await expect(citations).toContainText("2 sources");
+  await expect(citations.getByText("Direct evidence", { exact: true })).toBeVisible();
+  await expect(citations.getByText("Related lead · Indirect", { exact: true })).toBeVisible();
+  const citationDetails = citations.getByRole("button", { name: "Citation details for 账户余额金额字段" });
+  await expect(citationDetails).toHaveAttribute("aria-expanded", "false");
+  await expect(citations.getByText(/Catalog scope:/).first()).toBeHidden();
+  await citationDetails.click();
+  await expect(citationDetails).toHaveAttribute("aria-expanded", "true");
+  await expect(citations.getByText("Catalog scope: 合成账户主题域 / DWS")).toBeVisible();
+  await expect(citations.getByText(`Evidence source: DAP asset catalog · ${direct.matchReason}`)).toBeVisible();
+  await expect(citations.getByText(longField, { exact: true })).toBeVisible();
+  await citationDetails.click();
+  await expect(citationDetails).toHaveAttribute("aria-expanded", "false");
+  await expect(progress).not.toHaveAttribute("open", "");
+  await expect(progress.locator(":scope > summary")).toContainText("Verified 1 table · 1 field · Traceable sources");
+  const ordered = await result.evaluate((element) => {
+    const nodes = [".sp-ai-summary", ".sp-ai-candidates", ".sp-ai-execution"].map((selector) =>
+      element.querySelector(selector)!,
+    );
+    return nodes.slice(1).every((node, index) =>
+      Boolean(nodes[index]!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING),
+    );
+  });
+  expect(ordered).toBe(true);
+
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  for (const viewport of [{ width: 768, height: 1024 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await expectNoHorizontalOverflow(page);
+    await expect(answerBody).toHaveCSS("font-size", "16px");
+    const code = answerBody.getByRole("region", { name: "Code block" });
+    expect(await code.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    if (viewport.width === 390) {
+      const table = answerBody.getByRole("region", { name: "Answer table" });
+      expect(await table.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+      await table.focus();
+      await expect(table).toBeFocused();
+    }
+    await result.getByRole("heading", { name: "AI answer", exact: true }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`ai-answer-dark-en-${viewport.width}.png`) });
+  }
+});
+
 test("safe diagnostics copy excludes user text, asset names, and arbitrary event data", async ({ page }) => {
   await page.addInitScript(() => {
     const pageWindow = window as Window & { __copiedDiagnostics?: string };
@@ -816,7 +908,12 @@ test("safe diagnostics copy excludes user text, asset names, and arbitrary event
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
   await expect(page.getByLabel("AI 回答摘要")).toBeVisible();
   const execution = page.locator(".sp-ai-execution-shell");
-  await execution.getByRole("button", { name: "复制排查信息" }).click();
+  const copy = execution.getByRole("button", { name: "复制排查信息" });
+  await expect(copy).toBeHidden();
+  await execution.locator(".sp-ai-execution > summary").click();
+  await expect(copy).toBeHidden();
+  await execution.locator(".sp-ai-execution-details > summary").click();
+  await copy.click();
   await expect(execution.getByText("已复制排查信息")).toBeVisible();
 
   const copied = await page.evaluate(() => (window as Window & { __copiedDiagnostics?: string }).__copiedDiagnostics || "");
@@ -846,7 +943,7 @@ test("true zero-match offers AI with the existing query; no-evidence refusal is 
 });
 
 test("zero matches with five recommendations switches to AI without stacking or late scrolling", async ({ page }, testInfo) => {
-  const fixtures = await openAiPortal(page, { recommendationCount: 5 });
+  const fixtures = await openAiPortal(page, { recommendationCount: 5, holdFirstAsk: true });
   const query = "no-match recommendation query";
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
   await input.fill(query);
@@ -854,15 +951,25 @@ test("zero matches with five recommendations switches to AI without stacking or 
   await expect(page.getByRole("heading", { name: "没有找到精确匹配的资产" })).toBeVisible();
   await expect(page.locator(".sp-rag-hit")).toHaveCount(5);
 
-  await page.getByRole("button", { name: "问 AI 找资产" }).click();
-  await expect(page.getByRole("tab", { name: /AI 问答/ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#sp-search-panel .sp-rag-hit").first()).toBeHidden();
+  try {
+    await page.getByRole("button", { name: "问 AI 找资产" }).click();
+    await expect(page.getByRole("tab", { name: /AI 问答/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#sp-search-panel .sp-rag-hit").first()).toBeHidden();
+    await expect(page.getByRole("button", { name: "取消问答" })).toBeVisible();
+    // The shorter answer layout can clamp to the end of the scroll container.
+    // Check the reachable start position before exercising a manual scroll.
+    await expect.poll(() => page.locator(".main").evaluate((main) => {
+      const result = main.querySelector(".sp-results")!;
+      const requested = result.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - 14;
+      const reachable = Math.min(Math.max(0, requested), main.scrollHeight - main.clientHeight);
+      return Math.abs(reachable - main.scrollTop);
+    })).toBeLessThan(3);
+    await page.locator(".main").evaluate((main) => main.scrollTo({ top: 0, behavior: "instant" }));
+  } finally {
+    fixtures.releaseFirstAsk();
+  }
   await expect(page.getByLabel("AI 回答摘要")).toContainText(query);
-  await expect.poll(() => page.evaluate(() => {
-    const main = document.querySelector(".main")?.getBoundingClientRect();
-    const results = document.querySelector(".sp-results")?.getBoundingClientRect();
-    return main && results ? results.top - main.top : Number.POSITIVE_INFINITY;
-  })).toBeLessThan(36);
+  expect(await page.locator(".main").evaluate((main) => main.scrollTop)).toBe(0);
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.screenshot({ path: testInfo.outputPath("search-ai-tabs-no-stack-1440.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -945,7 +1052,10 @@ test("a new AI question supersedes a slow old response without relabeling", asyn
   await expect.poll(() => fixtures.asked.length).toBe(2);
   await expect(page.getByLabel("AI 回答摘要")).toContainText("new question after old request");
   await page.waitForTimeout(1100);
-  await expect(page.getByText("问答问题：new question after old request")).toBeVisible();
+  const questionContext = page.locator(".sp-ai-question");
+  await expect(questionContext).toHaveCount(0);
+  await input.fill("unsubmitted edit");
+  await expect(questionContext).toHaveText("问答问题：new question after old request");
   await expect(page.getByLabel("AI 回答摘要")).toContainText("new question after old request");
   await expect(page.getByLabel("AI 回答摘要")).not.toContainText("slow-old question");
   expect(fixtures.asked.map((item) => item.query)).toEqual([
@@ -1013,6 +1123,7 @@ test("invalid model output has a specific execution-step explanation", async ({ 
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
   await input.fill("invalid-model-output question");
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await page.locator(".sp-ai-execution > summary").click();
   await page.locator(".sp-ai-execution-details > summary").click();
   await expect(page.getByText("模型返回内容无效，无法解析结构化回答")).toBeVisible();
 });
@@ -1027,7 +1138,7 @@ test("model timeout is distinguished and transient ask errors can be retried", a
   const timeoutAlert = page.locator(".sp-ai-group [role=alert]");
   await expect(timeoutAlert).toBeVisible();
   const progress = page.locator(".sp-ai-execution");
-  await expect(progress).toHaveAttribute("open", "");
+  await expect(progress).not.toHaveAttribute("open", "");
   const failurePrecedesProgress = await page.evaluate(() => {
     const alert = document.querySelector(".sp-ai-group [role=alert]");
     const progress = document.querySelector(".sp-ai-execution");
@@ -1051,8 +1162,8 @@ test("cancelled requests are explicit and cannot overwrite a subsequent answer",
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
   await expect(page.getByRole("button", { name: "取消问答" })).toBeVisible();
   await page.getByRole("button", { name: "取消问答" }).click();
-  await expect(page.getByText("问答已取消。", { exact: true })).toBeVisible();
-  await expect(page.locator(".sp-ai-execution")).toHaveAttribute("open", "");
+  await expect(page.locator(".sp-ai-group [role=alert]")).toHaveText("问答已取消。");
+  await expect(page.locator(".sp-ai-execution")).not.toHaveAttribute("open", "");
 
   await input.fill("replacement question");
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
