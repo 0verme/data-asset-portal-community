@@ -65,6 +65,19 @@ const emptyRoutes: NavigationRoutes = {
   system: { page: "users" },
 };
 
+test("only a bare lineage entry requests the initial graph before URL canonicalization", () => {
+  const bare = parseLocation("/lineage");
+  assert.equal(bare.lineageRoute.initialEntry, true);
+  assert.equal(parseLocation("/data-warehouse?view=card").lineageRoute.initialEntry, true);
+  assert.equal(buildNavigationLocation({
+    module: "lineage",
+    routes: { ...emptyRoutes, lineage: bare.lineageRoute },
+  }).url, "/lineage");
+  for (const query of ["rootId=orders", "view=table", "direction=both", "depth=2"]) {
+    assert.equal(parseLocation(`/lineage?${query}`).lineageRoute.initialEntry, undefined);
+  }
+});
+
 test("initial location parsing restores deep links and query state", () => {
   const location = parseLocation(
     "/indicator-maintenance/指标%2F001/edit?q=orders&dimension=prd&status=enabled&view=card",

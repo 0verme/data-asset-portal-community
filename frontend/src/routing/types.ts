@@ -89,6 +89,7 @@ export interface MappingRoute extends Route {
 }
 
 export interface LineageRoute extends Route {
+  initialEntry?: boolean;
   rootId: string | null;
   direction: "upstream" | "downstream" | "both";
   depth: number;

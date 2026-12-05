@@ -99,6 +99,7 @@
   "canvas": "任务血缘图",
   "sidebar": {
     "title": "血缘资产导航",
+    "recommendedAssets": "推荐演示资产",
     "searchLabel": "搜索 Schema、表名或业务名称",
     "searchPlaceholder": "搜索 Schema、表名或业务名称",
     "tableCount": "当前子图 · {{count}} 张表",

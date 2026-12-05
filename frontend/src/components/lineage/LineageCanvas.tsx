@@ -24,6 +24,7 @@ export interface LineageCanvasProps {
     truncated: boolean;
     pending?: boolean;
     traceable?: boolean;
+    verticalLayout?: boolean;
     selectedNodeId: string | null;
     inspectedEdgeId: string | null;
     direction: "both" | "upstream" | "downstream";
@@ -43,7 +44,7 @@ export interface LineageCanvasHandle {
 export const LineageCanvas = React.forwardRef<
     LineageCanvasHandle,
     LineageCanvasProps
->(function LineageCanvas({ graph, comparison = false, mode, truncated, pending = false, traceable = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
+>(function LineageCanvas({ graph, comparison = false, mode, truncated, pending = false, traceable = false, verticalLayout = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
     const { t } = useTranslation("lineage");
     const viewerRef = React.useRef<LineageViewerCanvasHandle | null>(null);
     const [viewer, setViewer] = React.useState<LineageViewerElement | null>(null);
@@ -107,7 +108,10 @@ export const LineageCanvas = React.forwardRef<
     );
     const viewerOptions = React.useMemo<LineageViewerOptions>(
         () => ({
-            direction: "LR",
+            direction: verticalLayout ? "TB" : "LR",
+            // Explicitly restore the Viewer 1.4 gaps when returning to the horizontal layout.
+            layerGap: verticalLayout ? 22 : 72,
+            nodeGap: verticalLayout ? 110 : 32,
             fitOnLoad: true,
             semanticZoom: true,
             flowAnimationStyle: "flight",
@@ -118,7 +122,7 @@ export const LineageCanvas = React.forwardRef<
             showSelfLoops: true,
             validationMode: "strict",
         }),
-        [direction],
+        [direction, verticalLayout],
     );
 
     React.useEffect(() => {
@@ -158,7 +162,7 @@ export const LineageCanvas = React.forwardRef<
     );
 
     return (
-        <div className="lineage-canvas-shell">
+        <div className={verticalLayout ? "lineage-canvas-shell lineage-canvas-vertical" : "lineage-canvas-shell"}>
             <div
                 className="lineage-view-tools"
                 role="group"

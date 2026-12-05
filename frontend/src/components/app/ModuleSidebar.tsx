@@ -324,11 +324,13 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
     return (
       <LineageAssetSidebar
         nodes={lineageNodes}
+        rootId={context.lineageRoute.rootId}
         selectedNodeId={lineageSelectedNodeId}
         selectionSequence={lineageSelectionSequence}
         snapshot={lineageBootstrap}
         loading={!catalogDataAccessReady || (lineageBootstrap === null && lineageNodes.length === 0)}
         onSelectNode={focusLineageNode}
+        onOpenRoot={(rootId) => context.setLineageRoute(({ direction, depth, view }) => ({ rootId, direction, depth, view }))}
       />
     );
   }

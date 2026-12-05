@@ -1430,6 +1430,9 @@
     overflow-wrap: anywhere;
   }
   .lineage-canvas { display: flex; width: 100%; min-width: 0; height: max(420px, calc(100dvh - 350px)); overflow: hidden; }
+  @media (min-width: 1200px) {
+    .lineage-layout:not(:fullscreen) .lineage-canvas-vertical .lineage-canvas { height: max(420px, calc(100dvh - 440px)); }
+  }
   .lineage-canvas > lineage-viewer { display: block; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; --lineage-background: var(--surface-2); --lineage-node-background: var(--surface); --lineage-node-border: var(--line-strong); --lineage-node-selected-border: var(--accent); --lineage-node-selected-shadow: var(--accent-line); --lineage-mono-font-family: var(--mono); --lineage-canvas-pattern: radial-gradient(var(--line) 1px, transparent 1px); --lineage-node-text: var(--ink); --lineage-node-subtitle: var(--ink-2); --lineage-edge-color: var(--line-strong); --lineage-edge-highlight-color: var(--accent); --lineage-font-family: var(--sans); }
   [data-theme="dark"] .lineage-canvas > lineage-viewer { --lineage-color-scheme: dark; }
   .lineage-canvas-shell { position: relative; }
@@ -1484,8 +1487,10 @@
   .lineage-asset-sidebar { display: flex; flex-direction: column; min-width: 0; gap: 10px; margin-bottom: 14px; }
   .lineage-asset-sidebar-title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 0 8px; color: var(--ink-2); font-size: 12.5px; font-weight: 650; letter-spacing: 0.2px; }
   .lineage-asset-sidebar-title svg { flex: 0 0 auto; color: var(--accent); }
+  .lineage-recommendations h3 { margin: 0 0 3px; padding: 0 8px; color: var(--ink-3); font-size: 11.5px; font-weight: 650; }
+  .lineage-recommendations ul { margin: 0; padding: 0; list-style: none; }
   .lineage-asset-search { box-sizing: border-box; width: 100%; min-width: 0; }
-  .lineage-asset-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 0 4px; }
+  .lineage-asset-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; min-width: 0; padding: 0 4px; }
   .lineage-asset-count { min-width: 0; color: var(--ink-3); font-size: 11.5px; white-space: nowrap; }
   .lineage-asset-actions { display: flex; flex: 0 0 auto; gap: 2px; }
   .lineage-asset-actions button { min-height: 28px; padding: 3px 5px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); font: inherit; font-size: 10.5px; cursor: pointer; }

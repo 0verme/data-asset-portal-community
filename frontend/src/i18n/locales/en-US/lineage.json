@@ -99,6 +99,7 @@
   "canvas": "Lineage graph",
   "sidebar": {
     "title": "Lineage assets",
+    "recommendedAssets": "Recommended demo assets",
     "searchLabel": "Search schema, table or business name",
     "searchPlaceholder": "Search schema, table or business name",
     "tableCount": "Subgraph · {{count}} tables",

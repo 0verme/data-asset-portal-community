@@ -33,9 +33,9 @@ A data asset portal for warehouse teams to discover metadata and trace lineage.
 
 ![AI 问答的部分回答和两张已核实的字段引用卡](./docs/images/readme/ai-ask.png)
 
-**血缘分析 · 从包裹明细追到履约时效统计。** 右下角小地图显示当前视口。DAP 接入 Lineage Viewer 1.4.0，支持语义缩放，在表级图和作业详图上可主动开启喜鹊路径追踪。SVG / PNG 导出的范围是当前已加载的图。[画布操作](./docs/lineage-workbench.md)
+**血缘分析 · 从线上订单和门店小票追到全渠道销售。** 作业详图展示两路输入如何经过明细和汇总加工，再支撑销售指标、经营报表和看板推送。截图来自隔离 Remote 演示环境。DAP 接入 Lineage Viewer 1.4.0，支持小地图、语义缩放、喜鹊路径追踪和 SVG / PNG 导出。[画布操作](./docs/lineage-workbench.md)
 
-![履约链路从 ODS 经 DWD、DWM 到 DWS，含方向箭头、路径追踪、导出和小地图](./docs/images/readme/lineage-minimap.png)
+![全渠道销售汇总作业详图，含源表、加工任务、指标、报表和看板推送](./docs/images/readme/lineage-sales-showcase.png)
 
 <details>
 <summary>查看订单商品明细表的字段字典</summary>

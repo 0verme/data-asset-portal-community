@@ -136,7 +136,7 @@ function cloneRoute(route: NavigationRoute | null | undefined): NavigationRoute 
   return { ...route };
 }
 
-const DEFAULT_LINEAGE_ROUTE = { rootId: null, direction: "both", depth: 2, view: "table" } as const;
+const DEFAULT_LINEAGE_ROUTE = { initialEntry: true, rootId: null, direction: "both", depth: 2, view: "table" } as const;
 
 export function getActiveModuleRoute(
   moduleKey: ModuleId,
