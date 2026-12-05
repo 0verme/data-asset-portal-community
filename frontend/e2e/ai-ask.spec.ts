@@ -1238,7 +1238,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
   fact.name += "加长的指标名称".repeat(20);
   fact.caliberFormula += " /*" + "aggregate_".repeat(45) + "*/";
   let grant = true;
-  let developmentScope = "signed_in";
+  let developmentScope = `signed_in:${"a".repeat(64)}`;
   const requests: unknown[] = [];
   await mockPortalApis(page);
   await page.route("**/api/ai/status", route => route.fulfill({
@@ -1273,7 +1273,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
   expect(requests).toEqual([{ query: "普通问答", scope: "all", topK: 10 }, { query, intent: "indicator_development" }]);
   expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
   expect(new URL(page.url()).search).toBe("");
-  developmentScope = "strict";
+  developmentScope = `signed_in:${"b".repeat(64)}`;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(result).toHaveCount(0);
   await expect(input).toHaveValue("");

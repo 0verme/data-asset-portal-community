@@ -16,7 +16,7 @@ export type AiGenerationStatus = "completed" | "unavailable" | "disabled" | "not
 
 export interface AiAskAvailability {
   indicatorDevelopment?: true;
-  indicatorDevelopmentScope?: "signed_in" | "strict" | "internal";
+  indicatorDevelopmentScope?: string;
   enabled: boolean;
 }
 
@@ -400,7 +400,7 @@ export function parseAiAskAvailability(value: unknown): AiAskAvailability {
   if (result.enabled && value["indicatorDevelopment"] === true) {
     result.indicatorDevelopment = true;
     const scope = value["indicatorDevelopmentScope"];
-    if (scope === "signed_in" || scope === "strict" || scope === "internal") {
+    if (scope === "strict" || scope === "internal" || (typeof scope === "string" && /^signed_in:[0-9a-f]{64}$/.test(scope))) {
       result.indicatorDevelopmentScope = scope;
     }
   }

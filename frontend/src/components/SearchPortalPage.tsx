@@ -458,6 +458,7 @@ export function SearchPortalPage({
   const [pulseKey, setPulseKey] = useState(0);
   const [scope, setScope] = useState(initialSearchRef.current.scope);
   const [hotKeywords, setHotKeywords] = useState<PortalHotKeyword[]>([]);
+  const hotKeywordsRequest = useRef(0);
   const [stats, setStats] = useState<PortalStatItem[]>([]);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState<string | null>(null);
@@ -893,7 +894,8 @@ export function SearchPortalPage({
     setAiEnabled(enabled);
     if (!allowed || scope !== developmentScope) discardDevelopment();
     if (scope !== developmentScope) {
-      if (scope !== undefined && developmentScope !== undefined) setHotKeywords([]);
+      hotKeywordsRequest.current += 1;
+      if (developmentScope !== undefined) setHotKeywords([]);
       setDevelopmentScope(scope);
     }
     if (allowed) setDevelopmentAllowed(true);
@@ -995,13 +997,14 @@ export function SearchPortalPage({
       };
     }
 
+    const requestId = ++hotKeywordsRequest.current;
     getHotKeywords(developmentAllowed)
       .then((items) => {
-        if (!cancelled) setHotKeywords(items);
+        if (!cancelled && requestId === hotKeywordsRequest.current) setHotKeywords(items);
       })
       .catch(() => {
         // Recommendations are optional: a failed request must not block search.
-        if (!cancelled) setHotKeywords([]);
+        if (!cancelled && requestId === hotKeywordsRequest.current) setHotKeywords([]);
       });
 
     return () => {

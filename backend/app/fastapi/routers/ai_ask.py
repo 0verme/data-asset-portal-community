@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import hmac
 import inspect
 import json
 import logging
@@ -16,7 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
-from ...application import RequestContext
+from ...application import SESSION_COOKIE_NAME, RequestContext
 from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
 from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_access, development_intent
 from ...contracts.ai_ask import AiAskAvailability, AiAskRequest, AiAskResponse
@@ -37,6 +38,7 @@ from ...services.ai_ask_worker import (
     EXIT_DRAIN_BUDGET_SECONDS,
     EXIT_GRACE_SECONDS,
 )
+from ...settings import get_session_secret
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -197,6 +199,7 @@ def _register_ai_ask_routes(
 
     @router.get("/status", response_model=AiAskAvailability, response_model_exclude_none=True)
     def get_ai_ask_status(
+        request: Request,
         response: Response,
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -211,7 +214,14 @@ def _register_ai_ask_routes(
         scope = None
         if access is not None:
             profile, subject = access
-            scope = "signed_in" if subject is not None else profile
+            scope = profile
+            if subject is not None:
+                # Scope changes invalidate client-side results across tabs.
+                # The tag exposes neither principal nor session credential.
+                session = request.cookies.get(SESSION_COOKIE_NAME)
+                binding = json.dumps([subject.username, subject.role_code, session]).encode()
+                tag = hmac.digest(get_session_secret().encode(), b"indicator-development:" + binding, "sha256")
+                scope = f"signed_in:{tag.hex()}"
         return AiAskAvailability(
             enabled=enabled,
             indicatorDevelopment=True if access is not None else None,

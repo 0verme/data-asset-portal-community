@@ -65,6 +65,20 @@ def read_page(catalog, profile, limit, keyword=None, *, public_only=False):
         return Page({}, 0, failed=True)
 
 
+def read_public_exact_matches(catalog, profile, term) -> Page:
+    """Use the database to locate exact IDs/names, then match their projected values."""
+    try:
+        rows = catalog.get_exact_indicator_matches(term, limit=_ROLE_LIMIT + 1)
+        projected = project_public_catalog_value(rows, profile=profile)
+        matches = {
+            row["id"]: row for row in projected
+            if term.casefold() in (row["id"].casefold(), row["name"].casefold())
+        }
+        return Page(matches, len(matches))
+    except _SEARCH_ERRORS:
+        return Page({}, 0, failed=True)
+
+
 @dataclass
 class Pool:
     ids: tuple[str, ...]
@@ -154,7 +168,8 @@ class IndicatorSearch:
     def role(self, label, synonyms):
         terms = tuple(dict.fromkeys([label, *synonyms]))
         hits = {}
-        truncated = failed = False
+        truncated = False
+        failed = self.public_only and self.directory.failed
         if self.public_only:
             # A database keyword query can match before redaction. Derive hits
             # and their ranking from the bounded projected directory for guests.
@@ -163,11 +178,14 @@ class IndicatorSearch:
                 code: row for code, row in self.directory.items.items()
                 if any(term in (row[key] or "").casefold() for term in folded_terms for key in _PUBLIC_MATCH_FIELDS)
             }
-        else:
+        if not self.public_only or not self.directory.complete:
             for term in terms:
                 self.check()
                 if term not in self.pages:
-                    self.pages[term] = read_page(self.catalog, self.profile, _ROLE_LIMIT, term)
+                    self.pages[term] = (
+                        read_public_exact_matches(self.catalog, self.profile, term) if self.public_only
+                        else read_page(self.catalog, self.profile, _ROLE_LIMIT, term)
+                    )
                 page = self.pages[term]
                 hits.update(page.items)
                 failed |= page.failed

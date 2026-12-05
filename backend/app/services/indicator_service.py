@@ -815,6 +815,21 @@ class IndicatorService(AuditActorMixin):
         ).order_by(indicator_item.c.indicator_id)
         return self._resolve_item_sources([self._row_to_item(row) for row in self._fetch_rows(statement)])
 
+    def get_exact_indicator_matches(self, keyword: str, *, limit: int) -> list[dict]:
+        """Find candidate IDs and names for a bounded indicator development lookup."""
+        term = keyword.strip().lower()
+        code = indicator_item.c.indicator_id
+        name = indicator_item.c.indicator_name
+        code_matches = func.lower(code) == term
+        name_matches = func.lower(name) == term
+        statement = (
+            select(code.label("id"), name.label("name"))
+            .where(*self._build_indicator_filters(), or_(code_matches, name_matches))
+            .order_by(case((code_matches, 0), else_=1), code)
+            .limit(limit)
+        )
+        return self._fetch_rows(statement)
+
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
                            dimension_unassigned=False, *, exact_first=False):

@@ -45,7 +45,7 @@ test("only an enabled service with an affirmative server grant exposes developme
   }
   assert.deepEqual(parseAiAskAvailability({ enabled: false, indicatorDevelopment: true }), { enabled: false });
   assert.equal(parseAiAskAvailability({ enabled: true, indicatorDevelopment: true }).indicatorDevelopment, true);
-  for (const scope of ["signed_in", "strict", "internal"]) {
+  for (const scope of [`signed_in:${"a".repeat(64)}`, "strict", "internal"]) {
     assert.equal(parseAiAskAvailability({
       enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: scope,
     }).indicatorDevelopmentScope, scope);

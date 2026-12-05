@@ -237,16 +237,21 @@ class DevelopmentExecutionTests(unittest.TestCase):
             response = self.client.get("/api/ai/status")
             self.assertEqual(response.headers["cache-control"], "private, no-store")
             self.assertEqual(response.json().get("indicatorDevelopment", False), allowed)
-            expected_scope = ("strict" if self.identity is None else "signed_in") if allowed else None
-            self.assertEqual(response.json().get("indicatorDevelopmentScope"), expected_scope)
+            scope = response.json().get("indicatorDevelopmentScope")
+            if allowed and self.identity is not None:
+                self.assertRegex(scope, r"^signed_in:[0-9a-f]{64}$")
+            else:
+                self.assertEqual(scope, "strict" if allowed else None)
             keywords = self.client.get("/api/search/hot-keywords", params={"includeDevelopment": True})
             self.assertEqual(any(row["category"] == "indicator_development" for row in keywords.json()["items"]), allowed)
             if not allowed:
                 self.assertEqual(self.client.post(STREAM, json={
                     "query": "研发有效订单率", "intent": "indicator_development",
                 }).status_code, 403)
+            return scope
 
-        check(True)
+        admin_scope = check(True)
+        self.assertEqual(check(True), admin_scope)
         with patch.dict(os.environ, {"AI_INDICATOR_DEVELOPMENT_ENABLED": "false"}):
             check(False)
         self.identity = None
@@ -254,7 +259,8 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.identity = Identity(role="admin", user="admin")
         with closing(sqlite3.connect(self.database)) as conn, conn:
             conn.execute("UPDATE p_admin_user SET role='maintainer' WHERE username='admin'")
-        check(True)  # The current role inherits indicator:read from the public registry.
+        # The current role inherits indicator:read but belongs to a different scope.
+        self.assertNotEqual(check(True), admin_scope)
         with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
             check(True)  # The public profile governs guests, not enabled signed-in users.
         with patch.object(self.auth.repository, "get_permissions", side_effect=ConnectionError):
@@ -776,20 +782,22 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertNotIn(
             "ORD00003", {r["id"] for r in self.catalog.get_indicator_page(page_size=100)["items"]}
         )
-        for term in ("有效订单数", "ORD00003"):
-            with self.subTest(term=term):
-                plan = {
-                    "target": term,
-                    "operands": {"a": {"label": term, "sourceQuote": term}},
-                    "expressions": ["a"],
-                }
-                b = self.execute(f"研发测试指标，核验{term}。", plan)["development"]["branches"][0]
-                for match in (b["target"], b["operands"]["a"]["match"]):
-                    self.assertIn(
-                        "ORD00003", [c["registration"]["citation"]["assetId"] for c in match["candidates"]]
-                    )
-                    self.assertTrue(match["search"]["truncated"])
-                    self.assertEqual(match["search"]["directory"], "catalog_incomplete")
+        for identity in (self.identity, None):
+            self.identity = identity
+            for term in ("有效订单数", "ORD00003"):
+                with self.subTest(term=term, guest=identity is None):
+                    plan = {
+                        "target": term,
+                        "operands": {"a": {"label": term, "sourceQuote": term}},
+                        "expressions": ["a"],
+                    }
+                    b = self.execute(f"研发测试指标，核验{term}。", plan)["development"]["branches"][0]
+                    for match in (b["target"], b["operands"]["a"]["match"]):
+                        self.assertIn(
+                            "ORD00003", [c["registration"]["citation"]["assetId"] for c in match["candidates"]]
+                        )
+                        self.assertTrue(match["search"]["truncated"])
+                        self.assertEqual(match["search"]["directory"], "catalog_incomplete")
 
     def test_sql_or_source_only_changes_invalidate_affected_role(self):
         q = "开发复合指标，用有效订单数除以在售商品数。"
