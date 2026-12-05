@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import os
 from contextlib import nullcontext
 from datetime import datetime
 from typing import Any
 
+from pydantic import ValidationError
+
+from ..contracts.recommendation_groups import (
+    RECOMMENDATION_GROUP_CATEGORY,
+    RecommendationGroups,
+    default_recommendation_groups,
+)
 from ..application import AuditActorMixin, actor_aware
 from ..db.service import CoreAccess
 from ..migrations.search_hot_keyword_seed import (
@@ -271,6 +279,59 @@ class SearchHotKeywordService(AuditActorMixin):
             items.append(self._serialize_admin_row(row))
         return items
 
+    def _group_storage(self) -> tuple[bool, int | None, list[dict]]:
+        rows = self._repository.group_settings()
+        if not rows:
+            return False, None, default_recommendation_groups()
+        row = rows[0]
+        if len(rows) != 1 or row["category_active"] != "N" or row["item_active"] not in (None, "N"):
+            raise SearchHotKeywordDataSourceError("首页推荐分组配置存储异常")
+        if row["item_id"] is None:
+            return True, None, default_recommendation_groups()
+        try:
+            groups = RecommendationGroups.model_validate_json(row["ext_json"]).ordered()
+        except (TypeError, ValidationError):
+            raise SearchHotKeywordDataSourceError("已保存的首页推荐分组配置无效") from None
+        return True, int(row["item_id"]), groups
+
+    def get_groups(self) -> list[dict]:
+        return self._group_storage()[2]
+
+    def _save_groups(self, groups: list[dict]) -> list[dict]:
+        category_exists, item_id, before = self._group_storage()
+        if before != groups:
+            self._repository.save_group_settings(
+                json.dumps(groups, separators=(",", ":")),
+                self._default_operator,
+                category_exists=category_exists,
+                item_id=item_id,
+            )
+        return before
+
+    @actor_aware
+    def update_groups(self, payload: Any, *, transaction=None) -> list[dict]:
+        try:
+            groups = RecommendationGroups.model_validate(payload).ordered()
+        except ValidationError as error:
+            details = [
+                {"field": ".".join(map(str, issue["loc"])) or "groups", "message": issue["msg"]}
+                for issue in error.errors(include_input=False)
+            ]
+            raise SearchHotKeywordValidationError("首页推荐分组配置无效", details) from None
+
+        with self._audit(
+            module_name=AUDIT_MODULE_NAME,
+            operation_type=OPERATION_TYPE_UPDATE,
+            operation_object=RECOMMENDATION_GROUP_CATEGORY,
+            operation_desc="更新首页推荐分组排序和显示状态",
+            transaction=transaction,
+            after={"groups": groups},
+        ) as audit:
+            before = self._save_groups(groups)
+            if audit is not None:
+                audit.before = {"groups": before}
+        return groups
+
     @actor_aware
     def create_item(self, payload: Any, *, transaction=None) -> dict[str, Any]:
         if not isinstance(payload, dict):
@@ -440,12 +501,17 @@ class SearchHotKeywordService(AuditActorMixin):
                 "恢复范围无效",
                 [{"field": "scope", "message": "仅支持 all、hot_keyword、ai_example 或 indicator_development"}],
             )
+        groups = default_recommendation_groups()
         with self._audit(
             module_name=AUDIT_MODULE_NAME,
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=f"restore-defaults:{normalized_scope}",
             operation_desc=f"恢复首页推荐默认配置（{normalized_scope}）",
-        ):
+            after={"groups": groups},
+        ) as audit:
+            before = self._save_groups(groups)
+            if audit is not None:
+                audit.before = {"groups": before}
             missing = plan_recommendation_defaults(self._repository.list_all(), normalized_scope)
             self._repository.insert_seed_rows(missing)
 

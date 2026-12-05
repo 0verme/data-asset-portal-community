@@ -16,7 +16,10 @@
 import { VITE_API_MODE } from '../config/apiMode.ts';
 import { requestRemote } from './http.ts';
 import {
+  defaultRecommendationGroups,
+  RECOMMENDATION_TYPES,
   recommendationType,
+  type RecommendationGroupSettings,
   type RecommendationType,
   type PortalHotKeyword,
 } from '../config/portalSearch.ts';
@@ -57,13 +60,7 @@ function parseAdminRecommendationItem(row: Record<string, unknown>): AdminPortal
   };
 }
 
-/** Remote and the isolated static demo each read their configured items. */
-export async function getHotKeywords(includeDevelopment = false): Promise<PortalHotKeyword[]> {
-  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).listPublic();
-  const payload = await requestRemote<{ items?: unknown }>('/search/hot-keywords', {
-    params: includeDevelopment ? { includeDevelopment: true } : undefined,
-    suppressUnauthorizedEvent: true,
-  });
+function parsePublicItems(payload: { items?: unknown }): PortalHotKeyword[] {
   const rows = payload && Array.isArray(payload.items) ? payload.items : [];
   return rows
     .filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object'))
@@ -74,6 +71,62 @@ export async function getHotKeywords(includeDevelopment = false): Promise<Portal
       category: String(row['category'] || 'all'),
       sortOrder: Number.isFinite(Number(row['sortOrder'])) ? Number(row['sortOrder']) : 0,
     }));
+}
+
+function parseGroups(value: unknown): RecommendationGroupSettings[] {
+  const types = new Set(RECOMMENDATION_TYPES);
+  const ranks = new Set<number>();
+  if (!Array.isArray(value) || value.length !== types.size) throw new Error('Invalid recommendation groups');
+  const groups = value.map((candidate: unknown) => {
+    const row = candidate as Partial<RecommendationGroupSettings> | null;
+    if (!row || !row.itemType || !types.delete(row.itemType) || typeof row.visible !== 'boolean'
+      || typeof row.sortOrder !== 'number' || !Number.isInteger(row.sortOrder)
+      || row.sortOrder < 0 || row.sortOrder > 99999 || ranks.has(row.sortOrder)) {
+      throw new Error('Invalid recommendation group settings');
+    }
+    ranks.add(row.sortOrder);
+    return { itemType: row.itemType, sortOrder: row.sortOrder, visible: row.visible };
+  });
+  return groups.sort((left, right) => left.sortOrder - right.sortOrder);
+}
+
+/** Legacy consumers still read the original item-only response. */
+export async function getHotKeywords(includeDevelopment = false): Promise<PortalHotKeyword[]> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).listPublic();
+  return parsePublicItems(await requestRemote<{ items?: unknown }>('/search/hot-keywords', {
+    params: includeDevelopment ? { includeDevelopment: true } : undefined,
+    suppressUnauthorizedEvent: true,
+  }));
+}
+
+export async function getPortalRecommendations(includeDevelopment: boolean) {
+  if (VITE_API_MODE === 'mock') {
+    return (await import('../mock/portalRecommendations.ts')).getPublicRecommendations();
+  }
+  const payload = await requestRemote<{ items?: unknown; groups?: unknown }>('/search/hot-keywords', {
+    params: { includeGroups: true, ...(includeDevelopment ? { includeDevelopment: true } : {}) },
+    suppressUnauthorizedEvent: true,
+  });
+  return {
+    items: parsePublicItems(payload),
+    // Older servers provide the item list without group settings.
+    groups: payload?.groups === undefined ? defaultRecommendationGroups() : parseGroups(payload.groups),
+  };
+}
+
+export async function getAdminRecommendationGroups(): Promise<RecommendationGroupSettings[]> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).listAdminGroups();
+  const payload = await requestRemote<{ groups?: unknown }>('/system/search-hot-keywords/groups');
+  return parseGroups(payload?.groups);
+}
+
+export async function saveAdminRecommendationGroups(groups: RecommendationGroupSettings[]): Promise<RecommendationGroupSettings[]> {
+  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).saveGroups(groups);
+  const payload = await requestRemote<{ groups?: unknown }>('/system/search-hot-keywords/groups', {
+    method: 'PUT',
+    body: { groups },
+  });
+  return parseGroups(payload?.groups);
 }
 
 export async function getAdminPortalRecommendations(): Promise<AdminPortalRecommendationItem[]> {

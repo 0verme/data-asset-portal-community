@@ -47,6 +47,16 @@ export const PORTAL_AI_EXAMPLE_CATEGORY = "ai_example";
 export const RECOMMENDATION_TYPES = [PORTAL_AI_EXAMPLE_CATEGORY, "indicator_development", "hot_keyword"] as const;
 export type RecommendationType = typeof RECOMMENDATION_TYPES[number];
 
+export interface RecommendationGroupSettings {
+ itemType: RecommendationType;
+ sortOrder: number;
+ visible: boolean;
+}
+
+export function defaultRecommendationGroups(): RecommendationGroupSettings[] {
+ return RECOMMENDATION_TYPES.map((itemType, index) => ({ itemType, sortOrder: (index + 1) * 10, visible: true }));
+}
+
 export function recommendationType(category: string): RecommendationType {
  return category === "ai_example" || category === "indicator_development" ? category : "hot_keyword";
 }

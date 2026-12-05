@@ -356,11 +356,15 @@ Base Path: `/api/search`
 | 指标研发 / Metric Development | `indicator_development` | `indicator_development` | 共享流接口，显式发送研发 intent，另有自定义输入 |
 | 热门搜索 / Popular Searches | `hot_keyword` | `all` 或历史搜索范围，如 `asset`、`metric` | 在当前范围搜索，更新 URL |
 
-系统管理的「首页推荐配置」支持分组筛选、搜索、排序、编辑类型及启停。`/api/system/search-hot-keywords` 的 GET 需要 `system:param:read`，POST、PUT、PATCH 状态、DELETE 及 `POST restore-defaults` 需要 `system:param:write` 并沿用操作审计。恢复操作接受 `scope`（任一 itemType 或 `all`），仅按内容和分类补缺。重新进入首页或刷新即可读取保存结果。读取配置失败仍可搜索或输入问题。
+系统管理的「首页推荐配置」左侧可选择类型筛选，拖动手柄或使用上移、下移调整首页顺序。「全部推荐」仅用于筛选。开启或关闭「首页显示」后，重新进入或刷新首页即可读取已保存的设置。表格默认按分组顺序、组内排序值、ID 升序排列。在「排序」或「推荐类型」表头连续点击可切换升序、降序和默认排序。筛选、排序应用于完整列表，再分页。
 
-静态 Mock 在当前浏览器标签页的 sessionStorage 中模拟三类配置、排序、恢复和审计，使用与后端一致的默认数据。Mock 只提供本地普通问答，研发需要服务端授权；模拟登录无法开启研发能力。
+`GET /api/search/hot-keywords?includeGroups=true` 在原有 `items` 旁返回 `groups`，按配置顺序排列。省略参数沿用原响应。每组包含 `itemType`、`sortOrder` 和 `visible`。显隐仅作用于首页推荐区域，输入框轮播、问 AI 按钮、普通搜索和能力准入各自沿用原有配置。功能可用且分组开启时，指标研发即使没有启用的示例也显示「自定义研发目标」。
 
-In **System Administration → Homepage Recommendations**, manage the three groups independently. Popular Searches contains administrator-selected terms. Only this group carries an asset search category. Restore defaults adds missing items within the selected group and preserves existing order and disabled status. Reopen or refresh the homepage after saving. AI Management controls capability and the server checks access on each development request. An authorized user can enter a custom goal even when every example is disabled.
+`GET /api/system/search-hot-keywords/groups` 需要 `system:param:read`，`PUT` 需要 `system:param:write` 并记录操作审计。写入体为 `{"groups":[...]}`，三个真实类型各出现一次，排序值为互异的 0–99999 整数，显示状态为 JSON 布尔值。一次提交保存整组设置。「恢复默认推荐」接受 `scope`（任一 itemType 或 `all`），在该范围补齐缺失的默认推荐项，同时恢复三个分组的默认顺序和显示状态，保留现有推荐项的排序与启停。
+
+静态 Mock 在当前浏览器标签页的 sessionStorage 中模拟三类配置、排序、恢复和审计，使用与后端一致的默认数据。Mock 只提供本地普通问答，研发需要服务端授权。
+
+In **System Administration → Homepage Recommendations**, select a group to filter the table. Drag its handle or use the move buttons to change homepage order, and use **Show on home** to set its visibility. Click **Order** or **Recommendation type** to cycle through ascending, descending and default ordering for the filtered table. After saving, reopen or refresh the homepage. **Restore defaults** resets all group settings and adds missing default items for the selected filter. Existing item order and status are preserved. AI Management and catalog permissions still control AI and metric development access.
 
 ### 指标研发能力与流式请求
 

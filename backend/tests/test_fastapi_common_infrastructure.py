@@ -270,6 +270,22 @@ class FastApiCommonInfrastructureTests(unittest.TestCase):
         )
         self.hot_keyword_service.get_hot_keywords.assert_called_once_with()
 
+    def test_public_group_settings_are_opt_in(self):
+        from backend.app.contracts.recommendation_groups import default_recommendation_groups
+
+        groups = default_recommendation_groups()
+        groups[0]["visible"] = False
+        self.hot_keyword_service.get_groups.return_value = groups
+        items = [{"id": 1, "keyword": "Example", "category": "ai_example", "sortOrder": 10}]
+        self.hot_keyword_service.get_hot_keywords.return_value = items
+        client = TestClient(self.app())
+        path = "/api/search/hot-keywords"
+        self.assertEqual({"items": items}, client.get(path).json())
+        self.hot_keyword_service.get_groups.assert_not_called()
+        response = client.get(path, params={"includeGroups": True})
+        self.assertEqual({"items": items, "groups": groups}, response.json())
+        self.assertEqual("private, no-store", response.headers["Cache-Control"])
+
     def test_development_examples_require_both_client_support_and_server_grant(self):
         example = {"id": 7, "keyword": "设计复购率", "category": "indicator_development", "sortOrder": 10}
         self.hot_keyword_service.get_hot_keywords.return_value = [example]

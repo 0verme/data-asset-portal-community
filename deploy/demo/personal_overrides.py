@@ -17,6 +17,7 @@ REPO = Path(__file__).resolve().parents[2]
 PROFILE = "public_demo"
 VERSION = 1
 GROUPS = ("rag", "ai", "branding", "homepage")
+HOMEPAGE_FIELDS = ("items", "groups")
 RECOMMENDATION_FIELDS = ("keyword", "category", "sortOrder", "enabled")
 MAX_BYTES = 1024 * 1024
 ACTOR = "server-deployment"
@@ -122,9 +123,9 @@ def _recommendations(rows):
 
 
 def _homepage_items(payload):
-    if set(payload) != {"items"} or not isinstance(payload["items"], list):
-        raise BaselineError("homepage must contain only an items array")
-    items = payload["items"]
+    items = payload.get("items")
+    if not isinstance(items, list):
+        raise BaselineError("homepage items must be an array")
     identities = set()
     for row in items:
         if not isinstance(row, dict) or set(row) != set(RECOMMENDATION_FIELDS):
@@ -196,18 +197,33 @@ def _branding_step(payload, transaction, apply):
 
 
 def _homepage_step(payload, transaction, apply):
+    from backend.app.contracts.recommendation_groups import RecommendationGroups
     from backend.app.services.search_hot_keyword_service import search_hot_keyword_service as recommendations
 
-    expected = _homepage_items(payload)
-    rows = recommendations.list_admin_items()
-    current = _recommendations(rows)
-    if apply and current != expected:
-        for row in rows:
-            recommendations.delete_item(row["id"], system_actor=ACTOR, transaction=transaction)
-        for item in expected:
-            recommendations.create_item(item, system_actor=ACTOR, transaction=transaction)
-        current = _recommendations(recommendations.list_admin_items())
-    return current == expected
+    if not payload or set(payload) - set(HOMEPAGE_FIELDS):
+        raise BaselineError("homepage must contain an items array, a groups array, or both")
+    expected_groups = RecommendationGroups.model_validate(payload["groups"]).ordered() if "groups" in payload else None
+    expected_items = _homepage_items(payload) if "items" in payload else None
+
+    items_match = True
+    if expected_items is not None:
+        rows = recommendations.list_admin_items()
+        items_match = _recommendations(rows) == expected_items
+        if apply and not items_match:
+            for row in rows:
+                recommendations.delete_item(row["id"], system_actor=ACTOR, transaction=transaction)
+            for item in expected_items:
+                recommendations.create_item(item, system_actor=ACTOR, transaction=transaction)
+            items_match = _recommendations(recommendations.list_admin_items()) == expected_items
+
+    groups_match = True
+    if expected_groups is not None:
+        groups_match = recommendations.get_groups() == expected_groups
+        if apply and not groups_match:
+            recommendations.update_groups(expected_groups, system_actor=ACTOR, transaction=transaction)
+            groups_match = recommendations.get_groups() == expected_groups
+
+    return items_match and groups_match
 
 
 def reconcile(groups, *, apply):
@@ -253,7 +269,10 @@ def snapshot():
             "rag": rag,
             "ai": {key: ai[key] for key in ("dailyLimit", *ai_fields)},
             "branding": _brand_config(branding.prepare_baseline({})),
-            "homepage": {"items": _recommendations(recommendations.list_admin_items())},
+            "homepage": {
+                "items": _recommendations(recommendations.list_admin_items()),
+                "groups": recommendations.get_groups(),
+            },
         }
 
 

@@ -7353,6 +7353,46 @@
       "storage": "p_search_hot_keyword"
     },
     {
+      "name": "homepage.groups",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "DEFAULTED",
+      "phase": "请求期",
+      "default": "问 AI 示例 10、指标研发 20、热门搜索 30；全部显示",
+      "required_when": "后台可维护",
+      "allowed_values": "三个唯一类型、互异的 0–99999 整数排序值、布尔显示状态",
+      "blank_behavior": "无存储行时读取默认值；旧基线可省略该字段",
+      "invalid_behavior": "拒绝整个批次，保留已保存配置",
+      "precedence": "实时数据库行优先；首次修改时写入",
+      "effective_source": "p_code_item.ext_json / HOME_RECOMMENDATION_GROUPS / DEFAULT",
+      "restart_required": "否，后续请求读取",
+      "secret": false,
+      "admin_entry": "系统管理 → 首页推荐配置；/api/system/search-hot-keywords/groups",
+      "consumer_boundary": "仅控制首页推荐区域，沿用既有目录和业务功能准入",
+      "consumers": [
+        "backend/app/services/search_hot_keyword_service.py",
+        "frontend/src/components/SearchPortalPage.tsx"
+      ],
+      "references": [
+        "backend/app/contracts/recommendation_groups.py",
+        "deploy/demo/personal_overrides.py"
+      ],
+      "documentation": [
+        "docs/configuration.md",
+        "deploy/demo/README.md"
+      ],
+      "tests": [
+        "backend/tests/test_search_hot_keywords.py",
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "普通升级与 NO_UPDATE 保留当前值；主动重置恢复受审基线",
+      "requirement": "optional",
+      "value_type": "有序数组",
+      "reset_policy": "从经审核的 homepage.groups 恢复；缺省使用新库默认值",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / HOME_RECOMMENDATION_GROUPS / DEFAULT"
+    },
+    {
       "name": "homepage.items",
       "kind": "后台字段",
       "scope": "后台参数",

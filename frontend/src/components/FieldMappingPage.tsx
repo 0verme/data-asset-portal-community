@@ -60,6 +60,7 @@ import {
 } from "./fieldMapping/fieldMappingUtils.ts";
 import type { FieldMappingStatsStatus } from "./fieldMapping/fieldMappingStatsState.ts";
 import { Icon } from "./ui.tsx";
+import { nextTableSort } from "../utils/tableSort.ts";
 import { Button, TablePagination } from "../ui/index.ts";
 
 type MappingTab = "table" | "field";
@@ -564,11 +565,7 @@ export function FieldMappingPage({
 
   const toggleSort = (key: MappingColumnKey) => {
     setPage(1);
-    setSort((current) => {
-      if (current.key !== key) return { key, direction: "asc" };
-      if (current.direction === "asc") return { key, direction: "desc" };
-      return { key: "", direction: "desc" };
-    });
+    setSort((current) => nextTableSort(current, key));
   };
 
   const handleTabChange = (nextTab: MappingTab) => {

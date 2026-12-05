@@ -116,7 +116,7 @@ test("portal scope parsing is the shared whitelist parser", async () => {
 test("recommendations load independently, hide when empty or failed, and reuse search clicks", async () => {
   const source = await readFile(searchPagePath, "utf8");
 
-  assert.match(source, /getHotKeywords\(developmentAllowed\)/);
+  assert.match(source, /getPortalRecommendations\(developmentAllowed\)/);
   assert.match(source, /\.catch\(\(\) => \{/);
   assert.match(source, /setHotKeywords\(\[\]\)/);
   assert.match(source, /hotTags\.length > 0 \?/);
