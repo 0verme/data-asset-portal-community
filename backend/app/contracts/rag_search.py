@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from pydantic import ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 
 from .models import ContractModel
+from .catalog_candidate import CatalogAssetType, IndicatorRegistration, RetrievalSource, ExactIndicatorMatches
 
 RagRecommendationStatus = Literal["disabled", "available", "degraded", "unavailable"]
 RagRecommendationReason = Literal[
@@ -187,18 +188,19 @@ class RagRecommendation(_RagContractModel):
 
     # Internal proof from the projected detail; never accepted from or sent on the wire.
     _registered_caliber: str = PrivateAttr(default="")
+    _indicator_registration: IndicatorRegistration | None = PrivateAttr(default=None)
     _detail_clipped: bool = PrivateAttr(default=False)
 
     asset_id: RemoteStableId = Field(alias="assetId")
     field_id: int | None = Field(default=None, alias="fieldId", gt=0)
-    asset_type: Literal["table", "field", "report", "indicator", "api"] = Field(alias="assetType")
+    asset_type: CatalogAssetType = Field(alias="assetType")
     name: str = Field(max_length=256)
     display_name: str = Field(default="", alias="displayName", max_length=256)
     description: str = Field(default="", max_length=2000)
     domain: str = Field(default="", max_length=256)
     layer: str = Field(default="", max_length=32)
     related_table: RagRelatedTable | None = Field(default=None, alias="relatedTable")
-    retrieval_source: Literal["local", "external"] = Field(default="external", alias="retrievalSource")
+    retrieval_source: RetrievalSource = Field(default="external", alias="retrievalSource")
     match_evidence: list[RemoteEvidenceTerm] = Field(default_factory=list, alias="matchEvidence", max_length=8)
     evidence: list[str] = Field(default_factory=list, max_length=4)
 
@@ -222,6 +224,8 @@ class RagRecommendation(_RagContractModel):
 
 class RagRecommendationsResponse(_RagContractModel):
     """DAP's public optional response; no retrieval score or remote metadata."""
+
+    _exact_indicators: ExactIndicatorMatches | None = PrivateAttr(default=None)
 
     query: str = Field(max_length=500)
     status: RagRecommendationStatus
