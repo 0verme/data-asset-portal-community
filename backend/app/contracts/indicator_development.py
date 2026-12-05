@@ -1,4 +1,4 @@
-"""Internal, single-turn indicator development branch. Internal Ask AI transport."""
+"""Single-turn indicator development branch of the Ask AI stream."""
 
 from __future__ import annotations
 

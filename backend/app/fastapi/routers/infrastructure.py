@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import (  # pyright: ignore[reportAttributeAccessIssue]
@@ -22,7 +23,7 @@ from ...build_info import ProductVersion, load_product_version
 from ...core.capabilities import capabilities_public_payload
 from ...services.search_provider import SCOPE_ALL, SearchDataSourceError
 from ...migrations.search_hot_keyword_seed import DEVELOPMENT_CATEGORY
-from ...services.indicator_development_execution import development_allowed
+from ...services.indicator_development_execution import development_access
 from ...services.search_hot_keyword_service import SearchHotKeywordDataSourceError
 from ...contracts.models import SearchHotKeywordsResponse
 from ...contracts.rag_search import RagRecommendationsResponse
@@ -45,6 +46,8 @@ def _register_infrastructure_routes(
     search_provider: Any,
     search_hot_keyword_service: Any,
     rag_recommendation_service: Any | None = None,
+    *,
+    ai_ask_enabled: Callable[[], bool],
 ) -> None:
     version_router = APIRouter(prefix="/api/version", tags=["version"])
     version = load_product_version()
@@ -154,7 +157,7 @@ def _register_infrastructure_routes(
         except SearchHotKeywordDataSourceError as error:
             return _service_error_response(error, 500)
         # Legacy clients treat every non-AI-example category as a search term.
-        if not include_development or not development_allowed(context, authorization):
+        if not include_development or development_access(context, authorization, ask_enabled=ai_ask_enabled) is None:
             items = [row for row in items if row["category"] != DEVELOPMENT_CATEGORY]
         response.headers["Cache-Control"] = "private, no-store"
         profile = profile_for_request(context, authorization)

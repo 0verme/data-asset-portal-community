@@ -275,11 +275,11 @@ class FastApiCommonInfrastructureTests(unittest.TestCase):
         self.hot_keyword_service.get_hot_keywords.return_value = [example]
         client = TestClient(self.app())
         url = "/api/search/hot-keywords"
-        with patch("backend.app.fastapi.routers.infrastructure.development_allowed") as allowed:
+        with patch("backend.app.fastapi.routers.infrastructure.development_access") as allowed:
             self.assertEqual([], client.get(url).json()["items"])
             allowed.assert_not_called()
             for granted in (False, True):
-                allowed.return_value = granted
+                allowed.return_value = ("strict", None) if granted else None
                 response = client.get(url, params={"includeDevelopment": "true"})
                 self.assertEqual([example] if granted else [], response.json()["items"])
                 self.assertEqual("private, no-store", response.headers["Cache-Control"])

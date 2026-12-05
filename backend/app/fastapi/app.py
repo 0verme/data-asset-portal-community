@@ -193,6 +193,7 @@ def create_fastapi_app(
         search,
         hot_keywords,
         rag_recommendations,
+        ai_ask_enabled=lambda: ai_ask.enabled(),
     )
     isolate_ai_ask_execution = all(value is None for value in (
         ai_ask_service_instance,

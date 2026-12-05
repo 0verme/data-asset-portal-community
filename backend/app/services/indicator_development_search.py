@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from ..contracts.indicator_development import Coverage, Registration
+from ..fastapi.public_catalog import project_public_catalog_value
 from .indicator_development import RoleLookup, RoleProposal, requests_registration
 from .indicator_development_formula import bind_formula_reference, is_derived_registration
 from .indicator_service import IndicatorDataSourceError
@@ -52,6 +53,7 @@ def read_page(catalog, profile, limit, keyword=None):
         page = catalog.get_indicator_page(
             keyword=keyword, page=1, page_size=limit, profile=profile, exact_first=True
         )
+        page = project_public_catalog_value(page, profile=profile)
         items = {row["id"]: row for row in page["items"] if isinstance(row.get("id"), str) and row["id"]}
         if len(items) != len(page["items"]) or type(page["total"]) is not int or page["total"] < len(items):
             raise ValueError("invalid directory page")

@@ -283,7 +283,7 @@
       "invalidDeployment": "部署配置无效或缺少模型凭据，模型调用已停用。",
       "enabledRequirement": "启用前须填写有效的模型接口地址与模型名称，并在后端环境变量中配置 AI_LLM_API_KEY。",
       "indicatorDevelopment": "启用指标研发辅助",
-      "indicatorDevelopmentDescription": "支持复合指标拆解、已有指标资产匹配、计算逻辑参考及研发建议。当前仅向具有指标读取权限的管理员开放。",
+      "indicatorDevelopmentDescription": "支持复合指标拆解、已有指标资产匹配、计算逻辑参考及研发建议。开启后，登录用户和获准浏览公开目录的游客可在各自可访问的指标范围内使用。",
       "indicatorDevelopmentRequiresAsk": "启用 Ask AI 后可使用此功能。关闭 Ask AI 会保留此设置。",
       "baseUrl": "模型接口地址（Base URL）",
       "baseUrlPlaceholder": "例如 https://api.openai.com/v1 或同机 http://127.0.0.1:8000/v1",

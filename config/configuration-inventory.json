@@ -7532,7 +7532,7 @@
     },
     {
       "id": 10,
-      "title": "指标研发辅助（首页与内部流式入口）",
+      "title": "指标研发辅助（首页与 Ask AI 流式入口）",
       "p0": 5,
       "build": [],
       "runtime": [
@@ -7540,9 +7540,9 @@
         "ASSET_DB_PROFILE",
         "AI_LLM_API_KEY"
       ],
-      "prerequisites": "后台启用 AI 及指标研发子开关，配置模型，管理员须有 indicator:read。",
+      "prerequisites": "后台启用 AI 及指标研发子开关并配置模型，使用者须有现有指标目录访问权限。",
       "test": "backend/tests/test_indicator_development_execution.py",
-      "verification_scope": "合成调用验证管理员、权限、后台子开关与应急停用；真实模型 NOT VERIFIED。"
+      "verification_scope": "验证登录及游客目录授权、公开投影、后台子开关与应急停用。"
     },
     {
       "id": 11,

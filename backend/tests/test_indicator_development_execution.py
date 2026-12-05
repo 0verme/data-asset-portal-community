@@ -1,4 +1,4 @@
-"""Internal Ask AI stream with a real Demo catalog, DB authorization and request quota."""
+"""Indicator development stream with a real Demo catalog, DB authorization and request quota."""
 
 import json
 import os
@@ -27,9 +27,11 @@ from backend.app.services.ai_llm_daily_quota import DailyLLMQuotaUnavailable, da
 from backend.app.services.ai_llm_provider import LLMProviderError, OpenAICompatibleLLMProvider
 from backend.app.services.indicator_development_execution import (
     IndicatorDevelopmentExecution,
+    development_access,
     development_intent,
 )
 from backend.app.services.indicator_service import IndicatorDataSourceError, IndicatorService
+from backend.app.services.search_hot_keyword_service import SearchHotKeywordService
 from demo.seed_sqlite import seed
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/indicator_development_final_gate.json").read_text())
@@ -79,6 +81,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
                     "ASSET_DB_PROFILE": "pr2",
                     "ASSET_DB_CONFIG_PATH": str(config),
                     "APP_ENV": "development",
+                    "PUBLIC_CATALOG_PROFILE": "strict",
                     "AI_INDICATOR_DEVELOPMENT_ENABLED": "true",
                     "AI_ASK_ENABLED": "true",
                     "AI_LLM_BASE_URL": "https://example.invalid",
@@ -121,6 +124,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
         app = create_fastapi_app(
             ai_ask_service_instance=self.service,
             indicator_service_instance=self.catalog,
+            search_hot_keyword_service_instance=SearchHotKeywordService(),
             authorization_service_instance=self.auth,
             identity_resolver=lambda _: self.identity,
         )
@@ -217,15 +221,23 @@ class DevelopmentExecutionTests(unittest.TestCase):
         with patch.dict(os.environ, {"AI_INDICATOR_DEVELOPMENT_ENABLED": "false"}):
             self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
         self.identity = None
-        self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+            self.assertEqual(self.client.post(STREAM, json=body).status_code, 401)
         self.assertEqual(self.client.post("/api/ai/ask", json=body).status_code, 422)
         self.assertEqual(self.calls, [])
 
     def test_browser_capability_matches_current_database_grant_and_feature_flags(self):
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute(
+                "INSERT INTO p_search_hot_keyword (keyword, category) VALUES ('研发示例', 'indicator_development')"
+            )
+
         def check(allowed):
             response = self.client.get("/api/ai/status")
             self.assertEqual(response.headers["cache-control"], "private, no-store")
             self.assertEqual(response.json().get("indicatorDevelopment", False), allowed)
+            keywords = self.client.get("/api/search/hot-keywords", params={"includeDevelopment": True})
+            self.assertEqual(any(row["category"] == "indicator_development" for row in keywords.json()["items"]), allowed)
             if not allowed:
                 self.assertEqual(self.client.post(STREAM, json={
                     "query": "研发有效订单率", "intent": "indicator_development",
@@ -235,17 +247,46 @@ class DevelopmentExecutionTests(unittest.TestCase):
         with patch.dict(os.environ, {"AI_INDICATOR_DEVELOPMENT_ENABLED": "false"}):
             check(False)
         self.identity = None
-        check(False)
+        check(True)
         self.identity = Identity(role="admin", user="admin")
         with closing(sqlite3.connect(self.database)) as conn, conn:
             conn.execute("UPDATE p_admin_user SET role='maintainer' WHERE username='admin'")
-        check(False)
+        check(True)  # The current role inherits indicator:read from the public registry.
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+            check(True)  # The public profile governs guests, not enabled signed-in users.
+        with patch.object(self.auth.repository, "get_permissions", side_effect=ConnectionError):
+            check(False)
         with closing(sqlite3.connect(self.database)) as conn, conn:
-            conn.execute("UPDATE p_admin_user SET role='admin' WHERE username='admin'")
-            conn.execute("DELETE FROM p_role_permission WHERE role_code='admin' AND permission_code='indicator:read'")
+            conn.execute("UPDATE p_role SET enabled='N' WHERE role_code='maintainer'")
         check(False)
         self.assertEqual(self.calls, [])
         self.assertTrue(development_intent("Which underlying indicators can I reuse for the omnichannel valid order rate?"))
+
+    def test_guest_evidence_uses_public_projection(self):
+        self.identity = None
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute(
+                "UPDATE p_indicator_item SET caliber_desc=caliber_desc || ?, caliber_sql=? WHERE indicator_id=?",
+                (" host=private-fixture password=hidden-fixture", "private SQL fixture", "ORD00003"),
+            )
+        q = "研发订单率，用有效订单数除以在售商品数"
+        plan = {
+            "target": "订单率",
+            "expressions": ["a/b"],
+            "operands": {
+                k: {"label": label, "sourceQuote": label}
+                for k, label in zip("ab", ["有效订单数", "在售商品数"])
+            },
+        }
+        result = self.execute(q, plan)
+        self.assertIn("ORD00003", json.dumps(result))
+        comparison = json.loads(self.calls[-1]["messages"][-1]["content"])
+        self.assertIn("ORD00003", comparison["registrations"])
+        for key in ("caliberSql", "resultTableName", "resultFieldName", "sources"):
+            self.assertNotIn(key, comparison["registrations"]["ORD00003"])
+        for secret in ("private-fixture", "hidden-fixture", "private SQL fixture"):
+            self.assertNotIn(secret, json.dumps(comparison))
+            self.assertNotIn(secret, json.dumps(result))
 
     def seed_settings_row(self):
         with closing(sqlite3.connect(self.database)) as conn, conn:
@@ -311,7 +352,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
                     payload = {"query": "研发有效订单率"}
                     if mode == "development":
                         payload["intent"] = "indicator_development"
-                    worker = AIAskProcessWorker(mode=mode, payload=payload, profile="pr2",
+                    worker = AIAskProcessWorker(mode=mode, payload=payload, profile="internal",
                                                 subject=AuthorizationSubject("admin", "admin"))
                     worker.start()
                     try:
@@ -325,6 +366,31 @@ class DevelopmentExecutionTests(unittest.TestCase):
                             self.fail("isolated worker did not return a result")
                     finally:
                         worker.join_after_completion()
+        self.assertEqual(self.calls, [])
+
+    def test_spawned_guest_uses_only_admitted_public_profile(self):
+        snapshot = daily_llm_quota_service.snapshot()
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute(
+                "UPDATE p_ai_llm_daily_usage SET used_count=?, business_date=?",
+                (snapshot.daily_limit, snapshot.business_date),
+            )
+        payload = {"query": "研发有效订单率", "intent": "indicator_development"}
+        for profile, reason in (("strict", "llm_daily_quota_exceeded"), ("internal", "ai_disabled")):
+            with self.subTest(profile=profile):
+                worker = AIAskProcessWorker(mode="development", payload=payload, profile=profile)
+                worker.start()
+                try:
+                    deadline = time.monotonic() + 20
+                    while time.monotonic() < deadline:
+                        message = worker.get_message(timeout=0.2)
+                        if message and message[0] == "result":
+                            self.assertEqual(message[1]["reasonCode"], reason)
+                            break
+                    else:
+                        self.fail("isolated worker did not return a result")
+                finally:
+                    worker.join_after_completion()
         self.assertEqual(self.calls, [])
 
     def test_unreadable_settings_deny_both_intents_with_both_env_switches_on(self):
@@ -421,9 +487,10 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(daily_llm_quota_service.snapshot().used, before + 3)
         signal = threading.Event()
         signal.set()
+        context = RequestContext(identity=self.identity)
         with self.assertRaises(AIAskCancelled):
             IndicatorDevelopmentExecution(
-                self.provider, RequestContext(identity=self.identity), self.auth, self.catalog
+                self.provider, context, self.auth, self.catalog, access=development_access(context, self.auth)
             ).ask(
                 IndicatorDevelopmentRequest(**req),
                 request_id="test",
@@ -537,16 +604,19 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertNotIn("ORD00003", json.dumps(result))
         self.assertNotIn("nonpublic", json.dumps(result))
 
-        def revoke():
-            with closing(sqlite3.connect(self.database)) as conn, conn:
-                conn.execute("update p_admin_user set status='disabled' where username='admin'")
-            return {}
+        # A changed role can still read public indicators, but cannot publish
+        # results obtained under the earlier authorization snapshot.
+        for role, status in (("maintainer", "ACTIVE"), ("admin", "disabled")):
+            def revoke():
+                with closing(sqlite3.connect(self.database)) as conn, conn:
+                    conn.execute("UPDATE p_admin_user SET role=?, status=? WHERE username='admin'", (role, status))
+                return {}
 
-        self.responses += [plan, revoke]
-        frames = sse(self.client.post(STREAM, json={"query": q, "intent": "indicator_development"}))
-        self.assertEqual(frames[-1][1]["data"]["status"], "failed")
-        self.assertNotIn("ORD00003", json.dumps(frames))
-        self.assertNotIn("PRD00001", json.dumps(frames))
+            self.responses += [plan, revoke]
+            frames = sse(self.client.post(STREAM, json={"query": q, "intent": "indicator_development"}))
+            self.assertEqual(frames[-1][1]["data"]["status"], "failed")
+            self.assertNotIn("ORD00003", json.dumps(frames))
+            self.assertNotIn("PRD00001", json.dumps(frames))
 
     def test_quota_exhausted_before_planning(self):
         snapshot = daily_llm_quota_service.snapshot()

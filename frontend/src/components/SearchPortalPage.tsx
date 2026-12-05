@@ -919,9 +919,10 @@ export function SearchPortalPage({
       void getAiAskAvailability(request.signal).then(status => {
         if (request.signal.aborted) return;
         onCapability(status.enabled, status.indicatorDevelopment === true);
-        timer = window.setTimeout(refresh, 15000);
       }).catch(() => {
         if (!request.signal.aborted) onCapability(false, false);
+      }).finally(() => {
+        if (!request.signal.aborted) timer = window.setTimeout(refresh, 15000);
       });
     }
     function leave() {
