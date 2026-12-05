@@ -821,17 +821,23 @@ class IndicatorService(AuditActorMixin):
         folded = term.lower()
         code = indicator_item.c.indicator_id
         name = indicator_item.c.indicator_name
-        # SQLite LOWER folds ASCII only. Keep the exact Unicode spelling as a
-        # candidate across database dialects before the projection recheck.
-        code_matches = or_(code == term, func.lower(code) == folded)
-        name_matches = or_(name == term, func.lower(name) == folded)
-        statement = (
-            select(code.label("id"), name.label("name"))
-            .where(*self._build_indicator_filters(), or_(code_matches, name_matches))
-            .order_by(case((code_matches, 0), (name == term, 1), else_=2), code)
-            .limit(limit)
+        base = select(code.label("id"), name.label("name")).where(*self._build_indicator_filters())
+        literal = or_(code == term, name == term)
+        folded_code_matches = func.lower(code) == folded
+        folded_name_matches = func.lower(name) == folded
+
+        def bounded_matches(predicate, code_matches):
+            return select(
+                base.where(predicate).order_by(case((code_matches, 0), else_=1), code).limit(limit).subquery()
+            )
+
+        # SQLite LOWER folds ASCII only. Keep the exact Unicode spelling and
+        # give folded matches their own limit for the later projection check.
+        literal_matches = bounded_matches(literal, code == term)
+        folded_matches = bounded_matches(
+            or_(folded_code_matches, folded_name_matches) & ~literal, folded_code_matches,
         )
-        return self._fetch_rows(statement)
+        return self._fetch_rows(literal_matches.union_all(folded_matches))
 
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,

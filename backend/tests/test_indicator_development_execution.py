@@ -805,6 +805,17 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertNotIn("ZACCESS01", public_search.directory.items)
         self.assertIn("ZACCESS01", public_search.role(name, ()).ids)
 
+        # Literal rows that are removed by projection must not exhaust the
+        # query budget for a differently written, visible match.
+        name = "DİR: Daily returns"
+        hidden_ids = {f"ZB{i:03}" for i in range(10)}
+        self.add_rows([{**template, "id": code, "name": name} for code in sorted(hidden_ids)])
+        self.add_rows([{**template, "id": "ZZVISIBLE", "name": name.lower()}])
+        public_search = IndicatorSearch(self.catalog, "strict", lambda: None, public_only=True)
+        matches = set(public_search.role(name, ()).ids)
+        self.assertIn("ZZVISIBLE", matches)
+        self.assertFalse(matches & hidden_ids)
+
     def test_sql_or_source_only_changes_invalidate_affected_role(self):
         q = "开发复合指标，用有效订单数除以在售商品数。"
         labels = {"a": "有效订单数", "b": "在售商品数"}
