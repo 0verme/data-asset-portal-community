@@ -232,7 +232,7 @@ test("AI is explicitly enabled, Enter remains traditional search, and model requ
   assert.match(source, /response\?\.status === "generation_unavailable"/);
   assert.match(source, /aiResponse\?\.status === "insufficient_evidence"/);
   assert.match(source, /response\?\.status === "partial_answer"/);
-  assert.match(source, /aiResponseFailed = !aiResponse\?\.metadataCount/);
+  assert.match(source, /executionWasInterrupted\(aiExecutionStatus, aiExecutionEvents, aiProtocolError\)/);
   assert.match(source, /response\.statisticalResult && <AiAskStatisticalCard/);
   assert.match(source, /!response\?\.metadataCount && response\?\.status === "ambiguous_scope"/);
   assert.match(source, /onRetry=\{\(\) => runAiAsk\(aiQuery\)\}/);
@@ -300,12 +300,12 @@ test("AI progress displays real SSE execution, search evidence, authoritative ve
 
   assert.match(source, /askAiWithExecution\(/);
   assert.match(panel, /open=\{running \|\| expanded\}/);
-  assert.match(panel, /formatCompletedSummary\(groupSteps\(displayedSteps\), citationCount,/);
+  assert.match(panel, /formatCompletedSummary\(stages, response\?\.citations.length \?\? 0,/);
   assert.match(panel, /formatSafeAiAskDiagnostics\(events, status, query\)/);
   assert.match(panel, /className="sp-ai-execution-details"[\s\S]*?aiAsk\.progress\.copyDebug/);
-  assert.match(source, /citationCount=\{response\?\.citations.length \?\? 0\}/);
-  assert.match(panel, /<StepSummary steps=\{displayedSteps\}/);
-  assert.match(panel, /<StepDetail steps=\{displayedSteps\}/);
+  assert.match(panel, /groupSteps\(steps, status, response\)/);
+  assert.match(panel, /<StepSummary stages=\{stages\}/);
+  assert.match(panel, /<StepDetail steps=\{steps\} status=\{status\}/);
   assert.match(detail, /retrievalMode|effectiveMode/);
   assert.match(detail, /channelsUsed/);
   assert.match(detail, /matchedTerms/);
@@ -316,7 +316,7 @@ test("AI progress displays real SSE execution, search evidence, authoritative ve
   assert.match(detail, /dap_authoritative_metadata/);
   assert.match(detail, /RRF/);
   assert.match(panel, /aiAsk\.progress\.cancel/);
-  assert.match(summary, /aiAsk\.progress\.stages/);
+  assert.match(summary, /askExecution\.outcomes/);
   assert.match(summary, /TECHNICAL_TERMS/);
   assert.match(grouping, /export function groupSteps/);
   assert.match(styles, /\.sp-ai-stage-list/);
@@ -347,8 +347,8 @@ test("AI execution panel never reports an unreported request count as zero reque
   assert.doesNotMatch(detail, /requestCount \?\? 0/);
 
   // 未收到后端 done 时不得直接断言后端检索失败。
-  assert.match(panel, /receivedTerminalEvent\(events\)/);
-  assert.match(panel, /aiAsk\.progress\.interruption/);
+  assert.match(panel, /executionWasInterrupted\(status, events, protocolError\)/);
+  assert.match(panel, /askExecution\.interruptedNote/);
 
   // 前端契约解析失败与后端失败必须可区分。
   assert.match(source, /AiAskExecutionContractError/);

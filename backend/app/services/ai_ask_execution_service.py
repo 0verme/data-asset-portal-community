@@ -39,7 +39,8 @@ from .ai_ask_service import (
     _ProgressReporter,
 )
 from .answer_evidence import (
-    CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, qualified_lookup, select_evidence, target_coverage_proven,
+    CatalogAccessRevoked, RegisteredEdges, answer_scope, caliber_subject, identity, needs_registered_edges,
+    qualified_lookup, select_evidence, target_coverage_proven, verified_parent_tables,
 )
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
@@ -410,6 +411,7 @@ class AIAskExecutionService(AIAskService):
         round_number: int,
         include_sources: bool = False,
         local_scope: str = "all",
+        metric_subject: str | None = None,
     ) -> list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]]:
         if not searches:
             return []
@@ -495,10 +497,14 @@ class AIAskExecutionService(AIAskService):
             dispatched_at[search_id] = time.monotonic()
             callback = report_for(search_id)
             local_options = {}
-            if retrieval.mode == "local" and isinstance(provider, LocalSearchProvider):
-                local_options["include_sources"] = include_sources
-                # Keep the last query open across types for additional entities.
-                if query != searches[-1][0] and not IDENTIFIER_ONLY.fullmatch(query):
+            if branch == "local" and isinstance(provider, LocalSearchProvider):
+                if retrieval.mode == "local" or metric_subject:
+                    local_options["include_sources"] = include_sources
+                if query == metric_subject:
+                    # The shared search checks visibility of both the metric and its source catalog.
+                    local_options["scope"] = "all"
+                elif retrieval.mode == "local" and query != searches[-1][0] and not IDENTIFIER_ONLY.fullmatch(query):
+                    # Keep the last query open across types for additional entities.
                     local_options["scope"] = local_scope
             future = executor.submit(
                 provider.recommend,
@@ -830,8 +836,8 @@ class AIAskExecutionService(AIAskService):
                 },
             )
 
-        for identity, item in source_items.items():
-            asset_id, field_id = identity
+        for candidate_id, item in source_items.items():
+            asset_id, field_id = candidate_id
             detail = details_by_id.get(asset_id)
             if detail is None:
                 continue
@@ -907,6 +913,7 @@ class AIAskExecutionService(AIAskService):
                     "source": "dap_authoritative_metadata",
                 },
             )
+        verified_targets = {identity(c) for c in [*verified, *verified_parent_tables(verified)]}
         for index, item in enumerate(typed_items):
             recommendation = item["recommendation"]
             asset_type = recommendation.asset_type
@@ -931,7 +938,7 @@ class AIAskExecutionService(AIAskService):
                     profile=profile,
                     match_evidence=recommendation.match_evidence,
                     edges=edges,
-                    verified_targets={(c.asset_type, c.asset_id, c.field_id) for c in verified},
+                    verified_targets=verified_targets,
                 )
                 if (
                     refreshed is None
@@ -956,6 +963,7 @@ class AIAskExecutionService(AIAskService):
                 )
                 continue
             verified.append(candidate)
+            verified_targets.add(identity(candidate))
             events.complete(
                 step_id,
                 f"已核实{ {'report': '报表', 'indicator': '指标', 'api': 'API'}[asset_type] }：{candidate.display_name}",
@@ -1147,6 +1155,11 @@ class AIAskExecutionService(AIAskService):
                 plan["queries"] = [original, *plan["queries"][:-1]]
             if access_revoked():
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
+            metric_subject = caliber_subject(query) if retrieval.mode in {"local", "hybrid"} else None
+            if metric_subject:
+                # Reserve one existing query slot for the literal named metric.
+                remaining = [q for q in plan["queries"] if q.casefold() != metric_subject.casefold()]
+                plan["queries"] = [metric_subject, *remaining][:_MAX_INITIAL_QUERIES]
             initial_budget = _MAX_TOTAL_SEARCHES if hybrid else _MAX_INITIAL_QUERIES
             searches = retrieval.searches(plan["queries"], initial_budget)
             scheduled_queries = list(dict.fromkeys(item[0] for item in searches))
@@ -1181,7 +1194,7 @@ class AIAskExecutionService(AIAskService):
                 f"开始第 1 轮检索，执行 {query_count} 个候选查询。",
                 {"round": 1, "queryCount": query_count, "maxRequests": initial_budget},
             )
-            follow_sources = bool(re.search(r"追溯|血缘|来源|溯源|\b(?:lineage|sources?)\b", query, re.I))
+            follow_sources = needs_registered_edges(query) or bool(re.search(r"来源|\bsources?\b", query, re.I))
             initial = self._run_search_round(
                 searches,
                 retrieval=retrieval,
@@ -1191,9 +1204,10 @@ class AIAskExecutionService(AIAskService):
                 round_number=1,
                 include_sources=follow_sources,
                 local_scope=preferred_scope(query),
+                metric_subject=metric_subject,
             )
             combined = list(initial)
-            merged = self._merge_results(combined, preserve_types=hybrid)
+            merged = self._merge_results(combined, preserve_types=hybrid or bool(metric_subject))
             rounds = 1
             supplemental = plan["supplementalQuery"] if not merged else None
             qualified = qualified_lookup(query) if retrieval.mode == "local" else None
@@ -1235,7 +1249,7 @@ class AIAskExecutionService(AIAskService):
                     cancel_signal=cancel_signal,
                     round_number=2, include_sources=follow_sources,
                 ))
-                merged = self._merge_results(combined, preserve_types=hybrid)
+                merged = self._merge_results(combined, preserve_types=hybrid or bool(metric_subject))
                 events.complete(
                     "rag-round-2",
                     "补充检索结束。",
@@ -1325,7 +1339,7 @@ class AIAskExecutionService(AIAskService):
             edges = RegisteredEdges()
             verified, verified_table_ids, verification_errors, verification_truncated = self._verify_candidates(
                 merged,
-                preserve_types=hybrid,
+                preserve_types=hybrid or bool(metric_subject),
                 edges=edges,
                 profile=profile,
                 events=events,

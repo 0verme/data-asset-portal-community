@@ -1,5 +1,8 @@
+import type { AiAskResponse } from "../api/aiAsk.ts";
+import type { AiAskExecutionStatus } from "../api/aiAskExecution.ts";
+
 export type AiAskStageId = "understanding" | "retrieval" | "verification" | "answer";
-export type AiAskStageStatus = "pending" | "running" | "completed" | "failed";
+export type AiAskStageStatus = "pending" | "skipped" | AiAskExecutionStatus;
 export type AiAskRawStepStatus = "running" | "completed" | "failed";
 
 export interface AiAskRawStep {
@@ -14,6 +17,7 @@ export interface AiAskStageSummary {
   id: AiAskStageId;
   label: string;
   status: AiAskStageStatus;
+  outcome?: "evidenceMissing" | "noAnswer" | "metadataCount";
   concepts: string[];
   candidateCount: number | null;
   verifiedTableCount: number | null;
@@ -27,12 +31,6 @@ export const AI_ASK_EXECUTION_COPY = {
     retrieval: "检索资产",
     verification: "核实明细",
     answer: "生成回答",
-  },
-  statuses: {
-    pending: "等待中",
-    running: "进行中",
-    completed: "已完成",
-    failed: "未完成",
   },
   summary: {
     identifyConcept: (concept: string) => `识别概念「${concept}」`,
@@ -90,30 +88,44 @@ function readConcepts(steps: readonly AiAskRawStep[]): string[] {
 
 function stageForStep(id: string): AiAskStageId | null {
   if (id === "planning" || id === "analyzing") return "understanding";
-  if (id === "merge" || id === "retrieving" || /^rag-round-\d+$/.test(id) || id.startsWith("search-")) {
+  if (id === "external-gate" || id === "merge" || id === "retrieving" || /^rag-round-\d+$/.test(id) || id.startsWith("search-")) {
     return "retrieval";
   }
   if (
-    id === "verification"
+    id === "verification" || id === "metadata-count" || id === "counting" || id === "organizing"
     || id.startsWith("catalog-")
-    || /^asset-\d+$/.test(id)
+    || /^asset-(?:\d+|(?:indicator|report|api)-\d+)$/.test(id)
     || /^field-\d+-\d+$/.test(id)
   ) {
     return "verification";
   }
   if (id === "generating") return "answer";
-  // Special count/error events and future event types stay in the detail list.
+  // Unmapped diagnostic events remain available in the detail list.
   return null;
+}
+
+export function displayStepStatus(raw: AiAskRawStepStatus, execution: AiAskExecutionStatus | null) {
+  if (raw !== "running" || execution === null || execution === "running") return raw;
+  return execution === "cancelled" ? "cancelled" : "failed";
 }
 
 function statusForStage(
   id: AiAskStageId,
   steps: readonly AiAskRawStep[],
   allSteps: readonly AiAskRawStep[],
+  execution: AiAskExecutionStatus | null,
+  response: AiAskResponse | null,
 ): AiAskStageStatus {
-  if (!steps.length) return "pending";
+  const terminal = execution !== null && execution !== "running";
+  if (!steps.length) {
+    if (!terminal) return "pending";
+    // JSON/legacy results and the static demo can attest an outcome without a step.
+    if (id === "answer" && response?.generationStatus === "completed") return "completed";
+    if (id === "verification" && response?.status === "metadata_count_answered") return "completed";
+    return "skipped";
+  }
   if (steps.some((step) => step.status === "failed")) return "failed";
-  if (steps.some((step) => step.status === "running")) return "running";
+  if (steps.some((step) => step.status === "running")) return displayStepStatus("running", execution);
 
   if (
     id === "retrieval"
@@ -121,22 +133,19 @@ function statusForStage(
     && !steps.some((step) => step.id === "merge")
   ) {
     // Search-round events can finish before the cross-query merge is emitted.
-    return "running";
+    return displayStepStatus("running", execution);
   }
   if (
-    id === "verification"
+    !terminal && id === "verification"
     && allSteps.some((step) => step.id === "merge" && step.status === "running")
   ) {
     // Candidate details may still grow until the retrieval merge finishes.
     return "running";
   }
-  if (
-    id === "verification"
-    && steps.every((step) => step.id.startsWith("catalog-"))
-    && !allSteps.some((step) => step.id === "merge" && step.status === "completed")
-  ) {
-    // Catalog candidate checks run inside retrieval, before authoritative details.
-    return "running";
+  if (id === "verification" && steps.every((step) => step.id.startsWith("catalog-"))) {
+    // Search-time catalog checks do not attest an authoritative detail read.
+    if (terminal) return "skipped";
+    return allSteps.some((step) => step.id === "merge" && step.status === "completed") ? "pending" : "running";
   }
   return "completed";
 }
@@ -218,7 +227,11 @@ export function formatCompletedSummary(
     : summary;
 }
 
-export function groupSteps(rawSteps: readonly unknown[] | null | undefined): AiAskStageSummary[] {
+export function groupSteps(
+  rawSteps: readonly unknown[] | null | undefined,
+  execution: AiAskExecutionStatus | null = null,
+  response: AiAskResponse | null = null,
+): AiAskStageSummary[] {
   const validSteps: AiAskRawStep[] = [];
   if (Array.isArray(rawSteps)) {
     for (const value of rawSteps) {
@@ -247,10 +260,16 @@ export function groupSteps(rawSteps: readonly unknown[] | null | undefined): AiA
   const verified = verifiedCounts(validSteps);
   return STAGE_IDS.map((id) => {
     const stageSteps = grouped.get(id) || [];
+    const status = statusForStage(id, stageSteps, validSteps, execution, response);
+    const outcome = id === "answer" && (status === "completed" || status === "skipped")
+      && response?.status === "insufficient_evidence"
+      ? status === "completed" ? "noAnswer" : "evidenceMissing"
+      : id === "verification" && response?.status === "metadata_count_answered" ? "metadataCount" : undefined;
     return {
       id,
+      ...(outcome ? { outcome } : {}),
       label: AI_ASK_EXECUTION_COPY.stages[id],
-      status: statusForStage(id, stageSteps, validSteps),
+      status,
       concepts: id === "understanding" ? readConcepts(stageSteps) : [],
       candidateCount: id === "retrieval" ? candidateCount(stageSteps) : null,
       verifiedTableCount: id === "verification" ? verified.tableCount : null,

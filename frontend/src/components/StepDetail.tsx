@@ -1,5 +1,6 @@
+import type { AiAskExecutionStatus } from "../api/aiAskExecution.ts";
 import { useTranslation } from "react-i18next";
-import type { AiAskRawStep } from "./aiAskStepSummary.ts";
+import { displayStepStatus, type AiAskRawStep } from "./aiAskStepSummary.ts";
 import {
   httpRequestCountLabel,
   searchRequestNote,
@@ -194,21 +195,29 @@ function StepDetails({ step }: { step: AiAskRawStep }) {
   return null;
 }
 
-export function StepDetail({ steps, messagesOnly }: { steps: readonly AiAskRawStep[]; messagesOnly?: boolean }) {
+export function StepDetail({ steps, status, messagesOnly }: {
+  steps: readonly AiAskRawStep[];
+  status: AiAskExecutionStatus | null;
+  messagesOnly?: boolean;
+}) {
+  const { t } = useTranslation();
   return (
     <ol className="sp-ai-execution-list">
-      {steps.map((step) => (
-        <li className={`sp-ai-execution-step sp-ai-execution-step-${step.status}`} key={step.id}>
-          <span className="sp-ai-execution-marker" aria-hidden="true" />
-          <div className="sp-ai-execution-step-body">
-            <div className="sp-ai-execution-step-head">
-              <strong>{stepLabel(step.id, step.message || "")}</strong>
-              <span>{step.status === "running" ? "进行中" : step.status === "completed" ? "已完成" : "失败"}</span>
+      {steps.map((step) => {
+        const displayStatus = displayStepStatus(step.status, status);
+        return (
+          <li className={`sp-ai-execution-step sp-ai-execution-step-${displayStatus}`} key={step.id}>
+            <span className="sp-ai-execution-marker" aria-hidden="true" />
+            <div className="sp-ai-execution-step-body">
+              <div className="sp-ai-execution-step-head">
+                <strong>{stepLabel(step.id, step.message || "")}</strong>
+                <span>{t(`askExecution.statuses.${displayStatus}`)}</span>
+              </div>
+              {!messagesOnly && <StepDetails step={step} />}
             </div>
-            {!messagesOnly && <StepDetails step={step} />}
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ol>
   );
 }

@@ -1,4 +1,41 @@
 {
+  "askExecution": {
+    "stagesLabel": "问答阶段摘要",
+    "stages": {
+      "understanding": "理解问题",
+      "retrieval": "检索资产",
+      "verification": "核实明细",
+      "answer": "生成回答"
+    },
+    "statuses": {
+      "pending": "等待中",
+      "running": "进行中",
+      "completed": "已完成",
+      "failed": "未完成",
+      "cancelled": "已取消",
+      "skipped": "已跳过"
+    },
+    "overall": {
+      "running": "问答中",
+      "executing": "执行中",
+      "stepsComplete": "已完成 {{count}} 步",
+      "interrupted": "进度中断",
+      "failed": "执行失败",
+      "idle": "未提问"
+    },
+    "outcomes": {
+      "concept": "识别概念「{{concept}}」",
+      "retrieval": "多路检索",
+      "candidates": "多路检索，找到 {{count}} 个候选",
+      "tables": "已核实 {{count}} 张表",
+      "fields": "{{count}} 个字段",
+      "generated": "回答已生成",
+      "evidenceMissing": "已核实的证据不足，未进入生成阶段。",
+      "noAnswer": "生成阶段已执行，但未取得足以回答的证据。",
+      "metadataCount": "已返回权威目录统计。"
+    },
+    "interruptedNote": "进度流未能有效结束。请检查执行详情。"
+  },
   "indicatorAggregation": {
     "SUM": "求和",
     "COUNT": "计数",
@@ -545,11 +582,6 @@
     "question": "问答问题：{{query}}",
     "retry": "重试",
     "status": {
-      "running": "问答中",
-      "interrupted": "进度中断",
-      "failed": "执行失败",
-      "completed": "已完成",
-      "idle": "未提问",
       "unavailable": "暂不可用"
     },
     "notes": {
@@ -570,7 +602,8 @@
       "generationTimeout": "模型生成超时，未生成回答；不会把未筛选候选当作答案。",
       "generationUnavailable": "模型暂不可用，未生成回答；不会把未筛选候选当作答案。",
       "ambiguousScope": "无法从当前目录唯一确认统计范围，请明确主题域或数据分层后重试。",
-      "countUnavailable": "当前 DAP 目录统计暂不可用，未返回统计值；请稍后重试。"
+      "countUnavailable": "当前 DAP 目录统计暂不可用，未返回统计值；请稍后重试。",
+      "totalTimeout": "问答超过单次总时限。"
     },
     "citations": {
       "title": "已核实引用来源",
@@ -623,8 +656,6 @@
     "progress": {
       "region": "AI 问答执行过程",
       "title": "问答执行过程",
-      "stagesLabel": "问答阶段摘要",
-      "cancelled": "已取消",
       "completed": "问答已完成",
       "tableCount_one": "{{count}} 张表",
       "tableCount_other": "{{count}} 张表",
@@ -639,26 +670,7 @@
       "copied": "已复制排查信息",
       "copyFailed": "复制失败，请检查浏览器剪贴板权限",
       "noSteps": "正在连接问答服务并等待真实执行事件。",
-      "noStepsRecorded": "本次没有记录执行步骤。",
-      "cancel": "取消问答",
-      "interruption": "未收到后端结束事件：本次失败可能来自前端事件契约或传输中断，不能据此判断后端检索失败。",
-      "stages": {
-        "understanding": "理解问题",
-        "retrieval": "检索资产",
-        "verification": "核实明细",
-        "answer": "生成回答"
-      },
-      "stageStatus": {
-        "pending": "等待中",
-        "running": "进行中",
-        "completed": "已完成",
-        "failed": "未完成"
-      },
-      "concept": "识别概念「{{concept}}」",
-      "multiRouteRetrieval": "多路检索",
-      "foundCandidates_one": "多路检索，找到 {{count}} 个候选",
-      "foundCandidates_other": "多路检索，找到 {{count}} 个候选",
-      "answerGenerated": "回答已生成"
+      "cancel": "取消问答"
     }
   },
   "portalSearch": {

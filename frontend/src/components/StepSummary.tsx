@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
-import type { AiAskRawStep, AiAskStageSummary } from "./aiAskStepSummary.ts";
-import { groupSteps } from "./aiAskStepSummary.ts";
+import type { TFunction } from "i18next";
+import type { AiAskStageSummary } from "./aiAskStepSummary.ts";
 
 const TECHNICAL_TERMS = /hybrid|exact|bm25|vector|rrf|http|候选资产\s*id/i;
 
@@ -9,37 +9,40 @@ function safeConcept(value: string): string | null {
   return normalized && !TECHNICAL_TERMS.test(normalized) ? normalized : null;
 }
 
-function description(stage: AiAskStageSummary, t: ReturnType<typeof useTranslation<"common">>["t"]): string {
+function description(stage: AiAskStageSummary, t: TFunction): string {
+  if (stage.outcome) return t(`askExecution.outcomes.${stage.outcome}`);
+  if (stage.status === "skipped") return "";
   if (stage.id === "understanding") {
     const concept = stage.concepts.map(safeConcept).find((item) => item !== null);
-    return concept ? t("aiAsk.progress.concept", { concept }) : "";
+    return concept ? t("askExecution.outcomes.concept", { concept }) : "";
   }
   if (stage.id === "retrieval") {
     return stage.candidateCount === null
-      ? t("aiAsk.progress.multiRouteRetrieval")
-      : t("aiAsk.progress.foundCandidates", { count: stage.candidateCount });
+      ? t("askExecution.outcomes.retrieval")
+      : t("askExecution.outcomes.candidates", { count: stage.candidateCount });
   }
   if (stage.id === "verification") {
     const parts: string[] = [];
-    if (stage.verifiedTableCount !== null) parts.push(t("aiAsk.progress.tableCount", { count: stage.verifiedTableCount }));
-    if (stage.verifiedFieldCount !== null) parts.push(t("aiAsk.progress.fieldCount", { count: stage.verifiedFieldCount }));
-    return parts.length ? t("aiAsk.progress.verified", { details: parts.join(" · ") }) : "";
+    if (stage.verifiedTableCount !== null) parts.push(t("askExecution.outcomes.tables", { count: stage.verifiedTableCount }));
+    if (stage.verifiedFieldCount !== null) parts.push(t("askExecution.outcomes.fields", { count: stage.verifiedFieldCount }));
+    return parts.join(" · ");
   }
-  return stage.status === "completed" ? t("aiAsk.progress.answerGenerated") : "";
+  return stage.status === "completed" ? t("askExecution.outcomes.generated") : "";
 }
 
 function marker(stage: AiAskStageSummary): string {
   if (stage.status === "completed") return "✓";
   if (stage.status === "failed") return "!";
   if (stage.status === "running") return "";
+  if (stage.status === "skipped") return "–";
+  if (stage.status === "cancelled") return "×";
   return "○";
 }
 
-export function StepSummary({ steps }: { steps: readonly AiAskRawStep[] }) {
-  const { t } = useTranslation("common");
-  const stages = groupSteps(steps);
+export function StepSummary({ stages }: { stages: readonly AiAskStageSummary[] }) {
+  const { t } = useTranslation();
   return (
-    <ol className="sp-ai-stage-list" aria-label={t("aiAsk.progress.stagesLabel")}>
+    <ol className="sp-ai-stage-list" aria-label={t("askExecution.stagesLabel")}>
       {stages.map((stage, index) => {
         const detail = description(stage, t);
         return (
@@ -49,8 +52,8 @@ export function StepSummary({ steps }: { steps: readonly AiAskRawStep[] }) {
             </span>
             <span className="sp-ai-stage-content">
               <span className="sp-ai-stage-heading">
-                <strong>{index + 1} {t(`aiAsk.progress.stages.${stage.id}`)}</strong>
-                <span className="sp-ai-stage-status">{t(`aiAsk.progress.stageStatus.${stage.status}`)}</span>
+                <strong>{index + 1} {t(`askExecution.stages.${stage.id}`)}</strong>
+                <span className="sp-ai-stage-status">{t(`askExecution.statuses.${stage.status}`)}</span>
               </span>
               {detail ? <span className="sp-ai-stage-description">{detail}</span> : null}
             </span>

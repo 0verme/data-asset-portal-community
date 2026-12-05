@@ -596,7 +596,7 @@ test("production SSE replay renders the Phase 2 answer and server cancellation",
   expect(posts).toBe(1);
   await input.fill("取消问答");
   await ask.click();
-  await expect(page.getByRole("alert")).toHaveText("问答已取消。");
+  await expect(page.locator(".sp-ai-state[role=status]")).toHaveText("问答已取消。");
   await page.reload();
   await expect(ask).toBeVisible();
   await expect(source).toHaveCount(0);
@@ -1142,7 +1142,7 @@ test("a partial answer frame without stream completion keeps the interruption in
   await expect(result.locator(".sp-ai-answer-status")).toHaveText("进度中断");
   await expect(result.locator(".sp-ai-summary")).toHaveCount(0);
   await result.locator(".sp-ai-execution > summary").click();
-  await expect(result.getByText(/未收到后端结束事件/)).toBeVisible();
+  await expect(result.getByText("进度流未能有效结束。请检查执行详情。")).toBeVisible();
 });
 
 test("model timeout is distinguished and transient ask errors can be retried", async ({ page }) => {
@@ -1179,7 +1179,7 @@ test("cancelled requests are explicit and cannot overwrite a subsequent answer",
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
   await expect(page.getByRole("button", { name: "取消问答" })).toBeVisible();
   await page.getByRole("button", { name: "取消问答" }).click();
-  await expect(page.locator(".sp-ai-group [role=alert]")).toHaveText("问答已取消。");
+  await expect(page.locator(".sp-ai-state[role=status]")).toHaveText("问答已取消。");
   await expect(page.locator(".sp-ai-execution")).not.toHaveAttribute("open", "");
 
   await input.fill("replacement question");
@@ -1473,4 +1473,63 @@ test("switching recommendation groups isolates same-text requests and late answe
   expect(requests.map(item => item.intent)).toEqual(["indicator_development", undefined]);
   expect(fixture.searches.map(item => item.query)).toEqual([question]);
   expect(new URL(page.url()).searchParams.get("q")).toBe(question);
+});
+
+test("every default Ask AI example reaches a settled result and restores its history", async ({ page }) => {
+  const defaults = JSON.parse(readFileSync(new URL("../../config/portal-recommendation-defaults.json", import.meta.url), "utf8")) as {
+    ai_example: string[];
+  };
+  await mockPortalApis(page);
+  await page.route("**/api/search/hot-keywords**", route => route.fulfill({
+    json: { items: defaults.ai_example.map((keyword, sortOrder) => ({ id: sortOrder + 1, keyword, sortOrder, category: "ai_example" })) },
+  }));
+  const posts: string[] = [];
+  await page.route("**/api/ai/ask/stream", async (route) => {
+    const { query } = route.request().postDataJSON();
+    posts.push(query);
+    const frames = executionEvent("step_complete", "planning", "已完成规划。", {})
+      + executionEvent("step_complete", "merge", "已合并候选。", { deduplicatedCount: 7 })
+      + executionEvent("step_complete", "verification", "已核实目录详情。", { verifiedTableCount: 4, verifiedFieldCount: 7 })
+      + executionEvent("answer", "answer", "已返回结果。", { response: {
+        status: "insufficient_evidence", answer: "当前元数据不足以确认。", citations: [], candidates: [],
+        retrievalStatus: "available", generationStatus: "not_run", resultsTruncated: false,
+        reasonCode: "insufficient_evidence", elapsedMs: 10,
+      } }) + executionEvent("done", "done", "已完成。", { status: "completed", stepCount: 3, reasonCode: "insufficient_evidence" });
+    return route.fulfill({ status: 200, contentType: "text/event-stream", body: frames });
+  });
+  await page.goto("/");
+  const examples = page.getByRole("group", { name: "问 AI 示例" });
+  const process = page.getByLabel("AI 问答执行过程");
+  const stages = process.getByRole("list", { name: "问答阶段摘要" });
+  for (const question of defaults.ai_example) {
+    await examples.getByRole("button", { name: question, exact: true }).click();
+    await expect(page.getByRole("tab", { name: "AI 问答 已完成" })).toBeVisible();
+    await process.getByText("查看详细过程", { exact: true }).click();
+    await expect(process).toContainText("已完成 3 步");
+    await expect(stages.locator(".sp-ai-stage-status")).toHaveText(["已完成", "已完成", "已完成", "已跳过"]);
+    await expect(stages).not.toContainText(/等待中|进行中|回答已生成/);
+    await process.getByText("查看完整执行步骤", { exact: true }).click();
+    await expect(process.locator(".sp-ai-execution-step")).toHaveCount(3);
+  }
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "AI 问答 已完成" })).toBeVisible();
+  await process.getByText("查看详细过程", { exact: true }).click();
+  await expect(stages.locator(".sp-ai-stage-skipped")).toContainText("生成回答");
+  expect(posts).toEqual(defaults.ai_example);
+});
+
+test("an answer without done is an interrupted stream and remains unpublished", async ({ page }) => {
+  await openAiPortal(page);
+  await page.route("**/api/ai/ask/stream", route => route.fulfill({
+    contentType: "text/event-stream",
+    body: executionEvent("step_start", "generating", "正在生成。", {})
+      + executionEvent("answer", "answer", "已返回结果。", { response: answer("missing done") }),
+  }));
+  await page.getByRole("textbox", { name: "搜索数据资产" }).fill("missing done");
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "AI 问答 进度中断" })).toBeVisible();
+  const panel = page.getByLabel("AI 问答执行过程");
+  await expect(panel.locator(".sp-ai-stage-status")).toHaveText(["已跳过", "已跳过", "已跳过", "未完成"]);
+  await expect(panel).not.toContainText(/等待中|进行中|回答已生成/);
+  await expect(page.getByLabel("已核实引用来源")).toHaveCount(0);
 });

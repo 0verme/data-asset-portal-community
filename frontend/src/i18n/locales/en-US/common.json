@@ -1,4 +1,41 @@
 {
+  "askExecution": {
+    "stagesLabel": "Answer stages",
+    "stages": {
+      "understanding": "Understand question",
+      "retrieval": "Find assets",
+      "verification": "Verify details",
+      "answer": "Generate answer"
+    },
+    "statuses": {
+      "pending": "Waiting",
+      "running": "In progress",
+      "completed": "Completed",
+      "failed": "Incomplete",
+      "cancelled": "Cancelled",
+      "skipped": "Skipped"
+    },
+    "overall": {
+      "running": "Answering",
+      "executing": "Running",
+      "stepsComplete": "{{count}} steps completed",
+      "interrupted": "Progress interrupted",
+      "failed": "Execution failed",
+      "idle": "No question yet"
+    },
+    "outcomes": {
+      "concept": "Identified “{{concept}}”",
+      "retrieval": "Searching for assets",
+      "candidates": "Found {{count}} candidates",
+      "tables": "Verified {{count}} tables",
+      "fields": "{{count}} fields",
+      "generated": "Answer generated",
+      "evidenceMissing": "Verified evidence was insufficient to start generation.",
+      "noAnswer": "Generation ran but found insufficient evidence for an answer.",
+      "metadataCount": "Authoritative catalog count returned."
+    },
+    "interruptedNote": "The progress stream ended without a valid result. Check the execution details."
+  },
   "indicatorAggregation": {
     "SUM": "Sum",
     "COUNT": "Count",
@@ -545,11 +582,6 @@
     "question": "Submitted question: {{query}}",
     "retry": "Retry",
     "status": {
-      "running": "In progress",
-      "interrupted": "Progress interrupted",
-      "failed": "Failed",
-      "completed": "Completed",
-      "idle": "No question yet",
       "unavailable": "Unavailable"
     },
     "notes": {
@@ -570,7 +602,8 @@
       "generationTimeout": "The model timed out before producing an answer. Unverified candidates are excluded.",
       "generationUnavailable": "The model is temporarily unavailable. Unverified candidates are excluded.",
       "ambiguousScope": "The catalog did not provide a unique scope for this count. Specify a domain or layer and try again.",
-      "countUnavailable": "The DAP catalog count is temporarily unavailable. Try again later."
+      "countUnavailable": "The DAP catalog count is temporarily unavailable. Try again later.",
+      "totalTimeout": "The question reached the overall time limit."
     },
     "citations": {
       "title": "Verified citations",
@@ -623,8 +656,6 @@
     "progress": {
       "region": "AI execution process",
       "title": "Retrieval and verification",
-      "stagesLabel": "Execution stages",
-      "cancelled": "Cancelled",
       "completed": "Execution complete",
       "tableCount_one": "{{count}} table",
       "tableCount_other": "{{count}} tables",
@@ -639,26 +670,7 @@
       "copied": "Diagnostics copied",
       "copyFailed": "Copy failed. Check your browser clipboard permissions.",
       "noSteps": "Connecting to the AI service and waiting for progress.",
-      "noStepsRecorded": "No execution steps were recorded.",
-      "cancel": "Cancel question",
-      "interruption": "The backend completion event was not received. The event stream or client contract may have failed. This does not establish that retrieval failed.",
-      "stages": {
-        "understanding": "Understand the question",
-        "retrieval": "Retrieve assets",
-        "verification": "Verify evidence",
-        "answer": "Generate answer"
-      },
-      "stageStatus": {
-        "pending": "Waiting",
-        "running": "In progress",
-        "completed": "Completed",
-        "failed": "Incomplete"
-      },
-      "concept": "Identified “{{concept}}”",
-      "multiRouteRetrieval": "Search across retrieval paths",
-      "foundCandidates_one": "Found {{count}} candidate across retrieval paths",
-      "foundCandidates_other": "Found {{count}} candidates across retrieval paths",
-      "answerGenerated": "Answer generated"
+      "cancel": "Cancel question"
     }
   },
   "portalSearch": {
