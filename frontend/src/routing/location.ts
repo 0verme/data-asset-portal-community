@@ -56,6 +56,7 @@ import type {
 } from "./types.ts";
 
 const DEFAULT_LINEAGE_ROUTE: LineageRoute = {
+  initialEntry: true,
   rootId: null,
   direction: "both",
   depth: 2,
@@ -199,7 +200,8 @@ export function parseInitialLocation(): LocationSnapshot {
   // deep-link filter merely because it is absent from this bundle's static UI options.
   const requestedLayer = searchParams.get("layer")?.trim() || "";
   const assetLayer = requestedLayer || null;
-  const lineageRoute: LineageRoute = {
+  const hasLineageParams = ["rootId", "direction", "depth", "view"].some((key) => searchParams.has(key));
+  const lineageRoute: LineageRoute = top === "lineage" && hasLineageParams ? {
     rootId: searchParams.get("rootId") || null,
     direction: readEnum(
       searchParams.get("direction"),
@@ -210,7 +212,7 @@ export function parseInitialLocation(): LocationSnapshot {
       ? Number(searchParams.get("depth"))
       : 2,
     view: readEnum(searchParams.get("view"), ["table", "detail"], "table"),
-  };
+  } : DEFAULT_LINEAGE_ROUTE;
 
   const base: Omit<LocationSnapshot, "module"> = {
     query: searchParams.get("q") || "",
@@ -607,7 +609,7 @@ export function buildNavigationLocation({
     }
   }
 
-  if (module === "lineage") {
+  if (module === "lineage" && !lineageRoute.initialEntry) {
     if (lineageRoute.rootId) params.set("rootId", lineageRoute.rootId);
     params.set("direction", lineageRoute.direction);
     params.set("depth", String(lineageRoute.depth));

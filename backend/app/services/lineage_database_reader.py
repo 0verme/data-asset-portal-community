@@ -274,6 +274,15 @@ class LineageDatabaseReader:
         )
         return rows[0] if rows else None
 
+    def tables_by_id(self, snapshot_id: str, node_ids: tuple[str, ...]) -> list[dict]:
+        return self._db.fetch_rows(
+            select(*_NODE_COLUMNS).where(
+                lineage_node.c.snapshot_id == snapshot_id,
+                lineage_node.c.kind_code == "table",
+                lineage_node.c.node_id.in_(node_ids),
+            )
+        )
+
     def adjacent(self, snapshot_id: str, node_ids: list[str], direction: str, limit: int, *, view: str = "detail") -> list[dict]:
         """Fetch one bounded adjacency batch plus the opposite endpoint node."""
         if not node_ids or limit <= 0:

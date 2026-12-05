@@ -43,8 +43,8 @@ interface LineageDiagnostic {
   message?: string | undefined;
 }
 
-function routeKey({ rootId, direction, depth, view }: LineageRoute): string {
-  return `${rootId}|${direction}|${depth}|${view}`;
+function routeKey({ rootId, direction, depth, view, initialEntry }: LineageRoute): string {
+  return initialEntry ? "initial" : `${rootId}|${direction}|${depth}|${view}`;
 }
 
 function routeFilters({ direction, depth, view }: LineageRoute): PendingLineageFilters {
@@ -168,13 +168,13 @@ export function LineagePage({
     setError(null);
     setNoticeCode(null);
     try {
-      const result = await getLineageInitialView({
+      const request = nextRoute.initialEntry ? { useShowcaseDefault: true } : {
         rootId: nextRoute.rootId || undefined,
         direction: nextRoute.direction,
         depth: nextRoute.depth,
         view: nextRoute.view,
-        maxNodes: MAX_NODES,
-      });
+      };
+      const result = await getLineageInitialView({ ...request, maxNodes: MAX_NODES });
       if (requestSequenceRef.current !== sequence) return;
       setInspectedEdgeId(null);
       setBootstrap(result.bootstrap);
@@ -189,8 +189,9 @@ export function LineagePage({
       const data = result.graph;
       setNoticeCode(result.noticeCode);
       const resolvedRoute: LineageRoute = {
-        ...nextRoute,
         rootId: data.rootId,
+        direction: nextRoute.direction,
+        depth: result.appliedDepth ?? nextRoute.depth,
         view: normalizeView(data.view),
       };
       appliedRouteRef.current = routeKey(resolvedRoute);
@@ -212,6 +213,8 @@ export function LineagePage({
   }, [onBootstrap, onNodesChange, onRouteChange, onSelectedNodeChange]);
 
   React.useEffect(() => {
+    setComparison(null);
+    setAudit(false);
     const key = routeKey(route);
     if (appliedRouteRef.current !== key) {
       void loadGraph(route);
@@ -234,7 +237,7 @@ export function LineagePage({
 
   const openCandidate = async (candidate: LineageNode): Promise<void> => {
     const view: LineageView = candidate.kind === "task" ? "detail" : pendingFilters.view;
-    await loadGraph({ ...route, ...pendingFilters, rootId: candidate.id, view });
+    await loadGraph({ ...pendingFilters, rootId: candidate.id, view });
   };
 
   const submitQuery = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
@@ -248,7 +251,6 @@ export function LineagePage({
       if (!nodeName) {
         const currentRoot = graph?.nodes.find((node) => node.id === graph.rootId);
         await loadGraph({
-          ...route,
           ...pendingFilters,
           rootId: pendingFilters.view === "table" && currentRoot?.kind !== "table"
             ? bootstrap?.defaultRootId || route.rootId
@@ -316,6 +318,8 @@ export function LineagePage({
   const downstreamCount = new Set(graph.edges.filter((edge) => edge.sourceId === selected?.id).map((edge) => edge.targetId)).size;
   const unverified = graph.businessFactStatus === "unverified";
   const root = graph.nodes.find((node) => node.id === graph.rootId);
+  const verticalLayout = graph.view === "detail"
+    && Boolean(bootstrap?.recommendedAssets?.some((asset) => asset.id === graph.rootId));
   const sourceLabel = t(bootstrap?.mode === "persistent" ? "persistent" : "demo");
 
   if (impactRoot && !loading) return <LineageImpactPanel key={JSON.stringify([impactRoot.id, graph.snapshot.snapshotId])}
@@ -353,7 +357,7 @@ export function LineagePage({
           <label>{t("view")}<Select<string> aria-label={t("viewLabel")} className="sel" disabled={loading || querying} items={[{ label: t("viewType.table"), value: "table" }, { label: t("viewType.detail"), value: "detail" }]} value={pendingFilters.view || null} onValueChange={(value) => setPendingFilters((current) => ({ ...current, view: normalizeView(value || "table") }))} /></label>
           <label>{t("direction")}<Select<string> aria-label={t("directionLabel")} className="sel" disabled={loading || querying} items={[{ label: t("directionType.both"), value: "both" }, { label: t("directionType.upstream"), value: "upstream" }, { label: t("directionType.downstream"), value: "downstream" }]} value={pendingFilters.direction || null} onValueChange={(value) => setPendingFilters((current) => ({ ...current, direction: normalizeDirection(value || "both") }))} /></label>
           <label>{t("depth")}<Select<string> aria-label={t("depthLabel")} className="sel" disabled={loading || querying} items={[1, 2, 3, 4, 5].map((value) => ({ label: t("depthValue", { count: value }), value: String(value) }))} value={String(pendingFilters.depth)} onValueChange={(value) => setPendingFilters((current) => ({ ...current, depth: Number(value || 1) }))} /></label>
-          <Button className="btn" variant="secondary" type="button" onClick={() => void loadGraph({ ...route, ...pendingFilters })} disabled={loading}><Icon name="refresh" size={15} />{loading ? t("loading") : t("refresh")}</Button>
+          <Button className="btn" variant="secondary" type="button" onClick={() => void loadGraph({ ...pendingFilters, rootId: route.rootId })} disabled={loading}><Icon name="refresh" size={15} />{loading ? t("loading") : t("refresh")}</Button>
         </div>
       </div>
       <form className="lineage-query" onSubmit={(event) => void submitQuery(event)}>
@@ -408,7 +412,7 @@ export function LineagePage({
                 <small>{label.title}</small>
               </button></li>;
             })}
-          </ul> : <LineageCanvas mode={graph.view} truncated={graph.truncated} pending={loading || querying || error !== null} traceable={graph.view === "detail" || graph.businessFactStatus === "explicit"} graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId} direction={route.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
+          </ul> : <LineageCanvas mode={graph.view} truncated={graph.truncated} pending={loading || querying || error !== null} traceable={graph.view === "detail" || graph.businessFactStatus === "explicit"} verticalLayout={verticalLayout} graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId} direction={route.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
         {detailOpen && selected && selectedLabel && <LineageInspector graph={graph} selected={selected} related={related} modules={modules} edge={inspectedEdge} onInspectEdge={inspectEdge} onClose={closeDetail} onSelect={inspectNode}>
           {canAnalyze && selected.kind === "table" && typeof selected.attributes["environment"] === "string" &&

@@ -1,5 +1,25 @@
 # 血缘探索工作台验收
 
+## Public Demo 首次进入
+
+Public Demo 使用 Seed V5 的 ACTIVE 快照 `demo-lineage-20261202-001`。用户从主导航或无血缘参数的 `/lineage` 首次进入时，显示全渠道销售汇总日表的作业详图，方向为上下游，查询三层。选定后，URL 记录实际根表、视图、方向及层级。切换推荐资产使用当前已应用的查询条件。显式血缘参数、普通数据库 profile 和缺失推荐根均按常规血缘查询规则处理。
+
+前端在首次进入时通过 `GET /api/lineage/initial-view?useShowcaseDefault=true` 请求演示默认值。后端在已有 `public_demo` profile 下，从同一 ACTIVE 快照核对推荐表并返回 `bootstrap.recommendedAssets`。应用推荐默认时，响应同时返回实际层级 `appliedDepth`。旧客户端省略此参数时仍能沿用常规默认根。推荐资产详图使用 Viewer 1.4.0 的纵向布局，以便在桌面首屏同时阅读上游输入、下游报表和小地图。
+
+| 场景 | 入口 | 查询结果（节点 / 关系） |
+| --- | --- | --- |
+| 综合 | `DWS_TRADE_SALES_STAT_1D` 全渠道销售汇总日表 | 作业详图、上下游三层 · 16 / 17 |
+| 多源加工 | `DWS_MARKETING_CONVERSION_STAT_1D` 营销转化统计日表 | 作业详图、上下游三层 · 18 / 18 |
+| 会员 | `DWS_MEMBER_ACTIVITY_STAT_1D` 会员活跃统计日表 | 作业详图、上下游三层 · 15 / 15 |
+| 基础 | `DWM_FULFILLMENT_DELIVERY_1D` 履约时效日统计表 | 表级简图、上下游两层 · 4 / 3 |
+| 门店 | `DWS_STORE_TARGET_PROGRESS_1D` 门店目标达成进度日表 | 作业详图、上下游三层 · 9 / 8 |
+| 库存 | 搜索 `DWS_INVENTORY_STOCK_SNAP_DD` 仓店库存快照日表 | 表级简图、上游两层 · 5 / 4 |
+| 治理 | 从销售根进入下游影响分析，从工作台进入依赖对账、血缘审计和解析覆盖 | 同一演示数据库中的目录登记和已发布治理快照 |
+
+[隔离 Remote 首屏实图](images/readme/lineage-sales-showcase.png) · [公网发布与回滚流程](../deploy/demo/README.md)
+
+## 工作台原版验收
+
 基线 `b6a8842`，Chromium / Chrome，DPR 1。两个版本使用同一隔离 SQLite、Remote API、访客身份和默认双向两层查询。测量 CSS 像素和所有节点表面是否完全落在 Viewer 内；面积按取整前的 DOMRect 计算。宽屏使用紫色浅色中文，1440 使用绿色深色英文，手机使用紫色浅色中文，默认显示可读资产清单，点「查看图谱」后测量画布。
 
 |视口|工作区宽（前 → 后）|画布（前 → 后）|面积 px²（前 → 后）|可见节点（前 → 后）|详情展开后画布|实测截图|

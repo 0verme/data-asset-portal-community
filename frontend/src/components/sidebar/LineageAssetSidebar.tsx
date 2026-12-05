@@ -17,25 +17,30 @@ import { LineageSnapshotTime } from "../lineage/LineageSnapshotTime.tsx";
 
 export interface LineageAssetSidebarProps {
   nodes: readonly LineageNode[];
+  rootId: string | null;
   selectedNodeId: string | null;
   selectionSequence: number;
   snapshot: LineageBootstrap | null;
   loading?: boolean | undefined;
   onSelectNode: (nodeId: string) => void;
+  onOpenRoot: (rootId: string) => void;
 }
 
 export function LineageAssetSidebar({
   nodes,
+  rootId,
   selectedNodeId,
   selectionSequence,
   snapshot,
   loading = false,
   onSelectNode,
+  onOpenRoot,
 }: LineageAssetSidebarProps) {
   const { t } = useTranslation("lineage");
   const [query, setQuery] = React.useState("");
   const [expandedKeys, setExpandedKeys] = React.useState<Set<string>>(() => new Set());
   const groupListId = React.useId();
+  const recommendationTitleId = React.useId();
   const groups = React.useMemo(() => buildLineageSchemaGroups(nodes), [nodes]);
   const visibleGroups = React.useMemo(
     () => filterLineageSchemaGroups(groups, query),
@@ -71,6 +76,26 @@ export function LineageAssetSidebar({
         <Icon name="layers" size={16} />
         <span>{t("sidebar.title")}</span>
       </h2>
+
+      {!loading && !!snapshot?.recommendedAssets?.length && (
+        <section aria-labelledby={recommendationTitleId} className="lineage-recommendations">
+          <h3 id={recommendationTitleId}>{t("sidebar.recommendedAssets")}</h3>
+          <ul>
+            {snapshot.recommendedAssets.map((asset) => (
+              <li key={asset.id}>
+                <button
+                  type="button"
+                  className="lineage-table-item side-item"
+                  data-sidebar-dismiss
+                  aria-pressed={rootId === asset.id}
+                  title={asset.name}
+                  onClick={() => onOpenRoot(asset.id)}
+                >{asset.displayName || asset.name}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <Input
         aria-label={t("sidebar.searchLabel")}

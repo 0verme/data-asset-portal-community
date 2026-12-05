@@ -271,6 +271,60 @@ class CommunityDemoSeedTests(unittest.TestCase):
         self.assertEqual({(s, p) for s, p, _ in expected}, reads)
         self.assertEqual({(p, t) for _, p, t in expected}, writes)
 
+    def test_public_demo_showcase_respects_explicit_queries_and_missing_root(self):
+        from fastapi.testclient import TestClient
+        from backend.app.fastapi_app import create_fastapi_app
+
+        self._seed()
+        self.config_path.write_text(json.dumps({"profiles": {
+            profile: {"type": "sqlite", "database": str(self.database)}
+            for profile in ("public_demo", "community_sqlite")
+        }}))
+        sales = "DWS_TRADE_SALES_STAT_1D"
+        delivery = "DWM_FULFILLMENT_DELIVERY_1D"
+        route = "/api/lineage/initial-view"
+
+        with patch.dict(os.environ, {"ASSET_DB_PROFILE": "public_demo", "PUBLIC_CATALOG_PROFILE": "strict"}):
+            with TestClient(create_fastapi_app()) as client:
+                def initial(**params):
+                    response = client.get(route, params=params)
+                    self.assertEqual(200, response.status_code, response.text)
+                    return response.json()["data"]
+
+                featured = initial(useShowcaseDefault=True)
+                graph = featured["graph"]
+                self.assertEqual((sales, "detail", 3), (graph["rootId"], graph["view"], featured["appliedDepth"]))
+                self.assertEqual((16, 17), (len(graph["nodes"]), len(graph["edges"])))
+                self.assertEqual(sales, featured["bootstrap"]["recommendedAssets"][0]["id"])
+                self.assertEqual(5, len(featured["bootstrap"]["recommendedAssets"]))
+
+                for options in ({}, {"rootId": delivery}, {"direction": "upstream"},
+                                {"depth": "1"}, {"view": "table"}):
+                    with self.subTest(options=options):
+                        # The no-flag API and every explicit route retain existing defaults.
+                        result = initial(**({"useShowcaseDefault": True, **options} if options else {}))
+                        self.assertEqual(delivery, result["graph"]["rootId"])
+                        self.assertEqual("table", result["graph"]["view"])
+                        self.assertNotIn("appliedDepth", result)
+                explicit = initial(useShowcaseDefault=True, rootId=sales, direction="downstream", depth=1, view="table")
+                self.assertEqual([sales], [node["id"] for node in explicit["graph"]["nodes"]])
+
+                with closing(sqlite3.connect(self.database)) as db:
+                    db.execute("DELETE FROM p_lineage_edge WHERE source_node_id = ? OR target_node_id = ?", (sales, sales))
+                    db.execute("DELETE FROM p_lineage_node WHERE node_id = ?", (sales,))
+                    db.commit()
+                fallback = initial(useShowcaseDefault=True)
+                self.assertEqual(delivery, fallback["graph"]["rootId"])
+                self.assertEqual("table", fallback["graph"]["view"])
+                self.assertNotIn("appliedDepth", fallback)
+                self.assertNotIn(sales, {node["id"] for node in fallback["bootstrap"]["recommendedAssets"]})
+
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with TestClient(create_fastapi_app()) as client:
+                result = client.get(route, params={"useShowcaseDefault": True}).json()["data"]
+                self.assertEqual(delivery, result["graph"]["rootId"])
+                self.assertNotIn("recommendedAssets", result["bootstrap"])
+
     def test_retail_snapshot_replacement_replay_and_conflict(self):
         from demo.retail_lineage import SNAPSHOT_ID
 

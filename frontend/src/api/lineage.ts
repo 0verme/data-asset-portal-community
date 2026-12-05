@@ -130,12 +130,14 @@ export interface LineageBootstrap {
   defaultRootId: string;
   nodeCount: number;
   edgeCount: number;
+  recommendedAssets?: Pick<LineageNode, "id" | "name" | "displayName">[];
 }
 
 export interface LineageInitialViewResult {
   bootstrap: LineageBootstrap;
   graph: LineageSubgraph | null;
   noticeCode: string | null;
+  appliedDepth?: number;
 }
 
 export interface LineageQueryParams {

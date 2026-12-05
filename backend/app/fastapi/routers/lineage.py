@@ -26,6 +26,7 @@ from ..dependencies import (
 )
 from ..errors import _service_error_response
 from ..public_catalog import profile_for_request, redact_public_lineage
+from demo.lineage_showcase import lineage_showcase
 
 
 class _LineageServiceAdapter:
@@ -44,8 +45,11 @@ class _LineageServiceAdapter:
         return get_lineage_subgraph(root_id, direction, depth, max_nodes, view)
 
     @staticmethod
-    def get_initial_view(root_id, direction, depth, max_nodes, view):
-        return get_lineage_initial_view(root_id, direction, depth, max_nodes, view)
+    def get_initial_view(root_id, direction, depth, max_nodes, view, use_showcase_default):
+        return get_lineage_initial_view(
+            root_id, direction, depth, max_nodes, view,
+            showcase=lineage_showcase, use_showcase_default=use_showcase_default,
+        )
 
 
 lineage_service = _LineageServiceAdapter()
@@ -136,17 +140,18 @@ def _register_lineage_routes(app: FastAPI, service: Any) -> None:
     @router.get("/initial-view", response_model=None)
     def get_initial_view(
         root_id: str | None = Query(default=None, alias="rootId"),
-        direction: str | None = Query(default="both"),
+        direction: str | None = Query(default=None),
         depth: str | None = Query(default=None),
         max_nodes: str | None = Query(default=None, alias="maxNodes"),
-        view: str | None = Query(default="table"),
+        view: str | None = Query(default=None),
+        use_showcase_default: bool = Query(default=False, alias="useShowcaseDefault"),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
             data = current_service.get_initial_view(
-                root_id, direction, depth, max_nodes, view
+                root_id, direction, depth, max_nodes, view, use_showcase_default
             )
             profile = profile_for_request(context, authorization)
             data = redact_public_lineage(data, profile=profile)

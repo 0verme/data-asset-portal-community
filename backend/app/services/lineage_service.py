@@ -496,8 +496,14 @@ def get_subgraph(root_id=None, direction="both", depth=None, max_nodes=None, vie
     )
 
 
-def get_initial_view(root_id=None, direction="both", depth=None, max_nodes=None, view="table"):
+def get_initial_view(
+    root_id=None, direction=None, depth=None, max_nodes=None, view=None,
+    *, showcase=None, use_showcase_default=False,
+):
     """Load bootstrap metadata and the requested graph from one current snapshot."""
+    use_showcase_default = use_showcase_default and all(
+        value is None for value in (root_id, direction, depth, view)
+    )
     direction, depth, max_nodes, view = _validated_graph_options(
         direction, depth, max_nodes, view
     )
@@ -513,6 +519,26 @@ def get_initial_view(root_id=None, direction="both", depth=None, max_nodes=None,
         bootstrap = _persistent_bootstrap(reader, active, status["mode"])
         if bootstrap["status"] != "ready" or not bootstrap["defaultRootId"]:
             return {"bootstrap": bootstrap, "graph": None, "noticeCode": None}
+
+        snapshot_id = active["snapshot_id"]
+        preset = showcase(status["profile"], snapshot_id) if showcase else None
+        if preset:
+            ids = preset["asset_ids"]
+            tables = {row["node_id"]: row for row in reader.tables_by_id(snapshot_id, ids)}
+            if tables:
+                bootstrap["recommendedAssets"] = [
+                    {"id": node_id, "name": tables[node_id]["node_name"],
+                     "displayName": tables[node_id]["display_name"]}
+                    for node_id in ids if node_id in tables
+                ]
+            if use_showcase_default and ids[0] in tables:
+                graph = _database_subgraph(
+                    reader, active, ids[0], direction, preset["depth"], max_nodes, preset["view"],
+                )
+                return {
+                    "bootstrap": bootstrap, "graph": graph, "noticeCode": None,
+                    "appliedDepth": preset["depth"],
+                }
 
         try:
             graph = _database_subgraph(

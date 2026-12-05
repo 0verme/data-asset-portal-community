@@ -70,9 +70,9 @@
 
 ## 血缘分析
 
-隔离 Remote 零售快照 demo-lineage-20261125-001。以全渠道销售汇总日表为根，查询双向三层，在节点详情展开销售额的关联证据。
+隔离 Remote 零售快照 `demo-lineage-20261202-001`。以全渠道销售汇总日表为根，查看上下游三层的作业详图。截图使用 2560 × 1440、DPR 1、简体中文和浅色主题。
 
-![血缘分析](./images/demo-lineage.png)
+![全渠道销售作业详图与推荐演示资产](./images/readme/lineage-sales-showcase.png)
 
 ## 报表资产
 
