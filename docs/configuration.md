@@ -126,7 +126,7 @@ index or let the browser access the LLM endpoint.
 | `AI_ASK_WORKER_TIMEOUT_SECONDS` | `115` (1–600) | Hard deadline for the isolated worker process. |
 | `AI_ASK_DB_TIMEOUT_SECONDS` | `10` (1–60) | Database connect/socket/statement timeout passed into the isolated worker. |
 
-Use **System management → AI management** to save both switches and the non-secret model settings. These changes take effect on the next request across API and worker processes. The Indicator Development Assistant requires enabled Ask AI, a configured Provider, and an administrator with an explicit `indicator:read` grant. Disabling Ask AI preserves the child setting. The administrative switch does not grant production release approval.
+Use **System management → AI management** to save both switches and the non-secret model settings. These changes take effect on the next request across API and worker processes. Indicator Development is available when both switches are on, Ask AI is ready, and the caller has the existing `indicator:read` grant. Guests can use it within their public catalog scope. Disabling Ask AI preserves the child setting.
 
 ### Effective model settings and emergency stop
 

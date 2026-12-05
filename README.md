@@ -81,7 +81,7 @@ API 台账记录请求方法、路径、调用系统和业务归属；详情页�
 <details>
 <summary>在线演示站使用真实 AI 问答吗？自建部署需要哪些依赖？</summary>
 
-首页提供三个平级分组。问 AI 示例提交普通问题，指标研发向获授权的管理员展示研发目标和自定义入口，热门搜索直接在所选范围查找资产。管理员可在「系统管理 → 首页推荐配置」维护内容、排序与启停。[配置及接口说明](./docs/api-contract.md#首页推荐配置--homepage-recommendations)
+首页提供三个平级分组。问 AI 示例提交普通问题，指标研发为有指标目录访问权限的登录用户和游客提供研发示例与自定义入口，热门搜索直接在所选范围查找资产。管理员可在「系统管理 → 首页推荐配置」维护内容、排序与启停。[配置及接口说明](./docs/api-contract.md#首页推荐配置--homepage-recommendations)
 
 公网演示已验收真实问答，可用性取决于站点配置与额度。自建时 `AI_ASK_ENABLED` 默认 `false`。关键词搜索（`GET /api/search`）不依赖 RAG，也不依赖 LLM；相关资产推荐（`GET /api/search/recommendations`）可选接入外部 RAG。
 
