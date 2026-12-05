@@ -70,7 +70,7 @@ def upgrade_lineage(connection):
             raise ValueError("Stored retail snapshot differs from the reviewed seed")
 
 
-def seed_demo(database: Path, *, lineage_only=False):
+def seed_demo(database: Path, *, lineage_only=False, include_demo_admin=True):
     profile = resolve_db_profile_name()
     if profile not in {"community_sqlite", "public_demo"}:
         raise ValueError("Governance examples require an explicit demo profile")
@@ -89,7 +89,7 @@ def seed_demo(database: Path, *, lineage_only=False):
         if lineage_only:
             upgrade_lineage(connection)
         else:
-            seed_rows(connection, database)
+            seed_rows(connection, database, include_demo_admin=include_demo_admin)
         for publish, model, filename in publications:
             body = model.model_validate_json((EXAMPLES / filename).read_bytes())
             publish(body, transaction=transaction)

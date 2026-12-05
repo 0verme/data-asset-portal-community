@@ -210,6 +210,55 @@ os._exit(0)
         self.assertEqual(len(list(self.backups.iterdir())), 7)
         self.assertEqual(self.commands.count("smoke"), 2)
 
+    def test_versioned_baseline_is_transactional_and_usage_survives_reset(self):
+        from backend.app.services.ai_llm_daily_quota import current_business_date
+
+        payload = {
+            "schemaVersion": 1,
+            "rag": {"enabled": False, "retrievalMode": "local", "serviceUrl": "", "topK": 7},
+            "ai": {"enabled": False, "indicatorDevelopmentEnabled": False, "dailyLimit": 11, "model": ""},
+            "branding": {"site": {"show_footer_external_links": False, "default_accent": "green"}},
+            "homepage": {"items": [{"keyword": "QA fixture", "category": "all", "sortOrder": 0, "enabled": "N"}]},
+        }
+        self.overrides.write_text(json.dumps(payload))
+        self.reset(0)
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute(
+                "UPDATE p_ai_llm_daily_usage SET business_date=?, used_count=11",
+                (current_business_date().isoformat(),),
+            )
+            db.commit()
+        self.reset(0)
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual(db.execute("SELECT used_count FROM p_ai_llm_daily_usage").fetchall(), [(11,)])
+            self.assertEqual(
+                db.execute("SELECT keyword, sort_order, enabled FROM p_search_hot_keyword").fetchall(),
+                [("QA fixture", 0, "N")],
+            )
+            self.assertEqual(db.execute("SELECT username FROM p_admin_user").fetchall(), [])
+            old = db.execute("SELECT category_code, ext_json FROM p_code_item ORDER BY item_id").fetchall()
+            audit_count = db.execute("SELECT COUNT(*) FROM p_operation_log").fetchone()
+        restore = [
+            sys.executable, str(REPO / "deploy/demo/restore-personal-overrides.py"),
+            "--overrides", str(self.overrides), "--authorized-database", str(self.database),
+        ]
+        subprocess.run(restore, cwd=REPO, check=True, capture_output=True)
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_operation_log").fetchone(), audit_count)
+        payload["rag"]["topK"] = 8
+        payload["homepage"]["items"][0]["sortOrder"] = -10000
+        self.overrides.write_text(json.dumps(payload))
+        result = subprocess.run(restore, cwd=REPO, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("homepage", result.stderr)
+        self.assertNotIn("QA fixture", result.stderr)
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual(db.execute("SELECT category_code, ext_json FROM p_code_item ORDER BY item_id").fetchall(), old)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_operation_log").fetchone(), audit_count)
+        self.assertIn("stage=restore-personal-overrides", self.reset(1))
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual(db.execute("SELECT used_count FROM p_ai_llm_daily_usage").fetchall(), [(11,)])
+
     def test_backup_and_integrity_failures_do_not_rebuild(self):
         before = self.database.read_bytes()
         def fail_backup(*_):

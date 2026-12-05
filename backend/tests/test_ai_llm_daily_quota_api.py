@@ -113,7 +113,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(("50",), value)
 
-    def test_child_switch_preserves_legacy_fallback_until_explicitly_saved(self):
+    def test_child_switch_defaults_off_until_migrated_or_explicitly_saved(self):
         url = "/api/system/ai-llm-daily-quota"
         client = self._client({"system:param:read", "system:param:write"})
         env_name = "AI_INDICATOR_DEVELOPMENT_ENABLED"
@@ -127,14 +127,14 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
                 (json.dumps(legacy),),
             )
             self.connection.commit()
-            for env, expected in [("true", True), ("false", False)]:
-                with patch.dict(os.environ, {env_name: env}):
-                    updated = client.put(url, json={"dailyLimit": 42, "timeoutMs": 5000})
-                    self.assertEqual(updated.status_code, 200, updated.text)
-                    self.assertEqual(updated.json()["data"]["indicatorDevelopmentEnabled"], expected)
-                    self.assertEqual(get_effective_ai_llm_config().indicator_development_enabled, expected)
-
             with patch.dict(os.environ, {env_name: "true"}):
+                updated = client.put(url, json={"dailyLimit": 42, "timeoutMs": 5000})
+                self.assertEqual(updated.status_code, 200, updated.text)
+                self.assertFalse(updated.json()["data"]["indicatorDevelopmentEnabled"])
+                self.assertFalse(get_effective_ai_llm_config().indicator_development_enabled)
+                from backend.scripts.migrate_ai_llm_env import migrate
+                self.assertEqual(["indicatorDevelopmentEnabled"], migrate(apply=True))
+                self.assertTrue(get_effective_ai_llm_config().indicator_development_enabled)
                 for enabled in (True, False):
                     self.assertEqual(client.put(url, json={"indicatorDevelopmentEnabled": enabled}).status_code, 200)
                     # Old clients send all the original fields and omit the child.
@@ -146,6 +146,73 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
                     self.assertEqual(get_effective_ai_llm_config().indicator_development_enabled, enabled)
             for invalid in ("false", None, 1):
                 self.assertEqual(client.put(url, json={"indicatorDevelopmentEnabled": invalid}).status_code, 422)
+
+    def test_legacy_environment_is_an_explicit_idempotent_migration(self):
+        from backend.scripts.migrate_ai_llm_env import MigrationError, migrate
+
+        legacy = {
+            "AI_ASK_ENABLED": "true", "AI_INDICATOR_DEVELOPMENT_ENABLED": "true",
+            "AI_LLM_BASE_URL": "http://127.0.0.1:18000/v1/", "AI_LLM_MODEL": "fixture",
+            "AI_LLM_TIMEOUT_MS": "5000", "AI_LLM_MAX_TOKENS": "512",
+            "AI_LLM_DISABLE_THINKING": "false",
+        }
+        with patch.dict(os.environ, {**legacy, "AI_LLM_API_KEY": "synthetic-key"}):
+            self.assertIsNone(get_effective_ai_llm_config())
+            self.assertEqual(7, len(migrate()))
+            with self.assertRaises(MigrationError):
+                migrate(verify=True)
+            self.assertEqual(7, len(migrate(apply=True)))
+            self.assertEqual([], migrate(verify=True))
+            with patch.dict(os.environ, {"AI_ASK_ENABLED": "false", "AI_LLM_MODEL": "different"}):
+                self.assertEqual([], migrate(apply=True))
+            for name in legacy:
+                del os.environ[name]
+            effective = get_effective_ai_llm_config()
+            self.assertTrue(effective.enabled)
+            self.assertTrue(effective.indicator_development_enabled)
+            self.assertEqual("fixture", effective.model)
+            self.assertEqual("http://127.0.0.1:18000/v1", effective.base_url)
+            self.assertEqual(5000, effective.timeout_ms)
+            self.assertEqual(512, effective.max_tokens)
+            self.assertFalse(effective.disable_thinking)
+        raw = self.connection.execute(
+            "SELECT ext_json FROM dwp.p_code_item WHERE item_code = 'AI_LLM_DAILY_LIMIT'"
+        ).fetchone()[0]
+        self.assertNotIn("synthetic-key", raw)
+
+    def test_migration_refuses_invalid_inputs_without_changing_quota(self):
+        from backend.scripts.migrate_ai_llm_env import MigrationError, migrate
+
+        for values in (
+            {"AI_LLM_BASE_URL": "http://remote.example.invalid"},
+            {"AI_LLM_BASE_URL": "https://example.invalid/v1?key=untrusted"},
+            {"AI_LLM_TIMEOUT_MS": "60001"},
+            {"AI_ASK_ENABLED": "typo"},
+        ):
+            with self.subTest(values=values), patch.dict(os.environ, values):
+                with self.assertRaises(MigrationError):
+                    migrate(apply=True)
+        self.assertIsNone(self.connection.execute(
+            "SELECT ext_json FROM dwp.p_code_item WHERE item_code = 'AI_LLM_DAILY_LIMIT'"
+        ).fetchone()[0])
+        self.assertEqual(4, self.service.get_ai_llm_daily_quota()["used"])
+
+    def test_missing_row_is_seeded_and_corruption_is_never_replaced(self):
+        from backend.app.services.ai_llm_daily_quota import StoredLLMConfigInvalid, daily_llm_quota_service
+        from backend.scripts.migrate_ai_llm_env import migrate
+
+        self.connection.execute("DELETE FROM dwp.p_code_item WHERE item_code = 'AI_LLM_DAILY_LIMIT'")
+        self.connection.commit()
+        with patch.dict(os.environ, {"AI_ASK_ENABLED": "false"}):
+            self.assertEqual(["enabled"], migrate(apply=True))
+            self.assertEqual([], migrate(apply=True))
+            source, stored = daily_llm_quota_service.read_stored_llm_config()
+            self.assertEqual("legacy", source)
+            self.assertFalse(stored.enabled)
+            self.connection.execute("UPDATE dwp.p_code_item SET ext_json='{}' WHERE item_code='AI_LLM_DAILY_LIMIT'")
+            self.connection.commit()
+            with self.assertRaises(StoredLLMConfigInvalid):
+                migrate(apply=True)
 
     def test_invalid_limits_are_rejected_without_mutation(self):
         client = self._client({"system:param:read", "system:param:write"})

@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = Path("config/configuration-inventory.json")
 DOCUMENT = Path("docs/configuration-inventory.md")
-KINDS = {"环境", "YAML", "平台绑定", "后台字段"}
+KINDS = {"环境", "YAML", "平台绑定", "后台字段", "运维文件"}
 SCOPES = {"后端门户", "Python 静态代理", "Release", "专项运维", "前端", "历史接口",
           "后台参数", "外部 RAG 服务", "数据库 YAML", "测试与CI", "运行平台"}
 LIFECYCLES = set("REQUIRED CONDITIONAL DEFAULTED ADMIN_FALLBACK BUILD_ONLY DEV_ONLY "
@@ -30,17 +30,23 @@ READERS = {"os.getenv", "os.environ.get", "getenv", "environ.get", "get_int_env"
 JS_READ = re.compile(r"\benv(?:\??\.(" + ENV_KEY + r")\b|\s*(?:\?\.)?\[['\"](" + ENV_KEY + r")['\"]\])")
 APP_PREFIXES = r"(?:APP_|ASSET_|AI_|AUTH_|DAP_|VITE_|METADATA_|PUBLIC_CATALOG_|RAG_|FLASK_)"
 SHELL_READ = re.compile(r"\$(?:\{|env:)?(" + APP_PREFIXES + r"[A-Z0-9_]+)", re.I)
+LEGACY_AI_MIGRATION_INPUTS = {
+    "AI_ASK_ENABLED", "AI_INDICATOR_DEVELOPMENT_ENABLED", "AI_LLM_BASE_URL", "AI_LLM_MODEL",
+    "AI_LLM_TIMEOUT_MS", "AI_LLM_MAX_TOKENS", "AI_LLM_DISABLE_THINKING",
+}
 # Allow a single existing read, scoped to both module and function.
 RESTRICTED_READS = {
     ("RELEASE_TAG", "frontend/scripts/sync-release-version.mjs", ""),
     ("ASSET_AUTH_DB_PROFILE", "backend/app/db/facade.py", "resolve_db_profile_name"),
     ("APP_LOG_MAX_BYTES", "backend/app/logging_config.py", "_build_file_handler"),
     ("APP_LOG_BACKUP_COUNT", "backend/app/logging_config.py", "_build_file_handler"),
+    *((name, "backend/scripts/migrate_ai_llm_env.py", "historical_environment")
+      for name in LEGACY_AI_MIGRATION_INPUTS),
 }
 SCAN_NOTES = [
     "Python 检查 os.getenv、os.environ 及 settings 包装函数的字面量和模块常量。"
     "facade.resolve_db_profile_name 的默认选择器为 ASSET_DB_PROFILE；自定义 CLI 参数需人工复核。",
-    "settings 的 raw_limits 与 metadata_ingestion_service._lineage_limit 使用枚举调用点。"
+    "七项历史 AI ENV 只允许一次性迁移命令读取。"
     "动态字符串拼接、第三方库、外部启动器、CI 注入值和环境字典遍历需代码审查。",
     "前端检查命名 env 属性及字面量下标；Shell/PowerShell 检查应用前缀变量展开。"
     "测试、Demo 环境清理、文档迁移引用和平台自动变量不作为正式消费者。",
@@ -63,6 +69,10 @@ def validate(data):
         for key in TEXT_FIELDS:
             if not isinstance(row.get(key), str) or not row[key].strip():
                 raise ValueError(f"{name}: missing {key}")
+        if row["kind"] == "后台字段":
+            for key in ("value_type", "storage", "reset_policy", "artifact_dependency"):
+                if not isinstance(row.get(key), str) or not row[key].strip():
+                    raise ValueError(f"{name}: missing {key}")
         for key in PATH_FIELDS:
             if not isinstance(row.get(key), list):
                 raise ValueError(f"{name}: invalid {key}")
@@ -143,11 +153,7 @@ def python_reads(source):
             continue
         if name:
             yield name, scopes.get(node, "")
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "raw_limits" for t in node.targets):
-            for row in getattr(node.value, "elts", []):
-                if isinstance(row, ast.Tuple) and row.elts and (name := literal(row.elts[0])):
-                    yield name, scopes.get(node, "")
+
 
 
 def check_reads(path, source, assets):
@@ -201,8 +207,8 @@ def render(data):
         lines.append(f"| {life} | {sum(r['lifecycle']==life for r in rows)} | {sum(r['lifecycle']==life for r in env)} |")
     requirements = Counter(r["requirement"] for r in env)
     lines.extend(["", f"普通后端必填 {requirements['required']} 项。门户部署与构建按场景条件必填 "
-                  f"{requirements['conditional']} 项，含独立数据库密码、模型 Secret、旧版纯 ENV 启用及显式静态 Mock。"
-                  "生命周期 CONDITIONAL 是 P0 分类，另有构建和后台回退项在特定场景才需手填。"
+                  f"{requirements['conditional']} 项，含独立数据库密码、模型 Secret 及显式静态 Mock。"
+                  "生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。"
                   "专项工具、测试和平台遵循各自的使用条件。"])
     lines.extend(["", "## 12 个部署场景", "", "计数包括源码构建和所列服务的手填 ENV；YAML、账号初始化、管理员设置和 TLS 另列。"
                   "独立密码 Secret 每个数据库场景按需加一。", "",
@@ -214,6 +220,16 @@ def render(data):
     for s in data["scenarios"]:
         path = s["test"]
         lines.append(f"| {s['title']} | [{Path(path).name}](../{path}) | {s['verification_scope']} |")
+    lines.extend(["", "## 后台运营配置归属与重置策略", "",
+                  "运行时以 DB 为准，缺省按本表。下列字段允许由审核后本地基线恢复，均排除 Secret。"
+                  "后台入口、请求消费者、存储与热更新条件见逐项登记。用户、权限、菜单、日志和业务字典的边界"
+                  "详见[配置手册](configuration.md#配置归属与演示站重置)。", "",
+                  "| 字段 | 类型 | 管理入口 | 数据库存储 | 缺省 | 运行时优先级 | 需重启 | 重置策略 | 依赖 |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"])
+    for row in (r for r in rows if r["kind"] == "后台字段"):
+        keys = ("name", "value_type", "admin_entry", "storage", "default", "precedence",
+                "restart_required", "reset_policy", "artifact_dependency")
+        lines.append("| " + " | ".join(cell(row[key]) for key in keys) + " |")
     lines.extend(["", "## 检查范围与例外", ""] + ["- " + note for note in SCAN_NOTES])
     for scope in sorted({r["scope"] for r in rows}):
         group = [r for r in rows if r["scope"] == scope]

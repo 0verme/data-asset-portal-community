@@ -2,31 +2,31 @@
 
 由 `config/configuration-inventory.json` 生成。修改登记后执行 `python3 scripts/configuration_inventory.py --write`，提交 JSON 与本文。
 
-共 233 项资产，183 个环境变量名称。已知有效环境名称 129 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
+共 239 项资产，183 个环境变量名称。已知有效环境名称 122 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
 
 | 类型 | 数量 |
 | --- | ---: |
 | YAML | 23 |
-| 后台字段 | 25 |
+| 后台字段 | 30 |
 | 平台绑定 | 2 |
 | 环境 | 183 |
+| 运维文件 | 1 |
 
 | 生命周期 | 全部资产 | 环境名称 |
 | --- | ---: | ---: |
-| ADMIN_FALLBACK | 7 | 7 |
 | BUILD_ONLY | 7 | 7 |
 | CONDITIONAL | 16 | 5 |
-| DEFAULTED | 65 | 28 |
+| DEFAULTED | 70 | 28 |
 | DEPRECATED_ACTIVE | 1 | 1 |
 | DEV_ONLY | 1 | 1 |
-| OPS_ONLY | 11 | 11 |
+| OPS_ONLY | 12 | 11 |
 | PLATFORM | 37 | 35 |
-| REMOVED | 52 | 52 |
+| REMOVED | 59 | 59 |
 | REQUIRED | 2 | 2 |
 | TEST_CI_ONLY | 32 | 32 |
 | UNKNOWN | 2 | 2 |
 
-普通后端必填 2 项。门户部署与构建按场景条件必填 12 项，含独立数据库密码、模型 Secret、旧版纯 ENV 启用及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建和后台回退项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
+普通后端必填 2 项。门户部署与构建按场景条件必填 8 项，含独立数据库密码、模型 Secret 及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
 
 ## 12 个部署场景
 
@@ -40,7 +40,7 @@
 | PostgreSQL 正式 Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 准备 PG profile、schema 和认证；独立密码 Secret +1。 |
 | MySQL 正式 Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 准备 MySQL profile 和认证；独立密码 Secret +1。 |
 | GaussDB/DWS 内网正式部署 | 4 | 3 | DAP_RELEASE_TAG | APP_SECRET_KEY, ASSET_DB_PROFILE | 隔离构建依赖、已核验 Release 标签、可读厂商 JAR 和 JDBC profile；独立密码 Secret +1。预构建 dist 减去标签。 |
-| Local AI 问答 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用主开关并配置模型地址与模型名；旧部署纯 ENV 路径另加主开关、地址、模型名。 |
+| Local AI 问答 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用主开关并配置模型地址与模型名。旧部署在启动前按迁移手册导入历史 ENV。 |
 | External RAG 独立检索 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, RAG_SEARCH_SERVICE_TOKEN | 后台选择 external 并配置服务地址；外部问答生成另需模型 Secret 和后台模型配置。 |
 | Hybrid 问答，双路均可用 | 7 | 6 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY, RAG_SEARCH_SERVICE_TOKEN, DAP_SNAPSHOT_CATALOG_ID, DAP_SNAPSHOT_WORKLOAD_ID | 后台配置 hybrid 和模型；外部服务部署、匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。 |
 | 指标研发辅助（首页与 Ask AI 流式入口） | 5 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用 AI 及指标研发子开关并配置模型，使用者须有现有指标目录访问权限。 |
@@ -62,10 +62,47 @@
 | 无公网的门户源码构建 | [release-metadata.test.mjs](../frontend/scripts/release-metadata.test.mjs) | 阻断外联，用完整本机缓存重建归档及正式标签；企业镜像完整性由部署方验收。 |
 | Python 静态代理 + SQLite Remote | [test_serve_dist_linux.py](../frontend/tests/test_serve_dist_linux.py) | 回环代理、预构建 dist、SQLite 登录与 SSE；生产 TLS、外层重写和上传品牌链路 NOT VERIFIED。 |
 
+## 后台运营配置归属与重置策略
+
+运行时以 DB 为准，缺省按本表。下列字段允许由审核后本地基线恢复，均排除 Secret。后台入口、请求消费者、存储与热更新条件见逐项登记。用户、权限、菜单、日志和业务字典的边界详见[配置手册](configuration.md#配置归属与演示站重置)。
+
+| 字段 | 类型 | 管理入口 | 数据库存储 | 缺省 | 运行时优先级 | 需重启 | 重置策略 | 依赖 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ai.llm.baseUrl | 字符串 | 系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota | p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT | 空 | DB 已保存设置 > 后端配置契约默认值 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 启用依赖后端部署 Key 与可用模型服务 |
+| ai.llm.dailyLimit | 正整数 | 系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota | p_code_item.item_value / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT | 50 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| ai.llm.disableThinking | 布尔 | 系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota | p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT | false | DB 已保存设置 > 后端配置契约默认值 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 启用依赖后端部署 Key 与可用模型服务 |
+| ai.llm.enabled | 布尔 | 系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota | p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT | false | AI_LLM_FORCE_DISABLED 应急停用 > DB 主开关 > false | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 启用依赖后端部署 Key 与可用模型服务 |
+| ai.llm.indicatorDevelopmentEnabled | 布尔 | 系统管理 → AI 管理 → 指标研发辅助 | p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT | false | DB 子开关 > false。还需主开关、部署应急策略、Ask AI 就绪及现有 indicator:read 授权（含公开目录授权）。 | 保存后下次读取生效 | 新库重置为默认/Seed，恢复已确认基线字段 | 启用依赖后端部署 Key 与可用模型服务 |
+| ai.llm.maxTokens | 整数 | 系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota | p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT | 3072 | DB 已保存设置 > 后端配置契约默认值 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 启用依赖后端部署 Key 与可用模型服务 |
+| ai.llm.model | 字符串 | 系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota | p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT | 空 | DB 已保存设置 > 后端配置契约默认值 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 启用依赖后端部署 Key 与可用模型服务 |
+| ai.llm.timeoutMs | 整数（毫秒） | 系统管理 → AI 管理；PUT /api/system/ai-llm-daily-quota | p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT | 30000 | DB 已保存设置 > 后端配置契约默认值 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 启用依赖后端部署 Key 与可用模型服务 |
+| branding.hero.search_placeholder | zh-CN / en-US 双语字符串对象 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | 随版本内置中英文搜索提示 | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| branding.hero.subtitle | zh-CN / en-US 双语字符串对象 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | 随版本内置中英文副标题 | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| branding.hero.title | zh-CN / en-US 双语字符串对象 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | 数据资产门户 / Data Asset Portal | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| branding.login.hint | zh-CN / en-US 双语字符串对象 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | 随版本内置中英文登录提示 | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| branding.site.announcement | zh-CN / en-US 双语字符串对象 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | 双语空串 | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| branding.site.default_accent | 枚举字符串 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | purple | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| branding.site.display_name | zh-CN / en-US 双语字符串对象 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | 数据资产门户 / Data Asset Portal | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| branding.site.favicon_url | 站内 URL 字符串 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | /brand/favicon.ico | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 默认打包资源或 uploads/branding/ 内通过摘要校验的文件 |
+| branding.site.logo_url | 站内 URL 字符串 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | /brand/logo.svg | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 默认打包资源或 uploads/branding/ 内通过摘要校验的文件 |
+| branding.site.show_footer_external_links | 布尔 | 系统管理 → 站点品牌配置 → 页脚设置；system:param:read 读取，system:param:write 保存与恢复，公共品牌接口允许匿名读取 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | true | Remote 已保存布尔值优先，缺省及 Mock 使用内置默认 | 无需重启或重新构建；保存后当前页重新读取，其他打开页面按 60 秒周期重新验证 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| branding.site.title | zh-CN / en-US 双语字符串对象 | 系统管理 → 站点品牌 | p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG | 数据资产门户 / Data Asset Portal | 保留 SITE_BRANDING_CONFIG/CONFIG；浏览器个人配色优先于站点默认 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| homepage.category | 枚举字符串 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | all | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| homepage.enabled | Y / N | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | Y | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| homepage.items | 有序数组 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 三类标准推荐 Seed | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| homepage.keyword | 字符串 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 新增时必填 | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| homepage.sortOrder | 整数 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 10（服务默认） | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
+| rag.enabled | 布尔 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | false | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
+| rag.retrievalMode | 枚举或历史缺省 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 无字段：enabled 为真推导 external，否则 local | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
+| rag.serviceUrl | 字符串 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 空 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
+| rag.strategy | 枚举 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | auto | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
+| rag.timeoutMs | 整数（毫秒） | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 2000 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
+| rag.topK | 整数 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 5 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
+
 ## 检查范围与例外
 
 - Python 检查 os.getenv、os.environ 及 settings 包装函数的字面量和模块常量。facade.resolve_db_profile_name 的默认选择器为 ASSET_DB_PROFILE；自定义 CLI 参数需人工复核。
-- settings 的 raw_limits 与 metadata_ingestion_service._lineage_limit 使用枚举调用点。动态字符串拼接、第三方库、外部启动器、CI 注入值和环境字典遍历需代码审查。
+- 七项历史 AI ENV 只允许一次性迁移命令读取。动态字符串拼接、第三方库、外部启动器、CI 注入值和环境字典遍历需代码审查。
 - 前端检查命名 env 属性及字面量下标；Shell/PowerShell 检查应用前缀变量展开。测试、Demo 环境清理、文档迁移引用和平台自动变量不作为正式消费者。
 - ASSET_AUTH_DB_PROFILE 只允许 facade 的旧名一致性检查；两项 UNKNOWN 只在既有日志 handler 内读取。
 
@@ -86,7 +123,7 @@
 | `DAP_RELEASE_TAG` | CONDITIONAL | Release 事件或联网查询 latest | 非 Release 事件的离线门户源码构建 |
 | `DAP_RELEASE_TOKEN` | BUILD_ONLY | GITHUB_TOKEN 或匿名请求 | 可选，用于联网构建认证/限流 |
 
-## 专项运维（11）
+## 专项运维（12）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
@@ -101,6 +138,7 @@
 | `LINEAGE_PROGRAM_TABLE` | OPS_ONLY | p_program | 非默认调度表名才填写 |
 | `SYNC_PG_DSN` | OPS_ONLY | 无 | 运行 sync_from_pg.py |
 | `SYNC_PG_SCHEMA` | OPS_ONLY | dap | 自定义导出 schema |
+| `demo.personal-overrides.json` | OPS_ONLY | 无站点私有基线；仓库提供脱敏模板 | 启用公网演示全量重置的受控部署 |
 
 ## 前端（7）
 
@@ -114,10 +152,17 @@
 | `VITE_BACKEND_URL` | DEV_ONLY | http://127.0.0.1:15099 | 可省略 |
 | `VITE_DEFAULT_ACCENT` | BUILD_ONLY | purple | 可省略 |
 
-## 历史接口（52）
+## 历史接口（59）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
+| `AI_ASK_ENABLED` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.enabled，验证后移除旧赋值。 |
+| `AI_INDICATOR_DEVELOPMENT_ENABLED` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.indicatorDevelopmentEnabled，验证后移除旧赋值。 |
+| `AI_LLM_BASE_URL` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.baseUrl，验证后移除旧赋值。 |
+| `AI_LLM_DISABLE_THINKING` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.disableThinking，验证后移除旧赋值。 |
+| `AI_LLM_MAX_TOKENS` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.maxTokens，验证后移除旧赋值。 |
+| `AI_LLM_MODEL` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.model，验证后移除旧赋值。 |
+| `AI_LLM_TIMEOUT_MS` | REMOVED | 无运行时默认值 | 使用 migrate_ai_llm_env.py 迁移到 ai.llm.timeoutMs，验证后移除旧赋值。 |
 | `APP_PAGE_SIZE_DEFAULT` | REMOVED | 无生效默认 | 服务自身的默认每页数量 + PAGE_SIZE_MAX=200 |
 | `APP_PAGE_SIZE_MAX` | REMOVED | 无生效默认 | 服务自身的默认每页数量 + PAGE_SIZE_MAX=200 |
 | `APP_SLOW_SERVICE_SECONDS` | REMOVED | 无生效默认 | 时长阈值代码常量 |
@@ -171,7 +216,7 @@
 | `VITE_MOCK_AUTH_ROLE` | REMOVED | 无生效默认 | 显式 Mock 的固定演示身份逻辑 |
 | `VITE_MOCK_AUTH_USER` | REMOVED | 无生效默认 | 显式 Mock 的固定演示身份逻辑 |
 
-## 后台参数（25）
+## 后台参数（30）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
@@ -179,7 +224,7 @@
 | `ai.llm.dailyLimit` | DEFAULTED | 50 | 可省略 |
 | `ai.llm.disableThinking` | DEFAULTED | false | 可省略 |
 | `ai.llm.enabled` | CONDITIONAL | false | 启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省 |
-| `ai.llm.indicatorDevelopmentEnabled` | DEFAULTED | 缺失时使用 AI_INDICATOR_DEVELOPMENT_ENABLED | 可省略 |
+| `ai.llm.indicatorDevelopmentEnabled` | DEFAULTED | false | 可省略 |
 | `ai.llm.maxTokens` | DEFAULTED | 3072 | 可省略 |
 | `ai.llm.model` | CONDITIONAL | 空 | 启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省 |
 | `ai.llm.timeoutMs` | DEFAULTED | 30000 | 可省略 |
@@ -194,6 +239,11 @@
 | `branding.site.logo_url` | DEFAULTED | /brand/logo.svg | 可省，公共接口可返回内置品牌 |
 | `branding.site.show_footer_external_links` | DEFAULTED | true | 可省，缺省及恢复默认时开启 |
 | `branding.site.title` | DEFAULTED | 数据资产门户 / Data Asset Portal | 可省，公共接口可返回内置品牌 |
+| `homepage.category` | DEFAULTED | all | 后台可维护 |
+| `homepage.enabled` | DEFAULTED | Y | 后台可维护 |
+| `homepage.items` | DEFAULTED | 三类标准推荐 Seed | 后台可维护 |
+| `homepage.keyword` | DEFAULTED | 新增时必填 | 后台可维护 |
+| `homepage.sortOrder` | DEFAULTED | 10（服务默认） | 后台可维护 |
 | `rag.enabled` | CONDITIONAL | false | 外部检索需 true |
 | `rag.retrievalMode` | CONDITIONAL | 无字段：enabled 为真推导 external，否则 local | Hybrid 必须显式选择 |
 | `rag.serviceUrl` | CONDITIONAL | 空 | 启用 External/Hybrid |
@@ -201,25 +251,18 @@
 | `rag.timeoutMs` | DEFAULTED | 2000 | 可省 |
 | `rag.topK` | DEFAULTED | 5 | 可省 |
 
-## 后端门户（39）
+## 后端门户（32）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
 | `AI_ASK_DB_TIMEOUT_SECONDS` | DEFAULTED | 10 | 可省略 |
-| `AI_ASK_ENABLED` | ADMIN_FALLBACK | false | 仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省 |
 | `AI_ASK_MAX_CONCURRENCY` | DEFAULTED | 2 | 可省略 |
 | `AI_ASK_MAX_QUEUE` | DEFAULTED | 4 | 可省略 |
 | `AI_ASK_QUEUE_WAIT_MS` | DEFAULTED | 5000 | 可省略 |
 | `AI_ASK_WORKER_TIMEOUT_SECONDS` | DEFAULTED | 115 | 可省略 |
-| `AI_INDICATOR_DEVELOPMENT_ENABLED` | ADMIN_FALLBACK | false | 采用旧部署 ENV 配置且需启用指标研发时 |
 | `AI_LLM_API_KEY` | CONDITIONAL | 无 | 启用真实模型问答或指标研发 |
-| `AI_LLM_BASE_URL` | ADMIN_FALLBACK | 空 | 仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省 |
-| `AI_LLM_DISABLE_THINKING` | ADMIN_FALLBACK | false | 可省略，合法 ENV 回退时使用字段默认 |
 | `AI_LLM_FORCE_DISABLED` | DEFAULTED | 未设置 | 可省略 |
 | `AI_LLM_MAX_CONCURRENCY` | DEFAULTED | 2 | 可省略 |
-| `AI_LLM_MAX_TOKENS` | ADMIN_FALLBACK | 3072 | 可省略，合法 ENV 回退时使用字段默认 |
-| `AI_LLM_MODEL` | ADMIN_FALLBACK | 空 | 仅旧部署走纯 ENV 且启用模型时需完整开关/URL/模型/Key；限额字段可省 |
-| `AI_LLM_TIMEOUT_MS` | ADMIN_FALLBACK | 30000 | 可省略，合法 ENV 回退时使用字段默认 |
 | `APP_CORS_ORIGINS` | DEFAULTED | [] | 可省略 |
 | `APP_DEBUG` | DEFAULTED | false | 可省略 |
 | `APP_ENV` | DEFAULTED | production | 可省略 |
@@ -228,7 +271,7 @@
 | `APP_LOG_MAX_BYTES` | UNKNOWN | 2097152 | 可省略 |
 | `APP_MAX_CONTENT_LENGTH_MB` | DEFAULTED | 128 | 可省略 |
 | `APP_SECRET_KEY` | REQUIRED | 无 | 正式门户签名会话 |
-| `ASSET_AUTH_DB_PROFILE` | DEPRECATED_ACTIVE | 无 | 核对业务与认证库，设置 ASSET_DB_PROFILE 后移除旧名。冻结后评估升级覆盖和弃用窗口。 |
+| `ASSET_AUTH_DB_PROFILE` | DEPRECATED_ACTIVE | 无 | 先固定 ASSET_DB_PROFILE 并验证认证及 RBAC，再从全部注入层移除旧名。维护者确认受支持升级路径无依赖且完成至少一个正式版本的弃用通知后移除一致性校验。 |
 | `ASSET_DB_CONFIG_PATH` | DEFAULTED | backend/configs/database.yaml | 可省略 |
 | `ASSET_DB_JAR_PATH` | DEFAULTED | GaussDB profile.jar_path → backend/resources/jars/gaussdb-jdbc.jar | 可省略 |
 | `ASSET_DB_PASSWORD` | DEFAULTED | 所选 profile 的 password / DSN 鉴权 | 使用无内嵌密码的远端参数式 profile 时需注入 |

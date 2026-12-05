@@ -23,6 +23,8 @@ class ConfigurationSurfaceTests(unittest.TestCase):
         assets = inventory.validate(data)
         for path, code in [
             ("backend/app/settings.py", 'os.getenv("APP_NEW_INPUT")'),
+            ("backend/app/settings.py", 'os.getenv("AI_ASK_ENABLED")'),
+            ("backend/scripts/migrate_ai_llm_env.py", 'os.getenv("AI_LLM_MODEL")'),
             ("backend/app/settings.py", 'os.environ["FLASK_SECRET_KEY"]'),
             ("backend/app/db/facade.py", 'def other(): return os.getenv("ASSET_AUTH_DB_PROFILE")'),
             ("backend/app/service.py", 'from app.db.facade import AUTH_PROFILE_ENV as selector\nos.getenv(selector)'),
@@ -38,6 +40,28 @@ class ConfigurationSurfaceTests(unittest.TestCase):
                 inventory.validate(dict(data, assets=[dict(data["assets"][0], **change), *data["assets"][1:]]))
         with self.assertRaisesRegex(ValueError, "duplicate asset"):
             inventory.validate(dict(data, assets=[*data["assets"], data["assets"][0]]))
+
+    def test_registered_operational_fields_match_the_demo_baseline(self):
+        from backend.app.contracts.ai_llm_quota import AiAskLlmConfigUpdate
+        from backend.app.contracts.rag_search import RagSearchConfigUpdate
+        from backend.app.services.branding_service import DEFAULT_BRANDING_CONFIG
+        from deploy.demo.personal_overrides import RECOMMENDATION_FIELDS
+
+        rows = json.loads((ROOT / "config/configuration-inventory.json").read_text(encoding="utf-8"))["assets"]
+        actual = {row["name"] for row in rows if row["kind"] == "后台字段"}
+        brand_fields = {
+            f"branding.{section}.{key}"
+            for section, values in DEFAULT_BRANDING_CONFIG.items()
+            for key in values
+            if key != "quick_demo_login_enabled"
+        }
+        expected = {
+            *brand_fields,
+            *(f"ai.llm.{key}" for key in AiAskLlmConfigUpdate.model_json_schema()["properties"]),
+            *(f"rag.{key}" for key in RagSearchConfigUpdate.model_json_schema()["properties"]),
+            "homepage.items", *(f"homepage.{key}" for key in RECOMMENDATION_FIELDS),
+        }
+        self.assertEqual(actual, expected)
 
     def test_deployment_template_contains_core_only(self):
         template = (ROOT / "backend/.env.example").read_text(encoding="utf-8")

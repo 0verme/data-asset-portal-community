@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "rag": {
+    "enabled": false,
+    "retrievalMode": "local",
+    "serviceUrl": "",
+    "strategy": "auto",
+    "timeoutMs": 2000,
+    "topK": 5
+  },
+  "ai": {
+    "dailyLimit": 50,
+    "enabled": false,
+    "indicatorDevelopmentEnabled": false,
+    "baseUrl": "",
+    "model": "",
+    "timeoutMs": 30000,
+    "maxTokens": 3072,
+    "disableThinking": false
+  },
+  "branding": {
+    "site": {
+      "title": {
+        "zh-CN": "数据资产门户",
+        "en-US": "Data Asset Portal"
+      },
+      "default_accent": "purple",
+      "show_footer_external_links": true
+    }
+  }
+}
