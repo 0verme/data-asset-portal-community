@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { formatCompletedSummary, groupSteps, type AiAskRawStep } from "./aiAskStepSummary.ts";
+import type { AiAskResponse } from "../api/aiAsk.ts";
+import { displayStepStatus, formatCompletedSummary, groupSteps, type AiAskRawStep } from "./aiAskStepSummary.ts";
 
 function stage(id: string, rawSteps: readonly unknown[]) {
   const result = groupSteps(rawSteps).find((item) => item.id === id);
@@ -107,7 +108,7 @@ test("special, unknown, malformed, or empty steps never throw or affect the four
     { id: "organizing", status: "completed" },
     { id: "unrecognized-type", status: "completed" },
   ]);
-  assert.ok(grouped.every((item) => item.status === "pending"));
+  assert.deepEqual(grouped.map(({status}) => status), ["pending", "pending", "completed", "pending"]);
 });
 
 test("completion line uses verified counts and only claims traceable sources when citations exist", () => {
@@ -134,4 +135,39 @@ test("recognizes mock progress and propagates failures only to their mapped stag
   assert.equal(groupedStage("retrieval", grouped).status, "completed");
   assert.equal(groupedStage("verification", grouped).status, "pending");
   assert.equal(groupedStage("answer", grouped).status, "completed");
+});
+
+test("settles real execution steps and never invents a completed step", () => {
+  const steps = [
+    { id: "planning", status: "completed" },
+    { id: "merge", status: "completed" },
+    { id: "verification", status: "completed" },
+  ] as const;
+  const evidenceGap: AiAskResponse = {
+    status: "insufficient_evidence", generationStatus: "not_run", retrievalStatus: "available",
+    reasonCode: "insufficient_evidence", answer: "", citations: [], candidates: [],
+    metadataCount: null, resultsTruncated: false, elapsedMs: 0,
+  };
+  const skipped = groupSteps(steps, "completed", evidenceGap);
+  assert.deepEqual(skipped.map(({ status }) => status), ["completed", "completed", "completed", "skipped"]);
+  assert.equal(skipped[3]?.outcome, "evidenceMissing");
+  const ran = groupSteps([...steps, { id: "generating", status: "completed" }], "completed",
+    { ...evidenceGap, generationStatus: "completed" });
+  assert.equal(ran[3]?.outcome, "noAnswer");
+  assert.equal(groupSteps([], "completed", { ...evidenceGap, generationStatus: "completed" })[3]?.status, "completed");
+  assert.equal(groupSteps([], "completed", evidenceGap)[3]?.status, "skipped");
+
+  const pending = { id: "search-123", status: "running" } as const;
+  for (const [status, settled] of [["failed", "failed"], ["completed", "failed"], ["cancelled", "cancelled"]] as const) {
+    assert.deepEqual(groupSteps([steps[0], pending], status).map((stage) => stage.status),
+      ["completed", settled, "skipped", "skipped"]);
+    assert.equal(displayStepStatus(pending.status, status), settled);
+    assert.equal(pending.status, "running");
+  }
+  assert.deepEqual(groupSteps([{ id: "metadata-count", status: "completed" }], "completed").map((stage) => stage.status),
+    ["skipped", "skipped", "completed", "skipped"]);
+  assert.deepEqual(groupSteps([{ id: "metadata-count", status: "failed" }], "failed").map((stage) => stage.status),
+    ["skipped", "skipped", "failed", "skipped"]);
+  assert.deepEqual(groupSteps([{ id: "planning", status: "failed" }], "failed").map((stage) => stage.status),
+    ["failed", "skipped", "skipped", "skipped"]);
 });

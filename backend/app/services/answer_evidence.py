@@ -177,8 +177,97 @@ def qualified_lookup(query):
     return match.groups() if match else None
 
 
+def caliber_subject(query: str) -> str | None:
+    """Extract a literal subject only for a definition coupled with asset location."""
+    if not re.search(_KIND["table"], query, re.I):
+        return None
+    clause = re.split(r"[？?，,。；;]", query, maxsplit=1)[0].strip()
+    match = re.fullmatch(
+        r"(?:请问|请说明|请解释)?\s*(.+?)(?:的)?\s*"
+        r"(?:怎么算|怎么计算|如何计算|(?:计算公式|(?:计算|统计)?口径|定义)(?:是什么)?)",
+        clause,
+    )
+    if not match:
+        return None
+    return match[1].strip(" `'\"").removeprefix("指标").strip() or None
+
+
+def verified_parent_tables(candidates):
+    """Reuse metadata carried by verified fields in the same catalog projection."""
+    tables = {c.asset_id: c for c in candidates if c.asset_type == "table"}
+    for c in candidates:
+        if c.asset_type == "field" and c.table_name and c.asset_id not in tables:
+            tables[c.asset_id] = AiAskCandidate(
+                assetId=c.asset_id, assetType="table", tableName=c.table_name,
+                tableDisplayName=c.table_display_name, tableDescription=c.table_description,
+                domain=c.domain, layer=c.layer, source=c.source, retrievalSource=c.retrieval_source,
+                matchReason="父表信息来自当前已核实字段的目录详情。",
+            )
+    return list(tables.values())
+
+
+def _caliber_scope(query, subject, candidates, tables, edges):
+    wants_fields = bool(re.search(_KIND["field"], query, re.I))
+    metrics = [c for c in candidates if c.asset_type == "indicator"
+               and subject.casefold() in {c.name.casefold(), (c.display_name or "").casefold()}]
+    if len(metrics) > 1:
+        return AnswerScope("explanation", [], gap="同名指标匹配多项，请补充指标编码。")
+    fields = [c for c in candidates if c.asset_type == "field"]
+    named_tables = _named_targets(query, tables)
+    named_ids = {c.asset_id for c in named_tables}
+    supported_codes = {name.casefold() for c in [*metrics, *fields, *tables]
+                       for name in (c.name, c.table_name) if name}
+    if not _explicit_codes(query) <= supported_codes:
+        return AnswerScope("explanation", [], gap="未能核实所问的表、字段或指标标识。")
+    if not metrics:
+        # Same-name fields establish their own parent only. They cannot define a metric.
+        matching = [c for c in fields if subject.casefold() in {c.name.casefold(), (c.display_name or "").casefold()}]
+        parents = {c.asset_id for c in matching}
+        if named_ids:
+            parents &= named_ids
+        locations = [c for c in tables if c.asset_id in parents]
+        gap = ("已核实多个同名字段的父表，尚无法确定指标来源。"
+               if len(locations) > 1 else "")
+        if wants_fields:
+            locations += [c for c in matching if c.asset_id in parents]
+        locations = locations[:20]
+        return AnswerScope(
+            "explanation", locations, locations,
+            gap=gap + "当前仅能确认目录位置，未核实该指标的业务口径或计算公式。",
+        )
+
+    metric = metrics[0]
+    allowed = [metric]
+    linked = [t for t in tables if (metric.asset_id, t.asset_id) in edges.source_tables
+              and (not named_ids or t.asset_id in named_ids)]
+    bound_fields = [c for c in fields if (metric.asset_id, c.asset_id, c.field_id) in edges.result_fields]
+    if len(linked) == 1:
+        allowed += linked
+        if wants_fields:
+            allowed += [c for c in bound_fields if c.asset_id == linked[0].asset_id]
+    gap = ""
+    if not metric._registered_caliber:
+        gap = "当前缺少完整登记的业务口径或计算公式。"
+    if len(linked) != 1:
+        gap += "当前可见目录未能唯一核实指标与所问来源表的登记关系。"
+    if wants_fields:
+        gap += "目录绑定与公式仅用于核对已登记的结果和表达式，所问参与字段需逐项核实。"
+    elif not gap:
+        rest = re.split(r"[？?，,。；;]", query, maxsplit=1)[-1]
+        rest = _without_names(rest, (name for t in linked for name in (t.name, t.display_name)))
+        if not re.fullmatch(
+            r"(?:口径是什么|计算公式是什么|统计口径是什么|从|应该|可以|用|查|来自|取自|哪张(?:数据)?表|出|取数|[？?，,。；;\s])+",
+            rest,
+        ):
+            gap = "本次已核实登记口径和来源表，其余问题仍需目录证据。"
+    return AnswerScope("explanation", allowed, allowed, gap=gap)
+
+
 def needs_registered_edges(query):
-    return not IDENTIFIER_ONLY.fullmatch(query) and bool(_TRACE.search(query) or _COMPARISON.search(query))
+    return not IDENTIFIER_ONLY.fullmatch(query) and bool(
+        _TRACE.search(query) or _COMPARISON.search(query) or caliber_subject(query)
+        or (re.search(_KIND["table"], query, re.I) and re.search(_KIND["indicator"], query, re.I))
+    )
 
 
 def answer_scope(query, candidates, edges, *, is_list=False):
@@ -186,8 +275,10 @@ def answer_scope(query, candidates, edges, *, is_list=False):
     exact = [c for c in candidates if literal in {c.name.casefold(), (c.display_name or "").casefold()}]
     if exact:
         return AnswerScope("location", exact, exact)
-    if _TRACE.search(query):
-        return _trace_scope(query, candidates, edges)
+    tables = verified_parent_tables(candidates)
+    subject = caliber_subject(query)
+    if _TRACE.search(query) and not subject:
+        return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if _COMPARISON.search(query):
         return _comparison_scope(query, candidates, edges)
     if is_list:
@@ -198,30 +289,43 @@ def answer_scope(query, candidates, edges, *, is_list=False):
                   and (c.table_name.casefold(), c.name.casefold()) in qualified]
         found = {(c.table_name.casefold(), c.name.casefold()) for c in fields}
         return AnswerScope("location", fields, fields,
-                           gap="" if found == qualified else "未能在指定父表下核实所问字段。")
+                           gap=("未能在指定父表下核实所问字段。" if found != qualified
+                                else "已核实字段归属，尚未核实指标口径。" if subject else ""))
     if _TOKEN.fullmatch(literal) and _explicit_codes(literal):
         return AnswerScope("location", [], gap="当前可见目录未找到与该标识符精确匹配的资产。")
     named = [c for c in candidates if _named(query, c)]
     kinds = [kind for kind, pattern in _KIND.items() if re.search(pattern, query, re.I)]
     if "field" in kinds and "table" in kinds and re.search(r"哪一列|字段在哪张表|指出父表", query):
         kinds = ["field"]
+    if subject:
+        return _caliber_scope(query, subject, candidates, tables, edges)
+    if set(kinds) == {"table", "indicator"}:
+        return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if set(kinds) == {"table", "field"}:
-        parents = {c.asset_id for c in candidates if c.asset_type == "table"}
-        extra = []
-        for c in candidates:
-            if c.asset_type == "field" and c.asset_id not in parents:
-                parents.add(c.asset_id)
-                extra.append(AiAskCandidate(assetId=c.asset_id, assetType="table", tableName=c.table_name,
-                    tableDisplayName=c.table_display_name, tableDescription=c.table_description,
-                    domain=c.domain, layer=c.layer, retrievalSource=c.retrieval_source,
-                    matchReason="父表信息来自当前已核实字段的目录详情。"))
-        allowed = ([c for c in candidates if c.asset_type in kinds] + extra)[:20]
+        fields = [c for c in candidates if c.asset_type == "field"]
+        known_codes = {c.name.casefold() for c in [*tables, *fields]}
+        if not _explicit_codes(query) <= known_codes:
+            return AnswerScope("explanation", [], gap="未能核实所问的表或字段标识。")
+        named_tables = _named_targets(query, tables)
+        if named_tables:
+            tables = named_tables
+            fields = [c for c in fields if any(t.asset_id == c.asset_id for t in tables)]
+        named_fields = _named_targets(query, fields)
+        if len({c.asset_id for c in named_fields}) > 1:
+            return AnswerScope("explanation", [], gap="同名字段匹配多个父表，请指定所属表。")
+        if named_fields:
+            fields = named_fields
+            tables = [t for t in tables if any(c.asset_id == t.asset_id for c in fields)]
+        # Keep room for both independently requested roles under the selection cap.
+        allowed = [*tables[:19], *fields[:20 - min(len(tables), 19)]]
         present = frozenset(c.asset_type for c in allowed)
         return AnswerScope("explanation", allowed, required_types=present,
                            gap="" if present == set(kinds) else "当前缺少所问表或字段的权威证据。")
     if len(kinds) == 1:
         kind = kinds[0]
-        eligible = [c for c in candidates if c.asset_type == kind]
+        eligible = tables if kind == "table" else [c for c in candidates if c.asset_type == kind]
+        if kind == "table" and not _explicit_codes(query) <= {c.name.casefold() for c in eligible}:
+            return AnswerScope("explanation", [], gap="未能核实所问的表标识。")
         named = _named_targets(query, eligible)
         if kind == "field":
             scoped = {c.asset_id for c in candidates if c.table_name and (

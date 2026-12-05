@@ -1,4 +1,4 @@
-import type { AiAskExecutionEvent } from "./aiAskExecution.ts";
+import type { AiAskExecutionEvent, AiAskExecutionStatus } from "./aiAskExecution.ts";
 
 /**
  * 「实际 HTTP 检索请求次数」的展示口径。
@@ -46,4 +46,12 @@ export function searchRequestNote(data: Record<string, unknown> | undefined): st
  */
 export function receivedTerminalEvent(events: readonly AiAskExecutionEvent[]): boolean {
   return events.some((event) => event.event === "done");
+}
+
+export function executionWasInterrupted(
+  status: AiAskExecutionStatus | null,
+  events: readonly AiAskExecutionEvent[],
+  protocolError: boolean,
+): boolean {
+  return status === "failed" && (protocolError || (events.length > 0 && !receivedTerminalEvent(events)));
 }

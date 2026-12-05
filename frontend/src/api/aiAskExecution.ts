@@ -22,6 +22,54 @@ export type AiAskExecutionResult =
   | { status: "completed" | "failed"; response: AskAnswer }
   | { status: "cancelled"; response: null };
 
+export function answerExecutionStatus(response: AskAnswer): "completed" | "failed" {
+  if ("development" in response) return "completed";
+  const { status } = response;
+  return status === "answered" || status === "partial_answer" || status === "insufficient_evidence"
+    || status === "metadata_count_answered" ? "completed" : "failed";
+}
+
+/** A stream commits its result only after the complete answer/done sequence is valid. */
+export function createAiAskExecutionReader() {
+  let response: AskAnswer | null = null;
+  let requestId: string | null = null;
+  let result: AiAskExecutionResult | null = null;
+  return {
+    accept(event: AiAskExecutionEvent): void {
+      if (requestId !== null && event.requestId !== requestId) {
+        contractError("AI 问答进度流的请求标识不一致。");
+      }
+      requestId = event.requestId;
+      if (result) contractError("AI 问答结束后仍收到进度事件。");
+      if (event.event === "keep_alive") return;
+      if (event.event === "answer") {
+        if (response !== null) contractError("AI 问答进度流返回了多个答案。");
+        response = event.data?.["response"] as AskAnswer;
+      } else if (event.event === "done") {
+        const status = event.data?.["status"];
+        if (status === "cancelled" && response === null) {
+          result = { response: null, status };
+        } else if (response && (status === "completed" || status === "failed")
+          && status === answerExecutionStatus(response)) {
+          const reason = event.data?.["reasonCode"];
+          if (reason !== undefined && ("development" in response || reason !== response.reasonCode)) {
+            contractError("AI 问答答案与执行终态原因不一致。");
+          }
+          result = { response, status };
+        } else {
+          contractError("AI 问答答案与执行终态不一致。");
+        }
+      } else if (response !== null) {
+        contractError("AI 问答返回答案后仍收到执行步骤。");
+      }
+    },
+    finish(): AiAskExecutionResult {
+      if (!result) contractError("AI 问答进度流未正常结束。");
+      return result;
+    },
+  };
+}
+
 export const COVERAGE_REASONS = new Set(["target_verified", "target_evidence_gap", "coverage_unproven",
   "bounded_list", "retrieval_failure", "verification_failure"]);
 
@@ -224,7 +272,11 @@ export function parseExecutionEvent(event: RemoteServerSentEvent, developmentQue
         contractError("指标研发结果与请求契约不一致。");
       }
     } else {
-      data["response"] = parseAiAskResponse(raw);
+      try {
+        data["response"] = parseAiAskResponse(raw);
+      } catch (error) {
+        contractError(error instanceof Error ? error.message : "AI 问答答案事件格式无效。");
+      }
     }
   }
   if (event.event.startsWith("step_") && stepId === "metadata-count") {
@@ -319,9 +371,7 @@ export async function askAiWithExecution(
     throw new Error("当前运行模式未启用真实 AI 问答服务。");
   }
 
-  let response: AskAnswer | null = null;
-  let requestId: string | null = null;
-  let status: AiAskExecutionStatus | null = null;
+  const reader = createAiAskExecutionReader();
   await requestRemoteEventStream("/ai/ask/stream", {
     method: "POST",
     body: intent ? { query: normalizedQuery, intent } : { query: normalizedQuery, scope, topK },
@@ -331,27 +381,8 @@ export async function askAiWithExecution(
     signal,
   }, (rawEvent) => {
     const event = parseExecutionEvent(rawEvent, intent ? normalizedQuery : undefined);
-    if (requestId !== null && event.requestId !== requestId) {
-      contractError("AI 问答进度流的请求标识不一致。");
-    }
-    requestId = event.requestId;
-    if (status !== null) contractError("AI 问答结束后仍收到进度事件。");
-    if (event.event === "keep_alive") return;
-    if (event.event === "answer") {
-      if (response !== null) contractError("AI 问答进度流返回了多个答案。");
-      const parsed = event.data?.["response"];
-      if (!parsed || typeof parsed !== "object") contractError("AI 问答进度流未返回完整答案。");
-      response = parsed as AskAnswer;
-    } else if (event.event === "done") {
-      if (status !== null) contractError("AI 问答进度流返回了多个结束事件。");
-      status = event.data?.["status"] as AiAskExecutionStatus;
-      if (response && "development" in response && status !== "completed") {
-        contractError("指标研发答案与执行终态不一致。");
-      }
-    }
-    onEvent(event);
+    reader.accept(event);
+    if (event.event !== "keep_alive") onEvent(event);
   });
-  if (status === "cancelled") return { response: null, status };
-  if (!response || status === null) contractError("AI 问答进度流未正常结束。");
-  return { response, status };
+  return reader.finish();
 }

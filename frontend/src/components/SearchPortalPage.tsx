@@ -32,7 +32,7 @@ import {
   type AiAskExecutionEvent,
   type AiAskExecutionStatus,
 } from "../api/aiAskExecution.ts";
-import { receivedTerminalEvent } from "../api/aiAskExecutionSummary.ts";
+import { executionWasInterrupted } from "../api/aiAskExecutionSummary.ts";
 import type { DevelopmentAnswer } from "../api/indicatorDevelopment.ts";
 import { IndicatorDevelopmentResult } from "./IndicatorDevelopmentResult.tsx";
 import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
@@ -258,6 +258,7 @@ interface AiAskSectionProps {
   developmentRun: boolean;
   executionEvents: AiAskExecutionEvent[];
   executionStatus: AiAskExecutionStatus | null;
+  protocolError: boolean;
   executionRunId: number;
   onRetry: () => void;
   onCancel: () => void;
@@ -271,6 +272,7 @@ function AiAskSection({
   response, developmentAnswer, developmentRun,
   executionEvents,
   executionStatus,
+  protocolError,
   executionRunId,
   onRetry,
   onCancel,
@@ -281,7 +283,7 @@ function AiAskSection({
   const responseFailure = !response?.metadataCount && response?.status === "retrieval_unavailable"
     ? response.reasonCode === "retrieval_timeout"
       ? "资产检索超时，无法基于目录回答；传统搜索不受影响。"
-      : "资产检索暂不可用，无法确认候选资产；传统搜索不受影响。"
+      : response.reasonCode === "llm_timeout" ? "问答超过单次总时限。" : "资产检索暂不可用，无法确认候选资产；传统搜索不受影响。"
     : !response?.metadataCount && response?.status === "generation_unavailable"
       ? response.reasonCode === "llm_daily_quota_exceeded"
         ? "今日 AI 问答次数已用完，请明日再试。"
@@ -311,7 +313,7 @@ function AiAskSection({
           ? "模拟演示 · 非真实 AI 回答" : "单轮问答 · 基于已校验资产元数据"}</span>
       </div>
       {loading ? null : failureMessage ? (
-        <div className="sp-ai-state sp-ai-error" role="alert">
+        <div className="sp-ai-state sp-ai-error" role={executionStatus === "cancelled" ? "status" : "alert"}>
           <span>{error
             ? executionStatus === "cancelled" ? error : `AI 问答请求失败：${error}`
             : failureMessage}</span>
@@ -328,7 +330,8 @@ function AiAskSection({
         status={executionStatus}
         runId={executionRunId}
         loading={loading}
-        citationCount={response?.citations.length ?? 0}
+        response={response}
+        protocolError={protocolError}
         query={query}
         onCancel={onCancel}
       />
@@ -484,6 +487,7 @@ export function SearchPortalPage({
   const [aiResponse, setAiResponse] = useState<AiAskResponse | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
+  const [aiProtocolError, setAiProtocolError] = useState(false);
   const [aiExecutionEvents, setAiExecutionEvents] = useState<AiAskExecutionEvent[]>([]);
   const [aiExecutionStatus, setAiExecutionStatus] = useState<AiAskExecutionStatus | null>(null);
   const [aiExecutionRunId, setAiExecutionRunId] = useState(0);
@@ -796,6 +800,7 @@ export function SearchPortalPage({
     setAiError("");
     setAiExecutionEvents([]);
     setAiExecutionRunId((current) => current + 1);
+    setAiProtocolError(false);
     setAiExecutionStatus("running");
     if (asDevelopment || searchLoading || searchedTerm !== question) {
       requestSeq.current += 1;
@@ -817,15 +822,6 @@ export function SearchPortalPage({
         if (seq !== aiRequestSeq.current) return;
         events.push(event);
         setAiExecutionEvents([...events]);
-        if (event.event === "answer") {
-          const response = event.data?.["response"];
-          if (response && typeof response === "object" && !("development" in response)) setAiResponse(response as AiAskResponse);
-        } else if (event.event === "done") {
-          const finalStatus = event.data?.["status"];
-          if (finalStatus === "completed" || finalStatus === "failed" || finalStatus === "cancelled") {
-            setAiExecutionStatus(finalStatus);
-          }
-        }
       },
       "all",
       10,
@@ -858,6 +854,7 @@ export function SearchPortalPage({
           setAiExecutionStatus("cancelled");
           return;
         }
+        setAiProtocolError(error instanceof AiAskExecutionContractError);
         const message = error instanceof Error ? error.message : "AI 问答暂不可用，请重试。";
         setAiError(
           error instanceof AiAskExecutionContractError
@@ -1030,7 +1027,7 @@ export function SearchPortalPage({
       setAiQuery(initialSearch.query);
       setAiResponse(saved.response);
       setAiExecutionEvents(saved.events);
-      setAiExecutionStatus("completed");
+      setAiExecutionStatus(saved.status);
       setActiveResultTab("ai");
     } else if (initialSearch.query) {
       runSearch(initialSearch.query, initialSearch.scope);
@@ -1071,12 +1068,6 @@ export function SearchPortalPage({
   const hasResult = result !== null && !searchLoading && !searchError;
   const groups = hasResult && result ? result.groups : [];
   const hasSubmittedQuery = Boolean(searchedTerm || aiQuery);
-  const aiResponseFailed = !aiResponse?.metadataCount && (
-    aiResponse?.status === "retrieval_unavailable"
-    || aiResponse?.status === "generation_unavailable"
-    || aiResponse?.status === "ambiguous_scope"
-    || aiResponse?.status === "metadata_count_unavailable"
-  );
   const orbStatus = resolveDataOrbStatus({
     aiActive: activeResultTab === "ai" && Boolean(publicAccessReady && aiEnabled && aiQuery),
     aiLoading,
@@ -1086,10 +1077,12 @@ export function SearchPortalPage({
     focused: inputFocused,
   });
   const searchTabStatus = searchLoading ? "搜索中" : searchError ? "搜索失败" : searchedTerm ? "已搜索" : "未搜索";
-  const aiProgressInterrupted = Boolean(aiError)
-    && aiExecutionStatus !== "cancelled"
-    && !receivedTerminalEvent(aiExecutionEvents);
-  const aiTabStatus = aiLoading ? "问答中" : aiExecutionStatus === "cancelled" ? t("development.cancelled") : aiProgressInterrupted ? "进度中断" : aiError || aiResponseFailed ? "执行失败" : aiResponse || developmentAnswer ? "已完成" : "未提问";
+  const aiProgressInterrupted = executionWasInterrupted(aiExecutionStatus, aiExecutionEvents, aiProtocolError);
+  const aiTabStatus = aiExecutionStatus === "running" ? t("askExecution.overall.running")
+    : aiExecutionStatus === "cancelled" ? t("askExecution.statuses.cancelled")
+      : aiProgressInterrupted ? t("askExecution.overall.interrupted")
+        : aiExecutionStatus === "failed" ? t("askExecution.overall.failed")
+          : aiExecutionStatus === "completed" ? t("askExecution.statuses.completed") : t("askExecution.overall.idle");
   const searchedAssetIds = new Set(
     groups
       .flatMap((group) => group.items.map((item) => item.assetId))
@@ -1462,6 +1455,7 @@ export function SearchPortalPage({
                   response={aiResponse}
                   executionEvents={aiExecutionEvents}
                   executionStatus={aiExecutionStatus}
+                  protocolError={aiProtocolError}
                   executionRunId={aiExecutionRunId}
                   onRetry={() => runAiAsk(aiQuery)}
                   onCancel={cancelAiAsk}

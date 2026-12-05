@@ -1,5 +1,5 @@
 import type { AiAskResponse } from "../../api/aiAsk.ts";
-import { parseAiAskExecutionEvent, type AiAskExecutionEvent } from "../../api/aiAskExecution.ts";
+import { createAiAskExecutionReader, parseAiAskExecutionEvent, type AiAskExecutionEvent } from "../../api/aiAskExecution.ts";
 
 // Each browser history entry owns its completed turn. URLs remain ordinary search deep links.
 const KEY = "dapCompletedAskV1";
@@ -36,11 +36,11 @@ export function readCompletedAsk(owner: string, query: string, scope: string) {
   }
   try {
     const events: AiAskExecutionEvent[] = saved.frames.map(parseAiAskExecutionEvent);
-    const done = events.at(-1);
-    const answer = events.find((event) => event.event === "answer");
-    if (done?.event !== "done" || done.data?.["status"] !== "completed" || !answer
-      || events.some((event) => event.requestId !== done.requestId)) return null;
-    return { events, response: answer.data?.["response"] as AiAskResponse };
+    const reader = createAiAskExecutionReader();
+    events.forEach(reader.accept);
+    const result = reader.finish();
+    if (result.status !== "completed" || "development" in result.response) return null;
+    return { events, response: result.response, status: result.status };
   } catch {
     // A history entry from an incompatible version falls back to the query in the URL.
     return null;
