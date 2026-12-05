@@ -226,6 +226,8 @@ def _caliber_scope(query, subject, candidates, tables, edges):
         if named_ids:
             parents &= named_ids
         locations = [c for c in tables if c.asset_id in parents]
+        if not locations:
+            return AnswerScope("explanation", [], gap="当前可见目录未核实所问指标的口径或来源表。")
         gap = ("已核实多个同名字段的父表，尚无法确定指标来源。"
                if len(locations) > 1 else "")
         if wants_fields:

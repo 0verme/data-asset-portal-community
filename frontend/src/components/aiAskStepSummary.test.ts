@@ -168,6 +168,12 @@ test("settles real execution steps and never invents a completed step", () => {
     ["skipped", "skipped", "completed", "skipped"]);
   assert.deepEqual(groupSteps([{ id: "metadata-count", status: "failed" }], "failed").map((stage) => stage.status),
     ["skipped", "skipped", "failed", "skipped"]);
+  assert.deepEqual(groupSteps([
+    { id: "search-123", status: "completed" }, { id: "catalog-123", status: "completed" },
+  ], "cancelled").map((stage) => stage.status), ["skipped", "cancelled", "skipped", "skipped"]);
+  assert.equal(groupSteps([
+    { id: "catalog-123", status: "completed" }, { id: "merge", status: "completed" },
+  ], "completed", evidenceGap)[2]?.status, "skipped");
   assert.deepEqual(groupSteps([{ id: "planning", status: "failed" }], "failed").map((stage) => stage.status),
     ["failed", "skipped", "skipped", "skipped"]);
 });

@@ -126,7 +126,6 @@ function statusForStage(
   }
   if (steps.some((step) => step.status === "failed")) return "failed";
   if (steps.some((step) => step.status === "running")) return displayStepStatus("running", execution);
-  if (terminal) return "completed";
 
   if (
     id === "retrieval"
@@ -134,7 +133,7 @@ function statusForStage(
     && !steps.some((step) => step.id === "merge")
   ) {
     // Search-round events can finish before the cross-query merge is emitted.
-    return "running";
+    return displayStepStatus("running", execution);
   }
   if (
     id === "verification"
@@ -143,13 +142,10 @@ function statusForStage(
     // Candidate details may still grow until the retrieval merge finishes.
     return "running";
   }
-  if (
-    id === "verification"
-    && steps.every((step) => step.id.startsWith("catalog-"))
-    && !allSteps.some((step) => step.id === "merge" && step.status === "completed")
-  ) {
-    // Catalog candidate checks run inside retrieval, before authoritative details.
-    return "running";
+  if (id === "verification" && steps.every((step) => step.id.startsWith("catalog-"))) {
+    // Search-time catalog checks do not attest an authoritative detail read.
+    if (terminal) return "skipped";
+    return allSteps.some((step) => step.id === "merge" && step.status === "completed") ? "pending" : "running";
   }
   return "completed";
 }
