@@ -136,7 +136,7 @@ function statusForStage(
     return displayStepStatus("running", execution);
   }
   if (
-    id === "verification"
+    !terminal && id === "verification"
     && allSteps.some((step) => step.id === "merge" && step.status === "running")
   ) {
     // Candidate details may still grow until the retrieval merge finishes.
