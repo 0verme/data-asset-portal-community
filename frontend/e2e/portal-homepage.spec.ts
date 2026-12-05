@@ -16,6 +16,7 @@ async function routePortal(page: Page) {
     switch (pathname) {
       case "/api/auth/me": return json({ message: "Anonymous" }, 401);
       case "/api/public-catalog/config": return json({ profile: "internal", exportEnabled: false });
+      case "/api/system/public-config": return json({ data: { site: { show_footer_external_links: true } } });
       case "/api/ai/status": return json({ enabled: true });
       case "/api/portal/stats": return json({ items: statItems });
       case "/api/system/menus": return json({ items: [
