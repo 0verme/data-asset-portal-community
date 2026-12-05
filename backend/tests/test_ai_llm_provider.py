@@ -25,7 +25,7 @@ from backend.app.settings import (
     get_ai_ask_max_concurrency,
     get_ai_ask_max_queue,
     get_ai_ask_queue_wait_ms,
-    get_ai_llm_config,
+    get_ai_llm_max_concurrency,
 )
 
 
@@ -439,77 +439,28 @@ class OpenAICompatibleLLMProviderTests(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertEqual([], first_errors)
 
-    def test_production_defaults_are_bounded_and_explicit_environment_values_win(self):
-        base_env = {
-            "AI_ASK_ENABLED": "true",
-            "AI_LLM_BASE_URL": "https://llm.example.invalid/v1",
-            "AI_LLM_MODEL": "deepseek-flash",
-            "AI_LLM_API_KEY": "deployment-secret-value",
-        }
-        with patch.dict("os.environ", base_env, clear=True):
-            defaults = get_ai_llm_config()
-            self.assertIsNotNone(defaults)
+    def test_production_defaults_are_bounded_and_resource_controls_stay_in_environment(self):
+        from backend.app.contracts.ai_llm_quota import AiAskLlmStoredConfig
+
+        with patch.dict("os.environ", {}, clear=True):
+            defaults = AiAskLlmStoredConfig()
             self.assertEqual(30000, defaults.timeout_ms)
             self.assertEqual(3072, defaults.max_tokens)
-            self.assertEqual(2, defaults.max_concurrency)
+            self.assertEqual(2, get_ai_llm_max_concurrency())
             self.assertFalse(defaults.disable_thinking)
             self.assertEqual(2, get_ai_ask_max_concurrency())
             self.assertEqual(4, get_ai_ask_max_queue())
             self.assertEqual(5000, get_ai_ask_queue_wait_ms())
-
         with patch.dict("os.environ", {
-            **base_env,
-            "AI_LLM_TIMEOUT_MS": "12000",
-            "AI_LLM_MAX_TOKENS": "1024",
             "AI_LLM_MAX_CONCURRENCY": "3",
-            "AI_LLM_DISABLE_THINKING": "true",
             "AI_ASK_MAX_CONCURRENCY": "4",
             "AI_ASK_MAX_QUEUE": "8",
             "AI_ASK_QUEUE_WAIT_MS": "2500",
         }, clear=True):
-            configured = get_ai_llm_config()
-            self.assertIsNotNone(configured)
-            self.assertEqual(12000, configured.timeout_ms)
-            self.assertEqual(1024, configured.max_tokens)
-            self.assertEqual(3, configured.max_concurrency)
-            self.assertTrue(configured.disable_thinking)
+            self.assertEqual(3, get_ai_llm_max_concurrency())
             self.assertEqual(4, get_ai_ask_max_concurrency())
             self.assertEqual(8, get_ai_ask_max_queue())
             self.assertEqual(2500, get_ai_ask_queue_wait_ms())
-
-    def test_environment_configuration_is_server_only_bounded_and_https_except_loopback(self):
-        base_env = {
-            "AI_ASK_ENABLED": "true",
-            "AI_LLM_BASE_URL": "https://llm.example.invalid/v1/",
-            "AI_LLM_MODEL": "deepseek-flash",
-            "AI_LLM_API_KEY": "deployment-secret-value",
-        }
-        with patch.dict("os.environ", base_env, clear=True):
-            config = get_ai_llm_config()
-        self.assertIsNotNone(config)
-        self.assertTrue(config.enabled)
-        self.assertTrue(config.configured)
-        self.assertEqual("https://llm.example.invalid/v1", config.base_url)
-        self.assertEqual(30000, config.timeout_ms)
-        self.assertEqual(3072, config.max_tokens)
-        self.assertEqual(2, config.max_concurrency)
-        self.assertFalse(config.disable_thinking)
-
-        for invalid in (
-            "http://remote.example.invalid",
-            "https://user:pass" + "@" + "llm.example.invalid",
-            "https://llm.example.invalid/v1?token=secret",
-            "https://llm.example.invalid/../other",
-        ):
-            with self.subTest(invalid=invalid), patch.dict("os.environ", {**base_env, "AI_LLM_BASE_URL": invalid}, clear=True):
-                self.assertIsNone(get_ai_llm_config())
-
-        with patch.dict("os.environ", {**base_env, "AI_LLM_BASE_URL": "http://127.0.0.1:8080/v1"}, clear=True):
-            self.assertEqual("http://127.0.0.1:8080/v1", get_ai_llm_config().base_url)
-        with patch.dict("os.environ", {**base_env, "AI_LLM_TIMEOUT_MS": "60001"}, clear=True):
-            self.assertIsNone(get_ai_llm_config())
-        with patch.dict("os.environ", {**base_env, "AI_ASK_ENABLED": "false"}, clear=True):
-            self.assertFalse(get_ai_llm_config().enabled)
 
 
 if __name__ == "__main__":

@@ -55,3 +55,7 @@ demo/generated/
 # 操作系统文件
 .DS_Store
 Thumbs.db
+
+# Host-local public Demo operations baseline
+personal-overrides.json
+/uploads/branding/

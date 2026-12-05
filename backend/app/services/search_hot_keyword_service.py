@@ -272,7 +272,7 @@ class SearchHotKeywordService(AuditActorMixin):
         return items
 
     @actor_aware
-    def create_item(self, payload: Any) -> dict[str, Any]:
+    def create_item(self, payload: Any, *, transaction=None) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise SearchHotKeywordValidationError(
                 "请求体格式无效", [{"field": "body", "message": "必须为 JSON 对象"}]
@@ -299,6 +299,7 @@ class SearchHotKeywordService(AuditActorMixin):
             operation_type=OPERATION_TYPE_CREATE,
             operation_object=f"{category}:{keyword[:48]}",
             operation_desc=f"新增首页推荐项（{recommendation_type(category)}）：{keyword}",
+            transaction=transaction,
             after={
                 "keyword": keyword,
                 "category": category,
@@ -415,7 +416,7 @@ class SearchHotKeywordService(AuditActorMixin):
         return self._serialize_admin_row(updated or {**current, "enabled": enabled})
 
     @actor_aware
-    def delete_item(self, raw_id: Any) -> None:
+    def delete_item(self, raw_id: Any, *, transaction=None) -> None:
         item_id = _normalize_item_id(raw_id)
         current = self._repository.get_by_id(item_id)
         if current is None:
@@ -426,6 +427,7 @@ class SearchHotKeywordService(AuditActorMixin):
             operation_type=OPERATION_TYPE_DELETE,
             operation_object=str(item_id),
             operation_desc=f"删除首页推荐项 #{item_id}：{before['keyword']}",
+            transaction=transaction,
             before=before,
         ):
             self._repository.delete(item_id)

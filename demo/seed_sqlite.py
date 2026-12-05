@@ -111,7 +111,7 @@ def insert_rows(connection, seed_plan):
             connection.execute(statement, row)
 
 
-def seed_rows(connection, database):
+def seed_rows(connection, database, *, include_demo_admin=True):
     seed_plan = community_seed_plan()
     _assert_existing_indicator_seed_rows_compatible(connection, seed_plan)
     seed_rbac(
@@ -121,29 +121,30 @@ def seed_rows(connection, database):
         commit=False,
     )
     prepare_snapshot(connection, seed_plan)
-    connection.execute(
-        "INSERT OR IGNORE INTO p_admin_user "
-        "(id,username,password_hash,display_name,role,status) VALUES (?,?,?,?,?,?)",
-        (
-            ADMIN_USER["id"],
-            ADMIN_USER["username"],
-            generate_password_hash(ADMIN_USER["password"]),
-            ADMIN_USER["display_name"],
-            ADMIN_USER["role"],
-            ADMIN_USER["status"],
-        ),
-    )
+    if include_demo_admin:
+        connection.execute(
+            "INSERT OR IGNORE INTO p_admin_user "
+            "(id,username,password_hash,display_name,role,status) VALUES (?,?,?,?,?,?)",
+            (
+                ADMIN_USER["id"],
+                ADMIN_USER["username"],
+                generate_password_hash(ADMIN_USER["password"]),
+                ADMIN_USER["display_name"],
+                ADMIN_USER["role"],
+                ADMIN_USER["status"],
+            ),
+        )
     insert_rows(connection, seed_plan)
     repair_legacy_demo_push_auth(connection)
 
 
-def seed(database: Path):
+def seed(database: Path, *, include_demo_admin=True):
     if not database.is_absolute():
         raise ValueError("--database must be an absolute path")
     connection = sqlite3.connect(database)
     connection.execute("PRAGMA foreign_keys = ON")
     try:
-        seed_rows(connection, database)
+        seed_rows(connection, database, include_demo_admin=include_demo_admin)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -155,15 +156,19 @@ def seed(database: Path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--without-demo-admin", action="store_true", help="Omit the local Community Demo login")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--with-governance", action="store_true")
     mode.add_argument("--upgrade-lineage", action="store_true")
     args = parser.parse_args()
     if args.with_governance or args.upgrade_lineage:
         from demo.seed_governance import seed_demo
-        seed_demo(args.database.resolve(), lineage_only=args.upgrade_lineage)
+        seed_demo(
+            args.database.resolve(), lineage_only=args.upgrade_lineage,
+            include_demo_admin=not args.without_demo_admin,
+        )
     else:
-        seed(args.database.resolve())
+        seed(args.database.resolve(), include_demo_admin=not args.without_demo_admin)
     print("community demo seed=ok")
 
 

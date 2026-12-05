@@ -114,6 +114,46 @@ separate verification. Limits, expiry, authorization rechecks, disabled behavior
 rollback and remaining integration gates are documented in
 [the catalog snapshot contract](./catalog-snapshot.md).
 
+## 配置归属与演示站重置
+
+| 配置职责 | 权威来源 | 生效阶段 |
+| --- | --- | --- |
+| 运行环境、Secret、基础设施限流、部署熔断 | 进程 ENV 和后端 dotenv | 启动、进程初始化或调用前。更换 ENV 后替换进程。 |
+| 数据库连接参数 | Database YAML 与必要部署 Secret | 已选 profile 合并 defaults。独立密码、驱动路径和有限 Worker 超时的覆盖见后文。 |
+| 后台运营配置 | 数据库专用配置与安全缺省 | API 与 Worker 每次使用当前配置。浏览器在读取或刷新相关配置后生效。 |
+| 演示站运营基线 | 服务器本地审核过的 `personal-overrides.json` | 初始化、全量重置或运维显式恢复时，通过服务写入 DB。 |
+| 标准演示数据、菜单默认与内置权限种子 | 仓库 Seed 和权限契约 | 初始化或全量重置。 |
+| 构建及专项工具配置 | 对应专项契约 | 构建、代理、采集、运维或测试阶段。 |
+| 内部固定参数 | 代码常量 | 随版本发布。 |
+
+逐项字段类型、默认值、存储、消费者、热更新与依赖使用既有注册表维护。
+按[字段矩阵](configuration-inventory.md#后台运营配置归属与重置策略)核对基线。
+后台入口及源选择如下。
+
+| 系统管理入口和 API | 字段组与有效值 |
+| --- | --- |
+| AI 管理 / `GET, PUT /api/system/ai-llm-daily-quota` | 每日上限为 `item_value` 正整数，模型与两项开关等字段在 `ext_json`。优先执行部署应急停用，模型可用性还依赖 Key 和并发配置。 |
+| AI 管理 / `GET, PUT /api/system/rag-search-config` | 从保留 DB 配置读取。旧记录缺少模式时按现有规则推导。当前页面将外部 `strategy` 作为只读状态展示，兼容 API 可写该保留字段，外部检索的实际算法由外部服务决定。 |
+| 站点品牌 / `GET, PUT /api/system/branding-config`、`POST …/reset`、`POST …/assets/{kind}` | 共用 DB 中的双语站点、首页、登录和外观字段；访客经 `GET /api/system/public-config` 读取。页脚仅支持外链显示开关。固定关闭的快速登录没有可运营开关。 |
+| 首页推荐 / `GET, POST /api/system/search-hot-keywords`、`PUT, DELETE …/{id}`、`PATCH …/{id}/status`、`POST …/restore-defaults` | DB 中的关键字、分类、排序和启用状态。ID 和时间戳由存储生成。公开接口仍应用分类、鉴权和启用过滤。 |
+
+### 运营基线之外的后台数据
+
+| 后台/API 与存储 | 字段、类型和缺省 | 生命周期与敏感性 |
+| --- | --- | --- |
+| 菜单 / `/api/system/menus`；`p_menu` | `code`、`name`、`icon`、`path`、`desc` 为字符串，`order` 为整数，`navPlacement` 为 `primary/more`，`adminOnly` 为布尔，`status` 为启停枚举。新增默认图标 `grid`、位置 `more`、非管理员专用、启用，省略排序时追加。 | DB 可热更新。演示重置回标准菜单。路径、导航可见性和匿名菜单能力与经审核部署共同确认，排除通用运营基线。 |
+| 参数字典 / `/api/system/param-dicts` 及 `…/categories`；`p_code_category`、`p_code_item` | 分类和条目的编码、名称、值、说明等字符串，展示顺序整数，启停枚举，外部扩展由相应业务契约解读。各项默认来自分类和业务 Seed。三类保留配置通过专用 API 管理。 | 后台写入后按字典缓存契约失效。业务参考数据回标准 Seed，排除整表和自由扩展，可能涉及内部业务值。 |
+| 用户 / `/api/system/users`、角色 / `/api/system/roles`、权限 / `/api/system/permissions`；`p_admin_user`、`p_role`、`p_role_permission`、`p_permission` | 账号、名称、角色为字符串，状态/角色启用受契约校验，角色授权为注册权限编码集合；内置角色与公开授权由代码定义。密码散列和最近登录属于身份与安全状态。 | 请求复核身份和授权。由可信 host-local 安全准备步骤重建审批过的账号和权限。默认 Community 管理员不进入公网 Seed。排除 JSON 导出。 |
+| 当日 AI 用量 / AI 管理只读显示；`p_ai_llm_daily_usage` | 全站 `GLOBAL`、上海业务日、非负已用计数。 | 正常按日滚动。演示重置停写后从已验证的备份续接当前业务日，避免额外放量。排除 JSON 导出。 |
+| 审计、会话和其它业务管理数据 | 操作日志含身份、时间和变更信息。会话及普通 CRUD 数据各使用既有模型。 | 审计留在受保护备份或现场审计体系，在线重置库从新周期开始。业务数据恢复 Seed，游客临时变更清除。排除 JSON 导出。 |
+
+### Remaining configuration sources
+
+- `ASSET_AUTH_DB_PROFILE` 仅在数据库 facade 复核旧部署的一致性。移除前须验证受支持升级来源已经固定 `ASSET_DB_PROFILE`，并完成至少一个正式版本的弃用通知。上线前核对服务及脚本层是否还有旧赋值。
+- `VITE_DEFAULT_ACCENT` 是构建与首屏引导参数。运行时品牌色读 DB 或 Mock 缺省，用户已保存的外观优先。刷新过程中可能有不同阶段的颜色。首页主题色无需为站点运营变更重新构建。
+- `APP_LOG_MAX_BYTES` 和 `APP_LOG_BACKUP_COUNT` 只在文件 handler 中有读点。标准 ASGI、仓库 systemd 和 Community launcher 无该初始化调用。仓外启动器仍为 UNKNOWN。获授权确认后决定登记为专项入口或清理该 handler。
+- ENV 的 DB profile、密码和驱动路径选择与数据库 YAML 分层。启动顺序和 DSN 优先级沿用现有启动器及数据库契约。没有其它后台配置 ENV 回退。复杂部署诊断、首屏色优化、复杂扫描以及独立 Viewer 升级继续单独跟踪。
+
 ## Optional single-turn AI asset Q&A
 
 The AI Q&A feature is **disabled by default** and is separate from deterministic
@@ -124,16 +164,16 @@ index or let the browser access the LLM endpoint.
 
 | Setting | Default / bounds | Purpose |
 |---|---|---|
-| `AI_ASK_ENABLED` | `false` | Initial Ask AI switch before LLM settings have been saved. |
+| DB `enabled` | `false` | Saved Ask AI switch. |
 | `AI_LLM_FORCE_DISABLED` | unset | Deployment emergency stop for all model dispatch. Unset or explicit `false/0/no/off` permits normal resolution. Any other explicit value (including blank or invalid) stops dispatch. |
-| `AI_INDICATOR_DEVELOPMENT_ENABLED` | `false` | Legacy fallback when the stored LLM settings omit `indicatorDevelopmentEnabled`. A saved `false` overrides an environment value of `true`. |
-| `AI_LLM_BASE_URL` | required when enabled | OpenAI-compatible API base URL. HTTPS is required except HTTP loopback; URL credentials, query strings and fragments are rejected. |
-| `AI_LLM_MODEL` | required when enabled | Server-side provider model identifier. |
+| DB `indicatorDevelopmentEnabled` | `false` | Saved child switch. Requires the Ask AI switch and the existing indicator authorization. |
+| DB `baseUrl` | required when enabled | OpenAI-compatible API base URL. HTTPS is required except HTTP loopback; URL credentials, query strings and fragments are rejected. |
+| DB `model` | required when enabled | Server-side provider model identifier. |
 | `AI_LLM_API_KEY` | required when enabled | Provider secret, injected from deployment Secret storage only; never stored in DAP parameter rows or returned to the browser. |
-| `AI_LLM_TIMEOUT_MS` | `30000` (250–60000) | Absolute Provider request/response deadline, including streaming-body delivery (not only per-read inactivity). |
-| `AI_LLM_MAX_TOKENS` | `3072` (64–4096) | Output token ceiling; raised to reduce truncated structured answers. |
+| DB `timeoutMs` | `30000` (250–60000) | Absolute Provider request/response deadline, including streaming-body delivery (not only per-read inactivity). |
+| DB `maxTokens` | `3072` (64–4096) | Output token ceiling; raised to reduce truncated structured answers. |
 | `AI_LLM_MAX_CONCURRENCY` | `2` (1–16) | Non-blocking Provider concurrency bound. |
-| `AI_LLM_DISABLE_THINKING` | `false` | Optional explicit Provider-specific `thinking: {"type": "disabled"}` parameter; omitted unless set to true. |
+| DB `disableThinking` | `false` | Optional explicit Provider-specific `thinking: {"type": "disabled"}` parameter; omitted unless set to true. |
 | `AI_ASK_MAX_CONCURRENCY` | `2` (1–16) | Active AI questions per ASGI worker process. |
 | `AI_ASK_MAX_QUEUE` | `4` (0–128) | Bounded waiting questions per ASGI worker process. |
 | `AI_ASK_QUEUE_WAIT_MS` | `5000` (0–10000) | Maximum admission queue wait before returning `llm_busy`. |
@@ -146,9 +186,9 @@ Use **System management → AI management** to save both switches and the non-se
 
 The protected management endpoint returns the saved switches, a configuration source
 and effective model availability. An absent row (`absent`) and the historical
-quota-only seed with SQL NULL (`quota_only`) use the deployment defaults. A valid
-older object (`legacy`) uses its saved LLM settings and inherits only the missing
-indicator switch. A saved indicator switch (`stored`) wins even when false.
+quota-only seed with SQL NULL (`quota_only`) use the community defaults.
+A valid older object (`legacy`) uses its saved settings with defaults for absent
+fields. A saved indicator switch (`stored`) has priority over the default.
 Empty text, JSON null, arrays, empty objects, malformed JSON, invalid field
 types and unreadable storage deny model calls. The admin endpoint reports a
 safe error for damaged or unreadable storage. A missing key or invalid shared
@@ -162,57 +202,70 @@ deadline and quota. A reserved attempt stopped before dispatch uses the normal r
 Removing the override and replacing the affected processes restores the saved switches.
 No row update or schema migration is required.
 
-For numeric settings sourced from the environment, the listed defaults apply when the variable is unset or blank. `AI_LLM_DISABLE_THINKING`
-remains opt-in and the defaults do not depend on a Provider accepting that
-unverified parameter. Reasoning tokens may consume the output-token budget, so
-3072 reduces (but cannot eliminate) `invalid_model_output` truncation.
+The Provider timeout and token ceiling are database settings. Deployment
+capacity values use their documented defaults when unset. The optional
+`disableThinking` setting controls the Provider-specific thinking parameter.
 
-The 30-second deadline applies to each individual Provider HTTP call. The
-multi-stage execution allows up to 105 seconds overall and the default worker
-hard-stops at 115 seconds; with default settings, the normal planning + answer
-calls fit inside both bounds. Explicitly raised per-call timeouts remain honored
-but may be cut short by the overall execution deadline, so coordinate those
-overrides with the multi-stage budget. Browser AI requests allow at least 125 seconds, covering
-the 5-second admission wait, worker deadline, and bounded cleanup. If a
-deployment explicitly raises the worker timeout, also raise the frontend
-`VITE_API_TIMEOUT` accordingly; the ordinary search timeout is unchanged.
+### Upgrade from legacy AI environment settings
 
-### AI Ask retrieval modes
+API processes, management and Workers load saved AI preferences from the active
+database. The seven legacy variables are inputs to the one-time compatibility
+CLI. Their production runtime consumers have been retired.
 
-In **System management → AI management**, save the desired Ask mode. Configuration uses the existing `RAG_SEARCH_CONFIG/DEFAULT` JSON row. An update that omits `retrievalMode` preserves its stored value. For legacy rows without this key, `enabled=false` selects Local and `enabled=true` selects External. Hybrid requires an explicit selection. Before rolling back to a build that only accepts Local and External, save one of those two modes.
+| Historical input | Saved AI setting |
+| --- | --- |
+| `AI_ASK_ENABLED` | `enabled` |
+| `AI_INDICATOR_DEVELOPMENT_ENABLED` | `indicatorDevelopmentEnabled` |
+| `AI_LLM_BASE_URL` | `baseUrl` |
+| `AI_LLM_MODEL` | `model` |
+| `AI_LLM_TIMEOUT_MS` | `timeoutMs` |
+| `AI_LLM_MAX_TOKENS` | `maxTokens` |
+| `AI_LLM_DISABLE_THINKING` | `disableThinking` |
 
-| DAP mode | Eligible retrieval sources | External prerequisites |
-| --- | --- | --- |
-| Local | Built-in table, field, indicator, report and API search | None |
-| External | External table and field search only | Enabled HTTP v1 endpoint and deployment token. Errors stay on this path. |
-| Hybrid | Authorized Local recall plus eligible external table and field recall | File-backed SQLite, full table/field coverage, current subject authorization and a matching published RAG Lab generation. A failed check leaves the authorized Local branch available. |
+1. **Existing deployment.** Back up the database and the previous environment
+   privately. Keep the seven legacy inputs available to the migration command.
+   Use the candidate release's Python and the same process environment and
+   profile as the service. Drain and stop old API and worker processes for
+   the cutover. Apply/verify schema migrations normally before migrating
+   preferences. Set `AI_LLM_FORCE_DISABLED=true` for the cutover if the
+   provider should remain unavailable during checks.
+2. Preview field names, commit the plan, then confirm no work remains. None
+   of these commands print values or contact the model provider.
 
-The external-service toggle also controls independent search-page recommendations. The saved external `strategy` is a compatibility field. HTTP v1 sends only the question and top K. The external service selects and reports its own requested/effective strategy. Its `hybrid` value is independent of the DAP Ask mode.
+   ```bash
+   "$PY" backend/scripts/migrate_ai_llm_env.py --profile "$ASSET_DB_PROFILE"
+   "$PY" backend/scripts/migrate_ai_llm_env.py --profile "$ASSET_DB_PROFILE" --apply
+   "$PY" backend/scripts/migrate_ai_llm_env.py --profile "$ASSET_DB_PROFILE" --verify
+   ```
 
-`GET /api/ai/status` reports Ask configuration availability. Admin diagnostics show the saved DAP mode, eligible branches, configured external strategy and external service health. Actual per-question branch counts and search IDs are available in execution details and copied diagnostics. Token presence, ready probes and an index generation string cannot establish provenance or user authorization.
+   If the deployment sets its profile in the dotenv file, pass the explicit
+   profile name in place of the shell expression. A missing preferences
+   record or historical SQL NULL accepts the old inputs. An existing saved
+   object can be supplemented only with the missing historical child switch.
+   Bad storage, malformed settings or missing deployment prerequisites stop
+   the migration. Resolve the issue and repeat the preview. An explicit
+   saved `false` and the daily limit and usage are preserved.
+3. Remove the seven old assignments from the process environment, dotenv
+   layers and launchers. Keep `AI_LLM_API_KEY`, `AI_LLM_FORCE_DISABLED`
+   and the runtime capacity values as required. Start the candidate release
+   and verify the expected settings and availability through AI management
+   and `GET /api/ai/status`. Release the emergency override after acceptance.
+4. **New deployment.** Apply schema migrations and keep the default AI
+   settings or save approved values in AI management. Migration is only
+   required when importing legacy inputs.
+5. **Public Demo.** Under the shared operations lock, complete steps 1–2
+   before exporting the reviewed baseline from the existing database. Verify
+   the export and install the reset/update wrappers before enabling scheduled
+   jobs. Remove the legacy assignments after the isolated reset and staged
+   service checks pass. Use the [Demo runbook](../deploy/demo/README.md).
 
-Set `DAP_SNAPSHOT_CATALOG_ID` and `DAP_SNAPSHOT_WORKLOAD_ID` on the portal to the deployment identities registered on the snapshot listener. Each Hybrid question reads authenticated `GET /api/v1/index-status` once, then pins its generation across all searches, including supplemental queries. DAP recomputes the authorized `catalog-business-v1` manifest using the same SQLite capture and projection as the issuer. A new snapshot ID with the same authorized content is eligible. A changed description at the same ID invalidates the proof. Each external POST rechecks before dispatch and after receipt. HTTP 409 or a missing/different response generation discards that search. Legacy External questions send their original HTTP request without a status probe or generation precondition. Local questions and Local-mode diagnostics make zero RAG HTTP requests.
-
-Admin diagnostics require `system:param:read` and use the signed-in subject. Health, readiness, source coverage and DAP verification are separate observations. The last successful admin timestamp is display-only. It is scoped to the same account, origin and generation, and may be empty after a restart. For the SQLite limits, model support and remediation steps, see the [deployment guide](../DEPLOYMENT.md#启用-hybrid-运行索引核验).
-
-![AI management showing complete coverage and both branches in a browser contract fixture](./images/ai-hybrid-index-consistency.png)
-
-Three request transports share one service and one evidence contract:
-
-| Transport | Shape | Consumer |
-|---|---|---|
-| `POST /api/ai/ask/stream` | SSE `step_start` / `step_complete` / `step_error` / `answer` / `done` / `keep_alive` | Current frontend UI (`frontend/src/api/aiAskExecution.ts`) |
-| `POST /api/ai/ask/progress` | SSE `progress` + single `result` | Compatibility client |
-| `POST /api/ai/ask` | Single JSON `AiAskResponse` | Compatibility client |
-
-None of them streams model tokens; the answer is delivered as one validated
-payload. The shared default quota is 50 AI questions per Beijing natural day,
-not 50 internal model HTTP calls: each legal question that initiates one or
-more real Provider HTTP calls consumes at most one slot; database-only counts
-and requests that initiate no model HTTP call consume none. See the quota API
-contract in [the AI Q&A guide](./ai-ask-mvp.md). The search page exposes these as two result tabs —「搜索结果」(deterministic
-`GET /api/search`) and「AI 问答」(the explicit AI action). Ordinary search never
-invokes the model.
+If a release must be rolled back, keep the verified DB setting when the
+previous release understands it. Restore the saved process environment for
+older releases that require it. Restore the pre-upgrade DB backup only when
+the DB itself needs rollback and account for writes and quota usage since
+the backup. Reapply the emergency stop before investigating unexpected model
+availability. The legacy import CLI remains available for direct upgrades
+from releases that used these variables.
 
 ## Signed-session contract
 

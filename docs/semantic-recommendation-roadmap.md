@@ -103,7 +103,7 @@ AI 问答层（#514 起）在同一 RAG 适配器上增加了受限的 LLM 结�
 
 ### Delivered — Single-turn AI Asset Q&A (#514 / #516 / #521 / #526 / #534 / #542)
 
-1. `GET /api/ai/status` 只暴露浏览器安全布尔开关；`AI_ASK_ENABLED` 默认 `false`，且要求 RAG 已配置。
+1. `GET /api/ai/status` 只暴露浏览器安全布尔开关；AI 问答后台开关默认 `false`，检索按当前 Local、External 或 Hybrid 配置执行。
 2. `POST /api/ai/ask`（JSON）、`POST /api/ai/ask/progress`（SSE 阶段）、`POST /api/ai/ask/stream`（当前 UI 使用的 SSE 执行流）共享同一服务；SSE 只传真实阶段与完整最终结果，不逐 token 输出。
 3. 模型只能返回结构化候选 ID 与直接/相关关系；所有展示文本由 DAP 元数据组装，引用与候选一一对应。
 4. 受控统计意图（表数/字段数）走 DAP 目录精确 COUNT，不复用 RAG 候选计数，也不标记为模型生成成功。

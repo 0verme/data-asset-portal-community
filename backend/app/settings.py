@@ -207,10 +207,6 @@ def _validated_ai_llm_base_url(value: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}{path}"
 
 
-def get_indicator_development_default() -> bool:
-    return parse_bool(get_string_env("AI_INDICATOR_DEVELOPMENT_ENABLED"))
-
-
 def ai_llm_force_disabled() -> bool:
     """Unknown explicit values deny dispatch, including an explicitly empty value."""
     value = os.getenv("AI_LLM_FORCE_DISABLED")
@@ -226,59 +222,6 @@ def get_ai_llm_max_concurrency() -> int | None:
     except ValueError:
         return None
     return parsed if 1 <= parsed <= 16 else None
-
-
-def get_ai_llm_config() -> AIAskLLMConfig | None:
-    """Read LLM settings from deployment configuration without exposing them.
-
-    A missing, malformed, or out-of-range value fails closed. The API returns
-    only the enabled boolean; URL, model, and secret never leave the backend.
-    """
-    base_url = _validated_ai_llm_base_url(os.getenv("AI_LLM_BASE_URL", ""))
-    model = (os.getenv("AI_LLM_MODEL") or "").strip()
-    api_key = (os.getenv("AI_LLM_API_KEY") or "").strip()
-    if (
-        not base_url
-        or not model
-        or len(model) > 128
-        or any(ord(character) < 32 for character in model)
-        or not api_key
-        or len(api_key) > 4096
-        or any(not ("!" <= character <= "~") for character in api_key)
-    ):
-        return None
-
-    raw_limits = (
-        ("AI_LLM_TIMEOUT_MS", 30000, 250, 60000),
-        ("AI_LLM_MAX_TOKENS", 3072, 64, 4096),
-    )
-    limits: list[int] = []
-    for name, default, minimum, maximum in raw_limits:
-        raw = os.getenv(name)
-        if raw is None or not raw.strip():
-            limits.append(default)
-            continue
-        try:
-            parsed_value = int(raw.strip())
-        except ValueError:
-            return None
-        if parsed_value < minimum or parsed_value > maximum:
-            return None
-        limits.append(parsed_value)
-
-    concurrency = get_ai_llm_max_concurrency()
-    if concurrency is None:
-        return None
-    return AIAskLLMConfig(
-        enabled=parse_bool(os.getenv("AI_ASK_ENABLED")),
-        base_url=base_url,
-        model=model,
-        api_key=api_key,
-        timeout_ms=limits[0],
-        max_tokens=limits[1],
-        max_concurrency=concurrency,
-        disable_thinking=parse_bool(os.getenv("AI_LLM_DISABLE_THINKING")),
-    )
 
 
 def get_public_catalog_profile() -> PublicCatalogProfile:

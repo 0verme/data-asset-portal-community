@@ -128,14 +128,13 @@ class PublicDocsConsistencyTests(unittest.TestCase):
     def test_ai_capability_is_documented_as_opt_in_and_disabled_by_default(self) -> None:
         # The docs are mixed-language on purpose; assert each file's own wording.
         expectations = {
-            "README.md": "AI_ASK_ENABLED` 默认 `false",
+            "README.md": "AI 问答默认关闭 `false",
             "docs/configuration.md": "disabled by default",
             "docs/ai-ask-mvp.md": "默认关闭",
-            "DEPLOYMENT.md": "`AI_ASK_ENABLED` unset or `false` by default",
+            "DEPLOYMENT.md": "Ask AI switch defaults to `false`",
         }
         for relative, wording in expectations.items():
             text = _read(relative)
-            self.assertIn("AI_ASK_ENABLED", text, f"{relative} must name AI_ASK_ENABLED")
             self.assertIn("false", text, f"{relative} must state the disabled default")
             self.assertIn(
                 wording,

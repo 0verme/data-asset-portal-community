@@ -83,11 +83,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
                     "ASSET_DB_CONFIG_PATH": str(config),
                     "APP_ENV": "development",
                     "PUBLIC_CATALOG_PROFILE": "strict",
-                    "AI_INDICATOR_DEVELOPMENT_ENABLED": "true",
-                    "AI_ASK_ENABLED": "true",
-                    "AI_LLM_BASE_URL": "https://example.invalid",
                     "AI_LLM_API_KEY": "synthetic",
-                    "AI_LLM_MODEL": "replay",
                     "APP_SECRET_KEY": "test-indicator-development-only",
                 },
             )
@@ -101,6 +97,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 "INSERT INTO p_ai_llm_daily_usage (scope_key,business_date,used_count) "
                 "VALUES ('GLOBAL','2000-01-01',0)"
             )
+        self.seed_settings_row()
         self.catalog = IndicatorService()
         self.auth = AuthorizationService(DatabaseAuthorizationRepository())
         self.identity = Identity(role="admin", user="admin")
@@ -219,8 +216,8 @@ class DevelopmentExecutionTests(unittest.TestCase):
         ]:
             self.assertFalse(development_intent(q), q)
         body = {"query": "帮我拆解复合指标", "intent": "indicator_development"}
-        with patch.dict(os.environ, {"AI_INDICATOR_DEVELOPMENT_ENABLED": "false"}):
-            self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
+        self.set_development_enabled(False)
+        self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
         self.identity = None
         with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
             self.assertEqual(self.client.post(STREAM, json=body).status_code, 401)
@@ -252,8 +249,9 @@ class DevelopmentExecutionTests(unittest.TestCase):
 
         admin_scope = check(True)
         self.assertEqual(check(True), admin_scope)
-        with patch.dict(os.environ, {"AI_INDICATOR_DEVELOPMENT_ENABLED": "false"}):
-            check(False)
+        self.set_development_enabled(False)
+        check(False)
+        self.set_development_enabled(True)
         self.identity = None
         check(True)
         self.identity = Identity(role="admin", user="admin")
@@ -300,15 +298,21 @@ class DevelopmentExecutionTests(unittest.TestCase):
             self.assertNotIn(secret, json.dumps(comparison))
             self.assertNotIn(secret, json.dumps(result))
 
+    def set_development_enabled(self, enabled):
+        response = self.client.put("/api/system/ai-llm-daily-quota", json={"indicatorDevelopmentEnabled": enabled})
+        self.assertEqual(response.status_code, 200, response.text)
+
     def seed_settings_row(self):
+        config = {"enabled": True, "indicatorDevelopmentEnabled": True,
+                  "baseUrl": "https://example.invalid", "model": "replay"}
         with closing(sqlite3.connect(self.database)) as conn, conn:
             conn.execute("INSERT INTO p_code_category (category_id,category_code,category_name,is_active)"
                          " VALUES (9001,'AI_LLM_QUOTA_CONFIG','AI settings','N')")
-            conn.execute("INSERT INTO p_code_item (item_id,category_code,item_code,item_name,item_value,is_active)"
-                         " VALUES (9001,'AI_LLM_QUOTA_CONFIG','AI_LLM_DAILY_LIMIT','AI settings','50','N')")
+            conn.execute("INSERT INTO p_code_item (item_id,category_code,item_code,item_name,item_value,is_active,ext_json)"
+                         " VALUES (9001,'AI_LLM_QUOTA_CONFIG','AI_LLM_DAILY_LIMIT','AI settings','50','N',?)",
+                         (json.dumps(config),))
 
     def test_stored_switch_matrix_and_provider_readiness(self):
-        self.seed_settings_row()
         body = {"intent": "indicator_development", "query": "研发有效订单率"}
         for master, child in [(False, False), (False, True), (True, False), (True, True)]:
             with self.subTest(master=master, child=child):
@@ -329,12 +333,19 @@ class DevelopmentExecutionTests(unittest.TestCase):
 
     def test_deployment_stop_preserves_admin_switches_and_blocks_both_intents(self):
         url = "/api/system/ai-llm-daily-quota"
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("DELETE FROM p_code_item WHERE item_id=9001")
         self.assertEqual(self.client.get(url).json()["data"]["configurationSource"], "absent")
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("DELETE FROM p_code_category WHERE category_id=9001")
         self.seed_settings_row()
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("UPDATE p_code_item SET ext_json=NULL WHERE item_id=9001")
         self.assertEqual(self.client.get(url).json()["data"]["configurationSource"], "quota_only")
         body = {"intent": "indicator_development", "query": "研发有效订单率"}
         with patch.dict(os.environ, {"AI_LLM_FORCE_DISABLED": "true"}):
-            saved = self.client.put(url, json={"enabled": True, "indicatorDevelopmentEnabled": True})
+            saved = self.client.put(url, json={"enabled": True, "indicatorDevelopmentEnabled": True,
+                                               "baseUrl": "https://example.invalid", "model": "replay"})
             self.assertEqual(saved.status_code, 200, saved.text)
             data = saved.json()["data"]
             self.assertTrue(data["enabled"] and data["indicatorDevelopmentEnabled"])
@@ -355,7 +366,6 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
 
     def test_spawned_ask_and_development_workers_observe_deployment_stop(self):
-        self.seed_settings_row()
         url = "/api/system/ai-llm-daily-quota"
         self.assertEqual(self.client.put(url, json={"enabled": True, "indicatorDevelopmentEnabled": True}).status_code, 200)
         with patch.dict(os.environ, {"AI_LLM_FORCE_DISABLED": "true"}):
@@ -405,12 +415,11 @@ class DevelopmentExecutionTests(unittest.TestCase):
                     worker.join_after_completion()
         self.assertEqual(self.calls, [])
 
-    def test_unreadable_settings_deny_both_intents_with_both_env_switches_on(self):
+    def test_unreadable_settings_deny_both_intents(self):
         body = {"intent": "indicator_development", "query": "研发有效订单率"}
         with patch.object(daily_llm_quota_service, "read_stored_llm_config", side_effect=DailyLLMQuotaUnavailable):
             self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": False})
             self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
-        self.seed_settings_row()
         for raw in ('[]', 'null', '{', '', '{}', '{"enabled":false,"enabled":true}', '{"enabled":"true"}', '{"indicatorDevelopmentEnabled":"true"}'):
             with closing(sqlite3.connect(self.database)) as conn, conn:
                 conn.execute("UPDATE p_code_item SET ext_json=? WHERE item_code='AI_LLM_DAILY_LIMIT'", (raw,))
@@ -424,7 +433,6 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_switch_off_during_model_call_withholds_result(self):
-        self.seed_settings_row()
         def disable_and_reply():
             saved = self.client.put("/api/system/ai-llm-daily-quota", json={"indicatorDevelopmentEnabled": False})
             self.assertEqual(saved.status_code, 200, saved.text)
