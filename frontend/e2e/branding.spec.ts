@@ -110,6 +110,7 @@ test("public branding request failure preserves the default anonymous experience
   await expect(page).toHaveTitle("数据资产门户");
   await expect(page.locator(".brand-name")).toContainText("数据资产门户");
   await expect(page.getByRole("heading", { name: "数据资产门户" })).toBeVisible();
+  await expect(page.getByRole("contentinfo").getByRole("link")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "搜索数据资产" })).toBeVisible();
   await expect(page.locator(".app-announcement")).toHaveCount(0);
   const logo = page.locator(".topbar-brand .brand-mark img");
@@ -157,6 +158,20 @@ test("a saved hidden footer policy does not flash links on first load or languag
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
   await expect(footer.getByRole("link")).toHaveCount(0);
   finishEnglish();
+  await expect(footer).toHaveText(/QA Portal v\d+\.\d+\.\d+/);
+  await expect(footer.getByRole("link")).toHaveCount(0);
+
+  await page.route("**/api/system/public-config?*", (route) => route.fulfill({
+    json: {
+      fallback: true,
+      data: { site: { show_footer_external_links: true, display_name: "Fallback brand" } },
+    },
+  }));
+  const fallbackProcessed = page.waitForEvent("console", {
+    predicate: (message) => message.text().includes("Failed to refresh public site branding."),
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("dap:branding-config-changed")));
+  await fallbackProcessed;
   await expect(footer).toHaveText(/QA Portal v\d+\.\d+\.\d+/);
   await expect(footer.getByRole("link")).toHaveCount(0);
 });

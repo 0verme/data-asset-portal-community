@@ -175,6 +175,20 @@ class BrandingRoutesSqliteTests(unittest.TestCase):
         self.assertEqual(500, response.status_code, response.text)
         self.assertIs(self.branding.get_admin_config()["config"]["site"]["show_footer_external_links"], True)
 
+    def test_public_read_errors_mark_the_default_payload_as_fallback(self):
+        endpoint = "/api/system/public-config?lang=en-US"
+        self.assertEqual(200, self.admin.put(
+            "/api/system/branding-config", json={"site": {"show_footer_external_links": False}}
+        ).status_code)
+        with patch.object(self.branding, "_reserved_rows", side_effect=BrandingDataSourceError("Unavailable")):
+            response = self.anonymous.get(endpoint)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("no-store", response.headers["cache-control"])
+        self.assertEqual({"fallback": True, "data": default_public_branding("en-US")}, response.json())
+        recovered = self.anonymous.get(endpoint).json()
+        self.assertNotIn("fallback", recovered)
+        self.assertIs(recovered["data"]["site"]["show_footer_external_links"], False)
+
     def test_admin_update_public_read_reset_defaults_and_audit(self):
         before_count = self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0]
         payload = {

@@ -180,6 +180,7 @@
     "footerSection": "页脚设置",
     "showFooterExternalLinks": "显示 GitHub 与版本跳转链接",
     "showFooterExternalLinksDescription": "控制全站页脚是否展示 GitHub 仓库入口及版本号外链。",
+    "footerLinksBackendUpgrade": "更新后端后可配置页脚外链。",
     "chinese": "简体中文",
     "english": "English",
     "siteTitle": "浏览器标题与站点标题",

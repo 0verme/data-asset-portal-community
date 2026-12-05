@@ -6,6 +6,7 @@ type FixtureOptions = {
   brandingReadGate?: () => Promise<void>;
   brandingReadStatus?: (attempt: number) => number;
   brandingWriteStatus?: () => number;
+  legacyBranding?: boolean;
 };
 
 const quota = {
@@ -67,6 +68,18 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
   const requests: Array<{ method: string; path: string; body?: unknown }> = [];
   let brandingReadAttempts = 0;
   let savedBranding = brandingConfig;
+  const brandingResponse = (version: string) => ({
+    data: {
+      config: {
+        ...savedBranding,
+        site: {
+          ...savedBranding.site,
+          show_footer_external_links: options.legacyBranding ? undefined : savedBranding.site.show_footer_external_links,
+        },
+      },
+      version,
+    },
+  });
   let savedRag = options.publishedIndex ? {
     ...ragConfig, enabled: true, retrievalMode: "hybrid", serviceUrl: "http://127.0.0.1:8081", tokenConfigured: true,
   } : { ...ragConfig };
@@ -101,7 +114,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
           announcement: "",
           logo_url: "/brand/logo.svg",
           favicon_url: "/brand/favicon.ico",
-          show_footer_external_links: savedBranding.site.show_footer_external_links,
+          show_footer_external_links: options.legacyBranding ? undefined : savedBranding.site.show_footer_external_links,
         },
         hero: {
           title: isEnglish ? "Test home" : "测试首页",
@@ -158,19 +171,22 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       if (status !== 200) {
         return route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ message: "branding service unavailable" }) });
       }
-      return route.fulfill({ json: { data: { config: savedBranding, version: "qa-v1" } } });
+      return route.fulfill({ json: brandingResponse("qa-v1") });
     }
     if (path === "/system/branding-config" && method === "PUT") {
       const status = options.brandingWriteStatus?.() ?? 200;
       if (status !== 200) {
         return route.fulfill({ status, json: { error: { message: "Branding storage unavailable" } } });
       }
+      if (options.legacyBranding && "show_footer_external_links" in body.site) {
+        return route.fulfill({ status: 422, json: { error: { message: "Unknown branding field" } } });
+      }
       savedBranding = { ...savedBranding, ...body, site: { ...savedBranding.site, ...body.site } };
-      return route.fulfill({ json: { data: { config: savedBranding, version: "qa-saved-v2" } } });
+      return route.fulfill({ json: brandingResponse("qa-saved-v2") });
     }
     if (path === "/system/branding-config/reset" && method === "POST") {
       savedBranding = defaultBrandingConfig;
-      return route.fulfill({ json: { data: { config: savedBranding, version: "qa-default-v1" } } });
+      return route.fulfill({ json: brandingResponse("qa-default-v1") });
     }
     if (path === "/system/menus") {
       return route.fulfill({ json: { items: [] } });
@@ -385,6 +401,24 @@ test("footer link visibility follows saved branding and ignores failed changes",
   await page.getByRole("button", { name: "Restore all defaults" }).click();
   await expect(toggle).toBeChecked();
   await expect(footer.getByRole("link")).toHaveCount(2);
+});
+
+test("an older branding backend keeps existing settings editable and the footer switch read-only", async ({ page }) => {
+  const requests = await installFixtures(page, "admin", "en-US", { legacyBranding: true });
+  await page.goto("/system-management/branding");
+  const toggle = page.getByRole("switch", { name: "Show GitHub and release links" });
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveAccessibleDescription("Update the backend to configure these links.");
+  await expect(page.getByRole("contentinfo").getByRole("link")).toHaveCount(2);
+
+  const title = page.getByRole("textbox", { name: "Browser and site title (en-US)" });
+  await title.fill("Updated legacy site title");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText(/Site branding settings were saved/)).toBeVisible();
+  const update = requests.find(({ path, method }) => path === "/system/branding-config" && method === "PUT");
+  expect(update?.body).toMatchObject({ site: { title: { "en-US": "Updated legacy site title" } } });
+  expect(update?.body).not.toHaveProperty("site.show_footer_external_links");
 });
 
 test("users without system parameter read permission cannot open AI configuration", async ({ page }) => {

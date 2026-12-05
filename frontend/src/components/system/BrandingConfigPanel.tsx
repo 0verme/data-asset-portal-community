@@ -65,7 +65,7 @@ function LocalizedField({ label, value, disabled, multiline = false, onChange }:
 export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation('common');
   const [config, setConfig] = useState<BrandingConfig>(() => cloneBrandingConfig());
-  const [savedFooterExternalLinks, setSavedFooterExternalLinks] = useState(config.site.show_footer_external_links);
+  const [savedFooterExternalLinks, setSavedFooterExternalLinks] = useState<boolean | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [reloadCount, setReloadCount] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -81,7 +81,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
       .then((response) => {
         if (!active) return;
         setConfig(response.config);
-        setSavedFooterExternalLinks(response.config.site.show_footer_external_links);
+        setSavedFooterExternalLinks(response.supportsFooterExternalLinks ? response.config.site.show_footer_external_links : null);
         setError('');
         setLoadState('loaded');
       })
@@ -125,7 +125,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
     try {
       const saved = await updateAdminBrandingConfig(config, savedFooterExternalLinks);
       setConfig(saved.config);
-      setSavedFooterExternalLinks(saved.config.site.show_footer_external_links);
+      setSavedFooterExternalLinks(saved.supportsFooterExternalLinks ? saved.config.site.show_footer_external_links : null);
       setNotice(t('branding.saved'));
       window.dispatchEvent(new Event(BRANDING_CONFIG_CHANGED_EVENT));
     } catch (reason: unknown) {
@@ -143,7 +143,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
     try {
       const restored = await resetAdminBrandingConfig();
       setConfig(restored.config);
-      setSavedFooterExternalLinks(restored.config.site.show_footer_external_links);
+      setSavedFooterExternalLinks(restored.supportsFooterExternalLinks ? restored.config.site.show_footer_external_links : null);
       setNotice(t('branding.restored'));
       window.dispatchEvent(new Event(BRANDING_CONFIG_CHANGED_EVENT));
     } catch (reason: unknown) {
@@ -282,12 +282,14 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
           <div className="branding-fields-grid">
             <Field
               label={t('branding.showFooterExternalLinks')}
-              description={t('branding.showFooterExternalLinksDescription')}
+              description={t(remote && savedFooterExternalLinks === null
+                ? 'branding.footerLinksBackendUpgrade'
+                : 'branding.showFooterExternalLinksDescription')}
             >
               <Switch
                 aria-label={t('branding.showFooterExternalLinks')}
                 checked={config.site.show_footer_external_links}
-                disabled={controlsDisabled}
+                disabled={controlsDisabled || savedFooterExternalLinks === null}
                 onCheckedChange={(checked) => {
                   setConfig((current) => ({ ...current, site: { ...current.site, show_footer_external_links: checked } }));
                   setNotice('');

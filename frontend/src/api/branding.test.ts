@@ -97,7 +97,7 @@ test('Mock branding remains read-only and never contacts the backend', async () 
     assert.equal(local.config.site.title['zh-CN'], getDefaultPublicBranding('zh-CN').site.title);
     assert.equal(local.config.site.show_footer_external_links, true);
     assert.equal((await getPublicBrandingConfig('en-US')).site.show_footer_external_links, true);
-    await assert.rejects(updateAdminBrandingConfig(local.config), /Remote mode/);
+    await assert.rejects(updateAdminBrandingConfig(local.config, true), /Remote mode/);
     await assert.rejects(resetAdminBrandingConfig(), /Remote mode/);
     await assert.rejects(uploadBrandingAsset('logo', new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' })), /Remote mode/);
     assert.equal(fetchCalls, 0);

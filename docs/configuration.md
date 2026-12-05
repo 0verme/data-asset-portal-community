@@ -75,6 +75,10 @@ portal footer. The `site.show_footer_external_links` JSON boolean defaults to
 name and the release version as text. The change applies after saving, and
 restoring all defaults turns the links back on. Other open pages revalidate
 within the existing 60-second refresh interval. Mock shows the read-only defaults.
+During a frontend-only upgrade, the switch is read-only until the backend
+supports it, while existing branding settings can still be saved. If public
+branding cannot be read, the footer keeps its last confirmed link setting or
+shows plain text on a fresh page until the next successful read.
 
 Logo and Favicon uploads accept PNG and a strict static SVG subset under 200 KB.
 Files are content-addressed in `uploads/branding/` relative to the backend's

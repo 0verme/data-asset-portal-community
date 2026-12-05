@@ -48,6 +48,12 @@ export interface PublicBrandingConfig {
   version: string;
 }
 
+interface AdminBrandingConfigResult {
+  config: BrandingConfig;
+  version: string;
+  supportsFooterExternalLinks: boolean;
+}
+
 export const DEFAULT_LOGO_URL = '/brand/logo.svg';
 export const DEFAULT_FAVICON_URL = '/brand/favicon.ico';
 
@@ -213,7 +219,7 @@ export function parsePublicBrandingConfig(value: unknown, language: unknown): Pu
   };
 }
 
-function parseAdminBrandingConfig(value: unknown): { config: BrandingConfig; version: string } {
+function parseAdminBrandingConfig(value: unknown): AdminBrandingConfigResult {
   const outer = isRecord(value) && isRecord(value['data']) ? value['data'] : value;
   const payload = isRecord(outer) && isRecord(outer['config']) ? outer['config'] : outer;
   const site = getRecord(payload, 'site');
@@ -247,7 +253,11 @@ function parseAdminBrandingConfig(value: unknown): { config: BrandingConfig; ver
     },
   };
   const wrapper = isRecord(outer) ? outer : {};
-  return { config, version: getText(wrapper, 'version', 'default', 64) };
+  return {
+    config,
+    version: getText(wrapper, 'version', 'default', 64),
+    supportsFooterExternalLinks: typeof site['show_footer_external_links'] === 'boolean',
+  };
 }
 
 export function isBrandingRemoteMode(): boolean {
@@ -264,20 +274,26 @@ export async function getPublicBrandingConfig(language: unknown, signal?: AbortS
     signal,
     suppressUnauthorizedEvent: true,
   });
+  if (isRecord(payload) && payload['fallback'] === true) {
+    throw new Error('Public site branding is temporarily unavailable.');
+  }
   return parsePublicBrandingConfig(payload, locale);
 }
 
-export async function getAdminBrandingConfig(): Promise<{ config: BrandingConfig; version: string }> {
-  if (API_MODE !== 'remote') return { config: cloneBrandingConfig(), version: 'local-default' };
+export async function getAdminBrandingConfig(): Promise<AdminBrandingConfigResult> {
+  if (API_MODE !== 'remote') {
+    return { config: cloneBrandingConfig(), version: 'local-default', supportsFooterExternalLinks: true };
+  }
   return parseAdminBrandingConfig(await requestRemote<unknown>('/system/branding-config', { timeout: 5000 }));
 }
 
 export async function updateAdminBrandingConfig(
   config: BrandingConfig,
-  savedFooterExternalLinks?: boolean,
-): Promise<{ config: BrandingConfig; version: string }> {
+  savedFooterExternalLinks: boolean | null,
+): Promise<AdminBrandingConfigResult> {
   if (API_MODE !== 'remote') throw new Error('Branding settings can only be saved in Remote mode.');
   const { show_footer_external_links, ...site } = config.site;
+  const footerChanged = savedFooterExternalLinks !== null && show_footer_external_links !== savedFooterExternalLinks;
   return parseAdminBrandingConfig(await requestRemote<unknown>('/system/branding-config', {
     method: 'PUT',
     body: {
@@ -285,8 +301,7 @@ export async function updateAdminBrandingConfig(
       // A standalone frontend upgrade can still be paired with an older backend.
       site: {
         ...site,
-        // Older backends reject the field. Omit it when saving other settings.
-        ...(show_footer_external_links !== savedFooterExternalLinks ? { show_footer_external_links } : {}),
+        ...(footerChanged ? { show_footer_external_links } : {}),
         logo_url: config.site.logo_url === DEFAULT_LOGO_URL ? '/brand-icon.svg' : config.site.logo_url,
         favicon_url: config.site.favicon_url === DEFAULT_FAVICON_URL ? '/favicon.ico' : config.site.favicon_url,
       },
@@ -294,7 +309,7 @@ export async function updateAdminBrandingConfig(
   }));
 }
 
-export async function resetAdminBrandingConfig(): Promise<{ config: BrandingConfig; version: string }> {
+export async function resetAdminBrandingConfig(): Promise<AdminBrandingConfigResult> {
   if (API_MODE !== 'remote') throw new Error('Branding settings can only be reset in Remote mode.');
   return parseAdminBrandingConfig(await requestRemote<unknown>('/system/branding-config/reset', {
     method: 'POST',
