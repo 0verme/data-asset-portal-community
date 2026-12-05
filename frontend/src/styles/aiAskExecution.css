@@ -5,7 +5,7 @@
 }
 .sp-ai-execution-summary {
   display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px;
-  min-height: 38px; padding: 8px 4px; cursor: pointer; list-style: none;
+  min-height: 38px; padding: 8px 0; cursor: pointer; list-style: none;
   font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
 }
 .sp-ai-execution-summary::-webkit-details-marker { display: none; }

@@ -834,6 +834,11 @@ test("answer Markdown and compact evidence keep their reading order on desktop, 
   const answerBody = result.getByLabel("AI answer text");
   const citations = result.getByRole("region", { name: "Verified citations" });
   const progress = result.locator(".sp-ai-execution");
+  await expect(result).toHaveClass(/\bdap-ui-surface\b/);
+  const cardBounds = await result.boundingBox();
+  const tabBounds = await page.locator(".sp-result-tabs").boundingBox();
+  expect(cardBounds?.x).toBe(tabBounds?.x);
+  expect(cardBounds?.width).toBe(tabBounds?.width);
   await expect(result.getByRole("heading", { name: "AI answer", level: 2 })).toBeVisible();
   await expect(answerBody.getByRole("heading", { name: "Daily sales", level: 3 })).toBeVisible();
   await expect(answerBody.getByRole("heading", { name: "Steps", level: 4 })).toBeVisible();

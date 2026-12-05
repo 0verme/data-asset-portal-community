@@ -16,7 +16,7 @@ import { VITE_API_MODE } from "../config/apiMode.ts";
 import { useTranslation } from "react-i18next";
 import { Fragment, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
-import { Button, EmptyState, ErrorState, Input, LoadingState, SkeletonLine } from "../ui/index.ts";
+import { Button, EmptyState, ErrorState, Input, LoadingState, SkeletonLine, Surface } from "../ui/index.ts";
 import { ActionErrorBanner } from "./common/ActionErrorBanner.tsx";
 import { getPortalStats, type PortalStatItem } from "../api/portal.ts";
 import { getPortalRecommendations } from "../api/hotKeywords.ts";
@@ -326,7 +326,7 @@ function AiAskSection({
     ? t("aiAsk.notes.truncated")
     : response?.retrievalStatus === "degraded" ? t("aiAsk.notes.degraded") : "";
   return (
-    <section className="sp-ai-group" aria-label={t("aiAsk.region")}>
+    <Surface render={<section />} className="sp-ai-group" aria-label={t("aiAsk.region")}>
       <header className="sp-ai-answer-head">
         <h2>{title}</h2>
         {!developmentRun && VITE_API_MODE === "mock" && (
@@ -373,7 +373,7 @@ function AiAskSection({
         query={query}
         onCancel={onCancel}
       />
-    </section>
+    </Surface>
   );
 }
 
