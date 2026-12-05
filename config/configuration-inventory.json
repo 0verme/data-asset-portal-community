@@ -689,7 +689,7 @@
         "docs/configuration.md"
       ],
       "tests": [],
-      "limitations": "NOT VERIFIED 仓外启动器是否调用文件日志初始化",
+      "limitations": "当前 ASGI、仓库 systemd 与 Community launcher 无调用；外置启动器可达性 NOT VERIFIED。取得受支持外置启动器证据后归为专项配置，或经维护者确认后移除旧 helper。",
       "requirement": "unknown"
     },
     {
@@ -748,7 +748,7 @@
         "docs/configuration.md"
       ],
       "tests": [],
-      "limitations": "NOT VERIFIED 仓外启动器是否调用文件日志初始化",
+      "limitations": "当前 ASGI、仓库 systemd 与 Community launcher 无调用；外置启动器可达性 NOT VERIFIED。取得受支持外置启动器证据后归为专项配置，或经维护者确认后移除旧 helper。",
       "requirement": "unknown"
     },
     {
@@ -1057,7 +1057,7 @@
         "backend/tests/test_runtime_settings.py"
       ],
       "limitations": "无专项现场验收要求",
-      "migration": "核对业务与认证库，设置 ASSET_DB_PROFILE 后移除旧名。冻结后评估升级覆盖和弃用窗口。",
+      "migration": "先固定 ASSET_DB_PROFILE 并验证认证及 RBAC，再从全部注入层移除旧名。维护者确认受支持升级路径无依赖且完成至少一个正式版本的弃用通知后移除一致性校验。",
       "requirement": "optional"
     },
     {
@@ -5680,7 +5680,7 @@
       "restart_required": "重新构建或重启开发服务器",
       "secret": false,
       "admin_entry": "站点品牌 → 默认主题色（首屏后的另一来源）",
-      "consumer_boundary": "本仓源码",
+      "consumer_boundary": "构建与首屏引导；品牌 DB 载入后由站点运行时默认色接管，个人偏好始终优先",
       "consumers": [
         "frontend/appearance-bootstrap.js",
         "frontend/src/appearance/AppearanceProvider.tsx"
@@ -5694,7 +5694,7 @@
         "frontend/e2e/appearance-settings.spec.ts",
         "frontend/e2e/appearance.spec.ts"
       ],
-      "limitations": "无专项现场验收要求",
+      "limitations": "构建色与运行期色可能在首次载入短暂不同；需重构首屏时单独验证",
       "requirement": "optional"
     },
     {
@@ -5867,7 +5867,11 @@
         "backend/tests/test_ai_llm_daily_quota_api.py"
       ],
       "limitations": "NOT VERIFIED 真实付费模型",
-      "requirement": "conditional"
+      "requirement": "conditional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
+      "value_type": "字符串"
     },
     {
       "name": "ai.llm.dailyLimit",
@@ -5898,7 +5902,11 @@
         "backend/tests/test_ai_llm_daily_quota_api.py"
       ],
       "limitations": "NOT VERIFIED 真实付费模型",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.item_value / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
+      "value_type": "正整数"
     },
     {
       "name": "ai.llm.disableThinking",
@@ -5933,7 +5941,11 @@
         "backend/tests/test_ai_llm_daily_quota_api.py"
       ],
       "limitations": "NOT VERIFIED 真实付费模型",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
+      "value_type": "布尔"
     },
     {
       "name": "ai.llm.enabled",
@@ -5969,7 +5981,11 @@
         "backend/tests/test_ai_llm_daily_quota_api.py"
       ],
       "limitations": "NOT VERIFIED 真实付费模型",
-      "requirement": "conditional"
+      "requirement": "conditional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
+      "value_type": "布尔"
     },
     {
       "name": "ai.llm.indicatorDevelopmentEnabled",
@@ -6003,7 +6019,11 @@
         "backend/tests/test_ai_llm_daily_quota_api.py"
       ],
       "limitations": "NOT VERIFIED 真实付费模型",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
+      "value_type": "布尔"
     },
     {
       "name": "ai.llm.maxTokens",
@@ -6038,7 +6058,11 @@
         "backend/tests/test_ai_llm_daily_quota_api.py"
       ],
       "limitations": "NOT VERIFIED 真实付费模型",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
+      "value_type": "整数"
     },
     {
       "name": "ai.llm.model",
@@ -6075,7 +6099,11 @@
         "backend/tests/test_ai_llm_provider.py"
       ],
       "limitations": "NOT VERIFIED 真实付费模型",
-      "requirement": "conditional"
+      "requirement": "conditional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
+      "value_type": "字符串"
     },
     {
       "name": "ai.llm.timeoutMs",
@@ -6110,7 +6138,11 @@
         "backend/tests/test_ai_llm_daily_quota_api.py"
       ],
       "limitations": "NOT VERIFIED 真实付费模型",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
+      "value_type": "整数（毫秒）"
     },
     {
       "name": "branding.hero.search_placeholder",
@@ -6141,7 +6173,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "zh-CN / en-US 双语字符串对象"
     },
     {
       "name": "branding.hero.subtitle",
@@ -6172,7 +6208,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "zh-CN / en-US 双语字符串对象"
     },
     {
       "name": "branding.hero.title",
@@ -6203,7 +6243,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "zh-CN / en-US 双语字符串对象"
     },
     {
       "name": "branding.login.hint",
@@ -6234,7 +6278,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "zh-CN / en-US 双语字符串对象"
     },
     {
       "name": "branding.site.announcement",
@@ -6265,7 +6313,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "zh-CN / en-US 双语字符串对象"
     },
     {
       "name": "branding.site.default_accent",
@@ -6296,7 +6348,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "枚举字符串"
     },
     {
       "name": "branding.site.display_name",
@@ -6327,7 +6383,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "zh-CN / en-US 双语字符串对象"
     },
     {
       "name": "branding.site.favicon_url",
@@ -6358,7 +6418,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "默认打包资源或 uploads/branding/ 内通过摘要校验的文件",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "站内 URL 字符串"
     },
     {
       "name": "branding.site.logo_url",
@@ -6389,7 +6453,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "默认打包资源或 uploads/branding/ 内通过摘要校验的文件",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "站内 URL 字符串"
     },
     {
       "name": "branding.site.show_footer_external_links",
@@ -6429,7 +6497,11 @@
         "frontend/e2e/system-ai-management.spec.ts"
       ],
       "limitations": "控制 DAP 应用外壳的页脚；Mock 不提供写入",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "布尔"
     },
     {
       "name": "branding.site.title",
@@ -6460,7 +6532,11 @@
         "backend/tests/test_branding_routes_sqlite.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_code_item.ext_json / SITE_BRANDING_CONFIG / CONFIG",
+      "value_type": "zh-CN / en-US 双语字符串对象"
     },
     {
       "name": "database.profile.charset",
@@ -7161,6 +7237,242 @@
       "requirement": "optional"
     },
     {
+      "name": "demo.personal-overrides.json",
+      "kind": "运维文件",
+      "scope": "专项运维",
+      "lifecycle": "OPS_ONLY",
+      "phase": "初始化、重置、显式运维恢复",
+      "default": "无站点私有基线；仓库提供脱敏模板",
+      "required_when": "启用公网演示全量重置的受控部署",
+      "allowed_values": "版本 1 白名单；兼容历史未版本化的 RAG 单组文件",
+      "blank_behavior": "省略组或对象字段保留现值，空首页数组清空推荐",
+      "invalid_behavior": "配置校验失败时事务回滚，重置恢复已验证 SQLite 备份",
+      "precedence": "只在受控运维阶段应用；实时请求读取数据库",
+      "effective_source": "受信运维确认的服务器本地文件",
+      "restart_required": "不需为显式恢复单独重启；整库重置沿用停机和检查",
+      "secret": false,
+      "admin_entry": "无文件管理 API；运维 CLI 审核后发布",
+      "consumer_boundary": "public_demo 专用；隔离并备份静态品牌上传，日用量从 SQLite 备份独立续接",
+      "consumers": [
+        "deploy/demo/reset-sqlite.py",
+        "deploy/demo/restore-personal-overrides.py",
+        "deploy/demo/export-personal-overrides.py"
+      ],
+      "references": [
+        "deploy/demo/personal_overrides.py",
+        "deploy/demo/personal-overrides.example.json"
+      ],
+      "documentation": [
+        "deploy/demo/README.md",
+        "docs/configuration.md"
+      ],
+      "tests": [
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "公网 host-local 脚本兼容切换与现场权限需维护者验收",
+      "requirement": "optional"
+    },
+    {
+      "name": "homepage.category",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "DEFAULTED",
+      "phase": "请求期",
+      "default": "all",
+      "required_when": "后台可维护",
+      "allowed_values": "搜索分类、ai_example 或 indicator_development",
+      "blank_behavior": "缺省沿用服务契约；基线中省略 homepage 保留当前集合",
+      "invalid_behavior": "拒绝不符合推荐配置契约的项",
+      "precedence": "实时 DB 集合；迁移与标准 Seed 提供初始项",
+      "effective_source": "p_search_hot_keyword",
+      "restart_required": "否，后续请求读取",
+      "secret": false,
+      "admin_entry": "系统管理 → 首页推荐配置；/api/system/search-hot-keywords",
+      "consumer_boundary": "请求使用既有授权、分类与启用过滤；基线不携带 ID 与时间戳",
+      "consumers": [
+        "backend/app/services/search_hot_keyword_service.py",
+        "frontend/src/api/hotKeywords.ts"
+      ],
+      "references": [
+        "backend/app/fastapi/routers/system.py",
+        "backend/app/migrations/search_hot_keyword_seed.py"
+      ],
+      "documentation": [
+        "docs/configuration.md",
+        "deploy/demo/README.md"
+      ],
+      "tests": [
+        "backend/tests/test_search_hot_keywords.py",
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "使用受审基线恢复运营集合",
+      "requirement": "optional",
+      "value_type": "枚举字符串",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_search_hot_keyword"
+    },
+    {
+      "name": "homepage.enabled",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "DEFAULTED",
+      "phase": "请求期",
+      "default": "Y",
+      "required_when": "后台可维护",
+      "allowed_values": "只有启用项参与首页推荐",
+      "blank_behavior": "缺省沿用服务契约；基线中省略 homepage 保留当前集合",
+      "invalid_behavior": "拒绝不符合推荐配置契约的项",
+      "precedence": "实时 DB 集合；迁移与标准 Seed 提供初始项",
+      "effective_source": "p_search_hot_keyword",
+      "restart_required": "否，后续请求读取",
+      "secret": false,
+      "admin_entry": "系统管理 → 首页推荐配置；/api/system/search-hot-keywords",
+      "consumer_boundary": "请求使用既有授权、分类与启用过滤；基线不携带 ID 与时间戳",
+      "consumers": [
+        "backend/app/services/search_hot_keyword_service.py",
+        "frontend/src/api/hotKeywords.ts"
+      ],
+      "references": [
+        "backend/app/fastapi/routers/system.py",
+        "backend/app/migrations/search_hot_keyword_seed.py"
+      ],
+      "documentation": [
+        "docs/configuration.md",
+        "deploy/demo/README.md"
+      ],
+      "tests": [
+        "backend/tests/test_search_hot_keywords.py",
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "使用受审基线恢复运营集合",
+      "requirement": "optional",
+      "value_type": "Y / N",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_search_hot_keyword"
+    },
+    {
+      "name": "homepage.items",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "DEFAULTED",
+      "phase": "请求期",
+      "default": "三类标准推荐 Seed",
+      "required_when": "后台可维护",
+      "allowed_values": "整个集合，允许空数组",
+      "blank_behavior": "缺省沿用服务契约；基线中省略 homepage 保留当前集合",
+      "invalid_behavior": "拒绝不符合推荐配置契约的项",
+      "precedence": "实时 DB 集合；迁移与标准 Seed 提供初始项",
+      "effective_source": "p_search_hot_keyword",
+      "restart_required": "否，后续请求读取",
+      "secret": false,
+      "admin_entry": "系统管理 → 首页推荐配置；/api/system/search-hot-keywords",
+      "consumer_boundary": "请求使用既有授权、分类与启用过滤；基线不携带 ID 与时间戳",
+      "consumers": [
+        "backend/app/services/search_hot_keyword_service.py",
+        "frontend/src/api/hotKeywords.ts"
+      ],
+      "references": [
+        "backend/app/fastapi/routers/system.py",
+        "backend/app/migrations/search_hot_keyword_seed.py"
+      ],
+      "documentation": [
+        "docs/configuration.md",
+        "deploy/demo/README.md"
+      ],
+      "tests": [
+        "backend/tests/test_search_hot_keywords.py",
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "使用受审基线恢复运营集合",
+      "requirement": "optional",
+      "value_type": "有序数组",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_search_hot_keyword"
+    },
+    {
+      "name": "homepage.keyword",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "DEFAULTED",
+      "phase": "请求期",
+      "default": "新增时必填",
+      "required_when": "后台可维护",
+      "allowed_values": "去除首尾空白，非空，最长 255 字符",
+      "blank_behavior": "缺省沿用服务契约；基线中省略 homepage 保留当前集合",
+      "invalid_behavior": "拒绝不符合推荐配置契约的项",
+      "precedence": "实时 DB 集合；迁移与标准 Seed 提供初始项",
+      "effective_source": "p_search_hot_keyword",
+      "restart_required": "否，后续请求读取",
+      "secret": false,
+      "admin_entry": "系统管理 → 首页推荐配置；/api/system/search-hot-keywords",
+      "consumer_boundary": "请求使用既有授权、分类与启用过滤；基线不携带 ID 与时间戳",
+      "consumers": [
+        "backend/app/services/search_hot_keyword_service.py",
+        "frontend/src/api/hotKeywords.ts"
+      ],
+      "references": [
+        "backend/app/fastapi/routers/system.py",
+        "backend/app/migrations/search_hot_keyword_seed.py"
+      ],
+      "documentation": [
+        "docs/configuration.md",
+        "deploy/demo/README.md"
+      ],
+      "tests": [
+        "backend/tests/test_search_hot_keywords.py",
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "使用受审基线恢复运营集合",
+      "requirement": "optional",
+      "value_type": "字符串",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_search_hot_keyword"
+    },
+    {
+      "name": "homepage.sortOrder",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "DEFAULTED",
+      "phase": "请求期",
+      "default": "10（服务默认）",
+      "required_when": "后台可维护",
+      "allowed_values": "-9999–99999；同值按原顺序",
+      "blank_behavior": "缺省沿用服务契约；基线中省略 homepage 保留当前集合",
+      "invalid_behavior": "拒绝不符合推荐配置契约的项",
+      "precedence": "实时 DB 集合；迁移与标准 Seed 提供初始项",
+      "effective_source": "p_search_hot_keyword",
+      "restart_required": "否，后续请求读取",
+      "secret": false,
+      "admin_entry": "系统管理 → 首页推荐配置；/api/system/search-hot-keywords",
+      "consumer_boundary": "请求使用既有授权、分类与启用过滤；基线不携带 ID 与时间戳",
+      "consumers": [
+        "backend/app/services/search_hot_keyword_service.py",
+        "frontend/src/api/hotKeywords.ts"
+      ],
+      "references": [
+        "backend/app/fastapi/routers/system.py",
+        "backend/app/migrations/search_hot_keyword_seed.py"
+      ],
+      "documentation": [
+        "docs/configuration.md",
+        "deploy/demo/README.md"
+      ],
+      "tests": [
+        "backend/tests/test_search_hot_keywords.py",
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "使用受审基线恢复运营集合",
+      "requirement": "optional",
+      "value_type": "整数",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "无",
+      "storage": "p_search_hot_keyword"
+    },
+    {
       "name": "npm_config_include",
       "kind": "环境",
       "scope": "运行平台",
@@ -7276,7 +7588,11 @@
         "backend/tests/test_rag_search_config_storage.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "requirement": "conditional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "External / Hybrid 依赖后端 Token 与外部检索服务",
+      "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
+      "value_type": "布尔"
     },
     {
       "name": "rag.retrievalMode",
@@ -7309,7 +7625,11 @@
         "backend/tests/test_rag_search_contract.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "requirement": "conditional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "External / Hybrid 依赖后端 Token 与外部检索服务",
+      "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
+      "value_type": "枚举或历史缺省"
     },
     {
       "name": "rag.serviceUrl",
@@ -7343,7 +7663,11 @@
         "backend/tests/test_rag_search_service.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "requirement": "conditional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "External / Hybrid 依赖后端 Token 与外部检索服务",
+      "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
+      "value_type": "字符串"
     },
     {
       "name": "rag.strategy",
@@ -7377,7 +7701,11 @@
         "backend/tests/test_rag_search_service.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "External / Hybrid 依赖后端 Token 与外部检索服务",
+      "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
+      "value_type": "枚举"
     },
     {
       "name": "rag.timeoutMs",
@@ -7410,7 +7738,11 @@
         "backend/tests/test_rag_search_service.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "External / Hybrid 依赖后端 Token 与外部检索服务",
+      "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
+      "value_type": "整数（毫秒）"
     },
     {
       "name": "rag.topK",
@@ -7444,7 +7776,11 @@
         "backend/tests/test_rag_search_service.py"
       ],
       "limitations": "无专项现场验收要求",
-      "requirement": "optional"
+      "requirement": "optional",
+      "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
+      "artifact_dependency": "External / Hybrid 依赖后端 Token 与外部检索服务",
+      "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
+      "value_type": "整数"
     }
   ],
   "scenarios": [

@@ -114,6 +114,46 @@ separate verification. Limits, expiry, authorization rechecks, disabled behavior
 rollback and remaining integration gates are documented in
 [the catalog snapshot contract](./catalog-snapshot.md).
 
+## 配置归属与演示站重置
+
+| 配置职责 | 权威来源 | 生效阶段 |
+| --- | --- | --- |
+| 运行环境、Secret、基础设施限流、部署熔断 | 进程 ENV 和后端 dotenv | 启动、进程初始化或调用前。更换 ENV 后替换进程。 |
+| 数据库连接参数 | Database YAML 与必要部署 Secret | 已选 profile 合并 defaults。独立密码、驱动路径和有限 Worker 超时的覆盖见后文。 |
+| 后台运营配置 | 数据库专用配置与安全缺省 | API 与 Worker 每次使用当前配置。浏览器在读取或刷新相关配置后生效。 |
+| 演示站运营基线 | 服务器本地审核过的 `personal-overrides.json` | 初始化、全量重置或运维显式恢复时，通过服务写入 DB。 |
+| 标准演示数据、菜单默认与内置权限种子 | 仓库 Seed 和权限契约 | 初始化或全量重置。 |
+| 构建及专项工具配置 | 对应专项契约 | 构建、代理、采集、运维或测试阶段。 |
+| 内部固定参数 | 代码常量 | 随版本发布。 |
+
+逐项字段类型、默认值、存储、消费者、热更新与依赖使用既有注册表维护。
+按[字段矩阵](configuration-inventory.md#后台运营配置归属与重置策略)核对基线。
+后台入口及源选择如下。
+
+| 系统管理入口和 API | 字段组与有效值 |
+| --- | --- |
+| AI 管理 / `GET, PUT /api/system/ai-llm-daily-quota` | 每日上限为 `item_value` 正整数，模型与两项开关等字段在 `ext_json`。优先执行部署应急停用，模型可用性还依赖 Key 和并发配置。 |
+| AI 管理 / `GET, PUT /api/system/rag-search-config` | 从保留 DB 配置读取。旧记录缺少模式时按现有规则推导。当前页面将外部 `strategy` 作为只读状态展示，兼容 API 可写该保留字段，外部检索的实际算法由外部服务决定。 |
+| 站点品牌 / `GET, PUT /api/system/branding-config`、`POST …/reset`、`POST …/assets/{kind}` | 共用 DB 中的双语站点、首页、登录和外观字段；访客经 `GET /api/system/public-config` 读取。页脚仅支持外链显示开关。固定关闭的快速登录没有可运营开关。 |
+| 首页推荐 / `GET, POST /api/system/search-hot-keywords`、`PUT, DELETE …/{id}`、`PATCH …/{id}/status`、`POST …/restore-defaults` | DB 中的关键字、分类、排序和启用状态。ID 和时间戳由存储生成。公开接口仍应用分类、鉴权和启用过滤。 |
+
+### 运营基线之外的后台数据
+
+| 后台/API 与存储 | 字段、类型和缺省 | 生命周期与敏感性 |
+| --- | --- | --- |
+| 菜单 / `/api/system/menus`；`p_menu` | `code`、`name`、`icon`、`path`、`desc` 为字符串，`order` 为整数，`navPlacement` 为 `primary/more`，`adminOnly` 为布尔，`status` 为启停枚举。新增默认图标 `grid`、位置 `more`、非管理员专用、启用，省略排序时追加。 | DB 可热更新。演示重置回标准菜单。路径、导航可见性和匿名菜单能力与经审核部署共同确认，排除通用运营基线。 |
+| 参数字典 / `/api/system/param-dicts` 及 `…/categories`；`p_code_category`、`p_code_item` | 分类和条目的编码、名称、值、说明等字符串，展示顺序整数，启停枚举，外部扩展由相应业务契约解读。各项默认来自分类和业务 Seed。三类保留配置通过专用 API 管理。 | 后台写入后按字典缓存契约失效。业务参考数据回标准 Seed，排除整表和自由扩展，可能涉及内部业务值。 |
+| 用户 / `/api/system/users`、角色 / `/api/system/roles`、权限 / `/api/system/permissions`；`p_admin_user`、`p_role`、`p_role_permission`、`p_permission` | 账号、名称、角色为字符串，状态/角色启用受契约校验，角色授权为注册权限编码集合；内置角色与公开授权由代码定义。密码散列和最近登录属于身份与安全状态。 | 请求复核身份和授权。由可信 host-local 安全准备步骤重建审批过的账号和权限。默认 Community 管理员不进入公网 Seed。排除 JSON 导出。 |
+| 当日 AI 用量 / AI 管理只读显示；`p_ai_llm_daily_usage` | 全站 `GLOBAL`、上海业务日、非负已用计数。 | 正常按日滚动。演示重置停写后从已验证的备份续接当前业务日，避免额外放量。排除 JSON 导出。 |
+| 审计、会话和其它业务管理数据 | 操作日志含身份、时间和变更信息。会话及普通 CRUD 数据各使用既有模型。 | 审计留在受保护备份或现场审计体系，在线重置库从新周期开始。业务数据恢复 Seed，游客临时变更清除。排除 JSON 导出。 |
+
+### Remaining configuration sources
+
+- `ASSET_AUTH_DB_PROFILE` 仅在数据库 facade 复核旧部署的一致性。移除前须验证受支持升级来源已经固定 `ASSET_DB_PROFILE`，并完成至少一个正式版本的弃用通知。上线前核对服务及脚本层是否还有旧赋值。
+- `VITE_DEFAULT_ACCENT` 是构建与首屏引导参数。运行时品牌色读 DB 或 Mock 缺省，用户已保存的外观优先。刷新过程中可能有不同阶段的颜色。首页主题色无需为站点运营变更重新构建。
+- `APP_LOG_MAX_BYTES` 和 `APP_LOG_BACKUP_COUNT` 只在文件 handler 中有读点。标准 ASGI、仓库 systemd 和 Community launcher 无该初始化调用。仓外启动器仍为 UNKNOWN。获授权确认后决定登记为专项入口或清理该 handler。
+- ENV 的 DB profile、密码和驱动路径选择与数据库 YAML 分层。启动顺序和 DSN 优先级沿用现有启动器及数据库契约。没有其它后台配置 ENV 回退。复杂部署诊断、首屏色优化、复杂扫描以及独立 Viewer 升级继续单独跟踪。
+
 ## Optional single-turn AI asset Q&A
 
 The AI Q&A feature is **disabled by default** and is separate from deterministic

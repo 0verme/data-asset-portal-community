@@ -109,6 +109,70 @@ release, restore the saved host-local scripts and helper together under the
 same lock. Keep 04:00 reset disabled if the fallback is the old destructive
 script. Keep the 05:00 job paused while restoring a wrapper revision that still invokes configuration restore unconditionally.
 
+## Showcase host cutover and rollback
+
+Run this in an approved maintenance window after the pull request, GitHub CI
+and review have been accepted. Operate as the existing `dataasset` user. Use
+the Python executable already configured by the deployed wrappers.
+
+1. Pause just the two related cron entries for the first cutover. Confirm
+   the current revision, verified SQLite backup and restore procedure. Back
+   up the two wrappers, the current restore helper and the old baseline
+   privately. Keep the existing lock file inode and the branding upload
+   files. Record permissions and ownership locally.
+2. Acquire the existing lock with `exec 9>>/var/lock/data-asset-portal.lock`
+   followed by `flock -x 9`. Use the approved release SHA, migrate the
+   historical AI preferences into the existing database before removing the
+   legacy ENV values, and publish the reviewed baseline. Under an already
+   held lock, run the Python commands below directly. Exit the shell to
+   release the lock before asking cron or a wrapper to acquire it again.
+
+   ```bash
+   cd /opt/data-asset-portal
+   REVIEWED_SHA=REPLACE_WITH_APPROVED_COMMIT_SHA
+   git fetch origin main
+   git merge --ff-only "$REVIEWED_SHA"
+   "$PY" backend/scripts/migrate_ai_llm_env.py --profile public_demo
+   "$PY" backend/scripts/migrate_ai_llm_env.py --profile public_demo --apply
+   "$PY" backend/scripts/migrate_ai_llm_env.py --profile public_demo --verify
+   ```
+
+   Use the normal stop/drain and migration sequence from the
+   [upgrade instructions](../../docs/configuration.md#upgrade-from-legacy-ai-environment-settings).
+   Manage `backend/.env.local` using the
+   [sanitized host template](backend.env.local.example) and retain any verified
+   deployment-only options required by the host. Remove legacy values
+   from every injection layer after verification. Use the export commands in
+   the next section without a nested `flock` during this locked cutover.
+3. Stage both host wrapper edits and the account/RBAC hook in a private
+   directory. Check each with `bash -n`. Review the existing normal update,
+   no-update, rollback and reset paths. In the existing update function,
+   keep the no-update branch equivalent to the following and keep normal
+   deployment and its health checks directly below it.
+
+   ```bash
+   if [ "$current_sha" = "$target_sha" ]; then
+     log "NO_UPDATE"
+     exit 0
+   fi
+   ```
+
+   Match the two variable names to the existing script. Switch the staged
+   wrappers together. Verify the reset authorization, security hook and
+   existing smoke behavior on a private copy. Restart with the existing
+   service command only after maintenance approval and verify health on
+   the existing loopback and HTTPS probes. Resume the two cron entries and
+   inspect the first logs at 04:00 and 05:00.
+4. For code rollback, pause both jobs and acquire the same lock. Restore the
+   previous wrappers and helper, checkout the recorded prior SHA and restore
+   the old ENV and RAG-only baseline if that version requires them. Keep
+   the new JSON and saved database configuration for a later retry. Restore
+   the old database file only for a failed DB recovery, following the
+   standalone snapshot procedure above and reconciling current-day usage.
+   Verify service health, login and permissions before resuming jobs. Keep
+   the legacy destructive reset paused if its security and baseline behavior
+   have not been verified.
+
 ## Operational baseline
 
 | Event | Configuration action |
@@ -194,3 +258,35 @@ After upgrading the catalog compare the LanceDB documents with the live table an
 field metadata. Rebuild through dap-rag only when the indexed catalog differs,
 retain the previous generation and verify readiness after restarting the service. A full seed also validates indicator definitions and may refuse
 older definitions. Preserve those settings during a lineage-only upgrade.
+
+## Isolated acceptance record
+
+The P4 checkout started at `e09fdbc2882e23cacff3ad60ff284506b1d17a9e`.
+An isolated Remote Vite browser and real FastAPI on loopback used migrated
+SQLite with Community V5 data. The operator used the management forms to
+save both AI switches, model and quota, the RAG mode and limits, bilingual
+branding, home and login text, both brand assets, the theme and footer policy,
+and two recommendations. The protected RAG API set the compatibility
+strategy field displayed read-only in the current admin panel.
+
+The CLI published a reviewed snapshot and retained the previous file with
+mode 0640. The reset driver was run twice. A local service shim stopped
+and restarted actual Uvicorn while the migration, seed, restore, identity
+provisioning and smoke commands ran normally. SQLite integrity, standard
+business data, unique config records, login, RBAC, current-day AI quota,
+both uploaded image references and the post-restart public UI were verified.
+An unreviewed recommendation change and temporary business test data did
+not survive the reset. The rollback path was exercised by a failing smoke
+and by configuration-validation failures. Script unit coverage includes
+WAL snapshots, lock contention, restart recovery and legacy RAG compatibility.
+
+The legacy CLI previewed and imported all seven fields into a second
+isolated SQLite database, then verified a repeat run as up to date.
+A fresh two-worker API start after removing the legacy assignments kept
+the DB settings. Restart with and without emergency override verified
+both dispatch policies. Independent spawn, hot saves, damaged configuration
+and saved false are covered by the AI backend tests. The live test used
+a loopback placeholder Provider address. It made no paid model calls.
+
+The host-specific cron wrappers, systemd identity hook, public HTTPS and
+production deployment remain unverified until the maintenance cutover.

@@ -211,6 +211,8 @@ def _homepage_step(payload, transaction, apply):
 
 
 def reconcile(groups, *, apply):
+    from pydantic import ValidationError
+
     steps = (_rag_step, _ai_step, _branding_step, _homepage_step)
     with baseline_transaction(write=apply) as transaction:
         for group, step in zip(GROUPS, steps, strict=True):
@@ -221,6 +223,10 @@ def reconcile(groups, *, apply):
                     raise BaselineError("database configuration differs from the baseline")
             except BaselineError as error:
                 raise BaselineError(f"{group}: {error}") from None
+            except ValidationError as error:
+                problems = {entry["type"] for entry in error.errors(include_input=False)}
+                detail = "unknown field" if "extra_forbidden" in problems else "invalid field value or type"
+                raise BaselineError(f"{group}: {detail}; check the management contract") from None
             except Exception as error:
                 raise BaselineError(f"{group}: validation or storage failed ({type(error).__name__}); check the documented fields and dependencies") from None
 
@@ -231,11 +237,16 @@ def snapshot():
     from backend.app.services.branding_service import branding_service as branding
     from backend.app.services.search_hot_keyword_service import search_hot_keyword_service as recommendations
     from backend.app.services.system_management_service import system_management_service as system
+    from backend.app.settings import get_rag_search_service_token
 
     with baseline_transaction() as transaction:
         rag = _rag_config(system.get_rag_search_config())
         rag["retrievalMode"] = resolve_retrieval_mode(rag)
+        if rag["enabled"] and rag["retrievalMode"] != "local" and not get_rag_search_service_token():
+            raise BaselineError("enabled external or hybrid RAG requires the deployment token")
         ai = system.get_ai_llm_daily_quota(transaction=transaction)
+        if ai["enabled"] and not ai["apiKeyConfigured"]:
+            raise BaselineError("enabled AI requires the deployment API key")
         ai_fields = AiAskLlmStoredConfig.model_json_schema()["properties"]
         return {
             "schemaVersion": VERSION,
@@ -284,7 +295,7 @@ def publish(path, data, reviewed_sha256):
     except FileNotFoundError:
         info = None
     if info is not None:
-        if stat.S_IMODE(info.st_mode) & ~0o660 or info.st_mode & 0o020:
+        if stat.S_IMODE(info.st_mode) & ~0o640:
             raise BaselineError("existing baseline permissions must allow at most owner read/write and group read")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         _write_file(path.with_name(f"{path.name}.{stamp}.bak"), previous, info)
