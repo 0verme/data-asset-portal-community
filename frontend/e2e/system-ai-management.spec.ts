@@ -5,6 +5,7 @@ type FixtureOptions = {
   publishedIndex?: boolean;
   brandingReadGate?: () => Promise<void>;
   brandingReadStatus?: (attempt: number) => number;
+  brandingWriteStatus?: () => number;
 };
 
 const quota = {
@@ -33,6 +34,7 @@ const brandingConfig = {
     announcement: { "zh-CN": "", "en-US": "" },
     logo_url: "/brand/logo.svg",
     favicon_url: "/brand/favicon.ico",
+    show_footer_external_links: true,
   },
   hero: {
     title: { "zh-CN": "测试首页", "en-US": "Test home" },
@@ -64,6 +66,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
     : mode === "readonly" ? ["system:param:read"] : [];
   const requests: Array<{ method: string; path: string; body?: unknown }> = [];
   let brandingReadAttempts = 0;
+  let savedBranding = brandingConfig;
   let savedRag = options.publishedIndex ? {
     ...ragConfig, enabled: true, retrievalMode: "hybrid", serviceUrl: "http://127.0.0.1:8081", tokenConfigured: true,
   } : { ...ragConfig };
@@ -98,6 +101,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
           announcement: "",
           logo_url: "/brand/logo.svg",
           favicon_url: "/brand/favicon.ico",
+          show_footer_external_links: savedBranding.site.show_footer_external_links,
         },
         hero: {
           title: isEnglish ? "Test home" : "测试首页",
@@ -154,13 +158,19 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       if (status !== 200) {
         return route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ message: "branding service unavailable" }) });
       }
-      return route.fulfill({ json: { data: { config: brandingConfig, version: "qa-v1" } } });
+      return route.fulfill({ json: { data: { config: savedBranding, version: "qa-v1" } } });
     }
     if (path === "/system/branding-config" && method === "PUT") {
-      return route.fulfill({ json: { data: { config: body, version: "qa-saved-v2" } } });
+      const status = options.brandingWriteStatus?.() ?? 200;
+      if (status !== 200) {
+        return route.fulfill({ status, json: { error: { message: "Branding storage unavailable" } } });
+      }
+      savedBranding = { ...savedBranding, ...body, site: { ...savedBranding.site, ...body.site } };
+      return route.fulfill({ json: { data: { config: savedBranding, version: "qa-saved-v2" } } });
     }
     if (path === "/system/branding-config/reset" && method === "POST") {
-      return route.fulfill({ json: { data: { config: defaultBrandingConfig, version: "qa-default-v1" } } });
+      savedBranding = defaultBrandingConfig;
+      return route.fulfill({ json: { data: { config: savedBranding, version: "qa-default-v1" } } });
     }
     if (path === "/system/menus") {
       return route.fulfill({ json: { items: [] } });
@@ -319,6 +329,62 @@ test("read-only users can inspect AI settings but cannot change them; English co
   await expect(page.locator(".page-title")).toHaveText("Site branding settings");
   await expect(page.locator(".branding-config-panel")).toBeVisible();
   await expect(page.locator(".branding-actions button").first()).toBeDisabled();
+  await expect(page.getByRole("switch", { name: "Show GitHub and release links" })).toBeDisabled();
+});
+
+test("footer link visibility follows saved branding and ignores failed changes", async ({ page }) => {
+  let writeStatus = 503;
+  const requests = await installFixtures(page, "admin", "en-US", { brandingWriteStatus: () => writeStatus });
+  await page.goto("/system-management/branding");
+  const toggle = page.getByRole("switch", { name: "Show GitHub and release links" });
+  const save = page.getByRole("button", { name: "Save settings" });
+  const footer = page.getByRole("contentinfo");
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toHaveAccessibleDescription(/site-wide footer/);
+  await expect(footer.getByRole("link")).toHaveCount(2);
+  const version = await footer.locator(".app-footer-version").innerText();
+
+  await toggle.click();
+  await save.click();
+  await expect(page.locator(".branding-config-panel").getByRole("alert")).toContainText("Branding storage unavailable");
+  await expect(page.getByText(/Site branding settings were saved/)).toHaveCount(0);
+  await expect(footer.getByRole("link")).toHaveCount(2);
+
+  writeStatus = 200;
+  let finishOldRead!: () => void;
+  const oldReadGate = new Promise<void>((resolve) => { finishOldRead = resolve; });
+  await page.route("**/api/system/public-config?*", async (route) => {
+    await oldReadGate;
+    await route.fulfill({ json: { data: { site: { show_footer_external_links: true } } } });
+  }, { times: 1 });
+  const oldRequest = page.waitForRequest("**/api/system/public-config?*");
+  await page.evaluate(() => window.dispatchEvent(new Event("dap:branding-config-changed")));
+  await oldRequest;
+  try {
+    await save.click();
+    await expect(footer.getByRole("link")).toHaveCount(0);
+  } finally {
+    finishOldRead();
+  }
+  await expect(footer.locator(".app-footer-copy")).toHaveText(`Test site ${version}`);
+  expect(requests.findLast(({ path, method }) => path === "/system/branding-config" && method === "PUT")?.body)
+    .toMatchObject({ site: { show_footer_external_links: false } });
+
+  await page.reload();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  await expect(footer.getByRole("link")).toHaveCount(0);
+  await toggle.click();
+  await save.click();
+  await expect(footer.getByRole("link", { name: version })).toHaveAttribute("href", new RegExp(`/releases/tag/${version}$`));
+  await expect(footer.getByRole("link", { name: /GitHub/ })).toHaveAttribute("href", "https://github.com/0verme/data-asset-portal-community");
+
+  await toggle.click();
+  await save.click();
+  await expect(footer.getByRole("link")).toHaveCount(0);
+  await page.getByRole("button", { name: "Restore all defaults" }).click();
+  await expect(toggle).toBeChecked();
+  await expect(footer.getByRole("link")).toHaveCount(2);
 });
 
 test("users without system parameter read permission cannot open AI configuration", async ({ page }) => {

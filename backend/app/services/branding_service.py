@@ -47,6 +47,7 @@ DEFAULT_BRANDING_CONFIG: dict[str, Any] = {
         "logo_url": DEFAULT_LOGO_URL,
         "favicon_url": DEFAULT_FAVICON_URL,
         "default_accent": DEFAULT_ACCENT_PRESET,
+        "show_footer_external_links": True,
     },
     "hero": {
         "title": _localized("数据资产门户", "Data Asset Portal"),
@@ -459,17 +460,23 @@ class BrandingService(AuditActorMixin):
                         and not any(ord(char) < 32 and char not in "\n\t" for char in normalized)
                     ):
                         merged[section][key][locale] = normalized
+        site = values.get("site")
+        if not isinstance(site, dict):
+            site = {}
         for key, default in (("logo_url", DEFAULT_LOGO_URL), ("favicon_url", DEFAULT_FAVICON_URL)):
-            value = values.get("site", {}).get(key) if isinstance(values.get("site"), dict) else None
+            value = site.get(key)
             if value == _LEGACY_BRANDING_DEFAULTS[key]:
                 value = default
             if isinstance(value, str) and (value == default or _BRANDING_URL_RE.fullmatch(value)):
                 merged["site"][key] = value
-        raw_accent = values.get("site", {}).get("default_accent") if isinstance(values.get("site"), dict) else None
+        raw_accent = site.get("default_accent")
         if isinstance(raw_accent, str):
             normalized_accent = raw_accent.strip().lower()
             if normalized_accent in SUPPORTED_ACCENT_PRESETS:
                 merged["site"]["default_accent"] = normalized_accent
+        show_footer_external_links = site.get("show_footer_external_links")
+        if isinstance(show_footer_external_links, bool):
+            merged["site"]["show_footer_external_links"] = show_footer_external_links
         # Quick demo login is intentionally fixed off; the auth flow never consumes it.
         merged["login"]["quick_demo_login_enabled"] = False
         return merged
@@ -489,6 +496,7 @@ class BrandingService(AuditActorMixin):
                 "logo_url": config["site"]["logo_url"],
                 "favicon_url": config["site"]["favicon_url"],
                 "default_accent": config["site"]["default_accent"],
+                "show_footer_external_links": config["site"]["show_footer_external_links"],
             },
             "hero": {
                 "title": config["hero"]["title"][normalized_locale],
@@ -513,7 +521,7 @@ class BrandingService(AuditActorMixin):
         for section, section_payload in payload.items():
             if not isinstance(section_payload, dict):
                 raise BrandingValidationError("品牌配置分组格式无效", [{"field": section, "message": "必须为对象"}])
-            allowed_keys = set(text_sections[section]) | ({"logo_url", "favicon_url", "default_accent"} if section == "site" else set()) | ({"quick_demo_login_enabled"} if section == "login" else set())
+            allowed_keys = set(text_sections[section]) | ({"logo_url", "favicon_url", "default_accent", "show_footer_external_links"} if section == "site" else set()) | ({"quick_demo_login_enabled"} if section == "login" else set())
             unknown = set(section_payload) - allowed_keys
             if unknown:
                 raise BrandingValidationError("包含不支持的配置项", [{"field": section, "message": "包含未知字段"}])
@@ -539,6 +547,14 @@ class BrandingService(AuditActorMixin):
                             [{"field": "site.default_accent", "message": "仅支持 purple、green、blue、orange"}],
                         )
                     result["site"]["default_accent"] = normalized_accent
+                if "show_footer_external_links" in section_payload:
+                    show_footer_external_links = section_payload["show_footer_external_links"]
+                    if not isinstance(show_footer_external_links, bool):
+                        raise BrandingValidationError(
+                            "页脚外链设置无效",
+                            [{"field": "site.show_footer_external_links", "message": "必须为布尔值"}],
+                        )
+                    result["site"]["show_footer_external_links"] = show_footer_external_links
             if section == "login" and "quick_demo_login_enabled" in section_payload:
                 if section_payload["quick_demo_login_enabled"] is not False:
                     raise BrandingValidationError("快速体验登录保持关闭", [{"field": "login.quick_demo_login_enabled", "message": "此版本不提供快速登录"}])
@@ -701,6 +717,7 @@ def default_public_branding(locale: str = "zh-CN") -> dict[str, Any]:
             "logo_url": config["site"]["logo_url"],
             "favicon_url": config["site"]["favicon_url"],
             "default_accent": config["site"]["default_accent"],
+            "show_footer_external_links": config["site"]["show_footer_external_links"],
         },
         "hero": {
             "title": config["hero"]["title"][normalized_locale],

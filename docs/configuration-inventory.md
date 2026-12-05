@@ -2,12 +2,12 @@
 
 由 `config/configuration-inventory.json` 生成。修改登记后执行 `python3 scripts/configuration_inventory.py --write`，提交 JSON 与本文。
 
-共 232 项资产，183 个环境变量名称。已知有效环境名称 129 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
+共 233 项资产，183 个环境变量名称。已知有效环境名称 129 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
 
 | 类型 | 数量 |
 | --- | ---: |
 | YAML | 23 |
-| 后台字段 | 24 |
+| 后台字段 | 25 |
 | 平台绑定 | 2 |
 | 环境 | 183 |
 
@@ -16,7 +16,7 @@
 | ADMIN_FALLBACK | 7 | 7 |
 | BUILD_ONLY | 7 | 7 |
 | CONDITIONAL | 16 | 5 |
-| DEFAULTED | 64 | 28 |
+| DEFAULTED | 65 | 28 |
 | DEPRECATED_ACTIVE | 1 | 1 |
 | DEV_ONLY | 1 | 1 |
 | OPS_ONLY | 11 | 11 |
@@ -171,7 +171,7 @@
 | `VITE_MOCK_AUTH_ROLE` | REMOVED | 无生效默认 | 显式 Mock 的固定演示身份逻辑 |
 | `VITE_MOCK_AUTH_USER` | REMOVED | 无生效默认 | 显式 Mock 的固定演示身份逻辑 |
 
-## 后台参数（24）
+## 后台参数（25）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
@@ -192,6 +192,7 @@
 | `branding.site.display_name` | DEFAULTED | 数据资产门户 / Data Asset Portal | 可省，公共接口可返回内置品牌 |
 | `branding.site.favicon_url` | DEFAULTED | /brand/favicon.ico | 可省，公共接口可返回内置品牌 |
 | `branding.site.logo_url` | DEFAULTED | /brand/logo.svg | 可省，公共接口可返回内置品牌 |
+| `branding.site.show_footer_external_links` | DEFAULTED | true | 可省，缺省及恢复默认时开启 |
 | `branding.site.title` | DEFAULTED | 数据资产门户 / Data Asset Portal | 可省，公共接口可返回内置品牌 |
 | `rag.enabled` | CONDITIONAL | false | 外部检索需 true |
 | `rag.retrievalMode` | CONDITIONAL | 无字段：enabled 为真推导 external，否则 local | Hybrid 必须显式选择 |

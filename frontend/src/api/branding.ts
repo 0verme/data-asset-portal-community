@@ -13,6 +13,7 @@ export interface BrandingConfig {
     logo_url: string;
     favicon_url: string;
     default_accent: AccentPreset;
+    show_footer_external_links: boolean;
   };
   hero: {
     title: LocalizedBrandingText;
@@ -33,6 +34,7 @@ export interface PublicBrandingConfig {
     logo_url: string;
     favicon_url: string;
     default_accent: AccentPreset;
+    show_footer_external_links: boolean;
   };
   hero: {
     title: string;
@@ -76,6 +78,7 @@ const BASE_BRANDING: BrandingConfig = {
     logo_url: DEFAULT_LOGO_URL,
     favicon_url: DEFAULT_FAVICON_URL,
     default_accent: 'purple',
+    show_footer_external_links: true,
   },
   hero: {
     title: {
@@ -109,6 +112,7 @@ const PUBLIC_DEFAULTS: Record<SupportedLanguage, PublicBrandingConfig> = {
       logo_url: BASE_BRANDING.site.logo_url,
       favicon_url: BASE_BRANDING.site.favicon_url,
       default_accent: BASE_BRANDING.site.default_accent,
+      show_footer_external_links: BASE_BRANDING.site.show_footer_external_links,
     },
     hero: {
       title: BASE_BRANDING.hero.title['zh-CN'],
@@ -126,6 +130,7 @@ const PUBLIC_DEFAULTS: Record<SupportedLanguage, PublicBrandingConfig> = {
       logo_url: BASE_BRANDING.site.logo_url,
       favicon_url: BASE_BRANDING.site.favicon_url,
       default_accent: BASE_BRANDING.site.default_accent,
+      show_footer_external_links: BASE_BRANDING.site.show_footer_external_links,
     },
     hero: {
       title: BASE_BRANDING.hero.title['en-US'],
@@ -164,6 +169,10 @@ function safeAccentPreset(value: unknown, fallback: AccentPreset): AccentPreset 
   return fallback;
 }
 
+function parseFooterExternalLinks(value: unknown): boolean {
+  return typeof value === 'boolean' ? value : BASE_BRANDING.site.show_footer_external_links;
+}
+
 export function cloneBrandingConfig(config: BrandingConfig = BASE_BRANDING): BrandingConfig {
   return JSON.parse(JSON.stringify(config)) as BrandingConfig;
 }
@@ -188,6 +197,7 @@ export function parsePublicBrandingConfig(value: unknown, language: unknown): Pu
       logo_url: safeBrandingUrl(site['logo_url'], fallback.site.logo_url),
       favicon_url: safeBrandingUrl(site['favicon_url'], fallback.site.favicon_url),
       default_accent: safeAccentPreset(site['default_accent'], fallback.site.default_accent),
+      show_footer_external_links: parseFooterExternalLinks(site['show_footer_external_links']),
     },
     hero: {
       title: getText(hero, 'title', fallback.hero.title, 180),
@@ -224,6 +234,7 @@ function parseAdminBrandingConfig(value: unknown): { config: BrandingConfig; ver
       logo_url: safeBrandingUrl(site['logo_url'], BASE_BRANDING.site.logo_url),
       favicon_url: safeBrandingUrl(site['favicon_url'], BASE_BRANDING.site.favicon_url),
       default_accent: safeAccentPreset(site['default_accent'], BASE_BRANDING.site.default_accent),
+      show_footer_external_links: parseFooterExternalLinks(site['show_footer_external_links']),
     },
     hero: {
       title: localized(hero, 'title', BASE_BRANDING.hero.title, 180),
@@ -243,13 +254,14 @@ export function isBrandingRemoteMode(): boolean {
   return API_MODE === 'remote';
 }
 
-export async function getPublicBrandingConfig(language: unknown): Promise<PublicBrandingConfig> {
+export async function getPublicBrandingConfig(language: unknown, signal?: AbortSignal): Promise<PublicBrandingConfig> {
   const locale = normalizeLanguage(language);
   if (API_MODE !== 'remote') return getDefaultPublicBranding(locale);
   const payload = await requestRemote<unknown>('/system/public-config', {
     params: { lang: locale },
     timeout: 5000,
     cache: 'no-cache',
+    signal,
     suppressUnauthorizedEvent: true,
   });
   return parsePublicBrandingConfig(payload, locale);
@@ -260,15 +272,21 @@ export async function getAdminBrandingConfig(): Promise<{ config: BrandingConfig
   return parseAdminBrandingConfig(await requestRemote<unknown>('/system/branding-config', { timeout: 5000 }));
 }
 
-export async function updateAdminBrandingConfig(config: BrandingConfig): Promise<{ config: BrandingConfig; version: string }> {
+export async function updateAdminBrandingConfig(
+  config: BrandingConfig,
+  savedFooterExternalLinks?: boolean,
+): Promise<{ config: BrandingConfig; version: string }> {
   if (API_MODE !== 'remote') throw new Error('Branding settings can only be saved in Remote mode.');
+  const { show_footer_external_links, ...site } = config.site;
   return parseAdminBrandingConfig(await requestRemote<unknown>('/system/branding-config', {
     method: 'PUT',
     body: {
       ...config,
       // A standalone frontend upgrade can still be paired with an older backend.
       site: {
-        ...config.site,
+        ...site,
+        // Older backends reject the field. Omit it when saving other settings.
+        ...(show_footer_external_links !== savedFooterExternalLinks ? { show_footer_external_links } : {}),
         logo_url: config.site.logo_url === DEFAULT_LOGO_URL ? '/brand-icon.svg' : config.site.logo_url,
         favicon_url: config.site.favicon_url === DEFAULT_FAVICON_URL ? '/favicon.ico' : config.site.favicon_url,
       },

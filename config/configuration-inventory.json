@@ -6392,6 +6392,46 @@
       "requirement": "optional"
     },
     {
+      "name": "branding.site.show_footer_external_links",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "DEFAULTED",
+      "phase": "请求期",
+      "default": "true",
+      "required_when": "可省，缺省及恢复默认时开启",
+      "allowed_values": "JSON true / false",
+      "blank_behavior": "缺少字段按 true；部分更新省略该字段时保留已保存值",
+      "invalid_behavior": "管理 API 拒绝非布尔值，读取无效存储值时使用默认值",
+      "precedence": "Remote 已保存布尔值优先，缺省及 Mock 使用内置默认",
+      "effective_source": "Remote 写入 p_code_item.ext_json 的 SITE_BRANDING_CONFIG/CONFIG JSON；Mock 使用前端只读默认",
+      "restart_required": "无需重启或重新构建；保存后当前页重新读取，其他打开页面按 60 秒周期重新验证",
+      "secret": false,
+      "admin_entry": "系统管理 → 站点品牌配置 → 页脚设置；system:param:read 读取，system:param:write 保存与恢复，公共品牌接口允许匿名读取",
+      "consumer_boundary": "本仓源码",
+      "consumers": [
+        "backend/app/fastapi/routers/system.py",
+        "backend/app/services/branding_service.py",
+        "frontend/src/api/branding.ts",
+        "frontend/src/hooks/usePublicBrandingConfig.ts",
+        "frontend/src/components/system/BrandingConfigPanel.tsx",
+        "frontend/src/App.tsx"
+      ],
+      "references": [],
+      "documentation": [
+        "docs/configuration.md",
+        "docs/release-versioning.md",
+        "frontend/DESIGN.md"
+      ],
+      "tests": [
+        "backend/tests/test_branding_routes_sqlite.py",
+        "frontend/src/api/branding.test.ts",
+        "frontend/e2e/branding.spec.ts",
+        "frontend/e2e/system-ai-management.spec.ts"
+      ],
+      "limitations": "控制 DAP 应用外壳的页脚；Mock 不提供写入",
+      "requirement": "optional"
+    },
+    {
       "name": "branding.site.title",
       "kind": "后台字段",
       "scope": "后台参数",

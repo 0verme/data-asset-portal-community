@@ -132,6 +132,35 @@ test("public branding remains applied after an authenticated session loads", asy
   await expect(page.locator(".uc-name")).toHaveText("qa-admin");
 });
 
+test("a saved hidden footer policy does not flash links on first load or language change", async ({ page }) => {
+  await installRemoteFixtures(page);
+  let finishChinese!: () => void;
+  let finishEnglish!: () => void;
+  const chinese = new Promise<void>((resolve) => { finishChinese = resolve; });
+  const english = new Promise<void>((resolve) => { finishEnglish = resolve; });
+  await page.route("**/api/system/public-config?*", async (route) => {
+    const language = new URL(route.request().url()).searchParams.get("lang")!;
+    await (language === "en-US" ? english : chinese);
+    const branding = publicBranding(language);
+    await route.fulfill({ json: { data: {
+      ...branding.data,
+      site: { ...branding.data.site, show_footer_external_links: false },
+    } } });
+  });
+  const footer = page.getByRole("contentinfo");
+  await page.goto("/");
+  await expect(footer).toHaveText(/数据资产门户 v\d+\.\d+\.\d+/);
+  await expect(footer.getByRole("link")).toHaveCount(0);
+  finishChinese();
+  await expect(footer).toHaveText(/测试门户 v\d+\.\d+\.\d+/);
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  await expect(footer.getByRole("link")).toHaveCount(0);
+  finishEnglish();
+  await expect(footer).toHaveText(/QA Portal v\d+\.\d+\.\d+/);
+  await expect(footer.getByRole("link")).toHaveCount(0);
+});
+
 test("custom branding fits its column across login, language, menu and brand changes", async ({ page }) => {
   await installRemoteFixtures(page);
   let name = "见远而行数据资产门户软件";
