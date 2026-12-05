@@ -1,4 +1,13 @@
 {
+  "indicatorAggregation": {
+    "SUM": "Sum",
+    "COUNT": "Count",
+    "COUNT_DISTINCT": "Distinct count",
+    "AVG": "Average",
+    "MIN": "Minimum",
+    "MAX": "Maximum",
+    "NONE": "No aggregation"
+  },
   "development": {
     "timeout": "The model timed out. Submit the complete request to try again.",
     "unavailable": "The model service is unavailable. The analysis could not be completed.",
@@ -27,7 +36,6 @@
     "meaning": "Registered meaning",
     "formula": "Registered formula",
     "aggregation": "Aggregation",
-    "assetState": "Certification and status",
     "adviceTitle": "AI development advice",
     "advice": {
       "evaluate_reuse": "Evaluate reuse",
@@ -177,6 +185,10 @@
     "siteSection": "Site name and assets",
     "homeSection": "Home page copy",
     "loginSection": "Sign-in hint",
+    "footerSection": "Footer settings",
+    "showFooterExternalLinks": "Show GitHub and release links",
+    "showFooterExternalLinksDescription": "Controls whether the site-wide footer links to the GitHub repository and the displayed release.",
+    "footerLinksBackendUpgrade": "Update the backend to configure these links.",
     "chinese": "简体中文",
     "english": "English",
     "siteTitle": "Browser and site title",

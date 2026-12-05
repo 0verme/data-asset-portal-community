@@ -112,6 +112,8 @@ Kumo 桥接还定义 --dap-* 语义映射，并把它们映射到 Kumo 的颜色
 
 全站 Footer 由 [App.tsx](src/App.tsx) 的共享 `footer` JSX 提供一个 `contentinfo` 区域。首页产品名取 `branding.site.display_name`，其他页面取 `branding.site.title`。版本文本、Release 链接和 GitHub 项目入口分别读取 `APP_RELEASE_METADATA.version`、`releaseUrl` 和 `repositoryUrl`；保留现有构建元数据来源和新窗口链接语义，禁止在业务页硬编码版本。见 [Release 元数据](src/config/releaseMetadata.ts)
 
+「系统管理 → 站点品牌配置 → 页脚设置」通过共享 Kumo Switch 和 Field 维护 `site.show_footer_external_links`。默认开启，同时显示 Release 版本链接和 GitHub 入口。关闭后版本显示为普通文本，品牌与版本继续居中。Remote 首次读取公共品牌配置期间先显示品牌和版本文字，切换语言时沿用最近确认的外链设置。关闭状态下检查页脚没有可聚焦链接、外链图标或额外占位。
+
 | 页面 | DOM 与滚动归属 | 回归观察点 |
 |---|---|---|
 | Portal 首页 | Footer 在 `main.portal-home-main` 内，位于 `.main-inner` 之后 | 短内容随布局靠底；内容较长时随主区滚动，在统计面板之后可见 |

@@ -90,7 +90,7 @@ type NavigationTarget = Parameters<NavigationActions["goToModuleWithQuery"]>[0];
 export default function App(): React.ReactElement {
   const { i18n } = useTranslation("common");
   const authSession = useAuthSession();
-  const { config: branding } = usePublicBrandingConfig(i18n.resolvedLanguage || i18n.language);
+  const { config: branding, showFooterExternalLinks } = usePublicBrandingConfig(i18n.resolvedLanguage || i18n.language);
   const { setDefaultAccent } = useAppearance();
   const publicCatalog = usePublicCatalogConfig();
 
@@ -105,6 +105,7 @@ export default function App(): React.ReactElement {
       key={getNavigationAuthKey(authSession.auth)}
       authSession={authSession}
       branding={branding}
+      showFooterExternalLinks={showFooterExternalLinks}
       publicCatalog={publicCatalog}
     />
   );
@@ -113,10 +114,11 @@ export default function App(): React.ReactElement {
 interface AppSessionProps {
   authSession: UseAuthSessionResult;
   branding: AppModuleContext["branding"];
+  showFooterExternalLinks: boolean;
   publicCatalog: ReturnType<typeof usePublicCatalogConfig>;
 }
 
-function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): React.ReactElement {
+function AppSession({ authSession, branding, showFooterExternalLinks, publicCatalog }: AppSessionProps): React.ReactElement {
   const { t: tCommon } = useTranslation("common");
   const { t: tNavigation } = useTranslation("navigation");
   const displayMenuName = (item: MenuItem): string => resolveMenuDisplayName(
@@ -721,23 +723,27 @@ function AppSession({ authSession, branding, publicCatalog }: AppSessionProps): 
       <div className="app-footer">
         <span className="app-footer-copy">
           {isHome ? branding.site.display_name : branding.site.title}{" "}
+          {showFooterExternalLinks ? (
+            <a
+              className="app-footer-version"
+              href={APP_RELEASE_METADATA.releaseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {APP_RELEASE_METADATA.version}
+            </a>
+          ) : <span>{APP_RELEASE_METADATA.version}</span>}
+        </span>
+        {showFooterExternalLinks && (
           <a
-            className="app-footer-version"
-            href={APP_RELEASE_METADATA.releaseUrl}
+            className="app-footer-link"
+            href={APP_RELEASE_METADATA.repositoryUrl}
             target="_blank"
             rel="noopener noreferrer"
           >
-            {APP_RELEASE_METADATA.version}
+            GitHub ↗
           </a>
-        </span>
-        <a
-          className="app-footer-link"
-          href={APP_RELEASE_METADATA.repositoryUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          GitHub ↗
-        </a>
+        )}
       </div>
     </footer>
   );

@@ -215,6 +215,7 @@ async function mockPortalApis(page: Page, options: {
 
     if (path === "/api/auth/me") return json({ message: "anonymous" }, 401);
     if (path === "/api/public-catalog/config") return json({ profile: "internal", exportEnabled: false });
+    if (path === "/api/system/public-config") return json({ data: { site: { show_footer_external_links: true } } });
     if (path === "/api/system/menus") {
       notifyMenuRequest();
       if (options.holdMenus) await menuResponseGate;
@@ -1237,6 +1238,8 @@ test("indicator development selects one intent, renders each V03 branch and clea
   const fact = sample.development.branches[0].operands.a.match.candidates[0].registration;
   fact.name += "加长的指标名称".repeat(20);
   fact.caliberFormula += " /*" + "aggregate_".repeat(45) + "*/";
+  sample.development.branches[1].operands.a.match.candidates[0].registration.aggregation = null;
+  sample.development.branches[1].operands.c.match.candidates[0].registration.aggregation = "LEGACY_UNKNOWN";
   let grant = true;
   let developmentScope = `signed_in:${"a".repeat(64)}`;
   const requests: unknown[] = [];
@@ -1269,6 +1272,29 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await expect(result.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB303");
   await expect(result).toContainText("业务口径有差异");
   await expect(result).toContainText("需求未明确，待确认");
+  const facts = result.locator(".sp-dev-facts");
+  await expect(facts.locator("dt")).toHaveCount(20);
+  await expect(result.getByText("认证与启停状态", { exact: true })).toHaveCount(0);
+  await expect(facts.locator("dd:last-child")).toHaveText(["不聚合", "求和", "去重计数", "—", "—"]);
+  await expect(result.locator("dd code")).toContainText([fact.caliberFormula]);
+  await result.getByText("检索完整性 · 比对证据不足", { exact: true }).first().click();
+  await expect(result.getByText("可见指标目录 · 完整", { exact: false }).first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await expect(result).toHaveAccessibleName("Metric Development");
+  await expect(facts.locator("dd:last-child")).toHaveText(["No aggregation", "Sum", "Distinct count", "—", "—"]);
+  await expect(result.getByText("Certification and status", { exact: true })).toHaveCount(0);
+  await expect(result).not.toContainText(/\b(certified|enabled)\b/);
+  await expect(result).toContainText("Definitions differ");
+  await expect(result).toContainText("Unspecified. Confirm the desired behavior.");
+  await expect(result.getByText("Visible indicator catalog · Complete", { exact: false }).first()).toBeVisible();
+  await expect(result.locator("dd code")).toContainText([fact.caliberFormula]);
+  await expectNoHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(result.locator(".sp-dev-branch")).toHaveCount(2);
   await expectNoHorizontalOverflow(page);
   expect(requests).toEqual([{ query: "普通问答", scope: "all", topK: 10 }, { query, intent: "indicator_development" }]);
   expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
@@ -1278,10 +1304,11 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await expect(result).toHaveCount(0);
   await expect(input).toHaveValue("");
   await expect(page.locator("body")).not.toContainText("LIB303");
-  await expect(mode).toBeVisible();
+  const customGoal = page.getByRole("button", { name: "Custom metric goal", exact: true });
+  await expect(customGoal).toHaveAttribute("aria-pressed", "false");
   grant = false;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(mode).toHaveCount(0);
+  await expect(customGoal).toHaveCount(0);
 });
 
 test("switching recommendation groups isolates same-text requests and late answers", async ({ page }) => {

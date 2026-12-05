@@ -1,6 +1,6 @@
 # 指标研发开放与同类权限审计
 
-对应 #768。审计以远端 `main` 的 `fe11058` 为基线，覆盖 `backend/app`、后端运行入口和脚本、`frontend/src` 及页面路由。检索管理员常量和比较、`require_admin`、`admin_only` / `adminOnly`、登录门禁和权限依赖，并逐项区分业务读取、写入、导航与数据发布。
+对应 #768。初始基线为远端 `main` 的 `fe11058`，交付同步至 `38a45e7`。审计覆盖 `backend/app`、后端运行入口和脚本、`frontend/src` 及页面路由。检索管理员常量和比较、`require_admin`、`admin_only` / `adminOnly`、登录门禁和权限依赖，并逐项区分业务读取、写入、导航与数据发布。
 
 ## 根因与权限矩阵
 

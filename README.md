@@ -25,6 +25,7 @@ A data asset portal for warehouse teams to discover metadata and trace lineage.
 | 接入已有元数据 | 外部采集器或 ETL 提交版本化 JSON，DAP 校验、预演并幂等导入。用批次编号回查审计，再到目录核对结果。[首次导入示例](./examples/metadata_ingestion/README.md) · [接入契约](./docs/metadata-ingestion.md) |
 | 追踪血缘与核查影响 | 沿表和作业浏览上下游，从根表核对有证据的下游影响。工作台还可对账 SQL 与调度依赖，查看已导入的审计发现和解析覆盖率。[影响分析](./docs/lineage-impact.md) · [依赖对账](./docs/lineage-reconciliation.md) · [血缘审计](./docs/lineage-audit.md) |
 | 管理公开范围与写权限 | 部署方可开放脱敏只读目录或关闭匿名访问。后端按权限控制写入、导入与系统管理，管理员可维护用户、角色、菜单并查询操作日志。[公开目录与权限](./docs/rbac/authenticated-read-model.md) |
+| 配置站点品牌 | 管理员可设置中英文品牌，并通过页脚设置隐藏 GitHub 与 Release 外链，保留品牌名称和版本号。[品牌配置](./docs/configuration.md#site-branding-and-persistent-uploads) |
 
 ## 产品截图
 

@@ -1,7 +1,15 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../ui/index.ts";
 import { developmentCounts, type DevelopmentAnswer, type DevelopmentMatch, type IndicatorRegistration } from "../api/indicatorDevelopment.ts";
+import { INDICATOR_AGGREGATION_OPTIONS } from "../data/indicators.ts";
 import "../styles/indicatorDevelopment.css";
+
+function aggregationLabel(value: string | null, t: TFunction): string {
+  const normalized = value?.trim().toUpperCase();
+  const aggregation = INDICATOR_AGGREGATION_OPTIONS.find(option => option === normalized);
+  return aggregation ? t(`indicatorAggregation.${aggregation}`) : "—";
+}
 
 function AssetLink({ fact }: { fact: IndicatorRegistration }) {
   return <a href={`/indicator-maintenance/${encodeURIComponent(fact.citation.assetId)}`}>
@@ -23,8 +31,7 @@ function MatchDetails({ match }: { match: DevelopmentMatch }) {
         <dt>{t("development.caliber")}</dt><dd>{fact.caliber || "—"}</dd>
         <dt>{t("development.meaning")}</dt><dd>{fact.meaning || "—"}</dd>
         <dt>{t("development.formula")}</dt><dd><code>{fact.caliberFormula || "—"}</code></dd>
-        <dt>{t("development.aggregation")}</dt><dd>{fact.aggregation || "—"}</dd>
-        <dt>{t("development.assetState")}</dt><dd>{fact.semanticState || "—"} · {fact.status || "—"}</dd>
+        <dt>{t("development.aggregation")}</dt><dd>{aggregationLabel(fact.aggregation, t)}</dd>
       </dl>
       <div className="sp-dev-advice">
         <strong>{t("development.adviceTitle")} · {t(`development.advice.${advice.kind}`)}</strong>

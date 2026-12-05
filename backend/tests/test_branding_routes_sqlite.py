@@ -17,6 +17,7 @@ from backend.app.migrations.schema import initialize
 from backend.app.services.branding_service import (
     BRANDING_ITEM_CODE,
     DEFAULT_BRANDING_CONFIG,
+    BrandingDataSourceError,
     BrandingService,
     default_public_branding,
 )
@@ -77,9 +78,10 @@ class BrandingRoutesSqliteTests(unittest.TestCase):
         self.assertEqual(set(data), {"site", "hero", "login", "version"})
         self.assertEqual(
             set(data["site"]),
-            {"title", "display_name", "announcement", "logo_url", "favicon_url", "default_accent"},
+            {"title", "display_name", "announcement", "logo_url", "favicon_url", "default_accent", "show_footer_external_links"},
         )
         self.assertEqual("purple", data["site"]["default_accent"])
+        self.assertIs(data["site"]["show_footer_external_links"], True)
         self.assertEqual(default_public_branding("en-US"), data)
         self.assertEqual("Data Asset Portal", data["hero"]["title"])
         self.assertEqual("Data Asset Portal", data["site"]["title"])
@@ -128,10 +130,85 @@ class BrandingRoutesSqliteTests(unittest.TestCase):
                 self.assertEqual(wanted_favicon, view["favicon_url"])
                 self.assertEqual("Existing title", view["title"])
                 self.assertEqual("Existing portal", view["display_name"])
+                self.assertIs(view["show_footer_external_links"], True)
                 admin = self.admin.get(endpoint).json()["data"]["config"]["site"]
                 self.assertEqual(wanted_logo, admin["logo_url"])
                 self.assertEqual(wanted_favicon, admin["favicon_url"])
+                self.assertIs(admin["show_footer_external_links"], True)
                 self.assertEqual(stored, self.branding._reserved_rows()[0]["ext_json"])
+
+    def test_footer_link_updates_persist_across_service_instances_and_reset_to_on(self):
+        endpoint = "/api/system/branding-config"
+        before = self.anonymous.get("/api/system/public-config")
+        update = self.admin.put(endpoint, json={"site": {"show_footer_external_links": False}})
+        self.assertEqual(200, update.status_code, update.text)
+        self.assertIs(update.json()["data"]["config"]["site"]["show_footer_external_links"], False)
+        self.assertEqual(200, self.admin.put(
+            endpoint, json={"site": {"title": {"en-US": "Example catalog"}}}
+        ).status_code)
+
+        restarted_service = BrandingService(upload_directory=self.uploads)
+        restarted = TestClient(create_fastapi_app(branding_service_instance=restarted_service))
+        for locale in ("zh-CN", "en-US"):
+            response = restarted.get(f"/api/system/public-config?lang={locale}")
+            self.assertNotEqual(before.headers["etag"], response.headers["etag"])
+            self.assertIs(response.json()["data"]["site"]["show_footer_external_links"], False)
+        self.assertEqual("Example catalog", restarted_service.get_admin_config()["config"]["site"]["title"]["en-US"])
+
+        restored = self.admin.post(endpoint + "/reset")
+        self.assertEqual(200, restored.status_code, restored.text)
+        self.assertIs(restored.json()["data"]["config"]["site"]["show_footer_external_links"], True)
+        self.assertIs(restarted.get("/api/system/public-config").json()["data"]["site"]["show_footer_external_links"], True)
+
+    def test_footer_link_write_rejects_unauthorized_invalid_and_failed_saves(self):
+        endpoint = "/api/system/branding-config"
+        update = {"site": {"show_footer_external_links": False}}
+        for client, expected_status in ((self.anonymous, 401), (self.readonly, 403)):
+            self.assertEqual(expected_status, client.put(endpoint, json=update).status_code)
+            self.assertEqual(expected_status, client.post(endpoint + "/reset").status_code)
+        for invalid in ("false", 0, None):
+            with self.subTest(invalid=invalid):
+                response = self.admin.put(endpoint, json={"site": {"show_footer_external_links": invalid}})
+                self.assertEqual(422, response.status_code, response.text)
+        with patch.object(self.branding, "_persist", side_effect=BrandingDataSourceError("Unavailable")):
+            response = self.admin.put(endpoint, json=update)
+        self.assertEqual(500, response.status_code, response.text)
+        self.assertIs(self.branding.get_admin_config()["config"]["site"]["show_footer_external_links"], True)
+
+    def test_public_read_errors_mark_the_default_payload_as_fallback(self):
+        endpoint = "/api/system/public-config?lang=en-US"
+        self.assertEqual(200, self.admin.put(
+            "/api/system/branding-config", json={"site": {"show_footer_external_links": False}}
+        ).status_code)
+        with patch.object(self.branding, "_reserved_rows", side_effect=BrandingDataSourceError("Unavailable")):
+            response = self.anonymous.get(endpoint)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("no-store", response.headers["cache-control"])
+        self.assertEqual({"fallback": True, "data": default_public_branding("en-US")}, response.json())
+        recovered = self.anonymous.get(endpoint).json()
+        self.assertNotIn("fallback", recovered)
+        self.assertIs(recovered["data"]["site"]["show_footer_external_links"], False)
+
+    def test_corrupt_stored_branding_is_public_fallback_and_remains_editable(self):
+        admin_endpoint = "/api/system/branding-config"
+        self.assertEqual(200, self.admin.put(admin_endpoint, json={"site": {"show_footer_external_links": False}}).status_code)
+        for raw in ('{"site":', 'null', '{"site":[]}', '{"site":{"show_footer_external_links":"false"}}'):
+            with self.subTest(raw=raw):
+                self.connection.execute(
+                    "UPDATE dwp.p_code_item SET ext_json = ? WHERE item_code = ?",
+                    (raw, BRANDING_ITEM_CODE),
+                )
+                self.connection.commit()
+                fallback = self.anonymous.get("/api/system/public-config")
+                self.assertEqual(200, fallback.status_code, fallback.text)
+                self.assertIs(fallback.json()["fallback"], True)
+                self.assertEqual(200, self.admin.get(admin_endpoint).status_code)
+                self.assertEqual(200, self.admin.put(
+                    admin_endpoint, json={"site": {"show_footer_external_links": False}}
+                ).status_code)
+                recovered = self.anonymous.get("/api/system/public-config").json()
+                self.assertNotIn("fallback", recovered)
+                self.assertIs(recovered["data"]["site"]["show_footer_external_links"], False)
 
     def test_admin_update_public_read_reset_defaults_and_audit(self):
         before_count = self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0]

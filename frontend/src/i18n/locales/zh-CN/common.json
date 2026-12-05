@@ -1,4 +1,13 @@
 {
+  "indicatorAggregation": {
+    "SUM": "求和",
+    "COUNT": "计数",
+    "COUNT_DISTINCT": "去重计数",
+    "AVG": "平均值",
+    "MIN": "最小值",
+    "MAX": "最大值",
+    "NONE": "不聚合"
+  },
   "development": {
     "timeout": "模型请求超时，请重新提交完整需求。",
     "unavailable": "模型服务暂不可用，本次研发分析未完成。",
@@ -27,7 +36,6 @@
     "meaning": "登记业务含义",
     "formula": "登记公式",
     "aggregation": "聚合方式",
-    "assetState": "认证与启停状态",
     "adviceTitle": "AI 研发建议",
     "advice": {
       "evaluate_reuse": "评估复用",
@@ -177,6 +185,10 @@
     "siteSection": "站点名称与资源",
     "homeSection": "首页文案",
     "loginSection": "登录提示",
+    "footerSection": "页脚设置",
+    "showFooterExternalLinks": "显示 GitHub 与版本跳转链接",
+    "showFooterExternalLinksDescription": "控制全站页脚是否展示 GitHub 仓库入口及版本号外链。",
+    "footerLinksBackendUpgrade": "更新后端后可配置页脚外链。",
     "chinese": "简体中文",
     "english": "English",
     "siteTitle": "浏览器标题与站点标题",

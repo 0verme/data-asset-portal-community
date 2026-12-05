@@ -110,6 +110,7 @@ test("public branding request failure preserves the default anonymous experience
   await expect(page).toHaveTitle("数据资产门户");
   await expect(page.locator(".brand-name")).toContainText("数据资产门户");
   await expect(page.getByRole("heading", { name: "数据资产门户" })).toBeVisible();
+  await expect(page.getByRole("contentinfo").getByRole("link")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "搜索数据资产" })).toBeVisible();
   await expect(page.locator(".app-announcement")).toHaveCount(0);
   const logo = page.locator(".topbar-brand .brand-mark img");
@@ -130,6 +131,53 @@ test("public branding remains applied after an authenticated session loads", asy
   await expect(page).toHaveTitle("DAP QA 中文");
   await expect(page.locator(".brand-name")).toContainText("测试门户");
   await expect(page.locator(".uc-name")).toHaveText("qa-admin");
+});
+
+test("a saved hidden footer policy does not flash links on first load or language change", async ({ page }) => {
+  await installRemoteFixtures(page);
+  let finishChinese!: () => void;
+  let finishEnglish!: () => void;
+  const chinese = new Promise<void>((resolve) => { finishChinese = resolve; });
+  const english = new Promise<void>((resolve) => { finishEnglish = resolve; });
+  await page.route("**/api/system/public-config?*", async (route) => {
+    const language = new URL(route.request().url()).searchParams.get("lang")!;
+    await (language === "en-US" ? english : chinese);
+    const branding = publicBranding(language);
+    await route.fulfill({ json: { data: {
+      ...branding.data,
+      site: { ...branding.data.site, show_footer_external_links: false },
+    } } });
+  });
+  const footer = page.getByRole("contentinfo");
+  await page.goto("/");
+  await expect(footer).toHaveText(/数据资产门户 v\d+\.\d+\.\d+/);
+  await expect(footer.getByRole("link")).toHaveCount(0);
+  finishChinese();
+  await expect(footer).toHaveText(/测试门户 v\d+\.\d+\.\d+/);
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  await expect(footer.getByRole("link")).toHaveCount(0);
+  finishEnglish();
+  await expect(footer).toHaveText(/QA Portal v\d+\.\d+\.\d+/);
+  await expect(footer.getByRole("link")).toHaveCount(0);
+
+  for (const invalidResponse of [
+    {
+      fallback: true,
+      data: { site: { show_footer_external_links: true, display_name: "Fallback brand" } },
+    },
+    { data: null },
+    { data: { site: { show_footer_external_links: "false" } } },
+  ]) {
+    await page.route("**/api/system/public-config?*", (route) => route.fulfill({ json: invalidResponse }), { times: 1 });
+    const fallbackProcessed = page.waitForEvent("console", {
+      predicate: (message) => message.text().includes("Failed to refresh public site branding."),
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("dap:branding-config-changed")));
+    await fallbackProcessed;
+    await expect(footer).toHaveText(/QA Portal v\d+\.\d+\.\d+/);
+    await expect(footer.getByRole("link")).toHaveCount(0);
+  }
 });
 
 test("custom branding fits its column across login, language, menu and brand changes", async ({ page }) => {

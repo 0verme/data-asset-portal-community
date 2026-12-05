@@ -17,7 +17,7 @@ import { BRANDING_CONFIG_CHANGED_EVENT } from '../../hooks/usePublicBrandingConf
 import { normalizeLanguage, type SupportedLanguage } from '../../i18n/locale.ts';
 import { BrandLogo } from '../BrandLogo.tsx';
 import { Icon } from '../ui.tsx';
-import { Button, Input, Select, Textarea } from '../../ui/index.ts';
+import { Button, Field, Input, Select, Switch, Textarea } from '../../ui/index.ts';
 import type { AccentPreset } from '../../appearance/preferences.ts';
 
 interface LocalizedFieldProps {
@@ -65,6 +65,7 @@ function LocalizedField({ label, value, disabled, multiline = false, onChange }:
 export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation('common');
   const [config, setConfig] = useState<BrandingConfig>(() => cloneBrandingConfig());
+  const [savedFooterExternalLinks, setSavedFooterExternalLinks] = useState<boolean | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [reloadCount, setReloadCount] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -80,6 +81,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
       .then((response) => {
         if (!active) return;
         setConfig(response.config);
+        setSavedFooterExternalLinks(response.supportsFooterExternalLinks ? response.config.site.show_footer_external_links : null);
         setError('');
         setLoadState('loaded');
       })
@@ -121,10 +123,12 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
     setError('');
     setNotice('');
     try {
-      const saved = await updateAdminBrandingConfig(config);
+      const saved = await updateAdminBrandingConfig(config, savedFooterExternalLinks);
       setConfig(saved.config);
+      const confirmed = saved.supportsFooterExternalLinks ? saved.config.site.show_footer_external_links : null;
+      setSavedFooterExternalLinks(confirmed);
       setNotice(t('branding.saved'));
-      window.dispatchEvent(new Event(BRANDING_CONFIG_CHANGED_EVENT));
+      window.dispatchEvent(new CustomEvent(BRANDING_CONFIG_CHANGED_EVENT, { detail: confirmed }));
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : t('branding.saveFailed'));
     } finally {
@@ -140,8 +144,10 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
     try {
       const restored = await resetAdminBrandingConfig();
       setConfig(restored.config);
+      const confirmed = restored.supportsFooterExternalLinks ? restored.config.site.show_footer_external_links : null;
+      setSavedFooterExternalLinks(confirmed);
       setNotice(t('branding.restored'));
-      window.dispatchEvent(new Event(BRANDING_CONFIG_CHANGED_EVENT));
+      window.dispatchEvent(new CustomEvent(BRANDING_CONFIG_CHANGED_EVENT, { detail: confirmed }));
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : t('branding.resetFailed'));
     } finally {
@@ -272,6 +278,26 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
               <Icon name="shield" size={15} />
               <span>{t('branding.quickDemoDisabled')}</span>
             </div>
+          </div>
+
+          <div className="branding-section-heading">{t('branding.footerSection')}</div>
+          <div className="branding-fields-grid">
+            <Field
+              label={t('branding.showFooterExternalLinks')}
+              description={t(remote && savedFooterExternalLinks === null
+                ? 'branding.footerLinksBackendUpgrade'
+                : 'branding.showFooterExternalLinksDescription')}
+            >
+              <Switch
+                aria-label={t('branding.showFooterExternalLinks')}
+                checked={config.site.show_footer_external_links}
+                disabled={controlsDisabled || savedFooterExternalLinks === null}
+                onCheckedChange={(checked) => {
+                  setConfig((current) => ({ ...current, site: { ...current.site, show_footer_external_links: checked } }));
+                  setNotice('');
+                }}
+              />
+            </Field>
           </div>
 
           <div className="branding-actions">
