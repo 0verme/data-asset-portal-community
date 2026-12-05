@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any, Callable
 
 from ..authorization.core import AuthorizationSubject
+from ..contracts.catalog_candidate import CandidateIdentity, ExactIndicatorMatches, IndicatorRegistration
 from ..contracts.rag_search import (
     RagSearchConfig,
     RetrievalMode,
@@ -18,6 +19,7 @@ from ..contracts.rag_search import (
     resolve_retrieval_mode,
 )
 from .answer_evidence import RegisteredEdges
+from .indicator_development_search import read_public_exact_matches
 from .rag_index_verification import IndexDecision
 from .rag_search_service import RagSearchService
 
@@ -68,11 +70,13 @@ class LocalSearchProvider:
         *,
         detail_loaders: dict[str, Callable[[str], dict[str, Any]]] | None = None,
         detail_projectors: dict[str, Callable[[Any, str], Any]] | None = None,
+        indicator_catalog: Any = None,
     ) -> None:
         self._search_provider = search_provider
         self._candidate_catalog_loader = candidate_catalog_loader
         self._detail_loaders = dict(detail_loaders or {})
         self._detail_projectors = dict(detail_projectors or {})
+        self._indicator_catalog = indicator_catalog
 
     def is_configured(self) -> bool:
         # This is a configuration check, matching the existing External status
@@ -104,7 +108,7 @@ class LocalSearchProvider:
         *,
         profile: str,
         match_evidence: list[str] | None = None,
-        verified_targets: set[tuple] | None = None,
+        verified_targets: set[CandidateIdentity] | None = None,
         edges: RegisteredEdges | None = None,
     ) -> RagRecommendation | None:
         if asset_type not in _TYPED_LOCAL_ASSET_TYPES:
@@ -167,7 +171,7 @@ class LocalSearchProvider:
         *,
         profile: str,
         source_hints: list[tuple[int, int | None]] | None = None,
-        verified_targets: set[tuple] | None = None,
+        verified_targets: set[CandidateIdentity] | None = None,
         edges: RegisteredEdges | None = None,
     ) -> RagRecommendation | None:
         detail = self.load_candidate_detail(asset_type, hint_id, profile=profile)
@@ -264,6 +268,15 @@ class LocalSearchProvider:
             evidence=["已按类型化稳定 ID 读取并核实当前 DAP 权威详情"],
         )
 
+        if asset_type == "indicator":
+            def complete_text(key):
+                text = _safe_text(detail.get(key), 501)
+                return text if len(text) <= 500 else ""
+
+            candidate._indicator_registration = IndicatorRegistration(
+                definition=complete_text("meaning"), formula=complete_text("caliberFormula"),
+                caliber=complete_text("caliber"), source_table=result[0], result_field=result[1],
+            )
         if asset_type == "indicator" and not clipped and all(
             isinstance(detail.get(key), str) and detail[key].strip() for key in ("meaning", "caliber", "caliberFormula")
         ):
@@ -280,6 +293,7 @@ class LocalSearchProvider:
         cancel_event: Any | None = None,
         search_id: str | None = None,
         include_sources: bool = False,
+        probe_indicator: bool = False,
         scope: str = "all",
         execution_callback: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> RagRecommendationsResponse:
@@ -438,6 +452,19 @@ class LocalSearchProvider:
                 not isinstance(failed_groups, list)
                 or bool(relevant_group_types.intersection(failed_groups))
             )
+        exact = None
+        if probe_indicator:
+            if self._indicator_catalog is None or not search_result.get("canReadIndicators"):
+                exact = ExactIndicatorMatches(unavailable=True)
+            else:
+                page = read_public_exact_matches(self._indicator_catalog, profile, normalized_query)
+                codes = tuple(page.items)
+                code_match = tuple(code for code in codes if code.casefold() == normalized_query.casefold())
+                exact = ExactIndicatorMatches(code_match or codes, unavailable=page.failed)
+                if exact.codes:
+                    peers = [(code, terms) for code, terms in typed_hints["indicator"] if code not in exact.codes]
+                    typed_hints["indicator"] = [(code, []) for code in exact.codes] + peers
+
         typed_detail_count = sum(
             min(len(items), _MAX_LOCAL_TYPED_IDS_PER_TYPE)
             for items in typed_hints.values()
@@ -456,6 +483,7 @@ class LocalSearchProvider:
         }
         seen: set[tuple[str, int | str, int | None]] = set()
         source_hints: list[tuple[int, int | None]] = []
+        primary_hints: list[tuple[int, int | None]] = []
         for asset_type in _TYPED_LOCAL_ASSET_TYPES:
             hints = typed_hints[asset_type]
             if len(hints) > _MAX_LOCAL_TYPED_IDS_PER_TYPE:
@@ -493,6 +521,11 @@ class LocalSearchProvider:
                 if edges and normalized_query.casefold() in {
                     candidate.name.casefold(), candidate.display_name.casefold(),
                 }:
+                    registration = candidate._indicator_registration
+                    if exact and exact.codes == (candidate.asset_id,) and registration:
+                        primary = (registration.source_table, registration.result_field)
+                        if primary in edges and primary[0] is not None:
+                            primary_hints.append((primary[0], primary[1]))
                     source_hints.extend(edges)
 
         # Do not spend another search or detail-read budget on following links.
@@ -506,6 +539,8 @@ class LocalSearchProvider:
                 recalled_count += 1
                 fields_by_table.setdefault(parent, set()).add(field)
                 evidence_by_identity[(parent, field)] = []
+        if primary_hints:
+            table_order = list(dict.fromkeys([*(parent for parent, _ in primary_hints), *table_order]))
         if len(table_order) > _MAX_LOCAL_TABLE_IDS:
             table_order = table_order[:_MAX_LOCAL_TABLE_IDS]
             fields_by_table = {k: v for k, v in fields_by_table.items() if k in table_order}
@@ -726,6 +761,7 @@ class LocalSearchProvider:
             reasonCode=reason_code,
             resultsTruncated=results_truncated,
         )
+        response._exact_indicators = exact
         hits = []
         for rank, item in enumerate(recommendations, start=1):
             hits.append({

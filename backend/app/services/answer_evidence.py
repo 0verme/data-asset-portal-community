@@ -11,11 +11,13 @@ from dataclasses import dataclass, field
 from pydantic import ValidationError
 
 from ..contracts.ai_ask import AiAskCandidate, AiGeneratedAnswer
+from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegistration
+from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
+from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, literal_indicator_probe
 from .local_query_plan import IDENTIFIER_ONLY
 
 LOGGER = logging.getLogger(__name__)
-Identity = tuple[str, int | str, int | None]
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_$-]*")
 _QUALIFIED = re.compile(r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])")
 _COMPARISON = re.compile(r"比较|对比|区别|差异|\b(?:compare|differences?)\b", re.I)
@@ -37,10 +39,6 @@ requiredKeys 须全部作为 direct，requiredTypes 中每种类型须有直接�
 _REPAIR = _SYSTEM_PROMPT + "\n这是一次有界的结构化引用修正和有界的证据复核。请根据 selectionError 重新选择。"
 
 
-def identity(c: AiAskCandidate) -> Identity:
-    return c.asset_type, c.asset_id, c.field_id
-
-
 @dataclass
 class RegisteredEdges:
     """Only edges observed in the same projected details as the verified nodes."""
@@ -58,6 +56,8 @@ class AnswerScope:
     single: bool = False
     relation: str = ""
     required_types: frozenset[str] = frozenset()
+    indicator_answer: IndicatorAnswer | None = None
+    exact_indicator_verified: bool = False
 
 
 def _name_pattern(value):
@@ -177,21 +177,6 @@ def qualified_lookup(query):
     return match.groups() if match else None
 
 
-def caliber_subject(query: str) -> str | None:
-    """Extract a literal subject only for a definition coupled with asset location."""
-    if not re.search(_KIND["table"], query, re.I):
-        return None
-    clause = re.split(r"[？?，,。；;]", query, maxsplit=1)[0].strip()
-    match = re.fullmatch(
-        r"(?:请问|请说明|请解释)?\s*(.+?)(?:的)?\s*"
-        r"(?:怎么算|怎么计算|如何计算|(?:计算公式|(?:计算|统计)?口径|定义)(?:是什么)?)",
-        clause,
-    )
-    if not match:
-        return None
-    return match[1].strip(" `'\"").removeprefix("指标").strip() or None
-
-
 def verified_parent_tables(candidates):
     """Reuse metadata carried by verified fields in the same catalog projection."""
     tables = {c.asset_id: c for c in candidates if c.asset_type == "table"}
@@ -206,12 +191,21 @@ def verified_parent_tables(candidates):
     return list(tables.values())
 
 
-def _caliber_scope(query, subject, candidates, tables, edges):
-    wants_fields = bool(re.search(_KIND["field"], query, re.I))
+def _indicator_scope(query, request, candidates, tables, edges, matches):
+    subject = request.subject.casefold()
     metrics = [c for c in candidates if c.asset_type == "indicator"
-               and subject.casefold() in {c.name.casefold(), (c.display_name or "").casefold()}]
+               and subject in {str(c.asset_id).casefold(), (c.display_name or "").casefold()}]
+    if matches is not None:
+        if matches.unavailable:
+            return AnswerScope("explanation", [], gap="当前目录无法完成所问指标的精确核验。")
+        if len(matches.codes) > 1:
+            return AnswerScope("explanation", [], gap="同名指标匹配多项，请补充指标编码。")
+        metrics = [c for c in metrics if c.asset_id in matches.codes]
+    else:
+        metrics = [c for c in metrics if str(c.asset_id).casefold() == subject] or metrics
     if len(metrics) > 1:
         return AnswerScope("explanation", [], gap="同名指标匹配多项，请补充指标编码。")
+
     fields = [c for c in candidates if c.asset_type == "field"]
     named_tables = _named_targets(query, tables)
     named_ids = {c.asset_id for c in named_tables}
@@ -220,8 +214,10 @@ def _caliber_scope(query, subject, candidates, tables, edges):
     if not _explicit_codes(query) <= supported_codes:
         return AnswerScope("explanation", [], gap="未能核实所问的表、字段或指标标识。")
     if not metrics:
+        if "source" not in request.roles:
+            return AnswerScope("explanation", [], gap="当前可见目录未核实所问指标或所需登记事实。")
         # Same-name fields establish their own parent only. They cannot define a metric.
-        matching = [c for c in fields if subject.casefold() in {c.name.casefold(), (c.display_name or "").casefold()}]
+        matching = [c for c in fields if subject in {c.name.casefold(), (c.display_name or "").casefold()}]
         parents = {c.asset_id for c in matching}
         if named_ids:
             parents &= named_ids
@@ -230,7 +226,7 @@ def _caliber_scope(query, subject, candidates, tables, edges):
             return AnswerScope("explanation", [], gap="当前可见目录未核实所问指标的口径或来源表。")
         gap = ("已核实多个同名字段的父表，尚无法确定指标来源。"
                if len(locations) > 1 else "")
-        if wants_fields:
+        if request.roles & {"inputs", "result_field"}:
             locations += [c for c in matching if c.asset_id in parents]
         locations = locations[:20]
         return AnswerScope(
@@ -239,47 +235,66 @@ def _caliber_scope(query, subject, candidates, tables, edges):
         )
 
     metric = metrics[0]
+    registration = metric._indicator_registration or IndicatorRegistration()
     allowed = [metric]
-    linked = [t for t in tables if (metric.asset_id, t.asset_id) in edges.source_tables
-              and (not named_ids or t.asset_id in named_ids)]
-    bound_fields = [c for c in fields if (metric.asset_id, c.asset_id, c.field_id) in edges.result_fields]
-    if len(linked) == 1:
-        allowed += linked
-        if wants_fields:
-            allowed += [c for c in bound_fields if c.asset_id == linked[0].asset_id]
-    gap = ""
-    if not metric._registered_caliber:
-        gap = "当前缺少完整登记的业务口径或计算公式。"
-    if len(linked) != 1:
-        gap += "当前可见目录未能唯一核实指标与所问来源表的登记关系。"
-    if wants_fields:
-        gap += "目录绑定与公式仅用于核对已登记的结果和表达式，所问参与字段需逐项核实。"
-    elif not gap:
-        rest = re.split(r"[？?，,。；;]", query, maxsplit=1)[-1]
-        rest = _without_names(rest, (name for t in linked for name in (t.name, t.display_name)))
-        if not re.fullmatch(
-            r"(?:口径是什么|计算公式是什么|统计口径是什么|从|应该|可以|用|查|来自|取自|哪张(?:数据)?表|出|取数|[？?，,。；;\s])+",
-            rest,
-        ):
-            gap = "本次已核实登记口径和来源表，其余问题仍需目录证据。"
-    return AnswerScope("explanation", allowed, allowed, gap=gap)
+    facts = [IndicatorFact("identity", identity(metric), f"{metric.display_name}（{metric.asset_id}）")]
+    obligations = set(request.roles)
+    for role, value in (("definition", registration.definition),
+                        ("formula", registration.formula), ("caliber", registration.caliber)):
+        if role in obligations and value:
+            facts.append(IndicatorFact(role, identity(metric), value))
+
+    linked = next((t for t in tables if t.asset_id == registration.source_table
+                   and (metric.asset_id, t.asset_id) in edges.source_tables
+                   and (not named_ids or t.asset_id in named_ids)), None)
+    field = next((c for c in fields if linked is not None and c.asset_id == linked.asset_id
+                  and c.field_id == registration.result_field
+                  and (metric.asset_id, c.asset_id, c.field_id) in edges.result_fields), None)
+    qualifier_names = [metric.name, metric.display_name]
+    if linked and "source" in obligations:
+        allowed.append(linked)
+        facts.append(IndicatorFact("source", identity(linked), linked.name))
+        qualifier_names.extend((linked.name, linked.display_name))
+    if field and obligations & {"result_field", "inputs"}:
+        allowed.append(field)
+        qualifier_names.extend((field.name, field.display_name, field.table_name))
+        facts.append(IndicatorFact("result_field", identity(field), f"{field.table_name}.{field.name}"))
+
+    if request.has_unproven_limit(tuple(name for name in qualifier_names if name)):
+        obligations.add("applicability")
+    obligation_set = frozenset(obligations)
+    missing = obligation_set - {fact.role for fact in facts}
+    gap = "当前登记无法确认所问业务限定条件的适用性。" if "applicability" in missing else ""
+    if not gap and missing:
+        gap = "当前缺少可核实证据：" + "、".join(LABEL[role] for role in LABEL if role in missing) + "。"
+    return AnswerScope(
+        "indicator", allowed, allowed, gap=gap, indicator_answer=IndicatorAnswer(obligation_set, tuple(facts)),
+        exact_indicator_verified=matches is not None and matches.codes == (metric.asset_id,),
+    )
 
 
 def needs_registered_edges(query):
     return not IDENTIFIER_ONLY.fullmatch(query) and bool(
-        _TRACE.search(query) or _COMPARISON.search(query) or caliber_subject(query)
+        _TRACE.search(query) or _COMPARISON.search(query) or indicator_question(query)
         or (re.search(_KIND["table"], query, re.I) and re.search(_KIND["indicator"], query, re.I))
     )
 
 
-def answer_scope(query, candidates, edges, *, is_list=False):
+def answer_scope(query, candidates, edges, *, is_list=False, indicator_matches: ExactIndicatorMatches | None = None):
     literal = query.strip("`'\" ").casefold()
     exact = [c for c in candidates if literal in {c.name.casefold(), (c.display_name or "").casefold()}]
-    if exact:
+    request = indicator_question(query)
+    if request is None and (
+        any(c.asset_type == "indicator" for c in exact)
+        or (literal_indicator_probe(query) and indicator_matches and indicator_matches.codes)
+    ):
+        request = IndicatorQuestion(query.strip("`'\" "), frozenset({"identity"}))
+    if exact and request is None:
         return AnswerScope("location", exact, exact)
     tables = verified_parent_tables(candidates)
-    subject = caliber_subject(query)
-    if _TRACE.search(query) and not subject:
+    if request is not None:
+        return _indicator_scope(query, request, candidates, tables, edges, indicator_matches)
+    if _TRACE.search(query):
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if _COMPARISON.search(query):
         return _comparison_scope(query, candidates, edges)
@@ -291,16 +306,13 @@ def answer_scope(query, candidates, edges, *, is_list=False):
                   and (c.table_name.casefold(), c.name.casefold()) in qualified]
         found = {(c.table_name.casefold(), c.name.casefold()) for c in fields}
         return AnswerScope("location", fields, fields,
-                           gap=("未能在指定父表下核实所问字段。" if found != qualified
-                                else "已核实字段归属，尚未核实指标口径。" if subject else ""))
+                           gap="" if found == qualified else "未能在指定父表下核实所问字段。")
     if _TOKEN.fullmatch(literal) and _explicit_codes(literal):
         return AnswerScope("location", [], gap="当前可见目录未找到与该标识符精确匹配的资产。")
     named = [c for c in candidates if _named(query, c)]
     kinds = [kind for kind, pattern in _KIND.items() if re.search(pattern, query, re.I)]
     if "field" in kinds and "table" in kinds and re.search(r"哪一列|字段在哪张表|指出父表", query):
         kinds = ["field"]
-    if subject:
-        return _caliber_scope(query, subject, candidates, tables, edges)
     if set(kinds) == {"table", "indicator"}:
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if set(kinds) == {"table", "field"}:
@@ -430,6 +442,8 @@ def target_coverage_proven(query, scope, selected, verified, searches):
     direct = [c for c, role in selected if role == "direct"]
     if not direct or len(direct) != len(selected) or scope.gap:
         return False
+    if scope.exact_indicator_verified:
+        return {identity(c) for c in direct} == {identity(c) for c in scope.required}
     verified_ids = {identity(c) for c in verified}
     if not scope.required:
         return (scope.single and len(direct) == 1 and direct[0].asset_type == "table"
@@ -478,6 +492,8 @@ def target_coverage_proven(query, scope, selected, verified, searches):
 
 
 def _description_gap(query, selected):
+    if asks_for_formula(query):
+        return "尚未核实所问的登记公式。"
     if not re.search(r"含义|意思|口径|区别|差异|meaning|definition|difference", query, re.I):
         return ""
     for candidate, role in selected:
@@ -573,7 +589,8 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
                 raise LLMProviderError("cancelled")
             answer, selected = _parse(raw, by_key, required, scope)
             if selected or attempt:
-                scope.gap = scope.gap or _description_gap(query, selected)
+                if scope.indicator_answer is None:
+                    scope.gap = scope.gap or _description_gap(query, selected)
                 if attempt:
                     LOGGER.info("AI selection request=%s repair=%s previous=%s candidates=%s",
                                 trace_id, "accepted" if selected else "empty", category, counts)

@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from .models import ContractModel
+from .catalog_candidate import CatalogAssetType, IndicatorRegistration, RetrievalSource
 
 AiAskStatus = Literal[
     "answered",
@@ -112,7 +113,7 @@ class AiAskCitation(_AiAskContract):
     """A generated citation bound to a type-qualified DAP stable identity."""
 
     asset_id: CandidateAssetId = Field(alias="assetId")
-    asset_type: Literal["table", "field", "report", "indicator", "api"] = Field(default="table", alias="assetType")
+    asset_type: CatalogAssetType = Field(default="table", alias="assetType")
     field_id: StableFieldId | None = Field(default=None, alias="fieldId")
     source: Literal["dap_catalog"] = "dap_catalog"
 
@@ -185,11 +186,12 @@ class AiAskCandidate(_AiAskContract):
 
     # Internal proof from the projected detail; never accepted from or sent on the wire.
     _registered_caliber: str = PrivateAttr(default="")
+    _indicator_registration: IndicatorRegistration | None = PrivateAttr(default=None)
     _detail_clipped: bool = PrivateAttr(default=False)
 
     asset_id: CandidateAssetId = Field(alias="assetId")
     field_id: StableFieldId | None = Field(default=None, alias="fieldId")
-    asset_type: Literal["table", "field", "report", "indicator", "api"] = Field(alias="assetType")
+    asset_type: CatalogAssetType = Field(alias="assetType")
     name: str = Field(default="", max_length=256)
     display_name: str = Field(default="", alias="displayName", max_length=256)
     description: str = Field(default="", max_length=2000)
@@ -202,7 +204,7 @@ class AiAskCandidate(_AiAskContract):
     domain: str = Field(default="", max_length=256)
     layer: str = Field(default="", max_length=32)
     source: Literal["dap_catalog"] = "dap_catalog"
-    retrieval_source: Literal["local", "external"] = Field(default="external", alias="retrievalSource")
+    retrieval_source: RetrievalSource = Field(default="external", alias="retrievalSource")
     match_evidence: list[CandidateEvidenceTerm] = Field(default_factory=list, alias="matchEvidence", max_length=8)
     match_reason: str = Field(alias="matchReason", min_length=1, max_length=300)
     relevance: Literal["direct", "related"] | None = None

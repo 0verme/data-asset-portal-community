@@ -1,0 +1,153 @@
+"""Indicator question roles and bounded, server-rendered evidence."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+from ..contracts.catalog_candidate import CandidateIdentity
+
+Role = Literal["identity", "definition", "formula", "caliber", "source", "result_field", "inputs", "applicability"]
+
+LABEL: dict[Role, str] = {
+    "identity": "指标",
+    "definition": "登记定义",
+    "formula": "登记公式",
+    "caliber": "统计口径",
+    "source": "来源表",
+    "result_field": "结果字段",
+    "inputs": "参与计算的字段",
+    "applicability": "所问业务限定条件的适用性",
+}
+_ROLES: dict[Role, str] = {
+    "formula": r"(?:登记(?:的)?|聚合|计算)?公式|算式|(?:是)?(?:怎么|如何|怎样)(?:计算|算)(?:的)?|计算表达式",
+    "caliber": r"(?:业务|统计|计算|登记)?口径|统计范围",
+    "definition": r"(?:业务|登记)(?:定义|含义)|定义",
+    "source": r"(?:登记(?:的)?)?(?:来源表|源表)|(?:从|来自|用|取自|查)?哪(?:一张|张|个)(?:数据)?表(?:出|取数)?",
+    "result_field": r"(?:登记(?:的)?)?结果字段",
+    "inputs": r"(?:用)?哪(?:几|些|个|一个)个?字段|参与计算(?:的)?字段",
+}
+_ROLE_PATTERN = re.compile("|".join(f"(?P<{role}>{pattern})" for role, pattern in _ROLES.items()))
+_LEAD = re.compile(r"^(?:请(?:问|说明|解释|列出|给出|查询|告诉我)|我想知道)\s*")
+_TRAIL = re.compile(r"(?:(?:这个)?指标(?:的)?|的)\s*$")
+_SPLIT = re.compile(r"[?？。；;，,、\s]+")
+_FILLER = re.compile(
+    r"(?:是(?:什么|哪(?:个|一列)|多少)?|什么|和|与|以及|及|请|再|给出|列出|说明|查询|"
+    r"用|从|来自|出|吗|的|可以|应该|能否|能|\s|[?？。；;，,、])*"
+)
+
+
+@dataclass(frozen=True)
+class IndicatorQuestion:
+    subject: str
+    roles: frozenset[Role]
+    remainder: str = ""
+
+    def has_unproven_limit(self, verified_names: tuple[str, ...]) -> bool:
+        rest = self.remainder
+        for name in sorted(set(verified_names), key=len, reverse=True):
+            if name:
+                token = re.escape(name)
+                if name.isascii():
+                    token = r"(?<![A-Za-z0-9_$-])" + token + r"(?![A-Za-z0-9_$-])"
+                rest = re.sub(token, " ", rest, flags=re.I)
+        return _FILLER.fullmatch(rest) is None
+
+
+def indicator_question(query: str) -> IndicatorQuestion | None:
+    text = _LEAD.sub("", query.strip()).strip("？?。 ")
+    if not text:
+        return None
+    # Existing comparison and registered report-to-indicator tracing have their own roles.
+    if re.search(r"对比|比较|差异|区别|追溯|溯源|血缘|报表.*指标", text):
+        return None
+    match = _ROLE_PATTERN.search(text)
+    if match is None:
+        return None
+    subject_text = text[:match.start()]
+    rest = text[match.start():]
+    if not subject_text and match.lastgroup == "formula":
+        subject_text = text[match.end():].split("？", 1)[0]
+        if _SPLIT.search(subject_text.strip()):
+            return None
+        rest = match[0]
+    # Keep long natural-language table searches in the existing table path.
+    if match.lastgroup == "inputs" and "指标" not in subject_text:
+        return None
+    if match.lastgroup == "source" and not (
+        "指标" in subject_text or re.match(r"来源表|源表|登记|从|来自|取自", match[0])
+    ):
+        return None
+    if match.lastgroup in {"source", "result_field", "inputs"} and (
+        not subject_text or _SPLIT.search(subject_text.strip())
+        or re.search(r"应该|以及|和|与|想看|有哪些|哪个指标|查找|查看|按|请在", subject_text)
+    ):
+        return None
+    if match.lastgroup == "source" and re.search(r"哪(?:个|条)指标", text):
+        return None
+    qualifier = re.match(r"((?:只|仅|限定|针对|按).+?)的(.+)$", subject_text.strip())
+    if qualifier:
+        subject_text = qualifier[2]
+        rest += " " + qualifier[1]
+    subject = _TRAIL.sub("", subject_text.strip()).removeprefix("指标").strip(" `'\"“”‘’")
+    if not subject or len(subject) > 128 or re.search(r"[？?。；;，,、]", subject):
+        return None
+    if re.search(r"字段|报表|[日周月季年]报|统计周期|日期|接口|哪张表|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_]", subject):
+        return None
+    roles = {"identity", *(role.lastgroup for role in _ROLE_PATTERN.finditer(rest))}
+    if "definition" in roles and "inputs" in roles:
+        roles.update(("formula", "caliber"))
+    remainder = _ROLE_PATTERN.sub(" ", rest)
+    # For named source follow-ups, leave the name in the remainder for authority checking.
+    if re.search(r"(?:从|来自).+(?:数据表|表出)", remainder, re.S):
+        roles.add("source")
+        remainder = re.sub(r"数据表|表出", "", remainder)
+    return IndicatorQuestion(subject, frozenset(roles), remainder)
+
+
+def asks_for_formula(query: str) -> bool:
+    # Unknown phrasing may still request a formula. Keep legacy retrieval as a
+    # source of leads, without treating a generic description as the formula.
+    return bool(re.search(_ROLES["formula"] + r"|\bformula\b", query, re.I))
+
+
+def literal_indicator_probe(query: str) -> str | None:
+    literal = query.strip(" `'\"")
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$-]{0,127}|[\u3400-\u9fff]{2,32}", literal):
+        return literal
+    return None
+
+
+@dataclass(frozen=True)
+class IndicatorFact:
+    role: Role
+    identity: CandidateIdentity
+    value: str
+
+
+@dataclass(frozen=True)
+class IndicatorAnswer:
+    required: frozenset[Role]
+    facts: tuple[IndicatorFact, ...]
+
+    def render(self, selected: set[CandidateIdentity], gap: str, budget: int) -> tuple[str, bool]:
+        lines = []
+        covered = set()
+        for fact in self.facts:
+            if fact.identity not in selected:
+                continue
+            value = fact.value
+            if fact.role == "formula":
+                # A CommonMark code span keeps registered operators literal.
+                fence = "`" * (1 + max((len(run) for run in re.findall(r"`+", value)), default=0))
+                value = f"{fence} {value} {fence}"
+            line = f"{LABEL[fact.role]}：{value}"
+            if len("\n".join([*lines, line])) + len(gap) + 96 <= budget:
+                lines.append(line)
+                covered.add(fact.role)
+        missing = self.required - covered
+        if missing:
+            lines.append("尚未核实：" + "、".join(LABEL[role] for role in LABEL if role in missing) + "。")
+        elif gap:
+            lines.append(gap)
+        return "\n".join(lines), not missing and not gap

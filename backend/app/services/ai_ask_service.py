@@ -31,8 +31,11 @@ from .ai_metadata_count import (
     resolve_report_count_intent,
 )
 from .ai_llm_daily_quota import quota_scoped_ai_ask
+from .answer_evidence import (
+    CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, qualified_lookup, select_evidence,
+)
+from .indicator_answer import literal_indicator_probe
 from .local_query_plan import IDENTIFIER_ONLY
-from .answer_evidence import CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, qualified_lookup, select_evidence
 from .ai_llm_provider import LLMProviderError, OpenAICompatibleLLMProvider
 from .assets_service import AssetFilterCatalogChangedError
 
@@ -318,7 +321,11 @@ class AIAskService:
         is_list_query: bool,
         retrieval_degraded: bool,
         scope=None,
-    ) -> str:
+        answer_limit: int = _MAX_ANSWER_LENGTH,
+    ) -> tuple[str, bool]:
+        if scope and scope.indicator_answer:
+            selected_ids = {(c.asset_type, c.asset_id, c.field_id) for c, role in selected if role == "direct"}
+            return scope.indicator_answer.render(selected_ids, scope.gap, answer_limit)
         direct = [item for item in selected if item[1] == "direct"]
         related = [item for item in selected if item[1] == "related"]
         list_answer = is_list_query or question_type == "asset_list"
@@ -368,7 +375,7 @@ class AIAskService:
             rendered.append(line)
         if summary_truncated:
             notes.append("摘要受长度限制；其余已校验引用请查看下方资产卡片。")
-        return "\n".join([*rendered, *notes])[:_MAX_ANSWER_LENGTH]
+        return "\n".join([*rendered, *notes])[:answer_limit], True
 
     @staticmethod
     def _provider_reason(error: LLMProviderError) -> str:
@@ -544,7 +551,10 @@ class AIAskService:
                 if cancel_event is not None
                 else {}
             )
-            retrieval = retrieval_plan.branches[0][1].recommend(
+            provider = retrieval_plan.branches[0][1]
+            if retrieval_plan.mode == "local" and isinstance(provider, LocalSearchProvider) and literal_indicator_probe(query):
+                retrieval_options["probe_indicator"] = True
+            retrieval = provider.recommend(
                 query,
                 profile=profile,
                 top_k=(
@@ -637,7 +647,17 @@ class AIAskService:
         progress.start("organizing")
         try:
             candidates = [self._candidate(item) for item in recommendations]
-            scope = answer_scope(query, candidates, RegisteredEdges(), is_list=is_list_query)
+            lookup = retrieval._exact_indicators
+            if lookup and len(lookup.codes) == 1 and isinstance(provider, LocalSearchProvider):
+                code = lookup.codes[0]
+                # Identifiers on the legacy JSON/progress path retain its
+                # original stages, with the same fresh indicator identity check.
+                detail = provider.verify_candidate_detail("indicator", code, profile=profile)
+                candidates = [candidate for candidate in candidates
+                              if candidate.asset_type != "indicator" or candidate.asset_id != code]
+                if detail is not None and detail.asset_id == code:
+                    candidates.append(self._candidate(detail))
+            scope = answer_scope(query, candidates, RegisteredEdges(), is_list=is_list_query, indicator_matches=lookup)
         except Exception:
             progress.fail("organizing", "invalid_response")
             return respond(
@@ -749,7 +769,7 @@ class AIAskService:
         ]
         progress.complete("generating")
 
-        list_answer = is_list_query or generated.question_type == "asset_list"
+        list_answer = is_list_query or (scope.indicator_answer is None and generated.question_type == "asset_list")
         has_direct = any(relevance == "direct" for _, relevance in selected)
         is_partial = (
             list_answer
@@ -757,13 +777,14 @@ class AIAskService:
             or bool(getattr(retrieval, "results_truncated", False))
             or bool(scope.gap) or not has_direct
         )
-        answer = self._render_answer(
+        answer, covers_requested_facts = self._render_answer(
             selected,
             question_type=generated.question_type,
             is_list_query=is_list_query,
             retrieval_degraded=retrieval_status == "degraded",
             scope=scope,
         )
+        is_partial = is_partial or not covers_requested_facts
         return respond(
             status="partial_answer" if is_partial else "answered",
             answer=answer,
@@ -1010,6 +1031,7 @@ from ..fastapi.public_catalog import (
 local_retrieval_provider = LocalSearchProvider(
     search_provider=search_provider,
     candidate_catalog_loader=rag_search_service.load_candidate_catalog,
+    indicator_catalog=indicator_service,
     detail_loaders={
         "report": report_service.get_report_detail,
         "indicator": indicator_service.get_indicator_detail,

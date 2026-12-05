@@ -39,10 +39,11 @@ from .ai_ask_service import (
     _ProgressReporter,
 )
 from .answer_evidence import (
-    CatalogAccessRevoked, RegisteredEdges, answer_scope, caliber_subject, identity, needs_registered_edges,
+    CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, needs_registered_edges,
     qualified_lookup, select_evidence, target_coverage_proven, verified_parent_tables,
 )
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
+from .indicator_answer import indicator_question, literal_indicator_probe
 from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
 from .ai_metadata_count import classify_count_query
@@ -503,6 +504,7 @@ class AIAskExecutionService(AIAskService):
                 if query == metric_subject:
                     # The shared search checks visibility of both the metric and its source catalog.
                     local_options["scope"] = "all"
+                    local_options["probe_indicator"] = True
                 elif retrieval.mode == "local" and query != searches[-1][0] and not IDENTIFIER_ONLY.fullmatch(query):
                     # Keep the last query open across types for additional entities.
                     local_options["scope"] = local_scope
@@ -608,18 +610,27 @@ class AIAskExecutionService(AIAskService):
                     "field" if hit.get("fieldId") is not None else "table"
                 )
                 report_hits[(hit_type, hit.get("assetId"), hit.get("fieldId"))] = hit
+            lookup = response._exact_indicators
+            preferred = set()
+            if lookup and len(lookup.codes) == 1:
+                code = lookup.codes[0]
+                for recommendation in response.recommendations:
+                    if recommendation.asset_type != "indicator" or recommendation.asset_id != code:
+                        continue
+                    preferred.add(identity(recommendation))
+                    registration = recommendation._indicator_registration
+                    if registration and registration.source_table is not None:
+                        preferred.add(("table", registration.source_table, None))
+                        if registration.result_field is not None:
+                            preferred.add(("field", registration.source_table, registration.result_field))
             seen = set()
             for recommendation in response.recommendations:
-                identity = (
-                    recommendation.asset_type,
-                    recommendation.asset_id,
-                    recommendation.field_id if recommendation.asset_type == "field" else None,
-                )
-                if identity in seen:
+                key = identity(recommendation)
+                if key in seen:
                     continue
-                seen.add(identity)
+                seen.add(key)
                 rank = len(seen)
-                entry = merged.get(identity)
+                entry = merged.get(key)
                 if entry is None:
                     first_order += 1
                     entry = {
@@ -630,14 +641,16 @@ class AIAskExecutionService(AIAskService):
                         "retrievalChannels": [],
                         "matchedTerms": [],
                         "searchIds": [],
+                        "exact": False,
                     }
-                    merged[identity] = entry
+                    merged[key] = entry
+                entry["exact"] |= key in preferred
                 # Reciprocal Rank Fusion uses only within-query ranks; raw
                 # BM25/vector scores from separate searches are incomparable.
                 entry["rrfScore"] += 1.0 / (_RRF_K + rank)
                 if query not in entry["queries"]:
                     entry["queries"].append(query)
-                evidence = report_hits.get(identity, {})
+                evidence = report_hits.get(key, {})
                 for value in evidence.get("retrievalChannels", []):
                     if isinstance(value, str) and value not in entry["retrievalChannels"]:
                         entry["retrievalChannels"].append(value)
@@ -650,6 +663,7 @@ class AIAskExecutionService(AIAskService):
         ranked = sorted(
             merged.values(),
             key=lambda item: (
+                not item["exact"],
                 -item["rrfScore"],
                 item["firstOrder"],
                 item["recommendation"].asset_type,
@@ -949,6 +963,7 @@ class AIAskExecutionService(AIAskService):
                     raise ValueError("typed_identity_not_verified")
                 candidate = self._candidate(refreshed)
                 candidate._registered_caliber = refreshed._registered_caliber
+                candidate._indicator_registration = refreshed._indicator_registration
                 candidate._detail_clipped = refreshed._detail_clipped
             except AIAskCancelled:
                 raise
@@ -1155,7 +1170,13 @@ class AIAskExecutionService(AIAskService):
                 plan["queries"] = [original, *plan["queries"][:-1]]
             if access_revoked():
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
-            metric_subject = caliber_subject(query) if retrieval.mode in {"local", "hybrid"} else None
+            metric_request = indicator_question(query)
+            metric_subject = None
+            if retrieval.mode in {"local", "hybrid"}:
+                metric_subject = metric_request.subject if metric_request else literal_indicator_probe(query)
+            elif metric_request and retrieval.mode == "external":
+                events.complete("indicator-evidence", "External v1 支持表与字段候选，指标登记检索不受支持。",
+                                {"status": "unsupported"})
             if metric_subject:
                 # Reserve one existing query slot for the literal named metric.
                 remaining = [q for q in plan["queries"] if q.casefold() != metric_subject.casefold()]
@@ -1272,6 +1293,8 @@ class AIAskExecutionService(AIAskService):
                     },
                 )
 
+            indicator_matches = next((result._exact_indicators for _, result, _ in combined
+                                      if result._exact_indicators is not None), None)
             request_count = sum(int((report or {}).get("requestCount", 0)) for _, _, report in combined)
             retrieval_failed = any(response.status in {"unavailable", "disabled"} for _, response, _ in combined)
             if progress is not None:
@@ -1285,6 +1308,10 @@ class AIAskExecutionService(AIAskService):
                             degradation_notes.append(note)
             retrieval_degraded = bool(retrieval.external_block_reason) or retrieval_failed or any(response.status == "degraded" for _, response, _ in combined)
             if not merged:
+                if metric_subject and metric_request:
+                    unavailable_lookup = not indicator_matches or indicator_matches.unavailable
+                    events.complete("indicator-evidence", "目录精确指标检索未得到可核实目标。",
+                                    {"status": "unavailable" if unavailable_lookup else "degraded"})
                 healthy = any(result.status in {"available", "degraded"} for _, result, _ in combined)
                 if retrieval_failed and (not hybrid or not healthy):
                     events.error(
@@ -1385,7 +1412,18 @@ class AIAskExecutionService(AIAskService):
                 },
             )
 
-            scope = answer_scope(query, verified, edges, is_list=self._is_asset_list_query(query))
+            scope = answer_scope(
+                query, verified, edges, is_list=self._is_asset_list_query(query),
+                indicator_matches=indicator_matches,
+            )
+            if metric_subject and (metric_request or (indicator_matches and indicator_matches.codes)):
+                lookup_unavailable = not indicator_matches or indicator_matches.unavailable
+                evidence_status = "unavailable" if lookup_unavailable else "degraded" if scope.gap else "available"
+                events.complete("indicator-evidence", {
+                    "unavailable": "无法完成当前目录的精确指标检索。",
+                    "degraded": "指标目标、登记事实或绑定未能全部核实。",
+                    "available": "已核实明确指标和所问登记证据。",
+                }[evidence_status], {"status": evidence_status})
             if not scope.allowed:
                 if progress is not None:
                     progress.complete("organizing")
@@ -1490,7 +1528,7 @@ class AIAskExecutionService(AIAskService):
                 fieldId=candidate.field_id,
                 source="dap_catalog",
             ) for candidate, _relation in selected]
-            list_query = self._is_asset_list_query(query) or generated.question_type == "asset_list"
+            list_query = self._is_asset_list_query(query) or (scope.indicator_answer is None and generated.question_type == "asset_list")
             has_direct = any(relation == "direct" for _, relation in selected)
             results_truncated = bool(list_query or retrieval_degraded or verification_partial or search_truncated or merge_truncated)
             branch_failure = bool(retrieval.external_block_reason) or any(
@@ -1510,18 +1548,23 @@ class AIAskExecutionService(AIAskService):
             elif scope.gap or not has_direct:
                 decision = "target_evidence_gap"
             elif results_truncated:
-                proven = retrieval.mode == "local" and target_coverage_proven(query, scope, selected, verified, combined)
+                proven = (retrieval.mode == "local" or scope.exact_indicator_verified) and target_coverage_proven(
+                    query, scope, selected, verified, combined
+                )
                 decision = "target_verified" if proven else "coverage_unproven"
             else:
                 decision = "target_verified"
             partial = decision != "target_verified"
-            answer = self._render_answer(
+            answer, covers_requested_facts = self._render_answer(
                 selected,
                 question_type=generated.question_type,
                 is_list_query=list_query,
                 scope=scope,
                 retrieval_degraded=partial and (retrieval_degraded or verification_partial or merge_truncated),
+                answer_limit=1999 - len(" ".join(degradation_notes)) if degradation_notes else 2000,
             )
+            if not covers_requested_facts:
+                partial, decision = True, "target_evidence_gap"
             if not partial and needs_description and any(
                 c.description and " ".join(c.description.split()) not in answer
                 for c, role in selected if role == "direct"

@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import Mock
 
 from backend.app.contracts.ai_ask import AiAskRequest
+from backend.app.contracts.catalog_candidate import ExactIndicatorMatches
 from backend.app.contracts.rag_search import RagRecommendation
 from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService
@@ -51,7 +52,10 @@ class CoverageTests(unittest.TestCase):
 
     def ask(self, question, *, terms=(), selector=None, access=None):
         def search(query, **_):
-            return search_response(query, self.items)
+            result = search_response(query, self.items)
+            if query.casefold() in {self.metric.casefold(), self.details["indicator"]["name"].casefold()}:
+                result._exact_indicators = ExactIndicatorMatches((self.metric,))
+            return result
         self.local.recommend.side_effect = search
         selector = selector or RecordedSelector({question: dict(queryType="natural_language", keyConcepts=list(terms),
                                                               queries=list(terms), supplementalQuery=None)})
@@ -66,7 +70,7 @@ class CoverageTests(unittest.TestCase):
 
     def test_named_metric_complete_clipped_projected_and_revoked(self):
         self.items += self.typed
-        question = "校准温度指标的口径是什么？"
+        question = "校准温度指标的定义、公式和口径是什么？"
         response = self.ask(question)
         self.assertEqual("answered", response.status)
         self.assertEqual([self.metric], [c.asset_id for c in response.citations])

@@ -745,7 +745,9 @@ class KeywordSearchProvider(SearchProvider):
             # Internal capability for following an already matched indicator's
             # source IDs. Empty search groups alone cannot prove visibility.
             **({"canReadSourceAssets": any(c["type"] == "asset" for c in configs)
-                and "asset" not in failed_groups} if include_field_ids else {}),
+                and "asset" not in failed_groups,
+                "canReadIndicators": any(c["type"] == "indicator" for c in configs)
+                and "indicator" not in failed_groups} if include_field_ids else {}),
             "hasMore": has_more,
             **(
                 {"expandedFrom": expanded_from, "expandedTerms": expanded_terms}

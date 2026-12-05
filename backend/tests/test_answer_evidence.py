@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.application import Identity
 from backend.app.contracts.ai_ask import AiAskCandidate
+from backend.app.contracts.catalog_candidate import IndicatorRegistration
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, identity, select_evidence
@@ -118,11 +119,14 @@ class EvidenceTests(unittest.TestCase):
         parent_only = answer_scope(question, [field, self.b], RegisteredEdges())
         self.assertEqual([("table", self.parent, None)], [identity(c) for c in parent_only.allowed])
         self.assertIn("未核实该指标的业务口径或计算公式", parent_only.gap)
+        self.m._indicator_registration = IndicatorRegistration(caliber="按标定读数汇总", source_table=self.parent)
         missing_formula = answer_scope(question, [self.m, field], edges)
         self.assertEqual([("indicator", self.metric, None), ("table", self.parent, None)],
                          [identity(c) for c in missing_formula.required])
-        self.assertIn("缺少完整登记", missing_formula.gap)
-        self.m._registered_caliber = "按标定读数汇总"
+        self.assertIn("登记公式", missing_formula.gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            formula="SUM(dry_temp)", caliber="按标定读数汇总", source_table=self.parent,
+        )
         self.assertFalse(answer_scope(question, [self.m, field], edges).gap)
         self.assertTrue(answer_scope(question, [self.m, field], RegisteredEdges()).gap)
         self.assertEqual([self.m], answer_scope(question, [self.m, self.homonym], edges).allowed)

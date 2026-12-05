@@ -123,3 +123,25 @@ AI Ask Remote-fixture browser regressions passed **42/42** across Chromium and W
 - Frontend unit/API-mode: **501 + 2 PASS**; ESLint, full typecheck, and `VITE_API_MODE=remote npm run build`: **PASS**. Build retains the non-blocking `%VITE_DEFAULT_ACCENT%` missing-value warning and >500 kB bundle advisory. No dependency manifest changed.
 - `demo/validate_demo_data.py --strict`: **PASS**, 394 files scanned, BLOCKER=0 and SUSPICIOUS=0. `git diff --check`: **PASS**.
 - Live database, production data, External RAG Service, and LLM integrations: **NOT RUN**. No schema/migration, new service, private route, remote repository-setting change, push, PR creation, merge, or deployment is part of this local verification.
+
+## #776 P1–P2 · Indicator evidence
+
+DAP owns indicator identity, authorization, registration and bindings. The External search service discovers and ranks candidates within its approved table/field index. The internal Ask identity continues to be `(assetType, assetId, fieldId)` within one catalog projection. For fields, `assetId` is the parent. An indicator has its canonical string code and no field parent. Its source and result field are registered relationships, verified against current projected targets.
+
+| DAP mode | Table and field candidates | Explicit indicator code or name |
+| --- | --- | --- |
+| Local | Existing in-process catalog search | Bounded exact lookup using the existing indicator service and menu/profile policy. Exact code takes priority. Multiple visible exact names require a code. |
+| External | Existing HTTP v1, followed by DAP authority checks | Unsupported by v1. The response can preserve verified location leads, and states the missing registration evidence. External failure remains a retrieval failure. |
+| Hybrid | External v1 when the existing source, scope and generation gates permit it, combined with Local | The existing Local branch provides the exact lookup and registration. The exact indicator and its verified endpoints take priority within the existing candidate caps. |
+
+The HTTP v1 request and response, index schema, Embedding model and release protocol are preserved. Old table/field indexes continue through the existing External configuration. Hybrid continues to require its existing authorization and index provenance proof. This increment adds no typed wire endpoint, exported indicator document, configuration key or schema migration.
+
+The `indicator-evidence` execution diagnostic uses the existing step format. `available` denotes verified requested registration evidence. `unsupported` identifies the v1 type boundary. `degraded` covers ambiguity, incomplete details or missing evidence obligations. `unavailable` indicates that the applicable authority lookup could not complete. These diagnostics report type and evidence coverage independently of `answer` and `done`, with no asset counts or unverified identities in the diagnostic payload.
+
+### Indicator answer obligations
+
+An explicit formula request requires a verified target and a projected, complete registered formula. A source request requires the current registered source table and its verified identity. The result-field obligation additionally requires the verified field bound to that table. Definitions and statistical scope each use their own registration value. An unknown applicability condition is reported as a gap. Registered values remain available as evidence of the catalog definition.
+
+The selector still returns only allowed candidate keys. DAP renders the registered facts it can cite and tracks exactly which requested roles appear in the bounded answer. Missing, ambiguous, clipped or unverifiable facts cannot cause an `answered` result. Bare code/name identification needs only the verified identity. A formula-only ask does not depend on the source binding. Questions about all input fields remain partial until those inputs are individually verified. The historical trace/comparison rules remain in place for existing report and table-field questions.
+
+Regression entry points include `backend.tests.test_indicator_answer_contract`, the existing `test_answer_evidence` and `test_ai_ask_r4_completeness`, and the Ask AI browser suite. See [#776](https://github.com/0verme/data-asset-portal-community/issues/776) for the recorded three-mode replay and the P2 review gate.
