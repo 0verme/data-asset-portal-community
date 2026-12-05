@@ -226,7 +226,7 @@ def reconcile(groups, *, apply):
             except ValidationError as error:
                 problems = {entry["type"] for entry in error.errors(include_input=False)}
                 detail = "unknown field" if "extra_forbidden" in problems else "invalid field value or type"
-                raise BaselineError(f"{group}: {detail}; check the management contract") from None
+                raise BaselineError(f"{group}: ValidationError: {detail}; check the management contract") from None
             except Exception as error:
                 raise BaselineError(f"{group}: validation or storage failed ({type(error).__name__}); check the documented fields and dependencies") from None
 
