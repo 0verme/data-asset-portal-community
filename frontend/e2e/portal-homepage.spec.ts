@@ -252,13 +252,24 @@ test("Ask AI example pills trigger the standard authenticated/quota-checked stre
     const body = route.request().postDataJSON() as { query?: string } | null;
     const question = body?.query ?? "";
     askedQuestions.push(question);
-    const sse = [
-      `event: done\ndata: ${JSON.stringify({
-        requestId: "req-pill-1",
+    const frame = (event: string, data: Record<string, unknown>) =>
+      `event: ${event}\ndata: ${JSON.stringify({
+        request_id: "0123456789abcdef0123456789abcdef",
+        step_id: event,
         timestamp: "2026-11-24T12:00:00Z",
-        status: "completed",
-      })}\n\n`,
-    ].join("");
+        message: "",
+        data,
+      })}\n\n`;
+    const sse = frame("answer", { response: {
+      status: "insufficient_evidence",
+      answer: "当前元数据不足以确认。",
+      citations: [],
+      candidates: [],
+      retrievalStatus: "available",
+      generationStatus: "not_run",
+      resultsTruncated: false,
+      elapsedMs: 2,
+    } }) + frame("done", { status: "completed" });
     await route.fulfill({
       status: 200,
       contentType: "text/event-stream",
@@ -276,6 +287,7 @@ test("Ask AI example pills trigger the standard authenticated/quota-checked stre
     await pills.nth(2).click();
     await expect(page.locator("#sp-ai-tab")).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".sp-searchbox input")).toHaveValue(thirdPillText);
+    await expect(page.getByLabel("AI 回答摘要")).toHaveText("当前元数据不足以确认。");
     expect(askedQuestions.at(-1)).toBe(thirdPillText);
   }
 });

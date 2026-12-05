@@ -200,20 +200,30 @@ function candidateCount(steps: readonly AiAskRawStep[]): number | null {
 export function formatCompletedSummary(
   stages: readonly AiAskStageSummary[],
   citationCount: number,
+  copy: {
+    verifiedTables: (count: number) => string;
+    verifiedFields: (count: number) => string;
+    completedVerified: (parts: string[]) => string;
+    completedWithoutCounts: string;
+    sourcesTraceable: string;
+  } = {
+    ...AI_ASK_EXECUTION_COPY.summary,
+    verifiedTables: (count) => `${count} 张表`,
+  },
 ): string {
   const verification = stages.find((stage) => stage.id === "verification");
   const verifiedParts: string[] = [];
   if (verification?.verifiedTableCount !== null && verification?.verifiedTableCount !== undefined) {
-    verifiedParts.push(`${verification.verifiedTableCount} 张表`);
+    verifiedParts.push(copy.verifiedTables(verification.verifiedTableCount));
   }
   if (verification?.verifiedFieldCount !== null && verification?.verifiedFieldCount !== undefined) {
-    verifiedParts.push(`${verification.verifiedFieldCount} 个字段`);
+    verifiedParts.push(copy.verifiedFields(verification.verifiedFieldCount));
   }
   const summary = verifiedParts.length
-    ? AI_ASK_EXECUTION_COPY.summary.completedVerified(verifiedParts)
-    : AI_ASK_EXECUTION_COPY.summary.completedWithoutCounts;
+    ? copy.completedVerified(verifiedParts)
+    : copy.completedWithoutCounts;
   return citationCount > 0
-    ? `${summary} · ${AI_ASK_EXECUTION_COPY.summary.sourcesTraceable}`
+    ? `${summary} · ${copy.sourcesTraceable}`
     : summary;
 }
 
