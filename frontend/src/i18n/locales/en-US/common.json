@@ -1,4 +1,41 @@
 {
+  "askExecution": {
+    "stagesLabel": "Answer stages",
+    "stages": {
+      "understanding": "Understand question",
+      "retrieval": "Find assets",
+      "verification": "Verify details",
+      "answer": "Generate answer"
+    },
+    "statuses": {
+      "pending": "Waiting",
+      "running": "In progress",
+      "completed": "Completed",
+      "failed": "Incomplete",
+      "cancelled": "Cancelled",
+      "skipped": "Skipped"
+    },
+    "overall": {
+      "running": "Answering",
+      "executing": "Running",
+      "stepsComplete": "{{count}} steps completed",
+      "interrupted": "Progress interrupted",
+      "failed": "Execution failed",
+      "idle": "No question yet"
+    },
+    "outcomes": {
+      "concept": "Identified “{{concept}}”",
+      "retrieval": "Searching for assets",
+      "candidates": "Found {{count}} candidates",
+      "tables": "Verified {{count}} tables",
+      "fields": "{{count}} fields",
+      "generated": "Answer generated",
+      "evidenceMissing": "Verified evidence was insufficient to start generation.",
+      "noAnswer": "Generation ran but found insufficient evidence for an answer.",
+      "metadataCount": "Authoritative catalog count returned."
+    },
+    "interruptedNote": "The progress stream ended without a valid result. Check the execution details."
+  },
   "indicatorAggregation": {
     "SUM": "Sum",
     "COUNT": "Count",

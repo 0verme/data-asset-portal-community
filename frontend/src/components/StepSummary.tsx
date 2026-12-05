@@ -1,5 +1,6 @@
-import type { AiAskRawStep, AiAskStageSummary } from "./aiAskStepSummary.ts";
-import { AI_ASK_EXECUTION_COPY, groupSteps } from "./aiAskStepSummary.ts";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import type { AiAskStageSummary } from "./aiAskStepSummary.ts";
 
 const TECHNICAL_TERMS = /hybrid|exact|bm25|vector|rrf|http|候选资产\s*id/i;
 
@@ -8,38 +9,42 @@ function safeConcept(value: string): string | null {
   return normalized && !TECHNICAL_TERMS.test(normalized) ? normalized : null;
 }
 
-function description(stage: AiAskStageSummary): string {
+function description(stage: AiAskStageSummary, t: TFunction): string {
+  if (stage.outcome) return t(`askExecution.outcomes.${stage.outcome}`);
+  if (stage.status === "skipped") return "";
   if (stage.id === "understanding") {
     const concept = stage.concepts.map(safeConcept).find((item) => item !== null);
-    return concept ? AI_ASK_EXECUTION_COPY.summary.identifyConcept(concept) : "";
+    return concept ? t("askExecution.outcomes.concept", { concept }) : "";
   }
   if (stage.id === "retrieval") {
     return stage.candidateCount === null
-      ? AI_ASK_EXECUTION_COPY.summary.multiRouteRetrieval
-      : AI_ASK_EXECUTION_COPY.summary.foundCandidates(stage.candidateCount);
+      ? t("askExecution.outcomes.retrieval")
+      : t("askExecution.outcomes.candidates", { count: stage.candidateCount });
   }
   if (stage.id === "verification") {
     const parts: string[] = [];
-    if (stage.verifiedTableCount !== null) parts.push(AI_ASK_EXECUTION_COPY.summary.verifiedTables(stage.verifiedTableCount));
-    if (stage.verifiedFieldCount !== null) parts.push(AI_ASK_EXECUTION_COPY.summary.verifiedFields(stage.verifiedFieldCount));
+    if (stage.verifiedTableCount !== null) parts.push(t("askExecution.outcomes.tables", { count: stage.verifiedTableCount }));
+    if (stage.verifiedFieldCount !== null) parts.push(t("askExecution.outcomes.fields", { count: stage.verifiedFieldCount }));
     return parts.join(" · ");
   }
-  return stage.status === "completed" ? AI_ASK_EXECUTION_COPY.summary.answerGenerated : "";
+  return stage.status === "completed" ? t("askExecution.outcomes.generated") : "";
 }
 
 function marker(stage: AiAskStageSummary): string {
   if (stage.status === "completed") return "✓";
   if (stage.status === "failed") return "!";
   if (stage.status === "running") return "";
+  if (stage.status === "skipped") return "–";
+  if (stage.status === "cancelled") return "×";
   return "○";
 }
 
-export function StepSummary({ steps }: { steps: readonly AiAskRawStep[] }) {
-  const stages = groupSteps(steps);
+export function StepSummary({ stages }: { stages: readonly AiAskStageSummary[] }) {
+  const { t } = useTranslation();
   return (
-    <ol className="sp-ai-stage-list" aria-label="问答阶段摘要">
+    <ol className="sp-ai-stage-list" aria-label={t("askExecution.stagesLabel")}>
       {stages.map((stage, index) => {
-        const detail = description(stage);
+        const detail = description(stage, t);
         return (
           <li className={`sp-ai-stage sp-ai-stage-${stage.status}`} key={stage.id}>
             <span className="sp-ai-stage-marker" aria-hidden="true">
@@ -47,8 +52,8 @@ export function StepSummary({ steps }: { steps: readonly AiAskRawStep[] }) {
             </span>
             <span className="sp-ai-stage-content">
               <span className="sp-ai-stage-heading">
-                <strong>{index + 1} {stage.label}</strong>
-                <span className="sp-ai-stage-status">{AI_ASK_EXECUTION_COPY.statuses[stage.status]}</span>
+                <strong>{index + 1} {t(`askExecution.stages.${stage.id}`)}</strong>
+                <span className="sp-ai-stage-status">{t(`askExecution.statuses.${stage.status}`)}</span>
               </span>
               {detail ? <span className="sp-ai-stage-description">{detail}</span> : null}
             </span>

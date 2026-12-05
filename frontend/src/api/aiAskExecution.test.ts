@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseAiAskExecutionEvent } from "./aiAskExecution.ts";
+import { answerExecutionStatus, createAiAskExecutionReader, parseAiAskExecutionEvent } from "./aiAskExecution.ts";
 
 const response = {
   status: "answered",
@@ -195,4 +195,47 @@ test("generation coverage requires a matching boolean and bounded reason", () =>
     assert.throws(() => parseAiAskExecutionEvent(event("step_complete", { ...data, answerComplete: !data.answerComplete }, "generating")));
     assert.throws(() => parseAiAskExecutionEvent(event("step_complete", data, "merge")));
   }
+});
+
+test("stream completion agrees with the JSON outcome and requires an answer and a valid done", () => {
+  const answered = parseAiAskExecutionEvent(event("answer", { response }));
+  const done = (status: string, reasonCode?: string) => parseAiAskExecutionEvent(
+    event("done", { status, ...(reasonCode ? { reasonCode } : {}) }, "done"),
+  );
+  const noEvidence = parseAiAskExecutionEvent(event("answer", { response: {
+    ...response, status: "insufficient_evidence", citations: [], candidates: [],
+    generationStatus: "not_run", reasonCode: "insufficient_evidence",
+  } }));
+  const failed = parseAiAskExecutionEvent(event("answer", { response: {
+    ...response, status: "generation_unavailable", citations: [], candidates: [],
+    generationStatus: "disabled", reasonCode: "ai_disabled",
+  } }));
+  for (const [answer, terminal] of [[answered, done("completed")],
+    [noEvidence, done("completed", "insufficient_evidence")], [failed, done("failed", "ai_disabled")]] as const) {
+    const reader = createAiAskExecutionReader();
+    reader.accept(answer);
+    assert.throws(reader.finish, /未正常结束/);
+    reader.accept(terminal);
+    const result = reader.finish();
+    assert.ok(result.response);
+    assert.equal(result.status, answerExecutionStatus(result.response));
+    assert.throws(() => reader.accept(terminal), /结束后/);
+  }
+
+  for (const frames of [
+    [done("completed")],
+    [failed, done("completed")],
+    [answered, done("failed")],
+    [noEvidence, done("completed", "ai_disabled")],
+    [answered, done("cancelled")],
+    [answered, answered],
+    [answered, { ...done("completed"), requestId: "ff12345678" }],
+    [answered, parseAiAskExecutionEvent(event("step_complete", {}, "generating"))],
+  ]) {
+    const reader = createAiAskExecutionReader();
+    assert.throws(() => frames.forEach(reader.accept));
+  }
+  const cancelled = createAiAskExecutionReader();
+  cancelled.accept(done("cancelled"));
+  assert.deepEqual(cancelled.finish(), { response: null, status: "cancelled" });
 });

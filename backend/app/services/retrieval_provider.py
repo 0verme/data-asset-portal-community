@@ -467,7 +467,7 @@ class LocalSearchProvider:
                     )
                 identity = (asset_type, hint_id, None)
                 collect_sources = (
-                    include_sources and asset_type == "indicator" and hint_id.casefold() == normalized_query.casefold()
+                    include_sources and asset_type == "indicator"
                     and search_result.get("canReadSourceAssets") is True
                 )
                 edges = [] if collect_sources else None
@@ -490,7 +490,9 @@ class LocalSearchProvider:
                     continue
                 seen.add(identity)
                 recommendations_by_type[asset_type].append(candidate)
-                if edges:
+                if edges and normalized_query.casefold() in {
+                    candidate.name.casefold(), candidate.display_name.casefold(),
+                }:
                     source_hints.extend(edges)
 
         # Do not spend another search or detail-read budget on following links.

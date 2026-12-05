@@ -1,4 +1,41 @@
 {
+  "askExecution": {
+    "stagesLabel": "问答阶段摘要",
+    "stages": {
+      "understanding": "理解问题",
+      "retrieval": "检索资产",
+      "verification": "核实明细",
+      "answer": "生成回答"
+    },
+    "statuses": {
+      "pending": "等待中",
+      "running": "进行中",
+      "completed": "已完成",
+      "failed": "未完成",
+      "cancelled": "已取消",
+      "skipped": "已跳过"
+    },
+    "overall": {
+      "running": "问答中",
+      "executing": "执行中",
+      "stepsComplete": "已完成 {{count}} 步",
+      "interrupted": "进度中断",
+      "failed": "执行失败",
+      "idle": "未提问"
+    },
+    "outcomes": {
+      "concept": "识别概念「{{concept}}」",
+      "retrieval": "多路检索",
+      "candidates": "多路检索，找到 {{count}} 个候选",
+      "tables": "已核实 {{count}} 张表",
+      "fields": "{{count}} 个字段",
+      "generated": "回答已生成",
+      "evidenceMissing": "已核实的证据不足，未进入生成阶段。",
+      "noAnswer": "生成阶段已执行，但未取得足以回答的证据。",
+      "metadataCount": "已返回权威目录统计。"
+    },
+    "interruptedNote": "进度流未能有效结束。请检查执行详情。"
+  },
   "indicatorAggregation": {
     "SUM": "求和",
     "COUNT": "计数",

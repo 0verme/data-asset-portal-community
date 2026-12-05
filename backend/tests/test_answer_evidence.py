@@ -3,14 +3,16 @@ import asyncio
 import json
 import random
 import unittest
-from unittest.mock import Mock
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
+from backend.app.application import Identity
 from backend.app.contracts.ai_ask import AiAskCandidate
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
-from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, select_evidence
+from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, identity, select_evidence
 from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
 from scripts.retail_eval.answer_replay import DUAL, RecordedSelector, replay_answers, semantic_checks
 from scripts.retail_eval.fixtures import sqlite_catalog
@@ -108,6 +110,65 @@ class EvidenceTests(unittest.TestCase):
                                      self.nodes, RegisteredEdges())
         self.assertTrue(wrong_binding.gap)
         self.assertEqual([self.a], wrong_binding.allowed)
+
+    def test_parent_reuse_requires_matching_visible_fields_and_registered_metric_links(self):
+        edges = RegisteredEdges(source_tables={(self.metric, self.parent)})
+        question = "标定温度怎么算？口径是什么，从哪张表出？"
+        field = self.a.model_copy(update={"field_display_name": "标定温度", "display_name": "标定温度"})
+        parent_only = answer_scope(question, [field, self.b], RegisteredEdges())
+        self.assertEqual([("table", self.parent, None)], [identity(c) for c in parent_only.allowed])
+        self.assertIn("未核实该指标的业务口径或计算公式", parent_only.gap)
+        missing_formula = answer_scope(question, [self.m, field], edges)
+        self.assertEqual([("indicator", self.metric, None), ("table", self.parent, None)],
+                         [identity(c) for c in missing_formula.required])
+        self.assertIn("缺少完整登记", missing_formula.gap)
+        self.m._registered_caliber = "按标定读数汇总"
+        self.assertFalse(answer_scope(question, [self.m, field], edges).gap)
+        self.assertTrue(answer_scope(question, [self.m, field], RegisteredEdges()).gap)
+        self.assertEqual([self.m], answer_scope(question, [self.m, self.homonym], edges).allowed)
+        self.assertFalse(answer_scope(question.replace("哪张表", "HIDDEN_TABLE 数据表"),
+                                      [self.m, field], edges).allowed)
+        duplicate = self.m.model_copy(update={"asset_id": self.metric + "_OTHER"})
+        self.assertFalse(answer_scope(question, [self.m, duplicate, field], edges).allowed)
+
+    def test_all_home_examples_against_seeded_local_catalog(self):
+        path = Path(__file__).resolve().parents[2] / "config/portal-recommendation-defaults.json"
+        questions = json.loads(path.read_text())["ai_example"]
+        registered = {
+            "销售额": ("ORD00001", 22, "SUM(gross_sales_amount)"),
+            "活动转化率": ("MKT00003", 26, "SUM(order_count)"),
+            "可售库存量": ("INV00001", 25, "SUM(available_qty)"),
+            "活跃会员数": ("MEM00002", 21, "SUM(active_member_count)"),
+        }
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            base = AIAskService(mode, RecordedSelector({}), assets_service, report_service)
+            for identity_resolver in (None, lambda _: Identity("admin", "admin", "评测")):
+                with TestClient(create_fastapi_app(ai_ask_service_instance=base, identity_resolver=identity_resolver)) as client:
+                    for question in questions:
+                        with self.subTest(question=question, admin=identity_resolver is not None):
+                            response = client.post("/api/ai/ask/stream", json={"query": question})
+                            self.assertEqual(200, response.status_code)
+                            frames = list(parse_sse(response.content))
+                            self.assertEqual(["answer", "done"], [kind for kind, _ in frames[-2:]])
+                            answer = frames[-2][1]["data"]["response"]
+                            done = frames[-1][1]["data"]
+                            self.assertEqual("completed", done["status"])
+                            self.assertEqual(answer["reasonCode"], done.get("reasonCode"))
+                            self.assertEqual(
+                                len({frame["step_id"] for kind, frame in frames if kind.startswith("step_")}),
+                                done["stepCount"],
+                            )
+                            has_generation = any(frame["step_id"] == "generating" for _, frame in frames)
+                            self.assertEqual(answer["generationStatus"] == "completed", has_generation)
+                            registration = next((value for name, value in registered.items() if question.startswith(name)), None)
+                            if registration:
+                                metric, table, formula = registration
+                                self.assertIn(("indicator", metric), {(c["assetType"], c["assetId"]) for c in answer["citations"]})
+                                self.assertIn(("table", table), {(c["assetType"], c["assetId"]) for c in answer["citations"]})
+                                self.assertIn(formula, answer["answer"])
+                            else:
+                                self.assertIn(answer["status"], ("answered", "partial_answer", "insufficient_evidence"))
 
     def test_invalid_selection_diagnostics_and_one_repair(self):
         scope = AnswerScope("explanation", [self.a, self.b], [self.a], single=True)
