@@ -815,6 +815,30 @@ class IndicatorService(AuditActorMixin):
         ).order_by(indicator_item.c.indicator_id)
         return self._resolve_item_sources([self._row_to_item(row) for row in self._fetch_rows(statement)])
 
+    def get_exact_indicator_matches(self, keyword: str, *, limit: int) -> list[dict]:
+        """Find candidate IDs and names for a bounded indicator development lookup."""
+        term = keyword.strip()
+        folded = term.lower()
+        code = indicator_item.c.indicator_id
+        name = indicator_item.c.indicator_name
+        base = select(code.label("id"), name.label("name")).where(*self._build_indicator_filters())
+        literal = or_(code == term, name == term)
+        folded_code_matches = func.lower(code) == folded
+        folded_name_matches = func.lower(name) == folded
+
+        def bounded_matches(predicate, code_matches):
+            return select(
+                base.where(predicate).order_by(case((code_matches, 0), else_=1), code).limit(limit).subquery()
+            )
+
+        # SQLite LOWER folds ASCII only. Keep the exact Unicode spelling and
+        # give folded matches their own limit for the later projection check.
+        literal_matches = bounded_matches(literal, code == term)
+        folded_matches = bounded_matches(
+            or_(folded_code_matches, folded_name_matches) & ~literal, folded_code_matches,
+        )
+        return self._fetch_rows(literal_matches.union_all(folded_matches))
+
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
                            dimension_unassigned=False, *, exact_first=False):

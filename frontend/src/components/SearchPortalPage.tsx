@@ -22,6 +22,7 @@ import { getPortalStats, type PortalStatItem } from "../api/portal.ts";
 import { getHotKeywords } from "../api/hotKeywords.ts";
 import {
   getAiAskAvailability,
+  type AiAskAvailability,
   type AiAskResponse,
   type AiAskStatisticalResult,
 } from "../api/aiAsk.ts";
@@ -457,6 +458,7 @@ export function SearchPortalPage({
   const [pulseKey, setPulseKey] = useState(0);
   const [scope, setScope] = useState(initialSearchRef.current.scope);
   const [hotKeywords, setHotKeywords] = useState<PortalHotKeyword[]>([]);
+  const hotKeywordsRequest = useRef(0);
   const [stats, setStats] = useState<PortalStatItem[]>([]);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState<string | null>(null);
@@ -474,6 +476,7 @@ export function SearchPortalPage({
   const [developmentMode, setDevelopmentMode] = useState(false);
   const [developmentDenied, setDevelopmentDenied] = useState(false);
   const developmentRun = useRef(false);
+  const [developmentScope, setDevelopmentScope] = useState<AiAskAvailability["indicatorDevelopmentScope"]>();
   const submittedQuestion = useRef("");
   const [developmentAnswer, setDevelopmentAnswer] = useState<DevelopmentAnswer | null>(null);
   const aiEnabled = aiAvailable === true;
@@ -884,10 +887,18 @@ export function SearchPortalPage({
       setDevelopmentMode(false);
     }
   };
-  const onCapability = useEffectEvent((enabled: boolean, allowed: boolean) => {
+  const onCapability = useEffectEvent((status?: AiAskAvailability) => {
+    const enabled = status?.enabled === true;
+    const allowed = status?.indicatorDevelopment === true;
+    const scope = status?.indicatorDevelopmentScope;
     setAiEnabled(enabled);
+    if (!allowed || scope !== developmentScope) discardDevelopment();
+    if (scope !== developmentScope) {
+      hotKeywordsRequest.current += 1;
+      if (developmentScope !== undefined) setHotKeywords([]);
+      setDevelopmentScope(scope);
+    }
     if (allowed) setDevelopmentAllowed(true);
-    else discardDevelopment();
     if (!enabled) {
       setActiveResultTab("search");
       aiRequestSeq.current += 1;
@@ -905,7 +916,7 @@ export function SearchPortalPage({
 
   useEffect(() => {
     if (!publicAccessReady) {
-      onCapability(false, false);
+      onCapability();
       setAiEnabled(null);
       return;
     }
@@ -918,10 +929,11 @@ export function SearchPortalPage({
       controller = request;
       void getAiAskAvailability(request.signal).then(status => {
         if (request.signal.aborted) return;
-        onCapability(status.enabled, status.indicatorDevelopment === true);
-        timer = window.setTimeout(refresh, 15000);
+        onCapability(status);
       }).catch(() => {
-        if (!request.signal.aborted) onCapability(false, false);
+        if (!request.signal.aborted) onCapability();
+      }).finally(() => {
+        if (!request.signal.aborted) timer = window.setTimeout(refresh, 15000);
       });
     }
     function leave() {
@@ -985,19 +997,20 @@ export function SearchPortalPage({
       };
     }
 
+    const requestId = ++hotKeywordsRequest.current;
     getHotKeywords(developmentAllowed)
       .then((items) => {
-        if (!cancelled) setHotKeywords(items);
+        if (!cancelled && requestId === hotKeywordsRequest.current) setHotKeywords(items);
       })
       .catch(() => {
         // Recommendations are optional: a failed request must not block search.
-        if (!cancelled) setHotKeywords([]);
+        if (!cancelled && requestId === hotKeywordsRequest.current) setHotKeywords([]);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [publicAccessReady, developmentAllowed]);
+  }, [publicAccessReady, developmentAllowed, developmentScope]);
 
   useEffect(() => {
     if (!publicAccessReady || !initialSearchBootstrapPendingRef.current) return;

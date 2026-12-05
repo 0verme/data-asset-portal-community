@@ -57,6 +57,8 @@ unfiltered endpoint continues to expose the complete permission registry. A
 role payload and role response contain only role-assignable incremental codes;
 legacy public mappings are ignored on normalization and hidden from counts.
 
+Indicator Development uses the existing `indicator:read` grant. That permission is inherited by enabled accounts and by guests when the public catalog is open. Losing the session's active user or role state invalidates work in flight. Removing an explicit role mapping for an inherited public permission does not revoke public reads. The Worker pins the admission scope and guest responses use the deployment's public projection. AI management still requires the existing system parameter permissions.
+
 ## Explicit anonymous contract
 
 The following routes intentionally accept anonymous requests:
@@ -67,10 +69,10 @@ The following routes intentionally accept anonymous requests:
 | `GET /api/capabilities` | `200`; bounded source-backed module metadata |
 | `GET /api/portal/stats` | `200`; public catalog-level counts |
 | `GET /api/search` | `200`; public search result projection |
-| `GET /api/search/hot-keywords` | `200`; profile-projected recommendations; legacy clients receive popular searches and ordinary AI examples. Development goals require includeDevelopment=true and the server-side development grant |
+| `GET /api/search/hot-keywords` | `200`; profile-projected recommendations; legacy clients receive popular searches and ordinary AI examples. Development goals require `includeDevelopment=true` and the same catalog grant and switches as the stream |
 | `GET /api/search/recommendations` | `200`; shares the `/api/search` public-catalog gate and per-request profile. Returns `status=disabled` with an empty list when RAG is not enabled; never bypasses `PUBLIC_CATALOG_PROFILE` |
-| `GET /api/ai/status` | `200`. The browser receives effective readiness for the model and selected retrieval mode. Emergency stop or unreadable model settings returns `{"enabled": false}`. An eligible admin may also receive `indicatorDevelopment: true` |
-| `POST /api/ai/ask`, `POST /api/ai/ask/progress`, `POST /api/ai/ask/stream` | Same public-catalog gate and per-request profile as `/api/search`. Single-turn metadata Q&A only; disabled by default; no conversation state, no SQL, no business values. All model citations are re-validated against DAP-verified candidate identities |
+| `GET /api/ai/status` | `200`. The browser receives effective readiness for the model and selected retrieval mode. Emergency stop or unreadable model settings returns `{"enabled": false}`. Eligible guests and signed-in users receive `indicatorDevelopment: true` and a non-identifying `indicatorDevelopmentScope` when indicator development is enabled |
+| `POST /api/ai/ask`, `POST /api/ai/ask/progress`, `POST /api/ai/ask/stream` | Same public-catalog gate and per-request profile as `/api/search`. Single-turn metadata Q&A and optional read-only indicator development on the stream. Both default to off. The server validates citations against the caller’s catalog and rechecks the development grant before publication. Neither flow executes SQL or accesses business values |
 | `GET /api/system/menus` | `200`; enabled, non-management navigation entries only; `disabled` returns an empty list |
 | `GET /api/assets/*` | `200`; tables, fields, DDL, facets, and summaries |
 | `GET /api/field-mappings/*` | `200`; field/table mapping metadata and statistics |

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import hmac
 import inspect
 import json
 import logging
@@ -16,9 +17,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
-from ...application import RequestContext
+from ...application import SESSION_COOKIE_NAME, RequestContext
 from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
-from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_allowed, development_intent
+from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_access, development_intent
 from ...contracts.ai_ask import AiAskAvailability, AiAskRequest, AiAskResponse
 from ...services.ai_ask_admission import AIAskAdmissionLease, ai_ask_admission
 from ...services.ai_ask_service import AIAskCancelled, AIAskService
@@ -37,6 +38,7 @@ from ...services.ai_ask_worker import (
     EXIT_DRAIN_BUDGET_SECONDS,
     EXIT_GRACE_SECONDS,
 )
+from ...settings import get_session_secret
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -197,6 +199,7 @@ def _register_ai_ask_routes(
 
     @router.get("/status", response_model=AiAskAvailability, response_model_exclude_none=True)
     def get_ai_ask_status(
+        request: Request,
         response: Response,
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -207,8 +210,23 @@ def _register_ai_ask_routes(
         except Exception:
             # Configuration errors fail closed and never disclose deployment data.
             enabled = False
-        can_develop = enabled and development_allowed(context, authorization)
-        return AiAskAvailability(enabled=enabled, indicatorDevelopment=True if can_develop else None)
+        access = development_access(context, authorization) if enabled else None
+        scope = None
+        if access is not None:
+            profile, subject = access
+            scope = profile
+            if subject is not None:
+                # Scope changes invalidate client-side results across tabs.
+                # The tag exposes neither principal nor session credential.
+                session = request.cookies.get(SESSION_COOKIE_NAME)
+                binding = json.dumps([subject.username, subject.role_code, session]).encode()
+                tag = hmac.digest(get_session_secret().encode(), b"indicator-development:" + binding, "sha256")
+                scope = f"signed_in:{tag.hex()}"
+        return AiAskAvailability(
+            enabled=enabled,
+            indicatorDevelopment=True if access is not None else None,
+            indicatorDevelopmentScope=scope,
+        )
 
     @router.post("/ask/progress")
     async def ask_ai_with_progress(
@@ -416,7 +434,8 @@ def _register_ai_ask_routes(
         200: {"description": "Ask AI SSE. The authorized indicator_development branch returns "
                              "DevelopmentAnswer in answer.data.response, or an AiAskResponse on failure.",
               "content": {"text/event-stream": {"schema": {"type": "string"}}}},
-        403: {"description": "Internal indicator development is disabled or unauthorized."},
+        401: {"description": "The public catalog is disabled and the caller has no active session."},
+        403: {"description": "Indicator development is disabled or the caller lacks catalog access."},
     })
     async def ask_ai_stream(
         payload: AiAskRequest | IndicatorDevelopmentRequest,
@@ -424,16 +443,24 @@ def _register_ai_ask_routes(
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
-        internal = isinstance(payload, IndicatorDevelopmentRequest)
-        if internal and not await asyncio.to_thread(development_allowed, context, authorization):
-            raise HTTPException(403, detail="指标研发内部入口未授权。")
-        development = internal and development_intent(payload.query)
-        if internal and not development:
+        requested_development = isinstance(payload, IndicatorDevelopmentRequest)
+        access = None
+        if requested_development:
+            access = await asyncio.to_thread(
+                development_access, context, authorization, ask_enabled=ai_ask_service.enabled,
+            )
+            if access is None:
+                raise HTTPException(403, detail="指标研发未启用或当前会话无权使用。")
+        development = requested_development and development_intent(payload.query)
+        if requested_development and not development:
             payload = AiAskRequest(query=payload.query)
-        profile, subject = catalog_access_for_request(context, authorization)
+        profile, subject = access if access is not None else catalog_access_for_request(context, authorization)
         execution_service = ai_ask_execution_service if hasattr(ai_ask_execution_service, "ask") else ai_ask_service
         if development:
-            execution_service = IndicatorDevelopmentExecution(ai_ask_service._llm_provider, context, authorization, indicator_catalog)
+            execution_service = IndicatorDevelopmentExecution(
+                ai_ask_service._llm_provider, context, authorization, indicator_catalog,
+                access=access, ask_enabled=ai_ask_service.enabled,
+            )
         subject_options = {"subject": subject} if development else subject_options_for(execution_service, subject)
         request_id = uuid.uuid4().hex
 
@@ -823,8 +850,8 @@ def _register_ai_ask_routes(
                         if local_worker is not None:
                             await local_worker
                         break
-                    if internal and event == "answer" and not await asyncio.to_thread(
-                        development_allowed, context, authorization
+                    if access is not None and event == "answer" and access != await asyncio.to_thread(
+                        development_access, context, authorization, ask_enabled=ai_ask_service.enabled,
                     ):
                         fallback = _generic_failure_response()
                         yield _sse_message("answer", {**data, "message": fallback.answer,
@@ -849,7 +876,7 @@ def _register_ai_ask_routes(
             event_stream(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "private, no-store, no-transform" if internal else "no-cache, no-transform",
+                "Cache-Control": "private, no-store, no-transform" if requested_development else "no-cache, no-transform",
                 "X-Accel-Buffering": "no",
             },
         )

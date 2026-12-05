@@ -73,6 +73,10 @@ class AiAskAvailability(_AiAskContract):
 
     enabled: bool
     indicator_development: Literal[True] | None = Field(default=None, alias="indicatorDevelopment")
+    indicator_development_scope: str | None = Field(
+        default=None, alias="indicatorDevelopmentScope",
+        pattern=r"^(strict|internal|signed_in:[0-9a-f]{64})$",
+    )
 
 
 AiAskProgressStepId = Literal[

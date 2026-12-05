@@ -295,7 +295,7 @@
       "invalidDeployment": "Model calls are disabled because deployment settings or model credentials are invalid or missing.",
       "enabledRequirement": "A valid base URL, model name, and backend secret env AI_LLM_API_KEY are required before enabling.",
       "indicatorDevelopment": "Enable Indicator Development Assistant",
-      "indicatorDevelopmentDescription": "Decompose composite indicators, match existing indicator assets, review calculation logic, and get development suggestions. Available to administrators with indicator read permission.",
+      "indicatorDevelopmentDescription": "Decompose composite indicators, match existing indicator assets, review calculation logic, and get development suggestions. Signed-in users and guests with public catalog access can use this feature within their catalog scope.",
       "indicatorDevelopmentRequiresAsk": "Enable Ask AI to use this feature. Turning off Ask AI preserves this setting.",
       "baseUrl": "Model endpoint (Base URL)",
       "baseUrlPlaceholder": "e.g. https://api.openai.com/v1 or local http://127.0.0.1:8000/v1",

@@ -1,4 +1,4 @@
-"""Publish an internal B+ development result against current DAP indicator details."""
+"""Publish a development result against current DAP indicator details."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pydantic import Field, ValidationError
 
 from ..application import RequestContext
-from ..authorization.core import AuthorizationService
+from ..authorization.core import AuthorizationService, AuthorizationSubject
 from ..contracts.indicator_development import (
     AdviceKind,
     AssetMatch,
@@ -33,7 +33,7 @@ from ..contracts.indicator_development import (
     expression_operands,
 )
 from ..fastapi.public_catalog import project_public_catalog_value
-from ..settings import get_public_catalog_profile
+from ..settings import PublicCatalogProfile, get_public_catalog_profile
 from .indicator_development_formula import bind_formula_reference, is_derived_registration, zero_policy
 from .indicator_service import IndicatorDataSourceError, IndicatorNotFoundError, indicator_service
 
@@ -281,6 +281,29 @@ def comparison_evidence(rows, metadata):
     return {code: (row.model_dump(exclude={"verifiedAt"}), metadata[code]) for code, row in rows.items()}
 
 
+IndicatorCatalogAccess = tuple[PublicCatalogProfile, AuthorizationSubject | None]
+
+
+def indicator_catalog_access(
+    context: RequestContext, authorization: AuthorizationService,
+) -> IndicatorCatalogAccess | None:
+    """Resolve the current indicator read grant and its catalog projection."""
+    try:
+        decision = authorization.authorize(context.identity, "indicator:read")
+        if not decision.allowed:
+            return None
+        if decision.authenticated and decision.subject is not None:
+            return "internal", decision.subject
+        if context.identity is None:
+            profile = get_public_catalog_profile()
+            if profile != "disabled":
+                return profile, None
+    except Exception:
+        # An unverified signed session cannot fall back to anonymous evidence.
+        pass
+    return None
+
+
 class DevelopmentReview:
     """Request-local authority boundary created before retrieval, never a shared cache."""
 
@@ -326,16 +349,7 @@ class DevelopmentReview:
         return DevelopmentLookup(self._request_key, directory, dict(operands or {}), dict(targets or {}))
 
     def _current_access(self):
-        try:
-            decision = self.authorization.authorize(self.context.identity, "indicator:read")
-            if decision.allowed:
-                profile = "internal" if decision.authenticated else get_public_catalog_profile()
-                if profile != "disabled":
-                    return profile, decision.subject
-        except Exception:
-            # Authorization backend unavailable. Publish no catalog-derived information.
-            pass
-        return None
+        return indicator_catalog_access(self.context, self.authorization)
 
     def access_is_current(self) -> bool:
         return self.access is not None and self._current_access() == self.access
@@ -368,6 +382,9 @@ class DevelopmentReview:
                     semanticState=detail.get("semanticState", ""),
                     status=detail.get("status", ""),
                 )
+                metadata[code] = {}
+                if self.access[1] is None:
+                    continue
                 metadata[code] = {key: detail.get(key) for key in ("caliberSql", "resultTableName", "resultFieldName")}
                 metadata[code]["sources"] = [
                     {k: str(source.get(k) or "")[:128] for k in ("tableName", "fieldName")}

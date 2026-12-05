@@ -348,7 +348,7 @@ Base Path: `/api/search`
 
 ### 首页推荐配置 / Homepage Recommendations
 
-`GET /api/search/hot-keywords` 按 `sort_order, id` 返回已启用的非空记录。旧客户端省略参数时继续获得原有两类内容；新版在支持研发时传入 `includeDevelopment=true`，服务端复核当前能力与角色授权后才返回研发示例。公共响应沿用 `{items: [{id, keyword, category, sortOrder}]}`。普通问答和研发目标各自用专属 category，传统搜索保留历史搜索分类，按当前可见模块过滤；三组各自按内容去重。
+`GET /api/search/hot-keywords` 按 `sort_order, id` 返回已启用的非空记录。旧客户端省略参数时继续获得原有两类内容；新版在支持研发时传入 `includeDevelopment=true`，服务端复核 Ask AI 就绪状态、指标研发开关及当前 `indicator:read`（含公开目录授权）后才返回研发示例。公共响应沿用 `{items: [{id, keyword, category, sortOrder}]}`。普通问答和研发目标各自用专属 category，传统搜索保留历史搜索分类，按当前可见模块过滤；三组各自按内容去重。
 
 | 首页分组 | 管理端 itemType | 存储 category | 点击行为 |
 | --- | --- | --- | --- |
@@ -361,6 +361,12 @@ Base Path: `/api/search`
 静态 Mock 在当前浏览器标签页的 sessionStorage 中模拟三类配置、排序、恢复和审计，使用与后端一致的默认数据。Mock 只提供本地普通问答，研发需要服务端授权；模拟登录无法开启研发能力。
 
 In **System Administration → Homepage Recommendations**, manage the three groups independently. Popular Searches contains administrator-selected terms. Only this group carries an asset search category. Restore defaults adds missing items within the selected group and preserves existing order and disabled status. Reopen or refresh the homepage after saving. AI Management controls capability and the server checks access on each development request. An authorized user can enter a custom goal even when every example is disabled.
+
+### 指标研发能力与流式请求
+
+- `GET /api/ai/status` 沿用 Ask AI 的公开目录门禁，响应禁止缓存。Ask AI 就绪、研发子开关开启且当前主体具有 `indicator:read` 时，附带 `indicatorDevelopment: true` 和 `indicatorDevelopmentScope`（登录态使用 `signed_in:<服务器生成的不可逆会话标记>`，游客使用 `strict` 或 `internal`）。其余可访问状态响应省略这两个字段。投影变化时首页撤回上一范围的研发内容。
+- `POST /api/ai/ask/stream` 接受 `{"intent":"indicator_development","query":"…"}`。关闭公开目录时游客返回 HTTP 401。已到研发准入但任一开关关闭、Ask AI 不可用或目录授权失败时返回 HTTP 403。省略研发意图时沿用普通问答。
+- 游客使用当前公开目录投影。Worker 和答案发送端对照准入时的身份与投影复核。运行中失效时流返回失败终态和安全错误。结果、引用与字段规则见[指标研发契约](./ai-indicator-development.md#api-调用与-sse)。
 
 ### 可选 RAG 相关资产推荐
 

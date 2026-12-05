@@ -1241,9 +1241,12 @@ test("indicator development selects one intent, renders each V03 branch and clea
   sample.development.branches[1].operands.a.match.candidates[0].registration.aggregation = null;
   sample.development.branches[1].operands.c.match.candidates[0].registration.aggregation = "LEGACY_UNKNOWN";
   let grant = true;
+  let developmentScope = `signed_in:${"a".repeat(64)}`;
   const requests: unknown[] = [];
   await mockPortalApis(page);
-  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: grant } }));
+  await page.route("**/api/ai/status", route => route.fulfill({
+    json: { enabled: true, indicatorDevelopment: grant, indicatorDevelopmentScope: developmentScope },
+  }));
   await page.route("**/api/ai/ask/stream", async route => {
     const request = route.request().postDataJSON();
     requests.push(request);
@@ -1296,12 +1299,16 @@ test("indicator development selects one intent, renders each V03 branch and clea
   expect(requests).toEqual([{ query: "普通问答", scope: "all", topK: 10 }, { query, intent: "indicator_development" }]);
   expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
   expect(new URL(page.url()).search).toBe("");
-  grant = false;
+  developmentScope = `signed_in:${"b".repeat(64)}`;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByRole("button", { name: "Custom metric goal", exact: true })).toHaveCount(0);
   await expect(result).toHaveCount(0);
   await expect(input).toHaveValue("");
   await expect(page.locator("body")).not.toContainText("LIB303");
+  const customGoal = page.getByRole("button", { name: "Custom metric goal", exact: true });
+  await expect(customGoal).toHaveAttribute("aria-pressed", "false");
+  grant = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(customGoal).toHaveCount(0);
 });
 
 test("switching recommendation groups isolates same-text requests and late answers", async ({ page }) => {
