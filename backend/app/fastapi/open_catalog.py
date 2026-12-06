@@ -78,12 +78,15 @@ class Quota:
             self.total -= 1
 
 
-def audit(directory, request_id, scope, subject, code, size):
+def audit(directory, request_id, scope, subject, code, size, *, key_id, revision, started):
     event = dict(
         time=int(time.time()),
         requestId=request_id,
         operation=scope,
         subject=subject,
+        keyId=key_id,
+        policyRevision=revision,
+        durationMs=int((time.monotonic() - started) * 1000),
         decision=code,
         bytes=size,
     )
@@ -152,6 +155,44 @@ def parameters(request, scope):
     return parsed
 
 
+class CheckedResponse(Response):
+    """Final event-loop check immediately before handing the first bytes to the transport."""
+
+    def __init__(self, body, check, request_id):
+        super().__init__(body, media_type="application/json", headers={"Cache-Control": "no-store"})
+        self.check = check
+        self.request_id = request_id
+
+    async def __call__(self, scope, receive, send):
+        try:
+            self.check()
+        except MachineError as exc:
+            await failure(exc, self.request_id)(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+class RequestBudget:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            scope["dap_start"] = time.monotonic()
+            query = scope["query_string"]
+            headers = Request(scope).headers
+            if (
+                len(scope["raw_path"]) + bool(query) + len(query) > 4096
+                or headers.get("content-length", "0") != "0"
+                or "transfer-encoding" in headers
+            ):
+                await failure(MachineError("INVALID_ARGUMENT", 422), secrets.token_hex(12))(
+                    scope, receive, send
+                )
+                return
+        await self.app(scope, receive, send)
+
+
 class Reads:
     def __init__(self, authority, database):
         self.authority = authority
@@ -159,7 +200,7 @@ class Reads:
         self.quota = Quota()
         self.pending = set()
 
-    def result(self, read, account, scope, params, binding):
+    def result(self, read, account, scope, params, binding, cursor_expiry):
         limit = params["limit"]
         catalog = self.authority.catalog
         if scope == SEARCH:
@@ -200,15 +241,16 @@ class Reads:
             fields=fields,
             page=Page(
                 truncated=more,
-                nextCursor=self.authority.cursor(binding, fields[-1].ref.fieldId) if more else None,
+                nextCursor=self.authority.cursor(binding, fields[-1].ref.fieldId, cursor_expiry)
+                if more
+                else None,
             ),
         )
 
-    def prepare(self, account, scope, params, binding, deadline, stopped):
+    def prepare(self, account, scope, params, binding, deadline, stopped, observed, cursor_expiry):
         with self.database.view(deadline, stopped) as read:
             authorize(read, account)
-            result = self.result(read, account, scope, params, binding)
-        observed = datetime.now(timezone.utc).isoformat()
+            result = self.result(read, account, scope, params, binding, cursor_expiry)
         while True:
             body = Success(observedAt=observed, data=result).model_dump_json().encode()
             if len(body) <= MAX_RESPONSE:
@@ -216,7 +258,8 @@ class Reads:
             if isinstance(result, Schema) and len(result.fields) > 1:
                 result.fields.pop()
                 result.page = Page(
-                    truncated=True, nextCursor=self.authority.cursor(binding, result.fields[-1].ref.fieldId)
+                    truncated=True,
+                    nextCursor=self.authority.cursor(binding, result.fields[-1].ref.fieldId, cursor_expiry),
                 )
             elif isinstance(result, Matches) and len(result.items) > 1:
                 result.items.pop()
@@ -246,7 +289,8 @@ class Reads:
             stop.set()
 
     async def admitted(self, request, scope, rid, stop):
-        subject = None
+        subject = key_id = revision = None
+        start = request.scope["dap_start"]
         try:
             # The launcher binds loopback and disables proxy headers; trust the socket peer.
             if not request.client or not ipaddress.ip_address(request.client.host).is_loopback:
@@ -257,16 +301,11 @@ class Reads:
             scheme, _, token = headers[0].partition(" ")
             if scheme.lower() != "bearer":
                 raise MachineError("UNAUTHENTICATED", 401)
-            account, _ = self.authority.authenticate(token, scope)
+            account, credential = self.authority.authenticate(token, scope)
+            key_id = credential.keyId
             revision = self.authority.revision
             subject = account.subject
             with self.quota.acquire(subject):
-                if (
-                    len(request.scope["raw_path"]) + len(request.scope["query_string"]) > 4096
-                    or request.headers.get("content-length", "0") != "0"
-                    or "transfer-encoding" in request.headers
-                ):
-                    raise MachineError("INVALID_ARGUMENT", 422)
                 params = parameters(request, scope)
                 binding = hashlib.sha256(
                     json.dumps(
@@ -280,32 +319,68 @@ class Reads:
                         ]
                     ).encode()
                 ).hexdigest()
-                start = request.scope["dap_start"]
                 deadline = start + 2
                 digest = self.authority.digest
 
                 def work():
                     self.authority.verify_file(digest)
-                    body = self.prepare(account, scope, params, binding, deadline, stop)
-                    audit(self.authority.directory, rid, scope, subject, "release_check", len(body))
-                    with self.database.view(deadline, stop) as read:
-                        authorize(read, account)
+                    observation = datetime.now(timezone.utc).isoformat()
+                    snapshot_args = (
+                        account,
+                        scope,
+                        params,
+                        binding,
+                        deadline,
+                        stop,
+                        observation,
+                        int(start) + 120,
+                    )
+                    body = self.prepare(*snapshot_args)
+                    audit(
+                        self.authority.directory,
+                        rid,
+                        scope,
+                        subject,
+                        "release_check",
+                        len(body),
+                        key_id=key_id,
+                        revision=revision,
+                        started=start,
+                    )
+                    # Recheck role, rows, ownership and approved attribute values after durable audit.
+                    if self.prepare(*snapshot_args) != body:
+                        raise MachineError()
                     self.authority.verify_file(digest)
                     return body
 
                 body = await asyncio.to_thread(work)
-                self.authority.authenticate(token, scope)
-                if revision != self.authority.revision:
-                    raise MachineError("SCOPE_DENIED", 403)
-                if stop.is_set() or time.monotonic() >= start + 3:
-                    raise MachineError("BUDGET_EXCEEDED")
-                return Response(body, media_type="application/json", headers={"Cache-Control": "no-store"})
+
+                def release():
+                    self.authority.authenticate(token, scope)
+                    if revision != self.authority.revision:
+                        raise MachineError("SCOPE_DENIED", 403)
+                    if time.monotonic() >= start + 3:
+                        raise MachineError("BUDGET_EXCEEDED")
+
+                release()
+                return CheckedResponse(body, release, rid)
         except MachineError as exc:
             error = exc
         except Exception:
             error = MachineError()
         try:
-            await asyncio.to_thread(audit, self.authority.directory, rid, scope, subject, error.code, 0)
+            await asyncio.to_thread(
+                audit,
+                self.authority.directory,
+                rid,
+                scope,
+                subject,
+                error.code,
+                0,
+                key_id=key_id,
+                revision=revision,
+                started=start,
+            )
         except Exception:
             error = MachineError()
         return failure(error, rid)
@@ -315,10 +390,7 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
     reads = Reads(authority, database)
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False, lifespan=lifespan)
 
-    @app.middleware("http")
-    async def start_request(request, call_next):
-        request.scope["dap_start"] = time.monotonic()
-        return await call_next(request)
+    app.add_middleware(RequestBudget)
 
     @app.exception_handler(HTTPException)
     async def unknown_route(request, exc):

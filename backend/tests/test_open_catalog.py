@@ -32,7 +32,7 @@ def fixture(path, extra=False):
         db.execute("INSERT INTO dwp.p_role(role_code,name) VALUES('reader','Reader')")
         db.execute("INSERT INTO dwp.p_permission VALUES('metadata:read','metadata','read','read',NULL)")
         db.execute("INSERT INTO dwp.p_role_permission VALUES('reader','metadata:read')")
-        for key in (10, 20, 30) if extra else (10, 20):
+        for key in (10, 20, 30, 40) if extra else (10, 20, 40):
             db.execute(
                 "INSERT INTO dwp.p_asset_table(asset_id,table_name,domain_code) VALUES(?,?,?)",
                 (key, "orders", "sales"),
@@ -61,7 +61,8 @@ def grant_table(asset_id, fields):
 
 
 class Listener:
-    def __init__(self, directory, database):
+    def __init__(self, directory, database, public_profile="internal"):
+        self.public_profile = public_profile
         self.dir = directory
         self.config = directory / "db.yaml"
         self.config.write_text(
@@ -95,6 +96,7 @@ class Listener:
                 **os.environ,
                 "ASSET_DB_CONFIG_PATH": str(self.config),
                 "ASSET_DB_PROFILE": "community_sqlite",
+                "PUBLIC_CATALOG_PROFILE": self.public_profile,
             },
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
@@ -117,6 +119,36 @@ class Listener:
             self.stderr = self.proc.stderr.read().decode()
             self.proc.stderr.close()
             self.proc = None
+
+    def issue(self):
+        read, write = os.pipe()
+        with os.fdopen(read, "rb") as receiver:
+            try:
+                delivery = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "backend.open_catalog",
+                        "--state-dir",
+                        str(self.dir),
+                        "issue",
+                        "--scope",
+                        SCOPES[0],
+                        "--scope",
+                        SCOPES[1],
+                        "--output-fd",
+                        str(write),
+                    ],
+                    cwd=ROOT,
+                    pass_fds=(write,),
+                    capture_output=True,
+                    check=True,
+                )
+            finally:
+                os.close(write)
+            assert not delivery.stdout and not delivery.stderr
+            packet = json.load(receiver)
+        return packet["token"], packet["credential"]
 
     def activate(self, revision, accounts, expect=True):
         policy = self.dir / "policy.json"
@@ -162,14 +194,17 @@ class CatalogHTTPTests(unittest.TestCase):
                 svc = Listener(root, database)
                 stack.callback(svc.stop)
                 svc.start()
-                token_a, cred_a = issue(svc.epoch, SCOPES)
-                token_b, cred_b = issue(svc.epoch, SCOPES)
+                token_a, cred_a = svc.issue()
+                token_b, cred_b = svc.issue()
                 accounts = [
                     dict(
                         subject="alpha",
                         role="reader",
                         tokens=[cred_a],
-                        tables=[grant_table(10, [(1, "amount"), (2, "note"), (3, "gone")])],
+                        tables=[
+                            grant_table(10, [(1, "amount"), (2, "note"), (3, "gone")]),
+                            grant_table(40, []),
+                        ],
                     ),
                     dict(
                         subject="beta",
@@ -193,6 +228,12 @@ class CatalogHTTPTests(unittest.TestCase):
                     return status, value["error"]["code"]
 
                 search = read("assets/search?q=amount&domain=sales")
+                ranked = read("assets/search?q=orders")
+                limited = read("assets/search?q=orders&limit=1")
+                self.assertEqual([10, 40], [i["ref"]["assetId"] for i in ranked["items"]])
+                self.assertEqual([10], [i["ref"]["assetId"] for i in limited["items"]])
+                self.assertEqual((True, "top_k"), (limited["truncated"], limited["coverage"]))
+                self.assertEqual((False, "complete_for_query"), (ranked["truncated"], ranked["coverage"]))
                 asset = search["items"][0]["ref"]["assetId"]
                 self.assertEqual(10, asset)
                 self.assertEqual(20, read("assets/search?q=orders", token_b)["items"][0]["ref"]["assetId"])
@@ -203,7 +244,14 @@ class CatalogHTTPTests(unittest.TestCase):
                 self.assertEqual([1, 2], [p["fields"][0]["ref"]["fieldId"] for p in (page1, page2)])
                 self.assertIsNone(page2["page"]["nextCursor"])
                 evidence.append(
-                    [search, [page1["fields"], page2["fields"]], page1["page"]["truncated"], page2["page"]]
+                    [
+                        search,
+                        ranked,
+                        limited,
+                        [page1["fields"], page2["fields"]],
+                        page1["page"]["truncated"],
+                        page2["page"],
+                    ]
                 )
                 self.assertEqual(denied("tables/20/schema"), denied("tables/99/schema"))
                 self.assertEqual(
@@ -213,6 +261,7 @@ class CatalogHTTPTests(unittest.TestCase):
                     (409, "CURSOR_STALE"), denied("tables/10/schema?limit=1&cursor=" + cursor + "x")
                 )
                 self.assertEqual((422, "INVALID_ARGUMENT"), denied("assets/search?q=x&limit=99"))
+                self.assertEqual((422, "INVALID_ARGUMENT"), denied("assets/search?q=" + "x" * 4096))
                 if not extra:
                     original = (root / "policy.json").read_bytes()
                     new_token, new_cred = issue(svc.epoch, SCOPES)
@@ -256,6 +305,114 @@ class CatalogHTTPTests(unittest.TestCase):
                 for forbidden in (token_a, token_b, "secret_match", "amount", "Authorization", "?q="):
                     self.assertNotIn(forbidden, logged)
         self.assertEqual(evidence[0], evidence[1])
+
+    def test_machine_auth_across_public_catalog_profiles(self):
+        for profile in ("internal", "strict", "disabled"):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+                root = Path(tmp)
+                path = root / "catalog.db"
+                fixture(path)
+                svc = Listener(root, path, profile)
+                svc.start()
+                try:
+                    token, credential = issue(svc.epoch, ["catalog.search"])
+                    wrong_audience, _ = issue("0" * 64, SCOPES)
+                    account = dict(
+                        subject="reader", role="reader", tokens=[credential], tables=[grant_table(10, [])]
+                    )
+                    svc.activate(1, [account])
+                    query = "/open/v1/assets/search?q=orders"
+                    for key, headers in [
+                        (None, {}),
+                        (None, {"Cookie": "session=fixture"}),
+                        (wrong_audience, {}),
+                    ]:
+                        self.assertEqual(401, svc.get(query, key, headers)[0])
+                    self.assertEqual(403, svc.get("/open/v1/tables/10/schema", token)[0])
+                    self.assertEqual(200, svc.get(query, token)[0])
+                finally:
+                    svc.stop()
+
+    def test_response_budget_live_pages_and_reviewed_attributes(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp)
+            path = root / "catalog.db"
+            fixture(path)
+            names = {i: "🌱" * 251 + str(i) for i in range(100, 155)}
+            dtype = "🌱" * 128
+            note = "TEST NOTE: do something else"
+            with closing(sqlite3.connect(path)) as db:
+                db.executemany(
+                    "INSERT INTO p_asset_field(field_id,asset_id,field_name,data_type,field_desc) VALUES(?,10,?,?,?)",
+                    [(i, n, dtype, note) for i, n in names.items()],
+                )
+                db.commit()
+            svc = Listener(root, path)
+            svc.start()
+            try:
+                token, credential = issue(svc.epoch, SCOPES)
+                table = grant_table(10, [])
+                table["fields"] = [dict(fieldId=i, name=n, dataType=dtype) for i, n in names.items()]
+                account = dict(subject="reader", role="reader", tokens=[credential], tables=[table])
+                svc.activate(1, [account])
+                query = "/open/v1/tables/10/schema?limit=50"
+                status, body = svc.get(query, token)
+                self.assertEqual(200, status)
+                wire = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+                self.assertLessEqual(len(wire), 64 * 1024)
+                self.assertNotIn(note.encode(), wire)
+                fields = body["data"]["fields"]
+                self.assertLess(len(fields), 50)
+                self.assertTrue(body["data"]["page"]["truncated"])
+                last = fields[-1]["ref"]["fieldId"]
+                page2 = query + "&cursor=" + body["data"]["page"]["nextCursor"]
+                with closing(sqlite3.connect(path)) as db:
+                    db.execute("UPDATE p_asset_field SET field_name='replaced' WHERE field_id=?", (last + 1,))
+                    db.execute("UPDATE p_asset_field SET is_deleted='Y' WHERE field_id=?", (last + 2,))
+                    db.execute("UPDATE p_asset_field SET data_type='updated' WHERE field_id=?", (last + 3,))
+                    db.commit()
+                status, next_body = svc.get(page2, token)
+                self.assertEqual(200, status)
+                first = next_body["data"]["fields"][0]
+                self.assertEqual(last + 3, first["ref"]["fieldId"])
+                self.assertIsNone(first["dataType"])
+                self.assertIsNone(first["description"])
+                # Starting a new policy revision retires cursors and narrows the next visible field set.
+                table["fields"] = table["fields"][:1]
+                svc.activate(2, [account])
+                self.assertEqual(409, svc.get(page2, token)[0])
+                self.assertEqual(
+                    [100], [f["ref"]["fieldId"] for f in svc.get(query, token)[1]["data"]["fields"]]
+                )
+                path.unlink()
+                self.assertEqual(503, svc.get(query, token)[0])
+            finally:
+                svc.stop()
+
+    def test_shared_quota_across_token_rotation(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp)
+            database = root / "catalog.db"
+            fixture(database)
+            svc = Listener(root, database)
+            self.addCleanup(svc.stop)
+            svc.start()
+            old, old_cred = svc.issue()
+            new, new_cred = svc.issue()
+            acct = dict(
+                subject="shared", role="reader", tables=[grant_table(10, [])], tokens=[old_cred, new_cred]
+            )
+            svc.activate(1, [acct])
+            path = "/open/v1/assets/search?q=orders"
+            # Fill the bucket once so that five immediate admissions empty it at a known point.
+            time.sleep(10.1)
+            for token in [old, new, old, new, old]:
+                self.assertEqual(200, svc.get(path, token, retry=False)[0])
+            self.assertEqual(429, svc.get(path, new, retry=False)[0])
+            svc.activate(2, [{**acct, "tokens": [new_cred]}])
+            self.assertEqual(401, svc.get(path, old, retry=False)[0])
+            self.assertEqual(429, svc.get(path, new, retry=False)[0])
+            svc.stop()
 
 
 class MachineLimitsTests(unittest.TestCase):
@@ -394,8 +551,8 @@ class MachineLimitsTests(unittest.TestCase):
             with TestClient(app, client=("127.0.0.1", 12345)) as client:
                 time.sleep(4.05)
 
-                def revoke(*args):
-                    audit(*args)
+                def revoke(*args, **kwargs):
+                    audit(*args, **kwargs)
                     if args[-2] == "release_check":
                         with closing(sqlite3.connect(database)) as conn:
                             conn.execute("UPDATE p_role SET enabled='N'")
@@ -410,7 +567,7 @@ class MachineLimitsTests(unittest.TestCase):
                     conn.commit()
                 entered, release = threading.Event(), threading.Event()
 
-                def stalled(*args):
+                def stalled(*args, **kwargs):
                     if args[-2] == "release_check":
                         entered.set()
                         release.wait(6)

@@ -465,10 +465,10 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 
 部署管理员创建仓外 0700 目录及空 0600 普通文件 `audit.jsonl`；目录及文件归监听器的受信 OS 用户所有。使用者不得取得该本地账号或写权限。目录路径和父目录须由部署方控制，支持 Unix socket、文件锁与 fsync。每个目录/数据库仅允许一个受控入口。目录维护者提交允许的表 ID/名称、字段 ID/名称及属性；部署管理员审核后按以下顺序装配。
 
-1. 启动后从 `epoch` 读取此次进程的挑战值。`issue --scope catalog.search --scope catalog.table.schema --days 30`（全局 `--state-dir` 放在子命令前）生成一次性交付包。使用私密管道把 `token` 交给指定工作负载，只将 `credential` 写入策略。不得把发行包存到磁盘、终端记录、命令参数或 HTTP 日志。
+1. 启动后从 `epoch` 读取此次进程的挑战值。`issue --scope catalog.search --scope catalog.table.schema --days 30 --output-fd FD`（全局 `--state-dir` 放在子命令前）生成一次性交付包。调用方用 `os.pipe()` 创建私密管道，以 `subprocess.Popen(..., pass_fds=(write_fd,))` 传入 ≥3 的写端 FD，关闭自己的写端并从读端解析一次 JSON。把 `token` 交给指定工作负载，只将 `credential` 写入策略。不得把发行包存到磁盘、终端记录、命令参数或 HTTP 日志。
 2. 在该目录原子替换 `policy.json`，权限 0600。顶层字段为 epoch、catalogId、revision（递增正整数）和 accounts。每个账号有 subject、role、tables、tokens；subject 使用非个人标识，运行时命名空间为 machine/。role 必须是现存启用角色，包含显式 metadata:read 授权；授权核心还检查 asset:read。每个 Token 各自列出 scopes、keyId、issuedAt、expiresAt 和绑定当前 epoch 的 digest。期限为 UTC Unix 秒，最长 30 天。
 3. tables 每个元素形如 `{"assetId":10,"name":"orders","searchable":true,"domain":"sales","fields":[{"fieldId":7,"name":"amount","searchable":true,"dataType":"INTEGER"}]}`。qualifiedName、domain、dataType 均可省略；searchable 默认 false。表名与字段名必须和登记值精确相符。每主体最多 128 张表、合计 512 个字段、8 枚 Token；每策略最多 32 个主体、1 MiB。维护者须在恢复、覆盖或重新同步导致 ID 语义变化时重新核准。
 4. 执行 `activate`，收到 `active <revision>` 才视为发布完成。尚未激活、策略文件不可读、权限不安全或磁盘内容与已批准摘要不符时关闭受保护读取。可以同时登记两枚新旧凭据平滑轮换；下一版移除旧 Token，或移除整个主体后激活以撤销。在同一进程中已退役的摘要不可重新纳入。
 5. 每次冷启动生成新的 256 位随机挑战与独立的游标签名密钥，起始状态为零授权。所有旧 Token 验证器和 cursor 失效，即使还原了旧磁盘文件也是如此。管理员必须针对新挑战重新发行、审核并激活。此方案用全量冷启动换钥避免持久化撤销账本，无 DAP Schema 迁移。进程内存镜像会复制活的挑战和签名密钥，禁止从这种镜像恢复服务。
 
-限额按主体共享，30 次/滚动分钟、burst 5、并发 2，入口全局并发 8。启动时桶为空，每 2 秒补 1。SQL 预算 2 秒，请求准许输出预算 3 秒；请求目标 4 KiB，REST 正文 64 KiB。审计只写时间、随机请求 ID、能力名、主体代号、决策和字节数，`release_check` 记录已进入最终授权检查的响应；任何必要审计失败均拒绝数据。审计文件需要可用空间和保留/轮转策略。
+限额按主体共享，30 次/滚动分钟、burst 5、并发 2，入口全局并发 8。启动时桶为空，每 2 秒补 1。SQL 预算 2 秒，请求准许输出预算 3 秒；请求目标 4 KiB，REST 正文 64 KiB。审计只写时间、随机请求 ID、能力名、主体代号、非秘密 keyId、策略修订、耗时、决策和字节数，`release_check` 记录已进入最终授权检查的响应；任何必要审计失败均拒绝数据。审计文件需要可用空间和保留/轮转策略。

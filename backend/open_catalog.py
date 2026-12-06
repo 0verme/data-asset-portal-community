@@ -8,6 +8,7 @@ import json
 import os
 import re
 import socket
+import stat
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -95,6 +96,9 @@ def main():
         "--scope", choices=["catalog.search", "catalog.table.schema"], action="append", required=True
     )
     mint.add_argument("--days", type=int, default=30)
+    mint.add_argument(
+        "--output-fd", type=int, required=True, help="inherited private pipe to the credential consumer"
+    )
     actions.add_parser("activate")
     args = parser.parse_args()
     if args.command == "contract":
@@ -105,13 +109,17 @@ def main():
     directory = args.state_dir.absolute()
     try:
         private_dir(directory)
+        directory = directory.resolve(strict=True)
         if args.command == "serve":
             load_runtime_env()
             serve(args, directory)
         elif args.command == "issue":
+            if args.output_fd < 3 or not stat.S_ISFIFO(os.fstat(args.output_fd).st_mode):
+                raise ValueError("credential delivery requires a separate pipe")
             epoch = private_read(directory / "epoch", 64).decode()
             token, grant = issue(epoch, args.scope, args.days)
-            print(json.dumps({"token": token, "credential": grant}))
+            with os.fdopen(args.output_fd, "wb") as recipient:
+                recipient.write(json.dumps({"token": token, "credential": grant}).encode())
         else:
             with socket.socket(socket.AF_UNIX) as client:
                 client.settimeout(3)

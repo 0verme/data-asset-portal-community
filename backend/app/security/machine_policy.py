@@ -85,6 +85,7 @@ class Authority:
         self.credentials = {}
         self.started_wall = time.time()
         self.started_mono = time.monotonic()
+        self.last_wall = self.started_wall
 
     def activate(self, raw):
         candidate = Policy.model_validate_json(raw)
@@ -124,15 +125,18 @@ class Authority:
             raise MachineError()
         key = token_digest(self.epoch, token)
         entry = self.credentials.get(key)
-        now = max(time.time(), self.started_wall + time.monotonic() - self.started_mono)
+        now = max(self.last_wall, time.time(), self.started_wall + time.monotonic() - self.started_mono)
+        self.last_wall = now
         if entry is None or not entry[1].issuedAt <= now < entry[1].expiresAt:
             raise MachineError("UNAUTHENTICATED", 401)
         if scope not in entry[1].scopes:
             raise MachineError("SCOPE_DENIED", 403)
         return entry
 
-    def cursor(self, binding, field_id):
-        payload = json.dumps([binding, field_id, int(time.monotonic()) + 120], separators=(",", ":")).encode()
+    def cursor(self, binding, field_id, expires=None):
+        if expires is None:
+            expires = int(time.monotonic()) + 120
+        payload = json.dumps([binding, field_id, expires], separators=(",", ":")).encode()
         value = payload + hmac.digest(self.signing_key, payload, "sha256")
         return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
 

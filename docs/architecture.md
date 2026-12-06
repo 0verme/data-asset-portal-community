@@ -215,4 +215,4 @@ V1 lineage 只支持 self-contained `replace` snapshot：新 snapshot 先以 `IN
 
 ## 版本化机器读取
 
-P1a 的事实路径为专用 HTTP 入口 → 机器主体及 DAP AuthorizationService → AssetsService 的授权检索和字段页 → DAP 目录。查询将已审的对象与字段集合连接到活动元数据，再执行匹配、排序与 limit，返回类型化引用。角色在读取前及审计后的新读视图中检查。单独绑定 loopback 的入口进程可独立锁定并控制日志、配额、撤销及超时；主 Web 进程保持原组合方式。两者共享资产领域查询与元数据表，机器凭据的用途仅限 /open/v1。数据库适配边界当前仅认证 SQLite，可移植的授权查询使用 SQLAlchemy Core。协议与限制见 [API 契约](api-contract.md#机器只读契约-p1a)。
+P1a 的事实路径为专用 HTTP 入口 → 机器主体及 DAP AuthorizationService → AssetsService 的授权检索和字段页 → DAP 目录。查询将已审的对象与字段集合连接到活动元数据，再执行匹配、排序与 limit，返回类型化引用。读取前与审计完成后的新读视图均检查角色、活动对象及获准属性。两次投影不一致时拒绝输出，响应发出前再次检查凭据和策略版本。单独绑定 loopback 的入口进程可独立锁定并控制日志、配额、撤销及超时；主 Web 进程保持原组合方式。两者共享资产领域查询与元数据表，机器凭据的用途仅限 /open/v1。数据库适配边界当前仅认证 SQLite，可移植的授权查询使用 SQLAlchemy Core。协议与限制见 [API 契约](api-contract.md#机器只读契约-p1a)。
