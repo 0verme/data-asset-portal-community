@@ -56,9 +56,7 @@ class FieldQuestion:
         if physical := _physical_parent(self.parent):
             code, label = physical
             if label:
-                if code.casefold() == name.casefold() and label.casefold() == title.casefold():
-                    return 3
-                return 2 if chr(96) not in self.parent and self.parent.strip(_QUOTES).casefold() == title.casefold() else 0
+                return 3 if code.casefold() == name.casefold() and label.casefold() == title.casefold() else 0
             if code.casefold() == name.casefold():
                 return 3
             if any(char == "_" or char.isdigit() for char in code) or chr(96) in self.parent:
@@ -88,13 +86,16 @@ class FieldQuestion:
         metadata = f"{title} {description}"
         if re.search(negation + literal, metadata, re.I):
             return 0
+        for excluded in re.findall(r"(?:不包括|不包含|不计入|排除)\s*([\u3400-\u9fff]{2,32})", metadata):
+            if excluded in self.field and not re.search(negation + re.escape(excluded), self.field):
+                return 0
+        if self.field.casefold() == title.casefold():
+            return 256
         property_negation = r"(?:不(?!包括|包含|计入)|非|未|无)\s*"
         negated_pair = re.compile(property_negation + r"([\u3400-\u9fff]{2})")
         mismatches = set(negated_pair.findall(metadata)) - set(negated_pair.findall(self.field))
         if mismatches & recall_tokens(self.field):
             return 0
-        if self.field.casefold() == title.casefold():
-            return 256
         if re.search(literal, description, re.I):
             return 128
         if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):

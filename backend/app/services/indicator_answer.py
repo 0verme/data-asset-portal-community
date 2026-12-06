@@ -71,7 +71,7 @@ class IndicatorQuestion:
             return False
         condition = re.escape(population.replace("的", ""))
         assertion = r"(?:^|[，。；：,;:\s])(?:不包含|不包括|不计入|包含|包括|计入|不含|排除|剔除)(?:已)?"
-        end_of_population = r"(?=\s*(?:$|[，。；、,;）)]))"
+        end_of_population = r"(?=\s*(?:$|[，。；、,;）)]|(?:和|及|以及)[\u3400-\u9fff]))"
         return not re.search(assertion + condition + end_of_population, caliber.replace("的", ""))
 
 
@@ -79,11 +79,10 @@ def registered_choice_resolves(caliber: str, alternatives) -> bool:
     # A choice needs a current, singular basis. Quoting two candidate
     # bases or a retired basis does not resolve it.
     retired = r"已废弃|已停用|不再适用|尚未登记|暂无口径"
-    uncertainty = (r"(?:口径|依据|适用性|是否)[^，。；,;]{0,32}(?:待定|待确认|未确定|未明确|没有定论)"
-                   r"|[（(]\s*(?:待定|待确认|暂定|待核实|未确认)\s*[）)]")
+    uncertainty = r"(?:口径|依据|适用性|是否)[^，。；,;]{0,32}(?:待定|待确认|未确定|未明确|没有定论)"
     if re.search(retired + "|" + uncertainty, caliber):
         return False
-    uncertain = r"或|可以|可按|不排除"
+    uncertain = r"或|可以|可按|不排除|[（(]\s*(?:待定|待确认|暂定|待核实|未确认)\s*[）)]"
     relevant_clauses = (clause for clause in re.split(r"[，。；,;]", caliber)
                         if any(option in clause for option in alternatives))
     if any(re.search(uncertain, clause) for clause in relevant_clauses):
@@ -154,7 +153,7 @@ def indicator_probe_terms(query: str) -> tuple[str, ...]:
     if not text:
         return ()
     indicatives = list(_ROLE_PATTERN.finditer(text))
-    starts = {0, *(m.end() for m in re.finditer(r"[（(「『“]|(?:^|[，,])(?:指标)?|的|\b(?:of|for)\s+", text))}
+    starts = {0, *(m.end() for m in indicatives), *(m.end() for m in re.finditer(r"[（(「『“]|(?:^|[，,])(?:指标)?|的|\b(?:of|for)\s+", text))}
     ends = {len(text), *(m.start() for m in indicatives),
             *(m.start() for m in re.finditer(r"[）)」』”，,；;？?]|是什么$|按(?=[^？?]{1,128}还是)", text))}
     # Keep standalone stable codes even when the prose contains many boundaries.
@@ -216,8 +215,17 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     marker = "\ue000"
     masked = _mention(subject.casefold()).sub(marker, subject_query.casefold())
     parsed = indicator_question(masked, check_other_intents=False)
-    written_subject = parsed.subject.strip(" '`\"“”‘’「」『』") if parsed else ""
-    if (written_subject != marker and marker in written_subject and request.has_unproven_limit(())):
+    delimiters = " '`\"“”‘’「」『』（）()"
+    prefix = parsed.subject.split(marker, 1)[0].strip(delimiters) if parsed and marker in parsed.subject else ""
+    after_subject = masked.split(marker, 1)[1].lstrip(delimiters) if marker in masked else ""
+    following_role = _ROLE_PATTERN.search(after_subject)
+    suffix = after_subject[:following_role.start()].strip(delimiters) if following_role else ""
+    suffix = re.sub(r"^(?:这个)?指标(?:的)?", "", suffix)
+    scope_clause = re.match(r"^(?:在|适用|限定|针对|仅|只|按|for\b|in\b|under\b)", suffix, re.I)
+    if request.has_unproven_limit(()) and (
+        (prefix and not _FILLER.fullmatch(prefix))
+        or (suffix and not scope_clause and not _FILLER.fullmatch(suffix))
+    ):
         # Do not let generic intent handling cite the shorter registration.
         return ExactIndicatorMatches(subject=subject, conflicting_subject=True)
     return ExactIndicatorMatches(tuple(code for code, _ in peers), subject=subject, names=names)

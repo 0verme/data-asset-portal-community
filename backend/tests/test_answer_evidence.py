@@ -163,11 +163,14 @@ class EvidenceTests(unittest.TestCase):
                 )
                 self.assertEqual([metric], code_first.required)
                 self.assertFalse(code_first.gap)
-                derived = answer_scope(f"{name}增长率的计算公式是什么？", [metric], RegisteredEdges())
-                self.assertFalse(derived.allowed)
+                for query in (f"{name}增长率的计算公式是什么？", f"「{name}」增长率用哪张表？"):
+                    self.assertFalse(answer_scope(query, [metric], RegisteredEdges()).allowed)
                 qualified = answer_scope(f"请给出「{name}」的计算公式，仅限离线设备。", [metric], RegisteredEdges())
                 self.assertEqual([metric], qualified.required)
                 self.assertIn("适用性", qualified.gap)
+                scoped = answer_scope(f"请给出（{name}）在离线设备上的计算公式", [metric], RegisteredEdges())
+                self.assertEqual([metric], scoped.required)
+                self.assertIn("适用性", scoped.gap)
 
     def test_metric_code_inside_a_longer_name_and_field_type_collision(self):
         short = self.m.model_copy(update={"name": "TEMP", "asset_id": "TEMP"})
@@ -229,6 +232,18 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(answer_scope(question, [misleading, other], RegisteredEdges()).allowed)
         self.assertEqual([target], answer_scope(question, [misleading, other, table, target],
                                                 RegisteredEdges()).required)
+        composite = misleading.model_copy(update={"table_display_name": "SENSOR_LOG（全站设备巡检日表）",
+                                                  "display_name": "SENSOR_LOG（全站设备巡检日表）"})
+        self.assertFalse(answer_scope("在 SENSOR_LOG（全站设备巡检日表）中，哪个字段表示 dry_temp？",
+                                      [composite, other], RegisteredEdges()).allowed)
+        paid = target.model_copy(update={"field_display_name": "已支付订单金额",
+                                        "field_description": "已支付订单金额，不包括取消订单"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示取消订单金额？",
+                                      [table, paid], RegisteredEdges()).allowed)
+        refund = target.model_copy(update={"field_display_name": "退款订单数",
+                                           "field_description": "无退款订单时记为零"})
+        self.assertEqual([refund], answer_scope("SENSOR_LOG里哪个字段表示退款订单数？",
+                                               [table, refund], RegisteredEdges()).required)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)
@@ -237,6 +252,17 @@ class EvidenceTests(unittest.TestCase):
                                  [table, target, duplicate], RegisteredEdges())
         self.assertFalse(ambiguous.allowed)
         self.assertIn("多个", ambiguous.gap)
+
+    def test_explicit_registered_policy_resolves_only_the_requested_fact(self):
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按采样次数而非告警次数计算。上线日期（待确认）。不计入离线设备和停机设备。",
+        )
+        query = "标定温度按采样次数还是告警次数统计？离线设备计入吗？"
+        self.assertFalse(answer_scope(query, [self.m], RegisteredEdges()).gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按采样次数而非告警次数计算。不计入离线设备的保养记录。",
+        )
+        self.assertIn("适用性", answer_scope(query, [self.m], RegisteredEdges()).gap)
 
     def test_original_indicator_target_survives_a_plan_that_omits_it(self):
         metric = "设备校准公式指标"
