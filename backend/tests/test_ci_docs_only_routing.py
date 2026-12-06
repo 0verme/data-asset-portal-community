@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 import re
 import shutil
@@ -137,22 +138,28 @@ class SharedPublicDocsContractTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / name, target)
 
-    def test_equivalent_ai_wording_preserves_the_facts(self):
+    def test_rewording_the_surrounding_prose_preserves_the_facts(self):
         path = self.root / "README.en.md"
-        path.write_text(path.read_text().replace("off by default", "disabled by default"))
+        original = path.read_text(encoding="utf-8")
+        updated = original.replace("Once enabled, use local catalog retrieval", "When enabled, use local catalog retrieval")
+        self.assertNotEqual(original, updated)
+        path.write_text(updated, encoding="utf-8")
         self.assertEqual([], check_public_docs_prose_contracts(self.root))
 
     def test_broken_facts_report_the_affected_document(self):
         cases = [
             ("README.md", "无需 | 无需", "需要 | 无需", "keyword search"),
-            ("README.en.md", "`enabled=false`", "`enabled=true`", "default setting"),
-            ("README.md", "服务端环境变量", "浏览器配置", "model key"),
-            ("README.en.md", "admin console", "deployment scripts", "admin console"),
+            ("README.en.md", "`enabled=false`", "`enabled=true`", "Enable Ask AI"),
+            ("README.md", "服务端环境变量", "浏览器配置", "模型访问密钥"),
+            ("README.en.md", "Administrator · AI management", "Deployment scripts", "Enable Ask AI"),
             ("README.md", "外部 RAG", "本地文件", "external retrieval"),
             ("README.en.md", "does not execute", "executes", "NL2SQL"),
             ("README.md", "DAP 后端 |", "静态页面 |", "Remote API"),
             ("README.en.md", "No calls | No calls", "No calls | Live Q&A", "static mock"),
-            ("README.md", "数据库中的问答开关", "AI_ASK_ENABLED 数据库开关", "retired runtime"),
+            ("README.md", "启用问答 |", "无法启用问答 |", "启用问答"),
+            ("README.en.md", "Server-side environment variable", "Never set a server-side environment variable", "Model API key"),
+            ("README.en.md", "RAG service | LLM service", "Custom themes | Exports", "static mock"),
+            ("README.md", "数据库 ·", "AI_ASK_ENABLED ·", "retired runtime"),
             ("docs/configuration.md", "Saved Ask AI switch.", "AI_LLM_MODEL", "retired runtime"),
             ("DEPLOYMENT.md", "| DB `enabled` | `false`", "| DB `enabled` | `true`", "DB enabled"),
             ("docs/api-contract.md", "`POST /api/ai/ask/progress` |", "`POST /wrong` |", "transport"),
@@ -392,6 +399,20 @@ class GitRepositoryClassificationIntegrationTests(unittest.TestCase):
             )
             self.assertFalse(res_mixed.docs_only)
             self.assertIn("disallowed_path:frontend/src/App.tsx", res_mixed.reason)
+
+            # A disallowed code path must not hide a later Markdown change.
+            guide = repo / "frontend" / "src" / "ui" / "README.md"
+            guide.write_text("See [guide](./missing-guide.md).\n", encoding="utf-8")
+            self._git(repo, "add", ".")
+            self._git(repo, "commit", "-m", "docs: broken link in mixed change")
+            checked = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "scripts/ci_docs_only.py"), "check-docs",
+                 "--repo-root", str(repo), "--event-name", "pull_request",
+                 "--base-sha", base_sha, "--head-sha", self._git(repo, "rev-parse", "HEAD")],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(1, checked.returncode)
+            self.assertIn("missing-guide.md", checked.stdout)
 
             # 4. CI workflow change must run full CI
             self._git(repo, "checkout", "-b", "ci-change", base_sha)

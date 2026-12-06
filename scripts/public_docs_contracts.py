@@ -29,6 +29,21 @@ def _rows(text: str) -> list[list[str]]:
     ]
 
 
+def _table(text: str, header: list[str]) -> list[list[str]]:
+    """Read rows only from the table with these column meanings."""
+    for block in re.split(r"\n\s*\n", text):
+        rows = _rows(block)
+        if rows and rows[0] == header:
+            return rows[2:]
+    return []
+
+
+def _mode_rows(root: Path, relative: str) -> list[list[str]]:
+    header = (["使用场景", "数据来源", "RAG 服务", "LLM 服务"] if relative == READMES[0]
+              else ["Use case", "Data source", "RAG service", "LLM service"])
+    return _table(_read(root, relative), header)
+
+
 def _read(root: Path, relative: str) -> str:
     return (root / relative).read_text(encoding="utf-8")
 
@@ -45,12 +60,11 @@ def check_api_registry(root: Path) -> list[str]:
 
 def check_keyword_search(root: Path) -> list[str]:
     errors = []
-    for relative, source, none in (
-        ("README.md", "关键词搜索", "无需"),
-        ("README.en.md", "Keyword search", "None required"),
+    for relative, source, database, none in (
+        ("README.md", "关键词搜索", "关系数据库", "无需"),
+        ("README.en.md", "Keyword search", "Relational database", "None required"),
     ):
-        rows = [row[1:] for row in _rows(_read(root, relative)) if row[0] == source]
-        database = "关系数据库" if relative == "README.md" else "Relational database"
+        rows = [row[1:] for row in _mode_rows(root, relative) if row[0] == source]
         if rows != [[database, none, none]]:
             errors.append(f"{relative}: keyword search must require neither RAG nor LLM")
     return errors
@@ -80,23 +94,26 @@ def check_ai_configuration(root: Path) -> list[str]:
                 errors.append(f"{relative}: expected DB enabled default false")
             continue
 
-        # Validate short facts within the AI setup item, independently of their
-        # order or the paragraph's wording.
-        items = re.split(r"(?m)^(?:[-*] |\s*$)", text)
-        section = " ".join(item for item in items if "`enabled=" in item)
-        rules = {
-            "database switch": r"数据库|database",
-            "default off": r"默认(?:关闭|禁用)|(?:off|disabled) by default|defaults? to off",
-            "default setting": r"`enabled=false`",
-            "administrator enables AI": r"管理员(?:可)?(?:在|通过)[^。\n]{0,32}(?:启用|开启)|administrators? (?:can )?enable",
-            "admin console": r"后台管理|系统管理\s*→\s*ai 管理|admin console|ai management",
-            "model key in server environment": r"(?:密钥|api key).{0,55}(?:服务端环境变量|server[- ]side environment variable)",
-        }
-        for fact, pattern in rules.items():
-            if not re.search(pattern, section, re.S | re.I):
-                errors.append(f"{relative}: missing AI configuration fact: {fact}")
-        if "`enabled=true`" in section:
-            errors.append(f"{relative}: contradictory AI default")
+        if relative == READMES[0]:
+            header = ["设置", "配置入口", "默认值或来源"]
+            admin = "管理员 · 系统管理 → AI 管理"
+            expected = {
+                "启用问答": [admin, "数据库 · `enabled=false`"],
+                "模型参数": [admin, "OpenAI 兼容模型"],
+                "模型访问密钥": ["服务端环境变量", "部署 Secret"],
+            }
+        else:
+            header = ["Setting", "Configured through", "Default or source"]
+            admin = "Administrator · AI management"
+            expected = {
+                "Enable Ask AI": [admin, "Database · `enabled=false`"],
+                "Model parameters": [admin, "OpenAI-compatible model"],
+                "Model API key": ["Server-side environment variable", "Deployment secret"],
+            }
+        rows = _table(text, header)
+        for setting, values in expected.items():
+            if [row[1:] for row in rows if row[0] == setting] != [values]:
+                errors.append(f"{relative}: invalid AI configuration for {setting}")
     return errors
 
 
@@ -105,7 +122,7 @@ def check_product_scope(root: Path) -> list[str]:
     for relative, engine, sql, external, retired in (
         (READMES[0], r"不内置[^。\n]{0,30}推理[^。\n]{0,30}向量", r"不(?:生成|执行)[^。\n]{0,55}NL2SQL",
          r"可选[^。\n]{0,35}外部\s*(?:RAG|检索)", r"向量检索、Embedding 与 LLM 语义推荐"),
-        (READMES[1], r"(?:does not (?:include|bundle)|no built-in)[^.;\n]{0,60}(?=[^.\n]*inference)(?=[^.\n]*vector)",
+        (READMES[1], r"(?:does not (?:include|bundle)|no built-in)(?=[^.;\n]{0,60}inference)(?=[^.;\n]{0,75}vector)",
          r"(?:does not|never) execute[^.\n]{0,32}NL2SQL", r"optional external (?:retrieval|RAG)",
          r"(?:vector (?:search|retrieval)|embedding).{0,65}LLM.{0,32}out of scope"),
     ):
@@ -126,7 +143,7 @@ def check_demo_modes(root: Path) -> list[str]:
         (READMES[1], "DAP backend", "Optional", "Live Q&A", "Bundled frontend data (no backend calls)", "No calls"),
     ):
         text = _read(root, relative)
-        rows = _rows(text)
+        rows = _mode_rows(root, relative)
         demos = [row[1:] for row in rows if "`remote`" in row[0] and "(https://data.overme.cn/)" in row[0]]
         if demos != [[backend, rag, llm]]:
             errors.append(f"{relative}: public demo must use Remote API on the DAP backend")

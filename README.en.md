@@ -97,8 +97,17 @@ The launcher initializes an isolated local SQLite database, loads the retail cat
 
 - **Self-Hosted Architecture & Databases** — Built with a React + TypeScript + Vite SPA frontend and a Python FastAPI backend behind Nginx and `systemd`. SQLite is intended for local development and lightweight demos; PostgreSQL and MySQL 8.0 are backed by live database instance regression tests in CI; GaussDB / DWS is supported at the dialect-compatibility and offline static-validation level (not verified against a live cluster instance in public CI). [Database support](./docs/database-support.md) · [Architecture](./docs/architecture.md)
 - **External Metadata & Lineage Ingestion** — Collectors and SQL parsers run outside DAP and publish structured assets, lineage snapshots, and governance packages via versioned HTTP contracts or CLI scripts (see [`examples/metadata_ingestion`](./examples/metadata_ingestion/README.md) for a minimal runnable example).
-- **Self-hosted AI settings** — The database switch is off by default (`enabled=false`). Administrators enable Ask AI and configure an OpenAI-compatible model in the admin console. Supply the model API key through a server-side environment variable. Use local catalog retrieval or optional external RAG. Metric development also requires a separate switch and permission to read metrics. [Configuration reference](./docs/configuration.md)
 - **Static UI preview** — An isolated static demo build requires `DAP_STATIC_MOCK_BUILD=1`. [Build instructions](./docs/ai-ask-static-mock.md)
+
+### Self-hosted AI settings
+
+| Setting | Configured through | Default or source |
+| --- | --- | --- |
+| Enable Ask AI | Administrator · AI management | Database · `enabled=false` |
+| Model parameters | Administrator · AI management | OpenAI-compatible model |
+| Model API key | Server-side environment variable | Deployment secret |
+
+Once enabled, use local catalog retrieval or optional external RAG. Metric development also requires a separate switch and permission to read metrics. [Configuration reference](./docs/configuration.md)
 
 ## Documentation, Contributing & License
 

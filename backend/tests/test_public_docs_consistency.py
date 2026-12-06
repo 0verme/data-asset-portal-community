@@ -58,38 +58,40 @@ class PublicDocsRouteTests(unittest.TestCase):
         cls.paths = cls.client.get("/openapi.json").json()["paths"]
 
     def test_documented_api_paths_exist_in_the_runtime_route_table(self) -> None:
-        from starlette.routing import Match
-
         for relative in DOCS_WITH_ROUTE_CLAIMS:
             for line in _read(relative).splitlines():
                 for methods, path in API_PATH.findall(line):
                     for method in re.split(r"[,/] *", methods):
                         with self.subTest(relative=relative, method=method, path=path):
-                            # External RAG search API and explicitly retired WAIT_DB surface.
-                            if relative == "docs/api-contract.md" and (method, path) == ("POST", "/api/v1/search"):
-                                continue
-                            if relative in {"docs/modules.md", "docs/api-contract.md"} and path in {"/api/common-codes", "/api/common-codes/*"}:
-                                continue
-                            if path in HIDDEN_ALIASES:
-                                scope = {"type": "http", "method": method, "path": path}
-                                self.assertTrue(any(
-                                    route.matches(scope)[0] == Match.FULL for route in self.client.app.routes
-                                ))
-                                continue
-                            if relative == "docs/api-contract.md" and not method and (
-                                line.startswith("Base Path:") or "| 已注册" in line
-                            ):
-                                self.assertTrue(any(
-                                    candidate == path or candidate.startswith(path + "/")
-                                    for candidate in self.paths
-                                ))
-                                continue
-                            matcher = _normalize(path)
-                            self.assertTrue(any(
-                                matcher.fullmatch(candidate) and (not method or method.lower() in operations)
-                                for candidate, operations in self.paths.items()
-                            ), "documented operation missing from OpenAPI")
+                            self._check_route(relative, method, path, line)
 
+    def _check_route(self, relative, method, path, line):
+        from starlette.routing import Match
+
+        # External RAG search API and explicitly retired WAIT_DB surface.
+        if relative == "docs/api-contract.md" and (method, path) == ("POST", "/api/v1/search"):
+            return
+        if relative in {"docs/modules.md", "docs/api-contract.md"} and path in {"/api/common-codes", "/api/common-codes/*"}:
+            return
+        if path in HIDDEN_ALIASES:
+            scope = {"type": "http", "method": method, "path": path}
+            self.assertTrue(any(
+                route.matches(scope)[0] == Match.FULL for route in self.client.app.routes
+            ))
+            return
+        if relative == "docs/api-contract.md" and not method and (
+            line.startswith("Base Path:") or "| 已注册" in line
+        ):
+            self.assertTrue(any(
+                candidate == path or candidate.startswith(path + "/")
+                for candidate in self.paths
+            ))
+            return
+        matcher = _normalize(path)
+        self.assertTrue(any(
+            matcher.fullmatch(candidate) and (not method or method.lower() in operations)
+            for candidate, operations in self.paths.items()
+        ), "documented operation missing from OpenAPI")
 
     def test_ai_and_recommendation_endpoints_are_documented(self) -> None:
         self.assertEqual([], facts.check_api_registry(ROOT))

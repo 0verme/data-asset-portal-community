@@ -504,11 +504,24 @@ def classify_pr_changes(
                 return disk_file.read_bytes()
             return None
 
-        return classify_diff_entries(
+        classification = classify_diff_entries(
             combined_entries,
             combined_numstats,
             blob_reader=_read_blob,
             repo_root=repo_root,
+        )
+        if classification.docs_only:
+            return classification
+        # Early rejection is right for routing, but mixed PRs still need the
+        # complete Git inventory for the Markdown format, link and safety scan.
+        return ClassificationResult(
+            docs_only=False,
+            reason=classification.reason,
+            changed_files=tuple(sorted({path for entry in combined_entries for path in entry.all_paths})),
+            non_deleted_files=tuple(sorted({
+                entry.effective_path for entry in combined_entries
+                if entry.new_mode in {"100644", "100755"}
+            })),
         )
     except Exception as exc:  # Fail closed on any unexpected error.
         return ClassificationResult(
@@ -692,12 +705,17 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
             print(f"FAIL: git diff --check failed on range {start_rev}..{end_rev}")
             return 1
 
-    changed_md_files = [
-        rel for rel in result.non_deleted_files if rel.endswith(".md") and (repo_root / rel).is_file()
-    ]
+    changed_md_files = []
     errors: list[str] = []
-    for rel_path in changed_md_files:
+    for rel_path in result.non_deleted_files:
         md_file = repo_root / rel_path
+        if md_file.suffix != ".md" or not md_file.is_relative_to(repo_root):
+            continue
+        # A second diff range may describe a path removed or replaced by a
+        # symlink in the checkout. Never follow it to a different file.
+        if md_file.resolve() != md_file or not md_file.is_file():
+            continue
+        changed_md_files.append(rel_path)
         errors.extend(validate_markdown_file_links_and_format(md_file, repo_root))
         findings = high_severity(scan_file(md_file, repo_root))
         for finding in findings:
