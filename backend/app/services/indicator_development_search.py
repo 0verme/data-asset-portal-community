@@ -85,9 +85,7 @@ def read_public_indicator_mentions(catalog, profile, question) -> Page:
         rows = project_public_catalog_value(
             catalog.get_indicator_mentions(indicator_probe_terms(question), limit=_ROLE_LIMIT + 1), profile=profile,
         )
-        if len(rows) > _ROLE_LIMIT:
-            return Page({}, 0, failed=True)
-        return Page({row["id"]: row for row in rows}, len(rows))
+        return Page({row["id"]: row for row in rows}, len(rows), failed=len(rows) > _ROLE_LIMIT)
     except _SEARCH_ERRORS:
         return Page({}, 0, failed=True)
 

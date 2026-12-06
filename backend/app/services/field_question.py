@@ -25,6 +25,9 @@ def _physical_parent(parent: str) -> tuple[str, str] | None:
     word = text.strip().strip(_QUOTES)
     if re.fullmatch(_IDENTIFIER, word):
         return word, ""
+    leading = re.fullmatch(rf"[\x60\"']?({_IDENTIFIER})[\x60\"']?\s*[（(]([^（）()]+)[）)]", text)
+    if leading:
+        return leading[1], leading[2].strip().strip(_QUOTES)
     ending = re.fullmatch(rf"(.+?)[\s（(]+[\x60\"']?({_IDENTIFIER})[\x60\"'）)]*", text)
     if ending and ("_" in ending[2] or ending[2].isupper()):
         return ending[2], ending[1].strip().strip(_QUOTES)

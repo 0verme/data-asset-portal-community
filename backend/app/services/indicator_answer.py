@@ -76,7 +76,10 @@ class IndicatorQuestion:
 def registered_choice_resolves(caliber: str, alternatives) -> bool:
     # A choice needs a current, singular basis. Quoting two candidate
     # bases or a retired basis does not resolve it.
-    if re.search(r"或|可以|可按|不排除|已废弃|已停用|不再适用|待定|待确认|未确定|未明确|尚未登记|暂无口径|没有定论", caliber):
+    uncertain = r"或|可以|可按|不排除|已废弃|已停用|不再适用|待定|待确认|未确定|未明确|尚未登记|暂无口径|没有定论"
+    relevant_clauses = (clause for clause in re.split(r"[，。；,;]", caliber)
+                        if any(option in clause for option in alternatives))
+    if any(re.search(uncertain, clause) for clause in relevant_clauses):
         return False
     affirmative = r"(?:^|[，。；：,;:\s])(?:按|采用|仅统计|汇总|计入|以)"
     context = r"(?:(?!而非|而不|或|不含|不计|排除|不用|非|没有)[^，。；,;]){0,32}"
@@ -110,6 +113,11 @@ def registered_indicator_question(
         return IndicatorQuestion(subject, frozenset({"identity", "caliber"}), explicit=True,
                                  caliber_choice=choice.groups())
     roles = {"identity", *(match.lastgroup for match in _ROLE_PATTERN.finditer(rest))}
+    if roles == {"identity"} and (
+        re.match(r"^what\s+is\s+", query.strip(), re.I) or re.fullmatch(r"(?:这个指标)?是什么", rest)
+    ):
+        roles.add("definition")
+        rest = ""
     if roles == {"identity", "inputs"} and not re.search(r"指标|参与计算|用哪|\b(?:metric|indicator)\b", rest, re.I):
         return None
     remainder = _ROLE_PATTERN.sub(" ", rest)

@@ -175,6 +175,8 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(answer_scope("标定温度异常率的公式是什么？", [self.m], RegisteredEdges()).allowed)
         self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
         self.assertEqual([short], answer_scope("What is the TEMP formula?", [short], RegisteredEdges()).required)
+        for question in ("What is TEMP?", "TEMP是什么？"):
+            self.assertIn("definition", answer_scope(question, [short], RegisteredEdges()).indicator_answer.required)
         field = self.a.model_copy(update={"display_name": self.m.display_name})
         for question in ("标定温度字段的定义是什么？", "标定温度是哪个字段？"):
             scoped = answer_scope(question, [field, self.m], RegisteredEdges())
@@ -195,6 +197,7 @@ class EvidenceTests(unittest.TestCase):
                 self.assertFalse(answer_scope(question, [table, other], RegisteredEdges()).allowed)
         for question in ("请问在 SENSOR_LOG 表中，哪个字段表示 dry_temp？",
                          "在全站设备巡检日表 SENSOR_LOG 中，哪个字段表示 dry_temp？",
+                         "在 SENSOR_LOG（全站设备巡检日表）中，哪个字段表示 dry_temp？",
                          "在 `SENSOR_LOG` 表中，dry_temp 对应哪个字段？"):
             self.assertEqual([target], answer_scope(question, [table, target, other], RegisteredEdges()).required)
         unrelated = target.model_copy(update={"field_description": "换算后的标定温度（摄氏度）"})
@@ -315,7 +318,7 @@ class EvidenceTests(unittest.TestCase):
                 "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
             ).gap)
         self.m._indicator_registration = IndicatorRegistration(
-            caliber="按订单数而非用户数计算", definition="订单数、用户数",
+            caliber="按订单数而非用户数计算，不含取消或退款订单。", definition="订单数、用户数",
         )
         self.assertIn("适用性", answer_scope(
             "标定温度按付费订单数还是退款用户数统计？", [self.m], RegisteredEdges(),
@@ -334,7 +337,8 @@ class EvidenceTests(unittest.TestCase):
                        VALUES (?, ?, ?, 'ops', 'enabled', '合成目录', '2025-01-01')""",
                     [(9001, "OBS_QUAL_A", "MÉTRIQUE"), (9002, "OBS_QUAL_B", "métrique"),
                      (9003, "OBS_QUAL_C", "Straße"), (9004, "OBS_QUAL_D", "STRASSE"),
-                     *((9100 + n, f"OBS_{n}", f"独立登记项{n}") for n in range(101))],
+                     *((9100 + n, f"OBS_{n}", "密集登记项" if n < 10 else f"独立登记项{n}")
+                       for n in range(101))],
                 )
             mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
             base = AIAskService(mode, RecordedSelector({}), assets_service, report_service)
@@ -343,10 +347,13 @@ class EvidenceTests(unittest.TestCase):
                     response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
                     return list(parse_sse(response.content))[-2][1]["data"]["response"]
 
-                for name in ("Métrique", "Straße"):
+                for name in ("Métrique", "Straße", "STRASSE"):
                     ambiguity = ask(f"{name}的计算公式是什么？")
                     self.assertIn("同名指标", ambiguity["answer"])
                     self.assertFalse(ambiguity["citations"])
+                addressed = ask("OBS_8（密集登记项）的计算公式是什么？")
+                self.assertEqual(["OBS_8"], [ref["assetId"] for ref in addressed["citations"]])
+                self.assertIn("登记公式", addressed["answer"])
                 source = ask("销售额用哪一张表取数？")
                 self.assertEqual("answered", source["status"], source)
                 self.assertEqual({"indicator", "table"}, {ref["assetType"] for ref in source["citations"]})
