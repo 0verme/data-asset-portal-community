@@ -159,7 +159,9 @@ def indicator_probe_terms(query: str) -> tuple[str, ...]:
     starts = {0, *(m.end() for m in indicatives), *(m.end() for m in re.finditer(r"[（(「『“]|(?:^|[，,])(?:指标)?|的|\b(?:of|for)\s+", text))}
     ends = {len(text), *(m.start() for m in indicatives),
             *(m.start() for m in re.finditer(
-                r"[（）()」』”，,；;？?]|是什么$|按(?=[^？?]{1,128}还是)|(?:仅|只)统计(?=[^？?]{1,80}时)", text,
+                r"[（）()」』”，,；;？?]|是什么$|按(?=[^？?]{1,128}还是)|"
+                r"按(?=[^，。；？！,;?!]{1,80}(?:统计|计算|汇总|分组)(?:时|的))|"
+                r"(?:仅|只)统计(?=[^，。；？！,;?!]{1,80}时)", text,
             ))}
     # Keep standalone stable codes even when the prose contains many boundaries.
     terms = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9_.$-])[A-Za-z][A-Za-z0-9_]{0,127}(?![A-Za-z0-9_.$-])", text)))
@@ -244,10 +246,11 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
                   else after.strip(delimiters))
     suffix = re.sub(r"^(?:这个)?指标(?:的)?|^的", "", suffix)
     scope_clause = re.fullmatch(
-        r"(?:在.{1,80}(?:上|中|下|内|时|期间)|按.{1,80}(?:统计|计算|汇总|分组)(?:时)?|"
-        r"(?:仅|只)统计[^时，。；？！,;?!]{1,80}时|"
-        r"(?:适用范围|适用条件|限定为|限定在|针对|仅限|只在).{1,80})(?:的)?|"
-        r"(?:for|in|under)\s+.{1,80}", suffix, re.I,
+        r"(?:在[^，。；？！,;?!]{1,80}(?:上|中|下|内|时|期间)|"
+        r"按(?:(?!(?:统计|计算|汇总|分组)时的)[^，。；？！,;?!]){1,80}(?:统计|计算|汇总|分组)(?:时)?|"
+        r"(?:仅|只)统计(?:(?!时的)[^，。；？！,;?!]){1,80}时|"
+        r"(?:适用范围|适用条件|限定为|限定在|针对|仅限|只在)[^，。；？！,;?!]{1,80})(?:的)?|"
+        r"(?:for|in|under)\s+[^，。；？！,;?!]{1,80}", suffix, re.I,
     )
     if request.has_unproven_limit(()) and (
         (prefix and not _FILLER.fullmatch(prefix))

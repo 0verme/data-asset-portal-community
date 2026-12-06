@@ -18,6 +18,7 @@ from backend.app.db.facade import get_db_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, identity, select_evidence
+from backend.app.services.field_question import field_question
 from backend.app.services.indicator_answer import indicator_probe_terms
 from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
@@ -179,6 +180,7 @@ class EvidenceTests(unittest.TestCase):
         title = "标定温度（不含离线设备）"
         question = f"{title}的计算公式是什么？"
         self.assertTrue({title, "标定温度"} <= set(indicator_probe_terms(question)))
+        self.assertIn(title, indicator_probe_terms(f"{title}按月统计时的公式是什么？"))
         separate = self.m.model_copy(update={"asset_id": self.metric + "_FILTERED", "display_name": title})
         separate._indicator_registration = IndicatorRegistration(formula="SUM(filtered_samples)")
         self.assertEqual([separate], answer_scope(question, [self.m, separate], RegisteredEdges()).required)
@@ -196,6 +198,7 @@ class EvidenceTests(unittest.TestCase):
                       "标定温度公式增长率的计算公式是什么？", "“标定温度”的在途率的计算公式是什么？",
                       "TEMP（不含离线设备）的增长率的计算公式是什么？",
                       "TEMP仅统计线上订单时的同比增长率，按月统计时的公式是什么？",
+                      "TEMP按月统计时的同比增长率，按月统计时的公式是什么？",
                       "标定温度公式是什么？湿度的统计口径是什么？"):
             self.assertFalse(answer_scope(query, [short], RegisteredEdges()).allowed)
         self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
@@ -300,6 +303,20 @@ class EvidenceTests(unittest.TestCase):
             scoped = answer_scope(f"在{name}中，哪个字段表示 dry_temp？",
                                   [versioned, target, wrong_version, other], RegisteredEdges())
             self.assertEqual([target], scoped.required)
+        daily_prefix = versioned.model_copy(update={"table_display_name": "销售 v20日表",
+                                                   "display_name": "销售 v20日表"})
+        self.assertFalse(answer_scope("在每日销售 v2中，哪个字段表示 dry_temp？",
+                                      [daily_prefix, target], RegisteredEdges()).allowed)
+        versioned_underscore = versioned.model_copy(update={"table_display_name": "销售 v2_1",
+                                                            "display_name": "销售 v2_1"})
+        wrong_underscore = wrong_version.model_copy(update={"name": "v2_1", "table_name": "v2_1"})
+        ambiguous_title = "在销售 v2_1中，哪个字段表示 dry_temp？"
+        self.assertEqual(("v2_1", "销售 v2_1"), field_question(ambiguous_title).parent_probes)
+        for nodes, expected in (
+            ([versioned_underscore, target, wrong_underscore, other], []),
+            ([versioned_underscore, target], [target]),
+        ):
+            self.assertEqual(expected, answer_scope(ambiguous_title, nodes, RegisteredEdges()).allowed)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)

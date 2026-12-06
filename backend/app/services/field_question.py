@@ -55,11 +55,31 @@ class FieldQuestion:
         label = self.parent.strip(_QUOTES)
         return re.sub(r"(?:数据)?表$", "", _DAILY.sub("", label)).strip() or label
 
+    @property
+    def parent_probes(self) -> tuple[str, ...]:
+        literal = self._literal_composite_title
+        return (self.parent_probe, literal) if literal else (self.parent_probe,)
+
+    @property
+    def _literal_composite_title(self) -> str:
+        # A bare appended code can also be part of a registered display name.
+        physical = _physical_parent(self.parent)
+        if not physical or not physical[1]:
+            return ""
+        code, label = physical
+        if re.fullmatch(rf"{re.escape(label)}\s+{re.escape(code)}", self.parent, re.I):
+            return self.parent
+        return ""
+
     def parent_match(self, name: str, title: str = "", description: str = "") -> int:
         if physical := _physical_parent(self.parent):
             code, label = physical
             if label:
-                return 3 if code.casefold() == name.casefold() and label.casefold() == title.casefold() else 0
+                if code.casefold() == name.casefold() and label.casefold() == title.casefold():
+                    return 3
+                if self._literal_composite_title.casefold() == title.casefold() and title:
+                    return 3
+                return 0
             if code.casefold() == name.casefold():
                 return 3
             if any(char == "_" or char.isdigit() for char in code) or chr(96) in self.parent:
@@ -73,7 +93,8 @@ class FieldQuestion:
                 and subject.casefold() == title.casefold()):
             return 1
         # A daily modifier may be registered separately from the table's subject.
-        if (_DAILY.match(label) and len(subject) >= 2 and subject in title
+        if (_DAILY.match(label) and len(subject) >= 2
+                and re.search(re.escape(subject) + r"(?![A-Za-z0-9_$-])", title, re.I)
                 and (title.endswith(("日表", "日报", "日汇总")) or
                      re.search(r"每日|当日|逐日|日粒度", description))):
             return 1
@@ -108,7 +129,7 @@ class FieldQuestion:
         if mismatches & recall_tokens(self.field):
             return 0
         if exact_title:
-            populations = re.findall(rf"(?:{exclusions}|不含)([\u3400-\u9fff]{{2,32}}?)(?:的|$)", self.field)
+            populations = re.findall(rf"(?:{exclusions}|不含)([\u3400-\u9fff]{{2,32}}?)(?:的|[）)]|$)", self.field)
             inclusion = r"(?<!不)(?:包括|包含|计入)(?:全部|所有|已)?"
             boundary = r"(?=\s*(?:$|[，。；、,;]))"
             if any(re.search(inclusion + re.escape(population) + boundary, description) for population in populations):

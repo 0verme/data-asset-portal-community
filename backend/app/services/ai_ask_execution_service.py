@@ -507,7 +507,9 @@ class AIAskExecutionService(AIAskService):
                 if indicator_query is not None:
                     local_options["indicator_query"] = indicator_query
                     indicator_query = None
-                if located_field is not None and query.casefold() == located_field.parent_probe.casefold():
+                if located_field is not None and query.casefold() in {
+                    term.casefold() for term in located_field.parent_probes
+                }:
                     local_options["located_field"] = located_field
                 if query == metric_subject:
                     # The shared search checks visibility of both the metric and its source catalog.
@@ -1204,11 +1206,11 @@ class AIAskExecutionService(AIAskService):
             initial_budget = _MAX_TOTAL_SEARCHES if hybrid else _MAX_INITIAL_QUERIES
             searches = retrieval.searches(plan["queries"], initial_budget)
             if located_field:
-                # Spend one existing Local slot on the original parent, never
-                # on a parent inferred by the planner.
+                # Reuse the Local budget for the parent written in the original
+                # question and probe both interpretations of a bare trailing code.
                 local_slots = [i for i, (_, branch, _) in enumerate(searches) if branch == "local"]
-                targets = [located_field.parent_probe]
-                if located_field.is_field_code:
+                targets = list(located_field.parent_probes)
+                if located_field.is_field_code and len(targets) == 1:
                     targets.insert(0, located_field.field)
                 target_terms = {q.casefold() for q in targets}
                 unused = [i for i in local_slots if searches[i][0].casefold() not in target_terms]
