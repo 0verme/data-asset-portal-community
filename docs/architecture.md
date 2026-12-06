@@ -212,3 +212,7 @@ V1 lineage 只支持 self-contained `replace` snapshot：新 snapshot 先以 `IN
 仓库已有模块均默认进入统一的 route、repository-module capability contract、schema、seed、search 和 portal statistics contract。`backend/configs/database.community.yaml` 提供本地演示的数据库 profile 示例；`p_menu.status` 仍是实例级可见性配置。WAIT_DB 或外部存储/驱动未配置时，模块 route 仍存在，由现有 Service error contract 返回可诊断状态。
 
 血缘工作台由 DAP 查询有界且授权的子图，维护稳定业务 ID、对账分类、证据与页面导航。React 封装拥有 Viewer 实例，DAP 通过公开元素接口提供主动路径追踪及已加载图谱下载，在实例旁挂载小地图。语义缩放、路径计算、绘图和图片编码由 npm lineage-viewer 1.4.0 提供。[接口与模式矩阵](evidence/lineage-742-v2/README.md)
+
+## 版本化机器读取
+
+P1a 的事实路径为专用 HTTP 入口 → 机器主体及 DAP AuthorizationService → AssetsService 的授权检索和字段页 → DAP 目录。查询将已审的对象与字段集合连接到活动元数据，再执行匹配、排序与 limit，返回类型化引用。角色在读取前及审计后的新读视图中检查。单独绑定 loopback 的入口进程可独立锁定并控制日志、配额、撤销及超时；主 Web 进程保持原组合方式。两者共享资产领域查询与元数据表，机器凭据的用途仅限 /open/v1。数据库适配边界当前仅认证 SQLite，可移植的授权查询使用 SQLAlchemy Core。协议与限制见 [API 契约](api-contract.md#机器只读契约-p1a)。
