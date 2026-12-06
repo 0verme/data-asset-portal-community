@@ -197,16 +197,17 @@ class FieldQuestion:
         if any(re.search(negation + literal, item, re.I) for item in (title, description)):
             return 0
         english_negation = r"\b(?:not|no|without|excludes?|does not (?:include|measure|record|represent))\b"
-        for clause in (title, *re.split(r"[，。；,;]", description)):
-            denial = re.search(rf"{english_negation}\s*{literal}", clause, re.I)
-            if denial:
+        for sentence in (title, *re.split(r"(?<=[.!?])\s+|[。；;]", description)):
+            for denial in re.finditer(rf"{english_negation}\s*{literal}", sentence, re.I):
                 conditional_absence = (
-                    exact_title and re.search(r"\b(?:if|when|unless|where)\b", clause[:denial.start()], re.I)
-                    and re.search(r"\b(?:null|empty|blank|missing|unavailable)\b", clause, re.I)
+                    exact_title and re.search(r"\b(?:if|when|unless|where)\b[^,，]*$",
+                                              sentence[:denial.start()], re.I)
+                    and re.search(r"\b(?:null|empty|blank|missing|unavailable)\b", sentence, re.I)
                 )
                 if not conditional_absence:
                     return 0
-        population_negation = rf"(?:{negation}|{english_negation}\s*)"
+        english_exclusion = r"\b(?:without|does not (?:include|record)|(?<!not )(?<!n't )excludes?)\b"
+        population_negation = rf"(?:{negation}|{english_exclusion}\s*)"
         for excluded in re.findall(rf"(?:{exclusions})\s*([\u3400-\u9fff]{{2,32}})", metadata):
             if excluded in query_field and not re.search(population_negation + re.escape(excluded), query_field, re.I):
                 return 0
