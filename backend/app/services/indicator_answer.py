@@ -245,12 +245,21 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
         suffix = (suffix_without_limit.strip("？?。 " + delimiters) if parenthesized_limit
                   else after.strip(delimiters))
     suffix = re.sub(r"^(?:这个)?指标(?:的)?|^的", "", suffix)
+    # A unit annotation before a numeric comparison belongs to the condition,
+    # so its preceding 时 cannot end the restriction. Keep the original
+    # wording in the evidence request for the applicability check.
+    scope_text = re.sub(
+        r"时(?=(?:（[^（）()，。；？！,;?!]{1,24}）|\([^（）()，。；？！,;?!]{1,24}\))"
+        r"\s*(?:超过|低于|高于|大于|小于|等于|不超过|不低于|至少|至多|[<>=≤≥]+)\s*[+-]?[0-9])",
+        "\ue001",
+        suffix,
+    )
     scope_clause = re.fullmatch(
         r"(?:在[^，。；？！,;?!]{1,80}(?:上|中|下|内|时|期间)|"
         r"按(?:(?!(?:统计|计算|汇总|分组)时(?:的|[「『“（(]))[^，。；？！,;?!]){1,80}(?:统计|计算|汇总|分组)(?:时)?|"
         r"(?:仅|只)统计(?:(?!时(?:的|[「『“（(]))[^，。；？！,;?!]){1,80}时|"
         r"(?:适用范围|适用条件|限定为|限定在|针对|仅限|只在)[^，。；？！,;?!]{1,80})(?:的)?|"
-        r"(?:for|in|under)\s+[^，。；？！,;?!]{1,80}", suffix, re.I,
+        r"(?:for|in|under)\s+[^，。；？！,;?!]{1,80}", scope_text, re.I,
     )
     if request.has_unproven_limit(()) and (
         (prefix and not _FILLER.fullmatch(prefix))

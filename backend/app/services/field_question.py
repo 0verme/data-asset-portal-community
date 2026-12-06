@@ -20,26 +20,39 @@ _IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_$-]*"
 _QUOTES = "\x60'\"“”‘’「」『』"
 
 
+_TABLE_SUFFIX = re.compile(r"\s*(?:数据)?表$")
+_TITLE_QUOTES = dict(zip("「『“‘\"'", "」』”’\"'"))
+
+
+def _parent_label(parent: str) -> tuple[str, bool]:
+    text = _TABLE_SUFFIX.sub("", parent).strip()
+    if len(text) >= 2 and _TITLE_QUOTES.get(text[0]) == text[-1]:
+        return text[1:-1].strip(), True
+    return parent, False
+
+
 def _physical_parent(parent: str) -> tuple[str, str] | None:
-    text = re.sub(r"\s*(?:数据)?表$", "", parent).strip()
-    quoted_title = text.startswith(("「", "『", "“", "'", '"')) and text[-1:] in _QUOTES
-    if quoted_title:
-        text = text[1:-1]
-    word = text.strip().strip(_QUOTES)
+    label, quoted_title = _parent_label(parent)
+    text = label if quoted_title else _TABLE_SUFFIX.sub("", label).strip()
+    word = text.strip(_QUOTES)
     if re.fullmatch(_IDENTIFIER, word):
         return word, ""
-    leading = re.fullmatch(rf"[\x60\"']?({_IDENTIFIER})[\x60\"']?\s*[（(]([^（）()]+)[）)]", text)
-    if leading:
-        return leading[1], leading[2].strip().strip(_QUOTES)
+    paired = re.fullmatch(r"(.+?)\s*(?:（([^（）()]+)）|\(([^（）()]+)\))", text)
+    if paired:
+        left, right = paired[1].strip(), (paired[2] or paired[3]).strip()
+        left_code, right_code = left.strip(_QUOTES), right.strip(_QUOTES)
+        if re.fullmatch(_IDENTIFIER, left_code) and (
+            left.startswith("\x60") or not re.fullmatch(_IDENTIFIER, right_code)
+        ):
+            return left_code, right_code
+        if not quoted_title and re.fullmatch(_IDENTIFIER, right_code):
+            return right_code, left_code
     if quoted_title:
         return None
-    ending = re.fullmatch(rf"(.+?)[\s（(]+[\x60\"']?({_IDENTIFIER})[\x60\"'）)]*", text)
-    if ending:
-        delimited_code = re.search(rf"[（(`\"']\s*{re.escape(ending[2])}\s*[`\"'）)]*$", text)
-        if delimited_code or "_" in ending[2]:
-            return ending[2], ending[1].strip().strip(_QUOTES)
+    ending = re.fullmatch(rf"(.+?)\s+([\x60\"']?)({_IDENTIFIER})\2", text)
+    if ending and (ending[2] or "_" in ending[3]):
+        return ending[3], ending[1].strip().strip(_QUOTES)
     return None
-
 
 @dataclass(frozen=True)
 class FieldQuestion:
@@ -54,8 +67,10 @@ class FieldQuestion:
     def parent_probe(self) -> str:
         if physical := _physical_parent(self.parent):
             return physical[0]
-        label = self.parent.strip(_QUOTES)
-        return re.sub(r"(?:数据)?表$", "", _DAILY.sub("", label)).strip() or label
+        label, quoted_title = _parent_label(self.parent)
+        if quoted_title:
+            return label
+        return _TABLE_SUFFIX.sub("", _DAILY.sub("", label)).strip() or label
 
     @property
     def parent_probes(self) -> tuple[str, ...]:
@@ -69,7 +84,7 @@ class FieldQuestion:
         if not physical or not physical[1]:
             return ""
         code, label = physical
-        literal = re.sub(r"\s*(?:数据)?表$", "", self.parent).strip()
+        literal = _TABLE_SUFFIX.sub("", self.parent).strip()
         code_suffix = rf"(?:\s+{re.escape(code)}|\s*[（(]\s*{re.escape(code)}\s*[）)])"
         if re.fullmatch(re.escape(label) + code_suffix, literal, re.I):
             return literal
@@ -89,9 +104,11 @@ class FieldQuestion:
             if any(char == "_" or char.isdigit() for char in code) or chr(96) in self.parent:
                 return 0
             return 2 if code.casefold() == title.casefold() else 0
-        label = self.parent.strip(_QUOTES)
+        label, quoted_title = _parent_label(self.parent)
         if label.casefold() in {name.casefold(), title.casefold()}:
             return 2
+        if quoted_title:
+            return 0
         subject = self.parent_probe
         if (label.endswith("表") and not _DAILY.match(label)
                 and subject.casefold() == title.casefold()):
