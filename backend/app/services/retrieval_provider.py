@@ -74,6 +74,7 @@ class LocalSearchProvider:
         detail_projectors: dict[str, Callable[[Any, str], Any]] | None = None,
         indicator_catalog: Any = None,
         parent_field_ids_loader: Callable[..., list[int]] | None = None,
+        exact_parent_rows_loader: Callable[..., list[dict] | None] | None = None,
     ) -> None:
         self._search_provider = search_provider
         self._candidate_catalog_loader = candidate_catalog_loader
@@ -81,6 +82,7 @@ class LocalSearchProvider:
         self._detail_projectors = dict(detail_projectors or {})
         self._indicator_catalog = indicator_catalog
         self._parent_field_ids_loader = parent_field_ids_loader
+        self._exact_parent_rows_loader = exact_parent_rows_loader
 
     def is_configured(self) -> bool:
         # This is a configuration check, matching the existing External status
@@ -674,6 +676,24 @@ class LocalSearchProvider:
             return response
 
         scoped_read_count = 0
+        exact_parent_ids = None
+        exact_scoped_fields = None
+        if (located_field and located_field.needs_complete_parent_probe and self._exact_parent_rows_loader
+                and normalized_query.casefold() == located_field.parent_probe.casefold()
+                and can_read("asset", "canReadSourceAssets")):
+            try:
+                scoped_read_count += 1
+                rows = self._exact_parent_rows_loader(
+                    located_field.exact_parent_rules, limit=_MAX_LOCAL_TABLE_IDS, profile=profile,
+                )
+                if rows is not None:
+                    matches = [(row["asset_id"], located_field.parent_match(
+                        _safe_text(row["table_name"]), _safe_text(row["table_cn_name"] or row["table_name"]),
+                    )) for row in rows]
+                    best_match = max((score for _, score in matches), default=0)
+                    exact_parent_ids = frozenset(asset_id for asset_id, score in matches if score and score == best_match)
+            except Exception:
+                LOGGER.warning("Local exact parent verification unavailable")
         if located_field and self._parent_field_ids_loader and can_read("asset", "canReadSourceAssets"):
             matches = {
                 key: located_field.parent_match(
@@ -682,23 +702,22 @@ class LocalSearchProvider:
                 for key, row in details_by_asset.items()
             }
             best = max(matches.values(), default=0)
-            parents = [key for key, score in matches.items() if score and score == best]
+            parents = (list(exact_parent_ids) if exact_parent_ids is not None else
+                       [key for key, score in matches.items() if score and score == best])
             if len(parents) == 1 and not (cancel_event and cancel_event.is_set()):
                 parent = parents[0]
                 try:
                     scoped_read_count += 1
                     casefolded_name = any(not c.isascii() and c.lower() != c.upper() for c in located_field.field)
-                    ids = self._parent_field_ids_loader(
-                        parent, exact="" if casefolded_name else located_field.field,
-                        limit=_MAX_LOCAL_FIELD_IDS + 1,
-                    )
-                    if not ids and not casefolded_name and not located_field.is_field_code:
+                    exact_options = {"profile": profile} if exact_parent_ids is not None else {}
+                    term = located_field.field if exact_options or not casefolded_name else ""
+                    ids = self._parent_field_ids_loader(parent, exact=term, limit=_MAX_LOCAL_FIELD_IDS + 1,
+                                                        **exact_options)
+                    if not ids and term and (exact_options or not located_field.is_field_code):
                         scoped_read_count += 1
                         ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
-                    if len(ids) > _MAX_LOCAL_FIELD_IDS:
-                        # A partial scan of a wide table cannot establish a unique field.
-                        has_more = True
-                    elif ids:
+                        term = ""
+                    while ids and len(ids) <= _MAX_LOCAL_FIELD_IDS:
                         scoped_read_count += 2
                         rows = self.load_candidate_catalog([parent], {parent: set(ids)}, profile=profile,
                                                            cancel_event=cancel_event)
@@ -710,19 +729,33 @@ class LocalSearchProvider:
                             field_id = _positive_id(field.get("fieldId"))
                             if field_id in ids and field.get("assetId") == parent:
                                 eligible[field_id] = located_field.field_match(
-                                    _safe_text(field.get("name")), _safe_text(field.get("cn")),
-                                    _safe_text(field.get("description")),
+                                    str(field.get("name") or "")[:256], str(field.get("cn") or "")[:256],
+                                    str(field.get("description") or "")[:2000],
                                 )
                         strongest = max(eligible.values(), default=0)
+                        if strongest < 256 and term and exact_options:
+                            # An exact-label read cannot exclude equally strong
+                            # descriptive matches when even its best result is weak.
+                            scoped_read_count += 1
+                            ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
+                            term = ""
+                            continue
                         scoped_ids = {fid for fid, score in eligible.items() if score and score == strongest}
+                        if exact_options and set(eligible) == set(ids):
+                            exact_scoped_fields = (parent, frozenset(scoped_ids))
                         if scoped_ids:
                             details_by_asset[parent] = row
+                            if parent not in table_order:
+                                table_order = [parent, *table_order[:_MAX_LOCAL_TABLE_IDS - 1]]
                             # Reserve the existing bounded field budget for the confirmed scope.
                             fields_by_table = {parent: scoped_ids}
                             scoped_keys = {(parent, fid) for fid in scoped_ids}
                             additional_count = len(scoped_keys - evidence_by_identity.keys())
                             recalled_count += additional_count
                             unique_recalled += additional_count
+                        break
+                    if len(ids) > _MAX_LOCAL_FIELD_IDS:
+                        has_more = True
                 except Exception:
                     relevant_partial_failure = True
                     LOGGER.warning("Local scoped field verification unavailable")
@@ -861,6 +894,8 @@ class LocalSearchProvider:
             resultsTruncated=results_truncated,
         )
         response._exact_indicators = exact
+        response._exact_parent_ids = exact_parent_ids
+        response._exact_scoped_fields = exact_scoped_fields
         hits = []
         for rank, item in enumerate(recommendations, start=1):
             hits.append({

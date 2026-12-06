@@ -39,7 +39,7 @@ from .ai_ask_service import (
     _ProgressReporter,
 )
 from .answer_evidence import (
-    CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, needs_registered_edges,
+    AnswerScope, CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, needs_registered_edges,
     qualified_lookup, select_evidence, target_coverage_proven, verified_parent_tables,
 )
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
@@ -1465,6 +1465,23 @@ class AIAskExecutionService(AIAskService):
                 query, verified, edges, is_list=self._is_asset_list_query(query),
                 indicator_matches=indicator_matches,
             )
+            if scope.allowed and located_field and located_field.needs_complete_parent_probe:
+                local = [response for _, response, report in combined
+                         if (report or {}).get("providerBranch") == "local"]
+                confirmed = {response._exact_parent_ids for response in local if response._exact_parent_ids is not None}
+                field = scope.required[0]
+                fields = {response._exact_scoped_fields for response in local
+                          if response._exact_parent_ids == frozenset({field.asset_id})
+                          and response._exact_scoped_fields is not None
+                          and response._exact_scoped_fields[0] == field.asset_id}
+                if any(len(ids) > 1 for ids in confirmed):
+                    scope = AnswerScope("explanation", [], gap="父表限定匹配多个目录对象，请补充所属表的精确标识。")
+                elif confirmed != {frozenset({field.asset_id})}:
+                    scope = AnswerScope("explanation", [], gap="父表范围未能完整核实，请补充所属表的精确标识。")
+                    retrieval_degraded = True
+                elif fields != {(field.asset_id, frozenset({field.field_id}))}:
+                    scope = AnswerScope("explanation", [], gap="指定父表内的字段未能唯一核实，请补充字段标识。")
+                    retrieval_degraded = True
             if (metric_subject and metric_request and metric_request.explicit) or (indicator_matches and indicator_matches.codes):
                 lookup_unavailable = not indicator_matches or indicator_matches.unavailable
                 evidence_status = "unavailable" if lookup_unavailable else "degraded" if scope.gap else "available"

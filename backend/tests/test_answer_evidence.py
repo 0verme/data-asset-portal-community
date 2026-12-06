@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from backend.app.application import Identity
 from backend.app.contracts.ai_ask import AiAskCandidate
 from backend.app.contracts.catalog_candidate import IndicatorRegistration
-from backend.app.contracts.rag_search import RagRecommendationsResponse
+from backend.app.contracts.rag_search import RagRecommendation, RagRecommendationsResponse
 from backend.app.db.facade import get_db_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
@@ -175,6 +175,355 @@ class EvidenceTests(unittest.TestCase):
                                           [metric], RegisteredEdges())
                     self.assertEqual([metric], scoped.required)
                     self.assertIn("适用性", scoped.gap)
+
+    def test_measurement_annotation_does_not_end_indicator_scope(self):
+        metric = self.m.model_copy(update={"name": "DELIVERY_LATENCY", "asset_id": "DELIVERY_LATENCY"})
+        metric._indicator_registration = IndicatorRegistration(formula="AVG(delivery_seconds)")
+        for qualifier in ("配送耗时（分钟）超过30", "响应时(毫秒) >= 250", "响应耗时(毫秒) >= 250",
+                          "读写时（毫秒）低于250", "配送用时（分钟）超过30",
+                          "订单取消耗时（秒）超过5", "配送耗时（分钟）超过30的订单并按月汇总",
+                          "执行耗时（毫秒）超过30的函数", "执行耗时（毫秒）超过30且未传入参数",
+                          "调用耗时（毫秒）超过30且耗时高于历史均值"):
+            qualified_population = qualifier if qualifier.endswith(("汇总", "函数", "参数", "均值")) else f"{qualifier}的订单"
+            query = f"DELIVERY_LATENCY仅统计{qualified_population}时的公式是什么？"
+            with self.subTest(qualifier=qualifier):
+                scope = answer_scope(query, [metric], RegisteredEdges())
+                self.assertEqual([metric], scope.required)
+                self.assertIn("适用性", scope.gap)
+        for scope_clause in ("仅统计有效订单时（同比增长率）按月统计时",
+                             "仅统计有效订单时（同比增长率）超过30%的月份占比按年统计时",
+                             "按月统计时（分钟）超过30的月份占比按年统计时",
+                             "仅统计生产应用时（分钟）超过30的月份占比按年统计时",
+                             "仅统计生产消耗时（分钟）超过30的月份占比按年统计时",
+                             "仅统计配送耗时（分钟）超过30的月份占比逐年统计时",
+                             "仅统计配送用时（分钟）超过30的订单数时",
+                             "仅统计配送耗时（分钟）超过30的订单占比并按月汇总时",
+                             "仅统计订单取消耗时（秒）超过5的订单百分比时",
+                             "仅统计响应耗时（毫秒）超过30的设备数时",
+                             "仅统计配送耗时（分钟）超过30且已签收的订单数时",
+                             "仅统计调用耗时（毫秒）超过30的调用关系数时",
+                             "仅统计响应时(毫秒) >= 250的订单数时"):
+            derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
+            self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
+
+    def test_parent_display_title_and_code_pairs_keep_distinct_identities(self):
+        for title, queries, quoted in (
+            ("结算（r4）", ("结算（r4）",), "「结算（r4）」表"),
+            ("Settlement（r4）", ("Settlement（r4）",), "「Settlement（r4）」"),
+            ("结算（ r4 ）", ("结算（ r4 ）",), "「结算（ r4 ）」"),
+        ):
+            literal = self.t.model_copy(update={"display_name": title, "table_display_name": title})
+            alternate = self.homonym.model_copy(update={
+                "table_name": "r4", "table_display_name": title.split("（")[0],
+            })
+            nodes = [literal, self.a, alternate]
+            with self.subTest(title=title):
+                scope = answer_scope(f"在{quoted}中，哪个字段表示 dry_temp？", nodes, RegisteredEdges())
+                self.assertEqual([self.a], scope.required)
+                for parent in queries:
+                    question = f"在{parent}中，哪个字段表示 dry_temp？"
+                    expected_probe = "Settlement" if title.startswith("Settlement") else parent
+                    self.assertEqual(("r4", expected_probe), field_question(question).parent_probes)
+                    scope = answer_scope(question, nodes, RegisteredEdges())
+                    self.assertFalse(scope.allowed)
+                    self.assertIn("多个目录对象", scope.gap)
+                explicit = f"在`r4`（{title.split('（')[0]}）中，哪个字段表示 dry_temp？"
+                self.assertEqual([alternate], answer_scope(explicit, nodes, RegisteredEdges()).required)
+
+    def test_ascii_code_first_and_empty_quoted_parents(self):
+        display = self.t.model_copy(update={"display_name": "Orders", "table_display_name": "Orders"})
+        reverse = self.homonym.model_copy(update={"table_name": "Orders", "table_display_name": "SENSOR_LOG"})
+        query = "在SENSOR_LOG（Orders）中，哪个字段表示 dry_temp？"
+        self.assertEqual([self.a], answer_scope(query, [display, self.a], RegisteredEdges()).required)
+        self.assertFalse(answer_scope(query, [display, self.a, reverse], RegisteredEdges()).allowed)
+        for delimiter in ('"', "'", "\x60"):
+            parent = f"{delimiter}SENSOR_LOG{delimiter}（Orders）"
+            question = f"在{parent}中，哪个字段表示 dry_temp？"
+            self.assertEqual([self.a], answer_scope(question, [display, self.a, reverse], RegisteredEdges()).required)
+        right_code = "在「Orders」（`SENSOR_LOG`）中，哪个字段表示 dry_temp？"
+        self.assertEqual([self.a], answer_scope(right_code, [display, self.a, reverse], RegisteredEdges()).required)
+        inner_quotes = display.model_copy(update={"display_name": '"Orders"（Archive）'})
+        code_pair = reverse.model_copy(update={"table_display_name": "Archive"})
+        quoted = '在「"Orders"（Archive）」中，哪个字段表示 dry_temp？'
+        self.assertEqual([self.a], answer_scope(quoted, [inner_quotes, self.a, code_pair], RegisteredEdges()).required)
+        nested_title = display.model_copy(update={"display_name": "校准「临时」归档"})
+        self.assertEqual([self.a], answer_scope("在「校准「临时」归档」中，哪个字段表示 dry_temp？",
+                                               [nested_title, self.a], RegisteredEdges()).required)
+        literal_quote = display.model_copy(update={"table_name": "SENSOR_LOG", "display_name": '"Orders"'})
+        quoted_pair = '在「"Orders"」（`SENSOR_LOG`）中，哪个字段表示 dry_temp？'
+        self.assertEqual([self.a], answer_scope(quoted_pair, [literal_quote, self.a, reverse],
+                                               RegisteredEdges()).required)
+        quoted_title = "在「Orders」中，哪个字段表示 dry_temp？"
+        self.assertEqual([self.a], answer_scope(quoted_title, [display, self.a, reverse], RegisteredEdges()).required)
+        named = display.model_copy(update={"display_name": "校准日表", "table_display_name": "校准日表"})
+        self.assertEqual([self.a], answer_scope("在`校准日表`中，哪个字段表示 dry_temp？",
+                                               [named, self.a], RegisteredEdges()).required)
+        bracketed = named.model_copy(update={"display_name": "Orders（归档）"})
+        legacy_pair = reverse.model_copy(update={"table_display_name": "归档"})
+        for parent in ("`Orders（归档）`表", "「Orders（归档）」"):
+            self.assertEqual([self.a], answer_scope(f"在{parent}中，哪个字段表示 dry_temp？",
+                                                   [bracketed, self.a, legacy_pair], RegisteredEdges()).required)
+        ambiguous = answer_scope("在Orders（归档）中，哪个字段表示 dry_temp？",
+                                 [bracketed, self.a, legacy_pair], RegisteredEdges())
+        self.assertFalse(ambiguous.allowed)
+        self.assertIn("多个目录对象", ambiguous.gap)
+        separated = "在`Orders` `SENSOR_LOG`中，哪个字段表示 dry_temp？"
+        self.assertEqual([self.a], answer_scope(separated, [display, self.a, reverse], RegisteredEdges()).required)
+        unnamed = self.t.model_copy(update={"display_name": "", "table_display_name": ""})
+        for title in ("「」表", "「   」", "``"):
+            query = f"在{title}中，哪个字段表示 dry_temp？"
+            self.assertFalse(answer_scope(query, [unnamed, self.a], RegisteredEdges()).allowed)
+
+    def test_local_stream_checks_both_parent_probes_before_field_selection(self):
+        title = "Settlement（ r4 ）"
+        quoted = f"在「{title}」表中，哪个字段表示 dry_temp？"
+        ambiguous = f"在{title}中，哪个字段表示 dry_temp？"
+        plan = {"queryType": "natural_language", "keyConcepts": ["校准温度"],
+                "queries": ["校准温度"], "supplementalQuery": None}
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.executemany(
+                    "INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?, ?, ?)",
+                    [(self.parent, "CALIBRATION_LOG", title), (self.other, "r4", "Settlement")],
+                )
+                conn.executemany(
+                    "INSERT INTO p_asset_field (asset_id, field_name, field_cn_name, field_desc)"
+                    " VALUES (?, 'dry_temp', '校准温度', '温度读数')",
+                    [(self.parent,), (self.other,)],
+                )
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            selector = RecordedSelector({quoted: plan, ambiguous: plan})
+            service = AIAskService(mode, selector, assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                for question in (quoted, ambiguous):
+                    with self.subTest(query=question):
+                        response = client.post("/api/ai/ask/stream", json={"query": question, "topK": 5})
+                        frames = list(parse_sse(response.content))
+                        self.assertEqual(["answer", "done"], [event for event, _ in frames[-2:]])
+                        answer = frames[-2][1]["data"]["response"]
+                        if question == quoted:
+                            self.assertEqual([self.parent], [ref["assetId"] for ref in answer["citations"]])
+                        else:
+                            self.assertEqual("insufficient_evidence", answer["status"])
+                            self.assertIn("多个目录对象", answer["answer"])
+                            self.assertFalse(answer["citations"])
+
+            # External top-K can supply one field but cannot prove the alternate
+            # directory parent does not exist.
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn:
+                field_id = conn.execute("SELECT field_id FROM p_asset_field WHERE asset_id=?", (self.parent,)).fetchone()[0]
+            recommendation = RagRecommendation(
+                assetType="field", assetId=self.parent, fieldId=field_id, name="dry_temp",
+                relatedTable={"assetId": self.parent, "name": "CALIBRATION_LOG", "displayName": title},
+            )
+            external = Mock()
+            external.recommend.side_effect = lambda query, **_: RagRecommendationsResponse(
+                query=query, status="available", count=1, recommendations=[recommendation],
+            )
+            config = {"retrievalMode": "external", "enabled": True, "serviceUrl": "https://example.invalid"}
+            remote = AIAskService(ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config),
+                                  selector, assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=remote)) as client:
+                response = client.post("/api/ai/ask/stream", json={"query": ambiguous, "topK": 5})
+            answer = list(parse_sse(response.content))[-2][1]["data"]["response"]
+            self.assertEqual("insufficient_evidence", answer["status"])
+            self.assertFalse(answer["citations"])
+
+    def test_truncated_parent_probe_cannot_hide_an_alternate_parent(self):
+        question = "在Settlement（ r4 ）中，哪个字段表示 dry_temp？"
+        duplicate_title = "在`Settlement（ r4 ）`表中，哪个字段表示 dry_temp？"
+        plan = {"queryType": "natural_language", "keyConcepts": ["校准温度"],
+                "queries": ["校准温度"], "supplementalQuery": None}
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                tables = [(81000, "zzz_calibration", "Settlement（ r4 ）"), (162, "r4", "Settlement")]
+                tables += [(200 + i, f"settlement_batch_r4_{i}", "历次校准记录") for i in range(9)]
+                conn.executemany("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?, ?, ?)", tables)
+                conn.executemany(
+                    "INSERT INTO p_asset_field (asset_id, field_name, field_cn_name, field_desc)"
+                    " VALUES (?, 'dry_temp', '校准温度', '温度读数')",
+                    [(asset_id,) for asset_id, _, _ in tables],
+                )
+            provider = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            service = AIAskService(provider, RecordedSelector({question: plan, duplicate_title: plan}),
+                                   assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                response = client.post("/api/ai/ask/stream", json={"query": question, "topK": 5})
+                frames = list(parse_sse(response.content))
+                self.assertEqual(["answer", "done"], [event for event, _ in frames[-2:]])
+                answer = frames[-2][1]["data"]["response"]
+                self.assertEqual("insufficient_evidence", answer["status"])
+                self.assertIn("精确标识", answer["answer"])
+                self.assertFalse(answer["citations"])
+                for title, query in (("Settlement（ r4 ）", duplicate_title),
+                                     ("Settlement", "在「Settlement」中，哪个字段表示 dry_temp？")):
+                    with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                        conn.execute("UPDATE p_asset_table SET table_cn_name=? WHERE asset_id IN (162,81000)", (title,))
+                    response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                    answer = list(parse_sse(response.content))[-2][1]["data"]["response"]
+                    self.assertEqual("insufficient_evidence", answer["status"])
+                    self.assertFalse(answer["citations"])
+
+    def test_parent_uniqueness_is_independent_of_keyword_top_k_and_group_truncation(self):
+        cases = (
+            ("在「核审结算」中，哪个字段表示 dry_temp？", "nuclear", "核审结算",
+             "other", "无关资产", "核审结算", True),
+            ("在结算（STRASSE）中，哪个字段表示 dry_temp？", "strasse_records", "结算（STRASSE）",
+             "Straße", "结算", "STRASSE", False),
+            ("在「Orders」（`SENSOR_LOG`）中，哪个字段表示 dry_temp？", "SENSOR_LOG", "Orders",
+             "SENSOR_LOG", "Orders", "SENSOR_LOG", False),
+        )
+        for query, name, title, other_name, other_title, noise, must_answer in cases:
+            with (self.subTest(query=query), sqlite_catalog(),
+                  patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"})):
+                with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                    conn.executemany(
+                        "INSERT INTO p_asset_table (asset_id, table_name, table_cn_name, schema_name) VALUES (?,?,?,?)",
+                        [(self.parent, name, title, "dwp"), (self.other, other_name, other_title, "archive")],
+                    )
+                    ids = [self.parent] if must_answer else [self.parent, self.other]
+                    conn.executemany("INSERT INTO p_asset_field (asset_id, field_name, field_cn_name) "
+                                     "VALUES (?, 'dry_temp', '校准温度')", [(asset_id,) for asset_id in ids])
+                    conn.executemany(
+                        """INSERT INTO p_indicator_item
+                           (indicator_pk, indicator_id, indicator_name, dimension_code,
+                            status_code, registrar_name, registered_date)
+                           VALUES (?, ?, ?, 'ops', 'enabled', '测试', '2025-01-01')""",
+                        [(9000 + i, f"NOISE_{i}", f"{noise}旁证{i}") for i in range(3)],
+                    )
+                mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+                plan = {"queryType": "natural_language", "keyConcepts": [], "queries": ["dry_temp"],
+                        "supplementalQuery": None}
+                service = AIAskService(mode, RecordedSelector({query: plan}), assets_service, report_service)
+                with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                    response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                frames = list(parse_sse(response.content))
+                self.assertEqual(["answer", "done"], [event for event, _ in frames[-2:]])
+                answer = frames[-2][1]["data"]["response"]
+                if must_answer:
+                    self.assertEqual([self.parent], [ref["assetId"] for ref in answer["citations"]])
+                else:
+                    self.assertEqual("insufficient_evidence", answer["status"])
+                    self.assertFalse(answer["citations"])
+
+    def test_parent_coverage_uses_the_authorized_display_projection(self):
+        query = "在「归档 [已隐藏]」中，哪个字段表示 dry_temp？"
+        plan = {"queryType": "natural_language", "keyConcepts": [], "queries": ["dry_temp"],
+                "supplementalQuery": None}
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.execute("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?,?,?)",
+                             (self.parent, "Q_LOG", "归档 host=example"))
+                conn.execute("INSERT INTO p_asset_field (asset_id, field_name) VALUES (?, 'dry_temp')",
+                             (self.parent,))
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            service = AIAskService(mode, RecordedSelector({query: plan}), assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                answer = list(parse_sse(response.content))[-2][1]["data"]["response"]
+                self.assertEqual([self.parent], [citation["assetId"] for citation in answer["citations"]])
+                self.assertNotIn("host=example", answer["answer"])
+                with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                    conn.execute("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?,?,?)",
+                                 (self.other, "B_LOG", "归档 [已隐藏]"))
+                response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                answer = list(parse_sse(response.content))[-2][1]["data"]["response"]
+                self.assertEqual("insufficient_evidence", answer["status"])
+                self.assertFalse(answer["citations"])
+
+    def test_parent_pair_and_scoped_field_completeness_survive_keyword_limits(self):
+        qualified = "在「Data Orders」（`AUDIT_TABLE`）中，哪个字段表示 dry_temp？"
+        crowded_field = "在「Data Orders」（`AUDIT_TABLE`）中，哪个字段表示 标定温度？"
+        exact_unicode = "在`Straße`中，哪个字段表示 road_tag？"
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                tables = [(self.parent, "AUDIT_TABLE", "Data   Orders"), (self.other, "Straße", "道路备案"),
+                          (99012, "ROADS", "Straße")]
+                tables += [(99020 + n, f"ALT_{n}", "Data Orders") for n in range(21)]
+                conn.executemany("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?,?,?)",
+                                 tables)
+                fields = [(self.parent, "dry_temp", "标定温度"), (self.other, "road_tag", ""), (99012, "road_tag", "")]
+                fields += [(self.parent, f"z_{n}", "标定温度") for n in range(21)]
+                conn.executemany("INSERT INTO p_asset_field (asset_id, field_name, field_cn_name) VALUES (?,?,?)",
+                                 fields)
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            plans = {query: {"queryType": "natural_language", "keyConcepts": [], "queries": [field],
+                             "supplementalQuery": None}
+                     for query, field in ((qualified, "dry_temp"), (crowded_field, "标定温度"),
+                                          (exact_unicode, "road_tag"))}
+            service = AIAskService(mode, RecordedSelector(plans), assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                for query, expected in ((qualified, [self.parent]), (crowded_field, []), (exact_unicode, [self.other])):
+                    with self.subTest(query=query):
+                        response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                        frames = list(parse_sse(response.content))
+                        self.assertEqual(["answer", "done"], [event for event, _ in frames[-2:]])
+                        answer = frames[-2][1]["data"]["response"]
+                        self.assertEqual(expected, [citation["assetId"] for citation in answer["citations"]])
+                        if not expected:
+                            self.assertEqual("insufficient_evidence", answer["status"])
+
+    def test_complete_field_read_stays_bound_to_its_parent_probe(self):
+        cases = (
+            ("Audit (AD_LOG)", "strasse", [("strasse", "", "")] +
+             [(f"z_{i}", "Straße", "") for i in range(21)], False, False),
+            ("「Audit」", "标定温度（不含离线设备）",
+             [("a", "", "标定温度（不含离线设备）"), ("b", "温度读数", "标定温度（不含离线设备）")], False, False),
+            ("「Audit」", "Kühlung", [("a", "温度读数", "Kühlung")], True, False),
+            ("「Audit」", "latency", [("a", "响应耗时", "Request latency (ms)")], True, True),
+            ("「Audit」", "latency", [("queue_depth", "队列深度", "Queue depth, not latency.")], False, False),
+            ("「Audit」", "latency", [("lat_ms", "Latency", "NULL if no latency sample is available")], True, False),
+            ("「Audit」", "latency", [("queue_depth", "Latency", "No latency is recorded; this field stores queue depth")],
+             False, False),
+            ("「Audit」", "latency", [("queue_depth", "Latency",
+                                     "NULL if no latency sample is available. This field does not measure latency.")],
+             False, False),
+            ("「Audit」", "Net sales (excludes 退款订单)",
+             [("net_sales", "Net sales (excludes 退款订单)", "排除退款订单")], True, False),
+            ("「Audit」", "Net sales (does not exclude 退款订单)",
+             [("net_sales", "Net sales (does not exclude 退款订单)", "排除退款订单")], False, False),
+            ("「Audit」", "order number", [("order_no", "Order No", "Order number as printed on the invoice")],
+             True, False),
+            ("「Audit」", "「   」", [("audit_event", "Audit event", ""), ("audit_id", "Audit ID", "")],
+             False, False),
+            ("「Audit」", "Oil  Temp", [("a", "Oil  Temp", "")], True, False),
+            ("「Audit」", "dry_temp", [("dry_temp", "标定温度", "")] +
+             [(f"z_{i}", "其他字段", "") for i in range(21)], True, True),
+        )
+        for parent, field, fields, answered, portable in cases:
+            query = f"在{parent}中，哪个字段表示 {field}？"
+            with (self.subTest(query=query), sqlite_catalog(),
+                  patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}),
+                  patch("backend.app.db.catalog_labels.get_db_profile",
+                        return_value={"type": "postgres" if portable else "sqlite"})):
+                with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                    conn.execute("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?,?,?)",
+                                 (self.parent, "AD_LOG", "Audit"))
+                    conn.executemany(
+                        "INSERT INTO p_asset_field (asset_id, field_name, field_cn_name, field_desc) VALUES (?,?,?,?)",
+                        [(self.parent, *values) for values in fields],
+                    )
+                mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+                plan = {"queryType": "natural_language", "keyConcepts": [], "queries": [field],
+                        "supplementalQuery": None}
+                service = AIAskService(mode, RecordedSelector({query: plan}), assets_service, report_service)
+                with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                    response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                frames = list(parse_sse(response.content))
+                self.assertEqual(["answer", "done"], [event for event, _ in frames[-2:]])
+                answer = frames[-2][1]["data"]["response"]
+                self.assertEqual([self.parent] if answered else [], [ref["assetId"] for ref in answer["citations"]])
+                if not answered:
+                    self.assertEqual("insufficient_evidence", answer["status"])
+
+    def test_unquoted_parent_keeps_literal_whitespace_in_field_labels(self):
+        literal = field_question("在AD_LOG中，哪个字段表示 Oil  Temp？")
+        quoted = field_question("在「Audit」中，哪个字段表示 Oil  Temp？")
+        self.assertEqual(0, literal.field_match("a", "Oil Temp"))
+        self.assertEqual(256, literal.field_match("b", "Oil  Temp"))
+        self.assertEqual(quoted.field_match("a", "Oil Temp"), quoted.field_match("b", "Oil  Temp"))
+        empty = field_question("在「Audit」中，哪个字段表示「   」？")
+        self.assertEqual(0, empty.field_match("audit_id", "Audit ID", "事件编号"))
 
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
         title = "标定温度（不含离线设备）"

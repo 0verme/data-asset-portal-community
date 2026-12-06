@@ -20,25 +20,70 @@ _IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_$-]*"
 _QUOTES = "\x60'\"“”‘’「」『』"
 
 
-def _physical_parent(parent: str) -> tuple[str, str] | None:
-    text = re.sub(r"\s*(?:数据)?表$", "", parent).strip()
-    quoted_title = text.startswith(("「", "『", "“", "'", '"')) and text[-1:] in _QUOTES
-    if quoted_title:
-        text = text[1:-1]
-    word = text.strip().strip(_QUOTES)
-    if re.fullmatch(_IDENTIFIER, word):
-        return word, ""
-    leading = re.fullmatch(rf"[\x60\"']?({_IDENTIFIER})[\x60\"']?\s*[（(]([^（）()]+)[）)]", text)
-    if leading:
-        return leading[1], leading[2].strip().strip(_QUOTES)
-    if quoted_title:
-        return None
-    ending = re.fullmatch(rf"(.+?)[\s（(]+[\x60\"']?({_IDENTIFIER})[\x60\"'）)]*", text)
-    if ending:
-        delimited_code = re.search(rf"[（(`\"']\s*{re.escape(ending[2])}\s*[`\"'）)]*$", text)
-        if delimited_code or "_" in ending[2]:
-            return ending[2], ending[1].strip().strip(_QUOTES)
-    return None
+_TABLE_SUFFIX = re.compile(r"\s*(?:数据)?表$")
+_TITLE_QUOTES = dict(zip("「『“‘\"'\x60", "」』”’\"'\x60"))
+
+
+def _unquote(text: str) -> tuple[str, bool]:
+    opener = text[:1]
+    closer = _TITLE_QUOTES.get(opener)
+    if closer is None:
+        return text, False
+    depth = 1
+    for position, char in enumerate(text[1:], start=1):
+        if char == closer:
+            depth -= 1
+            if depth == 0:
+                return (text[1:-1].strip(), True) if position == len(text) - 1 else (text, False)
+        elif char == opener:
+            depth += 1
+    return text, False
+
+
+def _parent_label(parent: str) -> tuple[str, bool]:
+    label, quoted = _unquote(_TABLE_SUFFIX.sub("", parent).strip())
+    return (label, True) if quoted else (parent, False)
+
+
+def _physical_parents(parent: str) -> tuple[tuple[str, str], ...]:
+    label, quoted_title = _parent_label(parent)
+    text = label if quoted_title else _TABLE_SUFFIX.sub("", label).strip()
+    word = text if quoted_title else text.strip(_QUOTES)
+    whole_backticks = quoted_title and _TABLE_SUFFIX.sub("", parent).strip().startswith("\x60")
+    if re.fullmatch(_IDENTIFIER, word) and (not quoted_title or whole_backticks):
+        return ((word, ""),)
+    if whole_backticks:
+        return ()
+    paired = re.fullmatch(r"(.+?)\s*(?:（([^（）()]+)）|\(([^（）()]+)\))", text)
+    if paired:
+        left, right = paired[1].strip(), (paired[2] or paired[3]).strip()
+        left_code, explicit_left = _unquote(left)
+        right_code, explicit_right = _unquote(right)
+        if not left_code or not right_code:
+            return ()
+        left_id = re.fullmatch(_IDENTIFIER, left_code)
+        right_id = re.fullmatch(_IDENTIFIER, right_code)
+        if quoted_title:
+            if left_id and left == left_code and "_" in left_code and not right_id:
+                return ((left_code, right_code),)
+            return ()
+        if left_id and left.startswith("\x60") and not right.startswith("\x60"):
+            return ((left_code, right_code),)
+        if right_id and right.startswith("\x60") and not left.startswith("\x60"):
+            return ((right_code, left_code),)
+        if left_id and (not right_id or (explicit_left and not explicit_right)):
+            return ((left_code, right_code),)
+        if right_id:
+            suffix_pair = (right_code, left_code)
+            if left_id and explicit_right == explicit_left:
+                # Either ASCII component may be the physical identifier.
+                return tuple(dict.fromkeys((suffix_pair, (left_code, right_code))))
+            return (suffix_pair,)
+    if not quoted_title:
+        ending = re.fullmatch(rf"(.+?)\s+([\x60\"']?)({_IDENTIFIER})\2", text)
+        if ending and (ending[2] or "_" in ending[3]):
+            return ((ending[3], _unquote(ending[1].strip())[0]),)
+    return ()
 
 
 @dataclass(frozen=True)
@@ -52,46 +97,74 @@ class FieldQuestion:
 
     @property
     def parent_probe(self) -> str:
-        if physical := _physical_parent(self.parent):
-            return physical[0]
-        label = self.parent.strip(_QUOTES)
-        return re.sub(r"(?:数据)?表$", "", _DAILY.sub("", label)).strip() or label
+        if physical := _physical_parents(self.parent):
+            return physical[0][0]
+        label, quoted_title = _parent_label(self.parent)
+        if quoted_title:
+            return label or self.parent
+        return _TABLE_SUFFIX.sub("", _DAILY.sub("", label)).strip() or label
 
     @property
     def parent_probes(self) -> tuple[str, ...]:
+        physical = _physical_parents(self.parent)
+        if len(physical) > 1:
+            # Both alternatives also serve as keyword probes for the literal title.
+            return tuple(code for code, _ in physical)
         literal = self._literal_composite_title
         return (self.parent_probe, literal) if literal else (self.parent_probe,)
 
     @property
+    def needs_complete_parent_probe(self) -> bool:
+        _, quoted_title = _parent_label(self.parent)
+        physical = _physical_parents(self.parent)
+        return quoted_title or bool(physical and physical[0][1])
+
+    @property
+    def exact_parent_rules(self) -> tuple[tuple[str, str, int], ...]:
+        physical = _physical_parents(self.parent)
+        if physical and physical[0][1]:
+            literal = self._literal_composite_title
+            rules = tuple((code, title, 3) for code, title in physical)
+            return (*rules, ("", literal, 3)) if literal else rules
+        if physical:
+            code = physical[0][0]
+            if any(char == "_" or char.isdigit() for char in code) or chr(96) in self.parent:
+                return ((code, "", 3),)
+            return ((code, "", 3), ("", code, 2))
+        label, quoted = _parent_label(self.parent)
+        if not label:
+            return ()
+        if quoted:
+            if _TABLE_SUFFIX.sub("", self.parent).strip().startswith("\x60"):
+                return ((label, "", 3), ("", label, 2))
+            return (("", label, 2),)
+        return ((label, "", 2), ("", label, 2))
+
+    @property
     def _literal_composite_title(self) -> str:
         # A bare appended code can also be part of a registered display name.
-        physical = _physical_parent(self.parent)
-        if not physical or not physical[1]:
+        physical = _physical_parents(self.parent)
+        if not physical or not physical[0][1]:
             return ""
-        code, label = physical
-        literal = re.sub(r"\s*(?:数据)?表$", "", self.parent).strip()
+        code, label = physical[0]
+        literal = _TABLE_SUFFIX.sub("", self.parent).strip()
         code_suffix = rf"(?:\s+{re.escape(code)}|\s*[（(]\s*{re.escape(code)}\s*[）)])"
         if re.fullmatch(re.escape(label) + code_suffix, literal, re.I):
+            return literal
+        if "_" not in code and re.fullmatch(rf"{re.escape(code)}\s*[（(]\s*{re.escape(label)}\s*[）)]",
+                                           literal, re.I):
             return literal
         return ""
 
     def parent_match(self, name: str, title: str = "", description: str = "") -> int:
-        if physical := _physical_parent(self.parent):
-            code, label = physical
-            if label:
-                if code.casefold() == name.casefold() and label.casefold() == title.casefold():
-                    return 3
-                if self._literal_composite_title.casefold() == title.casefold() and title:
-                    return 3
-                return 0
-            if code.casefold() == name.casefold():
-                return 3
-            if any(char == "_" or char.isdigit() for char in code) or chr(96) in self.parent:
-                return 0
-            return 2 if code.casefold() == title.casefold() else 0
-        label = self.parent.strip(_QUOTES)
-        if label.casefold() in {name.casefold(), title.casefold()}:
-            return 2
+        name = " ".join(name.split()).casefold()
+        title = " ".join(title.split()).casefold()
+        label, quoted_title = _parent_label(self.parent)
+        exact = max((strength for code, caption, strength in self.exact_parent_rules
+                     if (not code or code.casefold() == name) and (not caption or caption.casefold() == title)),
+                    default=0)
+        if exact or quoted_title or _physical_parents(self.parent):
+            return exact
         subject = self.parent_probe
         if (label.endswith("表") and not _DAILY.match(label)
                 and subject.casefold() == title.casefold()):
@@ -105,19 +178,38 @@ class FieldQuestion:
         return 0
 
     def field_match(self, name: str, title: str = "", description: str = "") -> int:
-        if self.field.casefold() == name.casefold():
+        query_field = self.field
+        if self.needs_complete_parent_probe:
+            name, title, description, query_field = (
+                " ".join(value.split()) for value in (name, title, description, query_field)
+            )
+        if not query_field.strip():
+            return 0
+        if query_field.casefold() == name.casefold():
             return 256
-        literal = re.escape(self.field)
-        if self.field.isascii():
+        literal = re.escape(query_field)
+        if query_field.isascii():
             literal = r"(?<![A-Za-z0-9_$-])" + literal + r"(?![A-Za-z0-9_$-])"
         exclusions = r"不包括|不包含|不计入|排除"
         negation = rf"(?:{exclusions}|不是|不|非|未|无)\s*"
-        exact_title = self.field.casefold() == title.casefold()
+        exact_title = query_field.casefold() == title.casefold()
         metadata = f"{title} {description}"
-        if re.search(negation + literal, metadata, re.I):
+        if any(re.search(negation + literal, item, re.I) for item in (title, description)):
             return 0
+        english_negation = r"\b(?:not|no|without|excludes?|does not (?:include|measure|record|represent))\b"
+        for sentence in (title, *re.split(r"(?<=[.!?])\s+|[。；;]", description)):
+            for denial in re.finditer(rf"{english_negation}\s*{literal}", sentence, re.I):
+                conditional_absence = (
+                    exact_title and re.search(r"\b(?:if|when|unless|where)\b[^,，]*$",
+                                              sentence[:denial.start()], re.I)
+                    and re.search(r"\b(?:null|empty|blank|missing|unavailable)\b", sentence, re.I)
+                )
+                if not conditional_absence:
+                    return 0
+        english_exclusion = r"\b(?:without|does not (?:include|record)|(?<!not )(?<!n't )excludes?)\b"
+        population_negation = rf"(?:{negation}|{english_exclusion}\s*)"
         for excluded in re.findall(rf"(?:{exclusions})\s*([\u3400-\u9fff]{{2,32}})", metadata):
-            if excluded in self.field and not re.search(negation + re.escape(excluded), self.field):
+            if excluded in query_field and not re.search(population_negation + re.escape(excluded), query_field, re.I):
                 return 0
         property_negation = r"不(?!包括|包含|计入)|非|未|无"
         negated_pair = re.compile(rf"(?:{property_negation})\s*([\u3400-\u9fff]{{2}})")
@@ -129,11 +221,11 @@ class FieldQuestion:
                 r"\s*(?:空|零|NULL|0)?\s*", clause, re.I,
             )
         ))
-        mismatches = set(negated_pair.findall(properties)) - set(negated_pair.findall(self.field))
-        if mismatches & recall_tokens(self.field):
+        mismatches = set(negated_pair.findall(properties)) - set(negated_pair.findall(query_field))
+        if mismatches & recall_tokens(query_field):
             return 0
         if exact_title:
-            populations = re.findall(rf"(?:{exclusions}|不含)([\u3400-\u9fff]{{2,32}}?)(?:的|[）)]|$)", self.field)
+            populations = re.findall(rf"(?:{exclusions}|不含)([\u3400-\u9fff]{{2,32}}?)(?:的|[）)]|$)", query_field)
             inclusion = r"(?<!不)(?:包括|包含|计入)(?:全部|所有|已)?"
             boundary = r"(?=\s*(?:$|[，。；、,;]))"
             if any(re.search(inclusion + re.escape(population) + boundary, description) for population in populations):
@@ -142,14 +234,14 @@ class FieldQuestion:
             return 128 if populations else 256
         if re.search(literal, description, re.I):
             return 128
-        if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):
+        if re.search(r"不含|不计|不包括|非|未|无|排除", query_field):
             return 0
-        tail = re.search(r"[\u3400-\u9fff]{2}$", self.field)
+        tail = re.search(r"[\u3400-\u9fff]{2}$", query_field)
         if tail is None or tail[0] not in f"{title} {description}":
             return 0
         # A descriptive locator needs more than one overlapping Chinese pair.
         # The ties are preserved and handled as ambiguity by the caller.
-        subject = recall_tokens(self.field)
+        subject = recall_tokens(query_field)
         overlap = subject & recall_tokens(f"{title} {description}")
         return len(overlap) if len(overlap) >= 2 else 0
 
@@ -159,6 +251,6 @@ def field_question(query: str) -> FieldQuestion | None:
     match = _LOCATIVE.fullmatch(text) or _REVERSE_LOCATIVE.fullmatch(text)
     if match is None:
         return None
-    parent = match["parent"].strip()
-    field = match["field"].strip().strip(_QUOTES)
-    return FieldQuestion(parent, field) if parent and field else None
+    parent = " ".join(match["parent"].split())
+    field = match["field"].strip().strip(_QUOTES).strip()
+    return FieldQuestion(parent, field) if parent else None
