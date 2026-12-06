@@ -362,6 +362,9 @@ class KeywordSearchProvider(SearchProvider):
             if str(config.get("module") or "").strip() in enabled_menu_codes
         ]
 
+    def is_visible(self, scope: str) -> bool:
+        return bool(self._visible_configs(scope))
+
     def _matched_fields(self, row):
         label = (row.get("matched_field_label") or "").strip()
         value = (row.get("matched_field_value") or "").strip()

@@ -14,7 +14,8 @@ from ..contracts.ai_ask import AiAskCandidate, AiGeneratedAnswer
 from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegistration
 from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
-from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, literal_indicator_probe
+from .field_question import FieldQuestion, field_question
+from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_indicator_question
 from .local_query_plan import IDENTIFIER_ONLY
 
 LOGGER = logging.getLogger(__name__)
@@ -191,7 +192,27 @@ def verified_parent_tables(candidates):
     return list(tables.values())
 
 
-def _indicator_scope(query, request, candidates, tables, edges, matches):
+def _located_field_scope(request: FieldQuestion, candidates, tables):
+    parents = [(request.parent_match(t.name, t.display_name or "", t.description or ""), t.asset_id)
+               for t in tables]
+    best_parent = max((score for score, _ in parents), default=0)
+    parent_ids = {parent for score, parent in parents if score and score == best_parent}
+    if len(parent_ids) != 1:
+        gap = "父表限定匹配多个目录对象，请补充所属表的精确标识。" if parent_ids else "未能核实指定的父表。"
+        return AnswerScope("explanation", [], gap=gap)
+    fields = [
+        (request.field_match(c.name, c.field_display_name or "", c.field_description or ""), c)
+        for c in candidates if c.asset_type == "field" and c.asset_id in parent_ids
+    ]
+    best_field = max((score for score, _ in fields), default=0)
+    matched = [c for score, c in fields if score and score == best_field]
+    if len(matched) != 1:
+        gap = "指定父表内匹配多个字段，请补充字段标识。" if matched else "未能在指定父表下核实所问字段。"
+        return AnswerScope("explanation", [], gap=gap)
+    return AnswerScope("explanation", matched, matched, single=True)
+
+
+def _indicator_scope(query, request, candidates, tables, edges, matches, searches):
     subject = request.subject.casefold()
     metrics = [c for c in candidates if c.asset_type == "indicator"
                and subject in {str(c.asset_id).casefold(), (c.display_name or "").casefold()}]
@@ -236,12 +257,21 @@ def _indicator_scope(query, request, candidates, tables, edges, matches):
 
     metric = metrics[0]
     registration = metric._indicator_registration or IndicatorRegistration()
+    verified_exact = matches is not None and matches.codes == (metric.asset_id,)
+    if request.caliber_choice and _indicator_definition(query, metric, searches):
+        # Preserve the complete registered rendering when the existing
+        # choice-of-basis proof independently discharges the user's question.
+        return AnswerScope("explanation", [metric], [metric], single=True, exact_indicator_verified=verified_exact)
     allowed = [metric]
     facts = [IndicatorFact("identity", identity(metric), f"{metric.display_name}（{metric.asset_id}）")]
     obligations = set(request.roles)
+    if request.caliber_choice or request.has_unproven_limit(tuple(name for name in (metric.name, metric.display_name) if name)):
+        # Surface the registered basis alongside the formula when scope is in question.
+        if registration.caliber and obligations & {"formula", "caliber"}:
+            obligations.add("caliber")
     for role, value in (("definition", registration.definition),
                         ("formula", registration.formula), ("caliber", registration.caliber)):
-        if role in obligations and value:
+        if value and (role in obligations or request.caliber_choice):
             facts.append(IndicatorFact(role, identity(metric), value))
 
     linked = next((t for t in tables if t.asset_id == registration.source_table
@@ -260,7 +290,8 @@ def _indicator_scope(query, request, candidates, tables, edges, matches):
         qualifier_names.extend((field.name, field.display_name, field.table_name))
         facts.append(IndicatorFact("result_field", identity(field), f"{field.table_name}.{field.name}"))
 
-    if request.has_unproven_limit(tuple(name for name in qualifier_names if name)):
+    if (request.has_unproven_limit(tuple(name for name in qualifier_names if name))
+            or request.has_unproven_choice(registration.caliber, registration.definition)):
         obligations.add("applicability")
     obligation_set = frozenset(obligations)
     missing = obligation_set - {fact.role for fact in facts}
@@ -269,7 +300,7 @@ def _indicator_scope(query, request, candidates, tables, edges, matches):
         gap = "当前缺少可核实证据：" + "、".join(LABEL[role] for role in LABEL if role in missing) + "。"
     return AnswerScope(
         "indicator", allowed, allowed, gap=gap, indicator_answer=IndicatorAnswer(obligation_set, tuple(facts)),
-        exact_indicator_verified=matches is not None and matches.codes == (metric.asset_id,),
+        exact_indicator_verified=verified_exact,
     )
 
 
@@ -280,10 +311,24 @@ def needs_registered_edges(query):
     )
 
 
-def answer_scope(query, candidates, edges, *, is_list=False, indicator_matches: ExactIndicatorMatches | None = None):
+def answer_scope(query, candidates, edges, *, is_list=False,
+                 indicator_matches: ExactIndicatorMatches | None = None, searches=()):
+    if located := field_question(query):
+        return _located_field_scope(located, candidates, verified_parent_tables(candidates))
     literal = query.strip("`'\" ").casefold()
     exact = [c for c in candidates if literal in {c.name.casefold(), (c.display_name or "").casefold()}]
-    request = indicator_question(query)
+    if indicator_matches is None:
+        indicator_matches = indicator_target(query, [
+            (c.name, c.display_name or "") for c in candidates if c.asset_type == "indicator"
+        ])
+        # Candidate-only interpretation cannot prove complete directory coverage.
+        if indicator_matches and indicator_matches.subject:
+            request = registered_indicator_question(query, indicator_matches.subject, indicator_matches.names)
+            return _indicator_scope(query, request, candidates, verified_parent_tables(candidates), edges, None, searches)
+    request = (
+        registered_indicator_question(query, indicator_matches.subject, indicator_matches.names)
+        if indicator_matches and indicator_matches.subject else indicator_question(query)
+    )
     if request and not request.explicit and not (indicator_matches and indicator_matches.codes):
         named_indicator = any(
             c.asset_type == "indicator" and request.subject.casefold() in {
@@ -302,7 +347,7 @@ def answer_scope(query, candidates, edges, *, is_list=False, indicator_matches: 
         return AnswerScope("location", exact, exact)
     tables = verified_parent_tables(candidates)
     if request is not None:
-        return _indicator_scope(query, request, candidates, tables, edges, indicator_matches)
+        return _indicator_scope(query, request, candidates, tables, edges, indicator_matches, searches)
     if _TRACE.search(query):
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if _COMPARISON.search(query):
@@ -353,6 +398,10 @@ def answer_scope(query, candidates, edges, *, is_list=False, indicator_matches: 
         if kind == "field":
             scoped = {c.asset_id for c in candidates if c.table_name and (
                 _mentioned(query, c.table_name) or _mentioned(query, c.table_display_name))}
+            known_codes = {name.casefold() for c in [*eligible, *tables]
+                           for name in (c.name, c.table_name) if name}
+            if not _explicit_codes(query) <= known_codes:
+                return AnswerScope("explanation", [], gap="未能核实所问的表或字段标识。")
             if scoped:
                 eligible = [c for c in eligible if c.asset_id in scoped]
                 named = _named_targets(query, eligible)

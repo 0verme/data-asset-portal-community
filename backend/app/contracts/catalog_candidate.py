@@ -38,3 +38,5 @@ class ExactIndicatorMatches:
 
     codes: tuple[str, ...] = ()
     unavailable: bool = False
+    subject: str = ""
+    names: tuple[str, ...] = ()

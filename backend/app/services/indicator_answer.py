@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from ..contracts.catalog_candidate import CandidateIdentity
+from ..contracts.catalog_candidate import CandidateIdentity, ExactIndicatorMatches
 
 Role = Literal["identity", "definition", "formula", "caliber", "source", "result_field", "inputs", "applicability"]
 
@@ -20,20 +20,21 @@ LABEL: dict[Role, str] = {
     "applicability": "所问业务限定条件的适用性",
 }
 _ROLES: dict[Role, str] = {
-    "formula": r"(?:登记(?:的)?|聚合|计算)?公式|算式|(?:是)?(?:怎么|如何|怎样)(?:计算|算)(?:的)?|计算表达式",
-    "caliber": r"(?:业务|统计|计算|登记)?口径|统计范围",
-    "definition": r"(?:业务|登记)(?:定义|含义)|定义",
+    "formula": r"(?:登记(?:的)?|聚合|计算)?公式|算式|(?:是)?(?:怎么|如何|怎样)(?:计算|算)(?:的)?|计算表达式|\bformula\b",
+    "caliber": r"(?:业务|统计|计算|登记)?口径|统计范围|\b(?:caliber|business scope)\b",
+    "definition": r"(?:业务|登记)(?:定义|含义)|定义|\bdefinition\b",
     "source": r"(?:登记(?:的)?)?(?:来源表|源表)|(?:从|来自|用|取自|查)?哪(?:一张|张|个)(?:数据)?表(?:出|取数)?",
     "result_field": r"(?:登记(?:的)?)?结果字段",
     "inputs": r"(?:用)?哪(?:几|些|个|一个)个?字段|参与计算(?:的)?字段",
 }
-_ROLE_PATTERN = re.compile("|".join(f"(?P<{role}>{pattern})" for role, pattern in _ROLES.items()))
+_ROLE_PATTERN = re.compile("|".join(f"(?P<{role}>{pattern})" for role, pattern in _ROLES.items()), re.I)
 _LEAD = re.compile(r"^(?:请(?:问|说明|解释|列出|给出|查询|告诉我)|我想知道)\s*")
 _TRAIL = re.compile(r"(?:(?:这个)?指标(?:的)?|的)\s*$")
 _SPLIT = re.compile(r"[?？。；;，,、\s]+")
 _FILLER = re.compile(
     r"(?:是(?:什么|哪(?:个|一列)|多少)?|什么|和|与|以及|及|请|再|给出|列出|说明|查询|"
-    r"用|从|来自|出|吗|的|可以|应该|能否|能|\s|[?？。；;，,、])*"
+    r"用|从|来自|出|吗|的|可以|应该|能否|能|\s|[?？。；;，,、()（）:\x27\"“”‘’\`]|"
+    r"\b(?:what|is|the|of|for|and|please|metric|indicator)\b)*", re.I,
 )
 
 
@@ -43,16 +44,98 @@ class IndicatorQuestion:
     roles: frozenset[Role]
     remainder: str = ""
     explicit: bool = False
+    caliber_choice: tuple[str, str, str | None] | None = None
 
     def has_unproven_limit(self, verified_names: tuple[str, ...]) -> bool:
         rest = self.remainder
         for name in sorted(set(verified_names), key=len, reverse=True):
             if name:
-                token = re.escape(name)
-                if name.isascii():
-                    token = r"(?<![A-Za-z0-9_$-])" + token + r"(?![A-Za-z0-9_$-])"
-                rest = re.sub(token, " ", rest, flags=re.I)
+                rest = _mention(name).sub(" ", rest)
         return _FILLER.fullmatch(rest) is None
+
+
+    def has_unproven_choice(self, caliber: str, definition: str) -> bool:
+        if self.caliber_choice is None:
+            return False
+        left, right, population = self.caliber_choice
+        # A choice asks for registered facts. Keep a gap if the catalog does
+        # not mention both alternatives or explicitly qualify the population.
+        bases = (left.strip(), right.strip())
+        if (not any(option in caliber for option in bases)
+                or not all(option in caliber or option in definition for option in bases)):
+            return True
+        if population is None:
+            return False
+        condition = re.escape(population.replace("的", ""))
+        return not re.search(r"(?:包含|包括|计入|不含|排除|剔除)(?:已)?" + condition, caliber.replace("的", ""))
+
+
+_READING_CHOICE = re.compile(
+    r"^(?:的)?(?:这个)?(?:指标)?\s*按(.+?)还是(.+?)(?:汇总|计算|统计)(?:[?？,，](.+?)(?:算吗|计入吗|包括吗))?$"
+)
+_COMPARE_OR_TRACE = re.compile(r"对比|比较|差异|区别|追溯|溯源|血缘|报表.*指标")
+
+
+def _mention(name: str) -> re.Pattern:
+    token = re.escape(name)
+    if name.isascii():
+        token = r"(?<![A-Za-z0-9_$-])" + token + r"(?![A-Za-z0-9_$-])"
+    return re.compile(token, re.I)
+
+
+def registered_indicator_question(
+    query: str, subject: str, names: tuple[str, ...],
+) -> IndicatorQuestion | None:
+    rest = _LEAD.sub("", query.strip())
+    for name in sorted({subject, *names} - {""}, key=len, reverse=True):
+        rest = _mention(name).sub(" ", rest)
+    rest = rest.strip(" '`\"“”‘’（）()？?。")
+    if _COMPARE_OR_TRACE.search(rest):
+        return None
+    choice = _READING_CHOICE.fullmatch(rest)
+    if choice:
+        return IndicatorQuestion(subject, frozenset({"identity", "caliber"}), explicit=True,
+                                 caliber_choice=choice.groups())
+    roles = {"identity", *(match.lastgroup for match in _ROLE_PATTERN.finditer(rest))}
+    remainder = _ROLE_PATTERN.sub(" ", rest)
+    remainder = re.sub(r"^\s*(?:这个)?指标(?:的)?|^\s*的", "", remainder)
+    if re.search(r"(?:从|来自).+(?:数据表|表出)", remainder, re.S):
+        roles.add("source")
+        remainder = re.sub(r"数据表|表出", "", remainder)
+    if "definition" in roles and "inputs" in roles:
+        roles.update(("formula", "caliber"))
+    if roles == {"identity"} and not _FILLER.fullmatch(remainder):
+        return None
+    # Input/source locators without a metric role still belong to table/field Ask.
+    if not roles & {"definition", "formula", "caliber", "result_field"} and not _FILLER.fullmatch(remainder):
+        if not re.match(r"\s*(?:指标|从|来自|取自)", rest) and not roles & {"source"}:
+            return None
+    return IndicatorQuestion(subject, frozenset(roles), remainder, True)
+
+
+def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactIndicatorMatches | None:
+    """Resolve literal mentions before any question roles can consume them."""
+    codes = [(code, name) for code, name in registrations if _mention(code).search(query)]
+    if codes:
+        if len({code.casefold() for code, _ in codes}) != 1:
+            return None
+        subject = codes[0][0]
+        names = tuple(dict.fromkeys(name for _, name in codes if name))
+        peers = codes
+    else:
+        named = [(code, name) for code, name in registrations if name and _mention(name).search(query)]
+        if not named:
+            return None
+        subject = max((name for _, name in named), key=len)
+        # A shorter name nested inside the registered name is not a second operand.
+        remaining = _mention(subject).sub(" ", query)
+        if any(_mention(name).search(remaining) for _, name in named):
+            return None
+        names = ()
+        peers = [(code, name) for code, name in named if name.casefold() == subject.casefold()]
+    if registered_indicator_question(query, subject, names) is None:
+        return None
+    return ExactIndicatorMatches(tuple(code for code, _ in peers), subject=subject, names=names)
 
 
 def indicator_question(query: str) -> IndicatorQuestion | None:
@@ -60,7 +143,7 @@ def indicator_question(query: str) -> IndicatorQuestion | None:
     if not text:
         return None
     # Existing comparison and registered report-to-indicator tracing have their own roles.
-    if re.search(r"对比|比较|差异|区别|追溯|溯源|血缘|报表.*指标", text):
+    if _COMPARE_OR_TRACE.search(text):
         return None
     match = _ROLE_PATTERN.search(text)
     if match is None:

@@ -2,7 +2,9 @@
 import asyncio
 import json
 import random
+import sqlite3
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -11,9 +13,12 @@ from fastapi.testclient import TestClient
 from backend.app.application import Identity
 from backend.app.contracts.ai_ask import AiAskCandidate
 from backend.app.contracts.catalog_candidate import IndicatorRegistration
+from backend.app.contracts.rag_search import RagRecommendationsResponse
+from backend.app.db.facade import get_db_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, identity, select_evidence
+from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
 from scripts.retail_eval.answer_replay import DUAL, RecordedSelector, replay_answers, semantic_checks
 from scripts.retail_eval.fixtures import sqlite_catalog
@@ -134,6 +139,96 @@ class EvidenceTests(unittest.TestCase):
                                       [self.m, field], edges).allowed)
         duplicate = self.m.model_copy(update={"asset_id": self.metric + "_OTHER"})
         self.assertFalse(answer_scope(question, [self.m, duplicate, field], edges).allowed)
+
+    def test_registered_name_is_protected_before_intent_parsing(self):
+        for name in ("公式审计指标", "对比温度指标", "Calibration Formula指标"):
+            with self.subTest(name=name):
+                metric = self.m.model_copy(update={"display_name": name})
+                metric._indicator_registration = IndicatorRegistration(formula="SUM(dry_temp)")
+                scope = answer_scope(f"请给出{name}的计算公式", [metric], RegisteredEdges())
+                self.assertEqual([metric], scope.required)
+                self.assertFalse(scope.gap)
+                self.assertEqual({"identity", "formula"}, scope.indicator_answer.required)
+                duplicate = metric.model_copy(update={"asset_id": self.metric + "_OTHER"})
+                unresolved = answer_scope(f"{name}的计算公式", [metric, duplicate], RegisteredEdges())
+                self.assertFalse(unresolved.allowed)
+                self.assertIn("补充指标编码", unresolved.gap)
+                identified = answer_scope(
+                    f"{name}（{self.metric}）的计算公式", [metric, duplicate], RegisteredEdges()
+                )
+                self.assertEqual([metric], identified.required)
+                self.assertFalse(identified.gap)
+
+    def test_constrained_field_question_cannot_substitute_another_parent(self):
+        table = self.t.model_copy(update={"table_display_name": "全站设备巡检日表",
+                                           "display_name": "全站设备巡检日表"})
+        target = self.a.model_copy(update={"field_description": "换算后的标定电压（伏）"})
+        other = self.homonym.model_copy(update={"field_display_name": "标定电压",
+                                               "field_description": "换算后的标定电压（伏）"})
+        for clause in ("SENSOR_LOG", "每日设备巡检", "全站设备巡检日表"):
+            question = f"{clause}里哪个字段表示换算后的标定电压？"
+            with self.subTest(clause=clause):
+                scope = answer_scope(question, [table, target, self.b, other], RegisteredEdges())
+                self.assertEqual([target], scope.allowed)
+                self.assertEqual([target], scope.required)
+                self.assertFalse(answer_scope(question, [table, other], RegisteredEdges()).allowed)
+        unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
+                               [table, target, other], RegisteredEdges())
+        self.assertFalse(unknown.allowed)
+        duplicate = other.model_copy(update={"table_display_name": "备用设备巡检日表"})
+        ambiguous = answer_scope("每日设备巡检里哪个字段表示标定电压？",
+                                 [table, target, duplicate], RegisteredEdges())
+        self.assertFalse(ambiguous.allowed)
+        self.assertIn("多个", ambiguous.gap)
+
+    def test_original_indicator_target_survives_a_plan_that_omits_it(self):
+        metric = "设备校准公式指标"
+        questions = (
+            (f"{metric}按采样次数还是告警次数统计？离线设备计入吗？", "统计口径"),
+            (f"仅统计离线设备的{metric}怎么算？", "所问业务限定条件的适用性"),
+        )
+        plan = {"queryType": "natural_language", "keyConcepts": ["无关计划词"],
+                "queries": ["无关计划词", "其他改写"], "supplementalQuery": None}
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.execute(
+                    """INSERT INTO p_indicator_item
+                       (indicator_pk, indicator_id, indicator_name, meaning_desc, caliber_desc,
+                        caliber_formula, dimension_code, status_code, registrar_name, registered_date)
+                       VALUES (9000, ?, ?, '按采样次数统计，告警次数另计', '仅统计采样次数，排除离线设备',
+                               'SUM(samples)', 'ops', 'enabled', '合成目录', '2025-01-01')""",
+                    (self.metric, metric),
+                )
+            external = Mock()
+            external.recommend.side_effect = lambda query, **_: RagRecommendationsResponse(
+                query=query, status="available", count=0, recommendations=[],
+            )
+            with patch("backend.app.services.retrieval_provider.hybrid_index_decision",
+                       return_value=IndexDecision(None, generation="fixture", recheck=lambda: None)):
+                for mode in ("local", "hybrid", "external"):
+                    config = {"retrievalMode": mode, "enabled": mode != "local",
+                              "serviceUrl": "https://example.invalid"}
+                    provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
+                    selector = RecordedSelector({query: plan for query, _ in questions})
+                    base = AIAskService(provider, selector, assets_service, report_service)
+                    with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                        for query, expected in questions:
+                            with self.subTest(mode=mode, query=query):
+                                response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
+                                frames = list(parse_sse(response.content))
+                                self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
+                                searches = {step["step_id"] for name, step in frames
+                                            if name.startswith("step_") and step["step_id"].startswith("search-")}
+                                self.assertLessEqual(len(searches), 4)
+                                answer = frames[-2][1]["data"]["response"]
+                                if mode == "external":
+                                    self.assertFalse(answer["citations"])
+                                    continue
+                                self.assertEqual([self.metric], [c["assetId"] for c in answer["citations"]])
+                                self.assertIn("排除离线设备", answer["answer"])
+                                self.assertIn(expected, answer["answer"])
+                                if query.startswith("仅"):
+                                    self.assertEqual("partial_answer", answer["status"])
 
     def test_all_home_examples_against_seeded_local_catalog(self):
         path = Path(__file__).resolve().parents[2] / "config/portal-recommendation-defaults.json"

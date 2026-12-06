@@ -79,6 +79,18 @@ def read_public_exact_matches(catalog, profile, term) -> Page:
         return Page({}, 0, failed=True)
 
 
+def read_public_indicator_mentions(catalog, profile, question) -> Page:
+    try:
+        rows = project_public_catalog_value(
+            catalog.get_indicator_mentions(question, limit=_ROLE_LIMIT + 1), profile=profile,
+        )
+        if len(rows) > _ROLE_LIMIT:
+            return Page({}, 0, failed=True)
+        return Page({row["id"]: row for row in rows}, len(rows))
+    except _SEARCH_ERRORS:
+        return Page({}, 0, failed=True)
+
+
 @dataclass
 class Pool:
     ids: tuple[str, ...]

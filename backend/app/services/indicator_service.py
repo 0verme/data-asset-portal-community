@@ -20,7 +20,7 @@ import re
 from copy import deepcopy
 from datetime import date
 
-from sqlalchemy import and_, case, exists, false, func, insert, or_, select, update
+from sqlalchemy import and_, case, exists, false, func, insert, literal, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from ..db.service import CoreAccess
@@ -838,6 +838,24 @@ class IndicatorService(AuditActorMixin):
             or_(folded_code_matches, folded_name_matches) & ~literal, folded_code_matches,
         )
         return self._fetch_rows(literal_matches.union_all(folded_matches))
+
+    def get_indicator_mentions(self, question: str, *, limit: int) -> list[dict]:
+        """Return bounded literal identity leads for a projected Ask question."""
+        code = indicator_item.c.indicator_id
+        name = indicator_item.c.indicator_name
+
+        def occurs(column):
+            # Escape the catalog value too: underscores in stable IDs are literal.
+            escaped = func.replace(func.replace(func.replace(func.lower(column), "!", "!!"), "%", "!%"), "_", "!_")
+            pattern = literal("%").concat(escaped).concat(literal("%"))
+            return literal(question.lower()).like(pattern, escape="!")
+
+        return self._fetch_rows(
+            select(code.label("id"), name.label("name"))
+            .where(*self._build_indicator_filters(), or_(occurs(code), occurs(name)))
+            .order_by(case((occurs(code), 0), else_=1), func.length(name).desc(), code)
+            .limit(limit)
+        )
 
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
