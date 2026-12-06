@@ -181,8 +181,8 @@ class EvidenceTests(unittest.TestCase):
         metric._indicator_registration = IndicatorRegistration(formula="AVG(delivery_seconds)")
         for qualifier in ("配送耗时（分钟）超过30", "响应耗时(毫秒) >= 250", "配送用时（分钟）超过30",
                           "订单取消耗时（秒）超过5", "配送耗时（分钟）超过30的订单并按月汇总",
-                          "执行耗时（毫秒）超过30的函数"):
-            qualified_population = qualifier if qualifier.endswith(("汇总", "函数")) else f"{qualifier}的订单"
+                          "执行耗时（毫秒）超过30的函数", "执行耗时（毫秒）超过30且未传入参数"):
+            qualified_population = qualifier if qualifier.endswith(("汇总", "函数", "参数")) else f"{qualifier}的订单"
             query = f"DELIVERY_LATENCY仅统计{qualified_population}时的公式是什么？"
             with self.subTest(qualifier=qualifier):
                 scope = answer_scope(query, [metric], RegisteredEdges())
@@ -466,6 +466,7 @@ class EvidenceTests(unittest.TestCase):
              [("a", "", "标定温度（不含离线设备）"), ("b", "温度读数", "标定温度（不含离线设备）")], False, False),
             ("「Audit」", "Kühlung", [("a", "温度读数", "Kühlung")], True, False),
             ("「Audit」", "latency", [("a", "响应耗时", "Request latency (ms)")], True, True),
+            ("「Audit」", "latency", [("queue_depth", "队列深度", "Queue depth, not latency.")], False, False),
             ("「Audit」", "Oil  Temp", [("a", "Oil  Temp", "")], True, False),
             ("「Audit」", "dry_temp", [("dry_temp", "标定温度", "")] +
              [(f"z_{i}", "其他字段", "") for i in range(21)], True, True),
@@ -502,6 +503,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(0, literal.field_match("a", "Oil Temp"))
         self.assertEqual(256, literal.field_match("b", "Oil  Temp"))
         self.assertEqual(quoted.field_match("a", "Oil Temp"), quoted.field_match("b", "Oil  Temp"))
+        self.assertIsNone(field_question("在「Audit」中，哪个字段表示「   」？"))
 
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
         title = "标定温度（不含离线设备）"

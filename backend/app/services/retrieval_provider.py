@@ -729,8 +729,8 @@ class LocalSearchProvider:
                             field_id = _positive_id(field.get("fieldId"))
                             if field_id in ids and field.get("assetId") == parent:
                                 eligible[field_id] = located_field.field_match(
-                                    _safe_text(field.get("name")), _safe_text(field.get("cn")),
-                                    _safe_text(field.get("description")),
+                                    str(field.get("name") or "")[:256], str(field.get("cn") or "")[:256],
+                                    str(field.get("description") or "")[:2000],
                                 )
                         strongest = max(eligible.values(), default=0)
                         if strongest < 256 and term and exact_options:

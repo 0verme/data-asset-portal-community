@@ -189,7 +189,8 @@ class FieldQuestion:
         if query_field.isascii():
             literal = r"(?<![A-Za-z0-9_$-])" + literal + r"(?![A-Za-z0-9_$-])"
         exclusions = r"不包括|不包含|不计入|排除"
-        negation = rf"(?:{exclusions}|不是|不|非|未|无)\s*"
+        english_negation = r"(?i:\b(?:not|no|without|excludes?|does not (?:include|measure|record|represent))\b)"
+        negation = rf"(?:{exclusions}|不是|不|非|未|无|{english_negation})\s*"
         exact_title = query_field.casefold() == title.casefold()
         metadata = f"{title} {description}"
         if re.search(negation + literal, metadata, re.I):
@@ -238,5 +239,5 @@ def field_question(query: str) -> FieldQuestion | None:
     if match is None:
         return None
     parent = " ".join(match["parent"].split())
-    field = match["field"].strip().strip(_QUOTES)
+    field = match["field"].strip().strip(_QUOTES).strip()
     return FieldQuestion(parent, field) if parent and field else None
