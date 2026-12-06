@@ -47,6 +47,17 @@ from ..public_catalog import (
 )
 
 
+def manual_csv_response(columns, rows, filename):
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow(["'" + str(value) if str(value or "").lstrip(" \t\r\n").startswith(("=", "+", "-", "@"))
+                         else value for value in row])
+    return Response("\ufeff" + output.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
 def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
     router = APIRouter(
         prefix="/api/manual-code-tables",
@@ -164,34 +175,11 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
             return error_response(error)
         profile = profile_for_request(context, authorization)
         items = [redact_public_manual_code_table(item, profile=profile) for item in items]
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(
-            ["表编码", "表名称", "表样式", "负责人", "状态", "说明", "更新时间"]
-        )
-        for item in items:
-            cells = [
-                item["tableCode"],
-                item["tableName"],
-                style_labels.get(item["style"], item["style"]),
-                item.get("owner", ""),
-                status_labels.get(item["status"], item["status"]),
-                item["remark"],
-                item["updatedAt"],
-            ]
-            writer.writerow([
-                "'" + str(value)
-                if str(value or "").lstrip(" \t\r\n").startswith(("=", "+", "-", "@"))
-                else value
-                for value in cells
-            ])
-        return Response(
-            "\ufeff" + output.getvalue(),
-            media_type="text/csv",
-            headers={
-                "Content-Disposition": "attachment; filename=manual-code-tables.csv"
-            },
-        )
+        rows = ((item["tableCode"], item["tableName"], style_labels.get(item["style"], item["style"]),
+                 item.get("owner", ""), status_labels.get(item["status"], item["status"]), item["remark"],
+                 item["updatedAt"]) for item in items)
+        return manual_csv_response(["表编码", "表名称", "表样式", "负责人", "状态", "说明", "更新时间"],
+                                   rows, "manual-code-tables.csv")
 
     @router.get("/{table_id}", response_model=None)
     def get_manual_code_table(

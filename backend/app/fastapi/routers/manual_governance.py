@@ -8,7 +8,15 @@ from fastapi.responses import JSONResponse
 
 from ...contracts.manual_governance import Binding, Governance, StandardEdition, Unbind
 from ...services.manual_governance import GovernanceError, ManualGovernanceService
-from ..dependencies import get_authorization_service, require_authenticated, require_permission
+from ..dependencies import (
+    get_authorization_service,
+    require_authenticated,
+    require_catalog_export,
+    require_permission,
+)
+
+
+from .manual_code_tables import manual_csv_response
 
 
 RequestKey = Annotated[str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -63,6 +71,25 @@ def register_governance_routes(app):
     ):
         return service.workspace_page(
             keyword=keyword, style=style, status=status, page=page, page_size=pageSize
+        )
+
+    @router.get("/export", dependencies=[Depends(require_catalog_export("code_table:read"))])
+    def export(keyword: str = "", style: str = "", status: str = ""):
+        return manual_csv_response(
+            [
+                "登记 ID",
+                "表编码",
+                "登记名称",
+                "资产 ID",
+                "物理表名",
+                "绑定状态",
+                "治理分类",
+                "维护负责人",
+                "治理状态",
+                "用途",
+            ],
+            service.export_rows(keyword, style, status),
+            "manual-code-registrations.csv",
         )
 
     @router.get("/assets")

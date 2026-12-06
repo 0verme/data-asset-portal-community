@@ -554,9 +554,9 @@ export function useManualCodeTableModule({
         keyword: query || '',
         style: styleFilter,
         status: statusFilter,
-      });
+      }, governance);
       if (csv !== null) {
-        downloadCsvContent('手工码值表清单.csv', csv);
+        downloadCsvContent('手工码表清单.csv', csv);
         return;
       }
 

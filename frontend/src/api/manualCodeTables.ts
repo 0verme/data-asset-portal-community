@@ -180,9 +180,10 @@ export function getMockManualCodeTableReadinessCounts(): { numerator: number; de
 
 export async function exportManualCodeTablesCsv(
   filters: ManualCodeTableFilterParams = {},
+  governance = false,
 ): Promise<string | null> {
   if (API_MODE !== 'remote') return null;
-  const payload = await requestRemote<unknown>('/manual-code-tables/export', { params: filters });
+  const payload = await requestRemote<unknown>(governance ? '/manual-code-tables/registrations/export' : '/manual-code-tables/export', { params: filters });
   if (typeof payload !== 'string') throw new Error('码值表导出接口返回格式无效');
   return payload;
 }

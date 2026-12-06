@@ -1,5 +1,7 @@
 """Synthetic P3 acceptance through the real ingestion service, API, audit and RBAC."""
 
+import csv
+import io
 import unittest
 
 from sqlalchemy import select, update
@@ -107,6 +109,17 @@ class ManualGovernanceTests(unittest.TestCase):
             registered[name] = saved
         filtered = request("GET", ROOT + "/page?style=HIERARCHY&keyword=area&pageSize=1", 200)
         self.assertEqual((2, 1), (filtered["total"], len(filtered["items"])))
+        for filters in (
+            {"style": "HIERARCHY", "keyword": "area"},
+            {"keyword": "示例维护组"},
+            {"style": "LEGACY", "status": "enabled"},
+            {"keyword": "公开合成验收"},
+        ):
+            page = fixture.client.get(ROOT + "/page", params=filters).json()
+            exported = fixture.client.get(ROOT + "/export", params=filters)
+            self.assertEqual(200, exported.status_code)
+            rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+            self.assertEqual([r["id"] for r in page["items"]], [r["登记 ID"] for r in rows])
         self.assertEqual(4, filtered["stats"]["bound"])
         self.assertEqual(4, filtered["stats"]["legacy"])
         request("POST", p2.MANUAL, 422, json={"tableCode": "NO_ASSET", "tableName": "未绑定"})
@@ -178,4 +191,5 @@ class ManualGovernanceTests(unittest.TestCase):
         fixture.client.headers.pop("x-fixture-role")
         request("GET", path, 401)
         request("GET", path + "/history", 401)
+        request("GET", ROOT + "/export", 401)
         request("POST", ROOT, 401, json={**DATA, "assetId": asset_id})

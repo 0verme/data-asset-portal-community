@@ -121,33 +121,50 @@ class ManualGovernanceService(ManualCodeTableService):
             )
         ]
 
-    def workspace_page(self, keyword, style, status, page, page_size):
-        # The shared sidebar consumes grouped counts. Keep the legacy shape while
-        # applying the governance classification to all counts and the actual page.
-        kind = func.coalesce(reg.c.governance_kind, "LEGACY")
-        search = self._search(keyword)
-        by_kind = [kind == style] if style else []
-        by_status = [header.c.status_code == status] if status else []
+    def _workspace_query(self, statement, keyword, style, status):
+        statement = statement.where(*self._search(keyword))
+        if style:
+            statement = statement.where(func.coalesce(reg.c.governance_kind, "LEGACY") == style)
+        if status:
+            statement = statement.where(header.c.status_code == status)
+        return statement
 
-        def counts(column, extra):
+    def _workspace_records(self, keyword, style, status):
+        return self._workspace_query(_select_summary(), keyword, style, status).order_by(
+            header.c.updated_at.desc(), header.c.table_id.desc()
+        )
+
+    def export_rows(self, keyword, style, status):
+        for row in self._fetch_rows(self._workspace_records(keyword, style, status)):
+            item = _summary(row)
+            yield (
+                item["tableId"],
+                item["tableCode"],
+                item["tableName"],
+                item["assetId"],
+                row["physical_name"],
+                item["bindingState"],
+                item["governanceKind"] or "LEGACY",
+                item["maintainer"] or row["owner_name"],
+                item["status"],
+                item["purpose"] or row["remark"],
+            )
+
+    def workspace_page(self, keyword, style, status, page, page_size):
+        # Counts exclude their own filter, as in the shared management sidebar.
+        def counts(column, kind_filter, status_filter):
+            statement = select(column.label("value"), func.count().label("n")).select_from(JOIN)
             rows = self._fetch_rows(
-                select(column.label("value"), func.count().label("n"))
-                .select_from(JOIN)
-                .where(*search, *extra)
-                .group_by(column)
+                self._workspace_query(statement, keyword, kind_filter, status_filter).group_by(column)
             )
             return {r["value"]: r["n"] for r in rows}
 
-        kinds = counts(kind, by_status)
-        statuses = counts(header.c.status_code, by_kind)
+        kinds = counts(func.coalesce(reg.c.governance_kind, "LEGACY"), "", status)
+        statuses = counts(header.c.status_code, style, "")
         total = statuses.get(status, 0) if status else sum(statuses.values())
         page = min(page, max(1, (total + page_size - 1) // page_size))
         rows = self._fetch_rows(
-            _select_summary()
-            .where(*search, *by_kind, *by_status)
-            .order_by(header.c.updated_at.desc(), header.c.table_id.desc())
-            .limit(page_size)
-            .offset((page - 1) * page_size)
+            self._workspace_records(keyword, style, status).limit(page_size).offset((page - 1) * page_size)
         )
         items = []
         for row in rows:

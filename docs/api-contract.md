@@ -1358,6 +1358,7 @@ Base Path: `/api/lineage`
 | 操作 | 契约 |
 | --- | --- |
 | GET 根路径、`/page`、`/assets` | 登记列表支持 q、governanceKind、bindingState、status 及分页。工作台 page 返回治理摘要及侧栏计数。assets 按关键字分页查找已接入且身份完整的物理资产。 |
+| GET `/export` | 导出当前治理筛选的全部登记为 CSV。keyword、style（治理分类或 LEGACY）和 status 与工作台 page 一致。旧 CSV 路径继续使用历史样式。 |
 | POST 根路径 | 显式提交整数 assetId、governanceKind、purpose、maintenanceSourceKind、maintainer、reason，可选 maintenanceRef 和 status。成功返回 201 及登记。 |
 | GET、PATCH `/{tableId}` | 读治理详情，或更新整组治理属性。状态取 enabled、disabled。绑定状态取 BOUND、UNAVAILABLE、UNBOUND。 |
 | POST `/{tableId}/bind`、`/{tableId}/unbind` | 认领时提交与登记相同的输入；解除绑定提交 reason。暂停使用或软删原资产会保留绑定，重新接入后按同一 assetId 恢复。 |
