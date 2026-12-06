@@ -319,6 +319,14 @@ class EvidenceTests(unittest.TestCase):
                 ([versioned_underscore, target], [target]),
             ):
                 self.assertEqual(expected, answer_scope(ambiguous_title, nodes, RegisteredEdges()).allowed)
+        parenthesized_title = versioned.model_copy(update={"table_display_name": "销售（v3）",
+                                                         "display_name": "销售（v3）"})
+        wrong_v3 = wrong_version.model_copy(update={"name": "v3", "table_name": "v3"})
+        version_nodes = [parenthesized_title, target, wrong_v3, other]
+        quoted_v3 = answer_scope("在「销售（v3）」中，哪个字段表示 dry_temp？", version_nodes, RegisteredEdges())
+        self.assertEqual([target], quoted_v3.allowed)
+        self.assertFalse(answer_scope("在销售（v3）中，哪个字段表示 dry_temp？",
+                                      version_nodes, RegisteredEdges()).allowed)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)

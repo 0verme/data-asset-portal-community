@@ -31,10 +31,12 @@ def _physical_parent(parent: str) -> tuple[str, str] | None:
     leading = re.fullmatch(rf"[\x60\"']?({_IDENTIFIER})[\x60\"']?\s*[（(]([^（）()]+)[）)]", text)
     if leading:
         return leading[1], leading[2].strip().strip(_QUOTES)
+    if quoted_title:
+        return None
     ending = re.fullmatch(rf"(.+?)[\s（(]+[\x60\"']?({_IDENTIFIER})[\x60\"'）)]*", text)
     if ending:
         delimited_code = re.search(rf"[（(`\"']\s*{re.escape(ending[2])}\s*[`\"'）)]*$", text)
-        if delimited_code or (not quoted_title and "_" in ending[2]):
+        if delimited_code or "_" in ending[2]:
             return ending[2], ending[1].strip().strip(_QUOTES)
     return None
 
@@ -68,7 +70,8 @@ class FieldQuestion:
             return ""
         code, label = physical
         literal = re.sub(r"\s*(?:数据)?表$", "", self.parent).strip()
-        if re.fullmatch(rf"{re.escape(label)}\s+{re.escape(code)}", literal, re.I):
+        code_suffix = rf"(?:\s+{re.escape(code)}|\s*[（(]\s*{re.escape(code)}\s*[）)])"
+        if re.fullmatch(re.escape(label) + code_suffix, literal, re.I):
             return literal
         return ""
 
