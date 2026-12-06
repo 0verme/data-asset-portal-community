@@ -21,12 +21,14 @@ import re
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
 from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.public_docs_contracts import DOCS_WITH_OPENAPI_ROUTE_CLAIMS, check_public_docs_prose_contracts
+
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 REGULAR_FILE_MODES = frozenset({"100644", "000000"})
@@ -703,28 +705,23 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
                 f"{rel_path}: Public Data Guard {finding['severity']} [{finding['category']}]: {finding['detail']}"
             )
 
+    errors.extend(check_public_docs_prose_contracts(repo_root))
     if errors:
         for err in errors:
             print(f"FAIL: {err}")
         return 1
 
-    # Run the same documentation contracts as the backend suite. The content
-    # checks are stdlib-only, so mixed PRs can run them in Repository Guard.
-    from backend.tests import test_public_docs_consistency as public_docs
-
-    doc_module = "backend.tests.test_public_docs_consistency"
-    test_names = [f"{doc_module}.PublicDocsContentTests"]
     if str(args.docs_only).strip().lower() == "true" or result.docs_only:
-        test_names.extend([
+        test_names = [
             "backend.tests.test_repo_safety_guard",
             "backend.tests.test_packaging_contracts",
             "backend.tests.test_configuration_surface",
             "backend.tests.test_lineage_rollback_sql_contract",
-        ])
-        if set(result.changed_files).intersection(public_docs.DOCS_WITH_ROUTE_CLAIMS):
-            test_names.append(f"{doc_module}.PublicDocsRouteTests")
-    suite = unittest.defaultTestLoader.loadTestsFromNames(test_names)
-    with patch.object(public_docs, "ROOT", repo_root):
+        ]
+        # A local docs-only check with no diff must still verify the live schema.
+        if not result.changed_files or DOCS_WITH_OPENAPI_ROUTE_CLAIMS.intersection(result.changed_files):
+            test_names.append("backend.tests.test_public_docs_consistency")
+        suite = unittest.defaultTestLoader.loadTestsFromNames(test_names)
         if not unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful():
             return 1
 

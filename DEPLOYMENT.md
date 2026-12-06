@@ -57,7 +57,7 @@ Database Provider → PostgreSQL / MySQL / GaussDB-DWS / SQLite
 ### 2.1 服务器组件
 
 - Linux、systemd 和 Nginx。
-- Python 3.10 或更高版本。
+- Python 3.11 或更高版本。
 - PostgreSQL、MySQL 8.0、GaussDB/DWS 或受支持的 SQLite 数据库；正式内网部署通常使用 PostgreSQL、MySQL 或 GaussDB/DWS。
 - Node.js **22.13+** 和 npm **10+**，仅在服务器构建前端时需要。版本要求来自 `frontend/package.json` 的 `engines.node`。
 - 一个专用的服务账号，例如示例中的 `dataasset`；请按组织账号规范替换。

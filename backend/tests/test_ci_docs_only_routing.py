@@ -5,12 +5,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
 
 from scripts.ci_docs_only import (
     DiffEntry,
+    check_public_docs_prose_contracts,
     classify_diff_entries,
     classify_pr_changes,
     evaluate_frontend_gate,
@@ -29,6 +31,7 @@ class AllowedDocPathClassificationTests(unittest.TestCase):
         allowed = (
             "README.md",
             "README.en.md",
+            "AGENTS.md",
             "CONTRIBUTING.md",
             "DEPLOYMENT.md",
             "DEVELOPMENT.md",
@@ -120,6 +123,49 @@ class AllowedDocPathClassificationTests(unittest.TestCase):
         for path in disallowed:
             with self.subTest(path=path):
                 self.assertFalse(is_allowed_doc_path(path), f"Expected {path} to be rejected")
+
+
+class SharedPublicDocsContractTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        for name in ("README.md", "README.en.md", "DEPLOYMENT.md", "docs/configuration.md",
+                     "docs/api-contract.md", "docs/ai-ask-mvp.md", "docs/ai-ask-static-mock.md",
+                     "config/configuration-inventory.json"):
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / name, target)
+
+    def test_equivalent_ai_wording_preserves_the_facts(self):
+        path = self.root / "README.en.md"
+        path.write_text(path.read_text().replace("off by default", "disabled by default"))
+        self.assertEqual([], check_public_docs_prose_contracts(self.root))
+
+    def test_broken_facts_report_the_affected_document(self):
+        cases = [
+            ("README.md", "无需 | 无需", "需要 | 无需", "keyword search"),
+            ("README.en.md", "`enabled=false`", "`enabled=true`", "default setting"),
+            ("README.md", "服务端环境变量", "浏览器配置", "model key"),
+            ("README.en.md", "admin console", "deployment scripts", "admin console"),
+            ("README.md", "外部 RAG", "本地文件", "external retrieval"),
+            ("README.en.md", "does not execute", "executes", "NL2SQL"),
+            ("README.md", "DAP 后端 |", "静态页面 |", "Remote API"),
+            ("README.en.md", "No calls | No calls", "No calls | Live Q&A", "static mock"),
+            ("README.md", "数据库中的问答开关", "AI_ASK_ENABLED 数据库开关", "retired runtime"),
+            ("docs/configuration.md", "Saved Ask AI switch.", "AI_LLM_MODEL", "retired runtime"),
+            ("DEPLOYMENT.md", "| DB `enabled` | `false`", "| DB `enabled` | `true`", "DB enabled"),
+            ("docs/api-contract.md", "`POST /api/ai/ask/progress` |", "`POST /wrong` |", "transport"),
+        ]
+        for filename, old, new, error in cases:
+            with self.subTest(filename=filename, old=old):
+                path = self.root / filename
+                original = path.read_text(encoding="utf-8")
+                self.assertIn(old, original)
+                path.write_text(original.replace(old, new), encoding="utf-8")
+                errors = check_public_docs_prose_contracts(self.root)
+                self.assertTrue(any(filename in item and error in item for item in errors), errors)
+                path.write_text(original, encoding="utf-8")
 
 
 class DiffEntryClassificationTests(unittest.TestCase):

@@ -32,9 +32,11 @@ CI（`.github/workflows/ci.yml`）会运行 Public Data Guard、后端测试、P
 
 ## 文档与验收产物
 
-功能改动应在同一 PR 更新对应的权威文档和契约测试。接口、兼容入口与权限写入 [API 契约](./docs/api-contract.md)，配置来源、默认值与迁移说明写入[配置指南](./docs/configuration.md)。产品入口变动时核对两种语言的 README。
+功能、接口、配置或权限发生变化时，以运行时代码和契约为准，在同一 PR 更新对应的权威文档和契约测试。接口、兼容入口与权限写入 [API 契约](./docs/api-contract.md)，配置来源、默认值与迁移说明写入[配置指南](./docs/configuration.md)。产品入口变动时核对两种语言的 README。
 
-正式文档只保留可复用的操作、边界与产品示例。单次 PR 或阶段的验收回执放入 PR 描述；多视口截图、录屏、运行日志、临时 JSON 与审计产物存放在仓外 `acceptance/` 或经脱敏的 PR 附件。需要长期引用的产品图和回归夹具须说明用途、来源和复验方式。
+根级 README 提供中英文独立入口。`DEPLOYMENT.md` 和 `docs/` 正式文档以自然简体中文和当前时态描述产品行为，保留必要的英文术语、代码标识符与历史 ADR 原文。
+
+界面改动按原有要求执行真实浏览器验收。单次 PR 或阶段的验收回执放入 PR 描述；多视口截图、录屏、DOM 采样 CSV/JSON、运行日志与临时审计产物存放在仓外 `acceptance/`、CI Artifacts 或经脱敏的 PR 附件。需要长期引用的产品图和回归夹具须说明用途、来源和复验方式。
 
 ## 贡献标签语义
 
@@ -70,7 +72,7 @@ CI（`.github/workflows/ci.yml`）会运行 Public Data Guard、后端测试、P
 
 ## 本地开发
 
-请参考 [快速开始](./README.md#快速开始)、[首次贡献指南](./docs/first-contribution.md) 与 [开发指南](./DEVELOPMENT.md)。
+请参考 [快速开始](./README.md#-在线演示与本地快速启动)、[首次贡献指南](./docs/first-contribution.md) 与 [开发指南](./DEVELOPMENT.md)。
 
 - 前端：React 19 + Vite 8，视图在 `frontend/src/components/views/`，业务逻辑在 `frontend/src/hooks/`，API 层按模块拆分于 `frontend/src/api/`
 - 后端：FastAPI Native + Uvicorn，入口为 `backend/asgi.py`；service 位于 `backend/app/services/`，native routers 位于 `backend/app/fastapi/routers/`

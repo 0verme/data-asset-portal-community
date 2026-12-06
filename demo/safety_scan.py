@@ -99,6 +99,7 @@ GUARD_DIRS = (
 GUARD_FILES = (
     "README.md",
     "README.en.md",
+    "AGENTS.md",
     "DEPLOYMENT.md",
     "DEVELOPMENT.md",
     "CONTRIBUTING.md",
