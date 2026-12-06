@@ -12,12 +12,12 @@ export interface MockManualCodeTable {
 export const MANUAL_CODE_TABLES: readonly MockManualCodeTable[] = [
   {
     id: "1",
-    tableCode: "STATUS_ORDER",
+    tableCode: "ORDER_STATUS",
     tableName: "订单状态码表",
     style: "status",
     owner: "演示数据维护组",
     status: "enabled",
-    remark: "订单创建、支付、完成和关闭状态。",
+    remark: "全渠道零售订单生命周期状态。历史共享条目保留为只读示例。",
     updatedAt: "2026-07-18 10:22:00",
   },
   {

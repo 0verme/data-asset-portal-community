@@ -359,6 +359,7 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
         except (
             ManualCodeTableNotFoundError,
             ManualCodeValueNotFoundError,
+            ManualCodeTableValidationError,
             ManualCodeTableDataSourceError,
         ) as error:
             return error_response(error)

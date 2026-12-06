@@ -57,6 +57,7 @@ export function ParamDictPage({
 }: ParamDictPageProps) {
   const selectedCategory =
     categories.find((item) => item.code === selectedCategoryCode) || null;
+  const canEditCategory = Boolean(canEdit && selectedCategory && !selectedCategory.readOnlyReason);
   const normalizedQuery = query.trim().toLowerCase();
   const filteredItems = items.filter((item) => {
     if (selectedCategoryCode && item.categoryCode !== selectedCategoryCode)
@@ -94,7 +95,7 @@ export function ParamDictPage({
           </div>
         </div>
         <div className="head-actions">
-          <Button className="btn primary" variant="primary" type="button" onClick={onNew}>
+          <Button className="btn primary" variant="primary" type="button" onClick={onNew} disabled={!canEditCategory}>
             <Icon name="plus" size={15} />
             新增参数
           </Button>
@@ -136,8 +137,11 @@ export function ParamDictPage({
             <div>
               <h3>{selectedCategory?.name || "参数字典"}</h3>
               <div className="system-panel-sub">
-                {selectedCategory?.desc || "请选择一个分类查看字典项。"}
+                {selectedCategory?.usage || selectedCategory?.desc || "请选择一个分类查看字典项。"}
               </div>
+              {selectedCategory?.readOnlyReason && (
+                <div className="system-panel-sub">{selectedCategory.readOnlyReason}</div>
+              )}
             </div>
           </div>
 
@@ -146,9 +150,9 @@ export function ParamDictPage({
           ) : !filteredItems.length ? (
             <EmptyState
               title="当前分类暂无字典项"
-              desc="可以新增一条参数，或切换到其他分类。"
-              actionText={canEdit ? "新增参数" : ""}
-              onAction={canEdit ? onNew : undefined}
+              desc={canEditCategory ? "新增参数后可供相关功能读取。" : "可以切换到其他分类。"}
+              actionText={canEditCategory ? "新增参数" : ""}
+              onAction={canEditCategory ? onNew : undefined}
             />
           ) : (
             <div className="tbl-wrap system-inner-table param-dict-table-wrap">
@@ -213,7 +217,7 @@ export function ParamDictPage({
                         data-label=""
                         className="param-col-actions mobile-card-actions"
                       >
-                        <RowActions
+                        {canEditCategory && <RowActions
                           onEdit={() => onEdit(item)}
                           toggle={{
                             enabled: item.status === "enabled",
@@ -226,7 +230,7 @@ export function ParamDictPage({
                                   : "enabled",
                               ),
                           }}
-                        />
+                        />}
                       </td>
                     </tr>
                   ))}

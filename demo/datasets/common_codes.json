@@ -60,7 +60,7 @@
     {"code":"OBJECT_STORAGE","name":"Object Storage","value":"Object Storage","desc":"对象存储"},
     {"code":"OTHER","name":"其他","value":"其他","desc":"其他数据库类型"}
   ]},
-  {"categoryCode":"UPSTREAM_DEPT","categoryName":"零售业务部门","categoryDesc":"上游卸数和下游推送共用的归属部门选项","items":[
+  {"categoryCode":"UPSTREAM_DEPT","categoryName":"零售业务部门","categoryDesc":"上游卸数、下游推送和报表管理共用的归属部门选项","items":[
     {"code":"PRODUCT_OPERATIONS","name":"商品运营部","value":"商品运营部","desc":"商品运营部"},
     {"code":"MEMBER_OPERATIONS","name":"会员运营部","value":"会员运营部","desc":"会员运营部"},
     {"code":"TRADE_OPERATIONS","name":"交易运营部","value":"交易运营部","desc":"交易运营部"},

@@ -839,6 +839,49 @@ class IndicatorService(AuditActorMixin):
         )
         return self._fetch_rows(literal_matches.union_all(folded_matches))
 
+    def get_indicator_mentions(self, terms: tuple[str, ...], *, limit: int) -> list[dict]:
+        """Bounded lookups by literal projected name/code keys from Ask."""
+        if not terms:
+            return []
+        code = indicator_item.c.indicator_id
+        name = indicator_item.c.indicator_name
+        codes = tuple(term for term in terms if INDICATOR_ID_RE.fullmatch(term))
+        folded = tuple(dict.fromkeys(term.casefold() for term in terms if any(c.lower() != c.upper() for c in term)))
+        # SQLite LOWER folds ASCII only. Fold the non-ASCII case variants
+        # present in the bounded exact keys before comparing names.
+        variants = {
+            variant: char.casefold()
+            for term in terms for char in term if not char.isascii() and char.lower() != char.upper()
+            for variant in (char, char.lower(), char.upper(), char.title())
+            if variant != char.casefold()
+        }
+        for alternate in "ςµ":
+            if any(alternate.casefold() in term for term in folded):
+                variants[alternate] = alternate.casefold()
+        # Unicode folds which can land entirely in ASCII must also be
+        # considered when the user supplies the ASCII spelling.
+        for char in "ßẞſKﬀﬁﬂﬃﬄﬅﬆ":
+            canonical = char.casefold()
+            if any(canonical in term for term in folded):
+                variants[char] = canonical
+        if len(variants) > 20:
+            raise ValueError("indicator name lookup exceeds the case-folding bound")
+        folded_name = func.lower(name)
+        for variant, canonical in sorted(variants.items()):
+            folded_name = func.replace(folded_name, variant, canonical)
+        matches = [name.in_(terms)]
+        if codes:
+            matches.append(code.in_(codes))
+        if folded:
+            matches.extend((func.lower(code).in_(folded), folded_name.in_(folded)))
+        code_first = func.lower(code).in_(tuple(term.casefold() for term in codes)) if codes else false()
+        return self._fetch_rows(
+            select(code.label("id"), name.label("name"))
+            .where(*self._build_indicator_filters(), or_(*matches))
+            .order_by(case((code_first, 0), else_=1), func.length(name).desc(), code)
+            .limit(limit)
+        )
+
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
                            dimension_unassigned=False, *, exact_first=False):

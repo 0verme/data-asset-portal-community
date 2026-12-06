@@ -17,7 +17,7 @@ class SystemDictionaryCoreCrudTests(unittest.TestCase):
             "category_name": "System status",
             "item_code": "ACTIVE",
             "item_name": "Active",
-            "item_value": "ACTIVE",
+            "item_value": "enabled",
             "item_desc": "Enabled status",
             "is_active": "Y",
             "updated_at": "2026-08-20 00:00:00",
@@ -26,7 +26,7 @@ class SystemDictionaryCoreCrudTests(unittest.TestCase):
             "categoryCode": "SYSTEM_STATUS",
             "code": "ACTIVE",
             "name": "Active",
-            "value": "ACTIVE",
+            "value": "enabled",
             "status": "enabled",
             "desc": "Enabled status",
         }
@@ -52,8 +52,8 @@ class SystemDictionaryCoreCrudTests(unittest.TestCase):
     def test_create_and_status_update_use_core_mutations(self, audit):
         audit.return_value.__enter__.return_value = MagicMock()
         self.service._core.fetch_rows = MagicMock(side_effect=[
-            [{"category_id": 1}],
-            [],
+            [{"portal_code": "SYSTEM_STATUS", "category_id": 1, "category_code": "SYSTEM_STATUS"}],
+            [], [], [],
             [self.row],
         ])
         self.service._core.next_pk = MagicMock(return_value=7)
@@ -67,7 +67,11 @@ class SystemDictionaryCoreCrudTests(unittest.TestCase):
         self.assertIn("INSERT", str(insert_statement.compile(dialect=sqlite.dialect())))
 
         self.service._core.fetch_rows = MagicMock(
-            side_effect=[[self.row], [self.row], [self.row]]
+            side_effect=[
+                [self.row],
+                [{"portal_code": "SYSTEM_STATUS", "category_id": 1, "category_code": "SYSTEM_STATUS"}],
+                [], [], [self.row], [self.row],
+            ]
         )
         self.service.update_param_dict_status("7", "disabled")
         update_statement = self.service._core.execute_statements.call_args.args[0][0]

@@ -456,7 +456,11 @@ export function useSystemModule({
     if (actionIntent === 'new-param') {
       guarded(() => {
         setParamErrors([]);
-        setParamForm((prev) => ({ ...DEFAULT_PARAM_FORM, categoryCode: selectedCategoryCode || prev.categoryCode }));
+        setParamForm((prev) => ({
+          ...DEFAULT_PARAM_FORM,
+          categoryCode: categories.find((item) => item.code === selectedCategoryCode && !item.readOnlyReason)?.code
+            || categories.find((item) => !item.readOnlyReason)?.code || prev.categoryCode,
+        }));
         setParamModal({ open: true, mode: 'new', initial: null, busy: false });
       });
     }
@@ -468,7 +472,7 @@ export function useSystemModule({
       });
     }
     onActionHandled?.();
-  }, [actionIntent, guarded, onActionHandled, selectedCategoryCode]);
+  }, [actionIntent, categories, guarded, onActionHandled, selectedCategoryCode]);
 
   const openNewUser = (): void =>
     guarded(() => {

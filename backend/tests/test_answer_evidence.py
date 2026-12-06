@@ -2,7 +2,9 @@
 import asyncio
 import json
 import random
+import sqlite3
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -11,9 +13,14 @@ from fastapi.testclient import TestClient
 from backend.app.application import Identity
 from backend.app.contracts.ai_ask import AiAskCandidate
 from backend.app.contracts.catalog_candidate import IndicatorRegistration
+from backend.app.contracts.rag_search import RagRecommendationsResponse
+from backend.app.db.facade import get_db_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, identity, select_evidence
+from backend.app.services.field_question import field_question
+from backend.app.services.indicator_answer import indicator_probe_terms
+from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
 from scripts.retail_eval.answer_replay import DUAL, RecordedSelector, replay_answers, semantic_checks
 from scripts.retail_eval.fixtures import sqlite_catalog
@@ -134,6 +141,385 @@ class EvidenceTests(unittest.TestCase):
                                       [self.m, field], edges).allowed)
         duplicate = self.m.model_copy(update={"asset_id": self.metric + "_OTHER"})
         self.assertFalse(answer_scope(question, [self.m, duplicate, field], edges).allowed)
+
+    def test_registered_name_is_protected_before_intent_parsing(self):
+        for name in ("公式审计指标", "对比温度指标", "Calibration Formula指标"):
+            with self.subTest(name=name):
+                metric = self.m.model_copy(update={"display_name": name})
+                metric._indicator_registration = IndicatorRegistration(formula="SUM(dry_temp)")
+                scope = answer_scope(f"请给出{name}的计算公式", [metric], RegisteredEdges())
+                self.assertEqual([metric], scope.required)
+                self.assertFalse(scope.gap)
+                self.assertEqual({"identity", "formula"}, scope.indicator_answer.required)
+                duplicate = metric.model_copy(update={"asset_id": self.metric + "_OTHER"})
+                unresolved = answer_scope(f"{name}的计算公式", [metric, duplicate], RegisteredEdges())
+                self.assertFalse(unresolved.allowed)
+                self.assertIn("补充指标编码", unresolved.gap)
+                identified = answer_scope(
+                    f"{name}（{self.metric}）的计算公式", [metric, duplicate], RegisteredEdges()
+                )
+                self.assertEqual([metric], identified.required)
+                self.assertFalse(identified.gap)
+                code_first = answer_scope(
+                    f"{self.metric}（{name}）的计算公式", [metric, duplicate], RegisteredEdges()
+                )
+                self.assertEqual([metric], code_first.required)
+                self.assertFalse(code_first.gap)
+                for query in (f"{name}增长率的计算公式是什么？", f"「{name}」增长率用哪张表？"):
+                    self.assertFalse(answer_scope(query, [metric], RegisteredEdges()).allowed)
+                qualified = answer_scope(f"请给出「{name}」的计算公式，仅限离线设备。", [metric], RegisteredEdges())
+                self.assertEqual([metric], qualified.required)
+                self.assertIn("适用性", qualified.gap)
+                for separation in ("", "，"):
+                    scoped = answer_scope(f"请给出（{name}）{separation}在离线设备上的计算公式",
+                                          [metric], RegisteredEdges())
+                    self.assertEqual([metric], scoped.required)
+                    self.assertIn("适用性", scoped.gap)
+
+    def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
+        title = "标定温度（不含离线设备）"
+        question = f"{title}的计算公式是什么？"
+        self.assertTrue({title, "标定温度"} <= set(indicator_probe_terms(question)))
+        self.assertIn(title, indicator_probe_terms(f"{title}按月统计时的公式是什么？"))
+        separate = self.m.model_copy(update={"asset_id": self.metric + "_FILTERED", "display_name": title})
+        separate._indicator_registration = IndicatorRegistration(formula="SUM(filtered_samples)")
+        self.assertEqual([separate], answer_scope(question, [self.m, separate], RegisteredEdges()).required)
+
+    def test_metric_code_inside_a_longer_name_and_field_type_collision(self):
+        short = self.m.model_copy(update={"name": "TEMP", "asset_id": "TEMP"})
+        long = self.m.model_copy(update={"display_name": "TEMP增长率"})
+        long._indicator_registration = IndicatorRegistration(formula="SUM(delta)")
+        scope = answer_scope("TEMP增长率的计算公式是什么？", [short, long], RegisteredEdges())
+        self.assertEqual([long], scope.required)
+        missing = answer_scope("TEMP增长率的计算公式是什么？", [short], RegisteredEdges())
+        self.assertFalse(missing.allowed)
+        self.assertFalse(answer_scope("如何计算TEMP增长率？", [short], RegisteredEdges()).allowed)
+        for query in ("标定温度异常率的公式是什么？", "「标定温度」按时交付率的公式是什么？",
+                      "标定温度公式增长率的计算公式是什么？", "“标定温度”的在途率的计算公式是什么？",
+                      "TEMP（不含离线设备）的增长率的计算公式是什么？",
+                      "TEMP仅统计线上订单时的同比增长率，按月统计时的公式是什么？",
+                      "TEMP按月统计时的同比增长率，按月统计时的公式是什么？",
+                      "TEMP仅统计线上订单时「同比增长率」按月统计时的公式是什么？",
+                      "标定温度公式是什么？湿度的统计口径是什么？"):
+            self.assertFalse(answer_scope(query, [short], RegisteredEdges()).allowed)
+        self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
+        for question in ("「标定温度」按月统计时的计算公式是什么？", "如何计算TEMP（不含离线设备）？",
+                         "TEMP仅统计在线设备时的计算公式是什么？"):
+            scoped = answer_scope(question, [short], RegisteredEdges())
+            self.assertEqual([short], scoped.required)
+            self.assertIn("适用性", scoped.gap)
+        multi_clause = answer_scope("标定温度公式是什么？另外请给出统计口径。", [short], RegisteredEdges())
+        self.assertEqual([short], multi_clause.required)
+        self.assertIn("caliber", multi_clause.indicator_answer.required)
+        self.assertEqual([short], answer_scope("What is the TEMP formula?", [short], RegisteredEdges()).required)
+        for question in ("What is TEMP?", "TEMP是什么？"):
+            self.assertIn("definition", answer_scope(question, [short], RegisteredEdges()).indicator_answer.required)
+        lineage = short.model_copy(update={"display_name": "Lineage"})
+        self.assertFalse(answer_scope("What is the Lineage Growth formula?", [lineage], RegisteredEdges()).allowed)
+        field = self.a.model_copy(update={"display_name": self.m.display_name})
+        for question in ("标定温度字段的定义是什么？", "标定温度是哪个字段？"):
+            scoped = answer_scope(question, [field, self.m], RegisteredEdges())
+            self.assertEqual([field], scoped.required)
+
+    def test_constrained_field_question_cannot_substitute_another_parent(self):
+        table = self.t.model_copy(update={"table_display_name": "全站设备巡检日表",
+                                           "display_name": "全站设备巡检日表"})
+        target = self.a.model_copy(update={"field_description": "换算后的标定电压（伏）"})
+        other = self.homonym.model_copy(update={"field_display_name": "标定电压",
+                                               "field_description": "换算后的标定电压（伏）"})
+        for clause in ("SENSOR_LOG", "每日设备巡检", "全站设备巡检日表"):
+            question = f"{clause}里哪个字段表示换算后的标定电压？"
+            with self.subTest(clause=clause):
+                scope = answer_scope(question, [table, target, self.b, other], RegisteredEdges())
+                self.assertEqual([target], scope.allowed)
+                self.assertEqual([target], scope.required)
+                self.assertFalse(answer_scope(question, [table, other], RegisteredEdges()).allowed)
+        for question in ("请问在 SENSOR_LOG 表中，哪个字段表示 dry_temp？",
+                         "在全站设备巡检日表 SENSOR_LOG 中，哪个字段表示 dry_temp？",
+                         "在 SENSOR_LOG（全站设备巡检日表）中，哪个字段表示 dry_temp？",
+                         "在「SENSOR_LOG（全站设备巡检日表）」中，哪个字段表示 dry_temp？",
+                         "在 `SENSOR_LOG` 表中，dry_temp 对应哪个字段？"):
+            self.assertEqual([target], answer_scope(question, [table, target, other], RegisteredEdges()).required)
+        unrelated = target.model_copy(update={"field_description": "换算后的标定温度（摄氏度）"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的标定电压？",
+                                      [table, unrelated, other], RegisteredEdges()).allowed)
+        substring = target.model_copy(update={"field_description": "amount paid"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示 id？",
+                                      [table, substring], RegisteredEdges()).allowed)
+        for description in ("记录不含税金额", "记录不含税的销售金额", "换算后的不含税金额"):
+            negated = target.model_copy(update={"field_description": description})
+            self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的含税金额？",
+                                          [table, negated], RegisteredEdges()).allowed)
+        self.assertFalse(answer_scope("设备巡检表里哪个字段表示 dry_temp？",
+                                      [table, target], RegisteredEdges()).allowed)
+        english = table.model_copy(update={"display_name": "Orders", "table_display_name": "Orders"})
+        self.assertEqual([target], answer_scope("在 Orders 表中，哪个字段表示 dry_temp？",
+                                                [english, target], RegisteredEdges()).required)
+        misleading = table.model_copy(update={"asset_id": self.other, "name": "ARCHIVE",
+                                              "table_name": "ARCHIVE", "display_name": "SENSOR_LOG"})
+        question = "在 `SENSOR_LOG` 表中，哪个字段表示 dry_temp？"
+        self.assertFalse(answer_scope(question, [misleading, other], RegisteredEdges()).allowed)
+        self.assertEqual([target], answer_scope(question, [misleading, other, table, target],
+                                                RegisteredEdges()).required)
+        composite = misleading.model_copy(update={"table_display_name": "SENSOR_LOG（全站设备巡检日表）",
+                                                  "display_name": "SENSOR_LOG（全站设备巡检日表）"})
+        self.assertFalse(answer_scope("在 SENSOR_LOG（全站设备巡检日表）中，哪个字段表示 dry_temp？",
+                                      [composite, other], RegisteredEdges()).allowed)
+        paid = target.model_copy(update={"field_display_name": "已支付订单金额",
+                                        "field_description": "已支付订单金额，不包括取消订单"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示取消订单金额？",
+                                      [table, paid], RegisteredEdges()).allowed)
+        refund = target.model_copy(update={"field_display_name": "退款订单数",
+                                           "field_description": "无退款订单时记为零"})
+        self.assertEqual([refund], answer_scope("SENSOR_LOG里哪个字段表示退款订单数？",
+                                               [table, refund], RegisteredEdges()).required)
+        fiscal = target.model_copy(update={"field_display_name": "含税金额",
+                                           "field_description": "订单金额均不含税"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
+                                      [table, fiscal], RegisteredEdges()).allowed)
+        excluded = fiscal.model_copy(update={"field_display_name": "不计入退款的销售额",
+                                             "field_description": "不计入退款的销售额"})
+        self.assertEqual([excluded], answer_scope("SENSOR_LOG里哪个字段表示不计入退款的销售额？",
+                                                 [table, excluded], RegisteredEdges()).required)
+        acronym = table.model_copy(update={"table_display_name": "销售 KPI", "display_name": "销售 KPI"})
+        self.assertEqual([target], answer_scope("在「销售 KPI」中，哪个字段表示 dry_temp？",
+                                               [acronym, target], RegisteredEdges()).required)
+        conflict = excluded.model_copy(update={"field_description": "计算销售额时计入退款"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示不计入退款的销售额？",
+                                      [table, conflict], RegisteredEdges()).allowed)
+        default_conflict = fiscal.model_copy(update={"field_description": "金额不含税且默认值为0"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
+                                      [table, default_conflict], RegisteredEdges()).allowed)
+        different = fiscal.model_copy(update={"field_display_name": "不含税金额", "field_description": ""})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的含税金额？",
+                                      [table, different], RegisteredEdges()).allowed)
+        member = target.model_copy(update={"field_display_name": "会员标识",
+                                           "field_description": "会员代理键，非会员小票为空"})
+        self.assertEqual([member], answer_scope("SENSOR_LOG里哪个字段表示会员标识？",
+                                               [table, member], RegisteredEdges()).required)
+        versioned = table.model_copy(update={"table_display_name": "销售 v2", "display_name": "销售 v2"})
+        wrong_version = misleading.model_copy(update={"name": "v2", "table_name": "v2",
+                                                     "display_name": "销售", "table_display_name": "销售"})
+        for name in ("销售 v2", "「销售 v2」"):
+            scoped = answer_scope(f"在{name}中，哪个字段表示 dry_temp？",
+                                  [versioned, target, wrong_version, other], RegisteredEdges())
+            self.assertEqual([target], scoped.required)
+        for title in ("销售 v20日表", "销售 v2.1日表"):
+            daily_prefix = versioned.model_copy(update={"table_display_name": title, "display_name": title})
+            self.assertFalse(answer_scope("在每日销售 v2中，哪个字段表示 dry_temp？",
+                                          [daily_prefix, target], RegisteredEdges()).allowed)
+        versioned_underscore = versioned.model_copy(update={"table_display_name": "销售 v2_1",
+                                                            "display_name": "销售 v2_1"})
+        wrong_underscore = wrong_version.model_copy(update={"name": "v2_1", "table_name": "v2_1"})
+        for parent in ("销售 v2_1", "销售 v2_1 表", "销售 v2_1表"):
+            ambiguous_title = f"在{parent}中，哪个字段表示 dry_temp？"
+            self.assertEqual(("v2_1", "销售 v2_1"), field_question(ambiguous_title).parent_probes)
+            for nodes, expected in (
+                ([versioned_underscore, target, wrong_underscore, other], []),
+                ([versioned_underscore, target], [target]),
+            ):
+                self.assertEqual(expected, answer_scope(ambiguous_title, nodes, RegisteredEdges()).allowed)
+        parenthesized_title = versioned.model_copy(update={"table_display_name": "销售（v3）",
+                                                         "display_name": "销售（v3）"})
+        wrong_v3 = wrong_version.model_copy(update={"name": "v3", "table_name": "v3"})
+        version_nodes = [parenthesized_title, target, wrong_v3, other]
+        quoted_v3 = answer_scope("在「销售（v3）」中，哪个字段表示 dry_temp？", version_nodes, RegisteredEdges())
+        self.assertEqual([target], quoted_v3.allowed)
+        self.assertFalse(answer_scope("在销售（v3）中，哪个字段表示 dry_temp？",
+                                      version_nodes, RegisteredEdges()).allowed)
+        unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
+                               [table, target, other], RegisteredEdges())
+        self.assertFalse(unknown.allowed)
+        duplicate = other.model_copy(update={"table_display_name": "备用设备巡检日表"})
+        ambiguous = answer_scope("每日设备巡检里哪个字段表示标定电压？",
+                                 [table, target, duplicate], RegisteredEdges())
+        self.assertFalse(ambiguous.allowed)
+        self.assertIn("多个", ambiguous.gap)
+
+    def test_explicit_registered_policy_resolves_only_the_requested_fact(self):
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按采样次数而非告警次数计算。上线日期（待确认）。不计入离线设备。",
+        )
+        query = "标定温度按采样次数还是告警次数统计？离线设备计入吗？"
+        self.assertFalse(answer_scope(query, [self.m], RegisteredEdges()).gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按采样次数而非告警次数计算，以上方案（待确认）。不计入离线设备。",
+        )
+        self.assertIn("适用性", answer_scope(query, [self.m], RegisteredEdges()).gap)
+        for population in ("离线设备的保养记录", "离线设备和停机设备的维修费用"):
+            self.m._indicator_registration = IndicatorRegistration(
+                caliber=f"按采样次数而非告警次数计算。不计入{population}。",
+            )
+            self.assertIn("适用性", answer_scope(query, [self.m], RegisteredEdges()).gap)
+
+    def test_original_indicator_target_survives_a_plan_that_omits_it(self):
+        metric = "设备校准公式指标"
+        questions = (
+            (f"{metric}按采样次数还是告警次数统计？离线设备计入吗？", "统计口径"),
+            (f"仅统计离线设备的{metric}怎么算？", "所问业务限定条件的适用性"),
+            (f"{metric}（不含离线设备）的计算公式是什么？", "所问业务限定条件的适用性"),
+            (f"{metric}仅统计离线设备时的计算公式是什么？", "所问业务限定条件的适用性"),
+            (f"{metric}的登记公式和统计口径是什么？", "登记公式"),
+            (f"“{metric}”的增长率怎么算？", None),
+        )
+        plan = {"queryType": "natural_language", "keyConcepts": ["无关计划词"],
+                "queries": ["无关计划词", "其他改写"], "supplementalQuery": None}
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.execute(
+                    """INSERT INTO p_indicator_item
+                       (indicator_pk, indicator_id, indicator_name, meaning_desc, caliber_desc,
+                        caliber_formula, dimension_code, status_code, registrar_name, registered_date)
+                       VALUES (9000, ?, ?, '按采样次数统计，告警次数另计', '仅统计采样次数，排除离线设备',
+                               'SUM(samples)', 'ops', 'enabled', '合成目录', '2025-01-01')""",
+                    (self.metric, metric),
+                )
+                conn.execute(
+                    """INSERT INTO p_indicator_item
+                       (indicator_pk, indicator_id, indicator_name, caliber_formula,
+                        dimension_code, status_code, registrar_name, registered_date)
+                       VALUES (9001, ?, ?, 'SUM(samples)', 'ops', 'enabled', '合成目录', '2025-01-01')""",
+                    (self.metric + "_BASE", "设备校准"),
+                )
+            external = Mock()
+            external.recommend.side_effect = lambda query, **_: RagRecommendationsResponse(
+                query=query, status="available", count=0, recommendations=[],
+            )
+            with patch("backend.app.services.retrieval_provider.hybrid_index_decision",
+                       return_value=IndexDecision(None, generation="fixture", recheck=lambda: None)):
+                for mode in ("local", "hybrid", "external"):
+                    config = {"retrievalMode": mode, "enabled": mode != "local",
+                              "serviceUrl": "https://example.invalid"}
+                    provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
+                    selector = RecordedSelector({query: plan for query, _ in questions})
+                    base = AIAskService(provider, selector, assets_service, report_service)
+                    with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                        for query, expected in questions:
+                            with self.subTest(mode=mode, query=query):
+                                response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
+                                frames = list(parse_sse(response.content))
+                                self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
+                                searches = {step["step_id"] for name, step in frames
+                                            if name.startswith("step_") and step["step_id"].startswith("search-")}
+                                self.assertLessEqual(len(searches), 4)
+                                answer = frames[-2][1]["data"]["response"]
+                                if mode == "external" or expected is None:
+                                    self.assertFalse(answer["citations"])
+                                    if expected is None:
+                                        self.assertEqual("insufficient_evidence", answer["status"])
+                                    continue
+                                self.assertEqual([self.metric], [c["assetId"] for c in answer["citations"]])
+                                self.assertIn("排除离线设备", answer["answer"])
+                                self.assertIn(expected, answer["answer"])
+                                if expected == "所问业务限定条件的适用性":
+                                    self.assertEqual("partial_answer", answer["status"])
+
+    def test_scoped_field_lookup_keeps_a_late_field_in_a_wide_parent(self):
+        query = "在设备校准汇总表中，哪个字段表示机组标签？"
+        plan = {"queryType": "natural_language", "keyConcepts": ["机组标签"],
+                "queries": ["机组标签"], "supplementalQuery": None}
+        with sqlite_catalog():
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.executemany(
+                    "INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?, ?, ?)",
+                    [(self.parent, "CALIBRATION_SUMMARY", "设备校准汇总"),
+                     (self.other, "DEVICE_ACTIVITY", "设备活动流水")],
+                )
+                conn.executemany(
+                    "INSERT INTO p_asset_field (asset_id, field_name, field_cn_name) VALUES (?, ?, ?)",
+                    [(self.other, "label", "机组标签"),
+                     *((self.parent, f"extra_{n}", "外围字段") for n in range(25)),
+                     (self.parent, "unit_label", "机组标签")],
+                )
+                field_id, = conn.execute("SELECT field_id FROM p_asset_field WHERE field_name='unit_label'").fetchone()
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            base = AIAskService(mode, RecordedSelector({query: plan}), assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                frames = list(parse_sse(client.post(
+                    "/api/ai/ask/stream", json={"query": query, "topK": 1},
+                ).content))
+            planning = next(frame["data"] for event, frame in frames
+                            if event == "step_complete" and frame["step_id"] == "planning")
+            self.assertEqual({"机组标签", "设备校准汇总"}, set(planning["queries"]))
+            self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
+            answer = frames[-2][1]["data"]["response"]
+            self.assertEqual([(self.parent, field_id)], [(c["assetId"], c["fieldId"]) for c in answer["citations"]])
+
+    def test_ambiguous_basis_text_does_not_discharge_the_choice(self):
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按订单数或用户数统计，统计依据待定。", definition="订单数、用户数",
+        )
+        scope = answer_scope("标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges())
+        self.assertIn("适用性", scope.gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="不能按订单数统计，用户数也不适用。", definition="订单数、用户数",
+        )
+        self.assertIn("适用性", answer_scope(
+            "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
+        ).gap)
+        for caliber in ("按订单数或者用户数统计。", "按订单数，也可以按用户数统计。", "按订单数统计。此口径已废弃。",
+                        "按订单数统计。最终口径待确认。", "按订单数统计（待确认）。",
+                        "按订单数统计。是否包含离线设备仍待确认。"):
+            self.m._indicator_registration = IndicatorRegistration(caliber=caliber, definition="订单数、用户数")
+            self.assertIn("适用性", answer_scope(
+                "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
+            ).gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按订单数而非用户数计算，不含取消或退款订单。", definition="订单数、用户数",
+        )
+        self.assertIn("适用性", answer_scope(
+            "标定温度按付费订单数还是退款用户数统计？", [self.m], RegisteredEdges(),
+        ).gap)
+        self.assertFalse(answer_scope(
+            "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
+        ).gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按订单数而非用户数计算，不计入取消订单的运费。", definition="订单数、用户数",
+        )
+        self.assertIn("适用性", answer_scope(
+            "标定温度按订单数还是用户数统计？取消订单计入吗？", [self.m], RegisteredEdges(),
+        ).gap)
+
+    def test_unicode_namesakes_and_anchored_source_obligation(self):
+        with sqlite_catalog():
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.executemany(
+                    """INSERT INTO p_indicator_item
+                       (indicator_pk, indicator_id, indicator_name, dimension_code,
+                        status_code, registrar_name, registered_date)
+                       VALUES (?, ?, ?, 'ops', 'enabled', '合成目录', '2025-01-01')""",
+                    [(9001, "OBS_QUAL_A", "MÉTRIQUE"), (9002, "OBS_QUAL_B", "métrique"),
+                     (9003, "OBS_QUAL_C", "Straße"), (9004, "OBS_QUAL_D", "STRASSE"),
+                     (9005, "OBS_QUAL_E", "ΚΌΣΜΟΣ"), (9006, "OBS_QUAL_F", "κόσμος"),
+                     *((9100 + n, f"OBS_{n}", "密集登记项" if n < 10 else f"独立登记项{n}")
+                       for n in range(101))],
+                )
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            base = AIAskService(mode, RecordedSelector({}), assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                def ask(query):
+                    response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
+                    return list(parse_sse(response.content))[-2][1]["data"]["response"]
+
+                for name in ("Métrique", "Straße", "STRASSE", "ΚΌΣΜΟΣ"):
+                    ambiguity = ask(f"{name}的计算公式是什么？")
+                    self.assertIn("同名指标", ambiguity["answer"])
+                    self.assertFalse(ambiguity["citations"])
+                crowded = ask("密集登记项是什么？")
+                self.assertIn("同名指标", crowded["answer"])
+                self.assertFalse(crowded["citations"])
+                addressed = ask("OBS_8（密集登记项）的计算公式是什么？")
+                self.assertEqual(["OBS_8"], [ref["assetId"] for ref in addressed["citations"]])
+                self.assertIn("登记公式", addressed["answer"])
+                for query in ("销售额用哪一张表取数？", "What is the source table for ORD00001?"):
+                    source = ask(query)
+                    self.assertEqual("answered", source["status"], source)
+                    self.assertEqual({"indicator", "table"}, {ref["assetType"] for ref in source["citations"]})
+                definition = ask("销售额这个指标是什么？")
+                self.assertIn("登记定义", definition["answer"])
+                bounded = ask("What is ORD00001 for cancelled orders?")
+                self.assertEqual("partial_answer", bounded["status"], bounded)
+                self.assertIn("适用性", bounded["answer"])
 
     def test_all_home_examples_against_seeded_local_catalog(self):
         path = Path(__file__).resolve().parents[2] / "config/portal-recommendation-defaults.json"
@@ -267,5 +653,8 @@ class EvidenceTests(unittest.TestCase):
                     self.assertTrue(row["selectionCorrect"] and row["finalCitationsCorrect"])
                     self.assertTrue(all(row["semantic"].values()), row)
                 self.assertTrue(row.get("handoffIdentitiesMatch", True))
-                expected = {"gmv-caliber-1": ["citation_mismatch"]}
+                expected = {
+                    "gmv-caliber-1": ["citation_mismatch"],
+                    "gmv-caliber-2": ["answer_status"],
+                }
                 self.assertEqual(expected.get(name, []), row["frozenFailures"])

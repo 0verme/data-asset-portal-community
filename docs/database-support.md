@@ -88,6 +88,10 @@ GaussDB / DWS 的准确边界是：
 
 仓库中没有 D1 adapter、没有 baseline、也没有验证路径。当前没有支持计划。
 
+## 参数字典职责隔离
+
+P2 无 schema 变更。新装沿用平台 baseline/seed，既有实例通过应用切换并逐行对账。SQLite、PostgreSQL 和 MySQL 可通过隔离实例验证 API 门禁及回退。GaussDB / DWS 的 P2 验证限于离线 schema 和 adapter 合约。[对账命令与回退](./parameter-dictionary.md#验证升级与回退)
+
 ## 本地可复现的验证命令
 
 ```bash
