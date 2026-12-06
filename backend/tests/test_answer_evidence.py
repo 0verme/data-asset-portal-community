@@ -249,6 +249,17 @@ class EvidenceTests(unittest.TestCase):
                                            "field_description": "无退款订单时记为零"})
         self.assertEqual([refund], answer_scope("SENSOR_LOG里哪个字段表示退款订单数？",
                                                [table, refund], RegisteredEdges()).required)
+        fiscal = target.model_copy(update={"field_display_name": "含税金额",
+                                           "field_description": "订单金额均不含税"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
+                                      [table, fiscal], RegisteredEdges()).allowed)
+        excluded = fiscal.model_copy(update={"field_display_name": "不计入退款的销售额",
+                                             "field_description": "不计入退款的销售额"})
+        self.assertEqual([excluded], answer_scope("SENSOR_LOG里哪个字段表示不计入退款的销售额？",
+                                                 [table, excluded], RegisteredEdges()).required)
+        acronym = table.model_copy(update={"table_display_name": "销售 KPI", "display_name": "销售 KPI"})
+        self.assertEqual([target], answer_scope("在「销售 KPI」中，哪个字段表示 dry_temp？",
+                                               [acronym, target], RegisteredEdges()).required)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)
@@ -264,6 +275,10 @@ class EvidenceTests(unittest.TestCase):
         )
         query = "标定温度按采样次数还是告警次数统计？离线设备计入吗？"
         self.assertFalse(answer_scope(query, [self.m], RegisteredEdges()).gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按采样次数而非告警次数计算，以上方案（待确认）。不计入离线设备。",
+        )
+        self.assertIn("适用性", answer_scope(query, [self.m], RegisteredEdges()).gap)
         for population in ("离线设备的保养记录", "离线设备和停机设备的维修费用"):
             self.m._indicator_registration = IndicatorRegistration(
                 caliber=f"按采样次数而非告警次数计算。不计入{population}。",

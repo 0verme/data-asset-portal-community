@@ -82,10 +82,13 @@ def registered_choice_resolves(caliber: str, alternatives) -> bool:
     uncertainty = r"(?:口径|依据|适用性|是否)[^，。；,;]{0,32}(?:待定|待确认|未确定|未明确|没有定论)"
     if re.search(retired + "|" + uncertainty, caliber):
         return False
-    uncertain = r"或|可以|可按|不排除|[（(]\s*(?:待定|待确认|暂定|待核实|未确认)\s*[）)]"
-    relevant_clauses = (clause for clause in re.split(r"[，。；,;]", caliber)
-                        if any(option in clause for option in alternatives))
-    if any(re.search(uncertain, clause) for clause in relevant_clauses):
+    pending = r"[（(]\s*(?:待定|待确认|暂定|待核实|未确认)\s*[）)]"
+    if any(re.search(pending, sentence) and any(option in sentence for option in alternatives)
+           for sentence in re.split(r"[。；;]", caliber)):
+        return False
+    uncertain = r"或|可以|可按|不排除"
+    if any(re.search(uncertain, clause) and any(option in clause for option in alternatives)
+           for clause in re.split(r"[，。；,;]", caliber)):
         return False
     affirmative = r"(?:^|[，。；：,;:\s])(?:按|采用|仅统计|汇总|计入|以)"
     context = r"(?:(?!而非|而不|或|不含|不计|排除|不用|非|没有)[^，。；,;]){0,32}"

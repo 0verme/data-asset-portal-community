@@ -31,7 +31,8 @@ def _physical_parent(parent: str) -> tuple[str, str] | None:
     if leading:
         return leading[1], leading[2].strip().strip(_QUOTES)
     ending = re.fullmatch(rf"(.+?)[\s（(]+[\x60\"']?({_IDENTIFIER})[\x60\"'）)]*", text)
-    if ending and ("_" in ending[2] or ending[2].isupper()):
+    if ending and ("_" in ending[2] or any(c.isdigit() for c in ending[2])
+                   or re.search(r"[（(`]|[）)]$", text)):
         return ending[2], ending[1].strip().strip(_QUOTES)
     return None
 
@@ -82,20 +83,25 @@ class FieldQuestion:
         literal = re.escape(self.field)
         if self.field.isascii():
             literal = r"(?<![A-Za-z0-9_$-])" + literal + r"(?![A-Za-z0-9_$-])"
-        negation = r"(?:不(?:是|包括|包含)?|非|未|无|排除)\s*"
+        exclusions = r"不包括|不包含|不计入|排除"
+        negation = rf"(?:{exclusions}|不是|不|非|未|无)\s*"
+        exact_title = self.field.casefold() == title.casefold()
         metadata = f"{title} {description}"
         if re.search(negation + literal, metadata, re.I):
             return 0
-        for excluded in re.findall(r"(?:不包括|不包含|不计入|排除)\s*([\u3400-\u9fff]{2,32})", metadata):
+        for excluded in re.findall(rf"(?:{exclusions})\s*([\u3400-\u9fff]{{2,32}})", metadata):
             if excluded in self.field and not re.search(negation + re.escape(excluded), self.field):
                 return 0
-        if self.field.casefold() == title.casefold():
-            return 256
-        property_negation = r"(?:不(?!包括|包含|计入)|非|未|无)\s*"
-        negated_pair = re.compile(property_negation + r"([\u3400-\u9fff]{2})")
-        mismatches = set(negated_pair.findall(metadata)) - set(negated_pair.findall(self.field))
+        # An absence/default clause does not invalidate the exact catalog title.
+        property_negation = r"不(?!包括|包含|计入)|非|未"
+        if not exact_title:
+            property_negation += "|无"
+        negated_pair = re.compile(rf"(?:{property_negation})\s*([\u3400-\u9fff]{{2}})")
+        mismatches = set(negated_pair.findall(description)) - set(negated_pair.findall(self.field))
         if mismatches & recall_tokens(self.field):
             return 0
+        if exact_title:
+            return 256
         if re.search(literal, description, re.I):
             return 128
         if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):
