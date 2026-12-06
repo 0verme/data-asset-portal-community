@@ -1242,7 +1242,7 @@ class AIAskExecutionService(AIAskService):
                 f"开始第 1 轮检索，执行 {query_count} 个候选查询。",
                 {"round": 1, "queryCount": query_count, "maxRequests": initial_budget},
             )
-            follow_sources = needs_registered_edges(query) or bool(re.search(r"来源|哪张表|结果字段|\bsources?\b", query, re.I))
+            follow_sources = needs_registered_edges(query) or bool(re.search(r"来源|\bsources?\b", query, re.I))
             initial = self._run_search_round(
                 searches,
                 retrieval=retrieval,

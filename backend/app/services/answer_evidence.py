@@ -209,7 +209,8 @@ def _located_field_scope(request: FieldQuestion, candidates, tables):
     if len(matched) != 1:
         gap = "指定父表内匹配多个字段，请补充字段标识。" if matched else "未能在指定父表下核实所问字段。"
         return AnswerScope("explanation", [], gap=gap)
-    return AnswerScope("explanation", matched, matched, single=True)
+    gap = "已核实字段归属。所问表述与登记字段描述的对应关系仍需确认。" if best_field < 128 else ""
+    return AnswerScope("explanation", matched, matched, gap=gap, single=True)
 
 
 def _indicator_scope(query, request, candidates, tables, edges, matches, searches):

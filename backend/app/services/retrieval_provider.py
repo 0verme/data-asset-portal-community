@@ -20,7 +20,7 @@ from ..contracts.rag_search import (
 )
 from .answer_evidence import RegisteredEdges
 from .field_question import FieldQuestion
-from .indicator_answer import indicator_target
+from .indicator_answer import indicator_target, registered_indicator_question
 from .indicator_development_search import read_public_exact_matches, read_public_indicator_mentions
 from .rag_index_verification import IndexDecision
 from .rag_search_service import RagSearchService
@@ -487,6 +487,9 @@ class LocalSearchProvider:
             peers = [(code, terms) for code, terms in typed_hints["indicator"] if code not in exact.codes]
             typed_hints["indicator"] = [(code, []) for code in exact.codes] + peers
 
+        request = (registered_indicator_question(indicator_query, exact.subject, exact.names)
+                   if indicator_query and exact and exact.subject else None)
+        anchor_sources = bool(request and request.roles & {"source", "result_field", "inputs"})
         typed_detail_count = sum(
             min(len(items), _MAX_LOCAL_TYPED_IDS_PER_TYPE)
             for items in typed_hints.values()
@@ -516,10 +519,10 @@ class LocalSearchProvider:
                         normalized_query, "service_unavailable", (time.monotonic() - started) * 1000
                     )
                 identity = (asset_type, hint_id, None)
-                collect_sources = (
-                    include_sources and asset_type == "indicator"
-                    and (search_result.get("canReadSourceAssets") is True
-                         or (exact and hint_id in exact.codes and can_read("asset", "canReadSourceAssets")))
+                is_anchor = bool(exact and hint_id in exact.codes)
+                collect_sources = asset_type == "indicator" and (
+                    (include_sources and search_result.get("canReadSourceAssets") is True)
+                    or (is_anchor and (anchor_sources or include_sources) and can_read("asset", "canReadSourceAssets"))
                 )
                 edges = [] if collect_sources else None
                 try:
@@ -541,7 +544,7 @@ class LocalSearchProvider:
                     continue
                 seen.add(identity)
                 recommendations_by_type[asset_type].append(candidate)
-                if edges and ((exact and hint_id in exact.codes) or normalized_query.casefold() in {
+                if edges and (is_anchor or normalized_query.casefold() in {
                     candidate.name.casefold(), candidate.display_name.casefold(),
                 }):
                     registration = candidate._indicator_registration

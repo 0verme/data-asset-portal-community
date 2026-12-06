@@ -159,6 +159,18 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual([metric], identified.required)
                 self.assertFalse(identified.gap)
 
+    def test_metric_code_inside_a_longer_name_and_field_type_collision(self):
+        short = self.m.model_copy(update={"name": "TEMP", "asset_id": "TEMP"})
+        long = self.m.model_copy(update={"display_name": "TEMP增长率"})
+        long._indicator_registration = IndicatorRegistration(formula="SUM(delta)")
+        scope = answer_scope("TEMP增长率的计算公式是什么？", [short, long], RegisteredEdges())
+        self.assertEqual([long], scope.required)
+        missing = answer_scope("TEMP增长率的计算公式是什么？", [short], RegisteredEdges())
+        self.assertFalse(missing.allowed)
+        field = self.a.model_copy(update={"display_name": self.m.display_name})
+        scoped = answer_scope("标定温度字段的定义是什么？", [field, self.m], RegisteredEdges())
+        self.assertEqual([field], scoped.required)
+
     def test_constrained_field_question_cannot_substitute_another_parent(self):
         table = self.t.model_copy(update={"table_display_name": "全站设备巡检日表",
                                            "display_name": "全站设备巡检日表"})
@@ -172,6 +184,12 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual([target], scope.allowed)
                 self.assertEqual([target], scope.required)
                 self.assertFalse(answer_scope(question, [table, other], RegisteredEdges()).allowed)
+        for question in ("请问在 SENSOR_LOG 表中，哪个字段表示 dry_temp？",
+                         "在 SENSOR_LOG 中，dry_temp 对应哪个字段？"):
+            self.assertEqual([target], answer_scope(question, [table, target, other], RegisteredEdges()).required)
+        unrelated = target.model_copy(update={"field_description": "换算后的标定温度（摄氏度）"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的标定电压？",
+                                      [table, unrelated, other], RegisteredEdges()).allowed)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)
@@ -229,6 +247,30 @@ class EvidenceTests(unittest.TestCase):
                                 self.assertIn(expected, answer["answer"])
                                 if query.startswith("仅"):
                                     self.assertEqual("partial_answer", answer["status"])
+
+    def test_unicode_namesakes_and_anchored_source_obligation(self):
+        with sqlite_catalog():
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.executemany(
+                    """INSERT INTO p_indicator_item
+                       (indicator_pk, indicator_id, indicator_name, dimension_code,
+                        status_code, registrar_name, registered_date)
+                       VALUES (?, ?, ?, 'ops', 'enabled', '合成目录', '2025-01-01')""",
+                    [(9001, "OBS_QUAL_A", "MÉTRIQUE"), (9002, "OBS_QUAL_B", "métrique")],
+                )
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            base = AIAskService(mode, RecordedSelector({}), assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                def ask(query):
+                    response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
+                    return list(parse_sse(response.content))[-2][1]["data"]["response"]
+
+                ambiguity = ask("Métrique的计算公式是什么？")
+                self.assertIn("同名指标", ambiguity["answer"])
+                self.assertFalse(ambiguity["citations"])
+                source = ask("销售额用哪一张表取数？")
+                self.assertEqual("answered", source["status"], source)
+                self.assertEqual({"indicator", "table"}, {ref["assetType"] for ref in source["citations"]})
 
     def test_all_home_examples_against_seeded_local_catalog(self):
         path = Path(__file__).resolve().parents[2] / "config/portal-recommendation-defaults.json"

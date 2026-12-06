@@ -33,7 +33,7 @@ _TRAIL = re.compile(r"(?:(?:这个)?指标(?:的)?|的)\s*$")
 _SPLIT = re.compile(r"[?？。；;，,、\s]+")
 _FILLER = re.compile(
     r"(?:是(?:什么|哪(?:个|一列)|多少)?|什么|和|与|以及|及|请|再|给出|列出|说明|查询|"
-    r"用|从|来自|出|吗|的|可以|应该|能否|能|\s|[?？。；;，,、()（）:\x27\"“”‘’\`]|"
+    r"用|从|来自|出|吗|的|可以|应该|能否|能|\s|[?？。；;，,、()（）「」『』:\x27\"“”‘’\`]|"
     r"\b(?:what|is|the|of|for|and|please|metric|indicator)\b)*", re.I,
 )
 
@@ -79,7 +79,7 @@ _COMPARE_OR_TRACE = re.compile(r"对比|比较|差异|区别|追溯|溯源|血�
 def _mention(name: str) -> re.Pattern:
     token = re.escape(name)
     if name.isascii():
-        token = r"(?<![A-Za-z0-9_$-])" + token + r"(?![A-Za-z0-9_$-])"
+        token = r"(?<![A-Za-z0-9_$.-])" + token + r"(?![A-Za-z0-9_$.-])"
     return re.compile(token, re.I)
 
 
@@ -89,7 +89,7 @@ def registered_indicator_question(
     rest = _LEAD.sub("", query.strip())
     for name in sorted({subject, *names} - {""}, key=len, reverse=True):
         rest = _mention(name).sub(" ", rest)
-    rest = rest.strip(" '`\"“”‘’（）()？?。")
+    rest = rest.strip(" '`\"“”‘’（）()「」『』？?。")
     if _COMPARE_OR_TRACE.search(rest):
         return None
     choice = _READING_CHOICE.fullmatch(rest)
@@ -104,6 +104,9 @@ def registered_indicator_question(
         remainder = re.sub(r"数据表|表出", "", remainder)
     if "definition" in roles and "inputs" in roles:
         roles.update(("formula", "caliber"))
+    if re.search(r"字段|哪一?列|接口|报表|\b(?:field|column|table|API|report)s?\b", remainder, re.I):
+        if not roles & {"source", "result_field", "inputs"}:
+            return None
     if roles == {"identity"} and not _FILLER.fullmatch(remainder):
         return None
     # Input/source locators without a metric role still belong to table/field Ask.
@@ -115,15 +118,25 @@ def registered_indicator_question(
 
 def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactIndicatorMatches | None:
     """Resolve literal mentions before any question roles can consume them."""
-    codes = [(code, name) for code, name in registrations if _mention(code).search(query)]
+    named = [(code, name) for code, name in registrations if name and _mention(name).search(query)]
+    code_text = query
+    registered_codes = {code.casefold() for code, _ in registrations}
+    for _, name in sorted(named, key=lambda row: -len(row[1])):
+        # A code embedded in a longer registered name is part of that name.
+        if name.casefold() not in registered_codes:
+            code_text = _mention(name).sub(" ", code_text)
+    codes = [(code, name) for code, name in registrations if _mention(code).search(code_text)]
     if codes:
         if len({code.casefold() for code, _ in codes}) != 1:
             return None
         subject = codes[0][0]
+        parsed = indicator_question(query)
+        if parsed and parsed.subject.casefold().startswith(subject.casefold()) and parsed.subject.casefold() != subject.casefold():
+            # An adjacent business suffix can name another metric (including an unregistered one).
+            return None
         names = tuple(dict.fromkeys(name for _, name in codes if name))
         peers = codes
     else:
-        named = [(code, name) for code, name in registrations if name and _mention(name).search(query)]
         if not named:
             return None
         subject = max((name for _, name in named), key=len)
