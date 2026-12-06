@@ -100,18 +100,19 @@ class RuntimeSettingsTestCase(unittest.TestCase):
         service = SystemManagementService()
         statements = []
         service._core_execute = lambda items: statements.extend(items)
-        service._ensure_db_category_exists = lambda _: 1
-        service.get_param_dict_categories = lambda: [{"code": "test"}]
+        service._ensure_portal_category = lambda _: 1
+        service.get_param_dict_categories = lambda: [{"code": "SYSTEM_STATUS"}]
 
-        with patch.object(common_code_service, "invalidate") as invalidate:
+        with patch("backend.app.services.system_management_service.operation_log_service.audit"), \
+                patch.object(common_code_service, "invalidate") as invalidate:
             with actor_scope(configured_system_actor()):
-                service._update_param_category_status("test", "enabled")
+                service.update_param_category_status("SYSTEM_STATUS", "enabled")
 
         compiled = statements[0].compile()
         self.assertIn("updated_by", str(compiled))
         self.assertEqual("system", compiled.params["updated_by"])
         self.assertEqual("Y", compiled.params["is_active"])
-        invalidate.assert_called_once_with(["test"])
+        invalidate.assert_called_once_with(["SYSTEM_STATUS"])
 
 
 if __name__ == "__main__":

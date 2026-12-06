@@ -453,3 +453,8 @@ The command prompts for username, display name, password, and confirmation.
 Passwords are hidden and never written to environment files or logs. It refuses
 to overwrite an existing username and reports that migration is required when
 the schema is not initialized. There is no default administrator password.
+
+
+## 门户参数字典
+
+门户运行选项使用[参数字典](./parameter-dictionary.md)。专属配置由 AI、检索、品牌和首页推荐各自的后台入口管理，继续使用本页和配置注册表描述的来源优先级及故障行为。

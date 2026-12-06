@@ -79,7 +79,9 @@ export function ParamForm({
               aria-label="参数分类"
               className={`inp${fieldErrors["categoryCode"] ? " invalid" : ""}`}
               placeholder="请选择分类"
-              items={[{ label: "请选择分类", value: "" }, ...categories.map((item) => ({ label: item.name, value: item.code }))]}
+              items={[{ label: "请选择分类", value: "" }, ...categories
+                .filter((item) => !item.readOnlyReason && (!isEdit || item.configured !== false))
+                .map((item) => ({ label: item.name, value: item.code }))]}
               value={form.categoryCode || ""}
               onValueChange={(value) => {
                 clearField("categoryCode");

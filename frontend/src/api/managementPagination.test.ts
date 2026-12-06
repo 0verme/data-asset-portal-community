@@ -81,9 +81,16 @@ test('manual code-table management page keeps global status/style stats and lega
 });
 
 test('manual code values page filters, paginates, opens details, and manages only stored values', async () => {
-  const tables = await getManualCodeTablePage({}, 1, 1);
-  assert.ok(tables.items[0]);
-  const tableId = tables.items[0].id;
+  const legacy = (await getManualCodeTables()).find((table) => table.tableCode === "ORDER_STATUS");
+  assert.ok(legacy);
+  assert.equal((await getManualCodeValuePage(legacy.id)).total, 6);
+  await assert.rejects(createManualCodeValue(legacy.id, {
+    code: "FIXTURE", label: "历史只读", description: "", status: "enabled",
+  }), /仅供兼容读取/);
+
+  const table = (await getManualCodeTables()).find((item) => item.tableCode === "DIM_MEMBER_LEVEL");
+  assert.ok(table);
+  const tableId = table.id;
   const empty = await getManualCodeValuePage(tableId, {}, 1, 5);
   assert.equal(empty.total, 0);
   assert.equal(empty.stats.total, 0);

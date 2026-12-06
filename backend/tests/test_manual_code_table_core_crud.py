@@ -110,7 +110,7 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
     @patch("backend.app.services.manual_code_table_service.operation_log_service.audit")
     def test_create_builds_core_insert(self, audit):
         audit.return_value.__enter__.return_value = MagicMock()
-        self.service._db.fetch_rows = MagicMock(side_effect=[[], [self.row]])
+        self.service._db.fetch_rows = MagicMock(side_effect=[[], [], [], [self.row]])
         self.service._db.next_pk = MagicMock(return_value=7)
         self.service._db.execute_statements = MagicMock()
 
@@ -124,7 +124,7 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
     @patch("backend.app.services.manual_code_table_service.operation_log_service.audit")
     def test_update_status_and_delete_use_core_mutations(self, audit):
         audit.return_value.__enter__.return_value = MagicMock()
-        self.service._db.fetch_rows = MagicMock(side_effect=[[self.row]] * 10)
+        self.service._db.fetch_rows = MagicMock(side_effect=[[self.row]] * 8 + [[], [{"total": 0}]])
         self.service._db.execute_statements = MagicMock()
 
         self.service.update_table("7", {**self.item, "tableName": "Updated"})
@@ -220,7 +220,8 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
             "updated_at": "2026-11-17 10:00:00",
         }
         self.service._db.fetch_rows = MagicMock(side_effect=[
-            [self.row], [self.row], [value], [], [self.row], [value],
+            [self.row], [], [{"table_id": 7}], [{"category_code": "CUSTOMER_STATUS"}],
+            [self.row], [value], [], [self.row], [value],
         ])
         self.service._db.execute_statements = MagicMock()
 
@@ -237,8 +238,8 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
     def test_code_table_cannot_be_renamed_or_deleted_with_entries(self, audit):
         audit.return_value.__enter__.return_value = MagicMock()
         self.service._db.fetch_rows = MagicMock(side_effect=[
-            [self.row], [{"total": 1}],
-            [self.row], [{"total": 1}],
+            [self.row], [], [{"total": 1}],
+            [self.row], [], [{"total": 1}],
         ])
         self.service._db.execute_statements = MagicMock()
 
@@ -246,7 +247,9 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
             self.service.update_table("7", {**self.item, "tableCode": "RENAMED"})
         with self.assertRaises(ManualCodeTableValidationError):
             self.service.delete_table("7")
-        self.service._db.execute_statements.assert_not_called()
+        self.assertEqual(2, self.service._db.execute_statements.call_count)
+        for call in self.service._db.execute_statements.call_args_list:
+            self.assertIn("SET table_code=", str(call.args[0][0].compile(dialect=sqlite.dialect())))
 
     def test_code_value_missing_table_or_item_is_reported(self):
         self.service._db.fetch_rows = MagicMock(side_effect=[[], [self.row], []])
