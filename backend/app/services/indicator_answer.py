@@ -221,18 +221,26 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     delimiters = " '`\"“”‘’「」『』（）()，,；;"
     before, _, after = parsed.subject.partition(marker) if parsed and marker in parsed.subject else ("", "", "")
     prefix = before.strip(delimiters)
-    after_subject = masked.partition(marker)[2].lstrip(delimiters)
+    raw_suffix = masked.partition(marker)[2]
+    parenthesized_limit = re.match(r"^\s*[（(]\s*(?:不含|不计入|排除|仅限|只|按|在|限定|针对)", raw_suffix)
+    after_subject = raw_suffix.lstrip(delimiters)
     following_role = _ROLE_PATTERN.search(after_subject)
     if following_role:
         suffix = after_subject[:following_role.start()].strip(delimiters)
         between_roles = after_subject[following_role.end():]
         later_role = _ROLE_PATTERN.search(between_roles)
         if not suffix and later_role and re.match(r"^[\u3400-\u9fff]", between_roles):
-            suffix = between_roles[:later_role.start()].strip(delimiters)
+            continuation = between_roles[:later_role.start()]
+            if not re.search(r"[，。；？！,;?!]", continuation):
+                suffix = continuation.strip(delimiters)
     else:
         suffix = after.strip(delimiters)
     suffix = re.sub(r"^(?:这个)?指标(?:的)?|^的", "", suffix)
-    scope_clause = re.match(r"^(?:在|适用|限定|针对|仅|只|for\b|in\b|under\b)", suffix, re.I)
+    scope_clause = parenthesized_limit or re.fullmatch(
+        r"(?:在.{1,80}(?:上|中|下|内|时|期间)|按.{1,80}(?:统计|计算|汇总|分组)(?:时)?|"
+        r"(?:适用范围|适用条件|限定为|限定在|针对|仅限|只在).{1,80})(?:的)?|"
+        r"(?:for|in|under)\s+.{1,80}", suffix, re.I,
+    )
     if request.has_unproven_limit(()) and (
         (prefix and not _FILLER.fullmatch(prefix))
         or (suffix and not scope_clause and not _FILLER.fullmatch(suffix))

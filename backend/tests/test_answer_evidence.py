@@ -184,9 +184,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(missing.allowed)
         self.assertFalse(answer_scope("如何计算TEMP增长率？", [short], RegisteredEdges()).allowed)
         for query in ("标定温度异常率的公式是什么？", "「标定温度」按时交付率的公式是什么？",
-                      "标定温度公式增长率的计算公式是什么？"):
+                      "标定温度公式增长率的计算公式是什么？", "“标定温度”的在途率的计算公式是什么？"):
             self.assertFalse(answer_scope(query, [self.m], RegisteredEdges()).allowed)
         self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
+        for question in ("「标定温度」按月统计时的计算公式是什么？", "如何计算TEMP（不含离线设备）？"):
+            scoped = answer_scope(question, [short], RegisteredEdges())
+            self.assertEqual([short], scoped.required)
+            self.assertIn("适用性", scoped.gap)
+        multi_clause = answer_scope("标定温度公式是什么？另外请给出统计口径。", [short], RegisteredEdges())
+        self.assertEqual([short], multi_clause.required)
+        self.assertIn("caliber", multi_clause.indicator_answer.required)
         self.assertEqual([short], answer_scope("What is the TEMP formula?", [short], RegisteredEdges()).required)
         for question in ("What is TEMP?", "TEMP是什么？"):
             self.assertIn("definition", answer_scope(question, [short], RegisteredEdges()).indicator_answer.required)
@@ -260,6 +267,19 @@ class EvidenceTests(unittest.TestCase):
         acronym = table.model_copy(update={"table_display_name": "销售 KPI", "display_name": "销售 KPI"})
         self.assertEqual([target], answer_scope("在「销售 KPI」中，哪个字段表示 dry_temp？",
                                                [acronym, target], RegisteredEdges()).required)
+        conflict = excluded.model_copy(update={"field_description": "计算销售额时计入退款"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示不计入退款的销售额？",
+                                      [table, conflict], RegisteredEdges()).allowed)
+        different = fiscal.model_copy(update={"field_display_name": "不含税金额", "field_description": ""})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的含税金额？",
+                                      [table, different], RegisteredEdges()).allowed)
+        member = target.model_copy(update={"field_display_name": "会员标识",
+                                           "field_description": "会员代理键，非会员小票为空"})
+        self.assertEqual([member], answer_scope("SENSOR_LOG里哪个字段表示会员标识？",
+                                               [table, member], RegisteredEdges()).required)
+        versioned = table.model_copy(update={"table_display_name": "销售 v2", "display_name": "销售 v2"})
+        self.assertEqual([target], answer_scope("在「销售 v2」中，哪个字段表示 dry_temp？",
+                                               [versioned, target], RegisteredEdges()).required)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)
