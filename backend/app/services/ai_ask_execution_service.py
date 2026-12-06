@@ -39,7 +39,7 @@ from .ai_ask_service import (
     _ProgressReporter,
 )
 from .answer_evidence import (
-    CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, needs_registered_edges,
+    AnswerScope, CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, needs_registered_edges,
     qualified_lookup, select_evidence, target_coverage_proven, verified_parent_tables,
 )
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
@@ -1465,6 +1465,18 @@ class AIAskExecutionService(AIAskService):
                 query, verified, edges, is_list=self._is_asset_list_query(query),
                 indicator_matches=indicator_matches,
             )
+            if scope.allowed and located_field and len(located_field.parent_probes) > 1:
+                # A keyword cutoff cannot prove that an alternate parent is absent.
+                parent_terms = {term.casefold() for term in located_field.parent_probes}
+                complete_probes = {
+                    term.casefold() for term, response, report in combined
+                    if (report or {}).get("providerBranch") == "local"
+                    and response.status == "available" and not response.results_truncated
+                }
+                incomplete_local = retrieval.mode in {"local", "hybrid"} and not parent_terms <= complete_probes
+                if incomplete_local or verification_partial or verification_truncated:
+                    scope = AnswerScope("explanation", [], gap="父表范围未能完整核实，请补充所属表的精确标识。")
+                    retrieval_degraded = True
             if (metric_subject and metric_request and metric_request.explicit) or (indicator_matches and indicator_matches.codes):
                 lookup_unavailable = not indicator_matches or indicator_matches.unavailable
                 evidence_status = "unavailable" if lookup_unavailable else "degraded" if scope.gap else "available"

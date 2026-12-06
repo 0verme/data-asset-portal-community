@@ -250,7 +250,7 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     # wording in the evidence request for the applicability check.
     time_unit = r"(?:纳秒|微秒|毫秒|秒(?:钟)?|分(?:钟)?|小时|天|ns|[μµu]s|ms|s|min|h|d)"
     scope_text = re.sub(
-        rf"时(?=(?:（\s*{time_unit}\s*）|\(\s*{time_unit}\s*\))"
+        rf"(?<=[耗用历])时(?=(?:（\s*{time_unit}\s*）|\(\s*{time_unit}\s*\))"
         r"\s*(?:超过|低于|高于|大于|小于|等于|不超过|不低于|至少|至多|[<>=≤≥]+)\s*[+-]?[0-9])",
         "\ue001",
         suffix,

@@ -37,6 +37,8 @@ def _physical_parents(parent: str) -> tuple[tuple[str, str], ...]:
     word = text.strip(_QUOTES)
     if re.fullmatch(_IDENTIFIER, word):
         return ((word, ""),)
+    if quoted_title and _TABLE_SUFFIX.sub("", parent).strip().startswith("\x60"):
+        return ()
     paired = re.fullmatch(r"(.+?)\s*(?:（([^（）()]+)）|\(([^（）()]+)\))", text)
     if paired:
         left, right = paired[1].strip(), (paired[2] or paired[3]).strip()

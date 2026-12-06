@@ -179,14 +179,16 @@ class EvidenceTests(unittest.TestCase):
     def test_measurement_annotation_does_not_end_indicator_scope(self):
         metric = self.m.model_copy(update={"name": "DELIVERY_LATENCY", "asset_id": "DELIVERY_LATENCY"})
         metric._indicator_registration = IndicatorRegistration(formula="AVG(delivery_seconds)")
-        for qualifier in ("配送耗时（分钟）超过30", "响应时(毫秒) >= 250"):
+        for qualifier in ("配送耗时（分钟）超过30", "响应耗时(毫秒) >= 250"):
             query = f"DELIVERY_LATENCY仅统计{qualifier}的订单时的公式是什么？"
             with self.subTest(qualifier=qualifier):
                 scope = answer_scope(query, [metric], RegisteredEdges())
                 self.assertEqual([metric], scope.required)
                 self.assertIn("适用性", scope.gap)
-        for tail in ("按月统计时", "超过30%的月份占比按年统计时"):
-            derived = f"DELIVERY_LATENCY仅统计有效订单时（同比增长率）{tail}的公式是什么？"
+        for scope_clause in ("仅统计有效订单时（同比增长率）按月统计时",
+                             "仅统计有效订单时（同比增长率）超过30%的月份占比按年统计时",
+                             "按月统计时（分钟）超过30的月份占比按年统计时"):
+            derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
             self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
     def test_parent_display_title_and_code_pairs_keep_distinct_identities(self):
@@ -222,6 +224,10 @@ class EvidenceTests(unittest.TestCase):
         named = display.model_copy(update={"display_name": "校准日表", "table_display_name": "校准日表"})
         self.assertEqual([self.a], answer_scope("在`校准日表`中，哪个字段表示 dry_temp？",
                                                [named, self.a], RegisteredEdges()).required)
+        bracketed = named.model_copy(update={"display_name": "Orders（归档）"})
+        legacy_pair = reverse.model_copy(update={"table_display_name": "归档"})
+        self.assertEqual([self.a], answer_scope("在`Orders（归档）`表中，哪个字段表示 dry_temp？",
+                                               [bracketed, self.a, legacy_pair], RegisteredEdges()).required)
         unnamed = self.t.model_copy(update={"display_name": "", "table_display_name": ""})
         for title in ("「」表", "「   」", "``"):
             query = f"在{title}中，哪个字段表示 dry_temp？"
@@ -260,6 +266,31 @@ class EvidenceTests(unittest.TestCase):
                             self.assertEqual("insufficient_evidence", answer["status"])
                             self.assertIn("多个目录对象", answer["answer"])
                             self.assertFalse(answer["citations"])
+
+    def test_truncated_parent_probe_cannot_hide_an_alternate_parent(self):
+        question = "在Settlement（ r4 ）中，哪个字段表示 dry_temp？"
+        plan = {"queryType": "natural_language", "keyConcepts": ["校准温度"],
+                "queries": ["校准温度"], "supplementalQuery": None}
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                tables = [(81000, "zzz_calibration", "Settlement（ r4 ）"), (162, "r4", "Settlement")]
+                tables += [(200 + i, f"settlement_batch_r4_{i}", "历次校准记录") for i in range(9)]
+                conn.executemany("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?, ?, ?)", tables)
+                conn.executemany(
+                    "INSERT INTO p_asset_field (asset_id, field_name, field_cn_name, field_desc)"
+                    " VALUES (?, 'dry_temp', '校准温度', '温度读数')",
+                    [(asset_id,) for asset_id, _, _ in tables],
+                )
+            provider = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            service = AIAskService(provider, RecordedSelector({question: plan}), assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                response = client.post("/api/ai/ask/stream", json={"query": question, "topK": 5})
+                frames = list(parse_sse(response.content))
+                self.assertEqual(["answer", "done"], [event for event, _ in frames[-2:]])
+                answer = frames[-2][1]["data"]["response"]
+                self.assertEqual("insufficient_evidence", answer["status"])
+                self.assertIn("精确标识", answer["answer"])
+                self.assertFalse(answer["citations"])
 
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
         title = "标定温度（不含离线设备）"
