@@ -47,22 +47,28 @@ class FieldQuestion:
     def parent_probe(self) -> str:
         if physical := _physical_parent(self.parent):
             return physical[0]
-        return re.sub(r"(?:数据)?表$", "", _DAILY.sub("", self.parent)).strip() or self.parent
+        label = self.parent.strip(_QUOTES)
+        return re.sub(r"(?:数据)?表$", "", _DAILY.sub("", label)).strip() or label
 
     def parent_match(self, name: str, title: str = "", description: str = "") -> int:
-        if self.parent.casefold() in {name.casefold(), title.casefold()}:
-            return 2
         if physical := _physical_parent(self.parent):
             code, label = physical
-            if not label:
-                return 2 if code.casefold() in {name.casefold(), title.casefold()} else 0
-            return 2 if code.casefold() == name.casefold() and label.casefold() == title.casefold() else 0
+            if label:
+                return 3 if code.casefold() == name.casefold() and label.casefold() == title.casefold() else 0
+            if code.casefold() == name.casefold():
+                return 3
+            if any(char == "_" or char.isdigit() for char in code) or chr(96) in self.parent:
+                return 0
+            return 2 if code.casefold() == title.casefold() else 0
+        label = self.parent.strip(_QUOTES)
+        if label.casefold() in {name.casefold(), title.casefold()}:
+            return 2
         subject = self.parent_probe
-        if (self.parent.endswith("表") and not _DAILY.match(self.parent)
+        if (label.endswith("表") and not _DAILY.match(label)
                 and subject.casefold() == title.casefold()):
             return 1
         # A daily modifier may be registered separately from the table's subject.
-        if (_DAILY.match(self.parent) and len(subject) >= 2 and subject in title
+        if (_DAILY.match(label) and len(subject) >= 2 and subject in title
                 and (title.endswith(("日表", "日报", "日汇总")) or
                      re.search(r"每日|当日|逐日|日粒度", description))):
             return 1
@@ -78,12 +84,12 @@ class FieldQuestion:
         metadata = f"{title} {description}"
         if re.search(negation + literal, metadata, re.I):
             return 0
+        if self.field.casefold() == title.casefold():
+            return 256
         negated_pair = re.compile(negation + r"([\u3400-\u9fff]{2})")
         mismatches = set(negated_pair.findall(metadata)) - set(negated_pair.findall(self.field))
         if mismatches & recall_tokens(self.field):
             return 0
-        if self.field.casefold() == title.casefold():
-            return 256
         if re.search(literal, description, re.I):
             return 128
         if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):
@@ -104,7 +110,5 @@ def field_question(query: str) -> FieldQuestion | None:
     if match is None:
         return None
     parent = match["parent"].strip()
-    if len(parent) >= 2 and parent[0] in _QUOTES and parent[-1] in _QUOTES:
-        parent = parent[1:-1]
     field = match["field"].strip().strip(_QUOTES)
     return FieldQuestion(parent, field) if parent and field else None

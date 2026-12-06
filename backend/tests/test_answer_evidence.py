@@ -177,6 +177,8 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([short], answer_scope("What is the TEMP formula?", [short], RegisteredEdges()).required)
         for question in ("What is TEMP?", "TEMP是什么？"):
             self.assertIn("definition", answer_scope(question, [short], RegisteredEdges()).indicator_answer.required)
+        lineage = short.model_copy(update={"display_name": "Lineage"})
+        self.assertFalse(answer_scope("What is the Lineage Growth formula?", [lineage], RegisteredEdges()).allowed)
         field = self.a.model_copy(update={"display_name": self.m.display_name})
         for question in ("标定温度字段的定义是什么？", "标定温度是哪个字段？"):
             scoped = answer_scope(question, [field, self.m], RegisteredEdges())
@@ -215,6 +217,12 @@ class EvidenceTests(unittest.TestCase):
         english = table.model_copy(update={"display_name": "Orders", "table_display_name": "Orders"})
         self.assertEqual([target], answer_scope("在 Orders 表中，哪个字段表示 dry_temp？",
                                                 [english, target], RegisteredEdges()).required)
+        misleading = table.model_copy(update={"asset_id": self.other, "name": "ARCHIVE",
+                                              "table_name": "ARCHIVE", "display_name": "SENSOR_LOG"})
+        question = "在 `SENSOR_LOG` 表中，哪个字段表示 dry_temp？"
+        self.assertFalse(answer_scope(question, [misleading, other], RegisteredEdges()).allowed)
+        self.assertEqual([target], answer_scope(question, [misleading, other, table, target],
+                                                RegisteredEdges()).required)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)

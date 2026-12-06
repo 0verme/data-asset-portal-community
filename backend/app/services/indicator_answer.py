@@ -70,14 +70,16 @@ class IndicatorQuestion:
         if population is None:
             return False
         condition = re.escape(population.replace("的", ""))
-        assertion = r"(?:^|[，。；：,;:\s])(?:包含|包括|计入|不含|排除|剔除)(?:已)?"
+        assertion = r"(?:^|[，。；：,;:\s])(?:不包含|不包括|不计入|包含|包括|计入|不含|排除|剔除)(?:已)?"
         return not re.search(assertion + condition, caliber.replace("的", ""))
 
 
 def registered_choice_resolves(caliber: str, alternatives) -> bool:
     # A choice needs a current, singular basis. Quoting two candidate
     # bases or a retired basis does not resolve it.
-    if re.search(r"已废弃|已停用|不再适用|尚未登记|暂无口径|待定|待确认|未确定|未明确|没有定论", caliber):
+    retired = r"已废弃|已停用|不再适用|尚未登记|暂无口径"
+    uncertainty = r"(?:口径|依据|适用性|是否)[^，。；,;]{0,32}(?:待定|待确认|未确定|未明确|没有定论)"
+    if re.search(retired + "|" + uncertainty, caliber):
         return False
     uncertain = r"或|可以|可按|不排除"
     relevant_clauses = (clause for clause in re.split(r"[，。；,;]", caliber)
@@ -207,7 +209,7 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     request = registered_indicator_question(query, subject, names)
     if request is None:
         return None
-    parsed = indicator_question(subject_query)
+    parsed = indicator_question(subject_query, check_other_intents=False)
     if (parsed and parsed.subject.casefold() != subject.casefold()
             and subject.casefold() in parsed.subject.casefold() and request.has_unproven_limit(())):
         # An adjacent business modifier can name a different, unregistered metric.
@@ -215,12 +217,12 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     return ExactIndicatorMatches(tuple(code for code, _ in peers), subject=subject, names=names)
 
 
-def indicator_question(query: str) -> IndicatorQuestion | None:
+def indicator_question(query: str, *, check_other_intents: bool = True) -> IndicatorQuestion | None:
     text = _LEAD.sub("", query.strip()).strip("？?。 ")
     if not text:
         return None
     # Existing comparison and registered report-to-indicator tracing have their own roles.
-    if _COMPARE_OR_TRACE.search(text):
+    if check_other_intents and _COMPARE_OR_TRACE.search(text):
         return None
     match = _ROLE_PATTERN.search(text)
     if match is None:
