@@ -81,11 +81,6 @@ def read_public_exact_matches(catalog, profile, term) -> Page:
 
 
 def read_public_indicator_mentions(catalog, profile, question) -> Page:
-    # SQLite LOWER only folds ASCII. A bounded projected directory can
-    # establish Unicode namesakes without relying on the server's collation.
-    if any(not char.isascii() and char.lower() != char.upper() for char in question):
-        page = read_page(catalog, profile, _DIRECTORY_LIMIT, public_only=True)
-        return page if page.complete else Page({}, 0, failed=True)
     try:
         rows = project_public_catalog_value(
             catalog.get_indicator_mentions(indicator_probe_terms(question), limit=_ROLE_LIMIT + 1), profile=profile,

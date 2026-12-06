@@ -24,7 +24,7 @@ _ROLES: dict[Role, str] = {
     "caliber": r"(?:业务|统计|计算|登记)?口径|统计范围|\b(?:caliber|business scope)\b",
     "definition": r"(?:业务|登记)(?:定义|含义)|定义|\bdefinition\b",
     "source": r"(?:登记(?:的)?)?(?:来源表|源表)|(?:从|来自|用|取自|查)?哪(?:一张|张|个)(?:数据)?表(?:出|取数)?",
-    "result_field": r"(?:登记(?:的)?)?结果字段",
+    "result_field": r"(?:登记(?:的)?)?结果字段(?:(?:是|对应|为)哪(?:一)?个字段)?",
     "inputs": r"(?:用)?哪(?:几|些|个|一个)个?字段|参与计算(?:的)?字段",
 }
 _ROLE_PATTERN = re.compile("|".join(f"(?P<{role}>{pattern})" for role, pattern in _ROLES.items()), re.I)
@@ -50,7 +50,7 @@ class IndicatorQuestion:
         rest = self.remainder
         for name in sorted(set(verified_names), key=len, reverse=True):
             if name:
-                rest = _mention(name).sub(" ", rest)
+                rest = _mention(name.casefold()).sub(" ", rest)
         return _FILLER.fullmatch(rest) is None
 
 
@@ -60,7 +60,8 @@ class IndicatorQuestion:
         left, right, population = self.caliber_choice
         # A choice asks for registered facts. Keep a gap if the catalog does
         # not mention both alternatives or explicitly qualify the population.
-        bases = (left.strip(), right.strip())
+        bases = (left.strip().casefold(), right.strip().casefold())
+        caliber, definition = caliber.casefold(), definition.casefold()
         if (not registered_choice_resolves(caliber, bases)
                 or not all(option in caliber or option in definition for option in bases)):
             return True
@@ -71,10 +72,13 @@ class IndicatorQuestion:
 
 
 def registered_choice_resolves(caliber: str, alternatives) -> bool:
-    if re.search(r"待定|待确认|未确定|未明确|尚未登记|暂无口径", caliber):
+    left, right = (re.escape(option) for option in alternatives)
+    alternatives_pattern = rf"(?:{left}[^，。；,;]{{0,32}}或[^，。；,;]{{0,16}}{right}|{right}[^，。；,;]{{0,32}}或[^，。；,;]{{0,16}}{left})"
+    if re.search(r"待定|待确认|未确定|未明确|尚未登记|暂无口径|没有定论", caliber) or re.search(alternatives_pattern, caliber):
         return False
-    affirmative = r"(?<![不未])(?:按|采用|仅统计|汇总|计入|以)[^，。；,;]{0,32}"
-    return sum(bool(re.search(affirmative + re.escape(option), caliber)) for option in alternatives) == 1
+    affirmative = r"(?:^|[，。；：,;:\s])(?:按|采用|仅统计|汇总|计入|以)"
+    context = r"(?:(?!而非|而不|或|不含|不计|排除|不用|非|没有)[^，。；,;]){0,32}"
+    return sum(bool(re.search(affirmative + context + re.escape(option), caliber)) for option in alternatives) == 1
 
 
 _READING_CHOICE = re.compile(
@@ -93,9 +97,9 @@ def _mention(name: str) -> re.Pattern:
 def registered_indicator_question(
     query: str, subject: str, names: tuple[str, ...],
 ) -> IndicatorQuestion | None:
-    rest = _LEAD.sub("", query.strip())
+    rest = _LEAD.sub("", query.strip()).casefold()
     for name in sorted({subject, *names} - {""}, key=len, reverse=True):
-        rest = _mention(name).sub(" ", rest)
+        rest = _mention(name.casefold()).sub(" ", rest)
     rest = rest.strip(" '`\"“”‘’（）()「」『』？?。")
     if _COMPARE_OR_TRACE.search(rest):
         return None
@@ -104,6 +108,8 @@ def registered_indicator_question(
         return IndicatorQuestion(subject, frozenset({"identity", "caliber"}), explicit=True,
                                  caliber_choice=choice.groups())
     roles = {"identity", *(match.lastgroup for match in _ROLE_PATTERN.finditer(rest))}
+    if roles == {"identity", "inputs"} and not re.search(r"指标|参与计算|用哪|\b(?:metric|indicator)\b", rest, re.I):
+        return None
     remainder = _ROLE_PATTERN.sub(" ", rest)
     remainder = re.sub(r"^\s*(?:这个)?指标(?:的)?|^\s*的", "", remainder)
     if re.search(r"(?:从|来自).+(?:数据表|表出)", remainder, re.S):
@@ -112,7 +118,7 @@ def registered_indicator_question(
     if "definition" in roles and "inputs" in roles:
         roles.update(("formula", "caliber"))
     if re.search(r"字段|哪一?列|接口|报表|\b(?:field|column|table|API|report)s?\b", remainder, re.I):
-        if not roles & {"source", "result_field", "inputs"}:
+        if not re.search(r"指标|\b(?:metric|indicator)\b", rest, re.I):
             return None
     if roles == {"identity"} and not _FILLER.fullmatch(remainder):
         return None
@@ -154,13 +160,14 @@ def indicator_probe_terms(query: str) -> tuple[str, ...]:
 
 def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactIndicatorMatches | None:
     """Resolve literal mentions before any question roles can consume them."""
-    named = [(code, name) for code, name in registrations if name and _mention(name).search(query)]
-    code_text = query
+    folded_query = query.casefold()
+    named = [(code, name) for code, name in registrations if name and _mention(name.casefold()).search(folded_query)]
+    code_text = folded_query
     registered_codes = {code.casefold() for code, _ in registrations}
     for _, name in sorted(named, key=lambda row: -len(row[1])):
         # A code embedded in a longer registered name is part of that name.
         if name.casefold() not in registered_codes:
-            code_text = _mention(name).sub(" ", code_text)
+            code_text = _mention(name.casefold()).sub(" ", code_text)
     codes = [(code, name) for code, name in registrations if _mention(code).search(code_text)]
     if codes:
         if len({code.casefold() for code, _ in codes}) != 1:
@@ -173,18 +180,20 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
             return None
         subject = max((name for _, name in named), key=len)
         # A shorter name nested inside the registered name is not a second operand.
-        remaining = _mention(subject).sub(" ", query)
-        if any(_mention(name).search(remaining) for _, name in named):
+        remaining = _mention(subject.casefold()).sub(" ", folded_query)
+        if any(_mention(name.casefold()).search(remaining) for _, name in named):
             return None
         names = ()
         peers = [(code, name) for code, name in named if name.casefold() == subject.casefold()]
     subject_query = query
     for name in names:
-        subject_query = re.sub(rf"[（(]\s*{re.escape(name)}\s*[）)]", "", subject_query, flags=re.I)
+        code, title = re.escape(subject), re.escape(name)
+        paired = rf"(?:{code}\s*[（(]\s*{title}\s*[）)]|{title}\s*[（(]\s*{code}\s*[）)])"
+        subject_query = re.sub(paired, lambda _: subject, subject_query, flags=re.I)
     parsed = indicator_question(subject_query)
     if (parsed and parsed.subject.casefold() != subject.casefold()
-            and parsed.subject.casefold().startswith(subject.casefold())):
-        # An adjacent business suffix can name a different, unregistered metric.
+            and subject.casefold() in parsed.subject.casefold()):
+        # An adjacent business modifier can name a different, unregistered metric.
         return None
     if registered_indicator_question(query, subject, names) is None:
         return None

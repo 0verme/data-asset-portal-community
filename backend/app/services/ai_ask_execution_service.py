@@ -1210,10 +1210,16 @@ class AIAskExecutionService(AIAskService):
                 targets = [located_field.parent_probe]
                 if located_field.field.isascii() and IDENTIFIER_ONLY.fullmatch(located_field.field):
                     targets.insert(0, located_field.field)
-                targets = targets[:len(local_slots)]
-                unused = [i for i in local_slots if searches[i][0].casefold() not in {q.casefold() for q in targets}]
+                target_terms = {q.casefold() for q in targets}
+                unused = [i for i in local_slots if searches[i][0].casefold() not in target_terms]
                 for term in targets:
-                    if not any(searches[i][0].casefold() == term.casefold() for i in local_slots) and unused:
+                    if not local_slots or any(searches[i][0].casefold() == term.casefold() for i in local_slots):
+                        continue
+                    if len(searches) < initial_budget:
+                        provider = searches[local_slots[0]][2]
+                        local_slots.append(len(searches))
+                        searches.append((term, "local", provider))
+                    elif unused:
                         index = unused.pop()
                         searches[index] = (term, *searches[index][1:])
             scheduled_queries = list(dict.fromkeys(item[0] for item in searches))

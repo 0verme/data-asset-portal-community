@@ -173,9 +173,11 @@ class EvidenceTests(unittest.TestCase):
         missing = answer_scope("TEMP增长率的计算公式是什么？", [short], RegisteredEdges())
         self.assertFalse(missing.allowed)
         self.assertFalse(answer_scope("标定温度异常率的公式是什么？", [self.m], RegisteredEdges()).allowed)
+        self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
         field = self.a.model_copy(update={"display_name": self.m.display_name})
-        scoped = answer_scope("标定温度字段的定义是什么？", [field, self.m], RegisteredEdges())
-        self.assertEqual([field], scoped.required)
+        for question in ("标定温度字段的定义是什么？", "标定温度是哪个字段？"):
+            scoped = answer_scope(question, [field, self.m], RegisteredEdges())
+            self.assertEqual([field], scoped.required)
 
     def test_constrained_field_question_cannot_substitute_another_parent(self):
         table = self.t.model_copy(update={"table_display_name": "全站设备巡检日表",
@@ -197,6 +199,9 @@ class EvidenceTests(unittest.TestCase):
         unrelated = target.model_copy(update={"field_description": "换算后的标定温度（摄氏度）"})
         self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的标定电压？",
                                       [table, unrelated, other], RegisteredEdges()).allowed)
+        substring = target.model_copy(update={"field_description": "amount paid"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示 id？",
+                                      [table, substring], RegisteredEdges()).allowed)
         negated = target.model_copy(update={"field_description": "记录不含税金额"})
         self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
                                       [table, negated], RegisteredEdges()).allowed)
@@ -259,12 +264,61 @@ class EvidenceTests(unittest.TestCase):
                                 if query.startswith("仅"):
                                     self.assertEqual("partial_answer", answer["status"])
 
+    def test_scoped_field_lookup_keeps_a_late_field_in_a_wide_parent(self):
+        query = "在设备校准汇总表中，哪个字段表示机组标签？"
+        plan = {"queryType": "natural_language", "keyConcepts": ["机组标签"],
+                "queries": ["机组标签"], "supplementalQuery": None}
+        with sqlite_catalog():
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.executemany(
+                    "INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?, ?, ?)",
+                    [(self.parent, "CALIBRATION_SUMMARY", "设备校准汇总"),
+                     (self.other, "DEVICE_ACTIVITY", "设备活动流水")],
+                )
+                conn.executemany(
+                    "INSERT INTO p_asset_field (asset_id, field_name, field_cn_name) VALUES (?, ?, ?)",
+                    [(self.other, "label", "机组标签"),
+                     *((self.parent, f"extra_{n}", "外围字段") for n in range(25)),
+                     (self.parent, "unit_label", "机组标签")],
+                )
+                field_id, = conn.execute("SELECT field_id FROM p_asset_field WHERE field_name='unit_label'").fetchone()
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            base = AIAskService(mode, RecordedSelector({query: plan}), assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                frames = list(parse_sse(client.post(
+                    "/api/ai/ask/stream", json={"query": query, "topK": 1},
+                ).content))
+            planning = next(frame["data"] for event, frame in frames
+                            if event == "step_complete" and frame["step_id"] == "planning")
+            self.assertEqual({"机组标签", "设备校准汇总"}, set(planning["queries"]))
+            self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
+            answer = frames[-2][1]["data"]["response"]
+            self.assertEqual([(self.parent, field_id)], [(c["assetId"], c["fieldId"]) for c in answer["citations"]])
+
     def test_ambiguous_basis_text_does_not_discharge_the_choice(self):
         self.m._indicator_registration = IndicatorRegistration(
             caliber="按订单数或用户数统计，统计依据待定。", definition="订单数、用户数",
         )
         scope = answer_scope("标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges())
         self.assertIn("适用性", scope.gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="不能按订单数统计，用户数也不适用。", definition="订单数、用户数",
+        )
+        self.assertIn("适用性", answer_scope(
+            "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
+        ).gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按订单数或者用户数统计。", definition="订单数、用户数",
+        )
+        self.assertIn("适用性", answer_scope(
+            "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
+        ).gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按订单数而非用户数计算", definition="订单数、用户数",
+        )
+        self.assertFalse(answer_scope(
+            "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
+        ).gap)
 
     def test_unicode_namesakes_and_anchored_source_obligation(self):
         with sqlite_catalog():
@@ -274,7 +328,9 @@ class EvidenceTests(unittest.TestCase):
                        (indicator_pk, indicator_id, indicator_name, dimension_code,
                         status_code, registrar_name, registered_date)
                        VALUES (?, ?, ?, 'ops', 'enabled', '合成目录', '2025-01-01')""",
-                    [(9001, "OBS_QUAL_A", "MÉTRIQUE"), (9002, "OBS_QUAL_B", "métrique")],
+                    [(9001, "OBS_QUAL_A", "MÉTRIQUE"), (9002, "OBS_QUAL_B", "métrique"),
+                     (9003, "OBS_QUAL_C", "Straße"), (9004, "OBS_QUAL_D", "STRASSE"),
+                     *((9100 + n, f"OBS_{n}", f"独立登记项{n}") for n in range(101))],
                 )
             mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
             base = AIAskService(mode, RecordedSelector({}), assets_service, report_service)
@@ -283,9 +339,10 @@ class EvidenceTests(unittest.TestCase):
                     response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
                     return list(parse_sse(response.content))[-2][1]["data"]["response"]
 
-                ambiguity = ask("Métrique的计算公式是什么？")
-                self.assertIn("同名指标", ambiguity["answer"])
-                self.assertFalse(ambiguity["citations"])
+                for name in ("Métrique", "Straße"):
+                    ambiguity = ask(f"{name}的计算公式是什么？")
+                    self.assertIn("同名指标", ambiguity["answer"])
+                    self.assertFalse(ambiguity["citations"])
                 source = ask("销售额用哪一张表取数？")
                 self.assertEqual("answered", source["status"], source)
                 self.assertEqual({"indicator", "table"}, {ref["assetType"] for ref in source["citations"]})

@@ -673,7 +673,12 @@ class LocalSearchProvider:
                 parent = parents[0]
                 try:
                     scoped_read_count += 1
-                    ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
+                    ids = self._parent_field_ids_loader(
+                        parent, exact=located_field.field, limit=_MAX_LOCAL_FIELD_IDS + 1,
+                    )
+                    if not ids and not located_field.field.isascii():
+                        scoped_read_count += 1
+                        ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
                     if len(ids) > _MAX_LOCAL_FIELD_IDS:
                         # A partial scan of a wide table cannot establish a unique field.
                         has_more = True

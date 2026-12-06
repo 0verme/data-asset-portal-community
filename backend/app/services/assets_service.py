@@ -1284,13 +1284,18 @@ class AssetsService(AuditActorMixin):
             operator_name=self._default_operator,
         )
 
-    def get_rag_parent_field_ids(self, parent_id: int, *, limit: int) -> list[int]:
+    def get_rag_parent_field_ids(self, parent_id: int, *, limit: int, exact: str = "") -> list[int]:
         """Bounded stable field IDs for a parent already matched by Local Ask."""
+        statement = select(asset_field.c.field_id).where(
+            asset_field.c.asset_id == parent_id, asset_field.c.is_deleted == ASSET_FIELD_ACTIVE_VALUE,
+        )
+        if exact:
+            statement = statement.where(or_(
+                func.lower(asset_field.c.field_name) == exact.lower(),
+                func.lower(asset_field.c.field_cn_name) == exact.lower(),
+            ))
         rows = self._fetch_rows_logged(
-            select(asset_field.c.field_id)
-            .where(asset_field.c.asset_id == parent_id, asset_field.c.is_deleted == ASSET_FIELD_ACTIVE_VALUE)
-            .order_by(asset_field.c.field_id)
-            .limit(limit),
+            statement.order_by(asset_field.c.field_id).limit(limit),
             purpose="Local Ask scoped field IDs",
             method="get_rag_parent_field_ids",
         )

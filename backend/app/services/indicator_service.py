@@ -846,12 +846,25 @@ class IndicatorService(AuditActorMixin):
         code = indicator_item.c.indicator_id
         name = indicator_item.c.indicator_name
         codes = tuple(term for term in terms if INDICATOR_ID_RE.fullmatch(term))
-        folded = tuple(dict.fromkeys(term.lower() for term in terms if re.search(r"[A-Za-z]", term)))
+        folded = tuple(dict.fromkeys(term.casefold() for term in terms if any(c.lower() != c.upper() for c in term)))
+        # SQLite LOWER folds ASCII only. Fold the non-ASCII case variants
+        # present in the bounded exact keys before comparing names.
+        variants = {
+            variant: char.casefold()
+            for term in terms for char in term if not char.isascii() and char.lower() != char.upper()
+            for variant in (char, char.lower(), char.upper(), char.title())
+            if variant != char.casefold()
+        }
+        if len(variants) > 12:
+            raise ValueError("indicator name lookup exceeds the case-folding bound")
+        folded_name = func.lower(name)
+        for variant, canonical in sorted(variants.items()):
+            folded_name = func.replace(folded_name, variant, canonical)
         matches = [name.in_(terms)]
         if codes:
             matches.append(code.in_(codes))
         if folded:
-            matches.extend((func.lower(code).in_(folded), func.lower(name).in_(folded)))
+            matches.extend((func.lower(code).in_(folded), folded_name.in_(folded)))
         return self._fetch_rows(
             select(code.label("id"), name.label("name"))
             .where(*self._build_indicator_filters(), or_(*matches))

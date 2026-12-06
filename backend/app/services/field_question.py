@@ -40,7 +40,7 @@ class FieldQuestion:
     def parent_probe(self) -> str:
         if physical := _physical_parent(self.parent):
             return physical[0]
-        return _DAILY.sub("", self.parent)
+        return re.sub(r"(?:数据)?表$", "", _DAILY.sub("", self.parent)).strip() or self.parent
 
     def parent_match(self, name: str, title: str = "", description: str = "") -> int:
         if self.parent.casefold() in {name.casefold(), title.casefold()}:
@@ -48,8 +48,11 @@ class FieldQuestion:
         if physical := _physical_parent(self.parent):
             code, label = physical
             return 2 if code.casefold() == name.casefold() and (not label or label.casefold() == title.casefold()) else 0
-        # A daily modifier may be registered separately from the table's subject.
         subject = self.parent_probe
+        if (self.parent.endswith("表") and not _DAILY.match(self.parent)
+                and subject.casefold() == title.casefold()):
+            return 1
+        # A daily modifier may be registered separately from the table's subject.
         if (subject != self.parent and len(subject) >= 2 and subject in title
                 and (title.endswith(("日表", "日报", "日汇总")) or
                      re.search(r"每日|当日|逐日|日粒度", description))):
@@ -59,12 +62,15 @@ class FieldQuestion:
     def field_match(self, name: str, title: str = "", description: str = "") -> int:
         if self.field.casefold() == name.casefold():
             return 256
-        if re.search(r"(?:不|非|未|无|排除|不包括|不包含)\s*" + re.escape(self.field),
+        literal = re.escape(self.field)
+        if self.field.isascii():
+            literal = r"(?<![A-Za-z0-9_$-])" + literal + r"(?![A-Za-z0-9_$-])"
+        if re.search(r"(?:不|非|未|无|排除|不包括|不包含)\s*" + literal,
                      f"{title} {description}", re.I):
             return 0
         if self.field.casefold() == title.casefold():
             return 256
-        if self.field.casefold() in description.casefold():
+        if re.search(literal, description, re.I):
             return 128
         if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):
             return 0
