@@ -354,9 +354,15 @@ class EvidenceTests(unittest.TestCase):
                 addressed = ask("OBS_8（密集登记项）的计算公式是什么？")
                 self.assertEqual(["OBS_8"], [ref["assetId"] for ref in addressed["citations"]])
                 self.assertIn("登记公式", addressed["answer"])
-                source = ask("销售额用哪一张表取数？")
-                self.assertEqual("answered", source["status"], source)
-                self.assertEqual({"indicator", "table"}, {ref["assetType"] for ref in source["citations"]})
+                for query in ("销售额用哪一张表取数？", "What is the source table for ORD00001?"):
+                    source = ask(query)
+                    self.assertEqual("answered", source["status"], source)
+                    self.assertEqual({"indicator", "table"}, {ref["assetType"] for ref in source["citations"]})
+                definition = ask("销售额这个指标是什么？")
+                self.assertIn("登记定义", definition["answer"])
+                bounded = ask("What is ORD00001 for cancelled orders?")
+                self.assertEqual("partial_answer", bounded["status"], bounded)
+                self.assertIn("适用性", bounded["answer"])
 
     def test_all_home_examples_against_seeded_local_catalog(self):
         path = Path(__file__).resolve().parents[2] / "config/portal-recommendation-defaults.json"

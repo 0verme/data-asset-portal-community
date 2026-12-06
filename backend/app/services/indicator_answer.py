@@ -23,7 +23,7 @@ _ROLES: dict[Role, str] = {
     "formula": r"(?:登记(?:的)?|聚合|计算)?公式|算式|(?:是)?(?:怎么|如何|怎样)(?:计算|算)(?:的)?|计算表达式|\bformula\b",
     "caliber": r"(?:业务|统计|计算|登记)?口径|统计范围|\b(?:caliber|business scope)\b",
     "definition": r"(?:业务|登记)(?:定义|含义)|定义|\bdefinition\b",
-    "source": r"(?:登记(?:的)?)?(?:来源表|源表)|(?:从|来自|用|取自|查)?哪(?:一张|张|个)(?:数据)?表(?:出|取数)?",
+    "source": r"(?:登记(?:的)?)?(?:来源表|源表)|(?:从|来自|用|取自|查)?哪(?:一张|张|个)(?:数据)?表(?:出|取数)?|\b(?:registered\s+)?source table\b",
     "result_field": r"(?:登记(?:的)?)?结果字段(?:(?:是|对应|为)哪(?:一)?个字段)?",
     "inputs": r"(?:用)?哪(?:几|些|个|一个)个?字段|参与计算(?:的)?字段",
 }
@@ -117,7 +117,6 @@ def registered_indicator_question(
         re.match(r"^what\s+is\s+", query.strip(), re.I) or re.fullmatch(r"(?:这个指标)?是什么", rest)
     ):
         roles.add("definition")
-        rest = ""
     if roles == {"identity", "inputs"} and not re.search(r"指标|参与计算|用哪|\b(?:metric|indicator)\b", rest, re.I):
         return None
     remainder = _ROLE_PATTERN.sub(" ", rest)
@@ -148,7 +147,7 @@ def indicator_probe_terms(query: str) -> tuple[str, ...]:
     indicatives = list(_ROLE_PATTERN.finditer(text))
     starts = {0, *(m.end() for m in re.finditer(r"[（(「『“]|(?:^|[，,])(?:指标)?|的|\b(?:of|for)\s+", text))}
     ends = {len(text), *(m.start() for m in indicatives),
-            *(m.start() for m in re.finditer(r"[）)」』”，,；;？?]|按(?=[^？?]{1,128}还是)", text))}
+            *(m.start() for m in re.finditer(r"[）)」』”，,；;？?]|是什么$|按(?=[^？?]{1,128}还是)", text))}
     # Keep standalone stable codes even when the prose contains many boundaries.
     terms = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9_.$-])[A-Za-z][A-Za-z0-9_]{0,127}(?![A-Za-z0-9_.$-])", text)))
     literals = []
