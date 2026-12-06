@@ -1369,3 +1369,16 @@ Base Path: `/api/lineage`
 修改已有登记携带 `If-Match: "版本号"`，历史表头首次认领使用 `"0"`。写端点接受 `Idempotency-Key`，同一主体和目标的相同请求在审计记录留存期间返回首次成功结果。同键异载、版本过期或重复资产返回 409。身份无效返回 401，缺少权限返回 403，缺失或不可用于绑定的资产返回 404，输入无效返回 422。
 
 旧分页、详情、CSV 和明细 GET 保留原有授权及形状。原表头 POST 返回 422 并指向物理登记入口。已认领的码表通过版本化写入口维护。P2 共享条目和专属配置的写限制继续生效。[治理模型与回退](./manual-code-governance.md)
+
+## 机器只读契约 P1a
+
+专用监听器接受机器 Bearer 凭据；发行、撤销及启用条件见[配置指南](configuration.md#机器只读入口)。可离线运行 `python -m backend.open_catalog contract` 导出两条操作及其 Pydantic OpenAPI 模型。
+
+|方法与路径|能力和输入|成功数据|
+|---|---|---|
+|`GET /open/v1/assets/search`|`catalog.search`。q 或 domain 至少一项（各 ≤80 字符）；assetType 仅 table；limit 1–20，默认 10。q 是名称的字面量子串，SQLite lower 的 ASCII 大小写语义；domain 精确匹配已批准的域编码。两项同时给出时取交集。|按 assetId 升序返回 items，包含 table ref、label、matchKind、retrieval_match；只在可见集合中取 limit+1 判断 truncated/coverage，无全库总数或后续游标。|
+|`GET /open/v1/tables/{assetId}/schema`|`catalog.table.schema`。目录内正整数 ID；limit 1–50，默认 25，可传上页 cursor。|同一读视图中的表 ref/name/qualifiedName、活动字段 ref/name/dataType/description 和 page。限定名、类型仅在授权值与库值相符时返回，P1a 的自由文本 description 恒为 null。|
+
+成功体包含 `ok=true`、`schemaVersion="1.0"`、`observedAt` 和 `data`。表引用为 catalogId/kind/assetId，字段引用另含 fieldId；类型为 table 或 field。字段按 fieldId 升序的实时 keyset 遍历。后续页可见新插入且 ID 大于游标的记录；删除的记录消失，修改后的值按当前许可重新判断。已越过的 ID 不补读。游标有效 120 秒，绑定当前实例、目录、主体、策略版本、资源及页长。每次查询均检查当前角色，跨页没有历史快照承诺。库内缺失对象和未获准对象都返回同一 404。
+
+错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。P1a 未开放指标、血缘、MCP 或写操作。

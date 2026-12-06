@@ -180,6 +180,14 @@ class AssetFilterCatalogChangedError(ValueError):
 
 
 class AssetsService(AuditActorMixin):
+    def search_granted_tables(self, read, tables, keyword, domain, limit):
+        from .open_catalog_queries import search
+        return search(read, tables, keyword, domain, limit)
+
+    def get_granted_schema_page(self, read, tables, asset_id, after, limit):
+        from .open_catalog_queries import schema_page
+        return schema_page(read, tables, asset_id, after, limit)
+
     def __init__(self):
         self._db_profile = os.getenv("ASSET_DB_PROFILE", "").strip()
         self._default_schema_prefix = os.getenv("ASSET_SCHEMA_PREFIX", "").strip()

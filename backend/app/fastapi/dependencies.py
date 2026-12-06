@@ -65,6 +65,12 @@ class RequestContextMiddleware:
             return
 
         request = Request(scope, receive=receive)
+        # Machine credentials are audience-bound to the dedicated /open/v1 listener.
+        if any(value.lower().startswith("bearer dapm_") for value in request.headers.getlist("authorization")):
+            from starlette.responses import JSONResponse
+            await JSONResponse({"error": {"code": "UNAUTHORIZED"}}, status_code=401,
+                               headers={"Cache-Control": "no-store"})(scope, receive, send)
+            return
         identity = self.identity_resolver(request)
         if inspect.isawaitable(identity):
             identity = await identity
