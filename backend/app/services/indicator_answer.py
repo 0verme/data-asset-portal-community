@@ -70,15 +70,16 @@ class IndicatorQuestion:
         if population is None:
             return False
         condition = re.escape(population.replace("的", ""))
-        return not re.search(r"(?:包含|包括|计入|不含|排除|剔除)(?:已)?" + condition, caliber.replace("的", ""))
+        assertion = r"(?:^|[，。；：,;:\s])(?:包含|包括|计入|不含|排除|剔除)(?:已)?"
+        return not re.search(assertion + condition, caliber.replace("的", ""))
 
 
 def registered_choice_resolves(caliber: str, alternatives) -> bool:
     # A choice needs a current, singular basis. Quoting two candidate
     # bases or a retired basis does not resolve it.
-    if re.search(r"已废弃|已停用|不再适用|尚未登记|暂无口径", caliber):
+    if re.search(r"已废弃|已停用|不再适用|尚未登记|暂无口径|待定|待确认|未确定|未明确|没有定论", caliber):
         return False
-    uncertain = r"或|可以|可按|不排除|待定|待确认|未确定|未明确|没有定论"
+    uncertain = r"或|可以|可按|不排除"
     relevant_clauses = (clause for clause in re.split(r"[，。；,;]", caliber)
                         if any(option in clause for option in alternatives))
     if any(re.search(uncertain, clause) for clause in relevant_clauses):
@@ -91,7 +92,9 @@ def registered_choice_resolves(caliber: str, alternatives) -> bool:
 _READING_CHOICE = re.compile(
     r"^(?:的)?(?:这个)?(?:指标)?\s*按(.+?)还是(.+?)(?:汇总|计算|统计)(?:[?？,，](.+?)(?:算吗|计入吗|包括吗))?$"
 )
-_COMPARE_OR_TRACE = re.compile(r"对比|比较|差异|区别|追溯|溯源|血缘|报表.*指标")
+_COMPARE_OR_TRACE = re.compile(
+    r"对比|比较|差异|区别|追溯|溯源|血缘|报表.*指标|\b(?:lineage|compare|differences?)\b", re.I,
+)
 
 
 def _mention(name: str) -> re.Pattern:

@@ -19,6 +19,7 @@ import os
 import re
 from copy import deepcopy
 from datetime import date
+from sys import maxunicode
 
 from sqlalchemy import and_, case, exists, false, func, insert, or_, select, update
 
@@ -849,12 +850,17 @@ class IndicatorService(AuditActorMixin):
         folded = tuple(dict.fromkeys(term.casefold() for term in terms if any(c.lower() != c.upper() for c in term)))
         # SQLite LOWER folds ASCII only. Fold the non-ASCII case variants
         # present in the bounded exact keys before comparing names.
-        variants = {
-            variant: char.casefold()
-            for term in terms for char in term if not char.isascii() and char.lower() != char.upper()
-            for variant in (char, char.lower(), char.upper(), char.title())
-            if variant != char.casefold()
-        }
+        non_ascii_folds = {char.casefold() for term in terms for char in term
+                           if not char.isascii() and char.lower() != char.upper()}
+        variants = {}
+        if non_ascii_folds:
+            # Include all alternate spellings for these specific folded values,
+            # including variants absent from the question (e.g. final sigma).
+            for ordinal in range(128, maxunicode + 1):
+                char = chr(ordinal)
+                canonical = char.casefold()
+                if canonical != char and canonical in non_ascii_folds:
+                    variants[char] = canonical
         # Unicode folds which can land entirely in ASCII must also be
         # considered when the user supplies the ASCII spelling.
         for char in "ßẞſKﬀﬁﬂﬃﬄﬅﬆ":

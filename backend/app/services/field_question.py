@@ -54,13 +54,15 @@ class FieldQuestion:
             return 2
         if physical := _physical_parent(self.parent):
             code, label = physical
-            return 2 if code.casefold() == name.casefold() and (not label or label.casefold() == title.casefold()) else 0
+            if not label:
+                return 2 if code.casefold() in {name.casefold(), title.casefold()} else 0
+            return 2 if code.casefold() == name.casefold() and label.casefold() == title.casefold() else 0
         subject = self.parent_probe
         if (self.parent.endswith("表") and not _DAILY.match(self.parent)
                 and subject.casefold() == title.casefold()):
             return 1
         # A daily modifier may be registered separately from the table's subject.
-        if (subject != self.parent and len(subject) >= 2 and subject in title
+        if (_DAILY.match(self.parent) and len(subject) >= 2 and subject in title
                 and (title.endswith(("日表", "日报", "日汇总")) or
                      re.search(r"每日|当日|逐日|日粒度", description))):
             return 1
@@ -73,9 +75,12 @@ class FieldQuestion:
         if self.field.isascii():
             literal = r"(?<![A-Za-z0-9_$-])" + literal + r"(?![A-Za-z0-9_$-])"
         negation = r"(?:不(?:是|包括|包含)?|非|未|无|排除)\s*"
-        prefix = re.match(r"[\u3400-\u9fff]{2}", self.field)
-        negated = literal if prefix is None else f"(?:{literal}|{re.escape(prefix[0])})"
-        if re.search(negation + negated, f"{title} {description}", re.I):
+        metadata = f"{title} {description}"
+        if re.search(negation + literal, metadata, re.I):
+            return 0
+        negated_pair = re.compile(negation + r"([\u3400-\u9fff]{2})")
+        mismatches = set(negated_pair.findall(metadata)) - set(negated_pair.findall(self.field))
+        if mismatches & recall_tokens(self.field):
             return 0
         if self.field.casefold() == title.casefold():
             return 256

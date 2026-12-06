@@ -206,10 +206,15 @@ class EvidenceTests(unittest.TestCase):
         substring = target.model_copy(update={"field_description": "amount paid"})
         self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示 id？",
                                       [table, substring], RegisteredEdges()).allowed)
-        for description in ("记录不含税金额", "记录不含税的销售金额"):
+        for description in ("记录不含税金额", "记录不含税的销售金额", "换算后的不含税金额"):
             negated = target.model_copy(update={"field_description": description})
-            self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
+            self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的含税金额？",
                                           [table, negated], RegisteredEdges()).allowed)
+        self.assertFalse(answer_scope("设备巡检表里哪个字段表示 dry_temp？",
+                                      [table, target], RegisteredEdges()).allowed)
+        english = table.model_copy(update={"display_name": "Orders", "table_display_name": "Orders"})
+        self.assertEqual([target], answer_scope("在 Orders 表中，哪个字段表示 dry_temp？",
+                                                [english, target], RegisteredEdges()).required)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)
@@ -312,7 +317,8 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("适用性", answer_scope(
             "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
         ).gap)
-        for caliber in ("按订单数或者用户数统计。", "按订单数，也可以按用户数统计。", "按订单数统计。此口径已废弃。"):
+        for caliber in ("按订单数或者用户数统计。", "按订单数，也可以按用户数统计。", "按订单数统计。此口径已废弃。",
+                        "按订单数统计。最终口径待确认。", "按订单数统计。是否包含离线设备仍待确认。"):
             self.m._indicator_registration = IndicatorRegistration(caliber=caliber, definition="订单数、用户数")
             self.assertIn("适用性", answer_scope(
                 "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
@@ -337,6 +343,7 @@ class EvidenceTests(unittest.TestCase):
                        VALUES (?, ?, ?, 'ops', 'enabled', '合成目录', '2025-01-01')""",
                     [(9001, "OBS_QUAL_A", "MÉTRIQUE"), (9002, "OBS_QUAL_B", "métrique"),
                      (9003, "OBS_QUAL_C", "Straße"), (9004, "OBS_QUAL_D", "STRASSE"),
+                     (9005, "OBS_QUAL_E", "ΚΌΣΜΟΣ"), (9006, "OBS_QUAL_F", "κόσμος"),
                      *((9100 + n, f"OBS_{n}", "密集登记项" if n < 10 else f"独立登记项{n}")
                        for n in range(101))],
                 )
@@ -347,10 +354,13 @@ class EvidenceTests(unittest.TestCase):
                     response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
                     return list(parse_sse(response.content))[-2][1]["data"]["response"]
 
-                for name in ("Métrique", "Straße", "STRASSE"):
+                for name in ("Métrique", "Straße", "STRASSE", "ΚΌΣΜΟΣ"):
                     ambiguity = ask(f"{name}的计算公式是什么？")
                     self.assertIn("同名指标", ambiguity["answer"])
                     self.assertFalse(ambiguity["citations"])
+                crowded = ask("密集登记项是什么？")
+                self.assertIn("同名指标", crowded["answer"])
+                self.assertFalse(crowded["citations"])
                 addressed = ask("OBS_8（密集登记项）的计算公式是什么？")
                 self.assertEqual(["OBS_8"], [ref["assetId"] for ref in addressed["citations"]])
                 self.assertIn("登记公式", addressed["answer"])

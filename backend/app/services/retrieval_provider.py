@@ -473,7 +473,7 @@ class LocalSearchProvider:
         if self._indicator_catalog is not None and indicator_query and can_read("indicator", "canReadIndicators"):
             page = read_public_indicator_mentions(self._indicator_catalog, profile, indicator_query)
             exact = indicator_target(indicator_query, [(code, row["name"]) for code, row in page.items.items()])
-            if page.failed and (not exact or exact.subject not in exact.codes):
+            if page.failed and (not exact or (exact.subject not in exact.codes and len(exact.codes) < 2)):
                 # An independently identified stable code remains valid even
                 # if an associated display name has too many namesakes.
                 exact = ExactIndicatorMatches(unavailable=True)
@@ -675,10 +675,12 @@ class LocalSearchProvider:
                 parent = parents[0]
                 try:
                     scoped_read_count += 1
+                    casefolded_name = any(not c.isascii() and c.lower() != c.upper() for c in located_field.field)
                     ids = self._parent_field_ids_loader(
-                        parent, exact=located_field.field, limit=_MAX_LOCAL_FIELD_IDS + 1,
+                        parent, exact="" if casefolded_name else located_field.field,
+                        limit=_MAX_LOCAL_FIELD_IDS + 1,
                     )
-                    if not ids and not located_field.is_field_code:
+                    if not ids and not casefolded_name and not located_field.is_field_code:
                         scoped_read_count += 1
                         ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
                     if len(ids) > _MAX_LOCAL_FIELD_IDS:
