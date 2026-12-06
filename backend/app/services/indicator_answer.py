@@ -182,6 +182,130 @@ def indicator_probe_terms(query: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys([*terms[:32], *literals[:96]]))
 
 
+# The subject has already been identified from the original catalog spelling.
+# These rules interpret only the qualifying clause, leaving every annotation
+# in IndicatorQuestion.remainder for the applicability check.
+_QualifierSubject = Literal["registered", "derived", "ambiguous"]
+_TIME_UNIT = r"(?:纳秒|微秒|毫秒|秒(?:钟)?|分(?:钟)?|小时|天|ns|[μµu]s|ms|s|min|h|d)"
+_COMPARISON = r"(?:不超过|不低于|超过|低于|高于|大于|小于|等于|至少|至多|[<>=≤≥]+)"
+_UNIT_THRESHOLD = (
+    rf"(?=(?:（\s*{_TIME_UNIT}\s*）|\(\s*{_TIME_UNIT}\s*\))"
+    rf"\s*{_COMPARISON}\s*[+-]?[0-9])"
+)
+_DURATION = re.compile(r"(?:历时|(?:(?<!消)|(?<=取消))耗时|(?<![应使采适运利引启停])用时)" + _UNIT_THRESHOLD, re.I)
+# A short measure label immediately after the population verb may abbreviate duration as 时.
+_SHORT_DURATION = re.compile(r"^(?:仅|只)统计\s*[\u3400-\u9fff]{2,3}时" + _UNIT_THRESHOLD, re.I)
+_POPULATION = re.compile(r"^(?:仅|只)统计\s*")
+_GROUPING = re.compile(r"(?:按|逐)[^，。；？！,;?!]{1,80}(?:统计|计算|汇总|分组)时")
+_SCOPE_END = re.compile(r"\s*时(?:\s*的)?\s*$")
+_CONJUNCTION = re.compile(
+    r"(?P<alternative>或者|还是|或)|并且|且|并(?=\s*(?:排除|不含|不计入|仅限|限定|统计|计算|求|给出))"
+)
+_GROUP_CONNECTOR = re.compile(r"\s*(?:并且|并|且|再)\s*$")
+_UNIT_ANNOTATION = re.compile(
+    rf"(?:单位\s*[:：]\s*)?(?:{_TIME_UNIT}|(?:十|百|千|万|亿)?"
+    r"(?:个|件|笔|条|单|次|台|人|户|份|元|美元)|[%％‰]|百分比|百分点|元/件|cny|rmb|usd)",
+    re.I,
+)
+_SCOPE_CONDITION = re.compile(
+    r"^(?:不含|不计入|不包括|排除|剔除|仅限|限定|针对|只计入|在|按[^（）()]+(?:分组|统计)$)"
+)
+_OUTPUT_QUANTITY = re.compile(
+    r"(?:数量|计数|(?<![函参])数|率|占比|百分比|比例|比重|份额|金额|均值|"
+    r"平均值|中位数|分位数|最大值|最小值|总额|总量|合计|同比|环比)$"
+)
+# An aggregate on the right of a comparison can be a threshold for the
+# same metric. A separate population after 的 is still an output quantity.
+_AGGREGATE_THRESHOLD = re.compile(rf"{_COMPARISON}\s*[^0-9的，。；？！,;?!]{{0,20}}{_OUTPUT_QUANTITY.pattern}")
+_SCOPE_CLAUSE = re.compile(
+    r"(?:在[^，。；？！,;?!]{1,80}(?:上|中|下|内|时|期间)|"
+    r"按(?:(?!(?:统计|计算|汇总|分组)时(?:的|[「『“（(]))[^，。；？！,;?!]){1,80}(?:统计|计算|汇总|分组)(?:时)?|"
+    r"(?:仅|只)统计(?:(?!时(?:的|[「『“（(]))[^，。；？！,;?!]){1,80}时|"
+    r"(?:适用范围|适用条件|限定为|限定在|针对|仅限|只在)[^，。；？！,;?!]{1,80})(?:的)?|"
+    r"(?:for|in|under)\s+[^，。；？！,;?!]{1,80}", re.I,
+)
+
+
+def _scope_notes(text: str) -> list[tuple[int, int]] | None:
+    """Find outer balanced parentheses in a qualifier, preserving offsets."""
+    closers = {"(": ")", "（": "）"}
+    pending: list[str] = []
+    notes = []
+    start = 0
+    for i, char in enumerate(text):
+        if char in closers:
+            if not pending:
+                start = i
+            pending.append(closers[char])
+        elif char in ")）":
+            if not pending or pending.pop() != char:
+                return None
+            if not pending:
+                notes.append((start, i + 1))
+    return None if pending else notes
+
+
+def _population_subject(text: str, *, supplementary: bool) -> _QualifierSubject:
+    """Separate the result named by a population clause from its modifiers."""
+    text = text.rstrip()
+    notes = _scope_notes(text)
+    if notes is None:
+        return "ambiguous"
+    ambiguous = False
+    for start, end in reversed(notes):
+        if end != len(text):
+            break
+        annotation = text[start + 1:end - 1].strip()
+        condition = _SCOPE_CONDITION.match(annotation) or (
+            annotation.startswith(("已", "未", "非")) and not _OUTPUT_QUANTITY.search(annotation)
+        )
+        if not (_UNIT_ANNOTATION.fullmatch(annotation) or condition):
+            ambiguous = True
+        text = text[:start].rstrip()
+    stem = text.lstrip()
+    condition = supplementary and "的" not in stem and _SCOPE_CONDITION.match(stem)
+    if _OUTPUT_QUANTITY.search(stem) and not (condition or _AGGREGATE_THRESHOLD.search(stem)):
+        return "derived"
+    return "ambiguous" if ambiguous or not stem else "registered"
+
+
+def _qualifier_subject(suffix: str) -> _QualifierSubject:
+    # A unit before a numeric comparison belongs to the condition, so its
+    # preceding 时 does not end the restriction.
+    scoped_text = _SHORT_DURATION.sub(lambda match: match[0][:-1] + "\ue001", suffix)
+    scoped_text = _DURATION.sub(lambda match: match[0][:-1] + "\ue001", scoped_text)
+    measured = scoped_text != suffix
+    population = _POPULATION.match(suffix)
+    if population or measured:
+        notes = _scope_notes(suffix)
+        if notes is None:
+            return "ambiguous"
+        # Grouping and conjunctions have a separate role outside a scope note.
+        outside_notes = list(suffix)
+        for start, end in notes:
+            outside_notes[start:end] = " " * (end - start)
+        outside_notes = "".join(outside_notes)
+        grouping = _GROUPING.search(outside_notes)
+        clause = suffix[:grouping.start()] if grouping else _SCOPE_END.sub("", suffix)
+        if grouping:
+            clause, connected = _GROUP_CONNECTOR.subn("", clause)
+            if measured and not connected:
+                return "ambiguous"
+        start = population.end() if population else 0
+        subjects = set()
+        supplementary = False
+        for conjunction in _CONJUNCTION.finditer(outside_notes, start, len(clause)):
+            subjects.add(_population_subject(clause[start:conjunction.start()], supplementary=supplementary))
+            supplementary = conjunction.lastgroup != "alternative"
+            start = conjunction.end()
+        subjects.add(_population_subject(clause[start:], supplementary=supplementary))
+        if "derived" in subjects:
+            return "derived"
+        if "ambiguous" in subjects:
+            return "ambiguous"
+    return "registered" if _SCOPE_CLAUSE.fullmatch(scoped_text) else "ambiguous"
+
+
 def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactIndicatorMatches | None:
     """Resolve literal mentions before any question roles can consume them."""
     folded_query = query.casefold()
@@ -245,49 +369,10 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
         suffix = (suffix_without_limit.strip("？?。 " + delimiters) if parenthesized_limit
                   else after.strip(delimiters))
     suffix = re.sub(r"^(?:这个)?指标(?:的)?|^的", "", suffix)
-    # A unit annotation before a numeric comparison belongs to the condition,
-    # so its preceding 时 cannot end the restriction. Keep the original
-    # wording in the evidence request for the applicability check.
-    time_unit = r"(?:纳秒|微秒|毫秒|秒(?:钟)?|分(?:钟)?|小时|天|ns|[μµu]s|ms|s|min|h|d)"
-    unit_threshold = (
-        rf"(?=(?:（\s*{time_unit}\s*）|\(\s*{time_unit}\s*\))"
-        r"\s*(?:超过|低于|高于|大于|小于|等于|不超过|不低于|至少|至多|[<>=≤≥]+)\s*[+-]?[0-9])"
-    )
-    duration = re.compile(
-        r"(?:历时|(?:(?<!消)|(?<=取消))耗时|(?<![应使采适运利引启停])用时)" + unit_threshold,
-        re.I,
-    )
-    # A short measure label immediately after the population verb may
-    # abbreviate duration as 时. The time unit and numeric comparison are required.
-    short_measure = re.compile(r"^(?:仅|只)统计\s*[\u3400-\u9fff]{2,3}时" + unit_threshold, re.I)
-    scope_text = short_measure.sub(lambda match: match[0][:-1] + "\ue001", suffix)
-    scope_text = duration.sub(lambda match: match[0][:-1] + "\ue001", scope_text)
-    if scope_text != suffix:
-        grouping = re.search(r"(?:按|逐)[^，。；？！,;?!]{1,80}(?:统计|计算|汇总|分组)时", suffix)
-        population = suffix[:grouping.start()] if grouping else suffix.removesuffix("的").removesuffix("时")
-        population = re.sub(r"[并且再]$", "", population)
-        derived_quantity = re.search(
-            r"(?:数量|(?<![函参])数|率|占比|百分比|比例|比重|份额|均值|"
-            r"平均值|中位数|分位数|最大值|最小值|总额|总量|合计|同比|环比)$",
-            population,
-        )
-        comparison_to_aggregate = re.search(
-            r"(?:且|或|并且)[^，。；？！,;?!]{0,48}?(?:超过|低于|高于|大于|小于|等于)"
-            r"\s*[^的，。；？！,;?!]{0,20}(?:均值|中位数|分位数|最大值|最小值)$",
-            population,
-        )
-        if (derived_quantity and not comparison_to_aggregate) or (grouping and population == suffix[:grouping.start()]):
-            scope_text = suffix
-    scope_clause = re.fullmatch(
-        r"(?:在[^，。；？！,;?!]{1,80}(?:上|中|下|内|时|期间)|"
-        r"按(?:(?!(?:统计|计算|汇总|分组)时(?:的|[「『“（(]))[^，。；？！,;?!]){1,80}(?:统计|计算|汇总|分组)(?:时)?|"
-        r"(?:仅|只)统计(?:(?!时(?:的|[「『“（(]))[^，。；？！,;?!]){1,80}时|"
-        r"(?:适用范围|适用条件|限定为|限定在|针对|仅限|只在)[^，。；？！,;?!]{1,80})(?:的)?|"
-        r"(?:for|in|under)\s+[^，。；？！,;?!]{1,80}", scope_text, re.I,
-    )
+    scope_subject = _qualifier_subject(suffix)
     if request.has_unproven_limit(()) and (
         (prefix and not _FILLER.fullmatch(prefix))
-        or (suffix and not scope_clause and not _FILLER.fullmatch(suffix))
+        or (suffix and scope_subject != "registered" and not _FILLER.fullmatch(suffix))
     ):
         # Do not let generic intent handling cite the shorter registration.
         return ExactIndicatorMatches(subject=subject, conflicting_subject=True)
