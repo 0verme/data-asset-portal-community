@@ -43,9 +43,12 @@ def _physical_parents(parent: str) -> tuple[tuple[str, str], ...]:
     if paired:
         left, right = paired[1].strip(), (paired[2] or paired[3]).strip()
         left_code, right_code = left.strip(_QUOTES), right.strip(_QUOTES)
+        if not left_code or not right_code:
+            return ()
         left_id = re.fullmatch(_IDENTIFIER, left_code)
         right_id = re.fullmatch(_IDENTIFIER, right_code)
-        if left_id and (left.startswith("\x60") or not right_id):
+        explicit_left = len(left) >= 2 and _TITLE_QUOTES.get(left[0]) == left[-1]
+        if left_id and (explicit_left or (not right_id and (not quoted_title or "_" in left_code))):
             return ((left_code, right_code),)
         if not quoted_title and right_id:
             suffix_pair = (right_code, left_code)
@@ -97,6 +100,9 @@ class FieldQuestion:
         literal = _TABLE_SUFFIX.sub("", self.parent).strip()
         code_suffix = rf"(?:\s+{re.escape(code)}|\s*[（(]\s*{re.escape(code)}\s*[）)])"
         if re.fullmatch(re.escape(label) + code_suffix, literal, re.I):
+            return literal
+        if "_" not in code and re.fullmatch(rf"{re.escape(code)}\s*[（(]\s*{re.escape(label)}\s*[）)]",
+                                           literal, re.I):
             return literal
         return ""
 

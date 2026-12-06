@@ -221,13 +221,22 @@ class EvidenceTests(unittest.TestCase):
         query = "在SENSOR_LOG（Orders）中，哪个字段表示 dry_temp？"
         self.assertEqual([self.a], answer_scope(query, [display, self.a], RegisteredEdges()).required)
         self.assertFalse(answer_scope(query, [display, self.a, reverse], RegisteredEdges()).allowed)
+        for delimiter in ('"', "'", "\x60"):
+            parent = f"{delimiter}SENSOR_LOG{delimiter}（Orders）"
+            question = f"在{parent}中，哪个字段表示 dry_temp？"
+            self.assertEqual([self.a], answer_scope(question, [display, self.a, reverse], RegisteredEdges()).required)
         named = display.model_copy(update={"display_name": "校准日表", "table_display_name": "校准日表"})
         self.assertEqual([self.a], answer_scope("在`校准日表`中，哪个字段表示 dry_temp？",
                                                [named, self.a], RegisteredEdges()).required)
         bracketed = named.model_copy(update={"display_name": "Orders（归档）"})
         legacy_pair = reverse.model_copy(update={"table_display_name": "归档"})
-        self.assertEqual([self.a], answer_scope("在`Orders（归档）`表中，哪个字段表示 dry_temp？",
-                                               [bracketed, self.a, legacy_pair], RegisteredEdges()).required)
+        for parent in ("`Orders（归档）`表", "「Orders（归档）」"):
+            self.assertEqual([self.a], answer_scope(f"在{parent}中，哪个字段表示 dry_temp？",
+                                                   [bracketed, self.a, legacy_pair], RegisteredEdges()).required)
+        ambiguous = answer_scope("在Orders（归档）中，哪个字段表示 dry_temp？",
+                                 [bracketed, self.a, legacy_pair], RegisteredEdges())
+        self.assertFalse(ambiguous.allowed)
+        self.assertIn("多个目录对象", ambiguous.gap)
         unnamed = self.t.model_copy(update={"display_name": "", "table_display_name": ""})
         for title in ("「」表", "「   」", "``"):
             query = f"在{title}中，哪个字段表示 dry_temp？"
