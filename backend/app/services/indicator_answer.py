@@ -61,13 +61,20 @@ class IndicatorQuestion:
         # A choice asks for registered facts. Keep a gap if the catalog does
         # not mention both alternatives or explicitly qualify the population.
         bases = (left.strip(), right.strip())
-        if (not any(option in caliber for option in bases)
+        if (not registered_choice_resolves(caliber, bases)
                 or not all(option in caliber or option in definition for option in bases)):
             return True
         if population is None:
             return False
         condition = re.escape(population.replace("的", ""))
         return not re.search(r"(?:包含|包括|计入|不含|排除|剔除)(?:已)?" + condition, caliber.replace("的", ""))
+
+
+def registered_choice_resolves(caliber: str, alternatives) -> bool:
+    if re.search(r"待定|待确认|未确定|未明确|尚未登记|暂无口径", caliber):
+        return False
+    affirmative = r"(?<![不未])(?:按|采用|仅统计|汇总|计入|以)[^，。；,;]{0,32}"
+    return sum(bool(re.search(affirmative + re.escape(option), caliber)) for option in alternatives) == 1
 
 
 _READING_CHOICE = re.compile(
@@ -116,6 +123,35 @@ def registered_indicator_question(
     return IndicatorQuestion(subject, frozenset(roles), remainder, True)
 
 
+def indicator_probe_terms(query: str) -> tuple[str, ...]:
+    """Generate a fixed number of exact, literal keys at question boundaries."""
+    text = _LEAD.sub("", query.strip()).strip("？?。 ")
+    quotes = " '\"“”‘’（）()「」『』" + chr(96)
+    if not text:
+        return ()
+    indicatives = list(_ROLE_PATTERN.finditer(text))
+    starts = {0, *(m.end() for m in re.finditer(r"[（(「『“]|(?:^|[，,])(?:指标)?|的|\b(?:of|for)\s+", text))}
+    ends = {len(text), *(m.start() for m in indicatives),
+            *(m.start() for m in re.finditer(r"[）)」』”，,；;？?]|按(?=[^？?]{1,128}还是)", text))}
+    # Keep standalone stable codes even when the prose contains many boundaries.
+    terms = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9_.$-])[A-Za-z][A-Za-z0-9_]{0,127}(?![A-Za-z0-9_.$-])", text)))
+    literals = []
+    for end in sorted(ends):
+        for start in sorted(starts):
+            if start >= end:
+                break
+            fragment = text[start:end].strip(quotes)
+            for candidate in (fragment, fragment.removesuffix("的").strip(quotes),
+                              _TRAIL.sub("", fragment).strip(quotes)):
+                if 2 <= len(candidate) <= 128 and candidate not in literals:
+                    literals.append(candidate)
+            if len(literals) >= 96:
+                break
+        if len(literals) >= 96:
+            break
+    return tuple(dict.fromkeys([*terms[:32], *literals[:96]]))
+
+
 def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactIndicatorMatches | None:
     """Resolve literal mentions before any question roles can consume them."""
     named = [(code, name) for code, name in registrations if name and _mention(name).search(query)]
@@ -130,10 +166,6 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
         if len({code.casefold() for code, _ in codes}) != 1:
             return None
         subject = codes[0][0]
-        parsed = indicator_question(query)
-        if parsed and parsed.subject.casefold().startswith(subject.casefold()) and parsed.subject.casefold() != subject.casefold():
-            # An adjacent business suffix can name another metric (including an unregistered one).
-            return None
         names = tuple(dict.fromkeys(name for _, name in codes if name))
         peers = codes
     else:
@@ -146,6 +178,14 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
             return None
         names = ()
         peers = [(code, name) for code, name in named if name.casefold() == subject.casefold()]
+    subject_query = query
+    for name in names:
+        subject_query = re.sub(rf"[（(]\s*{re.escape(name)}\s*[）)]", "", subject_query, flags=re.I)
+    parsed = indicator_question(subject_query)
+    if (parsed and parsed.subject.casefold() != subject.casefold()
+            and parsed.subject.casefold().startswith(subject.casefold())):
+        # An adjacent business suffix can name a different, unregistered metric.
+        return None
     if registered_indicator_question(query, subject, names) is None:
         return None
     return ExactIndicatorMatches(tuple(code for code, _ in peers), subject=subject, names=names)

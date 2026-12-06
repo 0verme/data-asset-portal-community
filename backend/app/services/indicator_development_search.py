@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 
 from ..contracts.indicator_development import Coverage, Registration
 from ..fastapi.public_catalog import project_public_catalog_value
+from .indicator_answer import indicator_probe_terms
 from .indicator_development import RoleLookup, RoleProposal, requests_registration
 from .indicator_development_formula import bind_formula_reference, is_derived_registration
 from .indicator_service import IndicatorDataSourceError
@@ -87,7 +88,7 @@ def read_public_indicator_mentions(catalog, profile, question) -> Page:
         return page if page.complete else Page({}, 0, failed=True)
     try:
         rows = project_public_catalog_value(
-            catalog.get_indicator_mentions(question, limit=_ROLE_LIMIT + 1), profile=profile,
+            catalog.get_indicator_mentions(indicator_probe_terms(question), limit=_ROLE_LIMIT + 1), profile=profile,
         )
         if len(rows) > _ROLE_LIMIT:
             return Page({}, 0, failed=True)

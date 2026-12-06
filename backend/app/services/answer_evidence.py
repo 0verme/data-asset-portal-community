@@ -15,7 +15,7 @@ from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegist
 from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .field_question import FieldQuestion, field_question
-from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_indicator_question
+from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_choice_resolves, registered_indicator_question
 from .local_query_plan import IDENTIFIER_ONLY
 
 LOGGER = logging.getLogger(__name__)
@@ -209,7 +209,7 @@ def _located_field_scope(request: FieldQuestion, candidates, tables):
     if len(matched) != 1:
         gap = "指定父表内匹配多个字段，请补充字段标识。" if matched else "未能在指定父表下核实所问字段。"
         return AnswerScope("explanation", [], gap=gap)
-    gap = "已核实字段归属。所问表述与登记字段描述的对应关系仍需确认。" if best_field < 128 else ""
+    gap = "已核实字段归属。所问表述与登记字段描述的对应关系仍需确认。" if best_field < 256 else ""
     return AnswerScope("explanation", matched, matched, gap=gap, single=True)
 
 
@@ -399,9 +399,9 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         if kind == "field":
             scoped = {c.asset_id for c in candidates if c.table_name and (
                 _mentioned(query, c.table_name) or _mentioned(query, c.table_display_name))}
-            known_codes = {name.casefold() for c in [*eligible, *tables]
-                           for name in (c.name, c.table_name) if name}
-            if not _explicit_codes(query) <= known_codes:
+            scoped_names = (name for c in [*eligible, *tables]
+                            for name in (c.name, c.display_name, c.table_name, c.table_display_name))
+            if _explicit_codes(_without_names(query, scoped_names)):
                 return AnswerScope("explanation", [], gap="未能核实所问的表或字段标识。")
             if scoped:
                 eligible = [c for c in eligible if c.asset_id in scoped]
@@ -475,7 +475,9 @@ def _indicator_definition(query, target, searches):
     probes = {q for q, result, _ in searches if len(q) >= 2 and result.status == "available"
               and any(identity(r) == identity(target) for r in result.recommendations)}
     bases = [{q for q in probes if option.endswith(q) and q in target.description} for option in choice.groups()[:2]]
-    if not all(bases) or not bases[0].isdisjoint(bases[1]) or not any(q in caliber for q in bases[0] | bases[1]):
+    if not all(bases) or not bases[0].isdisjoint(bases[1]):
+        return False
+    if not any(registered_choice_resolves(caliber, (left, right)) for left in bases[0] for right in bases[1]):
         return False
     condition = choice[3]
     if not condition:

@@ -16,6 +16,19 @@ _REVERSE_LOCATIVE = re.compile(
     r"(?P<field>[^，。；,;?？]{1,128}?)(?:对应|是|用)(?:哪(?:一)?个字段|哪(?:一)?列)[？?。]?$"
 )
 _DAILY = re.compile(r"^(?:每|逐|当)日\s*")
+_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_$-]*"
+_QUOTES = "\x60'\"“”‘’「」『』"
+
+
+def _physical_parent(parent: str) -> tuple[str, str] | None:
+    text = re.sub(r"\s*(?:数据)?表$", "", parent)
+    word = text.strip().strip(_QUOTES)
+    if re.fullmatch(_IDENTIFIER, word):
+        return word, ""
+    ending = re.fullmatch(rf"(.+?)[\s（(]+[\x60\"']?({_IDENTIFIER})[\x60\"'）)]*", text)
+    if ending and ("_" in ending[2] or ending[2].isupper()):
+        return ending[2], ending[1].strip().strip(_QUOTES)
+    return None
 
 
 @dataclass(frozen=True)
@@ -25,15 +38,16 @@ class FieldQuestion:
 
     @property
     def parent_probe(self) -> str:
-        if physical := re.fullmatch(r"([A-Za-z_][A-Za-z0-9_$-]*)\s*(?:数据)?表", self.parent):
-            return physical[1]
+        if physical := _physical_parent(self.parent):
+            return physical[0]
         return _DAILY.sub("", self.parent)
 
     def parent_match(self, name: str, title: str = "", description: str = "") -> int:
         if self.parent.casefold() in {name.casefold(), title.casefold()}:
             return 2
-        if self.parent_probe.isascii() and self.parent_probe.casefold() == name.casefold():
-            return 2
+        if physical := _physical_parent(self.parent):
+            code, label = physical
+            return 2 if code.casefold() == name.casefold() and (not label or label.casefold() == title.casefold()) else 0
         # A daily modifier may be registered separately from the table's subject.
         subject = self.parent_probe
         if (subject != self.parent and len(subject) >= 2 and subject in title
@@ -43,10 +57,17 @@ class FieldQuestion:
         return 0
 
     def field_match(self, name: str, title: str = "", description: str = "") -> int:
-        if self.field.casefold() in {name.casefold(), title.casefold()}:
+        if self.field.casefold() == name.casefold():
+            return 256
+        if re.search(r"(?:不|非|未|无|排除|不包括|不包含)\s*" + re.escape(self.field),
+                     f"{title} {description}", re.I):
+            return 0
+        if self.field.casefold() == title.casefold():
             return 256
         if self.field.casefold() in description.casefold():
             return 128
+        if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):
+            return 0
         tail = re.search(r"[\u3400-\u9fff]{2}$", self.field)
         if tail is None or tail[0] not in f"{title} {description}":
             return 0
@@ -62,6 +83,8 @@ def field_question(query: str) -> FieldQuestion | None:
     match = _LOCATIVE.fullmatch(text) or _REVERSE_LOCATIVE.fullmatch(text)
     if match is None:
         return None
-    parent = match["parent"].strip().strip("\x60'\"“”‘’")
-    field = match["field"].strip().strip("\x60'\"“”‘’")
+    parent = match["parent"].strip()
+    if len(parent) >= 2 and parent[0] in _QUOTES and parent[-1] in _QUOTES:
+        parent = parent[1:-1]
+    field = match["field"].strip().strip(_QUOTES)
     return FieldQuestion(parent, field) if parent and field else None

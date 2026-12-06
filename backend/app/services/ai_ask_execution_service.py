@@ -507,7 +507,7 @@ class AIAskExecutionService(AIAskService):
                 if indicator_query is not None:
                     local_options["indicator_query"] = indicator_query
                     indicator_query = None
-                if located_field is not None and query == located_field.parent_probe:
+                if located_field is not None and query.casefold() == located_field.parent_probe.casefold():
                     local_options["located_field"] = located_field
                 if query == metric_subject:
                     # The shared search checks visibility of both the metric and its source catalog.
@@ -1206,10 +1206,16 @@ class AIAskExecutionService(AIAskService):
             if located_field:
                 # Spend one existing Local slot on the original parent, never
                 # on a parent inferred by the planner.
-                for index, (term, branch, provider) in enumerate(searches):
-                    if branch == "local":
-                        searches[index] = (located_field.parent_probe, branch, provider)
-                        break
+                local_slots = [i for i, (_, branch, _) in enumerate(searches) if branch == "local"]
+                targets = [located_field.parent_probe]
+                if located_field.field.isascii() and IDENTIFIER_ONLY.fullmatch(located_field.field):
+                    targets.insert(0, located_field.field)
+                targets = targets[:len(local_slots)]
+                unused = [i for i in local_slots if searches[i][0].casefold() not in {q.casefold() for q in targets}]
+                for term in targets:
+                    if not any(searches[i][0].casefold() == term.casefold() for i in local_slots) and unused:
+                        index = unused.pop()
+                        searches[index] = (term, *searches[index][1:])
             scheduled_queries = list(dict.fromkeys(item[0] for item in searches))
             events.complete(
                 "planning",
@@ -1253,7 +1259,9 @@ class AIAskExecutionService(AIAskService):
                 include_sources=follow_sources,
                 local_scope=preferred_scope(query),
                 metric_subject=metric_subject,
-                indicator_query=query if retrieval.mode in {"local", "hybrid"} else None,
+                indicator_query=query if retrieval.mode in {"local", "hybrid"} and not (
+                    located_field or qualified_lookup(query) or IDENTIFIER_ONLY.fullmatch(query)
+                ) else None,
                 located_field=located_field,
             )
             combined = list(initial)

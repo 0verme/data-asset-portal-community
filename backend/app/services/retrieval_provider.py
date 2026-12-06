@@ -475,14 +475,19 @@ class LocalSearchProvider:
             exact = indicator_target(indicator_query, [(code, row["name"]) for code, row in page.items.items()])
             if page.failed:
                 exact = ExactIndicatorMatches(unavailable=True)
-        if exact is None and probe_indicator:
+        if (exact is None or exact.unavailable) and probe_indicator:
             if self._indicator_catalog is None or not search_result.get("canReadIndicators"):
                 exact = ExactIndicatorMatches(unavailable=True)
             else:
                 page = read_public_exact_matches(self._indicator_catalog, profile, normalized_query)
                 codes = tuple(page.items)
                 code_match = tuple(code for code in codes if code.casefold() == normalized_query.casefold())
-                exact = ExactIndicatorMatches(code_match or codes, unavailable=page.failed)
+                if exact is None or code_match:
+                    exact = ExactIndicatorMatches(code_match or codes, unavailable=page.failed)
+                    if indicator_query and code_match:
+                        target = indicator_target(indicator_query, [(code, page.items[code]["name"]) for code in code_match])
+                        if target is not None:
+                            exact = target
         if exact and exact.codes:
             peers = [(code, terms) for code, terms in typed_hints["indicator"] if code not in exact.codes]
             typed_hints["indicator"] = [(code, []) for code in exact.codes] + peers

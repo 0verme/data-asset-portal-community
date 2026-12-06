@@ -158,6 +158,11 @@ class EvidenceTests(unittest.TestCase):
                 )
                 self.assertEqual([metric], identified.required)
                 self.assertFalse(identified.gap)
+                code_first = answer_scope(
+                    f"{self.metric}（{name}）的计算公式", [metric, duplicate], RegisteredEdges()
+                )
+                self.assertEqual([metric], code_first.required)
+                self.assertFalse(code_first.gap)
 
     def test_metric_code_inside_a_longer_name_and_field_type_collision(self):
         short = self.m.model_copy(update={"name": "TEMP", "asset_id": "TEMP"})
@@ -167,6 +172,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([long], scope.required)
         missing = answer_scope("TEMP增长率的计算公式是什么？", [short], RegisteredEdges())
         self.assertFalse(missing.allowed)
+        self.assertFalse(answer_scope("标定温度异常率的公式是什么？", [self.m], RegisteredEdges()).allowed)
         field = self.a.model_copy(update={"display_name": self.m.display_name})
         scoped = answer_scope("标定温度字段的定义是什么？", [field, self.m], RegisteredEdges())
         self.assertEqual([field], scoped.required)
@@ -185,11 +191,15 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual([target], scope.required)
                 self.assertFalse(answer_scope(question, [table, other], RegisteredEdges()).allowed)
         for question in ("请问在 SENSOR_LOG 表中，哪个字段表示 dry_temp？",
-                         "在 SENSOR_LOG 中，dry_temp 对应哪个字段？"):
+                         "在全站设备巡检日表 SENSOR_LOG 中，哪个字段表示 dry_temp？",
+                         "在 `SENSOR_LOG` 表中，dry_temp 对应哪个字段？"):
             self.assertEqual([target], answer_scope(question, [table, target, other], RegisteredEdges()).required)
         unrelated = target.model_copy(update={"field_description": "换算后的标定温度（摄氏度）"})
         self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的标定电压？",
                                       [table, unrelated, other], RegisteredEdges()).allowed)
+        negated = target.model_copy(update={"field_description": "记录不含税金额"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
+                                      [table, negated], RegisteredEdges()).allowed)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)
@@ -204,6 +214,7 @@ class EvidenceTests(unittest.TestCase):
         questions = (
             (f"{metric}按采样次数还是告警次数统计？离线设备计入吗？", "统计口径"),
             (f"仅统计离线设备的{metric}怎么算？", "所问业务限定条件的适用性"),
+            (f"{metric}的登记公式和统计口径是什么？", "登记公式"),
         )
         plan = {"queryType": "natural_language", "keyConcepts": ["无关计划词"],
                 "queries": ["无关计划词", "其他改写"], "supplementalQuery": None}
@@ -247,6 +258,13 @@ class EvidenceTests(unittest.TestCase):
                                 self.assertIn(expected, answer["answer"])
                                 if query.startswith("仅"):
                                     self.assertEqual("partial_answer", answer["status"])
+
+    def test_ambiguous_basis_text_does_not_discharge_the_choice(self):
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按订单数或用户数统计，统计依据待定。", definition="订单数、用户数",
+        )
+        scope = answer_scope("标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges())
+        self.assertIn("适用性", scope.gap)
 
     def test_unicode_namesakes_and_anchored_source_obligation(self):
         with sqlite_catalog():
