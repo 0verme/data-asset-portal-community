@@ -37,6 +37,10 @@ class FieldQuestion:
     field: str
 
     @property
+    def is_field_code(self) -> bool:
+        return re.fullmatch(_IDENTIFIER, self.field) is not None
+
+    @property
     def parent_probe(self) -> str:
         if physical := _physical_parent(self.parent):
             return physical[0]
@@ -65,8 +69,10 @@ class FieldQuestion:
         literal = re.escape(self.field)
         if self.field.isascii():
             literal = r"(?<![A-Za-z0-9_$-])" + literal + r"(?![A-Za-z0-9_$-])"
-        if re.search(r"(?:不|非|未|无|排除|不包括|不包含)\s*" + literal,
-                     f"{title} {description}", re.I):
+        negation = r"(?:不(?:是|包括|包含)?|非|未|无|排除)\s*"
+        prefix = re.match(r"[\u3400-\u9fff]{2}", self.field)
+        negated = literal if prefix is None else f"(?:{literal}|{re.escape(prefix[0])})"
+        if re.search(negation + negated, f"{title} {description}", re.I):
             return 0
         if self.field.casefold() == title.casefold():
             return 256

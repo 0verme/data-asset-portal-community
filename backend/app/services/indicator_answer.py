@@ -28,7 +28,9 @@ _ROLES: dict[Role, str] = {
     "inputs": r"(?:用)?哪(?:几|些|个|一个)个?字段|参与计算(?:的)?字段",
 }
 _ROLE_PATTERN = re.compile("|".join(f"(?P<{role}>{pattern})" for role, pattern in _ROLES.items()), re.I)
-_LEAD = re.compile(r"^(?:请(?:问|说明|解释|列出|给出|查询|告诉我)|我想知道)\s*")
+_LEAD = re.compile(
+    r"^(?:请(?:问|说明|解释|列出|给出|查询|告诉我)|我想知道|what\s+is\s+(?:the\s+)?)\s*", re.I,
+)
 _TRAIL = re.compile(r"(?:(?:这个)?指标(?:的)?|的)\s*$")
 _SPLIT = re.compile(r"[?？。；;，,、\s]+")
 _FILLER = re.compile(
@@ -72,9 +74,9 @@ class IndicatorQuestion:
 
 
 def registered_choice_resolves(caliber: str, alternatives) -> bool:
-    left, right = (re.escape(option) for option in alternatives)
-    alternatives_pattern = rf"(?:{left}[^，。；,;]{{0,32}}或[^，。；,;]{{0,16}}{right}|{right}[^，。；,;]{{0,32}}或[^，。；,;]{{0,16}}{left})"
-    if re.search(r"待定|待确认|未确定|未明确|尚未登记|暂无口径|没有定论", caliber) or re.search(alternatives_pattern, caliber):
+    # A choice needs a current, singular basis. Quoting two candidate
+    # bases or a retired basis does not resolve it.
+    if re.search(r"或|可以|可按|不排除|已废弃|已停用|不再适用|待定|待确认|未确定|未明确|尚未登记|暂无口径|没有定论", caliber):
         return False
     affirmative = r"(?:^|[，。；：,;:\s])(?:按|采用|仅统计|汇总|计入|以)"
     context = r"(?:(?!而非|而不|或|不含|不计|排除|不用|非|没有)[^，。；,;]){0,32}"
@@ -190,12 +192,13 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
         code, title = re.escape(subject), re.escape(name)
         paired = rf"(?:{code}\s*[（(]\s*{title}\s*[）)]|{title}\s*[（(]\s*{code}\s*[）)])"
         subject_query = re.sub(paired, lambda _: subject, subject_query, flags=re.I)
+    request = registered_indicator_question(query, subject, names)
+    if request is None:
+        return None
     parsed = indicator_question(subject_query)
     if (parsed and parsed.subject.casefold() != subject.casefold()
-            and subject.casefold() in parsed.subject.casefold()):
+            and subject.casefold() in parsed.subject.casefold() and request.has_unproven_limit(())):
         # An adjacent business modifier can name a different, unregistered metric.
-        return None
-    if registered_indicator_question(query, subject, names) is None:
         return None
     return ExactIndicatorMatches(tuple(code for code, _ in peers), subject=subject, names=names)
 

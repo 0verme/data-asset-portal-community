@@ -213,7 +213,7 @@ def _located_field_scope(request: FieldQuestion, candidates, tables):
     return AnswerScope("explanation", matched, matched, gap=gap, single=True)
 
 
-def _indicator_scope(query, request, candidates, tables, edges, matches, searches):
+def _indicator_scope(query, request, candidates, tables, edges, matches):
     subject = request.subject.casefold()
     metrics = [c for c in candidates if c.asset_type == "indicator"
                and subject in {str(c.asset_id).casefold(), (c.display_name or "").casefold()}]
@@ -259,10 +259,6 @@ def _indicator_scope(query, request, candidates, tables, edges, matches, searche
     metric = metrics[0]
     registration = metric._indicator_registration or IndicatorRegistration()
     verified_exact = matches is not None and matches.codes == (metric.asset_id,)
-    if request.caliber_choice and _indicator_definition(query, metric, searches):
-        # Preserve the complete registered rendering when the existing
-        # choice-of-basis proof independently discharges the user's question.
-        return AnswerScope("explanation", [metric], [metric], single=True, exact_indicator_verified=verified_exact)
     allowed = [metric]
     facts = [IndicatorFact("identity", identity(metric), f"{metric.display_name}（{metric.asset_id}）")]
     obligations = set(request.roles)
@@ -313,7 +309,7 @@ def needs_registered_edges(query):
 
 
 def answer_scope(query, candidates, edges, *, is_list=False,
-                 indicator_matches: ExactIndicatorMatches | None = None, searches=()):
+                 indicator_matches: ExactIndicatorMatches | None = None):
     if located := field_question(query):
         return _located_field_scope(located, candidates, verified_parent_tables(candidates))
     literal = query.strip("`'\" ").casefold()
@@ -325,7 +321,7 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         # Candidate-only interpretation cannot prove complete directory coverage.
         if indicator_matches and indicator_matches.subject:
             request = registered_indicator_question(query, indicator_matches.subject, indicator_matches.names)
-            return _indicator_scope(query, request, candidates, verified_parent_tables(candidates), edges, None, searches)
+            return _indicator_scope(query, request, candidates, verified_parent_tables(candidates), edges, None)
     request = (
         registered_indicator_question(query, indicator_matches.subject, indicator_matches.names)
         if indicator_matches and indicator_matches.subject else indicator_question(query)
@@ -348,7 +344,7 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         return AnswerScope("location", exact, exact)
     tables = verified_parent_tables(candidates)
     if request is not None:
-        return _indicator_scope(query, request, candidates, tables, edges, indicator_matches, searches)
+        return _indicator_scope(query, request, candidates, tables, edges, indicator_matches)
     if _TRACE.search(query):
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if _COMPARISON.search(query):

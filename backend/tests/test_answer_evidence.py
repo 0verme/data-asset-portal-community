@@ -174,6 +174,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(missing.allowed)
         self.assertFalse(answer_scope("标定温度异常率的公式是什么？", [self.m], RegisteredEdges()).allowed)
         self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
+        self.assertEqual([short], answer_scope("What is the TEMP formula?", [short], RegisteredEdges()).required)
         field = self.a.model_copy(update={"display_name": self.m.display_name})
         for question in ("标定温度字段的定义是什么？", "标定温度是哪个字段？"):
             scoped = answer_scope(question, [field, self.m], RegisteredEdges())
@@ -202,9 +203,10 @@ class EvidenceTests(unittest.TestCase):
         substring = target.model_copy(update={"field_description": "amount paid"})
         self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示 id？",
                                       [table, substring], RegisteredEdges()).allowed)
-        negated = target.model_copy(update={"field_description": "记录不含税金额"})
-        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
-                                      [table, negated], RegisteredEdges()).allowed)
+        for description in ("记录不含税金额", "记录不含税的销售金额"):
+            negated = target.model_copy(update={"field_description": description})
+            self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
+                                          [table, negated], RegisteredEdges()).allowed)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)
@@ -307,15 +309,17 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("适用性", answer_scope(
             "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
         ).gap)
-        self.m._indicator_registration = IndicatorRegistration(
-            caliber="按订单数或者用户数统计。", definition="订单数、用户数",
-        )
-        self.assertIn("适用性", answer_scope(
-            "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
-        ).gap)
+        for caliber in ("按订单数或者用户数统计。", "按订单数，也可以按用户数统计。", "按订单数的口径已废弃。"):
+            self.m._indicator_registration = IndicatorRegistration(caliber=caliber, definition="订单数、用户数")
+            self.assertIn("适用性", answer_scope(
+                "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
+            ).gap)
         self.m._indicator_registration = IndicatorRegistration(
             caliber="按订单数而非用户数计算", definition="订单数、用户数",
         )
+        self.assertIn("适用性", answer_scope(
+            "标定温度按付费订单数还是退款用户数统计？", [self.m], RegisteredEdges(),
+        ).gap)
         self.assertFalse(answer_scope(
             "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
         ).gap)
@@ -479,5 +483,8 @@ class EvidenceTests(unittest.TestCase):
                     self.assertTrue(row["selectionCorrect"] and row["finalCitationsCorrect"])
                     self.assertTrue(all(row["semantic"].values()), row)
                 self.assertTrue(row.get("handoffIdentitiesMatch", True))
-                expected = {"gmv-caliber-1": ["citation_mismatch"]}
+                expected = {
+                    "gmv-caliber-1": ["citation_mismatch"],
+                    "gmv-caliber-2": ["answer_status"],
+                }
                 self.assertEqual(expected.get(name, []), row["frozenFailures"])

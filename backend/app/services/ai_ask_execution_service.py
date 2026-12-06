@@ -1208,7 +1208,7 @@ class AIAskExecutionService(AIAskService):
                 # on a parent inferred by the planner.
                 local_slots = [i for i, (_, branch, _) in enumerate(searches) if branch == "local"]
                 targets = [located_field.parent_probe]
-                if located_field.field.isascii() and IDENTIFIER_ONLY.fullmatch(located_field.field):
+                if located_field.is_field_code:
                     targets.insert(0, located_field.field)
                 target_terms = {q.casefold() for q in targets}
                 unused = [i for i in local_slots if searches[i][0].casefold() not in target_terms]
@@ -1461,7 +1461,7 @@ class AIAskExecutionService(AIAskService):
 
             scope = answer_scope(
                 query, verified, edges, is_list=self._is_asset_list_query(query),
-                indicator_matches=indicator_matches, searches=combined,
+                indicator_matches=indicator_matches,
             )
             if (metric_subject and metric_request and metric_request.explicit) or (indicator_matches and indicator_matches.codes):
                 lookup_unavailable = not indicator_matches or indicator_matches.unavailable
