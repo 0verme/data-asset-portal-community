@@ -24,7 +24,7 @@ from time import perf_counter
 from sqlalchemy import exists, func, insert, or_, select, update  # pyright: ignore[reportMissingImports]
 
 from ..application import AuditActorMixin, actor_aware
-from ..db.catalog_labels import catalog_label_probe, projected_catalog_label
+from ..db.catalog_labels import catalog_label_probe, fold_catalog_label, projected_catalog_label
 from ..db.facade import database_transaction, get_db_profile, resolve_db_profile_name
 from ..db.service import CoreAccess
 from ..db.tables import asset_change_log, asset_domain, asset_field, asset_layer, asset_table
@@ -1326,7 +1326,22 @@ class AssetsService(AuditActorMixin):
             title = func.coalesce(func.nullif(asset_field.c.field_cn_name, ""),
                                   func.nullif(asset_field.c.field_desc, ""), name)
             rules = ((exact, "", 1), ("", exact, 1))
-            statement, _ = catalog_label_probe(self._db.profile(), statement, name, title, rules, profile=profile)
+            statement, ranked = catalog_label_probe(self._db.profile(), statement, name, title, rules, profile=profile)
+            if not ranked:
+                read_limit = 4096
+                labels = self._fetch_rows_logged(
+                    statement.add_columns(name, title.label("field_title"))
+                    .order_by(asset_field.c.field_id).limit(read_limit + 1),
+                    purpose="Local Ask scoped field labels",
+                    method="get_rag_parent_field_ids",
+                )
+                if len(labels) > read_limit:
+                    return [int(row["field_id"]) for row in labels[:limit]]
+                target = fold_catalog_label(exact)
+                return [int(row["field_id"]) for row in labels if target in {
+                    fold_catalog_label(projected_catalog_label(row[key] or "", profile))
+                    for key in ("field_name", "field_title")
+                }][:limit]
         elif exact:
             statement = statement.where(or_(
                 func.lower(asset_field.c.field_name) == exact.lower(),

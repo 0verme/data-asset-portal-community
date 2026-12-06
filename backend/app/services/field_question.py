@@ -178,6 +178,7 @@ class FieldQuestion:
         return 0
 
     def field_match(self, name: str, title: str = "", description: str = "") -> int:
+        name, title, description = (" ".join(value.split()) for value in (name, title, description))
         if self.field.casefold() == name.casefold():
             return 256
         literal = re.escape(self.field)
@@ -233,5 +234,5 @@ def field_question(query: str) -> FieldQuestion | None:
     if match is None:
         return None
     parent = " ".join(match["parent"].split())
-    field = match["field"].strip().strip(_QUOTES)
+    field = " ".join(match["field"].strip().strip(_QUOTES).split())
     return FieldQuestion(parent, field) if parent and field else None

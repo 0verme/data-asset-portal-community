@@ -180,8 +180,9 @@ class EvidenceTests(unittest.TestCase):
         metric = self.m.model_copy(update={"name": "DELIVERY_LATENCY", "asset_id": "DELIVERY_LATENCY"})
         metric._indicator_registration = IndicatorRegistration(formula="AVG(delivery_seconds)")
         for qualifier in ("配送耗时（分钟）超过30", "响应耗时(毫秒) >= 250", "配送用时（分钟）超过30",
-                          "订单取消耗时（秒）超过5", "配送耗时（分钟）超过30的订单并按月汇总"):
-            qualified_population = qualifier if qualifier.endswith("汇总") else f"{qualifier}的订单"
+                          "订单取消耗时（秒）超过5", "配送耗时（分钟）超过30的订单并按月汇总",
+                          "执行耗时（毫秒）超过30的函数"):
+            qualified_population = qualifier if qualifier.endswith(("汇总", "函数")) else f"{qualifier}的订单"
             query = f"DELIVERY_LATENCY仅统计{qualified_population}时的公式是什么？"
             with self.subTest(qualifier=qualifier):
                 scope = answer_scope(query, [metric], RegisteredEdges())
@@ -194,7 +195,8 @@ class EvidenceTests(unittest.TestCase):
                              "仅统计生产消耗时（分钟）超过30的月份占比按年统计时",
                              "仅统计配送耗时（分钟）超过30的月份占比逐年统计时",
                              "仅统计配送用时（分钟）超过30的订单数时",
-                             "仅统计配送耗时（分钟）超过30的订单占比并按月汇总时"):
+                             "仅统计配送耗时（分钟）超过30的订单占比并按月汇总时",
+                             "仅统计订单取消耗时（秒）超过5的订单百分比时"):
             derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
             self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
@@ -454,6 +456,43 @@ class EvidenceTests(unittest.TestCase):
                         self.assertEqual(expected, [citation["assetId"] for citation in answer["citations"]])
                         if not expected:
                             self.assertEqual("insufficient_evidence", answer["status"])
+
+    def test_complete_field_read_stays_bound_to_its_parent_probe(self):
+        cases = (
+            ("Audit (AD_LOG)", "strasse", [("strasse", "", "")] +
+             [(f"z_{i}", "Straße", "") for i in range(21)], False, False),
+            ("「Audit」", "标定温度（不含离线设备）",
+             [("a", "", "标定温度（不含离线设备）"), ("b", "温度读数", "标定温度（不含离线设备）")], False, False),
+            ("「Audit」", "Kühlung", [("a", "温度读数", "Kühlung")], True, False),
+            ("「Audit」", "Oil  Temp", [("a", "Oil  Temp", "")], True, False),
+            ("「Audit」", "dry_temp", [("dry_temp", "标定温度", "")] +
+             [(f"z_{i}", "其他字段", "") for i in range(21)], True, True),
+        )
+        for parent, field, fields, answered, portable in cases:
+            query = f"在{parent}中，哪个字段表示 {field}？"
+            with (self.subTest(query=query), sqlite_catalog(),
+                  patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}),
+                  patch("backend.app.db.catalog_labels.get_db_profile",
+                        return_value={"type": "postgres" if portable else "sqlite"})):
+                with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                    conn.execute("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?,?,?)",
+                                 (self.parent, "AD_LOG", "Audit"))
+                    conn.executemany(
+                        "INSERT INTO p_asset_field (asset_id, field_name, field_cn_name, field_desc) VALUES (?,?,?,?)",
+                        [(self.parent, *values) for values in fields],
+                    )
+                mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+                plan = {"queryType": "natural_language", "keyConcepts": [], "queries": [field],
+                        "supplementalQuery": None}
+                service = AIAskService(mode, RecordedSelector({query: plan}), assets_service, report_service)
+                with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                    response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                frames = list(parse_sse(response.content))
+                self.assertEqual(["answer", "done"], [event for event, _ in frames[-2:]])
+                answer = frames[-2][1]["data"]["response"]
+                self.assertEqual([self.parent] if answered else [], [ref["assetId"] for ref in answer["citations"]])
+                if not answered:
+                    self.assertEqual("insufficient_evidence", answer["status"])
 
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
         title = "标定温度（不含离线设备）"

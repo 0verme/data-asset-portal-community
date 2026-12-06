@@ -710,17 +710,14 @@ class LocalSearchProvider:
                     scoped_read_count += 1
                     casefolded_name = any(not c.isascii() and c.lower() != c.upper() for c in located_field.field)
                     exact_options = {"profile": profile} if exact_parent_ids is not None else {}
-                    ids = self._parent_field_ids_loader(
-                        parent, exact=located_field.field if exact_options or not casefolded_name else "",
-                        limit=_MAX_LOCAL_FIELD_IDS + 1, **exact_options,
-                    )
-                    if not ids and not casefolded_name and not located_field.is_field_code:
+                    term = located_field.field if exact_options or not casefolded_name else ""
+                    ids = self._parent_field_ids_loader(parent, exact=term, limit=_MAX_LOCAL_FIELD_IDS + 1,
+                                                        **exact_options)
+                    if not ids and term and not located_field.is_field_code:
                         scoped_read_count += 1
                         ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
-                    if len(ids) > _MAX_LOCAL_FIELD_IDS:
-                        # A partial scan of a wide table cannot establish a unique field.
-                        has_more = True
-                    elif ids:
+                        term = ""
+                    while ids and len(ids) <= _MAX_LOCAL_FIELD_IDS:
                         scoped_read_count += 2
                         rows = self.load_candidate_catalog([parent], {parent: set(ids)}, profile=profile,
                                                            cancel_event=cancel_event)
@@ -736,8 +733,15 @@ class LocalSearchProvider:
                                     _safe_text(field.get("description")),
                                 )
                         strongest = max(eligible.values(), default=0)
+                        if strongest < 256 and term and exact_options:
+                            # An exact-label read cannot exclude equally strong
+                            # descriptive matches when even its best result is weak.
+                            scoped_read_count += 1
+                            ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
+                            term = ""
+                            continue
                         scoped_ids = {fid for fid, score in eligible.items() if score and score == strongest}
-                        if set(eligible) == set(ids):
+                        if exact_options and set(eligible) == set(ids):
                             exact_scoped_fields = (parent, frozenset(scoped_ids))
                         if scoped_ids:
                             details_by_asset[parent] = row
@@ -749,6 +753,9 @@ class LocalSearchProvider:
                             additional_count = len(scoped_keys - evidence_by_identity.keys())
                             recalled_count += additional_count
                             unique_recalled += additional_count
+                        break
+                    if len(ids) > _MAX_LOCAL_FIELD_IDS:
+                        has_more = True
                 except Exception:
                     relevant_partial_failure = True
                     LOGGER.warning("Local scoped field verification unavailable")

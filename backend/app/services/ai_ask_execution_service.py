@@ -1471,7 +1471,8 @@ class AIAskExecutionService(AIAskService):
                 confirmed = {response._exact_parent_ids for response in local if response._exact_parent_ids is not None}
                 field = scope.required[0]
                 fields = {response._exact_scoped_fields for response in local
-                          if response._exact_scoped_fields is not None
+                          if response._exact_parent_ids == frozenset({field.asset_id})
+                          and response._exact_scoped_fields is not None
                           and response._exact_scoped_fields[0] == field.asset_id}
                 if any(len(ids) > 1 for ids in confirmed):
                     scope = AnswerScope("explanation", [], gap="父表限定匹配多个目录对象，请补充所属表的精确标识。")
