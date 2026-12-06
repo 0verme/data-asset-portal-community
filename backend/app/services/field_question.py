@@ -67,8 +67,9 @@ class FieldQuestion:
         if not physical or not physical[1]:
             return ""
         code, label = physical
-        if re.fullmatch(rf"{re.escape(label)}\s+{re.escape(code)}", self.parent, re.I):
-            return self.parent
+        literal = re.sub(r"\s*(?:数据)?表$", "", self.parent).strip()
+        if re.fullmatch(rf"{re.escape(label)}\s+{re.escape(code)}", literal, re.I):
+            return literal
         return ""
 
     def parent_match(self, name: str, title: str = "", description: str = "") -> int:
@@ -94,7 +95,7 @@ class FieldQuestion:
             return 1
         # A daily modifier may be registered separately from the table's subject.
         if (_DAILY.match(label) and len(subject) >= 2
-                and re.search(re.escape(subject) + r"(?![A-Za-z0-9_$-])", title, re.I)
+                and re.search(re.escape(subject) + r"(?![A-Za-z0-9_.$-])", title, re.I)
                 and (title.endswith(("日表", "日报", "日汇总")) or
                      re.search(r"每日|当日|逐日|日粒度", description))):
             return 1
