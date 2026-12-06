@@ -179,8 +179,10 @@ class EvidenceTests(unittest.TestCase):
     def test_measurement_annotation_does_not_end_indicator_scope(self):
         metric = self.m.model_copy(update={"name": "DELIVERY_LATENCY", "asset_id": "DELIVERY_LATENCY"})
         metric._indicator_registration = IndicatorRegistration(formula="AVG(delivery_seconds)")
-        for qualifier in ("配送耗时（分钟）超过30", "响应耗时(毫秒) >= 250"):
-            query = f"DELIVERY_LATENCY仅统计{qualifier}的订单时的公式是什么？"
+        for qualifier in ("配送耗时（分钟）超过30", "响应耗时(毫秒) >= 250", "配送用时（分钟）超过30",
+                          "配送耗时（分钟）超过30的订单并按月汇总"):
+            qualified_population = qualifier if qualifier.endswith("汇总") else f"{qualifier}的订单"
+            query = f"DELIVERY_LATENCY仅统计{qualified_population}时的公式是什么？"
             with self.subTest(qualifier=qualifier):
                 scope = answer_scope(query, [metric], RegisteredEdges())
                 self.assertEqual([metric], scope.required)
@@ -189,7 +191,8 @@ class EvidenceTests(unittest.TestCase):
                              "仅统计有效订单时（同比增长率）超过30%的月份占比按年统计时",
                              "按月统计时（分钟）超过30的月份占比按年统计时",
                              "仅统计生产应用时（分钟）超过30的月份占比按年统计时",
-                             "仅统计生产消耗时（分钟）超过30的月份占比按年统计时"):
+                             "仅统计生产消耗时（分钟）超过30的月份占比按年统计时",
+                             "仅统计配送耗时（分钟）超过30的月份占比逐年统计时"):
             derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
             self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
@@ -233,6 +236,15 @@ class EvidenceTests(unittest.TestCase):
         code_pair = reverse.model_copy(update={"table_display_name": "Archive"})
         quoted = '在「"Orders"（Archive）」中，哪个字段表示 dry_temp？'
         self.assertEqual([self.a], answer_scope(quoted, [inner_quotes, self.a, code_pair], RegisteredEdges()).required)
+        nested_title = display.model_copy(update={"display_name": "校准「临时」归档"})
+        self.assertEqual([self.a], answer_scope("在「校准「临时」归档」中，哪个字段表示 dry_temp？",
+                                               [nested_title, self.a], RegisteredEdges()).required)
+        literal_quote = display.model_copy(update={"table_name": "SENSOR_LOG", "display_name": '"Orders"'})
+        quoted_pair = '在「"Orders"」（`SENSOR_LOG`）中，哪个字段表示 dry_temp？'
+        self.assertEqual([self.a], answer_scope(quoted_pair, [literal_quote, self.a, reverse],
+                                               RegisteredEdges()).required)
+        quoted_title = "在「Orders」中，哪个字段表示 dry_temp？"
+        self.assertEqual([self.a], answer_scope(quoted_title, [display, self.a, reverse], RegisteredEdges()).required)
         named = display.model_copy(update={"display_name": "校准日表", "table_display_name": "校准日表"})
         self.assertEqual([self.a], answer_scope("在`校准日表`中，哪个字段表示 dry_temp？",
                                                [named, self.a], RegisteredEdges()).required)
@@ -333,13 +345,56 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual("insufficient_evidence", answer["status"])
                 self.assertIn("精确标识", answer["answer"])
                 self.assertFalse(answer["citations"])
+                for title, query in (("Settlement（ r4 ）", duplicate_title),
+                                     ("Settlement", "在「Settlement」中，哪个字段表示 dry_temp？")):
+                    with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                        conn.execute("UPDATE p_asset_table SET table_cn_name=? WHERE asset_id IN (162,81000)", (title,))
+                    response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                    answer = list(parse_sse(response.content))[-2][1]["data"]["response"]
+                    self.assertEqual("insufficient_evidence", answer["status"])
+                    self.assertFalse(answer["citations"])
+
+    def test_parent_uniqueness_is_independent_of_keyword_top_k_and_group_truncation(self):
+        cases = (
+            ("在「核审结算」中，哪个字段表示 dry_temp？", "nuclear", "核审结算",
+             "other", "无关资产", "核审结算", True),
+            ("在结算（STRASSE）中，哪个字段表示 dry_temp？", "strasse_records", "结算（STRASSE）",
+             "Straße", "结算", "STRASSE", False),
+            ("在「Orders」（`SENSOR_LOG`）中，哪个字段表示 dry_temp？", "SENSOR_LOG", "Orders",
+             "SENSOR_LOG", "Orders", "SENSOR_LOG", False),
+        )
+        for query, name, title, other_name, other_title, noise, must_answer in cases:
+            with (self.subTest(query=query), sqlite_catalog(),
+                  patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"})):
                 with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
-                    conn.execute("UPDATE p_asset_table SET table_cn_name='Settlement（ r4 ）' WHERE asset_id=162")
-                frames = list(parse_sse(client.post("/api/ai/ask/stream",
-                                                     json={"query": duplicate_title, "topK": 1}).content))
+                    conn.executemany(
+                        "INSERT INTO p_asset_table (asset_id, table_name, table_cn_name, schema_name) VALUES (?,?,?,?)",
+                        [(self.parent, name, title, "dwp"), (self.other, other_name, other_title, "archive")],
+                    )
+                    ids = [self.parent] if must_answer else [self.parent, self.other]
+                    conn.executemany("INSERT INTO p_asset_field (asset_id, field_name, field_cn_name) "
+                                     "VALUES (?, 'dry_temp', '校准温度')", [(asset_id,) for asset_id in ids])
+                    conn.executemany(
+                        """INSERT INTO p_indicator_item
+                           (indicator_pk, indicator_id, indicator_name, dimension_code,
+                            status_code, registrar_name, registered_date)
+                           VALUES (?, ?, ?, 'ops', 'enabled', '测试', '2025-01-01')""",
+                        [(9000 + i, f"NOISE_{i}", f"{noise}旁证{i}") for i in range(3)],
+                    )
+                mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+                plan = {"queryType": "natural_language", "keyConcepts": [], "queries": ["dry_temp"],
+                        "supplementalQuery": None}
+                service = AIAskService(mode, RecordedSelector({query: plan}), assets_service, report_service)
+                with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                    response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                frames = list(parse_sse(response.content))
+                self.assertEqual(["answer", "done"], [event for event, _ in frames[-2:]])
                 answer = frames[-2][1]["data"]["response"]
-                self.assertEqual("insufficient_evidence", answer["status"])
-                self.assertFalse(answer["citations"])
+                if must_answer:
+                    self.assertEqual([self.parent], [ref["assetId"] for ref in answer["citations"]])
+                else:
+                    self.assertEqual("insufficient_evidence", answer["status"])
+                    self.assertFalse(answer["citations"])
 
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
         title = "标定温度（不含离线设备）"

@@ -1466,18 +1466,13 @@ class AIAskExecutionService(AIAskService):
                 indicator_matches=indicator_matches,
             )
             if scope.allowed and located_field and located_field.needs_complete_parent_probe:
-                # Check only the relevant parent probes and their matching IDs.
-                parent_terms = {term.casefold() for term in located_field.parent_probes}
-                parent_results = {
-                    term.casefold(): response for term, response, report in combined
-                    if term.casefold() in parent_terms and (report or {}).get("providerBranch") == "local"
-                    and response.status == "available" and not response.results_truncated
+                confirmed = {
+                    response._exact_parent_ids for _, response, report in combined
+                    if (report or {}).get("providerBranch") == "local" and response._exact_parent_ids is not None
                 }
-                matching_parents = {
-                    r.asset_id for result in parent_results.values() for r in result.recommendations
-                    if r.asset_type == "table" and located_field.parent_match(r.name, r.display_name, r.description)
-                }
-                if not parent_terms <= parent_results.keys() or not matching_parents <= set(verified_table_ids):
+                if any(len(ids) > 1 for ids in confirmed):
+                    scope = AnswerScope("explanation", [], gap="父表限定匹配多个目录对象，请补充所属表的精确标识。")
+                elif confirmed != {frozenset({scope.required[0].asset_id})}:
                     scope = AnswerScope("explanation", [], gap="父表范围未能完整核实，请补充所属表的精确标识。")
                     retrieval_degraded = True
             if (metric_subject and metric_request and metric_request.explicit) or (indicator_matches and indicator_matches.codes):

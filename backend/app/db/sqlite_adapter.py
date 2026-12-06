@@ -17,5 +17,10 @@ def connect(config: dict):
         path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(":memory:")
         connection.execute("ATTACH DATABASE ? AS dwp", (str(path),))
+    connection.create_function(
+        "dap_fold_label", 1,
+        lambda value: " ".join(value.split()).casefold() if isinstance(value, str) else None,
+        deterministic=True,
+    )
     connection.execute("PRAGMA foreign_keys = ON")
     return connection

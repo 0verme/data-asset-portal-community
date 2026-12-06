@@ -1284,6 +1284,31 @@ class AssetsService(AuditActorMixin):
             operator_name=self._default_operator,
         )
 
+    def get_rag_exact_parent_rows(self, labels: tuple[str, ...], *, limit: int) -> list[dict] | None:
+        """Return the complete bounded set of possible exact parent matches."""
+        columns = (asset_table.c.table_name, asset_table.c.table_cn_name)
+        statement = select(asset_table.c.asset_id, *columns).where(asset_table.c.is_deleted == "N")
+        keys = {" ".join(label.split()).casefold() for label in labels if label}
+        if not keys:
+            return []
+        sqlite = get_db_profile(self._db.profile())["type"] == "sqlite"
+        if sqlite:
+            statement = statement.where(or_(*(func.dap_fold_label(column).in_(sorted(keys)) for column in columns)))
+        # Other database collations may differ from Python's Unicode casefold.
+        # Inspect a bounded label-only projection and decline uncertain results.
+        read_limit = limit if sqlite else 256
+        rows = self._fetch_rows_logged(
+            statement.order_by(asset_table.c.asset_id).limit(read_limit + 1),
+            purpose="Local Ask exact parent identities",
+            method="get_rag_exact_parent_rows",
+        )
+        if len(rows) > read_limit:
+            return None
+        matches = [row for row in rows if any(
+            " ".join((row[column.name] or "").split()).casefold() in keys for column in columns
+        )]
+        return matches if len(matches) <= limit else None
+
     def get_rag_parent_field_ids(self, parent_id: int, *, limit: int, exact: str = "") -> list[int]:
         """Bounded stable field IDs for a parent already matched by Local Ask."""
         statement = select(asset_field.c.field_id).where(

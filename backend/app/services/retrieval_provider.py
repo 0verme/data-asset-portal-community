@@ -74,6 +74,7 @@ class LocalSearchProvider:
         detail_projectors: dict[str, Callable[[Any, str], Any]] | None = None,
         indicator_catalog: Any = None,
         parent_field_ids_loader: Callable[..., list[int]] | None = None,
+        exact_parent_rows_loader: Callable[..., list[dict] | None] | None = None,
     ) -> None:
         self._search_provider = search_provider
         self._candidate_catalog_loader = candidate_catalog_loader
@@ -81,6 +82,7 @@ class LocalSearchProvider:
         self._detail_projectors = dict(detail_projectors or {})
         self._indicator_catalog = indicator_catalog
         self._parent_field_ids_loader = parent_field_ids_loader
+        self._exact_parent_rows_loader = exact_parent_rows_loader
 
     def is_configured(self) -> bool:
         # This is a configuration check, matching the existing External status
@@ -674,6 +676,21 @@ class LocalSearchProvider:
             return response
 
         scoped_read_count = 0
+        exact_parent_ids = None
+        if (located_field and located_field.needs_complete_parent_probe and self._exact_parent_rows_loader
+                and normalized_query.casefold() == located_field.parent_probe.casefold()
+                and can_read("asset", "canReadSourceAssets")):
+            try:
+                scoped_read_count += 1
+                rows = self._exact_parent_rows_loader(located_field.exact_parent_labels, limit=_MAX_LOCAL_TABLE_IDS)
+                if rows is not None:
+                    matches = [(row["asset_id"], located_field.parent_match(
+                        _safe_text(row["table_name"]), _safe_text(row["table_cn_name"] or row["table_name"]),
+                    )) for row in rows]
+                    best_match = max((score for _, score in matches), default=0)
+                    exact_parent_ids = frozenset(asset_id for asset_id, score in matches if score and score == best_match)
+            except Exception:
+                LOGGER.warning("Local exact parent verification unavailable")
         if located_field and self._parent_field_ids_loader and can_read("asset", "canReadSourceAssets"):
             matches = {
                 key: located_field.parent_match(
@@ -861,6 +878,7 @@ class LocalSearchProvider:
             resultsTruncated=results_truncated,
         )
         response._exact_indicators = exact
+        response._exact_parent_ids = exact_parent_ids
         hits = []
         for rank, item in enumerate(recommendations, start=1):
             hits.append({

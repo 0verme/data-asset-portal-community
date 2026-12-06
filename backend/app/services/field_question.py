@@ -24,26 +24,41 @@ _TABLE_SUFFIX = re.compile(r"\s*(?:数据)?表$")
 _TITLE_QUOTES = dict(zip("「『“‘\"'\x60", "」』”’\"'\x60"))
 
 
+def _unquote(text: str) -> tuple[str, bool]:
+    opener = text[:1]
+    closer = _TITLE_QUOTES.get(opener)
+    if closer is None:
+        return text, False
+    depth = 1
+    for position, char in enumerate(text[1:], start=1):
+        if char == closer:
+            depth -= 1
+            if depth == 0:
+                return (text[1:-1].strip(), True) if position == len(text) - 1 else (text, False)
+        elif char == opener:
+            depth += 1
+    return text, False
+
+
 def _parent_label(parent: str) -> tuple[str, bool]:
-    text = _TABLE_SUFFIX.sub("", parent).strip()
-    closer = _TITLE_QUOTES.get(text[0]) if text else None
-    if closer and text.find(closer, 1) == len(text) - 1:
-        return text[1:-1].strip(), True
-    return parent, False
+    label, quoted = _unquote(_TABLE_SUFFIX.sub("", parent).strip())
+    return (label, True) if quoted else (parent, False)
 
 
 def _physical_parents(parent: str) -> tuple[tuple[str, str], ...]:
     label, quoted_title = _parent_label(parent)
     text = label if quoted_title else _TABLE_SUFFIX.sub("", label).strip()
-    word = text.strip(_QUOTES)
-    if re.fullmatch(_IDENTIFIER, word):
+    word = text if quoted_title else text.strip(_QUOTES)
+    whole_backticks = quoted_title and _TABLE_SUFFIX.sub("", parent).strip().startswith("\x60")
+    if re.fullmatch(_IDENTIFIER, word) and (not quoted_title or whole_backticks):
         return ((word, ""),)
-    if quoted_title and _TABLE_SUFFIX.sub("", parent).strip().startswith("\x60"):
+    if whole_backticks:
         return ()
     paired = re.fullmatch(r"(.+?)\s*(?:（([^（）()]+)）|\(([^（）()]+)\))", text)
     if paired:
         left, right = paired[1].strip(), (paired[2] or paired[3]).strip()
-        left_code, right_code = left.strip(_QUOTES), right.strip(_QUOTES)
+        left_code, explicit_left = _unquote(left)
+        right_code, explicit_right = _unquote(right)
         if not left_code or not right_code:
             return ()
         left_id = re.fullmatch(_IDENTIFIER, left_code)
@@ -56,8 +71,6 @@ def _physical_parents(parent: str) -> tuple[tuple[str, str], ...]:
             return ((left_code, right_code),)
         if right_id and right.startswith("\x60") and not left.startswith("\x60"):
             return ((right_code, left_code),)
-        _, explicit_left = _parent_label(left)
-        _, explicit_right = _parent_label(right)
         if left_id and (not right_id or (explicit_left and not explicit_right)):
             return ((left_code, right_code),)
         if right_id:
@@ -69,7 +82,7 @@ def _physical_parents(parent: str) -> tuple[tuple[str, str], ...]:
     if not quoted_title:
         ending = re.fullmatch(rf"(.+?)\s+([\x60\"']?)({_IDENTIFIER})\2", text)
         if ending and (ending[2] or "_" in ending[3]):
-            return ((ending[3], ending[1].strip().strip(_QUOTES)),)
+            return ((ending[3], _unquote(ending[1].strip())[0]),)
     return ()
 
 
@@ -103,7 +116,16 @@ class FieldQuestion:
     @property
     def needs_complete_parent_probe(self) -> bool:
         _, quoted_title = _parent_label(self.parent)
-        return len(self.parent_probes) > 1 or (quoted_title and not _physical_parents(self.parent))
+        physical = _physical_parents(self.parent)
+        return quoted_title or bool(physical and physical[0][1])
+
+    @property
+    def exact_parent_labels(self) -> tuple[str, ...]:
+        physical = _physical_parents(self.parent)
+        if not physical:
+            return (self.parent_probe,)
+        return tuple(dict.fromkeys(label for pair in (*physical, (self._literal_composite_title, ""))
+                                   for label in pair if label))
 
     @property
     def _literal_composite_title(self) -> str:
@@ -137,10 +159,10 @@ class FieldQuestion:
                 return 0
             return 2 if code.casefold() == title.casefold() else 0
         label, quoted_title = _parent_label(self.parent)
-        if label and label.casefold() in {name.casefold(), title.casefold()}:
-            return 2
         if quoted_title:
-            return 0
+            return 2 if label and label.casefold() == title.casefold() else 0
+        if label.casefold() in {name.casefold(), title.casefold()} and label:
+            return 2
         subject = self.parent_probe
         if (label.endswith("表") and not _DAILY.match(label)
                 and subject.casefold() == title.casefold()):
@@ -208,6 +230,6 @@ def field_question(query: str) -> FieldQuestion | None:
     match = _LOCATIVE.fullmatch(text) or _REVERSE_LOCATIVE.fullmatch(text)
     if match is None:
         return None
-    parent = match["parent"].strip()
+    parent = " ".join(match["parent"].split())
     field = match["field"].strip().strip(_QUOTES)
     return FieldQuestion(parent, field) if parent and field else None
