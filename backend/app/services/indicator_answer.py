@@ -249,12 +249,19 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     # so its preceding 时 cannot end the restriction. Keep the original
     # wording in the evidence request for the applicability check.
     time_unit = r"(?:纳秒|微秒|毫秒|秒(?:钟)?|分(?:钟)?|小时|天|ns|[μµu]s|ms|s|min|h|d)"
+    unit_threshold = (
+        rf"(?=(?:（\s*{time_unit}\s*）|\(\s*{time_unit}\s*\))"
+        r"\s*(?:超过|低于|高于|大于|小于|等于|不超过|不低于|至少|至多|[<>=≤≥]+)\s*[+-]?[0-9])"
+    )
     duration = re.compile(
-        rf"(?:历时|(?:(?<!消)|(?<=取消))耗时|(?<![应使采适运利引启停])用时)(?=(?:（\s*{time_unit}\s*）|\(\s*{time_unit}\s*\))"
-        r"\s*(?:超过|低于|高于|大于|小于|等于|不超过|不低于|至少|至多|[<>=≤≥]+)\s*[+-]?[0-9])",
+        r"(?:历时|(?:(?<!消)|(?<=取消))耗时|(?<![应使采适运利引启停])用时)" + unit_threshold,
         re.I,
     )
-    scope_text = duration.sub(lambda match: match[0][:-1] + "\ue001", suffix)
+    # A short measure label immediately after the population verb may
+    # abbreviate duration as 时. The time unit and numeric comparison are required.
+    short_measure = re.compile(r"^(?:仅|只)统计\s*[\u3400-\u9fff]{2,3}时" + unit_threshold, re.I)
+    scope_text = short_measure.sub(lambda match: match[0][:-1] + "\ue001", suffix)
+    scope_text = duration.sub(lambda match: match[0][:-1] + "\ue001", scope_text)
     if scope_text != suffix:
         grouping = re.search(r"(?:按|逐)[^，。；？！,;?!]{1,80}(?:统计|计算|汇总|分组)时", suffix)
         population = suffix[:grouping.start()] if grouping else suffix.removesuffix("的").removesuffix("时")

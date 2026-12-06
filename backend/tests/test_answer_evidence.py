@@ -179,7 +179,8 @@ class EvidenceTests(unittest.TestCase):
     def test_measurement_annotation_does_not_end_indicator_scope(self):
         metric = self.m.model_copy(update={"name": "DELIVERY_LATENCY", "asset_id": "DELIVERY_LATENCY"})
         metric._indicator_registration = IndicatorRegistration(formula="AVG(delivery_seconds)")
-        for qualifier in ("配送耗时（分钟）超过30", "响应耗时(毫秒) >= 250", "配送用时（分钟）超过30",
+        for qualifier in ("配送耗时（分钟）超过30", "响应时(毫秒) >= 250", "响应耗时(毫秒) >= 250",
+                          "读写时（毫秒）低于250", "配送用时（分钟）超过30",
                           "订单取消耗时（秒）超过5", "配送耗时（分钟）超过30的订单并按月汇总",
                           "执行耗时（毫秒）超过30的函数", "执行耗时（毫秒）超过30且未传入参数",
                           "调用耗时（毫秒）超过30且耗时高于历史均值"):
@@ -200,7 +201,8 @@ class EvidenceTests(unittest.TestCase):
                              "仅统计订单取消耗时（秒）超过5的订单百分比时",
                              "仅统计响应耗时（毫秒）超过30的设备数时",
                              "仅统计配送耗时（分钟）超过30且已签收的订单数时",
-                             "仅统计调用耗时（毫秒）超过30的调用关系数时"):
+                             "仅统计调用耗时（毫秒）超过30的调用关系数时",
+                             "仅统计响应时(毫秒) >= 250的订单数时"):
             derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
             self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
