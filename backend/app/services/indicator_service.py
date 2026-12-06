@@ -855,8 +855,9 @@ class IndicatorService(AuditActorMixin):
             for variant in (char, char.lower(), char.upper(), char.title())
             if variant != char.casefold()
         }
-        if any("σ" in term for term in folded):
-            variants["ς"] = "σ"
+        for alternate in "ςµ":
+            if any(alternate.casefold() in term for term in folded):
+                variants[alternate] = alternate.casefold()
         # Unicode folds which can land entirely in ASCII must also be
         # considered when the user supplies the ASCII spelling.
         for char in "ßẞſKﬀﬁﬂﬃﬄﬅﬆ":

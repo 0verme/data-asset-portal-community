@@ -71,14 +71,16 @@ class IndicatorQuestion:
             return False
         condition = re.escape(population.replace("的", ""))
         assertion = r"(?:^|[，。；：,;:\s])(?:不包含|不包括|不计入|包含|包括|计入|不含|排除|剔除)(?:已)?"
-        return not re.search(assertion + condition, caliber.replace("的", ""))
+        end_of_population = r"(?=\s*(?:$|[，。；、,;）)]))"
+        return not re.search(assertion + condition + end_of_population, caliber.replace("的", ""))
 
 
 def registered_choice_resolves(caliber: str, alternatives) -> bool:
     # A choice needs a current, singular basis. Quoting two candidate
     # bases or a retired basis does not resolve it.
     retired = r"已废弃|已停用|不再适用|尚未登记|暂无口径"
-    uncertainty = r"(?:口径|依据|适用性|是否)[^，。；,;]{0,32}(?:待定|待确认|未确定|未明确|没有定论)"
+    uncertainty = (r"(?:口径|依据|适用性|是否)[^，。；,;]{0,32}(?:待定|待确认|未确定|未明确|没有定论)"
+                   r"|[（(]\s*(?:待定|待确认|暂定|待核实|未确认)\s*[）)]")
     if re.search(retired + "|" + uncertainty, caliber):
         return False
     uncertain = r"或|可以|可按|不排除"

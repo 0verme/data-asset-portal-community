@@ -205,6 +205,7 @@ class EvidenceTests(unittest.TestCase):
         for question in ("请问在 SENSOR_LOG 表中，哪个字段表示 dry_temp？",
                          "在全站设备巡检日表 SENSOR_LOG 中，哪个字段表示 dry_temp？",
                          "在 SENSOR_LOG（全站设备巡检日表）中，哪个字段表示 dry_temp？",
+                         "在「SENSOR_LOG（全站设备巡检日表）」中，哪个字段表示 dry_temp？",
                          "在 `SENSOR_LOG` 表中，dry_temp 对应哪个字段？"):
             self.assertEqual([target], answer_scope(question, [table, target, other], RegisteredEdges()).required)
         unrelated = target.model_copy(update={"field_description": "换算后的标定温度（摄氏度）"})
@@ -331,7 +332,8 @@ class EvidenceTests(unittest.TestCase):
             "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
         ).gap)
         for caliber in ("按订单数或者用户数统计。", "按订单数，也可以按用户数统计。", "按订单数统计。此口径已废弃。",
-                        "按订单数统计。最终口径待确认。", "按订单数统计。是否包含离线设备仍待确认。"):
+                        "按订单数统计。最终口径待确认。", "按订单数统计（待确认）。",
+                        "按订单数统计。是否包含离线设备仍待确认。"):
             self.m._indicator_registration = IndicatorRegistration(caliber=caliber, definition="订单数、用户数")
             self.assertIn("适用性", answer_scope(
                 "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
@@ -344,6 +346,12 @@ class EvidenceTests(unittest.TestCase):
         ).gap)
         self.assertFalse(answer_scope(
             "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
+        ).gap)
+        self.m._indicator_registration = IndicatorRegistration(
+            caliber="按订单数而非用户数计算，不计入取消订单的运费。", definition="订单数、用户数",
+        )
+        self.assertIn("适用性", answer_scope(
+            "标定温度按订单数还是用户数统计？取消订单计入吗？", [self.m], RegisteredEdges(),
         ).gap)
 
     def test_unicode_namesakes_and_anchored_source_obligation(self):
