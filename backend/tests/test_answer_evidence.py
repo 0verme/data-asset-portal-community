@@ -312,7 +312,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("适用性", answer_scope(
             "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),
         ).gap)
-        for caliber in ("按订单数或者用户数统计。", "按订单数，也可以按用户数统计。", "按订单数的口径已废弃。"):
+        for caliber in ("按订单数或者用户数统计。", "按订单数，也可以按用户数统计。", "按订单数统计。此口径已废弃。"):
             self.m._indicator_registration = IndicatorRegistration(caliber=caliber, definition="订单数、用户数")
             self.assertIn("适用性", answer_scope(
                 "标定温度按订单数还是用户数统计？", [self.m], RegisteredEdges(),

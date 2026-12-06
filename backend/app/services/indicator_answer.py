@@ -76,7 +76,9 @@ class IndicatorQuestion:
 def registered_choice_resolves(caliber: str, alternatives) -> bool:
     # A choice needs a current, singular basis. Quoting two candidate
     # bases or a retired basis does not resolve it.
-    uncertain = r"或|可以|可按|不排除|已废弃|已停用|不再适用|待定|待确认|未确定|未明确|尚未登记|暂无口径|没有定论"
+    if re.search(r"已废弃|已停用|不再适用|尚未登记|暂无口径", caliber):
+        return False
+    uncertain = r"或|可以|可按|不排除|待定|待确认|未确定|未明确|没有定论"
     relevant_clauses = (clause for clause in re.split(r"[，。；,;]", caliber)
                         if any(option in clause for option in alternatives))
     if any(re.search(uncertain, clause) for clause in relevant_clauses):
