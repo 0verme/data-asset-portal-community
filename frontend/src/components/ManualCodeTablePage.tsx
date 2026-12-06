@@ -279,6 +279,9 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
   const remote = API_MODE === "remote";
   const canGovern = API_MODE === "remote" && canReadAssets;
   const canCreate = canEdit && (!remote || canGovern);
+  const codeLabel = canGovern ? "物理表名 / 旧表编码" : "表编码";
+  const nameLabel = canGovern ? "登记名称" : "表名称";
+  const kindLabel = canGovern ? "分类 / 旧样式" : "表样式";
   if (module.detailItem) return <CodeTableDetailPage module={module} canGovern={canGovern} canEdit={canEdit} />;
   if (module.loading) return <LoadingState title="加载手工码表管理模块" desc="正在读取湖仓手工码值表登记信息。" />;
   if (module.error) return <ErrorState title="码值表加载失败" desc={module.error} onRetry={module.load} />;
@@ -355,15 +358,15 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
         ) : (
           <WideTableScroll ariaLabel="手工码值表列表" className="manual-code-wide-scroll">
             <table className={canGovern ? "dt mobile-card-table governance-table" : "dt mobile-card-table manual-code-wide-table"}>
-            <thead><tr><th>物理表名 / 旧表编码</th><th>登记名称</th><th>物理绑定</th><th>分类 / 旧样式</th><th>负责人</th><th>状态</th>{!canGovern && <th>更新时间</th>}{!canGovern && <th>说明</th>}<th>操作</th></tr></thead>
+            <thead><tr><th>{codeLabel}</th><th>{nameLabel}</th>{canGovern && <th>物理绑定</th>}<th>{kindLabel}</th><th>负责人</th><th>状态</th>{!canGovern && <th>更新时间</th>}{!canGovern && <th>说明</th>}<th>操作</th></tr></thead>
             <tbody>{module.filteredItems.map((item) => {
               const gov = canGovern ? item.governance : undefined;
               return (
               <tr key={item.id}>
-                <td data-label="物理表名 / 旧表编码" className="mono"><Highlight text={gov?.identity?.tableName || item.tableCode} q={query} /></td>
-                <td data-label="表名称"><Highlight text={item.tableName} q={query} /></td>
-                <td data-label="物理绑定"><span className="tag tag-neutral">{gov?.bindingState === "UNAVAILABLE" ? "目录资产不可用" : item.bindingState === "BOUND" ? "已绑定物理资产" : item.bindingState === "UNBOUND" ? "已解除绑定" : "历史未绑定"}</span></td>
-                <td data-label="分类 / 旧样式"><span className="tag tag-neutral">{gov?.governanceKind ? kinds[gov.governanceKind] : STYLE_LABELS[item.style] || item.style}</span></td>
+                <td data-label={codeLabel} className="mono"><Highlight text={gov?.identity?.tableName || item.tableCode} q={query} /></td>
+                <td data-label={nameLabel}><Highlight text={item.tableName} q={query} /></td>
+                {canGovern && <td data-label="物理绑定"><span className="tag tag-neutral">{gov?.bindingState === "UNAVAILABLE" ? "目录资产不可用" : item.bindingState === "BOUND" ? "已绑定物理资产" : item.bindingState === "UNBOUND" ? "已解除绑定" : "历史未绑定"}</span></td>}
+                <td data-label={kindLabel}><span className="tag tag-neutral">{gov?.governanceKind ? kinds[gov.governanceKind] : STYLE_LABELS[item.style] || item.style}</span></td>
                 <td data-label="负责人"><Highlight text={gov?.maintainer || item.owner || "-"} q={query} /></td>
                 <td data-label="状态"><StatusBadge status={item.status} metaMap={MANUAL_CODE_TABLE_STATUS_META} /></td>
                 {!canGovern && <td data-label="更新时间" className="mono">{formatDateTime(item.updatedAt)}</td>}
