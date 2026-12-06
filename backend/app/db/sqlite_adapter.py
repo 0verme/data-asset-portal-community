@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from .catalog_labels import fold_catalog_label
+
 
 def connect(config: dict):
     database = str(config["database"])
@@ -19,7 +21,7 @@ def connect(config: dict):
         connection.execute("ATTACH DATABASE ? AS dwp", (str(path),))
     connection.create_function(
         "dap_fold_label", 1,
-        lambda value: " ".join(value.split()).casefold() if isinstance(value, str) else None,
+        lambda value: fold_catalog_label(value) if isinstance(value, str) else None,
         deterministic=True,
     )
     connection.execute("PRAGMA foreign_keys = ON")
