@@ -1465,16 +1465,19 @@ class AIAskExecutionService(AIAskService):
                 query, verified, edges, is_list=self._is_asset_list_query(query),
                 indicator_matches=indicator_matches,
             )
-            if scope.allowed and located_field and len(located_field.parent_probes) > 1:
-                # A keyword cutoff cannot prove that an alternate parent is absent.
+            if scope.allowed and located_field and located_field.needs_complete_parent_probe:
+                # Check only the relevant parent probes and their matching IDs.
                 parent_terms = {term.casefold() for term in located_field.parent_probes}
-                complete_probes = {
-                    term.casefold() for term, response, report in combined
-                    if (report or {}).get("providerBranch") == "local"
+                parent_results = {
+                    term.casefold(): response for term, response, report in combined
+                    if term.casefold() in parent_terms and (report or {}).get("providerBranch") == "local"
                     and response.status == "available" and not response.results_truncated
                 }
-                incomplete_local = retrieval.mode in {"local", "hybrid"} and not parent_terms <= complete_probes
-                if incomplete_local or verification_partial or verification_truncated:
+                matching_parents = {
+                    r.asset_id for result in parent_results.values() for r in result.recommendations
+                    if r.asset_type == "table" and located_field.parent_match(r.name, r.display_name, r.description)
+                }
+                if not parent_terms <= parent_results.keys() or not matching_parents <= set(verified_table_ids):
                     scope = AnswerScope("explanation", [], gap="父表范围未能完整核实，请补充所属表的精确标识。")
                     retrieval_degraded = True
             if (metric_subject and metric_request and metric_request.explicit) or (indicator_matches and indicator_matches.codes):

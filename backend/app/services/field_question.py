@@ -26,7 +26,8 @@ _TITLE_QUOTES = dict(zip("「『“‘\"'\x60", "」』”’\"'\x60"))
 
 def _parent_label(parent: str) -> tuple[str, bool]:
     text = _TABLE_SUFFIX.sub("", parent).strip()
-    if len(text) >= 2 and _TITLE_QUOTES.get(text[0]) == text[-1]:
+    closer = _TITLE_QUOTES.get(text[0]) if text else None
+    if closer and text.find(closer, 1) == len(text) - 1:
         return text[1:-1].strip(), True
     return parent, False
 
@@ -47,13 +48,22 @@ def _physical_parents(parent: str) -> tuple[tuple[str, str], ...]:
             return ()
         left_id = re.fullmatch(_IDENTIFIER, left_code)
         right_id = re.fullmatch(_IDENTIFIER, right_code)
-        explicit_left = len(left) >= 2 and _TITLE_QUOTES.get(left[0]) == left[-1]
-        if left_id and (explicit_left or (not right_id and (not quoted_title or "_" in left_code))):
+        if quoted_title:
+            if left_id and left == left_code and "_" in left_code and not right_id:
+                return ((left_code, right_code),)
+            return ()
+        if left_id and left.startswith("\x60") and not right.startswith("\x60"):
             return ((left_code, right_code),)
-        if not quoted_title and right_id:
+        if right_id and right.startswith("\x60") and not left.startswith("\x60"):
+            return ((right_code, left_code),)
+        _, explicit_left = _parent_label(left)
+        _, explicit_right = _parent_label(right)
+        if left_id and (not right_id or (explicit_left and not explicit_right)):
+            return ((left_code, right_code),)
+        if right_id:
             suffix_pair = (right_code, left_code)
-            if left_id and right == right_code and left == left_code:
-                # Either side may be a physical identifier when both are ASCII.
+            if left_id and explicit_right == explicit_left:
+                # Either ASCII component may be the physical identifier.
                 return tuple(dict.fromkeys((suffix_pair, (left_code, right_code))))
             return (suffix_pair,)
     if not quoted_title:
@@ -89,6 +99,11 @@ class FieldQuestion:
             return tuple(code for code, _ in physical)
         literal = self._literal_composite_title
         return (self.parent_probe, literal) if literal else (self.parent_probe,)
+
+    @property
+    def needs_complete_parent_probe(self) -> bool:
+        _, quoted_title = _parent_label(self.parent)
+        return len(self.parent_probes) > 1 or (quoted_title and not _physical_parents(self.parent))
 
     @property
     def _literal_composite_title(self) -> str:

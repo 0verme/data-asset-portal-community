@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from backend.app.application import Identity
 from backend.app.contracts.ai_ask import AiAskCandidate
 from backend.app.contracts.catalog_candidate import IndicatorRegistration
-from backend.app.contracts.rag_search import RagRecommendationsResponse
+from backend.app.contracts.rag_search import RagRecommendation, RagRecommendationsResponse
 from backend.app.db.facade import get_db_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
@@ -187,7 +187,9 @@ class EvidenceTests(unittest.TestCase):
                 self.assertIn("适用性", scope.gap)
         for scope_clause in ("仅统计有效订单时（同比增长率）按月统计时",
                              "仅统计有效订单时（同比增长率）超过30%的月份占比按年统计时",
-                             "按月统计时（分钟）超过30的月份占比按年统计时"):
+                             "按月统计时（分钟）超过30的月份占比按年统计时",
+                             "仅统计生产应用时（分钟）超过30的月份占比按年统计时",
+                             "仅统计生产消耗时（分钟）超过30的月份占比按年统计时"):
             derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
             self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
@@ -225,6 +227,12 @@ class EvidenceTests(unittest.TestCase):
             parent = f"{delimiter}SENSOR_LOG{delimiter}（Orders）"
             question = f"在{parent}中，哪个字段表示 dry_temp？"
             self.assertEqual([self.a], answer_scope(question, [display, self.a, reverse], RegisteredEdges()).required)
+        right_code = "在「Orders」（`SENSOR_LOG`）中，哪个字段表示 dry_temp？"
+        self.assertEqual([self.a], answer_scope(right_code, [display, self.a, reverse], RegisteredEdges()).required)
+        inner_quotes = display.model_copy(update={"display_name": '"Orders"（Archive）'})
+        code_pair = reverse.model_copy(update={"table_display_name": "Archive"})
+        quoted = '在「"Orders"（Archive）」中，哪个字段表示 dry_temp？'
+        self.assertEqual([self.a], answer_scope(quoted, [inner_quotes, self.a, code_pair], RegisteredEdges()).required)
         named = display.model_copy(update={"display_name": "校准日表", "table_display_name": "校准日表"})
         self.assertEqual([self.a], answer_scope("在`校准日表`中，哪个字段表示 dry_temp？",
                                                [named, self.a], RegisteredEdges()).required)
@@ -237,6 +245,8 @@ class EvidenceTests(unittest.TestCase):
                                  [bracketed, self.a, legacy_pair], RegisteredEdges())
         self.assertFalse(ambiguous.allowed)
         self.assertIn("多个目录对象", ambiguous.gap)
+        separated = "在`Orders` `SENSOR_LOG`中，哪个字段表示 dry_temp？"
+        self.assertEqual([self.a], answer_scope(separated, [display, self.a, reverse], RegisteredEdges()).required)
         unnamed = self.t.model_copy(update={"display_name": "", "table_display_name": ""})
         for title in ("「」表", "「   」", "``"):
             query = f"在{title}中，哪个字段表示 dry_temp？"
@@ -276,8 +286,30 @@ class EvidenceTests(unittest.TestCase):
                             self.assertIn("多个目录对象", answer["answer"])
                             self.assertFalse(answer["citations"])
 
+            # External top-K can supply one field but cannot prove the alternate
+            # directory parent does not exist.
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn:
+                field_id = conn.execute("SELECT field_id FROM p_asset_field WHERE asset_id=?", (self.parent,)).fetchone()[0]
+            recommendation = RagRecommendation(
+                assetType="field", assetId=self.parent, fieldId=field_id, name="dry_temp",
+                relatedTable={"assetId": self.parent, "name": "CALIBRATION_LOG", "displayName": title},
+            )
+            external = Mock()
+            external.recommend.side_effect = lambda query, **_: RagRecommendationsResponse(
+                query=query, status="available", count=1, recommendations=[recommendation],
+            )
+            config = {"retrievalMode": "external", "enabled": True, "serviceUrl": "https://example.invalid"}
+            remote = AIAskService(ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config),
+                                  selector, assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=remote)) as client:
+                response = client.post("/api/ai/ask/stream", json={"query": ambiguous, "topK": 5})
+            answer = list(parse_sse(response.content))[-2][1]["data"]["response"]
+            self.assertEqual("insufficient_evidence", answer["status"])
+            self.assertFalse(answer["citations"])
+
     def test_truncated_parent_probe_cannot_hide_an_alternate_parent(self):
         question = "在Settlement（ r4 ）中，哪个字段表示 dry_temp？"
+        duplicate_title = "在`Settlement（ r4 ）`表中，哪个字段表示 dry_temp？"
         plan = {"queryType": "natural_language", "keyConcepts": ["校准温度"],
                 "queries": ["校准温度"], "supplementalQuery": None}
         with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
@@ -291,7 +323,8 @@ class EvidenceTests(unittest.TestCase):
                     [(asset_id,) for asset_id, _, _ in tables],
                 )
             provider = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
-            service = AIAskService(provider, RecordedSelector({question: plan}), assets_service, report_service)
+            service = AIAskService(provider, RecordedSelector({question: plan, duplicate_title: plan}),
+                                   assets_service, report_service)
             with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
                 response = client.post("/api/ai/ask/stream", json={"query": question, "topK": 5})
                 frames = list(parse_sse(response.content))
@@ -299,6 +332,13 @@ class EvidenceTests(unittest.TestCase):
                 answer = frames[-2][1]["data"]["response"]
                 self.assertEqual("insufficient_evidence", answer["status"])
                 self.assertIn("精确标识", answer["answer"])
+                self.assertFalse(answer["citations"])
+                with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                    conn.execute("UPDATE p_asset_table SET table_cn_name='Settlement（ r4 ）' WHERE asset_id=162")
+                frames = list(parse_sse(client.post("/api/ai/ask/stream",
+                                                     json={"query": duplicate_title, "topK": 1}).content))
+                answer = frames[-2][1]["data"]["response"]
+                self.assertEqual("insufficient_evidence", answer["status"])
                 self.assertFalse(answer["citations"])
 
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
