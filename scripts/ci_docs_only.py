@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -85,16 +86,6 @@ ALLOWED_DOC_PATH_PATTERNS = (
     re.compile(r"^examples/(?:[A-Za-z0-9_.-]+/)*README\.md$"),
     re.compile(r"^website/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.md$"),
     re.compile(r"^demo/README\.md$"),
-)
-
-DOCS_WITH_OPENAPI_ROUTE_CLAIMS = frozenset(
-    {
-        "README.md",
-        "docs/modules.md",
-        "docs/configuration.md",
-        "docs/ai-ask-mvp.md",
-        "docs/rbac/authenticated-read-model.md",
-    }
 )
 
 FENCED_CODE_BLOCK_RE = re.compile(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n.*?\n[ \t]{0,3}\1[ \t]*$")
@@ -585,75 +576,6 @@ def validate_markdown_file_links_and_format(md_path: Path, repo_root: Path = REP
     return errors
 
 
-def check_public_docs_prose_contracts(repo_root: Path = REPO_ROOT) -> list[str]:
-    """Stdlib-only prose consistency checks mirroring test_public_docs_consistency.py."""
-    errors: list[str] = []
-
-    def _read_rel(rel: str) -> str:
-        return (repo_root / rel).read_text(encoding="utf-8")
-
-    try:
-        readme = _read_rel("README.md")
-        for endpoint in (
-            "/api/search",
-            "/api/search/recommendations",
-            "/api/ai/status",
-            "/api/ai/ask",
-            "/api/ai/ask/progress",
-            "/api/ai/ask/stream",
-        ):
-            if endpoint not in readme:
-                errors.append(f"README.md must document {endpoint}")
-
-        for required_phrase in ("不依赖 RAG", "不依赖 LLM", "/api/ai/ask/stream", "兼容接口"):
-            if required_phrase not in readme:
-                errors.append(f"README.md missing required phrase: {required_phrase}")
-
-        expectations = {
-            "README.md": "AI 问答默认关闭 `false",
-            "docs/configuration.md": "disabled by default",
-            "docs/ai-ask-mvp.md": "默认关闭",
-            "DEPLOYMENT.md": "Ask AI switch defaults to `false`",
-        }
-        for rel, wording in expectations.items():
-            text = _read_rel(rel)
-            if "false" not in text or wording not in text:
-                errors.append(f"{rel} must document the disabled AI default ({wording!r})")
-
-        if "向量检索、Embedding 与 LLM 语义推荐" in readme:
-            errors.append("README.md must not re-assert retired out-of-scope AI claim")
-        for token in ("不内置", "NL2SQL", "可选"):
-            if token not in readme:
-                errors.append(f"README.md missing scope boundary token: {token}")
-
-        for required_demo_claim in (
-            "https://data.overme.cn/",
-            "使用真实 DAP 后端和 Remote API",
-            "在线演示站使用真实 AI 问答吗",
-            "docs/ai-ask-static-mock.md",
-            "不调用任何 RAG 服务或 LLM",
-        ):
-            if required_demo_claim not in readme:
-                errors.append(f"README.md missing public demo claim: {required_demo_claim}")
-
-        for forbidden_demo_claim in (
-            "静态 mock bundle",
-            "公网静态 Demo",
-            "公网静态 Demo 用的是真实 DeepSeek 吗",
-        ):
-            if forbidden_demo_claim in readme:
-                errors.append(f"README.md contains retired static demo claim: {forbidden_demo_claim}")
-
-        static_mock = _read_rel("docs/ai-ask-static-mock.md")
-        for token in ("不会执行真实 AI", "VITE_API_MODE=mock"):
-            if token not in static_mock:
-                errors.append(f"docs/ai-ask-static-mock.md missing {token}")
-    except OSError as exc:
-        errors.append(f"missing or unreadable required documentation file: {exc}")
-
-    return errors
-
-
 def evaluate_frontend_gate(
     *,
     event_name: str,
@@ -781,43 +703,30 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
                 f"{rel_path}: Public Data Guard {finding['severity']} [{finding['category']}]: {finding['detail']}"
             )
 
-    # 2. Always verify public documentation prose contracts and stdlib doc/safety unit tests.
-    errors.extend(check_public_docs_prose_contracts(repo_root))
     if errors:
         for err in errors:
             print(f"FAIL: {err}")
         return 1
 
-    if str(args.docs_only).strip().lower() == "true" or result.docs_only:
-        suite = unittest.defaultTestLoader.loadTestsFromNames(
-            [
-                "backend.tests.test_repo_safety_guard",
-                "backend.tests.test_packaging_contracts",
-                "backend.tests.test_configuration_surface",
-                "backend.tests.test_lineage_rollback_sql_contract",
-            ]
-        )
-        runner = unittest.TextTestRunner(verbosity=1)
-        test_result = runner.run(suite)
-        if not test_result.wasSuccessful():
-            return 1
+    # Run the same documentation contracts as the backend suite. The content
+    # checks are stdlib-only, so mixed PRs can run them in Repository Guard.
+    from backend.tests import test_public_docs_consistency as public_docs
 
-        # If any OpenAPI route-claim doc was modified in a docs-only PR, also run
-        # test_public_docs_consistency against the FastAPI OpenAPI table.
-        if set(result.changed_files) & DOCS_WITH_OPENAPI_ROUTE_CLAIMS:
-            try:
-                import fastapi  # noqa: F401
-            except ImportError:
-                subprocess.run(
-                    [sys.executable, "-m", "pip", "install", "-r", str(repo_root / "backend/requirements.txt")],
-                    cwd=repo_root,
-                    check=True,
-                )
-            route_suite = unittest.defaultTestLoader.loadTestsFromName(
-                "backend.tests.test_public_docs_consistency"
-            )
-            if not runner.run(route_suite).wasSuccessful():
-                return 1
+    doc_module = "backend.tests.test_public_docs_consistency"
+    test_names = [f"{doc_module}.PublicDocsContentTests"]
+    if str(args.docs_only).strip().lower() == "true" or result.docs_only:
+        test_names.extend([
+            "backend.tests.test_repo_safety_guard",
+            "backend.tests.test_packaging_contracts",
+            "backend.tests.test_configuration_surface",
+            "backend.tests.test_lineage_rollback_sql_contract",
+        ])
+        if set(result.changed_files).intersection(public_docs.DOCS_WITH_ROUTE_CLAIMS):
+            test_names.append(f"{doc_module}.PublicDocsRouteTests")
+    suite = unittest.defaultTestLoader.loadTestsFromNames(test_names)
+    with patch.object(public_docs, "ROOT", repo_root):
+        if not unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful():
+            return 1
 
     print(
         f"PASS: docs guard checks succeeded (checked {len(changed_md_files)} changed Markdown file(s))."

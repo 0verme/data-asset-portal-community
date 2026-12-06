@@ -142,8 +142,7 @@ curl --fail-with-body -sS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
 
 ## 5. 成功后查看与排错
 
-1. 打开 DAP 前端的数据仓库页面：`http://127.0.0.1:15099/data-warehouse`（按你的部署
-   地址替换），按当前输入的表名搜索，例如仓库资产样例中的 `customer_info` 或 strict 样例中的 `orders`；
+1. 打开本地演示前端 `http://127.0.0.1:5173/data-warehouse`（自定义端口或部署请使用实际前端地址）。后端默认端口为 `15099`，可按当前目录访问策略请求 `GET http://127.0.0.1:15099/api/assets/tables` 核对 JSON。回到前端，按当前输入的表名搜索，例如仓库资产样例中的 `customer_info` 或 strict 样例中的 `orders`；
 2. API 响应中的 `summary` 会区分 `create`、`update`、`unchanged`、`conflict`、
    `invalid` 和 `deleteCandidate`；
 3. 正式 ingestion 返回 `ingestionId`，可用有权限的请求查询：

@@ -64,6 +64,10 @@ jobs:
       - name: Install Repository Guard requirements
         run: pip install PyYAML==6.0.3
 
+      - name: Install backend dependencies for docs-only contract tests
+        if: steps.classify-changes.outputs.docs_only == 'true'
+        run: pip install -r backend/requirements.txt
+
       - name: Repository Public Data Guard (BLOCKER and SUSPICIOUS must be 0)
         run: python demo/validate_demo_data.py --strict
 

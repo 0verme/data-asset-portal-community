@@ -186,11 +186,13 @@ DAP 侧的 RAG 配置使用既有参数字典存储，不新增数据库表。�
 
 AI asset Q&A is an opt-in metadata-only capability. It does not change the
 ordinary search API, execute SQL, access business values, persist conversation
-history, or load RAG indexes/models inside DAP. Keep it disabled until the
-independent RAG HTTP Search Service v1 and the target LLM Provider have been
-verified in an isolated environment.
+history, or load RAG indexes/models inside DAP. Verify the model provider in an isolated environment before enabling Ask AI. Local retrieval reads the DAP catalog. Verify the external RAG service when using External or Hybrid retrieval.
 
-- Configure the model URL, name, timeout and token limit in **System management → AI management**. Inject `AI_LLM_API_KEY` through the deployment Secret store. The saved Ask AI switch defaults to `false`. Enable it only in an authorized deployment.
+| Ask AI setting | Fresh database default | Owner |
+| --- | --- | --- |
+| DB `enabled` | `false` | System management → AI management |
+
+- Configure the model URL, name, timeout and token limit in **System management → AI management**. Inject `AI_LLM_API_KEY` through the deployment Secret store. Enable Ask AI only in an authorized deployment.
 - Use **Enable Indicator Development Assistant** below the Ask AI switch and save. Both switches and a usable Provider are required. Availability follows `indicator:read` and the caller's effective catalog scope. Turning off Ask AI preserves the child setting. API processes and workers read saved changes from the shared database without restarting.
 - For an existing deployment with legacy AI environment preferences, [migrate the settings before starting this version](./docs/configuration.md#upgrade-from-legacy-ai-environment-settings). An explicitly saved boolean, including `false`, is preserved. If configuration storage or authorization cannot be verified, development requests are denied.
 - DAP calls only its server-side OpenAI-compatible adapter. The browser calls

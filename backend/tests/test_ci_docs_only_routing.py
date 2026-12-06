@@ -28,6 +28,7 @@ class AllowedDocPathClassificationTests(unittest.TestCase):
     def test_explicitly_allowed_markdown_paths(self) -> None:
         allowed = (
             "README.md",
+            "README.en.md",
             "CONTRIBUTING.md",
             "DEPLOYMENT.md",
             "DEVELOPMENT.md",
