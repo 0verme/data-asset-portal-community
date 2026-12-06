@@ -75,7 +75,7 @@ API 台账记录请求方法、路径、调用系统和业务归属；详情页�
 
 ## 部署与集成边界
 
-- **内网部署**使用 React + Vite 前端、FastAPI 后端和关系型数据库。Nginx 托管静态资源并反代 API。SQLite 用于本地和演示，PostgreSQL 和 MySQL 8 有实例回归，GaussDB / DWS 仅有静态方言校验。[部署说明](./DEPLOYMENT.md) · [数据库支持矩阵](./docs/database-support.md) · [架构图](./docs/architecture.md)
+- **内网部署**使用 React + Vite 前端、FastAPI 后端和关系型数据库。Nginx 托管静态资源并反代 API。SQLite 用于本地和演示，PostgreSQL 和 MySQL 8 有实例回归，GaussDB / DWS 仅有静态方言校验。[部署说明](./DEPLOYMENT.md) · [数据库支持矩阵](./docs/database-support.md) · [架构图](./docs/architecture.md) · [参数字典与历史码值](./docs/parameter-dictionary.md)
 - **数据采集与血缘解析**由外部工具完成。DAP 接收已整理的资产、快照和治理证据，区分加工依赖与指标、报表、API 等目录登记关系。字段映射用于记录字段来源和加工规则。[接入指南](https://dap.overme.cn/metadata-ingestion/) · [血缘快照发布指南](./docs/lineage_bulk_import_guide.md)
 - **纯前端 Mock**适合预览界面。在前端设置 `VITE_API_MODE=mock` 后使用本地演示数据，问答不调用任何 RAG 服务或 LLM。[Mock 使用说明](./docs/ai-ask-static-mock.md)
 

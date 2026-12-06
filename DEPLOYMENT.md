@@ -342,6 +342,8 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 应用启动**不会自动执行 schema migration**。必须先完成配置、依赖安装和 migration，再创建管理员、启动服务。
 
+参数字典职责隔离随前后端版本切换，无额外数据库 revision。部署前在隔离副本核对历史共享分类和原值摘要，切换时停止旧应用的写入口。见[对账与回退](./docs/parameter-dictionary.md#验证升级与回退)。
+
 首页推荐的数据版本 `0022_portal_examples` 复用 `p_search_hot_keyword`，为缺少整组示例的实例初始化问答和研发内容。SQLite、PostgreSQL、MySQL 与 DWS 使用同一补缺规则。常规安装、Demo 重置和升级沿用下方的 apply 流程。应用读取配置时不会重新插入已删除的示例。新数据与旧首页程序配套回滚时，先在新后台停用研发推荐，避免旧客户端按热门词展示。
 
 

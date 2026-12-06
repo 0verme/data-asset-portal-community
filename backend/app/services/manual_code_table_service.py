@@ -12,7 +12,8 @@ from sqlalchemy import case, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from ..db.service import CoreAccess
-from ..db.tables import code_item, manual_code_table
+from ..contracts.parameter_dictionary import MANUAL_VALUE_PROTECTED_CODES, RESERVED_PARAM_CATEGORY_CODES
+from ..db.tables import code_category, code_item, manual_code_table
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
 from .operation_log_service import (
@@ -23,8 +24,6 @@ from .operation_log_service import (
     OPERATION_TYPE_UPDATE,
     operation_log_service,
 )
-from .common_code_service import common_code_service
-from .system_management_service import RESERVED_PARAM_CATEGORY_CODES
 
 
 TABLE_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
@@ -232,7 +231,10 @@ class ManualCodeTableService(AuditActorMixin):
 
     @staticmethod
     def _code_value_filters(table_code, keyword=None, status=None):
-        clauses = [code_item.c.category_code == table_code]
+        clauses = [
+            code_item.c.category_code == table_code,
+            func.upper(func.trim(code_item.c.category_code)).not_in(RESERVED_PARAM_CATEGORY_CODES),
+        ]
         if status:
             clauses.append(code_item.c.is_active == ("Y" if status == "enabled" else "N"))
         if keyword:
@@ -260,20 +262,64 @@ class ManualCodeTableService(AuditActorMixin):
             )
         return str(keyword or "").strip(), normalized_status
 
-    def _code_value_group(self, table_id):
-        table = self.get_table(table_id)
-        table_code = table["tableCode"].strip().upper()
+    def _ensure_manual_value_group(self, table_code):
+        if (
+            not TABLE_CODE_RE.fullmatch(table_code)
+            or table_code in MANUAL_VALUE_PROTECTED_CODES
+            or self._fetch_rows(
+                select(code_category.c.category_id).where(
+                    func.upper(func.trim(code_category.c.category_code)) == table_code
+                ).limit(1)
+            )
+        ):
+            raise ManualCodeTableValidationError(
+                [{"field": "tableCode", "message": "门户参数、专属配置和历史共享码值仅供兼容读取"}]
+            )
+
+    def _code_value_group(self, table_id, *, for_write=False):
+        table = self._lock_table(table_id) if for_write else self.get_table(table_id)
+        raw_code = table["tableCode"]
+        table_code = raw_code.strip().upper()
         if table_code in RESERVED_PARAM_CATEGORY_CODES:
             raise ManualCodeTableValidationError(
-                [{"field": "tableCode", "message": "系统保留码值组不能通过手工码值表维护"}]
+                [{"field": "tableCode", "message": "系统保留码值组不能通过手工码值表读取"}]
             )
+        if for_write:
+            self._ensure_manual_value_group(raw_code)
+            matching_headers = self._fetch_rows(
+                select(manual_code_table.c.table_id).where(
+                    func.upper(func.trim(manual_code_table.c.table_code)) == table_code
+                ).limit(2)
+            )
+            if len(matching_headers) != 1 or any(
+                row["category_code"] != table_code
+                for row in self._fetch_rows(
+                    select(code_item.c.category_code).where(
+                        func.upper(func.trim(code_item.c.category_code)) == table_code
+                    )
+                )
+            ):
+                raise ManualCodeTableValidationError(
+                    [{"field": "tableCode", "message": "历史码值归属存在冲突，暂时只读"}]
+                )
         return table_code
+
+    def _ensure_new_table_code(self, table_code):
+        self._ensure_manual_value_group(table_code)
+        if self._fetch_rows(
+            select(code_item.c.item_id).where(
+                func.upper(func.trim(code_item.c.category_code)) == table_code
+            ).limit(1)
+        ):
+            raise ManualCodeTableValidationError(
+                [{"field": "tableCode", "message": "该编码已有历史条目，请先核对归属"}]
+            )
 
     def _count_code_values(self, table_code):
         rows = self._fetch_rows(
             select(func.count().label("total"))
             .select_from(code_item)
-            .where(code_item.c.category_code == table_code)
+            .where(*self._code_value_filters(table_code))
         )
         return int(rows[0].get("total") or 0) if rows else 0
 
@@ -310,7 +356,7 @@ class ManualCodeTableService(AuditActorMixin):
         normalized_id = self._parse_code_value_id(item_id)
         rows = self._fetch_rows(
             select(*self._code_value_columns()).where(
-                code_item.c.category_code == table_code,
+                *self._code_value_filters(table_code),
                 code_item.c.item_id == normalized_id,
             )
         )
@@ -481,16 +527,27 @@ class ManualCodeTableService(AuditActorMixin):
             raise ManualCodeTableNotFoundError(table_id)
         return self._row_to_item(rows[0])
 
+    def _lock_table(self, table_id):
+        # Serialize row edits with table rename/deletion in the audited
+        # transaction, using the same portable UPDATE lock as AI settings.
+        normalized_id = self._parse_id(table_id)
+        self._execute([
+            update(manual_code_table)
+            .where(manual_code_table.c.table_id == normalized_id)
+            .values(table_code=manual_code_table.c.table_code)
+        ])
+        return self.get_table(normalized_id)
+
     @actor_aware
     def create_code_value(self, table_id, payload):
         item = self._normalize_code_value_payload(payload)
-        table_code = self._code_value_group(table_id)
         with operation_log_service.audit(
             module_name="码值条目维护",
             operation_type=OPERATION_TYPE_CREATE,
-            operation_object=f"{table_code}/{item['code']}",
+            operation_object=f"{table_id}/{item['code']}",
             operation_desc="新增码值条目",
         ) as audit:
+            table_code = self._code_value_group(table_id, for_write=True)
             duplicate = self._fetch_rows(
                 select(code_item.c.item_id).where(
                     code_item.c.category_code == table_code,
@@ -515,22 +572,22 @@ class ManualCodeTableService(AuditActorMixin):
                     )
                 ]
             )
-            common_code_service.invalidate([table_code])
             created = self.get_code_value(table_id, item_id)
+            audit.operation_object = f"{table_code}/{created['code']}"
             audit.after = created
             return created
 
     @actor_aware
     def update_code_value(self, table_id, item_id, payload):
         item = self._normalize_code_value_payload(payload)
-        table_code = self._code_value_group(table_id)
         normalized_id = self._parse_code_value_id(item_id)
         with operation_log_service.audit(
             module_name="码值条目维护",
             operation_type=OPERATION_TYPE_UPDATE,
-            operation_object=f"{table_code}/{normalized_id}",
+            operation_object=f"{table_id}/{normalized_id}",
             operation_desc="编辑码值条目",
         ) as audit:
+            table_code = self._code_value_group(table_id, for_write=True)
             before = self.get_code_value(table_id, normalized_id)
             duplicate = self._fetch_rows(
                 select(code_item.c.item_id).where(
@@ -558,7 +615,6 @@ class ManualCodeTableService(AuditActorMixin):
                     )
                 ]
             )
-            common_code_service.invalidate([table_code])
             after = self.get_code_value(table_id, normalized_id)
             audit.operation_object = f"{table_code}/{after['code']}"
             audit.before = before
@@ -577,14 +633,14 @@ class ManualCodeTableService(AuditActorMixin):
             if normalized_status == "enabled"
             else OPERATION_TYPE_DISABLE
         )
-        table_code = self._code_value_group(table_id)
         normalized_id = self._parse_code_value_id(item_id)
         with operation_log_service.audit(
             module_name="码值条目维护",
             operation_type=operation_type,
-            operation_object=f"{table_code}/{normalized_id}",
+            operation_object=f"{table_id}/{normalized_id}",
             operation_desc="更新码值条目状态",
         ) as audit:
+            table_code = self._code_value_group(table_id, for_write=True)
             before = self.get_code_value(table_id, normalized_id)
             self._execute(
                 [
@@ -600,7 +656,6 @@ class ManualCodeTableService(AuditActorMixin):
                     )
                 ]
             )
-            common_code_service.invalidate([table_code])
             after = self.get_code_value(table_id, normalized_id)
             audit.operation_object = f"{table_code}/{after['code']}"
             audit.before = before
@@ -609,14 +664,14 @@ class ManualCodeTableService(AuditActorMixin):
 
     @actor_aware
     def delete_code_value(self, table_id, item_id):
-        table_code = self._code_value_group(table_id)
         normalized_id = self._parse_code_value_id(item_id)
         with operation_log_service.audit(
             module_name="码值条目维护",
             operation_type=OPERATION_TYPE_DELETE,
-            operation_object=f"{table_code}/{normalized_id}",
+            operation_object=f"{table_id}/{normalized_id}",
             operation_desc="删除码值条目",
         ) as audit:
+            table_code = self._code_value_group(table_id, for_write=True)
             before = self.get_code_value(table_id, normalized_id)
             self._execute(
                 [
@@ -626,7 +681,6 @@ class ManualCodeTableService(AuditActorMixin):
                     )
                 ]
             )
-            common_code_service.invalidate([table_code])
             audit.operation_object = f"{table_code}/{before['code']}"
             audit.before = before
             return before
@@ -641,6 +695,7 @@ class ManualCodeTableService(AuditActorMixin):
             item = self._normalize_payload(payload)
             if any(current["tableCode"] == item["tableCode"] for current in self.get_tables()):
                 raise ManualCodeTableAlreadyExistsError(item["tableCode"])
+            self._ensure_new_table_code(item["tableCode"])
             table_id = self._next_id()
             self._execute(
                 [
@@ -671,12 +726,15 @@ class ManualCodeTableService(AuditActorMixin):
             operation_desc="编辑手工码值表",
         ) as audit:
             normalized_id = self._parse_id(table_id)
-            before = self.get_table(normalized_id)
+            before = self._lock_table(normalized_id)
             item = self._normalize_payload(payload)
-            if item["tableCode"] != before["tableCode"] and self._count_code_values(before["tableCode"]):
-                raise ManualCodeTableValidationError(
-                    [{"field": "tableCode", "message": "该码值表已有条目，不能修改表编码"}]
-                )
+            if item["tableCode"] != before["tableCode"]:
+                self._ensure_manual_value_group(before["tableCode"])
+                if self._count_code_values(before["tableCode"]):
+                    raise ManualCodeTableValidationError(
+                        [{"field": "tableCode", "message": "该码值表已有条目，不能修改表编码"}]
+                    )
+                self._ensure_new_table_code(item["tableCode"])
             if any(
                 current["id"] != str(normalized_id)
                 and current["tableCode"] == item["tableCode"]
@@ -751,7 +809,8 @@ class ManualCodeTableService(AuditActorMixin):
             operation_desc="删除手工码值表",
         ) as audit:
             normalized_id = self._parse_id(table_id)
-            before = self.get_table(normalized_id)
+            before = self._lock_table(normalized_id)
+            self._ensure_manual_value_group(before["tableCode"])
             if self._count_code_values(before["tableCode"]):
                 raise ManualCodeTableValidationError(
                     [{"field": "tableCode", "message": "请先处理该表的码值条目，再删除码值表"}]

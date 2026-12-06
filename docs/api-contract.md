@@ -1118,10 +1118,15 @@ Base Path: `/api/system`
 - `GET /api/system/param-dicts/categories`
 - `PATCH /api/system/param-dicts/categories/{categoryCode}/status`
 - `GET /api/system/param-dicts`（支持 `categoryCode` 过滤）
+- `GET /api/system/param-dicts/page`（支持 `categoryCode`、`keyword`、`page`、`pageSize`）
 - `POST /api/system/param-dicts`
 - `PUT /api/system/param-dicts/{dictId}`
 - `PATCH /api/system/param-dicts/{dictId}/status`
 - `DELETE /api/system/param-dicts/{dictId}`
+
+三个 GET 由 `system:param:read` 保护。常规页面使用 `portalOnly=true` 获取门户分类和条目，分类附 `usage`、`configured`、`readOnlyReason`。省略该参数继续使用原授权历史读视图。专属配置通过各自接口读取。
+
+写入口由 `system:param:write` 保护，并验证记录源分类及目标分类。手工码表明细写入还须满足其表头的独占归属。拒绝越界或历史冲突使用 `422` 及现有验证错误信封。首次创建缺失门户分类的条目时与分类一起提交。见[消费者与读写边界](./parameter-dictionary.md)。
 
 ### 9.4 菜单管理接口
 

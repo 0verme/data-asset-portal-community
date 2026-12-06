@@ -72,6 +72,7 @@ class CommonCodeService:
         self._db_profile = os.getenv("ASSET_DB_PROFILE", "").strip()
         self._cache_ttl = COMMON_CODE_CACHE_TTL_SECONDS
         self._cache_lock = threading.Lock()
+        self._cache_generation = 0
         self._item_cache = {}
         self._category_cache = {}
         self._db = CoreAccess(
@@ -103,9 +104,11 @@ class CommonCodeService:
                 "items": self._clone_items(entry["items"]),
             }
 
-    def _set_cached_items(self, category_code, exists, items):
+    def _set_cached_items(self, category_code, exists, items, generation):
         key = (*self._cache_namespace(), category_code)
         with self._cache_lock:
+            if generation != self._cache_generation:
+                return
             self._item_cache[key] = {
                 "exists": bool(exists),
                 "items": self._clone_items(items),
@@ -119,6 +122,7 @@ class CommonCodeService:
             if str(code or "").strip()
         }
         with self._cache_lock:
+            self._cache_generation += 1
             if target_codes:
                 self._item_cache = {
                     key: value
@@ -136,6 +140,7 @@ class CommonCodeService:
         namespace = self._cache_namespace()
         now = time.monotonic()
         with self._cache_lock:
+            generation = self._cache_generation
             entry = self._category_cache.get(namespace)
             if entry and entry["expiresAt"] > now:
                 return [dict(item) for item in entry["items"]]
@@ -182,10 +187,11 @@ class CommonCodeService:
             for row in self._fetch_rows(statement)
         ]
         with self._cache_lock:
-            self._category_cache[namespace] = {
-                "items": [dict(item) for item in items],
-                "expiresAt": time.monotonic() + self._cache_ttl,
-            }
+            if generation == self._cache_generation:
+                self._category_cache[namespace] = {
+                    "items": [dict(item) for item in items],
+                    "expiresAt": time.monotonic() + self._cache_ttl,
+                }
         return items
 
     def _row_to_item(self, row):
@@ -207,6 +213,10 @@ class CommonCodeService:
         }
 
     def _load_item_groups(self, category_codes):
+        # A read that started before a committed write must not refill a
+        # cache entry invalidated by that write.
+        with self._cache_lock:
+            generation = self._cache_generation
         cached = {}
         uncached = []
         for category_code in category_codes:
@@ -256,7 +266,7 @@ class CommonCodeService:
                 if row.get("item_code") is not None:
                     loaded[category_code]["items"].append(self._row_to_item(row))
             for category_code, entry in loaded.items():
-                self._set_cached_items(category_code, entry["exists"], entry["items"])
+                self._set_cached_items(category_code, entry["exists"], entry["items"], generation)
                 cached[category_code] = entry
 
         return cached
