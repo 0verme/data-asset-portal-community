@@ -185,8 +185,9 @@ class EvidenceTests(unittest.TestCase):
                 scope = answer_scope(query, [metric], RegisteredEdges())
                 self.assertEqual([metric], scope.required)
                 self.assertIn("适用性", scope.gap)
-        derived = "DELIVERY_LATENCY仅统计有效订单时（同比增长率）按月统计时的公式是什么？"
-        self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
+        for tail in ("按月统计时", "超过30%的月份占比按年统计时"):
+            derived = f"DELIVERY_LATENCY仅统计有效订单时（同比增长率）{tail}的公式是什么？"
+            self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
     def test_parent_display_title_and_code_pairs_keep_distinct_identities(self):
         for title, queries, quoted in (
@@ -204,12 +205,27 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual([self.a], scope.required)
                 for parent in queries:
                     question = f"在{parent}中，哪个字段表示 dry_temp？"
-                    self.assertEqual(("r4", parent), field_question(question).parent_probes)
+                    expected_probe = "Settlement" if title.startswith("Settlement") else parent
+                    self.assertEqual(("r4", expected_probe), field_question(question).parent_probes)
                     scope = answer_scope(question, nodes, RegisteredEdges())
                     self.assertFalse(scope.allowed)
                     self.assertIn("多个目录对象", scope.gap)
                 explicit = f"在`r4`（{title.split('（')[0]}）中，哪个字段表示 dry_temp？"
                 self.assertEqual([alternate], answer_scope(explicit, nodes, RegisteredEdges()).required)
+
+    def test_ascii_code_first_and_empty_quoted_parents(self):
+        display = self.t.model_copy(update={"display_name": "Orders", "table_display_name": "Orders"})
+        reverse = self.homonym.model_copy(update={"table_name": "Orders", "table_display_name": "SENSOR_LOG"})
+        query = "在SENSOR_LOG（Orders）中，哪个字段表示 dry_temp？"
+        self.assertEqual([self.a], answer_scope(query, [display, self.a], RegisteredEdges()).required)
+        self.assertFalse(answer_scope(query, [display, self.a, reverse], RegisteredEdges()).allowed)
+        named = display.model_copy(update={"display_name": "校准日表", "table_display_name": "校准日表"})
+        self.assertEqual([self.a], answer_scope("在`校准日表`中，哪个字段表示 dry_temp？",
+                                               [named, self.a], RegisteredEdges()).required)
+        unnamed = self.t.model_copy(update={"display_name": "", "table_display_name": ""})
+        for title in ("「」表", "「   」", "``"):
+            query = f"在{title}中，哪个字段表示 dry_temp？"
+            self.assertFalse(answer_scope(query, [unnamed, self.a], RegisteredEdges()).allowed)
 
     def test_local_stream_checks_both_parent_probes_before_field_selection(self):
         title = "Settlement（ r4 ）"
