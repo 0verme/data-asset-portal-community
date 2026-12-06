@@ -260,11 +260,16 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
         population = suffix[:grouping.start()] if grouping else suffix.removesuffix("的").removesuffix("时")
         population = re.sub(r"[并且再]$", "", population)
         derived_quantity = re.search(
-            r"(?:数量|(?<![函参系指基常])数|率|占比|百分比|比例|比重|份额|均值|"
+            r"(?:数量|(?<![函参])数|率|占比|百分比|比例|比重|份额|均值|"
             r"平均值|中位数|分位数|最大值|最小值|总额|总量|合计|同比|环比)$",
             population,
         )
-        if derived_quantity or (grouping and population == suffix[:grouping.start()]):
+        comparison_to_aggregate = re.search(
+            r"(?:且|或|并且)[^，。；？！,;?!]{0,48}?(?:超过|低于|高于|大于|小于|等于)"
+            r"\s*[^的，。；？！,;?!]{0,20}(?:均值|中位数|分位数|最大值|最小值)$",
+            population,
+        )
+        if (derived_quantity and not comparison_to_aggregate) or (grouping and population == suffix[:grouping.start()]):
             scope_text = suffix
     scope_clause = re.fullmatch(
         r"(?:在[^，。；？！,;?!]{1,80}(?:上|中|下|内|时|期间)|"

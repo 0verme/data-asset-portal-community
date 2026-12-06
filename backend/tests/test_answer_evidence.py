@@ -181,8 +181,9 @@ class EvidenceTests(unittest.TestCase):
         metric._indicator_registration = IndicatorRegistration(formula="AVG(delivery_seconds)")
         for qualifier in ("配送耗时（分钟）超过30", "响应耗时(毫秒) >= 250", "配送用时（分钟）超过30",
                           "订单取消耗时（秒）超过5", "配送耗时（分钟）超过30的订单并按月汇总",
-                          "执行耗时（毫秒）超过30的函数", "执行耗时（毫秒）超过30且未传入参数"):
-            qualified_population = qualifier if qualifier.endswith(("汇总", "函数", "参数")) else f"{qualifier}的订单"
+                          "执行耗时（毫秒）超过30的函数", "执行耗时（毫秒）超过30且未传入参数",
+                          "调用耗时（毫秒）超过30且耗时高于历史均值"):
+            qualified_population = qualifier if qualifier.endswith(("汇总", "函数", "参数", "均值")) else f"{qualifier}的订单"
             query = f"DELIVERY_LATENCY仅统计{qualified_population}时的公式是什么？"
             with self.subTest(qualifier=qualifier):
                 scope = answer_scope(query, [metric], RegisteredEdges())
@@ -198,7 +199,8 @@ class EvidenceTests(unittest.TestCase):
                              "仅统计配送耗时（分钟）超过30的订单占比并按月汇总时",
                              "仅统计订单取消耗时（秒）超过5的订单百分比时",
                              "仅统计响应耗时（毫秒）超过30的设备数时",
-                             "仅统计配送耗时（分钟）超过30且已签收的订单数时"):
+                             "仅统计配送耗时（分钟）超过30且已签收的订单数时",
+                             "仅统计调用耗时（毫秒）超过30的调用关系数时"):
             derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
             self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
@@ -469,6 +471,10 @@ class EvidenceTests(unittest.TestCase):
             ("「Audit」", "latency", [("a", "响应耗时", "Request latency (ms)")], True, True),
             ("「Audit」", "latency", [("queue_depth", "队列深度", "Queue depth, not latency.")], False, False),
             ("「Audit」", "latency", [("lat_ms", "Latency", "NULL if no latency sample is available")], True, False),
+            ("「Audit」", "latency", [("queue_depth", "Latency", "No latency is recorded; this field stores queue depth")],
+             False, False),
+            ("「Audit」", "Net sales (excludes 退款订单)",
+             [("net_sales", "Net sales (excludes 退款订单)", "排除退款订单")], True, False),
             ("「Audit」", "order number", [("order_no", "Order No", "Order number as printed on the invoice")],
              True, False),
             ("「Audit」", "「   」", [("audit_event", "Audit event", ""), ("audit_id", "Audit ID", "")],

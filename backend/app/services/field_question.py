@@ -196,14 +196,19 @@ class FieldQuestion:
         metadata = f"{title} {description}"
         if any(re.search(negation + literal, item, re.I) for item in (title, description)):
             return 0
-        english_denial = r"not|excludes?|does not (?:include|measure|record|represent)"
-        if not exact_title:
-            english_denial += r"|no|without"
-        if any(re.search(rf"\b(?:{english_denial})\b\s*{literal}", item, re.I)
-               for item in (title, description)):
-            return 0
+        english_negation = r"\b(?:not|no|without|excludes?|does not (?:include|measure|record|represent))\b"
+        for clause in (title, *re.split(r"[，。；,;]", description)):
+            denial = re.search(rf"{english_negation}\s*{literal}", clause, re.I)
+            if denial:
+                conditional_absence = (
+                    exact_title and re.search(r"\b(?:if|when|unless|where)\b", clause[:denial.start()], re.I)
+                    and re.search(r"\b(?:null|empty|blank|missing|unavailable)\b", clause, re.I)
+                )
+                if not conditional_absence:
+                    return 0
+        population_negation = rf"(?:{negation}|{english_negation}\s*)"
         for excluded in re.findall(rf"(?:{exclusions})\s*([\u3400-\u9fff]{{2,32}})", metadata):
-            if excluded in query_field and not re.search(negation + re.escape(excluded), query_field):
+            if excluded in query_field and not re.search(population_negation + re.escape(excluded), query_field, re.I):
                 return 0
         property_negation = r"不(?!包括|包含|计入)|非|未|无"
         negated_pair = re.compile(rf"(?:{property_negation})\s*([\u3400-\u9fff]{{2}})")
