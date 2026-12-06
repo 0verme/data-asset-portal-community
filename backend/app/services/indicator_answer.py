@@ -158,7 +158,9 @@ def indicator_probe_terms(query: str) -> tuple[str, ...]:
     indicatives = list(_ROLE_PATTERN.finditer(text))
     starts = {0, *(m.end() for m in indicatives), *(m.end() for m in re.finditer(r"[（(「『“]|(?:^|[，,])(?:指标)?|的|\b(?:of|for)\s+", text))}
     ends = {len(text), *(m.start() for m in indicatives),
-            *(m.start() for m in re.finditer(r"[）)」』”，,；;？?]|是什么$|按(?=[^？?]{1,128}还是)", text))}
+            *(m.start() for m in re.finditer(
+                r"[（）()」』”，,；;？?]|是什么$|按(?=[^？?]{1,128}还是)|(?:仅|只)统计(?=[^？?]{1,80}时)", text,
+            ))}
     # Keep standalone stable codes even when the prose contains many boundaries.
     terms = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9_.$-])[A-Za-z][A-Za-z0-9_]{0,127}(?![A-Za-z0-9_.$-])", text)))
     literals = []

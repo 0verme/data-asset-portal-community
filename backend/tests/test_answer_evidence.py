@@ -316,6 +316,8 @@ class EvidenceTests(unittest.TestCase):
         questions = (
             (f"{metric}按采样次数还是告警次数统计？离线设备计入吗？", "统计口径"),
             (f"仅统计离线设备的{metric}怎么算？", "所问业务限定条件的适用性"),
+            (f"{metric}（不含离线设备）的计算公式是什么？", "所问业务限定条件的适用性"),
+            (f"{metric}仅统计离线设备时的计算公式是什么？", "所问业务限定条件的适用性"),
             (f"{metric}的登记公式和统计口径是什么？", "登记公式"),
             (f"“{metric}”的增长率怎么算？", None),
         )
@@ -368,7 +370,7 @@ class EvidenceTests(unittest.TestCase):
                                 self.assertEqual([self.metric], [c["assetId"] for c in answer["citations"]])
                                 self.assertIn("排除离线设备", answer["answer"])
                                 self.assertIn(expected, answer["answer"])
-                                if query.startswith("仅"):
+                                if expected == "所问业务限定条件的适用性":
                                     self.assertEqual("partial_answer", answer["status"])
 
     def test_scoped_field_lookup_keeps_a_late_field_in_a_wide_parent(self):
