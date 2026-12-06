@@ -33,6 +33,7 @@ declare global {
   interface Window {
     pointerLog: { key: string; id: string | undefined; source: string; target: string }[];
     viewportEvent?: ViewportTransform;
+    observeViewerSize: () => void;
   }
 }
 
@@ -85,7 +86,18 @@ test("Remote SVG clicks identify parallel facts, preserve zoom on inspect and ig
       await expect(panel).toContainText(text);
     }
     if (fact.evidence.description) await expect(panel).toContainText(fact.evidence.description);
-    expect(await viewport()).toEqual(await page.evaluate(() => window.viewportEvent));
+    // Opening the inspector narrows the canvas. The next screen-space click
+    // needs the SVG projection for that width, after the resize notification.
+    await expect.poll(() => paths.first().evaluate(el => {
+      const svg = (el as SVGPathElement).ownerSVGElement!;
+      const box = svg.viewBox.baseVal;
+      return Math.round(box.width) === svg.clientWidth && Math.round(box.height) === svg.clientHeight;
+    }), { message: "The rendered graph fits the current canvas dimensions" }).toBe(true);
+    const { camera, notified } = await viewer.evaluate(el => ({
+      camera: (el as LineageViewerElement).getViewportTransform(),
+      notified: window.viewportEvent,
+    }));
+    expect(camera).toEqual(notified);
     expect((await viewport()).scale).toBeCloseTo(before.scale, 5);
     await expect(viewer.locator(".edge[data-inspected]")).toHaveCount(1);
     const projection = await viewer.evaluate(async element => {
@@ -203,6 +215,36 @@ test("a painted curve wins inside an adjacent halo, and field and node clicks st
   await node.locator(".node-title").click();
   await node.locator('.field-row[data-field-id="amount"]').click();
   await expect(probe).toHaveAttribute("data-events", JSON.stringify(["sum", "copy", "a", "amount"]));
+});
+
+test("MiniMap zoom survives the first viewer size notification", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("dap-language", "en-US");
+    const firstSize = new Promise<void>(resolve => { window.observeViewerSize = resolve; });
+    const observe = ResizeObserver.prototype.observe;
+    ResizeObserver.prototype.observe = function (target, options) {
+      if (!target.matches("lineage-viewer")) return observe.call(this, target, options);
+      void firstSize.then(() => {
+        if (target.isConnected) observe.call(this, target, options);
+      });
+    };
+  });
+  await page.goto(location);
+  const map = page.getByRole("application", { name: "MiniMap" });
+  await expect(map).toBeVisible();
+  const viewer = page.locator("lineage-viewer");
+  const scale = () => viewer.evaluate(el => (el as LineageViewerElement).getViewportTransform()!.scale);
+  const fitted = await scale();
+  await map.press("+");
+  const zoomed = await scale();
+  expect(zoomed).toBeGreaterThan(fitted);
+  await viewer.evaluate(el => new Promise<void>(resolve => {
+    el.addEventListener("lineage-ready", () => resolve(), { once: true });
+    window.observeViewerSize();
+  }));
+  expect(await scale()).toBe(zoomed);
+  await map.press("Home");
+  expect(await scale()).toBeCloseTo(fitted, 5);
 });
 
 for (const motion of ["reduce", "no-preference"] as const) {

@@ -228,7 +228,9 @@ export const LineageCanvas = React.forwardRef<
                 aria-label={t("canvas")}
                 data={viewerGraph}
                 options={viewerOptions}
-                initialFit="view"
+                // The core already fits each new scene. A second fit at lineage-ready
+                // would discard manual zoom performed before the first resize notification.
+                initialFit="none"
                 onEdgeSelect={({ edge }) => {
                     if (edge.id !== undefined) onInspectEdge(edge.id);
                 }}

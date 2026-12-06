@@ -46,7 +46,7 @@ test("initial lineage view fits the graph and retains root-neighborhood navigati
     /const ROOT_NEIGHBORHOOD_FIT_OPTIONS = \{ padding: 48, maxScale: 1 \}/,
   );
   assert.match(canvas, /fitOnLoad: true/);
-  assert.match(canvas, /initialFit="view"/);
+  assert.match(canvas, /initialFit="none"/);
   assert.doesNotMatch(
     canvas,
     /document\.createElement|replaceChildren|destroy\(\)/,
