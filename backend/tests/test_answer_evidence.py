@@ -168,9 +168,11 @@ class EvidenceTests(unittest.TestCase):
                 qualified = answer_scope(f"请给出「{name}」的计算公式，仅限离线设备。", [metric], RegisteredEdges())
                 self.assertEqual([metric], qualified.required)
                 self.assertIn("适用性", qualified.gap)
-                scoped = answer_scope(f"请给出（{name}）在离线设备上的计算公式", [metric], RegisteredEdges())
-                self.assertEqual([metric], scoped.required)
-                self.assertIn("适用性", scoped.gap)
+                for separation in ("", "，"):
+                    scoped = answer_scope(f"请给出（{name}）{separation}在离线设备上的计算公式",
+                                          [metric], RegisteredEdges())
+                    self.assertEqual([metric], scoped.required)
+                    self.assertIn("适用性", scoped.gap)
 
     def test_metric_code_inside_a_longer_name_and_field_type_collision(self):
         short = self.m.model_copy(update={"name": "TEMP", "asset_id": "TEMP"})
@@ -180,7 +182,10 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([long], scope.required)
         missing = answer_scope("TEMP增长率的计算公式是什么？", [short], RegisteredEdges())
         self.assertFalse(missing.allowed)
-        self.assertFalse(answer_scope("标定温度异常率的公式是什么？", [self.m], RegisteredEdges()).allowed)
+        self.assertFalse(answer_scope("如何计算TEMP增长率？", [short], RegisteredEdges()).allowed)
+        for query in ("标定温度异常率的公式是什么？", "「标定温度」按时交付率的公式是什么？",
+                      "标定温度公式增长率的计算公式是什么？"):
+            self.assertFalse(answer_scope(query, [self.m], RegisteredEdges()).allowed)
         self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
         self.assertEqual([short], answer_scope("What is the TEMP formula?", [short], RegisteredEdges()).required)
         for question in ("What is TEMP?", "TEMP是什么？"):
@@ -255,14 +260,15 @@ class EvidenceTests(unittest.TestCase):
 
     def test_explicit_registered_policy_resolves_only_the_requested_fact(self):
         self.m._indicator_registration = IndicatorRegistration(
-            caliber="按采样次数而非告警次数计算。上线日期（待确认）。不计入离线设备和停机设备。",
+            caliber="按采样次数而非告警次数计算。上线日期（待确认）。不计入离线设备。",
         )
         query = "标定温度按采样次数还是告警次数统计？离线设备计入吗？"
         self.assertFalse(answer_scope(query, [self.m], RegisteredEdges()).gap)
-        self.m._indicator_registration = IndicatorRegistration(
-            caliber="按采样次数而非告警次数计算。不计入离线设备的保养记录。",
-        )
-        self.assertIn("适用性", answer_scope(query, [self.m], RegisteredEdges()).gap)
+        for population in ("离线设备的保养记录", "离线设备和停机设备的维修费用"):
+            self.m._indicator_registration = IndicatorRegistration(
+                caliber=f"按采样次数而非告警次数计算。不计入{population}。",
+            )
+            self.assertIn("适用性", answer_scope(query, [self.m], RegisteredEdges()).gap)
 
     def test_original_indicator_target_survives_a_plan_that_omits_it(self):
         metric = "设备校准公式指标"
@@ -270,6 +276,7 @@ class EvidenceTests(unittest.TestCase):
             (f"{metric}按采样次数还是告警次数统计？离线设备计入吗？", "统计口径"),
             (f"仅统计离线设备的{metric}怎么算？", "所问业务限定条件的适用性"),
             (f"{metric}的登记公式和统计口径是什么？", "登记公式"),
+            (f"“{metric}”的增长率怎么算？", None),
         )
         plan = {"queryType": "natural_language", "keyConcepts": ["无关计划词"],
                 "queries": ["无关计划词", "其他改写"], "supplementalQuery": None}
@@ -282,6 +289,13 @@ class EvidenceTests(unittest.TestCase):
                        VALUES (9000, ?, ?, '按采样次数统计，告警次数另计', '仅统计采样次数，排除离线设备',
                                'SUM(samples)', 'ops', 'enabled', '合成目录', '2025-01-01')""",
                     (self.metric, metric),
+                )
+                conn.execute(
+                    """INSERT INTO p_indicator_item
+                       (indicator_pk, indicator_id, indicator_name, caliber_formula,
+                        dimension_code, status_code, registrar_name, registered_date)
+                       VALUES (9001, ?, ?, 'SUM(samples)', 'ops', 'enabled', '合成目录', '2025-01-01')""",
+                    (self.metric + "_BASE", "设备校准"),
                 )
             external = Mock()
             external.recommend.side_effect = lambda query, **_: RagRecommendationsResponse(
@@ -305,8 +319,10 @@ class EvidenceTests(unittest.TestCase):
                                             if name.startswith("step_") and step["step_id"].startswith("search-")}
                                 self.assertLessEqual(len(searches), 4)
                                 answer = frames[-2][1]["data"]["response"]
-                                if mode == "external":
+                                if mode == "external" or expected is None:
                                     self.assertFalse(answer["citations"])
+                                    if expected is None:
+                                        self.assertEqual("insufficient_evidence", answer["status"])
                                     continue
                                 self.assertEqual([self.metric], [c["assetId"] for c in answer["citations"]])
                                 self.assertIn("排除离线设备", answer["answer"])

@@ -478,7 +478,7 @@ class LocalSearchProvider:
                 # An independently identified stable code remains valid even
                 # if an associated display name has too many namesakes.
                 exact = ExactIndicatorMatches(unavailable=True)
-        if (exact is None or exact.unavailable or exact.conflicting_subject) and probe_indicator:
+        if (exact is None or exact.unavailable) and probe_indicator:
             if self._indicator_catalog is None or not search_result.get("canReadIndicators"):
                 exact = ExactIndicatorMatches(unavailable=True)
             else:
@@ -486,7 +486,7 @@ class LocalSearchProvider:
                 codes = tuple(page.items)
                 code_match = tuple(code for code in codes if code.casefold() == normalized_query.casefold())
                 target = indicator_target(indicator_query, [(code, row["name"]) for code, row in page.items.items()]) if indicator_query else None
-                if target and target.codes and not page.failed and (exact is None or code_match or exact.conflicting_subject):
+                if target and target.codes and not page.failed and (exact is None or code_match):
                     exact = target
                 elif exact is None or code_match:
                     exact = ExactIndicatorMatches(code_match or codes, unavailable=page.failed)

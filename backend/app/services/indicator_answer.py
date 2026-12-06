@@ -71,7 +71,7 @@ class IndicatorQuestion:
             return False
         condition = re.escape(population.replace("的", ""))
         assertion = r"(?:^|[，。；：,;:\s])(?:不包含|不包括|不计入|包含|包括|计入|不含|排除|剔除)(?:已)?"
-        end_of_population = r"(?=\s*(?:$|[，。；、,;）)]|(?:和|及|以及)[\u3400-\u9fff]))"
+        end_of_population = r"(?=\s*(?:$|[，。；,;]))"
         return not re.search(assertion + condition + end_of_population, caliber.replace("的", ""))
 
 
@@ -215,13 +215,21 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     marker = "\ue000"
     masked = _mention(subject.casefold()).sub(marker, subject_query.casefold())
     parsed = indicator_question(masked, check_other_intents=False)
-    delimiters = " '`\"“”‘’「」『』（）()"
-    prefix = parsed.subject.split(marker, 1)[0].strip(delimiters) if parsed and marker in parsed.subject else ""
-    after_subject = masked.split(marker, 1)[1].lstrip(delimiters) if marker in masked else ""
+    delimiters = " '`\"“”‘’「」『』（）()，,；;"
+    before, _, after = parsed.subject.partition(marker) if parsed and marker in parsed.subject else ("", "", "")
+    prefix = before.strip(delimiters)
+    after_subject = masked.partition(marker)[2].lstrip(delimiters)
     following_role = _ROLE_PATTERN.search(after_subject)
-    suffix = after_subject[:following_role.start()].strip(delimiters) if following_role else ""
-    suffix = re.sub(r"^(?:这个)?指标(?:的)?", "", suffix)
-    scope_clause = re.match(r"^(?:在|适用|限定|针对|仅|只|按|for\b|in\b|under\b)", suffix, re.I)
+    if following_role:
+        suffix = after_subject[:following_role.start()].strip(delimiters)
+        between_roles = after_subject[following_role.end():]
+        later_role = _ROLE_PATTERN.search(between_roles)
+        if not suffix and later_role and re.match(r"^[\u3400-\u9fff]", between_roles):
+            suffix = between_roles[:later_role.start()].strip(delimiters)
+    else:
+        suffix = after.strip(delimiters)
+    suffix = re.sub(r"^(?:这个)?指标(?:的)?|^的", "", suffix)
+    scope_clause = re.match(r"^(?:在|适用|限定|针对|仅|只|for\b|in\b|under\b)", suffix, re.I)
     if request.has_unproven_limit(()) and (
         (prefix and not _FILLER.fullmatch(prefix))
         or (suffix and not scope_clause and not _FILLER.fullmatch(suffix))
