@@ -678,6 +678,7 @@ jobs:
           cache-dependency-path: backend/requirements.txt
 
       - name: Persisted lineage regression (Chromium, Firefox and WebKit)
+        id: lineage
         if: matrix.lane == 'b'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/lineage-pointer
@@ -685,6 +686,17 @@ jobs:
         run: |
           python -m pip install -r ../backend/requirements.txt
           npm run test:browser -- e2e/lineage-pointer.spec.ts e2e/lineage-reconciliation.spec.ts e2e/lineage-audit.spec.ts e2e/lineage-coverage.spec.ts
+
+      - name: Upload failed lineage browser evidence
+        if: failure() && steps.lineage.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lineage-failure-evidence-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/lineage-pointer/**/trace.zip
+            ${{ runner.temp }}/lineage-pointer/**/test-failed-*.png
+            ${{ runner.temp }}/lineage-pointer/**/error-context.md
+          if-no-files-found: ignore
 
       - name: DataOrb component and fallback (Chromium and WebKit)
         if: matrix.lane == 'b'
