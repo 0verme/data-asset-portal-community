@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import httpx
 
@@ -209,12 +209,19 @@ class RagSearchServiceTests(unittest.TestCase):
 
         service, _assets = self._service(handler)
         observations = []
-        response = service.recommend(
-            "客户编号",
-            profile="strict",
-            search_id="search-123",
-            execution_callback=lambda event, data: (sequence.append(event), observations.append((event, data))),
-        )
+        # This legitimate timestamp contains the fixture's raw score, 7.3.
+        timestamp = "2026-12-06T02:18:57.377Z"
+        with (
+            patch("backend.app.services.rag_search_service._utc_timestamp", return_value=timestamp),
+            patch("backend.app.services.rag_search_service.time") as clock,
+        ):
+            clock.monotonic.return_value = 100.0
+            response = service.recommend(
+                "客户编号",
+                profile="strict",
+                search_id="search-123",
+                execution_callback=lambda event, data: (sequence.append(event), observations.append((event, data))),
+            )
 
         self.assertEqual("available", response.status)
         self.assertEqual(
@@ -229,20 +236,36 @@ class RagSearchServiceTests(unittest.TestCase):
         completed = next(data for event, data in observations if event == "complete")
         catalog_started = observations[1][1]
         self.assertEqual("database", catalog_started["phase"])
-        self.assertEqual(2, completed["databaseCallCount"])
         self.assertEqual("search-123", started["searchId"])
         self.assertEqual(1, started["requestCount"])
-        self.assertEqual("hybrid", completed["effectiveMode"])
-        self.assertEqual(["vector", "bm25"], completed["channelsUsed"])
-        self.assertEqual(1, completed["resultCount"])
-        self.assertEqual(1, completed["verifiedCount"])
-        self.assertEqual("客户编号", completed["hits"][0]["name"])
-        self.assertNotIn("UNTRUSTED_FIELD_NAME", json.dumps(completed, ensure_ascii=False))
-        self.assertEqual(["客户编号", "索引真实命中词"], completed["hits"][0]["matchedTerms"])
-        serialized = json.dumps(completed, ensure_ascii=False)
-        self.assertNotIn("UNTRUSTED_FIELD_NAME", serialized)
-        self.assertNotIn("0.999", serialized)
-        self.assertNotIn("7.3", serialized)
+        # The complete event may contain only authorized evidence and telemetry.
+        self.assertEqual({
+            "searchId": "search-123",
+            "query": "客户编号",
+            "startedAt": timestamp,
+            "finishedAt": timestamp,
+            "durationMs": 0.0,
+            "stageTimings": {"httpSearchMs": 0.0, "catalogValidationMs": 0.0},
+            "databaseCallCount": 2,
+            "retrievalMode": "hybrid",
+            "requestedMode": "hybrid",
+            "effectiveMode": "hybrid",
+            "channelsUsed": ["vector", "bm25"],
+            "resultCount": 1,
+            "verifiedCount": 1,
+            "hits": [{
+                "rank": 1,
+                "assetId": 1,
+                "fieldId": 10,
+                "entityType": "field",
+                "name": "客户编号",
+                "retrievalChannels": ["vector"],
+                "matchedTerms": ["客户编号", "索引真实命中词"],
+            }],
+            "status": "available",
+            "errorCode": None,
+            "requestCount": 1,
+        }, completed)
 
     def test_execution_observer_does_not_count_a_request_rejected_before_http_send(self):
         client = RagSearchHttpClient(
