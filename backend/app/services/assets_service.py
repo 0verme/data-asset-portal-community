@@ -24,7 +24,7 @@ from time import perf_counter
 from sqlalchemy import exists, func, insert, or_, select, update  # pyright: ignore[reportMissingImports]
 
 from ..application import AuditActorMixin, actor_aware
-from ..db.catalog_labels import catalog_label_probe, fold_catalog_label, projected_catalog_label
+from ..db.catalog_labels import catalog_label_probe, projected_catalog_label
 from ..db.facade import database_transaction, get_db_profile, resolve_db_profile_name
 from ..db.service import CoreAccess
 from ..db.tables import asset_change_log, asset_domain, asset_field, asset_layer, asset_table
@@ -1285,36 +1285,49 @@ class AssetsService(AuditActorMixin):
             operator_name=self._default_operator,
         )
 
-    def get_rag_exact_parent_rows(self, labels: tuple[str, ...], *, limit: int, profile: str) -> list[dict] | None:
-        """Return the complete bounded set of possible exact parent matches."""
-        columns = (asset_table.c.table_name, asset_table.c.table_cn_name)
-        statement = select(asset_table.c.asset_id, *columns).where(asset_table.c.is_deleted == "N")
-        keys = {fold_catalog_label(label) for label in labels if label}
-        if not keys:
+    def get_rag_exact_parent_rows(
+        self, rules: tuple[tuple[str, str, int], ...], *, limit: int, profile: str,
+    ) -> list[dict] | None:
+        """Read possible exact parent matches, preferring the strongest identity."""
+        if not rules:
             return []
-        statement, read_limit = catalog_label_probe(
-            self._db.profile(), statement, columns, keys, limit, profile=profile,
+        name = asset_table.c.table_name
+        # Match _to_asset_table's fallback before normalizing the label.
+        title = func.coalesce(func.nullif(asset_table.c.table_cn_name, ""), name)
+        statement = select(asset_table.c.asset_id, name, title.label("table_cn_name")).where(
+            asset_table.c.is_deleted == "N",
         )
+        statement, ranked = catalog_label_probe(self._db.profile(), statement, name, title, rules, profile=profile)
+        # Engines without the exact projection use a bounded portable label read.
+        read_limit = limit if ranked else 4096
         rows = self._fetch_rows_logged(
             statement.order_by(asset_table.c.asset_id).limit(read_limit + 1),
             purpose="Local Ask exact parent identities",
             method="get_rag_exact_parent_rows",
         )
+        if ranked and rows:
+            best = rows[0]["label_score"]
+            rows = [row for row in rows if row["label_score"] == best]
         if len(rows) > read_limit:
             return None
-        matches = []
-        for row in rows:
-            public_labels = {column.name: projected_catalog_label(row[column.name] or "", profile) for column in columns}
-            if any(value.casefold() in keys for value in public_labels.values()):
-                matches.append({"asset_id": row["asset_id"], **public_labels})
-        return matches if len(matches) <= limit else None
+        return [{"asset_id": row["asset_id"],
+                 "table_name": projected_catalog_label(row["table_name"], profile),
+                 "table_cn_name": projected_catalog_label(row["table_cn_name"], profile)} for row in rows]
 
-    def get_rag_parent_field_ids(self, parent_id: int, *, limit: int, exact: str = "") -> list[int]:
+    def get_rag_parent_field_ids(
+        self, parent_id: int, *, limit: int, exact: str = "", profile: str | None = None,
+    ) -> list[int]:
         """Bounded stable field IDs for a parent already matched by Local Ask."""
         statement = select(asset_field.c.field_id).where(
             asset_field.c.asset_id == parent_id, asset_field.c.is_deleted == ASSET_FIELD_ACTIVE_VALUE,
         )
-        if exact:
+        if exact and profile is not None:
+            name = asset_field.c.field_name
+            title = func.coalesce(func.nullif(asset_field.c.field_cn_name, ""),
+                                  func.nullif(asset_field.c.field_desc, ""), name)
+            rules = ((exact, "", 1), ("", exact, 1))
+            statement, _ = catalog_label_probe(self._db.profile(), statement, name, title, rules, profile=profile)
+        elif exact:
             statement = statement.where(or_(
                 func.lower(asset_field.c.field_name) == exact.lower(),
                 func.lower(asset_field.c.field_cn_name) == exact.lower(),

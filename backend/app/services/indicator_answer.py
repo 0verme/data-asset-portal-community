@@ -250,14 +250,20 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     # wording in the evidence request for the applicability check.
     time_unit = r"(?:纳秒|微秒|毫秒|秒(?:钟)?|分(?:钟)?|小时|天|ns|[μµu]s|ms|s|min|h|d)"
     duration = re.compile(
-        rf"(?:历时|(?<!消)耗时|(?<![应使采适运利引启停])用时)(?=(?:（\s*{time_unit}\s*）|\(\s*{time_unit}\s*\))"
+        rf"(?:历时|(?:(?<!消)|(?<=取消))耗时|(?<![应使采适运利引启停])用时)(?=(?:（\s*{time_unit}\s*）|\(\s*{time_unit}\s*\))"
         r"\s*(?:超过|低于|高于|大于|小于|等于|不超过|不低于|至少|至多|[<>=≤≥]+)\s*[+-]?[0-9])",
         re.I,
     )
     scope_text = duration.sub(lambda match: match[0][:-1] + "\ue001", suffix)
     if scope_text != suffix:
         grouping = re.search(r"(?:按|逐)[^，。；？！,;?!]{1,80}(?:统计|计算|汇总|分组)时", suffix)
-        if grouping and not suffix[:grouping.start()].endswith(("并", "且", "再")):
+        population = suffix[:grouping.start()] if grouping else suffix.removesuffix("的").removesuffix("时")
+        population = re.sub(r"[并且再]$", "", population)
+        derived_quantity = re.search(
+            r"(?:数量|数|率|占比|比例|比重|份额|均值|中位数|分位数|最大值|最小值|总额|总量|合计|同比|环比)$",
+            population,
+        )
+        if derived_quantity or (grouping and population == suffix[:grouping.start()]):
             scope_text = suffix
     scope_clause = re.fullmatch(
         r"(?:在[^，。；？！,;?!]{1,80}(?:上|中|下|内|时|期间)|"

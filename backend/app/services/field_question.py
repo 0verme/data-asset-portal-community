@@ -120,12 +120,25 @@ class FieldQuestion:
         return quoted_title or bool(physical and physical[0][1])
 
     @property
-    def exact_parent_labels(self) -> tuple[str, ...]:
+    def exact_parent_rules(self) -> tuple[tuple[str, str, int], ...]:
         physical = _physical_parents(self.parent)
-        if not physical:
-            return (self.parent_probe,)
-        return tuple(dict.fromkeys(label for pair in (*physical, (self._literal_composite_title, ""))
-                                   for label in pair if label))
+        if physical and physical[0][1]:
+            literal = self._literal_composite_title
+            rules = tuple((code, title, 3) for code, title in physical)
+            return (*rules, ("", literal, 3)) if literal else rules
+        if physical:
+            code = physical[0][0]
+            if any(char == "_" or char.isdigit() for char in code) or chr(96) in self.parent:
+                return ((code, "", 3),)
+            return ((code, "", 3), ("", code, 2))
+        label, quoted = _parent_label(self.parent)
+        if not label:
+            return ()
+        if quoted:
+            if _TABLE_SUFFIX.sub("", self.parent).strip().startswith("\x60"):
+                return ((label, "", 3), ("", label, 2))
+            return (("", label, 2),)
+        return ((label, "", 2), ("", label, 2))
 
     @property
     def _literal_composite_title(self) -> str:
@@ -144,25 +157,14 @@ class FieldQuestion:
         return ""
 
     def parent_match(self, name: str, title: str = "", description: str = "") -> int:
-        if physical := _physical_parents(self.parent):
-            code, label = physical[0]
-            if label:
-                if any((code.casefold(), label.casefold()) == (name.casefold(), title.casefold())
-                       for code, label in physical):
-                    return 3
-                if self._literal_composite_title.casefold() == title.casefold() and title:
-                    return 3
-                return 0
-            if code.casefold() == name.casefold():
-                return 3
-            if any(char == "_" or char.isdigit() for char in code) or chr(96) in self.parent:
-                return 0
-            return 2 if code.casefold() == title.casefold() else 0
+        name = " ".join(name.split()).casefold()
+        title = " ".join(title.split()).casefold()
         label, quoted_title = _parent_label(self.parent)
-        if quoted_title:
-            return 2 if label and label.casefold() == title.casefold() else 0
-        if label.casefold() in {name.casefold(), title.casefold()} and label:
-            return 2
+        exact = max((strength for code, caption, strength in self.exact_parent_rules
+                     if (not code or code.casefold() == name) and (not caption or caption.casefold() == title)),
+                    default=0)
+        if exact or quoted_title or _physical_parents(self.parent):
+            return exact
         subject = self.parent_probe
         if (label.endswith("表") and not _DAILY.match(label)
                 and subject.casefold() == title.casefold()):

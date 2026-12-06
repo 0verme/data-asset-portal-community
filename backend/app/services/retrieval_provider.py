@@ -677,13 +677,14 @@ class LocalSearchProvider:
 
         scoped_read_count = 0
         exact_parent_ids = None
+        exact_scoped_fields = None
         if (located_field and located_field.needs_complete_parent_probe and self._exact_parent_rows_loader
                 and normalized_query.casefold() == located_field.parent_probe.casefold()
                 and can_read("asset", "canReadSourceAssets")):
             try:
                 scoped_read_count += 1
                 rows = self._exact_parent_rows_loader(
-                    located_field.exact_parent_labels, limit=_MAX_LOCAL_TABLE_IDS, profile=profile,
+                    located_field.exact_parent_rules, limit=_MAX_LOCAL_TABLE_IDS, profile=profile,
                 )
                 if rows is not None:
                     matches = [(row["asset_id"], located_field.parent_match(
@@ -701,15 +702,17 @@ class LocalSearchProvider:
                 for key, row in details_by_asset.items()
             }
             best = max(matches.values(), default=0)
-            parents = [key for key, score in matches.items() if score and score == best]
+            parents = (list(exact_parent_ids) if exact_parent_ids is not None else
+                       [key for key, score in matches.items() if score and score == best])
             if len(parents) == 1 and not (cancel_event and cancel_event.is_set()):
                 parent = parents[0]
                 try:
                     scoped_read_count += 1
                     casefolded_name = any(not c.isascii() and c.lower() != c.upper() for c in located_field.field)
+                    exact_options = {"profile": profile} if exact_parent_ids is not None else {}
                     ids = self._parent_field_ids_loader(
-                        parent, exact="" if casefolded_name else located_field.field,
-                        limit=_MAX_LOCAL_FIELD_IDS + 1,
+                        parent, exact=located_field.field if exact_options or not casefolded_name else "",
+                        limit=_MAX_LOCAL_FIELD_IDS + 1, **exact_options,
                     )
                     if not ids and not casefolded_name and not located_field.is_field_code:
                         scoped_read_count += 1
@@ -734,8 +737,12 @@ class LocalSearchProvider:
                                 )
                         strongest = max(eligible.values(), default=0)
                         scoped_ids = {fid for fid, score in eligible.items() if score and score == strongest}
+                        if set(eligible) == set(ids):
+                            exact_scoped_fields = (parent, frozenset(scoped_ids))
                         if scoped_ids:
                             details_by_asset[parent] = row
+                            if parent not in table_order:
+                                table_order = [parent, *table_order[:_MAX_LOCAL_TABLE_IDS - 1]]
                             # Reserve the existing bounded field budget for the confirmed scope.
                             fields_by_table = {parent: scoped_ids}
                             scoped_keys = {(parent, fid) for fid in scoped_ids}
@@ -881,6 +888,7 @@ class LocalSearchProvider:
         )
         response._exact_indicators = exact
         response._exact_parent_ids = exact_parent_ids
+        response._exact_scoped_fields = exact_scoped_fields
         hits = []
         for rank, item in enumerate(recommendations, start=1):
             hits.append({

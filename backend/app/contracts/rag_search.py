@@ -227,6 +227,7 @@ class RagRecommendationsResponse(_RagContractModel):
 
     _exact_indicators: ExactIndicatorMatches | None = PrivateAttr(default=None)
     _exact_parent_ids: frozenset[int] | None = PrivateAttr(default=None)
+    _exact_scoped_fields: tuple[int, frozenset[int]] | None = PrivateAttr(default=None)
 
     query: str = Field(max_length=500)
     status: RagRecommendationStatus
