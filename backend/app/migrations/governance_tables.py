@@ -17,6 +17,10 @@ def _missing_indexes(inspector, table):
             or bool(actual["nullable"]) != col.nullable
         ):
             raise RuntimeError(f"Incompatible governance column {table.name}.{col.name}")
+    unique = {tuple(c["column_names"]) for c in inspector.get_unique_constraints(table.name, schema=table.schema)}
+    expected = {tuple(c.columns.keys()) for c in table.constraints if isinstance(c, sa.UniqueConstraint)}
+    if expected and unique != expected:
+        raise RuntimeError(f"Incompatible governance unique constraints {table.name}")
     indexes = {i["name"]: i for i in inspector.get_indexes(table.name, schema=table.schema)}
     missing = []
     for index in table.indexes:

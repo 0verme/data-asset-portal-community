@@ -2126,6 +2126,41 @@ class LineageAuditTables(ReconciliationTables):
     tables = ("p_audit_batch", "p_audit_fact")
 
 
+class ManualGovernance(DwsRevisionAdapter):
+    revision = "0023_manual_governance"
+    tables = ("p_manual_code_registration", "p_manual_code_table_standard")
+
+    def inspect(self, ctx):
+        baseline = baseline_schema("dws", ctx.root)
+        missing = []
+        for name in self.tables:
+            observed = ctx.table(name)
+            expected = baseline.tables[name]
+            if observed is None:
+                missing.append(name)
+            elif (observed.columns != expected.columns or observed.primary_key != expected.primary_key
+                  or observed.unique_constraints != expected.unique_constraints):
+                return RevisionInspection(self.revision, RevisionState.CONFLICT, f"Incompatible {name}")
+            else:
+                for key, index in expected.indexes.items():
+                    if key not in observed.indexes:
+                        missing.append(key)
+                    elif not _non_unique_index(observed, key, index.columns):
+                        return RevisionInspection(self.revision, RevisionState.CONFLICT, f"Incompatible {key}")
+        state = RevisionState.NOT_APPLIED if missing else RevisionState.APPLIED
+        return RevisionInspection(self.revision, state, "Manual governance schema", details=tuple(missing))
+
+    def apply(self, ctx):
+        inspection = self.inspect(ctx)
+        if inspection.state == RevisionState.CONFLICT:
+            raise DwsMigrationError(self.revision, observed=inspection.summary, reason="conflicting schema")
+        for name in self.tables:
+            for statement in _baseline_statements(ctx, (name,)):
+                if not ctx.has_table(name) or any(re.search(rf"\b{key}\b", statement, re.I)
+                                                  for key in inspection.details if key.startswith("idx_")):
+                    ctx.execute(statement)
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2161,6 +2196,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     LineageAuditTables(),
     LineageCoverageTables(),
     PortalExamples(),
+    ManualGovernance(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

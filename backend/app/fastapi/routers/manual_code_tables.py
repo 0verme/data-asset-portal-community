@@ -365,27 +365,13 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
             return error_response(error)
         return Response(status_code=204)
 
-    @router.post("", response_model=None, status_code=201)
+    @router.post("", response_model=None, deprecated=True)
     def create_manual_code_table(
-        payload: ManualCodeTableRequest | None = Body(default=None),
         _context: RequestContext = Depends(require_permission("code_table:write")),
-        current_service: Any = Depends(get_service),
     ):
-        try:
-            data = current_service.create_table(manual_payload(payload))
-        except (
-            ManualCodeTableAlreadyExistsError,
-            ManualCodeTableValidationError,
-            ManualCodeTableDataSourceError,
-        ) as error:
-            return error_response(error)
-        return JSONResponse(
-            status_code=201,
-            content=validate_contract(
-                {"message": "Manual code table created", "data": data},
-                MessageDataResponse[ManualCodeTableItem],
-            ),
-        )
+        return error_response(ManualCodeTableValidationError([
+            {"field": "assetId", "message": "新增登记需要物理资产，请使用 /api/manual-code-tables/registrations"}
+        ]))
 
     @router.put("/{table_id}", response_model=None)
     def update_manual_code_table(

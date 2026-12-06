@@ -57,7 +57,7 @@ export interface ManualCodeTablePage {
   total: number;
   page: number;
   pageSize: number;
-  stats: { total: number; enabled: number; disabled: number; styleCount: number };
+  stats: { total: number; enabled: number; disabled: number; styleCount: number; bound?: number; legacy?: number; standards?: number };
   facets: ManualCodeTableFacets;
 }
 
@@ -191,11 +191,12 @@ export async function getManualCodeTablePage(
   filters: ManualCodeTableFilterParams = {},
   page = 1,
   pageSize = 20,
+  governance = false,
 ): Promise<ManualCodeTablePage> {
   const normalizedPageSize = Math.max(1, Number(pageSize) || 20);
   const normalizedPage = Math.max(1, Number(page) || 1);
   if (API_MODE === 'remote') {
-    const payload = await requestRemote<unknown>('/manual-code-tables/page', {
+    const payload = await requestRemote<unknown>(governance ? '/manual-code-tables/registrations/page' : '/manual-code-tables/page', {
       params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize },
     });
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('码值表分页接口返回格式无效');
@@ -238,6 +239,7 @@ export async function getManualCodeTablePage(
         enabled: Number(statRecord['enabled']),
         disabled: Number(statRecord['disabled']),
         styleCount: Number(statRecord['styleCount']),
+        ...(governance ? { bound: Number(statRecord['bound']), legacy: Number(statRecord['legacy']), standards: Number(statRecord['standards']) } : {}),
       },
       facets: {
         styleTotal: Number(facetRecord['styleTotal']),

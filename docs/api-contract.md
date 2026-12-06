@@ -20,7 +20,7 @@ FastAPI Native adapter 复用 `backend/app/contracts/` 的框架中立 Contract�
 | 词根管理 | `api/root.ts` | `/api/roots` | 已注册 | 管理命名词根字典 |
 | 下游推送 | `api/push.ts` | `/api/push` | 已注册 | 管理下游系统、推送作业与字段元数据 |
 | API 资产 | `api/apiAssets.ts` | `/api/api-assets` | 已注册 | 管理 API 元数据、参数、响应字段与关系 |
-| 码值表维护 | `api/manualCodeTables.ts` | `/api/manual-code-tables` | 已注册 | 管理手工码值表元数据 |
+| 手工码表管理 | `api/manualCodeTables.ts` | `/api/manual-code-tables` | 已注册 | 治理物理参考资产、认领旧表头和读取历史明细 |
 | 系统管理 | `api/systemUsers.ts`、`api/paramDicts.ts`、`api/menus.ts` | `/api/system` | 已注册 | 用户、菜单、参数字典与角色边界 |
 | 操作日志 | `api/operationLogs.ts` | `/api/operation-logs` | 已注册（随 system） | 查询全站操作审计日志 |
 | 通用码值（历史） | — | `/api/common-codes` | WAIT_DB，当前未注册 | 历史数据模型；前端运行时不得调用，参数字典管理见 `/api/system/param-dicts*` |
@@ -1350,3 +1350,21 @@ Base Path: `/api/lineage`
 ## 血缘审计
 
 /api/lineage/audit 下提供当前发布、分页问题及授权证据三个 GET 接口。离线发布需要管理员和 metadata:write。[契约与使用说明](lineage-audit.md)
+
+## 手工码表登记
+
+前缀为 `/api/manual-code-tables/registrations`。各端点要求有效登录身份以及 `code_table:read` 和 `asset:read`。所有变更还要求 `code_table:write`。分类、表结构、历史读和审核原文分别沿用各自的权限边界。
+
+| 操作 | 契约 |
+| --- | --- |
+| GET 根路径、`/page`、`/assets` | 登记列表支持 q、governanceKind、bindingState、status 及分页。工作台 page 返回治理摘要及侧栏计数。assets 按关键字分页查找已接入且身份完整的物理资产。 |
+| POST 根路径 | 显式提交整数 assetId、governanceKind、purpose、maintenanceSourceKind、maintainer、reason，可选 maintenanceRef 和 status。成功返回 201 及登记。 |
+| GET、PATCH `/{tableId}` | 读治理详情，或更新整组治理属性。状态取 enabled、disabled。绑定状态取 BOUND、UNAVAILABLE、UNBOUND。 |
+| POST `/{tableId}/bind`、`/{tableId}/unbind` | 认领时提交与登记相同的输入；解除绑定提交 reason。暂停使用或软删原资产会保留绑定，重新接入后按同一 assetId 恢复。 |
+| GET、POST `/{tableId}/standards` | 按 ID 读取及追加标准版次。输入为 authority、standardCode、scheme、edition、evidenceRef、reason，可选 effectiveFrom。POST 到 `/{tableId}/standards/{editionId}/retire` 退役该条版次。 |
+| GET `/{tableId}/history` | 以 page、pageSize 分页读取治理操作摘要。完整操作日志沿用已有审计权限。 |
+| GET `/api/assets/{assetId}/fields` | 通过既有目录端点按原 fieldId 读取字段。实际数仓行数据依赖另行授权的数据来源。 |
+
+修改已有登记携带 `If-Match: "版本号"`，历史表头首次认领使用 `"0"`。写端点接受 `Idempotency-Key`，同一主体和目标的相同请求在审计记录留存期间返回首次成功结果。同键异载、版本过期或重复资产返回 409。身份无效返回 401，缺少权限返回 403，缺失或不可用于绑定的资产返回 404，输入无效返回 422。
+
+旧分页、详情、CSV 和明细 GET 保留原有授权及形状。原表头 POST 返回 422 并指向物理登记入口。已认领的码表通过版本化写入口维护。P2 共享条目和专属配置的写限制继续生效。[治理模型与回退](./manual-code-governance.md)

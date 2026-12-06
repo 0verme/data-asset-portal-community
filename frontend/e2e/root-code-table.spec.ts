@@ -19,7 +19,7 @@ test("guest root and code-table lists stay read-only", async ({ page }) => {
   await expect(page.getByRole("button", { name: "新增词根" })).toHaveCount(0);
 
   await page.goto("/code-table-maintenance");
-  await expect(page.locator(".code-table-page .page-title")).toContainText("码值表维护", { timeout: 20_000 });
+  await expect(page.locator(".code-table-page .page-title")).toContainText("手工码表管理", { timeout: 20_000 });
   await expect(page.locator(".code-table-page table.dt tbody tr").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "新增码值表" })).toHaveCount(0);
 });
@@ -59,7 +59,7 @@ test("admin code-table status filter and form use their intended controls", asyn
   await setMockAuth(page, "admin");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/code-table-maintenance");
-  await expect(page.locator(".code-table-page .page-title")).toContainText("码值表维护", { timeout: 20_000 });
+  await expect(page.locator(".code-table-page .page-title")).toContainText("手工码表管理", { timeout: 20_000 });
   await page.screenshot({ path: testInfo.outputPath("code-table-status-desktop-1440-light.png"), fullPage: true });
 
   const sidebar = page.locator(".sidebar");
@@ -108,7 +108,7 @@ test("code-table facet counts combine search, style, and status and clear indepe
   await setMockAuth(page, "admin");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/code-table-maintenance");
-  await expect(page.locator(".code-table-page .page-title")).toContainText("码值表维护", { timeout: 20_000 });
+  await expect(page.locator(".code-table-page .page-title")).toContainText("手工码表管理", { timeout: 20_000 });
 
   const sidebar = page.locator(".sidebar");
   const allStatus = sidebar.getByRole("button", { name: /全部状态/ });
@@ -196,7 +196,7 @@ test("mobile status drawer leaves a keyboard-accessible summary and clear action
       }));
     }, theme);
     await page.reload();
-    await expect(page.locator(".code-table-page .page-title")).toContainText("码值表维护", { timeout: 20_000 });
+    await expect(page.locator(".code-table-page .page-title")).toContainText("手工码表管理", { timeout: 20_000 });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 
     const sidebar = page.locator(".sidebar");

@@ -134,7 +134,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
   },
   {
     code: 'codeTable',
-    title: '码值表维护',
+    title: '手工码表管理',
     path: '/code-table-maintenance',
     pathPrefixes: ['code-table-maintenance'],
     icon: 'table',

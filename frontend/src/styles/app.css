@@ -1082,6 +1082,7 @@
   table.dt { width: 100%; border-collapse: collapse; }
   table.dt.asset-wide-table { min-width: 1220px; }
   table.dt.root-wide-table { min-width: 1040px; }
+  table.dt.governance-table { min-width: 900px; }
   table.dt.manual-code-wide-table { min-width: 1320px; }
   table.dt.api-assets-wide-table { min-width: 1260px; }
   table.dt.menu-management-table { table-layout: fixed; min-width: 1400px; }

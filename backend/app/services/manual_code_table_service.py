@@ -13,6 +13,7 @@ from sqlalchemy import case, delete, func, insert, or_, select, update
 from ..application import AuditActorMixin, actor_aware
 from ..db.service import CoreAccess
 from ..contracts.parameter_dictionary import MANUAL_VALUE_PROTECTED_CODES, RESERVED_PARAM_CATEGORY_CODES
+from ..db.manual_governance import registration
 from ..db.tables import code_category, code_item, manual_code_table
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
@@ -168,6 +169,7 @@ class ManualCodeTableService(AuditActorMixin):
     def _row_to_item(row):
         return {
             "id": str(row["table_id"]),
+            "bindingState": row.get("binding_state") or "LEGACY",
             "tableCode": row["table_code"],
             "tableName": row["table_name"],
             "style": row["table_style"],
@@ -368,6 +370,9 @@ class ManualCodeTableService(AuditActorMixin):
     def _columns():
         return (
             manual_code_table.c.table_id,
+            select(case((registration.c.asset_id.is_(None), "UNBOUND"), else_="BOUND"))
+            .where(registration.c.table_id == manual_code_table.c.table_id)
+            .correlate(manual_code_table).scalar_subquery().label("binding_state"),
             manual_code_table.c.table_code,
             manual_code_table.c.table_name,
             manual_code_table.c.table_style,
@@ -536,7 +541,12 @@ class ManualCodeTableService(AuditActorMixin):
             .where(manual_code_table.c.table_id == normalized_id)
             .values(table_code=manual_code_table.c.table_code)
         ])
-        return self.get_table(normalized_id)
+        table = self.get_table(normalized_id)
+        if table.get("bindingState", "LEGACY") != "LEGACY":
+            raise ManualCodeTableValidationError(
+                [{"field": "tableId", "message": "已认领的码表请通过治理登记维护，历史明细仅供读取"}]
+            )
+        return table
 
     @actor_aware
     def create_code_value(self, table_id, payload):
@@ -782,7 +792,7 @@ class ManualCodeTableService(AuditActorMixin):
             operation_desc="更新手工码值表状态",
         ) as audit:
             normalized_id = self._parse_id(table_id)
-            before = self.get_table(normalized_id)
+            before = self._lock_table(normalized_id)
             self._execute(
                 [
                     update(manual_code_table)

@@ -444,7 +444,7 @@ test('manual code tables page through database results but export all matching r
   const fixture = await installRemoteApiFixtures(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/code-table-maintenance');
-  await expect(page.locator('.code-table-page .page-title')).toContainText('码值表维护', { timeout: 20_000 });
+  await expect(page.locator('.code-table-page .page-title')).toContainText('手工码表管理', { timeout: 20_000 });
   const pager = page.locator('.dap-table-pagination[aria-label="码值表管理分页"]');
   await expect(pager.locator('.dap-table-pagination__page-index')).toHaveText('1 / 2');
   await expect(page.locator('.code-table-page table.dt tbody tr')).toHaveCount(20);
@@ -470,7 +470,7 @@ test('code values are database-paged, searchable, detailed, and read-only withou
   const fixture = await installRemoteApiFixtures(page, { permissions: ['code_table:read', 'system:menu:read'] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/code-table-maintenance');
-  await expect(page.locator('.code-table-page .page-title')).toContainText('码值表维护', { timeout: 20_000 });
+  await expect(page.locator('.code-table-page .page-title')).toContainText('手工码表管理', { timeout: 20_000 });
   const tableRow = page.locator('.code-table-page table.dt tbody tr').filter({ hasText: 'PAGE_CODE_023' });
   await tableRow.getByRole('button', { name: '查看' }).click();
 

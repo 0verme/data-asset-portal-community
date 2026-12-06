@@ -110,7 +110,7 @@
   {
     "id": 11,
     "code": "codeTable",
-    "name": "码值表维护",
+    "name": "手工码表管理",
     "icon": "table",
     "path": "/code-table-maintenance",
     "order": 65,

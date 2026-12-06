@@ -39,6 +39,7 @@ export function getBuiltinMenuTranslationKey(
     return "menus.operationLogs";
   }
 
+  if (menu.code === "codeTable" && menu.name === "码值表维护" && menu.path === "/code-table-maintenance") return "menus.codeTable";
   const defaultMenu = DEFAULT_MENU_BY_CODE.get(menu.code);
   if (!defaultMenu || defaultMenu.name !== menu.name || !(menu.code in MENU_TRANSLATION_KEY)) return null;
   return MENU_TRANSLATION_KEY[menu.code as BuiltinMenuCode];

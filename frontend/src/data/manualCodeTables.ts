@@ -1,5 +1,9 @@
+import type { Registration } from "../api/manualGovernance.ts";
+
 export interface MockManualCodeTable {
   id: string;
+  governance?: Registration;
+  bindingState?: "BOUND" | "UNBOUND" | "LEGACY";
   tableCode: string;
   tableName: string;
   style: string;

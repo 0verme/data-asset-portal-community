@@ -97,6 +97,7 @@ export interface ManualCodeValueFormModalState {
 }
 
 export interface UseManualCodeTableModuleProps {
+  governance?: boolean;
   active?: boolean | undefined;
   query?: string | undefined;
   requireLogin: (action: () => void, permission?: string) => boolean;
@@ -168,6 +169,7 @@ export interface UseManualCodeTableModuleResult {
 }
 
 export function useManualCodeTableModule({
+  governance = false,
   active,
   query,
   requireLogin,
@@ -236,9 +238,10 @@ export function useManualCodeTableModule({
         keyword: query || '',
         style: styleFilter || undefined,
         status: statusFilter || undefined,
-      }, requestedPage, pageSize);
+      }, requestedPage, pageSize, governance);
       if (sequence !== requestSequence.current) return;
       setItems(result.items.map((item) => ({ ...item, status: getBinaryStatusValue(item.status) })));
+      setDetailItem(current => current ? (result.items.find(item => item.id === current.id) ?? current) : null);
       setTotal(result.total);
       setStats(result.stats);
       setFacets(result.facets);
@@ -249,7 +252,7 @@ export function useManualCodeTableModule({
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [page, pageSize, query, statusFilter, styleFilter]);
+  }, [page, pageSize, query, statusFilter, styleFilter, governance]);
 
   const filterKey = JSON.stringify([String(query || '').trim(), styleFilter, statusFilter]);
   useLayoutEffect(() => {
@@ -349,6 +352,7 @@ export function useManualCodeTableModule({
   const openNew = (): void => {
     requireLogin(() => {
       setFormErrors([]);
+      closeDetail();
       setForm(EMPTY_FORM);
       setFormModal({ open: true, mode: 'new', initial: null, busy: false });
     }, 'code_table:write');

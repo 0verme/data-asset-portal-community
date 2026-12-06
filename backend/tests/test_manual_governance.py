@@ -1,0 +1,181 @@
+"""Synthetic P3 acceptance through the real ingestion service, API, audit and RBAC."""
+
+import unittest
+
+from sqlalchemy import select, update
+
+from backend.app.db.core import execute_core, fetch_all_core
+from backend.app.db.tables import asset_table, asset_field, lineage_edge
+from backend.app.services.metadata_ingestion_service import MetadataIngestionService
+from backend.tests import test_parameter_dictionary_boundary as p2
+from backend.tests.test_metadata_ingestion import asset_request, lineage_request
+
+ROOT = "/api/manual-code-tables/registrations"
+GROUPS = {
+    "area_three": ["province_id", "province_name", "city_id", "city_name", "county_id", "county_name"],
+    "area_five": [
+        "province_id",
+        "province_name",
+        "city_id",
+        "city_name",
+        "county_id",
+        "county_name",
+        "town_id",
+        "town_name",
+        "village_id",
+        "village_name",
+    ],
+    "country_codes": ["alpha2", "alpha3", "numeric_code", "country_name"],
+    "status_mapping": [
+        "source_system",
+        "source_status",
+        "target_status",
+        "effective_from",
+        "effective_to",
+        "priority",
+    ],
+}
+DATA = {
+    "governanceKind": "HIERARCHY",
+    "purpose": "公开合成验收",
+    "maintainer": "示例维护组",
+    "maintenanceSourceKind": "UPSTREAM",
+    "maintenanceRef": "公开合成目录",
+    "reason": "人工核对资产",
+}
+
+
+def publish(profile, name, columns, source="fixture-a", external=None):
+    batch = asset_request(source_name=source, external_id=external or name, name=name)
+    batch.assets[0].catalog = "ref_catalog"
+    batch.assets[0].database = "warehouse_demo"
+    field = batch.assets[0].fields[0]
+    batch.assets[0].fields = [
+        field.model_copy(
+            update={
+                "name": col,
+                "data_type": "date" if col.startswith("effective_") else "varchar(16)",
+                "primary_key": i == 1,
+                "description": col,
+                "ordinal_position": i,
+            }
+        )
+        for i, col in enumerate(columns, start=1)
+    ]
+    MetadataIngestionService().ingest_assets(batch)
+    return fetch_all_core(
+        profile,
+        select(asset_table.c.asset_id)
+        .where(asset_table.c.table_name == name, asset_table.c.external_id == (external or name))
+        .order_by(asset_table.c.asset_id.desc())
+        .limit(1),
+    )[1][0][0]
+
+
+class ManualGovernanceTests(unittest.TestCase):
+    def test_physical_registrations_claim_and_lifecycle(self):
+        fixture = p2.ParameterDictionaryBoundaryTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        request = fixture.request
+
+        def version(n):
+            return {"If-Match": f'"{n}"'}
+
+        def fields(asset_id):
+            return request("GET", f"/api/assets/{asset_id}/fields", 200)["items"]
+
+        def detail(id):
+            return request("GET", f"{ROOT}/{id}", 200)["data"]
+
+        MetadataIngestionService().ingest_lineage(lineage_request())
+        edges = fixture.rows(lineage_edge)
+        self.assertTrue(edges)
+        registered = {}
+        for name, columns in GROUPS.items():
+            asset_id = publish(fixture.profile, name, columns)
+            body = {**DATA, "assetId": asset_id}
+            keyed = {"Idempotency-Key": "fixture-register"}
+            saved = request("POST", ROOT, 201, headers=keyed, json=body)["data"]
+            self.assertEqual(saved, request("POST", ROOT, 201, headers=keyed, json=body)["data"])
+            request("POST", ROOT, 409, headers=keyed, json={**body, "purpose": "不同载荷"})
+            self.assertEqual(asset_id, saved["identity"]["assetId"])
+            self.assertEqual(name, saved["identity"]["tableName"])
+            columns_read = fields(asset_id)
+            self.assertEqual(columns, [r["name"] for r in columns_read])
+            self.assertTrue(all(r["fieldId"] for r in columns_read))
+            registered[name] = saved
+        filtered = request("GET", ROOT + "/page?style=HIERARCHY&keyword=area&pageSize=1", 200)
+        self.assertEqual((2, 1), (filtered["total"], len(filtered["items"])))
+        self.assertEqual(4, filtered["stats"]["bound"])
+        self.assertEqual(4, filtered["stats"]["legacy"])
+        request("POST", p2.MANUAL, 422, json={"tableCode": "NO_ASSET", "tableName": "未绑定"})
+        original = registered["area_three"]
+        asset_id = original["assetId"]
+        request("POST", ROOT, 409, json={**DATA, "assetId": asset_id})
+        request("POST", ROOT, 422, json={**DATA, "tableName": "area_three"})
+        other = publish(fixture.profile, "area_three", GROUPS["area_three"], source="fixture-b")
+        self.assertNotEqual(asset_id, other)
+        self.assertEqual(2, len(request("GET", ROOT + "/assets?q=area_three", 200)["items"]))
+        shared = "/api/manual-code-tables/910001"
+        original_rows = request("GET", shared + "/items/page", 200)["items"]
+        self.assertEqual("UNBOUND", detail(910001)["bindingState"])
+        request("POST", ROOT + "/910001/bind", 409, headers=version(0), json={**DATA, "assetId": asset_id})
+        claim = request(
+            "POST", ROOT + "/910001/bind", 200, headers=version(0), json={**DATA, "assetId": other}
+        )["data"]
+        self.assertEqual((910001, other, 1), (claim["tableId"], claim["assetId"], claim["version"]))
+        self.assertEqual(original_rows, request("GET", shared + "/items/page", 200)["items"])
+        request("POST", shared + "/items", 422, json={"code": "FIXTURE", "label": "例", "status": "enabled"})
+        request("DELETE", shared, 422)
+        request("PATCH", shared + "/status", 422, json={"status": "disabled"})
+        path = ROOT + "/" + str(original["tableId"])
+        request("PATCH", path, 409, headers=version(0), json=DATA)
+        edition = {
+            "authority": "公开示例",
+            "standardCode": "FIXTURE",
+            "edition": "2026",
+            "scheme": "地区编码",
+            "evidenceRef": "合成说明",
+            "reason": "核对版次",
+        }
+        request("POST", path + "/standards", 200, headers=version(1), json=edition)
+        request("POST", path + "/standards", 200, headers=version(2), json=edition)
+        request(
+            "POST", path + "/standards", 409, headers=version(2), json={**edition, "evidenceRef": "其他说明"}
+        )
+        self.assertEqual(1, len(request("GET", path + "/standards", 200)["items"]))
+        before_fields = fields(asset_id)
+        renamed = publish(
+            fixture.profile, "area_renamed", GROUPS["area_three"] + ["alias"], external="area_three"
+        )
+        self.assertEqual(asset_id, renamed)
+        self.assertEqual("area_renamed", detail(original["tableId"])["identity"]["tableName"])
+        self.assertEqual([f["fieldId"] for f in before_fields], [f["fieldId"] for f in fields(asset_id)[:6]])
+        execute_core(
+            fixture.profile,
+            update(asset_table).where(asset_table.c.asset_id == asset_id).values(is_deleted="Y"),
+        )
+        self.assertEqual("UNAVAILABLE", detail(original["tableId"])["bindingState"])
+        request("POST", ROOT, 404, json={**DATA, "assetId": asset_id})
+        publish(fixture.profile, "area_renamed", GROUPS["area_three"] + ["alias"], external="area_three")
+        self.assertEqual("BOUND", detail(original["tableId"])["bindingState"])
+        before = fixture.rows(asset_table), fixture.rows(asset_field)
+        request("POST", path + "/unbind", 200, headers=version(2), json={"reason": "合成解除验证"})
+        self.assertEqual("UNBOUND", detail(original["tableId"])["bindingState"])
+        self.assertEqual(before, (fixture.rows(asset_table), fixture.rows(asset_field)))
+        self.assertEqual(edges, fixture.rows(lineage_edge))
+        self.assertEqual("解除治理关联", request("GET", path + "/history", 200)["items"][0]["summary"])
+        versions = request("GET", path + "/standards", 200)["items"]
+        retire = path + "/standards/" + str(versions[0]["id"]) + "/retire"
+        request("POST", retire, 200, headers=version(3), json={"reason": "来源更新"})
+        self.assertEqual("retired", request("GET", path + "/standards", 200)["items"][0]["status"])
+        # Rebinding and status edits retain the original header and edition ID.
+        request("POST", path + "/bind", 200, headers=version(4), json={**DATA, "assetId": asset_id})
+        updated = request("PATCH", path, 200, headers=version(5), json={**DATA, "status": "disabled"})["data"]
+        self.assertEqual(("disabled", 6), (updated["status"], updated["version"]))
+        request("POST", ROOT, 409, json={**DATA, "assetId": asset_id})
+        fixture.client.headers.pop("x-fixture-role")
+        request("GET", path, 401)
+        request("GET", path + "/history", 401)
+        request("POST", ROOT, 401, json={**DATA, "assetId": asset_id})

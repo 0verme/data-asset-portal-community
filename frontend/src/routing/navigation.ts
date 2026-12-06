@@ -123,7 +123,7 @@ export const MODULE_META: Record<ModuleMetaKey, ModuleMeta> = {
   },
   codeTable: {
     moduleKey: "codeTable",
-    moduleName: "码值表维护",
+    moduleName: "手工码表管理",
     defaultRoute: {},
     defaultPath: "/code-table-maintenance",
     listLabel: "码值表列表",

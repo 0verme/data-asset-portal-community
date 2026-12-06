@@ -9,7 +9,7 @@
     "report": "报表资产",
     "apiAsset": "API 资产",
     "push": "下游推送",
-    "codeTable": "码值表维护",
+    "codeTable": "手工码表管理",
     "system": "系统管理",
     "operationLogs": "操作日志"
   }
