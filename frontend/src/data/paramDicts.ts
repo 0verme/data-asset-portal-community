@@ -12,39 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import commonCodes from "./commonCodes.ts";
+
 export interface ParamDictCategory {
   code: string;
   name: string;
   desc: string;
   status: string;
+  usage?: string;
+  configured?: boolean;
+  readOnlyReason?: string | null;
 }
-
-export const PARAM_DICT_CATEGORIES: readonly ParamDictCategory[] = [
-  {
-    code: "USER_STATUS",
-    name: "用户状态",
-    desc: "后台用户账号状态定义",
-    status: "enabled",
-  },
-  {
-    code: "SYSTEM_STATUS",
-    name: "系统状态",
-    desc: "系统启停状态与可用性标识",
-    status: "enabled",
-  },
-  {
-    code: "PUSH_PROTOCOL",
-    name: "推送协议",
-    desc: "下游推送系统支持的协议类型",
-    status: "enabled",
-  },
-  {
-    code: "FILE_ENCODING",
-    name: "文件编码",
-    desc: "文件传输常用编码配置",
-    status: "enabled",
-  },
-] as const;
 
 export interface ParamDictItem {
   id: string;
@@ -57,89 +35,39 @@ export interface ParamDictItem {
   updatedAt: string;
 }
 
-function createParamDict(
-  item: Partial<ParamDictItem> &
-    Pick<ParamDictItem, "id" | "categoryCode" | "code" | "name" | "value">,
-): ParamDictItem {
-  return {
-    status: "enabled",
-    updatedAt: "2026-06-17 18:00:00",
-    desc: "",
-    ...item,
-  };
-}
-
-export const PARAM_DICT_ITEMS: readonly ParamDictItem[] = [
-  createParamDict({
-    id: "DICT001",
-    categoryCode: "USER_STATUS",
-    code: "ENABLED",
-    name: "启用",
-    value: "enabled",
-    updatedAt: "2026-06-17 09:18:00",
-    desc: "账号正常可登录",
-  }),
-  createParamDict({
-    id: "DICT003",
-    categoryCode: "USER_STATUS",
-    code: "DISABLED",
-    name: "禁用",
-    value: "disabled",
-    updatedAt: "2026-06-17 09:18:00",
-    desc: "账号已禁用，不可登录",
-  }),
-  createParamDict({
-    id: "DICT004",
-    categoryCode: "SYSTEM_STATUS",
-    code: "ONLINE",
-    name: "启用",
-    value: "enabled",
-    updatedAt: "2026-06-16 16:25:00",
-    desc: "系统正常启用",
-  }),
-  createParamDict({
-    id: "DICT005",
-    categoryCode: "SYSTEM_STATUS",
-    code: "OFFLINE",
-    name: "禁用",
-    value: "disabled",
-    updatedAt: "2026-06-16 16:25:00",
-    desc: "系统暂停使用",
-  }),
-  createParamDict({
-    id: "DICT006",
-    categoryCode: "PUSH_PROTOCOL",
-    code: "OSS",
-    name: "OSS",
-    value: "OSS",
-    updatedAt: "2026-06-15 11:02:00",
-    desc: "演示对象存储交付协议",
-  }),
-  createParamDict({
-    id: "DICT007",
-    categoryCode: "PUSH_PROTOCOL",
-    code: "HTTP",
-    name: "HTTP",
-    value: "HTTP",
-    updatedAt: "2026-06-15 11:02:00",
-    desc: "HTTP 接口推送",
-  }),
-  createParamDict({
-    id: "DICT008",
-    categoryCode: "FILE_ENCODING",
-    code: "UTF8",
-    name: "UTF-8",
-    value: "UTF-8",
-    updatedAt: "2026-06-14 15:46:00",
-    desc: "默认统一编码",
-  }),
-  createParamDict({
-    id: "DICT009",
-    categoryCode: "FILE_ENCODING",
-    code: "GBK",
-    name: "GBK",
-    value: "GBK",
-    updatedAt: "2026-06-14 15:46:00",
-    desc: "兼容部分存量文件传输",
-  }),
+const portalCategories = [
+  ["UPSTREAM_DB_TYPE", "上游数据库类型", "上游卸数 · 数据库类型编辑、筛选及校验"],
+  ["UPSTREAM_DEPT", "归属部门", "上游卸数、下游推送、报表管理 · 归属部门选项"],
+  ["PUSH_PROTOCOL", "推送协议", "下游推送 · 推送系统协议选项及校验"],
+  ["PUSH_AUTH_TYPE", "推送认证方式", "下游推送 · 推送系统认证方式选项及校验"],
+  ["PUSH_DELIMITER", "字段分隔符", "下游推送 · 作业分隔符选项及校验"],
+  ["FILE_ENCODING", "文件编码", "下游推送 · 作业文件编码选项及校验"],
+  ["FREQ_TYPE", "推送频率", "下游推送 · 作业频率选项及校验"],
+  ["SYSTEM_STATUS", "系统状态", "上游卸数、下游推送、报表管理、指标管理 · 写入状态校验"],
+  ["REPORT_TYPE", "报表类型", "报表管理 · 报表类型选项"],
+  ["REPORT_STAT_PERIOD", "统计周期", "报表管理 · 统计周期选项"],
+  ["REPORT_DATE_CALIBER", "统计口径", "报表管理 · 统计口径选项"],
+  ["REPORT_DATA_TIMELINESS", "数据延迟", "报表管理 · 数据延迟选项"],
+  ["INDICATOR_DIMENSION", "指标维度标签", "指标管理 · 覆盖维度标签"],
 ] as const;
+
+export const PARAM_DICT_CATEGORIES: readonly ParamDictCategory[] = portalCategories.map(([code, name, usage]) => {
+  const category = commonCodes.categories.find((row) => row.code === code);
+  return {
+    code, name: category?.name ?? name, desc: category?.desc ?? "", usage,
+    configured: Boolean(category), status: category?.active ? "enabled" : "disabled",
+  };
+});
+
+export const PARAM_DICT_ITEMS: readonly ParamDictItem[] = commonCodes.categories.flatMap((category) =>
+  category.items.map((item) => ({
+    id: `${category.code}-${item.order}`,
+    categoryCode: category.code,
+    code: item.code,
+    name: item.name,
+    value: item.value,
+    status: item.active ? "enabled" : "disabled",
+    desc: item.desc,
+    updatedAt: "",
+  })),
+);

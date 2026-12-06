@@ -270,6 +270,8 @@ def community_seed_plan() -> dict[str, dict]:
             )
         )
 
+    # Keep the historical reference groups in their original positions so
+    # DEMO IDs remain stable. Only registered portal categories are editable.
     code_categories = load_dataset("common_codes.json")
     code_category_rows = [
         (
@@ -501,7 +503,7 @@ def community_seed_plan() -> dict[str, dict]:
         )
 
     manual_code_table_rows = [
-        (1, "ORDER_STATUS", "订单状态", "status", "交易数仓组", "enabled", "全渠道零售订单生命周期标准状态码表（待支付/已支付/已发货/已完成/已取消/售后中）。", "demo", "2026-11-18 10:00:00", "demo", "2026-11-18 10:00:00"),
+        (1, "ORDER_STATUS", "订单状态", "status", "交易数仓组", "enabled", "全渠道零售订单生命周期状态。历史共享条目保留为只读示例。", "demo", "2026-11-18 10:00:00", "demo", "2026-11-18 10:00:00"),
         (2, "CHANNEL_TYPE", "渠道类型", "enum", "交易数仓组", "enabled", "全渠道销售与会员来源渠道标准枚举（线上/门店/小程序/直播）。", "demo", "2026-11-19 11:30:00", "demo", "2026-11-19 11:30:00"),
         (3, "DELIVERY_MODE", "履约方式", "map", "履约物流数据组", "disabled", "仓配直发、门店自提与同城即时配履约方式历史映射表（已归档停用）。", "demo", "2026-11-12 15:20:00", "demo", "2026-11-12 15:20:00"),
     ]

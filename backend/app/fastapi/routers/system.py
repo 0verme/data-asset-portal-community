@@ -807,11 +807,12 @@ def _register_system_management_routes(
 
     @router.get("/param-dicts/categories", response_model=None)
     def get_param_categories(
+        portal_only: bool = Query(default=False, alias="portalOnly"),
         _context: RequestContext = Depends(require_permission("system:param:read")),
         current_service: Any = Depends(get_service),
     ):
         try:
-            items = current_service.get_param_dict_categories()
+            items = current_service.get_param_dict_categories(portal_only=True) if portal_only else current_service.get_param_dict_categories()
         except SystemManagementError as error:
             return _system_error_response(error)
         return JSONResponse(content=validate_contract({"items": items}, SystemResponse))
@@ -839,11 +840,12 @@ def _register_system_management_routes(
     @router.get("/param-dicts", response_model=None)
     def get_param_dicts(
         category_code: str | None = Query(default=None, alias="categoryCode"),
+        portal_only: bool = Query(default=False, alias="portalOnly"),
         _context: RequestContext = Depends(require_permission("system:param:read")),
         current_service: Any = Depends(get_service),
     ):
         try:
-            items = current_service.get_param_dicts(category_code)
+            items = current_service.get_param_dicts(category_code, portal_only=True) if portal_only else current_service.get_param_dicts(category_code)
         except SystemManagementError as error:
             return _system_error_response(error)
         return JSONResponse(content=validate_contract({"items": items}, SystemResponse))
@@ -854,6 +856,7 @@ def _register_system_management_routes(
         keyword: str = Query(default=""),
         page: str | None = Query(default=None),
         page_size: str | None = Query(default=None, alias="pageSize"),
+        portal_only: bool = Query(default=False, alias="portalOnly"),
         _context: RequestContext = Depends(require_permission("system:param:read")),
         current_service: Any = Depends(get_service),
     ):
@@ -864,6 +867,7 @@ def _register_system_management_routes(
                 keyword=keyword,
                 page=page,
                 page_size=page_size,
+                **({"portal_only": True} if portal_only else {}),
             )
         except SystemManagementError as error:
             return _system_error_response(error)

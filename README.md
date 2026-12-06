@@ -95,7 +95,7 @@ cd data-asset-portal-community
 | [公网演示](https://data.overme.cn/) · `remote` | DAP 后端 | 可选 | 在线问答 |
 | 静态预览 · `VITE_API_MODE=mock` | 前端内置数据（不调用后端） | 不调用 | 不调用 |
 
-- **生产部署与数据库支持**：前端为 React + TypeScript + Vite 单页应用，后端为 FastAPI 服务，支持 Nginx + `systemd` 单机部署。SQLite 适用于本地开发与轻量演示；PostgreSQL 与 MySQL 8.0 具备真实数据库实例回归验证；GaussDB / DWS 当前提供方言兼容与离线静态校验，未经公开 CI 真实集群实例验证。
+- **生产部署与数据库支持**：前端为 React + TypeScript + Vite 单页应用，后端为 FastAPI 服务，支持 Nginx + `systemd` 单机部署。SQLite 适用于本地开发与轻量演示；PostgreSQL 与 MySQL 8.0 具备真实数据库实例回归验证；GaussDB / DWS 当前提供方言兼容与离线静态校验，未经公开 CI 真实集群实例验证。[数据库支持矩阵](./docs/database-support.md) · [架构图](./docs/architecture.md)
 - **外部采集与治理包集成**：元数据抽取与 SQL 血缘解析由外部采集器或数仓工具完成，通过版本化 HTTP 契约或快照脚本导入 DAP（最小可运行示例见 [`examples/metadata_ingestion`](./examples/metadata_ingestion/README.md)）。
 - **自建 AI 配置**：数据库中的问答开关默认关闭（`enabled=false`）。管理员在「系统管理 → AI 管理」启用问答并配置 OpenAI 兼容模型，模型访问密钥由服务端环境变量注入。启用后可使用本地目录检索，也可选接入外部 RAG；指标研发还需独立开关及指标读取权限。[配置指南](./docs/configuration.md)
 - **静态预览**：独立构建纯前端演示包还需设置 `DAP_STATIC_MOCK_BUILD=1`。[构建说明](./docs/ai-ask-static-mock.md)

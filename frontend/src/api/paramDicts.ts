@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import { API_MODE } from "../config/apiMode.ts";
+import commonCodes from "../data/commonCodes.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import {
@@ -43,6 +44,7 @@ function readCategories(): ParamDictCategory[] {
 
 function writeCategories(categories: ParamDictCategory[]): void {
   mockCategories = clone(categories);
+  syncMockOptions();
 }
 
 function readItems(): ParamDictItem[] {
@@ -51,6 +53,35 @@ function readItems(): ParamDictItem[] {
 
 function writeItems(items: ParamDictItem[]): void {
   mockItems = clone(items);
+  syncMockOptions();
+}
+
+function syncMockOptions(): void {
+  commonCodes.categories = mockCategories.filter((category) => category.configured).map((category) => ({
+    code: category.code,
+    name: category.name,
+    desc: category.desc,
+    active: category.status === "enabled",
+    items: mockItems.filter((item) => item.categoryCode === category.code).map((item, index) => ({
+      code: item.code, name: item.name, value: item.value, desc: item.desc,
+      order: (index + 1) * 10, active: item.status === "enabled",
+    })),
+  }));
+}
+
+function writableCategory(code: string): ParamDictCategory {
+  const category = mockCategories.find((row) => row.code === code);
+  if (!category) throw new Error("该分类不属于可维护的门户参数");
+  if (category.readOnlyReason) throw new Error(category.readOnlyReason);
+  return category;
+}
+
+function validateMockParam(payload: ParamDictPayload): ParamDictCategory {
+  const category = writableCategory(payload.categoryCode);
+  if (category.code === "SYSTEM_STATUS" && !["enabled", "disabled"].includes(payload.value ?? "")) {
+    throw new Error("SYSTEM_STATUS 仅接受 enabled 或 disabled");
+  }
+  return category;
 }
 
 export function normalizeCollection<T>(payload: unknown): T[] {
@@ -71,7 +102,7 @@ function nowText(): string {
 
 function nextDictId(items: readonly ParamDictItem[]): string {
   const maxId = items.reduce((maxValue, item) => {
-    const value = Number(String(item.id || '').replace(/\D/g, '')) || 0;
+    const value = Number(item.id.match(/^DICT(\d+)$/)?.[1]) || 0;
     return Math.max(maxValue, value);
   }, 0);
   return `DICT${String(maxId + 1).padStart(3, '0')}`;
@@ -99,7 +130,7 @@ export interface ParamDictPayload {
 
 export async function getParamDictCategories(): Promise<ParamDictCategoryWithCount[]> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/system/param-dicts/categories');
+    const payload = await requestRemote('/system/param-dicts/categories', { params: { portalOnly: 'true' } });
     return normalizeCollection<ParamDictCategoryWithCount>(payload);
   }
 
@@ -114,7 +145,7 @@ export async function getParamDictCategories(): Promise<ParamDictCategoryWithCou
 export async function getParamDicts(categoryCode?: string): Promise<ParamDictItemWithCategoryName[]> {
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/system/param-dicts', {
-      params: categoryCode ? { categoryCode } : {},
+      params: { categoryCode: categoryCode || '', portalOnly: 'true' },
     });
     return normalizeCollection<ParamDictItemWithCategoryName>(payload);
   }
@@ -135,7 +166,7 @@ export async function getParamDictPage(
 ): Promise<SystemManagementPage<ParamDictItemWithCategoryName>> {
   if (API_MODE === 'remote') {
     const payload = await requestRemote(
-      systemManagementPageUrl('/system/param-dicts/page', query, { categoryCode }),
+      systemManagementPageUrl('/system/param-dicts/page', query, { categoryCode, portalOnly: 'true' }),
     );
     return normalizeSystemManagementPage<ParamDictItemWithCategoryName>(payload, '参数字典列表');
   }
@@ -153,6 +184,7 @@ export async function createParamDict(payload: ParamDictPayload): Promise<ParamD
     return normalizeDetail<ParamDictItem>(response);
   }
 
+  const category = validateMockParam(payload);
   const items = readItems();
   if (items.some((item) => item.categoryCode === payload.categoryCode && item.code === payload.code)) {
     throw new Error(`Parameter already exists: ${payload.categoryCode}/${payload.code}`);
@@ -167,7 +199,12 @@ export async function createParamDict(payload: ParamDictPayload): Promise<ParamD
     status: payload.status ?? 'enabled',
     updatedAt: nowText(),
   };
-  writeItems([nextItem, ...items]);
+  if (!category.configured) {
+    writeCategories(readCategories().map((row) => row.code === category.code
+      ? { ...row, configured: true, status: "enabled" }
+      : row));
+  }
+  writeItems([...items, nextItem]);
   return clone(nextItem);
 }
 
@@ -183,6 +220,8 @@ export async function updateParamDict(dictId: string, payload: ParamDictPayload)
   const items = readItems();
   const current = items.find((item) => item.id === dictId);
   if (!current) throw new Error(`Parameter not found: ${dictId}`);
+  writableCategory(current.categoryCode);
+  if (!validateMockParam(payload).configured) throw new Error("请先初始化目标分类");
   if (
     items.some(
       (item) => item.id !== dictId && item.categoryCode === payload.categoryCode && item.code === payload.code,
@@ -215,6 +254,7 @@ export async function updateParamDictStatus(dictId: string, status: string): Pro
   const items = readItems();
   const current = items.find((item) => item.id === dictId);
   if (!current) throw new Error(`Parameter not found: ${dictId}`);
+  writableCategory(current.categoryCode);
   const nextItem: ParamDictItem = {
     ...current,
     status,
@@ -229,6 +269,9 @@ export async function deleteParamDict(dictId: string): Promise<void> {
     await requestRemote(`/system/param-dicts/${encodeURIComponent(dictId)}`, { method: 'DELETE' });
     return;
   }
+  const current = mockItems.find((item) => item.id === dictId);
+  if (!current) throw new Error(`Parameter not found: ${dictId}`);
+  writableCategory(current.categoryCode);
   writeItems(readItems().filter((item) => item.id !== dictId));
 }
 
@@ -245,8 +288,8 @@ export async function updateParamDictCategoryStatus(
   }
 
   const categories = readCategories();
-  const current = categories.find((item) => item.code === categoryCode);
-  if (!current) throw new Error(`Category not found: ${categoryCode}`);
+  const current = writableCategory(categoryCode);
+  if (!current.configured) throw new Error("请先初始化分类");
   const nextCategory: ParamDictCategory = { ...current, status };
   writeCategories(categories.map((item) => (item.code === categoryCode ? nextCategory : item)));
   return clone(nextCategory);

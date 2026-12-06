@@ -24,10 +24,10 @@ from datetime import datetime
 
 # pi-lens-ignore: python-hallucinated-import
 from pydantic import ValidationError
-from sqlalchemy import delete, func, insert, or_, select, update
+from sqlalchemy import case, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
-from ..contracts.recommendation_groups import RECOMMENDATION_GROUP_CATEGORY
+from ..contracts.parameter_dictionary import PORTAL_PARAM_CATEGORIES, RESERVED_PARAM_CATEGORY_CODES
 from ..contracts.rag_search import (
     DEFAULT_RAG_SEARCH_CONFIG,
     RagSearchConfig,
@@ -52,6 +52,7 @@ from ..db.tables import (
     admin_user,
     code_category,
     code_item,
+    manual_code_table,
     menu_table,
     rbac_role,
     rbac_role_permission,
@@ -73,12 +74,6 @@ from .operation_log_service import (
 USER_STATUSES = {"enabled", "disabled"}
 ROLE_STATUSES = {"enabled", "disabled"}
 DICT_STATUSES = {"enabled", "disabled"}
-RESERVED_PARAM_CATEGORY_CODES = frozenset({
-    "RAG_SEARCH_CONFIG",
-    AI_LLM_QUOTA_CATEGORY_CODE,
-    "SITE_BRANDING_CONFIG",
-    RECOMMENDATION_GROUP_CATEGORY,
-})
 MENU_STATUSES = {"enabled", "disabled"}
 MENU_NAV_PLACEMENTS = {"primary", "more"}
 MAX_USERNAME_LENGTH = 64
@@ -634,6 +629,8 @@ class SystemManagementService(AuditActorMixin):
             details.append({"field": "categoryCode", "message": "categoryCode format is invalid"})
         elif category_code in RESERVED_PARAM_CATEGORY_CODES:
             details.append({"field": "categoryCode", "message": "categoryCode is reserved for system configuration"})
+        if category_code == "SYSTEM_STATUS" and value not in DICT_STATUSES:
+            details.append({"field": "value", "message": "SYSTEM_STATUS accepts enabled or disabled"})
         if not code:
             details.append({"field": "code", "message": "code is required"})
         elif not DICT_CODE_RE.fullmatch(code):
@@ -656,14 +653,57 @@ class SystemManagementService(AuditActorMixin):
             "desc": desc,
         }
 
-    def _ensure_db_category_exists(self, category_code: str):
-        rows = self._core_fetch(
-            select(code_category.c.category_id).where(code_category.c.category_code == category_code)
-        )
-        if not rows:
+    def _portal_category_states(self, codes):
+        # Match via the target database's collation, but retain the raw values
+        # to identify aliases without normalizing any persisted record.
+        def matching_rows(column, *fields):
+            normalized = func.upper(func.trim(column))
+            portal_code = case({code: code for code in codes}, value=normalized)
+            return self._core_fetch(
+                select(portal_code.label("portal_code"), *fields).where(normalized.in_(codes))
+            )
+
+        states = {code: (None, None) for code in codes}
+        for row in matching_rows(code_category.c.category_code, code_category.c.category_id, code_category.c.category_code):
+            code = row["portal_code"]
+            category, conflict = states[code]
+            if row["category_code"] == code and not category:
+                states[code] = row, conflict
+            else:
+                states[code] = category, "历史分类编码存在冲突，需核对后再维护"
+        for row in matching_rows(manual_code_table.c.table_code, manual_code_table.c.table_id):
+            code = row["portal_code"]
+            states[code] = states[code][0], "与历史手工码表共用编码，暂时只读"
+        for row in matching_rows(code_item.c.category_code, code_item.c.category_code):
+            code = row["portal_code"]
+            category, conflict = states[code]
+            if not conflict and (not category or row["category_code"] != code):
+                states[code] = category, "存在未归属或编码冲突的历史条目，暂时只读"
+        return states
+
+    def _ensure_portal_category(self, category_code: str, *, initialize=False):
+        if category_code not in PORTAL_PARAM_CATEGORIES:
+            raise SystemValidationError(
+                "该分类不属于门户运行参数，历史数据仅供读取",
+                [{"field": "categoryCode", "message": "该分类不属于可维护的门户参数"}],
+            )
+        category, conflict = self._portal_category_states((category_code,))[category_code]
+        if conflict:
+            raise SystemValidationError(conflict, [{"field": "categoryCode", "message": conflict}])
+        if category:
+            return int(category["category_id"])
+        if not initialize:
             raise ParamCategoryNotFoundError(f"Parameter category not found: {category_code}")
-        # pi-lens-ignore: unchecked-throwing-call-python
-        return int(rows[0]["category_id"])
+        category_id = self._core_next(code_category, code_category.c.category_id)
+        name, usage = PORTAL_PARAM_CATEGORIES[category_code]
+        self._core_execute([
+            insert(code_category).values(
+                category_id=category_id, category_code=category_code, category_name=name,
+                category_desc=usage, display_order=999, is_active="Y",
+                created_by=self._default_operator, updated_by=self._default_operator,
+            )
+        ])
+        return category_id
 
     def _user_payload(self, row):
         return {
@@ -949,7 +989,7 @@ class SystemManagementService(AuditActorMixin):
         if not rows or int(rows[0].get("count") or 0) < 1:
             raise SystemValidationError("User validation failed", [{"field": "role", "message": "at least one active administrator must remain"}])
 
-    def get_param_dict_categories(self):
+    def get_param_dict_categories(self, *, portal_only=False):
         rows = self._core_fetch(
             select(
                 code_category.c.category_code,
@@ -969,10 +1009,15 @@ class SystemManagementService(AuditActorMixin):
                 code_category.c.is_active,
                 code_category.c.display_order,
             )
-            .where(code_category.c.category_code.not_in(RESERVED_PARAM_CATEGORY_CODES))
+            .where(
+                code_category.c.category_code.in_(PORTAL_PARAM_CATEGORIES)
+                if portal_only else func.upper(func.trim(code_category.c.category_code)).not_in(
+                    RESERVED_PARAM_CATEGORY_CODES
+                )
+            )
             .order_by(code_category.c.display_order, code_category.c.category_code)
         )
-        return [
+        categories = [
             {
                 "code": row["category_code"],
                 "name": row["category_name"],
@@ -984,8 +1029,30 @@ class SystemManagementService(AuditActorMixin):
             for row in rows
         ]
 
-    def _param_dict_rows(self, *, category_code: str | None = None, keyword: str = "", page: int | None = None, page_size: int | None = None):
-        clauses = [code_item.c.category_code.not_in(RESERVED_PARAM_CATEGORY_CODES)]
+        if not portal_only:
+            return categories
+        configured = {category["code"]: category for category in categories}
+        result = []
+        states = self._portal_category_states(tuple(PORTAL_PARAM_CATEGORIES))
+        for code, (name, usage) in PORTAL_PARAM_CATEGORIES.items():
+            category, conflict = states[code]
+            result.append({
+                **configured.get(code, {"code": code, "name": name, "desc": "", "status": "disabled", "count": 0}),
+                "usage": usage,
+                "configured": category is not None,
+                "readOnlyReason": conflict,
+            })
+        return result
+
+    def _param_dict_rows(self, *, category_code: str | None = None, keyword: str = "", page: int | None = None, page_size: int | None = None, portal_only=False):
+        clauses = [
+            code_category.c.category_code.in_(PORTAL_PARAM_CATEGORIES)
+            if portal_only else func.upper(func.trim(code_item.c.category_code)).not_in(
+                RESERVED_PARAM_CATEGORY_CODES
+            )
+        ]
+        if portal_only and category_code and category_code not in PORTAL_PARAM_CATEGORIES:
+            clauses.append(code_category.c.category_code.in_(()))
         if category_code:
             clauses.append(code_item.c.category_code == category_code)
         search = self._contains_query(
@@ -1043,13 +1110,13 @@ class SystemManagementService(AuditActorMixin):
             "desc": row.get("item_desc") or "",
         }
 
-    def get_param_dicts(self, category_code: str | None = None):
+    def get_param_dicts(self, category_code: str | None = None, *, portal_only=False):
         if str(category_code or "").strip().upper() in RESERVED_PARAM_CATEGORY_CODES:
             return []
-        _, statement = self._param_dict_rows(category_code=category_code)
+        _, statement = self._param_dict_rows(category_code=category_code, portal_only=portal_only)
         return [self._param_dict_payload(row) for row in self._core_fetch(statement)]
 
-    def get_param_dicts_page(self, *, category_code: str | None = None, keyword: str = "", page: int = 1, page_size: int = 20):
+    def get_param_dicts_page(self, *, category_code: str | None = None, keyword: str = "", page: int = 1, page_size: int = 20, portal_only=False):
         if str(category_code or "").strip().upper() in RESERVED_PARAM_CATEGORY_CODES:
             return self._page_envelope([], 0, page, page_size)
         clauses, statement = self._param_dict_rows(
@@ -1057,6 +1124,7 @@ class SystemManagementService(AuditActorMixin):
             keyword=keyword,
             page=page,
             page_size=page_size,
+            portal_only=portal_only,
         )
         total_rows = self._core_fetch(
             select(func.count().label("count"))
@@ -1379,14 +1447,14 @@ class SystemManagementService(AuditActorMixin):
             operation_desc="新增参数字典",
         ) as audit:
             result = self._create_param_dict(payload)
-            if result:
-                audit.operation_object = f"{result['categoryCode']}/{result['code']}"
+            audit.operation_object = f"{result['categoryCode']}/{result['code']}"
             audit.after = result
-            return result
+        common_code_service.invalidate([result["categoryCode"]])
+        return result
 
     def _create_param_dict(self, payload):
         item = self._normalize_param_payload(payload)
-        self._ensure_db_category_exists(item["categoryCode"])
+        self._ensure_portal_category(item["categoryCode"], initialize=True)
         duplicate = self._core_fetch(
             select(code_item.c.item_id).where(
                 code_item.c.category_code == item["categoryCode"],
@@ -1411,9 +1479,7 @@ class SystemManagementService(AuditActorMixin):
                 updated_by=self._default_operator,
             )
         ])
-        result = next((current for current in self.get_param_dicts(item["categoryCode"]) if current["id"] == str(next_id)), None)
-        common_code_service.invalidate([item["categoryCode"]])
-        return result
+        return next(current for current in self.get_param_dicts(item["categoryCode"]) if current["id"] == str(next_id))
 
     @actor_aware
     def update_param_dict(self, dict_id: str, payload):
@@ -1427,20 +1493,31 @@ class SystemManagementService(AuditActorMixin):
             audit.operation_object = operation_object
             audit.before = before
             audit.after = after
-            return after
+        common_code_service.invalidate([before["categoryCode"], after["categoryCode"]])
+        return after
 
-    def _update_param_dict(self, dict_id: str, payload):
-        item = self._normalize_param_payload(payload)
-        self._ensure_db_category_exists(item["categoryCode"])
+    def _get_writable_param_dict(self, dict_id):
         item_id = self._parse_item_id(dict_id)
         rows = self._core_fetch(
-            select(code_item.c.item_id, code_item.c.category_code).where(code_item.c.item_id == item_id)
+            select(code_item.c.category_code).where(code_item.c.item_id == item_id)
         )
         if not rows:
             raise ParamDictNotFoundError(f"Parameter not found: {dict_id}")
-        if str(rows[0].get("category_code") or "").upper() in RESERVED_PARAM_CATEGORY_CODES:
-            raise SystemValidationError("Reserved system configuration cannot be edited as a parameter dictionary")
-        before = next((current for current in self.get_param_dicts() if current["id"] == str(item_id)), None)
+        category_code = rows[0]["category_code"]
+        self._ensure_portal_category(category_code)
+        before = next(
+            (item for item in self.get_param_dicts(category_code) if item["id"] == str(item_id)),
+            None,
+        )
+        if not before:
+            raise ParamDictNotFoundError(f"Parameter not found: {dict_id}")
+        return item_id, before
+
+    def _update_param_dict(self, dict_id: str, payload):
+        item = self._normalize_param_payload(payload)
+        item_id, before = self._get_writable_param_dict(dict_id)
+        if item["categoryCode"] != before["categoryCode"]:
+            self._ensure_portal_category(item["categoryCode"])
         duplicate = self._core_fetch(
             select(code_item.c.item_id).where(
                 code_item.c.category_code == item["categoryCode"],
@@ -1452,7 +1529,7 @@ class SystemManagementService(AuditActorMixin):
             raise ParamDictAlreadyExistsError(f"Parameter already exists: {item['categoryCode']}/{item['code']}")
         self._core_execute([
             update(code_item)
-            .where(code_item.c.item_id == item_id)
+            .where(code_item.c.item_id == item_id, code_item.c.category_code == before["categoryCode"])
             .values(
                 category_code=item["categoryCode"],
                 item_code=item["code"],
@@ -1465,10 +1542,8 @@ class SystemManagementService(AuditActorMixin):
             )
         ])
         after = next((current for current in self.get_param_dicts(item["categoryCode"]) if current["id"] == str(item_id)), None)
-        common_code_service.invalidate([
-            (before or {}).get("categoryCode"),
-            item["categoryCode"],
-        ])
+        if not after:
+            raise ParamDictNotFoundError(f"Parameter not found: {dict_id}")
         return after, before, f"{item['categoryCode']}/{item['code']}"
 
     @actor_aware
@@ -1480,38 +1555,30 @@ class SystemManagementService(AuditActorMixin):
             operation_object=str(dict_id),
             operation_desc=f"{operation_type}参数字典",
         ) as audit:
-            before = next((item for item in self.get_param_dicts() if item["id"] == str(dict_id).strip()), None)
-            after = self._update_param_dict_status(dict_id, status)
+            item_id, before = self._get_writable_param_dict(dict_id)
+            after = self._update_param_dict_status(item_id, before["categoryCode"], status)
             audit.operation_object = f"{after['categoryCode']}/{after['code']}"
             audit.before = before
             audit.after = after
-            return after
+        common_code_service.invalidate([after["categoryCode"]])
+        return after
 
-    def _update_param_dict_status(self, dict_id: str, status: str):
+    def _update_param_dict_status(self, item_id: int, category_code: str, status: str):
         normalized = str(status or "").strip().lower()
         if normalized not in DICT_STATUSES:
             raise SystemValidationError("Parameter validation failed", [{"field": "status", "message": "status is invalid"}])
-        item_id = self._parse_item_id(dict_id)
-        rows = self._core_fetch(
-            select(code_item.c.category_code).where(code_item.c.item_id == item_id)
-        )
-        if not rows:
-            raise ParamDictNotFoundError(f"Parameter not found: {dict_id}")
-        if str(rows[0].get("category_code") or "").upper() in RESERVED_PARAM_CATEGORY_CODES:
-            raise SystemValidationError("Reserved system configuration cannot be toggled as a parameter dictionary")
         self._core_execute([
             update(code_item)
-            .where(code_item.c.item_id == item_id)
+            .where(code_item.c.item_id == item_id, code_item.c.category_code == category_code)
             .values(
                 is_active="Y" if normalized == "enabled" else "N",
                 updated_by=self._default_operator,
                 updated_at=func.current_timestamp(),
             )
         ])
-        current = next((item for item in self.get_param_dicts() if item["id"] == str(item_id)), None)
+        current = next((item for item in self.get_param_dicts(category_code) if item["id"] == str(item_id)), None)
         if not current:
-            raise ParamDictNotFoundError(f"Parameter not found: {dict_id}")
-        common_code_service.invalidate([current["categoryCode"]])
+            raise ParamDictNotFoundError(f"Parameter not found: {item_id}")
         return current
 
     @actor_aware
@@ -1522,23 +1589,13 @@ class SystemManagementService(AuditActorMixin):
             operation_object=str(dict_id),
             operation_desc="删除参数字典",
         ) as audit:
-            before = self._delete_param_dict(dict_id)
-            audit.operation_object = (before or {}).get("code") or str(dict_id)
+            item_id, before = self._get_writable_param_dict(dict_id)
+            self._core_execute([delete(code_item).where(
+                code_item.c.item_id == item_id, code_item.c.category_code == before["categoryCode"]
+            )])
+            audit.operation_object = before["code"]
             audit.before = before
-
-    def _delete_param_dict(self, dict_id: str):
-        item_id = self._parse_item_id(dict_id)
-        rows = self._core_fetch(
-            select(code_item.c.item_id, code_item.c.category_code).where(code_item.c.item_id == item_id)
-        )
-        if not rows:
-            raise ParamDictNotFoundError(f"Parameter not found: {dict_id}")
-        if str(rows[0].get("category_code") or "").upper() in RESERVED_PARAM_CATEGORY_CODES:
-            raise SystemValidationError("Reserved system configuration cannot be deleted as a parameter dictionary")
-        before = next((current for current in self.get_param_dicts() if current["id"] == str(item_id)), None)
-        self._core_execute([delete(code_item).where(code_item.c.item_id == item_id)])
-        common_code_service.invalidate([(before or {}).get("categoryCode")])
-        return before
+        common_code_service.invalidate([before["categoryCode"]])
 
     @actor_aware
     def update_param_category_status(self, category_code: str, status: str):
@@ -1553,7 +1610,8 @@ class SystemManagementService(AuditActorMixin):
             after = self._update_param_category_status(category_code, status)
             audit.before = before
             audit.after = after
-            return after
+        common_code_service.invalidate([after["code"]])
+        return after
 
     def _parse_menu_id(self, menu_id: str):
         value = str(menu_id or "").strip()
@@ -1899,12 +1957,10 @@ class SystemManagementService(AuditActorMixin):
         return before
 
     def _update_param_category_status(self, category_code: str, status: str):
-        if str(category_code or "").strip().upper() in RESERVED_PARAM_CATEGORY_CODES:
-            raise SystemValidationError("Reserved system configuration category cannot be toggled")
         normalized = str(status or "").strip().lower()
         if normalized not in DICT_STATUSES:
             raise SystemValidationError("Category validation failed", [{"field": "status", "message": "status is invalid"}])
-        category_id = self._ensure_db_category_exists(category_code)
+        category_id = self._ensure_portal_category(category_code)
         self._core_execute([
             update(code_category)
             .where(code_category.c.category_id == category_id)
@@ -1917,7 +1973,6 @@ class SystemManagementService(AuditActorMixin):
         current = next((item for item in self.get_param_dict_categories() if item["code"] == category_code), None)
         if not current:
             raise ParamCategoryNotFoundError(f"Parameter category not found: {category_code}")
-        common_code_service.invalidate([category_code])
         return current
 
 

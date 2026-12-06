@@ -2,6 +2,7 @@
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
+import { PARAM_DICT_CATEGORIES } from '../data/paramDicts.ts';
 import { MANUAL_CODE_TABLES, type MockManualCodeTable } from '../data/manualCodeTables.ts';
 
 let mockItems: MockManualCodeTable[] = structuredClone(MANUAL_CODE_TABLES as MockManualCodeTable[]);
@@ -89,7 +90,25 @@ export interface ManualCodeValueFilterParams {
   status?: string | undefined;
 }
 
-const mockCodeValues: Record<string, ManualCodeValue[]> = {};
+const protectedMockCodes = new Set([
+  ...PARAM_DICT_CATEGORIES.map((category) => category.code),
+  'RAG_SEARCH_CONFIG', 'AI_LLM_QUOTA_CONFIG', 'SITE_BRANDING_CONFIG', 'HOME_RECOMMENDATION_GROUPS',
+  'ORDER_STATUS', 'CHANNEL_CODE', 'MEMBER_LEVEL', 'PRODUCT_STATUS', 'RETURN_REASON', 'PAYMENT_METHOD',
+  'DATA_LAYER', 'INDICATOR_STATUS', 'SYSTEM_TYPE', 'USER_STATUS',
+]);
+
+const mockCodeValues: Record<string, ManualCodeValue[]> = {
+  '1': ([
+    ['PENDING', '待支付', '订单已创建待支付'],
+    ['PAID', '已支付', '订单已支付待发货'],
+    ['SHIPPED', '已发货', '订单已发货运输中'],
+    ['COMPLETED', '已完成', '订单已签收完成'],
+    ['CANCELED', '已取消', '订单已取消'],
+    ['AFTER_SALE', '售后中', '订单处于售后流程'],
+  ] as const).map(([code, label, description], index) => ({
+    id: String(index + 1), code, label, description, status: 'enabled', updatedAt: '',
+  })),
+};
 const MANUAL_CODE_VALUE_STATUS_VALUES: ReadonlySet<string> = new Set(['enabled', 'disabled']);
 const MANUAL_CODE_VALUE_CODE_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
@@ -136,6 +155,10 @@ function requireMockTable(tableId: string): MockManualCodeTable {
   const item = mockItems.find((current) => current.id === String(tableId));
   if (!item) throw new Error(`码值表不存在：${tableId}`);
   return item;
+}
+
+function requireWritableMockCode(code: string): void {
+  if (protectedMockCodes.has(code)) throw new Error('门户参数、专属配置和历史共享码值仅供兼容读取');
 }
 
 function mockValuesForTable(tableId: string): ManualCodeValue[] {
@@ -285,6 +308,7 @@ export async function createManualCodeTable(payload: ManualCodeTablePayload): Pr
   if (mockItems.some((item) => item.tableCode === normalizedPayload.tableCode)) {
     throw new Error(`码表编码已存在：${normalizedPayload.tableCode}`);
   }
+  requireWritableMockCode(normalizedPayload.tableCode);
   const id = String(Math.max(0, ...mockItems.map((item) => Number(item.id) || 0)) + 1);
   const item: MockManualCodeTable = {
     id,
@@ -318,6 +342,11 @@ export async function updateManualCodeTable(
   }
   const current = mockItems.find((item) => item.id === id);
   if (!current) throw new Error(`码表不存在：${id}`);
+  if (current.tableCode !== normalizedPayload.tableCode) {
+    requireWritableMockCode(current.tableCode);
+    requireWritableMockCode(normalizedPayload.tableCode);
+    if (mockValuesForTable(id).length) throw new Error('该码值表已有条目，不能修改表编码');
+  }
   const item: MockManualCodeTable = {
     ...current,
     ...normalizedPayload,
@@ -350,6 +379,8 @@ export async function deleteManualCodeTable(id: string): Promise<void> {
     await requestRemote(`/manual-code-tables/${encodeURIComponent(id)}`, { method: 'DELETE' });
     return;
   }
+  requireWritableMockCode(requireMockTable(id).tableCode);
+  if (mockValuesForTable(id).length) throw new Error('请先处理该表的码值条目，再删除码值表');
   mockItems = mockItems.filter((item) => item.id !== id);
 }
 
@@ -420,6 +451,7 @@ export async function createManualCodeValue(tableId: string, payload: ManualCode
       { method: 'POST', body: normalized },
     ));
   }
+  requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
   if (all.some((item) => item.code === normalized.code)) throw new Error(`码值条目已存在：${normalized.code}`);
   const id = String(Math.max(0, ...Object.values(mockCodeValues).flat().map((item) => Number(item.id) || 0)) + 1);
@@ -440,6 +472,7 @@ export async function updateManualCodeValue(
       { method: 'PUT', body: normalized },
     ));
   }
+  requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
   if (all.some((item) => item.id !== itemId && item.code === normalized.code)) throw new Error(`码值条目已存在：${normalized.code}`);
   const current = all.find((item) => item.id === itemId);
@@ -458,6 +491,7 @@ export async function updateManualCodeValueStatus(tableId: string, itemId: strin
       { method: 'PATCH', body: { status: normalizedStatus } },
     ));
   }
+  requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
   const current = all.find((item) => item.id === itemId);
   if (!current) throw new Error(`码值条目不存在：${itemId}`);
@@ -471,6 +505,7 @@ export async function deleteManualCodeValue(tableId: string, itemId: string): Pr
     await requestRemote(`/manual-code-tables/${encodeURIComponent(tableId)}/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
     return;
   }
+  requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
   if (!all.some((item) => item.id === itemId)) throw new Error(`码值条目不存在：${itemId}`);
   mockCodeValues[String(tableId)] = all.filter((item) => item.id !== itemId);

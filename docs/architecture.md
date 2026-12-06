@@ -203,6 +203,8 @@ V1 lineage 只支持 self-contained `replace` snapshot：新 snapshot 先以 `IN
 
 ## Schema ownership boundary
 
+门户参数字典与手工码表复用已有存储。门户分类登记实际消费者，手工明细仅写入独占组，历史共享记录保留兼容查询。写入门禁由两端服务执行，专属配置继续走原服务。[参数字典与历史码值](./parameter-dictionary.md)
+
 四方言 baseline 必须保持共同的 logical table/column/constraint/index inventory，但 SQLite attached schema、PostgreSQL identity、MySQL storage/row-size rules 和 DWS distribution/JDBC clauses 属于 physical deployment contract，不能被 generic PostgreSQL/SQLAlchemy compiler 默认抹平。`0001_baseline` 只是 ledger marker；fresh install 先执行 selected baseline，再按 provider capability 应用 forward head。详见 [ADR-002](./adr/002-schema-canonical-source.md)。
 
 ## 当前边界与后续 Issue
