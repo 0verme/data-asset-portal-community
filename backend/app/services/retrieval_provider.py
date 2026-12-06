@@ -19,7 +19,9 @@ from ..contracts.rag_search import (
     resolve_retrieval_mode,
 )
 from .answer_evidence import RegisteredEdges
-from .indicator_development_search import read_public_exact_matches
+from .field_question import FieldQuestion
+from .indicator_answer import indicator_target, registered_indicator_question
+from .indicator_development_search import read_public_exact_matches, read_public_indicator_mentions
 from .rag_index_verification import IndexDecision
 from .rag_search_service import RagSearchService
 
@@ -71,12 +73,14 @@ class LocalSearchProvider:
         detail_loaders: dict[str, Callable[[str], dict[str, Any]]] | None = None,
         detail_projectors: dict[str, Callable[[Any, str], Any]] | None = None,
         indicator_catalog: Any = None,
+        parent_field_ids_loader: Callable[..., list[int]] | None = None,
     ) -> None:
         self._search_provider = search_provider
         self._candidate_catalog_loader = candidate_catalog_loader
         self._detail_loaders = dict(detail_loaders or {})
         self._detail_projectors = dict(detail_projectors or {})
         self._indicator_catalog = indicator_catalog
+        self._parent_field_ids_loader = parent_field_ids_loader
 
     def is_configured(self) -> bool:
         # This is a configuration check, matching the existing External status
@@ -296,6 +300,8 @@ class LocalSearchProvider:
         search_id: str | None = None,
         include_sources: bool = False,
         probe_indicator: bool = False,
+        indicator_query: str | None = None,
+        located_field: FieldQuestion | None = None,
         scope: str = "all",
         execution_callback: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> RagRecommendationsResponse:
@@ -455,18 +461,54 @@ class LocalSearchProvider:
                 or bool(relevant_group_types.intersection(failed_groups))
             )
         exact = None
-        if probe_indicator:
+        registered_mentions: list[tuple[str, str]] = []
+
+        def can_read(kind, capability):
+            if search_result.get(capability):
+                return True
+            if scope == "all" or kind in (search_result.get("failedGroups") or ()):
+                return False
+            visible = getattr(self._search_provider, "is_visible", None)
+            return callable(visible) and visible(kind) is True
+
+        if self._indicator_catalog is not None and indicator_query and can_read("indicator", "canReadIndicators"):
+            page = read_public_indicator_mentions(self._indicator_catalog, profile, indicator_query)
+            registered_mentions = [(code, row["name"]) for code, row in page.items.items()]
+            exact = indicator_target(indicator_query, registered_mentions)
+            if page.failed and (not exact or (not exact.conflicting_subject
+                                              and exact.subject not in exact.codes and len(exact.codes) < 2)):
+                # An independently identified stable code remains valid even
+                # if an associated display name has too many namesakes.
+                exact = ExactIndicatorMatches(unavailable=True)
+        if (exact is None or exact.unavailable or exact.conflicting_subject) and probe_indicator:
             if self._indicator_catalog is None or not search_result.get("canReadIndicators"):
                 exact = ExactIndicatorMatches(unavailable=True)
             else:
                 page = read_public_exact_matches(self._indicator_catalog, profile, normalized_query)
                 codes = tuple(page.items)
                 code_match = tuple(code for code in codes if code.casefold() == normalized_query.casefold())
-                exact = ExactIndicatorMatches(code_match or codes, unavailable=page.failed)
-                if exact.codes:
-                    peers = [(code, terms) for code, terms in typed_hints["indicator"] if code not in exact.codes]
-                    typed_hints["indicator"] = [(code, []) for code in exact.codes] + peers
+                targets = [(code, row["name"]) for code, row in page.items.items()]
+                if exact and exact.conflicting_subject:
+                    targets = list(dict.fromkeys([*registered_mentions, *targets]))
+                target = indicator_target(indicator_query, targets) if indicator_query else None
+                resolves_conflict = (
+                    exact and exact.conflicting_subject and target
+                    and len(target.subject) > len(exact.subject)
+                    and exact.subject.casefold() in target.subject.casefold()
+                )
+                if target and target.codes and not page.failed and (
+                    exact is None or resolves_conflict or (code_match and not exact.conflicting_subject)
+                ):
+                    exact = target
+                elif exact is None or (code_match and not exact.conflicting_subject):
+                    exact = ExactIndicatorMatches(code_match or codes, unavailable=page.failed)
+        if exact and exact.codes:
+            peers = [(code, terms) for code, terms in typed_hints["indicator"] if code not in exact.codes]
+            typed_hints["indicator"] = [(code, []) for code in exact.codes] + peers
 
+        request = (registered_indicator_question(indicator_query, exact.subject, exact.names)
+                   if indicator_query and exact and exact.subject else None)
+        anchor_sources = bool(request and request.roles & {"source", "result_field", "inputs"})
         typed_detail_count = sum(
             min(len(items), _MAX_LOCAL_TYPED_IDS_PER_TYPE)
             for items in typed_hints.values()
@@ -496,9 +538,10 @@ class LocalSearchProvider:
                         normalized_query, "service_unavailable", (time.monotonic() - started) * 1000
                     )
                 identity = (asset_type, hint_id, None)
-                collect_sources = (
-                    include_sources and asset_type == "indicator"
-                    and search_result.get("canReadSourceAssets") is True
+                is_anchor = bool(exact and hint_id in exact.codes)
+                collect_sources = asset_type == "indicator" and (
+                    (include_sources and search_result.get("canReadSourceAssets") is True)
+                    or (is_anchor and (anchor_sources or include_sources) and can_read("asset", "canReadSourceAssets"))
                 )
                 edges = [] if collect_sources else None
                 try:
@@ -520,9 +563,9 @@ class LocalSearchProvider:
                     continue
                 seen.add(identity)
                 recommendations_by_type[asset_type].append(candidate)
-                if edges and normalized_query.casefold() in {
+                if edges and (is_anchor or normalized_query.casefold() in {
                     candidate.name.casefold(), candidate.display_name.casefold(),
-                }:
+                }):
                     registration = candidate._indicator_registration
                     if exact and exact.codes == (candidate.asset_id,) and registration:
                         primary = (registration.source_table, registration.result_field)
@@ -630,6 +673,60 @@ class LocalSearchProvider:
             })
             return response
 
+        scoped_read_count = 0
+        if located_field and self._parent_field_ids_loader and can_read("asset", "canReadSourceAssets"):
+            matches = {
+                key: located_field.parent_match(
+                    _safe_text(row.get("name")), _safe_text(row.get("cn")), _safe_text(row.get("desc")),
+                )
+                for key, row in details_by_asset.items()
+            }
+            best = max(matches.values(), default=0)
+            parents = [key for key, score in matches.items() if score and score == best]
+            if len(parents) == 1 and not (cancel_event and cancel_event.is_set()):
+                parent = parents[0]
+                try:
+                    scoped_read_count += 1
+                    casefolded_name = any(not c.isascii() and c.lower() != c.upper() for c in located_field.field)
+                    ids = self._parent_field_ids_loader(
+                        parent, exact="" if casefolded_name else located_field.field,
+                        limit=_MAX_LOCAL_FIELD_IDS + 1,
+                    )
+                    if not ids and not casefolded_name and not located_field.is_field_code:
+                        scoped_read_count += 1
+                        ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
+                    if len(ids) > _MAX_LOCAL_FIELD_IDS:
+                        # A partial scan of a wide table cannot establish a unique field.
+                        has_more = True
+                    elif ids:
+                        scoped_read_count += 2
+                        rows = self.load_candidate_catalog([parent], {parent: set(ids)}, profile=profile,
+                                                           cancel_event=cancel_event)
+                        if len(rows) != 1 or rows[0].get("assetId") != parent:
+                            raise ValueError("scoped_parent_not_verified")
+                        row = rows[0]
+                        eligible = {}
+                        for field in row["fields"]:
+                            field_id = _positive_id(field.get("fieldId"))
+                            if field_id in ids and field.get("assetId") == parent:
+                                eligible[field_id] = located_field.field_match(
+                                    _safe_text(field.get("name")), _safe_text(field.get("cn")),
+                                    _safe_text(field.get("description")),
+                                )
+                        strongest = max(eligible.values(), default=0)
+                        scoped_ids = {fid for fid, score in eligible.items() if score and score == strongest}
+                        if scoped_ids:
+                            details_by_asset[parent] = row
+                            # Reserve the existing bounded field budget for the confirmed scope.
+                            fields_by_table = {parent: scoped_ids}
+                            scoped_keys = {(parent, fid) for fid in scoped_ids}
+                            additional_count = len(scoped_keys - evidence_by_identity.keys())
+                            recalled_count += additional_count
+                            unique_recalled += additional_count
+                except Exception:
+                    relevant_partial_failure = True
+                    LOGGER.warning("Local scoped field verification unavailable")
+
         for asset_id in table_order:
             detail = details_by_asset.get(asset_id)
             if detail is None:
@@ -723,7 +820,7 @@ class LocalSearchProvider:
             "searchId": active_search_id,
             "finishedAt": _timestamp(),
             "phase": "database",
-            "databaseCallCount": int(bool(table_order)) + typed_detail_count,
+            "databaseCallCount": int(bool(table_order)) + typed_detail_count + scoped_read_count,
             "verifiedAssetCount": len(details_by_asset) + sum(
                 len(recommendations_by_type[asset_type])
                 for asset_type in _TYPED_LOCAL_ASSET_TYPES

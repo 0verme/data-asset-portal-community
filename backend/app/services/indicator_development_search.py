@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 
 from ..contracts.indicator_development import Coverage, Registration
 from ..fastapi.public_catalog import project_public_catalog_value
+from .indicator_answer import indicator_probe_terms
 from .indicator_development import RoleLookup, RoleProposal, requests_registration
 from .indicator_development_formula import bind_formula_reference, is_derived_registration
 from .indicator_service import IndicatorDataSourceError
@@ -75,6 +76,16 @@ def read_public_exact_matches(catalog, profile, term) -> Page:
             if term.casefold() in (row["id"].casefold(), row["name"].casefold())
         }
         return Page(matches, len(matches))
+    except _SEARCH_ERRORS:
+        return Page({}, 0, failed=True)
+
+
+def read_public_indicator_mentions(catalog, profile, question) -> Page:
+    try:
+        rows = project_public_catalog_value(
+            catalog.get_indicator_mentions(indicator_probe_terms(question), limit=_ROLE_LIMIT + 1), profile=profile,
+        )
+        return Page({row["id"]: row for row in rows}, len(rows), failed=len(rows) > _ROLE_LIMIT)
     except _SEARCH_ERRORS:
         return Page({}, 0, failed=True)
 
