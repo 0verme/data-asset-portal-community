@@ -1,0 +1,117 @@
+<div align="center">
+
+<img src="./docs/images/readme/nebula-logo.svg" alt="DAP Logo" width="84" height="84">
+
+# Data Asset Portal (DAP)
+
+An open-source data asset portal for metadata discovery, lineage governance, AI Q&A, and metric development.
+
+[简体中文](./README.md) · English
+
+[Live Demo](https://data.overme.cn/) · [Website](https://dap.overme.cn/en/) · [Documentation](./docs/README.md) · [Quick Start](#-live-demo--local-quick-start) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
+
+[![CI](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
+
+</div>
+
+![DAP Portal Home: unified catalog search, catalog-grounded Ask AI, metric development entry, and asset overview](./docs/images/readme/portal-home.png)
+
+## Why DAP
+
+As a data warehouse grows, table schemas, metric definitions, report inventories, API contracts, and job dependencies often scatter across SQL repositories, schedulers, and ad-hoc spreadsheets. DAP provides a lightweight, self-hosted portal for warehouse and analytics teams to discover data assets, align business metric definitions, evaluate downstream change impact, and assist metric design with catalog-verified evidence.
+
+Who it is built for:
+
+- **Data Warehouse & Analytics Engineers** — Maintain table/column dictionaries, field-level transformation mappings, and upstream/downstream contracts; inspect lineage impact, SQL-vs-schedule reconciliation, and parser coverage before shipping schema changes.
+- **Analysts & Business Teams** — Search across tables, columns, metrics, reports, and data APIs from a single entry point to confirm metric formulas, certification status, and asset owners.
+- **Data Platform & Governance Teams** — Automate metadata ingestion via versioned JSON contracts, enforce permission-based RBAC, expose redacted read-only catalogs when needed, and retain auditable change logs.
+
+**Scope by design:** DAP focuses on metadata discovery, lineage governance, and catalog-grounded AI workflows. It does not store or query business row data, does not include a built-in inference engine, vector engine, job scheduler or ETL execution engine, and does not execute black-box NL2SQL queries against production warehouses.
+
+## Key Capabilities
+
+- **Unified Data Asset Catalog** — Manage warehouse tables and column dictionaries (layers, domains, DDL, and field mappings), business metrics with hierarchical paths, BI reports, data APIs, manual code/reference tables (including code-value items), naming roots, and upstream/downstream system registries. Portal parameters and manual code tables have distinct ownership and write permissions. [Parameter dictionary](./docs/parameter-dictionary.md)
+- **Lineage Exploration & Governance Workbench** — Switch between concise business-fact table graphs and job-level detail graphs with minimap navigation, path highlighting, and SVG/PNG export. Analyze evidence-backed downstream impact, reconcile SQL dependencies against scheduler declarations, review lineage audit findings, and inspect script parsing coverage.
+- **Catalog-Grounded AI Q&A & Metric Development** — Query your authorized catalog in natural language to locate tables, columns, metric definitions, or exact asset counts. In Metric Development mode, decompose candidate formulas into operands and compare them against registered metrics to evaluate reuse. Returned asset citations are verified against the user's visible catalog; when multiple assets share a name, conditions require confirmation, or catalog evidence is insufficient, DAP surfaces explicit disambiguation prompts, partial answers, or insufficient-evidence notices.
+- **Versioned Ingestion & Access Control** — Publish external metadata and lineage snapshots through idempotent HTTP contracts with `dryRun` validation and column-level ownership rules that protect portal-curated business attributes during re-imports. Includes fine-grained RBAC, configurable public-catalog redaction (`disabled` / `internal` / `strict`), and bilingual (`zh-CN` / `en-US`) UI and custom branding.
+
+## Product Highlights
+
+**End-to-End Lineage & Impact Analysis** — Trace data flows from source tables and ETL jobs to summary tables, metrics, reports, and downstream deliveries while distinguishing physical transformation edges from catalog reference links.
+
+![Lineage workbench tracing source tables and transformation jobs to metrics, reports, and downstream deliveries](./docs/images/readme/lineage-sales-showcase.png)
+
+**Catalog-Verified AI Q&A** — Candidate tables, columns, and metrics are checked against the current user's visible catalog; ambiguous matches return explicit partial-answer guidance and clickable citation cards.
+
+![Ask AI returning a partial answer with disambiguation guidance and verified column citation cards](./docs/images/readme/ai-ask.png)
+
+<details>
+<summary>More screenshots: Table Column Dictionary & Data API Registry</summary>
+
+**Table Metadata & Column Dictionary** — Inspect table grain, refresh cadence, ownership, primary keys, data types, descriptions, and DDL in a single view.
+
+![Table detail view showing table metadata, column dictionary, and DDL entry](./docs/images/readme/table-fields.png)
+
+**Data API Registry & Cross-Asset Links** — Document API endpoints, consumers, parameters, and the underlying warehouse tables and metrics they depend on.
+
+![API asset detail view showing request contract and linked tables and metrics](./docs/images/readme/api-asset.png)
+
+</details>
+
+## 🚀 Live Demo & Local Quick Start
+
+### Try Online
+
+Open the **[Live Demo](https://data.overme.cn/)** to explore the omnichannel retail warehouse. Online Q&A and metric development depend on the site's settings, session permissions and available quota. The routine rebuild window is daily at `04:00` Beijing time (UTC+8), subject to the site’s maintenance schedule.
+
+### Run Locally in Minutes
+
+Prerequisites: **Python 3.11+**, **Node.js 22.13+**, and **npm 10+**. Clone the repository and run the launcher from the project root:
+
+```bash
+# Linux / macOS
+git clone https://github.com/0verme/data-asset-portal-community.git
+cd data-asset-portal-community
+./scripts/demo.sh
+```
+
+```powershell
+# Windows PowerShell
+git clone https://github.com/0verme/data-asset-portal-community.git
+cd data-asset-portal-community
+.\scripts\demo.ps1
+```
+
+The launcher initializes an isolated local SQLite database, loads the retail catalog and lineage governance showcase datasets, and starts both the FastAPI backend and Vite frontend.
+
+- Default local demo administrator: `admin` / `123456` (for local demo evaluation only; create your own administrator account in self-hosted deployments).
+
+## Deployment & Integration Overview
+
+| Use case | Data source | RAG service | LLM service |
+| --- | --- | --- | --- |
+| Keyword search | Relational database | None required | None required |
+| [Public demo](https://data.overme.cn/) · `remote` | DAP backend | Optional | Live Q&A |
+| Static preview · `VITE_API_MODE=mock` | Bundled frontend data (no backend calls) | No calls | No calls |
+
+- **Self-Hosted Architecture & Databases** — Built with a React + TypeScript + Vite SPA frontend and a Python FastAPI backend behind Nginx and `systemd`. SQLite is intended for local development and lightweight demos; PostgreSQL and MySQL 8.0 are backed by live database instance regression tests in CI; GaussDB / DWS is supported at the dialect-compatibility and offline static-validation level (not verified against a live cluster instance in public CI). [Database support](./docs/database-support.md) · [Architecture](./docs/architecture.md)
+- **External Metadata & Lineage Ingestion** — Collectors and SQL parsers run outside DAP and publish structured assets, lineage snapshots, and governance packages via versioned HTTP contracts or CLI scripts (see [`examples/metadata_ingestion`](./examples/metadata_ingestion/README.md) for a minimal runnable example).
+- **Static UI preview** — An isolated static demo build requires `DAP_STATIC_MOCK_BUILD=1`. [Build instructions](./docs/ai-ask-static-mock.md)
+
+### Self-hosted AI settings
+
+| Setting | Configured through | Default or source |
+| --- | --- | --- |
+| Enable Ask AI | Administrator · AI management | Database · `enabled=false` |
+| Model parameters | Administrator · AI management | OpenAI-compatible model |
+| Model API key | Server-side environment variable | Deployment secret |
+
+Once enabled, use local catalog retrieval or optional external RAG. Metric development also requires a separate switch and permission to read metrics. [Configuration reference](./docs/configuration.md)
+
+## Documentation, Contributing & License
+
+- **Documentation** — [Product Website (English)](https://dap.overme.cn/en/) · [Docs Index (Chinese)](./docs/README.md) · [Deployment Guide](./DEPLOYMENT.md) · [Development Guide](./DEVELOPMENT.md)
+- **Contributing & Support** — See [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution and documentation guidelines, and [SUPPORT.md](./SUPPORT.md) / [GitHub Discussions](https://github.com/0verme/data-asset-portal-community/discussions) for questions.
+- **Security** — Please report security vulnerabilities privately via [SECURITY.md](./SECURITY.md).
+- **License** — Copyright 2025 Jearhe · Licensed under the [Apache License 2.0](./LICENSE). Third-party attributions are listed in [NOTICE](./NOTICE).

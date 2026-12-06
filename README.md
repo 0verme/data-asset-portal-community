@@ -1,97 +1,117 @@
 <div align="center">
 
-<img src="./docs/images/readme/nebula-logo.svg" alt="DAP Nebula" width="88" height="88">
+<img src="./docs/images/readme/nebula-logo.svg" alt="DAP Logo" width="84" height="84">
 
-# 数据资产门户 · Data Asset Portal
+# 数据资产门户 · Data Asset Portal (DAP)
 
-为数仓团队提供一个查表、查字段、核对指标口径和追踪血缘的入口。<br>
-A data asset portal for warehouse teams to discover metadata and trace lineage.
+面向数仓团队的开源数据资产门户，集资产目录、血缘治理、AI 问答与指标研发于一体。
 
-[在线演示](https://data.overme.cn/) · [官网](https://dap.overme.cn/) · [文档](./docs/README.md) · [快速开始](#-快速开始) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
+简体中文 · [English](./README.en.md)
+
+[在线演示](https://data.overme.cn/) · [产品官网](https://dap.overme.cn/) · [文档中心](./docs/README.md) · [快速开始](#-在线演示与本地快速启动) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
 
 [![CI](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 
 </div>
 
-![零售演示门户首页，含跨资产搜索、问 AI 入口、推荐问题和资产统计](./docs/images/readme/portal-home.png)
+![DAP 门户首页：统一跨资产检索、AI 目录问答、指标研发入口与资产概览](./docs/images/readme/portal-home.png)
+
+## 为什么使用 DAP
+
+当数仓规模增长后，表结构说明、指标计算口径、报表与 API 清单以及任务上下游依赖往往分散在建表脚本、调度系统与多人维护的文档中。DAP 为团队提供一个轻量、可自托管的统一门户，用来查清资产归属、核对业务口径、评估变更影响，并结合真实目录证据开展 AI 问答与指标研发复用评估。
+
+适用场景：
+
+- **数仓与数据研发**：集中维护物理表字典、字段级加工映射与上下游系统契约，在模型改造前核查血缘影响、调度对账与解析覆盖率。
+- **数据分析与业务运营**：在一个入口检索表、字段、指标、报表与服务 API，快速确认指标计算公式、认证状态与数据负责人。
+- **数据平台与治理团队**：通过版本化契约自动化同步外部元数据，配置细粒度角色权限与脱敏公开目录，沉淀可追溯的操作记录。
+
+DAP 专注于**元数据目录、血缘关系治理与基于目录证据的智能协同**；它不存储或查询业务明细数据，不内置推理、向量检索、作业调度或 ETL 执行引擎，也不生成直接连接生产数仓执行的黑盒 SQL（NL2SQL）。
 
 ## 核心能力
 
-| 在 DAP 中可以做什么 | 从哪里入手 |
-| --- | --- |
-| 找到资产和负责人 | 按数仓分层、主题域浏览表，查看字段字典、DDL 与字段映射；从指标、报表和 API 台账查找已登记的关联资产。[模块清单](./docs/modules.md) |
-| 用自然语言查目录 | 询问业务术语对应的表或字段。启用 AI 后，回答附上当前用户可见的目录证据，可从引用卡打开资产。[单轮资产问答](./docs/ai-ask-mvp.md) |
-| 接入已有元数据 | 外部采集器或 ETL 提交版本化 JSON，DAP 校验、预演并幂等导入。用批次编号回查审计，再到目录核对结果。[首次导入示例](./examples/metadata_ingestion/README.md) · [接入契约](./docs/metadata-ingestion.md) |
-| 追踪血缘与核查影响 | 沿表和作业浏览上下游，从根表核对有证据的下游影响。工作台还可对账 SQL 与调度依赖，查看已导入的审计发现和解析覆盖率。[影响分析](./docs/lineage-impact.md) · [依赖对账](./docs/lineage-reconciliation.md) · [血缘审计](./docs/lineage-audit.md) |
-| 管理公开范围与写权限 | 部署方可开放脱敏只读目录或关闭匿名访问。后端按权限控制写入、导入与系统管理，管理员可维护用户、角色、菜单并查询操作日志。[公开目录与权限](./docs/rbac/authenticated-read-model.md) |
-| 配置站点品牌 | 管理员可设置中英文品牌，并通过页脚设置隐藏 GitHub 与 Release 外链，保留品牌名称和版本号。[品牌配置](./docs/configuration.md#site-branding-and-persistent-uploads) |
+- **统一数据资产目录**：集中管理数据表与字段字典（含数仓分层、主题域、DDL 与字段加工映射）、业务指标与层级路径、经营报表、API 服务台账、手工码表（含表内码值维护）、标准词根以及上下游系统档案。门户参数字典与手工码表按各自的归属和权限管理。[参数字典与历史码值](./docs/parameter-dictionary.md)
+- **数据血缘分析与治理工作台**：提供表级业务事实简图与作业级详图双视图，支持小地图导航、路径高亮与 SVG / PNG 导出；内置有证据的下游影响分析，并支持导入展示 SQL 与调度依赖对账、血缘质量审计与脚本解析覆盖率。
+- **AI 目录问答与指标研发**：支持按自然语言在当前可见目录内查找表、字段、指标口径与资产统计；指标研发模式可将需求拆解为候选公式与分子/分母操作数，回查已登记指标并比对复用条件。返回的资产引用均需经过当前可见目录核验；当存在同名资产、统计范围或口径条件待确认、或目录证据不足时，系统会明确返回消歧提示、部分回答或证据不足说明。
+- **标准元数据接入与分级管控**：外部采集器或解析工具可通过版本化 JSON 契约执行预演（`dryRun`）与幂等导入，自动保护门户侧人工维护的业务属性不被上游覆盖；支持基于权限码的 RBAC、多级公开目录脱敏（`disabled` / `internal` / `strict`）与中英文站点品牌定制。
 
-## 产品截图
+## 产品界面预览
 
-**AI 问答 · 履约准时率在哪些表的哪个字段体现？** 演示库有两个同名字段。回答列出两张表的 `on_time_rate` 和目录释义，并提示需进一步确认所属表。点引用卡可定位到对应字段。
+**端到端数据血缘与下游影响追踪** — 从源系统表追踪加工任务至汇总表、核心指标、经营报表与下游推送目标，清晰区分物理加工链路与目录登记引用关系。
 
-![AI 问答的部分回答和两张已核实的字段引用卡](./docs/images/readme/ai-ask.png)
+![全渠道零售血缘工作台：从源表、加工任务追踪至指标、报表与下游推送](./docs/images/readme/lineage-sales-showcase.png)
 
-**血缘分析 · 从线上订单和门店小票追到全渠道销售。** 作业详图展示两路输入如何经过明细和汇总加工，再支撑销售指标、经营报表和看板推送。截图来自隔离 Remote 演示环境。DAP 接入 Lineage Viewer 1.4.0，支持小地图、语义缩放、喜鹊路径追踪和 SVG / PNG 导出。[画布操作](./docs/lineage-workbench.md)
+**基于目录核验的 AI 问答** — 结合当前可见目录核验候选表、字段与指标口径；遇到同名字段或条件待确认时返回部分回答与消歧提示，点击引用卡片可直接打开对应资产详情。
 
-![全渠道销售汇总作业详图，含源表、加工任务、指标、报表和看板推送](./docs/images/readme/lineage-sales-showcase.png)
+![AI 目录问答界面：展示部分回答提示与经目录核验的字段引用卡片](./docs/images/readme/ai-ask.png)
 
 <details>
-<summary>查看订单商品明细表的字段字典</summary>
+<summary>展开查看：数据表字段字典与 API 关联台账</summary>
 
-订单商品明细页并列给出表的粒度、负责人和更新周期。字段列表可核对主键、中文注释、数据类型与可空性。
+**数据表资产与字段字典** — 并列呈现业务粒度、更新周期、负责人、字段主键/类型/释义及 DDL 视图。
 
-![订单商品明细的元数据、字段列表及查看 DDL 入口](./docs/images/readme/table-fields.png)
+![数据表详情页：表级元数据、字段字典与查看 DDL 入口](./docs/images/readme/table-fields.png)
+
+**API 资产与跨模块关联** — 记录接口路径、调用方与参数契约，并关联底层支撑表与业务指标。
+
+![API 台账详情页：接口契约信息、关联数据表与关联指标](./docs/images/readme/api-asset.png)
 
 </details>
 
-<details>
-<summary>查看订单详情查询 API 及其关联资产</summary>
+## 🚀 在线演示与本地快速启动
 
-API 台账记录请求方法、路径、调用系统和业务归属；详情页列出已登记的表与指标。
+### 在线体验
 
-![订单详情查询 API 的请求信息、关联表和关联指标](./docs/images/readme/api-asset.png)
+直接访问 **[在线演示环境](https://data.overme.cn/)**浏览全渠道零售演示目录。在线问答和指标研发取决于站点开关、当前会话权限和剩余额度。演示数据重建的例行维护时间为每日北京时间 `04:00`，实际执行由站点运维安排。
 
-</details>
+### 本地一键启动
 
-## 🚀 快速开始
-
-**在线体验。** [公网演示](https://data.overme.cn/)使用真实 DAP 后端和 Remote API，可匿名浏览全渠道零售数仓。演示数据每天北京时间 04:00 重建。
-
-**本地体验。** 克隆仓库，在根目录运行对应脚本。需要 Python 3.10+、Node.js 22.13+ 和 npm 10+，脚本会初始化 SQLite 演示库并启动前后端。
+环境要求：**Python 3.11+**、**Node.js 22.13+**、**npm 10+**。克隆仓库后在项目根目录运行启动脚本：
 
 ```bash
 # Linux / macOS
+git clone https://github.com/0verme/data-asset-portal-community.git
+cd data-asset-portal-community
 ./scripts/demo.sh
 ```
 
 ```powershell
 # Windows PowerShell
+git clone https://github.com/0verme/data-asset-portal-community.git
+cd data-asset-portal-community
 .\scripts\demo.ps1
 ```
 
-按终端给出的地址访问。本地演示管理员为 `admin` / `123456`；自建部署请自行创建管理员。[Community Demo 指南](./docs/community-demo.md)
+脚本会自动初始化隔离的本地 SQLite 演示库、装载零售数仓与血缘治理示例数据并启动前后端服务。按终端输出的地址访问即可：
+
+- 本地演示默认管理员账号：`admin` / `123456`（仅用于本地演示环境；自建正式部署请使用初始化脚本自行创建管理员）。
 
 ## 部署与集成边界
 
-- **内网部署**使用 React + Vite 前端、FastAPI 后端和关系型数据库。Nginx 托管静态资源并反代 API。SQLite 用于本地和演示，PostgreSQL 和 MySQL 8 有实例回归，GaussDB / DWS 仅有静态方言校验。[部署说明](./DEPLOYMENT.md) · [数据库支持矩阵](./docs/database-support.md) · [架构图](./docs/architecture.md) · [参数字典与历史码值](./docs/parameter-dictionary.md)
-- **数据采集与血缘解析**由外部工具完成。DAP 接收已整理的资产、快照和治理证据，区分加工依赖与指标、报表、API 等目录登记关系。字段映射用于记录字段来源和加工规则。[接入指南](https://dap.overme.cn/metadata-ingestion/) · [血缘快照发布指南](./docs/lineage_bulk_import_guide.md)
-- **纯前端 Mock**适合预览界面。在前端设置 `VITE_API_MODE=mock` 后使用本地演示数据，问答不调用任何 RAG 服务或 LLM。[Mock 使用说明](./docs/ai-ask-static-mock.md)
+| 使用场景 | 数据来源 | RAG 服务 | LLM 服务 |
+| --- | --- | --- | --- |
+| 关键词搜索 | 关系数据库 | 无需 | 无需 |
+| [公网演示](https://data.overme.cn/) · `remote` | DAP 后端 | 可选 | 在线问答 |
+| 静态预览 · `VITE_API_MODE=mock` | 前端内置数据（不调用后端） | 不调用 | 不调用 |
 
-<details>
-<summary>在线演示站使用真实 AI 问答吗？自建部署需要哪些依赖？</summary>
+- **生产部署与数据库支持**：前端为 React + TypeScript + Vite 单页应用，后端为 FastAPI 服务，支持 Nginx + `systemd` 单机部署。SQLite 适用于本地开发与轻量演示；PostgreSQL 与 MySQL 8.0 具备真实数据库实例回归验证；GaussDB / DWS 当前提供方言兼容与离线静态校验，未经公开 CI 真实集群实例验证。[数据库支持矩阵](./docs/database-support.md) · [架构图](./docs/architecture.md)
+- **外部采集与治理包集成**：元数据抽取与 SQL 血缘解析由外部采集器或数仓工具完成，通过版本化 HTTP 契约或快照脚本导入 DAP（最小可运行示例见 [`examples/metadata_ingestion`](./examples/metadata_ingestion/README.md)）。
+- **静态预览**：独立构建纯前端演示包还需设置 `DAP_STATIC_MOCK_BUILD=1`。[构建说明](./docs/ai-ask-static-mock.md)
 
-首页提供三个平级分组。问 AI 示例提交普通问题，指标研发为有指标目录访问权限的登录用户和游客提供研发示例与自定义入口，热门搜索直接在所选范围查找资产。管理员可在「系统管理 → 首页推荐配置」维护内容、排序与启停。[配置及接口说明](./docs/api-contract.md#首页推荐配置--homepage-recommendations)
+### 自建 AI 配置
 
-公网演示已验收真实问答，可用性取决于站点配置与额度。自建时 AI 问答默认关闭 `false`，由系统管理保存启用状态。关键词搜索（`GET /api/search`）不依赖 RAG，也不依赖 LLM；相关资产推荐（`GET /api/search/recommendations`）可选接入外部 RAG。
+| 设置 | 配置入口 | 默认值或来源 |
+| --- | --- | --- |
+| 启用问答 | 管理员 · 系统管理 → AI 管理 | 数据库 · `enabled=false` |
+| 模型参数 | 管理员 · 系统管理 → AI 管理 | OpenAI 兼容模型 |
+| 模型访问密钥 | 服务端环境变量 | 部署 Secret |
 
-单轮问答使用 OpenAI-compatible 模型。Local 模式从 DAP 目录检索，External 和 Hybrid 按配置使用外部检索服务。DAP 不内置模型推理或 NL2SQL 执行引擎。界面通过 `GET /api/ai/status` 读取状态，通过 `POST /api/ai/ask/stream` 接收 SSE 进度及回答；`POST /api/ai/ask` 和 `POST /api/ai/ask/progress` 为兼容接口。[检索模式与降级条件](./docs/configuration.md#ai-ask-retrieval-modes)
+启用后可使用本地目录检索，也可选接入外部 RAG。指标研发还需独立开关及指标读取权限。[配置指南](./docs/configuration.md)
 
-</details>
+## 文档、贡献与开源许可
 
-## 贡献与许可
-
-查看[正式发布记录](https://github.com/0verme/data-asset-portal-community/releases)和[待办事项](./docs/todo.md)，参与开发请阅读[首次贡献指南](./docs/first-contribution.md)和[贡献约定](./CONTRIBUTING.md)。安全问题请按[安全报告流程](./SECURITY.md)私下提交。
-
-Copyright 2025 Jearhe · [Apache License 2.0](./LICENSE) · [第三方声明（NOTICE）](./NOTICE)
+- **文档入口**：[文档中心总览](./docs/README.md) · [生产部署手册](./DEPLOYMENT.md) · [本地开发指南](./DEVELOPMENT.md)
+- **社区与支持**：参与开发请阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)，使用与部署交流请前往 [GitHub Discussions](https://github.com/0verme/data-asset-portal-community/discussions)（详见 [SUPPORT.md](./SUPPORT.md)）。
+- **安全报告**：发现潜在安全问题请勿在公开 Issue 披露，请按 [SECURITY.md](./SECURITY.md) 私密提交。
+- **开源许可**：Copyright 2025 Jearhe · 基于 [Apache License 2.0](./LICENSE) 开源，第三方组件声明见 [NOTICE](./NOTICE)。

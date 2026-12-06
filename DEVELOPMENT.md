@@ -6,7 +6,7 @@
 
 - **Node.js** 22.13+ —— 前端 Vite 开发与构建（官方 Viewer 包要求 `>=22.13.0`，推荐 Node 24）
 - **npm** 10+ —— 安装前端依赖
-- **Python** 3.10+ —— 运行 FastAPI Native runtime
+- **Python** 3.11+ —— 运行 FastAPI Native runtime
 - **PostgreSQL** 或 **GaussDB / DWS** —— Community/完整部署的 remote 联调按 profile 选择
 - **MySQL 8.0** —— 通过独立 PyMySQL 依赖和 profile 进行数据库契约验证
 - **SQLite** —— Community/local 隔离运行与一键 Demo，Python 标准库已提供驱动

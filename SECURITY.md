@@ -30,7 +30,7 @@ later.
 
 - Affected version(s) / commit(s) you tested
 - The component (backend, frontend, lineage-viewer, migrations, docs)
-- Database / runtime context (SQLite, PostgreSQL, GaussDB/DWS)
+- Database / runtime context (SQLite, PostgreSQL, MySQL 8.0, GaussDB/DWS)
 - Steps to reproduce (a minimal test case is ideal)
 - Impact description (data exposure, DoS, privilege escalation, ...)
 - Any proposed fix, if you have one

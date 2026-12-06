@@ -57,7 +57,7 @@ Database Provider → PostgreSQL / MySQL / GaussDB-DWS / SQLite
 ### 2.1 服务器组件
 
 - Linux、systemd 和 Nginx。
-- Python 3.10 或更高版本。
+- Python 3.11 或更高版本。
 - PostgreSQL、MySQL 8.0、GaussDB/DWS 或受支持的 SQLite 数据库；正式内网部署通常使用 PostgreSQL、MySQL 或 GaussDB/DWS。
 - Node.js **22.13+** 和 npm **10+**，仅在服务器构建前端时需要。版本要求来自 `frontend/package.json` 的 `engines.node`。
 - 一个专用的服务账号，例如示例中的 `dataasset`；请按组织账号规范替换。
@@ -186,11 +186,13 @@ DAP 侧的 RAG 配置使用既有参数字典存储，不新增数据库表。�
 
 AI asset Q&A is an opt-in metadata-only capability. It does not change the
 ordinary search API, execute SQL, access business values, persist conversation
-history, or load RAG indexes/models inside DAP. Keep it disabled until the
-independent RAG HTTP Search Service v1 and the target LLM Provider have been
-verified in an isolated environment.
+history, or load RAG indexes/models inside DAP. Verify the model provider in an isolated environment before enabling Ask AI. Local retrieval reads the DAP catalog. Verify the external RAG service when using External or Hybrid retrieval.
 
-- Configure the model URL, name, timeout and token limit in **System management → AI management**. Inject `AI_LLM_API_KEY` through the deployment Secret store. The saved Ask AI switch defaults to `false`. Enable it only in an authorized deployment.
+| Ask AI setting | Fresh database default | Owner |
+| --- | --- | --- |
+| DB `enabled` | `false` | System management → AI management |
+
+- Configure the model URL, name, timeout and token limit in **System management → AI management**. Inject `AI_LLM_API_KEY` through the deployment Secret store. Enable Ask AI only in an authorized deployment.
 - Use **Enable Indicator Development Assistant** below the Ask AI switch and save. Both switches and a usable Provider are required. Availability follows `indicator:read` and the caller's effective catalog scope. Turning off Ask AI preserves the child setting. API processes and workers read saved changes from the shared database without restarting.
 - For an existing deployment with legacy AI environment preferences, [migrate the settings before starting this version](./docs/configuration.md#upgrade-from-legacy-ai-environment-settings). An explicitly saved boolean, including `false`, is preserved. If configuration storage or authorization cannot be verified, development requests are denied.
 - DAP calls only its server-side OpenAI-compatible adapter. The browser calls

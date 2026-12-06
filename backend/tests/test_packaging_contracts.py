@@ -52,7 +52,7 @@ FORBIDDEN_SPEC_PREFIXES = ("file:", "link:", "git+file:")
 ABSOLUTE_PATH_RE = re.compile(r"^[A-Za-z]:[\\/]|^/|^\\\\")
 
 # README files whose referenced local assets must exist.
-DOC_README = REPO_ROOT / "README.md"
+DOC_READMES = (REPO_ROOT / "README.md", REPO_ROOT / "README.en.md")
 
 
 def _load_json(path: Path):
@@ -187,17 +187,15 @@ class ReadmeAssetContractTests(unittest.TestCase):
         return refs
 
     def test_readme_local_asset_refs_exist(self):
-        text = DOC_README.read_text(encoding="utf-8")
-        missing = []
-        for ref in self._local_refs(text):
-            candidate = REPO_ROOT / ref
-            if not candidate.exists():
-                missing.append(ref)
-        self.assertEqual([], missing, f"README references missing files: {missing}")
+        for readme in DOC_READMES:
+            with self.subTest(readme=readme.name):
+                refs = self._local_refs(readme.read_text(encoding="utf-8"))
+                missing = [ref for ref in refs if not (REPO_ROOT / ref).exists()]
+                self.assertEqual([], missing, f"{readme.name} references missing files: {missing}")
 
     def test_no_stale_screenshot_references(self):
-        text = DOC_README.read_text(encoding="utf-8")
-        self.assertNotIn("screenshots/", text)
+        for readme in DOC_READMES:
+            self.assertNotIn("screenshots/", readme.read_text(encoding="utf-8"))
         self.assertFalse((REPO_ROOT / "screenshots").exists(), "screenshots/ dir must be gone")
 
 

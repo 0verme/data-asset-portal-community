@@ -27,6 +27,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.public_docs_contracts import DOCS_WITH_OPENAPI_ROUTE_CLAIMS, check_public_docs_prose_contracts
+
+
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 REGULAR_FILE_MODES = frozenset({"100644", "000000"})
 
@@ -85,16 +88,6 @@ ALLOWED_DOC_PATH_PATTERNS = (
     re.compile(r"^examples/(?:[A-Za-z0-9_.-]+/)*README\.md$"),
     re.compile(r"^website/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.md$"),
     re.compile(r"^demo/README\.md$"),
-)
-
-DOCS_WITH_OPENAPI_ROUTE_CLAIMS = frozenset(
-    {
-        "README.md",
-        "docs/modules.md",
-        "docs/configuration.md",
-        "docs/ai-ask-mvp.md",
-        "docs/rbac/authenticated-read-model.md",
-    }
 )
 
 FENCED_CODE_BLOCK_RE = re.compile(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n.*?\n[ \t]{0,3}\1[ \t]*$")
@@ -511,11 +504,24 @@ def classify_pr_changes(
                 return disk_file.read_bytes()
             return None
 
-        return classify_diff_entries(
+        classification = classify_diff_entries(
             combined_entries,
             combined_numstats,
             blob_reader=_read_blob,
             repo_root=repo_root,
+        )
+        if classification.docs_only:
+            return classification
+        # Early rejection is right for routing, but mixed PRs still need the
+        # complete Git inventory for the Markdown format, link and safety scan.
+        return ClassificationResult(
+            docs_only=False,
+            reason=classification.reason,
+            changed_files=tuple(sorted({path for entry in combined_entries for path in entry.all_paths})),
+            non_deleted_files=tuple(sorted({
+                entry.effective_path for entry in combined_entries
+                if entry.new_mode in {"100644", "100755"}
+            })),
         )
     except Exception as exc:  # Fail closed on any unexpected error.
         return ClassificationResult(
@@ -581,75 +587,6 @@ def validate_markdown_file_links_and_format(md_path: Path, repo_root: Path = REP
             continue
         if not candidate.exists():
             errors.append(f"{rel_label}: broken local link target: {raw_target}")
-
-    return errors
-
-
-def check_public_docs_prose_contracts(repo_root: Path = REPO_ROOT) -> list[str]:
-    """Stdlib-only prose consistency checks mirroring test_public_docs_consistency.py."""
-    errors: list[str] = []
-
-    def _read_rel(rel: str) -> str:
-        return (repo_root / rel).read_text(encoding="utf-8")
-
-    try:
-        readme = _read_rel("README.md")
-        for endpoint in (
-            "/api/search",
-            "/api/search/recommendations",
-            "/api/ai/status",
-            "/api/ai/ask",
-            "/api/ai/ask/progress",
-            "/api/ai/ask/stream",
-        ):
-            if endpoint not in readme:
-                errors.append(f"README.md must document {endpoint}")
-
-        for required_phrase in ("不依赖 RAG", "不依赖 LLM", "/api/ai/ask/stream", "兼容接口"):
-            if required_phrase not in readme:
-                errors.append(f"README.md missing required phrase: {required_phrase}")
-
-        expectations = {
-            "README.md": "AI 问答默认关闭 `false",
-            "docs/configuration.md": "disabled by default",
-            "docs/ai-ask-mvp.md": "默认关闭",
-            "DEPLOYMENT.md": "Ask AI switch defaults to `false`",
-        }
-        for rel, wording in expectations.items():
-            text = _read_rel(rel)
-            if "false" not in text or wording not in text:
-                errors.append(f"{rel} must document the disabled AI default ({wording!r})")
-
-        if "向量检索、Embedding 与 LLM 语义推荐" in readme:
-            errors.append("README.md must not re-assert retired out-of-scope AI claim")
-        for token in ("不内置", "NL2SQL", "可选"):
-            if token not in readme:
-                errors.append(f"README.md missing scope boundary token: {token}")
-
-        for required_demo_claim in (
-            "https://data.overme.cn/",
-            "使用真实 DAP 后端和 Remote API",
-            "在线演示站使用真实 AI 问答吗",
-            "docs/ai-ask-static-mock.md",
-            "不调用任何 RAG 服务或 LLM",
-        ):
-            if required_demo_claim not in readme:
-                errors.append(f"README.md missing public demo claim: {required_demo_claim}")
-
-        for forbidden_demo_claim in (
-            "静态 mock bundle",
-            "公网静态 Demo",
-            "公网静态 Demo 用的是真实 DeepSeek 吗",
-        ):
-            if forbidden_demo_claim in readme:
-                errors.append(f"README.md contains retired static demo claim: {forbidden_demo_claim}")
-
-        static_mock = _read_rel("docs/ai-ask-static-mock.md")
-        for token in ("不会执行真实 AI", "VITE_API_MODE=mock"):
-            if token not in static_mock:
-                errors.append(f"docs/ai-ask-static-mock.md missing {token}")
-    except OSError as exc:
-        errors.append(f"missing or unreadable required documentation file: {exc}")
 
     return errors
 
@@ -768,12 +705,17 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
             print(f"FAIL: git diff --check failed on range {start_rev}..{end_rev}")
             return 1
 
-    changed_md_files = [
-        rel for rel in result.non_deleted_files if rel.endswith(".md") and (repo_root / rel).is_file()
-    ]
+    changed_md_files = []
     errors: list[str] = []
-    for rel_path in changed_md_files:
+    for rel_path in result.non_deleted_files:
         md_file = repo_root / rel_path
+        if md_file.suffix != ".md" or not md_file.is_relative_to(repo_root):
+            continue
+        # A second diff range may describe a path removed or replaced by a
+        # symlink in the checkout. Never follow it to a different file.
+        if md_file.resolve() != md_file or not md_file.is_file():
+            continue
+        changed_md_files.append(rel_path)
         errors.extend(validate_markdown_file_links_and_format(md_file, repo_root))
         findings = high_severity(scan_file(md_file, repo_root))
         for finding in findings:
@@ -781,7 +723,6 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
                 f"{rel_path}: Public Data Guard {finding['severity']} [{finding['category']}]: {finding['detail']}"
             )
 
-    # 2. Always verify public documentation prose contracts and stdlib doc/safety unit tests.
     errors.extend(check_public_docs_prose_contracts(repo_root))
     if errors:
         for err in errors:
@@ -789,35 +730,18 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
         return 1
 
     if str(args.docs_only).strip().lower() == "true" or result.docs_only:
-        suite = unittest.defaultTestLoader.loadTestsFromNames(
-            [
-                "backend.tests.test_repo_safety_guard",
-                "backend.tests.test_packaging_contracts",
-                "backend.tests.test_configuration_surface",
-                "backend.tests.test_lineage_rollback_sql_contract",
-            ]
-        )
-        runner = unittest.TextTestRunner(verbosity=1)
-        test_result = runner.run(suite)
-        if not test_result.wasSuccessful():
+        test_names = [
+            "backend.tests.test_repo_safety_guard",
+            "backend.tests.test_packaging_contracts",
+            "backend.tests.test_configuration_surface",
+            "backend.tests.test_lineage_rollback_sql_contract",
+        ]
+        # A local docs-only check with no diff must still verify the live schema.
+        if not result.changed_files or DOCS_WITH_OPENAPI_ROUTE_CLAIMS.intersection(result.changed_files):
+            test_names.append("backend.tests.test_public_docs_consistency")
+        suite = unittest.defaultTestLoader.loadTestsFromNames(test_names)
+        if not unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful():
             return 1
-
-        # If any OpenAPI route-claim doc was modified in a docs-only PR, also run
-        # test_public_docs_consistency against the FastAPI OpenAPI table.
-        if set(result.changed_files) & DOCS_WITH_OPENAPI_ROUTE_CLAIMS:
-            try:
-                import fastapi  # noqa: F401
-            except ImportError:
-                subprocess.run(
-                    [sys.executable, "-m", "pip", "install", "-r", str(repo_root / "backend/requirements.txt")],
-                    cwd=repo_root,
-                    check=True,
-                )
-            route_suite = unittest.defaultTestLoader.loadTestsFromName(
-                "backend.tests.test_public_docs_consistency"
-            )
-            if not runner.run(route_suite).wasSuccessful():
-                return 1
 
     print(
         f"PASS: docs guard checks succeeded (checked {len(changed_md_files)} changed Markdown file(s))."

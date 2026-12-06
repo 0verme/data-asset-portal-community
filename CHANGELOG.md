@@ -3,37 +3,49 @@
 本文档记录 Data Asset Portal 的重要变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
-本文不是 Git 提交历史，而是基于仓库状态整理的阶段性变更摘要。
-条目按发布时间倒序排列；当前整理的变更摘要覆盖到 `v0.2.4`。正式版本以最新稳定 GitHub Release 为准，前端 Footer 在构建时读取该 Release tag；详见[前端版本发布流程](./docs/release-versioning.md)。
+以下按正式 GitHub Release 的发布日期倒序记录用户可见的变化。前端构建版本及来源见[版本发布流程](./docs/release-versioning.md)。
 
 ## [Unreleased]
 
-### 指标维度目录（Fixed）
+- 管理员可在 AI 管理中保存问答开关、模型和配额配置，部署方管理服务端密钥与应急停用开关。公网演示可通过运营配置基线恢复已保存的设置（#772）。
 
-- 指标维护页不再使用写死的 8 个零售维度：新增 `GET /api/indicators/dimensions` 从 `p_indicator_item` 真实数据自动发现维度目录，计数与列表接口共用同一套删除标记、权限投影与筛选口径，各维度计数之和恒等于指标总数。
-- 维度名称改为配置驱动：参数字典 `INDICATOR_DIMENSION` 分类 → `p_indicator_path_config` 一级路径名称 → 维度码本身（大写展示）。系统不内置任何行业维度中文名，不再把中文标签反向映射成业务码。
-- 修复未知维度码被静默过滤的问题：后端维度归一不再把未登记码折叠成空串，前端维度解析新增码值回退，徽标不再显示 `--`；`dimension_code` 为空串的指标归入「未标注维度」桶。
-- 侧边栏、分组视图、筛选标签与 `?dimension=` 深链统一改为维度目录驱动，新增业务维度无需改动前端代码。
-- 去掉维度写入的业务白名单：删除 `ALLOWED_DIMENSIONS` / `DIMENSION_CODE_MAP` / `DIMENSION_LABEL_MAP` 与「路径配置已声明才能写」的限制，`dimension_code` 只校验通用格式、长度与必要性。DAP 是跨行业通用门户，金融、零售、制造或自定义维度码均通过数据直接接入，不修改代码即可创建、查询、展示、筛选与编辑。
-- 保留原有动态维度目录、计数一致性、深链与错误包络；格式非法的 `?dimension=` 不再回退到「未标注」桶，而是不命中任何行。
-- 与本变更相关的指标数据未被清理或修改，未重新执行 Seed；SQLite / PostgreSQL / MySQL / GaussDB(DWS) 通用。
+## [1.0.0](https://github.com/0verme/data-asset-portal-community/releases/tag/v1.0.0) - 2026-12-03
 
-### 语义基础设施（Foundation）
+- 目录问答按当前会话的可见资产返回引用，并从元数据直接回答精确统计；指标研发辅助仍需显式启用与人工核验。
+- Agent Kit 支持版本化 JSON 预演、幂等接入和批次回执。表级血缘治理支持下游影响、依赖对账、审计及解析覆盖率；Lineage Viewer 1.4.0 提供路径追踪和图像导出。
+- 统一门户及中英文官网品牌，发布说明列出检索模式与各数据库的实际验证范围。
 
-- 建立指标稳定资产/字段引用、最小聚合 contract 与 deterministic validation。
-- 既有指标只在唯一精确匹配时 backfill，保留原字符串快照。
+## [0.2.9](https://github.com/0verme/data-asset-portal-community/releases/tag/v0.2.9) - 2026-12-02
 
-> 本条目描述的是**指标语义 contract 本身**，它不引入 Embedding 或向量存储。
-> 可选 RAG 相关资产推荐与单轮 AI 资产问答是独立的默认关闭能力，已分别随 `v0.2.4` 落地，
-> 见下方 `[0.2.4]` 与 [docs/ai-ask-mvp.md](./docs/ai-ask-mvp.md)、
-> [docs/semantic-recommendation-roadmap.md](./docs/semantic-recommendation-roadmap.md)。
+- 血缘工作台按显式业务事实绘制表间关系，提供全宽视图与证据详情。零售演示补充加工任务归因。
+- 改进本地目录多资产召回、引用范围和部分回答判定，统一模型的 JSON 请求契约。
+
+## [0.2.8](https://github.com/0verme/data-asset-portal-community/releases/tag/v0.2.8) - 2026-12-01
+
+- 提供元数据接入 Agent 套件，统一前后端构建版本追溯，区分个人与全站操作日志读取权限。
+- 收敛数据库配置来源，调整公共导航、默认品牌色与模块就绪度展示。
+
+## [0.2.7](https://github.com/0verme/data-asset-portal-community/releases/tag/v0.2.7) - 2026-11-21
+
+- 更新首页检索与资产统计，将 DataOrb 接入问答执行状态，改进首页高度适配与上游工作台。
+- 统一版本号来源、前端版本展示及设计系统规范。
+
+## [0.2.6](https://github.com/0verme/data-asset-portal-community/releases/tag/v0.2.6) - 2026-11-19
+
+- 增加本地目录检索与类型化问答引用，完善报表、指标及来源资产的血缘关系。
+- 支持中英文界面、站点品牌和外观设置，改进演示库定时重建与备份。
+
+## [0.2.5](https://github.com/0verme/data-asset-portal-community/releases/tag/v0.2.5) - 2026-11-13
+
+- 真实模型请求按问答计入每日额度，修复 SSE 与多查询 RAG 的错误状态，静态 Mock 使用独立问答适配器。
+- 统一认证与 RBAC 元数据的数据库 profile，加固 DWS 阶梯迁移校验与失败恢复。
 
 ## [0.2.4] - 2026-11-06
 
 ### 搜索与 AI（Added，默认关闭）
 
 - 搜索页新增默认关闭的单轮 AI 数据资产问答（#514），随后补充真实执行阶段进度（#516）、已验证的部分回答（#517）、基于权威元数据的表数统计（#521）、搜索与 AI 问答互斥结果 Tab（#522）、实时 SSE 与有界多查询 RAG 编排（#526）。
-- `GET /api/ai/status`、`POST /api/ai/ask`、`POST /api/ai/ask/progress`、`POST /api/ai/ask/stream` 共享同一服务与证据契约；`AI_ASK_ENABLED` 默认 `false`，配置不完整时 fail closed。
+- `GET /api/ai/status`、`POST /api/ai/ask`、`POST /api/ai/ask/progress`、`POST /api/ai/ask/stream` 共享同一服务与证据契约。在 v0.2.4 中问答开关由环境配置，默认关闭；当前版本的设置方式见[配置指南](./docs/configuration.md)。
 - 前端 UI 使用 `/api/ai/ask/stream`；`/api/ai/ask` 与 `/api/ai/ask/progress` 作为兼容接口保留。SSE 只传真实阶段与完整最终结果，不逐 token 输出。
 - 新增 `VITE_API_MODE=mock` 专用 AI 演示适配器（#542），Remote 零回退，CI 校验 Remote Bundle 不含 Mock AI 语料。
 - 真实 RAG 服务与真实 LLM 端点联调、回答准确率验收仍为 **NOT VERIFIED**。
@@ -115,6 +127,8 @@
 
 ## [0.2.1] - 2026-09-05
 
+- 建立指标的稳定资产与字段引用、聚合规则和确定性校验。升级时仅回填可唯一匹配的引用，并保留原字符串快照（#210）。
+
 ### 前端工程化（Changed）
 
 - 完成业务模块与 HTTP / API 契约层、常量与数据层、utils、Hooks / Auth / Capabilities / Routing、Common 与共享 UI 组件的 TypeScript 迁移（#229–#236），并完成 TypeScript strict hardening（#241）。
@@ -176,7 +190,7 @@
 
 正式发布的 v0.1.1 收口了 FastAPI Native 唯一运行时、Database Provider / SQLAlchemy Core / Alembic 数据层、MySQL 8 + PyMySQL acceptance、Metadata Ingestion Contract、open repository module contract，以及 permission-based RBAC（后端权限强制、角色管理和单角色用户绑定）。同时完成 backend configuration surface 收敛：`APP_*` 为主配置名，旧 `FLASK_*` 仅作兼容 fallback 名称。
 
-## [0.1.0]
+## [0.1.0] - 2026-08-16
 
 首个社区版本（Community Edition），聚焦"元数据可见、可查、可维护"。
 
@@ -209,5 +223,3 @@
 - 删除前端 `VITE_AUTH_MODE` 开关。
 - 删除后端 `ASSET_DATA_SOURCE`、`AUTH_MODE` 开关及各 service 的 mock 分支。
 - 删除 `backend/mock_data/` 目录与 `backend/scripts/db_to_mock.py`。
-
-> 公开仓库地址将在社区版发布时确定，届时再补充版本比较链接。

@@ -114,7 +114,7 @@ VITE_API_MODE=remote
 
 ### 1.8 权限
 
-系统使用 permission-based RBAC。`/auth/me` 返回当前有效的 `permissions[]`；后端路由通过 `require_permission("resource:action")` 强制授权，前端 `can(permission)` 仅用于界面 UX，不能替代后端检查。有效权限统一为 `PUBLIC_PERMISSION_CODES ∪ role_permissions`；匿名和有效登录用户继承公共目录读取能力，角色只配置增量权限。角色管理接口包括 `GET/POST/PATCH /api/system/roles`、`GET /api/system/permissions` 以及 `GET /api/system/permissions?assignableOnly=true`，用户绑定单个角色；禁用用户、禁用角色或撤销权限会在下一次授权决策中立即生效。
+系统使用 permission-based RBAC。`/auth/me` 返回当前有效的 `permissions[]`；后端路由通过 `require_permission("resource:action")` 强制授权，前端 `can(permission)` 仅用于界面 UX，不能替代后端检查。有效权限统一为 `PUBLIC_PERMISSION_CODES ∪ role_permissions`；匿名和有效登录用户继承公共目录读取能力，角色只配置增量权限。角色管理接口包括 `GET/POST /api/system/roles`、`PUT/DELETE /api/system/roles/{role_code}`、`GET /api/system/permissions` 以及 `GET /api/system/permissions?assignableOnly=true`，用户绑定单个角色；禁用用户、禁用角色或撤销权限会在下一次授权决策中立即生效。
 
 现阶段仍保留 `admin`、`maintainer` 等内置角色及兼容 helper，但授权事实以当前角色—权限映射与公共权限策略为准。未实现多角色绑定、ABAC/ACL、数据范围授权或外部 IAM。
 
@@ -135,7 +135,7 @@ VITE_API_MODE=remote
 - `modules[].code` 与 backend module manifest、frontend module registry、menu/search/stat module keys 共用稳定 code；module codes 不是权限码。
 - `modules[].enabled` 是保留的兼容字段。在当前 open repository contract 中，source-backed modules 为 `true`；它不表示 license entitlement、Community/Private Edition、`p_menu.status`、当前用户 RBAC permission、数据库连接或外部依赖可用性。
 - `modules[].reason` 是保留的兼容字段；当前模块 contract 对 source-backed modules 返回 `null`。数据库/驱动/存储/外部服务未就绪时，使用各业务 service 的诊断/error contract，不通过 capability payload 隐藏模块。
-- endpoint 不返回 Edition，也不根据 capability 状态取消 FastAPI router registration。当前没有为术语清理新增 `/api/modules` 或 `/api/readiness`，以避免无必要的 public API 扩张。
+- endpoint 不返回 Edition，也不根据 capability 状态取消 FastAPI router registration。模块清单沿用现有 capabilities 接口。
 
 前端 `frontend/src/capabilities/capabilities.ts` 继续请求该 endpoint，但返回对象的 `loadStatus` / `loadError` 只表示 HTTP loader 状态（请求成功或失败）。网络失败保留完整的 repository module registry；它不能被解释为模块不存在或假 404。`ModuleCapabilityError`、`resolve_capabilities()` 等 backend 名称同样是保留的 capability compatibility terminology，不代表 readiness 或 licensing gate。
 
@@ -345,6 +345,15 @@ curl --get "http://127.0.0.1:15099/api/assets/tables/DWM_MEMBER_ACTIVITY_STAT_1D
 Base Path: `/api/search`
 
 当前统一搜索属于 Public Catalog read，匿名请求返回 `200`；已登录用户不需要额外的搜索 `*:read` 权限。搜索结果只返回当前 `PUBLIC_CATALOG_PROFILE` 可展示的字段，不返回连接凭据或管理审计数据。可搜索字段与可展示字段共用同一 profile 策略：`internal` 可搜索 host / db / schema 等安全连接定位元数据，`strict` 下这些字段既不展示也不参与匹配，`matchedFields` 不会返回被隐藏字段的值；`disabled` 拒绝匿名搜索。
+
+| 方法与路径 | 用途 | 调用方 |
+| --- | --- | --- |
+| `GET /api/search` | 关系库关键词检索 | UI |
+| `GET /api/search/recommendations` | 可选的相关资产推荐 | UI |
+| `GET /api/ai/status` | 当前会话可用能力及研发作用域 | UI |
+| `POST /api/ai/ask/stream` | 单轮问答与指标研发，实时阶段事件 | UI · SSE |
+| `POST /api/ai/ask` | 单轮问答 | 兼容 |
+| `POST /api/ai/ask/progress` | 带执行进度的单轮问答 | 兼容 |
 
 ### 首页推荐配置 / Homepage Recommendations
 
@@ -1208,7 +1217,7 @@ Base Path: `/api/operation-logs`
 
 - 系统参数字典的管理契约是 `/api/system/param-dicts*`，由系统管理权限保护，数据表为 `p_code_category` / `p_code_item`。
 - 报表类型是 `p_report_asset.report_type` 的领域值；报表页面从当前 `/api/reports` 列表建立 facet/编辑选项。
-- 上游和推送编辑候选项从各自已注册的 `/api/upstreams`、`/api/push` 数据及集中本地默认选项建立。
+- 上游和推送编辑候选项从各自已注册的 `GET /api/upstreams/systems`、`GET /api/push/systems` 数据及集中本地默认选项建立。
 - `enabled` / `disabled` 的公共展示使用共享二态状态契约“启用 / 禁用”。
 
 Common Code service 仍可作为后端领域校验的内部数据访问实现，但这不代表恢复了一个公共 HTTP endpoint，也不构成第二套前端 API 契约。

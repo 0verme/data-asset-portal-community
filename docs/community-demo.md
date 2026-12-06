@@ -19,7 +19,7 @@
 
 ## Prerequisites
 
-- Python 3.10+
+- Python 3.11+
 - Node.js 22.13+
 - npm 10+
 
@@ -149,7 +149,7 @@ password: 123456
 
 ## Troubleshooting
 
-- **Python not found / version too old**：安装 Python 3.10+，重新执行入口脚本。
+- **Python not found / version too old**：安装 Python 3.11+，重新执行入口脚本。
 - **Node.js not found / version too old**：安装 Node.js 22.13+（包含 npm），重新执行入口脚本。
 - **依赖安装失败**：查看终端中对应的 `pip` 或 `npm ci` 错误；脚本不会尝试系统级安装。
 - **端口冲突**：停止占用实际 backend/frontend 端口的你自己的服务后重试；如果 `15099` 报 `WinError 10013`，改用其他未被占用的端口，例如 `-BackendPort 15100` 或对应的 `--backend-port 15100`；bootstrap 不会自动杀进程。
