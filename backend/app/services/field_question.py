@@ -33,8 +33,8 @@ def _physical_parent(parent: str) -> tuple[str, str] | None:
         return leading[1], leading[2].strip().strip(_QUOTES)
     ending = re.fullmatch(rf"(.+?)[\s（(]+[\x60\"']?({_IDENTIFIER})[\x60\"'）)]*", text)
     if ending:
-        delimited_code = re.search(rf"[（(`\"']{re.escape(ending[2])}[`\"'）)]*$", text)
-        if delimited_code or (not quoted_title and "_" in ending[2]):
+        delimited_code = re.search(rf"[（(`\"']\s*{re.escape(ending[2])}\s*[`\"'）)]*$", text)
+        if delimited_code or (not quoted_title and ("_" in ending[2] or any(c.isdigit() for c in ending[2]))):
             return ending[2], ending[1].strip().strip(_QUOTES)
     return None
 
@@ -99,17 +99,21 @@ class FieldQuestion:
         # An absence/default clause does not contradict an exact catalog title.
         descriptions = re.split(r"[，。；,;]", description) if exact_title else [metadata]
         properties = " ".join(clause for clause in descriptions if not (
-            exact_title and re.search(r"(?:为|返回|置为)\s*(?:空|零|NULL|0)\s*$", clause, re.I)
+            exact_title and re.fullmatch(
+                r"\s*(?:非|无|未)[^且并或与和]{1,24}?(?:时|情况下)?(?:记为|为|返回|留空|置为)"
+                r"\s*(?:空|零|NULL|0)?\s*", clause, re.I,
+            )
         ))
         mismatches = set(negated_pair.findall(properties)) - set(negated_pair.findall(self.field))
         if mismatches & recall_tokens(self.field):
             return 0
         if exact_title:
             populations = re.findall(rf"(?:{exclusions}|不含)([\u3400-\u9fff]{{2,32}}?)(?:的|$)", self.field)
-            inclusion = r"(?<!不)(?:包括|包含|计入|含)(?:全部|所有|已)?"
-            if any(re.search(inclusion + re.escape(population), description) for population in populations):
+            inclusion = r"(?<!不)(?:包括|包含|计入)(?:全部|所有|已)?"
+            boundary = r"(?=\s*(?:$|[，。；、,;]))"
+            if any(re.search(inclusion + re.escape(population) + boundary, description) for population in populations):
                 return 0
-            return 128 if populations and not re.search(literal, description, re.I) else 256
+            return 192 if populations and not re.search(literal, description, re.I) else 256
         if re.search(literal, description, re.I):
             return 128
         if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):

@@ -184,10 +184,13 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(missing.allowed)
         self.assertFalse(answer_scope("如何计算TEMP增长率？", [short], RegisteredEdges()).allowed)
         for query in ("标定温度异常率的公式是什么？", "「标定温度」按时交付率的公式是什么？",
-                      "标定温度公式增长率的计算公式是什么？", "“标定温度”的在途率的计算公式是什么？"):
-            self.assertFalse(answer_scope(query, [self.m], RegisteredEdges()).allowed)
+                      "标定温度公式增长率的计算公式是什么？", "“标定温度”的在途率的计算公式是什么？",
+                      "TEMP（不含离线设备）的增长率的计算公式是什么？",
+                      "标定温度公式是什么？湿度的统计口径是什么？"):
+            self.assertFalse(answer_scope(query, [short], RegisteredEdges()).allowed)
         self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
-        for question in ("「标定温度」按月统计时的计算公式是什么？", "如何计算TEMP（不含离线设备）？"):
+        for question in ("「标定温度」按月统计时的计算公式是什么？", "如何计算TEMP（不含离线设备）？",
+                         "TEMP仅统计在线设备时的计算公式是什么？"):
             scoped = answer_scope(question, [short], RegisteredEdges())
             self.assertEqual([short], scoped.required)
             self.assertIn("适用性", scoped.gap)
@@ -270,6 +273,9 @@ class EvidenceTests(unittest.TestCase):
         conflict = excluded.model_copy(update={"field_description": "计算销售额时计入退款"})
         self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示不计入退款的销售额？",
                                       [table, conflict], RegisteredEdges()).allowed)
+        default_conflict = fiscal.model_copy(update={"field_description": "金额不含税且默认值为0"})
+        self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示含税金额？",
+                                      [table, default_conflict], RegisteredEdges()).allowed)
         different = fiscal.model_copy(update={"field_display_name": "不含税金额", "field_description": ""})
         self.assertFalse(answer_scope("SENSOR_LOG里哪个字段表示换算后的含税金额？",
                                       [table, different], RegisteredEdges()).allowed)

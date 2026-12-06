@@ -461,6 +461,7 @@ class LocalSearchProvider:
                 or bool(relevant_group_types.intersection(failed_groups))
             )
         exact = None
+        registered_mentions: list[tuple[str, str]] = []
 
         def can_read(kind, capability):
             if search_result.get(capability):
@@ -472,7 +473,8 @@ class LocalSearchProvider:
 
         if self._indicator_catalog is not None and indicator_query and can_read("indicator", "canReadIndicators"):
             page = read_public_indicator_mentions(self._indicator_catalog, profile, indicator_query)
-            exact = indicator_target(indicator_query, [(code, row["name"]) for code, row in page.items.items()])
+            registered_mentions = [(code, row["name"]) for code, row in page.items.items()]
+            exact = indicator_target(indicator_query, registered_mentions)
             if page.failed and (not exact or (not exact.conflicting_subject
                                               and exact.subject not in exact.codes and len(exact.codes) < 2)):
                 # An independently identified stable code remains valid even
@@ -485,7 +487,10 @@ class LocalSearchProvider:
                 page = read_public_exact_matches(self._indicator_catalog, profile, normalized_query)
                 codes = tuple(page.items)
                 code_match = tuple(code for code in codes if code.casefold() == normalized_query.casefold())
-                target = indicator_target(indicator_query, [(code, row["name"]) for code, row in page.items.items()]) if indicator_query else None
+                targets = [(code, row["name"]) for code, row in page.items.items()]
+                if exact and exact.conflicting_subject:
+                    targets = list(dict.fromkeys([*registered_mentions, *targets]))
+                target = indicator_target(indicator_query, targets) if indicator_query else None
                 resolves_conflict = (
                     exact and exact.conflicting_subject and target
                     and len(target.subject) > len(exact.subject)

@@ -35,7 +35,7 @@ _TRAIL = re.compile(r"(?:(?:这个)?指标(?:的)?|的)\s*$")
 _SPLIT = re.compile(r"[?？。；;，,、\s]+")
 _FILLER = re.compile(
     r"(?:是(?:什么|哪(?:个|一列)|多少)?|什么|和|与|以及|及|请|再|给出|列出|说明|查询|"
-    r"用|从|来自|出|吗|的|可以|应该|能否|能|\s|[?？。；;，,、()（）「」『』:\x27\"“”‘’\`]|"
+    r"用|从|来自|出|吗|的|另外|可以|应该|能否|能|\s|[?？。；;，,、()（）「」『』:\x27\"“”‘’\`]|"
     r"\b(?:what|is|the|of|for|and|please|metric|indicator)\b)*", re.I,
 )
 
@@ -222,22 +222,28 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     before, _, after = parsed.subject.partition(marker) if parsed and marker in parsed.subject else ("", "", "")
     prefix = before.strip(delimiters)
     raw_suffix = masked.partition(marker)[2]
-    parenthesized_limit = re.match(r"^\s*[（(]\s*(?:不含|不计入|排除|仅限|只|按|在|限定|针对)", raw_suffix)
-    after_subject = raw_suffix.lstrip(delimiters)
+    limit_intro = r"(?:不含|不计入|排除|仅限|只|按|在|限定|针对)"
+    parenthesized_limit = re.match(
+        rf"^\s*(?:（\s*{limit_intro}[^（）]{{1,128}}）|\(\s*{limit_intro}[^()]{{1,128}}\))",
+        raw_suffix,
+    )
+    suffix_without_limit = raw_suffix[parenthesized_limit.end():] if parenthesized_limit else raw_suffix
+    after_subject = suffix_without_limit.lstrip(delimiters)
     following_role = _ROLE_PATTERN.search(after_subject)
     if following_role:
         suffix = after_subject[:following_role.start()].strip(delimiters)
         between_roles = after_subject[following_role.end():]
         later_role = _ROLE_PATTERN.search(between_roles)
         if not suffix and later_role and re.match(r"^[\u3400-\u9fff]", between_roles):
-            continuation = between_roles[:later_role.start()]
-            if not re.search(r"[，。；？！,;?!]", continuation):
-                suffix = continuation.strip(delimiters)
+            continuation = re.split(r"[，。；？！,;?!]", between_roles[:later_role.start()])[-1]
+            suffix = _LEAD.sub("", continuation.lstrip(delimiters).removeprefix("另外")).strip(delimiters)
     else:
-        suffix = after.strip(delimiters)
+        suffix = (suffix_without_limit.strip("？?。 " + delimiters) if parenthesized_limit
+                  else after.strip(delimiters))
     suffix = re.sub(r"^(?:这个)?指标(?:的)?|^的", "", suffix)
-    scope_clause = parenthesized_limit or re.fullmatch(
+    scope_clause = re.fullmatch(
         r"(?:在.{1,80}(?:上|中|下|内|时|期间)|按.{1,80}(?:统计|计算|汇总|分组)(?:时)?|"
+        r"(?:仅|只)统计.{1,80}时|"
         r"(?:适用范围|适用条件|限定为|限定在|针对|仅限|只在).{1,80})(?:的)?|"
         r"(?:for|in|under)\s+.{1,80}", suffix, re.I,
     )
