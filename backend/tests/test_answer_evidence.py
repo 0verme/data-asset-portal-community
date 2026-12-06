@@ -396,6 +396,31 @@ class EvidenceTests(unittest.TestCase):
                     self.assertEqual("insufficient_evidence", answer["status"])
                     self.assertFalse(answer["citations"])
 
+    def test_parent_coverage_uses_the_authorized_display_projection(self):
+        query = "在「归档 [已隐藏]」中，哪个字段表示 dry_temp？"
+        plan = {"queryType": "natural_language", "keyConcepts": [], "queries": ["dry_temp"],
+                "supplementalQuery": None}
+        with sqlite_catalog(), patch.dict("os.environ", {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                conn.execute("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?,?,?)",
+                             (self.parent, "Q_LOG", "归档 host=example"))
+                conn.execute("INSERT INTO p_asset_field (asset_id, field_name) VALUES (?, 'dry_temp')",
+                             (self.parent,))
+            mode = ModeAwareRetrievalProvider(local_retrieval_provider, None, lambda: {"retrievalMode": "local"})
+            service = AIAskService(mode, RecordedSelector({query: plan}), assets_service, report_service)
+            with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                answer = list(parse_sse(response.content))[-2][1]["data"]["response"]
+                self.assertEqual([self.parent], [citation["assetId"] for citation in answer["citations"]])
+                self.assertNotIn("host=example", answer["answer"])
+                with closing(sqlite3.connect(get_db_profile("retail_eval")["database"])) as conn, conn:
+                    conn.execute("INSERT INTO p_asset_table (asset_id, table_name, table_cn_name) VALUES (?,?,?)",
+                                 (self.other, "B_LOG", "归档 [已隐藏]"))
+                response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 1})
+                answer = list(parse_sse(response.content))[-2][1]["data"]["response"]
+                self.assertEqual("insufficient_evidence", answer["status"])
+                self.assertFalse(answer["citations"])
+
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
         title = "标定温度（不含离线设备）"
         question = f"{title}的计算公式是什么？"

@@ -682,7 +682,9 @@ class LocalSearchProvider:
                 and can_read("asset", "canReadSourceAssets")):
             try:
                 scoped_read_count += 1
-                rows = self._exact_parent_rows_loader(located_field.exact_parent_labels, limit=_MAX_LOCAL_TABLE_IDS)
+                rows = self._exact_parent_rows_loader(
+                    located_field.exact_parent_labels, limit=_MAX_LOCAL_TABLE_IDS, profile=profile,
+                )
                 if rows is not None:
                     matches = [(row["asset_id"], located_field.parent_match(
                         _safe_text(row["table_name"]), _safe_text(row["table_cn_name"] or row["table_name"]),

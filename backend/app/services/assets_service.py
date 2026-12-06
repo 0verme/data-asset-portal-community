@@ -24,7 +24,7 @@ from time import perf_counter
 from sqlalchemy import exists, func, insert, or_, select, update  # pyright: ignore[reportMissingImports]
 
 from ..application import AuditActorMixin, actor_aware
-from ..db.catalog_labels import catalog_label_probe, fold_catalog_label
+from ..db.catalog_labels import catalog_label_probe, fold_catalog_label, projected_catalog_label
 from ..db.facade import database_transaction, get_db_profile, resolve_db_profile_name
 from ..db.service import CoreAccess
 from ..db.tables import asset_change_log, asset_domain, asset_field, asset_layer, asset_table
@@ -1285,14 +1285,16 @@ class AssetsService(AuditActorMixin):
             operator_name=self._default_operator,
         )
 
-    def get_rag_exact_parent_rows(self, labels: tuple[str, ...], *, limit: int) -> list[dict] | None:
+    def get_rag_exact_parent_rows(self, labels: tuple[str, ...], *, limit: int, profile: str) -> list[dict] | None:
         """Return the complete bounded set of possible exact parent matches."""
         columns = (asset_table.c.table_name, asset_table.c.table_cn_name)
         statement = select(asset_table.c.asset_id, *columns).where(asset_table.c.is_deleted == "N")
         keys = {fold_catalog_label(label) for label in labels if label}
         if not keys:
             return []
-        statement, read_limit = catalog_label_probe(self._db.profile(), statement, columns, keys, limit)
+        statement, read_limit = catalog_label_probe(
+            self._db.profile(), statement, columns, keys, limit, profile=profile,
+        )
         rows = self._fetch_rows_logged(
             statement.order_by(asset_table.c.asset_id).limit(read_limit + 1),
             purpose="Local Ask exact parent identities",
@@ -1300,9 +1302,11 @@ class AssetsService(AuditActorMixin):
         )
         if len(rows) > read_limit:
             return None
-        matches = [row for row in rows if any(
-            fold_catalog_label(row[column.name] or "") in keys for column in columns
-        )]
+        matches = []
+        for row in rows:
+            public_labels = {column.name: projected_catalog_label(row[column.name] or "", profile) for column in columns}
+            if any(value.casefold() in keys for value in public_labels.values()):
+                matches.append({"asset_id": row["asset_id"], **public_labels})
         return matches if len(matches) <= limit else None
 
     def get_rag_parent_field_ids(self, parent_id: int, *, limit: int, exact: str = "") -> list[int]:
