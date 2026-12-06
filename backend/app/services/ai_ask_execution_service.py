@@ -43,6 +43,7 @@ from .answer_evidence import (
     qualified_lookup, select_evidence, target_coverage_proven, verified_parent_tables,
 )
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
+from .field_question import FieldQuestion, field_question
 from .indicator_answer import indicator_question, literal_indicator_probe
 from .local_query_plan import IDENTIFIER_ONLY, local_keywords, preferred_scope
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
@@ -413,6 +414,8 @@ class AIAskExecutionService(AIAskService):
         include_sources: bool = False,
         local_scope: str = "all",
         metric_subject: str | None = None,
+        indicator_query: str | None = None,
+        located_field: FieldQuestion | None = None,
     ) -> list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]]:
         if not searches:
             return []
@@ -499,8 +502,15 @@ class AIAskExecutionService(AIAskService):
             callback = report_for(search_id)
             local_options = {}
             if branch == "local" and isinstance(provider, LocalSearchProvider):
-                if retrieval.mode == "local" or metric_subject:
+                if retrieval.mode == "local" or metric_subject or indicator_query:
                     local_options["include_sources"] = include_sources
+                if indicator_query is not None:
+                    local_options["indicator_query"] = indicator_query
+                    indicator_query = None
+                if located_field is not None and query.casefold() in {
+                    term.casefold() for term in located_field.parent_probes
+                }:
+                    local_options["located_field"] = located_field
                 if query == metric_subject:
                     # The shared search checks visibility of both the metric and its source catalog.
                     local_options["scope"] = "all"
@@ -595,7 +605,7 @@ class AIAskExecutionService(AIAskService):
     @staticmethod
     def _merge_results(
         results: list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]],
-        *, preserve_types: bool = False,
+        *, preserve_types: bool = False, located_field: FieldQuestion | None = None,
     ) -> list[dict[str, Any]]:
         merged: dict[tuple[str, int | str, int | None], dict[str, Any]] = {}
         first_order = 0
@@ -660,10 +670,21 @@ class AIAskExecutionService(AIAskService):
                 search_id = (report or {}).get("searchId")
                 if isinstance(search_id, str) and search_id not in entry["searchIds"]:
                     entry["searchIds"].append(search_id)
+
+        def parent_priority(item):
+            if located_field is None:
+                return 0
+            rec = item["recommendation"]
+            table = rec if rec.asset_type == "table" else rec.related_table
+            if table is None or rec.asset_type not in {"table", "field"}:
+                return 0
+            return located_field.parent_match(table.name, table.display_name or "", table.description or "")
+
         ranked = sorted(
             merged.values(),
             key=lambda item: (
                 not item["exact"],
+                -parent_priority(item),
                 -item["rrfScore"],
                 item["firstOrder"],
                 item["recommendation"].asset_type,
@@ -1170,6 +1191,7 @@ class AIAskExecutionService(AIAskService):
                 plan["queries"] = [original, *plan["queries"][:-1]]
             if access_revoked():
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
+            located_field = field_question(query)
             metric_request = indicator_question(query)
             metric_subject = None
             if retrieval.mode in {"local", "hybrid"}:
@@ -1183,6 +1205,25 @@ class AIAskExecutionService(AIAskService):
                 plan["queries"] = [metric_subject, *remaining][:_MAX_INITIAL_QUERIES]
             initial_budget = _MAX_TOTAL_SEARCHES if hybrid else _MAX_INITIAL_QUERIES
             searches = retrieval.searches(plan["queries"], initial_budget)
+            if located_field:
+                # Reuse the Local budget for the parent written in the original
+                # question and probe both interpretations of a bare trailing code.
+                local_slots = [i for i, (_, branch, _) in enumerate(searches) if branch == "local"]
+                targets = list(located_field.parent_probes)
+                if located_field.is_field_code and len(targets) == 1:
+                    targets.insert(0, located_field.field)
+                target_terms = {q.casefold() for q in targets}
+                unused = [i for i in local_slots if searches[i][0].casefold() not in target_terms]
+                for term in targets:
+                    if not local_slots or any(searches[i][0].casefold() == term.casefold() for i in local_slots):
+                        continue
+                    if len(searches) < initial_budget:
+                        provider = searches[local_slots[0]][2]
+                        local_slots.append(len(searches))
+                        searches.append((term, "local", provider))
+                    elif unused:
+                        index = unused.pop()
+                        searches[index] = (term, *searches[index][1:])
             scheduled_queries = list(dict.fromkeys(item[0] for item in searches))
             events.complete(
                 "planning",
@@ -1226,9 +1267,15 @@ class AIAskExecutionService(AIAskService):
                 include_sources=follow_sources,
                 local_scope=preferred_scope(query),
                 metric_subject=metric_subject,
+                indicator_query=query if retrieval.mode in {"local", "hybrid"} and not (
+                    located_field or qualified_lookup(query) or IDENTIFIER_ONLY.fullmatch(query)
+                ) else None,
+                located_field=located_field,
             )
             combined = list(initial)
-            merged = self._merge_results(combined, preserve_types=hybrid or bool(metric_subject))
+            merged = self._merge_results(
+                combined, preserve_types=hybrid or bool(metric_subject), located_field=located_field,
+            )
             rounds = 1
             supplemental = plan["supplementalQuery"] if not merged else None
             qualified = qualified_lookup(query) if retrieval.mode == "local" else None
@@ -1270,7 +1317,9 @@ class AIAskExecutionService(AIAskService):
                     cancel_signal=cancel_signal,
                     round_number=2, include_sources=follow_sources,
                 ))
-                merged = self._merge_results(combined, preserve_types=hybrid or bool(metric_subject))
+                merged = self._merge_results(
+                    combined, preserve_types=hybrid or bool(metric_subject), located_field=located_field,
+                )
                 events.complete(
                     "rag-round-2",
                     "补充检索结束。",
@@ -1416,9 +1465,7 @@ class AIAskExecutionService(AIAskService):
                 query, verified, edges, is_list=self._is_asset_list_query(query),
                 indicator_matches=indicator_matches,
             )
-            if metric_subject and (
-                (metric_request and metric_request.explicit) or (indicator_matches and indicator_matches.codes)
-            ):
+            if (metric_subject and metric_request and metric_request.explicit) or (indicator_matches and indicator_matches.codes):
                 lookup_unavailable = not indicator_matches or indicator_matches.unavailable
                 evidence_status = "unavailable" if lookup_unavailable else "degraded" if scope.gap else "available"
                 events.complete("indicator-evidence", {

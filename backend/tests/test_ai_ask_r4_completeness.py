@@ -30,6 +30,10 @@ class R4CompletenessTests(unittest.TestCase):
                            return_value=executor), TestClient(app) as client:
                     for route in ("stream", "progress", ""):
                         with self.subTest(case=record["case"], route=route):
+                            # The known choice question still renders the verified
+                            # facts. Literal planner suffixes no longer prove the
+                            # full business alternatives in the original question.
+                            qualified_basis = record["case"] == "gmv-caliber-2"
                             executor.rrf, executor.evidence = [], []
                             provider.complete_json.reset_mock()
                             provider.complete_json.side_effect = [json.dumps(record[k]) for k in ("planning", "selection")]
@@ -46,8 +50,9 @@ class R4CompletenessTests(unittest.TestCase):
                                 self.assertEqual(record["parents"], steps["verification"]["selectedAssetIds"])
                                 self.assertTrue(steps["verification"]["truncated"])
                                 self.assertEqual(0, steps["verification"]["errorCount"])
-                                self.assertTrue(steps["generating"]["answerComplete"])
-                                self.assertEqual("target_verified", steps["generating"]["coverageReason"])
+                                self.assertEqual(not qualified_basis, steps["generating"]["answerComplete"])
+                                self.assertEqual("target_evidence_gap" if qualified_basis else "target_verified",
+                                                 steps["generating"]["coverageReason"])
                                 body = frames[-2][1]["data"]["response"]
                             elif route == "progress":
                                 body = json.loads(response.text.strip().splitlines()[-1].removeprefix("data: "))
@@ -61,5 +66,10 @@ class R4CompletenessTests(unittest.TestCase):
                             for collection in ("candidates", "citations"):
                                 self.assertEqual([record["citation"]], [key(c["assetType"], c["assetId"], c["fieldId"])
                                                  for c in body[collection]])
-                            self.assertEqual("answered", body["status"])
-                            self.assertEqual(record["body"], body["answer"])
+                            self.assertEqual("partial_answer" if qualified_basis else "answered", body["status"])
+                            if qualified_basis:
+                                for fact in ("ORD00001", "SUM(gross_sales_amount)", "优惠前应付", "扣除优惠后的实付",
+                                             "不含已取消订单", "售后退款金额按退货单另计", "适用性"):
+                                    self.assertIn(fact, body["answer"])
+                            else:
+                                self.assertEqual(record["body"], body["answer"])

@@ -1031,6 +1031,7 @@ from ..fastapi.public_catalog import (
 local_retrieval_provider = LocalSearchProvider(
     search_provider=search_provider,
     candidate_catalog_loader=rag_search_service.load_candidate_catalog,
+    parent_field_ids_loader=assets_service.get_rag_parent_field_ids,
     indicator_catalog=indicator_service,
     detail_loaders={
         "report": report_service.get_report_detail,
