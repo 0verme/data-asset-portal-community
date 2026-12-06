@@ -152,7 +152,7 @@ def registered_indicator_question(
 def indicator_probe_terms(query: str) -> tuple[str, ...]:
     """Generate a fixed number of exact, literal keys at question boundaries."""
     text = _LEAD.sub("", query.strip()).strip("？?。 ")
-    quotes = " '\"“”‘’（）()「」『』" + chr(96)
+    quotes = " '\"“”‘’「」『』" + chr(96)
     if not text:
         return ()
     indicatives = list(_ROLE_PATTERN.finditer(text))
@@ -169,8 +169,8 @@ def indicator_probe_terms(query: str) -> tuple[str, ...]:
             if start >= end:
                 break
             fragment = text[start:end].strip(quotes)
-            for candidate in (fragment, fragment.removesuffix("的").strip(quotes),
-                              _TRAIL.sub("", fragment).strip(quotes)):
+            bare = fragment.removesuffix("的").strip(quotes)
+            for candidate in (fragment, bare, _TRAIL.sub("", fragment).strip(quotes), bare.strip("（）()")):
                 if 2 <= len(candidate) <= 128 and candidate not in literals:
                     literals.append(candidate)
             if len(literals) >= 96:
@@ -245,7 +245,7 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     suffix = re.sub(r"^(?:这个)?指标(?:的)?|^的", "", suffix)
     scope_clause = re.fullmatch(
         r"(?:在.{1,80}(?:上|中|下|内|时|期间)|按.{1,80}(?:统计|计算|汇总|分组)(?:时)?|"
-        r"(?:仅|只)统计.{1,80}时|"
+        r"(?:仅|只)统计[^时，。；？！,;?!]{1,80}时|"
         r"(?:适用范围|适用条件|限定为|限定在|针对|仅限|只在).{1,80})(?:的)?|"
         r"(?:for|in|under)\s+.{1,80}", suffix, re.I,
     )

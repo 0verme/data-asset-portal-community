@@ -18,6 +18,7 @@ from backend.app.db.facade import get_db_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, identity, select_evidence
+from backend.app.services.indicator_answer import indicator_probe_terms
 from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
 from scripts.retail_eval.answer_replay import DUAL, RecordedSelector, replay_answers, semantic_checks
@@ -174,6 +175,14 @@ class EvidenceTests(unittest.TestCase):
                     self.assertEqual([metric], scoped.required)
                     self.assertIn("适用性", scoped.gap)
 
+    def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
+        title = "标定温度（不含离线设备）"
+        question = f"{title}的计算公式是什么？"
+        self.assertTrue({title, "标定温度"} <= set(indicator_probe_terms(question)))
+        separate = self.m.model_copy(update={"asset_id": self.metric + "_FILTERED", "display_name": title})
+        separate._indicator_registration = IndicatorRegistration(formula="SUM(filtered_samples)")
+        self.assertEqual([separate], answer_scope(question, [self.m, separate], RegisteredEdges()).required)
+
     def test_metric_code_inside_a_longer_name_and_field_type_collision(self):
         short = self.m.model_copy(update={"name": "TEMP", "asset_id": "TEMP"})
         long = self.m.model_copy(update={"display_name": "TEMP增长率"})
@@ -186,6 +195,7 @@ class EvidenceTests(unittest.TestCase):
         for query in ("标定温度异常率的公式是什么？", "「标定温度」按时交付率的公式是什么？",
                       "标定温度公式增长率的计算公式是什么？", "“标定温度”的在途率的计算公式是什么？",
                       "TEMP（不含离线设备）的增长率的计算公式是什么？",
+                      "TEMP仅统计线上订单时的同比增长率，按月统计时的公式是什么？",
                       "标定温度公式是什么？湿度的统计口径是什么？"):
             self.assertFalse(answer_scope(query, [short], RegisteredEdges()).allowed)
         self.assertFalse(answer_scope("冰点标定温度的公式是什么？", [self.m], RegisteredEdges()).allowed)
@@ -284,8 +294,12 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([member], answer_scope("SENSOR_LOG里哪个字段表示会员标识？",
                                                [table, member], RegisteredEdges()).required)
         versioned = table.model_copy(update={"table_display_name": "销售 v2", "display_name": "销售 v2"})
-        self.assertEqual([target], answer_scope("在「销售 v2」中，哪个字段表示 dry_temp？",
-                                               [versioned, target], RegisteredEdges()).required)
+        wrong_version = misleading.model_copy(update={"name": "v2", "table_name": "v2",
+                                                     "display_name": "销售", "table_display_name": "销售"})
+        for name in ("销售 v2", "「销售 v2」"):
+            scoped = answer_scope(f"在{name}中，哪个字段表示 dry_temp？",
+                                  [versioned, target, wrong_version, other], RegisteredEdges())
+            self.assertEqual([target], scoped.required)
         unknown = answer_scope("MISSING_TABLE里哪个字段表示标定电压？",
                                [table, target, other], RegisteredEdges())
         self.assertFalse(unknown.allowed)

@@ -34,7 +34,7 @@ def _physical_parent(parent: str) -> tuple[str, str] | None:
     ending = re.fullmatch(rf"(.+?)[\s（(]+[\x60\"']?({_IDENTIFIER})[\x60\"'）)]*", text)
     if ending:
         delimited_code = re.search(rf"[（(`\"']\s*{re.escape(ending[2])}\s*[`\"'）)]*$", text)
-        if delimited_code or (not quoted_title and ("_" in ending[2] or any(c.isdigit() for c in ending[2]))):
+        if delimited_code or (not quoted_title and "_" in ending[2]):
             return ending[2], ending[1].strip().strip(_QUOTES)
     return None
 
@@ -113,7 +113,8 @@ class FieldQuestion:
             boundary = r"(?=\s*(?:$|[，。；、,;]))"
             if any(re.search(inclusion + re.escape(population) + boundary, description) for population in populations):
                 return 0
-            return 192 if populations and not re.search(literal, description, re.I) else 256
+            # A display label alone cannot prove a business-population restriction.
+            return 128 if populations else 256
         if re.search(literal, description, re.I):
             return 128
         if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):
