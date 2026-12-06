@@ -1,4 +1,4 @@
-name: Lineage 782 baseline
+name: Lineage 782 input diagnostics
 on:
   push:
     branches: [evidence/782-webkit-runs]
@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         lane: [b]
-        sample: [edge, zoom, spec]
+        sample: [edge, zoom]
     defaults:
       run:
         working-directory: frontend
@@ -49,7 +49,17 @@ jobs:
 
 
       - run: python -m pip install -r ../backend/requirements.txt
-      - name: Run unchanged project configuration on the pinned checkout
+      - name: Observe native input targets and camera events on pinned baseline
+        run: |
+          python - <<'PYDIAG'
+          import base64, pathlib
+          spec = pathlib.Path('e2e/lineage-pointer.spec.ts')
+          script = base64.b64decode('dGVzdC5iZWZvcmVFYWNoKGFzeW5jICh7cGFnZX0pID0+IHsKICBhd2FpdCBwYWdlLmFkZEluaXRTY3JpcHQoKCkgPT4gewogICAgY29uc3QgaGlzdG9yeSA9IHdpbmRvdy5fX3NhbXBsZXMgPSBbXTsKICAgIGZ1bmN0aW9uIGRlc2NyaWJlKGVsKSB7CiAgICAgIGlmICghKGVsIGluc3RhbmNlb2YgRWxlbWVudCkpIHJldHVybiBlbD8ubm9kZU5hbWU7CiAgICAgIHJldHVybiBbZWwudGFnTmFtZSxlbC5pZCxlbC5nZXRBdHRyaWJ1dGUoJ3JvbGUnKSxlbC5nZXRBdHRyaWJ1dGUoJ2NsYXNzJyksZWwuZ2V0QXR0cmlidXRlKCdkYXRhLWVkZ2Uta2V5JyksZWwuZ2V0QXR0cmlidXRlKCdhcmlhLWxhYmVsJyldLmZpbHRlcihCb29sZWFuKS5qb2luKCcgJyk7CiAgICB9CiAgICBsZXQgc2VxID0gMDsKICAgIGNvbnN0IGlkcyA9IG5ldyBXZWFrTWFwKCk7CiAgICBmb3IgKGNvbnN0IHR5cGUgb2YgWydmb2N1c2luJywnZm9jdXNvdXQnLCdrZXlkb3duJywna2V5dXAnLCdwb2ludGVyZG93bicsJ3BvaW50ZXJ1cCcsJ2NsaWNrJywnbGluZWFnZS12aWV3cG9ydC1jaGFuZ2UnLCdsaW5lYWdlLXNjZW5lLWNoYW5nZScsJ2xpbmVhZ2UtcmVhZHknLCdsaW5lYWdlLWVkZ2UtY2xpY2snLCdzY3JvbGwnXSkgewogICAgICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKHR5cGUsZXZlbnQgPT4gewogICAgICAgIGNvbnN0IHZpZXdlciA9IGRvY3VtZW50LnF1ZXJ5U2VsZWN0b3IoJ2xpbmVhZ2Utdmlld2VyJyk7CiAgICAgICAgaWYgKCF2aWV3ZXIpIHJldHVybjsKICAgICAgICBpZiAoIWlkcy5oYXModmlld2VyKSkgaWRzLnNldCh2aWV3ZXIsKytzZXEpOwogICAgICAgIGNvbnN0IHJlY3Q9dmlld2VyLmdldEJvdW5kaW5nQ2xpZW50UmVjdCgpOwogICAgICAgIGhpc3RvcnkucHVzaChbTWF0aC5yb3VuZChwZXJmb3JtYW5jZS5ub3coKSksdHlwZSxkZXNjcmliZShldmVudC5jb21wb3NlZFBhdGgoKVswXSksZXZlbnQua2V5LGV2ZW50LmNsaWVudFgsZXZlbnQuY2xpZW50WSx2aWV3ZXIuZ2V0Vmlld3BvcnRUcmFuc2Zvcm0oKSxbcmVjdC54LHJlY3QueSxyZWN0LndpZHRoLHJlY3QuaGVpZ2h0XSxpZHMuZ2V0KHZpZXdlciksZGVzY3JpYmUoZG9jdW1lbnQuYWN0aXZlRWxlbWVudCksZXZlbnQuZGV0YWlsPy5lZGdlS2V5XSk7CiAgICAgIH0sdHJ1ZSk7CiAgICB9CiAgfSk7Cn0pOwp0ZXN0LmFmdGVyRWFjaChhc3luYyAoe3BhZ2V9LGluZm8pID0+IHsKICBpZiAoaW5mby5zdGF0dXMgIT09IGluZm8uZXhwZWN0ZWRTdGF0dXMgfHwgaW5mby5yZXBlYXRFYWNoSW5kZXggPT09IDApIHsKICAgIGNvbnNvbGUubG9nKCdJTlBVVFMgJytKU09OLnN0cmluZ2lmeSh7bmFtZTppbmZvLnRpdGxlLHNhbXBsZTppbmZvLnJlcGVhdEVhY2hJbmRleCxzdGF0dXM6aW5mby5zdGF0dXMsZXZlbnRzOmF3YWl0IHBhZ2UuZXZhbHVhdGUoKCk9PndpbmRvdy5fX3NhbXBsZXMpfSkpOwogIH0KfSk7Cg==').decode()
+          body = spec.read_text().replace('declare global {', script + '\ndeclare global {')
+          body = body.replace('return { x: screen.x,', 'window.__samples.push([Math.round(performance.now()), "aim", screen.x, screen.y, hit?.getAttribute("class"), hit?.getAttribute("data-edge-key")]); return { x: screen.x,',1)
+          spec.write_text(body)
+          PYDIAG
+      - name: Run instrumented project configuration on the pinned checkout
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/lineage-pointer
           DAP_LINEAGE_REMOTE_E2E: "1"
@@ -57,8 +67,8 @@ jobs:
         run: |
           git rev-parse HEAD
           case "$SAMPLE" in
-            edge) options=(--project=webkit -g 'Remote SVG clicks' --repeat-each=20);;
-            zoom) options=(--project=webkit -g 'cleanup \(reduce\)' --repeat-each=20);;
+            edge) options=(--project=webkit -g 'Remote SVG clicks' --repeat-each=30);;
+            zoom) options=(--project=webkit -g 'cleanup \(reduce\)' --repeat-each=30);;
             spec) options=(--repeat-each=1);;
           esac
           npm run test:browser -- e2e/lineage-pointer.spec.ts "${options[@]}" --retries=0
@@ -70,283 +80,3 @@ jobs:
           name: lineage-${{ github.job }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/lineage-pointer/
           retention-days: 14
-
-  frontend-browser:
-    name: Frontend Browser / Lane ${{ matrix.lane }}
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.lane == 'a' && 25 || 20 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: [b]
-    defaults:
-      run:
-        working-directory: frontend
-    env:
-      # The Vite dev server resolves the same immutable release metadata as production builds.
-      DAP_RELEASE_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: b5a730ef67260966fdabb77c97527629860ecf03
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: npm ci (clean install from lockfile)
-        run: npm ci
-      - name: Install Playwright browsers for API asset validation
-        run: npx playwright install --with-deps chromium webkit
-
-      - name: Install Firefox for the Remote lineage suite
-        if: matrix.lane == 'b'
-        run: npx playwright install --with-deps firefox
-
-      - name: Set up Python for the disposable lineage database
-        if: matrix.lane == 'b'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
-
-      - name: Persisted lineage regression (Chromium, Firefox and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/lineage-pointer
-          DAP_LINEAGE_REMOTE_E2E: "1"
-        run: |
-          python -m pip install -r ../backend/requirements.txt
-          npm run test:browser -- e2e/lineage-pointer.spec.ts e2e/lineage-reconciliation.spec.ts e2e/lineage-audit.spec.ts e2e/lineage-coverage.spec.ts
-
-      - name: DataOrb component and fallback (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/data-orb-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/data-orb.spec.ts --workers=1
-
-      - name: Internationalization language switching and state preservation (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/i18n-language-switch-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/i18n.spec.ts --workers=2
-
-      - name: Global UX regression in Mock and Remote (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/global-ux-playwright
-        run: |
-          VITE_API_MODE=mock npm run test:browser -- e2e/global-ux.spec.ts --grep "Mock UX" --workers=2
-          VITE_API_MODE=remote npm run test:browser -- e2e/global-ux.spec.ts --grep "Remote UX" --workers=2
-
-      - name: Homepage and catalog navigation and footer (Chromium and WebKit)
-        if: matrix.lane == 'c'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/header-footer-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/header-navigation.spec.ts e2e/app-footer.spec.ts e2e/sidebar-shell.spec.ts e2e/shared-foundation.spec.ts --workers=2
-
-      - name: Public branding configuration and responsive portal (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/public-branding-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/branding.spec.ts --workers=2
-
-      - name: Independent AI and site branding management pages (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/system-ai-management-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/system-ai-management.spec.ts --workers=2
-
-      - name: Remote branding asset uploads through the Vite dev proxy (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/branding-proxy-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/branding-proxy.spec.ts --workers=2
-
-      - name: Remote API, report-option authority, and data trust browser regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/api-asset-validation-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- --grep "API asset validation|Remote data trust|strict collection response|indicator path malformed envelope|source options failure|field-mapping column contract|report-options-authority"
-
-      - name: Indicator and report database pagination browser regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/catalog-pagination-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/catalog-pagination.spec.ts e2e/warehouse-detail-remote.spec.ts --workers=2
-
-      - name: Report long-form save feedback regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/report-save-feedback-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/report-save-feedback.spec.ts --workers=2
-
-      - name: Upstream and push remote pagination regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/system-list-pagination-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/system-list-pagination.spec.ts
-
-      - name: Upstream workspace visual and responsive evidence (Chromium)
-        if: matrix.lane == 'c'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/upstream-workspace-visual-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/upstream-visual.spec.ts e2e/shared-shell-visual.spec.ts e2e/workspace-layout.spec.ts --project=chromium --workers=1
-
-      - name: Data warehouse workspace accessibility and visual evidence (Chromium)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/data-warehouse-workspace-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/warehouse-accessibility.spec.ts e2e/warehouse-visual.spec.ts --project=chromium --workers=1
-
-      - name: Field-mapping mock CSV column regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/field-mapping-mock-csv-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- --grep "field-mapping mock CSV contract"
-
-      - name: Form error presenter browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/form-error-presenter-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- --grep "form error presenter"
-
-      - name: Portal search result layout regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/portal-search-layout-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/portal-search.spec.ts --workers=2
-
-      - name: Single-turn AI Q&A browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/ai-ask-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/ai-ask.spec.ts e2e/portal-homepage.spec.ts --workers=2
-
-      - name: Static Mock AI browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/ai-ask-mock-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/ai-ask-mock.spec.ts --workers=2
-
-      - name: System management form feedback browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/system-form-feedback-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/admin-form-errors.spec.ts --workers=2
-
-      - name: Menu management operation column regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/menu-management-columns-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/menu-management-columns.spec.ts e2e/wide-table-scroll.spec.ts --workers=2
-
-      - name: Manual code table form feedback browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/manual-code-table-form-feedback-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/manual-code-table-form-errors.spec.ts --workers=2
-
-      - name: Root CSV/TSV import parser browser regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/root-csv-tsv-import-playwright
-          VITE_API_MODE: remote
-        run: npm run test:browser -- e2e/root-import-parser.spec.ts --workers=2
-
-      - name: Overlay, Select spacing and pagination browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/overlay-feedback-playwright
-          VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/kumo-overlays.spec.ts e2e/select-reset.spec.ts e2e/table-pagination.spec.ts --workers=2
-
-      - name: Appearance preferences and theme browser regression (Chromium and WebKit)
-        if: matrix.lane == 'c'
-        env:
-          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/appearance-playwright
-          VITE_API_MODE: mock
-          VITE_DEFAULT_ACCENT: purple
-        run: npm run test:browser -- e2e/appearance.spec.ts e2e/appearance-settings.spec.ts --workers=2
-
-      - name: Upload portal DataOrb screenshots
-        if: always() && matrix.lane == 'b'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: portal-data-orb-screenshots
-          path: |
-            ${{ runner.temp }}/portal-search-layout-playwright/**/portal-orb-*.png
-            ${{ runner.temp }}/ai-ask-playwright/**/portal-orb-*.png
-
-      - name: Upload AI answer restoration and field navigation screenshots
-        if: always() && matrix.lane == 'b'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ai-ask-navigation-screenshots
-          path: |
-            ${{ runner.temp }}/ai-ask-playwright/**/phase2-replayed-answer.png
-            ${{ runner.temp }}/ai-ask-playwright/**/restored-count.png
-            ${{ runner.temp }}/ai-ask-playwright/**/field-*.png
-
-      - name: Upload Appearance screenshots
-        if: always() && matrix.lane == 'c'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: appearance-screenshots
-          path: ${{ runner.temp }}/appearance-playwright/**/appearance-*.png
-
-      - name: Upload upstream workspace visual screenshots
-        if: always() && matrix.lane == 'c'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: upstream-workspace-visual-screenshots
-          path: |
-            ${{ runner.temp }}/upstream-workspace-visual-playwright/**/upstream-*.png
-            ${{ runner.temp }}/upstream-workspace-visual-playwright/**/shared-shell-*.png
-          if-no-files-found: ignore
-
-      - name: Upload data warehouse workspace visual screenshots
-        if: always() && matrix.lane == 'a'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: data-warehouse-workspace-screenshots
-          path: ${{ runner.temp }}/data-warehouse-workspace-playwright/**/warehouse-*.png
-          if-no-files-found: ignore
-
-      - name: Upload failed Appearance traces
-        if: failure() && matrix.lane == 'c'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: appearance-failure-traces-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/appearance-playwright/**/trace.zip
-          if-no-files-found: ignore
-      - name: Archive failed lineage steps
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: lineage-${{ github.job }}-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/lineage-pointer/
-          retention-days: 14
-
