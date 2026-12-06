@@ -183,17 +183,24 @@ class FieldQuestion:
             name, title, description, query_field = (
                 " ".join(value.split()) for value in (name, title, description, query_field)
             )
+        if not query_field.strip():
+            return 0
         if query_field.casefold() == name.casefold():
             return 256
         literal = re.escape(query_field)
         if query_field.isascii():
             literal = r"(?<![A-Za-z0-9_$-])" + literal + r"(?![A-Za-z0-9_$-])"
         exclusions = r"不包括|不包含|不计入|排除"
-        english_negation = r"(?i:\b(?:not|no|without|excludes?|does not (?:include|measure|record|represent))\b)"
-        negation = rf"(?:{exclusions}|不是|不|非|未|无|{english_negation})\s*"
+        negation = rf"(?:{exclusions}|不是|不|非|未|无)\s*"
         exact_title = query_field.casefold() == title.casefold()
         metadata = f"{title} {description}"
-        if re.search(negation + literal, metadata, re.I):
+        if any(re.search(negation + literal, item, re.I) for item in (title, description)):
+            return 0
+        english_denial = r"not|excludes?|does not (?:include|measure|record|represent)"
+        if not exact_title:
+            english_denial += r"|no|without"
+        if any(re.search(rf"\b(?:{english_denial})\b\s*{literal}", item, re.I)
+               for item in (title, description)):
             return 0
         for excluded in re.findall(rf"(?:{exclusions})\s*([\u3400-\u9fff]{{2,32}})", metadata):
             if excluded in query_field and not re.search(negation + re.escape(excluded), query_field):
@@ -240,4 +247,4 @@ def field_question(query: str) -> FieldQuestion | None:
         return None
     parent = " ".join(match["parent"].split())
     field = match["field"].strip().strip(_QUOTES).strip()
-    return FieldQuestion(parent, field) if parent and field else None
+    return FieldQuestion(parent, field) if parent else None

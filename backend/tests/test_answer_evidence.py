@@ -197,7 +197,8 @@ class EvidenceTests(unittest.TestCase):
                              "仅统计配送用时（分钟）超过30的订单数时",
                              "仅统计配送耗时（分钟）超过30的订单占比并按月汇总时",
                              "仅统计订单取消耗时（秒）超过5的订单百分比时",
-                             "仅统计响应耗时（毫秒）超过30的设备数时"):
+                             "仅统计响应耗时（毫秒）超过30的设备数时",
+                             "仅统计配送耗时（分钟）超过30且已签收的订单数时"):
             derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
             self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
@@ -467,6 +468,11 @@ class EvidenceTests(unittest.TestCase):
             ("「Audit」", "Kühlung", [("a", "温度读数", "Kühlung")], True, False),
             ("「Audit」", "latency", [("a", "响应耗时", "Request latency (ms)")], True, True),
             ("「Audit」", "latency", [("queue_depth", "队列深度", "Queue depth, not latency.")], False, False),
+            ("「Audit」", "latency", [("lat_ms", "Latency", "NULL if no latency sample is available")], True, False),
+            ("「Audit」", "order number", [("order_no", "Order No", "Order number as printed on the invoice")],
+             True, False),
+            ("「Audit」", "「   」", [("audit_event", "Audit event", ""), ("audit_id", "Audit ID", "")],
+             False, False),
             ("「Audit」", "Oil  Temp", [("a", "Oil  Temp", "")], True, False),
             ("「Audit」", "dry_temp", [("dry_temp", "标定温度", "")] +
              [(f"z_{i}", "其他字段", "") for i in range(21)], True, True),
@@ -503,7 +509,8 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(0, literal.field_match("a", "Oil Temp"))
         self.assertEqual(256, literal.field_match("b", "Oil  Temp"))
         self.assertEqual(quoted.field_match("a", "Oil Temp"), quoted.field_match("b", "Oil  Temp"))
-        self.assertIsNone(field_question("在「Audit」中，哪个字段表示「   」？"))
+        empty = field_question("在「Audit」中，哪个字段表示「   」？")
+        self.assertEqual(0, empty.field_match("audit_id", "Audit ID", "事件编号"))
 
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
         title = "标定温度（不含离线设备）"
