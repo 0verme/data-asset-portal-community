@@ -82,6 +82,8 @@ class IndicatorSubjectScopeTests(unittest.TestCase):
                               "仅统计配送耗时（分钟）超过30且耗时高于历史均值（分钟）时",
                               "仅统计配送耗时（分钟）超过30且订单数量高于历史订单数时",
                               "仅统计配送耗时（分钟）超过30的订单且不含退款金额时",
+                              "仅统计已签收订单且不计入已取消订单的实付金额时",
+                              "仅统计已签收订单且不计入已取消订单的实付金额（元）时",
                               "仅统计配送耗时（分钟）超过30的订单并按月汇总时"):
                 with self.subTest(subject=subject, qualifier=qualifier):
                     self.assert_formula(f"{subject}{qualifier}的公式是什么？", self.base, BASE_FORMULA,
@@ -91,6 +93,8 @@ class IndicatorSubjectScopeTests(unittest.TestCase):
         for subject in (BASE_CODE, BASE_NAME):
             for scope in ("仅统计已签收订单数时", "仅统计已签收订单数（笔）时",
                           "仅统计不含退款订单的总金额（元）时",
+                          "仅统计已签收订单或不计入已取消订单的实付金额时",
+                          "仅统计已签收订单且给出不计入已取消订单的实付金额时",
                           f"{POPULATION}订单数（不含退款订单）时",
                           f"{POPULATION}订单（按数量或金额）时",
                           f"{POPULATION}订单数（个）并按月汇总时",
@@ -129,6 +133,8 @@ class IndicatorSubjectScopeTests(unittest.TestCase):
             f"{BASE_CODE}{POPULATION}订单数（个）时的公式是什么？": None,
             f"{BASE_NAME}{POPULATION}订单比例 ( % ) 时的公式是什么？": None,
             f"{BASE_NAME}{POPULATION}订单（不含退款订单）时的公式是什么？": (BASE_CODE, BASE_FORMULA, "partial_answer"),
+            f"{BASE_CODE}仅统计已签收订单且不计入已取消订单的实付金额时的公式是什么？":
+                (BASE_CODE, BASE_FORMULA, "partial_answer"),
             f"{DERIVED_NAME}的公式是什么？": (DERIVED_CODE, DERIVED_FORMULA, "answered"),
         }
         plan = {"queryType": "natural_language", "keyConcepts": ["配送延迟"],

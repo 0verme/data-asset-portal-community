@@ -198,17 +198,16 @@ _SHORT_DURATION = re.compile(r"^(?:仅|只)统计\s*[\u3400-\u9fff]{2,3}时" + _
 _POPULATION = re.compile(r"^(?:仅|只)统计\s*")
 _GROUPING = re.compile(r"(?:按|逐)[^，。；？！,;?!]{1,80}(?:统计|计算|汇总|分组)时")
 _SCOPE_END = re.compile(r"\s*时(?:\s*的)?\s*$")
+_CONDITION_LEAD = r"不含|不计入|不包括|排除|剔除|仅限|限定|针对|只计入|在|按[^（）()]+(?:分组|统计)$"
+_SCOPE_CONDITION = re.compile(rf"^(?:{_CONDITION_LEAD})")
 _CONJUNCTION = re.compile(
-    r"(?P<alternative>或者|还是|或)|并且|且|并(?=\s*(?:排除|不含|不计入|仅限|限定|统计|计算|求|给出))"
+    rf"(?P<alternative>或者|还是|或)|并且|且|并(?=\s*(?:{_CONDITION_LEAD}|统计|计算|求|给出))"
 )
 _GROUP_CONNECTOR = re.compile(r"\s*(?:并且|并|且|再)\s*$")
 _UNIT_ANNOTATION = re.compile(
     rf"(?:单位\s*[:：]\s*)?(?:{_TIME_UNIT}|(?:十|百|千|万|亿)?"
     r"(?:个|件|笔|条|单|次|台|人|户|份|元|美元)|[%％‰]|百分比|百分点|元/件|cny|rmb|usd)",
     re.I,
-)
-_SCOPE_CONDITION = re.compile(
-    r"^(?:不含|不计入|不包括|排除|剔除|仅限|限定|针对|只计入|在|按[^（）()]+(?:分组|统计)$)"
 )
 _OUTPUT_QUANTITY = re.compile(
     r"(?:数量|计数|(?<![函参])数|率|占比|百分比|比例|比重|份额|金额|均值|"
@@ -263,7 +262,9 @@ def _population_subject(text: str, *, supplementary: bool) -> _QualifierSubject:
             ambiguous = True
         text = text[:start].rstrip()
     stem = text.lstrip()
-    condition = supplementary and "的" not in stem and _SCOPE_CONDITION.match(stem)
+    # After a conjunctive filter operator, the entire object belongs to that
+    # filter, including possessives inside it. Alternatives remain outputs.
+    condition = supplementary and _SCOPE_CONDITION.match(stem)
     if _OUTPUT_QUANTITY.search(stem) and not (condition or _AGGREGATE_THRESHOLD.search(stem)):
         return "derived"
     return "ambiguous" if ambiguous or not stem else "registered"
