@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from sqlalchemy import create_engine, insert
 
+from backend.app.db.manual_governance import registration
 from backend.app.db.metadata import LOGICAL_SCHEMA
 from backend.app.db.tables import (
     api_asset,
@@ -45,6 +46,7 @@ class ManagementPaginationSqliteTests(unittest.TestCase):
             api_response_field,
             system_table,
             manual_code_table,
+            registration,
             code_item,
             root_category,
             root_item,

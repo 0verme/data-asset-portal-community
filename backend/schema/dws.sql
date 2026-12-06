@@ -478,6 +478,37 @@ CREATE TABLE IF NOT EXISTS dap.p_manual_code_table (
 ) DISTRIBUTE BY REPLICATION;
 CREATE INDEX idx_p_manual_code_table_filter ON dap.p_manual_code_table (table_style, status_code, updated_at);
 
+CREATE TABLE IF NOT EXISTS dap.p_manual_code_registration (
+    table_id BIGINT NOT NULL,
+    asset_id BIGINT,
+    governance_kind VARCHAR(24) NOT NULL,
+    purpose TEXT NOT NULL,
+    maintenance_source_kind VARCHAR(24) NOT NULL,
+    maintenance_ref TEXT,
+    maintainer_principal VARCHAR(128) NOT NULL,
+    row_version INTEGER NOT NULL,
+    PRIMARY KEY (table_id),
+    CONSTRAINT uq_manual_reg_asset UNIQUE (asset_id)
+) DISTRIBUTE BY REPLICATION;
+CREATE INDEX idx_manual_reg_kind ON dap.p_manual_code_registration (governance_kind, table_id);
+
+CREATE TABLE IF NOT EXISTS dap.p_manual_code_table_standard (
+    standard_version_id BIGINT NOT NULL,
+    table_id BIGINT NOT NULL,
+    authority VARCHAR(160) NOT NULL,
+    standard_code VARCHAR(160) NOT NULL,
+    scheme VARCHAR(48) NOT NULL,
+    edition VARCHAR(96) NOT NULL,
+    edition_key VARCHAR(64) NOT NULL,
+    evidence_ref TEXT NOT NULL,
+    effective_from DATE,
+    status VARCHAR(16) NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (standard_version_id),
+    CONSTRAINT uq_manual_standard_edition UNIQUE (table_id, edition_key)
+) DISTRIBUTE BY REPLICATION;
+CREATE INDEX idx_manual_std_status ON dap.p_manual_code_table_standard (table_id, status, standard_version_id);
+
 CREATE TABLE IF NOT EXISTS dap.p_lineage_snapshot (
     snapshot_id VARCHAR(128) PRIMARY KEY,
     generated_at TIMESTAMP NOT NULL,

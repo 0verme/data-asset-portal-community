@@ -490,6 +490,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
 
   const manualCodeTable = useManualCodeTableModule({
     active: activeCatalogModule === "codeTable",
+    governance: Boolean(auth.user) && can("code_table:read") && can("asset:read"),
     query,
     requireLogin,
   });

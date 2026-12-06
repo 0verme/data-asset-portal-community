@@ -77,7 +77,7 @@ PERMISSION_DEFINITIONS: tuple[PermissionDefinition, ...] = (
     _permission("push:read", "下游推送受限读取", "读取受保护的下游系统管理详情。"),
     _permission("push:write", "下游推送维护", "维护下游系统、推送作业及字段。"),
     _permission("code_table:read", "码值表读取", "查询和导出手工码值表。"),
-    _permission("code_table:write", "码值表维护", "创建、更新、禁用和删除手工码值表。"),
+    _permission("code_table:write", "手工码表管理", "创建、更新、禁用和删除手工码值表。"),
     _permission("field_mapping:read", "字段映射读取", "查询字段映射和映射统计。"),
     _permission("field_mapping:write", "字段映射导入", "批量导入和幂等更新字段映射。"),
     _permission("lineage:read", "血缘读取", "查询血缘 bootstrap、节点和子图。"),

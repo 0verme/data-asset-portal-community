@@ -56,6 +56,7 @@ from .routers.lineage_coverage import router as lineage_coverage_router
 from .routers.lineage_audit import router as lineage_audit_router
 from .routers.reconciliation import router as reconciliation_router
 from .routers.lineage import _register_lineage_routes, lineage_service
+from .routers.manual_governance import register_governance_routes
 from .routers.manual_code_tables import _register_manual_code_table_routes
 from .routers.metadata import _register_metadata_routes  # type: ignore
 from .routers.operation_logs import router as operation_log_router
@@ -216,6 +217,7 @@ def create_fastapi_app(
     _register_asset_routes(app, assets, snapshot_service=catalog_snapshot_service_instance)
     _register_field_mapping_routes(app, field_mapping)
     _register_root_routes(app, root)
+    register_governance_routes(app)
     _register_manual_code_table_routes(app, manual_code_table)
     _register_report_routes(app, report)
     _register_api_asset_routes(app, api_asset)

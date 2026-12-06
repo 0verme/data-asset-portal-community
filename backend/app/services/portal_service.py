@@ -24,6 +24,7 @@ from sqlalchemy import and_, case, func, or_, select
 
 from ..db.core import fetch_all_core
 from ..db.facade import database_transaction, fetch_all, resolve_db_profile_name
+from ..db.manual_governance import registration
 from ..db.tables import (
     api_asset,
     api_relation,
@@ -375,8 +376,8 @@ class PortalService:
                                 (
                                     and_(
                                         manual_code_table.c.status_code == "enabled",
-                                        self._non_empty(manual_code_table.c.owner_name),
-                                        self._non_empty(manual_code_table.c.remark),
+                                        self._non_empty(func.coalesce(registration.c.maintainer_principal, manual_code_table.c.owner_name)),
+                                        self._non_empty(func.coalesce(registration.c.purpose, manual_code_table.c.remark)),
                                     ),
                                     1,
                                 ),
@@ -390,7 +391,7 @@ class PortalService:
                         0,
                     ).label("excluded_disabled"),
                 )
-                .select_from(manual_code_table)
+                .select_from(manual_code_table.outerjoin(registration, registration.c.table_id == manual_code_table.c.table_id))
             )
         elif module_id == "report":
             statement = (

@@ -123,6 +123,7 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
   codeTable: ({ context }) => (
     <ManualCodeTablePage
       module={context.manualCodeTable}
+      canReadAssets={Boolean(context.auth.user) && canAccess(context, "asset:read") && canAccess(context, "code_table:read")}
       query={context.query}
       canEdit={canAccess(context, "code_table:write")}
       canExport={context.auth.user

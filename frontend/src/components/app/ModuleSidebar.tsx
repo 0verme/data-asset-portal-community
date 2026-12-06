@@ -1,3 +1,4 @@
+import { API_MODE } from "../../config/apiMode.ts";
 import { useEffect, useState, type ReactElement } from "react";
 
 import {
@@ -222,7 +223,8 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
     return (
       <ManualCodeTableSidebar
         module={manualCodeTable}
-        canEdit={canPermission("code_table:write")}
+        canEdit={canPermission("code_table:write") && (API_MODE !== "remote" || (canPermission("asset:read") && canPermission("code_table:read")))}
+        physical={API_MODE === "remote" && Boolean(auth.user) && canPermission("asset:read") && canPermission("code_table:read")}
         canExport={auth.user
           ? canPermission("code_table:read")
           : catalogExportEnabled && !catalogAccessDisabled}

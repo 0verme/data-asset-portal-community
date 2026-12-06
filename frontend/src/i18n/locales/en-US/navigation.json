@@ -9,7 +9,7 @@
     "report": "Report Assets",
     "apiAsset": "API Assets",
     "push": "Downstream Delivery",
-    "codeTable": "Code Table Management",
+    "codeTable": "Manual Reference Tables",
     "system": "System Administration",
     "operationLogs": "Operation Logs"
   }

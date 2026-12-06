@@ -17,7 +17,7 @@
 | 报表资产 | `ReportView.tsx` | `/api/reports/*` | canonical baseline/migration + demo seed；外部数据集不是本模块 route 前置条件 |
 | API 资产 | `ApiAssetView.tsx` | `/api/api-assets/*` | `backend/schema` baseline；Community seed；remote 与 mock 均可展示 |
 | 下游推送 | `PushView.tsx` | `/api/push/*` | canonical baseline/migration + demo metadata；实际推送执行不在当前职责内 |
-| 码值表维护 | `ManualCodeTablePage.tsx` | `/api/manual-code-tables/*` | canonical baseline/migration + demo seed；当前只维护元数据 |
+| 手工码表管理 | `ManualCodeTablePage.tsx` | `/api/manual-code-tables/*` | 登记已有数仓参考资产，保留历史码表兼容读 |
 | 系统管理 | `SystemView.tsx` | `/api/system/*`、`/api/operation-logs/*` | system/operation-log core 表在 baseline；Community seed；按角色控制菜单 |
 
 所有 12 个仓库模块均由 backend manifest、FastAPI composition root、frontend registry 和 canonical schema/seed 覆盖。`/api/capabilities` 是保留的兼容 endpoint，只描述 source-backed open module set；它不读取数据库/外部依赖 readiness，也不包含 Edition 产品锁。管理员仍可通过 `p_menu.status` 配置实例菜单可见性，但菜单隐藏不会删除 route 或撤销 RBAC。
@@ -113,13 +113,9 @@
 
 **说明**：登记下游系统连接信息、联系人、推送作业、源 / 目标路径与文件名及作业字段。协议、认证方式、分隔符、编码和推送频率等选项从当前推送数据及集中默认选项建立；本模块管理推送元数据，不执行实际推送任务。
 
-## 10. 码值表维护
+## 10. 手工码表管理
 
-**页面**：码值表列表、详情、新增码值表、编辑码值表。
-
-**数据表**：`p_manual_code_table`。
-
-**说明**：登记湖仓手工码值表的表编码、名称、样式、负责人、状态和说明，支持关键字 / 样式 / 状态筛选、新增、编辑、启用、禁用、删除及 CSV 导出。状态契约固定为 `enabled / disabled`（展示为“启用 / 禁用”）；当前只维护表级元数据，不维护表内码值条目。
+登记已有数仓参考表，查看物理身份、字段结构、维护来源、负责人、标准版次和治理历史。旧表头保留原 ID，可从详情读取历史明细或人工认领。解除绑定保留原物理资产和加工血缘。[使用与数据模型](./manual-code-governance.md)
 
 ## 11. 系统管理
 

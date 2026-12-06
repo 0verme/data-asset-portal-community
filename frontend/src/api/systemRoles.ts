@@ -47,7 +47,7 @@ const PERMISSION_LABELS: Readonly<Record<PermissionCode, string>> = Object.freez
   'push:read': '下游推送读取',
   'push:write': '下游推送维护',
   'code_table:read': '码值表读取',
-  'code_table:write': '码值表维护',
+  'code_table:write': '手工码表管理',
   'field_mapping:read': '字段映射读取',
   'lineage:read': '血缘读取',
   'metadata:read': 'Metadata 读取',

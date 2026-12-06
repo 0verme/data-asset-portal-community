@@ -1,5 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 
+import { API_MODE } from "../config/apiMode.ts";
+import { kinds } from "../api/manualGovernance.ts";
+import { GovernanceDetail, GovernanceForm } from "./ManualGovernance.tsx";
 import type { UseManualCodeTableModuleResult } from "../hooks/useManualCodeTableModule.ts";
 import {
   MANUAL_CODE_TABLE_STATUS_META,
@@ -196,13 +199,17 @@ function CodeValueDetailModal({ item, module, canEdit }: CodeValueDetailModalPro
   );
 }
 
-function CodeTableDetailPage({ module, canEdit }: { module: UseManualCodeTableModuleResult; canEdit: boolean }) {
+function CodeTableDetailPage({ module, canEdit, canGovern }: { module: UseManualCodeTableModuleResult; canEdit: boolean; canGovern: boolean }) {
   const item = module.detailItem;
   if (!item) return null;
+  const canEditItems = canEdit && !canGovern && (!item.bindingState || item.bindingState === "LEGACY");
   const countsReady = !module.codeItemLoading && !module.codeItemError;
   return (
     <div className="asset-page code-table-page">
-      <PageHeader back={{ onClick: module.closeDetail, text: "返回码值表列表" }} title={item.tableName} subtitle={item.tableCode} icon="table" />
+      <PageHeader back={{ onClick: module.closeDetail, text: "返回码值表列表" }} title={item.tableName} subtitle={canGovern && item.governance?.identity ? item.governance.identity.tableName + " · 登记 #" + item.id : item.tableCode} icon="table" />
+      {canGovern ? <GovernanceDetail key={item.id} id={item.id} canEdit={canEdit}
+        onChanged={() => { void module.load(); }} /> : null}
+      <details open={item.bindingState !== "BOUND"}><summary>历史码值明细</summary>
       <div className="indicator-detail-grid">
         <div className="indicator-detail-item"><div className="indicator-detail-label">码值组 / 表编码</div><div className="indicator-detail-value mono">{item.tableCode}</div></div>
         <div className="indicator-detail-item"><div className="indicator-detail-label">表状态</div><div className="indicator-detail-value"><StatusBadge status={item.status} metaMap={MANUAL_CODE_TABLE_STATUS_META} /></div></div>
@@ -211,7 +218,7 @@ function CodeTableDetailPage({ module, canEdit }: { module: UseManualCodeTableMo
       </div>
       <div className="page-head">
         <div><div className="page-title">码值条目</div>{countsReady ? <div className="page-sub">条目按需分页读取；筛选结果 {module.codeItemTotal} 条 / 当前组共 {module.codeItemGroupTotal} 条。</div> : null}</div>
-        {canEdit ? <div className="head-actions"><Button className="btn primary" variant="primary" type="button" onClick={module.openNewCodeItem}><Icon name="plus" size={15} />新增条目</Button></div> : null}
+        {canEditItems ? <div className="head-actions"><Button className="btn primary" variant="primary" type="button" onClick={module.openNewCodeItem}><Icon name="plus" size={15} />新增条目</Button></div> : null}
       </div>
       <div className="tbl-wrap code-table-list">
         <div className="field-toolbar">
@@ -225,8 +232,8 @@ function CodeTableDetailPage({ module, canEdit }: { module: UseManualCodeTableMo
           <EmptyState
             title={module.codeItemGroupTotal === 0 ? "该码值组暂无条目" : "没有匹配的码值条目"}
             desc={module.codeItemGroupTotal === 0 ? "当前没有该组的码值明细。" : "调整搜索或状态筛选后重试。"}
-            actionText={canEdit && module.codeItemGroupTotal === 0 ? "新增条目" : ""}
-            onAction={canEdit && module.codeItemGroupTotal === 0 ? module.openNewCodeItem : undefined}
+            actionText={canEditItems && module.codeItemGroupTotal === 0 ? "新增条目" : ""}
+            onAction={canEditItems && module.codeItemGroupTotal === 0 ? module.openNewCodeItem : undefined}
           />
         ) : null}
         {!module.codeItemLoading && !module.codeItemError && module.codeItems.length ? (
@@ -241,8 +248,8 @@ function CodeTableDetailPage({ module, canEdit }: { module: UseManualCodeTableMo
                   <td data-label="状态"><StatusBadge status={codeItem.status} metaMap={MANUAL_CODE_TABLE_STATUS_META} /></td>
                   <td data-label="" className="mobile-card-actions"><RowActions
                     onView={() => { void module.openCodeItemDetail(codeItem); }}
-                    onEdit={canEdit ? () => module.openEditCodeItem(codeItem) : undefined}
-                    toggle={canEdit ? { enabled: codeItem.status === "enabled", label: codeItem.code, onToggle: () => module.changeCodeItemStatus(codeItem, codeItem.status === "enabled" ? "disabled" : "enabled") } : undefined}
+                    onEdit={canEditItems ? () => module.openEditCodeItem(codeItem) : undefined}
+                    toggle={canEditItems ? { enabled: codeItem.status === "enabled", label: codeItem.code, onToggle: () => module.changeCodeItemStatus(codeItem, codeItem.status === "enabled" ? "disabled" : "enabled") } : undefined}
                   /></td>
                 </tr>
               ))}</tbody>
@@ -251,7 +258,8 @@ function CodeTableDetailPage({ module, canEdit }: { module: UseManualCodeTableMo
         ) : null}
         <TablePagination page={module.codeItemPage} pageSize={module.codeItemPageSize} total={module.codeItemError ? null : module.codeItemTotal} disabled={Boolean(module.codeItemError)} onPageChange={module.setCodeItemPage} onPageSizeChange={module.setCodeItemPageSize} loading={module.codeItemLoading} ariaLabel="码值条目分页" />
       </div>
-      <CodeValueDetailModal item={module.codeItemDetail} module={module} canEdit={canEdit} />
+      </details>
+      <CodeValueDetailModal item={module.codeItemDetail} module={module} canEdit={canEditItems} />
       <FormModal open={module.codeItemFormModal.open} title={module.codeItemFormModal.mode === "edit" ? "编辑码值条目" : "新增码值条目"} subtitle={item.tableCode} icon="table" onClose={module.closeCodeItemForm} onSubmit={module.submitCodeItem} submitText={module.codeItemFormModal.mode === "edit" ? "保存修改" : "创建条目"} cancelText="取消" busy={module.codeItemFormModal.busy}>
         <CodeItemForm module={module} />
       </FormModal>
@@ -264,20 +272,29 @@ export interface ManualCodeTablePageProps {
   query: string;
   canEdit: boolean;
   canExport: boolean;
+  canReadAssets: boolean;
 }
 
-export function ManualCodeTablePage({ module, query, canEdit, canExport }: ManualCodeTablePageProps) {
-  if (module.detailItem) return <CodeTableDetailPage module={module} canEdit={canEdit} />;
-  if (module.loading) return <LoadingState title="加载码值表维护模块" desc="正在读取湖仓手工码值表登记信息。" />;
+export function ManualCodeTablePage({ module, query, canEdit, canExport, canReadAssets }: ManualCodeTablePageProps) {
+  const remote = API_MODE === "remote";
+  const canGovern = API_MODE === "remote" && canReadAssets;
+  const canCreate = canEdit && (!remote || canGovern);
+  const codeLabel = canGovern ? "物理表名 / 旧表编码" : "表编码";
+  const nameLabel = canGovern ? "登记名称" : "表名称";
+  const kindLabel = canGovern ? "分类 / 旧样式" : "表样式";
+  if (module.detailItem) return <CodeTableDetailPage module={module} canGovern={canGovern} canEdit={canEdit} />;
+  if (module.loading) return <LoadingState title="加载手工码表管理模块" desc="正在读取湖仓手工码值表登记信息。" />;
   if (module.error) return <ErrorState title="码值表加载失败" desc={module.error} onRetry={module.load} />;
 
-  const stats: Array<[string, number]> = [
+  const stats: Array<[string, number]> = canGovern ? [
+    ["已绑定目录资产", module.stats.bound ?? 0], ["历史待绑定", module.stats.legacy ?? 0], ["已登记标准的码表", module.stats.standards ?? 0],
+  ] : [
     ["码表总数", module.stats.total],
     ["启用", module.stats.enabled],
     ["禁用", module.stats.disabled],
     ["样式种类", module.stats.styleCount],
   ];
-  const activeStyleLabel = MANUAL_CODE_TABLE_STYLES.find(
+  const activeStyleLabel = canGovern ? ({ ...kinds, LEGACY: "历史码表" } as Record<string,string>)[module.styleFilter] : MANUAL_CODE_TABLE_STYLES.find(
     (style) => style.value === module.styleFilter,
   )?.label;
   const activeStatusLabel = module.statusFilter
@@ -288,15 +305,16 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport }: Manua
     <div className="asset-page code-table-page">
       <div className="page-head">
         <div>
-          <div className="page-title"><span className="pt-code">CODE</span>码值表维护</div>
-          <div className="page-sub">浏览码值表及其数据库条目；维护操作按码值表权限控制。</div>
+          <div className="page-title"><span className="pt-code">CODE</span>手工码表管理</div>
+          <div className="page-sub">登记数仓参考表的用途、来源和维护责任，查看物理结构及历史码值。</div>
         </div>
         <div className="head-actions">
           {canExport ? <Button className="btn" variant="secondary" type="button" onClick={module.exportCsv}><Icon name="download" size={15} />导出</Button> : null}
-          {canEdit ? <Button className="btn primary" variant="primary" type="button" onClick={module.openNew}><Icon name="plus" size={15} />新增码值表</Button> : null}
+          {canCreate ? <Button className="btn primary" variant="primary" type="button" onClick={module.openNew}><Icon name="plus" size={15} />{canGovern ? "登记物理资产" : "新增码值表"}</Button> : null}
         </div>
       </div>
 
+      {canGovern && module.formModal.open && module.formModal.mode === "new" ? <GovernanceForm action="register" onClose={module.closeForm} onSaved={() => {module.closeForm(); void module.load();}} /> : null}
       <div className="stat-row">{stats.map(([label, value]) => <div className="stat-card" key={label}><div className="sv">{value}</div><div className="sl">{label}</div></div>)}</div>
 
       <div className="tbl-wrap code-table-list">
@@ -305,7 +323,7 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport }: Manua
             <div className="code-table-active-filters" aria-live="polite">
               {activeStyleLabel ? (
                 <span className="chip-active">
-                  样式：{activeStyleLabel}
+                  {canGovern ? "分类" : "样式"}：{activeStyleLabel}
                   <IconButton
                     type="button"
                     className="code-table-filter-clear"
@@ -336,29 +354,32 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport }: Manua
           <div className="ft-info">共 {module.total} 张匹配码表{query ? `，匹配“${query}”` : ""}</div>
         </div>
         {!module.filteredItems.length ? (
-          <EmptyState title="暂无匹配的手工码值表" desc="请调整搜索或筛选条件，管理员也可以新增一张码值表。" actionText={canEdit ? "新增码值表" : ""} onAction={canEdit ? module.openNew : undefined} />
+          <EmptyState title="暂无匹配的手工码值表" desc="请调整搜索或筛选条件，管理员也可以新增一张码值表。" actionText={canCreate ? (canGovern ? "登记物理资产" : "新增码值表") : ""} onAction={canCreate ? module.openNew : undefined} />
         ) : (
           <WideTableScroll ariaLabel="手工码值表列表" className="manual-code-wide-scroll">
-            <table className="dt mobile-card-table manual-code-wide-table">
-            <thead><tr><th>表编码</th><th>表名称</th><th>表样式</th><th>负责人</th><th>状态</th><th>更新时间</th><th>说明</th><th>操作</th></tr></thead>
-            <tbody>{module.filteredItems.map((item) => (
+            <table className={canGovern ? "dt mobile-card-table governance-table" : "dt mobile-card-table manual-code-wide-table"}>
+            <thead><tr><th>{codeLabel}</th><th>{nameLabel}</th>{canGovern && <th>物理绑定</th>}<th>{kindLabel}</th><th>负责人</th><th>状态</th>{!canGovern && <th>更新时间</th>}{!canGovern && <th>说明</th>}<th>操作</th></tr></thead>
+            <tbody>{module.filteredItems.map((item) => {
+              const gov = canGovern ? item.governance : undefined;
+              return (
               <tr key={item.id}>
-                <td data-label="表编码" className="mono"><Highlight text={item.tableCode} q={query} /></td>
-                <td data-label="表名称"><Highlight text={item.tableName} q={query} /></td>
-                <td data-label="表样式"><span className="tag tag-neutral">{STYLE_LABELS[item.style] || item.style}</span></td>
-                <td data-label="负责人"><Highlight text={item.owner || "-"} q={query} /></td>
+                <td data-label={codeLabel} className="mono"><Highlight text={gov?.identity?.tableName || item.tableCode} q={query} /></td>
+                <td data-label={nameLabel}><Highlight text={item.tableName} q={query} /></td>
+                {canGovern && <td data-label="物理绑定"><span className="tag tag-neutral">{gov?.bindingState === "UNAVAILABLE" ? "目录资产不可用" : item.bindingState === "BOUND" ? "已绑定物理资产" : item.bindingState === "UNBOUND" ? "已解除绑定" : "历史未绑定"}</span></td>}
+                <td data-label={kindLabel}><span className="tag tag-neutral">{gov?.governanceKind ? kinds[gov.governanceKind] : STYLE_LABELS[item.style] || item.style}</span></td>
+                <td data-label="负责人"><Highlight text={gov?.maintainer || item.owner || "-"} q={query} /></td>
                 <td data-label="状态"><StatusBadge status={item.status} metaMap={MANUAL_CODE_TABLE_STATUS_META} /></td>
-                <td data-label="更新时间" className="mono">{formatDateTime(item.updatedAt)}</td>
-                <td data-label="说明"><span className="system-line-clamp"><Highlight text={item.remark || "-"} q={query} /></span></td>
+                {!canGovern && <td data-label="更新时间" className="mono">{formatDateTime(item.updatedAt)}</td>}
+                {!canGovern && <td data-label="说明"><span className="system-line-clamp"><Highlight text={item.remark || "-"} q={query} /></span></td>}
                 <td data-label="" className="mobile-card-actions">
                   <RowActions
                     onView={() => module.openDetail(item)}
-                    onEdit={canEdit ? () => module.openEdit(item) : undefined}
-                    toggle={canEdit ? { enabled: item.status === "enabled", label: item.tableName, onToggle: () => module.changeStatus(item, item.status === "enabled" ? "disabled" : "enabled") } : undefined}
+                    onEdit={canEdit && (!item.bindingState || item.bindingState === "LEGACY") ? () => module.openEdit(item) : undefined}
+                    toggle={canEdit && (!item.bindingState || item.bindingState === "LEGACY") ? { enabled: item.status === "enabled", label: item.tableName, onToggle: () => module.changeStatus(item, item.status === "enabled" ? "disabled" : "enabled") } : undefined}
                   />
                 </td>
               </tr>
-            ))}</tbody>
+            );})}</tbody>
             </table>
           </WideTableScroll>
         )}
@@ -373,7 +394,7 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport }: Manua
         />
       </div>
 
-      <FormModal open={module.formModal.open} title={module.formModal.mode === "edit" ? "编辑码值表" : "新增码值表"} subtitle={module.formModal.mode === "edit" ? `正在编辑：${module.formModal.initial?.tableCode}` : "登记一张湖仓手工码值表"} icon="table" onClose={module.closeForm} onSubmit={module.submit} submitText={module.formModal.mode === "edit" ? "保存修改" : "创建"} busy={module.formModal.busy}>
+      <FormModal open={module.formModal.open && (!remote || module.formModal.mode === "edit")} title={module.formModal.mode === "edit" ? "编辑码值表" : "新增码值表"} subtitle={module.formModal.mode === "edit" ? `正在编辑：${module.formModal.initial?.tableCode}` : "登记一张湖仓手工码值表"} icon="table" onClose={module.closeForm} onSubmit={module.submit} submitText={module.formModal.mode === "edit" ? "保存修改" : "创建"} busy={module.formModal.busy}>
         <CodeTableForm module={module} />
       </FormModal>
     </div>

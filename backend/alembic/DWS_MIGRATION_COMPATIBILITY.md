@@ -162,3 +162,7 @@ After `NOT_APPLIED` execution the adapter is inspected again; the ledger advance
 ## 血缘审计
 
 0020_lineage_audit 在 0019 后新增两张独立表及授权范围、来源和实体索引。DWS 已做离线检查，真实服务 NOT RUN。[契约与使用说明](../../docs/lineage-audit.md)
+
+## 手工码表治理
+
+`0023_manual_governance` 使用复制分布的治理登记和标准版次表，按 baseline 反射主键、可空列、唯一约束和查找索引。适配器仅补齐缺失对象，既有约束冲突会停止升级。离线验证与模拟适配器覆盖新装、增量和重复应用。真实 DWS JDBC 实例仍需按维护者矩阵核验唯一约束、行锁及并发写入。

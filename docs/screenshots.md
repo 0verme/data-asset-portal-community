@@ -92,11 +92,11 @@
 
 ![下游推送](./images/demo-downstream-push.png)
 
-## 码值表维护
+## 手工码表管理
 
-3 张码值表（渠道、会员等级、订单状态），含字段结构与启用行数。
+使用公开合成元数据的 Remote 工作台。已绑定登记按物理资产展示，历史表头可从详情认领。复验时接入区划、国家或业务映射表示例，再使用有权角色打开手工码表管理。[登记流程](./manual-code-governance.md)
 
-![码值表维护](./images/demo-code-tables.png)
+![手工码表管理](./images/demo-code-tables.png)
 
 ## 系统管理 · 参数字典
 

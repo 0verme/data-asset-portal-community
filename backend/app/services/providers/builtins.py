@@ -424,7 +424,7 @@ register_search_entity({
 
 register_search_entity({
     "type": "codeTable",
-    "label": "码值表",
+    "label": "手工码表管理",
     "module": "codeTable",
     "from": "p_manual_code_table",
     "base_where": None,
@@ -522,7 +522,7 @@ register_portal_stat({
 })
 register_portal_stat({
     "key": "code_table",
-    "label": "码值表",
+    "label": "手工码表管理",
     "from": "p_manual_code_table",
     "where": None,
     "module": "codeTable",

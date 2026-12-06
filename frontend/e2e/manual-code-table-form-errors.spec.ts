@@ -107,7 +107,7 @@ async function openCodeTablePage(
     localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin", name: "管理员" }));
   });
   await page.goto("/code-table-maintenance");
-  await expect(page.locator(".code-table-page .page-title")).toContainText("码值表维护", {
+  await expect(page.locator(".code-table-page .page-title")).toContainText("手工码表管理", {
     timeout: 20_000,
   });
 }
@@ -143,11 +143,11 @@ for (const viewport of [
     test.setTimeout(90_000);
     let releaseFirstSave!: () => void;
     const firstSaveGate = new Promise<void>((resolve) => { releaseFirstSave = resolve; });
-    let createCount = 0;
+    let editCount = 0;
     const api = await mockManualCodeTableApi(page, async (path, method) => {
-      if (path === "/manual-code-tables" && method === "POST") {
-        createCount += 1;
-        if (createCount === 1) {
+      if (path === "/manual-code-tables/42" && method === "PUT") {
+        editCount += 1;
+        if (editCount === 1) {
           await firstSaveGate;
           return {
             status: 422,
@@ -165,19 +165,19 @@ for (const viewport of [
         }
       }
       return null;
-    });
+    }, [{id:"42", tableCode:"", tableName:"", style:"", owner:"", status:"enabled", remark:"", updatedAt:""}]);
 
     await openCodeTablePage(page, viewport);
-    await page.locator(".head-actions").getByRole("button", { name: "新增码值表" }).click();
+    await page.locator(".code-table-page table.dt tbody tr").getByRole("button", { name: "编辑", exact: true }).click();
     const dialog = page.locator(".system-modal-card").filter({
-      has: page.getByRole("heading", { name: "新增码值表" }),
+      has: page.getByRole("heading", { name: "编辑码值表" }),
     });
     const tableCode = dialog.getByLabel("表编码");
     const tableName = dialog.getByLabel("表名称");
     const style = dialog.getByRole("combobox", { name: "表样式" });
     const owner = dialog.getByLabel("负责人");
     const remark = dialog.getByLabel("说明");
-    const save = dialog.getByRole("button", { name: /创建|保存中/ });
+    const save = dialog.getByRole("button", { name: /保存修改|保存中/ });
     const summary = dialog.locator(".dap-ui-form-error-summary");
 
     await save.click();
@@ -207,8 +207,8 @@ for (const viewport of [
     await expect(save).toContainText("保存中");
     await expect.poll(() => api.saves.length).toBe(1);
     expect(api.saves[0]).toMatchObject({
-      path: "/manual-code-tables",
-      method: "POST",
+      path: "/manual-code-tables/42",
+      method: "PUT",
       payload: {
         tableCode: "DIM_STATUS",
         tableName: "运行状态码表",
@@ -250,8 +250,8 @@ for (const viewport of [
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => api.saves.length).toBe(2);
     expect(api.saves[1]).toMatchObject({
-      path: "/manual-code-tables",
-      method: "POST",
+      path: "/manual-code-tables/42",
+      method: "PUT",
       payload: {
         tableCode: "DIM_STATUS",
         tableName: "已修正码表名称",

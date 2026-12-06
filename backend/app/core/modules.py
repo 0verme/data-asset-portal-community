@@ -125,7 +125,7 @@ MODULES: dict[str, dict[str, Any]] = {
         "portal_stat_provider": True,
     },
     "codeTable": {
-        "name": "码值表维护",
+        "name": "手工码表管理",
         "frontend_path": "/code-table-maintenance",
         "backend_blueprints": ["manual_code_table"],
         "enabled_by_default": True,
