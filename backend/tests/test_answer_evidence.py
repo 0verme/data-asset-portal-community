@@ -163,6 +163,11 @@ class EvidenceTests(unittest.TestCase):
                 )
                 self.assertEqual([metric], code_first.required)
                 self.assertFalse(code_first.gap)
+                derived = answer_scope(f"{name}增长率的计算公式是什么？", [metric], RegisteredEdges())
+                self.assertFalse(derived.allowed)
+                qualified = answer_scope(f"请给出「{name}」的计算公式，仅限离线设备。", [metric], RegisteredEdges())
+                self.assertEqual([metric], qualified.required)
+                self.assertIn("适用性", qualified.gap)
 
     def test_metric_code_inside_a_longer_name_and_field_type_collision(self):
         short = self.m.model_copy(update={"name": "TEMP", "asset_id": "TEMP"})

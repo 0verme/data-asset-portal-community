@@ -473,7 +473,8 @@ class LocalSearchProvider:
         if self._indicator_catalog is not None and indicator_query and can_read("indicator", "canReadIndicators"):
             page = read_public_indicator_mentions(self._indicator_catalog, profile, indicator_query)
             exact = indicator_target(indicator_query, [(code, row["name"]) for code, row in page.items.items()])
-            if page.failed and (not exact or (exact.subject not in exact.codes and len(exact.codes) < 2)):
+            if page.failed and (not exact or (not exact.conflicting_subject
+                                              and exact.subject not in exact.codes and len(exact.codes) < 2)):
                 # An independently identified stable code remains valid even
                 # if an associated display name has too many namesakes.
                 exact = ExactIndicatorMatches(unavailable=True)

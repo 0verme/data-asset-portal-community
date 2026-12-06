@@ -40,3 +40,4 @@ class ExactIndicatorMatches:
     unavailable: bool = False
     subject: str = ""
     names: tuple[str, ...] = ()
+    conflicting_subject: bool = False

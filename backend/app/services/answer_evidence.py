@@ -314,14 +314,13 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         return _located_field_scope(located, candidates, verified_parent_tables(candidates))
     literal = query.strip("`'\" ").casefold()
     exact = [c for c in candidates if literal in {c.name.casefold(), (c.display_name or "").casefold()}]
+    from_directory = indicator_matches is not None
     if indicator_matches is None:
         indicator_matches = indicator_target(query, [
             (c.name, c.display_name or "") for c in candidates if c.asset_type == "indicator"
         ])
-        # Candidate-only interpretation cannot prove complete directory coverage.
-        if indicator_matches and indicator_matches.subject:
-            request = registered_indicator_question(query, indicator_matches.subject, indicator_matches.names)
-            return _indicator_scope(query, request, candidates, verified_parent_tables(candidates), edges, None)
+    if indicator_matches and indicator_matches.conflicting_subject:
+        return AnswerScope("explanation", [], gap="当前目录未核实所问的完整指标名称。")
     request = (
         registered_indicator_question(query, indicator_matches.subject, indicator_matches.names)
         if indicator_matches and indicator_matches.subject else indicator_question(query)
@@ -344,7 +343,9 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         return AnswerScope("location", exact, exact)
     tables = verified_parent_tables(candidates)
     if request is not None:
-        return _indicator_scope(query, request, candidates, tables, edges, indicator_matches)
+        # Candidate-only interpretation cannot prove complete directory coverage.
+        return _indicator_scope(query, request, candidates, tables, edges,
+                                indicator_matches if from_directory else None)
     if _TRACE.search(query):
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if _COMPARISON.search(query):

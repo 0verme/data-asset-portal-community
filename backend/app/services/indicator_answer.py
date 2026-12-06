@@ -209,11 +209,15 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     request = registered_indicator_question(query, subject, names)
     if request is None:
         return None
-    parsed = indicator_question(subject_query, check_other_intents=False)
-    if (parsed and parsed.subject.casefold() != subject.casefold()
-            and subject.casefold() in parsed.subject.casefold() and request.has_unproven_limit(())):
-        # An adjacent business modifier can name a different, unregistered metric.
-        return None
+    # Mask the registered spelling for this boundary check as well. It can
+    # contain a role word like "formula" or end in the asset type itself.
+    marker = "\ue000"
+    masked = _mention(subject.casefold()).sub(marker, subject_query.casefold())
+    parsed = indicator_question(masked, check_other_intents=False)
+    written_subject = parsed.subject.strip(" '`\"“”‘’「」『』") if parsed else ""
+    if (written_subject != marker and marker in written_subject and request.has_unproven_limit(())):
+        # Do not let generic intent handling cite the shorter registration.
+        return ExactIndicatorMatches(subject=subject, conflicting_subject=True)
     return ExactIndicatorMatches(tuple(code for code, _ in peers), subject=subject, names=names)
 
 
