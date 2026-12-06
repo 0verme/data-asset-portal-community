@@ -178,20 +178,24 @@ class FieldQuestion:
         return 0
 
     def field_match(self, name: str, title: str = "", description: str = "") -> int:
-        name, title, description = (" ".join(value.split()) for value in (name, title, description))
-        if self.field.casefold() == name.casefold():
+        query_field = self.field
+        if self.needs_complete_parent_probe:
+            name, title, description, query_field = (
+                " ".join(value.split()) for value in (name, title, description, query_field)
+            )
+        if query_field.casefold() == name.casefold():
             return 256
-        literal = re.escape(self.field)
-        if self.field.isascii():
+        literal = re.escape(query_field)
+        if query_field.isascii():
             literal = r"(?<![A-Za-z0-9_$-])" + literal + r"(?![A-Za-z0-9_$-])"
         exclusions = r"不包括|不包含|不计入|排除"
         negation = rf"(?:{exclusions}|不是|不|非|未|无)\s*"
-        exact_title = self.field.casefold() == title.casefold()
+        exact_title = query_field.casefold() == title.casefold()
         metadata = f"{title} {description}"
         if re.search(negation + literal, metadata, re.I):
             return 0
         for excluded in re.findall(rf"(?:{exclusions})\s*([\u3400-\u9fff]{{2,32}})", metadata):
-            if excluded in self.field and not re.search(negation + re.escape(excluded), self.field):
+            if excluded in query_field and not re.search(negation + re.escape(excluded), query_field):
                 return 0
         property_negation = r"不(?!包括|包含|计入)|非|未|无"
         negated_pair = re.compile(rf"(?:{property_negation})\s*([\u3400-\u9fff]{{2}})")
@@ -203,11 +207,11 @@ class FieldQuestion:
                 r"\s*(?:空|零|NULL|0)?\s*", clause, re.I,
             )
         ))
-        mismatches = set(negated_pair.findall(properties)) - set(negated_pair.findall(self.field))
-        if mismatches & recall_tokens(self.field):
+        mismatches = set(negated_pair.findall(properties)) - set(negated_pair.findall(query_field))
+        if mismatches & recall_tokens(query_field):
             return 0
         if exact_title:
-            populations = re.findall(rf"(?:{exclusions}|不含)([\u3400-\u9fff]{{2,32}}?)(?:的|[）)]|$)", self.field)
+            populations = re.findall(rf"(?:{exclusions}|不含)([\u3400-\u9fff]{{2,32}}?)(?:的|[）)]|$)", query_field)
             inclusion = r"(?<!不)(?:包括|包含|计入)(?:全部|所有|已)?"
             boundary = r"(?=\s*(?:$|[，。；、,;]))"
             if any(re.search(inclusion + re.escape(population) + boundary, description) for population in populations):
@@ -216,14 +220,14 @@ class FieldQuestion:
             return 128 if populations else 256
         if re.search(literal, description, re.I):
             return 128
-        if re.search(r"不含|不计|不包括|非|未|无|排除", self.field):
+        if re.search(r"不含|不计|不包括|非|未|无|排除", query_field):
             return 0
-        tail = re.search(r"[\u3400-\u9fff]{2}$", self.field)
+        tail = re.search(r"[\u3400-\u9fff]{2}$", query_field)
         if tail is None or tail[0] not in f"{title} {description}":
             return 0
         # A descriptive locator needs more than one overlapping Chinese pair.
         # The ties are preserved and handled as ambiguity by the caller.
-        subject = recall_tokens(self.field)
+        subject = recall_tokens(query_field)
         overlap = subject & recall_tokens(f"{title} {description}")
         return len(overlap) if len(overlap) >= 2 else 0
 
@@ -234,5 +238,5 @@ def field_question(query: str) -> FieldQuestion | None:
     if match is None:
         return None
     parent = " ".join(match["parent"].split())
-    field = " ".join(match["field"].strip().strip(_QUOTES).split())
+    field = match["field"].strip().strip(_QUOTES)
     return FieldQuestion(parent, field) if parent and field else None

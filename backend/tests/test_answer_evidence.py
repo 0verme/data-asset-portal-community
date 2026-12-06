@@ -196,7 +196,8 @@ class EvidenceTests(unittest.TestCase):
                              "仅统计配送耗时（分钟）超过30的月份占比逐年统计时",
                              "仅统计配送用时（分钟）超过30的订单数时",
                              "仅统计配送耗时（分钟）超过30的订单占比并按月汇总时",
-                             "仅统计订单取消耗时（秒）超过5的订单百分比时"):
+                             "仅统计订单取消耗时（秒）超过5的订单百分比时",
+                             "仅统计响应耗时（毫秒）超过30的设备数时"):
             derived = f"DELIVERY_LATENCY{scope_clause}的公式是什么？"
             self.assertFalse(answer_scope(derived, [metric], RegisteredEdges()).allowed)
 
@@ -464,6 +465,7 @@ class EvidenceTests(unittest.TestCase):
             ("「Audit」", "标定温度（不含离线设备）",
              [("a", "", "标定温度（不含离线设备）"), ("b", "温度读数", "标定温度（不含离线设备）")], False, False),
             ("「Audit」", "Kühlung", [("a", "温度读数", "Kühlung")], True, False),
+            ("「Audit」", "latency", [("a", "响应耗时", "Request latency (ms)")], True, True),
             ("「Audit」", "Oil  Temp", [("a", "Oil  Temp", "")], True, False),
             ("「Audit」", "dry_temp", [("dry_temp", "标定温度", "")] +
              [(f"z_{i}", "其他字段", "") for i in range(21)], True, True),
@@ -493,6 +495,13 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual([self.parent] if answered else [], [ref["assetId"] for ref in answer["citations"]])
                 if not answered:
                     self.assertEqual("insufficient_evidence", answer["status"])
+
+    def test_unquoted_parent_keeps_literal_whitespace_in_field_labels(self):
+        literal = field_question("在AD_LOG中，哪个字段表示 Oil  Temp？")
+        quoted = field_question("在「Audit」中，哪个字段表示 Oil  Temp？")
+        self.assertEqual(0, literal.field_match("a", "Oil Temp"))
+        self.assertEqual(256, literal.field_match("b", "Oil  Temp"))
+        self.assertEqual(quoted.field_match("a", "Oil Temp"), quoted.field_match("b", "Oil  Temp"))
 
     def test_catalog_probes_include_the_balanced_registered_name_and_its_prefix(self):
         title = "标定温度（不含离线设备）"

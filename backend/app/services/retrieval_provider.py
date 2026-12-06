@@ -713,7 +713,7 @@ class LocalSearchProvider:
                     term = located_field.field if exact_options or not casefolded_name else ""
                     ids = self._parent_field_ids_loader(parent, exact=term, limit=_MAX_LOCAL_FIELD_IDS + 1,
                                                         **exact_options)
-                    if not ids and term and not located_field.is_field_code:
+                    if not ids and term and (exact_options or not located_field.is_field_code):
                         scoped_read_count += 1
                         ids = self._parent_field_ids_loader(parent, limit=_MAX_LOCAL_FIELD_IDS + 1)
                         term = ""
