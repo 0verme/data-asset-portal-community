@@ -2148,7 +2148,7 @@ class ManualGovernance(DwsRevisionAdapter):
                     elif not _non_unique_index(observed, key, index.columns):
                         return RevisionInspection(self.revision, RevisionState.CONFLICT, f"Incompatible {key}")
         state = RevisionState.NOT_APPLIED if missing else RevisionState.APPLIED
-        return RevisionInspection(self.revision, state, "Manual governance schema", details=tuple(missing))
+        return RevisionInspection(self.revision, state, "Governance schema", details=tuple(missing))
 
     def apply(self, ctx):
         inspection = self.inspect(ctx)
@@ -2159,6 +2159,14 @@ class ManualGovernance(DwsRevisionAdapter):
                 if not ctx.has_table(name) or any(re.search(rf"\b{key}\b", statement, re.I)
                                                   for key in inspection.details if key.startswith("idx_")):
                     ctx.execute(statement)
+
+
+class ReferenceCandidates(ManualGovernance):
+    revision = "0024_reference_candidates"
+    tables = (
+        "p_ref_candidate_scope", "p_ref_candidate_release", "p_ref_candidate_binding",
+        "p_ref_candidate_decision", "p_ref_candidate_evidence",
+    )
 
 
 class PortalExamples(SearchHotKeywords):
@@ -2197,6 +2205,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     LineageCoverageTables(),
     PortalExamples(),
     ManualGovernance(),
+    ReferenceCandidates(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

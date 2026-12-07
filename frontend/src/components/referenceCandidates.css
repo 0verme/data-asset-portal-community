@@ -1,0 +1,48 @@
+.reference-candidates {
+  overflow-wrap: anywhere;
+}
+
+.reference-candidate-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reference-candidate-list > li,
+.reference-candidate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.reference-candidate-actions > p {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.reference-candidate-evidence {
+  margin-block: 0.65rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.reference-candidate-evidence summary {
+  cursor: pointer;
+}
+
+.reference-candidate-evidence dl {
+  display: grid;
+  grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr);
+  gap: 0.3rem 0.8rem;
+}
+
+.reference-candidate-evidence dd {
+  margin: 0;
+}
+
+.reference-candidate-evidence li + li {
+  margin-top: 0.5rem;
+}

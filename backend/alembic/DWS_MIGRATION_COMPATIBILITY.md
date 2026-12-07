@@ -166,3 +166,7 @@ After `NOT_APPLIED` execution the adapter is inspected again; the ledger advance
 ## 手工码表治理
 
 `0023_manual_governance` 使用复制分布的治理登记和标准版次表，按 baseline 反射主键、可空列、唯一约束和查找索引。适配器仅补齐缺失对象，既有约束冲突会停止升级。离线验证与模拟适配器覆盖新装、增量和重复应用。真实 DWS JDBC 实例仍需按维护者矩阵核验唯一约束、行锁及并发写入。
+
+## `0024_reference_candidates`
+
+此增量由 JDBC 适配器从 canonical DWS SQL 创建五张治理表。配置表采用复制分布，发布和绑定按批次键分布，决策和证据按候选键分布。适配器核对列、主键和索引后采纳。试点运行时使用配置行的更新锁协调对账准入、确认及撤销。离线和 Fake JDBC 支持迁移结构及重试验证，目标 DWS 的锁、审计原子性和运行时权威数据回放需在实际实例验证。
