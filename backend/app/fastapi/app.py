@@ -55,6 +55,7 @@ from .routers.infrastructure import _register_infrastructure_routes
 from .routers.lineage_coverage import router as lineage_coverage_router
 from .routers.lineage_audit import router as lineage_audit_router
 from .routers.reconciliation import router as reconciliation_router
+from .routers.reference_candidates import router as reference_candidates_router
 from .routers.lineage import _register_lineage_routes, lineage_service
 from .routers.manual_governance import register_governance_routes
 from .routers.manual_code_tables import _register_manual_code_table_routes
@@ -222,6 +223,7 @@ def create_fastapi_app(
     _register_report_routes(app, report)
     _register_api_asset_routes(app, api_asset)
     app.include_router(reconciliation_router)
+    app.include_router(reference_candidates_router)
     app.include_router(lineage_audit_router)
     app.include_router(lineage_coverage_router)
     _register_lineage_routes(app, lineage)

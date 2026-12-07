@@ -14,6 +14,7 @@ from ..db.reconciliation_v1 import batch, row, target
 from ..db.service import CoreAccess
 from ..db.tables import asset_table
 from .lineage_impact_catalog import ImpactReader
+from .reference_candidate_evidence import admit, read_scope
 
 
 class Unavailable(ApplicationError):
@@ -66,8 +67,12 @@ def publish(publication: Publication, *, transaction=None):
     header["target_count"] = len(package.target_summaries)
     try:
         with database_transaction(existing=transaction):
+            scope_key, config = read_scope(lock=True)
+            admitted = config is not None and config.matches(package)
             replay = _replay(key, checksum)
             if replay:
+                if admitted:
+                    admit(publication, key, scope_key)
                 return replay
             db.execute(
                 batch.insert().values(
@@ -121,6 +126,8 @@ def publish(publication: Publication, *, transaction=None):
                         )
                     )
                 db.execute_many(row.insert(), records)
+            if admitted:
+                admit(publication, key, scope_key)
     except Unavailable:
         if transaction is not None:
             raise

@@ -662,3 +662,58 @@ CREATE TABLE IF NOT EXISTS dwp.p_lineage_coverage (
 );
 CREATE INDEX IF NOT EXISTS dwp.idx_p_cov_current ON p_lineage_coverage (generated_at, batch_key);
 CREATE INDEX IF NOT EXISTS dwp.idx_p_cov_scope ON p_lineage_coverage (scope_key, generated_at, batch_key);
+
+CREATE TABLE IF NOT EXISTS dwp.p_ref_candidate_scope (
+    slot VARCHAR(1) NOT NULL,
+    scope_key VARCHAR(64) NOT NULL,
+    config_json TEXT NOT NULL,
+    PRIMARY KEY (slot)
+);
+
+CREATE TABLE IF NOT EXISTS dwp.p_ref_candidate_release (
+    batch_key VARCHAR(64) NOT NULL,
+    scope_key VARCHAR(64) NOT NULL,
+    PRIMARY KEY (batch_key)
+);
+CREATE INDEX IF NOT EXISTS dwp.idx_ref_release_scope ON p_ref_candidate_release (scope_key, batch_key);
+
+CREATE TABLE IF NOT EXISTS dwp.p_ref_candidate_binding (
+    batch_key VARCHAR(64) NOT NULL,
+    table_key VARCHAR(250) NOT NULL,
+    asset_id INTEGER NOT NULL,
+    PRIMARY KEY (batch_key, table_key)
+);
+
+CREATE TABLE IF NOT EXISTS dwp.p_ref_candidate_decision (
+    candidate_key VARCHAR(64) NOT NULL,
+    version INTEGER NOT NULL,
+    scope_key VARCHAR(64) NOT NULL,
+    source_table VARCHAR(250) NOT NULL,
+    asset_id INTEGER NOT NULL,
+    classification VARCHAR(24),
+    reason VARCHAR(512) NOT NULL,
+    evidence_revision VARCHAR(64) NOT NULL,
+    evidence_version INTEGER NOT NULL,
+    actor_id VARCHAR(64) NOT NULL,
+    decided_at VARCHAR(32) NOT NULL,
+    request_key VARCHAR(64) NOT NULL,
+    request_hash VARCHAR(64) NOT NULL,
+    PRIMARY KEY (candidate_key, version)
+);
+CREATE INDEX IF NOT EXISTS dwp.idx_ref_decision_request ON p_ref_candidate_decision (candidate_key, request_key);
+CREATE INDEX IF NOT EXISTS dwp.idx_ref_decision_scope ON p_ref_candidate_decision (scope_key, candidate_key, version);
+
+CREATE TABLE IF NOT EXISTS dwp.p_ref_candidate_evidence (
+    candidate_key VARCHAR(64) NOT NULL,
+    version INTEGER NOT NULL,
+    relation_id VARCHAR(64) NOT NULL,
+    fact_id VARCHAR(256) NOT NULL,
+    batch_key VARCHAR(64) NOT NULL,
+    snapshot_id VARCHAR(128) NOT NULL,
+    program_id VARCHAR(256) NOT NULL,
+    target_table VARCHAR(250) NOT NULL,
+    target_asset_id INTEGER NOT NULL,
+    source_physical_hash VARCHAR(64) NOT NULL,
+    target_physical_hash VARCHAR(64) NOT NULL,
+    PRIMARY KEY (candidate_key, version, relation_id, fact_id)
+);

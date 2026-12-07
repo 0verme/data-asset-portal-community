@@ -1370,6 +1370,20 @@ Base Path: `/api/lineage`
 
 旧分页、详情、CSV 和明细 GET 保留原有授权及形状。原表头 POST 返回 422 并指向物理登记入口。已认领的码表通过版本化写入口维护。P2 共享条目和专属配置的写限制继续生效。[治理模型与回退](./manual-code-governance.md)
 
+## 静态来源候选
+
+前缀为 `/api/reference-candidates`。所有端点要求管理员登录，以及 `code_table:read`、`asset:read` 和 `lineage:read`。分页使用 `page` 和 `size`（默认 1 / 25，上限 50,000 / 100）。
+
+| 方法与路径 | 契约 |
+| --- | --- |
+| PUT `/scope` | 另需 `metadata:write`。提交 environment、sqlProfile、scheduleProfile、sourceKey、catalog、database、schemas、maxAgeHours。相同配置可重放，第二套作用域返回 409。 |
+| GET 根路径 | 返回试点 scope、连接状态、最近的诊断及候选摘要。候选包含 sourceTable、sourceAssetId、relationCount、reviewState、version 和 evidenceRevision。 |
+| GET `/{key}` | 返回同一候选摘要及分页关系证据。每项包含源/目标资产、targetTable、状态、发布批次及内容摘要、relationId、coverage、双侧快照、SQL 程序及事实标识。 |
+| PUT `/{key}/decision` | 另需 `code_table:write` 和 `Idempotency-Key`。confirm 提交 classification、expectedVersion、evidenceRevision、reason。revoke 提交 expectedVersion、reason。重复同键同载返回原决策，同键异载、版本过期、证据变化及重复决策返回 409。 |
+| GET `/{key}/history` 和 `/{key}/history/{version}/evidence` | 按操作日志权限分页返回决策与历史关系、程序和事实引用。权限不足返回 403，当前主体无法读取的历史项返回 404。 |
+
+未登录返回 401。输入不符返回 422。现有 reconciliation V1 导入端点支持按原内容和权限等值重放，匹配已配置试点的发布进入 P4 选择范围。 [试点配置、权限及覆盖规则](reference-candidates.md)
+
 ## 机器只读契约 P1a
 
 专用监听器接受机器 Bearer 凭据；发行、撤销及启用条件见[配置指南](configuration.md#机器只读入口)。可离线运行 `python -m backend.open_catalog contract` 导出两条操作及其 Pydantic OpenAPI 模型。

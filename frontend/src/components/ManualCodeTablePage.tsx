@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { API_MODE } from "../config/apiMode.ts";
 import { kinds } from "../api/manualGovernance.ts";
+import { ReferenceCandidates } from "./ReferenceCandidates.tsx";
 import { GovernanceDetail, GovernanceForm } from "./ManualGovernance.tsx";
 import type { UseManualCodeTableModuleResult } from "../hooks/useManualCodeTableModule.ts";
 import {
@@ -273,15 +274,21 @@ export interface ManualCodeTablePageProps {
   canEdit: boolean;
   canExport: boolean;
   canReadAssets: boolean;
+  canReadCandidates: boolean;
+  canReadCandidateHistory: boolean;
 }
 
-export function ManualCodeTablePage({ module, query, canEdit, canExport, canReadAssets }: ManualCodeTablePageProps) {
+export function ManualCodeTablePage({ module, query, canEdit, canExport, canReadAssets, canReadCandidates, canReadCandidateHistory }: ManualCodeTablePageProps) {
   const remote = API_MODE === "remote";
+  const [showCandidates, setShowCandidates] = useState(false);
   const canGovern = API_MODE === "remote" && canReadAssets;
   const canCreate = canEdit && (!remote || canGovern);
   const codeLabel = canGovern ? "物理表名 / 旧表编码" : "表编码";
   const nameLabel = canGovern ? "登记名称" : "表名称";
   const kindLabel = canGovern ? "分类 / 旧样式" : "表样式";
+  if (remote && canReadCandidates && showCandidates) {
+    return <ReferenceCandidates canEdit={canEdit} canReadHistory={canReadCandidateHistory} back={() => setShowCandidates(false)} />;
+  }
   if (module.detailItem) return <CodeTableDetailPage module={module} canGovern={canGovern} canEdit={canEdit} />;
   if (module.loading) return <LoadingState title="加载手工码表管理模块" desc="正在读取湖仓手工码值表登记信息。" />;
   if (module.error) return <ErrorState title="码值表加载失败" desc={module.error} onRetry={module.load} />;
@@ -309,6 +316,8 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
           <div className="page-sub">登记数仓参考表的用途、来源和维护责任，查看物理结构及历史码值。</div>
         </div>
         <div className="head-actions">
+          {remote && canReadCandidates ? <Button className="btn" variant="secondary"
+            type="button" onClick={() => setShowCandidates(true)}>静态来源候选</Button> : null}
           {canExport ? <Button className="btn" variant="secondary" type="button" onClick={module.exportCsv}><Icon name="download" size={15} />导出</Button> : null}
           {canCreate ? <Button className="btn primary" variant="primary" type="button" onClick={module.openNew}><Icon name="plus" size={15} />{canGovern ? "登记物理资产" : "新增码值表"}</Button> : null}
         </div>

@@ -35,7 +35,8 @@ test("code-table page uses frozen DAP adapters without raw controls", () => {
   assert.equal((codeTablePage.match(/<Input/g) ?? []).length, 6);
   assert.equal((codeTablePage.match(/<Select<string>/g) ?? []).length, 4);
   assert.equal((codeTablePage.match(/<Textarea/g) ?? []).length, 2);
-  assert.equal((codeTablePage.match(/<Button/g) ?? []).length, 3);
+  assert.equal((codeTablePage.match(/<Button/g) ?? []).length, 4);
+  assert.match(codeTablePage, /remote && canReadCandidates/);
   assert.doesNotMatch(codeTablePage, /aria-label="状态筛选"|code-table-status-filter/);
   assert.match(codeTablePage, /<Select<string> aria-label="表样式" placeholder="请选择表样式" className=\{`inp\$\{fieldErrors\["style"\]/);
   assert.doesNotMatch(codeTablePage, /<input|<select|<textarea/);

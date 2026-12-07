@@ -29,3 +29,5 @@ erDiagram
 新装及升级使用部署指南中的 `schema_migrate.py apply`，随后执行 `verify`。版本 `0023_manual_governance` 在 `0022_portal_examples` 之后增设治理和标准版次两张表。既有表头无需回填或改号，迁移不会根据表名认领任何资产。升级前从一致性备份保留各表主键、行数和逐行摘要，升级后核对旧表头、分类、条目、资产、字段、正式边及审计记录，再重复 apply 和 verify。
 
 应用回退时先暂停码表写入、保存切点及新增审计和版次，再切回 P2 兼容读。保留增量数据库结构供重新启用。旧应用没有治理版本检查，回退期间应在写入口维持只读。需要恢复旧库时先在隔离实例还原升级前备份，核对切点后的新写入，再决定回切。SQLite、PostgreSQL 和 MySQL 使用 Alembic；DWS 使用 JDBC 修订适配器，生产实例验证以部署环境的维护者回执为准。[部署与迁移](../DEPLOYMENT.md) · [DWS 验证矩阵](../backend/alembic/DWS_MIGRATION_COMPATIBILITY.md)
+
+维护者可在同一工作台使用[静态来源候选](reference-candidates.md)查看对账证据和审核来源分类。物理资产登记仍由本页所述的独立操作完成。

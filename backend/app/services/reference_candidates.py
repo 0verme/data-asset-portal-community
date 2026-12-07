@@ -1,0 +1,252 @@
+"""Authenticated review state and immutable evidence pointers for the pilot."""
+
+from datetime import datetime, timezone
+import json
+
+from sqlalchemy import and_, func, select
+
+from ..application import resolve_actor
+from ..application.errors import ApplicationError
+from ..contracts.reconciliation import digest
+from ..db.facade import database_transaction
+from ..db.reconciliation_v1 import batch
+from ..db.reference_candidates import decision, evidence, scope
+from ..db.tables import lineage_node
+from .operation_log_service import OPERATION_TYPE_CREATE, OPERATION_TYPE_UPDATE, operation_log_service
+from .reference_candidate_evidence import SLOT, db, discover, evidence_revision, read_scope
+
+MODULE = "静态来源候选"
+
+
+class CandidateMissing(ApplicationError):
+    code = "REFERENCE_CANDIDATE_NOT_FOUND"
+    status_code = 404
+
+
+class CandidateConflict(ApplicationError):
+    code = "REFERENCE_CANDIDATE_CONFLICT"
+    status_code = 409
+
+
+def configure(config):
+    canonical = config.model_dump()
+    canonical["schemas"].sort()
+    key = digest(canonical)
+    with database_transaction() as transaction:
+        stored_key, _ = read_scope(lock=True)
+        if stored_key is not None:
+            if stored_key != key:
+                raise CandidateConflict("已配置试点作用域。请通过独立评审更换作用域。")
+            return {"scopeKey": key, "scope": canonical}
+        with operation_log_service.audit(
+            module_name=MODULE, operation_type=OPERATION_TYPE_CREATE, operation_desc="登记试点作用域",
+            operation_object=key, transaction=transaction,
+        ) as audit:
+            db.execute(scope.insert().values(slot=SLOT, scope_key=key, config_json=json.dumps(canonical)))
+            audit.after = canonical
+    return {"scopeKey": key, "scope": canonical}
+
+
+def _latest(scope_key, candidate_key=None):
+    if candidate_key:
+        return db.fetch_rows(
+            select(decision).where(decision.c.scope_key == scope_key, decision.c.candidate_key == candidate_key)
+            .order_by(decision.c.version.desc()).limit(1)
+        )
+    versions = (
+        select(decision.c.candidate_key, func.max(decision.c.version).label("version"))
+        .where(decision.c.scope_key == scope_key).group_by(decision.c.candidate_key).subquery()
+    )
+    return db.fetch_rows(select(decision).join(versions, and_(
+        decision.c.candidate_key == versions.c.candidate_key, decision.c.version == versions.c.version,
+    )))
+
+
+def _event(record):
+    return dict(
+        candidateKey=record["candidate_key"], sourceTable=record["source_table"], assetId=record["asset_id"],
+        classification=record["classification"], version=record["version"], reason=record["reason"],
+        actor=record["actor_id"], decidedAt=record["decided_at"], evidenceVersion=record["evidence_version"],
+    )
+
+
+def _candidate(scope_key, source, relations, previous):
+    ready = [r for r in relations if r["state"] == "READY"]
+    revision = evidence_revision(relations)
+    if previous is None:
+        state = "PENDING"
+    elif not previous["classification"]:
+        state = "REVOKED"
+    else:
+        state = "CONFIRMED" if revision == previous["evidence_revision"] else "NEEDS_REVIEW"
+    asset_ids = {r["sourceAssetId"] for r in relations if r["sourceAssetId"] is not None}
+    return dict(
+        key=digest([scope_key, source]), sourceTable=source, relationCount=len(relations),
+        sourceAssetId=next(iter(asset_ids)) if len(asset_ids) == 1 else None,
+        classification=previous["classification"] if previous else None,
+        version=previous["version"] if previous else 0,
+        reviewState=state, canConfirm=bool(ready), evidenceRevision=revision,
+    )
+
+
+def list_page(page, size):
+    with database_transaction():
+        scope_key, config = read_scope()
+        if config is None:
+            return dict(state="NOT_CONFIGURED", scope=None, items=[], total=0)
+        found, error, connected = discover(scope_key, config)
+        saved = {r["source_table"]: r for r in _latest(scope_key)}
+        sources = sorted(found.keys() | saved.keys())
+        results = [
+            _candidate(scope_key, source, found.get(source, ()), saved.get(source))
+            for source in sources[(page - 1) * size:page * size]
+        ]
+        return dict(state="UNAVAILABLE" if error else "READY" if connected else "NOT_CONNECTED",
+                    scope=config.model_dump(), latestError=error, items=results, total=len(sources))
+
+
+def _find(scope_key, config, key, previous):
+    if config is None:
+        raise CandidateMissing("候选不可用")
+    found, _, _ = discover(scope_key, config)
+    source = previous["source_table"] if previous else next(
+        (name for name in found if digest([scope_key, name]) == key), None
+    )
+    if source is None:
+        raise CandidateMissing("候选不可用")
+    relations = found.get(source, ())
+    return _candidate(scope_key, source, relations, previous), relations
+
+
+def detail(key, page, size):
+    with database_transaction():
+        scope_key, config = read_scope()
+        previous = _latest(scope_key, key)
+        candidate, relations = _find(scope_key, config, key, previous[0] if previous else None)
+        return dict(**candidate, evidence=relations[(page - 1) * size:page * size])
+
+
+def change(key, body, idempotency_key):
+    actor_id = resolve_actor().id
+    request_key = digest([actor_id, idempotency_key])
+    request_hash = digest(body.model_dump())
+    with database_transaction() as transaction:
+        scope_key, config = read_scope(lock=True)
+        if config is None:
+            raise CandidateMissing("候选不可用")
+        replay = db.fetch_rows(select(decision).where(
+            decision.c.scope_key == scope_key, decision.c.candidate_key == key,
+            decision.c.request_key == request_key,
+        ).limit(1))
+        if replay:
+            if replay[0]["request_hash"] != request_hash:
+                raise CandidateConflict("该幂等键已用于其他内容")
+            return _event(replay[0])
+        latest = _latest(scope_key, key)
+        previous = latest[0] if latest else None
+        version = previous["version"] if previous else 0
+        if body.expectedVersion != version:
+            raise CandidateConflict("决策版本已变，请刷新候选")
+        if body.action == "confirm":
+            candidate, relations = _find(scope_key, config, key, previous)
+            if not candidate["canConfirm"] or candidate["evidenceRevision"] != body.evidenceRevision:
+                raise CandidateConflict("有效证据已变化，请刷新候选")
+            if previous and (
+                previous["classification"], previous["evidence_revision"]
+            ) == (body.classification, body.evidenceRevision):
+                raise CandidateConflict("当前证据和分类已经确认")
+            source, revision = candidate["sourceTable"], body.evidenceRevision
+            ready = [r for r in relations if r["state"] == "READY"]
+            asset_id = ready[0]["sourceAssetId"]
+            evidence_version = version + 1
+        else:
+            if previous is None:
+                raise CandidateMissing("候选不可用")
+            if not previous["classification"]:
+                raise CandidateConflict("当前决策已经撤销")
+            source, revision = previous["source_table"], previous["evidence_revision"]
+            asset_id, evidence_version = previous["asset_id"], previous["evidence_version"]
+            ready = []
+
+        record = dict(
+            candidate_key=key, version=version + 1, scope_key=scope_key, source_table=source, asset_id=asset_id,
+            classification=body.classification, reason=body.reason, evidence_revision=revision,
+            evidence_version=evidence_version, actor_id=actor_id,
+            decided_at=datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+            request_key=request_key, request_hash=request_hash,
+        )
+        with operation_log_service.audit(
+            module_name=MODULE, operation_type=OPERATION_TYPE_UPDATE, operation_object=key,
+            operation_desc="确认来源分类" if body.action == "confirm" else "撤销来源分类", transaction=transaction,
+        ) as audit:
+            db.execute(decision.insert().values(**record))
+            pointers = [
+                dict(
+                    candidate_key=key, version=evidence_version, relation_id=r["relationId"],
+                    fact_id=p["factId"], program_id=p["programId"], batch_key=r["batchKey"],
+                    snapshot_id=r["snapshotId"], target_table=r["targetTable"], target_asset_id=r["targetAssetId"],
+                    source_physical_hash=r["sourcePhysicalHash"], target_physical_hash=r["targetPhysicalHash"],
+                )
+                for r in ready for p in r["programs"]
+            ]
+            for start in range(0, len(pointers), 500):
+                db.execute_many(evidence.insert(), pointers[start:start + 500])
+            audit.before = _event(previous) if previous else None
+            audit.after = _event(record)
+        return _event(record)
+
+
+def _history_predicates(scope_key, key, user, read_all):
+    where = [decision.c.scope_key == scope_key, decision.c.candidate_key == key]
+    if not read_all:
+        where.append(decision.c.actor_id == user)
+    return where
+
+
+def history(key, page, size, *, user, read_all):
+    with database_transaction():
+        scope_key, _ = read_scope()
+        where = _history_predicates(scope_key, key, user, read_all)
+        total = db.fetch_rows(select(func.count().label("n")).select_from(decision).where(*where))[0]["n"]
+        if not total:
+            raise CandidateMissing("治理历史不可用")
+        records = db.fetch_rows(
+            select(decision).where(*where).order_by(decision.c.version.desc())
+            .limit(size).offset((page - 1) * size)
+        )
+        return dict(items=[_event(r) for r in records], total=total)
+
+
+def historical_evidence(key, version, page, size, *, user, read_all):
+    with database_transaction():
+        scope_key, _ = read_scope()
+        where = _history_predicates(scope_key, key, user, read_all)
+        chosen = db.fetch_rows(select(decision).where(*where, decision.c.version == version))
+        if not chosen:
+            raise CandidateMissing("治理历史不可用")
+        chosen = chosen[0]
+        if not read_all and chosen["version"] != chosen["evidence_version"] and not db.fetch_rows(
+            select(decision.c.version).where(*where, decision.c.version == chosen["evidence_version"])
+        ):
+            raise CandidateMissing("治理证据不可用")
+        where = (evidence.c.candidate_key == key, evidence.c.version == chosen["evidence_version"])
+        total = db.fetch_rows(select(func.count().label("n")).select_from(evidence).where(*where))[0]["n"]
+        rows = db.fetch_rows(
+            select(evidence, batch.c.header_json, batch.c.content_hash, lineage_node.c.node_name)
+            .outerjoin(batch, batch.c.batch_key == evidence.c.batch_key)
+            .outerjoin(lineage_node, (lineage_node.c.snapshot_id == evidence.c.snapshot_id)
+                       & (lineage_node.c.node_id == evidence.c.program_id))
+            .where(*where).order_by(evidence.c.target_table, evidence.c.relation_id, evidence.c.fact_id)
+            .limit(size).offset((page - 1) * size)
+        )
+        return dict(decision=_event(chosen), total=total, items=[
+            dict(
+                batchKey=r["batch_key"], publicationHash=r["content_hash"],
+                publication=json.loads(r["header_json"]) if r["header_json"] else None,
+                relationId=r["relation_id"], factId=r["fact_id"], snapshotId=r["snapshot_id"],
+                programId=r["program_id"], programName=r["node_name"],
+                targetTable=r["target_table"], targetAssetId=r["target_asset_id"],
+                sourcePhysicalHash=r["source_physical_hash"], targetPhysicalHash=r["target_physical_hash"],
+            )
+            for r in rows
+        ])
