@@ -13,7 +13,9 @@ from ..db.reconciliation_v1 import batch
 from ..db.reference_candidates import decision, evidence, scope
 from ..db.tables import lineage_node
 from .operation_log_service import OPERATION_TYPE_CREATE, OPERATION_TYPE_UPDATE, operation_log_service
-from .reference_candidate_evidence import SLOT, db, discover, evidence_revision, read_scope
+from .reference_candidate_evidence import (
+    SLOT, CandidateUnavailable, db, discover, evidence_revision, read_scope,
+)
 
 MODULE = "静态来源候选"
 
@@ -32,18 +34,24 @@ def configure(config):
     canonical = config.model_dump()
     canonical["schemas"].sort()
     key = digest(canonical)
-    with database_transaction() as transaction:
-        stored_key, _ = read_scope(lock=True)
-        if stored_key is not None:
-            if stored_key != key:
-                raise CandidateConflict("已配置试点作用域。请通过独立评审更换作用域。")
-            return {"scopeKey": key, "scope": canonical}
-        with operation_log_service.audit(
-            module_name=MODULE, operation_type=OPERATION_TYPE_CREATE, operation_desc="登记试点作用域",
-            operation_object=key, transaction=transaction,
-        ) as audit:
-            db.execute(scope.insert().values(slot=SLOT, scope_key=key, config_json=json.dumps(canonical)))
-            audit.after = canonical
+    try:
+        with database_transaction() as transaction:
+            stored_key, _ = read_scope(lock=True)
+            if stored_key is None:
+                with operation_log_service.audit(
+                    module_name=MODULE, operation_type=OPERATION_TYPE_CREATE, operation_desc="登记试点作用域",
+                    operation_object=key, transaction=transaction,
+                ) as audit:
+                    db.execute(scope.insert().values(slot=SLOT, scope_key=key, config_json=json.dumps(canonical)))
+                    audit.after = canonical
+                stored_key = key
+    except CandidateUnavailable:
+        # Two first-time writers can race on the empty slot on PostgreSQL.
+        stored_key, _ = read_scope()
+        if stored_key is None:
+            raise
+    if stored_key != key:
+        raise CandidateConflict("已配置试点作用域。请通过独立评审更换作用域。")
     return {"scopeKey": key, "scope": canonical}
 
 

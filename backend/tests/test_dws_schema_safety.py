@@ -434,7 +434,7 @@ class DwsSchemaSafetyTests(unittest.TestCase):
         self.assertEqual(1, connection.commits)
 
     def test_four_dialect_baseline_table_parity_remains_intact(self):
-        self.assertEqual(50, len(verify_baselines()))
+        self.assertEqual(55, len(verify_baselines()))
 
 
 if __name__ == "__main__":

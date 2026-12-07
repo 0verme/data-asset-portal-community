@@ -280,14 +280,18 @@ export interface ManualCodeTablePageProps {
 
 export function ManualCodeTablePage({ module, query, canEdit, canExport, canReadAssets, canReadCandidates, canReadCandidateHistory }: ManualCodeTablePageProps) {
   const remote = API_MODE === "remote";
-  const [showCandidates, setShowCandidates] = useState(false);
+  const registrationContext = JSON.stringify([query, module.styleFilter, module.statusFilter]);
+  const [candidateContext, setCandidateContext] = useState<string | null>(null);
+  const canStayOnCandidates = remote && canReadCandidates && !module.formModal.open && !module.detailItem
+    && candidateContext === registrationContext;
+  if (candidateContext !== null && !canStayOnCandidates) setCandidateContext(null);
   const canGovern = API_MODE === "remote" && canReadAssets;
   const canCreate = canEdit && (!remote || canGovern);
   const codeLabel = canGovern ? "物理表名 / 旧表编码" : "表编码";
   const nameLabel = canGovern ? "登记名称" : "表名称";
   const kindLabel = canGovern ? "分类 / 旧样式" : "表样式";
-  if (remote && canReadCandidates && showCandidates) {
-    return <ReferenceCandidates canEdit={canEdit} canReadHistory={canReadCandidateHistory} back={() => setShowCandidates(false)} />;
+  if (canStayOnCandidates) {
+    return <ReferenceCandidates canEdit={canEdit} canReadHistory={canReadCandidateHistory} back={() => setCandidateContext(null)} />;
   }
   if (module.detailItem) return <CodeTableDetailPage module={module} canGovern={canGovern} canEdit={canEdit} />;
   if (module.loading) return <LoadingState title="加载手工码表管理模块" desc="正在读取湖仓手工码值表登记信息。" />;
@@ -317,7 +321,7 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
         </div>
         <div className="head-actions">
           {remote && canReadCandidates ? <Button className="btn" variant="secondary"
-            type="button" onClick={() => setShowCandidates(true)}>静态来源候选</Button> : null}
+            type="button" onClick={() => setCandidateContext(registrationContext)}>静态来源候选</Button> : null}
           {canExport ? <Button className="btn" variant="secondary" type="button" onClick={module.exportCsv}><Icon name="download" size={15} />导出</Button> : null}
           {canCreate ? <Button className="btn primary" variant="primary" type="button" onClick={module.openNew}><Icon name="plus" size={15} />{canGovern ? "登记物理资产" : "新增码值表"}</Button> : null}
         </div>
