@@ -46,11 +46,17 @@ test("scans unchanged sources when target files or anchors disappear", () => {
       "[absolute](/docs/guide.md)",
       "[missing directory README](docs/#anchor)",
       "<a href='docs/guide.md#bad-html'>broken</a>",
+      "",
+      "[unused]: docs/missing.md",
     ].join("\n"),
     "docs/guide.md": "# New heading\n",
-    "website/en/index.html": '<a href="https://github.com/0verme/data-asset-portal-community/tree/main/docs/missing">Directory</a>',
+    "website/en/index.html": [
+      '<a href="https://github.com/0verme/data-asset-portal-community/tree/main/docs/missing">Invalid directory</a>',
+      '<a href="https://github.com/0verme/data-asset-portal-community/tree/main#absent">Invalid root anchor</a>',
+      '<a href="https://raw.githubusercontent.com/0verme/data-asset-portal-community/refs/heads/main/docs/missing.txt">Invalid raw file</a>',
+    ].join(""),
   });
-  assert.equal(errors.length, 8);
+  assert.equal(errors.length, 11);
   assert.match(errors[0], /missing tracked path: docs\/deleted/);
   assert.match(errors[1], /missing anchor: docs\/guide\.md#old-heading/);
   assert.match(errors[2], /missing anchor: #absent/);
@@ -58,7 +64,10 @@ test("scans unchanged sources when target files or anchors disappear", () => {
   assert.match(errors[4], /nonportable local path/);
   assert.match(errors[5], /missing document for directory anchor: docs\/#anchor/);
   assert.match(errors[6], /missing anchor: docs\/guide\.md#bad-html/);
-  assert.match(errors[7], /website\/en\/index\.html: missing tracked path/);
+  assert.match(errors[7], /missing tracked path: docs\/missing.md/);
+  assert.match(errors[8], /website\/en\/index\.html: missing tracked path/);
+  assert.match(errors[9], /website\/en\/index\.html: missing anchor/);
+  assert.match(errors[10], /website\/en\/index\.html: missing tracked path/);
 });
 
 test("retains historical receipts and test fixtures while rejecting new transient output", () => {
@@ -74,6 +83,7 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "docs/images/orphan.png": "",
     "backend/tests/fixtures/README.md": "![Fixture-only image](../../../docs/images/orphan.png)",
     "acceptance-notes.md": "![Receipt-only image](docs/images/orphan.png)",
+    "docs/lineage-coverage-acceptance.md": "![Historical image](images/orphan.png)",
     "docs/images/trace.zip": "",
     "acceptance/report.md": "",
     "frontend/test-results/report.md": "",
@@ -97,7 +107,7 @@ test("retains historical receipts and test fixtures while rejecting new transien
   ]);
 });
 
-test("uses the tracked Git inventory when checking deletions and untracked targets", async () => {
+test("checks staged contents even when a working-tree edit hides a broken link", async () => {
   const { execFileSync, spawnSync } = await import("node:child_process");
   const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -114,6 +124,7 @@ test("uses the tracked Git inventory when checking deletions and untracked targe
     const baseline = git("rev-parse", "HEAD").trim();
     git("rm", "--quiet", "guide.md");
     writeFileSync(join(repo, "guide.md"), "# Old heading");
+    writeFileSync(join(repo, "README.md"), "The broken link was removed without staging.");
     const command = fileURLToPath(new URL("./check.mjs", import.meta.url));
     const result = spawnSync(process.execPath, [command, baseline], { cwd: repo, encoding: "utf8" });
     assert.equal(result.status, 1);
