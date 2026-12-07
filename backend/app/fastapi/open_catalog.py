@@ -45,6 +45,8 @@ from ..services.assets_service import assets_service
 SEARCH = "catalog.search"
 SCHEMA = "catalog.table.schema"
 MAX_RESPONSE = 64 * 1024
+MAX_CONCURRENT_REQUESTS = 8
+REQUEST_TIMEOUT = 3
 
 
 class Quota:
@@ -65,7 +67,7 @@ class Quota:
         window = self.windows.setdefault(subject, deque())
         while window and window[0] <= now - 60:
             window.popleft()
-        if balance < 1 or active >= 2 or self.total >= 8 or len(window) >= 30:
+        if balance < 1 or active >= 2 or self.total >= MAX_CONCURRENT_REQUESTS or len(window) >= 30:
             raise MachineError("RATE_LIMITED", 429)
         self.buckets[subject] = (balance - 1, now, active + 1)
         window.append(now)
@@ -270,17 +272,16 @@ class Reads:
 
     async def call(self, request, scope):
         rid = secrets.token_hex(12)
-        if len(self.pending) >= 8:
+        if len(self.pending) >= MAX_CONCURRENT_REQUESTS:
             return failure(MachineError("RATE_LIMITED", 429), rid)
         stop = threading.Event()
         task = asyncio.create_task(self.admitted(request, scope, rid, stop))
-        # A blocked audit sink retains its admission slot until the I/O actually
-        # returns. Late workers cannot send a response or begin another DB read.
+        # A response can time out before its worker returns. Keep global admission until then.
         self.pending.add(task)
         task.add_done_callback(self.pending.discard)
         try:
             while not task.done():
-                remaining = request.scope["dap_start"] + 3 - time.monotonic()
+                remaining = request.scope["dap_start"] + REQUEST_TIMEOUT - time.monotonic()
                 if remaining <= 0 or await request.is_disconnected():
                     return failure(MachineError("BUDGET_EXCEEDED"), rid)
                 await asyncio.wait({task}, timeout=min(0.02, remaining))
@@ -289,8 +290,6 @@ class Reads:
             stop.set()
 
     async def admitted(self, request, scope, rid, stop):
-        subject = key_id = revision = None
-        start = request.scope["dap_start"]
         try:
             # The launcher binds loopback and disables proxy headers; trust the socket peer.
             if not request.client or not ipaddress.ip_address(request.client.host).is_loopback:
@@ -301,86 +300,100 @@ class Reads:
             scheme, _, token = headers[0].partition(" ")
             if scheme.lower() != "bearer":
                 raise MachineError("UNAUTHENTICATED", 401)
-            account, credential = self.authority.authenticate(token, scope)
-            key_id = credential.keyId
-            revision = self.authority.revision
-            subject = account.subject
-            with self.quota.acquire(subject):
-                params = parameters(request, scope)
-                binding = hashlib.sha256(
-                    json.dumps(
-                        [
-                            self.authority.catalog,
-                            subject,
-                            revision,
-                            scope,
-                            params.get("assetId"),
-                            params["limit"],
-                        ]
-                    ).encode()
-                ).hexdigest()
-                deadline = start + 2
-                digest = self.authority.digest
+            account, credential = self.authority.authenticate(token)
+            with self.quota.acquire(account.subject):
+                return await self.read_and_audit(request, scope, rid, stop, token, account, credential)
+        except MachineError as error:
+            return failure(error, rid)
+        except Exception:
+            return failure(MachineError(), rid)
 
-                def work():
-                    self.authority.verify_file(digest)
-                    observation = datetime.now(timezone.utc).isoformat()
-                    snapshot_args = (
-                        account,
+    async def read_and_audit(self, request, scope, rid, stop, token, account, credential):
+        start = request.scope["dap_start"]
+        deadline = start + REQUEST_TIMEOUT
+        revision = self.authority.revision
+        digest = self.authority.digest
+
+        def check_budget():
+            if stop.is_set() or time.monotonic() >= deadline:
+                raise MachineError("BUDGET_EXCEEDED")
+
+        def record(code, size):
+            check_budget()
+            audit(
+                self.authority.directory,
+                rid,
+                scope,
+                account.subject,
+                code,
+                size,
+                key_id=credential.keyId,
+                revision=revision,
+                started=start,
+            )
+
+        try:
+            check_budget()
+            self.authority.require_scope(credential, scope)
+            params = parameters(request, scope)
+            binding = hashlib.sha256(
+                json.dumps(
+                    [
+                        self.authority.catalog,
+                        account.subject,
+                        revision,
                         scope,
-                        params,
-                        binding,
-                        deadline,
-                        stop,
-                        observation,
-                        int(start) + 120,
-                    )
-                    body = self.prepare(*snapshot_args)
-                    audit(
-                        self.authority.directory,
-                        rid,
-                        scope,
-                        subject,
-                        "release_check",
-                        len(body),
-                        key_id=key_id,
-                        revision=revision,
-                        started=start,
-                    )
-                    # Recheck role, rows, ownership and approved attribute values after durable audit.
-                    if self.prepare(*snapshot_args) != body:
-                        raise MachineError()
-                    self.authority.verify_file(digest)
-                    return body
+                        params.get("assetId"),
+                        params["limit"],
+                    ]
+                ).encode()
+            ).hexdigest()
 
-                body = await asyncio.to_thread(work)
+            def work():
+                check_budget()
+                self.authority.verify_file(digest)
+                observation = datetime.now(timezone.utc).isoformat()
+                snapshot_args = (
+                    account,
+                    scope,
+                    params,
+                    binding,
+                    start + 2,
+                    stop,
+                    observation,
+                    int(start) + 120,
+                )
+                body = self.prepare(*snapshot_args)
+                record("release_check", len(body))
+                # Recheck role, rows, ownership and approved attribute values after durable audit.
+                if self.prepare(*snapshot_args) != body:
+                    raise MachineError()
+                check_budget()
+                self.authority.verify_file(digest)
+                return body
 
-                def release():
-                    self.authority.authenticate(token, scope)
-                    if revision != self.authority.revision:
-                        raise MachineError("SCOPE_DENIED", 403)
-                    if time.monotonic() >= start + 3:
-                        raise MachineError("BUDGET_EXCEEDED")
+            body = await asyncio.to_thread(work)
 
-                release()
-                return CheckedResponse(body, release, rid)
+            def release():
+                _, current = self.authority.authenticate(token)
+                self.authority.require_scope(current, scope)
+                if revision != self.authority.revision:
+                    raise MachineError("SCOPE_DENIED", 403)
+                if time.monotonic() >= deadline:
+                    raise MachineError("BUDGET_EXCEEDED")
+
+            release()
+            return CheckedResponse(body, release, rid)
         except MachineError as exc:
             error = exc
         except Exception:
             error = MachineError()
         try:
-            await asyncio.to_thread(
-                audit,
-                self.authority.directory,
-                rid,
-                scope,
-                subject,
-                error.code,
-                0,
-                key_id=key_id,
-                revision=revision,
-                started=start,
-            )
+            # Keep the subject admission until any outstanding audit I/O has returned.
+            check_budget()
+            await asyncio.to_thread(record, error.code, 0)
+        except MachineError as exc:
+            error = exc
         except Exception:
             error = MachineError()
         return failure(error, rid)

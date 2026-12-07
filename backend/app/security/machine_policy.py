@@ -118,7 +118,7 @@ class Authority:
         if not hmac.compare_digest(hashlib.sha256(raw).digest(), expected_digest):
             raise MachineError()
 
-    def authenticate(self, token, scope):
+    def authenticate(self, token):
         if not token or not re.fullmatch(r"dapm_[A-Za-z0-9_-]{43}", token):
             raise MachineError("UNAUTHENTICATED", 401)
         if self.policy is None:
@@ -129,9 +129,12 @@ class Authority:
         self.last_wall = now
         if entry is None or not entry[1].issuedAt <= now < entry[1].expiresAt:
             raise MachineError("UNAUTHENTICATED", 401)
-        if scope not in entry[1].scopes:
-            raise MachineError("SCOPE_DENIED", 403)
         return entry
+
+    @staticmethod
+    def require_scope(credential, scope):
+        if scope not in credential.scopes:
+            raise MachineError("SCOPE_DENIED", 403)
 
     def cursor(self, binding, field_id, expires=None):
         if expires is None:
