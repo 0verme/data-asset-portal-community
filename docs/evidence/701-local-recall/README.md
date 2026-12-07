@@ -18,7 +18,7 @@ R2 真实问答基线为 `a36ca43414b647554fc0df3e0f28995e5ce2d0d8`，修复分�
 | daily-gmv-lineage-1 | 从 RPT_RETAIL_DAILY 的 ORD00001 追溯到来源表和结果字段。 | 整句被锁为标识符，两个 ID 均未独立查询。单独查两个 ID 也只命中报表和指标，定位来源表、字段还需要已登记的来源关系。 |
 | daily-gmv-lineage-2 | 全渠道零售经营日报中的销售总额对应哪个指标？它汇总哪张表的哪一列？ | 报表名称和销售总额同属一个查询串，销售总额还与表、列等通用词组合。目录中的报表指标关系及字段身份此前没有进入融合。 |
 
-[现场规划与请求 ID](../../../scripts/retail_eval/r2-local-plans.json) · [逐调用的 R2 SQL 重放和 SSE 时延](baseline.json) · [修复后原始分组、逐查询排名、RRF 与最终证据](replay.json)
+[现场规划与请求 ID](../../../scripts/retail_eval/r2-local-plans.json) · [逐调用的 R2 SQL 重放和 SSE 时延](baseline.json) · [修复后原始分组、逐查询排名、RRF 与最终证据](../../../scripts/retail_eval/fixtures/r2-local-recall-baseline.json)
 
 ## 同目录前后比较
 

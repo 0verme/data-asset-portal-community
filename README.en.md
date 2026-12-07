@@ -38,16 +38,22 @@ Who it is built for:
 
 ## Product Highlights
 
+Screenshots use an isolated Remote instance. The AI examples use a local model stand-in and synthetic data. [Capture setup and scenarios](./docs/screenshots.md#本轮-remote-取图说明)
+
 **End-to-End Lineage & Impact Analysis** — Trace data flows from source tables and ETL jobs to summary tables, metrics, reports, and downstream deliveries while distinguishing physical transformation edges from catalog reference links.
 
-![Lineage workbench tracing source tables and transformation jobs to metrics, reports, and downstream deliveries](./docs/images/readme/lineage-sales-showcase.png)
+![Table-level sales lineage from order sources through detail and intermediate tables to the daily summary](./docs/images/readme/lineage-table.png)
 
 **Catalog-Verified AI Q&A** — Candidate tables, columns, and metrics are checked against the current user's visible catalog; ambiguous matches return explicit partial-answer guidance and clickable citation cards.
 
-![Ask AI returning a partial answer with disambiguation guidance and verified column citation cards](./docs/images/readme/ai-ask.png)
+![Ask AI identifying the gross sales column and showing its verified catalog citation](./docs/images/readme/ai-ask.png)
 
 <details>
-<summary>More screenshots: Table Column Dictionary & Data API Registry</summary>
+<summary>More screenshots: Metric Development, Table Column Dictionary & Data API Registry</summary>
+
+**Metric Development** — Compare formula branches, registered metrics, and reuse conditions.
+
+![Metric development results comparing two denominators against the registered metric and its reuse conditions](./docs/images/readme/indicator-development.png)
 
 **Table Metadata & Column Dictionary** — Inspect table grain, refresh cadence, ownership, primary keys, data types, descriptions, and DDL in a single view.
 

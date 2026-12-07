@@ -1,14 +1,36 @@
 # 📸 界面截图画廊
 
-> 除血缘工作台外，以下截图于 2026-11-27 拍摄自线上演示站 **data.overme.cn**（v0.2.7，暮光紫主题色），
-> 基于 `1920×1080` 视口。本轮为侧边栏改版后的版本：各模块页统一为瘦版筛选侧边栏。站内数据为虚构零售演示数据，每日自动重置。
-> 此前画廊截图为 V0.1.0 旧界面，已整体替换；界面继续演进时截图会再次过期，请以线上站为准。
+本页展示当前 Remote 产品图，也保留其他模块的历史界面对照。所有数据均为合成演示数据。
+
+## 本轮 Remote 取图说明
+
+本轮产品图来自隔离 Remote 实例的生产前端、FastAPI 与 SQLite，使用虚构零售 Demo 数据、简体中文、浅色和访客 `strict` 投影。问答为 1440 × 1000，其余为 2560 × 1334，DPR 均为 1。
+
+| 页面 | 验证场景 |
+| --- | --- |
+| 首页 | 加载零售目录统计和三个推荐入口。 |
+| 血缘 | 在 ACTIVE 快照 `demo-lineage-20261202-001`，查看全渠道销售汇总日表的三层表级简图。作业详图待 [#791](https://github.com/0verme/data-asset-portal-community/issues/791) 核准并验收展示名后补拍。 |
+| AI 问答 | 走真实 FastAPI、Local 元数据检索、后端引用核验和 SSE，引用表 ID 22 的 `gross_sales_amount`（字段 ID 180）。 |
+| 表详情与 API | 表详情读取已核验字段及 DDL 入口。API 详情读取合成 `ORDER_QUERY` 的请求和关联表、指标。 |
+| 指标研发 | 使用独立合成的借阅指标 `MIV6279` 和底层登记 `LNX4107`、`BRW9502`、`RAL8530`，比较按日与按周去重读者数的两个分母。结果显示登记口径、复用评估及分母为零时的条件。 |
+
+问答与研发通过 HTTP 接入本地模型替身。检索、权限、公式证据校验和浏览器交互由 DAP 实际执行。
+
+### 复现指标研发图
+
+在独立 checkout 按 [Community Demo](community-demo.md#init-only) 初始化全新的 Demo SQLite。启动[截图重放工具](../scripts/retail_eval/capture_metric_development.py)，它向该副本补入四条合成指标，并提供固定的规划与比较响应。
+
+```bash
+python -m scripts.retail_eval.capture_metric_development --database .demo/community-demo/community.sqlite
+```
+
+用[开发指南](../DEVELOPMENT.md#前端联调后端接口remote)启动 Remote 前端和该库的后端，为后端注入本地测试用的 `AI_LLM_API_KEY`。以 Demo 管理员在 AI 管理保存工具打印的 Base URL、模型名 `dap-gallery-fixture`，启用问答和指标研发，并使用 Local 检索。以访客打开首页的「自定义研发目标」，输入工具打印的问题并点击「问 AI」。结果应显示 `MIV6279`、`a/b` 与 `a/c` 两个方案，以及日口径和分母为零的要求。
 
 ## 资产门户总览
 
 首页聚合全部数据资产类型与统计，是进入平台的第一屏。
 
-![资产门户总览](./images/demo-portal-overview.png)
+![资产门户总览](./images/readme/portal-home.png)
 
 ## 数据资产（主题表）
 
@@ -20,7 +42,7 @@
 
 表基本信息、字段元数据（中文名 / 类型 / 主键 / 分区 / 枚举说明）与资产风险一目了然。
 
-![表资产详情](./images/demo-table-detail.png)
+![表资产详情及命中的销售总额字段](./images/readme/table-fields.png)
 
 ## 表 DDL
 
@@ -38,7 +60,11 @@
 
 输入业务问题，问 AI 给出执行过程、命中资产与已核实来源，直接定位到表和字段。
 
-![AI 问答](./images/demo-ai-qa.png)
+![AI 问答返回经核验的销售总额字段引用](./images/readme/ai-ask.png)
+
+## 指标研发
+
+![指标研发对比公式分支、已登记指标与复用条件](./images/readme/indicator-development.png)
 
 ## 字段映射
 
@@ -70,9 +96,9 @@
 
 ## 血缘分析
 
-隔离 Remote 零售快照 `demo-lineage-20261202-001`。以全渠道销售汇总日表为根，查看上下游三层的作业详图。截图使用 2560 × 1440、DPR 1、简体中文和浅色主题。
+以全渠道销售汇总日表为根，在同一 ACTIVE 快照浏览源表、明细表和中间表之间的表级血缘。
 
-![全渠道销售作业详图与推荐演示资产](./images/readme/lineage-sales-showcase.png)
+![全渠道销售汇总日表的三层表级血缘](./images/readme/lineage-table.png)
 
 ## 报表资产
 
@@ -84,7 +110,7 @@
 
 10 个数据服务 API，含方法、路径、归属系统与负责人。
 
-![API 资产](./images/demo-api-assets.png)
+![订单详情查询 API 的请求元数据、表与指标关联](./images/readme/api-asset.png)
 
 ## 下游推送
 
@@ -106,8 +132,6 @@
 
 ---
 
-## 说明
+## 历史界面对照
 
-- 所有数据均为**虚构零售演示数据**，不包含任何真实业务信息。
-- 血缘工作台使用隔离 Remote 环境与新版零售 Seed。其他截图来自线上演示站 data.overme.cn（v0.2.7），保留拍摄时的页脚版本与主题色（暮光紫，为本地外观设置；演示站默认主题为翠绿）。
-- 参数字典截图以演示管理员账号登录拍摄，其余截图为访客态（问 AI 不需要登录即可使用）。
+其余图保留 2026-11-27 线上演示 v0.2.7 的取图状态和暮光紫主题。参数字典以演示管理员界面拍摄。手工码表保留相应隔离验收截图。历史的[首页](images/demo-portal-overview.png)、[表详情](images/demo-table-detail.png)、[问答](images/demo-ai-qa.png)、[API 列表](images/demo-api-assets.png)与[作业详图](images/readme/lineage-sales-showcase.png)可用于版本对照。更早的产品图可从 [A3 合并树](https://github.com/0verme/data-asset-portal-community/tree/d4b557f9c3217d20e360613f8905f1571d2d8803/docs/images/readme)查看。验收证据与机器消费材料另见[证据索引](evidence/README.md)。

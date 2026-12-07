@@ -17,7 +17,7 @@ from .local_recall import K, PLANS, ReplayExecutor, SearchTrace, key
 from .remote import read, verify_details
 from .scoring import new_sample, observe, parse_sse
 
-BASELINE = Path(__file__).resolve().parents[2] / "docs/evidence/701-local-recall/replay.json"
+BASELINE = Path(__file__).with_name("fixtures") / "r2-local-recall-baseline.json"
 DUAL = "请在全渠道销售汇总日表 DWS_TRADE_SALES_STAT_1D 中，对比净销售额 sales_amount 与销售总额 gross_sales_amount。请分别引用这两个字段，说明它们的区别。"
 
 

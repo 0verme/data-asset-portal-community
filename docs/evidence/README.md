@@ -6,10 +6,14 @@
 
 | 材料 | 消费者与用途 |
 | --- | --- |
-| [#701 召回重放基线](701-local-recall/replay.json) | [零售问答重放](../../scripts/retail_eval/answer_replay.py)读取逐题证据；执行方式见[零售问答评测](../ai-ask-retail-eval.md)。 |
+| [#701 召回重放基线](../../scripts/retail_eval/fixtures/r2-local-recall-baseline.json) | [零售问答重放](../../scripts/retail_eval/answer_replay.py)读取逐题证据，夹具与历史原件逐字节相同；执行方式见[零售问答评测](../ai-ask-retail-eval.md)。 |
 | [官网就绪度快照](../../website/evidence/readiness.json) | [官网构建](../../website/build.mjs)通过[就绪度加载器](../../website/scripts/readiness.mjs)验证并生成首页读数。[快照维护方式](../../website/README.md#更新资产就绪度) |
 | [问答契约和指标研发夹具](../../backend/tests/fixtures/) | [后端 SSE 契约测试](../../backend/tests/test_ai_ask_sse_contract.py)、[前端契约测试](../../frontend/src/api/aiAskExecutionContract.test.ts)和[指标研发测试](../../backend/tests/test_indicator_development_execution.py)。[浏览器夹具](../../frontend/e2e/fixtures/)供 Playwright 使用。 |
 | [元数据接入样例](../../examples/metadata_ingestion/)与[快照 wire 样例](../../examples/catalog_snapshot/wire-v1.json) | 对账、覆盖、审计、Toolkit 事实和机器候选回归读取对应的合成输入；部分材料也供 [Demo 治理种子](../../demo/seed_governance.py)与[浏览器 Remote 夹具](../../frontend/e2e/fixtures/lineage_remote.py)使用。 |
+
+## 保留与复跑
+
+#701 重放输入随消费者放在 `scripts/retail_eval/fixtures/`。原 [#701 历史路径](https://github.com/0verme/data-asset-portal-community/blob/d4b557f9c3217d20e360613f8905f1571d2d8803/docs/evidence/701-local-recall/replay.json) 固定在 A3 合并树。官网就绪度与案例媒体按原绑定取证；测试、Demo seed、历史页和外部链接依赖的其他材料沿用既有路径。新的产品截图独立用于画廊和 README。
 
 ## 历史验证
 
