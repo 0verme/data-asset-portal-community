@@ -143,8 +143,10 @@ The public projection is implemented at the FastAPI response boundary in
 `backend/app/fastapi/public_catalog.py`. Ordinary catalog responses are
 redacted for every caller. Guest requests use the deployed public catalog
 profile. Requests with a valid signed-in identity use the `internal` projection
-for ordinary catalog reads, including on deployments with a `strict` guest
-profile. Protected routes still enforce their permissions.
+for ordinary catalog data reads, including on deployments with a `strict` guest
+profile. Protected routes still enforce their permissions. Menu responses have
+a separate rule: signed-in clients receive the enabled navigation list with its
+presentation metadata.
 
 - credentials, account names, internal paths and diagnostics are removed from
   ordinary catalog responses; sensitive administrative reads use explicit
@@ -158,7 +160,7 @@ profile. Protected routes still enforce their permissions.
 - manual code-table and report responses omit audit actor fields;
 - lineage responses remove connection-like keys, source record identifiers,
   diagnostics, and connection-string/URL values while preserving graph shape;
-- public menus contain only enabled, non-`adminOnly` business entries.
+- guest menus contain only enabled, non-`adminOnly` business entries.
 
 The service layer still owns data access and write behavior. Redaction is not a
 replacement for backend authorization: management endpoints and all mutation

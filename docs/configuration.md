@@ -57,6 +57,8 @@ satisfy a missing `APP_*` setting and is never logged or echoed by the runtime.
 
 `ASSET_TRUST_PROXY_HEADERS` 默认为 `false`。只有 FastAPI 监听受保护的 loopback、所有外部请求都经过受信代理且客户端无法绕过该代理时，才启用此设置。应用使用 `X-Forwarded-For` 的第一项作为审计地址。启用前由受信入口丢弃客户端提供的转发地址，并写入代理核实的地址；单级 Nginx 按[部署手册](../DEPLOYMENT.md#92-https-production)覆盖该头。可绕过代理或未经核验的多级拓扑保持默认值。
 
+Uvicorn 也可先根据受信代理的转发头改写请求的对端地址和协议。应用开关只控制 DAP 自己读取该头的行为。如果部署需要完全忽略转发头，在保持应用开关关闭的同时，给 Uvicorn 加上 `--no-proxy-headers`，再重启服务。保留 Uvicorn 的转发处理时，限制其受信代理地址并验证代理覆盖了客户端提供的头。
+
 ## Site branding and persistent uploads
 
 Site branding is stored as JSON in the existing `p_code_category` and

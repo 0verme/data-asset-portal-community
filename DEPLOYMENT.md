@@ -561,7 +561,7 @@ journalctl -u data-asset-portal -n 200 --no-pager
 
 ### 9.1 HTTP Demo
 
-示例 [`deploy/nginx/data-asset-portal.conf.example`](./deploy/nginx/data-asset-portal.conf.example) 的第一个 server block 是 HTTP Demo 配置。安装前替换 `server_name` 和 `root`：
+示例 [`deploy/nginx/data-asset-portal.conf.example`](./deploy/nginx/data-asset-portal.conf.example) 的第一个 server block 是 HTTP Demo 配置。按以下命令复制，在 `sudoedit` 步骤替换 `server_name` 和 `root`。Nginx 直接接收客户端请求时，同时将复制文件中各代理位置的 `X-Forwarded-For` 改为下方写法，再运行 `nginx -t` 与 reload。
 
 ```bash
 sudo cp deploy/nginx/data-asset-portal.conf.example \
