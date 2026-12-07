@@ -47,6 +47,45 @@ test("tasks without a business name retain a visible physical title at far zoom"
   }
 });
 
+test("retail job cards display the program name and retain the technical key for details and exports", () => {
+  const key = "FIXTURE_BUILD_DWS_TRADE_SALES_STAT_1D";
+  const programName = "全渠道销售日汇总";
+  const job = {
+    id: "task:retail:sales",
+    kind: "task",
+    name: key,
+    displayName: key,
+    attributes: { environment: "RETAIL_DEMO", sourceProfile: "retail-fixture", programKey: key, displayName: programName },
+  };
+  const unrelated = { ...job, id: "task:custom:sales", displayName: programName, attributes: {} };
+  const withoutProgramName = {
+    ...job, id: "task:retail:legacy", attributes: { ...job.attributes, displayName: " " },
+  };
+  const graph = toViewerGraph({ nodes: [job, unrelated, withoutProgramName], edges: [] });
+  assert.deepEqual(graph.nodes.map(({ id, label, subtitle }) => [id, label, subtitle]), [
+    [job.id, programName, key],
+    [unrelated.id, programName, key],
+    [withoutProgramName.id, key, undefined],
+  ]);
+  assert.equal(describeLineageNode(job).title, key);
+  assert.equal(describeLineageNode(job).subtitle, programName);
+});
+
+test("retail jobs sharing a business name show their respective layers", () => {
+  const programName = "演示加工 · 会员活跃统计日表";
+  const nodes = ["DWM", "DWS"].map(layer => ({
+    id: layer,
+    kind: "task",
+    name: `FIXTURE_BUILD_${layer}_MEMBER_ACTIVITY_STAT_1D`,
+    displayName: programName,
+    attributes: { environment: "RETAIL_DEMO", sourceProfile: "retail-fixture", displayName: programName },
+  }));
+  assert.deepEqual(toViewerGraph({ nodes, edges: [] }).nodes.map(({ label, subtitle }) => [label, subtitle]), [
+    [`DWM · ${programName}`, nodes[0]?.name],
+    [`DWS · ${programName}`, nodes[1]?.name],
+  ]);
+});
+
 test("full names and meaningful subtitles remain available to the viewer, with no inferred schema", () => {
   const name = "long_identifier_".repeat(8);
   const displayName = "较长的中文业务名称".repeat(6);

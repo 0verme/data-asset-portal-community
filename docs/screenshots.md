@@ -4,12 +4,12 @@
 
 ## 本轮 Remote 取图说明
 
-本轮产品图来自隔离 Remote 实例的生产前端、FastAPI 与 SQLite，使用虚构零售 Demo 数据、简体中文、浅色和访客 `strict` 投影。问答为 1440 × 1000，其余为 2560 × 1334，DPR 均为 1。
+本轮产品图来自隔离 Remote 实例的生产前端、FastAPI 与 SQLite，使用虚构零售 Demo 数据、简体中文、浅色和访客 `strict` 投影。问答为 1440 × 1000，作业详图为 1920 × 1200，其余为 2560 × 1334，DPR 均为 1。
 
 | 页面 | 验证场景 |
 | --- | --- |
 | 首页 | 加载零售目录统计和三个推荐入口。 |
-| 血缘 | 在 ACTIVE 快照 `demo-lineage-20261202-001`，查看全渠道销售汇总日表的三层表级简图。作业详图待 [#791](https://github.com/0verme/data-asset-portal-community/issues/791) 核准并验收展示名后补拍。 |
+| 血缘 | 在 ACTIVE 快照 `demo-lineage-20261202-001`，查看全渠道销售汇总日表的三层表级简图。[作业详图](#血缘分析)使用同一快照，作业卡显示业务名称。 |
 | AI 问答 | 走真实 FastAPI、Local 元数据检索、后端引用核验和 SSE，引用表 ID 22 的 `gross_sales_amount`（字段 ID 180）。 |
 | 表详情与 API | 表详情读取已核验字段及 DDL 入口。API 详情读取合成 `ORDER_QUERY` 的请求和关联表、指标。 |
 | 指标研发 | 使用独立合成的借阅指标 `MIV6279` 和底层登记 `LNX4107`、`BRW9502`、`RAL8530`，比较按日与按周去重读者数的两个分母。结果显示登记口径、复用评估及分母为零时的条件。 |
@@ -99,6 +99,10 @@ python -m scripts.retail_eval.capture_metric_development --database .demo/commun
 以全渠道销售汇总日表为根，在同一 ACTIVE 快照浏览源表、明细表和中间表之间的表级血缘。
 
 ![全渠道销售汇总日表的三层表级血缘](./images/readme/lineage-table.png)
+
+同一销售根切换到作业详图后，可以查看上游加工程序及下游消费。此图来自隔离 SQLite 的 Public Demo 合成种子、生产前端 Remote 和未登录浏览器。作业卡显示业务名称，技术键可在节点详情查看。
+
+![全渠道销售汇总日表的作业详图，显示加工程序的业务名称](./images/readme/lineage-jobs.png)
 
 ## 报表资产
 
