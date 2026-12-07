@@ -42,6 +42,9 @@ updates:
       pip-minor-and-patch:
         patterns:
           - "*"
+        # Review JPype1 separately against the GaussDB JDBC/JVM matrix in backend/README.md.
+        exclude-patterns:
+          - "jpype1"
         update-types:
           - "minor"
           - "patch"
