@@ -12,6 +12,8 @@ const deployedHtml = /^website\/(?:.*\/)?(?:index|404)\.html$/;
 const productImage = /^docs\/images\/.+\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
 const localOutput = /(?:^|\/)(?:acceptance|playwright-report|test-results|\.playwright|tmp)(?:\/|$)|(?:\.log|\.trace\.zip|\/\.DS_Store)$/i;
 const historicalEvidence = /^docs\/(?:evidence|ui-evidence)\//;
+const publishedMarkdown = /^(?:README(?:\.en)?|CONTRIBUTING|DEPLOYMENT|DEVELOPMENT|(?:docs|website)\/.*)\.md$/i;
+const supportDirectory = /(?:^|\/)(?:tests?|__tests__|fixtures|e2e|evidence|ui-evidence)\//;
 
 function visitHtml(html, onElement) {
   const pending = [parseFragment(html)];
@@ -30,7 +32,7 @@ function parseDocument(text, isMarkdown) {
     if (attributes.id) anchors.add(attributes.id);
     if (tag === "a" && attributes.name) anchors.add(attributes.name);
     for (const field of ["href", "src"]) {
-      if (attributes[field]) links.push(attributes[field]);
+      if (attributes[field]?.trim()) links.push(attributes[field].trim());
     }
   };
   if (!isMarkdown) {
@@ -41,8 +43,8 @@ function parseDocument(text, isMarkdown) {
   for (const [index, token] of tokens.entries()) {
     if (token.type === "heading_open") {
       const heading = tokens[index + 1].children
-        .filter(({ type }) => ["text", "code_inline", "image"].includes(type))
-        .map(({ content }) => content).join("");
+        .filter(({ type }) => ["text", "code_inline", "image", "softbreak"].includes(type))
+        .map(({ type, content }) => type === "softbreak" ? " " : content).join("");
       anchors.add(slugger.slug(heading));
     }
     for (const item of token.children ?? [token]) {
@@ -60,7 +62,7 @@ export function checkDocs(files, read, baseline = files) {
   const docs = new Map();
   const imageReferences = new Set();
   let targets = 0;
-  for (const file of files) {
+  for (const file of files.keys()) {
     for (let dir = posix.dirname(file); !directories.has(dir); dir = posix.dirname(dir)) {
       directories.add(dir);
     }
@@ -100,25 +102,32 @@ export function checkDocs(files, read, baseline = files) {
         report("missing tracked path");
         continue;
       }
-      if (productImage.test(target) && !historicalEvidence.test(file)) {
+      if (productImage.test(target) && !supportDirectory.test(file) && !localOutput.test(file)
+          && (publishedMarkdown.test(file) || deployedHtml.test(file))) {
         imageReferences.add(target);
       }
       if (!anchor) continue;
       const targetPage = directories.has(target) ? posix.join(target, "README.md") : target;
-      if (/\.(?:md|html?)$/i.test(targetPage) && files.has(targetPage)) {
+      if (/\.(?:md|html?)$/i.test(targetPage)) {
+        if (!files.has(targetPage)) {
+          report("missing document for directory anchor");
+          continue;
+        }
         const parsed = docs.get(targetPage) ?? parseDocument(read(targetPage), /\.md$/i.test(targetPage));
         if (!parsed.anchors.has(anchor)) report("missing anchor");
       }
     }
   }
-  for (const file of files) {
-    if (baseline.has(file)) continue;
+  for (const [file, blob] of files) {
+    if (baseline.get(file) === blob) continue;
     if (localOutput.test(file)) {
       errors.push(`${file}: generated acceptance output belongs outside Git`);
     } else if (historicalEvidence.test(file)) {
-      errors.push(`${file}: store new acceptance material in its PR, CI artifacts or the workspace acceptance directory`);
+      if (!baseline.has(file) || !/\.md$/i.test(file)) {
+        errors.push(`${file}: store new acceptance material in its PR, CI artifacts or the workspace acceptance directory`);
+      }
     } else if (file.startsWith("docs/images/") && !imageReferences.has(file)) {
-      errors.push(`${file}: new product images need a published documentation reference`);
+      errors.push(`${file}: new or replaced product images need a published documentation reference`);
     }
   }
   return { errors, targets };
@@ -131,13 +140,17 @@ function run() {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
   const base = process.argv[2];
   if (base && !/^[a-f0-9]{40}$/i.test(base)) throw new Error("Docs baseline must be a full commit SHA.");
-  const baseline = new Set(splitPaths(git("ls-tree", "-rz", "--name-only", base || "HEAD")));
+  const baseline = new Map(splitPaths(git("ls-tree", "-rz", base || "HEAD")).map(entry => {
+    const tab = entry.indexOf("\t");
+    return [entry.slice(tab + 1), entry.slice(0, tab).split(" ")[2]];
+  }));
   const index = splitPaths(git("ls-files", "--stage", "-z"));
-  const files = new Set();
+  const files = new Map();
   for (const entry of index) {
     const tab = entry.indexOf("\t");
     const file = entry.slice(tab + 1);
-    if (/^100(?:644|755) [a-f0-9]+ 0$/.test(entry.slice(0, tab))) files.add(file);
+    const [mode, blob, stage] = entry.slice(0, tab).split(" ");
+    if (/^100(?:644|755)$/.test(mode) && stage === "0") files.set(file, blob);
     else if (file.startsWith("docs/") || localOutput.test(file) || /\.md$/i.test(file)) {
       throw new Error(`${file}: documentation and acceptance paths must not be symlinks or submodules`);
     }
