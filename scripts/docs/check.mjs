@@ -9,7 +9,7 @@ const markdown = new MarkdownIt({ html: true });
 const repositoryMain = /^https:\/\/(?:github\.com\/0verme\/data-asset-portal-community\/(?:blob|tree)\/main|raw\.githubusercontent\.com\/0verme\/data-asset-portal-community\/(?:refs\/heads\/)?main)(?:\/|(?=[?#]|$))/i;
 const deployedHtml = /^website\/(?:.*\/)?(?:index|404)\.html$/;
 const productImage = /^docs\/images\/.+\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
-const localOutput = /(?:^|\/)(?:acceptance|playwright-report|test-results|\.playwright|tmp)(?:\/|$)|(?:\.log|\.trace\.zip|\/\.DS_Store)$/i;
+const localOutput = /(?:^|\/)(?:acceptance|playwright-report|test-results|\.playwright|tmp)(?:\/|$)|(?:^|\/)(?:trace\.zip|error-context\.md|test-failed-\d+\.png|\.DS_Store)$|(?:\.log|\.trace\.zip)$/i;
 const historicalEvidence = /^docs\/(?:evidence|ui-evidence)\//;
 const publishedMarkdown = /^(?:README(?:\.en)?|CONTRIBUTING|DEPLOYMENT|DEVELOPMENT|(?:docs|website)\/.*)\.md$/i;
 const acceptanceReport = /(?:^|[/-])acceptance(?:-.*)?\.md$/i;

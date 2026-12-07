@@ -72,7 +72,7 @@ test("scans unchanged sources when target files or anchors disappear", () => {
 
 test("retains historical receipts and test fixtures while rejecting new transient output", () => {
   const { errors } = check({
-    "README.md": "![正式截图](docs/images/product.png)",
+    "README.md": "![正式截图](docs/images/product.png) ![误提交截图](docs/images/test-failed-1.png)",
     "docs/evidence/old.json": "{}",
     "docs/evidence/new.json": "{}",
     "docs/evidence/replaced.json": "{new}",
@@ -85,6 +85,8 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "acceptance-notes.md": "![Receipt-only image](docs/images/orphan.png)",
     "docs/lineage-coverage-acceptance.md": "![Historical image](images/orphan.png)",
     "docs/images/trace.zip": "",
+    "docs/images/test-failed-1.png": "",
+    "error-context.md": "# Playwright error context",
     "acceptance/report.md": "",
     "frontend/test-results/report.md": "",
     "backend/tests/fixtures/contract.json": "{}",
@@ -102,6 +104,8 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "docs/ui-evidence/run.webm",
     "docs/images/orphan.png",
     "docs/images/trace.zip",
+    "docs/images/test-failed-1.png",
+    "error-context.md",
     "acceptance/report.md",
     "frontend/test-results/report.md",
   ]);
