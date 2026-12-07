@@ -1,0 +1,17 @@
+# RBAC 权限指南
+
+本文是 DAP 当前授权文档入口。公开目录与登录管理的实际授权、投影及回归矩阵见[公开目录与登录管理](authenticated-read-model.md)。HTTP 请求及响应由 [API 契约](../api-contract.md)维护，公开策略的环境键及默认值由[配置指南](../configuration.md#compatibility-inventory-145)维护。
+
+| 主题 | 当前事实来源 |
+| --- | --- |
+| 权限代码、匿名读取及可授予权限 | [服务端权限注册表](../../backend/app/authorization/permissions.py) |
+| 登录身份、角色和授权检查 | [FastAPI 依赖](../../backend/app/fastapi/dependencies.py)、[授权核心](../../backend/app/authorization/core.py)及各[业务路由](../../backend/app/fastapi/routers/) |
+| 匿名字段投影、搜索和导出 | [公开目录契约](authenticated-read-model.md#explicit-anonymous-contract)、[字段策略](../../backend/app/security/public_field_policy.py)及[搜索授权测试](../../backend/tests/test_public_catalog_search_policy.py) |
+| 菜单与前端操作 | [前端权限判断](../../frontend/src/auth/permissions.ts)依据会话能力决定展示。对接口的授权由服务端执行。 |
+| 机器主体及其独立凭据 | [P1a 契约](../api-contract.md#机器只读契约-p1a)与[机器入口配置](../configuration.md#机器只读入口)。后台角色仍需显式 `metadata:read`，资产授权由后端逐次复核。 |
+
+## 设计和实现记录
+
+- [权限设计起点](permission-contract.md) · [持久化](persistence-contract.md) · [授权核心](authorization-core.md)
+- [登录契约演进](auth-contract.md) · [角色管理](role-management.md) · [后端路由](route-enforcement.md) · [前端运行方式](frontend-runtime.md)
+- [安全回归](security-regression.md) · [指标研发权限审计](indicator-development-access-audit.md)

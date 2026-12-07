@@ -15,6 +15,10 @@ Prepare the SQLite `primary` profile in `backend/configs/database.yaml`, migrate
 
 See the [configuration inventory and deployment matrix](configuration-inventory.md) for conditional inputs, including database passwords, AI credentials and the offline Release tag.
 
+## 环境文件加载顺序
+
+ASGI、`schema_migrate.py` 和 `create_admin.py` 使用同一加载器。进程已注入的值优先，包括显式空值；未注入的项依次从仓库根目录 `.env`、根目录 `.env.local`、`backend/.env`、`backend/.env.local` 补齐，后者覆盖前者。AI worker 继承有效进程环境。
+
 ## Application configuration contract
 
 The native runtime reads only `APP_SECRET_KEY`, `APP_ENV`, `APP_DEBUG`,
@@ -183,6 +187,18 @@ index or let the browser access the LLM endpoint.
 
 Use **System management → AI management** to save both switches and the non-secret model settings. These changes take effect on the next request across API and worker processes. Indicator Development is available when both switches are on, Ask AI is ready, and the caller has the existing `indicator:read` grant. Guests can use it within their public catalog scope. Disabling Ask AI preserves the child setting.
 
+### AI Ask retrieval modes
+
+在「系统管理 → AI 管理」配置 RAG。该配置与问答总开关、模型 Secret 分别保存。新库的 RAG 外部服务开关为关闭，未显式保存模式的旧配置按开关映射到 Local（关）或 External（开）。
+
+| 模式 | 问答检索 |
+| --- | --- |
+| Local | 读取当前授权的 DAP 目录。 |
+| External | 使用启用的外部 RAG 服务，并以当前目录复核返回的表、字段及父表。 |
+| Hybrid | 合并 Local 和通过索引一致性核验的外部结果。外部服务缺少所需运行索引证据时只执行 Local。核验及回退见[部署手册](../DEPLOYMENT.md#启用-hybrid-运行索引核验)。 |
+
+显式启用 External 或 Hybrid 的外部服务需要服务根 URL 和后端部署 Secret `RAG_SEARCH_SERVICE_TOKEN`。同机可用回环 HTTP，跨主机使用 HTTPS。根 URL 不带路径、凭据、查询串或片段。配置表与浏览器均不存储该 Token。兼容字段 `strategy` 不选择远端执行策略。普通关键词搜索独立于 RAG 推荐及 AI 问答。[HTTP 契约](api-contract.md#统一搜索)
+
 ### Effective model settings and emergency stop
 
 The protected management endpoint returns the saved switches, a configuration source
@@ -202,6 +218,11 @@ own environment before each dispatch. Calls already sent can finish under their 
 deadline and quota. A reserved attempt stopped before dispatch uses the normal refund.
 Removing the override and replacing the affected processes restores the saved switches.
 No row update or schema migration is required.
+
+SSE proxies and the browser must allow the worker deadline plus admission and
+cleanup time. The browser uses an AI timeout of at least 125 seconds with the
+default worker deadline. If you raise the worker timeout, check the frontend
+`VITE_API_TIMEOUT` and proxy timeout together.
 
 The Provider timeout and token ceiling are database settings. Deployment
 capacity values use their documented defaults when unset. The optional
@@ -424,9 +445,7 @@ Resolution is:
    replacing any DSN `options`. Other DSN connection parameters pass through.
    SQLAlchemy connections, online migrations and raw driver calls share the adapter.
 
-ASGI loads the four deployment files before composing application services.
-Explicit process values, including empty strings, take precedence. Spawned AI
-workers inherit the resulting environment and install their own database limits.
+See the [environment file order](#环境文件加载顺序) for how CLI tools, ASGI and workers obtain effective environment values.
 
 ### GaussDB/DWS JDBC Java compatibility
 

@@ -14,6 +14,8 @@
 
 > 文中的 `/opt/data-asset-portal`、`dataasset`、`data-asset.example` 和证书路径均为示例，请按实际服务器替换。不要把真实密码、`APP_SECRET_KEY`、证书或 TLS private key 提交到仓库。
 
+本文维护安装、升级和验证步骤。参阅[文档中心](./docs/README.md)、[配置指南](./docs/configuration.md)、[RBAC 权限指南](./docs/rbac/README.md)及 [API 契约](./docs/api-contract.md)。
+
 ## 1. 部署架构
 
 推荐的正式拓扑如下：
@@ -94,35 +96,11 @@ APP_SECRET_KEY=<strong-random-secret>
 ASSET_DB_PROFILE=primary
 ```
 
-如选 SQLite，将 YAML 中整个 `profiles.primary` 替换为下例，选择服务账号有写权限的持久目录。初始化数据库、创建管理员，然后通过 HTTPS 访问门户。默认 `APP_ENV=production` 使用 Secure 会话 Cookie，生产开启 debug 会拒绝启动。公网 Demo 应显式选择 `PUBLIC_CATALOG_PROFILE=strict` 或 `disabled`，并按公开数据范围审核匿名导出。仅在可信反向代理拓扑中显式启用 `ASSET_TRUST_PROXY_HEADERS`。
-
-```yaml
-profiles:
-  primary:
-    type: sqlite
-    database: /var/lib/data-asset-portal/portal.sqlite
-```
-
-采用服务型数据库时，按对应 provider 的示例填写 `primary` profile 中的地址、库名、schema 与认证信息。`change_me` 等模板值不是生产凭据；真实值应由受控文件或 secret store 提供。GaussDB/DWS 还需要自行获取 JDBC 驱动（仓库不分发商业驱动）：profile 推荐使用相对于 `backend/` 的 `jar_path: resources/jars/gaussdb200.jar`；也可通过 `ASSET_DB_JAR_PATH` 提供环境特定绝对路径，该变量优先于 YAML 配置。
-
-`APP_SECRET_KEY` 是必填的 signed-session 密钥。请使用密码管理器、部署平台 secret store 或受控终端生成并保存强随机值；不要把真实值写进 Git、日志或命令历史。若使用 secret store 将它注入进程环境，请从 `backend/.env.local` 删除对应的占位行，保持 Secret 的来源清晰；若使用受控 `.env.local` 保存，则将占位符替换为真实值并限制文件权限。
-
-使用外置 `/srv/dap/configs/profiles.yaml` 时，相对 JAR 路径从 `/srv/dap/` 解析。通过环境文件或 systemd 指定同一 YAML 时，解析结果相同。
-
-PostgreSQL 选用 `dsn` 时，非空部署 Secret `ASSET_DB_PASSWORD` 优先于 DSN 密码，YAML 分项密码仅用于分项连接。连接和语句超时按 Worker、profile、YAML defaults、驱动适配器默认值的顺序取值。DSN 中更短的正连接超时仍生效。应用用 profile schema 和有效语句超时设置 libpq 的 `options`，覆盖 DSN 中的 `options`。运维验证可查询 `SHOW search_path` 与 `SHOW statement_timeout`，请勿输出连接串或凭据。
+按[数据库支持矩阵](./docs/database-support.md)选择方言，再填写 `primary` profile。使用文件型 SQLite 做隔离验证时，将 YAML 中的 `profiles.primary` 替换为 SQLite 配置，并选服务账号可写的持久目录。服务型数据库按模板填地址、库名、schema 与认证信息。通过受控文件或 Secret 存储注入真实凭据。配置示例、DSN 和 JDBC 路径解析见[数据库配置](./docs/configuration.md#database-files-and-precedence)。
 
 ### 3.2 配置加载与环境变量优先级
 
-`backend/asgi.py`、`backend/scripts/schema_migrate.py` 和 `backend/scripts/create_admin.py` 在启动时采用 **进程环境变量优先、环境文件补充缺省值** 的策略。当进程环境未注入某变量时，按以下文件顺序加载，后加载文件覆盖先加载文件：
-
-1. 仓库根目录 `.env`
-2. 仓库根目录 `.env.local`
-3. `backend/.env`
-4. `backend/.env.local`
-
-ASGI 在创建数据库、AI 准入控制器及业务服务之前完成加载。新生成的 AI Worker 继承有效环境。
-
-systemd 示例因此**没有**另设 `EnvironmentFile`，避免 systemd 和应用各维护一套可能冲突的配置。请确保 `backend/.env.local` 对 service `User` 可读，并将其权限限制为只有部署账号/服务账号可读，例如：
+ASGI、迁移和管理员创建 CLI 使用同一[环境加载顺序](./docs/configuration.md#环境文件加载顺序)。systemd 示例由应用读取环境文件，无需再配置 `EnvironmentFile`。限制配置文件访问权限并确认 service `User` 可读，例如：
 
 ```bash
 # dataasset 是 systemd 示例中的 User；若改用其他账号，请替换它
@@ -130,122 +108,31 @@ sudo chown dataasset:dataasset backend/.env.local backend/configs/database.yaml
 sudo chmod 600 backend/.env.local backend/configs/database.yaml
 ```
 
-如果系统环境、Secret Store 或 systemd `Environment=` 已注入同名变量（如 `APP_SECRET_KEY`、`ASSET_DB_PASSWORD`），进程环境变量优先于上述 `.env*` 文件；仍建议从 `backend/.env.local` 中移除未使用的模板占位行以保持配置清晰。`PYTHONUNBUFFERED=1` 这类只由 unit 使用、且不在应用配置文件中的变量可以保留在 systemd 中。
-
-应用所有业务模块、登录认证与权限校验统一使用 `ASSET_DB_PROFILE` 指定的数据库 profile；已废弃的 `ASSET_AUTH_DB_PROFILE` 不会选择独立认证数据库，请勿在部署环境中配置。
+核对运行进程、迁移 CLI 与管理员创建 CLI 使用同一[数据库 profile](./docs/configuration.md#database-files-and-precedence)。
 
 ### 3.3 生产安全配置
 
-- `APP_ENV` 未设置时也采用生产安全行为；正式环境保持 `production`。
-- `APP_DEBUG=false`。生产环境开启 debug 会导致应用启动失败。
-- Session Cookie 保持 `HttpOnly=True`、`SameSite=Lax`、`Secure=True`。
-- 同源 Nginx 部署不需要 `APP_CORS_ORIGINS`。只有前后端确实跨来源时，才配置精确的来源 allowlist，不要使用 `*` 配合 Cookie。
-- `ASSET_TRUST_PROXY_HEADERS=true` 只适用于后端保持 loopback、外部请求只能经过可信 Nginx 的拓扑；如果 `15099` 可被不可信客户端直接访问，应保持 `false`。
-- 应用只读取 `APP_*` 安全配置名称；旧 `FLASK_*` 名称不会作为 runtime 配置读取。升级既有部署时迁移变量名称，并保留原 `APP_SECRET_KEY`，避免已有 signed session 无法迁移。
-- `APP_MAX_CONTENT_LENGTH_MB` 默认限制为 128 MiB；metadata ingestion 另有默认 96 MiB 的 `METADATA_MAX_BODY_MB` 上限。若调整请求体上限，应同时检查 Nginx 的 `client_max_body_size`（示例配置为 128m）及任何外部网关。应用同时返回 `nosniff`、`SAMEORIGIN` 和严格来源策略等安全响应头。
-- `APP_ENV=production` 或未设置时不会注册 `/docs`、`/redoc`、`/openapi.json`；只有显式 `development` 才启用它们。关闭 HTTP interactive docs 不是业务 API 的 authentication/authorization 替代。
+正式部署使用 HTTPS 和生产安全设置。启动前核对[应用配置契约](./docs/configuration.md#application-configuration-contract)、[会话 Cookie](./docs/configuration.md#signed-session-contract)及 [OpenAPI 暴露策略](./docs/configuration.md#openapi-and-interactive-docs-exposure)。同源反代沿用 [Nginx 示例](#9-nginx)；调整上传上限时同时核对应用、接入接口、Nginx 及外部网关。
 
 ### 3.4 匿名目录公开策略
 
-通过 `PUBLIC_CATALOG_PROFILE` 控制匿名业务目录投影，通过 `PUBLIC_CATALOG_EXPORT_ENABLED` 独立控制匿名批量导出：
-
-```env
-PUBLIC_CATALOG_PROFILE=internal
-PUBLIC_CATALOG_EXPORT_ENABLED=false
-```
-
-| Profile | 匿名访问策略 | 推荐场景 |
-| --- | --- | --- |
-| `internal`（默认） | 可浏览并搜索业务目录与安全连接定位元数据（host、port、database、schema、去除凭据的 JDBC endpoint），允许负责人、维护人和业务联系人姓名；仍隐藏账号、密码、token、secret、credential 等凭据 | 企业内网部署 |
-| `strict` | 隐藏连接定位元数据以及负责人、维护人、联系人和审计人员身份；保留部门、团队、数据域等组织信息；隐藏字段同时不参与匿名搜索与 `matchedFields` | 公网 Demo 或较高安全场景 |
-| `disabled` | 后端拒绝匿名业务目录 API 与匿名搜索，匿名菜单为空；登录和健康检查不受影响 | 完全禁止匿名目录访问 |
-
-建议：内网使用 `PUBLIC_CATALOG_PROFILE=internal`，公网 Demo 使用 `strict`，完全关闭匿名目录使用 `disabled`。非法 profile 会阻止应用启动，不会默默回退到更宽松策略。
-
-Public Catalog 的“可搜索字段”和“可展示字段”采用同一 profile 策略：`/api/search`、`/api/upstreams/systems?keyword=` 与 `matchedFields` 都先按 profile 过滤字段再执行匹配，避免“字段不可见但可被搜索命中”的搜索侧信道。JDBC/连接串会去除 `user`、`password`、`token`、`secret` 等凭据类 query 参数。
-
-匿名批量导出默认关闭（`PUBLIC_CATALOG_EXPORT_ENABLED=false`）。开启后手工码值表与字段映射 CSV endpoint 均在后端执行该开关，并复用页面相同的 public projection；`disabled` profile 仍禁止匿名业务读取与导出。永久敏感字段（password、token、secret、credential、数据库账号、内部路径/诊断等）不会因 profile 或导出开关而公开。受保护的 `admin-detail`、写操作、系统管理和操作日志边界不随该配置放宽。
+部署前选择[公开目录策略](./docs/configuration.md#compatibility-inventory-145)。公网 Demo 应显式设为 `strict` 或 `disabled`，并按实际公开数据范围核验搜索、`matchedFields` 和导出。具体访问及脱敏规则见[公开目录契约](./docs/rbac/authenticated-read-model.md#explicit-anonymous-contract)。
 
 ### 3.5 Optional RAG Search Service (DAP HTTP client)
 
-RAG 相关资产推荐**默认关闭**。DAP 仅作为受认证的服务端 HTTP Client，不导入 `dap-rag-lab`，不安装/加载 BGE 或 PyTorch，不读取 LanceDB，也不启动 RAG CLI。DAP 不会自动部署或修改 RAG 服务。
-
-匿名搜索继续受 `PUBLIC_CATALOG_PROFILE` 约束：`internal` 和 `strict` 按各自现有公共目录投影允许匿名查询；`disabled` 继续由现有公共目录路由拒绝匿名访问。本轮不新增游客共享目录审批、用户级 ACL，也不放宽系统管理、写操作或凭据管理边界。RAG 服务若有其既有的全局索引准入启动保护，仍由部署方按 RAG 服务契约配置；它不是每位访客的登录或审批前置。
-
-显式启用前，在受保护的系统管理配置页设置服务 URL，并通过部署 Secret 向 DAP 后端注入 `RAG_SEARCH_SERVICE_TOKEN`。Token 不写入参数表、不传给浏览器，也不由配置/诊断接口返回。不要将真实值写入 Git、日志、命令历史或部署示例。没有后端 Secret 时，系统拒绝启用。
-
-- 同机部署使用 loopback 地址，例如 `http://127.0.0.1:<port>`；RAG 服务仍须校验 Bearer Token。
-- 跨机部署使用有效 TLS 的 `https://<RAG_SERVICE_HOST>`；禁止远端明文 HTTP、URL userinfo、query string 和 URL 内嵌凭据。
-- HTTP Search Service v1 请求为 `POST /api/v1/search`，请求体仅包含 `query`、`topK`。检索策略由 RAG 服务端 `DAP_RAG_SEARCH_MODE` 决定；HTTP v1 不支持按请求切换策略。DAP 参数表中为兼容保留的 `strategy` 不会改变实际检索行为，管理界面已明确说明。
-- 响应解析包括 `status`、`indexGeneration`、`retrieval`、`results`，以及每个结果的稳定 ID、检索渠道、评分和结构化 evidence。远端名称、描述、评分和 evidence 不作为 DAP 前端权威数据；DAP 依据 `assetId`/`fieldId` 回查当前资产，并按当前 profile 投影。目录读取失败、未知/失效 ID、父表不匹配均不展示推荐。
-- 管理诊断仅由受保护配置页加载或管理员主动触发时访问 `/healthz` 和 `/readyz`；普通搜索不请求诊断。RAG 调用有界超时，超时、鉴权失败、索引未就绪或服务异常都只降级相关资产推荐，不阻塞普通关键词搜索。
-
-DAP 侧的 RAG 配置使用既有参数字典存储，不新增数据库表。本次**不操作内网数据库**；当前内网部署仍须先完成并验证 migration `0012`–`0014`（包括 RAG 配置 seed）后，才能持久化/启用该功能。迁移未完成时保持 RAG 关闭，不要通过跳过迁移或改动内网数据库来绕过前置条件。自动化 HTTP Mock 测试不等于真实服务联调；真实内网 HTTP、BGE/索引 readiness 与部署验收需另行执行并如实记录。本次不修改或部署 `dap-rag-lab`。
+启用相关资产推荐或问答外部检索前，按[检索配置](./docs/configuration.md#ai-ask-retrieval-modes)核对服务地址与部署 Secret。在隔离环境检查 RAG 的健康、就绪状态及结果投影；外部 RAG 故障时还应验证普通关键词搜索可用。Hybrid 外部分支的部署和回退见[运行索引核验](#启用-hybrid-运行索引核验)。
 
 ### 3.6 Optional single-turn AI asset Q&A
-
-AI asset Q&A is an opt-in metadata-only capability. It does not change the
-ordinary search API, execute SQL, access business values, persist conversation
-history, or load RAG indexes/models inside DAP. Verify the model provider in an isolated environment before enabling Ask AI. Local retrieval reads the DAP catalog. Verify the external RAG service when using External or Hybrid retrieval.
 
 | Ask AI setting | Fresh database default | Owner |
 | --- | --- | --- |
 | DB `enabled` | `false` | System management → AI management |
 
-- Configure the model URL, name, timeout and token limit in **System management → AI management**. Inject `AI_LLM_API_KEY` through the deployment Secret store. Enable Ask AI only in an authorized deployment.
-- Use **Enable Indicator Development Assistant** below the Ask AI switch and save. Both switches and a usable Provider are required. Availability follows `indicator:read` and the caller's effective catalog scope. Turning off Ask AI preserves the child setting. API processes and workers read saved changes from the shared database without restarting.
-- For an existing deployment with legacy AI environment preferences, [migrate the settings before starting this version](./docs/configuration.md#upgrade-from-legacy-ai-environment-settings). An explicitly saved boolean, including `false`, is preserved. If configuration storage or authorization cannot be verified, development requests are denied.
-- DAP calls only its server-side OpenAI-compatible adapter. The browser calls
-  DAP `/api/ai/ask/stream` (the transport used by the current search page);
-  `/api/ai/ask/progress` and `/api/ai/ask` remain available as compatibility
-  endpoints. The browser never calls the LLM provider directly. Configure RAG
-  independently using the existing administrator RAG configuration and
-  `RAG_SEARCH_SERVICE_TOKEN` Secret.
-- The search page exposes two result tabs:「搜索结果」(deterministic
-  `GET /api/search`) and「AI 问答」(the explicit AI action). Ordinary search never
-  invokes the model; zero-result guidance to ask the AI only appears when
-  `GET /api/ai/status` reports `enabled=true`.
-- SSE carries real backend stages plus one complete validated answer. Model
-  tokens are never streamed, and no conversation history is persisted.
-- The database settings default to `maxTokens=3072`, `timeoutMs=30000`
-  per Provider HTTP call and `disableThinking=false`. The deployment resource
-  defaults are `AI_LLM_MAX_CONCURRENCY=2`, `AI_ASK_MAX_CONCURRENCY=2`,
-  `AI_ASK_MAX_QUEUE=4` and `AI_ASK_QUEUE_WAIT_MS=5000`.
-- The 105-second multi-stage deadline and 115-second default worker deadline
-  bound cumulative model/RAG/verification work. The browser AI request timeout
-  is at least 125 seconds to include admission wait and worker cleanup. If a
-  deployment raises `AI_ASK_WORKER_TIMEOUT_SECONDS`, configure frontend
-  `VITE_API_TIMEOUT` to a sufficiently larger value as well. Keep proxies
-  configured to allow the SSE response/heartbeats for the chosen deadline.
-- The shared daily limit is 50 AI questions (not 50 model HTTP calls): an ask
-  that starts one or more real LLM HTTP calls consumes at most one global
-  slot; database-only statistics and requests that never start a model call
-  consume none. All users and app instances share it; there is no user/IP
-  counter. The existing `AI_LLM_DAILY_LIMIT` parameter code and table remain;
-  no schema migration is required for the admin label change.
-- Before the first Beijing midnight after upgrading, the existing
-  `p_ai_llm_daily_usage.used_count` still reflects the old per-HTTP-call
-  accounting. The new code conservatively treats that value as used question
-  slots for the remainder of that business day, then naturally resets it at
-  midnight. Do not manually zero the row during rollout.
-- Verify current GitHub `dap-rag-lab` HTTP Search Service status before enabling;
-  external issue #14 is not evidence of a completed/live deployment. DAP
-  Client Mock tests do not prove a real HTTP service exists.
-- For an emergency stop, set `AI_LLM_FORCE_DISABLED=true` in every API and worker
-  deployment. Replace or drain processes with the old environment and confirm
-  `/api/ai/status` reports `enabled=false` on every replica. New dispatches stop;
-  calls already sent may finish. Remove the override and reload those processes
-  to restore the administrator's saved choices. Malformed saved configuration or unreadable storage stops
-  calls and reports an error in AI management. Traditional search stays available.
-
-Detailed request/response states, synthetic tests, inter-service verification,
-known unverified work, and rollback notes are in
-[`docs/ai-ask-mvp.md`](./docs/ai-ask-mvp.md). No real RAG, DeepSeek, GaussDB,
-production database, or production service access is part of this change.
+先在隔离环境核验模型服务，再按[配置指南](./docs/configuration.md#optional-single-turn-ai-asset-qa)注入 Secret 并保存管理员配置。由旧版本升级时，执行[兼容迁移](./docs/configuration.md#upgrade-from-legacy-ai-environment-settings)。验证搜索、问答及所选检索模式；用[运行期限配置](./docs/configuration.md#effective-model-settings-and-emergency-stop)核对浏览器与反代的 SSE 超时。传输方式和兼容入口见 [API 契约](./docs/api-contract.md#统一搜索)。
 
 ### 3.7 API authentication boundary
 
-Community Edition 使用 `Public Catalog + Authenticated Management`：普通业务目录 GET 可以匿名浏览并按规则脱敏；写操作、管理 API、操作日志、Metadata ingestion、上/下游 `admin-detail`、用户/角色/参数和连接/凭据字段仍由后端 authentication 与 permission-based RBAC 保护。不要用 Nginx、隐藏菜单或关闭 OpenAPI 代替后端授权。完整 route inventory 见 [`docs/rbac/authenticated-read-model.md`](./docs/rbac/authenticated-read-model.md)。
+按 [RBAC 权限指南](./docs/rbac/README.md)验收匿名目录和受保护操作。应用负责授权判断，反向代理负责传输与访问入口。
 
 ## 4. Backend Installation
 
@@ -346,12 +233,11 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 参数字典职责隔离随前后端版本切换，无额外数据库 revision。部署前在隔离副本核对历史共享分类和原值摘要，切换时停止旧应用的写入口。见[对账与回退](./docs/parameter-dictionary.md#验证升级与回退)。
 
-首页推荐的数据版本 `0022_portal_examples` 复用 `p_search_hot_keyword`，为缺少整组示例的实例初始化问答和研发内容。SQLite、PostgreSQL、MySQL 与 DWS 使用同一补缺规则。常规安装、Demo 重置和升级沿用下方的 apply 流程。应用读取配置时不会重新插入已删除的示例。新数据与旧首页程序配套回滚时，先在新后台停用研发推荐，避免旧客户端按热门词展示。
-
+以本次部署的源码或发行包为准。用 `schema_migrate.py head` 查看包内目标 revision，用 `status`、`plan` 和 `verify` 核对目标库。历史 revision 及方言执行机制见 [Schema 与增量迁移](./backend/schema/README.md#初始化与增量执行)。
 
 ### 5.1 Fresh database
 
-`schema_migrate.py apply` 使用对应数据库 profile 的 canonical baseline，应用 Alembic head，并依次初始化仓库要求的 RBAC 数据与 11 项默认系统菜单。生产 PostgreSQL 示例：
+`schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：
 
 ```bash
 cd /opt/data-asset-portal
@@ -402,17 +288,7 @@ backend/.venv/bin/python demo/seed_postgres.py --dialect postgres --schema dap
 
 ## Community Demo 默认管理员
 
-Community Demo 初始化过程中会自动创建演示管理员：
-
-| 项目 | 默认值 |
-| --- | --- |
-| 用户名 | `admin` |
-| 密码 | `123456` |
-| 角色 | 管理员 |
-
-- 仅用于 Community Demo / 本地测试
-- 不应作为生产环境凭据
-- 正式部署请使用 `backend/scripts/create_admin.py` 交互创建管理员；生产 bootstrap 不提供默认密码
+本地演示管理员由 Community Demo seed 创建，见[演示账号](./docs/community-demo.md#demo-account)。正式部署使用[管理员初始化](#6-admin-initialization)。
 
 血缘 API 与其他 DAP 元数据模块使用同一个 `ASSET_DB_PROFILE`，不需要单独设置 `LINEAGE_DB_PROFILE` 或 `LINEAGE_STORAGE_MODE`。先确认该参数库的血缘三表和有效快照；如需首次采集，请按 [`血缘快照采集与发布指南`](./docs/lineage_bulk_import_guide.md) 使用同一个 Profile 执行 `collect_lineage_snapshot.py --dry-run`，确认后再单独授权正式发布。无 ACTIVE 快照会显示空状态，采集失败应保留原 ACTIVE 快照。
 
@@ -883,6 +759,6 @@ try_files $uri $uri/ /index.html;
 
 ## P1a 机器读取试点
 
-仅适用于经批准的内网单主机或隔离测试环境。部署前核对 `ASSET_DB_PROFILE` 指向现存的文件 SQLite 目录，私有状态目录唯一、可锁，审计文件可持久写入。按[机器入口配置](docs/configuration.md#机器只读入口)启动专用 loopback 监听器并由部署管理员重新发行当前进程凭据。调用方限受信本机工作负载，或部署方另行批准的内网 TLS 终止代理。代理只转发两条授权路径，必须关闭 URL 查询串、Authorization 和正文的日志；公网 Demo 不配置该入口。目录锁只能检测共享该目录的第二个进程，部署方必须排除不同状态目录、容器、主机和副本同时服务同一 catalog 的拓扑。部署检查未通过时不启动。
+接口与浏览器 API 使用独立入口。操作与响应见[机器只读契约](./docs/api-contract.md#机器只读契约-p1a)。仅适用于经批准的内网单主机或隔离测试环境。部署前核对 `ASSET_DB_PROFILE` 指向现存的文件 SQLite 目录，私有状态目录唯一、可锁，审计文件可持久写入。按[机器入口配置](docs/configuration.md#机器只读入口)启动专用 loopback 监听器并由部署管理员重新发行当前进程凭据。调用方限受信本机工作负载，或部署方另行批准的内网 TLS 终止代理。代理只转发两条授权路径，必须关闭 URL 查询串、Authorization 和正文的日志；公网 Demo 不配置该入口。目录锁只能检测共享该目录的第二个进程，部署方必须排除不同状态目录、容器、主机和副本同时服务同一 catalog 的拓扑。部署检查未通过时不启动。
 
 回滚时先停止入口并排空请求，撤下私网转发，保留必要审计，销毁旧工作负载凭据。主 Web 入口无需迁移或数据库回退。数据库备份恢复、克隆、进程重启均须先停止旧进程；复核资产 ID 与字段归属，必要时更换 catalogId，重发凭据并激活。运行中替换 SQLite 文件、共享内存镜像或保留并行旧实例均不在支持范围。

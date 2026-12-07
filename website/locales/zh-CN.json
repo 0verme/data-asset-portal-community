@@ -7,6 +7,7 @@
   "nav.readiness": "就绪度",
   "nav.deployment": "部署",
   "nav.contract": "接入",
+  "docs.index": "docs/README.md",
   "nav.docs": "文档",
   "nav.demo": "在线演示",
   "entry.githubLabel": "GitHub",

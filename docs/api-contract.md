@@ -1,6 +1,6 @@
 # 数据资产门户 API 契约
 
-> 本文是 `data-asset-portal` 的**唯一 API 主文档**，描述当前 `origin/main` development state 的 FastAPI 接口统一约定与端点。
+> 本文是 `data-asset-portal` 的**唯一 API 主文档**，描述当前源码的 FastAPI 接口统一约定与端点。端点维护与核对以路由及应用生成的 OpenAPI 为准。授权语义见 [RBAC 权限指南](rbac/README.md)，生产者负载及合并语义见[元数据接入契约](metadata-ingestion.md)。
 > 模块的 Source / Runtime / Schema / Demo 对照见 [modules.md](./modules.md)；routers 由 `backend/app/fastapi/routers/` 实现并由 `backend/app/fastapi/app.py` 装配，`backend/app/fastapi_app.py` 仅保留薄 import facade。历史 Flask migration 文档不代表当前 API runtime。
 
 ## 模块总览
@@ -31,7 +31,7 @@ FastAPI Native adapter 复用 `backend/app/contracts/` 的框架中立 Contract�
 
 ### 1.1 Base URL
 
-- 统一使用 `/api` 作为接口前缀
+- 门户 API 使用 `/api` 前缀。独立监听器的机器 API 见 [P1a 契约](#机器只读契约-p1a)。
 - 前端使用相对路径访问，例如 `/api/assets/tables`、`/api/field-mappings/stats`、`/api/roots`
 - 本地 development / Community Demo 的后端默认监听 `http://127.0.0.1:15099`
 
@@ -385,15 +385,15 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 - `GET /api/search/recommendations?q=...` 与 `/api/search` 共用 Public Catalog 路由门禁和本次请求的 `PUBLIC_CATALOG_PROFILE`；匿名目录关闭时不得通过推荐接口绕过门禁。普通 `/api/search` 是主路径，RAG 请求独立执行并有超时，失败不改变关键词结果。
 - 此能力默认 `disabled`。关闭时不向 RAG Service 发 HTTP 请求；模拟模式不制造推荐结果。DAP 只作为 HTTP Client Adapter，不导入 `dap-rag-lab`，不加载 BGE/PyTorch、不读 LanceDB，也不执行 RAG CLI。
-- DAP 的管理配置位于现有 `GET/PUT /api/system/rag-search-config`（分别要求 `system:param:read` / `system:param:write`）；健康检查 `GET /api/system/rag-search-config/diagnostics` 要求 `system:param:read`。浏览器配置字段只有 `enabled`、`serviceUrl`、`strategy`、`topK`、`timeoutMs` 和 `tokenConfigured`。服务 Token 由后端部署 Secret `RAG_SEARCH_SERVICE_TOKEN` 提供，不存储在参数表、不由浏览器传入或返回。服务 URL 允许同机 loopback HTTP；跨机必须 HTTPS，拒绝 URL 凭据、query 和远程明文 HTTP。
-- 由于 dap-rag-lab #14 尚未形成最终 HTTP 契约，DAP 当前只实现了隔离的**合成、临时客户端契约**，并通过本地 MockTransport 测试，不代表已与 RAG 服务联通。临时调用形状为 `GET /healthz`、`GET /readyz` 与 Bearer 认证的 `POST /api/v1/search`，请求 `{ "query": "...", "topK": 5, "strategy": "auto" }`；预期成功响应为 `{ "status": "ok", "indexGeneration": "...", "results": [{ "entityType": "table|field", "assetId": "...", "fieldId": "...", "name": "...", "retrievalChannels": [], "score": 0.0, "evidence": [] }] }`。DAP 临时错误解析期待 `{ "error": { "code": "..." } }`，只映射已知的 `INDEX_NOT_READY`、`MODEL_MISMATCH`、`SEARCH_TIMEOUT`、`UNAUTHORIZED`、`INVALID_REQUEST`；内部错误映射为通用服务不可用，不回传远端正文。字段、错误码/封装与 readiness 语义必须在 #14 最终契约确定后重新对齐。
+- `GET /api/system/rag-search-config` 和 `PUT /api/system/rag-search-config` 分别要求 `system:param:read` 和 `system:param:write`；`GET /api/system/rag-search-config/diagnostics` 要求 `system:param:read`。管理读取返回 `enabled`、`retrievalMode`、`serviceUrl`、`strategy`、`topK`、`timeoutMs` 和 `tokenConfigured`。设置语义见[检索配置](configuration.md#ai-ask-retrieval-modes)。
+- DAP 通过服务端 Bearer 认证调用 HTTP Search Service v1 的 `POST /api/v1/search`，请求体为 `query` 与 `topK`。服务端检索模式由 RAG 服务决定。健康与就绪诊断读取 `/healthz`、`/readyz`。客户端丢弃远端错误正文，返回归一化的失败状态。
 - DAP 不信任远端名称、描述、URL、检索证据或分数。每个远端 `assetId` / `fieldId` 均按当前请求的公共目录重新回查，核验实体类型与父子关系，只从 DAP 权威公开投影生成展示字段；未知或陈旧 ID 会被拒绝。目录不可用时 fail closed。公开响应不含远端分数、索引代次或 LLM 文本。
 - DAP 推荐响应包含 `query`、`status`（`disabled` / `available` / `degraded` / `unavailable`）、`recommendations`、`count`、`elapsedMs` 和安全原因码 `reasonCode`。`available` 且 `count=0` 表示检索成功但没有命中；它与 `disabled`、`unavailable` 有明确区别。字段项返回 DAP 规范 `assetId`、`fieldId` 与同一 `assetId` 的 `relatedTable`；UI 以 canonical ID 打开既有资产详情。
 - RAG 接入仅使用基础后端 HTTPX 依赖；不增加 LanceDB、BGE、PyTorch 等依赖。超时、认证失败、服务不可用或目录验证失败只隐藏/降级推荐，不影响确定性搜索。推荐接口不调用 LLM、不提供“智能解答”，也不写入或修改资产目录；单轮 AI 问答是另一个独立的默认关闭入口（`POST /api/ai/ask`、`/api/ai/ask/progress`、`/api/ai/ask/stream`，当前 UI 使用 `/api/ai/ask/stream`），其契约见 [单轮 AI 数据资产问答](./ai-ask-mvp.md)。
 
 ### 全站每日 AI 问答次数额度（Issue #549 后续语义修正）
 
-- `GET /api/system/ai-llm-daily-quota` 要求 `system:param:read`，响应 envelope 的 `data` 包含 `parameterCode`、`dailyLimit`、`used`、`remaining`、`businessDate`、`timezone` 以及 `enabled`、`indicatorDevelopmentEnabled`、`baseUrl`、`model`、`timeoutMs`、`maxTokens`、`disableThinking`、`apiKeyConfigured`。管理响应同时返回 `configurationSource`（`absent / quota_only / legacy / stored`）与模型 `availability`（`disabled / enabled / forced_off / invalid_deployment`）。损坏 JSON、无效字段或读库失败返回带安全错误说明的 500。子开关返回后台选择或环境回退值，总开关关闭时仍保留该值。首页按会话读取 `GET /api/ai/status` 的有效能力。
+- `GET /api/system/ai-llm-daily-quota` 要求 `system:param:read`，响应 envelope 的 `data` 包含 `parameterCode`、`dailyLimit`、`used`、`remaining`、`businessDate`、`timezone` 以及 `enabled`、`indicatorDevelopmentEnabled`、`baseUrl`、`model`、`timeoutMs`、`maxTokens`、`disableThinking`、`apiKeyConfigured`。管理响应同时返回 `configurationSource`（`absent / quota_only / legacy / stored`）与模型 `availability`（`disabled / enabled / forced_off / invalid_deployment`）。损坏 JSON、无效字段或读库失败返回带安全错误说明的 500。子开关返回数据库保存值或缺项默认值，总开关关闭时仍保留该值。首页按会话读取 `GET /api/ai/status` 的有效能力。
 - `used` / `remaining` 的单位是问答次数，不是 LLM HTTP 请求次数。
 - `PUT /api/system/ai-llm-daily-quota` 要求 `system:param:write`，支持部分更新，如 `{"indicatorDevelopmentEnabled": false}` 或 `{"dailyLimit": 50}`。开关使用 JSON 布尔值，遗漏字段保留原配置及回退行为。额度为 1–2,147,483,647 的整数，保存在 `p_code_item.item_value`。非敏感 LLM 配置保存在同一行的 `ext_json`，更新与 `p_operation_log` 审计使用同一事务。API Key 由后端 Secret 提供。参数编码 `AI_LLM_DAILY_LIMIT` 不变，管理员界面名称为「每日 AI 问答上限」。
 - 默认上限 50 次，按 Asia/Shanghai 自然日，全站及跨应用实例共享。`/api/ai/ask`、`/api/ai/ask/progress`、`/api/ai/ask/stream` 每个实际发起至少一次真实 Provider HTTP 调用的合法问答最多计一次；内部规划、生成和重试的模型 HTTP 调用次数与配额解耦。没有发起 LLM HTTP 请求的纯目录统计等请求不扣减；已发起调用后失败/超时/取消仍计一次。普通搜索、RAG 推荐、前端 Mock 演示不消耗额度。
@@ -1342,7 +1342,7 @@ Base Path: `/api/lineage`
 ## 14. 实施建议
 
 - 后端返回结构尽量严格遵循本文，不要模块间各自定义一套包装格式。
-- 本文是仓库内唯一的 API 契约文档；新增接口请在对应模块章节内补充，不再新开平行契约文件。
+- 新增 HTTP 入口补入本文对应模块；接入对象模型、领域不变量及独立快照协议由上方链接的专项文档维护。
 - 模块的页面与数据表对照请维护在 [modules.md](./modules.md)，避免与本文重复描述同一套接口。
 
 管理员通过 `POST /api/metadata/reconciliation/ingestions` 发布离线包。查询入口为 `GET /api/lineage/reconciliation/current`。[查询参数、授权和发布契约](lineage-reconciliation.md)

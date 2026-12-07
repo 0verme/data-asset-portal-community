@@ -69,7 +69,7 @@ DAP 用标签而不是笼统的「支持」来描述数据库状态，避免把�
 GaussDB / DWS 的准确边界是：
 
 - 提供 `backend/schema/dws.sql` 方言 baseline，并参与 Alembic revision 的方言 parity；
-- 提供 `backend/app/db/gaussdb*.py` adapter 与 JDBC 部署路径；
+- 提供 `backend/app/db/gaussdb*.py` adapter、JDBC 部署路径与 [DWS 增量执行器](../backend/app/migrations/dws_revisions.py)；
 - `docs/dws/` 保留补充 DDL 与部署参考；
 - **CI 中只有 `schema_migrate.py verify --offline --dialect dws` 一项静态校验**；
 - 没有在线 GaussDB / DWS 实例，没有 CRMA/CRUD 集成测试，没有 seed 回归；

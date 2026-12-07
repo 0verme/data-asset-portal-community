@@ -143,12 +143,13 @@ The public projection is implemented at the FastAPI response boundary in
 `backend/app/fastapi/public_catalog.py` and applies to ordinary catalog
 responses for every caller, not only guests:
 
-- credentials, database account/connection details, internal paths, and
-  diagnostics are always removed from ordinary responses; protected
-  `admin-detail` routes remain the explicit exception;
-- upstream/push public responses do not include host, port, account, auth,
-  database/schema identifiers, or internal paths; business contacts remain in
-  `internal` and are removed in `strict`;
+- credentials, account names, internal paths and diagnostics are removed from
+  ordinary catalog responses; sensitive administrative reads use explicit
+  `admin-detail` routes;
+- upstream catalog responses expose safe connection locators and business
+  contacts under `internal`; `strict` hides both. Push catalog responses omit
+  connection fields in all profiles and expose business contacts under
+  `internal`;
 - API catalog responses omit audit actors and arbitrary parameter/response
   examples, and drop credential-like parameters;
 - manual code-table and report responses omit audit actor fields;
