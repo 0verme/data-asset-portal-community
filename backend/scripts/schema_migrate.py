@@ -131,6 +131,7 @@ def main(argv=None):
         initialize,
         stamp_existing,
         verify_database,
+        verify_schema,
     )
     from app.migrations.dws_runner import (
         apply_revisions,
@@ -195,15 +196,23 @@ def main(argv=None):
                 print(f"up-to-date {head}")
             return 0
         if args.command == "verify":
+            compatibility = None
             if dialect == "dws":
                 verified = verify_repository_head(
                     connection, config, head, root=args.root
                 )
+            elif dialect == "sqlite" and revision == head:
+                compatibility = verify_schema(
+                    connection, config, dialect, args.root, allow_sqlite_0017=True
+                )
+                verified = revision
             else:
                 verified = verify_database(connection, config, dialect, args.root)
             if verified is None:
                 raise RuntimeError("database schema is present but Alembic baseline is not stamped")
             print(f"verify=ok revision={verified}")
+            if compatibility:
+                print(f"compatibility={compatibility}")
             return 0
         if args.command == "baseline":
             version = args.version or BASELINE_REVISION

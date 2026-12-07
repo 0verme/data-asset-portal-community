@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from backend.app.db.sqlite_adapter import connect  # type: ignore
@@ -173,6 +174,93 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 ],
                 demo_departments,
             )
+
+    def test_verify_accepts_only_the_known_sqlite_0017_types_at_head(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "historical.sqlite"
+            config = root / "database.yaml"
+            config.write_text(
+                "profiles:\n  fixture:\n    type: sqlite\n"
+                f"    database: {database.as_posix()}\n",
+                encoding="utf-8",
+            )
+            profile_args = ["--profile", "fixture", "--config", str(config)]
+            sqlite_config = {"type": "sqlite", "database": str(database)}
+            with closing(connect(sqlite_config)) as connection:
+                initialize(connection, sqlite_config, "sqlite")
+                # Let the actual 0017 revision take its missing-table branch.
+                connection.execute("DROP TABLE dwp.p_indicator_source")
+                connection.commit()
+            alembic = subprocess.run(
+                [PYTHON, "-m", "alembic", "-c", str(BACKEND / "alembic.ini"),
+                 "-x", "profile=fixture", "upgrade", "0017_indicator_source_lineage"],
+                cwd=REPO_ROOT,
+                env={**os.environ, "ASSET_DB_CONFIG_PATH": str(config)},
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(0, alembic.returncode, alembic.stderr)
+            before_head = _run_cli(["verify", *profile_args])
+            self.assertEqual(1, before_head.returncode, before_head.stderr)
+            self.assertIn("actual: 'DATETIME'", before_head.stderr)
+            self.assertNotIn("compatibility=", before_head.stdout)
+
+            applied = _run_cli(["apply", *profile_args])
+            self.assertEqual(0, applied.returncode, applied.stderr)
+            with closing(sqlite3.connect(database)) as connection:
+                connection.execute(
+                    "INSERT INTO p_indicator_source "
+                    "(source_pk, indicator_pk, created_by, created_at, is_deleted) "
+                    "VALUES (8, 9, '合成来源', '2026-12-07 08:09:10.123456', 'Y')"
+                )
+                connection.commit()
+                before_verify = database.read_bytes()
+                verified = _run_cli(["verify", *profile_args])
+                self.assertEqual(0, verified.returncode, verified.stderr)
+                self.assertEqual(
+                    [f"verify=ok revision={repository_alembic_head()}",
+                     "compatibility=sqlite_0017_indicator_source_types"],
+                    verified.stdout.splitlines(),
+                )
+                self.assertEqual(before_verify, database.read_bytes())
+
+                ddl, index = (
+                    connection.execute("SELECT sql FROM sqlite_schema WHERE name = ?", (name,)).fetchone()[0]
+                    for name in ("p_indicator_source", "idx_p_indicator_source_lookup")
+                )
+                for changed_ddl, changed_index, error in (
+                    (ddl.replace("DATETIME", "DATE", 1), index, "actual: 'DATE'"),
+                    (ddl.replace("DATETIME", "DATETIME BLOB", 1), index, "type drift"),
+                    (ddl.replace("VARCHAR(64)", "VARCHAR(63)", 1), index, "actual: 'VARCHAR(63)'"),
+                    (ddl.replace("DEFAULT 'N'", "DEFAULT 'Y'", 1), index, "default drift"),
+                    (ddl + " WITHOUT ROWID", index, "type drift"),
+                    (ddl, index.replace("is_deleted", "is_deleted COLLATE NOCASE"), "type drift"),
+                    (ddl, None, "missing index"),
+                ):
+                    with self.subTest(ddl=changed_ddl, index=changed_index):
+                        connection.execute("DROP TABLE p_indicator_source")
+                        connection.execute(changed_ddl)
+                        if changed_index is not None:
+                            connection.execute(changed_index)
+                        connection.commit()
+                        rejected = _run_cli(["verify", *profile_args])
+                        self.assertEqual(1, rejected.returncode, rejected.stderr)
+                        self.assertIn(error, rejected.stderr)
+                        self.assertNotIn("compatibility=", rejected.stdout)
+
+                # Recreate the exact historical shape without a ledger to exercise adoption.
+                connection.execute(index)
+                connection.execute("DROP TABLE alembic_version")
+                connection.commit()
+                for args in (["verify"], ["baseline", "--dry-run"], ["baseline"]):
+                    rejected = _run_cli([*args, *profile_args])
+                    self.assertEqual(1, rejected.returncode, rejected.stderr)
+                    self.assertIn("actual: 'DATETIME'", rejected.stderr)
+                self.assertIsNone(connection.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE name='alembic_version'"
+                ).fetchone())
 
     def test_0015_preserves_a_custom_limit_and_current_usage_on_reapply(self):
         with tempfile.TemporaryDirectory() as directory:

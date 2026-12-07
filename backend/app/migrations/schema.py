@@ -20,6 +20,31 @@ CANONICAL_BASELINE_SCHEMAS = ("dap", "dwp", LOGICAL_SCHEMA)
 # Preserve it without treating its presence as application-schema drift.
 DWS_PRESERVED_EXTERNAL_TABLES = frozenset({"p_recv_ops_mapping"})
 
+# SQLite 0017 created this table with SQLAlchemy types when it was absent.
+_SQLITE_0017_SOURCE_TABLE = "p_indicator_source"
+_SQLITE_0017_SOURCE_TYPES = {
+    "created_at": ("TIMESTAMP", "DATETIME"),
+    "created_by": ("TEXT", "VARCHAR(64)"),
+    "is_deleted": ("TEXT", "VARCHAR(1)"),
+    "updated_at": ("TIMESTAMP", "DATETIME"),
+    "updated_by": ("TEXT", "VARCHAR(64)"),
+}
+# The reflected model omits details such as rowid and index collation. Require
+# the historical table and index definitions before accepting the type drift.
+_SQLITE_0017_SOURCE_DDL = (
+    "CREATE TABLE p_indicator_source ( "
+    "source_pk INTEGER NOT NULL, indicator_pk INTEGER NOT NULL, "
+    "source_asset_id INTEGER, source_field_id INTEGER, "
+    "source_order INTEGER DEFAULT 0 NOT NULL, is_deleted VARCHAR(1) DEFAULT 'N' NOT NULL, "
+    "created_by VARCHAR(64) DEFAULT 'system' NOT NULL, "
+    "created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
+    "updated_by VARCHAR(64) DEFAULT 'system' NOT NULL, "
+    "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL, "
+    "CONSTRAINT pk_p_indicator_source PRIMARY KEY (source_pk) )",
+    "CREATE INDEX idx_p_indicator_source_lookup ON p_indicator_source "
+    "(indicator_pk, is_deleted, source_order)",
+)
+
 
 class EmptyRevisionLedgerError(RuntimeError):
     """The ledger table exists but has no recorded revision."""
@@ -290,7 +315,7 @@ def _type_name(declaration: str) -> str:
     declaration = " ".join(declaration.strip().upper().split())
     match = re.match(
         r"(DOUBLE\s+PRECISION|CHARACTER\s+VARYING|CHARACTER|TIMESTAMP(?:\s+WITH(?:OUT)?\s+TIME\s+ZONE)?|"
-        r"VARCHAR|CHAR|TEXT|BIGSERIAL|BIGINT|SMALLINT|INTEGER|INT|DECIMAL|NUMERIC|DATE|DATETIME|JSON|BOOLEAN|"
+        r"VARCHAR|CHAR|TEXT|BIGSERIAL|BIGINT|SMALLINT|INTEGER|INT|DECIMAL|NUMERIC|DATETIME|DATE|JSON|BOOLEAN|"
         r"REAL|FLOAT|BLOB)(?:\s*\(([^)]*)\))?",
         declaration,
         re.I,
@@ -1727,8 +1752,27 @@ def _format_schema_mismatches(mismatches: list[SchemaMismatch]) -> str:
     return "Schema verification failed:\n" + "\n".join(summary) + ("\n\n" if summary else "") + details
 
 
-def verify_schema(connection, config: dict, dialect: str, root: Path = SCHEMA_ROOT) -> None:
-    """Verify physical schema shape without making a claim about its ledger."""
+def _matches_sqlite_0017_source_ddl(connection) -> bool:
+    cursor = connection.cursor()
+    try:
+        cursor.execute(
+            "SELECT sql FROM dwp.sqlite_master WHERE tbl_name = ? ORDER BY type DESC, name",
+            (_SQLITE_0017_SOURCE_TABLE,),
+        )
+        return tuple(" ".join((sql or "").split()) for (sql,) in cursor.fetchall()) == _SQLITE_0017_SOURCE_DDL
+    finally:
+        cursor.close()
+
+
+def verify_schema(
+    connection,
+    config: dict,
+    dialect: str,
+    root: Path = SCHEMA_ROOT,
+    *,
+    allow_sqlite_0017: bool = False,
+) -> str | None:
+    """Verify reflected schema and return the name of any accepted historical difference."""
     expected = baseline_schema(dialect, root)
     actual = reflect_schema(connection, config, expected)
     mismatches = compare_schema(
@@ -1738,8 +1782,16 @@ def verify_schema(connection, config: dict, dialect: str, root: Path = SCHEMA_RO
             DWS_PRESERVED_EXTERNAL_TABLES if dialect == "dws" else frozenset()
         ),
     )
-    if mismatches:
-        raise RuntimeError(_format_schema_mismatches(mismatches))
+    if not mismatches:
+        return None
+    if allow_sqlite_0017 and dialect == config["type"] == "sqlite":
+        table = _SQLITE_0017_SOURCE_TABLE
+        if mismatches == [
+            SchemaMismatch(table, "type", name, canonical, legacy, "type drift")
+            for name, (canonical, legacy) in _SQLITE_0017_SOURCE_TYPES.items()
+        ] and _matches_sqlite_0017_source_ddl(connection):
+            return "sqlite_0017_indicator_source_types"
+    raise RuntimeError(_format_schema_mismatches(mismatches))
 
 
 def verify_database(connection, config: dict, dialect: str, root: Path = SCHEMA_ROOT):
