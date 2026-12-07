@@ -1,5 +1,6 @@
 """P1a real TCP reads against the checked-in SQLite schema and private activation socket."""
 
+import asyncio
 import json
 import os
 import socket
@@ -12,13 +13,16 @@ import time
 import unittest
 from contextlib import ExitStack, closing
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from sqlalchemy import text
+from starlette.datastructures import Headers, QueryParams
 
 from backend.app.db.machine_catalog import MachineCatalog
-from backend.app.fastapi.open_catalog import Quota
+from backend.app.fastapi.open_catalog import SCHEMA, SEARCH, Quota, Reads
 from backend.app.security.machine_policy import Authority, MachineError, issue
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -437,6 +441,22 @@ class MachineLimitsTests(unittest.TestCase):
             with quota.acquire("a"):
                 pass
 
+    def test_rolling_minute_budget_releases_old_admissions(self):
+        clock = [0.0]
+        quota = Quota(lambda: clock[0])
+        for timestamp in [10] * 4 + list(range(12, 64, 2)):
+            clock[0] = timestamp
+            with quota.acquire("reader"):
+                pass
+        clock[0] = 63
+        with self.assertRaises(MachineError) as caught:
+            with quota.acquire("reader"):
+                pass
+        self.assertEqual(caught.exception.status, 429)
+        clock[0] = 70
+        with quota.acquire("reader"):
+            pass
+
     def test_sqlite_deadline_cancel_and_release(self):
         with tempfile.TemporaryDirectory() as name:
             path = Path(name) / "catalog.db"
@@ -500,11 +520,11 @@ class MachineLimitsTests(unittest.TestCase):
             raw = json.dumps(data).encode()
             store.activate(raw)
             with self.assertRaises(MachineError) as caught:
-                store.authenticate(token, "catalog.table.schema")
+                store.require_scope(store.authenticate(token)[1], "catalog.table.schema")
             self.assertEqual(caught.exception.status, 403)
             with patch("time.time", return_value=credential["expiresAt"]):
                 with self.assertRaises(MachineError) as caught:
-                    store.authenticate(token, "catalog.search")
+                    store.authenticate(token)
                 self.assertEqual(caught.exception.status, 401)
             with self.assertRaises(ValidationError):
                 Credential.model_validate({**credential, "expiresAt": credential["issuedAt"] + 31 * 86400})
@@ -585,3 +605,113 @@ class MachineLimitsTests(unittest.TestCase):
                 with closing(sqlite3.connect(database, timeout=0.05)) as conn:
                     conn.execute("BEGIN EXCLUSIVE")
                     conn.rollback()
+
+
+class AuditAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        authority = Authority(root, "fixture")
+        self.token, credential = issue(authority.epoch, [SEARCH])
+        raw = json.dumps(dict(
+            epoch=authority.epoch,
+            catalogId=authority.catalog,
+            revision=1,
+            accounts=[dict(subject="reader", role="reader", tables=[], tokens=[credential])],
+        )).encode()
+        policy = root / "policy.json"
+        policy.touch(mode=0o600)
+        policy.write_bytes(raw)
+        authority.activate(raw)
+        self.reads = Reads(authority, None)
+        self.reads.prepare = mock.Mock(side_effect=MachineError())
+        clock = [0.0]
+        self.reads.quota = Quota(lambda: clock[0])
+        clock[0] = 10.0
+
+    def request(self, token):
+        return SimpleNamespace(
+            client=SimpleNamespace(host="127.0.0.1"),
+            headers=Headers({"Authorization": "Bearer " + token}),
+            query_params=QueryParams({"q": "orders"}),
+            scope={"dap_start": time.monotonic()},
+            is_disconnected=mock.AsyncMock(return_value=False),
+        )
+
+    async def test_early_rejections_do_not_start_audit_io(self):
+        with mock.patch("backend.app.fastapi.open_catalog.audit") as audit:
+            unauthenticated = await self.reads.call(self.request("invalid"), SEARCH)
+            self.assertEqual(unauthenticated.status_code, 401)
+            with ExitStack() as admitted:
+                for _ in range(2):
+                    admitted.enter_context(self.reads.quota.acquire("reader"))
+                limited = await self.reads.call(self.request(self.token), SEARCH)
+                self.assertEqual(limited.status_code, 429)
+                self.assertEqual(limited.headers["Retry-After"], "2")
+        audit.assert_not_called()
+        self.reads.prepare.assert_not_called()
+
+    async def test_admitted_scope_denial_is_audited_without_a_catalog_read(self):
+        with mock.patch("backend.app.fastapi.open_catalog.audit") as audit:
+            denied = await self.reads.call(self.request(self.token), SCHEMA)
+            self.assertEqual(denied.status_code, 403)
+            audit.assert_called_once()
+            self.assertEqual(audit.call_args.args[4:6], ("SCOPE_DENIED", 0))
+            audit.side_effect = OSError("fixture audit unavailable")
+            unavailable = await self.reads.call(self.request(self.token), SCHEMA)
+            self.assertEqual(unavailable.status_code, 503)
+            self.assertEqual(json.loads(unavailable.body)["error"]["code"], "SOURCE_UNAVAILABLE")
+        self.reads.prepare.assert_not_called()
+        self.assertEqual(self.reads.quota.total, 0)
+
+    async def test_pending_work_is_bounded_across_requests(self):
+        started = asyncio.Queue()
+        finish = asyncio.Event()
+
+        async def worker(*args):
+            started.put_nowait(None)
+            await finish.wait()
+            return None
+
+        with mock.patch.object(self.reads, "admitted", side_effect=worker) as admitted:
+            requests = [asyncio.create_task(self.reads.call(self.request(self.token), SEARCH)) for _ in range(8)]
+            try:
+                for _ in requests:
+                    await asyncio.wait_for(started.get(), timeout=2)
+                limited = await self.reads.call(self.request(self.token), SEARCH)
+                self.assertEqual(limited.status_code, 429)
+                self.assertEqual(len(self.reads.pending), 8)
+                self.assertEqual(admitted.await_count, 8)
+            finally:
+                finish.set()
+                await asyncio.gather(*requests)
+        self.assertEqual(len(self.reads.pending), 0)
+
+    async def test_cancelled_request_keeps_admission_until_audit_finishes(self):
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        finish = threading.Event()
+
+        def audit_in_progress(*args, **kwargs):
+            loop.call_soon_threadsafe(started.set)
+            finish.wait(5)
+
+        with mock.patch("backend.app.fastapi.open_catalog.audit", side_effect=audit_in_progress) as audit:
+            request = self.request(self.token)
+            response = asyncio.create_task(self.reads.call(request, SEARCH))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=2)
+                self.assertEqual(self.reads.quota.total, 1)
+                request.is_disconnected.return_value = True
+                cancelled = await asyncio.wait_for(response, timeout=2)
+                self.assertEqual(json.loads(cancelled.body)["error"]["code"], "BUDGET_EXCEEDED")
+                self.assertEqual(self.reads.quota.total, 1)
+                self.assertEqual(len(self.reads.pending), 1)
+            finally:
+                finish.set()
+                await asyncio.gather(response, *self.reads.pending)
+            audit.assert_called_once()
+        self.reads.prepare.assert_called_once()
+        self.assertEqual(self.reads.quota.total, 0)
+        self.assertEqual(len(self.reads.pending), 0)
