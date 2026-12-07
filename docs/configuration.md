@@ -536,7 +536,7 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 
 | 策略位置 | 审核内容 |
 |---|---|
-| lineageAliasKey | 目录私有的 32 字节随机密钥，以 64 位十六进制表示。进程重启后继续使用同一值以保留别名。别名由密钥和受审记录生成，响应仅返回别名。 |
+| lineageAliasKey | 目录私有的 32 字节随机密钥，以 64 个十六进制字符表示。进程重启后继续使用同一值以保留别名。别名由密钥和受审记录生成，响应仅返回别名。 |
 | accounts[].lineageRoots | 明确允许用作根的 assetId 和对应 ingestion sourceKey。表必须已在主体的 tables 中批准。 |
 | accounts[].lineageSnapshots | recordId、sourceKey、完整 source 身份和 contentHash 取自已核实的导入记录。generatedAt 和 generator 可单独审批。generatedAt 用 UTC ISO 8601 表达，运行时按精确值比较。 |
 | 快照的 nodes、programs、edges | nodes 每项含图记录 recordId、目录 assetId、目录登记的 assetExternalId 或 null、DWF 边界许可 dwfBoundary。programs 逐项批准程序 recordId。edges 每项含 recordId、原始 source、target 和 program。关系须关联本快照内明确审批的两端及程序。 |

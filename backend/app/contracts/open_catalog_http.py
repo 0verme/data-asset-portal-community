@@ -2,10 +2,10 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from .open_catalog import Lineage, Matches, MetricDefinition, Schema, Success, Wire
-from .open_lineage import Alias, Direction
+from .open_lineage import Alias, Direction, Timestamp
 
 
 class SearchQuery(Wire):
@@ -44,6 +44,8 @@ class LineageQuery(Wire):
 
 
 class LineageResponse(Success):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+    observedAt: Timestamp
     data: Lineage
 
 
@@ -87,7 +89,7 @@ class LineageErrorDetail(Wire):
 
 class LineageErrorResponse(Wire):
     ok: Literal[False] = False
-    requestId: str
+    requestId: Annotated[str, Field(min_length=1, max_length=64)]
     error: LineageErrorDetail
 
 
@@ -98,3 +100,45 @@ def describe_query(model):
             for name, field in model.model_json_schema()["properties"].items()
         ]
     }
+
+
+def describe_lineage():
+    query = describe_query(LineageQuery)["parameters"]
+    # Optional query parameters are omitted on the wire, not JSON null.
+    for parameter in query:
+        if parameter["name"] == "snapshotId":
+            parameter["schema"] = parameter["schema"]["anyOf"][0]
+    params = [{
+        "in": "path", "name": "assetId", "required": True,
+        "schema": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    }, *query]
+    return {"parameters": params, "x-required-scope": "catalog.lineage"}
+
+
+def lineage_responses():
+    headers = {"Cache-Control": {"required": True, "schema": {"const": "no-store"}}}
+    statuses = {
+        401: ("UNAUTHENTICATED",), 403: ("SCOPE_DENIED",), 404: ("NOT_FOUND",),
+        409: ("SNAPSHOT_CHANGED", "AMBIGUOUS_BINDING"),
+        422: ("INVALID_ARGUMENT", "UNSUPPORTED_LEVEL"), 429: ("RATE_LIMITED",),
+        503: ("BUDGET_EXCEEDED", "SOURCE_UNAVAILABLE"),
+    }
+    responses = {200: {"headers": headers}}
+    for status, codes in statuses.items():
+        schema = LineageErrorResponse.model_json_schema()
+        detail = schema.pop("$defs")["LineageErrorDetail"]
+        detail["properties"]["code"]["enum"] = list(codes)
+        detail["properties"]["retryable"] = {"const": status in (429, 503)}
+        schema["properties"]["error"] = detail
+        schema["required"] = ["ok", "requestId", "error"]
+        extra_headers = {}
+        if status == 401:
+            extra_headers["WWW-Authenticate"] = {"required": True, "schema": {"const": "Bearer"}}
+        if status == 429:
+            extra_headers["Retry-After"] = {"required": True, "schema": {"const": "2"}}
+        responses[status] = {
+            "description": " / ".join(codes),
+            "headers": {**headers, **extra_headers},
+            "content": {"application/json": {"schema": schema}},
+        }
+    return responses

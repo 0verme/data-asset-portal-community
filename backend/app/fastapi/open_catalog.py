@@ -48,7 +48,9 @@ from ..contracts.open_catalog_http import (
     SchemaResponse,
     SearchQuery,
     SearchResponse,
+    describe_lineage,
     describe_query,
+    lineage_responses,
 )
 from ..db.machine_catalog import MachineCatalog, authorize
 from ..db.metric_identity import is_retired
@@ -553,18 +555,11 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
 
     @app.get(
         "/open/v1/tables/{assetId}/lineage",
-        operation_id="get_table_lineage",
+        operation_id="getTableLineage",
         response_model=LineageResponse,
-        dependencies=auth,
-        responses={status: {"model": LineageErrorResponse} for status in errors},
-        openapi_extra={
-            "parameters": [
-                {"in": "path", "name": "assetId", "required": True,
-                 "schema": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}},
-                *describe_query(LineageQuery)["parameters"],
-            ],
-            "x-required-scope": LINEAGE,
-        },
+        dependencies=[Depends(HTTPBearer(auto_error=False, scheme_name="machineBearer"))],
+        responses=lineage_responses(),
+        openapi_extra=describe_lineage(),
     )
     async def lineage(request: Request):
         return await reads.call(request, LINEAGE)

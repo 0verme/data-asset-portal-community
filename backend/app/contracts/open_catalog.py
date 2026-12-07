@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from ..metric_ids import UUID_PATTERN
 
@@ -234,23 +234,27 @@ class MetricDefinition(Wire):
     evidenceKind: Literal["catalog_record"] = "catalog_record"
 
 
-class LineageSnapshot(Wire):
+class LineageWire(Wire):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class LineageSnapshot(LineageWire):
     id: Alias
     generatedAt: Timestamp | None
     generator: Generator | None
 
 
-class LineageNode(Wire):
+class LineageNode(LineageWire):
     nodeId: Alias
     asset: TableRef
 
 
-class LineageEvidence(Wire):
+class LineageEvidence(LineageWire):
     kind: Literal["business_fact_program"] = "business_fact_program"
     programId: Alias
 
 
-class LineageEdge(Wire):
+class LineageEdge(LineageWire):
     edgeId: Alias
     fromId: Alias = Field(serialization_alias="from")
     toId: Alias = Field(serialization_alias="to")
@@ -259,7 +263,30 @@ class LineageEdge(Wire):
     evidenceKind: Literal["imported_lineage"] = "imported_lineage"
 
 
-class Lineage(Wire):
+class Lineage(LineageWire):
+    model_config = ConfigDict(json_schema_extra={"allOf": [
+        {"if": {"properties": {"snapshot": {"type": "null"}}},
+         "then": {"properties": {"nodes": {"maxItems": 0}, "edges": {"maxItems": 0},
+                                  "factState": {"const": "unknown"}, "coverage": {"const": "unknown"},
+                                  "boundaries": {"maxItems": 0}, "truncated": {"const": False}}},
+         "else": {"properties": {"nodes": {"minItems": 1},
+                                  "factState": {"enum": ["explicit", "unverified"]}}}},
+        {"if": {"properties": {"edges": {"minItems": 1}}},
+         "then": {"properties": {"factState": {"const": "explicit"}}},
+         "else": {"properties": {"factState": {"enum": ["unverified", "unknown"]}}}},
+        {"if": {"properties": {"truncated": {"const": True}}},
+         "then": {"properties": {"coverage": {"const": "bounded"},
+                                  "boundaries": {"contains": {"const": "visible_budget"}}}},
+         "else": {"properties": {"coverage": {"enum": ["unknown", "within_visible_boundary"]},
+                                  "boundaries": {"not": {"contains": {"const": "visible_budget"}}}}}},
+        {"if": {"properties": {"truncated": {"const": False}, "factState": {"const": "explicit"}}},
+         "then": {"properties": {"coverage": {"const": "within_visible_boundary"}}}},
+        {"if": {"properties": {"truncated": {"const": False}, "edges": {"maxItems": 0}}},
+         "then": {"properties": {"coverage": {"const": "unknown"}}}},
+        {"if": {"properties": {"depth": {"const": 0}}},
+         "then": {"properties": {"nodes": {"maxItems": 1}, "edges": {"maxItems": 0},
+                                  "truncated": {"const": False}}}},
+    ]})
     root: TableRef
     snapshot: LineageSnapshot | None
     direction: Direction
@@ -268,7 +295,7 @@ class Lineage(Wire):
     edges: list[LineageEdge] = Field(max_length=50)
     factState: Literal["explicit", "unverified", "unknown"]
     coverage: Literal["within_visible_boundary", "bounded", "unknown"]
-    boundaries: list[Literal["requested_depth", "dwf_boundary", "visible_budget"]] = Field(max_length=3)
+    boundaries: list[Literal["requested_depth", "dwf_boundary", "visible_budget"]] = Field(max_length=3, json_schema_extra={"uniqueItems": True})
     truncated: bool
     evidenceKind: Literal["imported_lineage"] = "imported_lineage"
 

@@ -333,6 +333,23 @@ class OpenLineageHTTPTests(unittest.TestCase):
 
 
 class OpenLineageQueryTests(unittest.TestCase):
+    def test_lineage_openapi_status_and_invariants(self):
+        from backend.app.fastapi.open_catalog import create_open_catalog
+
+        spec = create_open_catalog(None, None, None).openapi()
+        operation = spec["paths"]["/open/v1/tables/{assetId}/lineage"]["get"]
+        self.assertEqual("getTableLineage", operation["operationId"])
+        self.assertEqual([{"machineBearer": []}], operation["security"])
+        self.assertEqual(LINEAGE, operation["x-required-scope"])
+        responses = operation["responses"]
+        detail = responses["409"]["content"]["application/json"]["schema"]["properties"]["error"]
+        self.assertEqual(["SNAPSHOT_CHANGED", "AMBIGUOUS_BINDING"], detail["properties"]["code"]["enum"])
+        self.assertEqual({"const": False}, detail["properties"]["retryable"])
+        self.assertEqual({"const": "2"}, responses["429"]["headers"]["Retry-After"]["schema"])
+        schema = spec["components"]["schemas"]["Lineage"]
+        self.assertEqual(6, len(schema["allOf"]))
+        self.assertIn("evidenceKind", schema["required"])
+
     def test_explicit_external_and_conflicting_bindings(self):
         from backend.app.contracts.open_lineage import LineageNodeGrant
         from backend.app.services.open_lineage_queries import binds
