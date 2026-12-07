@@ -73,14 +73,6 @@ jobs:
       - name: Repository Public Data Guard (BLOCKER and SUSPICIOUS must be 0)
         run: python demo/validate_demo_data.py --strict
 
-      - name: Documentation format, diff, safety and runtime contracts
-        env:
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          DOCS_ONLY: ${{ steps.classify-changes.outputs.docs_only }}
-        run: python scripts/ci_docs_only.py check-docs
-
       - name: Set up Node for repository documentation checks
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.0.0
         with:
@@ -101,7 +93,15 @@ jobs:
             git fetch --no-tags --depth=1 origin "$DOCS_BASE_SHA"
           fi
           npm test --prefix scripts/docs
-          npm run check --prefix scripts/docs
+          npm run check --prefix scripts/docs -- "$DOCS_BASE_SHA"
+
+      - name: Documentation format, diff, safety and runtime contracts
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DOCS_ONLY: ${{ steps.classify-changes.outputs.docs_only }}
+        run: python scripts/ci_docs_only.py check-docs
 
       - name: git diff --check
         run: git diff --check

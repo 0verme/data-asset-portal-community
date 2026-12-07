@@ -129,7 +129,7 @@ const splitPaths = output => output.split("\0").filter(Boolean);
 function run() {
   const root = realpathSync(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim());
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-  const base = process.argv[2] ?? process.env.DOCS_BASE_SHA;
+  const base = process.argv[2];
   if (base && !/^[a-f0-9]{40}$/i.test(base)) throw new Error("Docs baseline must be a full commit SHA.");
   const baseline = new Set(splitPaths(git("ls-tree", "-rz", "--name-only", base || "HEAD")));
   const index = splitPaths(git("ls-files", "--stage", "-z"));
