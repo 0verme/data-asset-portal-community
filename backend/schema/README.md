@@ -31,6 +31,8 @@ python backend/scripts/schema_migrate.py baseline --profile <profile> --dry-run
 python backend/scripts/schema_migrate.py baseline --profile <profile>
 ```
 
+SQLite 早期库由 `0017_indicator_source_lineage` 创建 `p_indicator_source` 时保留五处历史列声明。`is_deleted` 的 `VARCHAR(1)`、两个审计人列的 `VARCHAR(64)` 和基线的 `TEXT` 均为 TEXT affinity。两个审计时间列的 `DATETIME` 与基线的 `TIMESTAMP` 均为 NUMERIC affinity。数据库已到包内 head、源表及其索引的建表定义符合 0017、结构校验只发现这五处已知差异时，在线 `verify` 输出 `verify=ok` 和 `compatibility=sqlite_0017_indicator_source_types`。这行提示表示数据库仍保留历史声明。基线采纳的 `baseline --dry-run` 和 `baseline` 对这五处差异继续报错。升级前先备份并验证可还原性，再在恢复副本上验收。参见 [#809](https://github.com/0verme/data-asset-portal-community/issues/809)。
+
 离线检查四类基线：
 
 ```bash
