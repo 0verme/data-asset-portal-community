@@ -70,6 +70,14 @@ CI（`.github/workflows/ci.yml`）会运行 Public Data Guard、后端测试、P
 
 同时继续保留既有通用标签，例如 `bug`、`enhancement`、`documentation`、`question`、`accessibility`、`dependencies`、`breaking-change`、`needs-triage` 和 `needs-reproduction`；不因本 taxonomy 删除或重命名活动标签。
 
+### 社区元数据工作流的事件策略
+
+Community Metadata 使用 `issues` 欢迎首次提交 Issue 的贡献者，使用 `pull_request_target` 在目标仓库为首次提交 PR 的贡献者留言，并根据 PR 的文件路径打标签。工作流只使用固定提交版本的 `actions/first-interaction` 和 `actions/labeler`，只读取 PR 元数据，不检出或执行 PR 代码。公开仓库的默认事件策略会在创建作业前拦截 `pull_request_target`。
+
+[事件策略定义](./.github/actions-policies/community-metadata.json)仅匹配 `.github/workflows/community-metadata.yml`，允许该文件的两个现有事件。维护者审批后，在仓库的 **Settings → Actions → Policies** 创建对应的活动策略，或通过 [Actions policies API](https://docs.github.com/en/rest/actions/policies#create-a-repository-actions-policy) 提交该定义。策略在 GitHub 仓库设置中生效，合并策略定义只更新仓库里的审批记录。
+
+复验时打开一条改动 `.github/` 的真实 PR，确认新运行的两个作业均成功，且 GitHub Actions 实际添加 `area/ci` 标签。首次贡献者应收到欢迎留言。使用已有 Issue 和 PR 记录的作者复验时，欢迎作业应成功完成，日志显示无需留言。
+
 ## 本地开发
 
 请参考 [快速开始](./README.md#-在线演示与本地快速启动)、[首次贡献指南](./docs/first-contribution.md) 与 [开发指南](./DEVELOPMENT.md)。
