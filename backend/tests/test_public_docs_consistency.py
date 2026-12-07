@@ -93,6 +93,14 @@ class PublicDocsRouteTests(unittest.TestCase):
             for candidate, operations in self.paths.items()
         ), "documented operation missing from OpenAPI")
 
+    def test_route_contract_rejects_wrong_method_and_unregistered_path(self) -> None:
+        relative = "docs/api-contract.md"
+        self._check_route(relative, "POST", "/api/ai/ask/stream", "")
+        for method, path in (("GET", "/api/ai/ask/stream"), ("POST", "/api/ai/ask/stream-v0")):
+            with self.subTest(method=method, path=path):
+                with self.assertRaisesRegex(AssertionError, "missing from OpenAPI"):
+                    self._check_route(relative, method, path, "")
+
     def test_ai_and_recommendation_endpoints_are_documented(self) -> None:
         self.assertEqual([], facts.check_api_registry(ROOT))
         for operation in facts.API_TRANSPORTS:

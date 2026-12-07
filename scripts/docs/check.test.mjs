@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { checkDocs } from "./check.mjs";
+
+function check(contents, baseline) {
+  const files = new Set(Object.keys(contents));
+  return checkDocs(files, file => contents[file], baseline && new Set(baseline));
+}
+
+test("resolves Markdown, reference, escaped, duplicate and explicit anchors offline", () => {
+  const result = check({
+    "README.md": [
+      "[标题](docs/guide%20one.md?mode=remote#%E4%BD%BF%E7%94%A8-setup)",
+      "[第二节][duplicate]",
+      "[explicit](docs/guide%20one.md#stable)",
+      "[directory](docs/#directory-guide)",
+      "[offsite](https://example.test/missing#external)",
+      "`[literal](not-a-link.md)`",
+      "",
+      "~~~text",
+      "[example](not-a-link.md#example)",
+      "~~~",
+      "",
+      "[duplicate]: <docs/guide one.md#使用-setup-1> \"Heading\"",
+    ].join("\n"),
+    "docs/README.md": "# Directory guide\n",
+    "docs/guide one.md": "# 使用 `setup`\n\n## 使用 *setup*\n\n<a name='stable'></a>\n",
+    "website/index.html": '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/guide%20one.md#stable">Guide</a>',
+  });
+  assert.deepEqual(result, { errors: [], targets: 5 });
+});
+
+test("scans unchanged sources when target files or anchors disappear", () => {
+  const { errors } = check({
+    "README.md": [
+      "[deleted](docs/deleted.md)",
+      "[renamed heading](docs/guide.md#old-heading)",
+      "[bad local](#absent)",
+      "[escape](../outside.md)",
+      "[absolute](/docs/guide.md)",
+      "<a href='docs/guide.md#bad-html'>broken</a>",
+    ].join("\n"),
+    "docs/guide.md": "# New heading\n",
+    "website/en/index.html": '<a href="https://github.com/0verme/data-asset-portal-community/tree/main/docs/missing">Directory</a>',
+  });
+  assert.equal(errors.length, 7);
+  assert.match(errors[0], /missing tracked path: docs\/deleted/);
+  assert.match(errors[1], /missing anchor: docs\/guide\.md#old-heading/);
+  assert.match(errors[2], /missing anchor: #absent/);
+  assert.match(errors[3], /escapes repository root/);
+  assert.match(errors[4], /nonportable local path/);
+  assert.match(errors[5], /missing anchor: docs\/guide\.md#bad-html/);
+  assert.match(errors[6], /website\/en\/index\.html: missing tracked path/);
+});
+
+test("retains historical receipts and test fixtures while rejecting new transient output", () => {
+  const { errors } = check({
+    "README.md": "![正式截图](docs/images/product.png)",
+    "docs/evidence/old.json": "{}",
+    "docs/evidence/new.json": "{}",
+    "docs/evidence/new/README.md": "# A temporary acceptance receipt",
+    "docs/ui-evidence/run.webm": "",
+    "docs/images/product.png": "",
+    "docs/images/orphan.png": "",
+    "docs/images/trace.zip": "",
+    "acceptance/report.md": "",
+    "frontend/test-results/report.md": "",
+    "backend/tests/fixtures/contract.json": "{}",
+    "scripts/retail_eval/fixtures/replay.json": "{}",
+    "website/evidence/catalog.json": "{}",
+  }, ["docs/evidence/old.json"]);
+  assert.deepEqual(errors.map(error => error.split(":")[0]), [
+    "docs/evidence/new.json",
+    "docs/evidence/new/README.md",
+    "docs/ui-evidence/run.webm",
+    "docs/images/orphan.png",
+    "docs/images/trace.zip",
+    "acceptance/report.md",
+    "frontend/test-results/report.md",
+  ]);
+});
+
+test("uses the tracked Git inventory when checking deletions and untracked targets", async () => {
+  const { execFileSync, spawnSync } = await import("node:child_process");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const repo = mkdtempSync(join(tmpdir(), "dap-docs-gate-"));
+  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    git("init", "--quiet");
+    writeFileSync(join(repo, "README.md"), "[Guide](guide.md#old-heading)");
+    writeFileSync(join(repo, "guide.md"), "# Old heading");
+    git("add", ".");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--quiet", "-m", "add docs");
+    const baseline = git("rev-parse", "HEAD").trim();
+    git("rm", "--quiet", "guide.md");
+    writeFileSync(join(repo, "guide.md"), "# Old heading");
+    const command = fileURLToPath(new URL("./check.mjs", import.meta.url));
+    const result = spawnSync(process.execPath, [command, baseline], { cwd: repo, encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /README\.md: missing tracked path: guide\.md#old-heading/);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

@@ -4,7 +4,7 @@
 Implements Issue #625 (P0 — Pure Markdown documentation PR fast path):
   1. Fail-closed (`docs_only=false`) change classification for pull_request events.
   2. Strict path, git mode, rename/copy/delete/add, binary, shebang, and UTF-8 checks.
-  3. Lightweight docs-only validation (diff check, relative link/path validation,
+  3. Lightweight docs-only validation (diff check, Markdown format,
      Public Data Guard scanning on all changed Markdown files, and doc contract tests).
   4. Required Check aggregator gate (`Frontend / Node 22`) evaluation that preserves
      strict failure on real errors/cancellations/skips in full CI while allowing the
@@ -21,13 +21,12 @@ import re
 import subprocess
 import sys
 import unittest
-from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.public_docs_contracts import DOCS_WITH_OPENAPI_ROUTE_CLAIMS, check_public_docs_prose_contracts
+from scripts.public_docs_contracts import check_public_docs_prose_contracts
 
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -91,9 +90,6 @@ ALLOWED_DOC_PATH_PATTERNS = (
 )
 
 FENCED_CODE_BLOCK_RE = re.compile(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n.*?\n[ \t]{0,3}\1[ \t]*$")
-INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
-INLINE_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
-REFERENCE_LINK_RE = re.compile(r"(?m)^[ \t]{0,3}\[[^\]]+\]:[ \t]*(\S+)")
 CONFLICT_MARKER_RE = re.compile(r"(?m)^(?:<{7} |={7}$|>{7} )")
 
 
@@ -531,8 +527,8 @@ def classify_pr_changes(
         )
 
 
-def validate_markdown_file_links_and_format(md_path: Path, repo_root: Path = REPO_ROOT) -> list[str]:
-    """Validate UTF-8, absence of conflict markers, and local relative links in a Markdown file."""
+def validate_markdown_file_format(md_path: Path, repo_root: Path = REPO_ROOT) -> list[str]:
+    """Validate UTF-8 and check for conflict markers in a Markdown file."""
     errors: list[str] = []
     rel_label = md_path.relative_to(repo_root).as_posix()
     try:
@@ -548,45 +544,6 @@ def validate_markdown_file_links_and_format(md_path: Path, repo_root: Path = REP
     without_fences = FENCED_CODE_BLOCK_RE.sub("", text)
     if CONFLICT_MARKER_RE.search(without_fences):
         errors.append(f"{rel_label}: contains unresolved git merge conflict marker")
-
-    without_code = INLINE_CODE_RE.sub("", without_fences)
-    raw_targets: list[str] = []
-    for match in INLINE_LINK_RE.finditer(without_code):
-        raw_targets.append(match.group(1))
-    for match in REFERENCE_LINK_RE.finditer(without_code):
-        raw_targets.append(match.group(1))
-
-    resolved_root = repo_root.resolve()
-    for raw_target in raw_targets:
-        target = raw_target.strip()
-        if not target:
-            continue
-        if target.startswith("<") and ">" in target:
-            target = target[1 : target.index(">")].strip()
-        else:
-            target = target.split()[0].strip()
-
-        if not target or target.startswith(("#", "<repo-url>")):
-            continue
-        lower_target = target.lower()
-        if lower_target.startswith(("http://", "https://", "mailto:", "tel:", "data:", "javascript:")):
-            continue
-
-        path_part = re.split(r"[?#]", target, maxsplit=1)[0].strip()
-        if not path_part:
-            continue
-        path_part = unquote(path_part)
-
-        if path_part.startswith("/"):
-            errors.append(f"{rel_label}: absolute link path is not portable: {raw_target}")
-            continue
-
-        candidate = (md_path.parent / path_part).resolve()
-        if not candidate.is_relative_to(resolved_root):
-            errors.append(f"{rel_label}: link escapes repository root: {raw_target}")
-            continue
-        if not candidate.exists():
-            errors.append(f"{rel_label}: broken local link target: {raw_target}")
 
     return errors
 
@@ -605,7 +562,7 @@ def evaluate_frontend_gate(
       1. `Repository Guard` (`guard_result`) must always be `success`.
       2. If `core_result == 'success'` and `browser_result == 'success'`, pass.
       3. On a `pull_request` where `docs_only == 'true'` and `guard_result == 'success'`,
-         pass if and only if both `core_result` and `browser_result` are `'skipped'`.
+         require a successful core fast-path receipt and skipped browser jobs.
          If either job actually ran and failed/cancelled/timed out, fail.
       4. In all other cases (non-PR events, `docs_only != 'true'`, or any failure/cancel/skip),
          fail closed.
@@ -630,12 +587,12 @@ def evaluate_frontend_gate(
     if (
         norm_event == "pull_request"
         and norm_docs_only == "true"
-        and norm_core == "skipped"
+        and norm_core == "success"
         and norm_browser == "skipped"
     ):
         return (
             True,
-            f"PASS ({summary}): Docs-only fast path verified by Repository Guard; heavy frontend jobs skipped",
+            f"PASS ({summary}): Docs-only fast path verified by Repository Guard; heavy frontend steps skipped",
         )
 
     return (
@@ -687,7 +644,7 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
     )
 
     # 1. If we have a valid PR diff range, run `git diff --check` across the commit range
-    # and scan every changed Markdown file for broken links, conflict markers, and safety findings.
+    # and scan every changed Markdown file for conflict markers and safety findings.
     from demo.safety_scan import high_severity, scan_file  # noqa: E402
 
     ranges = (
@@ -716,7 +673,7 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
         if md_file.resolve() != md_file or not md_file.is_file():
             continue
         changed_md_files.append(rel_path)
-        errors.extend(validate_markdown_file_links_and_format(md_file, repo_root))
+        errors.extend(validate_markdown_file_format(md_file, repo_root))
         findings = high_severity(scan_file(md_file, repo_root))
         for finding in findings:
             errors.append(
@@ -735,10 +692,9 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
             "backend.tests.test_packaging_contracts",
             "backend.tests.test_configuration_surface",
             "backend.tests.test_lineage_rollback_sql_contract",
+            "backend.tests.test_public_docs_consistency",
+            "examples.metadata_ingestion.test_agent_kit",
         ]
-        # A local docs-only check with no diff must still verify the live schema.
-        if not result.changed_files or DOCS_WITH_OPENAPI_ROUTE_CLAIMS.intersection(result.changed_files):
-            test_names.append("backend.tests.test_public_docs_consistency")
         suite = unittest.defaultTestLoader.loadTestsFromNames(test_names)
         if not unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful():
             return 1
@@ -773,7 +729,7 @@ def main(argv: list[str] | None = None) -> int:
     classify_parser.add_argument("--github-output", default=os.getenv("GITHUB_OUTPUT", ""))
     classify_parser.set_defaults(func=_cmd_classify)
 
-    check_parser = subparsers.add_parser("check-docs", help="Run docs-only format, link, and safety checks.")
+    check_parser = subparsers.add_parser("check-docs", help="Run Markdown format, runtime contracts, and safety checks.")
     check_parser.add_argument("--event-name", default=os.getenv("GITHUB_EVENT_NAME", ""))
     check_parser.add_argument("--base-sha", default=os.getenv("GITHUB_BASE_SHA", ""))
     check_parser.add_argument("--head-sha", default=os.getenv("GITHUB_HEAD_SHA", ""))
