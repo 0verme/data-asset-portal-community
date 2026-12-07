@@ -1,18 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { posix, resolve, sep } from "node:path";
+import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import GithubSlugger from "github-slugger";
 import MarkdownIt from "markdown-it";
 import { parseFragment } from "parse5";
 
 const markdown = new MarkdownIt({ html: true });
-const repositoryMain = /^https:\/\/github\.com\/0verme\/data-asset-portal-community\/(?:blob|tree)\/main\//i;
+const repositoryMain = /^https:\/\/(?:github\.com\/0verme\/data-asset-portal-community\/(?:blob|tree)\/main|raw\.githubusercontent\.com\/0verme\/data-asset-portal-community\/(?:refs\/heads\/)?main)(?:\/|(?=[?#]|$))/i;
 const deployedHtml = /^website\/(?:.*\/)?(?:index|404)\.html$/;
 const productImage = /^docs\/images\/.+\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
 const localOutput = /(?:^|\/)(?:acceptance|playwright-report|test-results|\.playwright|tmp)(?:\/|$)|(?:\.log|\.trace\.zip|\/\.DS_Store)$/i;
 const historicalEvidence = /^docs\/(?:evidence|ui-evidence)\//;
 const publishedMarkdown = /^(?:README(?:\.en)?|CONTRIBUTING|DEPLOYMENT|DEVELOPMENT|(?:docs|website)\/.*)\.md$/i;
+const acceptanceReport = /(?:^|[/-])acceptance(?:-.*)?\.md$/i;
 const supportDirectory = /(?:^|\/)(?:tests?|__tests__|fixtures|e2e|evidence|ui-evidence)\//;
 
 function visitHtml(html, onElement) {
@@ -39,7 +39,8 @@ function parseDocument(text, isMarkdown) {
     visitHtml(text, html);
     return { anchors, links };
   }
-  const tokens = markdown.parse(text, {});
+  const env = {};
+  const tokens = markdown.parse(text, env);
   for (const [index, token] of tokens.entries()) {
     if (token.type === "heading_open") {
       const heading = tokens[index + 1].children
@@ -52,6 +53,9 @@ function parseDocument(text, isMarkdown) {
       if (item.type === "link_open") links.push(item.attrGet("href"));
       if (item.type === "image") links.push(item.attrGet("src"));
     }
+  }
+  for (const { href } of Object.values(env.references ?? {})) {
+    if (!links.includes(href)) links.push(href);
   }
   return { anchors, links };
 }
@@ -103,7 +107,7 @@ export function checkDocs(files, read, baseline = files) {
         continue;
       }
       if (productImage.test(target) && !supportDirectory.test(file) && !localOutput.test(file)
-          && (publishedMarkdown.test(file) || deployedHtml.test(file))) {
+          && !acceptanceReport.test(file) && (publishedMarkdown.test(file) || deployedHtml.test(file))) {
         imageReferences.add(target);
       }
       if (!anchor) continue;
@@ -136,7 +140,7 @@ export function checkDocs(files, read, baseline = files) {
 const splitPaths = output => output.split("\0").filter(Boolean);
 
 function run() {
-  const root = realpathSync(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim());
+  const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trimEnd();
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
   const base = process.argv[2];
   if (base && !/^[a-f0-9]{40}$/i.test(base)) throw new Error("Docs baseline must be a full commit SHA.");
@@ -155,12 +159,11 @@ function run() {
       throw new Error(`${file}: documentation and acceptance paths must not be symlinks or submodules`);
     }
   }
+  const contents = new Map();
   const read = file => {
-    const path = resolve(root, file);
-    if (lstatSync(path).isSymbolicLink() || !realpathSync(path).startsWith(root + sep)) {
-      throw new Error(`${file}: refusing to read a path outside the tracked checkout`);
-    }
-    return readFileSync(path, "utf8");
+    const blob = files.get(file);
+    if (!contents.has(blob)) contents.set(blob, git("cat-file", "blob", blob));
+    return contents.get(blob);
   };
   const { errors, targets } = checkDocs(files, read, baseline);
   for (const error of errors) console.error(error);
