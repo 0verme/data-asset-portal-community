@@ -4,7 +4,7 @@
 
 ## 本轮 Remote 取图说明
 
-以下六页在 2026-12-07 使用 A3 合并树 `d4b557f9c3217d20e360613f8905f1571d2d8803` 的生产前端构建和 FastAPI，通过回环 HTTP 连接隔离 SQLite。前后端分别通过构建信息和版本接口核对同一 SHA。页脚 v1.0.0 是稳定发行标签。这组图的源码版本由上述 SHA 确定。使用 Demo manifest v5、迁移 `0024_reference_candidates`、简体中文、浅色、访客 `strict` 投影与 2560 × 1334、DPR 1。#814 的 P5 能力未进入取图环境。
+本轮产品图来自隔离 Remote 实例的生产前端、FastAPI 与 SQLite，使用虚构零售 Demo 数据、简体中文、浅色和访客 `strict` 投影。问答为 1440 × 1000，其余为 2560 × 1334，DPR 均为 1。
 
 | 页面 | 验证场景 |
 | --- | --- |
@@ -14,7 +14,17 @@
 | 表详情与 API | 表详情读取已核验字段及 DDL 入口。API 详情读取合成 `ORDER_QUERY` 的请求和关联表、指标。 |
 | 指标研发 | 使用独立合成的借阅指标 `MIV6279` 和底层登记 `LNX4107`、`BRW9502`、`RAL8530`，比较按日与按周去重读者数的两个分母。结果显示登记口径、复用评估及分母为零时的条件。 |
 
-问答与研发均启用通过 HTTP 接入的本地可重放模型替身。检索、权限、公式证据校验和浏览器交互由 DAP 实际执行。该记录验证界面及数据流。
+问答与研发通过 HTTP 接入本地模型替身。检索、权限、公式证据校验和浏览器交互由 DAP 实际执行。
+
+### 复现指标研发图
+
+在独立 checkout 按 [Community Demo](community-demo.md#init-only) 初始化全新的 Demo SQLite。启动[截图重放工具](../scripts/retail_eval/capture_metric_development.py)，它向该副本补入四条合成指标，并提供固定的规划与比较响应。
+
+```bash
+python -m scripts.retail_eval.capture_metric_development --database .demo/community-demo/community.sqlite
+```
+
+用[开发指南](../DEVELOPMENT.md#前端联调后端接口remote)启动 Remote 前端和该库的后端，为后端注入本地测试用的 `AI_LLM_API_KEY`。以 Demo 管理员在 AI 管理保存工具打印的 Base URL、模型名 `dap-gallery-fixture`，启用问答和指标研发，并使用 Local 检索。以访客打开首页的「自定义研发目标」，输入工具打印的问题并点击「问 AI」。结果应显示 `MIV6279`、`a/b` 与 `a/c` 两个方案，以及日口径和分母为零的要求。
 
 ## 资产门户总览
 
