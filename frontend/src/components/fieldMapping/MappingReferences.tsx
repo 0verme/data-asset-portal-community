@@ -134,7 +134,7 @@ function CollectedFacts({ table }: { table: string }) {
       {result && !result.hasMore && !result.items.length && <p>当前快照无可验证的下游加工事实。</p>}
       {result?.items.map((r) => (
         <p key={r.factId} className="mapping-reference-row">
-          {r.program} · {r.factId} · 快照 {r.snapshotId}
+          {r.program} → {r.target} · {r.factId} · 快照 {r.snapshotId}
           {" · "}
           <a href={"/lineage?direction=downstream&depth=2&rootId=" + encodeURIComponent(r.rootId)}>
             查看正式血缘
@@ -378,8 +378,12 @@ export function MappingReferences({
     };
   }, [field, page, refresh]);
   async function revoke(r: Reference) {
-    if (!(await confirmAction({ title: "撤销辅助引用", content: "撤销后仍可查看本次登记的字段和版次。" })))
-      return;
+    const confirmed = await confirmAction({
+      title: "撤销辅助引用",
+      content: "撤销后仍可查看本次登记的字段和版次。",
+      confirmText: "确认撤销",
+    });
+    if (!confirmed) return;
     try {
       await revokeReference(field, r.id);
       setRefresh((n) => n + 1);

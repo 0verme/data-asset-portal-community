@@ -54,7 +54,7 @@ export const reverseReferences = (table: string, page: number) =>
   requestRemote<ReferencePage>(registrations + "/" + table + "/mapping-references", { params: { page } });
 export const lineageLinks = (table: string) =>
   requestRemote<{
-    items: { rootId: string; snapshotId: string; program: string; factId: string }[];
+    items: { rootId: string; snapshotId: string; program: string; target: string; factId: string }[];
     hasMore?: boolean;
   }>(registrations + "/" + table + "/lineage-links");
 export const registrationChoices = (q: string, page: number) =>
