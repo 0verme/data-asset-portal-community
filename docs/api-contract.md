@@ -5,7 +5,7 @@
 
 ## 模块总览
 
-FastAPI Native adapter 复用 `backend/app/contracts/` 的框架中立 Contract，并统一以 `/api` 为前缀。下表是源码中的当前 route surface；所有仓库已有模块默认注册，外部 database/credential/storage readiness 通过 Service error contract 表达，不通过 Edition 隐藏 route：
+门户 FastAPI 路由复用 `backend/app/contracts/` 的框架中立 Contract。下表列出门户的主要路由；所有仓库已有模块默认注册，外部 database/credential/storage readiness 通过 Service error contract 表达，不通过 Edition 隐藏 route：
 
 | 模块 | 前端 API | Base Path | Community 当前状态 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -1337,7 +1337,7 @@ Base Path: `/api/lineage`
 - 相同 source + importId + content 返回 `already_applied`；同一 import 使用不同内容返回 `409 conflict`。
 - `GET /api/metadata/ingestions/{ingestionId}`：查询正式 ingestion 的 audit summary；dry-run 不创建持久状态。
 
-写入复用当前 `maintainer` auth seam。默认 bulk limits 为 1000 assets、1000 fields/asset、10000 total fields；lineage replace snapshot 为 30000 nodes / 75000 edges、96 MiB body（同时受 128 MiB 默认 global ASGI limit、部署配置及反向代理限制）。Collector responsibilities、bounded read path、error model、transaction/rollback、四方言 migration 和非目标见 [metadata-ingestion.md](./metadata-ingestion.md)。
+资产和血缘写入及预览要求 `metadata:write`，读取接入审计要求 `metadata:read`。默认 bulk limits 为 1000 assets、1000 fields/asset、10000 total fields；lineage replace snapshot 为 30000 nodes / 75000 edges、96 MiB body（同时受 128 MiB 默认 global ASGI limit、部署配置及反向代理限制）。Collector responsibilities、bounded read path、error model、transaction/rollback、四方言 migration 和非目标见 [metadata-ingestion.md](./metadata-ingestion.md)。
 
 ## 14. 实施建议
 

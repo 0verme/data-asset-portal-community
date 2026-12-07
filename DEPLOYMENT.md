@@ -96,7 +96,7 @@ APP_SECRET_KEY=<strong-random-secret>
 ASSET_DB_PROFILE=primary
 ```
 
-按[数据库支持矩阵](./docs/database-support.md)选择方言，再填写 `primary` profile。使用文件型 SQLite 做隔离验证时，将 YAML 中的 `profiles.primary` 替换为 SQLite 配置，并选服务账号可写的持久目录。服务型数据库按模板填地址、库名、schema 与认证信息。通过受控文件或 Secret 存储注入真实凭据。配置示例、DSN 和 JDBC 路径解析见[数据库配置](./docs/configuration.md#database-files-and-precedence)。
+按[数据库支持矩阵](./docs/database-support.md)选择方言，再填写 `primary` profile。使用文件型 SQLite 做隔离验证时，将 YAML 中的 `profiles.primary` 替换为[文件型 SQLite 示例](./docs/configuration.md#minimum-sqlite-remote-deployment)，并选服务账号可写的持久目录。服务型数据库按模板填地址、库名、schema 与认证信息。通过受控文件或 Secret 存储注入真实凭据。配置示例、DSN 和 JDBC 路径解析见[数据库配置](./docs/configuration.md#database-files-and-precedence)。
 
 ### 3.2 配置加载与环境变量优先级
 

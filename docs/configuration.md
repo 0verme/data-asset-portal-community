@@ -11,7 +11,17 @@ APP_SECRET_KEY=<strong-random-secret>
 ASSET_DB_PROFILE=primary
 ```
 
-Prepare the SQLite `primary` profile in `backend/configs/database.yaml`, migrate it, create an administrator and serve over HTTPS. Production builds default to Remote. Development servers default to Mock. An explicit Mock build requires both `VITE_API_MODE=mock` and `DAP_STATIC_MOCK_BUILD=1`. An explicit empty or unknown build mode fails.
+For an isolated SQLite Remote deployment, set `primary` in
+`backend/configs/database.yaml` to a persistent path writable by the service account.
+
+```yaml
+profiles:
+  primary:
+    type: sqlite
+    database: /var/lib/data-asset-portal/portal.sqlite
+```
+
+Follow the [deployment sequence](../DEPLOYMENT.md#11-recommended-deployment-sequence) to migrate the schema, create an administrator and serve over HTTPS. Production builds default to Remote. Development servers default to Mock. An explicit Mock build requires both `VITE_API_MODE=mock` and `DAP_STATIC_MOCK_BUILD=1`. An explicit empty or unknown build mode fails.
 
 See the [configuration inventory and deployment matrix](configuration-inventory.md) for conditional inputs, including database passwords, AI credentials and the offline Release tag.
 
@@ -219,8 +229,7 @@ deadline and quota. A reserved attempt stopped before dispatch uses the normal r
 Removing the override and replacing the affected processes restores the saved switches.
 No row update or schema migration is required.
 
-SSE proxies and the browser must allow the worker deadline plus admission and
-cleanup time. The browser uses an AI timeout of at least 125 seconds with the
+The multi-stage Ask AI execution budget is 105 seconds. SSE proxies and the browser must allow the worker deadline plus admission and cleanup time. The browser uses an AI timeout of at least 125 seconds with the
 default worker deadline. If you raise the worker timeout, check the frontend
 `VITE_API_TIMEOUT` and proxy timeout together.
 

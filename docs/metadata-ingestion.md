@@ -93,7 +93,7 @@ POST /api/metadata/assets/ingestions?dryRun=false
 
 兼容 alias：`POST /api/metadata/assets:bulk-upsert`。
 
-写入权限复用当前 `maintainer` gate（`admin` 也属于可维护身份）；Contract 和 Service 不依赖具体 auth framework。请求是 bulk payload，不是逐字段 HTTP：asset 默认最多 1000 条、每个 asset 1000 fields、总计 10000 fields；完整 lineage replace snapshot 默认最多 30000 nodes / 75000 edges。metadata body 默认上限 96 MiB，并同时受 `APP_MAX_CONTENT_LENGTH_MB`（默认 128 MiB）约束。可通过 `METADATA_MAX_*` 环境变量调整 lineage/body 限制；lineage nodes/edges 与 body 均有有限 hard ceiling。反向代理也必须允许至少该大小，见 `docs/configuration.md`。
+写入和预览使用相同的权限门禁，见 [API 契约的接入章节](api-contract.md#13-metadata-ingestion-contract)与 [RBAC 权限指南](rbac/README.md)。请求是 bulk payload，不是逐字段 HTTP：asset 默认最多 1000 条、每个 asset 1000 fields、总计 10000 fields；完整 lineage replace snapshot 默认最多 30000 nodes / 75000 edges。metadata body 默认上限 96 MiB，并同时受 `APP_MAX_CONTENT_LENGTH_MB`（默认 128 MiB）约束。可通过 `METADATA_MAX_*` 环境变量调整 lineage/body 限制；lineage nodes/edges 与 body 均有有限 hard ceiling。反向代理的请求体上限配置见[部署手册](../DEPLOYMENT.md#9-nginx)。
 
 请求示例：
 
