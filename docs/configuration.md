@@ -53,6 +53,10 @@ The secret is required and must come from a secret manager or equivalent secure
 store. Debug must remain disabled in production. An old `FLASK_*` value does not
 satisfy a missing `APP_*` setting and is never logged or echoed by the runtime.
 
+### 可信代理头
+
+`ASSET_TRUST_PROXY_HEADERS` 默认为 `false`。只有 FastAPI 监听受保护的 loopback、所有外部请求都经过受信代理且客户端无法绕过该代理时，才启用此设置。代理必须设置可信转发头；可被不可信客户端直接访问的后端保持默认值，避免客户端伪造审计地址。
+
 ## Site branding and persistent uploads
 
 Site branding is stored as JSON in the existing `p_code_category` and

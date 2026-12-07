@@ -154,7 +154,7 @@ PUBLIC_CATALOG_EXPORT_ENABLED=false
 
 ### Public Catalog + Authenticated Management
 
-开发与联调请使用 [RBAC 权限指南](./docs/rbac/README.md)核对匿名公开目录、敏感读取及写操作。会话探测和 HTTP 响应以 [API 契约](./docs/api-contract.md#12-认证模块-auth)为准。
+开发与联调请使用 [RBAC 权限指南](./docs/rbac/README.md)核对匿名公开目录、敏感读取及写操作。会话探测和 HTTP 响应以 [API 契约](./docs/api-contract.md#110-authentication-boundary)为准。
 
 ### FastAPI 开发文档
 

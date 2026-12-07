@@ -112,7 +112,7 @@ sudo chmod 600 backend/.env.local backend/configs/database.yaml
 
 ### 3.3 生产安全配置
 
-正式部署使用 HTTPS 和生产安全设置。启动前核对[应用配置契约](./docs/configuration.md#application-configuration-contract)、[会话 Cookie](./docs/configuration.md#signed-session-contract)及 [OpenAPI 暴露策略](./docs/configuration.md#openapi-and-interactive-docs-exposure)。同源反代沿用 [Nginx 示例](#9-nginx)；调整上传上限时同时核对应用、接入接口、Nginx 及外部网关。
+正式部署使用 HTTPS 和生产安全设置。启动前核对[应用配置契约](./docs/configuration.md#application-configuration-contract)、[会话 Cookie](./docs/configuration.md#signed-session-contract)及 [OpenAPI 暴露策略](./docs/configuration.md#openapi-and-interactive-docs-exposure)。同源反代沿用 [Nginx 示例](#9-nginx)，并按[可信代理头条件](./docs/configuration.md#可信代理头)决定是否启用转发头信任；调整上传上限时同时核对应用、接入接口、Nginx 及外部网关。
 
 ### 3.4 匿名目录公开策略
 
@@ -609,7 +609,7 @@ location /api/ {
 4. 保留相同的 SPA fallback、`/api/` proxy 和 `X-Forwarded-Proto`；
 5. 执行 `nginx -t` 后再 reload。
 
-HTTPS Production 保持：
+HTTPS Production 保持 `APP_ENV=production`。以下示例假定 Nginx 与后端同机，客户端无法绕过 Nginx。其他拓扑按[可信代理头条件](./docs/configuration.md#可信代理头)配置。
 
 ```env
 APP_ENV=production
@@ -717,6 +717,10 @@ curl --fail --silent --show-error http://127.0.0.1:15099/healthz
 ```
 
 如果前端由 CI/build machine 构建，则在停止服务前将该版本的 `frontend/dist` artifact 部署到服务器。升级后重新执行 API JSON、SPA refresh 和 HTTPS 登录验收。
+
+### 首页推荐兼容回滚
+
+若保留已应用 `0022_portal_examples` 的数据库，又要回滚到尚未区分研发推荐分组的旧首页版本，先用当前后台的首页推荐配置停用指标研发推荐。旧首页可能把仍启用的研发示例显示为普通热门词。回滚后检查首页展示与问答入口。
 
 ## 13. Troubleshooting
 
