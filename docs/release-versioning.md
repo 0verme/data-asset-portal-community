@@ -25,7 +25,7 @@ DAP 的正式产品版本取自 GitHub 已发布的稳定 Release，格式为 `v
 - 机器人专用分支 `automation/release-version-sync` 基于 main 重新生成。相同 main 基线和文件树沿用原提交和检查，新版本更新同一 PR。分支使用显式租约更新，请将人工修改放在其他分支。官网生成器按已发布路由输出每页及 404；教程和演示快照使用各自的固定证据。
 - 作业使用内置短期 `GITHUB_TOKEN` 的 `contents: write` 和 `pull-requests: write`。维护者可在 Settings → Actions → General → Workflow permissions 开启 **Allow GitHub Actions to create and approve pull requests**。工作流只创建或更新 PR。维持该选项关闭也可使用：打开失败运行 Summary 的 compare 链接，维护者从已经生成的分支提交 PR。若已存在 PR，后续运行会复用它。
 - GitHub 对机器人打开、更新或重新打开的 PR 要求写权限用户在合并框点 **Approve workflows to run**。等待当前提交的全部必需检查、Review 及对话解决，按正常流程合并。检查未出现时，维护者核对 Actions 权限和运行状态，必要时以本人身份重新打开同一 PR 并确认检查归属。合并前比对最新 Release 与 PR 包版本；新 Release 到达时等待同步更新和新一轮 CI。同步期间其他分支也可能因最新 Release 校验失败，合并同步 PR 后需更新基线。
-- 工作流失败会显示 GitHub Actions 错误注解及 Summary 的重试入口。维护者可在 GitHub 通知设置启用 Actions 失败通知，并在仓库 Actions 中核对每次运行结果。修复权限或网络后，从 main 手动运行，无需发布新版本。核对 PR 检查、Pages 生产提交、正式域中英六个内容页的版本，以及演示站的两个版本接口，分别记录。[GitHub Token 触发规则](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
+- 工作流失败会显示 GitHub Actions 错误注解及 Summary 的重试入口。维护者可在 GitHub 通知设置启用 Actions 失败通知，并在仓库 Actions 中核对每次运行结果。修复权限或网络后，从 main 手动运行，无需发布新版本。核对 PR 检查、Pages 生产提交、按[官网页面与语言注册表](../scripts/website/routes.json)生成的正式域中英六个内容页及 404 的版本，以及演示站的两个版本接口，分别记录。[GitHub Token 触发规则](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
 
 ## 在构建机选择版本来源
 

@@ -17,7 +17,7 @@
 | 报表资产 | `ReportView.tsx` | `/api/reports/*` | canonical baseline/migration + demo seed；外部数据集不是本模块 route 前置条件 |
 | API 资产 | `ApiAssetView.tsx` | `/api/api-assets/*` | `backend/schema` baseline；Community seed；remote 与 mock 均可展示 |
 | 下游推送 | `PushView.tsx` | `/api/push/*` | canonical baseline/migration + demo metadata；实际推送执行不在当前职责内 |
-| 手工码表管理 | `ManualCodeTablePage.tsx` | `/api/manual-code-tables/*` | 登记已有数仓参考资产，保留历史码表兼容读 |
+| 手工码表管理 | `ManualCodeTablePage.tsx` | `/api/manual-code-tables/*`、`/api/reference-candidates` | 登记已有数仓参考资产，保留历史码表兼容读；已配置的 Remote 试点提供私有候选工作台 |
 | 系统管理 | `SystemView.tsx` | `/api/system/*`、`/api/operation-logs/*` | system/operation-log core 表在 baseline；Community seed；按角色控制菜单 |
 
 所有 12 个仓库模块均由 backend manifest、FastAPI composition root、frontend registry 和 canonical schema/seed 覆盖。`/api/capabilities` 是保留的兼容 endpoint，只描述 source-backed open module set；它不读取数据库/外部依赖 readiness，也不包含 Edition 产品锁。管理员仍可通过 `p_menu.status` 配置实例菜单可见性，但菜单隐藏不会删除 route 或撤销 RBAC。
@@ -117,6 +117,8 @@
 
 登记已有数仓参考表，查看物理身份、字段结构、维护来源、负责人、标准版次和治理历史。旧表头保留原 ID，可从详情读取历史明细或人工认领。解除绑定保留原物理资产和加工血缘。[使用与数据模型](./manual-code-governance.md)
 
+授权管理员可以在 Remote 的同一模块打开[静态来源候选](reference-candidates.md)，核对已配置试点的来源表、逐目标证据与程序配对，然后确认、复核或撤销分类。候选审核和手工码表登记是独立操作。
+
 ## 11. 系统管理
 
 **页面**：用户管理、菜单管理、参数字典管理、操作日志。
@@ -137,9 +139,7 @@
 
 资产范围（`scope=asset`）是独立 chip，URL 中的 `?scope=asset` 可分享、刷新和前进/后退；资产分组支持按字段（`p_asset_field` 字段名 / 中文字段名 / 描述）召回，`matchedFields` 说明命中字段；分组 `count` 是实际命中总数，`hasMore` 为 true 时显示“查看全部”，资产组跳转数据仓库资产列表并保留同一关键字（详情语义见 [api-contract.md](./api-contract.md) 统一搜索章节）。
 
-搜索页保留单一关键词入口：确定性资产搜索结果在前，可选的“相关资产推荐”独立成组并以 canonical asset/field ID 导航；两者按资产身份去重。RAG 默认关闭且通过独立 HTTP Service 调用，失败不影响关键词搜索；不展示检索分数。DAP 后端每次按当前目录 profile 复核远端 ID 与父子关系，并仅使用 DAP 权威公开元数据。DAP 不加载 RAG 模型/索引；与 dap-rag-lab #14 的最终契约和真实联调尚未验收。
-
-结果区使用两个 Tab：「搜索结果」与「AI 问答」。传统搜索（Enter /「搜索」）永不自动调用模型；「问 AI」是显式动作，走 `POST /api/ai/ask/stream`（SSE 阶段进度 + 完整最终答案，不逐 token 流式输出），`POST /api/ai/ask` 与 `POST /api/ai/ask/progress` 作为兼容接口保留。AI 默认关闭。部署应急停用、有效主开关关闭、LLM 或当前检索模式配置不可用时，`GET /api/ai/status` 返回 `{"enabled": false}`，前端隐藏入口。全站每日默认共享 50 次 AI 问答额度，按北京时间重置；每个问答最多计一次，与内部模型 HTTP 调用次数无关。回答状态、证据校验与统计意图详见 [单轮 AI 数据资产问答](./ai-ask-mvp.md) 与 [权威资产目录统计](./ai-metadata-count.md)；公网静态 Demo 的问答是前端演示适配器，不调用 RAG 或 LLM。
+搜索页的关键词检索和可选相关资产推荐按稳定资产身份去重。显式点击「问 AI」才发起问答，搜索结果与问答结果可以并存。公网 Demo 使用真实 Remote 后端，静态 Mock 演示在前端本地提供合成答案。[搜索与问答接口](api-contract.md#统一搜索) · [启用配置](configuration.md#optional-single-turn-ai-asset-qa) · [Demo 运行面](community-demo.md#三个-demo-运行面)
 
 ## 13. 认证
 
@@ -153,7 +153,7 @@
 
 **当前管理入口**：`/api/system/param-dicts*`，由系统管理权限保护；该入口不是 `/api/common-codes/*` 的兼容别名。
 
-**说明**：参数字典页面维护系统级分类及条目，并折叠展示受管理员权限保护的可选 RAG 搜索配置与全站每日 AI 问答额度。RAG URL/策略等非敏感配置及每日上限使用保持停用、从通用参数字典和公共码值 API 隐藏的保留行；服务 Bearer Token 只从后端部署 Secret `RAG_SEARCH_SERVICE_TOKEN` 读取，浏览器仅获得是否配置的布尔值。额度默认每日共享 50 次 AI 问答，按 Asia/Shanghai 自然日原子计数；同一问答中的规划、生成、重试共享一次额度，不代表模型 HTTP 调用数。读写使用现有 `system:param:read/write` 权限，更新写入操作审计。Mock、纯目录统计、普通搜索和 RAG 推荐不消耗额度。功能默认关闭，不增加 RAG/模型/索引依赖。报表类型、上游/推送候选项和二态状态在公共业务页面分别复用当前领域 API、集中本地选项和共享 `enabled` / `disabled` 状态契约；历史 Common Code HTTP route 保持 WAIT_DB，前端不再调用。
+**说明**：参数字典维护门户的运行选项。RAG、AI 模型与问答额度由专用的 AI 管理入口维护。页面归属、读写规则和历史兼容见[参数字典指南](parameter-dictionary.md)，运行配置和 Secret 见[配置指南](configuration.md#配置归属与演示站重置)。
 
 ## 15. 操作日志
 

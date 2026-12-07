@@ -16,7 +16,7 @@
 - [Community Demo](community-demo.md) 区分公网 Remote、本地一键 Demo 和静态 Mock。[界面截图](screenshots.md) 展示各模块页面。
 - [模块清单](modules.md) 对照页面职责、代码、数据表和 Demo 状态。
 - [下游影响分析](lineage-impact.md) · [依赖对账工作台](lineage-reconciliation.md#使用工作台) · [血缘审计工作台](lineage-audit.md#使用工作台)
-- [AI 指标研发](ai-indicator-development.md#首页使用与权限) · [手工码表管理](manual-code-governance.md) · [参数字典](parameter-dictionary.md)
+- [AI 指标研发](ai-indicator-development.md#首页使用与权限) · [手工码表管理](manual-code-governance.md) · [静态来源候选](reference-candidates.md) · [参数字典](parameter-dictionary.md)
 
 <a name="部署与运维"></a>
 
@@ -33,7 +33,7 @@
 - [API 契约](api-contract.md) 统一维护 HTTP 入口、兼容路由和传输格式。门户操作以 FastAPI 应用生成的 OpenAPI 与路由实现核对。
 - [元数据接入契约](metadata-ingestion.md) 维护生产者身份、负载、字段归属、合并和发布语义。[接入样例](../examples/metadata_ingestion/README.md) 提供可执行流程。
 - [只读目录快照](catalog-snapshot.md) 维护受信工作负载的批量快照协议。[P1a 机器只读 API](api-contract.md#机器只读契约-p1a) 使用专用入口，可独立导出 OpenAPI。
-- [依赖对账](lineage-reconciliation.md#契约与查询) · [解析覆盖](lineage-coverage.md) · [血缘审计接入](lineage-audit.md#离线包发布与权限)
+- [依赖对账](lineage-reconciliation.md#契约与查询) · [解析覆盖](lineage-coverage.md) · [血缘审计接入](lineage-audit.md#离线包发布与权限) · [静态来源候选 API](api-contract.md#静态来源候选)
 
 ## 配置与权限
 
@@ -58,6 +58,4 @@
 
 ## 验收证据
 
-- [血缘工作台](lineage-workbench.md) · [影响分析](lineage-impact-acceptance.md) · [依赖对账](lineage-reconciliation-acceptance.md) · [解析覆盖](lineage-coverage-acceptance.md) · [血缘审计](lineage-audit-acceptance.md)
-- [字段映射测量](field-mapping-measurement.md) · [零售数据完整性](retail-integrity-691.md) · [串行交付记录](serial-closure-2026-10-17.md)
-- [既有验收材料](evidence/) · [既有界面验收材料](ui-evidence/) · [官网取证快照](../website/evidence/)。新验收材料按[贡献规范](../CONTRIBUTING.md#文档与验收产物)留存。
+- [验收证据索引](evidence/README.md)列出历史记录、官网快照及由构建、测试和重放工具消费的材料。新验收材料按[贡献规范](../CONTRIBUTING.md#文档与验收产物)留存。

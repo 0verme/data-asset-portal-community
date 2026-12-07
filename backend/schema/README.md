@@ -13,7 +13,7 @@ PostgreSQL 与 GaussDB(DWS) fresh initialization 均要求显式 Profile `schema
 
 ## 初始化与增量执行
 
-应用启动不执行迁移。[部署手册](../../DEPLOYMENT.md#5-database-migration)维护操作顺序。迁移 CLI 按部署的源码或发行包取目标 revision，运行 `python backend/scripts/schema_migrate.py head` 获取该值。
+应用启动不执行迁移。[部署手册](../../DEPLOYMENT.md#5-database-migration)维护操作顺序。迁移 CLI 按部署的源码或发行包取目标 revision，运行 `python backend/scripts/schema_migrate.py head` 获取该值。正式 [v1.0.0](https://github.com/0verme/data-asset-portal-community/releases/tag/v1.0.0) 截至 `0021_lineage_coverage`。包含 #807 的源码目标为 `0024_reference_candidates`，接在 `0023_manual_governance` 之后，增加五张静态来源候选治理表。现行基线表归属见[表归属说明](../../docs/TABLE_OWNERSHIP.md)。
 
 | 入口 | 实际行为 |
 | --- | --- |

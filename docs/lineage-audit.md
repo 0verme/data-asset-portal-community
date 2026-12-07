@@ -58,7 +58,7 @@ Toolkit 的 `ProgramLineageAuditor.detect_facts()` 从 Physical DAG 产生 Audit
 
 ## ADR 与数据库迁移
 
-沿用 P3 的离线发布、Core 事务、请求体限制、RBAC 及可重试 DDL 校验。在 main 的 `0019_reconciliation` 后追加 `0020_lineage_audit`。独立的 p_audit_batch 和 p_audit_fact 分别持久化不可变 manifest 及权威事实，按来源/时间、批次/公开/类型、目标、程序建立索引。P1 业务表、P2 遍历和 P3 对账继续读取各自模型。多行写入和批次头在同一事务提交。MySQL 中断后可对兼容的已建表/索引继续升级。DWS/GaussDB 通过离线基线和独立适配器检查。平台采用前向迁移，应用回退到旧版本后可保留独立表。如需恢复旧数据库结构，从升级前备份恢复。P4b 在此之后使用 0021，最终组合迁移链由 #735 在 P4a 合并后验收。
+沿用 P3 的离线发布、Core 事务、请求体限制、RBAC 及可重试 DDL 校验。在 main 的 `0019_reconciliation` 后追加 `0020_lineage_audit`。独立的 p_audit_batch 和 p_audit_fact 分别持久化不可变 manifest 及权威事实，按来源/时间、批次/公开/类型、目标、程序建立索引。P1 业务表、P2 遍历和 P3 对账继续读取各自模型。多行写入和批次头在同一事务提交。MySQL 中断后可对兼容的已建表/索引继续升级。DWS/GaussDB 通过离线基线和独立适配器检查。平台采用前向迁移，应用回退到旧版本后可保留独立表。如需恢复旧数据库结构，从升级前备份恢复。解析覆盖由后续 `0021_lineage_coverage` 提供，组合验证见[解析覆盖验收](lineage-coverage-acceptance.md)。当前部署目标以[迁移 CLI](../backend/schema/README.md#初始化与增量执行)为准。
 
 ## 复跑
 
