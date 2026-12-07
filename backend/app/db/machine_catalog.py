@@ -1,0 +1,111 @@
+"""Certified file-SQLite read boundary. One fresh, interruptible connection per read view."""
+
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.pool import NullPool
+
+from ..application.identity import Identity
+from ..authorization.core import AuthorizationService, AuthorizationSubject
+from ..security.machine_policy import MachineError
+from .metadata import LOGICAL_SCHEMA
+from .tables import rbac_permission, rbac_role, rbac_role_permission
+
+
+class MachineRoleRepository:
+    def __init__(self, read):
+        self.read = read
+
+    def get_subject(self, identity):
+        role = rbac_role.c
+        found = self.read(select(role.enabled).where(role.role_code == identity.role).limit(1))
+        if not found:
+            return None
+        return AuthorizationSubject(
+            username=identity.user, role_code=identity.role, role_enabled=found[0]["enabled"] == "Y"
+        )
+
+    def get_permissions(self, role_code):
+        mapping = rbac_role_permission.c
+        # Only the non-public workload read authority can add a grant here.
+        return [
+            r["permission_code"]
+            for r in self.read(
+                select(mapping.permission_code)
+                .select_from(
+                    rbac_role_permission.join(
+                        rbac_permission, mapping.permission_code == rbac_permission.c.permission_code
+                    )
+                )
+                .where(mapping.role_code == role_code, mapping.permission_code == "metadata:read")
+                .limit(1)
+            )
+        ]
+
+
+def authorize(read, account):
+    service = AuthorizationService(MachineRoleRepository(read))
+    identity = Identity(user="machine/" + account.subject, role=account.role)
+    decision = service.authenticate(identity)
+    if not decision.allowed or not all(
+        service.authorize(identity, code, authentication=decision).allowed
+        for code in ("metadata:read", "asset:read")
+    ):
+        raise MachineError("SCOPE_DENIED", 403)
+
+
+class MachineCatalog:
+    def __init__(self, config):
+        if config.get("type") != "sqlite" or config.get("database") == ":memory:":
+            raise MachineError()
+        self.path = Path(config["database"]).expanduser().resolve(strict=True)
+        if not self.path.is_file():
+            raise MachineError()
+        self.identity = self.file_identity()
+        self.engine = create_engine(
+            "sqlite://", creator=self.connect, poolclass=NullPool, hide_parameters=True
+        ).execution_options(schema_translate_map={LOGICAL_SCHEMA: None})
+
+    def file_identity(self):
+        info = self.path.stat()
+        return info.st_dev, info.st_ino
+
+    def connect(self):
+        if self.file_identity() != self.identity:
+            raise MachineError()
+        db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0.05)
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
+        return db
+
+    @contextmanager
+    def view(self, deadline, cancelled):
+        def stopped():
+            return cancelled.is_set() or time.monotonic() >= deadline
+
+        if stopped():
+            raise MachineError("BUDGET_EXCEEDED")
+        with self.engine.connect() as connection:
+            raw = connection.connection.driver_connection
+            raw.set_progress_handler(stopped, 128)
+            try:
+                raw.execute("PRAGMA query_only=ON")
+                raw.execute("BEGIN")
+
+                def read(statement):
+                    if stopped():
+                        raise MachineError("BUDGET_EXCEEDED")
+                    return connection.execute(statement).mappings().all()
+
+                yield read
+                if stopped():
+                    raise MachineError("BUDGET_EXCEEDED")
+            except Exception:
+                if stopped():
+                    raise MachineError("BUDGET_EXCEEDED") from None
+                raise
+            finally:
+                raw.set_progress_handler(None, 0)
+                raw.rollback()
