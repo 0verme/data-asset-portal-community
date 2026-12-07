@@ -25,7 +25,7 @@ DAP 用标签而不是笼统的「支持」来描述数据库状态，避免把�
 | SQLite | Verified | Verified | Verified | 仅用于 Community 本地开发、一键 Demo 与部分 CI，**不是生产目标** |
 | PostgreSQL | Verified | Verified | Verified（真实 PG 16 实例） | 推荐，Community 与完整部署的默认选择 |
 | MySQL 8.0 | Verified | Verified | Verified（真实 MySQL 8 实例） | 可用，需要安装独立可选驱动 |
-| GaussDB / DWS | Compatible | Compatible（offline/static DDL） | **Static verification only** | 可用于支持该方言的内网环境，但需自行完成部署前验证 |
+| GaussDB / DWS | Compatible | Compatible（offline/static DDL） | **Offline / adapter tests** | 可用于支持该方言的内网环境，但需自行完成部署前验证 |
 | Cloudflare D1 | Not supported | — | — | 无 adapter，无计划 |
 
 ## 各数据库的验证边界
@@ -71,8 +71,8 @@ GaussDB / DWS 的准确边界是：
 - 提供 `backend/schema/dws.sql` 方言 baseline，并参与 Alembic revision 的方言 parity；
 - 提供 `backend/app/db/gaussdb*.py` adapter、JDBC 部署路径与 [DWS 增量执行器](../backend/app/migrations/dws_revisions.py)；
 - `docs/dws/` 保留补充 DDL 与部署参考；
-- **CI 中只有 `schema_migrate.py verify --offline --dialect dws` 一项静态校验**；
-- 没有在线 GaussDB / DWS 实例，没有 CRMA/CRUD 集成测试，没有 seed 回归；
+- CI 运行 `schema_migrate.py verify --offline --dialect dws` 及含 [DWS 模拟数据库](../backend/tests/dws_fake_database.py)的[增量迁移测试](../backend/tests/test_dws_incremental_migrations.py)；
+- CI 未提供在线 GaussDB/DWS 实例、在线 CRUD 或在线 seed 回归；
 - 商业 JDBC 驱动（如 `gaussdb200.jar`）不包含在仓库中，由部署方自行提供。
 - 在线 `apply` 必须在 GaussDB profile 中显式配置安全的 `schema`，并由部署方预先创建该 schema；migration 会先检查它存在，不会创建 schema，也不会回退到 `dwp`。
 - DWS canonical baseline 默认使用 `dap` 作为逻辑管理 schema（兼容历史 `dwp` / `__app__` 模板输入）；运行时只将 schema-qualified identifiers 映射到 profile 的物理 schema。在线 GaussDB 仍需部署方自行验收。
