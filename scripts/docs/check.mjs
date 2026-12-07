@@ -7,11 +7,14 @@ import { parseFragment } from "parse5";
 
 const markdown = new MarkdownIt({ html: true });
 const repositoryMain = /^https:\/\/(?:github\.com\/0verme\/data-asset-portal-community\/(?:blob|tree)\/main|raw\.githubusercontent\.com\/0verme\/data-asset-portal-community\/(?:refs\/heads\/)?main)(?:\/|(?=[?#]|$))/i;
+const docsHtml = /^docs\/.*\.html?$/i;
 const deployedHtml = /^website\/(?:.*\/)?(?:index|404)\.html$/;
 const productImage = /^docs\/images\/.+\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
-const localOutput = /(?:^|\/)(?:acceptance|playwright-report|test-results|\.playwright|tmp)(?:\/|$)|(?:^|\/)(?:trace\.zip|error-context\.md|test-failed-\d+\.png|\.DS_Store)$|(?:\.log|\.trace\.zip)$/i;
+const outputDirectory = /(?:^|\/)(?:acceptance|playwright-report|test-results|\.playwright|tmp)(?:\/|$)/i;
+const generatedOutput = /(?:^|\/)(?:trace\.zip|error-context\.md|test-failed-\d+\.png|\.DS_Store)$|(?:\.log|\.trace\.zip)$/i;
+const fixtureDirectory = /^(?:backend\/tests|frontend\/e2e|scripts\/retail_eval)\/fixtures\//;
 const historicalEvidence = /^docs\/(?:evidence|ui-evidence)\//;
-const publishedMarkdown = /^(?:README(?:\.en)?|CONTRIBUTING|DEPLOYMENT|DEVELOPMENT|(?:docs|website)\/.*)\.md$/i;
+const publishedMarkdown = /^(?:README(?:\.en)?|CONTRIBUTING|DEPLOYMENT|DEVELOPMENT|(?:docs|website|examples|deploy|backend\/schema)\/.*)\.md$/i;
 const acceptanceReport = /(?:^|[/-])acceptance(?:-.*)?\.md$/i;
 const supportDirectory = /(?:^|\/)(?:tests?|__tests__|fixtures|e2e|evidence|ui-evidence)\//;
 
@@ -27,6 +30,7 @@ function visitHtml(html, onElement) {
 function parseDocument(text, isMarkdown) {
   const anchors = new Set();
   const links = [];
+  const definitions = [];
   const slugger = new GithubSlugger();
   const html = (tag, attributes) => {
     if (attributes.id) anchors.add(attributes.id);
@@ -37,7 +41,7 @@ function parseDocument(text, isMarkdown) {
   };
   if (!isMarkdown) {
     visitHtml(text, html);
-    return { anchors, links };
+    return { anchors, links, definitions };
   }
   const env = {};
   const tokens = markdown.parse(text, env);
@@ -55,9 +59,9 @@ function parseDocument(text, isMarkdown) {
     }
   }
   for (const { href } of Object.values(env.references ?? {})) {
-    if (!links.includes(href)) links.push(href);
+    if (!links.includes(href)) definitions.push(href);
   }
-  return { anchors, links };
+  return { anchors, links, definitions };
 }
 
 export function checkDocs(files, read, baseline = files) {
@@ -70,22 +74,23 @@ export function checkDocs(files, read, baseline = files) {
     for (let dir = posix.dirname(file); !directories.has(dir); dir = posix.dirname(dir)) {
       directories.add(dir);
     }
-    if (/\.md$/i.test(file) || deployedHtml.test(file)) {
+    if (/\.md$/i.test(file) || docsHtml.test(file) || deployedHtml.test(file)) {
       docs.set(file, parseDocument(read(file), /\.md$/i.test(file)));
     }
   }
-  for (const [file, { links }] of docs) {
-    for (const url of links) {
+  for (const [file, { links, definitions }] of docs) {
+    for (const url of [...links, ...definitions]) {
       const onMain = repositoryMain.test(url);
-      const fromMarkdown = /\.md$/i.test(file);
-      if (!onMain && (!fromMarkdown || /^(?:[\w+.-]+:|\/\/)/.test(url))) continue;
+      const repoRelativeLinks = !deployedHtml.test(file);
+      if (!onMain && (!repoRelativeLinks || /^(?:[\w+.-]+:|\/\/)/.test(url))) continue;
       targets++;
       const report = reason => errors.push(`${file}: ${reason}: ${url}`);
       const [resource, ...fragment] = url.replace(repositoryMain, "").split("#");
+      const [pathname, ...query] = resource.split("?");
       let path;
       let anchor;
       try {
-        path = decodeURIComponent(resource.split("?")[0]);
+        path = decodeURIComponent(pathname);
         anchor = decodeURIComponent(fragment.join("#"));
       } catch {
         report("invalid URL encoding");
@@ -106,11 +111,20 @@ export function checkDocs(files, read, baseline = files) {
         report("missing tracked path");
         continue;
       }
-      if (productImage.test(target) && !supportDirectory.test(file) && !localOutput.test(file)
-          && !acceptanceReport.test(file) && (publishedMarkdown.test(file) || deployedHtml.test(file))) {
+      if (productImage.test(target) && links.includes(url) && !supportDirectory.test(file)
+          && !outputDirectory.test(file) && !generatedOutput.test(file) && !acceptanceReport.test(file)
+          && (publishedMarkdown.test(file) || deployedHtml.test(file))) {
         imageReferences.add(target);
       }
       if (!anchor) continue;
+      const line = /^L(\d+)(?:-L(\d+))?$/.exec(anchor);
+      if (line && onMain && new URLSearchParams(query.join("?")).get("plain") === "1" && files.has(target)) {
+        const start = Number(line[1]);
+        const end = Number(line[2] ?? line[1]);
+        const lineCount = read(target).replace(/\r?\n$/, "").split("\n").length;
+        if (start < 1 || end < start || end > lineCount) report("missing source line");
+        continue;
+      }
       const targetPage = directories.has(target) ? posix.join(target, "README.md") : target;
       if (/\.(?:md|html?)$/i.test(targetPage)) {
         if (!files.has(targetPage)) {
@@ -124,12 +138,12 @@ export function checkDocs(files, read, baseline = files) {
   }
   for (const [file, blob] of files) {
     if (baseline.get(file) === blob) continue;
-    if (localOutput.test(file)) {
+    const newReport = acceptanceReport.test(file) && !baseline.has(file) && !fixtureDirectory.test(file);
+    const changedEvidence = historicalEvidence.test(file) && (!baseline.has(file) || !/\.md$/i.test(file));
+    if (generatedOutput.test(file) || (outputDirectory.test(file) && !fixtureDirectory.test(file))) {
       errors.push(`${file}: generated acceptance output belongs outside Git`);
-    } else if (historicalEvidence.test(file)) {
-      if (!baseline.has(file) || !/\.md$/i.test(file)) {
-        errors.push(`${file}: store new acceptance material in its PR, CI artifacts or the workspace acceptance directory`);
-      }
+    } else if (newReport || changedEvidence) {
+      errors.push(`${file}: store new acceptance material in its PR, CI artifacts or the workspace acceptance directory`);
     } else if (file.startsWith("docs/images/") && !imageReferences.has(file)) {
       errors.push(`${file}: new or replaced product images need a published documentation reference`);
     }
@@ -155,7 +169,7 @@ function run() {
     const file = entry.slice(tab + 1);
     const [mode, blob, stage] = entry.slice(0, tab).split(" ");
     if (/^100(?:644|755)$/.test(mode) && stage === "0") files.set(file, blob);
-    else if (file.startsWith("docs/") || localOutput.test(file) || /\.md$/i.test(file)) {
+    else if (file.startsWith("docs/") || outputDirectory.test(file) || generatedOutput.test(file) || /\.md$/i.test(file)) {
       throw new Error(`${file}: documentation and acceptance paths must not be symlinks or submodules`);
     }
   }
