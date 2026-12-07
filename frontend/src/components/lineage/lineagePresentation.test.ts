@@ -47,7 +47,7 @@ test("tasks without a business name retain a visible physical title at far zoom"
   }
 });
 
-test("retail job cards display the program name and leave the technical key in details", () => {
+test("retail job cards display the program name and retain the technical key for details and exports", () => {
   const key = "FIXTURE_BUILD_DWS_TRADE_SALES_STAT_1D";
   const programName = "全渠道销售日汇总";
   const job = {
@@ -63,7 +63,7 @@ test("retail job cards display the program name and leave the technical key in d
   };
   const graph = toViewerGraph({ nodes: [job, unrelated, withoutProgramName], edges: [] });
   assert.deepEqual(graph.nodes.map(({ id, label, subtitle }) => [id, label, subtitle]), [
-    [job.id, programName, undefined],
+    [job.id, programName, key],
     [unrelated.id, programName, key],
     [withoutProgramName.id, key, undefined],
   ]);
@@ -81,8 +81,8 @@ test("retail jobs sharing a business name show their respective layers", () => {
     attributes: { environment: "RETAIL_DEMO", sourceProfile: "retail-fixture", displayName: programName },
   }));
   assert.deepEqual(toViewerGraph({ nodes, edges: [] }).nodes.map(({ label, subtitle }) => [label, subtitle]), [
-    [`DWM · ${programName}`, undefined],
-    [`DWS · ${programName}`, undefined],
+    [`DWM · ${programName}`, nodes[0]?.name],
+    [`DWS · ${programName}`, nodes[1]?.name],
   ]);
 });
 

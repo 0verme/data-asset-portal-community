@@ -35,7 +35,6 @@ export function toViewerGraph(
       return subtitle || tableName || title || missing;
     },
     nodeSubtitle: (node) => {
-      if (isRetailDemoTask(node)) return undefined;
       const { subtitle, tableName, title } = describeLineageNode(node);
       return subtitle || title !== tableName ? title : undefined;
     },
