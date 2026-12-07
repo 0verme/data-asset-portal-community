@@ -96,7 +96,7 @@ Windows 任务计划程序可将程序设置为 Python 解释器，参数设置�
 
 lineage replace 默认上限为 30000 nodes、75000 edges、96 MiB body；通过 `METADATA_MAX_LINEAGE_NODES`、`METADATA_MAX_LINEAGE_EDGES`、`METADATA_MAX_BODY_MB` 在有限 hard ceiling 内调整。全局 ASGI body cap（`APP_MAX_CONTENT_LENGTH_MB`，默认 128 MiB）及部署反向代理也必须允许目标 body 大小。导入在单个原子事务中写入一个完整 snapshot；数据库批次仅是同一事务内的执行分批，不是 multipart/chunk snapshot。
 
-persistent 模式下 bootstrap/count、search 与 subgraph 均直接由数据库缩小读取范围。Subgraph 逐层批量读取当前 frontier 的 adjacency，再由应用执行有界 BFS；表图在数据库侧按显式正式边类型筛选。请求最多读取有限的 adjacency rows；若触及该安全上限或 `maxNodes` 截断，响应 `truncated` 为 true。POC fixture 仍使用原 in-memory 路径。
+Remote 的 bootstrap/count、search 与 subgraph 均直接在 ACTIVE 快照中缩小数据库读取范围。Subgraph 逐层批量读取当前 frontier 的 adjacency，再由应用执行有界 BFS；表图在数据库侧按显式正式边类型筛选。请求最多读取有限的 adjacency rows；若触及该安全上限或 `maxNodes` 截断，响应 `truncated` 为 true。本地静态演示的图由显式选择的前端 Mock 提供。
 
 ## 查询语义
 

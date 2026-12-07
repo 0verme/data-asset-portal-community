@@ -235,6 +235,8 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 以本次部署的源码或发行包为准。用 `schema_migrate.py head` 查看包内目标 revision，用 `status`、`plan` 和 `verify` 核对目标库。历史 revision 及方言执行机制见 [Schema 与增量迁移](./backend/schema/README.md#初始化与增量执行)。
 
+启用静态来源候选试点前，确认目标库已到含 `0024_reference_candidates` 的版本并通过验证，再由授权管理员[配置作用域](./docs/reference-candidates.md#启用试点)。回退应用时保留新增治理表与历史。DWS 的[目标环境验证条件](./docs/database-support.md#静态来源候选试点)也适用于此试点。
+
 ### 5.1 Fresh database
 
 `schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：

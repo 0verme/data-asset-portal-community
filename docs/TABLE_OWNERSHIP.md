@@ -4,7 +4,7 @@
 
 ## Canonical baseline
 
-`backend/schema/{sqlite,postgresql,mysql,dws}.sql` 与 Alembic head `0015_ai_llm_daily_quota` 共同覆盖以下 41 张 canonical tables：
+以下是当前四方言基线中的平台表归属。目标 revision 与执行方式见[初始化与增量执行](../backend/schema/README.md#初始化与增量执行)。
 
 | Owner | Tables |
 | --- | --- |
@@ -14,13 +14,17 @@
 | dwm | `p_asset_domain`, `p_asset_layer`, `p_asset_table`, `p_asset_field`, `p_asset_change_log` |
 | mapping | `p_field_mapping_table`, `p_field_mapping_field` |
 | root | `p_root_category`, `p_root_item`, `p_root_change_log` |
-| indicator | `p_indicator_item`, `p_indicator_path_config`, `p_indicator_change_log` |
+| indicator | `p_indicator_item`, `p_indicator_source`, `p_indicator_path_config`, `p_indicator_change_log` |
 | apiAsset | `p_api_asset`, `p_api_param`, `p_api_response_field`, `p_api_relation` |
 | upstream | `p_upstream_system`, `p_upstream_unload_time`, `p_upstream_change_log` |
 | push | `p_push_system`, `p_push_job`, `p_push_job_field`, `p_push_change_log` |
 | report | `p_report_asset` |
-| codeTable | `p_manual_code_table` |
+| 手工码表登记 | `p_manual_code_table`, `p_manual_code_registration`, `p_manual_code_table_standard` |
+| 静态来源候选 | `p_ref_candidate_scope`, `p_ref_candidate_release`, `p_ref_candidate_binding`, `p_ref_candidate_decision`, `p_ref_candidate_evidence` |
 | lineage | `p_lineage_snapshot`, `p_lineage_node`, `p_lineage_edge` |
+| 依赖对账 | `p_recon_batch`, `p_recon_target`, `p_recon_row` |
+| 血缘审计 | `p_audit_batch`, `p_audit_fact` |
+| 解析覆盖 | `p_lineage_coverage` |
 | search | `p_search_hot_keyword` |
 
 四方言保持相同的 table/column/primary-key/unique/logical relationship/index contract；SQLite、PostgreSQL、MySQL 保持相同的 physical FK inventory，DWS 因目标版本不支持 FOREIGN KEY constraint 而仅保留 logical relationship。类型使用各数据库的等价表示。`p_asset_table` 的 source-scoped identity columns 与 `uq_p_asset_ingestion_identity` unique constraint 由 #114 contract mapping 使用，不能作为外部 Collector 的 wire shape。`p_push_system.master_system_id` 关联 shared `p_system`，用于复用现有 Push Service 的 master-system contract。

@@ -88,6 +88,10 @@ GaussDB / DWS 的准确边界是：
 
 仓库中没有 D1 adapter、没有 baseline、也没有验证路径。当前没有支持计划。
 
+## 静态来源候选试点
+
+包含 #807 的版本需要应用 `0024_reference_candidates` 才能配置试点、保存决策和读取历史证据。该变更在 SQLite、PostgreSQL 与 MySQL 8 上验证了空库、从 0023 升级、重复 apply 和应用回退。DWS 的离线校验与 Fake JDBC 适配器覆盖相关增量，启用试点仍需核验目标版本的在线迁移、行锁和事务回滚。[试点文档](reference-candidates.md#数据库和回退) · [#805 验收结果](https://github.com/0verme/data-asset-portal-community/issues/805#issuecomment-7470624737)
+
 ## 参数字典职责隔离
 
 P2 无 schema 变更。新装沿用平台 baseline/seed，既有实例通过应用切换并逐行对账。SQLite、PostgreSQL 和 MySQL 可通过隔离实例验证 API 门禁及回退。GaussDB / DWS 的 P2 验证限于离线 schema 和 adapter 合约。[对账命令与回退](./parameter-dictionary.md#验证升级与回退)

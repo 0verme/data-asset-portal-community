@@ -296,13 +296,19 @@ CLI. Their production runtime consumers have been retired.
    jobs. Remove the legacy assignments after the isolated reset and staged
    service checks pass. Use the [Demo runbook](../deploy/demo/README.md).
 
+升级自按 Provider HTTP 请求次数计量的版本时，保留当天已有用量。升级后新增请求立即按问答计次，多次 Provider 调用仍共用一次问答额度。北京时间午夜重置当日累计值。当前计数口径见 [API 契约](api-contract.md#全站每日-ai-问答次数额度issue-549-后续语义修正)。
+
 If a release must be rolled back, keep the verified DB setting when the
 previous release understands it. Restore the saved process environment for
 older releases that require it. Restore the pre-upgrade DB backup only when
 the DB itself needs rollback and account for writes and quota usage since
 the backup. Reapply the emergency stop before investigating unexpected model
-availability. The legacy import CLI remains available for direct upgrades
-from releases that used these variables.
+availability. During an emergency stop, verify that the rollback target honors
+the deployment override. For a version that predates the override, disable Ask
+AI using the saved settings or environment inputs that the target version
+actually reads. Verify `GET /api/ai/status` reports `enabled=false` on every
+target replica before reopening traffic. The legacy import CLI remains available
+for direct upgrades from releases that used these variables.
 
 ## Signed-session contract
 
@@ -492,6 +498,10 @@ the schema is not initialized. There is no default administrator password.
 ## 门户参数字典
 
 门户运行选项使用[参数字典](./parameter-dictionary.md)。专属配置由 AI、检索、品牌和首页推荐各自的后台入口管理，继续使用本页和配置注册表描述的来源优先级及故障行为。
+
+## 静态来源候选试点
+
+合并 #807 后，静态来源候选使用应用元数据库内的一条试点配置。启用时由授权管理员通过管理 API 保存物理目录身份、观察作用域及保鲜窗口。该功能沿用 `ASSET_DB_PROFILE`，没有新增 ENV、YAML 键或系统参数字典项。[启用流程](reference-candidates.md#启用试点) · [HTTP 契约](api-contract.md#静态来源候选)
 
 ## 机器只读入口
 
