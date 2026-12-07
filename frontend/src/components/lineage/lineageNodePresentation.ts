@@ -7,6 +7,12 @@ type NodeLabelMetadata = Pick<LineageNode, "kind" | "name" | "schema"> & {
   displayName?: string | undefined;
 };
 
+export function isRetailDemoTask({ kind, attributes }: NodeLabelMetadata) {
+  return kind === "task"
+    && attributes?.["environment"] === "RETAIL_DEMO"
+    && attributes["sourceProfile"] === "retail-fixture";
+}
+
 export function describeLineageNode(node: NodeLabelMetadata) {
   const name = node.name.trim();
   const schema = resolveLineageNodeSchema(node);
@@ -14,7 +20,8 @@ export function describeLineageNode(node: NodeLabelMetadata) {
     ? name.slice(schema.length + 1)
     : name;
   const title = schema && !name.includes(".") ? `${schema}.${name}` : name;
-  const displayName = node.displayName?.trim();
+  const programName = isRetailDemoTask(node) ? node.attributes?.["displayName"] : undefined;
+  const displayName = (typeof programName === "string" && programName.trim()) || node.displayName?.trim();
   const subtitle = displayName && ![name, title, tableName].includes(displayName)
     ? displayName
     : undefined;

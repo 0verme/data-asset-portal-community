@@ -4,7 +4,7 @@ import {
 } from "@lineage-viewer/domain-adapter";
 
 import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
-import { describeLineageNode } from "./lineageNodePresentation.ts";
+import { describeLineageNode, isRetailDemoTask } from "./lineageNodePresentation.ts";
 
 export function toViewerGraph(
   graph: DomainLineageGraph,
@@ -24,6 +24,7 @@ export function toViewerGraph(
       return subtitle || tableName || title || missing;
     },
     nodeSubtitle: (node) => {
+      if (isRetailDemoTask(node)) return undefined;
       const { subtitle, tableName, title } = describeLineageNode(node);
       return subtitle || title !== tableName ? title : undefined;
     },

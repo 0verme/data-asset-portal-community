@@ -100,6 +100,10 @@ python -m scripts.retail_eval.capture_metric_development --database .demo/commun
 
 ![全渠道销售汇总日表的三层表级血缘](./images/readme/lineage-table.png)
 
+同一销售根切换到作业详图后，可以查看上游加工程序及下游消费。此图来自隔离 SQLite 的 Public Demo 合成种子、生产前端 Remote 和未登录浏览器。作业卡显示业务名称，技术键可在节点详情查看。
+
+![全渠道销售汇总日表的作业详图，显示加工程序的业务名称](./images/readme/lineage-jobs.png)
+
 ## 报表资产
 
 8 张报表资产，含所属部门、负责人、用途与血缘表数。

@@ -47,6 +47,30 @@ test("tasks without a business name retain a visible physical title at far zoom"
   }
 });
 
+test("retail job cards display the program name and leave the technical key in details", () => {
+  const key = "FIXTURE_BUILD_DWS_TRADE_SALES_STAT_1D";
+  const programName = "全渠道销售日汇总";
+  const job = {
+    id: "task:retail:sales",
+    kind: "task",
+    name: key,
+    displayName: key,
+    attributes: { environment: "RETAIL_DEMO", sourceProfile: "retail-fixture", programKey: key, displayName: programName },
+  };
+  const unrelated = { ...job, id: "task:custom:sales", displayName: programName, attributes: {} };
+  const withoutProgramName = {
+    ...job, id: "task:retail:legacy", attributes: { ...job.attributes, displayName: " " },
+  };
+  const graph = toViewerGraph({ nodes: [job, unrelated, withoutProgramName], edges: [] });
+  assert.deepEqual(graph.nodes.map(({ id, label, subtitle }) => [id, label, subtitle]), [
+    [job.id, programName, undefined],
+    [unrelated.id, programName, key],
+    [withoutProgramName.id, key, undefined],
+  ]);
+  assert.equal(describeLineageNode(job).title, key);
+  assert.equal(describeLineageNode(job).subtitle, programName);
+});
+
 test("full names and meaningful subtitles remain available to the viewer, with no inferred schema", () => {
   const name = "long_identifier_".repeat(8);
   const displayName = "较长的中文业务名称".repeat(6);
