@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
 from .catalog_labels import fold_catalog_label, projected_catalog_label
+from ..security.machine_policy import private_fd
+from .metric_identity import register_functions
+
+
+class MetricWriterConnection(sqlite3.Connection):
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if hasattr(self, "identity_lock"):
+                self.identity_lock.close()
 
 
 def connect(config: dict):
@@ -17,8 +29,23 @@ def connect(config: dict):
     else:
         path = Path(database).expanduser().resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(":memory:")
-        connection.execute("ATTACH DATABASE ? AS dwp", (str(path),))
+        enrolled = bool(config.get("metric_identity_dir"))
+        factory = MetricWriterConnection if enrolled else sqlite3.Connection
+        connection = sqlite3.connect(":memory:", factory=factory)
+        try:
+            if enrolled:
+                import fcntl
+
+                directory = Path(config["metric_identity_dir"]).expanduser().resolve(strict=True)
+                connection.identity_lock = os.fdopen(
+                    private_fd(directory / "metric-writers.lock", os.O_CREAT | os.O_RDWR), "rb"
+                )
+                fcntl.flock(connection.identity_lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                register_functions(connection, config, path)
+            connection.execute("ATTACH DATABASE ? AS dwp", (str(path),))
+        except BaseException:
+            connection.close()
+            raise
     connection.create_function(
         "dap_fold_projected_label", 2,
         lambda value, profile: fold_catalog_label(projected_catalog_label(value, profile)) if isinstance(value, str) else None,

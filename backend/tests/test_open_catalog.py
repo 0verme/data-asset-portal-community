@@ -65,8 +65,9 @@ def grant_table(asset_id, fields):
 
 
 class Listener:
-    def __init__(self, directory, database, public_profile="internal"):
+    def __init__(self, directory, database, public_profile="internal", catalog="fixture"):
         self.public_profile = public_profile
+        self.catalog = catalog
         self.dir = directory
         self.config = directory / "db.yaml"
         self.config.write_text(
@@ -91,7 +92,7 @@ class Listener:
             "--port",
             str(self.port),
             "--catalog",
-            "fixture",
+            self.catalog,
         ]
         self.proc = subprocess.Popen(
             cmd,
@@ -124,7 +125,7 @@ class Listener:
             self.proc.stderr.close()
             self.proc = None
 
-    def issue(self):
+    def issue(self, scopes=SCOPES):
         read, write = os.pipe()
         with os.fdopen(read, "rb") as receiver:
             try:
@@ -136,10 +137,7 @@ class Listener:
                         "--state-dir",
                         str(self.dir),
                         "issue",
-                        "--scope",
-                        SCOPES[0],
-                        "--scope",
-                        SCOPES[1],
+                        *(argument for scope in scopes for argument in ("--scope", scope)),
                         "--output-fd",
                         str(write),
                     ],
@@ -159,7 +157,7 @@ class Listener:
         temp = self.dir / "prepared"
         temp.touch(mode=0o600)
         temp.write_text(
-            json.dumps(dict(epoch=self.epoch, catalogId="fixture", revision=revision, accounts=accounts))
+            json.dumps(dict(epoch=self.epoch, catalogId=self.catalog, revision=revision, accounts=accounts))
         )
         temp.replace(policy)
         with socket.socket(socket.AF_UNIX) as client:

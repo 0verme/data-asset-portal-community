@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .open_catalog import Matches, Schema, Success, Wire
+from .open_catalog import Matches, MetricDefinition, Schema, Success, Wire
 
 
 class SearchQuery(Wire):
@@ -23,6 +23,15 @@ class SearchQuery(Wire):
 class FieldsQuery(Wire):
     cursor: Annotated[str, Field(min_length=1, max_length=512)] | None = None
     limit: Annotated[int, Field(ge=1, le=50)] = 25
+
+
+class MetricQuery(Wire):
+    cursor: Annotated[str, Field(min_length=1, max_length=512)] | None = None
+    limit: Annotated[int, Field(ge=1, le=20)] = 10
+
+
+class MetricResponse(Success):
+    data: MetricDefinition
 
 
 class SearchResponse(Success):

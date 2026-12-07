@@ -1,4 +1,4 @@
-"""Opt-in, single-process loopback listener for P1a. Run python -m backend.open_catalog --help."""
+"""Opt-in, single-process loopback listener for machine catalog reads. Run python -m backend.open_catalog --help."""
 
 from __future__ import annotations
 
@@ -8,10 +8,13 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import stat
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
+from backend.app.contracts.open_catalog import SCOPES
+from backend.app.db.metric_identity import enroll, is_retired, restore, verify_catalog
 from backend.app.db.facade import get_db_profile, resolve_db_profile_name
 from backend.app.db.machine_catalog import MachineCatalog
 from backend.app.fastapi.open_catalog import create_open_catalog
@@ -83,6 +86,45 @@ def serve(args, directory):
         )
 
 
+
+def metric_control(args, directory):
+    import fcntl
+
+    load_runtime_env()
+    profile = resolve_db_profile_name()
+    if profile == "public_demo" or directory.is_relative_to(Path(__file__).resolve().parents[1]):
+        raise ValueError()
+    config = get_db_profile(profile)
+    if config.get("metric_identity_dir") is None or Path(config["metric_identity_dir"]).expanduser().resolve() != directory:
+        raise ValueError()
+    path = MachineCatalog(config).path
+    if args.command == "metric-ref":
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
+            verify_catalog(directory, path, args.catalog, db)
+            row = db.execute("""
+                SELECT identity.metric_id FROM p_machine_metric_id AS identity
+                JOIN p_indicator_item AS item ON item.indicator_pk = identity.indicator_pk
+                WHERE identity.indicator_pk = ? AND item.is_deleted = 'N'
+            """, (args.indicator_pk,)).fetchone()
+            if row is None or is_retired(directory, row[0]):
+                raise ValueError()
+            print(json.dumps(dict(catalogId=args.catalog, kind="metric", metricId=row[0])))
+        return
+    with (
+        os.fdopen(private_fd(directory / "listener.lock", os.O_CREAT | os.O_RDWR), "rb") as listener,
+        os.fdopen(private_fd(directory / "metric-writers.lock", os.O_CREAT | os.O_RDWR), "rb") as writers,
+    ):
+        for lock in (listener, writers):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.command == "metric-enroll":
+            print(enroll(path, directory, args.catalog))
+        elif args.command == "metric-rotate":
+            print(enroll(path, directory, rotate=True))
+        else:
+            restore(path, args.backup, directory, args.catalog)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path)
@@ -93,13 +135,21 @@ def main():
     launch.add_argument("--port", type=int, default=15101)
     mint = actions.add_parser("issue")
     mint.add_argument(
-        "--scope", choices=["catalog.search", "catalog.table.schema"], action="append", required=True
+        "--scope", choices=SCOPES, action="append", required=True
     )
     mint.add_argument("--days", type=int, default=30)
     mint.add_argument(
         "--output-fd", type=int, required=True, help="inherited private pipe to the credential consumer"
     )
     actions.add_parser("activate")
+    actions.add_parser("metric-enroll").add_argument("--catalog", required=True)
+    actions.add_parser("metric-rotate")
+    recovery = actions.add_parser("metric-restore")
+    recovery.add_argument("--catalog", required=True)
+    recovery.add_argument("--backup", type=Path, required=True)
+    reference = actions.add_parser("metric-ref")
+    reference.add_argument("--catalog", required=True)
+    reference.add_argument("--indicator-pk", type=int, required=True)
     args = parser.parse_args()
     if args.command == "contract":
         print(json.dumps(create_open_catalog(None, None, None).openapi(), ensure_ascii=False, indent=2))
@@ -113,6 +163,8 @@ def main():
         if args.command == "serve":
             load_runtime_env()
             serve(args, directory)
+        elif args.command.startswith("metric-"):
+            metric_control(args, directory)
         elif args.command == "issue":
             if args.output_fd < 3 or not stat.S_ISFIFO(os.fstat(args.output_fd).st_mode):
                 raise ValueError("credential delivery requires a separate pipe")
