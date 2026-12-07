@@ -139,7 +139,7 @@
 
 资产范围（`scope=asset`）是独立 chip，URL 中的 `?scope=asset` 可分享、刷新和前进/后退；资产分组支持按字段（`p_asset_field` 字段名 / 中文字段名 / 描述）召回，`matchedFields` 说明命中字段；分组 `count` 是实际命中总数，`hasMore` 为 true 时显示“查看全部”，资产组跳转数据仓库资产列表并保留同一关键字（详情语义见 [api-contract.md](./api-contract.md) 统一搜索章节）。
 
-搜索页的关键词检索和可选相关资产推荐按稳定资产身份去重。显式点击「问 AI」才发起问答，搜索结果与问答结果可以并存。公网 Demo 使用真实 Remote 后端，静态 Mock 演示在前端本地提供合成答案。[搜索与问答接口](api-contract.md#统一搜索) · [启用配置](configuration.md#optional-single-turn-ai-asset-qa) · [Demo 运行面](community-demo.md#三个-demo-运行面)
+搜索页的关键词检索和可选相关资产推荐按稳定资产身份去重。点击「问 AI」或直接选择首页的「问 AI 示例」都会立即发起问答；普通关键词搜索不会发起问答。搜索结果与问答结果可以并存。公网 Demo 使用真实 Remote 后端，静态 Mock 演示在前端本地提供合成答案。[搜索与问答接口](api-contract.md#统一搜索) · [启用配置](configuration.md#optional-single-turn-ai-asset-qa) · [Demo 运行面](community-demo.md#三个-demo-运行面)
 
 ## 13. 认证
 
