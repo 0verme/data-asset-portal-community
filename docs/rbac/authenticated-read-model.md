@@ -140,16 +140,19 @@ require authentication and/or a registered RBAC permission.
 ## Necessary redaction
 
 The public projection is implemented at the FastAPI response boundary in
-`backend/app/fastapi/public_catalog.py` and applies to ordinary catalog
-responses for every caller, not only guests:
+`backend/app/fastapi/public_catalog.py`. Ordinary catalog responses are
+redacted for every caller. Guest requests use the deployed public catalog
+profile. Requests with a valid signed-in identity use the `internal` projection
+for ordinary catalog reads, including on deployments with a `strict` guest
+profile. Protected routes still enforce their permissions.
 
 - credentials, account names, internal paths and diagnostics are removed from
   ordinary catalog responses; sensitive administrative reads use explicit
   `admin-detail` routes;
 - upstream catalog responses expose safe connection locators and business
-  contacts under `internal`; `strict` hides both. Push catalog responses omit
-  connection fields in all profiles and expose business contacts under
-  `internal`;
+  contacts under `internal`. Guests under `strict` see neither. Push catalog
+  responses omit connection fields for all callers and expose business contacts
+  under `internal`;
 - API catalog responses omit audit actors and arbitrary parameter/response
   examples, and drop credential-like parameters;
 - manual code-table and report responses omit audit actor fields;

@@ -588,7 +588,7 @@ location /api/ {
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
@@ -606,10 +606,10 @@ location /api/ {
 1. 准备证书和 key，例如示例中的 `/etc/nginx/ssl/data-asset-portal.crt` 与 `/etc/nginx/ssl/data-asset-portal.key`；
 2. 修改 `server_name`、静态 root 和证书路径；
 3. 用 HTTP → HTTPS redirect block 和 443 block 替换/注释 HTTP Demo block，避免同一 hostname 同时运行两个互相冲突的 HTTP server；
-4. 保留相同的 SPA fallback、`/api/` proxy 和 `X-Forwarded-Proto`；
+4. 保留相同的 SPA fallback、`/api/` proxy 和 `X-Forwarded-Proto`。若 Nginx 直接接收客户端请求，在复制的配置中将每个代理位置的 `X-Forwarded-For` 改为 `proxy_set_header X-Forwarded-For $remote_addr;`，使其覆盖客户端传入的值；
 5. 执行 `nginx -t` 后再 reload。
 
-HTTPS Production 保持 `APP_ENV=production`。以下示例假定 Nginx 与后端同机，客户端无法绕过 Nginx。其他拓扑按[可信代理头条件](./docs/configuration.md#可信代理头)配置。
+HTTPS Production 保持 `APP_ENV=production`。以下示例假定 Nginx 与后端同机、客户端无法绕过 Nginx，且已按上一步覆盖转发地址。其他拓扑按[可信代理头条件](./docs/configuration.md#可信代理头)配置。
 
 ```env
 APP_ENV=production
