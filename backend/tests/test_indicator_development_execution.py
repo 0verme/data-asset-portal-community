@@ -147,8 +147,13 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(len({d["request_id"] for _, d in frames}), 1)
         for _, frame in frames[:-2]:
             self.assertNotIn("registration", json.dumps(frame))
-        self.assertEqual(frames[-1][1]["data"]["status"], "completed", frames[-2:])
-        return frames[-2][1]["data"]["response"]
+        response = frames[-2][1]["data"]["response"]
+        terminal = frames[-1][1]["data"]
+        self.assertEqual(terminal["status"], "completed", frames[-2:])
+        self.assertEqual(terminal.get("reasonCode"), response["reasonCode"])
+        if response["reasonCode"] is None:
+            self.assertNotIn("reasonCode", terminal)
+        return response
 
     def test_final_gate_demo01_real_catalog_and_quota(self):
         record = FIXTURE["demo01"]
@@ -518,6 +523,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
             self.responses += replies
             frames = sse(self.client.post(STREAM, json=req))
             self.assertEqual(frames[-1][1]["data"]["status"], "failed")
+            self.assertEqual(frames[-1][1]["data"]["reasonCode"], reason)
             self.assertEqual(frames[-2][1]["data"]["response"]["reasonCode"], reason)
         self.assertEqual(daily_llm_quota_service.snapshot().used, before + 3)
         signal = threading.Event()

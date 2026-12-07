@@ -23,7 +23,6 @@ export type AiAskExecutionResult =
   | { status: "cancelled"; response: null };
 
 export function answerExecutionStatus(response: AskAnswer): "completed" | "failed" {
-  if ("development" in response) return "completed";
   const { status } = response;
   return status === "answered" || status === "partial_answer" || status === "insufficient_evidence"
     || status === "metadata_count_answered" ? "completed" : "failed";
@@ -52,7 +51,7 @@ export function createAiAskExecutionReader() {
         } else if (response && (status === "completed" || status === "failed")
           && status === answerExecutionStatus(response)) {
           const reason = event.data?.["reasonCode"];
-          if (reason !== undefined && ("development" in response || reason !== response.reasonCode)) {
+          if (reason !== undefined && reason !== response.reasonCode) {
             contractError("AI 问答答案与执行终态原因不一致。");
           }
           result = { response, status };
@@ -89,7 +88,7 @@ const EXECUTION_DATA_KEYS = new Set([
   // backend/app/services/ai_ask_execution_service.py（verification、asset-*、metadata-count）。
   "phase", "candidateAssetCount", "candidateFieldCount", "databaseCallCount",
   "verifiedAssetCount", "stageTimings",
-  // `done` 事件会带上 AiAskResponse.reasonCode（如 insufficient_evidence、partial_results）。
+  // `done` 回传普通问答或指标研发回答的非空 reasonCode。
   "reasonCode",
 ]);
 const HIT_DATA_KEYS = new Set([
