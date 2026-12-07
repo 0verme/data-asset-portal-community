@@ -46,6 +46,8 @@
   "catalog.ask.ai": "Ask AI",
   "catalog.ask.ai.body": "不知道字段名时，可以问“全渠道销售汇总日表的订单总额在哪个字段？”。保留的访客问答引用了表 22 的字段 180。打开引用，可核对目录当前维护的字段名与说明。",
   "catalog.ask.record": "查看这次问答的原始记录",
+  "catalog.reference.body": "配置试点后，授权管理员可在手工码表管理核对静态来源候选和逐目标证据，并人工确认分类。",
+  "catalog.reference.guide": "试点条件与权限",
   "catalog.setup.title": "把自己的数仓元数据接入 DAP",
   "catalog.setup.body": "已有采集脚本或工具可将表名、字段类型和注释整理为 Metadata Contract，用 dryRun 预检后导入。团队在门户里补充中文名、负责人、主题域和枚举说明。后续同步技术元数据时，这些人工维护项会保留。",
   "catalog.setup.link": "跟随本地示例导入三张表",

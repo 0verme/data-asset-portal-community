@@ -45,6 +45,8 @@
   "catalog.ask.ai": "Ask AI",
   "catalog.ask.ai.body": "A recorded question asked which column held the total order amount in the daily sales summary. The answer cited field 180 of table 22. Open the citation and check the current catalog description before using it.",
   "catalog.ask.record": "Read the recorded answer and citation",
+  "catalog.reference.body": "In a configured pilot, authorized administrators can review static-source candidates and per-target evidence in Manual Code Tables, then confirm their classification.",
+  "catalog.reference.guide": "Pilot requirements and permissions",
   "catalog.setup.title": "Bring your warehouse metadata into DAP",
   "catalog.setup.body": "Format table names, column types and comments for the Metadata Ingestion Contract. Validate the payload and preview changes with <code>dryRun</code> before import. Your team can maintain business names, owners, domains and code descriptions alongside the imported technical metadata.",
   "catalog.setup.link": "Follow the Metadata Ingestion tutorial",
