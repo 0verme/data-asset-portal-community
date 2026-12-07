@@ -11,6 +11,8 @@
 | 静态来源候选工作台 | [试点授权矩阵](../reference-candidates.md#权限)区分管理员入口、配置、决策与历史记录权限。 |
 | 机器主体及其独立凭据 | [P1a 契约](../api-contract.md#机器只读契约-p1a)与[机器入口配置](../configuration.md#机器只读入口)。后台角色仍需显式 `metadata:read`，资产授权由后端逐次复核。 |
 
+字段映射辅助引用及登记反查要求登录并同时具有 `field_mapping:read`、`code_table:read`、`asset:read`。登记和撤销另需 `field_mapping:write`。实际加工证据另需 `lineage:read`。上述读取代码属于门户公共读权限，私有引用接口额外校验有效登录身份。撤销写授权立即阻止下一次写入，禁用用户或角色后拒绝私有读取。静态候选审核继续沿用管理员及候选服务的权限检查。
+
 ## 设计和实现记录
 
 - [权限设计起点](permission-contract.md) · [持久化](persistence-contract.md) · [授权核心](authorization-core.md)

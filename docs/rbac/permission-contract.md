@@ -73,7 +73,7 @@ permissions.
 | `code_table:read` | code_table | read | Public list/detail/export read with audit-field redaction; inherited and never role-configured. |
 | `code_table:write` | code_table | write | Protected manual code table create/update/status/delete. |
 | `field_mapping:read` | field_mapping | read | Public catalog read; inherited and never role-configured. |
-| `field_mapping:write` | field_mapping | write | Protected batch Field Mapping import and idempotent upsert. |
+| `field_mapping:write` | field_mapping | write | Protected batch Field Mapping import, idempotent upsert, and manual reference registration or revocation. |
 | `lineage:read` | lineage | read | Public graph read with nested-value redaction; inherited and never role-configured. |
 | `metadata:read` | metadata | read | Protected ingestion result lookup. |
 | `metadata:write` | metadata | write | Protected asset/lineage Metadata Ingestion and preview/bulk aliases. |

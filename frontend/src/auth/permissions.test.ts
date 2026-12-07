@@ -42,3 +42,8 @@ test("mock built-in maps remain deterministic while remote state stays explicit"
   assert.equal(hasPermission(guest, "asset:read"), true);
   assert.equal(hasPermission(guest, "asset:write"), false);
 });
+
+test("mapping reference writes use the current remote grant", () => {
+  assert.equal(hasPermission({ permissions: normalizePermissions(["field_mapping:write"]) }, "field_mapping:write"), true);
+  assert.equal(hasPermission({ permissions: getEffectivePermissions([]) }, "field_mapping:write"), false);
+});

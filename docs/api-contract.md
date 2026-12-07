@@ -707,6 +707,20 @@ python backend/scripts/imp_dws_comments.py `
   --dry-run
 ```
 
+### 字段映射的人工辅助引用
+
+登录且具备 `field_mapping:read`、`asset:read`、`code_table:read` 的用户可按精确 ID 查询。映射字段列表返回 `fieldPk`，导入及 CSV 沿用原协议。
+
+| 方法与路径（前缀 /api） | 内容 |
+| --- | --- |
+| GET /field-mappings/fields/{fieldPk}/references | 返回映射摘要、mappingRevision、items、hasMore；page 从 1 开始，pageSize 默认 20、最大 100。 |
+| PUT /field-mappings/fields/{fieldPk}/references/{uuid} | 提交 mappingRevision、tableId、registrationVersion、assetId、可选 fieldId/standardVersionId、sourceRole、joinCondition（可省略）和 processingNote。角色为 PRIMARY_INPUT、AUX_LOOKUP、ADDITIONAL_INPUT；UTF-8 条件最多 8 KiB，说明最多 16 KiB。相同 ID 重放保留原记录。 |
+| DELETE /field-mappings/fields/{fieldPk}/references/{uuid} | 撤销引用并保留内容，再次撤销幂等。写操作另需 field_mapping:write。 |
+| GET /manual-code-tables/registrations/{tableId}/mapping-references | 按登记反查，可按 fieldId、standardVersionId 过滤，分页同上。含历史状态、原映射端点和绑定的版次。 |
+| GET /manual-code-tables/registrations/{tableId}/lineage-links | 另需 lineage:read。返回当前快照已核实的下游事实、程序、快照和图根 ID。 |
+
+陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。
+
 ## 4. 指标维护模块 `indicators`
 
 Base Path: `/api/indicators`

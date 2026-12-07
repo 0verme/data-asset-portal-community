@@ -101,6 +101,10 @@ function toNavigationTarget(target: SearchNavigationTarget): PortalNavigationTar
   return navigationTarget;
 }
 
+function canReadMappingReferences(context: AppModuleContext): boolean {
+  return Boolean(context.auth.user) && ["field_mapping:read", "code_table:read", "asset:read"].every(p => context.can(p));
+}
+
 function canAccess(context: AppModuleContext, permission: string): boolean {
   return context.can(permission);
 }
@@ -123,6 +127,8 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
   codeTable: ({ context }) => (
     <ManualCodeTablePage
       module={context.manualCodeTable}
+      canReadMappings={canReadMappingReferences(context)}
+      canReadLineage={context.can("lineage:read")}
       canReadCandidates={Boolean(context.auth.user) && context.auth.role === "admin" && canAccess(context, "code_table:read")
         && canAccess(context, "asset:read") && canAccess(context, "lineage:read")}
       canReadCandidateHistory={canAccess(context, "operation_log:read") || canAccess(context, "operation_log:all:read")}
@@ -222,6 +228,8 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
   mapping: ({ context }) => (
     <FieldMappingPage
       keyword={context.query}
+      canReadReferences={canReadMappingReferences(context)}
+      canWriteReferences={context.can("field_mapping:write")}
       route={context.mappingRoute}
       setRoute={context.setMappingRoute}
       onBackToUpstream={context.backToUpstreamList}

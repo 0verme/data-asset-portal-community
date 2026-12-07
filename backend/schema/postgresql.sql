@@ -712,3 +712,20 @@ CREATE TABLE IF NOT EXISTS dap.p_ref_candidate_evidence (
     target_physical_hash VARCHAR(64) NOT NULL,
     PRIMARY KEY (candidate_key, version, relation_id, fact_id)
 );
+
+CREATE TABLE IF NOT EXISTS dap.p_mapping_reference (
+    reference_id VARCHAR(36) NOT NULL,
+    field_pk BIGINT NOT NULL,
+    table_id BIGINT NOT NULL,
+    asset_id BIGINT NOT NULL,
+    field_id BIGINT,
+    standard_version_id BIGINT,
+    source_role VARCHAR(24) NOT NULL,
+    join_condition TEXT NOT NULL,
+    processing_note TEXT NOT NULL,
+    mapping_snapshot TEXT NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    PRIMARY KEY (reference_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mapping_ref_field ON dap.p_mapping_reference (field_pk, reference_id);
+CREATE INDEX IF NOT EXISTS idx_mapping_ref_reg ON dap.p_mapping_reference (table_id, field_id, standard_version_id);

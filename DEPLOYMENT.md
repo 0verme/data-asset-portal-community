@@ -237,6 +237,8 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 启用静态来源候选试点前，确认目标库已到含 `0024_reference_candidates` 的版本并通过验证，再由授权管理员[配置作用域](./docs/reference-candidates.md#启用试点)。回退应用时保留新增治理表与历史。DWS 的[目标环境验证条件](./docs/database-support.md#静态来源候选试点)也适用于此试点。
 
+从 0024 升级到 0025 时，现有迁移命令增设字段映射辅助引用表。应用回退期间暂停辅助引用与物理资产解绑操作并保留增量表。[手工码表管理及回退](docs/manual-code-governance.md#字段映射引用与加工血缘)
+
 ### 5.1 Fresh database
 
 `schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：
