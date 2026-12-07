@@ -145,8 +145,8 @@ redacted for every caller. Guest requests use the deployed public catalog
 profile. Requests with a valid signed-in identity use the `internal` projection
 for ordinary catalog data reads, including on deployments with a `strict` guest
 profile. Protected routes still enforce their permissions. Menu responses have
-a separate rule: signed-in clients receive the enabled navigation list with its
-presentation metadata.
+a separate rule: signed-in clients receive the service menu list, including
+status and `adminOnly` presentation metadata.
 
 - credentials, account names, internal paths and diagnostics are removed from
   ordinary catalog responses; sensitive administrative reads use explicit
