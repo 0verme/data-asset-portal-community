@@ -1,49 +1,63 @@
-# 文档索引
+<a name="文档索引"></a>
 
-## 开始使用
+# 文档中心
 
-- [Community Demo 指南](community-demo.md)：说明仓库内一键演示和手动开发两条本地运行路径及各自边界。
-- [界面截图画廊](screenshots.md)：展示使用仓库 Demo 数据运行的页面截图，并指向可复现流程。
+简体中文 · [English index](README.en.md)
 
-## 部署与运维
+## 产品入口
 
-- [部署说明](../DEPLOYMENT.md)：介绍内网单机部署、配置、数据库迁移、服务运行和验收步骤。
-- [产品版本与构建追溯](release-versioning.md) 说明正式 Release、前后端构建、接口契约、数据库迁移和演示数据的版本关系。
-- [Backend configuration](configuration.md)：说明后端首次部署配置、可选能力和进阶运行参数。
-- [数据库支持矩阵](database-support.md)：定义数据库能力等级、支持矩阵及各数据库的验证边界。
-- [血缘快照采集与发布指南](lineage_bulk_import_guide.md)：说明血缘快照的数据模型、首次采集、原子发布、失败回退和定时执行。
-- [DWS 部署就绪清单](dws-deployment-readiness.md)：列出 GaussDB/DWS 部署文档验收所需的环境输入和真实验证证据；文中标注的场景尚待真实环境执行。
+- [中文 README](../README.md) · [英文 README](../README.en.md) · [中英文官网](https://dap.overme.cn/) · [在线演示](https://data.overme.cn/)
+- [正式 Releases](https://github.com/0verme/data-asset-portal-community/releases) · [更新日志](../CHANGELOG.md) · [获取支持](../SUPPORT.md)
 
-## 架构与设计
+<a name="开始使用"></a>
 
-- [架构说明](architecture.md)：介绍系统架构、主请求路径和运行时边界，并链接静态与交互架构图。
-- [模块清单](modules.md)：按模块对照页面职责、接口、数据表、源码和 Demo 状态。
-- [表归属说明](TABLE_OWNERSHIP.md)：说明业务表的唯一归属如何决定 schema、seed、查询和写入契约。
-- [Metadata Ingestion Contract](metadata-ingestion.md)：说明外部系统向 DAP 提交资产与血缘元数据时的契约边界。
-- [架构决策记录（ADR）](adr/)：记录元数据接入契约、多方言 Schema 基线和 Profile 写目标等决策。
-- [授权元数据只读快照契约](catalog-snapshot.md)：定义现有资产目录的批量只读快照表示及其身份、授权和一致性约束。
-- [资产风险与审计平台联动设计](asset-risk-integration-design.md)：说明门户与外部审计平台的职责边界、风险对象接口和未实现事项。
-- [Framework-Neutral Boundary Audit](framework-neutral-boundaries.md)：记录 FastAPI Native 运行时与框架中立应用服务之间的边界。
-- [单轮 AI 数据资产问答 MVP](ai-ask-mvp.md)：记录单轮问答的实现范围、API 契约和默认关闭等能力边界。
-- [AI 问答静态 Mock 演示](ai-ask-static-mock.md)：说明静态 Mock 的运行方式及其与真实后端生产构建的隔离要求。
-- [单轮 AI 问答的权威元数据表数](ai-metadata-count.md)：说明问答统计的资产范围、计数口径和 API 集成约定。
-- [Built-in AI retrieval design](ai-local-retrieval-design.md)：记录内置检索方案的当前边界、兼容行为和分阶段实现说明。
-- [智能问数底座与语义推荐路线](semantic-recommendation-roadmap.md)：说明语义推荐与问答的能力边界、依赖缺口及建议演进顺序。
-- [RBAC 身份与授权文档](rbac/)：集中说明登录、权限契约、持久化、路由执行、前端权限和安全回归边界。
-- [架构图维护说明](diagrams/README.md)：说明交互架构图、JSON 图源和静态 SVG 的维护与校验关系。
-- [FastAPI Native 运行时交互图](system-architecture.html) · [Archify 图源](system-architecture.archify.json)：以交互图展示运行时组件及其职责边界，JSON 文件为对应图源。
+## 用户指南
 
-## 开发与贡献
+- [Community Demo](community-demo.md) 区分公网 Remote、本地一键 Demo 和静态 Mock。[界面截图](screenshots.md) 展示各模块页面。
+- [模块清单](modules.md) 对照页面职责、代码、数据表和 Demo 状态。
+- [下游影响分析](lineage-impact.md) · [依赖对账工作台](lineage-reconciliation.md#使用工作台) · [血缘审计工作台](lineage-audit.md#使用工作台)
+- [AI 指标研发](ai-indicator-development.md#首页使用与权限) · [手工码表管理](manual-code-governance.md) · [参数字典](parameter-dictionary.md)
 
-- [首次贡献指南](first-contribution.md)：按 Fork、选择 Issue、修改、最小验证和提交 PR 的流程介绍贡献步骤。
-- [Good First Issue 候选池](good-first-issues.md)：列出具有明确入口、有限文件范围和公开验证方式的贡献任务。
-- [字段映射性能与一致性验证](field-mapping-measurement.md)：记录基于合成数据和临时 SQLite 的可复现实验及其适用边界。
-- [串行交付与最终验收记录](serial-closure-2026-10-17.md)：记录 2026-10-17 的交付授权、验证环境、命令结果和验收边界。
+<a name="部署与运维"></a>
 
-## 参考
+## 部署运维
 
-- [API 契约](api-contract.md)：作为当前 FastAPI 端点、请求响应格式和统一约定的主文档。
-- [PostgreSQL 应用 DDL](pg/)：按模块提供 PostgreSQL 目标的 DAP 应用元数据表定义。
-- [DWS 应用 DDL 与检查脚本](dws/)：提供 DWS 目标的模块 DDL，以及只读健康检查和快照回滚脚本。
-- [Roadmap 与待确认事项](todo.md)：列出当前尚未完成、仍需产品或架构决策的事项。
-- [工程历史归档](archive/engineering-history/README.md)：说明已完成迁移与决策记录的历史用途，并提示当前行为应以正式文档和代码为准。
+- [部署手册](../DEPLOYMENT.md) 是安装、初始化、反向代理、升级、回退和部署验收的权威流程。应用配置含义与默认值见[配置指南](configuration.md)。
+- [数据库支持矩阵](database-support.md) 维护方言支持与验证声明。[Schema 与增量迁移](../backend/schema/README.md) 解释四方言基线和运行机制。[DWS 就绪清单](dws-deployment-readiness.md) 记录待目标环境验证的条件。
+- [版本与构建追溯](release-versioning.md) · [公网 Demo 运维](../deploy/demo/README.md) · [血缘快照采集与发布](lineage_bulk_import_guide.md) · [P1a 机器读取部署](../DEPLOYMENT.md#p1a-机器读取试点)
+
+<a name="参考"></a>
+
+## API 与元数据接入契约
+
+- [API 契约](api-contract.md) 统一维护 HTTP 入口、兼容路由和传输格式。门户操作以 FastAPI 应用生成的 OpenAPI 与路由实现核对。
+- [元数据接入契约](metadata-ingestion.md) 维护生产者身份、负载、字段归属、合并和发布语义。[接入样例](../examples/metadata_ingestion/README.md) 提供可执行流程。
+- [只读目录快照](catalog-snapshot.md) 维护受信工作负载的批量快照协议。[P1a 机器只读 API](api-contract.md#机器只读契约-p1a) 使用专用入口，可独立导出 OpenAPI。
+- [依赖对账](lineage-reconciliation.md#契约与查询) · [解析覆盖](lineage-coverage.md) · [血缘审计接入](lineage-audit.md#离线包发布与权限)
+
+## 配置与权限
+
+- [配置指南](configuration.md) 维护配置来源、优先级、默认值、Secret 与兼容迁移。[生成的配置清单](configuration-inventory.md) 按[机器可读资产登记](../config/configuration-inventory.json)列出键及生命周期。
+- [RBAC 权限指南](rbac/README.md) 是权限入口，链接服务器权限注册表、实际路由门禁及公开目录投影。[安全报告](../SECURITY.md) 说明漏洞报告渠道。
+
+<a name="开发与贡献"></a>
+
+## 开发者指南
+
+- [开发指南](../DEVELOPMENT.md) · [贡献规范](../CONTRIBUTING.md) · [首次贡献](first-contribution.md) · [候选任务](good-first-issues.md)
+- [运行时架构](architecture.md) · [表与数据归属](TABLE_OWNERSHIP.md) · [架构图维护](diagrams/README.md) · [运行时交互图](system-architecture.html)
+- [官网构建与验证](../website/README.md) · [静态 AI Mock](ai-ask-static-mock.md) · [零售问答评测复跑](ai-ask-retail-eval.md)
+
+<a name="架构与设计"></a>
+
+## ADR 与历史资料
+
+- [ADR 目录](adr/) · [血缘事实建模 ADR](lineage-business-facts-adr.md) · [工程历史归档](archive/engineering-history/README.md) · [框架迁移边界审计](framework-neutral-boundaries.md)
+- [AI 问答 MVP](ai-ask-mvp.md) · [目录计数决策](ai-metadata-count.md) · [内置检索设计](ai-local-retrieval-design.md) · [语义推荐路线](semantic-recommendation-roadmap.md)
+- [资产风险联动设计](asset-risk-integration-design.md) · [待决策事项](todo.md) · [PostgreSQL 补充 SQL](pg/) · [DWS 补充 SQL](dws/)。数据库初始化与运维按上方部署资料执行。
+
+## 验收证据
+
+- [血缘工作台](lineage-workbench.md) · [影响分析](lineage-impact-acceptance.md) · [依赖对账](lineage-reconciliation-acceptance.md) · [解析覆盖](lineage-coverage-acceptance.md) · [血缘审计](lineage-audit-acceptance.md)
+- [字段映射测量](field-mapping-measurement.md) · [零售数据完整性](retail-integrity-691.md) · [串行交付记录](serial-closure-2026-10-17.md)
+- [既有验收材料](evidence/) · [既有界面验收材料](ui-evidence/) · [官网取证快照](../website/evidence/)。新验收材料按[贡献规范](../CONTRIBUTING.md#文档与验收产物)留存。

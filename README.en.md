@@ -8,7 +8,7 @@ An open-source data asset portal for metadata discovery, lineage governance, AI 
 
 [简体中文](./README.md) · English
 
-[Live Demo](https://data.overme.cn/) · [Website](https://dap.overme.cn/en/) · [Documentation](./docs/README.md) · [Quick Start](#-live-demo--local-quick-start) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
+[Live Demo](https://data.overme.cn/) · [Website](https://dap.overme.cn/en/) · [Documentation](./docs/README.en.md) · [Quick Start](#-live-demo--local-quick-start) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
 
 [![CI](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
@@ -111,7 +111,7 @@ Once enabled, use local catalog retrieval or optional external RAG. Metric devel
 
 ## Documentation, Contributing & License
 
-- **Documentation** — [Product Website (English)](https://dap.overme.cn/en/) · [Docs Index (Chinese)](./docs/README.md) · [Deployment Guide](./DEPLOYMENT.md) · [Development Guide](./DEVELOPMENT.md)
+- **Documentation** — [Product Website (English)](https://dap.overme.cn/en/) · [Documentation Index](./docs/README.en.md) · [Deployment Guide](./DEPLOYMENT.md) · [Development Guide](./DEVELOPMENT.md)
 - **Contributing & Support** — See [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution and documentation guidelines, and [SUPPORT.md](./SUPPORT.md) / [GitHub Discussions](https://github.com/0verme/data-asset-portal-community/discussions) for questions.
 - **Security** — Please report security vulnerabilities privately via [SECURITY.md](./SECURITY.md).
 - **License** — Copyright 2025 Jearhe · Licensed under the [Apache License 2.0](./LICENSE). Third-party attributions are listed in [NOTICE](./NOTICE).

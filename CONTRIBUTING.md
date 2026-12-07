@@ -32,7 +32,7 @@ CI（`.github/workflows/ci.yml`）会运行 Public Data Guard、后端测试、P
 
 ## 文档与验收产物
 
-功能、接口、配置或权限发生变化时，以运行时代码和契约为准，在同一 PR 更新对应的权威文档和契约测试。接口、兼容入口与权限写入 [API 契约](./docs/api-contract.md)，配置来源、默认值与迁移说明写入[配置指南](./docs/configuration.md)。产品入口变动时核对两种语言的 README。
+功能、接口、配置或权限发生变化时，以运行时代码和契约为准，在同一 PR 更新对应的权威文档和契约测试。HTTP 接口与兼容入口写入 [API 契约](./docs/api-contract.md)，授权边界更新到 [RBAC 文档](./docs/rbac/README.md)对应章节，配置来源、默认值与迁移说明写入[配置指南](./docs/configuration.md)，安装和升级流程写入[部署手册](./DEPLOYMENT.md)。产品入口变动时核对两种语言的 README。
 
 根级 README 提供中英文独立入口。`DEPLOYMENT.md` 和 `docs/` 正式文档以自然简体中文和当前时态描述产品行为，保留必要的英文术语、代码标识符与历史 ADR 原文。
 

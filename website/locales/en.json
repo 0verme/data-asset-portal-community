@@ -9,6 +9,7 @@
   "nav.deployment": "Deploy",
   "nav.contract": "Ingestion",
   "nav.demo": "Live Demo",
+  "docs.index": "docs/README.en.md",
   "nav.docs": "Documentation",
   "language.label": "Language",
   "entry.githubLabel": "GitHub",

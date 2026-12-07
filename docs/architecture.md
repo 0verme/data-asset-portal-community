@@ -38,7 +38,7 @@ GitHub 不直接运行仓库中的 HTML；下载交互完整版后用浏览器�
 
 执行器以「查询、Provider」作为一次有序召回。原问题先占用获准分支，改写和有条件补搜共用剩余预算，每题最多 4 次物理检索、2 路并发。每个列表中同一身份最多投一票，统一 RRF 按 `(assetType, assetId, fieldId)` 融合。候选截断前为每个命中类型保留最高排名项，再按融合排名填满。最终核验重读当前 DAP 目录，检查字段所属表及类型化详情，引用统一为 `dap_catalog`。
 
-来源证明在派发外部查询前判定。Community HTTP v1 无法绑定目录快照、索引代次、范围及策略，当前 Hybrid 只调 Local。单路故障且尚有证据时返回部分回答和安全原因，已执行的健康检索为空时返回 `insufficient_evidence`，所有可执行分支均不可用时返回 `retrieval_unavailable`。每题持有独立的取消信号，各分支结束清理后释放准入资源。真实双路联调 **BLOCKED / NOT RUN**，依赖目录快照装配、外部索引来源绑定及一致性诊断。详见 [配置说明](./configuration.md#ai-ask-retrieval-modes)。
+来源证明在派发外部查询前判定。具备已验证运行索引的 Hybrid 部署可以执行两路；基础 Community HTTP v1 服务缺少来源与代次绑定时只执行 Local。单路故障且尚有证据时返回部分回答和安全原因，已执行的健康检索无结果时返回 `insufficient_evidence`，所有可执行分支均不可用时返回 `retrieval_unavailable`。每题持有独立的取消信号，各分支结束清理后释放准入资源。启用条件与验证范围见[检索配置](./configuration.md#ai-ask-retrieval-modes)及[部署验证](../DEPLOYMENT.md#启用-hybrid-运行索引核验)。
 
 ## 运行时
 

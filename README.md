@@ -111,7 +111,7 @@ cd data-asset-portal-community
 
 ## 文档、贡献与开源许可
 
-- **文档入口**：[文档中心总览](./docs/README.md) · [生产部署手册](./DEPLOYMENT.md) · [本地开发指南](./DEVELOPMENT.md)
+- **文档入口**：[文档中心总览](./docs/README.md) · [生产部署手册](./DEPLOYMENT.md) · [API 契约](./docs/api-contract.md) · [本地开发指南](./DEVELOPMENT.md)
 - **社区与支持**：参与开发请阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)，使用与部署交流请前往 [GitHub Discussions](https://github.com/0verme/data-asset-portal-community/discussions)（详见 [SUPPORT.md](./SUPPORT.md)）。
 - **安全报告**：发现潜在安全问题请勿在公开 Issue 披露，请按 [SECURITY.md](./SECURITY.md) 私密提交。
 - **开源许可**：Copyright 2025 Jearhe · 基于 [Apache License 2.0](./LICENSE) 开源，第三方组件声明见 [NOTICE](./NOTICE)。

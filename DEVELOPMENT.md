@@ -154,13 +154,7 @@ PUBLIC_CATALOG_EXPORT_ENABLED=false
 
 ### Public Catalog + Authenticated Management
 
-Remote API 的普通业务目录 GET 支持匿名浏览：资产、字段/DDL、映射、血缘、词根、指标、报表、API 资产、码值表、上/下游目录、菜单、门户统计和统一搜索返回 `200`，并在需要时执行公开响应脱敏。普通登录用户继续获得现有业务能力，不因本模型自动新增写权限。
-
-写操作、管理 API 和敏感读取继续使用现有 RBAC `require_permission(...)`；匿名访问这些接口返回 `401`，已有身份但缺少授权返回 `403`。系统用户/角色/参数、操作日志、Metadata ingestion、上/下游 `admin-detail` 以及连接/凭据字段不属于公开目录。
-
-`/api/auth/me` 未登录仍返回 `401`，这是正常的身份探测结果。前端将其转换为 anonymous 状态，然后继续加载公开菜单、统计、搜索和业务模块，而不是停止应用数据加载。完整清单见 [Public Catalog + Authenticated Management](./docs/rbac/authenticated-read-model.md)。
-
-匿名目录策略由后端统一配置：`PUBLIC_CATALOG_PROFILE=internal`（默认）面向企业内网，允许匿名查看和搜索安全的连接定位元数据（host、port、database、schema 及去除凭据后的 JDBC endpoint）与业务负责人/维护人姓名；`strict` 适合公网 Demo，隐藏连接定位元数据与人员身份，且这些字段不参与匿名搜索；`disabled` 由后端拒绝匿名业务目录 API 与匿名搜索并隐藏匿名菜单。可展示字段与可搜索字段（含 `/api/search`、`/api/upstreams/systems?keyword=` 和 `matchedFields`）共用同一 profile 策略，避免搜索侧信道。`PUBLIC_CATALOG_EXPORT_ENABLED=false` 默认关闭匿名批量导出。永久敏感字段（凭据、数据库账号、token/secret/credential、内部路径和诊断信息等）不会因为 profile 改变而公开。非法 profile 会明确阻止应用启动。
+开发与联调请使用 [RBAC 权限指南](./docs/rbac/README.md)核对匿名公开目录、敏感读取及写操作。会话探测和 HTTP 响应以 [API 契约](./docs/api-contract.md#110-authentication-boundary)为准。
 
 ### FastAPI 开发文档
 
@@ -174,12 +168,7 @@ Remote API 的普通业务目录 GET 支持匿名浏览：资产、字段/DDL、
 
 ## 环境文件加载顺序
 
-进程已注入的环境变量优先；对于进程环境中未设置的变量，后端依次加载以下文件（后者覆盖前者）：
-
-1. 根目录 `.env`
-2. 根目录 `.env.local`
-3. `backend/.env`
-4. `backend/.env.local`
+后端与 CLI 使用同一[环境文件加载顺序](./docs/configuration.md#环境文件加载顺序)。
 
 > 复制 `frontend/.env.example` 为 `frontend/.env.local` 作为起点；不要提交本地 `.env.local`。
 
@@ -215,10 +204,7 @@ python demo/seed_postgres.py --dialect postgres --schema dap
 
 MySQL 8.0 先执行 `pip install -r backend/requirements-mysql.txt`，再使用 `community_mysql` profile 执行 `schema_migrate.py apply`；真实 CRUD、分页、唯一约束、中文/emoji、NULL 和 rollback 由 CI MySQL 8 integration job 验证。既有数据库先 `verify`，只有与 baseline 契约一致时才允许 `baseline` stamp；后续结构变更只走 Alembic forward revision。
 
-GaussDB / DWS 只有 `backend/schema/dws.sql` 方言 baseline 与离线结构校验
-（`schema_migrate.py verify --offline --dialect dws`），**没有在线 CI 实例与端到端回归**，
-因此其公开等级是 `Compatible` 而不是 `Verified`。部署前请按目标环境自行完成验证，
-详见 [数据库支持矩阵](./docs/database-support.md)。
+GaussDB/DWS 提供方言基线、JDBC 增量执行器和离线结构校验。在线目标环境须单独验收，验证等级见[数据库支持矩阵](./docs/database-support.md)。初始化与增量机制见 [Schema 指南](./backend/schema/README.md#初始化与增量执行)。
 
 ### 方言参考 / external dependency 路径
 

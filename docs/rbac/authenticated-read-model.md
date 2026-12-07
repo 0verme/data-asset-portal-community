@@ -140,21 +140,27 @@ require authentication and/or a registered RBAC permission.
 ## Necessary redaction
 
 The public projection is implemented at the FastAPI response boundary in
-`backend/app/fastapi/public_catalog.py` and applies to ordinary catalog
-responses for every caller, not only guests:
+`backend/app/fastapi/public_catalog.py`. Ordinary catalog responses are
+redacted for every caller. Guest requests use the deployed public catalog
+profile. Requests with a valid signed-in identity use the `internal` projection
+for ordinary catalog data reads, including on deployments with a `strict` guest
+profile. Protected routes still enforce their permissions. Menu responses have
+a separate rule: signed-in clients receive the service menu list, including
+status and `adminOnly` presentation metadata.
 
-- credentials, database account/connection details, internal paths, and
-  diagnostics are always removed from ordinary responses; protected
-  `admin-detail` routes remain the explicit exception;
-- upstream/push public responses do not include host, port, account, auth,
-  database/schema identifiers, or internal paths; business contacts remain in
-  `internal` and are removed in `strict`;
+- credentials, account names, internal paths and diagnostics are removed from
+  ordinary catalog responses; sensitive administrative reads use explicit
+  `admin-detail` routes;
+- upstream catalog responses expose safe connection locators and business
+  contacts under `internal`. Guests under `strict` see neither. Push catalog
+  responses omit connection fields for all callers and expose business contacts
+  under `internal`;
 - API catalog responses omit audit actors and arbitrary parameter/response
   examples, and drop credential-like parameters;
 - manual code-table and report responses omit audit actor fields;
 - lineage responses remove connection-like keys, source record identifiers,
   diagnostics, and connection-string/URL values while preserving graph shape;
-- public menus contain only enabled, non-`adminOnly` business entries.
+- guest menus contain only enabled, non-`adminOnly` business entries.
 
 The service layer still owns data access and write behavior. Redaction is not a
 replacement for backend authorization: management endpoints and all mutation
