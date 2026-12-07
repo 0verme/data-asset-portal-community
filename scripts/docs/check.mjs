@@ -113,12 +113,14 @@ export function checkDocs(files, read, baseline = files) {
       }
       if (productImage.test(target) && links.includes(url) && !supportDirectory.test(file)
           && !outputDirectory.test(file) && !generatedOutput.test(file) && !acceptanceReport.test(file)
-          && (publishedMarkdown.test(file) || deployedHtml.test(file))) {
+          && (publishedMarkdown.test(file) || docsHtml.test(file) || deployedHtml.test(file))) {
         imageReferences.add(target);
       }
       if (!anchor) continue;
       const line = /^L(\d+)(?:-L(\d+))?$/.exec(anchor);
-      if (line && onMain && new URLSearchParams(query.join("?")).get("plain") === "1" && files.has(target)) {
+      const markupTarget = /\.(?:md|html?)$/i.test(target);
+      const sourceView = !markupTarget || new URLSearchParams(query.join("?")).get("plain") === "1";
+      if (line && onMain && sourceView && files.has(target)) {
         const start = Number(line[1]);
         const end = Number(line[2] ?? line[1]);
         const lineCount = read(target).replace(/\r?\n$/, "").split("\n").length;
@@ -138,11 +140,11 @@ export function checkDocs(files, read, baseline = files) {
   }
   for (const [file, blob] of files) {
     if (baseline.get(file) === blob) continue;
-    const newReport = acceptanceReport.test(file) && !baseline.has(file) && !fixtureDirectory.test(file);
-    const changedEvidence = historicalEvidence.test(file) && (!baseline.has(file) || !/\.md$/i.test(file));
+    const changedReport = acceptanceReport.test(file) && !fixtureDirectory.test(file);
+    const changedEvidence = historicalEvidence.test(file) && file !== "docs/evidence/README.md";
     if (generatedOutput.test(file) || (outputDirectory.test(file) && !fixtureDirectory.test(file))) {
       errors.push(`${file}: generated acceptance output belongs outside Git`);
-    } else if (newReport || changedEvidence) {
+    } else if (changedReport || changedEvidence) {
       errors.push(`${file}: store new acceptance material in its PR, CI artifacts or the workspace acceptance directory`);
     } else if (file.startsWith("docs/images/") && !imageReferences.has(file)) {
       errors.push(`${file}: new or replaced product images need a published documentation reference`);

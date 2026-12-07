@@ -48,7 +48,7 @@ npm test --prefix scripts/docs
 npm run check --prefix scripts/docs -- "$(git merge-base HEAD origin/main)"
 ```
 
-检查覆盖仓库相对链接、同页锚点和官网指向本仓库 `main` 的链接。外站 URL 和固定历史提交由维护者在变更时核对。新的文档产物需符合本文的存放规则。新增或替换的 `docs/images/` 产品图应由正式文档引用。既有验收原件以已跟踪的内容为准，后续验收材料随对应 PR 留存。既有历史证据及机器夹具的消费者见[证据索引](docs/evidence/README.md)。
+检查覆盖 Markdown 和独立 HTML 文档中的 `href`、`src`、同页锚点，以及官网指向本仓库 `main` 的链接。外站 URL 和固定历史提交由维护者在变更时核对。新的文档产物需符合本文的存放规则。新增或替换的 `docs/images/` 产品图应由正式文档引用。既有验收原件按已跟踪的内容保留，可继续更新证据索引。后续验收材料随对应 PR 留存。既有历史证据及机器夹具的消费者见[证据索引](docs/evidence/README.md)。
 
 Markdown-only PR 由 Repository Guard 检查运行时 OpenAPI、配置注册表、元数据接入 Schema 及正反例。带代码、工作流或二进制产物的 PR 走完整 CI。运行时事实的文档位置见[文档中心](docs/README.md)。
 
