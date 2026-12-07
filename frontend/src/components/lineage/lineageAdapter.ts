@@ -27,15 +27,16 @@ export function toViewerGraph(
     },
     nodeLabel: (node) => {
       const { subtitle, tableName, title } = describeLineageNode(node);
+      if (isRetailDemoTask(node) && subtitle && (retailJobNames.get(subtitle) ?? 0) > 1) {
+        // The Viewer hides subtitles at far zoom, so place the qualifier before the name.
+        const layer = /^FIXTURE_BUILD_(DWD|DWM|DWS)_/.exec(node.name)?.[1];
+        if (layer) return `${layer} · ${subtitle}`;
+      }
       return subtitle || tableName || title || missing;
     },
     nodeSubtitle: (node) => {
+      if (isRetailDemoTask(node)) return undefined;
       const { subtitle, tableName, title } = describeLineageNode(node);
-      if (isRetailDemoTask(node)) {
-        if (!subtitle || (retailJobNames.get(subtitle) ?? 0) < 2) return undefined;
-        // Keep distinct layers visible when the fixture gives both jobs the same name.
-        return /^FIXTURE_BUILD_(DWD|DWM|DWS)_/.exec(node.name)?.[1];
-      }
       return subtitle || title !== tableName ? title : undefined;
     },
     edgeLabel: (edge) => edge.kind,

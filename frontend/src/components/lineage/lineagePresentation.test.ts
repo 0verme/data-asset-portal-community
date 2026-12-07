@@ -81,8 +81,8 @@ test("retail jobs sharing a business name show their respective layers", () => {
     attributes: { environment: "RETAIL_DEMO", sourceProfile: "retail-fixture", displayName: programName },
   }));
   assert.deepEqual(toViewerGraph({ nodes, edges: [] }).nodes.map(({ label, subtitle }) => [label, subtitle]), [
-    [programName, "DWM"],
-    [programName, "DWS"],
+    [`DWM · ${programName}`, undefined],
+    [`DWS · ${programName}`, undefined],
   ]);
 });
 
