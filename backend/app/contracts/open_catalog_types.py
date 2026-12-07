@@ -12,5 +12,3 @@ Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 class Wire(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-
-

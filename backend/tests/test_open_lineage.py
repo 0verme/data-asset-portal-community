@@ -333,6 +333,25 @@ class OpenLineageHTTPTests(unittest.TestCase):
 
 
 class OpenLineageQueryTests(unittest.TestCase):
+    def test_explicit_external_and_conflicting_bindings(self):
+        from backend.app.contracts.open_lineage import LineageNodeGrant
+        from backend.app.services.open_lineage_queries import binds
+
+        source = "9" * 64
+        table = dict(asset_id=10, table_name="orders", schema_name="sandbox",
+                     source_key=source, external_id="warehouse.orders")
+        row = dict(kind_code="table", node_name="orders")
+        external = LineageNodeGrant(recordId="warehouse.orders", assetId=10, assetExternalId="warehouse.orders")
+        explicit = LineageNodeGrant(recordId="graph-record", assetId=10, assetExternalId="warehouse.orders")
+        self.assertTrue(binds(external, row, {"schema": "sandbox"}, table, source))
+        self.assertFalse(binds(explicit, row, {"schema": "sandbox"}, table, source))
+        self.assertTrue(binds(explicit, row, {"schema": "sandbox", "assetId": 10}, table, source))
+        self.assertFalse(binds(external, row, {"schema": "sandbox", "assetId": 20}, table, source))
+        self.assertFalse(binds(explicit, row, {"schema": "sandbox", "assetId": 10,
+                                              "assetExternalId": "another.orders"}, table, source))
+        self.assertFalse(binds(external, row, {"schema": "other"}, table, source))
+        self.assertFalse(binds(external, row, {"schema": "sandbox"}, table, "0" * 64))
+
     def test_source_and_edge_reads_are_point_indexed(self):
         from types import SimpleNamespace
 
