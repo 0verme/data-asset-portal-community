@@ -27,6 +27,7 @@ from ..contracts.ai_ask import (
     AiAskRequest,
     AiAskResponse,
 )
+from ..contracts.indicator_development import DevelopmentAnswer
 from ..contracts.rag_search import RagRecommendationsResponse
 from ..fastapi.public_catalog import project_public_catalog_value
 from .ai_llm_daily_quota import quota_scoped_ai_ask
@@ -209,7 +210,7 @@ def build_done_data(
     return payload
 
 
-def done_status_for_result(result: AiAskResponse) -> str:
+def done_status_for_result(result: AiAskResponse | DevelopmentAnswer) -> str:
     """把一次问答响应映射为 `done` 事件的终态取值。"""
     return "completed" if result.status in DONE_SUCCESS_ASK_STATUSES else "failed"
 

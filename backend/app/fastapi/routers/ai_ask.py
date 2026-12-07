@@ -25,7 +25,6 @@ from ...services.ai_ask_admission import AIAskAdmissionLease, ai_ask_admission
 from ...services.ai_ask_service import AIAskCancelled, AIAskService
 from ...services.ai_ask_execution_service import (
     AIAskExecutionService,
-    DONE_SUCCESS_ASK_STATUSES,
     build_done_data,
     done_status_for_result,
 )
@@ -568,12 +567,12 @@ def _register_ai_ask_routes(
                             "message": "已返回问答结果。",
                             "data": {"response": result.model_dump(by_alias=True, mode="json")},
                         })
-                    success = result.status in DONE_SUCCESS_ASK_STATUSES
                     with step_lock:
                         count = len(step_ids)
                     timestamp = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                    status = done_status_for_result(result)
                     done_data = build_done_data(
-                        status=done_status_for_result(result),
+                        status=status,
                         step_count=count,
                         reason_code=result.reason_code,
                     )
@@ -581,7 +580,7 @@ def _register_ai_ask_routes(
                         "request_id": request_id,
                         "step_id": "done",
                         "timestamp": timestamp,
-                        "message": "问答执行完成。" if success else "问答执行失败。",
+                        "message": "问答执行完成。" if status == "completed" else "问答执行失败。",
                         "data": done_data,
                     })
                 else:
@@ -804,14 +803,13 @@ def _register_ai_ask_routes(
                                         "message": "已返回问答结果。",
                                         "data": {"response": result_response.model_dump(by_alias=True, mode="json")},
                                     })
-                                success = result_response.status in {
-                                    "answered", "partial_answer", "insufficient_evidence", "metadata_count_answered",
-                                }
-                                done_data = {"status": "completed" if success else "failed", "stepCount": len(step_ids)}
-                                if result_response.reason_code:
-                                    done_data["reasonCode"] = result_response.reason_code
+                                done_data = build_done_data(
+                                    status=done_status_for_result(result_response),
+                                    step_count=len(step_ids),
+                                    reason_code=result_response.reason_code,
+                                )
                             elif cancelled:
-                                done_data = {"status": "cancelled", "stepCount": len(step_ids)}
+                                done_data = build_done_data(status="cancelled", step_count=len(step_ids))
                             else:
                                 result_response = _generic_failure_response()
                                 if not answer_emitted:
@@ -823,7 +821,11 @@ def _register_ai_ask_routes(
                                         "message": result_response.answer,
                                         "data": {"response": result_response.model_dump(by_alias=True, mode="json")},
                                     })
-                                done_data = {"status": "failed", "stepCount": len(step_ids), "reasonCode": "llm_unavailable"}
+                                done_data = build_done_data(
+                                    status=done_status_for_result(result_response),
+                                    step_count=len(step_ids),
+                                    reason_code=result_response.reason_code,
+                                )
                             timestamp = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
                             enqueue("done", {
                                 "request_id": request_id,

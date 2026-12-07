@@ -1388,7 +1388,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
       body: executionEvent("step_start", "planning", "拆解公式", { intent: "indicator_development" })
         + executionEvent("step_complete", "planning", "拆解完成", {})
         + executionEvent("answer", "answer", "", { response: sample })
-        + executionEvent("done", "done", "", { status: "completed" }),
+        + executionEvent("done", "done", "", { status: "completed", reasonCode: "partial_results" }),
     } : sseResponse(answer(request.query), request.query));
   });
   await page.setViewportSize({ width: 375, height: 812 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { parseAiAskAvailability, parseAiAskResponse } from "./aiAsk.ts";
-import { parseExecutionEvent, parseAiAskExecutionEvent } from "./aiAskExecution.ts";
+import { createAiAskExecutionReader, parseExecutionEvent, parseAiAskExecutionEvent } from "./aiAskExecution.ts";
 import { developmentCounts, parseDevelopmentAnswer, type DevelopmentAnswer } from "./indicatorDevelopment.ts";
 
 const frozen = JSON.parse(readFileSync(new URL("../../e2e/fixtures/indicator-development/V03.json", import.meta.url), "utf8")) as DevelopmentAnswer;
@@ -21,6 +21,39 @@ test("PR2 V03 retains distinct denominators, candidate identity, evidence and br
   assert.throws(() => parseAiAskExecutionEvent(frame(frozen)));
   assert.throws(() => parseAiAskResponse(frozen));
   assert.throws(() => parseDevelopmentAnswer(frozen, "different request"));
+});
+
+test("development terminal accepts matching reasons and rejects mismatched status or reasons", () => {
+  const done = (status: string, reasonCode?: string) => parseExecutionEvent({
+    event: "done",
+    data: JSON.stringify({ request_id: "abcdef012345", step_id: "done", timestamp: "2026-12-02T08:00:01Z",
+      message: "", data: { status, reasonCode } }),
+  }, query);
+  const complete = { ...frozen, status: "answered", reasonCode: null };
+  const degraded = { ...frozen, reasonCode: "llm_timeout" };
+  for (const [answer, terminal] of [
+    [frozen, done("completed", "partial_results")],
+    [frozen, done("completed")],
+    [degraded, done("completed", "llm_timeout")],
+    [complete, done("completed")],
+  ] as const) {
+    const reader = createAiAskExecutionReader();
+    reader.accept(parseExecutionEvent(frame(answer), query));
+    assert.throws(reader.finish, /未正常结束/);
+    reader.accept(terminal);
+    assert.deepEqual(reader.finish(), { response: answer, status: "completed" });
+  }
+
+  for (const [answer, terminal, error] of [
+    [frozen, done("completed", "llm_timeout"), /终态原因不一致/],
+    [complete, done("completed", "partial_results"), /终态原因不一致/],
+    [frozen, done("failed", "partial_results"), /执行终态不一致/],
+    [frozen, done("cancelled"), /执行终态不一致/],
+  ] as const) {
+    const reader = createAiAskExecutionReader();
+    reader.accept(parseExecutionEvent(frame(answer), query));
+    assert.throws(() => reader.accept(terminal), error);
+  }
 });
 
 test("development parser fails closed on contradictory states, incomplete branches and unknown fields", () => {

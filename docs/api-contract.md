@@ -363,6 +363,8 @@ Base Path: `/api/search`
 
 普通 JSON 入口返回 `AiAskResponse`。兼容进度流发送 `progress` 与最终 `result`。当前 UI 的执行流发送实际阶段 `step_start`、`step_complete` 或 `step_error`，通过至多一个 `answer` 发送完整的结果对象（含可用的失败结果），并以 `done` 结束。执行流事件携带 `request_id`，等待期间可发送 SSE 注释 `: keep-alive`。
 
+`answer` 与 `done` 共同确定流的终态。普通问答和指标研发的 `answered`、`partial_answer` 均对应 `done.data.status=completed`，普通问答的 `insufficient_evidence`、`metadata_count_answered` 也对应 `completed`。失败回答对应 `failed`，取消使用无 `answer` 的 `cancelled`。当前服务端将回答中的非空 `reasonCode` 原样带入 `done.data.reasonCode`。客户端校验已提供的终态原因码与回答一致，并兼容历史帧省略该字段。
+
 普通回答的 `answered` 和 `partial_answer` 使用 DAP 核验后的候选与一一对应的引用。`resultsTruncated` 表示候选范围受限；`insufficient_evidence`、`retrieval_unavailable` 和 `generation_unavailable` 区分当前证据不足、未能检索和未能生成。目录统计见[统计结果语义](ai-metadata-count.md)，研发结果见[指标研发契约](ai-indicator-development.md#api-调用与-sse)。JSON 模型以 [Pydantic 契约](../backend/app/contracts/ai_ask.py)与运行时 OpenAPI 为准，执行流细节由 [SSE 回归样本](../backend/tests/fixtures/ai_ask_stream_contract.json)覆盖。SSE 传输阶段与完整结果，模型 token 留在服务端。
 
 ### 首页推荐配置 / Homepage Recommendations
