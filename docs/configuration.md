@@ -513,6 +513,16 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 2. 在该目录原子替换 `policy.json`，权限 0600。顶层字段为 epoch、catalogId、revision（递增正整数）和 accounts。每个账号有 subject、role、tables、tokens；subject 使用非个人标识，运行时命名空间为 machine/。role 必须是现存启用角色，包含显式 metadata:read 授权；授权核心还检查 asset:read。每个 Token 各自列出 scopes、keyId、issuedAt、expiresAt 和绑定当前 epoch 的 digest。期限为 UTC Unix 秒，最长 30 天。
 3. tables 每个元素形如 `{"assetId":10,"name":"orders","searchable":true,"domain":"sales","fields":[{"fieldId":7,"name":"amount","searchable":true,"dataType":"INTEGER"}]}`。qualifiedName、domain、dataType 均可省略；searchable 默认 false。表名与字段名必须和登记值精确相符。每主体最多 128 张表、合计 512 个字段、8 枚 Token；每策略最多 32 个主体、1 MiB。维护者须在恢复、覆盖或重新同步导致 ID 语义变化时重新核准。
 4. 执行 `activate`，收到 `active <revision>` 才视为发布完成。尚未激活、策略文件不可读、权限不安全或磁盘内容与已批准摘要不符时关闭受保护读取。可以同时登记两枚新旧凭据平滑轮换；下一版移除旧 Token，或移除整个主体后激活以撤销。在同一进程中已退役的摘要不可重新纳入。
-5. 每次冷启动生成新的 256 位随机挑战与独立的游标签名密钥，起始状态为零授权。所有旧 Token 验证器和 cursor 失效，即使还原了旧磁盘文件也是如此。管理员必须针对新挑战重新发行、审核并激活。此方案用全量冷启动换钥避免持久化撤销账本，无 DAP Schema 迁移。进程内存镜像会复制活的挑战和签名密钥，禁止从这种镜像恢复服务。
+5. 每次冷启动生成新的 256 位随机挑战与独立的游标签名密钥，起始状态为零授权。所有旧 Token 验证器和 cursor 失效，即使还原了旧磁盘文件也是如此。管理员必须针对新挑战重新发行、审核并激活。Token 撤销使用冷启动换钥，指标退役另由目录身份账本持久保存。进程内存镜像会复制活的挑战和签名密钥，禁止从这种镜像恢复服务。
 
 限额按主体共享，30 次/滚动分钟、burst 5、并发 2，入口全局并发 8。启动时桶为空，每 2 秒补 1。SQL 预算 2 秒，请求准许输出预算 3 秒；请求目标 4 KiB，REST 正文 64 KiB。请求取消或超时后，进行中的 I/O 仍计入并发，直至实际结束。同步审计适用于通过身份验证及配额准入的请求。审计只写时间、随机请求 ID、能力名、主体代号、非秘密 keyId、策略修订、耗时、决策和字节数，`release_check` 记录已进入最终授权检查的响应；任何必要审计失败均拒绝数据。审计文件需要可用空间和保留/轮转策略。
+
+
+### 指标身份登记和恢复
+
+专用 SQLite profile 可增加绝对路径 `metric_identity_dir`，指向与机器入口 `--state-dir` 相同的本机私有控制目录。保持目录属主与 Web 写入服务、维护命令和机器监听器一致。数据库备份只包含目录数据库。独立保管控制目录，禁止随数据库回放、克隆或回滚控制目录，尤其是 `retired-*` 和 `closed-*`。
+
+1. 在文件 SQLite 完成当前 Alembic 迁移后，停止同目录的监听器及写入任务。显式执行 `python -m backend.open_catalog --state-dir <私有目录> metric-enroll --catalog <catalogId>`。它在同一个 SQLite 事务中安装身份账本和写入约束，并回填已有指标。官方多方言 Alembic head 沿用原版本；这次附加登记只用于已选定的文件 SQLite 目录。运行同一命令复核既有身份。仅在私下审核后使用 `metric-ref --catalog <catalogId> --indicator-pk <目录内部主键>` 交付结构化 ref。
+2. 逐主体审核 policy.json 的 metrics。每项含 metricId、attributes 与 sources。attributes 的键是契约定义的七个属性名，值含原始 UTF-8 登记值的 SHA-256 digest 与 dependencies（获准表字段元组）。只有确认文本无需引用其他对象时才提交空 dependencies。自由文本审批须人工检查对象名、凭据与连接信息。sources 和 dependencies 中每个 assetId/fieldId 须已在同主体 tables 中批准。每主体上限是 64 个指标、256 个来源元组，每属性 32 个依赖。指标请求另行发行 `--scope catalog.metric.definition`；保留旧 Token 的原作用域。
+3. 登记后使用 DAP 的 SQLite 适配器写入。指标改码保留 UUID，软删或硬删先持久化外部退役标记。重试相同的新建会按唯一性失败，更新同一存续记录使用 UPDATE。导入须先写指标，再写来源。SQLite REPLACE、原地复活与编辑指标 PK 会被拒绝。通用导出、整库同步和管理工具的原始写连接不具备机器身份注册回调。全量导入或镜像重建后使用新目录代际。如果事务在写入外部退役标记后回滚，以退役处理为准，避免恢复旧 UUID。
+4. 保存快照使用 SQLite backup API。恢复前停止监听器、Web 和外部写入任务，保留当前数据库与控制目录。运行 `metric-restore --catalog <catalogId> --backup <SQLite 备份文件>`。只有同代际、现有文件身份有效、双方指标账本及表字段身份一致时才原地恢复。机器凭据在重启后重新签发和激活。如果原库已丢失、身份历史不一致或连续性无法验证，在恢复好的隔离文件上执行 `metric-rotate`，它返回新的 catalogId 并重新发行 UUID。以新 catalogId 审批全部引用，重签全部 Token。把旧目录和控制目录一起回滚超出恢复协议。

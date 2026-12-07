@@ -5,12 +5,13 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import bindparam, create_engine, select, text
 from sqlalchemy.pool import NullPool
 
 from ..application.identity import Identity
 from ..authorization.core import AuthorizationService, AuthorizationSubject
 from ..security.machine_policy import MachineError
+from .metric_identity import GENERATION, OBJECTS, registered_generation
 from .metadata import LOGICAL_SCHEMA
 from .tables import rbac_permission, rbac_role, rbac_role_permission
 
@@ -46,15 +47,14 @@ class MachineRoleRepository:
         ]
 
 
-def authorize(read, account):
+def authorize(read, account, permission="asset:read"):
     service = AuthorizationService(MachineRoleRepository(read))
     identity = Identity(user="machine/" + account.subject, role=account.role)
     decision = service.authenticate(identity)
-    if not decision.allowed or not all(
-        service.authorize(identity, code, authentication=decision).allowed
-        for code in ("metadata:read", "asset:read")
-    ):
+    permissions = service.get_permissions(identity, authentication=decision)
+    if not decision.allowed or "metadata:read" not in permissions or permission not in permissions:
         raise MachineError("SCOPE_DENIED", 403)
+    return permissions
 
 
 class MachineCatalog:
@@ -79,6 +79,17 @@ class MachineCatalog:
         db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0.05)
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
         return db
+
+    def verify_metric_catalog(self, read, directory, catalog):
+        objects = text("SELECT name, sql FROM sqlite_master WHERE name IN :names").bindparams(
+            bindparam("names", tuple(OBJECTS), expanding=True)
+        )
+        if {row["name"]: row["sql"] for row in read(objects)} != OBJECTS:
+            raise MachineError()
+        generations = read(text(GENERATION + " LIMIT 2"))
+        if len(generations) != 1:
+            raise MachineError()
+        registered_generation(directory, self.path, generations[0]["generation"], catalog)
 
     @contextmanager
     def view(self, deadline, cancelled):

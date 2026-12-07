@@ -5,6 +5,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -23,7 +24,11 @@ from ..contracts.open_catalog import (
     Column,
     FieldRef,
     Hit,
+    METRIC,
     Matches,
+    MetricDefinition,
+    MetricRef,
+    MetricSource,
     Page,
     Schema,
     Success,
@@ -33,14 +38,19 @@ from ..contracts.open_catalog_http import (
     ErrorDetail,
     ErrorResponse,
     FieldsQuery,
+    MetricQuery,
+    MetricResponse,
     SchemaResponse,
     SearchQuery,
     SearchResponse,
     describe_query,
 )
 from ..db.machine_catalog import MachineCatalog, authorize
+from ..db.metric_identity import is_retired
+from ..metric_ids import UUID_PATTERN
 from ..security.machine_policy import Authority, MachineError, private_fd
 from ..services.assets_service import assets_service
+from ..services.open_metric_queries import read_definition, resolve_metric
 
 SEARCH = "catalog.search"
 SCHEMA = "catalog.table.schema"
@@ -142,11 +152,13 @@ def parameters(request, scope):
         if not (params.get("q") or params.get("domain")):
             raise MachineError("INVALID_ARGUMENT", 422)
         params["limit"] = integer(params.get("limit", "10"), 20)
+    elif scope == METRIC:
+        params["limit"] = integer(params.get("limit", "10"), 20)
     else:
         params["limit"] = integer(params.get("limit", "25"), 50)
     try:
         parsed = (
-            (SearchQuery if scope == SEARCH else FieldsQuery)
+            {SEARCH: SearchQuery, METRIC: MetricQuery, SCHEMA: FieldsQuery}[scope]
             .model_validate(params)
             .model_dump(exclude_none=True)
         )
@@ -154,6 +166,11 @@ def parameters(request, scope):
         raise MachineError("INVALID_ARGUMENT", 422) from None
     if scope == SCHEMA:
         parsed["assetId"] = integer(request.path_params["assetId"], 9007199254740991)
+    if scope == METRIC:
+        metric_id = request.path_params["metricId"]
+        if not re.fullmatch(UUID_PATTERN, metric_id):
+            raise MachineError("INVALID_ARGUMENT", 422)
+        parsed["metricId"] = metric_id
     return parsed
 
 
@@ -249,10 +266,47 @@ class Reads:
             ),
         )
 
+    def metric(self, read, grant, tables, params, binding, expiry):
+        catalog = self.authority.catalog
+        if is_retired(self.authority.directory, grant.metricId):
+            raise MachineError("NOT_FOUND", 404)
+        pk = resolve_metric(read, grant.metricId)
+        anchor = self.authority.after(params.get("cursor"), binding)
+        after = tuple(anchor) if anchor else (0, 0)
+        limit = params["limit"]
+        attributes, keys = read_definition(read, pk, grant, tables, after, limit)
+        sources = [
+            MetricSource(
+                table=TableRef(catalogId=catalog, assetId=asset_id),
+                field=FieldRef(catalogId=catalog, assetId=asset_id, fieldId=field_id) if field_id else None,
+            )
+            for asset_id, field_id in keys[:limit]
+        ]
+        return MetricDefinition(
+            ref=MetricRef(catalogId=catalog, metricId=grant.metricId),
+            **attributes,
+            sources=sources,
+            referenceState="verified" if sources else "unknown",
+            page=self.metric_page(binding, sources, len(keys) > limit, expiry),
+        )
+
+    def metric_page(self, binding, sources, more, expiry):
+        cursor = self.authority.cursor(binding, sources[-1].key(), expiry) if more else None
+        return Page(truncated=more, nextCursor=cursor)
+
     def prepare(self, account, scope, params, binding, deadline, stopped, observed, cursor_expiry):
         with self.database.view(deadline, stopped) as read:
-            authorize(read, account)
-            result = self.result(read, account, scope, params, binding, cursor_expiry)
+            if scope == METRIC:
+                permissions = authorize(read, account, "indicator:read")
+                grant = next((item for item in account.metrics if item.metricId == params["metricId"]), None)
+                if grant is None:
+                    raise MachineError("NOT_FOUND", 404)
+                self.database.verify_metric_catalog(read, self.authority.directory, self.authority.catalog)
+                tables = account.tables if "asset:read" in permissions else []
+                result = self.metric(read, grant, tables, params, binding, cursor_expiry)
+            else:
+                authorize(read, account)
+                result = self.result(read, account, scope, params, binding, cursor_expiry)
         while True:
             body = Success(observedAt=observed, data=result).model_dump_json().encode()
             if len(body) <= MAX_RESPONSE:
@@ -263,6 +317,9 @@ class Reads:
                     truncated=True,
                     nextCursor=self.authority.cursor(binding, result.fields[-1].ref.fieldId, cursor_expiry),
                 )
+            elif isinstance(result, MetricDefinition) and len(result.sources) > 1:
+                result.sources.pop()
+                result.page = self.metric_page(binding, result.sources, True, cursor_expiry)
             elif isinstance(result, Matches) and len(result.items) > 1:
                 result.items.pop()
                 result.truncated = True
@@ -343,7 +400,7 @@ class Reads:
                         account.subject,
                         revision,
                         scope,
-                        params.get("assetId"),
+                        params.get("assetId") if scope != METRIC else [params["metricId"], "source-key-v1"],
                         params["limit"],
                     ]
                 ).encode()
@@ -379,6 +436,8 @@ class Reads:
                 self.authority.require_scope(current, scope)
                 if revision != self.authority.revision:
                     raise MachineError("SCOPE_DENIED", 403)
+                if scope == METRIC and is_retired(self.authority.directory, params["metricId"]):
+                    raise MachineError("NOT_FOUND", 404)
                 if time.monotonic() >= deadline:
                     raise MachineError("BUDGET_EXCEEDED")
 
@@ -439,5 +498,23 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
     )
     async def schema(assetId: str, request: Request):
         return await reads.call(request, SCHEMA)
+
+    @app.get(
+        "/open/v1/metrics/{metricId}/definition",
+        operation_id="get_metric_definition",
+        response_model=MetricResponse,
+        dependencies=auth,
+        responses=errors,
+        openapi_extra={
+            "parameters": [
+                {"in": "path", "name": "metricId", "required": True,
+                 "schema": {"type": "string", "format": "uuid", "pattern": UUID_PATTERN}},
+                *describe_query(MetricQuery)["parameters"],
+            ],
+            "x-required-scope": METRIC,
+        },
+    )
+    async def metric(request: Request):
+        return await reads.call(request, METRIC)
 
     return app

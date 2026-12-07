@@ -1412,7 +1412,7 @@ Base Path: `/api/lineage`
 
 ## 机器只读契约 P1a
 
-专用监听器接受机器 Bearer 凭据；发行、撤销及启用条件见[配置指南](configuration.md#机器只读入口)。可离线运行 `python -m backend.open_catalog contract` 导出两条操作及其 Pydantic OpenAPI 模型。
+专用监听器接受机器 Bearer 凭据；发行、撤销及启用条件见[配置指南](configuration.md#机器只读入口)。可离线运行 `python -m backend.open_catalog contract` 导出已注册的机器操作及其 Pydantic OpenAPI 模型。
 
 |方法与路径|能力和输入|成功数据|
 |---|---|---|
@@ -1421,4 +1421,15 @@ Base Path: `/api/lineage`
 
 成功体包含 `ok=true`、`schemaVersion="1.0"`、`observedAt` 和 `data`。表引用为 catalogId/kind/assetId，字段引用另含 fieldId；类型为 table 或 field。字段按 fieldId 升序的实时 keyset 遍历。后续页可见新插入且 ID 大于游标的记录；删除的记录消失，修改后的值按当前许可重新判断。已越过的 ID 不补读。游标有效 120 秒，绑定当前实例、目录、主体、策略版本、资源及页长。每次查询均检查当前角色，跨页没有历史快照承诺。库内缺失对象和未获准对象都返回同一 404。
 
-错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。主体或入口并发额度不足时可在后续权限或参数检查前返回 429。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。P1a 未开放指标、血缘、MCP 或写操作。
+错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。主体或入口并发额度不足时可在后续权限或参数检查前返回 429。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。血缘、MCP 和写操作仍属独立授权范围。
+
+
+### 指标定义 P1b.1
+
+`GET /open/v1/metrics/{metricId}/definition` 要求独立 `catalog.metric.definition` scope。路径使用审核后交付的目录内 UUIDv4，成功体中的 ref 含 `catalogId/kind=metric/metricId`。业务编码只作为已核准的 data.code 返回。limit 默认 10，范围 1–20，可传上页 cursor。
+
+`code/name/meaning/caliber/formula/aggregation/semanticState` 只使用当前库内且符合逐项审批及依赖许可的登记事实，其余为 null。公式是文本证据，接口不执行公式。证据可由 ref 与属性路径定位。sources 的每项含 table ref、可空 field ref 与 `evidenceKind=catalog_record`。表级来源必须有明确的活动关系行。历史来源回填经表与字段归属校验后可用。未核实或不可见的关系不产生元素。首版 `resultField` 和 `sourceUpdatedAt` 恒为 null，observedAt 只记录服务读取时刻。
+
+来源按 assetId、fieldId 数值升序，空字段在同表排在最前。只对已获准并通过归属校验的元组去重和分页。referenceState 在当页有核实来源时为 verified，空页为 unknown。page.mode 为 live_keyset，truncated 仅表示还有可见项，nextCursor 以最后实际返回的元组为锚点。游标额外绑定操作、metricId 与排序规则，过期、签名错误或绑定不符返回 409。每页重新校验凭据、角色和审批，响应不含全目录或不可见计数。
+
+凭据、请求预算、必要审计、错误包沿用上文。旧 Token 缺少 scope 时返回 403，指标未获准、已退役或不可读时统一 404，目录代际无法确认时拒绝释放已授权指标数据。指标身份登记及恢复步骤见[配置指南](configuration.md#指标身份登记和恢复)。
