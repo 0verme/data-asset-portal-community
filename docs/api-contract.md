@@ -14,7 +14,7 @@
 | 上游卸数 | `api/upstream.ts` | `/api/upstreams` | 已注册 | 管理上游源系统与卸数状态 |
 | 数据仓库 | `api/assets.ts` | `/api/assets` | 已注册 | 管理已配置层级的表资产、字段、DDL |
 | 字段映射 | `api/fieldMapping.ts` | `/api/field-mappings` | 已注册 | 查询源字段到目标字段映射关系 |
-| 血缘分析 | `api/lineage.ts` | `/api/lineage` | 已注册 | POC 或配置后的 persistent 快照查询 |
+| 血缘分析 | `api/lineage.ts` | `/api/lineage` | 已注册 | 同一元数据库中的 ACTIVE 快照查询 |
 | 指标维护 | `api/indicator.ts` | `/api/indicators` | 已注册 | 管理口径指标、维度、启停状态 |
 | 报表资产 | `api/report.ts` | `/api/reports` | 已注册 | 管理报表台账、归属信息与关联引用 |
 | 词根管理 | `api/root.ts` | `/api/roots` | 已注册 | 管理命名词根字典 |
@@ -344,7 +344,7 @@ curl --get "http://127.0.0.1:15099/api/assets/tables/DWM_MEMBER_ACTIVITY_STAT_1D
 
 Base Path: `/api/search`
 
-当前统一搜索属于 Public Catalog read，匿名请求返回 `200`；已登录用户不需要额外的搜索 `*:read` 权限。搜索结果只返回当前 `PUBLIC_CATALOG_PROFILE` 可展示的字段，不返回连接凭据或管理审计数据。可搜索字段与可展示字段共用同一 profile 策略：`internal` 可搜索 host / db / schema 等安全连接定位元数据，`strict` 下这些字段既不展示也不参与匹配，`matchedFields` 不会返回被隐藏字段的值；`disabled` 拒绝匿名搜索。
+统一搜索沿用[公开目录与登录管理策略](rbac/authenticated-read-model.md#explicit-anonymous-contract)。游客使用部署配置，`disabled` 时请求返回 401。有效登录会话沿用内部目录投影。搜索和返回字段共用投影，`matchedFields` 隐去该范围不可见的字段；结果始终过滤连接凭据和管理审计数据。
 
 | 方法与路径 | 用途 | 调用方 |
 | --- | --- | --- |
@@ -354,6 +354,16 @@ Base Path: `/api/search`
 | `POST /api/ai/ask/stream` | 单轮问答与指标研发，实时阶段事件 | UI · SSE |
 | `POST /api/ai/ask` | 单轮问答 | 兼容 |
 | `POST /api/ai/ask/progress` | 带执行进度的单轮问答 | 兼容 |
+
+### 单轮 AI 问答
+
+`GET /api/ai/status` 返回当前问答的 `enabled`。满足研发授权时增加[研发能力和作用域字段](#指标研发能力与流式请求)。配置未就绪时停用问答，状态检查本身无需调用外部服务。启用条件见[配置指南](configuration.md#optional-single-turn-ai-asset-qa)。
+
+普通问答请求使用 [AiAskRequest](../backend/app/contracts/ai_ask.py)。`query` 最多 500 字符且去除首尾空白后不能为空，`scope` 为 `all`，`topK` 默认 10、范围 1–10。研发分支仅由执行流接收显式 intent。三个入口沿用当前请求的公开目录或登录授权。
+
+普通 JSON 入口返回 `AiAskResponse`。兼容进度流发送 `progress` 与最终 `result`。当前 UI 的执行流发送实际阶段 `step_start`、`step_complete` 或 `step_error`，通过至多一个 `answer` 发送完整的结果对象（含可用的失败结果），并以 `done` 结束。执行流事件携带 `request_id`，等待期间可发送 SSE 注释 `: keep-alive`。
+
+普通回答的 `answered` 和 `partial_answer` 使用 DAP 核验后的候选与一一对应的引用。`resultsTruncated` 表示候选范围受限；`insufficient_evidence`、`retrieval_unavailable` 和 `generation_unavailable` 区分当前证据不足、未能检索和未能生成。目录统计见[统计结果语义](ai-metadata-count.md)，研发结果见[指标研发契约](ai-indicator-development.md#api-调用与-sse)。JSON 模型以 [Pydantic 契约](../backend/app/contracts/ai_ask.py)与运行时 OpenAPI 为准，执行流细节由 [SSE 回归样本](../backend/tests/fixtures/ai_ask_stream_contract.json)覆盖。SSE 传输阶段与完整结果，模型 token 留在服务端。
 
 ### 首页推荐配置 / Homepage Recommendations
 
@@ -383,13 +393,13 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 ### 可选 RAG 相关资产推荐
 
-- `GET /api/search/recommendations?q=...` 与 `/api/search` 共用 Public Catalog 路由门禁和本次请求的 `PUBLIC_CATALOG_PROFILE`；匿名目录关闭时不得通过推荐接口绕过门禁。普通 `/api/search` 是主路径，RAG 请求独立执行并有超时，失败不改变关键词结果。
+- `GET /api/search/recommendations?q=...` 与 `/api/search` 共用 Public Catalog 路由门禁和本次请求的有效目录投影；匿名目录关闭时不得通过推荐接口绕过门禁。普通 `/api/search` 是主路径，RAG 请求独立执行并有超时，失败不改变关键词结果。
 - 此能力默认 `disabled`。关闭时不向 RAG Service 发 HTTP 请求；模拟模式不制造推荐结果。DAP 只作为 HTTP Client Adapter，不导入 `dap-rag-lab`，不加载 BGE/PyTorch、不读 LanceDB，也不执行 RAG CLI。
 - `GET /api/system/rag-search-config` 和 `PUT /api/system/rag-search-config` 分别要求 `system:param:read` 和 `system:param:write`；`GET /api/system/rag-search-config/diagnostics` 要求 `system:param:read`。管理读取返回 `enabled`、`retrievalMode`、`serviceUrl`、`strategy`、`topK`、`timeoutMs` 和 `tokenConfigured`。设置语义见[检索配置](configuration.md#ai-ask-retrieval-modes)。
 - DAP 通过服务端 Bearer 认证调用 HTTP Search Service v1 的 `POST /api/v1/search`，请求体为 `query` 与 `topK`。服务端检索模式由 RAG 服务决定。健康与就绪诊断读取 `/healthz`、`/readyz`。客户端丢弃远端错误正文，返回归一化的失败状态。
 - DAP 不信任远端名称、描述、URL、检索证据或分数。每个远端 `assetId` / `fieldId` 均按当前请求的公共目录重新回查，核验实体类型与父子关系，只从 DAP 权威公开投影生成展示字段；未知或陈旧 ID 会被拒绝。目录不可用时 fail closed。公开响应不含远端分数、索引代次或 LLM 文本。
 - DAP 推荐响应包含 `query`、`status`（`disabled` / `available` / `degraded` / `unavailable`）、`recommendations`、`count`、`elapsedMs` 和安全原因码 `reasonCode`。`available` 且 `count=0` 表示检索成功但没有命中；它与 `disabled`、`unavailable` 有明确区别。字段项返回 DAP 规范 `assetId`、`fieldId` 与同一 `assetId` 的 `relatedTable`；UI 以 canonical ID 打开既有资产详情。
-- RAG 接入仅使用基础后端 HTTPX 依赖；不增加 LanceDB、BGE、PyTorch 等依赖。超时、认证失败、服务不可用或目录验证失败只隐藏/降级推荐，不影响确定性搜索。推荐接口不调用 LLM、不提供“智能解答”，也不写入或修改资产目录；单轮 AI 问答是另一个独立的默认关闭入口（`POST /api/ai/ask`、`/api/ai/ask/progress`、`/api/ai/ask/stream`，当前 UI 使用 `/api/ai/ask/stream`），其契约见 [单轮 AI 数据资产问答](./ai-ask-mvp.md)。
+- RAG 接入仅使用基础后端 HTTPX 依赖；不增加 LanceDB、BGE、PyTorch 等依赖。超时、认证失败、服务不可用或目录验证失败只隐藏/降级推荐，不影响确定性搜索。推荐接口不调用 LLM、不提供“智能解答”，也不写入或修改资产目录；单轮 AI 问答是另一个独立的默认关闭入口（`POST /api/ai/ask`、`/api/ai/ask/progress`、`/api/ai/ask/stream`，当前 UI 使用 `/api/ai/ask/stream`），其契约见[单轮 AI 问答](#单轮-ai-问答)。
 
 ### 全站每日 AI 问答次数额度（Issue #549 后续语义修正）
 
@@ -397,7 +407,7 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 - `used` / `remaining` 的单位是问答次数，不是 LLM HTTP 请求次数。
 - `PUT /api/system/ai-llm-daily-quota` 要求 `system:param:write`，支持部分更新，如 `{"indicatorDevelopmentEnabled": false}` 或 `{"dailyLimit": 50}`。开关使用 JSON 布尔值，遗漏字段保留原配置及回退行为。额度为 1–2,147,483,647 的整数，保存在 `p_code_item.item_value`。非敏感 LLM 配置保存在同一行的 `ext_json`，更新与 `p_operation_log` 审计使用同一事务。API Key 由后端 Secret 提供。参数编码 `AI_LLM_DAILY_LIMIT` 不变，管理员界面名称为「每日 AI 问答上限」。
 - 默认上限 50 次，按 Asia/Shanghai 自然日，全站及跨应用实例共享。`/api/ai/ask`、`/api/ai/ask/progress`、`/api/ai/ask/stream` 每个实际发起至少一次真实 Provider HTTP 调用的合法问答最多计一次；内部规划、生成和重试的模型 HTTP 调用次数与配额解耦。没有发起 LLM HTTP 请求的纯目录统计等请求不扣减；已发起调用后失败/超时/取消仍计一次。普通搜索、RAG 推荐、前端 Mock 演示不消耗额度。
-- 既有 `0015_ai_llm_daily_quota` 表结构继续复用，不增加 Migration；计数通过共享用量行的原子条件 UPDATE 实现并发安全和自然日重置。GaussDB/DWS 有既有 adapter。额度耗尽以 `llm_daily_quota_exceeded` 返回；配额数据库或配置无效时 fail closed 并返回 `llm_quota_unavailable`。详细行为及部署迁移注意事项见 [单轮 AI 数据资产问答](./ai-ask-mvp.md)。
+- 既有 `0015_ai_llm_daily_quota` 表结构继续复用，不增加 Migration；计数通过共享用量行的原子条件 UPDATE 实现并发安全和自然日重置。GaussDB/DWS 有既有 adapter。额度耗尽以 `llm_daily_quota_exceeded` 返回；配额数据库或配置无效时 fail closed 并返回 `llm_quota_unavailable`。升级与回滚见[历史配置迁移](configuration.md#upgrade-from-legacy-ai-environment-settings)。
 
 ### 接口与查询参数
 
@@ -697,6 +707,20 @@ python backend/scripts/imp_dws_comments.py `
   --dry-run
 ```
 
+### 字段映射的人工辅助引用
+
+登录且具备 `field_mapping:read`、`asset:read`、`code_table:read` 的用户可按精确 ID 查询。映射字段列表返回 `fieldPk`，导入及 CSV 沿用原协议。
+
+| 方法与路径（前缀 /api） | 内容 |
+| --- | --- |
+| GET /field-mappings/fields/{fieldPk}/references | 返回映射摘要、mappingRevision、items、hasMore；page 从 1 开始，pageSize 默认 20、最大 100。 |
+| PUT /field-mappings/fields/{fieldPk}/references/{uuid} | 提交 mappingRevision、tableId、registrationVersion、assetId、可选 fieldId/standardVersionId、sourceRole、joinCondition（可省略）和 processingNote。角色为 PRIMARY_INPUT、AUX_LOOKUP、ADDITIONAL_INPUT；UTF-8 条件最多 8 KiB，说明最多 16 KiB。相同 ID 重放保留原记录。 |
+| DELETE /field-mappings/fields/{fieldPk}/references/{uuid} | 撤销引用并保留内容，再次撤销幂等。写操作另需 field_mapping:write。 |
+| GET /manual-code-tables/registrations/{tableId}/mapping-references | 按登记反查，可按 fieldId、standardVersionId 过滤，分页同上。含历史状态、原映射端点和绑定的版次。 |
+| GET /manual-code-tables/registrations/{tableId}/lineage-links | 另需 lineage:read。返回当前快照已核实的下游事实、程序、快照和图根 ID。 |
+
+陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。
+
 ## 4. 指标维护模块 `indicators`
 
 Base Path: `/api/indicators`
@@ -855,7 +879,7 @@ Base Path: `/api/reports`
 - `expireDate` 不得早于 `effectiveDate`
 - `relatedTables`、`relatedIndicators` 必须为数组，且引用对象必须在现有资产表 / 指标台账中存在
 - `relatedTables[]` 优先使用 canonical `assetId`；仅传 `tableName` 时，0 个匹配或多个同名匹配都会返回确定失败，不会 first match
-- 写操作受 `require_maintainer` 保护，`admin` 与 `maintainer` 均可执行
+- 写操作需要 `report:write`。
 
 ## 6. 词根管理模块 `roots`
 
@@ -1228,7 +1252,7 @@ Base Path: `/api/auth`
 
 ### 12.1 核心模型
 
-账户角色固定为 `admin` 或 `maintainer`。`admin` 可以管理用户、菜单、参数字典和全部业务模块；`maintainer` 可以维护业务模块并读取操作日志，但不能访问用户、菜单和参数字典管理。游客态 `guest` 只是前端未登录状态，不是可持久化账户角色。
+每个账号绑定一个角色，支持内置角色与管理员配置的角色。登录与会话探测返回有效的 `permissions[]`；具体操作按服务器的[授权策略](rbac/README.md)判断。游客是无登录身份的访问者。
 
 #### AuthUser
 
@@ -1287,7 +1311,7 @@ Base Path: `/api/api-assets`
 - `PUT /api/api-assets/{apiCode}/response-fields`，请求体：`{ "items": [] }`
 - `PUT /api/api-assets/{apiCode}/relations`，请求体：`{ "items": [] }`
 
-写接口均需要 `admin` 或 `maintainer` 登录。`code` 必须符合 `^[A-Z][A-Z0-9_-]{2,63}$`；`method`、`path`、`status`、归属部门和负责人为必填或受限字段。参数、响应字段与关联关系均为数组，服务端拒绝无效项并去重。
+写接口均需要登录及 `api_asset:write`。`code` 必须符合 `^[A-Z][A-Z0-9_-]{2,63}$`；`method`、`path`、`status`、归属部门和负责人为必填或受限字段。参数、响应字段与关联关系均为数组，服务端拒绝无效项并去重。
 
 ## 血缘分析模块 `lineage`
 
@@ -1295,7 +1319,7 @@ Base Path: `/api/lineage`
 
 - `GET /api/lineage/bootstrap`：返回当前快照状态、默认根节点和节点/边数量。
 - `GET /api/lineage/initial-view`：一次读取当前快照并返回初始化状态与有限血缘子图，供页面首次进入、刷新和筛选使用。
-- `GET /api/lineage/assets?name=...`：按名称模糊搜索表或作业节点；persistent 模式返回最多 100 条，不分页，以保持搜索读取有界。POC 模式仍返回全部匹配项。
+- `GET /api/lineage/assets?name=...`：按名称模糊搜索表或作业节点；从 ACTIVE 快照返回最多 100 条，采用有界读取。
 - `GET /api/lineage/impact` 按 ACTIVE 快照、有界下游事实和当前可见目录返回路径、统计与覆盖状态。[完整契约](lineage-impact.md)
 - `GET /api/lineage/subgraph`：返回有限血缘子图。
 
@@ -1395,18 +1419,4 @@ Base Path: `/api/lineage`
 
 成功体包含 `ok=true`、`schemaVersion="1.0"`、`observedAt` 和 `data`。表引用为 catalogId/kind/assetId，字段引用另含 fieldId；类型为 table 或 field。字段按 fieldId 升序的实时 keyset 遍历。后续页可见新插入且 ID 大于游标的记录；删除的记录消失，修改后的值按当前许可重新判断。已越过的 ID 不补读。游标有效 120 秒，绑定当前实例、目录、主体、策略版本、资源及页长。每次查询均检查当前角色，跨页没有历史快照承诺。库内缺失对象和未获准对象都返回同一 404。
 
-错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。P1a 未开放指标、血缘、MCP 或写操作。
-
-### 字段映射的人工辅助引用
-
-登录且具备 `field_mapping:read`、`asset:read`、`code_table:read` 的用户可按精确 ID 查询。映射字段列表返回 `fieldPk`，导入及 CSV 沿用原协议。
-
-| 方法与路径（前缀 /api） | 内容 |
-| --- | --- |
-| GET /field-mappings/fields/{fieldPk}/references | 返回映射摘要、mappingRevision、items、hasMore；page 从 1 开始，pageSize 默认 20、最大 100。 |
-| PUT /field-mappings/fields/{fieldPk}/references/{uuid} | 提交 mappingRevision、tableId、registrationVersion、assetId、可选 fieldId/standardVersionId、sourceRole、joinCondition（可省略）和 processingNote。角色为 PRIMARY_INPUT、AUX_LOOKUP、ADDITIONAL_INPUT；UTF-8 条件最多 8 KiB，说明最多 16 KiB。相同 ID 重放保留原记录。 |
-| DELETE /field-mappings/fields/{fieldPk}/references/{uuid} | 撤销引用并保留内容，再次撤销幂等。写操作另需 field_mapping:write。 |
-| GET /manual-code-tables/registrations/{tableId}/mapping-references | 按登记反查，可按 fieldId、standardVersionId 过滤，分页同上。含历史状态、原映射端点和绑定的版次。 |
-| GET /manual-code-tables/registrations/{tableId}/lineage-links | 另需 lineage:read。返回当前快照已核实的下游事实、程序、快照和图根 ID。 |
-
-陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。
+错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。主体或入口并发额度不足时可在后续权限或参数检查前返回 429。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。P1a 未开放指标、血缘、MCP 或写操作。

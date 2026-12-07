@@ -1,5 +1,7 @@
 # Built-in AI retrieval design (Issue #568)
 
+> Phase-by-phase engineering record. See the [configuration guide](configuration.md#ai-ask-retrieval-modes) for the current retrieval modes and the [API contract](api-contract.md#单轮-ai-问答) for the current HTTP behavior.
+
 ## Scope and current-main audit
 
 This document records the Phase 0 audit on `origin/main` `62639cf96749eca922a717decf24b5582635efb6` (2026-11-14). It describes only the Community retrieval boundary and its compatibility behavior.

@@ -235,6 +235,10 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 以本次部署的源码或发行包为准。用 `schema_migrate.py head` 查看包内目标 revision，用 `status`、`plan` 和 `verify` 核对目标库。历史 revision 及方言执行机制见 [Schema 与增量迁移](./backend/schema/README.md#初始化与增量执行)。
 
+启用静态来源候选试点前，确认目标库已到含 `0024_reference_candidates` 的版本并通过验证，再由授权管理员[配置作用域](./docs/reference-candidates.md#启用试点)。回退应用时保留新增治理表与历史。DWS 的[目标环境验证条件](./docs/database-support.md#静态来源候选试点)也适用于此试点。
+
+从 0024 升级到 0025 时，现有迁移命令增设字段映射辅助引用表。应用回退期间暂停辅助引用与物理资产解绑操作并保留增量表。[手工码表管理及回退](docs/manual-code-governance.md#字段映射引用与加工血缘)
+
 ### 5.1 Fresh database
 
 `schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：
@@ -766,5 +770,3 @@ try_files $uri $uri/ /index.html;
 接口与浏览器 API 使用独立入口。操作与响应见[机器只读契约](./docs/api-contract.md#机器只读契约-p1a)。仅适用于经批准的内网单主机或隔离测试环境。部署前核对 `ASSET_DB_PROFILE` 指向现存的文件 SQLite 目录，私有状态目录唯一、可锁，审计文件可持久写入。按[机器入口配置](docs/configuration.md#机器只读入口)启动专用 loopback 监听器并由部署管理员重新发行当前进程凭据。调用方限受信本机工作负载，或部署方另行批准的内网 TLS 终止代理。代理只转发两条授权路径，必须关闭 URL 查询串、Authorization 和正文的日志；公网 Demo 不配置该入口。目录锁只能检测共享该目录的第二个进程，部署方必须排除不同状态目录、容器、主机和副本同时服务同一 catalog 的拓扑。部署检查未通过时不启动。
 
 回滚时先停止入口并排空请求，撤下私网转发，保留必要审计，销毁旧工作负载凭据。主 Web 入口无需迁移或数据库回退。数据库备份恢复、克隆、进程重启均须先停止旧进程；复核资产 ID 与字段归属，必要时更换 catalogId，重发凭据并激活。运行中替换 SQLite 文件、共享内存镜像或保留并行旧实例均不在支持范围。
-
-从 0024 升级到 0025 时，现有迁移命令增设字段映射辅助引用表。应用回退期间暂停辅助引用与物理资产解绑操作并保留增量表。[手工码表管理及回退](docs/manual-code-governance.md#字段映射引用与加工血缘)

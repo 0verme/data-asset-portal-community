@@ -296,13 +296,19 @@ CLI. Their production runtime consumers have been retired.
    jobs. Remove the legacy assignments after the isolated reset and staged
    service checks pass. Use the [Demo runbook](../deploy/demo/README.md).
 
+升级自按 Provider HTTP 请求次数计量的版本时，保留当天已有用量。升级后新增请求立即按问答计次，多次 Provider 调用仍共用一次问答额度。北京时间午夜重置当日累计值。当前计数口径见 [API 契约](api-contract.md#全站每日-ai-问答次数额度issue-549-后续语义修正)。
+
 If a release must be rolled back, keep the verified DB setting when the
 previous release understands it. Restore the saved process environment for
 older releases that require it. Restore the pre-upgrade DB backup only when
 the DB itself needs rollback and account for writes and quota usage since
 the backup. Reapply the emergency stop before investigating unexpected model
-availability. The legacy import CLI remains available for direct upgrades
-from releases that used these variables.
+availability. During an emergency stop, verify that the rollback target honors
+the deployment override. For a version that predates the override, disable Ask
+AI using the saved settings or environment inputs that the target version
+actually reads. Verify `GET /api/ai/status` reports `enabled=false` on every
+target replica before reopening traffic. The legacy import CLI remains available
+for direct upgrades from releases that used these variables.
 
 ## Signed-session contract
 
@@ -493,6 +499,10 @@ the schema is not initialized. There is no default administrator password.
 
 门户运行选项使用[参数字典](./parameter-dictionary.md)。专属配置由 AI、检索、品牌和首页推荐各自的后台入口管理，继续使用本页和配置注册表描述的来源优先级及故障行为。
 
+## 静态来源候选试点
+
+合并 #807 后，静态来源候选使用应用元数据库内的一条试点配置。启用时由授权管理员通过管理 API 保存物理目录身份、观察作用域及保鲜窗口。该功能沿用 `ASSET_DB_PROFILE`，没有新增 ENV、YAML 键或系统参数字典项。[启用流程](reference-candidates.md#启用试点) · [HTTP 契约](api-contract.md#静态来源候选)
+
 ## 机器只读入口
 
 P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录> serve --catalog <catalogId>` 启用。Web ASGI、普通部署和公网 Demo 默认不运行此监听器。可使用 `--port` 调整默认 15101。只绑定 IPv4 loopback，关闭代理头信任和 Uvicorn 访问日志。专用入口必须使用同一主机的本地 POSIX 文件系统、文件型 SQLite 和单进程；共享文件系统、其他 Provider、热迁移/进程内存恢复尚无认证。
@@ -505,4 +515,4 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 4. 执行 `activate`，收到 `active <revision>` 才视为发布完成。尚未激活、策略文件不可读、权限不安全或磁盘内容与已批准摘要不符时关闭受保护读取。可以同时登记两枚新旧凭据平滑轮换；下一版移除旧 Token，或移除整个主体后激活以撤销。在同一进程中已退役的摘要不可重新纳入。
 5. 每次冷启动生成新的 256 位随机挑战与独立的游标签名密钥，起始状态为零授权。所有旧 Token 验证器和 cursor 失效，即使还原了旧磁盘文件也是如此。管理员必须针对新挑战重新发行、审核并激活。此方案用全量冷启动换钥避免持久化撤销账本，无 DAP Schema 迁移。进程内存镜像会复制活的挑战和签名密钥，禁止从这种镜像恢复服务。
 
-限额按主体共享，30 次/滚动分钟、burst 5、并发 2，入口全局并发 8。启动时桶为空，每 2 秒补 1。SQL 预算 2 秒，请求准许输出预算 3 秒；请求目标 4 KiB，REST 正文 64 KiB。审计只写时间、随机请求 ID、能力名、主体代号、非秘密 keyId、策略修订、耗时、决策和字节数，`release_check` 记录已进入最终授权检查的响应；任何必要审计失败均拒绝数据。审计文件需要可用空间和保留/轮转策略。
+限额按主体共享，30 次/滚动分钟、burst 5、并发 2，入口全局并发 8。启动时桶为空，每 2 秒补 1。SQL 预算 2 秒，请求准许输出预算 3 秒；请求目标 4 KiB，REST 正文 64 KiB。请求取消或超时后，进行中的 I/O 仍计入并发，直至实际结束。同步审计适用于通过身份验证及配额准入的请求。审计只写时间、随机请求 ID、能力名、主体代号、非秘密 keyId、策略修订、耗时、决策和字节数，`release_check` 记录已进入最终授权检查的响应；任何必要审计失败均拒绝数据。审计文件需要可用空间和保留/轮转策略。
