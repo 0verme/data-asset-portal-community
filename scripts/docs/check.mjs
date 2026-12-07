@@ -14,8 +14,10 @@ const outputDirectory = /(?:^|\/)(?:acceptance|playwright-report|test-results|\.
 const generatedOutput = /(?:^|\/)(?:trace\.zip|error-context\.md|test-failed-\d+\.png|\.DS_Store)$|(?:\.log|\.trace\.zip)$/i;
 const fixtureDirectory = /^(?:backend\/tests|frontend\/e2e|scripts\/retail_eval)\/fixtures\//;
 const historicalEvidence = /^docs\/(?:evidence|ui-evidence)\//;
-const publishedMarkdown = /^(?:README(?:\.en)?|CONTRIBUTING|DEPLOYMENT|DEVELOPMENT|(?:docs|website|examples|deploy|backend\/schema)\/.*)\.md$/i;
-const acceptanceReport = /(?:^|[/-])acceptance(?:-.*)?\.md$/i;
+const publishedMarkdown = /^(?:README(?:\.en)?|CONTRIBUTING|DEPLOYMENT|DEVELOPMENT|(?:docs|website|examples|deploy|backend\/schema)\/.*|(?:backend|frontend)\/README)\.md$/i;
+const acceptanceReport = /(?:^|[/-])acceptance(?:-.*)?\.md$|^docs\/(?:serial-closure-|field-mapping-measurement\.md$|retail-integrity-)/i;
+const isHistoricalOriginal = file => (historicalEvidence.test(file) && file !== "docs/evidence/README.md")
+  || (acceptanceReport.test(file) && !fixtureDirectory.test(file));
 const supportDirectory = /(?:^|\/)(?:tests?|__tests__|fixtures|e2e|evidence|ui-evidence)\//;
 
 function visitHtml(html, onElement) {
@@ -118,8 +120,7 @@ export function checkDocs(files, read, baseline = files) {
       }
       if (!anchor) continue;
       const line = /^L(\d+)(?:-L(\d+))?$/.exec(anchor);
-      const markupTarget = /\.(?:md|html?)$/i.test(target);
-      const sourceView = !markupTarget || new URLSearchParams(query.join("?")).get("plain") === "1";
+      const sourceView = !/\.md$/i.test(target) || new URLSearchParams(query.join("?")).get("plain") === "1";
       if (line && onMain && sourceView && files.has(target)) {
         const start = Number(line[1]);
         const end = Number(line[2] ?? line[1]);
@@ -134,20 +135,24 @@ export function checkDocs(files, read, baseline = files) {
           continue;
         }
         const parsed = docs.get(targetPage) ?? parseDocument(read(targetPage), /\.md$/i.test(targetPage));
-        if (!parsed.anchors.has(anchor)) report("missing anchor");
+        const topOfHtml = /\.html?$/i.test(targetPage) && anchor.toLowerCase() === "top";
+        if (!topOfHtml && !parsed.anchors.has(anchor)) report("missing anchor");
       }
     }
   }
   for (const [file, blob] of files) {
     if (baseline.get(file) === blob) continue;
-    const changedReport = acceptanceReport.test(file) && !fixtureDirectory.test(file);
-    const changedEvidence = historicalEvidence.test(file) && file !== "docs/evidence/README.md";
     if (generatedOutput.test(file) || (outputDirectory.test(file) && !fixtureDirectory.test(file))) {
       errors.push(`${file}: generated acceptance output belongs outside Git`);
-    } else if (changedReport || changedEvidence) {
+    } else if (isHistoricalOriginal(file)) {
       errors.push(`${file}: store new acceptance material in its PR, CI artifacts or the workspace acceptance directory`);
     } else if (file.startsWith("docs/images/") && !imageReferences.has(file)) {
       errors.push(`${file}: new or replaced product images need a published documentation reference`);
+    }
+  }
+  for (const file of baseline.keys()) {
+    if (isHistoricalOriginal(file) && !files.has(file)) {
+      errors.push(`${file}: retained acceptance original is missing from the index`);
     }
   }
   return { errors, targets };

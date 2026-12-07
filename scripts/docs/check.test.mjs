@@ -30,14 +30,15 @@ test("resolves Markdown, reference, escaped, duplicate and explicit anchors offl
       "[duplicate]: <docs/guide one.md#使用-setup-1> \"Heading\"",
     ].join("\n"),
     "docs/README.md": "# Directory guide\n",
-    "docs/architecture.html": '<a id="overview"></a><a href="#overview">Section</a>',
+    "docs/architecture.html": '<a id="overview"></a><a href="#overview">Section</a><a href="#top">Top</a>',
     "docs/guide one.md": "# 使用 `setup`\n\n## 使用 *setup*\n\n<a name='stable'></a>\n",
     "website/index.html": [
       '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/guide%20one.md#stable">Guide</a>',
       '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/guide%20one.md?plain=1#L1-L3">Source lines</a>',
+      '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/architecture.html#L1">HTML source</a>',
     ].join(""),
   });
-  assert.deepEqual(result, { errors: [], targets: 9 });
+  assert.deepEqual(result, { errors: [], targets: 11 });
 });
 
 test("scans unchanged sources when target files or anchors disappear", () => {
@@ -93,11 +94,14 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "docs/images/product.png": "",
     "docs/images/walkthrough.png": "",
     "docs/images/architecture.png": "",
+    "docs/images/backend.png": "",
+    "backend/README.md": "![JDBC installation](../docs/images/backend.png)",
     "docs/architecture.html": '<img src="images/architecture.png">',
     "examples/metadata_ingestion/README.md": "![Guide screenshot](../../docs/images/walkthrough.png)",
     "docs/images/orphan.png": "",
     "backend/tests/fixtures/README.md": "![Fixture-only image](../../../docs/images/orphan.png)",
     "acceptance-notes.md": "![Receipt-only image](docs/images/orphan.png)",
+    "docs/serial-closure-2026-10-17.md": "![Receipt-only image](images/orphan.png)",
     "docs/lineage-coverage-acceptance.md": "![Historical image](images/orphan.png)",
     "docs/lineage-review-acceptance.md": "# New one-time receipt",
     "docs/images/trace.zip": "",
@@ -111,6 +115,8 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "website/evidence/catalog.json": "{}",
   }, [
     ["docs/evidence/old.json", "{}"],
+    ["docs/evidence/deleted.json", "{}"],
+    ["docs/serial-closure-2026-10-17.md", "![Receipt-only image](images/orphan.png)"],
     ["docs/evidence/replaced.json", "{old}"],
     ["docs/evidence/README.md", "# Evidence index"],
     ["docs/lineage-coverage-acceptance.md", "# Older historical receipt"],
@@ -129,6 +135,7 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "error-context.md",
     "acceptance/report.md",
     "frontend/test-results/report.md",
+    "docs/evidence/deleted.json",
   ]);
 });
 
