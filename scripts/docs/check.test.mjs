@@ -3,8 +3,8 @@ import test from "node:test";
 import { checkDocs } from "./check.mjs";
 
 function check(contents, baseline) {
-  const files = new Set(Object.keys(contents));
-  return checkDocs(files, file => contents[file], baseline && new Set(baseline));
+  const files = new Map(Object.entries(contents));
+  return checkDocs(files, file => contents[file], baseline && new Map(baseline));
 }
 
 test("resolves Markdown, reference, escaped, duplicate and explicit anchors offline", () => {
@@ -15,6 +15,12 @@ test("resolves Markdown, reference, escaped, duplicate and explicit anchors offl
       "[explicit](docs/guide%20one.md#stable)",
       "[directory](docs/#directory-guide)",
       "[offsite](https://example.test/missing#external)",
+      "[Setext](#multi-line-heading)",
+      '<a href="  docs/guide%20one.md#stable  ">HTML whitespace</a>',
+      "",
+      "Multi-line",
+      "heading",
+      "-------",
       "`[literal](not-a-link.md)`",
       "",
       "~~~text",
@@ -27,7 +33,7 @@ test("resolves Markdown, reference, escaped, duplicate and explicit anchors offl
     "docs/guide one.md": "# 使用 `setup`\n\n## 使用 *setup*\n\n<a name='stable'></a>\n",
     "website/index.html": '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/guide%20one.md#stable">Guide</a>',
   });
-  assert.deepEqual(result, { errors: [], targets: 5 });
+  assert.deepEqual(result, { errors: [], targets: 7 });
 });
 
 test("scans unchanged sources when target files or anchors disappear", () => {
@@ -38,19 +44,21 @@ test("scans unchanged sources when target files or anchors disappear", () => {
       "[bad local](#absent)",
       "[escape](../outside.md)",
       "[absolute](/docs/guide.md)",
+      "[missing directory README](docs/#anchor)",
       "<a href='docs/guide.md#bad-html'>broken</a>",
     ].join("\n"),
     "docs/guide.md": "# New heading\n",
     "website/en/index.html": '<a href="https://github.com/0verme/data-asset-portal-community/tree/main/docs/missing">Directory</a>',
   });
-  assert.equal(errors.length, 7);
+  assert.equal(errors.length, 8);
   assert.match(errors[0], /missing tracked path: docs\/deleted/);
   assert.match(errors[1], /missing anchor: docs\/guide\.md#old-heading/);
   assert.match(errors[2], /missing anchor: #absent/);
   assert.match(errors[3], /escapes repository root/);
   assert.match(errors[4], /nonportable local path/);
-  assert.match(errors[5], /missing anchor: docs\/guide\.md#bad-html/);
-  assert.match(errors[6], /website\/en\/index\.html: missing tracked path/);
+  assert.match(errors[5], /missing document for directory anchor: docs\/#anchor/);
+  assert.match(errors[6], /missing anchor: docs\/guide\.md#bad-html/);
+  assert.match(errors[7], /website\/en\/index\.html: missing tracked path/);
 });
 
 test("retains historical receipts and test fixtures while rejecting new transient output", () => {
@@ -58,19 +66,28 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "README.md": "![正式截图](docs/images/product.png)",
     "docs/evidence/old.json": "{}",
     "docs/evidence/new.json": "{}",
+    "docs/evidence/replaced.json": "{new}",
+    "docs/evidence/README.md": "# Updated evidence index",
     "docs/evidence/new/README.md": "# A temporary acceptance receipt",
     "docs/ui-evidence/run.webm": "",
     "docs/images/product.png": "",
     "docs/images/orphan.png": "",
+    "backend/tests/fixtures/README.md": "![Fixture-only image](../../../docs/images/orphan.png)",
+    "acceptance-notes.md": "![Receipt-only image](docs/images/orphan.png)",
     "docs/images/trace.zip": "",
     "acceptance/report.md": "",
     "frontend/test-results/report.md": "",
     "backend/tests/fixtures/contract.json": "{}",
     "scripts/retail_eval/fixtures/replay.json": "{}",
     "website/evidence/catalog.json": "{}",
-  }, ["docs/evidence/old.json"]);
+  }, [
+    ["docs/evidence/old.json", "{}"],
+    ["docs/evidence/replaced.json", "{old}"],
+    ["docs/evidence/README.md", "# Evidence index"],
+  ]);
   assert.deepEqual(errors.map(error => error.split(":")[0]), [
     "docs/evidence/new.json",
+    "docs/evidence/replaced.json",
     "docs/evidence/new/README.md",
     "docs/ui-evidence/run.webm",
     "docs/images/orphan.png",
