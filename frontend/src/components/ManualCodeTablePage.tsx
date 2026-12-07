@@ -200,7 +200,7 @@ function CodeValueDetailModal({ item, module, canEdit }: CodeValueDetailModalPro
   );
 }
 
-function CodeTableDetailPage({ module, canEdit, canGovern }: { module: UseManualCodeTableModuleResult; canEdit: boolean; canGovern: boolean }) {
+function CodeTableDetailPage({ module, canEdit, canGovern, canReadMappings, canReadLineage }: { canReadMappings: boolean; canReadLineage: boolean; module: UseManualCodeTableModuleResult; canEdit: boolean; canGovern: boolean }) {
   const item = module.detailItem;
   if (!item) return null;
   const canEditItems = canEdit && !canGovern && (!item.bindingState || item.bindingState === "LEGACY");
@@ -208,7 +208,7 @@ function CodeTableDetailPage({ module, canEdit, canGovern }: { module: UseManual
   return (
     <div className="asset-page code-table-page">
       <PageHeader back={{ onClick: module.closeDetail, text: "返回码值表列表" }} title={item.tableName} subtitle={canGovern && item.governance?.identity ? item.governance.identity.tableName + " · 登记 #" + item.id : item.tableCode} icon="table" />
-      {canGovern ? <GovernanceDetail key={item.id} id={item.id} canEdit={canEdit}
+      {canGovern ? <GovernanceDetail key={item.id} id={item.id} canEdit={canEdit} canReadMappings={canReadMappings} canReadLineage={canReadLineage}
         onChanged={() => { void module.load(); }} /> : null}
       <details open={item.bindingState !== "BOUND"}><summary>历史码值明细</summary>
       <div className="indicator-detail-grid">
@@ -275,10 +275,12 @@ export interface ManualCodeTablePageProps {
   canExport: boolean;
   canReadAssets: boolean;
   canReadCandidates: boolean;
+  canReadMappings: boolean;
+  canReadLineage: boolean;
   canReadCandidateHistory: boolean;
 }
 
-export function ManualCodeTablePage({ module, query, canEdit, canExport, canReadAssets, canReadCandidates, canReadCandidateHistory }: ManualCodeTablePageProps) {
+export function ManualCodeTablePage({ module, query, canEdit, canExport, canReadAssets, canReadCandidates, canReadCandidateHistory, canReadMappings, canReadLineage }: ManualCodeTablePageProps) {
   const remote = API_MODE === "remote";
   const registrationContext = JSON.stringify([query, module.styleFilter, module.statusFilter]);
   const [candidateContext, setCandidateContext] = useState<string | null>(null);
@@ -293,7 +295,7 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
   if (canStayOnCandidates) {
     return <ReferenceCandidates canEdit={canEdit} canReadHistory={canReadCandidateHistory} back={() => setCandidateContext(null)} />;
   }
-  if (module.detailItem) return <CodeTableDetailPage module={module} canGovern={canGovern} canEdit={canEdit} />;
+  if (module.detailItem) return <CodeTableDetailPage canReadMappings={canReadMappings} canReadLineage={canReadLineage} module={module} canGovern={canGovern} canEdit={canEdit} />;
   if (module.loading) return <LoadingState title="加载手工码表管理模块" desc="正在读取湖仓手工码值表登记信息。" />;
   if (module.error) return <ErrorState title="码值表加载失败" desc={module.error} onRetry={module.load} />;
 

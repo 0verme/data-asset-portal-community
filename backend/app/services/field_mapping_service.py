@@ -1086,6 +1086,7 @@ class FieldMappingService(AuditActorMixin):
     @staticmethod
     def _field_select():
         return (
+            mapping_field.c.field_pk,
             mapping_table.c.table_pk.label("table_pk"),
             data_source.c.source_id.label("data_source_id"),
             mapping_table.c.upstream_system_id.label("source_system_id"),
@@ -1127,6 +1128,7 @@ class FieldMappingService(AuditActorMixin):
         system_code = row.get("system_code", row.get("system_abbr"))
         return {
             "tablePk": row["table_pk"],
+            "fieldPk": row.get("field_pk"),
             "dataSourceId": data_source_id,
             "sourceSystemId": source_system_id,
             "upstreamSystemId": source_system_id,

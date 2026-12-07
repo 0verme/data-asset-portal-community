@@ -329,6 +329,7 @@ class SourceSystem(ContractModel):
 
 
 class FieldMappingItem(ContractModel):
+    fieldPk: int | None = None
     tablePk: int | str | None = None
     dataSourceId: int | str | None = None
     sourceSystemId: int | str | None = None

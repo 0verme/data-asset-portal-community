@@ -108,6 +108,7 @@ function compareByOrder<T>(left: T, right: T, resolvers: readonly Resolver<T>[])
 }
 
 export interface EnrichedFieldMappingRow {
+  fieldPk?: number | null;
   tablePk?: string | number | null | undefined;
   sourceSystemId?: string | number | undefined;
   upstreamSystemId?: string | number | undefined;

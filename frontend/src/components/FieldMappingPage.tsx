@@ -30,6 +30,8 @@ import {
   type FieldMappingStats as FieldMappingStatsData,
   type FieldMappingTableSummary,
 } from "../api/fieldMapping.ts";
+import { API_MODE } from "../config/apiMode.ts";
+import { MappingReferences } from "./fieldMapping/MappingReferences.tsx";
 import { formatFieldMappingLoadMode, hasConfiguredFieldMappingValue, LOAD_MODE_META } from "../api/fieldMappingModel.ts";
 import { DEFAULT_MAPPING_ROUTE } from "../config/defaults.ts";
 import type { MappingRoute } from "../routing/types.ts";
@@ -294,6 +296,8 @@ export interface FieldMappingPageProps {
   setRoute: Dispatch<SetStateAction<MappingRoute>>;
   onBackToUpstream: () => void;
   canExport: boolean;
+  canReadReferences: boolean;
+  canWriteReferences: boolean;
 }
 
 export function FieldMappingPage({
@@ -301,8 +305,9 @@ export function FieldMappingPage({
   route = DEFAULT_MAPPING_ROUTE,
   setRoute,
   onBackToUpstream,
-  canExport,
+  canExport, canReadReferences, canWriteReferences,
 }: FieldMappingPageProps) {
+  const [selectedField, setSelectedField] = useState<number | null>(null);
   const routeFilters = useMemo(
     () => ({
       sourceSystemId: route.sourceSystemId,
@@ -878,6 +883,8 @@ export function FieldMappingPage({
                           title={column.title?.(row)}
                         >
                           {renderFieldCell(row, column.key)}
+                          {column.key === "mappingRule" && API_MODE === "remote" && canReadReferences && row.fieldPk &&
+                            <Button onClick={() => setSelectedField(row.fieldPk!)}>辅助引用</Button>}
                         </td>
                       ))}
                     </tr>
@@ -903,6 +910,7 @@ export function FieldMappingPage({
 
           </>
         )}
+        {selectedField && canReadReferences && <MappingReferences field={selectedField} canWrite={canWriteReferences} close={() => setSelectedField(null)} />}
         <TablePagination
           ariaLabel="字段映射分页"
           page={page}

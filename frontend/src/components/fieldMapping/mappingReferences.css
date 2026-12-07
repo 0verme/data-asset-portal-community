@@ -1,0 +1,9 @@
+.mapping-reference-row {
+  margin-block: 12px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.mapping-reference-row p {
+  white-space: pre-wrap;
+}

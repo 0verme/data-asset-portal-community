@@ -1396,3 +1396,17 @@ Base Path: `/api/lineage`
 成功体包含 `ok=true`、`schemaVersion="1.0"`、`observedAt` 和 `data`。表引用为 catalogId/kind/assetId，字段引用另含 fieldId；类型为 table 或 field。字段按 fieldId 升序的实时 keyset 遍历。后续页可见新插入且 ID 大于游标的记录；删除的记录消失，修改后的值按当前许可重新判断。已越过的 ID 不补读。游标有效 120 秒，绑定当前实例、目录、主体、策略版本、资源及页长。每次查询均检查当前角色，跨页没有历史快照承诺。库内缺失对象和未获准对象都返回同一 404。
 
 错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。P1a 未开放指标、血缘、MCP 或写操作。
+
+### 字段映射的人工辅助引用
+
+登录且具备 `field_mapping:read`、`asset:read`、`code_table:read` 的用户可按精确 ID 查询。映射字段列表返回 `fieldPk`，导入及 CSV 沿用原协议。
+
+| 方法与路径（前缀 /api） | 内容 |
+| --- | --- |
+| GET /field-mappings/fields/{fieldPk}/references | 返回映射摘要、mappingRevision、items、hasMore；page 从 1 开始，pageSize 默认 20、最大 100。 |
+| PUT /field-mappings/fields/{fieldPk}/references/{uuid} | 提交 mappingRevision、tableId、registrationVersion、assetId、可选 fieldId/standardVersionId、sourceRole、joinCondition（可省略）和 processingNote。角色为 PRIMARY_INPUT、AUX_LOOKUP、ADDITIONAL_INPUT；UTF-8 条件最多 8 KiB，说明最多 16 KiB。相同 ID 重放保留原记录。 |
+| DELETE /field-mappings/fields/{fieldPk}/references/{uuid} | 撤销引用并保留内容，再次撤销幂等。写操作另需 field_mapping:write。 |
+| GET /manual-code-tables/registrations/{tableId}/mapping-references | 按登记反查，可按 fieldId、standardVersionId 过滤，分页同上。含历史状态、原映射端点和绑定的版次。 |
+| GET /manual-code-tables/registrations/{tableId}/lineage-links | 另需 lineage:read。返回当前快照已核实的下游事实、程序、快照和图根 ID。 |
+
+陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。

@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..application import actor_aware, resolve_actor
 from ..db.facade import database_transaction
+from ..db.mapping_reference import reference
 from ..db.manual_governance import registration as reg, standard
 from ..db.tables import asset_table as asset, manual_code_table as header, operation_log as log
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
@@ -447,6 +448,9 @@ class ManualGovernanceService(ManualCodeTableService):
         if action == "unbind":
             if before["assetId"] is None:
                 raise GovernanceError(409, "ALREADY_UNBOUND", "登记已解除绑定")
+            self._execute([update(reference).where(
+                reference.c.table_id == table_id, reference.c.status == "ACTIVE"
+            ).values(status="UNBOUND")])
             values["asset_id"] = None
         else:
             values.update({column: getattr(body, key) for key, column in GOVERNANCE.items()})

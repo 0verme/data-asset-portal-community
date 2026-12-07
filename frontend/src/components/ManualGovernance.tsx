@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { RegisteredReferences } from "./fieldMapping/MappingReferences.tsx";
 import { getAssetFields, type AssetTableField } from "../api/assets.ts";
 import {
   assetChoices,
@@ -262,11 +263,13 @@ export function GovernanceForm({
 
 export function GovernanceDetail({
   id,
-  canEdit,
+  canEdit, canReadMappings, canReadLineage,
   onChanged,
 }: {
   id: string;
   canEdit: boolean;
+  canReadMappings: boolean;
+  canReadLineage: boolean;
   onChanged: () => void;
 }) {
   const [rev, refresh] = useState(0);
@@ -400,6 +403,7 @@ export function GovernanceDetail({
           ))}
         </section>
       ) : null}
+      {canReadMappings && item.version > 0 && <RegisteredReferences key={item.version} table={id} canLineage={canReadLineage} />}
       {item.version > 0 ? (
         <section>
           <h3>治理维护历史</h3>

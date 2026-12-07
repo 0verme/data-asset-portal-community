@@ -170,3 +170,7 @@ After `NOT_APPLIED` execution the adapter is inspected again; the ledger advance
 ## `0024_reference_candidates`
 
 此增量由 JDBC 适配器从 canonical DWS SQL 创建五张治理表。配置表采用复制分布，发布和绑定按批次键分布，决策和证据按候选键分布。适配器核对列、主键和索引后采纳。试点运行时使用配置行的更新锁协调对账准入、确认及撤销。离线和 Fake JDBC 支持迁移结构及重试验证，目标 DWS 的锁、审计原子性和运行时权威数据回放需在实际实例验证。
+
+## `0025_mapping_reference`
+
+JDBC 增量适配复用治理表的结构与索引检查，按 reference_id 分布。离线 canonical SQL 和 Fake JDBC 覆盖结构契约，实际 DWS 的事务和并发由目标环境验收。
