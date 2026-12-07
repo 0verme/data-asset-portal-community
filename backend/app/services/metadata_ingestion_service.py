@@ -34,6 +34,7 @@ from ..contracts.metadata_ingestion import (  # type: ignore
     MetadataIngestionResult,
     MetadataItemResult,
     MetadataSummary,
+    metadata_source_key,
     SUPPORTED_CONTRACT_MAJOR,
 )
 from ..db.facade import database_transaction, resolve_db_profile_name
@@ -145,17 +146,7 @@ class MetadataIngestionService(AuditActorMixin):
     def _digest(cls, value: Any) -> str:
         return hashlib.sha256(cls._canonical(value).encode("utf-8")).hexdigest()
 
-    @staticmethod
-    def _source_key(source) -> str:
-        value = {
-            "type": source.type.strip().casefold(),
-            "name": source.name.strip(),
-            "namespace": (source.namespace or "").strip(),
-            "instance": (source.instance or "").strip(),
-        }
-        return hashlib.sha256(
-            json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+    _source_key = staticmethod(metadata_source_key)
 
     @staticmethod
     def _contract_major(version: str) -> int:

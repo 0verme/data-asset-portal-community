@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
 from backend.app.contracts.open_catalog import SCOPES
+from backend.app.db.machine_lineage import prepare_lineage_index
 from backend.app.db.metric_identity import enroll, is_retired, restore, verify_catalog
 from backend.app.db.facade import get_db_profile, resolve_db_profile_name
 from backend.app.db.machine_catalog import MachineCatalog
@@ -87,7 +88,7 @@ def serve(args, directory):
 
 
 
-def metric_control(args, directory):
+def catalog_control(args, directory):
     import fcntl
 
     load_runtime_env()
@@ -95,7 +96,9 @@ def metric_control(args, directory):
     if profile == "public_demo" or directory.is_relative_to(Path(__file__).resolve().parents[1]):
         raise ValueError()
     config = get_db_profile(profile)
-    if config.get("metric_identity_dir") is None or Path(config["metric_identity_dir"]).expanduser().resolve() != directory:
+    if args.command != "lineage-prepare" and (
+        config.get("metric_identity_dir") is None or Path(config["metric_identity_dir"]).expanduser().resolve() != directory
+    ):
         raise ValueError()
     path = MachineCatalog(config).path
     if args.command == "metric-ref":
@@ -117,7 +120,9 @@ def metric_control(args, directory):
     ):
         for lock in (listener, writers):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if args.command == "metric-enroll":
+        if args.command == "lineage-prepare":
+            prepare_lineage_index(path)
+        elif args.command == "metric-enroll":
             print(enroll(path, directory, args.catalog))
         elif args.command == "metric-rotate":
             print(enroll(path, directory, rotate=True))
@@ -144,6 +149,7 @@ def main():
     actions.add_parser("activate")
     actions.add_parser("metric-enroll").add_argument("--catalog", required=True)
     actions.add_parser("metric-rotate")
+    actions.add_parser("lineage-prepare")
     recovery = actions.add_parser("metric-restore")
     recovery.add_argument("--catalog", required=True)
     recovery.add_argument("--backup", type=Path, required=True)
@@ -163,8 +169,8 @@ def main():
         if args.command == "serve":
             load_runtime_env()
             serve(args, directory)
-        elif args.command.startswith("metric-"):
-            metric_control(args, directory)
+        elif args.command.startswith("metric-") or args.command == "lineage-prepare":
+            catalog_control(args, directory)
         elif args.command == "issue":
             if args.output_fd < 3 or not stat.S_ISFIFO(os.fstat(args.output_fd).st_mode):
                 raise ValueError("credential delivery requires a separate pipe")

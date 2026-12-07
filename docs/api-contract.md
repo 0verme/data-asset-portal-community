@@ -1421,7 +1421,7 @@ Base Path: `/api/lineage`
 
 成功体包含 `ok=true`、`schemaVersion="1.0"`、`observedAt` 和 `data`。表引用为 catalogId/kind/assetId，字段引用另含 fieldId；类型为 table 或 field。字段按 fieldId 升序的实时 keyset 遍历。后续页可见新插入且 ID 大于游标的记录；删除的记录消失，修改后的值按当前许可重新判断。已越过的 ID 不补读。游标有效 120 秒，绑定当前实例、目录、主体、策略版本、资源及页长。每次查询均检查当前角色，跨页没有历史快照承诺。库内缺失对象和未获准对象都返回同一 404。
 
-错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。主体或入口并发额度不足时可在后续权限或参数检查前返回 429。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。血缘、MCP 和写操作仍属独立授权范围。
+错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。主体或入口并发额度不足时可在后续权限或参数检查前返回 429。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。机器血缘限本节的表级只读操作。MCP 和写操作仍属独立授权范围。
 
 
 ### 指标定义 P1b.1
@@ -1433,3 +1433,22 @@ Base Path: `/api/lineage`
 来源按 assetId、fieldId 数值升序，空字段在同表排在最前。只对已获准并通过归属校验的元组去重和分页。referenceState 在当页有核实来源时为 verified，空页为 unknown。page.mode 为 live_keyset，truncated 仅表示还有可见项，nextCursor 以最后实际返回的元组为锚点。游标额外绑定操作、metricId 与排序规则，过期、签名错误或绑定不符返回 409。每页重新校验凭据、角色和审批，响应不含全目录或不可见计数。
 
 凭据、请求预算、必要审计、错误包沿用上文。旧 Token 缺少 scope 时返回 403，指标未获准、已退役或不可读时统一 404，目录代际无法确认时拒绝释放已授权指标数据。指标身份登记及恢复步骤见[配置指南](configuration.md#指标身份登记和恢复)。
+
+### 表级血缘 P1b.2
+
+`GET /open/v1/tables/{assetId}/lineage` 要求 `catalog.lineage`。资产 ID 使用目录内正整数。direction 可为 upstream、downstream 或 both，默认 upstream。depth 为 0–2，默认 1，0 只取根。maxNodes 为 1–25，默认 15，根计入上限。每次最多 50 条边。level 默认 table，field 返回 422 UNSUPPORTED_LEVEL。snapshotId 可选，只接受此前响应的公开快照别名。字段 ID 和未知查询参数一律拒绝。
+
+成功体的 data 包含 root、snapshot、direction、depth、nodes、edges、factState、coverage、boundaries、truncated 和 evidenceKind。root 和节点中的 asset 沿用 P1a 表引用。snapshot 包含 id、generatedAt 和 generator。时间和采集器仅在当前值与审批一致时返回。nodeId、edgeId 及证据 programId 都是只在 catalogId 和 snapshot.id 下有效的别名。边使用 from、to 表示原始方向，relation 固定为 business_fact_v1，evidence.kind 固定为 business_fact_program。
+
+在同一 ACTIVE 快照内核对唯一显式表根。节点、两端、边及其程序证据授权全部成立后，才进入遍历和限额。逐层以公开的 (from, to, edgeId) 按字节升序接纳边，节点按最短距离和公开 nodeId 排序。隐藏的中间节点不能传递可达性，关联登记不产生边。输出不含全图或隐藏计数。
+
+| 状态 | 含义 |
+|---|---|
+| unknown / unknown | 当前无获准的可发布 ACTIVE 根，snapshot 为 null，nodes 与 edges 为空。 |
+| unverified / unknown | 根已核实，本次没有返回已核实事实边。根图不表示上游或下游为空。 |
+| explicit / within_visible_boundary | 已返回正式事实，完整度限本次请求的获准范围。 |
+| unverified 或 explicit / bounded | 遇到超出当前可见节点或边预算的首条合格候选，truncated=true。 |
+
+requested_depth 和 dwf_boundary 是结果边界，分别表示达到请求深度及停止向上扩展已审 DWF 节点。两者不代表截断。额外可见候选超过预算时才给 visible_budget。固定的别名、字段与元素上限使最坏合法表级图小于 64 KiB 正文上限。
+
+根缺权或不存在返回统一 404。两个均获准且相互竞争的有效根返回 409 AMBIGUOUS_BINDING。快照固定读过期、未知或当前无可发布根时返回 409 SNAPSHOT_CHANGED，调用方可弃用旧图并从无 snapshotId 的根重新读取。多个 ACTIVE 同源记录、必需索引缺失或存储故障统一关闭数据输出。既有请求预算、撤销、响应前复核和必要审计适用。 [文件 SQLite 准备与审批](configuration.md#表级血缘审批)

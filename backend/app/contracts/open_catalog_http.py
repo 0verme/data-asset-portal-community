@@ -4,7 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .open_catalog import Matches, MetricDefinition, Schema, Success, Wire
+from .open_catalog import Lineage, Matches, MetricDefinition, Schema, Success, Wire
+from .open_lineage import Alias, Direction
 
 
 class SearchQuery(Wire):
@@ -34,6 +35,18 @@ class MetricResponse(Success):
     data: MetricDefinition
 
 
+class LineageQuery(Wire):
+    direction: Direction = "upstream"
+    depth: Annotated[int, Field(ge=0, le=2)] = 1
+    maxNodes: Annotated[int, Field(ge=1, le=25)] = 15
+    snapshotId: Alias | None = None
+    level: Literal["table", "field"] = "table"
+
+
+class LineageResponse(Success):
+    data: Lineage
+
+
 class SearchResponse(Success):
     data: Matches
 
@@ -61,6 +74,21 @@ class ErrorResponse(Wire):
     ok: Literal[False] = False
     requestId: str
     error: ErrorDetail
+
+
+class LineageErrorDetail(Wire):
+    code: Literal[
+        "UNAUTHENTICATED", "SCOPE_DENIED", "NOT_FOUND", "SNAPSHOT_CHANGED",
+        "AMBIGUOUS_BINDING", "INVALID_ARGUMENT", "UNSUPPORTED_LEVEL", "RATE_LIMITED",
+        "BUDGET_EXCEEDED", "SOURCE_UNAVAILABLE",
+    ]
+    retryable: bool
+
+
+class LineageErrorResponse(Wire):
+    ok: Literal[False] = False
+    requestId: str
+    error: LineageErrorDetail
 
 
 def describe_query(model):

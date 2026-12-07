@@ -8,9 +8,10 @@ snapshot identity.
 
 from __future__ import annotations
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import Column, String, and_, case, func, or_, select, text, values
 
 from ..contracts.metadata_ingestion import BUSINESS_FACT_KIND, BUSINESS_PROGRAM_EVIDENCE
+from ..db.machine_lineage import ACTIVE_LOOKUP_INDEX
 from ..db.tables import lineage_edge, lineage_node, lineage_snapshot
 
 
@@ -94,6 +95,53 @@ class LineageDatabaseReader:
             .limit(1)
         )
         return rows[0] if rows else None
+
+    def machine_active_ids(self, source_key):
+        # Seek by the two-column prefix. At most two matches are needed to detect
+        # an invalid ACTIVE state, even when the import history is large.
+        return self._db.fetch_rows(text(f"""
+            SELECT snapshot_id FROM p_lineage_snapshot INDEXED BY {ACTIVE_LOOKUP_INDEX}
+            WHERE source_key = :source_key AND status_code = 'ACTIVE' LIMIT 2
+        """).bindparams(source_key=source_key))
+
+    def machine_snapshot(self, snapshot_id, source_key, content_hash):
+        c = lineage_snapshot.c
+        rows = self._db.fetch_rows(select(c.generated_at, c.generator_name).where(
+            c.snapshot_id == snapshot_id,
+            c.source_key == source_key,
+            c.status_code == "ACTIVE",
+            c.content_hash == content_hash,
+            c.ingestion_id.is_not(None),
+            c.ingestion_id != "",
+        ))
+        return rows[0] if rows else None
+
+    def machine_nodes(self, snapshot_id, ids):
+        if not ids:
+            return []
+        c = lineage_node.c
+        return self._db.fetch_rows(select(
+            c.node_id, c.kind_code, c.node_name, c.namespace_name,
+            case((func.length(c.attributes_json) <= 16384, c.attributes_json)).label("attributes_json"),
+        ).where(c.snapshot_id == snapshot_id, c.node_id.in_(ids)))
+
+    def machine_facts(self, snapshot_id, granted):
+        if not granted:
+            return []
+        # All keys here already have a verified endpoint and program binding.
+        # This equality join reads only the published fact IDs; it does not
+        # perform an adjacency scan through an unreviewed neighborhood.
+        keys = values(
+            Column("edge", String), Column("src", String), Column("dst", String), Column("program", String),
+        ).data([(e.recordId, e.source, e.target, e.program) for e in granted]).cte("granted_facts")
+        e = lineage_edge.c
+        fact = select(1).where(
+            e.snapshot_id == snapshot_id, e.edge_id == keys.c.edge,
+            e.source_node_id == keys.c.src, e.target_node_id == keys.c.dst,
+            e.source_record_id == keys.c.program, e.kind_code == BUSINESS_FACT_KIND,
+            e.evidence_type == BUSINESS_PROGRAM_EVIDENCE,
+        )
+        return self._db.fetch_rows(select(keys.c.edge.label("edge_id")).where(fact.exists()))
 
     def counts(self, snapshot_id: str) -> tuple[int, int]:
         node_rows = self._db.fetch_rows(

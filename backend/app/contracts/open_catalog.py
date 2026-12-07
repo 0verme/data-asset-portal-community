@@ -4,23 +4,18 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from ..metric_ids import UUID_PATTERN
 
-Id = Annotated[int, Field(gt=0, le=9007199254740991)]
-Name = Annotated[str, Field(min_length=1, max_length=256)]
-Label = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")]
+from .open_catalog_types import Digest, Id, Label, Name, Wire
+from .open_lineage import Alias, Direction, Generator, LineageRootGrant, LineageSnapshotGrant, Timestamp
+
 METRIC = "catalog.metric.definition"
-SCOPES = ("catalog.search", "catalog.table.schema", METRIC)
-Scope = Literal["catalog.search", "catalog.table.schema", METRIC]
+LINEAGE = "catalog.lineage"
+SCOPES = ("catalog.search", "catalog.table.schema", METRIC, LINEAGE)
+Scope = Literal["catalog.search", "catalog.table.schema", METRIC, LINEAGE]
 MetricId = Annotated[str, Field(pattern=UUID_PATTERN)]
-Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-
-
-class Wire(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
 
 class FieldGrant(Wire):
     fieldId: Id
@@ -79,6 +74,8 @@ class Account(Wire):
     role: Label
     tables: list[TableGrant] = Field(max_length=128)
     metrics: list[MetricGrant] = Field(default_factory=list, max_length=64)
+    lineageRoots: list[LineageRootGrant] = Field(default_factory=list, max_length=128)
+    lineageSnapshots: list[LineageSnapshotGrant] = Field(default_factory=list, max_length=16)
     tokens: list[Credential] = Field(max_length=8)
 
     @model_validator(mode="after")
@@ -102,6 +99,16 @@ class Account(Wire):
                     raise ValueError("duplicate metric attribute dependency")
             if not allowed.issuperset(refs):
                 raise ValueError("metric reference requires a table or field grant")
+        if (len({root.assetId for root in self.lineageRoots}) != len(self.lineageRoots)
+                or len({snap.recordId for snap in self.lineageSnapshots}) != len(self.lineageSnapshots)
+                or sum(len(snap.nodes) for snap in self.lineageSnapshots) > 128
+                or sum(len(snap.edges) for snap in self.lineageSnapshots) > 256
+                or sum(len(snap.programs) for snap in self.lineageSnapshots) > 256):
+            raise ValueError("invalid lineage grant set")
+        if any(root.assetId not in tables for root in self.lineageRoots) or any(
+            node.assetId not in tables for snap in self.lineageSnapshots for node in snap.nodes
+        ):
+            raise ValueError("lineage bindings require table grants")
         return self
 
 
@@ -109,6 +116,7 @@ class Policy(Wire):
     epoch: Digest
     catalogId: Label
     revision: Id
+    lineageAliasKey: Digest | None = None
     accounts: list[Account] = Field(max_length=32)
 
     @model_validator(mode="after")
@@ -121,6 +129,27 @@ class Policy(Wire):
             or len({t.keyId for t in tokens}) != len(tokens)
         ):
             raise ValueError("duplicate machine identity")
+        headers = {}
+        forward = {}
+        reverse = {}
+        for account in self.accounts:
+            for snap in account.lineageSnapshots:
+                if self.lineageAliasKey is None:
+                    raise ValueError("lineage aliases require a catalog key")
+                header = snap.sourceKey, snap.contentHash
+                if headers.setdefault(snap.recordId, header) != header:
+                    raise ValueError("conflicting snapshot publication")
+                by_asset = {}
+                for node in snap.nodes:
+                    key = snap.recordId, node.recordId
+                    value = node.assetId, node.assetExternalId, node.dwfBoundary
+                    if forward.setdefault(key, value) != value:
+                        raise ValueError("conflicting node publication")
+                    by_asset.setdefault(node.assetId, set()).add(node.recordId)
+                for asset, candidates in by_asset.items():
+                    key = snap.recordId, asset
+                    if reverse.setdefault(key, candidates) != candidates:
+                        raise ValueError("conflicting reverse publication")
         return self
 
 
@@ -205,8 +234,47 @@ class MetricDefinition(Wire):
     evidenceKind: Literal["catalog_record"] = "catalog_record"
 
 
+class LineageSnapshot(Wire):
+    id: Alias
+    generatedAt: Timestamp | None
+    generator: Generator | None
+
+
+class LineageNode(Wire):
+    nodeId: Alias
+    asset: TableRef
+
+
+class LineageEvidence(Wire):
+    kind: Literal["business_fact_program"] = "business_fact_program"
+    programId: Alias
+
+
+class LineageEdge(Wire):
+    edgeId: Alias
+    fromId: Alias = Field(serialization_alias="from")
+    toId: Alias = Field(serialization_alias="to")
+    relation: Literal["business_fact_v1"] = "business_fact_v1"
+    evidence: LineageEvidence
+    evidenceKind: Literal["imported_lineage"] = "imported_lineage"
+
+
+class Lineage(Wire):
+    root: TableRef
+    snapshot: LineageSnapshot | None
+    direction: Direction
+    depth: Annotated[int, Field(ge=0, le=2)]
+    nodes: list[LineageNode] = Field(max_length=25)
+    edges: list[LineageEdge] = Field(max_length=50)
+    factState: Literal["explicit", "unverified", "unknown"]
+    coverage: Literal["within_visible_boundary", "bounded", "unknown"]
+    boundaries: list[Literal["requested_depth", "dwf_boundary", "visible_budget"]] = Field(max_length=3)
+    truncated: bool
+    evidenceKind: Literal["imported_lineage"] = "imported_lineage"
+
+
 class Success(Wire):
     ok: Literal[True] = True
     schemaVersion: Literal["1.0"] = "1.0"
     observedAt: str
-    data: Matches | Schema | MetricDefinition
+    data: Matches | Schema | MetricDefinition | Lineage
