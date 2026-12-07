@@ -18,7 +18,7 @@ Public Demo 使用 Seed V5 的 ACTIVE 快照 `demo-lineage-20261202-001`。用�
 
 [隔离 Remote 首屏实图](images/readme/lineage-jobs.png) · [公网发布与回滚流程](../deploy/demo/README.md)
 
-作业卡的主标题采用[合成种子中的业务名称](../demo/datasets/lineage.json)。选中作业后，节点详情的物理名称仍显示技术键，例如 `FIXTURE_BUILD_DWS_TRADE_SALES_STAT_1D`。没有业务名称的作业继续显示技术名称。
+作业卡的主标题采用[合成种子中的业务名称](../demo/datasets/lineage.json)。选中作业后，节点详情的物理名称仍显示技术键，例如 `FIXTURE_BUILD_DWS_TRADE_SALES_STAT_1D`。同一子图中的重名演示作业用 DWD、DWM 或 DWS 分层区分。没有业务名称的作业继续显示技术名称。通过 Remote 搜索作业时，使用节点详情中的技术键。
 
 ## 工作台原版验收
 

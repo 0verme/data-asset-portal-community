@@ -71,6 +71,21 @@ test("retail job cards display the program name and leave the technical key in d
   assert.equal(describeLineageNode(job).subtitle, programName);
 });
 
+test("retail jobs sharing a business name show their respective layers", () => {
+  const programName = "演示加工 · 会员活跃统计日表";
+  const nodes = ["DWM", "DWS"].map(layer => ({
+    id: layer,
+    kind: "task",
+    name: `FIXTURE_BUILD_${layer}_MEMBER_ACTIVITY_STAT_1D`,
+    displayName: programName,
+    attributes: { environment: "RETAIL_DEMO", sourceProfile: "retail-fixture", displayName: programName },
+  }));
+  assert.deepEqual(toViewerGraph({ nodes, edges: [] }).nodes.map(({ label, subtitle }) => [label, subtitle]), [
+    [programName, "DWM"],
+    [programName, "DWS"],
+  ]);
+});
+
 test("full names and meaningful subtitles remain available to the viewer, with no inferred schema", () => {
   const name = "long_identifier_".repeat(8);
   const displayName = "较长的中文业务名称".repeat(6);

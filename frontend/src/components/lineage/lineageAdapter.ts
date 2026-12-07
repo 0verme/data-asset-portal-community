@@ -10,6 +10,12 @@ export function toViewerGraph(
   graph: DomainLineageGraph,
   missing = "—",
 ): ReturnType<typeof adaptDomainGraph> {
+  const retailJobNames = new Map<string, number>();
+  for (const node of graph.nodes) {
+    if (!isRetailDemoTask(node)) continue;
+    const { subtitle: programName } = describeLineageNode(node);
+    if (programName) retailJobNames.set(programName, (retailJobNames.get(programName) ?? 0) + 1);
+  }
   const result = adaptDomainGraph(graph, {
     nodeTypes: ({ kind }) => {
       switch (kind) {
@@ -24,8 +30,12 @@ export function toViewerGraph(
       return subtitle || tableName || title || missing;
     },
     nodeSubtitle: (node) => {
-      if (isRetailDemoTask(node)) return undefined;
       const { subtitle, tableName, title } = describeLineageNode(node);
+      if (isRetailDemoTask(node)) {
+        if (!subtitle || (retailJobNames.get(subtitle) ?? 0) < 2) return undefined;
+        // Keep distinct layers visible when the fixture gives both jobs the same name.
+        return /^FIXTURE_BUILD_(DWD|DWM|DWS)_/.exec(node.name)?.[1];
+      }
       return subtitle || title !== tableName ? title : undefined;
     },
     edgeLabel: (edge) => edge.kind,
