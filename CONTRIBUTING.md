@@ -40,12 +40,12 @@ CI（`.github/workflows/ci.yml`）会运行 Public Data Guard、后端测试、P
 
 ### 文档门禁本地检查
 
-审阅链接、锚点和新增产物时，先暂存要检查的文件，让扫描器读取 Git 已跟踪的路径。以 PR 的目标分支提交作为新增产物的比较基准。
+审阅链接、锚点和新增产物时，先暂存要检查的文件，让扫描器读取 Git 已跟踪的路径。以当前分支与目标分支的共同祖先作为本地新增产物的比较基准。
 
 ```bash
 npm ci --prefix scripts/docs --ignore-scripts
 npm test --prefix scripts/docs
-npm run check --prefix scripts/docs -- "$(git rev-parse origin/main)"
+npm run check --prefix scripts/docs -- "$(git merge-base HEAD origin/main)"
 ```
 
 检查覆盖仓库相对链接、同页锚点和官网指向本仓库 `main` 的链接。外站 URL 和固定历史提交由维护者在变更时核对。新的文档产物需符合本文的存放规则。新增或替换的 `docs/images/` 产品图应由正式文档引用。既有验收原件以已跟踪的内容为准，后续验收材料随对应 PR 留存。既有历史证据及机器夹具的消费者见[证据索引](docs/evidence/README.md)。

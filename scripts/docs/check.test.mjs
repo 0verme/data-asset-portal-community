@@ -30,10 +30,14 @@ test("resolves Markdown, reference, escaped, duplicate and explicit anchors offl
       "[duplicate]: <docs/guide one.md#使用-setup-1> \"Heading\"",
     ].join("\n"),
     "docs/README.md": "# Directory guide\n",
+    "docs/architecture.html": '<a id="overview"></a><a href="#overview">Section</a>',
     "docs/guide one.md": "# 使用 `setup`\n\n## 使用 *setup*\n\n<a name='stable'></a>\n",
-    "website/index.html": '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/guide%20one.md#stable">Guide</a>',
+    "website/index.html": [
+      '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/guide%20one.md#stable">Guide</a>',
+      '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/guide%20one.md?plain=1#L1-L3">Source lines</a>',
+    ].join(""),
   });
-  assert.deepEqual(result, { errors: [], targets: 7 });
+  assert.deepEqual(result, { errors: [], targets: 9 });
 });
 
 test("scans unchanged sources when target files or anchors disappear", () => {
@@ -54,9 +58,11 @@ test("scans unchanged sources when target files or anchors disappear", () => {
       '<a href="https://github.com/0verme/data-asset-portal-community/tree/main/docs/missing">Invalid directory</a>',
       '<a href="https://github.com/0verme/data-asset-portal-community/tree/main#absent">Invalid root anchor</a>',
       '<a href="https://raw.githubusercontent.com/0verme/data-asset-portal-community/refs/heads/main/docs/missing.txt">Invalid raw file</a>',
+      '<a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/guide.md?plain=1#L1-L9">Invalid source line</a>',
     ].join(""),
+    "docs/architecture.html": '<a href="#removed">Broken diagram link</a>',
   });
-  assert.equal(errors.length, 11);
+  assert.equal(errors.length, 13);
   assert.match(errors[0], /missing tracked path: docs\/deleted/);
   assert.match(errors[1], /missing anchor: docs\/guide\.md#old-heading/);
   assert.match(errors[2], /missing anchor: #absent/);
@@ -68,11 +74,13 @@ test("scans unchanged sources when target files or anchors disappear", () => {
   assert.match(errors[8], /website\/en\/index\.html: missing tracked path/);
   assert.match(errors[9], /website\/en\/index\.html: missing anchor/);
   assert.match(errors[10], /website\/en\/index\.html: missing tracked path/);
+  assert.match(errors[11], /website\/en\/index\.html: missing source line/);
+  assert.match(errors[12], /docs\/architecture\.html: missing anchor/);
 });
 
 test("retains historical receipts and test fixtures while rejecting new transient output", () => {
   const { errors } = check({
-    "README.md": "![正式截图](docs/images/product.png) ![误提交截图](docs/images/test-failed-1.png)",
+    "README.md": "![正式截图](docs/images/product.png) ![误提交截图](docs/images/test-failed-1.png)\n\n[unused]: docs/images/orphan.png",
     "docs/evidence/old.json": "{}",
     "docs/evidence/new.json": "{}",
     "docs/evidence/replaced.json": "{new}",
@@ -80,22 +88,27 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "docs/evidence/new/README.md": "# A temporary acceptance receipt",
     "docs/ui-evidence/run.webm": "",
     "docs/images/product.png": "",
+    "docs/images/walkthrough.png": "",
+    "examples/metadata_ingestion/README.md": "![Guide screenshot](../../docs/images/walkthrough.png)",
     "docs/images/orphan.png": "",
     "backend/tests/fixtures/README.md": "![Fixture-only image](../../../docs/images/orphan.png)",
     "acceptance-notes.md": "![Receipt-only image](docs/images/orphan.png)",
     "docs/lineage-coverage-acceptance.md": "![Historical image](images/orphan.png)",
+    "docs/lineage-review-acceptance.md": "# New one-time receipt",
     "docs/images/trace.zip": "",
     "docs/images/test-failed-1.png": "",
     "error-context.md": "# Playwright error context",
     "acceptance/report.md": "",
     "frontend/test-results/report.md": "",
     "backend/tests/fixtures/contract.json": "{}",
+    "backend/tests/fixtures/acceptance/payload.json": "{}",
     "scripts/retail_eval/fixtures/replay.json": "{}",
     "website/evidence/catalog.json": "{}",
   }, [
     ["docs/evidence/old.json", "{}"],
     ["docs/evidence/replaced.json", "{old}"],
     ["docs/evidence/README.md", "# Evidence index"],
+    ["docs/lineage-coverage-acceptance.md", "![Historical image](images/orphan.png)"],
   ]);
   assert.deepEqual(errors.map(error => error.split(":")[0]), [
     "docs/evidence/new.json",
@@ -103,6 +116,8 @@ test("retains historical receipts and test fixtures while rejecting new transien
     "docs/evidence/new/README.md",
     "docs/ui-evidence/run.webm",
     "docs/images/orphan.png",
+    "acceptance-notes.md",
+    "docs/lineage-review-acceptance.md",
     "docs/images/trace.zip",
     "docs/images/test-failed-1.png",
     "error-context.md",
