@@ -158,11 +158,14 @@ def verify_catalog(directory, path, catalog, db):
 
 def is_retired(directory, metric_id):
     # Once a retirement file exists it fences this UUID, including restored copies.
-    private_dir(directory)
     try:
-        (directory / f"retired-{metric_id}").lstat()
-    except FileNotFoundError:
-        return False
+        private_dir(directory)
+        try:
+            (directory / f"retired-{metric_id}").lstat()
+        except FileNotFoundError:
+            return False
+    except OSError as error:
+        raise MachineError() from error
     return True
 
 
@@ -240,7 +243,7 @@ def restore(path, backup, directory, catalog):
         history = (
             GENERATION,
             "SELECT metric_id, indicator_pk FROM p_machine_metric_id ORDER BY metric_id",
-            "SELECT asset_id, table_name, schema_name, source_key, external_id, is_deleted "
+            "SELECT asset_id, table_name, schema_name, source_key, asset_type, external_id, is_deleted "
             "FROM p_asset_table ORDER BY asset_id",
             "SELECT field_id, asset_id, field_name, is_deleted "
             "FROM p_asset_field ORDER BY field_id",
