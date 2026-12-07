@@ -20,7 +20,7 @@ from scripts.ci_docs_only import (
     is_allowed_doc_path,
     parse_numstat_z,
     parse_raw_diff_z,
-    validate_markdown_file_links_and_format,
+    validate_markdown_file_format,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -402,9 +402,9 @@ class GitRepositoryClassificationIntegrationTests(unittest.TestCase):
 
             # A disallowed code path must not hide a later Markdown change.
             guide = repo / "frontend" / "src" / "ui" / "README.md"
-            guide.write_text("See [guide](./missing-guide.md).\n", encoding="utf-8")
+            guide.write_text("#!/bin/sh\n# Invalid document\n", encoding="utf-8")
             self._git(repo, "add", ".")
-            self._git(repo, "commit", "-m", "docs: broken link in mixed change")
+            self._git(repo, "commit", "-m", "docs: change a Markdown file to a script")
             checked = subprocess.run(
                 [sys.executable, str(REPO_ROOT / "scripts/ci_docs_only.py"), "check-docs",
                  "--repo-root", str(repo), "--event-name", "pull_request",
@@ -412,7 +412,7 @@ class GitRepositoryClassificationIntegrationTests(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             )
             self.assertEqual(1, checked.returncode)
-            self.assertIn("missing-guide.md", checked.stdout)
+            self.assertRegex(checked.stdout, r"frontend/src/ui/README\.md: .*shebang")
 
             # 4. CI workflow change must run full CI
             self._git(repo, "checkout", "-b", "ci-change", base_sha)
@@ -470,7 +470,7 @@ class GitRepositoryClassificationIntegrationTests(unittest.TestCase):
 
 
 class MarkdownValidationTests(unittest.TestCase):
-    def test_valid_and_broken_relative_links_and_conflict_markers(self) -> None:
+    def test_conflict_markers_are_rejected_outside_code_fences(self) -> None:
         with tempfile.TemporaryDirectory(prefix="md-link-check-") as tmp:
             root = Path(tmp)
             (root / "docs").mkdir()
@@ -486,24 +486,14 @@ class MarkdownValidationTests(unittest.TestCase):
                 "```\n",
                 encoding="utf-8",
             )
-            self.assertEqual([], validate_markdown_file_links_and_format(good_md, root))
-
-            broken_md = root / "docs" / "broken.md"
-            broken_md.write_text(
-                "# Broken\n\nSee [missing](./does-not-exist.md) and [escape](../../outside.md).\n",
-                encoding="utf-8",
-            )
-            errs = validate_markdown_file_links_and_format(broken_md, root)
-            self.assertEqual(2, len(errs), errs)
-            self.assertTrue(any("broken local link target" in e for e in errs))
-            self.assertTrue(any("link escapes repository root" in e for e in errs))
+            self.assertEqual([], validate_markdown_file_format(good_md, root))
 
             conflict_md = root / "docs" / "conflict.md"
             conflict_md.write_text(
                 "# Conflict\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n",
                 encoding="utf-8",
             )
-            conflict_errs = validate_markdown_file_links_and_format(conflict_md, root)
+            conflict_errs = validate_markdown_file_format(conflict_md, root)
             self.assertTrue(
                 any("unresolved git merge conflict marker" in e for e in conflict_errs),
                 conflict_errs,
@@ -555,8 +545,9 @@ class FrontendGateSemanticsTests(unittest.TestCase):
             # Full CI success
             ("pull_request", "false", "success", "success", "success", True),
             ("push", "false", "success", "success", "success", True),
-            # Docs-only PR fast path (only passes when guard=success and heavy jobs skipped)
-            ("pull_request", "true", "success", "skipped", "skipped", True),
+            # Docs-only PR fast path (requires a successful core receipt and skipped browser jobs)
+            ("pull_request", "true", "success", "success", "skipped", True),
+            ("pull_request", "true", "success", "skipped", "skipped", False),
             # Docs-only PR must FAIL if Repository Guard failed/cancelled/skipped
             ("pull_request", "true", "failure", "skipped", "skipped", False),
             ("pull_request", "true", "cancelled", "skipped", "skipped", False),
@@ -623,7 +614,17 @@ class CiWorkflowContractTests(unittest.TestCase):
         expected_if = (
             "if: github.event_name != 'pull_request' || needs.repository-guard.outputs.docs_only != 'true'"
         )
-        self.assertEqual(6, text.count(expected_if))
+        self.assertEqual(4, text.count(expected_if))
+        # GitHub must instantiate the required matrix job names on Markdown-only PRs.
+        # Heavy steps still run on all non-PR events and on mixed PRs.
+        for start, end in (("  backend:", "  postgres:"), ("  frontend:", "  frontend-browser:")):
+            section = text.split(start, 1)[1].split(end, 1)[0]
+            self.assertNotIn(expected_if, section)
+            self.assertIn("if: env.DOCS_FAST_PATH == 'true'", section)
+            steps = re.split(r"^      - ", section, flags=re.MULTILINE)[2:]
+            self.assertTrue(steps)
+            for step in steps:
+                self.assertIn("if: env.DOCS_FAST_PATH != 'true'", step)
 
         # 3. Read-only permissions and full 40-hex commit SHA action pins must remain intact.
         self.assertIn("permissions:\n  contents: read", text)

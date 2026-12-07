@@ -1,7 +1,12 @@
 """Offline contracts for both model profiles, their decoder and the server DTOs."""
 
+from contextlib import redirect_stderr
+from io import StringIO
 import json
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from jsonschema import Draft202012Validator, ValidationError
 
@@ -10,6 +15,7 @@ from backend.app.contracts.metadata_ingestion import (
     LineageMetadataIngestionRequest,
 )
 from examples.metadata_ingestion.agent_payload import DIRECTORY, prepare, schema_for
+from examples.metadata_ingestion import generate_schemas
 from examples.metadata_ingestion.generate_schemas import render_schema, schemas, strict_schema
 
 
@@ -21,6 +27,7 @@ class AgentKitTests(unittest.TestCase):
     def test_checked_in_profiles_use_the_documented_strict_subset(self):
         for filename, canonical in schemas().items():
             with self.subTest(filename=filename):
+                self.assertEqual(render_schema(canonical), (DIRECTORY / filename).read_text())
                 profile_name = filename.replace(".schema", ".openai-strict.schema")
                 profile = fixture(profile_name)
                 self.assertEqual(render_schema(strict_schema(canonical)), (DIRECTORY / profile_name).read_text())
@@ -39,6 +46,23 @@ class AgentKitTests(unittest.TestCase):
                         self.assertLessEqual(sum(len(v) for v in enum if isinstance(v, str)), 15000)
                 # The serialized length is an upper bound on all names and enum strings.
                 self.assertLessEqual(len(json.dumps(profile)), 120000)
+
+    def test_schema_check_rejects_a_stale_checked_in_schema(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for source in DIRECTORY.glob("*.schema.json"):
+                (directory / source.name).write_bytes(source.read_bytes())
+            with patch.object(generate_schemas, "DIRECTORY", directory), patch("sys.argv", ["schemas", "--check"]):
+                self.assertEqual(0, generate_schemas.main())
+                target = directory / "lineage.schema.json"
+                content = fixture(target.name)
+                content["properties"].pop("snapshot")
+                target.write_text(render_schema(content), encoding="utf-8")
+                stderr = StringIO()
+                with redirect_stderr(stderr), self.assertRaises(SystemExit) as failure:
+                    generate_schemas.main()
+                self.assertEqual(1, failure.exception.code)
+                self.assertIn("lineage.schema.json", stderr.getvalue())
 
     def check_profile_node(self, node, definitions, depth, nodes):
         nodes[id(node)] = node

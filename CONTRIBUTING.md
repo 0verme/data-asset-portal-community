@@ -38,6 +38,20 @@ CI（`.github/workflows/ci.yml`）会运行 Public Data Guard、后端测试、P
 
 界面改动按原有要求执行真实浏览器验收。单次 PR 或阶段的验收回执放入 PR 描述；多视口截图、录屏、DOM 采样 CSV/JSON、运行日志与临时审计产物存放在仓外 `acceptance/`、CI Artifacts 或经脱敏的 PR 附件。需要长期引用的产品图和回归夹具须说明用途、来源和复验方式。
 
+### 文档门禁本地检查
+
+审阅链接、锚点和新增产物时，先暂存要检查的文件，让扫描器读取 Git 已跟踪的路径。以当前分支与目标分支的共同祖先作为本地新增产物的比较基准。
+
+```bash
+npm ci --prefix scripts/docs --ignore-scripts
+npm test --prefix scripts/docs
+npm run check --prefix scripts/docs -- "$(git merge-base HEAD origin/main)"
+```
+
+检查覆盖 Markdown 和独立 HTML 文档中的 `href`、`src`、同页锚点，以及官网指向本仓库 `main` 的链接。外站 URL 和固定历史提交由维护者在变更时核对。新的文档产物需符合本文的存放规则。新增或替换的 `docs/images/` 产品图应由正式文档引用。既有验收原件按已跟踪的内容保留，可继续更新证据索引。后续验收材料随对应 PR 留存。既有历史证据及机器夹具的消费者见[证据索引](docs/evidence/README.md)。
+
+Markdown-only PR 由 Repository Guard 检查运行时 OpenAPI、配置注册表、元数据接入 Schema 及正反例。带代码、工作流或二进制产物的 PR 走完整 CI。运行时事实的文档位置见[文档中心](docs/README.md)。
+
 ## 贡献标签语义
 
 标签分为**问题类型/区域**、**协作状态**和**优先级**三类。标签用于帮助分诊，不替代 Issue 正文中的 scope 和验收标准。
