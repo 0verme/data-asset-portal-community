@@ -10,6 +10,7 @@ const presentationProps = new Set([
   "keywordPlaceholder", "loadingText", "helpText", "hint", "emptyMessage", "message",
 ]);
 const collectionProps = new Set(["items", "options", "columns"]);
+const shortCircuit = new Set(["??", "||", "&&"]);
 const confirmOptions = new Set([...presentationProps, "content", "details", "consequences", "typeLabel", "impact"]);
 const technicalText = new Set([
   "API", "CSV", "DDL", "HTTP", "HTTPS", "ID", "IP", "JSON", "MCP", "PNG", "RAG",
@@ -46,7 +47,7 @@ function markup(node) {
   const tag = openingTag(node);
   if (!tag) return;
   const identity = tag.attributes.properties.filter(property => ts.isJsxAttribute(property)
-    && ["className", "role", "type", "id"].includes(property.name.getText())
+    && ["className", "role", "type", "id", "data-testid", "aria-controls"].includes(property.name.getText())
     && property.initializer && ts.isStringLiteral(property.initializer));
   return [tag.tagName.getText(), ...identity.map(property => `${property.name.getText()}=${property.initializer.text}`)].join(" ");
 }
@@ -88,6 +89,10 @@ function branch(node) {
   if (ts.isConditionalExpression(parent) && node !== parent.condition) {
     return `ternary(${syntax(parent.condition)})/${node === parent.whenTrue ? "yes" : "no"}`;
   }
+  if (ts.isBinaryExpression(parent) && shortCircuit.has(parent.operatorToken.getText())
+      && (node === parent.left || node === parent.right)) {
+    return `logical(${syntax(parent.left)})${parent.operatorToken.getText()}/${node === parent.right ? "right" : "left"}`;
+  }
   if (ts.isCaseClause(node)) return `case ${syntax(node.expression)}`;
   if (ts.isDefaultClause(node)) return "default";
   if (ts.isCatchClause(node)) return "catch";
@@ -112,8 +117,8 @@ function inspectSource(file, checker) {
     const anchor = createHash("sha256").update(context).digest("hex").slice(0, 20);
     const markupSlots = ancestry(site, markupSlot);
     const slots = [markupSlots, childSlot(site)].filter(Boolean).join(":") || "-";
-    // Keep index/size pairs separate from the context hash so a deletion can
-    // shift a surviving sibling left without transferring its text to a new slot.
+    // Keep index/size pairs separate from the context hash so sibling changes
+    // can shift a surviving site without changing its structural identity.
     occurrences.push({ line: line + 1, fingerprint: `${slots} ${anchor} ${sink}: ${message}` });
   }
 
@@ -125,9 +130,15 @@ function inspectSource(file, checker) {
     } else if (ts.isConditionalExpression(node)) {
       inspectValue(node.whenTrue, visit, seen, `${valueBranch}/${branch(node.whenTrue)}`);
       inspectValue(node.whenFalse, visit, seen, `${valueBranch}/${branch(node.whenFalse)}`);
-    } else if (ts.isBinaryExpression(node) && ["??", "||", "&&", "+"].includes(node.operatorToken.getText())) {
-      if (node.operatorToken.getText() !== "&&") inspectValue(node.left, visit, seen, valueBranch);
-      inspectValue(node.right, visit, seen, valueBranch);
+    } else if (ts.isBinaryExpression(node)) {
+      const operator = node.operatorToken.getText();
+      if (operator === "+") {
+        inspectValue(node.left, visit, seen, valueBranch);
+        inspectValue(node.right, visit, seen, valueBranch);
+      } else if (shortCircuit.has(operator)) {
+        if (operator !== "&&") inspectValue(node.left, visit, seen, `${valueBranch}/${branch(node.left)}`);
+        inspectValue(node.right, visit, seen, `${valueBranch}/${branch(node.right)}`);
+      }
     } else if (ts.isIdentifier(node)) {
       const binding = ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
@@ -143,7 +154,7 @@ function inspectSource(file, checker) {
     }
   }
 
-  function textAt(site, sink, value) {
+  function textAt(site, sink, value, inherited = "") {
     const collect = (node, seen, valueBranch) => {
       if (ts.isStringLiteralLike(node)) record(site, sink, node.text, valueBranch);
       if (ts.isTemplateExpression(node)
@@ -155,24 +166,44 @@ function inspectSource(file, checker) {
         for (const element of node.elements) inspectValue(element, collect, seen, valueBranch);
       }
     };
-    inspectValue(value, collect);
+    inspectValue(value, collect, new Set(), inherited);
   }
 
-  function fieldsAt(site, sink, value, fields, collection) {
-    inspectValue(value, node => {
+  function fieldsAt(site, sink, value, fields, collection, seen = new Set(), inherited = "") {
+    inspectValue(value, (node, visited, valueBranch) => {
       if (collection && ts.isArrayLiteralExpression(node)) {
-        for (const element of node.elements) fieldsAt(site, sink, element, fields, false);
+        for (const element of node.elements) fieldsAt(site, sink, element, fields, false, visited, valueBranch);
       }
       if (!collection && ts.isObjectLiteralExpression(node)) {
         for (const property of node.properties) {
+          if (ts.isSpreadAssignment(property)) {
+            fieldsAt(site, sink, property.expression, fields, false, visited, valueBranch);
+            continue;
+          }
           if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) continue;
           const name = property.name.text;
-          if (fields.has(name)) {
-            textAt(site, `${sink}.${name}`, ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer);
+          const initializer = ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer;
+          if (fields.has(name)) textAt(site, `${sink}.${name}`, initializer, valueBranch);
+          if (sink === "props" && collectionProps.has(name)) {
+            fieldsAt(site, name, initializer, presentationProps, true, visited, valueBranch);
           }
         }
       }
-    });
+    }, seen, inherited);
+  }
+
+  function bindingName(identifier) {
+    const symbol = checker.getSymbolAtLocation(identifier);
+    const declaration = symbol?.declarations?.find(ts.isImportSpecifier);
+    return declaration?.propertyName?.text || identifier.text;
+  }
+
+  function callName(expression) {
+    if (ts.isIdentifier(expression)) return bindingName(expression);
+    if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
+      return `${bindingName(expression.expression)}.${expression.name.text}`;
+    }
+    return expression.getText();
   }
 
   function visit(node) {
@@ -181,12 +212,13 @@ function inspectSource(file, checker) {
       if (presentationProps.has(name)) textAt(node, name, node.initializer);
       if (collectionProps.has(name)) fieldsAt(node, name, node.initializer, presentationProps, true);
     }
+    if (ts.isJsxSpreadAttribute(node)) fieldsAt(node, "props", node.expression, presentationProps, false);
     if (ts.isJsxText(node) && !isLiteralData(node)) record(node, "child", node.text);
     if (ts.isJsxExpression(node) && !ts.isJsxAttribute(node.parent) && !isLiteralData(node)) {
       textAt(node, "child", node.expression);
     }
     if (ts.isCallExpression(node)) {
-      const call = node.expression.getText();
+      const call = callName(node.expression);
       if (/^toast\.(error|success|info|warning)$/u.test(call)) textAt(node, call, node.arguments[0]);
       if (/^(confirmAction|confirmDelete|confirmDeleteAction)$/u.test(call)) {
         fieldsAt(node, call, node.arguments[0], confirmOptions, false);
@@ -253,7 +285,9 @@ function preservesSlot(current, previous) {
   return slots.length === before.length && slots.every((slotId, i) => {
     const [index, size] = slotId.split("/").map(Number);
     const [oldIndex, oldSize] = before[i].split("/").map(Number);
-    return index === oldIndex || (index < oldIndex && oldIndex - index <= oldSize - size);
+    const shift = index - oldIndex;
+    const delta = size - oldSize;
+    return shift >= Math.min(0, delta) && shift <= Math.max(0, delta);
   });
 }
 
@@ -270,7 +304,7 @@ export function newCopy(found, allowed) {
       const { anchor, position, copy } = parts(fingerprint);
       const group = baseline.get(anchor);
       // Match the earliest compatible site in source order. Later occurrences
-      // can only match sites that follow it, even when sibling deletions shift indices.
+      // can only match sites that follow it, even when sibling edits shift indices.
       const match = group?.entries.findIndex((previous, index) => index >= group.cursor
         && copy === previous.copy && preservesSlot(position, previous.position)) ?? -1;
       if (match >= 0) group.cursor = match + 1;

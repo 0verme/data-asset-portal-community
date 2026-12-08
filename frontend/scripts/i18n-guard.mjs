@@ -59,10 +59,13 @@ try {
     throw new Error("Static UI copy debt ledger is out of date. Regenerate against the trusted base after reducing debt.");
   }
 
-  const { i18n, i18nReady } = await import("../src/i18n/index.ts");
-  await i18nReady;
-  const bundles = loadBundles(join(repo, sourcePath, "i18n/locales"));
-  const keys = verifyBundles(bundles, i18n);
+  const localization = join(repo, sourcePath, "i18n");
+  const bundles = loadBundles(join(localization, "locales"));
+  const keys = verifyBundles(
+    bundles,
+    readFileSync(join(localization, "index.ts"), "utf8"),
+    readFileSync(join(localization, "locale.ts"), "utf8"),
+  );
   if (update) writeFileSync(join(repo, debtPath), JSON.stringify(snapshot, null, 2) + "\n");
   console.log(`i18n: ${Object.keys(bundles["en-US"]).length} namespaces, ${keys} paired keys, ${[...found.values()].flat().length} debt occurrences in ${found.size} files.`);
 } catch (error) {

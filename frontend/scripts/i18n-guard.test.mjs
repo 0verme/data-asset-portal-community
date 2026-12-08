@@ -58,24 +58,27 @@ test("namespace discovery checks both locale folders and the real registration s
     "zh-CN/newPage.json": '{"title":"其他标题"}', "en-US/newPage.json": '{"title":"Other title"}',
   });
   const bundles = loadBundles(root);
-  const i18n = {
-    options: { ns: ["core", "newPage"], fallbackLng: "zh-CN" },
-    services: {
-      resourceStore: { data: bundles },
-      languageUtils: { getFallbackCodes: lng => [lng] },
-    },
-  };
-  assert.equal(verifyBundles(bundles, i18n), 2);
-  i18n.options.ns = ["core"];
-  assert.throws(() => verifyBundles(bundles, i18n), /registered/);
-  i18n.options.ns.push("newPage");
-  i18n.services.resourceStore = { data: { ...bundles, "en-US": { ...bundles["en-US"], newPage: { title: "stale" } } } };
-  assert.throws(() => verifyBundles(bundles, i18n), /registered/);
-  i18n.services.resourceStore.data = bundles;
-  i18n.options.fallbackLng = "en-US";
-  assert.throws(() => verifyBundles(bundles, i18n), /fall back/);
+  const registration = `
+    import zhCore from "./locales/zh-CN/core.json" with { type: "json" };
+    import enCore from "./locales/en-US/core.json" with { type: "json" };
+    import zhPage from "./locales/zh-CN/newPage.json" with { type: "json" };
+    import enPage from "./locales/en-US/newPage.json" with { type: "json" };
+    import { DEFAULT_LANGUAGE } from "./locale.ts";
+    const resources = {
+      "zh-CN": { core: zhCore, newPage: zhPage },
+      "en-US": { core: enCore, newPage: enPage },
+    } as const;
+    export const i18nReady = i18n.use(plugin).init({ resources, fallbackLng: DEFAULT_LANGUAGE, ns: ["core", "newPage"] });
+    throw new Error("This source must be parsed, never executed");
+  `;
+  const localeModule = 'export const DEFAULT_LANGUAGE = "zh-CN";';
+  assert.equal(verifyBundles(bundles, registration, localeModule), 2);
+  assert.throws(() => verifyBundles(bundles, registration.replace('ns: ["core", "newPage"]', 'ns: ["core"]'), localeModule), /registered/);
+  assert.throws(() => verifyBundles(bundles, registration.replace("newPage: enPage", "newPage: zhPage"), localeModule), /registered/);
+  assert.throws(() => verifyBundles(bundles, registration.replace("init({ resources,", "init({ ...unknown, resources,"), localeModule), /unsupported/);
+  assert.throws(() => verifyBundles(bundles, registration, localeModule.replace("zh-CN", "en-US")), /fall back/);
   rmSync(join(root, "en-US/newPage.json"));
-  assert.throws(() => verifyBundles(loadBundles(root), i18n), /namespace files differ/);
+  assert.throws(() => verifyBundles(loadBundles(root), registration, localeModule), /namespace files differ/);
 });
 
 test("static copy probes both languages at JSX, toast, and confirmation sinks", t => {
@@ -230,4 +233,49 @@ test("branch predicates tolerate whitespace and comments without changing legacy
   const formatted = before.replace("a && b", "a\n && /* note */ b");
   const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": before })));
   assert.deepEqual(newCopy(scanCopy(tempTree(t, { "panel.tsx": formatted })), base), []);
+});
+
+test("bundle roots must be objects and ordinal groups do not shadow ordinary keys", () => {
+  assert.throws(() => validatePair("namespace", "字串", "String"), /namespace root/);
+  assert.equal(validatePair("namespace", { rank_ordinal: "排名", rank_ordinal_other: "{{count}} 名" }, {
+    rank_ordinal: "Rank", rank_ordinal_one: "{{count}}st", rank_ordinal_two: "{{count}}nd",
+    rank_ordinal_few: "{{count}}rd", rank_ordinal_other: "{{count}}th",
+  }), 2);
+});
+
+test("known spread props and aliased feedback helpers expose static copy", t => {
+  const root = tempTree(t, {
+    "feedback.ts": `export const toast = { error };
+      export function confirmDelete(options) { return options; }`,
+    "panel.tsx": `
+      import { toast as notify, confirmDelete as remove } from "./feedback.ts";
+      const props = { "aria-label": "固定按钮", value: "业务值" };
+      const extra = { ...props, title: "Inspect item" };
+      notify.error("Unable to save");
+      remove({ title: "Delete the item?" });
+      export const Foo = () => <button {...extra} {...dynamicData} />;
+    `,
+  });
+  const entries = debtSnapshot(scanCopy(root))["panel.tsx"];
+  for (const message of ["固定按钮", "Inspect item", "Unable to save", "Delete the item?"]) {
+    assert.ok(entries.some(row => row.endsWith(`: ${message}`)), message);
+  }
+  assert.equal(entries.length, 4);
+});
+
+test("short-circuit conditions distinguish otherwise identical JSX branches", t => {
+  const source = `<>{enabled && <p>Legacy</p>}{disabled && <p>{t('disabled')}</p>}</>`;
+  const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": source })));
+  const moved = source.replace(">Legacy<", ">{t('enabled')}<").replace("{t('disabled')}", "Legacy");
+  const check = scanCopy(tempTree(t, { "panel.tsx": moved }));
+  assert.equal(newCopy(check, base).length, 1);
+});
+
+test("inserting translated siblings preserves debt and a same-size transfer still fails", t => {
+  const source = "<section><p>Legacy</p><p>{t('details')}</p></section>";
+  const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": source })));
+  const insertion = source.replace("<section>", "<section><p>{t('newLabel')}</p>");
+  assert.deepEqual(newCopy(scanCopy(tempTree(t, { "panel.tsx": insertion })), base), []);
+  const moved = source.replace(">Legacy<", ">{t('existing')}<").replace("{t('details')}", "Legacy");
+  assert.equal(newCopy(scanCopy(tempTree(t, { "panel.tsx": moved })), base).length, 1);
 });
