@@ -10,6 +10,8 @@ const presentationProps = new Set([
   "keywordPlaceholder", "loadingText", "helpText", "hint", "emptyMessage", "message",
 ]);
 const collectionProps = new Set(["items", "options", "columns"]);
+const jsxIdentityProps = new Set(["className", "role", "type", "id", "data-testid", "aria-controls", "key"]);
+const itemIdentityProps = new Set(["id", "key", "value", "accessorKey"]);
 const shortCircuit = new Set(["??", "||", "&&"]);
 const confirmOptions = new Set([...presentationProps, "content", "details", "consequences", "typeLabel", "impact"]);
 const technicalText = new Set([
@@ -46,10 +48,18 @@ function owner(node) {
 function markup(node) {
   const tag = openingTag(node);
   if (!tag) return;
-  const identity = tag.attributes.properties.filter(property => ts.isJsxAttribute(property)
-    && ["className", "role", "type", "id", "data-testid", "aria-controls"].includes(property.name.getText())
-    && property.initializer && ts.isStringLiteral(property.initializer));
-  return [tag.tagName.getText(), ...identity.map(property => `${property.name.getText()}=${property.initializer.text}`)].join(" ");
+  const identity = [];
+  for (const property of tag.attributes.properties) {
+    if (!ts.isJsxAttribute(property) || !property.initializer) continue;
+    const name = property.name.getText();
+    if (!jsxIdentityProps.has(name)) continue;
+    const value = property.initializer;
+    if (ts.isStringLiteral(value)) identity.push(`${name}=${value.text}`);
+    if (name === "key" && ts.isJsxExpression(value) && value.expression) {
+      identity.push(`key=${syntax(value.expression)}`);
+    }
+  }
+  return [tag.tagName.getText(), ...identity].join(" ");
 }
 
 function slot(node, include) {
@@ -107,6 +117,15 @@ function isLiteralData(node) {
   return false;
 }
 
+function itemIdentity(node) {
+  if (!ts.isObjectLiteralExpression(node)) return "";
+  return node.properties.filter(property => ts.isPropertyAssignment(property)
+    && itemIdentityProps.has(property.name.text))
+    .map(property => [property.name.text, syntax(property.initializer)].join("="))
+    .sort()
+    .join(",");
+}
+
 function inspectSource(file, checker) {
   const occurrences = [];
   function record(site, sink, text, valueBranch = "") {
@@ -139,6 +158,8 @@ function inspectSource(file, checker) {
         if (operator !== "&&") inspectValue(node.left, visit, seen, `${valueBranch}/${branch(node.left)}`);
         inspectValue(node.right, visit, seen, `${valueBranch}/${branch(node.right)}`);
       }
+    } else if (ts.isSpreadElement(node)) {
+      inspectValue(node.expression, visit, seen, valueBranch);
     } else if (ts.isIdentifier(node)) {
       const binding = ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
@@ -172,7 +193,12 @@ function inspectSource(file, checker) {
   function fieldsAt(site, sink, value, fields, collection, seen = new Set(), inherited = "") {
     inspectValue(value, (node, visited, valueBranch) => {
       if (collection && ts.isArrayLiteralExpression(node)) {
-        for (const element of node.elements) fieldsAt(site, sink, element, fields, false, visited, valueBranch);
+        for (const [index, element] of node.elements.entries()) {
+          const identity = itemIdentity(element) || `index=${index}`;
+          const item = `${valueBranch}/item(${identity})`;
+          const spread = ts.isSpreadElement(element);
+          fieldsAt(site, sink, element, fields, spread, visited, item);
+        }
       }
       if (!collection && ts.isObjectLiteralExpression(node)) {
         for (const property of node.properties) {
@@ -184,6 +210,9 @@ function inspectSource(file, checker) {
           const name = property.name.text;
           const initializer = ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer;
           if (fields.has(name)) textAt(site, `${sink}.${name}`, initializer, valueBranch);
+          if (sink === "props" && name === "children" && !isLiteralData(site)) {
+            textAt(site, "child", initializer, valueBranch);
+          }
           if (sink === "props" && collectionProps.has(name)) {
             fieldsAt(site, name, initializer, presentationProps, true, visited, valueBranch);
           }
@@ -192,16 +221,20 @@ function inspectSource(file, checker) {
     }, seen, inherited);
   }
 
-  function bindingName(identifier) {
-    const symbol = checker.getSymbolAtLocation(identifier);
-    const declaration = symbol?.declarations?.find(ts.isImportSpecifier);
-    return declaration?.propertyName?.text || identifier.text;
-  }
-
-  function callName(expression) {
-    if (ts.isIdentifier(expression)) return bindingName(expression);
+  function callName(expression, visited = new Set()) {
+    if (ts.isIdentifier(expression)) {
+      const symbol = checker.getSymbolAtLocation(expression);
+      const declaration = symbol?.valueDeclaration;
+      if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
+          && (declaration.parent.flags & ts.NodeFlags.Const) && !visited.has(declaration)
+          && (ts.isIdentifier(declaration.initializer) || ts.isPropertyAccessExpression(declaration.initializer))) {
+        return callName(declaration.initializer, new Set([...visited, declaration]));
+      }
+      const imported = symbol?.declarations?.find(ts.isImportSpecifier);
+      return imported?.propertyName?.text || expression.text;
+    }
     if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
-      return `${bindingName(expression.expression)}.${expression.name.text}`;
+      return `${callName(expression.expression, visited)}.${expression.name.text}`;
     }
     return expression.getText();
   }
@@ -210,6 +243,7 @@ function inspectSource(file, checker) {
     if (ts.isJsxAttribute(node)) {
       const name = node.name.getText();
       if (presentationProps.has(name)) textAt(node, name, node.initializer);
+      if (name === "children" && !isLiteralData(node)) textAt(node, "child", node.initializer);
       if (collectionProps.has(name)) fieldsAt(node, name, node.initializer, presentationProps, true);
     }
     if (ts.isJsxSpreadAttribute(node)) fieldsAt(node, "props", node.expression, presentationProps, false);

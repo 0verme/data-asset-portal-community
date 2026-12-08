@@ -71,7 +71,7 @@ function messageGroups(bundle, locale, namespace) {
     }
     const reference = forms.get("other");
     for (const [form, names] of forms) {
-      const mayOmitCount = (form === "one" || form === "zero") && !names.includes("count");
+      const mayOmitCount = type === "cardinal" && (form === "one" || form === "zero") && !names.includes("count");
       const expected = mayOmitCount ? reference.filter(name => name !== "count") : reference;
       if (!isDeepStrictEqual(names, expected)) {
         throw new Error(`${locale}/${namespace}:${key}_${form} interpolation differs from _other`);

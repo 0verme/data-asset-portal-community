@@ -237,10 +237,13 @@ test("branch predicates tolerate whitespace and comments without changing legacy
 
 test("bundle roots must be objects and ordinal groups do not shadow ordinary keys", () => {
   assert.throws(() => validatePair("namespace", "字串", "String"), /namespace root/);
-  assert.equal(validatePair("namespace", { rank_ordinal: "排名", rank_ordinal_other: "{{count}} 名" }, {
+  const zh = { rank_ordinal: "排名", rank_ordinal_other: "{{count}} 名" };
+  const en = {
     rank_ordinal: "Rank", rank_ordinal_one: "{{count}}st", rank_ordinal_two: "{{count}}nd",
     rank_ordinal_few: "{{count}}rd", rank_ordinal_other: "{{count}}th",
-  }), 2);
+  };
+  assert.equal(validatePair("namespace", zh, en), 2);
+  assert.throws(() => validatePair("namespace", zh, { ...en, rank_ordinal_one: "First" }), /rank_ordinal_one interpolation/);
 });
 
 test("known spread props and aliased feedback helpers expose static copy", t => {
@@ -278,4 +281,43 @@ test("inserting translated siblings preserves debt and a same-size transfer stil
   assert.deepEqual(newCopy(scanCopy(tempTree(t, { "panel.tsx": insertion })), base), []);
   const moved = source.replace(">Legacy<", ">{t('existing')}<").replace("{t('details')}", "Legacy");
   assert.equal(newCopy(scanCopy(tempTree(t, { "panel.tsx": moved })), base).length, 1);
+});
+
+test("React keys keep debt attached to the same control even if siblings are inserted", t => {
+  const a = `<p key="summary">Legacy</p>`;
+  const b = `<p key={"details"}>{t('details')}</p>`;
+  const extra = `<p key="help">{t('help')}</p>`;
+  const scan = body => scanCopy(tempTree(t, { "panel.tsx": `<>${body}</>` }));
+  const base = debtSnapshot(scan(a + b));
+  assert.deepEqual(newCopy(scan(extra + a + b), base), []);
+  const moved = a.replace("Legacy", "{t('summary')}") + b.replace("{t('details')}", "Legacy") + extra;
+  assert.equal(newCopy(scan(moved), base).length, 1);
+});
+
+test("collection labels stay bound to their option value and static spreads are scanned", t => {
+  const a = `{value:"abbr:asc",label:"Legacy"}`;
+  const b = `{value:"name:asc",label:t("name")}`;
+  const scan = body => scanCopy(tempTree(t, { "panel.tsx": `const presets = [${body}]; <Select items={presets} />` }));
+  const base = debtSnapshot(scan([a, b].join(",")));
+  assert.deepEqual(newCopy(scan([b, a].join(",")), base), []);
+  const moved = a.replace('"Legacy"', 't("abbr")') + "," + b.replace('t("name")', '"Legacy"');
+  assert.equal(newCopy(scan(moved), base).length, 1);
+  const spread = scanCopy(tempTree(t, { "panel.tsx": `const presets = [${a}]; <Select items={[...presets]} />` }));
+  assert.match(debtSnapshot(spread)["panel.tsx"][0], /items.label: Legacy$/);
+});
+
+test("explicit and spread children plus immutable feedback aliases are scanned", t => {
+  const root = tempTree(t, { "panel.tsx": `
+    const notify = toast;
+    const handle = notify.error;
+    const remove = confirmDelete;
+    handle("Unable to save");
+    remove({ title: "Delete the item?" });
+    <><button children="Review request" /><button {...{children: "批准请求"}} />
+      <code children="SELECT DISTINCT id FROM records" /></>;
+  ` });
+  const entries = debtSnapshot(scanCopy(root))["panel.tsx"];
+  assert.deepEqual(entries.map(entry => entry.split(" ").slice(2).join(" ")), [
+    "toast.error: Unable to save", "confirmDelete.title: Delete the item?", "child: Review request", "child: 批准请求",
+  ]);
 });
