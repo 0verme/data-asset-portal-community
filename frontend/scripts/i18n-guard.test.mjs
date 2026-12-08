@@ -16,6 +16,7 @@ test("locale parity checks nested keys, placeholders, and escaping mode", () => 
   const zh = { list: { title: "{{ name }}：{{count, number}}" } };
   assert.equal(validatePair("sample", zh, { list: { title: "{{count, number}}: {{name}}" } }), 1);
   assert.throws(() => validatePair("sample", zh, { list: { heading: "{{name}} {{count}}" } }), /missing semantic key/);
+  assert.throws(() => validatePair("sample", { copy: "{{- name}}" }, { copy: "{{ - name}}" }), /invalid interpolation/);
   for (const message of ["{{name}}", "{{- name}} {{count}}", "{{name}} {{count"]) {
     assert.throws(() => validatePair("sample", zh, { list: { title: message } }), /interpolation/);
   }
@@ -167,4 +168,31 @@ test("direct confirmation props are scanned and identical siblings cannot trade 
   assert.equal(violations.length, 2);
   assert.ok(violations.some(message => message.endsWith("content: Confirm again")));
   assert.ok(violations.some(message => message.endsWith("child: Save")));
+});
+
+test("legacy siblings can be removed without moving copy between surviving slots", t => {
+  const initial = "<div><p>Legacy heading</p><p>Legacy description</p></div>";
+  const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": initial })));
+  const deletion = initial.replace("<p>Legacy heading</p>", "");
+  assert.deepEqual(newCopy(scanCopy(tempTree(t, { "panel.tsx": deletion })), base), []);
+  const moved = initial.replace("Legacy description", "{t('description')}").replace("Legacy heading", "Legacy description");
+  assert.equal(newCopy(scanCopy(tempTree(t, { "panel.tsx": moved })), base).length, 1);
+});
+
+test("shared dialog props, shorthand confirmation labels, and separate toast branches are recognized", t => {
+  const body = `function edit(save) {
+    const title = "Delete now?";
+    confirmAction({ title });
+    if (save) toast.error("Save failed");
+    else toast.error(t("loadFailed"));
+    return <FormModal subtitle="Edit the record"><ConfirmDialog details={["不可恢复"]} /></FormModal>;
+  }`;
+  const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": body })));
+  for (const value of ["Delete now?", "Edit the record", "不可恢复", "Save failed"]) {
+    assert.ok(base["panel.tsx"].some(row => row.endsWith(`: ${value}`)), value);
+  }
+  const moved = body.replace('"Save failed"', 't("saveFailed")').replace('t("loadFailed")', '"Save failed"');
+  const errors = newCopy(scanCopy(tempTree(t, { "panel.tsx": moved })), base);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /Save failed/);
 });

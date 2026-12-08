@@ -121,7 +121,11 @@ jobs:
               node --experimental-strip-types "$checker" --base "$I18N_BASE_SHA" --rescan-base
               exit 0
             fi
-            checker="$trusted_dir/i18n-guard.mjs"
+            node --experimental-strip-types "$trusted_dir/i18n-guard.mjs" --base "$I18N_BASE_SHA"
+            validator_diff="$(git diff --name-only "$I18N_BASE_SHA" HEAD -- frontend/scripts/i18n-resources.mjs frontend/scripts/i18n-guard.mjs)"
+            if [[ -z "$validator_diff" ]]; then
+              exit 0
+            fi
           fi
           node --experimental-strip-types "$checker" --base "$I18N_BASE_SHA"
 

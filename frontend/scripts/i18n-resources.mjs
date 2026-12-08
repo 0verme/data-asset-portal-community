@@ -5,7 +5,7 @@ import ts from "typescript";
 
 export const locales = ["zh-CN", "en-US"];
 const pluralSuffix = /_(ordinal_)?(zero|one|two|few|many|other)$/u;
-const interpolation = /\{\{\s*(-\s*)?([\w.]+)\s*(?:,\s*[^{}]+)?\}\}/gu;
+const interpolation = /\{\{(-\s*)?\s*([\w.]+)\s*(?:,\s*[^{}]+)?\}\}/gu;
 
 export function parseUniqueJson(filename, source) {
   const value = JSON.parse(source);

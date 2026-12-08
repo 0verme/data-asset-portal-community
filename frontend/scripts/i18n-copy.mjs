@@ -5,7 +5,7 @@ import ts from "typescript";
 
 const presentationProps = new Set([
   "alt", "aria-description", "aria-label", "aria-valuetext", "data-label",
-  "title", "label", "ariaLabel", "description", "desc", "content", "placeholder", "emptyText",
+  "title", "subtitle", "label", "ariaLabel", "description", "desc", "content", "details", "placeholder", "emptyText",
   "emptyLabel", "retryText", "actionText", "confirmText", "cancelText", "confirmKeywordLabel",
   "keywordPlaceholder", "loadingText", "helpText", "hint", "emptyMessage", "message",
 ]);
@@ -51,25 +51,37 @@ function markup(node) {
   return [tag.tagName.getText(), ...identity.map(property => `${property.name.getText()}=${property.initializer.text}`)].join(" ");
 }
 
-function markupSite(node) {
-  const shape = markup(node);
-  if (!shape || !node.parent?.children) return shape;
-  let siblingIndex = 0;
-  for (const sibling of node.parent.children) {
-    if (sibling === node) break;
-    if (markup(sibling) === shape) siblingIndex++;
-  }
-  return `${shape}[${siblingIndex}]`;
+function slot(node, include) {
+  const siblings = node.parent?.children;
+  if (!siblings) return;
+  const peers = siblings.filter(include);
+  const index = peers.indexOf(node);
+  if (index >= 0) return `${index}/${peers.length}`;
 }
 
-function childSlot(site) {
-  if (!ts.isJsxText(site) && !ts.isJsxExpression(site)) return "";
-  let slot = 0;
-  for (const sibling of site.parent?.children || []) {
-    if (sibling === site) break;
-    if (!ts.isJsxText(sibling) || sibling.text.trim()) slot++;
+function markupSlot(node) {
+  const shape = markup(node);
+  return shape && slot(node, sibling => markup(sibling) === shape);
+}
+
+function childSlot(node) {
+  const textChild = child => ts.isJsxExpression(child) || (ts.isJsxText(child) && child.text.trim());
+  return textChild(node) && !ts.isJsxAttribute(node.parent) && slot(node, textChild);
+}
+
+function branch(node) {
+  const parent = node.parent;
+  if (!parent) return;
+  if (ts.isIfStatement(parent) && node !== parent.expression) {
+    return `if(${parent.expression.getText()})/${node === parent.thenStatement ? "then" : "else"}`;
   }
-  return String(slot);
+  if (ts.isConditionalExpression(parent) && node !== parent.condition) {
+    return `ternary(${parent.condition.getText()})/${node === parent.whenTrue ? "yes" : "no"}`;
+  }
+  if (ts.isCaseClause(node)) return `case ${node.expression.getText()}`;
+  if (ts.isDefaultClause(node)) return "default";
+  if (ts.isCatchClause(node)) return "catch";
+  if (ts.isTryStatement(parent)) return node === parent.tryBlock ? "try" : "finally";
 }
 
 function isLiteralData(node) {
@@ -86,9 +98,13 @@ function inspectSource(file, checker) {
     const message = text.trim().replace(/\s+/gu, " ");
     if (!/\p{L}/u.test(message) || technicalText.has(message)) return;
     const { line } = file.getLineAndCharacterOfPosition(site.getStart(file));
-    const context = [ancestry(site, owner), ancestry(site, markupSite), sink, childSlot(site)].join(" | ");
+    const context = [ancestry(site, owner), ancestry(site, markup), ancestry(site, branch), sink].join(" | ");
     const anchor = createHash("sha256").update(context).digest("hex").slice(0, 20);
-    occurrences.push({ line: line + 1, fingerprint: `${anchor} ${sink}: ${message}` });
+    const markupSlots = ancestry(site, markupSlot);
+    const slots = [markupSlots, childSlot(site)].filter(Boolean).join(":") || "-";
+    // Keep index/size pairs separate from the context hash so a deletion can
+    // shift a surviving sibling left without transferring its text to a new slot.
+    occurrences.push({ line: line + 1, fingerprint: `${slots} ${anchor} ${sink}: ${message}` });
   }
 
   function inspectValue(node, visit, seen = new Set()) {
@@ -103,7 +119,9 @@ function inspectSource(file, checker) {
       if (node.operatorToken.getText() !== "&&") inspectValue(node.left, visit, seen);
       inspectValue(node.right, visit, seen);
     } else if (ts.isIdentifier(node)) {
-      const binding = checker.getSymbolAtLocation(node);
+      const binding = ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent)
+        : checker.getSymbolAtLocation(node);
       const symbol = binding?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(binding) : binding;
       const declaration = symbol?.valueDeclaration;
       if (declaration && ts.isVariableDeclaration(declaration)
@@ -136,9 +154,11 @@ function inspectSource(file, checker) {
       }
       if (!collection && ts.isObjectLiteralExpression(node)) {
         for (const property of node.properties) {
-          if (!ts.isPropertyAssignment(property)) continue;
+          if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) continue;
           const name = property.name.text;
-          if (fields.has(name)) textAt(site, `${sink}.${name}`, property.initializer);
+          if (fields.has(name)) {
+            textAt(site, `${sink}.${name}`, ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer);
+          }
         }
       }
     });
@@ -210,14 +230,36 @@ export function debtSnapshot(found) {
     [path, entries.map(entry => entry.fingerprint).sort()]));
 }
 
+function parts(fingerprint) {
+  const space = fingerprint.indexOf(" ");
+  return [fingerprint.slice(0, space), fingerprint.slice(space + 1)];
+}
+
+function preservesSlot(current, previous) {
+  const slots = current.match(/\d+\/\d+/gu) || [];
+  const before = previous.match(/\d+\/\d+/gu) || [];
+  return slots.length === before.length && slots.every((slotId, i) => {
+    const [index, size] = slotId.split("/").map(Number);
+    const [oldIndex, oldSize] = before[i].split("/").map(Number);
+    return index === oldIndex || (index < oldIndex && oldIndex - index <= oldSize - size);
+  });
+}
+
 export function newCopy(found, allowed) {
   const violations = [];
   for (const [path, entries] of found) {
     const remaining = new Map();
-    for (const entry of allowed[path] || []) remaining.set(entry, (remaining.get(entry) || 0) + 1);
+    for (const entry of allowed[path] || []) {
+      const [position, context] = parts(entry);
+      if (!remaining.has(context)) remaining.set(context, []);
+      remaining.get(context).push(position);
+    }
     for (const { line, fingerprint } of entries) {
-      const count = remaining.get(fingerprint) || 0;
-      if (count) remaining.set(fingerprint, count - 1);
+      const [position, context] = parts(fingerprint);
+      const candidates = remaining.get(context) || [];
+      const exact = candidates.indexOf(position);
+      const match = exact >= 0 ? exact : candidates.findIndex(previous => preservesSlot(position, previous));
+      if (match >= 0) candidates.splice(match, 1);
       else violations.push(`${path}:${line} ${fingerprint}`);
     }
   }
