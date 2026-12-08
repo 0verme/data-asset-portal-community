@@ -305,6 +305,9 @@ test("React key identity uses decoded JSX attributes and coerced numeric literal
   const entity = debtSnapshot(scan('"A&amp;B"'));
   assert.deepEqual(newCopy(scan("{'A&B'}"), entity), []);
   assert.equal(newCopy(scan("{'A&amp;B'}"), entity).length, 1);
+  const mixed = debtSnapshot(scan('"A&amp;&#x110000;&#1114112;&#x1F600;B"'));
+  assert.deepEqual(newCopy(scan("{'A&&#x110000;&#1114112;😀B'}"), mixed), []);
+  assert.equal(newCopy(scan("{'A&&#x110001;&#1114112;😀B'}"), mixed).length, 1);
 });
 
 test("collection labels stay bound to their option value and static spreads are scanned", t => {

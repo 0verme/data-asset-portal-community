@@ -54,9 +54,15 @@ function identityValue(node) {
 function reactKey(initializer) {
   if (ts.isStringLiteral(initializer)) {
     if (!initializer.text.includes("&")) return JSON.stringify(initializer.text);
+    // Vite leaves out-of-range numeric references literal. Escape their
+    // ampersand before TypeScript attempts to decode the code point.
+    const attribute = initializer.getText().replace(/&#(x[\da-fA-F]+|\d+);/gu, (reference, digits) => {
+      const point = digits.startsWith("x") ? Number.parseInt(digits.slice(1), 16) : Number(digits);
+      return point > 0x10FFFF ? `&amp;${reference.slice(1)}` : reference;
+    });
     // Use the JSX emit rules to read the decoded attribute. The emitted code
     // is parsed as data so the guard never executes source under inspection.
-    const { outputText } = ts.transpileModule(`(<div key=${initializer.getText()} />);`, {
+    const { outputText } = ts.transpileModule(`(<div key=${attribute} />);`, {
       fileName: "key.tsx",
       compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
     });
