@@ -16,7 +16,7 @@ import { VITE_API_MODE } from "../config/apiMode.ts";
 import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ApiHttpError } from "../api/http.ts";
-import { searchTypeLabel, keywordMatchLabel } from "./keywordSearchCopy.ts";
+import { searchTypeLabel, keywordMatchLabel, keywordDataSourceFailure, type KeywordSearchFailure } from "./keywordSearchCopy.ts";
 import { Fragment, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
 import { Button, EmptyState, ErrorState, Input, LoadingState, SkeletonLine, Surface } from "../ui/index.ts";
@@ -436,7 +436,7 @@ export function SearchPortalPage({
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<{ kind: "denied" | "timeout" | "proxy" | "failed"; detail: string } | "">("");
+  const [searchError, setSearchError] = useState<{ kind: KeywordSearchFailure; detail: string } | "">("");
   const [searchedTerm, setSearchedTerm] = useState("");
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
@@ -715,11 +715,13 @@ export function SearchPortalPage({
         const response = payload as { error?: { code?: unknown; message?: unknown }; message?: unknown } | null | undefined;
         const message = error instanceof Error ? error.message : "";
         // The shared HTTP client has no typed discriminator for these local failures.
+        const serverMessage = response?.error?.message || response?.message;
+        const dataSourceFailure = response?.error?.code === "SEARCH_DATA_SOURCE_ERROR" && typeof serverMessage === "string"
+          ? keywordDataSourceFailure(serverMessage) : undefined;
         const kind = status === 401 || status === 403 ? "denied"
           : !status && message.startsWith("接口请求超时（") ? "timeout"
-          : !status && message.startsWith("接口返回的是 HTML 页面而不是 JSON") ? "proxy" : "failed";
-        const detail = response?.error?.code === "SEARCH_DATA_SOURCE_ERROR" ? ""
-          : response?.error?.message || response?.message || (!status && kind === "failed" ? message : "");
+          : !status && message.startsWith("接口返回的是 HTML 页面而不是 JSON") ? "proxy" : dataSourceFailure ?? "failed";
+        const detail = dataSourceFailure ? "" : serverMessage || (!status && kind === "failed" ? message : "");
         setSearchError({ kind, detail: typeof detail === "string" ? detail : "" });
         setResult(null);
         setSearchLoading(false);

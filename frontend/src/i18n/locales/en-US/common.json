@@ -709,7 +709,10 @@
         "denied": "Check your access to the selected search scope.",
         "failed": "Use Search to try again.",
         "timeout": "The search request timed out. Try again in a moment.",
-        "proxy": "The search API returned HTML instead of JSON. Check the API proxy and backend service."
+        "proxy": "The search API returned HTML instead of JSON. Check the API proxy and backend service.",
+        "databaseConfig": "The database configuration file is missing. Contact your administrator.",
+        "databaseUnavailable": "The database is temporarily unavailable. Try again in a moment.",
+        "databaseQuery": "The database query failed."
       },
       "summary_one": "<total>{{count}}</total> result for “<term/>”",
       "summary_other": "<total>{{count}}</total> results for “<term/>”",

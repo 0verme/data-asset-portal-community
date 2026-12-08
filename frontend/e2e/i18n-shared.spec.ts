@@ -266,6 +266,9 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
         if (term === "denied") return route.fulfill({ status: 403, json: { message: "ACL" } });
         if (term === "retry") return route.fulfill({ status: 500, json: { error: { code: "SEARCH_DATA_SOURCE_ERROR", message: "搜索模块暂时不可用，请稍后重试。" } } });
         if (term === "proxy") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Proxy</title>" });
+        if (term === "database-config" || term === "custom-error") return route.fulfill({ status: 500, json: {
+          error: { code: "SEARCH_DATA_SOURCE_ERROR", message: term === "database-config" ? "数据库配置文件不存在" : "Custom diagnostic" },
+        } });
         const scope = url.searchParams.get("scope");
         if (term === "absent" || term === "partial-empty") return route.fulfill({ json: {
           query: term, scope, total: 0, partial: term === "partial-empty",
@@ -318,6 +321,8 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
     ["partial-empty", "No matches in the available categories"],
     ["denied", "You do not have permission to search"],
     ["proxy", "The search API returned HTML instead of JSON. Check the API proxy and backend service."],
+    ["database-config", "The database configuration file is missing. Contact your administrator."],
+    ["custom-error", "Custom diagnostic"],
     ["retry", "Search failed"],
   ] as const) {
     await input.fill(term);

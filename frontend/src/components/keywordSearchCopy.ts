@@ -1,6 +1,20 @@
 import type { ParseKeys, TFunction } from "i18next";
 
 // Display adapters only: navigation and matching keep the original response.
+export type KeywordSearchFailure = "denied" | "timeout" | "proxy" | "failed" | "databaseConfig" | "databaseUnavailable" | "databaseQuery";
+
+const dataSourceFailures = new Map<string, KeywordSearchFailure>([
+  ["数据库配置文件不存在", "databaseConfig"],
+  ["数据库服务暂不可用，请稍后重试", "databaseUnavailable"],
+  ["数据库查询失败", "databaseQuery"],
+  ["搜索服务暂不可用，请稍后重试", "failed"],
+  ["部分搜索模块暂时不可用，请重试。", "failed"],
+  ["搜索模块暂时不可用，请稍后重试。", "failed"],
+]);
+
+export function keywordDataSourceFailure(message: string): KeywordSearchFailure | undefined {
+  return dataSourceFailures.get(message);
+}
 const typeKeys = new Map<string, ParseKeys<"common">>([
   ["资产", "portalSearch.scopes.asset"], ["系统", "portalSearch.scopes.system"],
   ["字段", "portalSearch.scopes.field"], ["词根", "portalSearch.scopes.root"],
