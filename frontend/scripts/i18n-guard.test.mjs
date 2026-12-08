@@ -196,3 +196,38 @@ test("shared dialog props, shorthand confirmation labels, and separate toast bra
   assert.equal(errors.length, 1);
   assert.match(errors[0], /Save failed/);
 });
+
+test("toast argument branches and JSX text relative to elements remain anchored", t => {
+  const before = `function View(edit) {
+    toast.success(edit ? "Updated" : t("saved"));
+    return <p><Icon />Legacy</p>;
+  }`;
+  const after = before.replace('"Updated" : t("saved")', 't("updated") : "Updated"')
+    .replace("<Icon />Legacy", "Legacy<Icon />");
+  const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": before })));
+  const violations = newCopy(scanCopy(tempTree(t, { "panel.tsx": after })), base);
+  assert.equal(violations.length, 2);
+  assert.ok(violations.some(error => error.endsWith("toast.success: Updated")));
+  assert.ok(violations.some(error => error.endsWith("child: Legacy")));
+});
+
+test("source-ordered slot matching rejects reordering and accepts duplicate copy after deletions", t => {
+  const before = "<div><p>Remove first</p><p>First label</p><p>Second label</p><p>Remove last</p></div>";
+  const reordered = "<div><p>Second label</p><p>First label</p></div>";
+  const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": before })));
+  assert.ok(newCopy(scanCopy(tempTree(t, { "panel.tsx": reordered })), base).length > 0);
+
+  const siblings = Array.from({ length: 13 }, (_, i) => i === 2 || i === 10 ? "<p>Repeated copy</p>" : "<p />");
+  // Keep the same JSX shape for localized siblings and literal siblings.
+  const nodes = siblings.map(sibling => sibling === "<p />" ? "<p>{t('label')}</p>" : sibling);
+  const duplicated = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": "<div>" + nodes.join("") + "</div>" })));
+  const survivors = [0, 2, 5, 10].map(i => nodes[i]).join("");
+  assert.deepEqual(newCopy(scanCopy(tempTree(t, { "panel.tsx": "<div>" + survivors + "</div>" })), duplicated), []);
+});
+
+test("branch predicates tolerate whitespace and comments without changing legacy copy", t => {
+  const before = 'function View(a, b) { if (a && b) toast.error("保留原文"); }';
+  const formatted = before.replace("a && b", "a\n && /* note */ b");
+  const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": before })));
+  assert.deepEqual(newCopy(scanCopy(tempTree(t, { "panel.tsx": formatted })), base), []);
+});

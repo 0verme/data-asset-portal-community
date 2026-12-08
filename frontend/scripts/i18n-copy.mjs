@@ -66,19 +66,29 @@ function markupSlot(node) {
 
 function childSlot(node) {
   const textChild = child => ts.isJsxExpression(child) || (ts.isJsxText(child) && child.text.trim());
-  return textChild(node) && !ts.isJsxAttribute(node.parent) && slot(node, textChild);
+  return textChild(node) && !ts.isJsxAttribute(node.parent)
+    && slot(node, child => !ts.isJsxText(child) || child.text.trim());
+}
+
+function syntax(node) {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, node.getText());
+  const tokens = [];
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+    tokens.push(scanner.getTokenText());
+  }
+  return tokens.join(" ");
 }
 
 function branch(node) {
   const parent = node.parent;
   if (!parent) return;
   if (ts.isIfStatement(parent) && node !== parent.expression) {
-    return `if(${parent.expression.getText()})/${node === parent.thenStatement ? "then" : "else"}`;
+    return `if(${syntax(parent.expression)})/${node === parent.thenStatement ? "then" : "else"}`;
   }
   if (ts.isConditionalExpression(parent) && node !== parent.condition) {
-    return `ternary(${parent.condition.getText()})/${node === parent.whenTrue ? "yes" : "no"}`;
+    return `ternary(${syntax(parent.condition)})/${node === parent.whenTrue ? "yes" : "no"}`;
   }
-  if (ts.isCaseClause(node)) return `case ${node.expression.getText()}`;
+  if (ts.isCaseClause(node)) return `case ${syntax(node.expression)}`;
   if (ts.isDefaultClause(node)) return "default";
   if (ts.isCatchClause(node)) return "catch";
   if (ts.isTryStatement(parent)) return node === parent.tryBlock ? "try" : "finally";
@@ -94,11 +104,11 @@ function isLiteralData(node) {
 
 function inspectSource(file, checker) {
   const occurrences = [];
-  function record(site, sink, text) {
+  function record(site, sink, text, valueBranch = "") {
     const message = text.trim().replace(/\s+/gu, " ");
     if (!/\p{L}/u.test(message) || technicalText.has(message)) return;
     const { line } = file.getLineAndCharacterOfPosition(site.getStart(file));
-    const context = [ancestry(site, owner), ancestry(site, markup), ancestry(site, branch), sink].join(" | ");
+    const context = [ancestry(site, owner), ancestry(site, markup), ancestry(site, branch), valueBranch, sink].join(" | ");
     const anchor = createHash("sha256").update(context).digest("hex").slice(0, 20);
     const markupSlots = ancestry(site, markupSlot);
     const slots = [markupSlots, childSlot(site)].filter(Boolean).join(":") || "-";
@@ -107,17 +117,17 @@ function inspectSource(file, checker) {
     occurrences.push({ line: line + 1, fingerprint: `${slots} ${anchor} ${sink}: ${message}` });
   }
 
-  function inspectValue(node, visit, seen = new Set()) {
+  function inspectValue(node, visit, seen = new Set(), valueBranch = "") {
     if (!node) return;
     if (ts.isParenthesizedExpression(node) || ts.isJsxExpression(node) || ts.isAsExpression(node)
         || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
-      inspectValue(node.expression, visit, seen);
+      inspectValue(node.expression, visit, seen, valueBranch);
     } else if (ts.isConditionalExpression(node)) {
-      inspectValue(node.whenTrue, visit, seen);
-      inspectValue(node.whenFalse, visit, seen);
+      inspectValue(node.whenTrue, visit, seen, `${valueBranch}/${branch(node.whenTrue)}`);
+      inspectValue(node.whenFalse, visit, seen, `${valueBranch}/${branch(node.whenFalse)}`);
     } else if (ts.isBinaryExpression(node) && ["??", "||", "&&", "+"].includes(node.operatorToken.getText())) {
-      if (node.operatorToken.getText() !== "&&") inspectValue(node.left, visit, seen);
-      inspectValue(node.right, visit, seen);
+      if (node.operatorToken.getText() !== "&&") inspectValue(node.left, visit, seen, valueBranch);
+      inspectValue(node.right, visit, seen, valueBranch);
     } else if (ts.isIdentifier(node)) {
       const binding = ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
@@ -126,22 +136,23 @@ function inspectSource(file, checker) {
       const declaration = symbol?.valueDeclaration;
       if (declaration && ts.isVariableDeclaration(declaration)
           && (declaration.parent.flags & ts.NodeFlags.Const) && !seen.has(declaration)) {
-        inspectValue(declaration.initializer, visit, new Set([...seen, declaration]));
+        inspectValue(declaration.initializer, visit, new Set([...seen, declaration]), valueBranch);
       }
     } else {
-      visit(node, seen);
+      visit(node, seen, valueBranch);
     }
   }
 
   function textAt(site, sink, value) {
-    const collect = (node, seen) => {
-      if (ts.isStringLiteralLike(node)) record(site, sink, node.text);
+    const collect = (node, seen, valueBranch) => {
+      if (ts.isStringLiteralLike(node)) record(site, sink, node.text, valueBranch);
       if (ts.isTemplateExpression(node)
           && /\p{L}/u.test(node.head.text + node.templateSpans.map(span => span.literal.text).join(""))) {
-        record(site, sink, node.head.text + node.templateSpans.map(span => `{${span.expression.getText()}}${span.literal.text}`).join(""));
+        const text = node.head.text + node.templateSpans.map(span => `{${syntax(span.expression)}}${span.literal.text}`).join("");
+        record(site, sink, text, valueBranch);
       }
       if (ts.isArrayLiteralExpression(node)) {
-        for (const element of node.elements) inspectValue(element, collect, seen);
+        for (const element of node.elements) inspectValue(element, collect, seen, valueBranch);
       }
     };
     inspectValue(value, collect);
@@ -227,12 +238,13 @@ export function scanCopy(root) {
 
 export function debtSnapshot(found) {
   return Object.fromEntries([...found].map(([path, entries]) =>
-    [path, entries.map(entry => entry.fingerprint).sort()]));
+    [path, entries.map(entry => entry.fingerprint)]));
 }
 
 function parts(fingerprint) {
   const space = fingerprint.indexOf(" ");
-  return [fingerprint.slice(0, space), fingerprint.slice(space + 1)];
+  const anchorEnd = fingerprint.indexOf(" ", space + 1);
+  return { position: fingerprint.slice(0, space), anchor: fingerprint.slice(space + 1, anchorEnd), copy: fingerprint.slice(anchorEnd + 1) };
 }
 
 function preservesSlot(current, previous) {
@@ -248,18 +260,20 @@ function preservesSlot(current, previous) {
 export function newCopy(found, allowed) {
   const violations = [];
   for (const [path, entries] of found) {
-    const remaining = new Map();
+    const baseline = new Map();
     for (const entry of allowed[path] || []) {
-      const [position, context] = parts(entry);
-      if (!remaining.has(context)) remaining.set(context, []);
-      remaining.get(context).push(position);
+      const { anchor, ...candidate } = parts(entry);
+      if (!baseline.has(anchor)) baseline.set(anchor, { entries: [], cursor: 0 });
+      baseline.get(anchor).entries.push(candidate);
     }
     for (const { line, fingerprint } of entries) {
-      const [position, context] = parts(fingerprint);
-      const candidates = remaining.get(context) || [];
-      const exact = candidates.indexOf(position);
-      const match = exact >= 0 ? exact : candidates.findIndex(previous => preservesSlot(position, previous));
-      if (match >= 0) candidates.splice(match, 1);
+      const { anchor, position, copy } = parts(fingerprint);
+      const group = baseline.get(anchor);
+      // Match the earliest compatible site in source order. Later occurrences
+      // can only match sites that follow it, even when sibling deletions shift indices.
+      const match = group?.entries.findIndex((previous, index) => index >= group.cursor
+        && copy === previous.copy && preservesSlot(position, previous.position)) ?? -1;
+      if (match >= 0) group.cursor = match + 1;
       else violations.push(`${path}:${line} ${fingerprint}`);
     }
   }
