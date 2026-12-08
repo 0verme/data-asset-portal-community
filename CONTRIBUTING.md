@@ -52,6 +52,12 @@ npm run check --prefix scripts/docs -- "$(git merge-base HEAD origin/main)"
 
 Markdown-only PR 由 Repository Guard 检查运行时 OpenAPI、配置注册表、元数据接入 Schema 及正反例。带代码、工作流或二进制产物的 PR 走完整 CI。运行时事实的文档位置见[文档中心](docs/README.md)。
 
+### AI 检索架构检查
+
+Repository Guard 在文档快路径分流前检查 Python 依赖、已知智能召回 AST 形态和现有调用边。提交前可运行 `python scripts/architecture_guard.py --base origin/main --tree index` 检查已暂存的树。已有债务记录在 [架构基线](./scripts/architecture_baseline.json)，批准删除后才移除对应记录。普通门户搜索、授权后精确定位、证据核验与确定性去重继续由 DAP 维护。
+
+新增或变更候选发现、排序、动态装载、跨仓依赖、授权范围与证据义务时，在 PR 中提交维护者专项评审并附调用链和最小正反例。变更检查器、基线、受保护测试或工作流也需要专项评审。现阶段 CI 使用目标分支已有检查器比较 Git 树，合并权限和可信审批由独立治理阶段处理。
+
 ## 贡献标签语义
 
 标签分为**问题类型/区域**、**协作状态**和**优先级**三类。标签用于帮助分诊，不替代 Issue 正文中的 scope 和验收标准。

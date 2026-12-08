@@ -55,6 +55,25 @@ jobs:
             backend/requirements.txt
             examples/metadata_ingestion/requirements.txt
 
+      - name: Architecture Guard (all changes)
+        env:
+          ARCHITECTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$ARCHITECTURE_BASE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Missing or invalid architecture baseline SHA"
+            exit 1
+          fi
+          if ! git cat-file -e "${ARCHITECTURE_BASE}^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$ARCHITECTURE_BASE"
+          fi
+          guard_path=scripts/architecture_guard.py
+          if git cat-file -e "${ARCHITECTURE_BASE}:$guard_path"; then
+            git show "${ARCHITECTURE_BASE}:$guard_path" > "$RUNNER_TEMP/dap-architecture-guard.py"
+            guard_path="$RUNNER_TEMP/dap-architecture-guard.py"
+          fi
+          python "$guard_path" --base "$ARCHITECTURE_BASE" --tree "$GITHUB_SHA"
+
       - name: Classify PR changes (fail-closed to full CI)
         id: classify-changes
         env:
