@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { i18n } from "../i18n/index.ts";
+
 export function scrollMainToTop(): void {
   window.scrollTo(0, 0);
   const main = document.querySelector('.main');
@@ -43,12 +45,12 @@ export interface ErrorWithPayload extends Error {
   } | undefined;
 }
 
-const VALIDATION_FIELD_LABELS: Record<string, string> = {
-  dbType: "数据库类型",
-  dept: "业务部门",
-};
+const VALIDATION_FIELD_LABELS = new Map<string, "shared.validationFieldDbType" | "shared.validationFieldDept">([
+  ["dbType", "shared.validationFieldDbType"],
+  ["dept", "shared.validationFieldDept"],
+]);
 
-export function getErrorMessage(error?: unknown, fallback = '操作失败，请稍后重试。'): string {
+export function getErrorMessage(error?: unknown, fallback = i18n.t('shared.tryAgain')): string {
   const errWithPayload = error as ErrorWithPayload | undefined;
   const details = errWithPayload?.payload?.error?.details;
   if (Array.isArray(details)) {
@@ -58,8 +60,9 @@ export function getErrorMessage(error?: unknown, fallback = '操作失败，请�
         if (!detail || typeof detail.message !== 'string') return '';
         const message = detail.message.trim();
         const field = typeof detail.field === 'string' ? detail.field.trim() : '';
-        const fieldLabel = VALIDATION_FIELD_LABELS[field] || field;
-        return fieldLabel && message ? `${fieldLabel}：${message}` : message;
+        if (!field || !message) return message;
+        const labelKey = VALIDATION_FIELD_LABELS.get(field);
+        return i18n.t("shared.errorFieldDetail", { field: labelKey ? i18n.t(labelKey) : field, message });
       })
       .filter(Boolean);
     if (messages.length) return [...new Set(messages)].join('；');

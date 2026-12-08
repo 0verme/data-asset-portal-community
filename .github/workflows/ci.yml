@@ -95,6 +95,30 @@ jobs:
           npm test --prefix scripts/docs
           npm run check --prefix scripts/docs -- "$DOCS_BASE_SHA"
 
+      - name: Frontend localization resources and copy debt
+        env:
+          I18N_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$I18N_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Missing or invalid localization baseline SHA"
+            exit 1
+          fi
+          if ! git cat-file -e "${I18N_BASE_SHA}^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$I18N_BASE_SHA"
+          fi
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          checker=frontend/scripts/i18n-guard.mjs
+          if git cat-file -e "${I18N_BASE_SHA}:$checker"; then
+            trusted_dir="$(mktemp -d frontend/.i18n-guard.XXXXXX)"
+            trap 'rm -rf "$trusted_dir"' EXIT
+            for script in i18n-guard.mjs i18n-copy.mjs i18n-resources.mjs; do
+              git show "${I18N_BASE_SHA}:frontend/scripts/$script" > "$trusted_dir/$script"
+            done
+            checker="$trusted_dir/i18n-guard.mjs"
+          fi
+          node --experimental-strip-types "$checker" --base "$I18N_BASE_SHA"
+
       - name: Documentation format, diff, safety and runtime contracts
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
@@ -771,7 +795,10 @@ jobs:
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/i18n-language-switch-playwright
           VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/i18n.spec.ts --workers=2
+        run: |
+          npm run test:browser -- e2e/i18n.spec.ts --workers=2
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/i18n-shared-mock" npm run test:browser -- e2e/i18n-shared.spec.ts --grep "Mock:" --workers=2
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/i18n-shared-remote" VITE_API_MODE=remote npm run test:browser -- e2e/i18n-shared.spec.ts --grep "Remote:" --workers=2
 
       - name: Global UX regression in Mock and Remote (Chromium and WebKit)
         if: matrix.lane == 'a'
