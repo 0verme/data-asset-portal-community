@@ -424,7 +424,8 @@ class LoaderBindings:
             return value + '.' + rest if value else ''
         if isinstance(node, ast.Call):
             func = self.value(node.func, env, path)
-            if func in IMPORT_LOADERS:
+            if func.removeprefix(LOADED) in IMPORT_LOADERS:
+                func = func.removeprefix(LOADED)
                 argument = node.args[0] if node.args else next(
                     (kw.value for kw in node.keywords if kw.arg == 'name'), None,
                 )
@@ -569,6 +570,8 @@ class LoaderBindings:
                     writes.update(bind_targets(stmt.target))
                 for key in writes:
                     loop[key] = AMBIGUOUS if loader_related(env.get(key, '')) else ''
+                if not isinstance(stmt, ast.While):
+                    self.expression(stmt.target, loop, path)
                 iteration = block(stmt.body, loop)
                 merged = self.join(env, iteration)
                 env.update(self.join(merged, block(stmt.orelse, merged.copy())))
@@ -587,6 +590,8 @@ class LoaderBindings:
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
                     self.expression(item.context_expr, env, path)
+                    if item.optional_vars is not None:
+                        self.expression(item.optional_vars, env, path)
                     for key in bind_targets(item.optional_vars):
                         put(key, '')
                 block(stmt.body, env)
