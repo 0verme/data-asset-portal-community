@@ -1,0 +1,65 @@
+/* DAP Hero / direction A. Static metadata constellation, not a live lineage graph.
+   Decorative only; does not change Hero layout or product presentation. */
+.hero-background {
+  --relation: #8d7ba3;
+  --node: #94869f;
+  --node-accent: #6351a8;
+  --relation-opacity: .28;
+  --node-opacity: .48;
+  --accent-opacity: .62;
+  --glow-violet: 130 103 186;
+  --glow-blue: 119 145 191;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  contain: paint;
+  mask-image: linear-gradient(#000 0%, #000 70%, transparent 100%);
+  background:
+    radial-gradient(ellipse 170px 145px at 14% 45%, rgb(var(--glow-violet) / .09), transparent 100%),
+    radial-gradient(ellipse 195px 155px at 86% 42%, rgb(var(--glow-blue) / .07), transparent 100%);
+}
+:root[data-theme="dark"] .hero-background {
+  --relation: #a38fbe;
+  --node: #a79ab9;
+  --node-accent: #b9a6f0;
+  --relation-opacity: .25;
+  --node-opacity: .45;
+  --accent-opacity: .57;
+  --glow-violet: 145 113 212;
+  --glow-blue: 119 141 203;
+}
+.hero-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero-map-mobile { display: none; }
+.hero-background .relations, .hero-background .relation-emphasis {
+  fill: none;
+  stroke: var(--relation);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: var(--relation-opacity);
+}
+.hero-background path { vector-effect: non-scaling-stroke; }
+.hero-background .relation-emphasis { stroke: var(--node-accent); opacity: .32; }
+.hero-background .nodes { fill: var(--node); opacity: var(--node-opacity); }
+.hero-background .nodes-accent { fill: var(--node-accent); opacity: var(--accent-opacity); }
+.hero-background .satellites { fill: var(--node); opacity: .25; }
+@media (max-width: 767px) {
+  .hero-map-desktop { display: none; }
+  .hero-map-mobile { display: block; }
+  .hero-background {
+    --relation-opacity: .24;
+    --node-opacity: .4;
+    --accent-opacity: .5;
+    background:
+      radial-gradient(ellipse 85px 130px at 0% 15%, rgb(var(--glow-violet) / .065), transparent 100%),
+      radial-gradient(ellipse 90px 125px at 100% 24%, rgb(var(--glow-blue) / .06), transparent 100%);
+    mask-image: linear-gradient(#000 0%, #000 65%, transparent 98%);
+  }
+}
+/* Intentionally no timers, parallax, shimmering or continuous motion. */
+@media (prefers-reduced-motion: reduce) {
+  .hero-background, .hero-background * { animation: none !important; transition: none !important; }
+}
+@media print { .hero-background { display: none; } }

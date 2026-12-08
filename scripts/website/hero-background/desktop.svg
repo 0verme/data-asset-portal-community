@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="hero-map hero-map-desktop" viewBox="0 0 1440 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+  <!-- Fixed, asymmetric metadata branches. The central reading area has no nodes. -->
+  <g class="relations">
+    <path d="M-25 190 64 144 154 174 232 111 321 144 385 97"/>
+    <path d="M64 144 83 63 170 36 232 111 277 43"/>
+    <path d="M154 174 200 278 290 235 321 144"/>
+    <path d="M-20 309 67 337 114 260 154 174M67 337 200 278 247 369 334 403"/>
+    <path d="M114 260 18 238M200 278 290 235 368 285"/>
+    <path d="M67 337 119 440 247 369 268 495 369 535 466 548M119 440 29 497"/>
+    <path d="M1070 71 1160 120 1231 67 1333 102 1455 59"/>
+    <path d="M1160 120 1108 224 1238 251 1290 174 1333 102"/>
+    <path d="M1290 174 1394 211 1458 169M1231 67 1290 174"/>
+    <path d="M1238 251 1169 357 1271 389 1360 321 1394 211"/>
+    <path d="M1108 224 1066 321M1238 251 1360 321 1453 345"/>
+    <path d="M1169 357 1113 458 1210 509 1271 389 1361 465 1460 481"/>
+    <path d="M1113 458 1028 522 940 557M1360 321 1361 465"/>
+  </g>
+  <g class="relation-emphasis"><path d="M154 174 200 278 247 369M1108 224 1238 251 1169 357"/></g>
+  <g class="nodes">
+    <circle cx="64" cy="144" r="2.3"/><circle cx="83" cy="63" r="1.8"/><circle cx="170" cy="36" r="1.5"/>
+    <circle cx="232" cy="111" r="3.2"/><circle cx="277" cy="43" r="1.7"/><circle cx="321" cy="144" r="2.2"/><circle cx="385" cy="97" r="1.5"/>
+    <circle cx="290" cy="235" r="2.5"/><circle cx="368" cy="285" r="1.8"/><circle cx="114" cy="260" r="2"/><circle cx="18" cy="238" r="1.4"/>
+    <circle cx="67" cy="337" r="3"/><circle cx="119" cy="440" r="2.3"/><circle cx="334" cy="403" r="2"/><circle cx="268" cy="495" r="2.6"/>
+    <circle cx="369" cy="535" r="1.8"/><circle cx="466" cy="548" r="1.4"/><circle cx="29" cy="497" r="1.6"/>
+    <circle cx="1070" cy="71" r="1.6"/><circle cx="1160" cy="120" r="3"/><circle cx="1231" cy="67" r="1.8"/><circle cx="1333" cy="102" r="2.3"/>
+    <circle cx="1290" cy="174" r="2.8"/><circle cx="1394" cy="211" r="2"/><circle cx="1066" cy="321" r="1.6"/>
+    <circle cx="1360" cy="321" r="3"/><circle cx="1271" cy="389" r="2.2"/><circle cx="1113" cy="458" r="2"/>
+    <circle cx="1210" cy="509" r="1.8"/><circle cx="1361" cy="465" r="2.6"/><circle cx="1028" cy="522" r="1.7"/><circle cx="940" cy="557" r="1.5"/>
+  </g>
+  <g class="nodes-accent"><circle cx="154" cy="174" r="4.5"/><circle cx="200" cy="278" r="5"/><circle cx="247" cy="369" r="3.5"/><circle cx="1108" cy="224" r="3.2"/><circle cx="1238" cy="251" r="5.5"/><circle cx="1169" cy="357" r="3.5"/></g>
+  <g class="satellites"><circle cx="431" cy="43" r="1.1"/><circle cx="577" cy="24" r="1.3"/><circle cx="865" cy="42" r="1"/><circle cx="1032" cy="24" r="1.2"/><circle cx="351" cy="341" r="1"/><circle cx="82" cy="392" r="1.2"/><circle cx="1302" cy="290" r="1"/></g>
+</svg>

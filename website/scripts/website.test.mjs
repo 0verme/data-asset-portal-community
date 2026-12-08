@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,stat,readdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+const root=fileURLToPath(new URL('../../',import.meta.url));
+const read=p=>readFile(path.join(root,p),'utf8');
+const json=async p=>JSON.parse(await read(p));
+const registry=await json('scripts/website/routes.json');
+const copies=await Promise.all(['zh-CN','en'].map(lang=>json(`website/locales/${lang}.v2.json`)));
+function structure(value) {
+ if(Array.isArray(value)) return value.map(structure);
+ if(value&&typeof value==='object') return Object.fromEntries(Object.entries(value).sort().map(([k,v])=>[k,structure(v)]));
+ return typeof value;
+}
+test('V2 translations have identical keys, component structure and task identities',()=>{
+ assert.deepEqual(structure(copies[0]),structure(copies[1]));
+ assert.deepEqual(copies[0].galleryTabs.map(t=>t.id),copies[1].galleryTabs.map(t=>t.id));
+ assert.doesNotMatch(JSON.stringify(copies[1]),/[\u3400-\u9fff]/);
+});
+test('Published pages have no prototype paths, debug controls or unresolved locale tokens',async()=>{
+ for(const config of Object.values(registry.locales)) for(const page of registry.pages) {
+  const html=await read(`website/${config.prefix}${page.slug}index.html`);
+  assert.doesNotMatch(html,/\/Users\/|\/home\/overme|:4173|hero-preview-switch|\/preview\/backgrounds|dap-v2-preview|\{\{[^}]+\}\}|Static documentation sample|Local design preview/);
+  assert.equal((html.match(/<h1\b/g)||[]).length,1);
+  assert.match(html,/name="description"/);assert.match(html,/rel="canonical"/);
+  if(page.id==='home') {
+   assert.match(html,/hero-background--a/);assert.doesNotMatch(html,/<video\b|\.mp4|data-video/);
+   assert.equal((html.match(/role="tab"/g)||[]).length,3);
+   assert.match(html,/id="tab-indicator"[^>]*aria-selected="true"/);
+   const sources=[...html.matchAll(/class="screenshot-frame"><img src="([^\"]+)"/g)].map(m=>m[1]);
+   assert.equal(new Set(sources).size,3);
+  } else {
+   assert.match(html,/class="docs-layout"/);assert.match(html,/id="docs-sidebar"/);assert.match(html,/id="mobile-toc"/);
+  }
+ }
+});
+test('Product archive facts remain consistent with the current public seed, without claiming current screenshots',async()=>{
+ const metric=(await json('demo/datasets/indicators.json')).find(x=>x.code==='ORD00001');
+ assert.equal(metric.caliberFormula,'SUM(gross_sales_amount)');assert.equal(metric.table,'DWS_TRADE_SALES_STAT_1D');
+ const fields=(await json('demo/datasets/fields.json')).find(x=>x.table===metric.table).fields;
+ assert.equal(fields.find(x=>x.id===180).name,'gross_sales_amount');assert.equal(fields.find(x=>x.id===179).name,'sales_amount');
+ const mapping=(await json('demo/datasets/mappings.json')).find(x=>x.sourceTable==='PACKAGE_INFO');
+ assert.equal(mapping.targetTable,'DWD_FULFILLMENT_PACKAGE');
+ assert.equal(mapping.fields.find(x=>x.source==='PACKAGE_STATUS').target,'package_status');
+ assert.equal(mapping.fields.find(x=>x.source==='PACKAGE_STATUS').rule,'状态字典转换');
+ for(const c of copies) {
+  assert.match(c.gallerySource,/v0\.2\.8/);assert.match(c.gallerySource,/2026-12-02/);
+  assert.match(c.ragCaption,/v0\.2\.7/);assert.match(c.docAI,/RAG_SEARCH_SERVICE_TOKEN/);assert.match(c.docAI,/Hybrid/);
+  assert.match(c.galleryTabs[0].facts[0][1],/SUM\(gross_sales_amount\)/);
+ }
+});
+test('Shipped media are page references or explicitly retained historical share URLs',async()=>{
+ const files=await readdir(path.join(root,'website/assets/media'));
+ const html=(await Promise.all(['index.html','data-catalog/index.html','metadata-ingestion/index.html','docs/index.html'].map(p=>read('website/'+p)))).join('\n');
+ const legacy=(await json('scripts/website/fixtures/seo-baseline.json')).legacyShareImages;
+ for(const file of files) assert.ok(html.includes('/'+file)||legacy.includes('/assets/media/'+file),`Unused media: ${file}`);
+ for(const c of copies) for(const task of c.galleryTabs) {
+  assert.ok((await stat(path.join(root,'website/assets/media',task.image))).isFile());
+  const png=await readFile(path.join(root,'website/assets/media',task.detail));
+  assert.equal(png.subarray(1,4).toString(),'PNG');
+ }
+});
+test('Hero is static, theme-aware and decorative; default UI contains no exploration variants',async()=>{
+ const css=await read('website/hero-background.css');
+ assert.match(css,/data-theme="dark"/);assert.match(css,/max-width: 767px/);assert.match(css,/prefers-reduced-motion/);
+ assert.doesNotMatch(css,/hero-preview|hero-background--[bc]|@keyframes|backdrop-filter/);
+ for(const size of ['desktop','mobile']) {
+  const svg=await read(`scripts/website/hero-background/${size}.svg`);
+  assert.match(svg,/aria-hidden="true" focusable="false"/);assert.doesNotMatch(svg,/<(?:script|image|filter|animate|foreignObject)\b/);
+ }
+ const js=await read('website/app.js');assert.doesNotMatch(js,/fetch\(|setInterval|data-video|Math\.random/);
+ assert.match(js,/ArrowRight/);assert.match(js,/Home/);assert.match(js,/End/);
+ assert.match(await read('website/styles.css'),/html:not\(\.js\) \.task-panel\[hidden\]/);
+});

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{@seo.htmlLang}}" data-palette="purple">
+<html lang="{{@seo.htmlLang}}" data-theme="light">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,62 +7,15 @@
     <title>{{seo.title}}</title>
     <link rel="icon" type="image/x-icon" href="{{@site.assetPrefix}}assets/brand/favicon.ico">
 {{head.metadata}}
+    <meta name="color-scheme" content="light dark">
+    <script src="{{@site.assetPrefix}}theme.js"></script>
 {{head.preload}}    <link rel="stylesheet" href="{{@site.assetPrefix}}styles.css">
 {{head.styles}}    <script src="{{@site.assetPrefix}}app.js" defer></script>
   </head>
-  <body>
-    <a class="skip-link" href="#main">{{skip.label}}</a>
-    <div class="ambient-glow" aria-hidden="true"></div>
-
-    <header class="site-header" id="top">
-      <div class="header-bar">
-        <a class="brand" href="{{@site.brandLink}}" aria-label="{{@brand.homeLabel}}">
-          <span class="brand-mark" aria-hidden="true">
-            <img class="brand-icon" src="{{@site.assetPrefix}}assets/brand/logo.svg" alt="{{@brand.name}}" width="36" height="36">
-          </span>
-          <span class="brand-text">
-            <span class="brand-name">{{brand.name}}</span>
-            <span class="brand-badge">DAP</span>
-          </span>
-        </a>
-        <nav class="primary-nav" aria-label="{{@nav.label}}">
-          <a href="{{@site.homeNav}}#cases">{{nav.cases}}</a>
-          <a href="{{@site.homeNav}}#features">{{nav.features}}</a>
-          <a href="{{@site.homeNav}}#readiness">{{nav.readiness}}</a>
-          <a href="{{@site.homeNav}}#deployment">{{nav.deployment}}</a>
-          <a href="{{@site.homeNav}}#onboarding">{{nav.contract}}</a>
-          <a href="https://github.com/0verme/data-asset-portal-community">{{entry.githubLabel}}</a>
-        </nav>
-        <div class="header-actions">
-{{language.switcher}}
-          <a class="header-cta" href="https://data.overme.cn/">
-            <span>{{nav.demo}}</span>
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </a>
-        </div>
-      </div>
-    </header>
-
+  <body class="{{@page.bodyClass}}" data-copy-label="{{@copy.label}}" data-copied-label="{{@copy.copied}}" data-copy-error="{{@copy.error}}">
+{{v2.header}}
 {{body}}
-
-    <footer class="site-footer">
-      <div class="container footer-inner">
-        <div class="footer-brand">
-          <span class="footer-mark" aria-hidden="true"><img src="{{@site.assetPrefix}}assets/brand/logo.svg" alt="{{@brand.name}}" width="24" height="24"></span>
-          <p>{{footer.title}}</p>
-        </div>
-        <div class="footer-meta">
-          <p>{{footer.description}}</p>
-          <nav class="footer-links" aria-label="{{@footer.linksLabel}}">
-            <a href="https://github.com/0verme/data-asset-portal-community/releases/latest">{{faq.release}}</a>
-            <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/{{docs.index}}">{{nav.docs}}</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">{{entry.deployment}}</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">{{footer.security}}</a>
-          </nav>
-        </div>
-      </div>
-    </footer>
-
+{{v2.footer}}
+{{v2.extras}}
   </body>
 </html>

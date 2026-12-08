@@ -88,7 +88,7 @@ class Document(HTMLParser):
             require(a.get("alt", "").strip(), "Image missing alt: " + str(a))
         if tag == "link" and a.get("rel") == "canonical":
             self.canonicals.append(a.get("href"))
-        for key in ("href", "src", "poster"):
+        for key in ("href", "src", "poster", "data-image"):
             if a.get(key):
                 self.links.append(a[key])
 
@@ -208,6 +208,23 @@ class Audit:
             values = [self.rows[p][field] for p in ROUTES]
             require(len(values) == len(set(values)), "Duplicate " + field)
 
+    def compatibility(self):
+        baseline = json.loads(Path(__file__).with_name("fixtures").joinpath("seo-baseline.json").read_text())
+        # Older share cards still use these published JPEG URLs. They are not page downloads.
+        for path in baseline["legacyShareImages"]:
+            self.get(path, {200}, {"image/jpeg"})
+        for path, expected in baseline["pages"].items():
+            require(path in self.docs, f"Published URL removed: {path}")
+            doc = self.docs[path]
+            require(doc.title("title") == expected["title"], f"{path}: published title changed")
+            for key, value in expected["metadata"].items():
+                require(doc.meta.get(key) == value, f"{path}: published metadata changed: {key}")
+            require(doc.canonicals == expected["canonical"], f"{path}: published canonical changed")
+            require(sorted(doc.alternates) == sorted(tuple(a) for a in expected["alternates"]),
+                    f"{path}: published language alternates changed")
+            require(doc.structured_data == expected["structuredData"], f"{path}: structured data changed")
+            require(set(expected["anchors"]) <= set(doc.ids), f"{path}: published fragment removed")
+
     def resources(self):
         for path, doc in self.docs.items():
             for link in doc.links:
@@ -245,6 +262,7 @@ class Audit:
         expected = {p[1:] + "index.html" for p in ROUTES} | {"404.html"}
         require(html == expected, f"Unregistered or missing HTML: {html ^ expected}")
         self.pages()
+        self.compatibility()
         body, _ = self.get("/sitemap.xml", {200}, {"application/xml", "text/xml"})
         xml = ElementTree.fromstring(body)
         require(xml.tag == SITEMAP + "urlset", "Invalid sitemap namespace")

@@ -17,7 +17,8 @@
       "id": "home",
       "slug": "",
       "image": "assets/brand/logo-512.png",
-      "preload": "assets/media/01-asset-search.webp",
+      "preload": "assets/media/indicator-focus.png",
+      "stylesheet": "hero-background.css",
       "copy": "home"
     },
     {
@@ -37,6 +38,12 @@
       "stylesheet": "catalog.css",
       "image": "assets/brand/logo-512.png",
       "preload": "assets/media/ingested-field-preview.webp"
+    },
+    {
+      "id": "docs",
+      "slug": "docs/",
+      "copy": "docs",
+      "image": "assets/brand/logo-512.png"
     }
   ]
 }
