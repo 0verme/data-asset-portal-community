@@ -157,6 +157,81 @@ test("Remote: edit draft and shared confirmation keep original values across bot
   ]);
 });
 
+test("Mock: mobile keyword results retain the original scope, query and complete result list", async ({ page }) => {
+  test.skip(remote, "Uses the built-in Mock search.");
+  const requests = recordApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`/?q=${existingAsset}&scope=asset`);
+  const panel = page.locator("#sp-search-panel");
+  const titles = panel.locator(".sp-hit-title");
+  await expect(titles.first()).toBeVisible();
+  await expect(panel.locator(".sp-group-title").first()).toHaveText("资产");
+  await expect(panel.locator(".sp-hit-match").first()).toContainText("命中：");
+  const rows = await titles.allTextContents();
+  const count = await panel.locator(".sp-result-summary b").innerText();
+  const url = page.url();
+  await toEnglish(page);
+  await expect(panel.locator(".sp-business-group-title")).toHaveText("Asset search results");
+  await expect(panel.locator(".sp-group-title").first()).toHaveText("Assets");
+  await expect(panel.locator(".sp-hit-match").first()).toContainText(`Matched: Asset table ${existingAsset}`);
+  await expect(panel.locator(".sp-result-summary b")).toHaveText(count);
+  await expect(page.locator(".sp-search-field input")).toHaveValue(existingAsset);
+  await expect(page.getByRole("button", { name: "Assets", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(url);
+  expect(await titles.allTextContents()).toEqual(rows);
+  expect(requests).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("Mock: live switch keeps the editor draft and relocalizes existing validation", async ({ page }) => {
+  test.skip(remote, "Uses Mock auth and warehouse metadata.");
+  await page.addInitScript(() => localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin" })));
+  const requests = recordApi(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/data-warehouse/${existingAsset}/edit`);
+  const field = page.getByPlaceholder("field_name").first();
+  await expect(field).not.toHaveValue("");
+  await page.getByRole("textbox", { name: "负责人" }).fill("草稿 owner");
+  await field.fill("");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  const validationId = await field.getAttribute("aria-describedby");
+  const validation = page.locator(`[id="${validationId?.split(" ")[0]}"]`);
+  await expect(validation).toContainText("字段名");
+  const url = page.url();
+  await toEnglish(page);
+  await expect(page.getByRole("textbox", { name: "Owner" })).toHaveValue("草稿 owner");
+  await expect(field).toHaveValue("");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(validation).toHaveText("Enter a field name");
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(url);
+  expect(requests).toEqual([]);
+});
+
+test("Mock: mobile warehouse fields retain the filter, visible field and horizontal scroll", async ({ page }) => {
+  test.skip(remote, "Uses Mock warehouse detail.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/data-warehouse/${existingAsset}`);
+  const scroll = page.locator(".field-table-scroll");
+  const firstField = "order_item_id";
+  await page.getByRole("textbox", { name: "在当前表内筛选字段" }).fill(firstField);
+  const field = scroll.locator("tbody .c-name").first();
+  await expect(field).toContainText(firstField);
+  const left = await scroll.evaluate(element => {
+    element.scrollLeft = 100;
+    return element.scrollLeft;
+  });
+  expect(left).toBeGreaterThan(0);
+  const url = page.url();
+  await toEnglish(page);
+  await expect(page.getByRole("textbox", { name: "Filter fields in this table" })).toHaveValue(firstField);
+  await expect(field).toContainText(firstField);
+  await expect(page).toHaveURL(url);
+  expect(await scroll.evaluate(element => element.scrollLeft)).toBe(left);
+});
+
 test("Mock: the detail tab and its original SQL survive a live language switch", async ({ page }) => {
   test.skip(remote, "Uses the Mock warehouse detail.");
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -164,12 +239,84 @@ test("Mock: the detail tab and its original SQL survive a live language switch",
   await page.getByRole("tab", { name: "建表语句" }).click();
   const sql = page.locator(".ddl-code");
   await expect(sql).toContainText(existingAsset);
-  const original = await sql.innerText();
+  const original = await sql.textContent();
   const url = page.url();
   await toEnglish(page);
   await expect(page.getByRole("tab", { name: "Create statement" })).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(url);
-  await expect(sql).toHaveText(original);
+  expect(await sql.textContent()).toBe(original);
+});
+
+test("Remote: loading, truncated partial results, no matches and failure use fixed keyword copy", async ({ page }) => {
+  test.skip(!remote, "Exercises HTTP result and error contracts without a live service.");
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const query = "营业额 <total>& {{total}}";
+  const requests = recordApi(page);
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
+    const url = new URL(route.request().url());
+    const term = url.searchParams.get("q");
+    switch (url.pathname) {
+      case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
+      case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/system/public-config": return route.fulfill({ json: { data: { site: { display_name: url.searchParams.get("lang") === "en-US" ? "English portal" : "中文门户" } } } });
+      case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu] } });
+      case "/api/ai/status": return route.fulfill({ json: { enabled: false } });
+      case "/api/search": {
+        if (term === "denied") return route.fulfill({ status: 403, json: { message: "ACL" } });
+        if (term === "retry") return route.fulfill({ status: 500, json: { error: { code: "SEARCH_DATA_SOURCE_ERROR", message: "搜索模块暂时不可用，请稍后重试。" } } });
+        if (term === "absent" || term === "partial-empty") return route.fulfill({ json: { query: term, scope: "asset", total: 0, groups: [], partial: term === "partial-empty" } });
+        await gate;
+        return route.fulfill({ json: {
+          query: term, scope: "asset", partial: true, total: 8, expandedTerms: ["交易额", "GMV"],
+          groups: [{ type: "asset", label: "资产", module: "dwm", count: 8, hasMore: true,
+            items: [{ id: "42", assetId: 42, title: "order_items", subtitle: "合成业务表", meta: "DWD", module: "dwm",
+              ref: "order_items", type: "asset", category: "资产", matchedFields: [{ label: "字段", value: "订单编号" }] }] }],
+        } });
+      }
+      default: return route.fulfill({ json: { items: [] } });
+    }
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`/?${new URLSearchParams({ q: query, scope: "asset" })}`);
+  const panel = page.locator("#sp-search-panel");
+  const initialUrl = page.url();
+  try {
+    await expect(panel.getByText(`正在搜索 “${query}”…`, { exact: true })).toBeVisible();
+    await toEnglish(page);
+    await expect(panel.getByText(`Searching for “${query}”…`, { exact: true })).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(panel).toContainText("Search results are incomplete");
+  await expect(panel.locator(".sp-result-summary")).toContainText(`Loaded 8 results for “${query}”`);
+  await expect(panel.locator(".sp-result-summary b")).toHaveText("8");
+  await expect(panel).toContainText("including synonyms or aliases: 交易额, GMV");
+  await expect(panel).toContainText("Showing 1 of 8");
+  await expect(panel).toContainText("合成业务表 · Assets");
+  await expect(panel).toContainText("Matched: Field 订单编号");
+  await expect(panel.getByRole("button", { name: "View all results for Assets" })).toHaveText("View all 8 results");
+  await expect(page).toHaveURL(initialUrl);
+  await expect(page.locator(".sp-search-field input")).toHaveValue(query);
+  expect(requests.filter(request => request.startsWith("GET /api/search?"))).toHaveLength(1);
+  expect(requests.filter(request => !request.startsWith("GET "))).toEqual([]);
+
+  const input = page.locator(".sp-search-field input");
+  for (const [term, copy] of [
+    ["absent", "No exact asset matches found"],
+    ["partial-empty", "No matches in the available categories"],
+    ["denied", "You do not have permission to search"],
+    ["retry", "Search failed"],
+  ] as const) {
+    await input.fill(term);
+    await input.press("Enter");
+    await expect(panel.getByText(copy, { exact: true })).toBeVisible();
+  }
+  await expect(panel.getByRole("alert")).toContainText("Use Search to try again.");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(panel.getByRole("alert")).toContainText("Search failed");
+  expect(requests.filter(request => request.startsWith("GET /api/search?") && new URLSearchParams(request.split("?")[1]).get("q") === "retry")).toHaveLength(2);
 });
 
 test("Remote: live switching never replays a completed search or AI request", async ({ page }) => {
@@ -229,5 +376,6 @@ test("Remote: live switching never replays a completed search or AI request", as
   await expect(page).toHaveURL(url);
   await page.locator("#sp-search-tab").click();
   await expect(searchRow).toBeVisible();
+  await expect(page.locator(".sp-result-summary")).toHaveText(`1 result for “${scenario.query}”`);
   expect(requests).toEqual(["GET /api/system/public-config?lang=en-US"]);
 });

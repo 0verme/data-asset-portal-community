@@ -96,6 +96,7 @@
   "createTableStatement": "Create statement",
   "copyDdl": "Copy DDL",
   "ddlForTable": "DDL for {{tableName}}",
+  "ddlEmpty": "No DDL is available for this table.",
   "filterFields": "Filter fields in this table",
   "fieldMatchCount_one": "{{count}} match",
   "fieldMatchCount_other": "{{count}} matches",
