@@ -102,6 +102,11 @@ def _public_data_guard():
     run([python(), "demo/validate_demo_data.py", "--strict"])
 
 
+@check("Architecture Guard", "Check the staged Git tree against origin/main")
+def _architecture_guard():
+    run([python(), "scripts/architecture_guard.py", "--base", "origin/main", "--tree", "index"])
+
+
 @check("Backend unit tests", "unittest discover -s backend/tests (0 failures, 0 errors)")
 def _backend_unit_tests():
     run([python(), "-m", "unittest", "discover", "-s", "backend/tests"])
@@ -188,9 +193,9 @@ def _frontend_audit():
     run([npm(), "audit", "--audit-level=high"], cwd=FRONTEND, label="npm audit", env=npm_env())
 
 
-FAST = ("Public Data Guard", "Backend unit tests", "Migration offline verify", "Packaging contracts",
+FAST = ("Public Data Guard", "Architecture Guard", "Backend unit tests", "Migration offline verify", "Packaging contracts",
         "Frontend lint", "Frontend typecheck", "Frontend tests")
-FULL = ("Public Data Guard", "Backend unit tests", "Migration offline verify", "Packaging contracts",
+FULL = ("Public Data Guard", "Architecture Guard", "Backend unit tests", "Migration offline verify", "Packaging contracts",
         "Fresh SQLite migration + seed + repeat apply", "Frontend npm ci + build", "Frontend lint", "Frontend typecheck",
         "Frontend tests", "Frontend audit gate", "PostgreSQL integration")
 
