@@ -1,7 +1,13 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test, type Page } from "@playwright/test";
 
 const existingAsset = "dwm_trade_order_item_di";
 const remote = process.env["VITE_API_MODE"] === "remote";
+const warehouseMenu = {
+  id: "1", code: "dwm", name: "数据仓库", path: "/data-warehouse", icon: "database",
+  order: 1, status: "enabled", adminOnly: false, navPlacement: "primary",
+};
 
 function recordApi(page: Page) {
   const requests: string[] = [];
@@ -92,11 +98,10 @@ test("Remote: edit draft and shared confirmation keep original values across bot
       case "/api/system/public-config":
         return route.fulfill({ json: { data: { site: { display_name: url.searchParams.get("lang") === "en-US" ? "English portal" : "中文门户" } } } });
       case "/api/system/menus":
-        return route.fulfill({ json: { items: [{
-          id: "1", code: "dwm", name: "数据仓库", path: "/data-warehouse", icon: "database",
-          order: 1, status: "enabled", adminOnly: false, navPlacement: "primary",
-        }] } });
+        return route.fulfill({ json: { items: [warehouseMenu] } });
       case "/api/assets/42": return route.fulfill({ json: { data: table } });
+      case "/api/assets/42/ddl":
+        return route.fulfill({ json: { ddl: "CREATE TABLE commerce.order_items (order_id BIGINT);" } });
       case "/api/assets/domains": return route.fulfill({ json: { items: [{ name: "Commerce", count: 1 }] } });
       case "/api/assets/layers": return route.fulfill({ json: { items: [{ code: "DWD", cn: "明细数据", count: 1 }] } });
       case "/api/assets/tables": return route.fulfill({ json: { items: [table], total: 1 } });
@@ -165,4 +170,64 @@ test("Mock: the detail tab and its original SQL survive a live language switch",
   await expect(page.getByRole("tab", { name: "Create statement" })).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(url);
   await expect(sql).toHaveText(original);
+});
+
+test("Remote: live switching never replays a completed search or AI request", async ({ page }) => {
+  test.skip(!remote, "Replays the committed backend SSE contract over the Remote HTTP transport.");
+  const fixture: { scenarios: { name: string; query: string; events: { event: string; data: string }[] }[] } =
+    JSON.parse(readFileSync(new URL("../../backend/tests/fixtures/ai_ask_stream_contract.json", import.meta.url), "utf8"));
+  const scenario = fixture.scenarios.find(item => item.name === "multi_query_rag");
+  const answerFrame = scenario?.events.find(item => item.event === "answer");
+  if (!scenario || !answerFrame) throw new Error("The backend fixture must include an answered SSE scenario.");
+  const answer = JSON.parse(answerFrame.data).data.response.answer as string;
+  const stream = scenario.events.map(({ event, data }) => `event: ${event}\ndata: ${data}\n\n`).join("");
+  const requests = recordApi(page);
+  const hit = "REMOTE_LOCALE_SEARCH_ROW";
+  await page.route(url => url.pathname.startsWith("/api/"), route => {
+    const url = new URL(route.request().url());
+    switch (url.pathname) {
+      case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
+      case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/system/public-config":
+        return route.fulfill({ json: { data: { site: { display_name: url.searchParams.get("lang") === "en-US" ? "English portal" : "中文门户" } } } });
+      case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu] } });
+      case "/api/ai/status": return route.fulfill({ json: { enabled: true } });
+      case "/api/ai/ask/stream": return route.fulfill({ contentType: "text/event-stream", body: stream });
+      case "/api/search": return route.fulfill({ json: {
+        query: url.searchParams.get("q"), scope: url.searchParams.get("scope"),
+        total: 1, partial: false, failedGroups: [],
+        groups: [{ type: "asset", label: "资产", module: "dwm", count: 1, hasMore: false,
+          items: [{ id: "asset:42", assetId: 42, title: hit, subtitle: "合成测试表", meta: "", module: "dwm",
+            ref: hit, type: "asset", category: "资产", matchedFields: [] }] }],
+      } });
+      default: return route.fulfill({ json: { items: [] } });
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  const query = page.getByRole("textbox", { name: "搜索数据资产" });
+  await page.getByRole("group", { name: "搜索范围" }).getByRole("button", { name: "资产", exact: true }).click({ timeout: 10_000 });
+  await query.fill(scenario.query);
+  await query.press("Enter");
+  const searchRow = page.locator(".sp-hit-title").filter({ hasText: hit });
+  await expect(searchRow).toBeVisible();
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  const answerText = page.locator(".sp-ai-summary");
+  await expect(answerText).toContainText(answer.split("\n")[0]!);
+  const original = await answerText.innerText();
+  expect(requests.filter(request => request.startsWith("POST /api/ai/ask/stream"))).toHaveLength(1);
+  expect(requests.filter(request => request.startsWith("GET /api/search?"))).toHaveLength(1);
+
+  const url = page.url();
+  requests.length = 0;
+  await toEnglish(page);
+  await expect(page.locator(".brand-name")).toContainText("English portal");
+  await expect(page.locator("#sp-ai-tab")).toHaveAttribute("aria-selected", "true");
+  await expect(answerText).toHaveText(original);
+  await expect(page.locator(".sp-search-field input")).toHaveValue(scenario.query);
+  await expect(page).toHaveURL(url);
+  await page.locator("#sp-search-tab").click();
+  await expect(searchRow).toBeVisible();
+  expect(requests).toEqual(["GET /api/system/public-config?lang=en-US"]);
 });

@@ -65,9 +65,11 @@ function messageGroups(bundle, locale, namespace) {
     if (unexpected.length || missing.length) {
       throw new Error(`${locale}/${namespace}:${key} invalid plural forms (missing: ${missing}; unexpected: ${unexpected.map(form => JSON.stringify(form))})`);
     }
-    const reference = forms.get("other").filter(name => name !== "count");
+    const reference = forms.get("other");
     for (const [form, names] of forms) {
-      if (!isDeepStrictEqual(names.filter(name => name !== "count"), reference)) {
+      const mayOmitCount = (form === "one" || form === "zero") && !names.includes("count");
+      const expected = mayOmitCount ? reference.filter(name => name !== "count") : reference;
+      if (!isDeepStrictEqual(names, expected)) {
         throw new Error(`${locale}/${namespace}:${key}_${form} interpolation differs from _other`);
       }
     }

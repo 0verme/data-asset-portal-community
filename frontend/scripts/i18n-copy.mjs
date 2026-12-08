@@ -5,7 +5,7 @@ import ts from "typescript";
 
 const presentationProps = new Set([
   "alt", "aria-description", "aria-label", "aria-valuetext", "data-label",
-  "title", "label", "ariaLabel", "description", "desc", "placeholder", "emptyText",
+  "title", "label", "ariaLabel", "description", "desc", "content", "placeholder", "emptyText",
   "emptyLabel", "retryText", "actionText", "confirmText", "cancelText", "confirmKeywordLabel",
   "keywordPlaceholder", "loadingText", "helpText", "hint", "emptyMessage", "message",
 ]);
@@ -51,6 +51,27 @@ function markup(node) {
   return [tag.tagName.getText(), ...identity.map(property => `${property.name.getText()}=${property.initializer.text}`)].join(" ");
 }
 
+function markupSite(node) {
+  const shape = markup(node);
+  if (!shape || !node.parent?.children) return shape;
+  let siblingIndex = 0;
+  for (const sibling of node.parent.children) {
+    if (sibling === node) break;
+    if (markup(sibling) === shape) siblingIndex++;
+  }
+  return `${shape}[${siblingIndex}]`;
+}
+
+function childSlot(site) {
+  if (!ts.isJsxText(site) && !ts.isJsxExpression(site)) return "";
+  let slot = 0;
+  for (const sibling of site.parent?.children || []) {
+    if (sibling === site) break;
+    if (!ts.isJsxText(sibling) || sibling.text.trim()) slot++;
+  }
+  return String(slot);
+}
+
 function isLiteralData(node) {
   for (let current = node; current; current = current.parent) {
     const tag = openingTag(current);
@@ -65,7 +86,7 @@ function inspectSource(file, checker) {
     const message = text.trim().replace(/\s+/gu, " ");
     if (!/\p{L}/u.test(message) || technicalText.has(message)) return;
     const { line } = file.getLineAndCharacterOfPosition(site.getStart(file));
-    const context = [ancestry(site, owner), ancestry(site, markup), sink].join(" | ");
+    const context = [ancestry(site, owner), ancestry(site, markupSite), sink, childSlot(site)].join(" | ");
     const anchor = createHash("sha256").update(context).digest("hex").slice(0, 20);
     occurrences.push({ line: line + 1, fingerprint: `${anchor} ${sink}: ${message}` });
   }

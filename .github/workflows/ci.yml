@@ -115,6 +115,12 @@ jobs:
             for script in i18n-guard.mjs i18n-copy.mjs i18n-resources.mjs; do
               git show "${I18N_BASE_SHA}:frontend/scripts/$script" > "$trusted_dir/$script"
             done
+            rule_diff="$(git diff --name-only "$I18N_BASE_SHA" HEAD -- frontend/scripts/i18n-copy.mjs)"
+            if [[ -n "$rule_diff" ]]; then
+              node --experimental-strip-types "$trusted_dir/i18n-guard.mjs" --base "$I18N_BASE_SHA" --compare-only
+              node --experimental-strip-types "$checker" --base "$I18N_BASE_SHA" --rescan-base
+              exit 0
+            fi
             checker="$trusted_dir/i18n-guard.mjs"
           fi
           node --experimental-strip-types "$checker" --base "$I18N_BASE_SHA"

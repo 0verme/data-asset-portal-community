@@ -34,6 +34,10 @@ test("plural groups require locale categories and consistent interpolation", () 
     rank_ordinal_one: "{{count}}st", rank_ordinal_two: "{{count}}nd",
     rank_ordinal_few: "{{count}}rd", rank_ordinal_other: "{{count}}th",
   }), 1);
+  assert.throws(() => validatePair("sample", { rank_ordinal_other: "{{count}} 名" }, {
+    rank_ordinal_one: "{{count}}st", rank_ordinal_two: "nd",
+    rank_ordinal_few: "{{count}}rd", rank_ordinal_other: "{{count}}th",
+  }), /rank_ordinal_two interpolation differs/);
 });
 
 function tempTree(t, files) {
@@ -152,4 +156,15 @@ test("the scan rejects moving a live component outside the frontend source tree"
     "e2e/screen.tsx": 'export const Screen = () => <button>继续</button>;',
   });
   assert.throws(() => scanCopy(join(root, "src")), /runtime imports outside the copy scan/);
+});
+
+test("direct confirmation props are scanned and identical siblings cannot trade debt", t => {
+  const original = '<ConfirmDialog content="Confirm your choice"><button>Save</button><button>Cancel</button></ConfirmDialog>';
+  const base = debtSnapshot(scanCopy(tempTree(t, { "panel.tsx": original })));
+  const moved = original.replace(">Save<", ">{t('save')}<").replace(">Cancel<", ">Save<");
+  const candidate = scanCopy(tempTree(t, { "panel.tsx": moved.replace("Confirm your choice", "Confirm again") }));
+  const violations = newCopy(candidate, base);
+  assert.equal(violations.length, 2);
+  assert.ok(violations.some(message => message.endsWith("content: Confirm again")));
+  assert.ok(violations.some(message => message.endsWith("child: Save")));
 });
