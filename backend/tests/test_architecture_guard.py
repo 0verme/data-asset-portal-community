@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from scripts import architecture_guard as guard
 
@@ -65,6 +66,32 @@ def verify(parent, field, aliases, candidates, bound):
         ):
             with self.subTest(source=new_code):
                 self.assertRule(guard.REWRITE, self.base | {"backend/new_consumer.py": new_code})
+
+    def test_new_module_reexport_is_itself_a_debt_edge(self):
+        changed = self.base | {
+            "backend/app/proxy.py": b"from .local_query_plan import local_keywords as forwarded\n",
+            "backend/app/use_proxy.py": b"from .proxy import forwarded\n"
+                                      b"def discover(terms): return forwarded(terms, 50)\n",
+        }
+        self.assertRule(guard.REWRITE, changed)
+
+    def test_retired_signature_still_rejects_reintroduction(self):
+        retired = with_baseline({})
+        signature = next(row[6] for row in guard.load_baseline(self.base)[1] if row[6])
+        renamed = SOURCE.replace(b"local_keywords", b"candidate_terms")
+        with patch.dict(guard.KNOWN_CLONES, {signature: (guard.REWRITE, "local_keywords")}):
+            failures, _ = guard.compare(retired, retired | {"backend/app/renamed.py": renamed}, BASE)
+        self.assertTrue(any(guard.REWRITE in item for item in failures), failures)
+
+    def test_changes_to_legacy_discovery_budgets_cannot_expand_ratchet(self):
+        path = "backend/app/services/indicator_development_search.py"
+        files = {path: b"_DIRECTORY_LIMIT = 100\n_ROLE_LIMIT = 8\n"}
+        base = with_baseline(files)
+        failures, _ = guard.compare(
+            base, base | {path: files[path].replace(b"100", b"1000").replace(b"8", b"80")}, BASE,
+        )
+        self.assertTrue(any("legacy budget _DIRECTORY_LIMIT" in item for item in failures))
+        self.assertTrue(any("legacy budget _ROLE_LIMIT" in item for item in failures))
 
     def test_fuzzy_token_frequency_and_fusion_are_distinct_rules(self):
         cases = [

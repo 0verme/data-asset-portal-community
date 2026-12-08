@@ -38,6 +38,22 @@ REWRITE = "DAP-AST-01"
 MATCHING = "DAP-AST-02"
 FUSION = "DAP-AST-03"
 DISCOVERY = "DAP-EDGE-01"
+# Recognition survives the removal of the last allowed instance.
+KNOWN_CLONES = {
+    "0738df257e91b21451b3094d16d38b0f4c0aae1b9bce728a572f3952ca93d5a7": (MATCHING, "directory token frequency initialization"),
+    "17f8126939573f4f7ff23acc129765924ded4722d41937a66a82cda88b9ad61f": (MATCHING, "directory tokenization"),
+    "47919cd24b2fb6d1c830159d0fde45c542942a11ad85ba6e5e25a91d5f06ff93": (REWRITE, "local_keywords"),
+    "49060a887da3184d062d45852837bc7edbf76ee89c14d5a57aa920ed3420c4f2": (REWRITE, "Local query plan branch"),
+    "87adffd275db332d848b4af9077717fcff65feb3bcce77dadf0c7c410f44a5c4": (REWRITE, "preferred_scope"),
+    "8e4818ca2d6c9f3d8ace551158289a016abb67d237b3dbae31ddaf50af42b05c": (MATCHING, "per-role candidate scoring loop"),
+    "953ac827b74d8cebbc9cf8e712954550aced553c8080a9ec412a2105612eed92": (MATCHING, "directory token frequency initialization"),
+}
+LEGACY_BUDGETS = {
+    "indicator_development_search.py": {"_DIRECTORY_LIMIT": MATCHING, "_ROLE_LIMIT": MATCHING},
+    "ai_ask_execution_service.py": {
+        "_MAX_INITIAL_QUERIES": REWRITE, "_MAX_TOTAL_SEARCHES": REWRITE, "_RRF_K": FUSION,
+    },
+}
 DIRECT_DIRECTORY_READERS = {
     ("backend/app/services/indicator_development_search.py", "read_page"),
     ("backend/app/fastapi/routers/indicators.py", "_register_indicator_routes.get_indicators"),
@@ -216,6 +232,13 @@ def fingerprint(node, *, portable=False):
 
 def algorithm_fragment(node, symbol, filename, resolve):
     """Recognize audited subtrees plus the narrow generic mechanisms they use."""
+    if symbol == "<module>" and isinstance(node, (ast.Assign, ast.AnnAssign)):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        budgets = LEGACY_BUDGETS.get(filename, {})
+        for target in targets:
+            name = dotted(target)
+            if name in budgets:
+                return budgets[name], f"legacy budget {name}"
     if isinstance(node, FUNCTIONS) and filename == "local_query_plan.py":
         if symbol in {"local_keywords", "preferred_scope"}:
             return REWRITE, symbol
@@ -264,6 +287,25 @@ def algorithm_fragment(node, symbol, filename, resolve):
             if dotted(node.test) == "local":
                 return REWRITE, "Local query plan branch"
     return None
+
+
+def import_edge(name):
+    target = edge_name(name)
+    if target:
+        return DEBT_REFERENCES[target], target
+    # A module import can re-export a helper without referencing it locally.
+    module = name.removesuffix(".*").rsplit(".", 1)[-1]
+    if module == "local_query_plan":
+        return REWRITE, module
+    if module == "indicator_development_search":
+        return MATCHING, module
+    return None
+
+
+def verification_reference(path, symbol, target):
+    return (target == "indicator_development_search.recall_tokens"
+            and path == "backend/app/services/field_question.py"
+            and symbol in {"<module>", "FieldQuestion.field_match"})
 
 
 def import_module(node, resolve):
@@ -332,7 +374,11 @@ def scan(files, clone_rules):
             if module:
                 imported_names.append(module)
             for name in imported_names:
-                if name.lstrip(".").split(".")[0] in BANNED_IMPORTS:
+                name = name.lstrip(".")
+                edge = import_edge(name)
+                if edge and not verification_reference(path, symbol, edge[1]):
+                    observed[edge[0], path, symbol, "edge", edge[1], fingerprint(node), ""] += 1
+                if name.split(".")[0] in BANNED_IMPORTS:
                     violations.add(f"DAP-DEP-01 {path}:{node.lineno}: {name}")
                 if not path.startswith(("demo/", "examples/")) and (
                     name.startswith(("backend.tests.", "tests.", "scripts."))
@@ -343,8 +389,11 @@ def scan(files, clone_rules):
             detected = algorithm_fragment(node, symbol, PurePosixPath(path).name,
                                           lambda item: resolve(item, symbol))
             if isinstance(node, (*FUNCTIONS, ast.For, ast.Assign, ast.If)):
-                portable = fingerprint(node, portable=True) if detected or clone_rules else ""
-                detected = detected or clone_rules.get(portable)
+                if detected and detected[1].startswith("legacy budget "):
+                    portable = ""
+                else:
+                    portable = fingerprint(node, portable=True) if detected or clone_rules else ""
+                    detected = detected or clone_rules.get(portable)
             else:
                 portable = ""
             if detected:
@@ -363,9 +412,7 @@ def scan(files, clone_rules):
                 parent = parents.get(node)
                 # The field locator uses token overlap within an already
                 # authorized parent to reject contradictory evidence (#784/#793).
-                if (target == "indicator_development_search.recall_tokens"
-                        and path == "backend/app/services/field_question.py"
-                        and symbol == "FieldQuestion.field_match"):
+                if verification_reference(path, symbol, target):
                     continue
                 if target and not (isinstance(parent, ast.Attribute) and parent.value is node):
                     # Include arguments to catch expansion at an existing call site.
@@ -404,7 +451,9 @@ def compare(base_files, candidate_files, base):
     else:
         return {"CTRL-01 no reviewed baseline at the requested base"}, []
 
-    clone_rules = {entry[6]: (entry[0], entry[4]) for entry in sorted(allowed) if entry[6]}
+    clone_rules = KNOWN_CLONES | {
+        entry[6]: (entry[0], entry[4]) for entry in sorted(allowed) if entry[6]
+    }
     base_problems, base_observed = scan(base_files, clone_rules)
     problems, observed = scan(candidate_files, clone_rules)
     problems |= base_problems
