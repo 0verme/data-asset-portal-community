@@ -1,3 +1,10 @@
+// Preserve the catalog guide's historical recording behavior; home pages contain no video.
+for (const disclosure of document.querySelectorAll('details')) {
+  const video = disclosure.querySelector('video');
+  if (video) disclosure.addEventListener('toggle', () => {
+    if (!disclosure.open) video.pause();
+  });
+}
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const status = $('#status-message');

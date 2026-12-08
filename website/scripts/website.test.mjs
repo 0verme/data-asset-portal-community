@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 import {readFile,stat,readdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -60,6 +61,16 @@ test('Shipped media are page references or explicitly retained historical share 
   const png=await readFile(path.join(root,'website/assets/media',task.detail));
   assert.equal(png.subarray(1,4).toString(),'PNG');
  }
+});
+test('The retained catalog video pauses on collapse and never auto-resumes on expansion',async()=>{
+ let toggle,pauseCalls=0;
+ const video={paused:false,pause(){this.paused=true;pauseCalls++;}};
+ const disclosure={open:true,querySelector:s=>s==='video'?video:null,addEventListener:(event,listener)=>{assert.equal(event,'toggle');toggle=listener;}};
+ const document={querySelector:()=>null,querySelectorAll:s=>s==='details'?[disclosure]:[],addEventListener:()=>{}};
+ runInNewContext(await read('website/app.js'),{document,window:{addEventListener:()=>{}},matchMedia:()=>({addEventListener:()=>{}})});
+ toggle();assert.equal(pauseCalls,0);
+ disclosure.open=false;toggle();assert.equal(video.paused,true);assert.equal(pauseCalls,1);
+ disclosure.open=true;toggle();assert.equal(video.paused,true);assert.equal(pauseCalls,1);
 });
 test('Legacy documentation constrains grid tracks and keeps long code locally scrollable',async()=>{
  const css=await read('website/catalog.css');
