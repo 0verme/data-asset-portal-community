@@ -1,12 +1,20 @@
 """Release scenario linking a reviewed static source to a versioned field reference."""
 
+import json
+import sqlite3
+import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import select
 
 from backend.app.contracts.metadata_ingestion import AssetMetadataIngestionRequest, LineageMetadataIngestionRequest
+from backend.app.contracts.open_catalog import LINEAGE
 from backend.app.contracts.reconciliation import digest
+from backend.app.db.facade import get_db_profile
+from backend.app.db.machine_lineage import prepare_lineage_index
 from backend.app.db.core import fetch_all_core
 from backend.app.db.manual_governance import registration
 from backend.app.db.reconciliation_v1 import batch, row, target
@@ -15,6 +23,7 @@ from backend.app.db.tables import (
 )
 from backend.app.services.metadata_ingestion_service import MetadataIngestionService
 from backend.tests import test_manual_governance as manual
+from backend.tests.test_open_catalog import Listener
 from backend.tests import test_parameter_dictionary_boundary as dictionary
 from backend.tests import test_reference_candidates as candidates
 
@@ -84,6 +93,69 @@ def publish_status_facts(profile):
 
 
 class ReferenceGovernanceFlowTests(unittest.TestCase):
+    def observe_machine_lineage(self, profile, asset_id):
+        config = get_db_profile(profile)
+        if config["type"] != "sqlite":
+            # The private listener is qualified on file SQLite; the existing
+            # registration/graph isolation assertions still run on other providers.
+            return None
+        path = Path(config["database"]).resolve()
+        prepare_lineage_index(path)
+        with closing(sqlite3.connect(path)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("INSERT OR IGNORE INTO p_role_permission VALUES('admin','metadata:read')")
+            active = db.execute("SELECT * FROM p_lineage_snapshot WHERE status_code='ACTIVE'").fetchone()
+            record_id = active["snapshot_id"]
+            tables = []
+            bindings = []
+            for row in db.execute("""
+                SELECT n.*, a.table_name, a.external_id FROM p_lineage_node n
+                JOIN p_asset_table a ON a.asset_id=json_extract(n.attributes_json,'$.assetId')
+                WHERE n.snapshot_id=? AND n.kind_code='table'
+            """, (record_id,)):
+                asset = json.loads(row["attributes_json"])["assetId"]
+                tables.append(dict(assetId=asset, name=row["table_name"], fields=[]))
+                bindings.append(dict(assetId=asset, recordId=row["node_id"], assetExternalId=row["external_id"]))
+            bound_ids = {node["recordId"] for node in bindings}
+            edges = [
+                dict(recordId=row["edge_id"], source=row["source_node_id"], target=row["target_node_id"],
+                     program=row["source_record_id"])
+                for row in db.execute("""
+                    SELECT * FROM p_lineage_edge WHERE snapshot_id=? AND kind_code='business_fact_v1'
+                """, (record_id,))
+                if row["source_node_id"] in bound_ids and row["target_node_id"] in bound_ids
+            ]
+            snapshot = dict(
+                recordId=record_id, sourceKey=active["source_key"], contentHash=active["content_hash"],
+                source=candidates.lineage_payload()["source"], nodes=bindings, edges=edges,
+                programs=sorted({edge["program"] for edge in edges}),
+            )
+        state = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp")))
+        listener = Listener(state, path)
+        self.addCleanup(listener.stop)
+        listener.start()
+        full, credential = listener.issue([LINEAGE])
+        empty, limited = listener.issue([LINEAGE])
+        common = dict(role="admin", tables=tables,
+                      lineageRoots=[dict(assetId=asset_id, sourceKey=active["source_key"])])
+        listener.activate(1, [
+            dict(subject="facts", tokens=[credential], lineageSnapshots=[snapshot], **common),
+            dict(subject="root-only", tokens=[limited], lineageSnapshots=[{**snapshot, "edges": []}], **common),
+        ], lineageAliasKey="9a" * 32)
+
+        def observe():
+            data = []
+            for token in (full, empty):
+                status, body = listener.get(f"/open/v1/tables/{asset_id}/lineage?direction=downstream", token)
+                self.assertEqual(200, status, body)
+                data.append(body["data"])
+            self.assertEqual(2, len(data[0]["edges"]))
+            self.assertEqual("unverified", data[1]["factState"])
+            self.assertEqual([], data[1]["edges"])
+            return data
+
+        return observe
+
     def test_review_register_reference_and_trace_same_physical_asset(self):
         fixture = dictionary.ParameterDictionaryBoundaryTests()
         self.addCleanup(fixture.doCleanups)
@@ -97,6 +169,8 @@ class ReferenceGovernanceFlowTests(unittest.TestCase):
         self.assertNotIn("ORDER_STATUS", {item["code"] for item in portal})
 
         asset_id, scope, comparison = publish_status_facts(fixture.profile)
+        observe = self.observe_machine_lineage(fixture.profile, asset_id)
+        machine_before = observe() if observe else None
         candidate_api = candidates.API
         staff = {"x-fixture-role": "maintainer"}
         request("GET", candidate_api, 401, headers={"x-fixture-role": ""})
@@ -151,6 +225,8 @@ class ReferenceGovernanceFlowTests(unittest.TestCase):
                          tuple(reference[key] for key in ("assetId", "fieldId", "standardVersionId", "joinCondition")))
         lineage = request("GET", table_path + "/lineage-links", 200)["items"]
         self.assertEqual(2, len(lineage))
+        if observe:
+            self.assertEqual(machine_before, observe())
         self.assertTrue(all(link["program"] == "JOB" for link in lineage))
         request("DELETE", reference_path, 200)
         self.assertEqual("REVOKED", request("GET", reverse_path, 200)["items"][0]["status"])
@@ -161,3 +237,5 @@ class ReferenceGovernanceFlowTests(unittest.TestCase):
         self.assertEqual(2, request("GET", candidate_path + "/history", 200)["data"]["total"])
         self.assertEqual(legacy_values, request("GET", legacy_path + "/page", 200)["items"])
         self.assertEqual(facts_before, [fixture.rows(table) for table in fact_tables])
+        if observe:
+            self.assertEqual(machine_before, observe())

@@ -526,3 +526,21 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 2. 逐主体审核 policy.json 的 metrics。每项含 metricId、attributes 与 sources。attributes 的键是契约定义的七个属性名，值含原始 UTF-8 登记值的 SHA-256 digest 与 dependencies（获准表字段元组）。只有确认文本无需引用其他对象时才提交空 dependencies。自由文本审批须人工检查对象名、凭据与连接信息。sources 和 dependencies 中每个 assetId/fieldId 须已在同主体 tables 中批准。每主体上限是 64 个指标、256 个来源元组，每属性 32 个依赖。指标请求另行发行 `--scope catalog.metric.definition`；保留旧 Token 的原作用域。
 3. 登记后使用 DAP 的 SQLite 适配器写入。指标改码保留 UUID，软删或硬删先持久化外部退役标记。重试相同的新建会按唯一性失败，更新同一存续记录使用 UPDATE。导入须先写指标，再写来源。SQLite REPLACE、原地复活与编辑指标 PK 会被拒绝。通用导出、整库同步和管理工具的原始写连接不具备机器身份注册回调。全量导入或镜像重建后使用新目录代际。如果事务在写入外部退役标记后回滚，以退役处理为准，避免恢复旧 UUID。
 4. 保存快照使用 SQLite backup API。恢复前停止监听器、Web 和外部写入任务，保留当前数据库与控制目录。运行 `metric-restore --catalog <catalogId> --backup <SQLite 备份文件>`。只有同代际、现有文件身份有效、双方指标账本及表字段身份一致时才原地恢复。机器凭据在重启后重新签发和激活。如果原库已丢失、身份历史不一致或连续性无法验证，在恢复好的隔离文件上执行 `metric-rotate`，它返回新的 catalogId 并重新发行 UUID。以新 catalogId 审批全部引用，重签全部 Token。把旧目录和控制目录一起回滚超出恢复协议。
+
+
+### 表级血缘审批
+
+在获准的文件 SQLite 目录上，先停止专用监听器，执行 `python -m backend.open_catalog --state-dir <私有目录> lineage-prepare`。该命令只在已有快照表上安装按来源和状态查找 ACTIVE 的索引，可以重复执行。它不启动监听器。该索引属于文件 SQLite 机器入口的可选准备，通用 Alembic 版本保持原链。
+
+为核准主体签发独立 `--scope catalog.lineage`。控制策略增加以下审核记录，旧策略缺省为空：
+
+| 策略位置 | 审核内容 |
+|---|---|
+| lineageAliasKey | 目录私有的 32 字节随机密钥，以 64 个十六进制字符表示。进程重启后继续使用同一值以保留别名。别名由密钥和受审记录生成，响应仅返回别名。 |
+| accounts[].lineageRoots | 明确允许用作根的 assetId 和对应 ingestion sourceKey。表必须已在主体的 tables 中批准。 |
+| accounts[].lineageSnapshots | recordId、sourceKey、完整 source 身份和 contentHash 取自已核实的导入记录。generatedAt 和 generator 可单独审批。generatedAt 用 UTC ISO 8601 表达，运行时按精确值比较。 |
+| 快照的 nodes、programs、edges | nodes 每项含图记录 recordId、目录 assetId、目录登记的 assetExternalId 或 null、DWF 边界许可 dwfBoundary。programs 逐项批准程序 recordId。edges 每项含 recordId、原始 source、target 和 program。关系须关联本快照内明确审批的两端及程序。 |
+
+根和邻居必须结合导入范围与活动目录记录证明身份。对连接器拥有的资产核对已审外部身份。显式本地 PK 必须一致；没有显式 PK 时只接受同源且记录键与外部身份完全匹配的绑定。已导入节点同时声明外部资产身份时，两条线索必须一致。相互竞争的根须在发布前处理，审批报文不得按主体为同一公开节点换绑另一张表。
+
+每主体最多 128 项根许可、16 个快照，所有快照合计最多 128 个节点、256 条关系和 256 项程序证据。仍受整份策略 1 MiB 上限限制。发布新的 ACTIVE 快照后，维护者须审核其节点、边及证据，再激活新策略。人工码表登记、静态候选和 P5 映射引用不作为正式血缘的审批数据源。

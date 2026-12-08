@@ -24,6 +24,7 @@ from ..contracts.open_catalog import (
     Column,
     FieldRef,
     Hit,
+    LINEAGE,
     METRIC,
     Matches,
     MetricDefinition,
@@ -38,18 +39,25 @@ from ..contracts.open_catalog_http import (
     ErrorDetail,
     ErrorResponse,
     FieldsQuery,
+    LineageErrorDetail,
+    LineageErrorResponse,
+    LineageQuery,
+    LineageResponse,
     MetricQuery,
     MetricResponse,
     SchemaResponse,
     SearchQuery,
     SearchResponse,
+    describe_lineage,
     describe_query,
+    lineage_responses,
 )
 from ..db.machine_catalog import MachineCatalog, authorize
 from ..db.metric_identity import is_retired
 from ..metric_ids import UUID_PATTERN
 from ..security.machine_policy import Authority, MachineError, private_fd
 from ..services.assets_service import assets_service
+from ..services.open_lineage_queries import read_lineage
 from ..services.open_metric_queries import read_definition, resolve_metric
 
 SEARCH = "catalog.search"
@@ -117,19 +125,20 @@ def failure(error, request_id):
         headers["WWW-Authenticate"] = "Bearer"
     if error.status == 429:
         headers["Retry-After"] = "2"
-    body = ErrorResponse(
-        requestId=request_id, error=ErrorDetail(code=error.code, retryable=error.status in (429, 503))
-    )
+    response, detail = ErrorResponse, ErrorDetail
+    if error.code in {"SNAPSHOT_CHANGED", "AMBIGUOUS_BINDING", "UNSUPPORTED_LEVEL"}:
+        response, detail = LineageErrorResponse, LineageErrorDetail
+    body = response(requestId=request_id, error=detail(code=error.code, retryable=error.status in (429, 503)))
     return JSONResponse(body.model_dump(), status_code=error.status, headers=headers)
 
 
-def integer(value, upper):
+def integer(value, upper, *, lower=1):
     if (
         not value
         or not value.isascii()
         or not value.isdecimal()
         or len(value) > 16
-        or not 1 <= int(value) <= upper
+        or not lower <= int(value) <= upper
     ):
         raise MachineError("INVALID_ARGUMENT", 422)
     return int(value)
@@ -137,7 +146,12 @@ def integer(value, upper):
 
 def parameters(request, scope):
     pairs = request.query_params.multi_items()
-    allowed = {"q", "domain", "assetType", "limit"} if scope == SEARCH else {"cursor", "limit"}
+    allowed = {
+        SEARCH: {"q", "domain", "assetType", "limit"},
+        LINEAGE: {"direction", "depth", "maxNodes", "snapshotId", "level"},
+        METRIC: {"cursor", "limit"},
+        SCHEMA: {"cursor", "limit"},
+    }[scope]
     params = dict(pairs)
     if len(params) != len(pairs) or params.keys() - allowed:
         raise MachineError("INVALID_ARGUMENT", 422)
@@ -152,10 +166,21 @@ def parameters(request, scope):
         if not (params.get("q") or params.get("domain")):
             raise MachineError("INVALID_ARGUMENT", 422)
         params["limit"] = integer(params.get("limit", "10"), 20)
+    elif scope == LINEAGE:
+        params["depth"] = integer(params.get("depth", "1"), 2, lower=0)
+        params["maxNodes"] = integer(params.get("maxNodes", "15"), 25)
     elif scope == METRIC:
         params["limit"] = integer(params.get("limit", "10"), 20)
     else:
         params["limit"] = integer(params.get("limit", "25"), 50)
+    if scope == LINEAGE:
+        try:
+            query = LineageQuery.model_validate(params)
+        except ValidationError:
+            raise MachineError("INVALID_ARGUMENT", 422) from None
+        if query.level == "field":
+            raise MachineError("UNSUPPORTED_LEVEL", 422)
+        return {"assetId": integer(request.path_params["assetId"], 9007199254740991), "lineage": query}
     try:
         parsed = (
             {SEARCH: SearchQuery, METRIC: MetricQuery, SCHEMA: FieldsQuery}[scope]
@@ -304,11 +329,18 @@ class Reads:
                 self.database.verify_metric_catalog(read, self.authority.directory, self.authority.catalog)
                 tables = account.tables if "asset:read" in permissions else []
                 result = self.metric(read, grant, tables, params, binding, cursor_expiry)
+            elif scope == LINEAGE:
+                permissions = authorize(read, account, "lineage:read")
+                if "asset:read" not in permissions:
+                    raise MachineError("SCOPE_DENIED", 403)
+                result = read_lineage(
+                    read, account, self.authority.catalog, params["assetId"], params["lineage"], params["alias_key"]
+                )
             else:
                 authorize(read, account)
                 result = self.result(read, account, scope, params, binding, cursor_expiry)
         while True:
-            body = Success(observedAt=observed, data=result).model_dump_json().encode()
+            body = Success(observedAt=observed, data=result).model_dump_json(by_alias=True).encode()
             if len(body) <= MAX_RESPONSE:
                 return body
             if isinstance(result, Schema) and len(result.fields) > 1:
@@ -393,18 +425,22 @@ class Reads:
             check_budget()
             self.authority.require_scope(credential, scope)
             params = parameters(request, scope)
-            binding = hashlib.sha256(
-                json.dumps(
-                    [
-                        self.authority.catalog,
-                        account.subject,
-                        revision,
-                        scope,
-                        params.get("assetId") if scope != METRIC else [params["metricId"], "source-key-v1"],
-                        params["limit"],
-                    ]
-                ).encode()
-            ).hexdigest()
+            binding = None
+            if scope == LINEAGE:
+                params["alias_key"] = self.authority.policy.lineageAliasKey
+            else:
+                binding = hashlib.sha256(
+                    json.dumps(
+                        [
+                            self.authority.catalog,
+                            account.subject,
+                            revision,
+                            scope,
+                            params.get("assetId") if scope != METRIC else [params["metricId"], "source-key-v1"],
+                            params["limit"],
+                        ]
+                    ).encode()
+                ).hexdigest()
 
             def work():
                 check_budget()
@@ -516,5 +552,16 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
     )
     async def metric(request: Request):
         return await reads.call(request, METRIC)
+
+    @app.get(
+        "/open/v1/tables/{assetId}/lineage",
+        operation_id="getTableLineage",
+        response_model=LineageResponse,
+        dependencies=[Depends(HTTPBearer(auto_error=False, scheme_name="machineBearer"))],
+        responses=lineage_responses(),
+        openapi_extra=describe_lineage(),
+    )
+    async def lineage(request: Request):
+        return await reads.call(request, LINEAGE)
 
     return app

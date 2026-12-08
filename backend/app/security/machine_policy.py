@@ -80,6 +80,7 @@ class Authority:
         self.signing_key = secrets.token_bytes(32)
         self.revision = 0
         self.policy = None
+        self.lineage_alias_key = None
         self.digest = b""
         self.retired = set()
         self.credentials = {}
@@ -96,6 +97,9 @@ class Authority:
             return self.revision
         if candidate.revision <= self.revision:
             raise MachineError()
+        if (self.lineage_alias_key is not None and candidate.lineageAliasKey is not None
+                and candidate.lineageAliasKey != self.lineage_alias_key):
+            raise MachineError()
         credentials = {t.digest: (a, t) for a in candidate.accounts for t in a.tokens}
         if self.retired.intersection(credentials):
             raise MachineError()
@@ -108,6 +112,7 @@ class Authority:
             raise MachineError()
         self.retired.update(self.credentials.keys() - credentials.keys())
         self.credentials = credentials
+        self.lineage_alias_key = candidate.lineageAliasKey or self.lineage_alias_key
         self.policy = candidate
         self.digest = digest
         self.revision = candidate.revision

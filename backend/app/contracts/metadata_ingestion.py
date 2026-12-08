@@ -8,6 +8,8 @@ language; responses are emitted in camelCase.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime
 from typing import Any
 
@@ -57,6 +59,17 @@ class MetadataSource(MetadataContractModel):
     name: str = Field(min_length=1, max_length=128)
     namespace: str | None = Field(default=None, max_length=128)
     instance: str | None = Field(default=None, max_length=128)
+
+
+def metadata_source_key(source: MetadataSource) -> str:
+    value = {
+        "type": source.type.strip().casefold(),
+        "name": source.name.strip(),
+        "namespace": (source.namespace or "").strip(),
+        "instance": (source.instance or "").strip(),
+    }
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class MetadataCollector(MetadataContractModel):

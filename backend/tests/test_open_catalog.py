@@ -152,12 +152,12 @@ class Listener:
             packet = json.load(receiver)
         return packet["token"], packet["credential"]
 
-    def activate(self, revision, accounts, expect=True):
+    def activate(self, revision, accounts, expect=True, **settings):
         policy = self.dir / "policy.json"
         temp = self.dir / "prepared"
         temp.touch(mode=0o600)
         temp.write_text(
-            json.dumps(dict(epoch=self.epoch, catalogId=self.catalog, revision=revision, accounts=accounts))
+            json.dumps(dict(epoch=self.epoch, catalogId=self.catalog, revision=revision, accounts=accounts, **settings))
         )
         temp.replace(policy)
         with socket.socket(socket.AF_UNIX) as client:
