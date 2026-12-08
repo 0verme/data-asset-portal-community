@@ -45,6 +45,12 @@ function owner(node) {
       || ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) return node.name?.getText();
 }
 
+function identityValue(node) {
+  if (ts.isStringLiteralLike(node)) return JSON.stringify(node.text);
+  if (ts.isNumericLiteral(node)) return node.text;
+  return syntax(node);
+}
+
 function markup(node) {
   const tag = openingTag(node);
   if (!tag) return;
@@ -54,9 +60,10 @@ function markup(node) {
     const name = property.name.getText();
     if (!jsxIdentityProps.has(name)) continue;
     const value = property.initializer;
-    if (ts.isStringLiteral(value)) identity.push(`${name}=${value.text}`);
     if (name === "key" && ts.isJsxExpression(value) && value.expression) {
-      identity.push(`key=${syntax(value.expression)}`);
+      identity.push(`key=${identityValue(value.expression)}`);
+    } else if (ts.isStringLiteral(value)) {
+      identity.push(`${name}=${name === "key" ? identityValue(value) : value.text}`);
     }
   }
   return [tag.tagName.getText(), ...identity].join(" ");
@@ -117,13 +124,12 @@ function isLiteralData(node) {
   return false;
 }
 
-function itemIdentity(node) {
-  if (!ts.isObjectLiteralExpression(node)) return "";
-  return node.properties.filter(property => ts.isPropertyAssignment(property)
+function itemIdentity(object, indexes) {
+  const fields = object.properties.filter(property => ts.isPropertyAssignment(property)
     && itemIdentityProps.has(property.name.text))
-    .map(property => [property.name.text, syntax(property.initializer)].join("="))
-    .sort()
-    .join(",");
+    .map(property => JSON.stringify([property.name.text, identityValue(property.initializer)]))
+    .sort();
+  return fields.length ? JSON.stringify(fields) : `index=${indexes.join(".")}`;
 }
 
 function inspectSource(file, checker) {
@@ -190,31 +196,29 @@ function inspectSource(file, checker) {
     inspectValue(value, collect, new Set(), inherited);
   }
 
-  function fieldsAt(site, sink, value, fields, collection, seen = new Set(), inherited = "") {
+  function fieldsAt(site, sink, value, fields, collection, seen = new Set(), inherited = "", indexes = []) {
     inspectValue(value, (node, visited, valueBranch) => {
       if (collection && ts.isArrayLiteralExpression(node)) {
         for (const [index, element] of node.elements.entries()) {
-          const identity = itemIdentity(element) || `index=${index}`;
-          const item = `${valueBranch}/item(${identity})`;
-          const spread = ts.isSpreadElement(element);
-          fieldsAt(site, sink, element, fields, spread, visited, item);
+          fieldsAt(site, sink, element, fields, ts.isSpreadElement(element), visited, valueBranch, [...indexes, index]);
         }
       }
       if (!collection && ts.isObjectLiteralExpression(node)) {
+        const location = indexes.length ? `${valueBranch}/item(${itemIdentity(node, indexes)})` : valueBranch;
         for (const property of node.properties) {
           if (ts.isSpreadAssignment(property)) {
-            fieldsAt(site, sink, property.expression, fields, false, visited, valueBranch);
+            fieldsAt(site, sink, property.expression, fields, false, visited, location);
             continue;
           }
           if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) continue;
           const name = property.name.text;
           const initializer = ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer;
-          if (fields.has(name)) textAt(site, `${sink}.${name}`, initializer, valueBranch);
+          if (fields.has(name)) textAt(site, `${sink}.${name}`, initializer, location);
           if (sink === "props" && name === "children" && !isLiteralData(site)) {
-            textAt(site, "child", initializer, valueBranch);
+            textAt(site, "child", initializer, location);
           }
           if (sink === "props" && collectionProps.has(name)) {
-            fieldsAt(site, name, initializer, presentationProps, true, visited, valueBranch);
+            fieldsAt(site, name, initializer, presentationProps, true, visited, location);
           }
         }
       }
@@ -233,8 +237,13 @@ function inspectSource(file, checker) {
       const imported = symbol?.declarations?.find(ts.isImportSpecifier);
       return imported?.propertyName?.text || expression.text;
     }
-    if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
-      return `${callName(expression.expression, visited)}.${expression.name.text}`;
+    if (ts.isPropertyAccessExpression(expression)) {
+      const receiver = expression.expression;
+      if (ts.isIdentifier(receiver)
+          && checker.getSymbolAtLocation(receiver)?.declarations?.some(ts.isNamespaceImport)) {
+        return expression.name.text;
+      }
+      return `${callName(receiver, visited)}.${expression.name.text}`;
     }
     return expression.getText();
   }

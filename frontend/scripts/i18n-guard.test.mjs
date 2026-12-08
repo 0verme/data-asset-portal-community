@@ -290,6 +290,7 @@ test("React keys keep debt attached to the same control even if siblings are ins
   const scan = body => scanCopy(tempTree(t, { "panel.tsx": `<>${body}</>` }));
   const base = debtSnapshot(scan(a + b));
   assert.deepEqual(newCopy(scan(extra + a + b), base), []);
+  assert.deepEqual(newCopy(scan(a.replace('key="summary"', "key={'summary'}") + b), base), []);
   const moved = a.replace("Legacy", "{t('summary')}") + b.replace("{t('details')}", "Legacy") + extra;
   assert.equal(newCopy(scan(moved), base).length, 1);
 });
@@ -300,10 +301,25 @@ test("collection labels stay bound to their option value and static spreads are 
   const scan = body => scanCopy(tempTree(t, { "panel.tsx": `const presets = [${body}]; <Select items={presets} />` }));
   const base = debtSnapshot(scan([a, b].join(",")));
   assert.deepEqual(newCopy(scan([b, a].join(",")), base), []);
+  assert.deepEqual(newCopy(scan([a.replace('"abbr:asc"', "'abbr:asc'"), b].join(",")), base), []);
   const moved = a.replace('"Legacy"', 't("abbr")') + "," + b.replace('t("name")', '"Legacy"');
   assert.equal(newCopy(scan(moved), base).length, 1);
   const spread = scanCopy(tempTree(t, { "panel.tsx": `const presets = [${a}]; <Select items={[...presets]} />` }));
   assert.match(debtSnapshot(spread)["panel.tsx"][0], /items.label: Legacy$/);
+});
+
+test("the copy ratchet distinguishes resolved option aliases and ignores a spread's offset for keyed values", t => {
+  const scan = body => scanCopy(tempTree(t, { "panel.tsx": body }));
+  const a = 'const a = {value:"a", label:"Legacy"};';
+  const b = 'const b = {value:"b", label:t("b")};';
+  const aliases = debtSnapshot(scan(a + b + "<Select items={[a,b]} />;"));
+  const moved = a.replace('"Legacy"', 't("a")') + b.replace('t("b")', '"Legacy"') + "<Select items={[b,a]} />;";
+  assert.equal(newCopy(scan(moved), aliases).length, 1);
+
+  const spread = a + b + "const extras = condition ? [a] : []; <Select items={[...extras,b]} />;";
+  const inserted = spread.replace("[...extras,b]", '[{value:"new",label:t("new")},...extras,b]');
+  const existing = debtSnapshot(scan(spread));
+  assert.deepEqual(newCopy(scan(inserted), existing), []);
 });
 
 test("explicit and spread children plus immutable feedback aliases are scanned", t => {
@@ -319,5 +335,23 @@ test("explicit and spread children plus immutable feedback aliases are scanned",
   const entries = debtSnapshot(scanCopy(root))["panel.tsx"];
   assert.deepEqual(entries.map(entry => entry.split(" ").slice(2).join(" ")), [
     "toast.error: Unable to save", "confirmDelete.title: Delete the item?", "child: Review request", "child: 批准请求",
+  ]);
+});
+
+test("feedback aliases into an imported namespace preserve known call checks", t => {
+  const root = tempTree(t, {
+    "feedback.ts": "export const toast = {error}; export function confirmDelete(options) {}",
+    "panel.tsx": `
+      import * as feedback from "./feedback.ts";
+      const toast = feedback.toast;
+      const remove = feedback.confirmDelete;
+      toast.error("Try again");
+      remove({title:"Confirm deletion"});
+      feedback.toast.error("Refresh failed");
+    `,
+  });
+  const entries = debtSnapshot(scanCopy(root))["panel.tsx"];
+  assert.deepEqual(entries.map(entry => entry.split(" ").slice(2).join(" ")), [
+    "toast.error: Try again", "confirmDelete.title: Confirm deletion", "toast.error: Refresh failed",
   ]);
 });
