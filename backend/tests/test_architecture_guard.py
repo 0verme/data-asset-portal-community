@@ -136,6 +136,66 @@ def f(text):
         # Replacing an old observation with a new one cannot preserve a count budget.
         self.assertEqual(len(guard.load_baseline(candidate)[1]), len(guard.load_baseline(self.base)[1]))
 
+    def test_budget_only_rrf_and_query_top_k_changes_are_new_debt(self):
+        path = "backend/app/services/ai_ask_execution_service.py"
+        source = b"_RRF_K = 60\n_MAX_TOTAL_SEARCHES = 4\n_MAX_INITIAL_QUERIES = 3\n"
+        base = with_baseline({path: source, PLANNER: SOURCE, USE: CALLER})
+        for old, new in ((b"60", b"61"), (b"= 4", b"= 40"), (b"= 3", b"= 30")):
+            with self.subTest(old=old):
+                failures, _ = guard.compare(base, base | {path: source.replace(old, new)}, BASE)
+                self.assertEqual(len(failures), 2)  # new and stale fingerprints
+        failures, _ = guard.compare(base, base | {USE: CALLER.replace(b", 5", b", 50")}, BASE)
+        self.assertTrue(any("new or changed debt" in problem for problem in failures))
+
+    def test_shared_shortlist_cutoff_cannot_change_by_constant_only(self):
+        path = guard.FUSION_CUTOFF_PATH
+        source = b"_MAX_CANDIDATES = 20\n"
+        base = self.base | {path: source}
+        failures, _ = guard.compare(base, base | {path: b"_MAX_CANDIDATES = 200\n"}, BASE)
+        self.assertEqual(failures, {f"{guard.FUSION} {path}: changed shared cutoff _MAX_CANDIDATES"})
+        self.assertEqual(guard.compare(base, base | {path: source + b"_EVIDENCE_BUDGET = 80\n"}, BASE),
+                         (set(), []))
+
+    def test_literal_dynamic_loader_alias_is_an_edge_but_evidence_text_is_not(self):
+        path = "backend/app/new_consumer.py"
+        source = b"""import importlib as imports
+loader = imports.import_module
+load = loader
+plan = load(name='.local_' + 'query_plan', package=__package__)
+"""
+        failures = self.codes(self.base | {path: source})
+        self.assertTrue(any("edge local_query_plan" in item for item in failures), failures)
+        benign = b"""def evidence(parent):
+    return {'formula': '1 / (60 + rank)', 'parent': parent.id,
+            'citation': 'local_query_plan.local_keywords'}
+"""
+        self.assertFalse(self.codes(self.base | {path: benign}))
+
+    def test_control_scope_test_removal_and_workflow_edits_need_review_without_debt(self):
+        test = "backend/tests/test_architecture_guard.py"
+        workflow = ".github/workflows/ci.yml"
+        base = self.base | {
+            guard.GUARD: b"NON_RUNTIME = ('backend/tests/',)\n",
+            test: b"def test_guard(): assert scanner_checks_production()\n",
+            workflow: b"steps:\n  - name: Architecture Guard (all changes)\n",
+        }
+        mutations = [
+            (guard.GUARD, b"NON_RUNTIME = ('backend/tests/', 'backend/app/')\n"),
+            (test, None),
+            (test, b"@unittest.skip('synthetic')\ndef test_guard(): pass\n"),
+            (workflow, b"steps:\n  - name: Architecture Guard (all changes)\n    if: false\n"),
+        ]
+        for path, data in mutations:
+            with self.subTest(path=path, data=data):
+                candidate = base.copy()
+                if data is None:
+                    del candidate[path]
+                else:
+                    candidate[path] = data
+                self.assertEqual(guard.compare(base, candidate, BASE), (set(), [path]))
+        failures, controls = guard.compare(base, base | {"README.md": b"edited docs"}, BASE)
+        self.assertEqual((failures, controls), (set(), []))
+
     def test_control_change_is_reported_and_original_rules_still_apply(self):
         changed = self.base | {guard.GUARD: b"pass\n", USE: CALLER.replace(b"terms, 5", b"terms, 99")}
         failures, controls = guard.compare(self.base, changed, BASE)

@@ -1,0 +1,108 @@
+[
+  {
+    "pr": 569,
+    "base": "62639cf96749eca922a717decf24b5582635efb6",
+    "head": "faab403dfe036de75c5f0708b90d46faa6c85a79",
+    "patch_id": "3c5af88f78521d39e1dbf74bae511829ac2ddb8f",
+    "expected": {
+      "debt": {},
+      "hard": []
+    }
+  },
+  {
+    "pr": 689,
+    "base": "11f88a6e63dc0a8d0aea528b9630f37a1004a633",
+    "head": "69caaedf39ea610e70581da5442d979a0625f63e",
+    "patch_id": "1237b5f46bb240b0f6de6f141c048dd8d7aded31",
+    "expected": {
+      "debt": {
+        "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService.ask edge ai_ask_execution_service.AIAskExecutionService._merge_results": 2
+      },
+      "hard": []
+    }
+  },
+  {
+    "pr": 703,
+    "base": "716c2802bfaac8743ae5e9e0408a0d64ed3cc0ae",
+    "head": "ceb7ee380c62ba82441f254f3ca08de2b636316d",
+    "patch_id": "2c7f0eb92d78ae9f613e03819eae50d706ddd170",
+    "expected": {
+      "debt": {
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:<module> edge local_query_plan.local_keywords": 1,
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:<module> edge local_query_plan.preferred_scope": 1,
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService._plan_queries edge local_query_plan.local_keywords": 2,
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService._plan_queries subtree Local query plan branch": 1,
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService.ask edge local_query_plan.preferred_scope": 1,
+        "DAP-AST-01 backend/app/services/local_query_plan.py:local_keywords subtree local_keywords": 1,
+        "DAP-AST-01 backend/app/services/local_query_plan.py:preferred_scope subtree preferred_scope": 1
+      },
+      "hard": []
+    }
+  },
+  {
+    "pr": 730,
+    "base": "7af8845315f1e4b5b0dac41c8b54c4df18c3a2f7",
+    "head": "2fd075aacf12171c03b5fafa8ac51d9f4dd380db",
+    "patch_id": "c34d4d79cacf03205b7578186ac80b8db786a4fe",
+    "expected": {
+      "debt": {},
+      "hard": []
+    }
+  },
+  {
+    "pr": 734,
+    "base": "d6eefbbfea2ee539a1964f55ec424eaf11ec8f36",
+    "head": "0ff8ab35d0e4b3cee9b69dd6b9c12af2ac15a0c4",
+    "patch_id": "179c56564a1645ed924261e103c541e53a13c46f",
+    "expected": {
+      "debt": {
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:<module> subtree legacy budget _DIRECTORY_LIMIT": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:<module> subtree legacy budget _ROLE_LIMIT": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.__init__ edge indicator_development_search.recall_tokens": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.__init__ subtree directory token frequency initialization": 2,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.role edge indicator_development_search.recall_tokens": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.role subtree difflib.SequenceMatcher": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.role subtree inverse token frequency weight": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.role subtree per-role candidate scoring loop": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:recall_tokens subtree CJK token extraction": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:recall_tokens subtree directory tokenization": 1,
+        "DAP-EDGE-01 backend/app/services/indicator_development_execution.py:<module> edge indicator_development_search.IndicatorSearch": 1,
+        "DAP-EDGE-01 backend/app/services/indicator_development_execution.py:IndicatorDevelopmentExecution.ask edge indicator_development_search.IndicatorSearch": 1,
+        "DAP-EDGE-01 backend/app/services/indicator_development_execution.py:IndicatorDevelopmentExecution.ask edge indicator_development_search.IndicatorSearch.role": 2
+      },
+      "hard": []
+    }
+  },
+  {
+    "pr": 781,
+    "base": "f0895f8f8eb3f1fcd992f774dc7838239872dfb8",
+    "head": "ae32af871b9d96d69840155357662794b6bd8089",
+    "patch_id": "d6a1f43d175444b5e14c83338116ebac87d1e64a",
+    "expected": {
+      "debt": {},
+      "hard": []
+    }
+  },
+  {
+    "pr": 784,
+    "base": "b5a730ef67260966fdabb77c97527629860ecf03",
+    "head": "ca5d1e243b8bc9e2747a6160febed0449301f415",
+    "patch_id": "611fe7e9d7c3c74c8b6883903a4e5721e470cf59",
+    "expected": {
+      "debt": {
+        "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService.ask edge ai_ask_execution_service.AIAskExecutionService._merge_results": 2
+      },
+      "hard": []
+    }
+  },
+  {
+    "pr": 793,
+    "base": "4552314f929b234ddc72ab6064941988f8dc080f",
+    "head": "8aef63f65eb03a13d455809637c24c0279299b8a",
+    "patch_id": "833022c83e78797a574260e9e5cc3d69f6f27ace",
+    "expected": {
+      "debt": {},
+      "hard": []
+    }
+  }
+]

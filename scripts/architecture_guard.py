@@ -19,7 +19,12 @@ BASELINE = "scripts/architecture_baseline.json"
 GUARD = "scripts/architecture_guard.py"
 BOOTSTRAP_BASE = "541134816219308fbe70901a443d97334e9b6d74"
 NON_RUNTIME = ("backend/tests/", "scripts/", "docs/", "tests/")
-CONTROL_PATHS = (GUARD, "backend/tests/test_architecture_guard.py")
+CONTROL_PATHS = (
+    GUARD, "backend/tests/test_architecture_guard.py",
+    "scripts/replay_architecture_history.py", "backend/tests/fixtures/architecture_history.json",
+)
+FUSION_CUTOFF_PATH = "backend/app/services/ai_ask_service.py"
+FUSION_CUTOFF = "_MAX_CANDIDATES"
 REVIEW_MODULES = frozenset({
     "ai_ask_execution_service.py", "ai_ask_service.py", "ai_ask_worker.py",
     "answer_evidence.py", "field_question.py", "indicator_answer.py",
@@ -308,11 +313,26 @@ def verification_reference(path, symbol, target):
             and symbol in {"<module>", "FieldQuestion.field_match"})
 
 
+IMPORT_LOADERS = {"importlib.import_module", "__import__"}
+
+
+def literal_string(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = literal_string(node.left), literal_string(node.right)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
 def import_module(node, resolve):
-    if (isinstance(node, ast.Call) and resolve(node.func) in {"importlib.import_module", "__import__"}
-            and node.args and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)):
-        return node.args[0].value
+    if isinstance(node, ast.Call) and resolve(node.func) in IMPORT_LOADERS:
+        argument = node.args[0] if node.args else next(
+            (kw.value for kw in node.keywords if kw.arg == "name"), None,
+        )
+        return literal_string(argument)
+    return None
 
 
 def scan(files, clone_rules):
@@ -354,12 +374,12 @@ def scan(files, clone_rules):
                 # Follow aliases to audited helpers and the known IndicatorSearch
                 # instance. A newly introduced reference is itself an edge.
                 value = node.value.func if isinstance(node.value, ast.Call) else node.value
-                name = (import_module(node.value, lambda item: resolve(item, symbol))
-                        or resolve(value, symbol))
+                loaded = import_module(node.value, lambda item: resolve(item, symbol))
+                name = loaded or resolve(value, symbol)
                 if (isinstance(node.value, ast.Call) and not name.endswith(".IndicatorSearch")
-                        and not import_module(node.value, lambda item: resolve(item, symbol))):
+                        and not loaded):
                     continue
-                if (edge_name(name) or name in {"difflib.SequenceMatcher", "re.findall"}
+                if (edge_name(name) or name in IMPORT_LOADERS | {"difflib.SequenceMatcher", "re.findall"}
                         or name.lstrip(".").split(".")[-1] in {
                             "local_query_plan", "indicator_development_search",
                         }):
@@ -440,6 +460,16 @@ def load_baseline(files):
     return baseline["audited_base"], counts
 
 
+def fusion_cutoff(files):
+    source = files.get(FUSION_CUTOFF_PATH, b"")
+    return Counter(
+        fingerprint(node) for node, symbol in scopes(ast.parse(source, filename=FUSION_CUTOFF_PATH))
+        if symbol == "<module>" and isinstance(node, (ast.Assign, ast.AnnAssign))
+        and any(dotted(target) == FUSION_CUTOFF
+                for target in (node.targets if isinstance(node, ast.Assign) else [node.target]))
+    )
+
+
 def compare(base_files, candidate_files, base):
     origin, candidate = load_baseline(candidate_files)
     if BASELINE in base_files:
@@ -457,6 +487,10 @@ def compare(base_files, candidate_files, base):
     base_problems, base_observed = scan(base_files, clone_rules)
     problems, observed = scan(candidate_files, clone_rules)
     problems |= base_problems
+    # The shared shortlist cutoff feeds both fusion and verification. A bare
+    # numeric edit is otherwise invisible to the existing fusion fingerprints.
+    if fusion_cutoff(base_files) != fusion_cutoff(candidate_files):
+        problems.add(f"{FUSION} {FUSION_CUTOFF_PATH}: changed shared cutoff {FUSION_CUTOFF}")
     for entry in (base_observed - allowed) + (allowed - base_observed):
         problems.add(describe("CTRL-01 audited base drift", entry))
     for entry in candidate - allowed:
