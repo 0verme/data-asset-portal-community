@@ -348,7 +348,8 @@ def scope_statements(nodes):
     """Walk one lexical block, stopping before nested scope bodies."""
     for node in nodes:
         yield node
-        if not isinstance(node, (*FUNCTIONS, ast.ClassDef, ast.Lambda)):
+        if not isinstance(node, (*FUNCTIONS, ast.ClassDef, ast.Lambda,
+                                 ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             yield from scope_statements(ast.iter_child_nodes(node))
 
 
@@ -377,11 +378,12 @@ class LoaderBindings:
         if name:
             root, _, rest = name.partition('.')
             value = env.get(root, 'builtins.__import__' if root == '__import__' else '')
+            if value.startswith(LOADED):
+                target = value[len(LOADED):] + ('.' + rest if rest else '')
+                self.references[node] = target
+                return LOADED + target
             if not rest:
                 return value
-            if value.startswith(LOADED):
-                self.references[node] = value[len(LOADED):] + '.' + rest
-                return ''
             if value == AMBIGUOUS:
                 return value
             if value.startswith('@'):
@@ -395,6 +397,18 @@ class LoaderBindings:
                 )
                 module = literal_string(argument)
                 if module:
+                    if func == 'importlib.import_module' and module.startswith('.'):
+                        package = node.args[1] if len(node.args) > 1 else next(
+                            (kw.value for kw in node.keywords if kw.arg == 'package'), None,
+                        )
+                        package_name = literal_string(package)
+                        if package_name is None and dotted(package) == '__package__':
+                            package_name = path.rpartition('/')[0].replace('/', '.')
+                        try:
+                            module = resolve_name(module, package_name)
+                        except ImportError:
+                            self.reviews.add((path, node.lineno))
+                            return AMBIGUOUS
                     self.edges[node] = module
                     # __import__('a.b') returns a, unless its fromlist is nonempty.
                     if func == 'builtins.__import__' and '.' in module.strip('.'):
@@ -407,6 +421,8 @@ class LoaderBindings:
                             self.reviews.add((path, node.lineno))
                             return AMBIGUOUS
                     return LOADED + module.lstrip('.')
+            if func.startswith(LOADED) and func.endswith('.IndicatorSearch'):
+                return func
             if (func in IMPORT_LOADERS or func == AMBIGUOUS
                     or (dotted(node.func) == 'getattr' and node.args
                         and loader_related(self.value(node.args[0], env, path)))):
@@ -472,6 +488,12 @@ class LoaderBindings:
                     left = self.block(stmt.body, env.copy(), path, deferred, unstable)
                     right = self.block(stmt.orelse, env.copy(), path, deferred, unstable)
                     env.update(self.join(left, right))
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                for item in stmt.items:
+                    self.expression(item.context_expr, env, path)
+                    for key in bind_targets(item.optional_vars):
+                        put(key, '')
+                self.block(stmt.body, env, path, deferred, unstable)
             elif isinstance(stmt, (ast.Try, ast.TryStar)):
                 normal = self.block(stmt.body, env.copy(), path, deferred, unstable)
                 exceptional = self.join(env, normal)
@@ -538,7 +560,7 @@ class LoaderBindings:
             return
         for child in ast.iter_child_nodes(node):
             self.expression(child, env, path)
-        if isinstance(node, (ast.Call, ast.Attribute)):
+        if isinstance(node, (ast.Call, ast.Attribute, ast.Name)):
             self.value(node, env, path)
         if isinstance(node, ast.Call) and any(
             dotted(arg) and loader_related(self.value(arg, env, path))

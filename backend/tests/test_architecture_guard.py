@@ -208,6 +208,20 @@ plan = load(name='.local_' + 'query_plan', package=__package__)
 """
         self.assertFalse(self.codes(self.base | {path: benign}))
 
+    def test_dynamic_helper_alias_still_fingerprints_call_arguments(self):
+        path = 'backend/app/consumer.py'
+        source = b'''from importlib import import_module as load
+plan = load('backend.app.services.local_query_plan')
+rewrite: object = plan.local_keywords
+alias = rewrite
+alias(query, 5)
+'''
+        original = with_baseline({path: source})
+        errors, _ = guard.compare(original, original | {path: source.replace(b'query, 5', b'query, 50')}, BASE)
+        self.assertTrue(any('new or changed debt' in error and 'edge local_query_plan.local_keywords' in error
+                            for error in errors), errors)
+        self.assertFalse(guard.compare(original, original, BASE)[0])
+
     def test_loader_source_order_lexical_scopes_and_annotation_forms(self):
         def scan(source, extras=None):
             reviews = set()

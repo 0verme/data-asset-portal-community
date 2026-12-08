@@ -48,8 +48,8 @@ def frozen_git(repo):
     objects = os.fsdecode(command(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'objects').rstrip(b'\n'))
     with tempfile.TemporaryDirectory(prefix='dap-history-') as directory:
         command(directory, 'init', '--bare', '--template=', '--object-format=sha1')
-        yield (lambda *args, data=None: command(directory, *args, data=data,
-                                                overrides={'GIT_ALTERNATE_OBJECT_DIRECTORIES': objects}),
+        isolated = {'GIT_ALTERNATE_OBJECT_DIRECTORIES': objects, 'HOME': directory, 'XDG_CONFIG_HOME': directory}
+        yield (lambda *args, data=None: command(directory, *args, data=data, overrides=isolated),
                lambda ref: command(repo, 'show-ref', '--hash', '--verify', ref).decode().strip())
 
 

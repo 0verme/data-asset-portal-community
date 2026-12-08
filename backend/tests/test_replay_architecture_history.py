@@ -18,7 +18,7 @@ class FrozenGitTests(unittest.TestCase):
         self.repo.mkdir()
         self.git('init', '--template=', '--object-format=sha1')
         self.git('config', 'user.name', 'Synthetic fixture')
-        self.git('config', 'user.email', 'fixture@example.invalid')
+        self.git('config', 'user.email', 'fixture@demo.invalid')
         self.git('config', 'commit.gpgsign', 'false')
         self.git('config', 'core.autocrlf', 'false')
         (self.repo / 'old name.py').write_bytes(b'one\n' * 4 + b'two\n')
@@ -54,8 +54,12 @@ class FrozenGitTests(unittest.TestCase):
         (self.repo / '.gitattributes').write_text('*.py -diff\n')
         config = Path(self.temp.name) / 'global.gitconfig'
         config.write_text('[diff]\n\tinterHunkContext = 99\n\trenameLimit = 1\n')
+        xdg = Path(self.temp.name) / 'xdg'
+        (xdg / 'git').mkdir(parents=True)
+        (xdg / 'git' / 'attributes').write_text('*.py -diff\n*.png text\n')
         with patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(config), 'GIT_EXTERNAL_DIFF': 'not-a-program',
-                                     'GIT_DIR': '/nonexistent', 'GIT_DIFF_OPTS': '--unified=20'}):
+                                     'GIT_DIR': '/nonexistent', 'GIT_DIFF_OPTS': '--unified=20',
+                                     'XDG_CONFIG_HOME': str(xdg)}):
             with history.frozen_git(self.repo) as (run, ref):
                 self.assertEqual(ref('refs/history/pr/1'), self.head)
                 history.require_ancestor(run, self.base, self.head)
