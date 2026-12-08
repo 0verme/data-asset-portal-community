@@ -61,6 +61,12 @@ test('Shipped media are page references or explicitly retained historical share 
   assert.equal(png.subarray(1,4).toString(),'PNG');
  }
 });
+test('Legacy documentation constrains grid tracks and keeps long code locally scrollable',async()=>{
+ const css=await read('website/catalog.css');
+ assert.match(css,/grid-template-columns:minmax\(0,1fr\)/);
+ assert.match(css,/\.code-panel \{ min-width:0/);
+ assert.match(css,/\.legacy-doc pre \{[^}]*overflow:auto/);
+});
 test('Hero is static, theme-aware and decorative; default UI contains no exploration variants',async()=>{
  const css=await read('website/hero-background.css');
  assert.match(css,/data-theme="dark"/);assert.match(css,/max-width: 767px/);assert.match(css,/prefers-reduced-motion/);
