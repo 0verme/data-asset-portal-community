@@ -50,13 +50,27 @@ npm run check --prefix scripts/docs -- "$(git merge-base HEAD origin/main)"
 
 检查覆盖 Markdown 和独立 HTML 文档中的 `href`、`src`、同页锚点，以及官网指向本仓库 `main` 的链接。外站 URL 和固定历史提交由维护者在变更时核对。新的文档产物需符合本文的存放规则。新增或替换的 `docs/images/` 产品图应由正式文档引用。既有验收原件按已跟踪的内容保留，可继续更新证据索引。后续验收材料随对应 PR 留存。既有历史证据及机器夹具的消费者见[证据索引](docs/evidence/README.md)。
 
-Markdown-only PR 由 Repository Guard 检查运行时 OpenAPI、配置注册表、元数据接入 Schema 及正反例。带代码、工作流或二进制产物的 PR 走完整 CI。运行时事实的文档位置见[文档中心](docs/README.md)。
+Repository Guard 先执行 AI 检索架构检查和前端国际化检查，再判定文档快路径。Markdown-only PR 仍需检查运行时 OpenAPI、配置注册表、元数据接入 Schema 及正反例。带代码、工作流或二进制产物的 PR 走完整 CI。运行时事实的文档位置见[文档中心](docs/README.md)。
 
 ### AI 检索架构检查
 
 Repository Guard 在文档快路径分流前检查 Python 依赖、已知智能召回 AST 形态和现有调用边。提交前可运行 `python scripts/architecture_guard.py --base origin/main --tree index` 检查已暂存的树。已有债务记录在 [架构基线](./scripts/architecture_baseline.json)，批准删除后才移除对应记录。普通门户搜索、授权后精确定位、证据核验与确定性去重继续由 DAP 维护。
 
 新增或变更候选发现、排序、动态装载、跨仓依赖、授权范围与证据义务时，在 PR 中提交维护者专项评审并附调用链和最小正反例。变更检查器、基线、受保护测试或工作流也需要专项评审。现阶段 CI 使用目标分支已有检查器比较 Git 树，合并权限和可信审批由独立治理阶段处理。
+
+### 前端国际化门禁
+
+Repository Guard 在文档快路径分流前检查 `frontend/src/i18n/locales/` 中两份语言资源和静态展示文案债务。每个命名空间必须同时存在并注册。Repository Guard 静态核对注册文件，前端单测核对 i18next 的实际注册和回退。译文用稳定键，复数按语言必需的类别配套，普通文案与复数的 `_other` 保持插值参数和转义方式一致。仅基数的单数或零值专用文案可以省略数字本身。业务数据、SQL、公式、配置值、日志和模型回答仍按原值显示。
+
+```bash
+git fetch origin main
+npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+node --experimental-strip-types frontend/scripts/i18n-guard.mjs --base "$(git rev-parse origin/main)"
+```
+
+静态检查在 JSX 子元素、文字属性及已知确认、提示等展示入口查找常量，覆盖中文和英文。源码中的普通字符串、传入的业务字段及 `<code>`、`<pre>`、`<kbd>`、`<samp>` 的技术内容不作为待译文案。这些元素的可访问名称仍受检查。动态响应、任意函数返回值和数据流语义需要交互测试或人工审阅。遇到误报，附最小测试和数据来源说明，评审后限定例外。不要改用通用忽略注释、复制路径白名单或把产品文案移到测试文件。
+
+[历史静态文案基线](./frontend/scripts/i18n-debt.json) 按文件、声明、展示位置与原始文案记录可重复出现的条目，行号偏移无需更新。React key 和选项 value 等标识用于区分展示位置，未标识的同形控件增删时按源码顺序核对存留文案。结构与文字都无法区分的位置由评审核对。清除一处后，在检查命令追加 `--update-debt` 重新生成。历史条目不能平移至另一个文件、重命名的声明或不同展示位置。移除的条目不能换成其它新债务。CI 在目标提交已含检查器时使用基线里的检查器。调整扫描规则时，CI 先用旧规则检查新增欠账，再用新规则重扫同一目标源码来验证候选基线。此类 PR 用 `--rescan-base --update-debt` 生成基线，提供正反例并交维护者专项评审。资源规则若要放宽，先变更并评审规则，再引入按新规则的新资源。
 
 ## 贡献标签语义
 

@@ -1,26 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { i18n, i18nReady } from "./index.ts";
 
-function flattenKeys(value: unknown, prefix = ""): string[] {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return [prefix.replace(/_(zero|one|two|few|many|other)$/, "")];
-  }
-  return Object.entries(value).flatMap(([key, child]) => flattenKeys(child, prefix ? `${prefix}.${key}` : key));
-}
-
-test("zh-CN and en-US resources have matching keys for all application namespaces", async () => {
+test("i18next registers every discovered locale file at runtime", async () => {
   await i18nReady;
-  for (const namespace of ["common", "navigation", "auth", "warehouse", "lineage"] as const) {
-    const zh = i18n.getResourceBundle("zh-CN", namespace);
-    const en = i18n.getResourceBundle("en-US", namespace);
-    assert.deepEqual(
-      [...new Set(flattenKeys(en))].sort(),
-      [...new Set(flattenKeys(zh))].sort(),
-      `${namespace} keys must match`,
-    );
+  for (const locale of ["zh-CN", "en-US"]) {
+    const directory = new URL(`./locales/${locale}/`, import.meta.url);
+    const namespaces = readdirSync(directory).filter(file => file.endsWith(".json")).sort();
+    assert.ok(Array.isArray(i18n.options.ns));
+    assert.deepEqual([...i18n.options.ns].sort(), namespaces.map(file => file.slice(0, -5)));
+    for (const file of namespaces) {
+      assert.deepEqual(
+        i18n.getResourceBundle(locale, file.slice(0, -5)),
+        JSON.parse(readFileSync(new URL(file, directory), "utf8")),
+      );
+    }
   }
+});
+
+test("i18next uses Chinese fallback before suppressing unknown key names", async () => {
+  await i18nReady;
+  const probe = i18n.cloneInstance({ forkResourceStore: true });
+  probe.removeResourceBundle("zh-CN", "common");
+  probe.removeResourceBundle("en-US", "common");
+  probe.addResourceBundle("zh-CN", "common", {
+    action: { cancel: "仅中文" },
+    aiAsk: { citations: { count_other: "{{count}} 项结果" } },
+  });
+  probe.addResourceBundle("en-US", "common", { aiAsk: { citations: { count_one: "One result" } } });
+  assert.equal(probe.t("action.cancel", { lng: "en-US" }), "仅中文");
+  assert.equal(probe.t("aiAsk.citations.count", { lng: "en-US", count: 1 }), "One result");
+  assert.equal(probe.t("aiAsk.citations.count", { lng: "en-US", count: 2 }), "2 项结果");
+  assert.equal(probe.t("action.close", { lng: "en-US" }), "");
 });
 
 test("both locales resolve known messages; missing keys never render a raw key", async () => {

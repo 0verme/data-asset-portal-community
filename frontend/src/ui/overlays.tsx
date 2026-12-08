@@ -1,4 +1,3 @@
-import { i18n } from "../i18n/index.ts";
 import { useTranslation } from "react-i18next";
 import {
   cloneElement,
@@ -376,6 +375,15 @@ export function confirmDelete(options: ConfirmOptions = {}): Promise<boolean> {
   });
 }
 
+export function DeleteConfirmationContent({ name, typeLabel }: {
+  name?: string | undefined;
+  typeLabel?: string | undefined;
+}) {
+  const { t } = useTranslation("common");
+  const type = typeLabel ?? t("shared.item");
+  return name ? t("shared.deleteNamedItem", { type, name }) : t("shared.deleteItem", { item: type });
+}
+
 export interface ConfirmDeleteActionOptions extends ConfirmOptions {
   name?: string | undefined;
   typeLabel?: string | undefined;
@@ -393,8 +401,7 @@ export function confirmDeleteAction({
   keywordPlaceholder,
   ...options
 }: ConfirmDeleteActionOptions = {}): Promise<boolean> {
-  const item = `${typeLabel ?? i18n.t("shared.item")}${name ? `“${name}”` : ""}`;
-  const content = impact || i18n.t("shared.deleteItem", { item });
+  const content = impact || <DeleteConfirmationContent name={name} typeLabel={typeLabel} />;
   return confirmDelete({
     content,
     details: consequences,

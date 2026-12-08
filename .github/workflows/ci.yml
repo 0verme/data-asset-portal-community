@@ -74,6 +74,49 @@ jobs:
           fi
           python "$guard_path" --base "$ARCHITECTURE_BASE" --tree "$GITHUB_SHA"
 
+      - name: Set up Node for Repository Guard
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            scripts/docs/package-lock.json
+
+      - name: Frontend localization resources and copy debt
+        env:
+          I18N_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$I18N_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Missing or invalid localization baseline SHA"
+            exit 1
+          fi
+          if ! git cat-file -e "${I18N_BASE_SHA}^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$I18N_BASE_SHA"
+          fi
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          checker=frontend/scripts/i18n-guard.mjs
+          if git cat-file -e "${I18N_BASE_SHA}:$checker"; then
+            trusted_dir="$(mktemp -d frontend/.i18n-guard.XXXXXX)"
+            trap 'rm -rf "$trusted_dir"' EXIT
+            for script in i18n-guard.mjs i18n-copy.mjs i18n-resources.mjs; do
+              git show "${I18N_BASE_SHA}:frontend/scripts/$script" > "$trusted_dir/$script"
+            done
+            rule_diff="$(git diff --name-only "$I18N_BASE_SHA" HEAD -- frontend/scripts/i18n-copy.mjs)"
+            if [[ -n "$rule_diff" ]]; then
+              node --experimental-strip-types "$trusted_dir/i18n-guard.mjs" --base "$I18N_BASE_SHA" --compare-only
+              node --experimental-strip-types "$checker" --base "$I18N_BASE_SHA" --rescan-base
+              exit 0
+            fi
+            node --experimental-strip-types "$trusted_dir/i18n-guard.mjs" --base "$I18N_BASE_SHA"
+            validator_diff="$(git diff --name-only "$I18N_BASE_SHA" HEAD -- frontend/scripts/i18n-resources.mjs frontend/scripts/i18n-guard.mjs)"
+            if [[ -z "$validator_diff" ]]; then
+              exit 0
+            fi
+          fi
+          node --experimental-strip-types "$checker" --base "$I18N_BASE_SHA"
+
       - name: Classify PR changes (fail-closed to full CI)
         id: classify-changes
         env:
@@ -91,13 +134,6 @@ jobs:
 
       - name: Repository Public Data Guard (BLOCKER and SUSPICIOUS must be 0)
         run: python demo/validate_demo_data.py --strict
-
-      - name: Set up Node for repository documentation checks
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.0.0
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: scripts/docs/package-lock.json
 
       - name: Check tracked documentation links, anchors and artifact admission
         env:
@@ -790,7 +826,10 @@ jobs:
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/i18n-language-switch-playwright
           VITE_API_MODE: mock
-        run: npm run test:browser -- e2e/i18n.spec.ts --workers=2
+        run: |
+          npm run test:browser -- e2e/i18n.spec.ts --workers=2
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/i18n-shared-mock" npm run test:browser -- e2e/i18n-shared.spec.ts --grep "Mock:" --workers=2
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/i18n-shared-remote" VITE_API_MODE=remote npm run test:browser -- e2e/i18n-shared.spec.ts --grep "Remote:" --workers=2
 
       - name: Global UX regression in Mock and Remote (Chromium and WebKit)
         if: matrix.lane == 'a'

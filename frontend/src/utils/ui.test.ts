@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { changeLanguage, i18nReady } from "../i18n/index.ts";
 import { getErrorMessage, optionLabel } from "./ui.ts";
 
 interface TestErrorDetail {
@@ -49,4 +50,20 @@ test("getErrorMessage keeps upstream validation details user-readable", () => {
 
 test("getErrorMessage keeps the normal error message without validation details", () => {
   assert.equal(getErrorMessage(new Error("保存失败")), "保存失败");
+});
+
+test("generic feedback localizes fixed copy and preserves caller and backend values", async () => {
+  await i18nReady;
+  await changeLanguage("en-US");
+  try {
+    assert.equal(getErrorMessage(), "Action failed. Try again later.");
+    assert.equal(getErrorMessage(undefined, "未提交的数据"), "未提交的数据");
+    assert.equal(getErrorMessage(new Error("原始提示")), "原始提示");
+    assert.equal(getErrorMessage(new TestApiError([{ field: "dbType", message: "配置值不受支持" }])),
+      "Database type: 配置值不受支持");
+    assert.equal(getErrorMessage(new TestApiError([{ field: "表[0].代码", message: "重复" }])),
+      "表[0].代码: 重复");
+  } finally {
+    await changeLanguage("zh-CN");
+  }
 });

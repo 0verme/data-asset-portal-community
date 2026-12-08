@@ -1,7 +1,6 @@
-import { i18n } from "../../i18n/index.ts";
 import React from "react";
 
-import { ConfirmDialog, type ConfirmOptions } from "./ConfirmDialog.tsx";
+import { ConfirmDialog, DeleteConfirmationContent, type ConfirmOptions } from "./ConfirmDialog.tsx";
 
 let openConfirm: ((options: ConfirmOptions) => Promise<boolean>) | null = null;
 
@@ -36,8 +35,7 @@ export function confirmDeleteAction({
   keywordPlaceholder,
   ...options
 }: ConfirmDeleteActionOptions = {}): Promise<boolean> {
-  const item = `${typeLabel ?? i18n.t("shared.item")}${name ? `“${name}”` : ""}`;
-  const content = impact || i18n.t("shared.deleteItem", { item });
+  const content = impact || <DeleteConfirmationContent name={name} typeLabel={typeLabel} />;
   return confirmDelete({
     content,
     details: consequences,
