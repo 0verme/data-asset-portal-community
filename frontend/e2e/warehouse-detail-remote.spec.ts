@@ -11,6 +11,12 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   };
   const admin = { role: "admin", user: "reviewer", permissions: ["asset:read", "asset:write"] };
   let saveAttempts = 0;
+  let ddl = "CREATE TABLE commerce.order_items (order_id BIGINT);";
+  const requests: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/")) requests.push(`${request.method()} ${path}`);
+  });
   await page.addInitScript((auth) => {
     localStorage.setItem("dap-language", "en-US");
     localStorage.setItem("dap_auth", JSON.stringify(auth));
@@ -35,7 +41,8 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
           table.owner = body.owner;
         }
         return route.fulfill({ json: { data: table } });
-      case "/api/assets/42/ddl": return route.fulfill({ json: { ddl: "CREATE TABLE commerce.order_items (order_id BIGINT);" } });
+      case "/api/assets/42/ddl": return route.fulfill({ json: { ddl } });
+      case "/api/system/public-config": return route.fulfill({ json: { data: { site: { display_name: "DAP" } } } });
       case "/api/assets/domains": return route.fulfill({ json: { items: [{ name: "Commerce", count: 1 }] } });
       case "/api/assets/layers": return route.fulfill({ json: { items: [{ code: "DWD", cn: "Curated detail", count: 1 }] } });
       case "/api/assets/tables": return route.fulfill({ json: { items: [table], total: 1 } });
@@ -50,6 +57,17 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await expect(risk).toContainText("Warning");
   await expect(risk).toContainText("Manual");
   await page.screenshot({ path: info.outputPath("warehouse-risk-field-link.png") });
+  const field = page.locator("#asset-field-99");
+  const detailUrl = page.url();
+  const switchRequestIndex = requests.length;
+  await page.getByRole("button", { name: "Switch language to Chinese" }).click();
+  await expect(page.getByRole("region", { name: "资产风险" })).toContainText("Missing retention policy");
+  await expect(field).toHaveAttribute("aria-current", "true");
+  await expect(field).toContainText("Order identifier");
+  await expect(page).toHaveURL(detailUrl);
+  await page.locator('button[data-locale-target="en-US"]:visible').click();
+  await expect(risk).toContainText("Warning");
+  expect(requests.slice(switchRequestIndex).filter(request => request !== "GET /api/system/public-config")).toEqual([]);
   await page.getByRole("textbox", { name: "Filter fields in this table" }).fill("absent_field");
   await expect(page.locator(".asset-field-empty-row")).toHaveText("No fields match “absent_field”.");
   await page.getByRole("button", { name: "Edit table" }).click();
@@ -62,5 +80,16 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await expect(owner).toHaveValue("Catalog team");
   await save.click();
   await expect(page.locator(".asset-detail-page .dh-meta")).toContainText("Catalog team");
+  expect(saveAttempts).toBe(2);
+
+  ddl = "";
+  await page.goto(detailUrl);
+  await page.getByRole("tab", { name: "Create statement" }).click();
+  await expect(page.getByText("No DDL is available for this table.")).toBeVisible();
+  const ddlUrl = page.url();
+  await page.getByRole("button", { name: "Switch language to Chinese" }).click();
+  await expect(page.getByText("此表暂无建表语句。")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "建表语句" })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(ddlUrl);
   expect(saveAttempts).toBe(2);
 });

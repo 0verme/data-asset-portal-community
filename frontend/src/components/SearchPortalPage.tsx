@@ -13,7 +13,10 @@
 // limitations under the License.
 
 import { VITE_API_MODE } from "../config/apiMode.ts";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import type { ApiHttpError } from "../api/http.ts";
+import { searchTypeLabel, keywordMatchLabel, keywordDataSourceFailure, type KeywordSearchFailure } from "./keywordSearchCopy.ts";
 import { Fragment, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
 import { Button, EmptyState, ErrorState, Input, LoadingState, SkeletonLine, Surface } from "../ui/index.ts";
@@ -92,14 +95,19 @@ function readInitialPortalLocationSearch(): string {
   return window.location.search || "";
 }
 
+// Pass user text as a React prop, not as input to Trans's markup parser.
+function SearchQueryText({ query }: { query: string }) {
+  return <>{query}</>;
+}
+
 const MAX_MATCHED_FIELD_LABELS = 2;
 
-function formatMatchedField(item: SearchResultItem): string {
+function formatMatchedField(item: SearchResultItem, t: TFunction<"common">): string {
   const parts = (item.matchedFields || [])
     .filter((match) => match?.label && match?.value)
     .slice(0, MAX_MATCHED_FIELD_LABELS)
-    .map((match) => `${match.label} ${match.value}`);
-  return parts.length ? `命中：${parts.join(" / ")}` : "";
+    .map((match) => `${keywordMatchLabel(match.label, t)} ${match.value}`);
+  return parts.length ? t("portalSearch.results.match", { evidence: parts.join(" / ") }) : "";
 }
 
 function recommendationKey(item: RagRecommendation): string {
@@ -428,7 +436,7 @@ export function SearchPortalPage({
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState("");
+  const [searchError, setSearchError] = useState<{ kind: KeywordSearchFailure; detail: string; status?: number | undefined } | "">("");
   const [searchedTerm, setSearchedTerm] = useState("");
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
@@ -703,9 +711,20 @@ export function SearchPortalPage({
       })
       .catch((error: unknown) => {
         if (seq !== requestSeq.current) return;
-        setSearchError(
-          error instanceof Error ? error.message : "搜索失败，请稍后再试。",
-        );
+        const { status, payload } = (error as ApiHttpError | null) ?? {};
+        const response = payload as { error?: { code?: unknown; message?: unknown }; message?: unknown } | null | undefined;
+        const message = error instanceof Error ? error.message : "";
+        // The shared HTTP client has no typed discriminator for these local failures.
+        const serverMessage = response?.error?.message || response?.message;
+        const dataSourceFailure = response?.error?.code === "SEARCH_DATA_SOURCE_ERROR" && typeof serverMessage === "string"
+          ? keywordDataSourceFailure(serverMessage) : undefined;
+        const kind = status === 401 ? "signIn" : status === 403 ? "denied"
+          : !status && message.startsWith("接口请求超时（") ? "timeout"
+          : !status && message.startsWith("接口返回的是 HTML 页面而不是 JSON") ? "proxy" : dataSourceFailure ?? "failed";
+        const knownAccessMessage = (status === 401 && serverMessage === "匿名业务目录访问已关闭，请先登录。")
+          || (status === 403 && serverMessage === "当前角色不可访问业务目录。");
+        const detail = dataSourceFailure || knownAccessMessage ? "" : serverMessage || (!status && kind === "failed" ? message : "");
+        setSearchError({ kind, detail: typeof detail === "string" ? detail : "", status });
         setResult(null);
         setSearchLoading(false);
         requestResultScroll();
@@ -1275,27 +1294,33 @@ export function SearchPortalPage({
           <div className="sp-result-panel sp-search-panel" role="tabpanel" id="sp-search-panel" aria-labelledby="sp-search-tab" hidden={activeResultTab !== "search"}>
             {searchedTerm ? (
               <>
-                <div className="sp-panel-query">搜索问题：{searchedTerm}</div>
+                <div className="sp-panel-query">{t("portalSearch.results.query", { query: searchedTerm })}</div>
           {!searchLoading && !searchError && result?.partial ? (
-            <ActionErrorBanner title="搜索结果不完整" message="部分模块暂时不可用，以下仅展示已成功查询的结果，请重新搜索。" />
+            <ActionErrorBanner title={t("portalSearch.results.partialTitle")} message={t("portalSearch.results.partialDescription")} />
           ) : null}
           {searchLoading ? (
             <LoadingState
-              title={`正在搜索 “${searchedTerm}”...`}
+              title={t("portalSearch.results.loading", { query: searchedTerm })}
               desc=""
-              label="正在搜索"
+              label={t("portalSearch.results.loadingLabel")}
               className="sp-result-loading"
             />
           ) : searchError ? (
-            <ErrorState title={searchError} desc="" className="sp-result-error" />
+            <ErrorState
+              title={t(searchError.kind === "signIn" ? "portalSearch.results.signIn" : searchError.kind === "denied" ? "portalSearch.results.denied" : "portalSearch.results.status.failed")}
+              desc={searchError.detail || (searchError.kind === "failed" && searchError.status
+                ? t("portalSearch.results.errorDescriptions.http", { status: searchError.status })
+                : t(`portalSearch.results.errorDescriptions.${searchError.kind}`))}
+              className="sp-result-error"
+            />
           ) : groups.length === 0 ? (
             <div className="sp-empty">
               <div className="sp-empty-ic">
                 <Icon name="inbox" size={26} />
               </div>
               <EmptyState
-                title={result?.partial ? "已查询模块暂无匹配" : "没有找到精确匹配的资产"}
-                desc={result?.partial ? "部分模块加载失败，当前无法确认完整搜索结果。" : `没有与 “${searchedTerm}” 相关的资产、系统、字段、词根、指标、报表、API、码值表或下游推送。`}
+                title={t(result?.partial ? "portalSearch.results.partialEmptyTitle" : "portalSearch.results.emptyTitle")}
+                desc={result?.partial ? t("portalSearch.results.partialEmptyDescription") : t("portalSearch.results.emptyDescription", { query: searchedTerm })}
                 className="sp-empty-adapter"
               />
               {!result?.partial && aiEnabled ? (
@@ -1303,47 +1328,54 @@ export function SearchPortalPage({
                   variant="primary"
                   className="sp-empty-ai-action"
                   type="button"
-                  aria-label="问 AI 找资产"
+                  aria-label={t("portalSearch.askAiFindAssetButton")}
                   disabled={aiLoading}
                   onClick={() => runAiAsk(searchedTerm)}
                 >
-                  问 AI 找资产
+                  {t("portalSearch.askAiFindAssetButton")}
                 </Button>
               ) : null}
               <Button
                 variant="primary"
                 className="sp-empty-action"
                 type="button"
-                aria-label="清空搜索"
+                aria-label={t("portalSearch.clearSearchButton")}
                 onClick={() => clearSearch(scope)}
               >
-                清空搜索
+                {t("portalSearch.clearSearchButton")}
               </Button>
             </div>
           ) : (
             <>
-              <div className="sp-business-group-title">资产搜索结果</div>
+              <div className="sp-business-group-title">{t("portalSearch.results.title")}</div>
               <div className="sp-result-summary">
-                {result?.partial ? "已加载" : "共"} <b>{result?.total}</b> 条结果，匹配 “{searchedTerm}”
+                <Trans
+                  ns="common"
+                  t={t}
+                  i18nKey={result?.partial ? "portalSearch.results.partialSummary" : "portalSearch.results.summary"}
+                  count={result?.total ?? 0}
+                  components={{ total: <b />, term: <SearchQueryText query={searchedTerm} /> }}
+                />
                 {result?.expandedTerms?.length ? (
                   <span className="sp-result-expansion">
-                    （已按同义词/别名扩展：{result.expandedTerms.join("、")}）
+                    {t("portalSearch.results.expanded", { terms: result.expandedTerms.join(t("portalSearch.results.termSeparator")) })}
                   </span>
                 ) : null}
               </div>
               {groups.map((group) => (
                 <div key={group.type} className="sp-group">
                   <div className="sp-group-head">
-                    <span className="sp-group-title">{group.label}</span>
+                    <span className="sp-group-title">{searchTypeLabel(group.label, t)}</span>
                     <span className="sp-group-count">
                       {group.hasMore
-                        ? `已显示 ${group.items.length} / ${group.count} 条`
-                        : `${group.count} 条`}
+                        ? t("portalSearch.results.displayed", { visible: group.items.length, count: group.count })
+                        : t("portalSearch.results.count", { count: group.count })}
                     </span>
                   </div>
                   <div className="sp-group-list">
-                    {group.items.map((item) => (
-                      <Button
+                    {group.items.map((item) => {
+                      const match = formatMatchedField(item, t);
+                      return <Button
                         variant="tertiary"
                         type="button"
                         key={item.assetId ?? item.id}
@@ -1356,17 +1388,17 @@ export function SearchPortalPage({
                           </span>
                           <span className="sp-hit-sub">
                             {item.subtitle}
-                            {item.category ? ` · ${item.category}` : ""}
+                            {item.category ? ` · ${searchTypeLabel(item.category, t)}` : ""}
                           </span>
                         </span>
-                        {item.meta || formatMatchedField(item) ? (
+                        {item.meta || match ? (
                           <span className="sp-hit-facts">
                             {item.meta ? (
                               <span className="sp-hit-meta">{item.meta}</span>
                             ) : null}
-                            {formatMatchedField(item) ? (
+                            {match ? (
                               <span className="sp-hit-match">
-                                {formatMatchedField(item)}
+                                {match}
                               </span>
                             ) : null}
                           </span>
@@ -1374,18 +1406,18 @@ export function SearchPortalPage({
                         <span className="sp-hit-go">
                           <Icon name="arrow" size={14} />
                         </span>
-                      </Button>
-                    ))}
+                      </Button>;
+                    })}
                   </div>
                   {group.hasMore === true ? (
                     <Button
                       variant="tertiary"
                       type="button"
                       className="sp-group-more"
-                      aria-label={`查看全部${group.label}结果`}
+                      aria-label={t("portalSearch.results.viewAllGroup", { group: searchTypeLabel(group.label, t) })}
                       onClick={() => handleNavigate(group, searchedTerm)}
                     >
-                      查看全部 {group.count} 条
+                      {t("portalSearch.results.viewAll", { count: group.count })}
                       <Icon name="arrow" size={13} />
                     </Button>
                   ) : null}
@@ -1406,9 +1438,9 @@ export function SearchPortalPage({
               </>
             ) : (
               <div className="sp-tab-empty">
-                <p>{query.trim() ? `尚未对“${query.trim()}”执行传统搜索。` : "尚未输入要搜索的问题。"}</p>
+                <p>{query.trim() ? t("portalSearch.results.notSearched", { query: query.trim() }) : t("portalSearch.results.noQuery")}</p>
                 <Button variant="tertiary" type="button" className="sp-panel-action" disabled={!query.trim()} onClick={doSearch}>
-                  搜索当前问题
+                  {t("portalSearch.results.searchCurrentQuery")}
                 </Button>
               </div>
             )}

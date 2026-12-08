@@ -141,9 +141,11 @@ function DDLView({ asset, ddl, ddlDialectLabel }: DDLViewProps) {
           <Icon name={copied ? "check" : "copy"} size={14} />{copied ? t("copied") : t("copyDdl")}
         </Button>
       </div>
-      <pre className="ddl" aria-label={t("ddlForTable", { tableName: asset.name })}>
-        <code className="ddl-code">{renderDDL(ddl)}</code>
-      </pre>
+      {ddl ? (
+        <pre className="ddl" aria-label={t("ddlForTable", { tableName: asset.name })}>
+          <code className="ddl-code">{renderDDL(ddl)}</code>
+        </pre>
+      ) : <div className="ddl">{t("ddlEmpty")}</div>}
     </div>
   );
 }

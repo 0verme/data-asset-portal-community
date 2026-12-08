@@ -440,6 +440,7 @@
   display: flex; align-items: baseline; gap: 9px;
   margin-bottom: 9px; padding: 0 2px;
 }
+.sp-search-panel .sp-group-head { flex-wrap: wrap; }
 .sp-group-title { font-size: 13px; font-weight: 600; color: var(--ink); }
 .sp-group-count { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 

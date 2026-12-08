@@ -19,12 +19,12 @@ test("empty search results expose a clear action that preserves scope and focus"
   ]);
 
   assert.match(source, /groups\.length === 0 \?/);
-  assert.match(source, /<EmptyState[\s\S]*?title=\{result\?\.partial \? "已查询模块暂无匹配" : "没有找到精确匹配的资产"\}/);
+  assert.match(source, /<EmptyState[\s\S]*?title=\{t\(result\?\.partial \? "portalSearch\.results\.partialEmptyTitle" : "portalSearch\.results\.emptyTitle"\)\}/);
   assert.match(source, /!result\?\.partial && aiEnabled/);
-  assert.match(source, /aria-label="问 AI 找资产"/);
+  assert.match(source, /aria-label=\{t\("portalSearch\.askAiFindAssetButton"\)\}/);
   assert.match(source, /onClick=\{\(\) => runAiAsk\(searchedTerm\)\}/);
   assert.match(source, /className="sp-empty-action"/);
-  assert.match(source, /aria-label="清空搜索"/);
+  assert.match(source, /aria-label=\{t\("portalSearch\.clearSearchButton"\)\}/);
   assert.match(source, /onClick=\{\(\) => clearSearch\(scope\)\}/);
   assert.match(source, /const clearSearch = \(nextScope = scope\) => \{/);
   assert.match(source, /resetSearchState\(nextScope\);/);
@@ -93,8 +93,8 @@ test("truncated groups render 查看全部 from the formal hasMore flag", async 
     "hasMore must not be inferred from count vs items",
   );
   assert.match(source, /className="sp-group-more"/);
-  assert.match(source, /查看全部 \{group\.count\} 条/);
-  assert.match(source, /已显示 \$\{group\.items\.length\} \/ \$\{group\.count\} 条/);
+  assert.match(source, /t\("portalSearch\.results\.viewAll", \{ count: group\.count \}\)/);
+  assert.match(source, /t\("portalSearch\.results\.displayed", \{ visible: group\.items\.length, count: group\.count \}\)/);
 });
 
 test("查看全部 navigates the group with the searched keyword", async () => {
@@ -102,7 +102,7 @@ test("查看全部 navigates the group with the searched keyword", async () => {
 
   assert.match(source, /onClick=\{\(\) => handleNavigate\(group, searchedTerm\)\}/);
   assert.match(source, /onNavigate\?\.\(itemOrGroup, term\)/);
-  assert.match(source, /aria-label=\{`查看全部\$\{group\.label\}结果`\}/);
+  assert.match(source, /aria-label=\{t\("portalSearch\.results\.viewAllGroup", \{ group: searchTypeLabel\(group\.label, t\) \}\)\}/);
 });
 
 test("portal scope parsing is the shared whitelist parser", async () => {
@@ -366,7 +366,7 @@ test("RAG recommendations are a separate business group with asynchronous non-bl
   assert.match(source, /searchedAssetIds\.has\(item\.assetId\)/);
   assert.match(source, /title: item\.displayName \|\| item\.name/);
   assert.match(source, /assetId: item\.assetId/);
-  assert.match(source, /sp-business-group-title">资产搜索结果/);
+  assert.match(source, /sp-business-group-title">\{t\("portalSearch\.results\.title"\)\}/);
   assert.match(source, /!searchLoading && !searchError \? \([\s\S]*?<RagRecommendationsSection/);
   assert.match(source, /相关资产推荐/);
   assert.doesNotMatch(source, /智能解答|关键词检索|向量检索|混合检索|检索模式/);

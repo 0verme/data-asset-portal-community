@@ -93,6 +93,7 @@
   "createTableStatement": "建表语句",
   "copyDdl": "复制 DDL",
   "ddlForTable": "{{tableName}} 的 DDL",
+  "ddlEmpty": "此表暂无建表语句。",
   "filterFields": "在当前表内筛选字段",
   "fieldMatchCount_other": "命中 {{count}} 个",
   "fieldSearchEmpty": "没有匹配“{{query}}”的字段。",
