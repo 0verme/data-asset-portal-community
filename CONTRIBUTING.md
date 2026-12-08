@@ -56,7 +56,37 @@ Repository Guard 先执行 AI 检索架构检查和前端国际化检查，再�
 
 Repository Guard 在文档快路径分流前检查 Python 依赖、已知智能召回 AST 形态和现有调用边。提交前可运行 `python scripts/architecture_guard.py --base origin/main --tree index` 检查已暂存的树。已有债务记录在 [架构基线](./scripts/architecture_baseline.json)，批准删除后才移除对应记录。普通门户搜索、授权后精确定位、证据核验与确定性去重继续由 DAP 维护。
 
-新增或变更候选发现、排序、动态装载、跨仓依赖、授权范围与证据义务时，在 PR 中提交维护者专项评审并附调用链和最小正反例。变更检查器、基线、受保护测试或工作流也需要专项评审。现阶段 CI 使用目标分支已有检查器比较 Git 树，合并权限和可信审批由独立治理阶段处理。
+新增或变更候选发现、排序、动态装载、跨仓依赖、授权范围与证据义务时，在 PR 中提交维护者专项评审并附调用链和最小正反例。变更检查器、基线、受保护测试或工作流也需要专项评审。现阶段 CI 使用目标分支已有检查器比较 Git 树；检查器变更还应在本地用候选版本复跑，合并权限和可信审批由独立治理阶段处理。
+
+共享 shortlist cutoff 的绑定与融合消费单独比较，不占用额外的基线条目。退役算法时仅减少对应基线记录；识别签名仍保留在检查器中，历史回放不读取现行基线来决定识别哪些形态。动态装载只跟踪可归属的静态名称、简单别名和字面参数；反射、可变全局、无法证明的绑定或运行时参数须人工确认，不能把没有机械发现当成合规。
+
+#### 冻结历史回放
+
+运行 [`scripts/replay_architecture_history.py`](scripts/replay_architecture_history.py) 只读 Git 对象，不运行历史源码，不启动 DAP。需要 Python 3.11+、Git 2.42+、`jq`。从当前源码仓根目录运行（`main` SHA 可替换成要核对的完整审计提交）：
+
+```bash
+objects=$(mktemp -d)
+fixture=backend/tests/fixtures/architecture_history.json
+url=https://github.com/0verme/data-asset-portal-community.git
+git init --bare "$objects"
+git -C "$objects" fetch --no-tags "$url" refs/heads/main:refs/history/main
+for pr in $(jq -r '.[].pr' "$fixture"); do
+  head=$(jq -r --argjson pr "$pr" '.[] | select(.pr == $pr) | .head' "$fixture")
+  if ! git -C "$objects" fetch --no-tags "$url" "refs/pull/$pr/head:refs/history/pr/$pr" ||
+     [ "$(git -C "$objects" rev-parse "refs/history/pr/$pr")" != "$head" ]; then
+    # 公开 PR ref 若已移动，按完整对象 ID 获取原提交并固定本地引用。
+    git -C "$objects" fetch --no-tags "$url" "$head" || exit 1
+    git -C "$objects" update-ref "refs/history/pr/$pr" "$head" || exit 1
+  fi
+done
+python scripts/replay_architecture_history.py --repo "$objects" \
+  --main 2312537d809adfbb452a59f299334238cec6c9a5
+python -m unittest backend.tests.test_architecture_guard backend.tests.test_replay_architecture_history
+```
+
+冻结 base 是 GitHub 比较使用的 merge base，须可从冻结 head 和审计 main 到达；不使用旧开发分支名，也不要用 `--depth` 或 `--filter`。如果 GitHub 不再提供所需对象，从保有这些固定引用的完整公共 Git bundle 恢复；两者都不可用时，完整回放必须标记为失败，不能用当前 PR ref 或合成 fixture 冒充历史。单元测试中的合成数据可离线验证判定逻辑。
+
+[回放清单](backend/tests/fixtures/architecture_history.json)记录完整 base/head、GitHub diff 的 SHA-256 和 stable patch ID，以及固定 diff 参数生成的完整对象 ID patch 和 NUL 分隔文件差异摘要。两种 patch ID 分开记录：例如 #689 的 GitHub 二进制 diff 使用短对象 ID，stable patch ID 与完整 ID 版本不同。如需重验原始 GitHub diff，使用 `gh pr diff <PR> > <目录>/<PR>.diff` 获取各条证据，再传入 `--github-diffs <目录>`。回放的 `MATCH` 是复现结论，不是批准合并；#781 的召回变化仍需专项评审。#784 展示两条原始观察及精准的父级证据分类，生产 Ratchet 仍保留原始调用指纹。
 
 ### 前端国际化门禁
 

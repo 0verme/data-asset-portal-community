@@ -123,7 +123,11 @@ def f(text):
         })
 
     def test_ratchet_allows_deletion_with_a_matching_reduction(self):
-        self.assertFalse(self.codes(with_baseline({})))
+        retired = with_baseline({})
+        self.assertRule("archive the recognition signature", retired)
+        signatures = {row[6]: (row[0], row[4]) for row in guard.load_baseline(self.base)[1] if row[6]}
+        with patch.dict(guard.KNOWN_CLONES, signatures):
+            self.assertFalse(self.codes(retired))
         self.assertRule("stale baseline", {guard.BASELINE: self.base[guard.BASELINE]})
         self.assertRule("new or changed debt", self.base | with_baseline({}))
 
@@ -152,9 +156,42 @@ def f(text):
         source = b"_MAX_CANDIDATES = 20\n"
         base = self.base | {path: source}
         failures, _ = guard.compare(base, base | {path: b"_MAX_CANDIDATES = 200\n"}, BASE)
-        self.assertEqual(failures, {f"{guard.FUSION} {path}: changed shared cutoff _MAX_CANDIDATES"})
+        self.assertEqual(len(failures), 1)
+        self.assertIn(f"{guard.FUSION} {path}:<module>: new or changed shared cutoff binding", next(iter(failures)))
         self.assertEqual(guard.compare(base, base | {path: source + b"_EVIDENCE_BUDGET = 80\n"}, BASE),
                          (set(), []))
+
+    def test_shared_cutoff_binding_and_consumption_ratchet(self):
+        cutoff, execution = guard.FUSION_CUTOFF_PATH, guard.FUSION_EXECUTION_PATH
+        source = b'_MAX_CANDIDATES = 20\n'
+        merge = b'''from .ai_ask_service import _MAX_CANDIDATES
+class AIAskExecutionService:
+    def _merge_results(self, ranked):
+        return ranked[:_MAX_CANDIDATES]
+'''
+        base = with_baseline({cutoff: source, execution: merge})
+        for change in (
+            {cutoff: source + b'_MAX_CANDIDATES = 200\n'},
+            {cutoff: source + b'if active:\n    _MAX_CANDIDATES: int = 200\n'},
+            {cutoff: b'if active:\n    _MAX_CANDIDATES = 20\n'},
+            {cutoff: source + b'def f():\n    global _MAX_CANDIDATES\n    _MAX_CANDIDATES *= 10\n'},
+            {cutoff: b'from .budget import SHARED\n_MAX_CANDIDATES = SHARED\n'},
+            {execution: merge.replace(b'ranked[:_MAX_CANDIDATES]', b'ranked[:200]')},
+            {execution: merge.replace(b'class ', b'cap = _MAX_CANDIDATES\ncap = 200\nclass ').replace(
+                b'ranked[:_MAX_CANDIDATES]', b'ranked[:cap]')},
+            {execution: merge + b'from . import ai_ask_service as options\nmodule = options\nmodule._MAX_CANDIDATES = 200\n'},
+        ):
+            with self.subTest(change=change):
+                errors, _ = guard.compare(base, base | change, BASE)
+                self.assertTrue(any('shared cutoff' in error for error in errors), errors)
+        unrelated = {cutoff: source + b'_PARENT_EVIDENCE_LIMIT = 100\n',
+                     execution: merge.replace(b'import _MAX_CANDIDATES', b'import _MAX_CANDIDATES, Other')}
+        self.assertFalse(guard.compare(base, base | unrelated, BASE)[0])
+        retired = with_baseline({})
+        self.assertFalse(guard.compare(base, retired, BASE)[0])
+        self.assertTrue(guard.compare(retired, base, BASE)[0])
+        self.assertEqual(guard.cutoff_changes(base, retired, check_consumers=False), set())
+        self.assertTrue(guard.cutoff_changes(retired, base, check_consumers=False))
 
     def test_literal_dynamic_loader_alias_is_an_edge_but_evidence_text_is_not(self):
         path = "backend/app/new_consumer.py"
@@ -170,6 +207,63 @@ plan = load(name='.local_' + 'query_plan', package=__package__)
             'citation': 'local_query_plan.local_keywords'}
 """
         self.assertFalse(self.codes(self.base | {path: benign}))
+
+    def test_loader_source_order_lexical_scopes_and_annotation_forms(self):
+        def scan(source, extras=None):
+            reviews = set()
+            hard, debt = guard.scan({'backend/app/consumer.py': source} | (extras or {}), {}, loader_reviews=reviews)
+            return hard, sum(debt.values()), reviews
+
+        for source, count in (
+            (b"import importlib\nimportlib.import_module('local_query_plan')", 1),
+            (b"from builtins import __import__ as load\nload('local_query_plan')", 1),
+            (b"from importlib import import_module as load\ncopy: object = load\ncopy('local_query_plan')", 1),
+            (b"from importlib import import_module as load\ncopy: load\ncopy('local_query_plan')", 0),
+            (b"from importlib import import_module as load\nload: object\nload('local_query_plan')", 1),
+            (b"from importlib import import_module as load\ndef f(load): return load('local_query_plan')", 0),
+            (b"from importlib import import_module as load\ndef f():\n load('local_query_plan')\n load = other", 0),
+            (b"from importlib import import_module as load\ndef f():\n load: object\n load('local_query_plan')", 0),
+            (b"from importlib import import_module as load\ndef f(): return load('local_query_plan')", 1),
+            (b"from importlib import import_module as load\ndef f():\n global load\n return load('local_query_plan')", 1),
+            (b"from importlib import import_module as load\ntry: load('local_query_plan')\nexcept ImportError: pass", 1),
+            (b"def f():\n from importlib import import_module as load\n return load('local_query_plan')\n"
+             b"def g(): return load('local_query_plan')", 1),
+            (b"from importlib import import_module as load\nload = ordinary\nload('local_query_plan')", 0),
+            (b"from importlib import import_module as load\nif False: load('local_query_plan')", 0),
+            (b"from importlib import import_module as load\nif flag: load('local_query_plan')", 1),
+            (b"if flag:\n from importlib import import_module as load\nelse:\n from importlib import import_module as load\n"
+             b"load('local_query_plan')", 1),
+        ):
+            with self.subTest(source=source):
+                hard, edges, reviews = scan(source)
+                self.assertEqual((hard, edges, reviews), (set(), count, set()))
+
+        proxy = {'backend/app/proxy.py': b'from importlib import import_module as load\nforward: object = load\n'}
+        for source in (b'from .proxy import forward\nforward("local_query_plan")',
+                       b'from . import proxy as p\np.forward("local_query_plan")',
+                       b'import backend.app.proxy\nbackend.app.proxy.forward("local_query_plan")'):
+            with self.subTest(source=source):
+                self.assertEqual(scan(source, proxy), (set(), 1, set()))
+        self.assertEqual(scan(b'from .proxy import forward\ncitation = "forward(local_query_plan)"', proxy),
+                         (set(), 0, set()))
+
+    def test_loader_uncertainty_goes_to_review_not_a_fabricated_edge(self):
+        cases = (
+            b'from importlib import import_module as load\nload(user_string)',
+            b'from importlib import import_module as load\nif flag: load = ordinary\nload("local_query_plan")',
+            b'from importlib import import_module as load\ndef f(): return load("local_query_plan")\nload = ordinary',
+            b'from importlib import import_module as load\ndef f():\n global load\n load("local_query_plan")\n load = other',
+            b'import importlib\ngetattr(importlib, function_name)("local_query_plan")',
+            b'import importlib\nimportlib.import_module = other\nimportlib.import_module("local_query_plan")',
+        )
+        for source in cases:
+            with self.subTest(source=source):
+                reviews = set()
+                self.assertEqual(guard.scan({'backend/app/consumer.py': source}, {}, loader_reviews=reviews),
+                                 (set(), {}))
+                self.assertTrue(reviews)
+        hard, _ = guard.scan({'backend/app/consumer.py': b'__import__("torch")'}, {})
+        self.assertTrue(any('DAP-DEP-01' in finding for finding in hard))
 
     def test_control_scope_test_removal_and_workflow_edits_need_review_without_debt(self):
         test = "backend/tests/test_architecture_guard.py"
