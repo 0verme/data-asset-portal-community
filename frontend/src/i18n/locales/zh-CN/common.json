@@ -714,7 +714,7 @@
       "count_other": "{{count}} 条",
       "viewAll_other": "查看全部 {{count}} 条",
       "viewAllGroup": "查看全部{{group}}结果",
-      "notSearched": "尚未对“{{query}}”执行关键词搜索。",
+      "notSearched": "尚未对“{{query}}”执行传统搜索。",
       "noQuery": "尚未输入要搜索的问题。",
       "searchCurrentQuery": "搜索当前问题",
       "manualCodeTables": "手工码表管理",
