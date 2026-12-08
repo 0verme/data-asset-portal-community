@@ -177,6 +177,8 @@ class AIAskExecutionService:
             {cutoff: source + b'def f():\n    global _MAX_CANDIDATES\n    _MAX_CANDIDATES *= 10\n'},
             {cutoff: b'from .budget import SHARED\n_MAX_CANDIDATES = SHARED\n'},
             {execution: merge.replace(b'ranked[:_MAX_CANDIDATES]', b'ranked[:200]')},
+            {execution: merge.replace(b'ranked[:_MAX_CANDIDATES]', b'ranked[:_MAX_CANDIDATES] if preserve_types else ranked')},
+            {'backend/app/startup.py': b'from .services import ai_ask_execution_service as m\nopts = m\nopts._MAX_CANDIDATES = 100\n'},
             {execution: merge.replace(b'class ', b'cap = _MAX_CANDIDATES\ncap = 200\nclass ').replace(
                 b'ranked[:_MAX_CANDIDATES]', b'ranked[:cap]')},
             {execution: merge + b'from . import ai_ask_service as options\nmodule = options\nmodule._MAX_CANDIDATES = 200\n'},
@@ -190,8 +192,8 @@ class AIAskExecutionService:
         retired = with_baseline({})
         self.assertFalse(guard.compare(base, retired, BASE)[0])
         self.assertTrue(guard.compare(retired, base, BASE)[0])
-        self.assertEqual(guard.cutoff_changes(base, retired, check_consumers=False), set())
-        self.assertTrue(guard.cutoff_changes(retired, base, check_consumers=False))
+        self.assertEqual(guard.cutoff_changes(base, retired), set())
+        self.assertTrue(guard.cutoff_changes(retired, base))
 
     def test_literal_dynamic_loader_alias_is_an_edge_but_evidence_text_is_not(self):
         path = "backend/app/new_consumer.py"
@@ -240,6 +242,11 @@ alias(query, 5)
             (b"from importlib import import_module as load\ndef f(): return load('local_query_plan')", 1),
             (b"from importlib import import_module as load\ndef f():\n global load\n return load('local_query_plan')", 1),
             (b"from importlib import import_module as load\ntry: load('local_query_plan')\nexcept ImportError: pass", 1),
+            (b"from importlib import import_module as load\nwith lock: load('local_query_plan')", 1),
+            (b"from importlib import import_module as load\nfor row in rows: load('local_query_plan')", 1),
+            (b"from importlib import import_module as load\ndef f(rows):\n [load for load in rows]\n return load('local_query_plan')", 1),
+            (b"def f(arg: __import__('local_query_plan').T): pass", 1),
+            (b"from __future__ import annotations\ndef f(arg: __import__('local_query_plan').T): pass", 0),
             (b"def f():\n from importlib import import_module as load\n return load('local_query_plan')\n"
              b"def g(): return load('local_query_plan')", 1),
             (b"from importlib import import_module as load\nload = ordinary\nload('local_query_plan')", 0),
@@ -269,6 +276,8 @@ alias(query, 5)
             b'from importlib import import_module as load\ndef f():\n global load\n load("local_query_plan")\n load = other',
             b'import importlib\ngetattr(importlib, function_name)("local_query_plan")',
             b'import importlib\nimportlib.import_module = other\nimportlib.import_module("local_query_plan")',
+            b'from importlib import import_module as load\ndef replace():\n global load\n load = other\n'
+            b'replace()\nload("local_query_plan")',
         )
         for source in cases:
             with self.subTest(source=source):
@@ -278,6 +287,19 @@ alias(query, 5)
                 self.assertTrue(reviews)
         hard, _ = guard.scan({'backend/app/consumer.py': b'__import__("torch")'}, {})
         self.assertTrue(any('DAP-DEP-01' in finding for finding in hard))
+        reviews = set()
+        guard.scan({'backend/app/settings.py': b'if (token := getenv(name)) and token.strip(): pass'},
+                   {}, loader_reviews=reviews)
+        self.assertFalse(reviews)
+
+    def test_changed_export_reports_unresolved_loader_in_an_unchanged_caller(self):
+        exporter, consumer = 'backend/app/proxy.py', 'backend/app/consumer.py'
+        base = with_baseline({exporter: b'def read(value): return value\n',
+                              consumer: b'from .proxy import read\nread(runtime_value)\n'})
+        head = base | {exporter: b'from importlib import import_module as read\n'}
+        reviews = set()
+        self.assertFalse(guard.compare(base, head, BASE, loader_reviews=reviews)[0])
+        self.assertEqual(reviews, {(consumer, 2)})
 
     def test_control_scope_test_removal_and_workflow_edits_need_review_without_debt(self):
         test = "backend/tests/test_architecture_guard.py"

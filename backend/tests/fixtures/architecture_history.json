@@ -22,7 +22,9 @@
       "debt": {
         "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService.ask edge ai_ask_execution_service.AIAskExecutionService._merge_results": 2
       },
-      "hard": [],
+      "hard": [
+        "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService._merge_results: changed shared cutoff consumption"
+      ],
       "parent_evidence_edges": 0
     },
     "canonical_patch_id": "58efc82cb6c77218af912443d86483c194903f41",

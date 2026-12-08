@@ -32,7 +32,10 @@ class FrozenGitTests(unittest.TestCase):
         self.git('update-ref', 'refs/history/pr/1', self.head)
 
     def git(self, *args):
-        return subprocess.check_output(['git', '-C', str(self.repo), *args], stderr=subprocess.PIPE).decode().strip()
+        env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+        return subprocess.check_output(['git', '-C', str(self.repo), *args], stderr=subprocess.PIPE,
+                                       env=env).decode().strip()
 
     def commit(self):
         self.git('add', '-A')
@@ -65,6 +68,18 @@ class FrozenGitTests(unittest.TestCase):
                 history.require_ancestor(run, self.base, self.head)
                 self.assertEqual(history.diff_ids(run, self.base, self.head), expected)
         self.assertNotEqual(expected[0], expected[1])
+
+    def test_fixture_git_commands_never_use_caller_git_directory(self):
+        outer = self.repo / '.git'
+        with patch.dict(os.environ, {'GIT_DIR': str(outer), 'GIT_WORK_TREE': str(self.repo)}):
+            other = FrozenGitTests()
+            try:
+                other.setUp()
+                other.git('update-ref', 'refs/history/fixture-only', other.head)
+                self.assertFalse(self.git('for-each-ref', 'refs/history/fixture-only'))
+                self.assertTrue(other.git('for-each-ref', 'refs/history/fixture-only'))
+            finally:
+                other.doCleanups()
 
     def test_complete_commits_and_reachability_fail_closed(self):
         with history.frozen_git(self.repo) as (run, ref):
@@ -137,6 +152,8 @@ class FrozenPolicyTests(unittest.TestCase):
                                (after.replace(b'items, preserve_types=True', b'expanded, preserve_types=True'), 1),
                                (after.replace(b'-item[\'rrfScore\']', b'item[\'rrfScore\']'), 0),
                                (after.replace(b'located_field = field_question(query)', b'located_field = untrusted(query)'), 0),
+                               (after.replace(b'located_field = field_question(query)',
+                                              b'field_question = replacement\n            located_field = field_question(query)'), 0),
                                (after.replace(b'located_field=located_field)', b'located_field=other)'), 0)):
             with self.subTest(expected=expected):
                 head = {path: data}

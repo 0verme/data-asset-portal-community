@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import hashlib
 import json
 import re
@@ -372,6 +373,27 @@ class LoaderBindings:
         self.edges = {}
         self.references = {}
         self.reviews = set()
+        self.postponed = {path for path, tree in trees.items() if any(
+            isinstance(node, ast.ImportFrom) and node.module == '__future__'
+            and any(item.name == 'annotations' for item in node.names) for node in tree.body)}
+        self.global_writes = {}
+        for path, tree in trees.items():
+            names = set()
+            for node in ast.walk(tree):
+                if isinstance(node, FUNCTIONS):
+                    body = list(scope_statements(node.body))
+                    globals_ = {name for item in body if isinstance(item, ast.Global) for name in item.names}
+                    names.update(globals_ & self.writes(body))
+            self.global_writes[path] = names
+
+    @staticmethod
+    def writes(nodes):
+        names = {item.id for item in nodes if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del))}
+        names.update(key for item in nodes for key, _ in imported(item))
+        names.update(item.name for item in nodes if isinstance(item, (*FUNCTIONS, ast.ClassDef, ast.ExceptHandler,
+                                                                     ast.MatchAs, ast.MatchStar)) and item.name)
+        names.update(item.rest for item in nodes if isinstance(item, ast.MatchMapping) and item.rest)
+        return names
 
     def value(self, node, env, path):
         name = dotted(node)
@@ -458,8 +480,13 @@ class LoaderBindings:
                                  for value in (left.get(key, ''), right.get(key, ''))) else ''
                 for key in sorted(left.keys() | right.keys())}
 
-    def block(self, statements, env, path, deferred, unstable):
+    def block(self, statements, env, path, deferred, unstable, *, local=False):
+        def block(body, bindings):
+            return self.block(body, bindings, path, deferred, unstable, local=local)
+
         def put(key, value):
+            if not local and key in self.global_writes[path] and loader_related(value):
+                value = AMBIGUOUS
             if key in env and env[key] != value and (loader_related(env[key]) or loader_related(value)
                                                     or env[key].startswith('@') or value.startswith('@')):
                 unstable.add(key)
@@ -472,6 +499,12 @@ class LoaderBindings:
             elif isinstance(stmt, FUNCTIONS):
                 for expr in (*stmt.decorator_list, *stmt.args.defaults, *filter(None, stmt.args.kw_defaults)):
                     self.expression(expr, env, path)
+                if path not in self.postponed:
+                    for arg in ast.iter_child_nodes(stmt.args):
+                        if isinstance(arg, ast.arg) and arg.annotation is not None:
+                            self.expression(arg.annotation, env, path)
+                    if stmt.returns is not None:
+                        self.expression(stmt.returns, env, path)
                 deferred.append(stmt)
                 put(stmt.name, '')
             elif isinstance(stmt, ast.ClassDef):
@@ -483,33 +516,48 @@ class LoaderBindings:
             elif isinstance(stmt, ast.If):
                 self.expression(stmt.test, env, path)
                 if isinstance(stmt.test, ast.Constant) and type(stmt.test.value) is bool:
-                    self.block(stmt.body if stmt.test.value else stmt.orelse, env, path, deferred, unstable)
+                    block(stmt.body if stmt.test.value else stmt.orelse, env)
                 else:
-                    left = self.block(stmt.body, env.copy(), path, deferred, unstable)
-                    right = self.block(stmt.orelse, env.copy(), path, deferred, unstable)
+                    left = block(stmt.body, env.copy())
+                    right = block(stmt.orelse, env.copy())
                     env.update(self.join(left, right))
+            elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
+                self.expression(stmt.test if isinstance(stmt, ast.While) else stmt.iter, env, path)
+                loop = env.copy()
+                writes = self.writes(list(scope_statements(stmt.body)))
+                if not isinstance(stmt, ast.While):
+                    writes.update(bind_targets(stmt.target))
+                for key in writes:
+                    loop[key] = AMBIGUOUS if loader_related(env.get(key, '')) else ''
+                iteration = block(stmt.body, loop)
+                merged = self.join(env, iteration)
+                env.update(self.join(merged, block(stmt.orelse, merged.copy())))
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
                     self.expression(item.context_expr, env, path)
                     for key in bind_targets(item.optional_vars):
                         put(key, '')
-                self.block(stmt.body, env, path, deferred, unstable)
+                block(stmt.body, env)
             elif isinstance(stmt, (ast.Try, ast.TryStar)):
-                normal = self.block(stmt.body, env.copy(), path, deferred, unstable)
+                normal = block(stmt.body, env.copy())
                 exceptional = self.join(env, normal)
-                normal = self.block(stmt.orelse, normal, path, deferred, unstable)
+                for key in self.writes(list(scope_statements(stmt.body))):
+                    if loader_related(exceptional.get(key, '')):
+                        exceptional[key] = AMBIGUOUS
+                normal = block(stmt.orelse, normal)
                 merged = normal
                 for handler in stmt.handlers:
                     handler_env = exceptional.copy()
                     if handler.name:
                         handler_env[handler.name] = ''
-                    handler_env = self.block(handler.body, handler_env, path, deferred, unstable)
+                    handler_env = block(handler.body, handler_env)
                     if handler.name:
                         handler_env[handler.name] = ''
                     merged = self.join(merged, handler_env)
-                env.update(self.block(stmt.finalbody, self.join(merged, exceptional), path, deferred, unstable)
-                           if stmt.finalbody else merged)
+                env.update(block(stmt.finalbody, self.join(merged, exceptional)) if stmt.finalbody else merged)
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                if isinstance(stmt, ast.AnnAssign) and not local and path not in self.postponed:
+                    self.expression(stmt.annotation, env, path)
                 if stmt.value is None:
                     continue  # An annotation is not a runtime binding.
                 self.expression(stmt.value, env, path)
@@ -555,7 +603,8 @@ class LoaderBindings:
                 self.reviews.add((path, node.lineno))
             for child in ast.walk(node):
                 if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
-                    value = self.value(child.value, env, path) if not isinstance(child.value, ast.Call) else AMBIGUOUS
+                    value = (self.value(child.value, env, path) if not isinstance(child.value, ast.Call) else
+                             AMBIGUOUS if self.possible(child.value.func, env, path) else '')
                     env[child.target.id] = AMBIGUOUS if loader_related(value) or loader_related(env.get(child.target.id, '')) else ''
             return
         for child in ast.iter_child_nodes(node):
@@ -587,23 +636,14 @@ class LoaderBindings:
             locals_ = {arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs,
                                          *filter(None, (args.vararg, args.kwarg)))}
             external = {name for item in body if isinstance(item, (ast.Global, ast.Nonlocal)) for name in item.names}
-            for item in body:
-                locals_.update(key for key, _ in imported(item))
-                if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
-                    locals_.add(item.id)
-                elif isinstance(item, (*FUNCTIONS, ast.ClassDef)):
-                    locals_.add(item.name)
-                elif isinstance(item, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and item.name:
-                    locals_.add(item.name)
-                elif isinstance(item, ast.MatchMapping) and item.rest:
-                    locals_.add(item.rest)
+            locals_.update(self.writes(body))
             outer.update(dict.fromkeys(locals_ - external, ''))
             for name in external:
                 if name in locals_ and loader_related(outer.get(name, '')):
                     outer[name] = AMBIGUOUS
                     self.reviews.add((path, node.lineno))
             nested, changes = [], set()
-            self.block(node.body, outer, path, nested, changes)
+            self.block(node.body, outer, path, nested, changes, local=True)
             self.children(nested, outer, changes, path)
 
 
@@ -743,17 +783,28 @@ FUSION_SYMBOL = "AIAskExecutionService._merge_results"
 def fusion_cutoff(files):
     """Inventory bindings without making the remaining cutoff an extra debt row."""
     bindings = Counter()
-    consumer = None
-    for path in (FUSION_CUTOFF_PATH, FUSION_EXECUTION_PATH):
+    uses = Counter()
+    still_fusing = False
+    owners = {FUSION_CUTOFF_PATH, FUSION_EXECUTION_PATH}
+    source_paths = owners | {path for path, data in files.items()
+                             if runtime_source(path) and FUSION_CUTOFF.encode() in data}
+    for path in sorted(source_paths):
         tree = ast.parse(files.get(path, b""), filename=path)
-        names = {FUSION_CUTOFF}
+        names = {FUSION_CUTOFF} if path in owners else set()
+        consumer = None
         modules = set()
         nodes = list(scopes(tree))
+        service_modules = {"ai_ask_service", "ai_ask_execution_service"}
         for node, _ in nodes:
+            if isinstance(node, ast.Import):
+                modules.update(item.asname or item.name for item in node.names
+                               if item.name.rsplit('.', 1)[-1] in service_modules)
             for local, name in imported(node):
-                if name.endswith(".ai_ask_service") or name == "ai_ask_service":
+                if isinstance(node, ast.ImportFrom) and name.rsplit('.', 1)[-1] in service_modules:
                     modules.add(local)
-                if name.endswith(".ai_ask_service." + FUSION_CUTOFF) or name == "ai_ask_service." + FUSION_CUTOFF:
+                if path in owners and name.rsplit('.', 2)[-2:] in [
+                    ["ai_ask_service", FUSION_CUTOFF], ["ai_ask_execution_service", FUSION_CUTOFF],
+                ]:
                     names.add(local)
         tracked = names | {f"{module}.{FUSION_CUTOFF}" for module in modules}
         assignments = []
@@ -770,7 +821,7 @@ def fusion_cutoff(files):
             value = getattr(node, "value", None)
             if writes and (not isinstance(node, ast.AnnAssign) or value is not None):
                 assignments.append((node, symbol, writes, dotted(value)))
-            if symbol == FUSION_SYMBOL and isinstance(node, FUNCTIONS):
+            if path == FUSION_EXECUTION_PATH and symbol == FUSION_SYMBOL and isinstance(node, FUNCTIONS):
                 consumer = node
         # Simple aliases of the constant are tracked even if later rebound.
         while True:
@@ -797,7 +848,7 @@ def fusion_cutoff(files):
             return fingerprint([binding if binding is not None else node, context])
 
         for node, symbol, writes, read in assignments:
-            if writes & tracked or read in modules and writes & modules:
+            if writes & tracked or path in owners and read in modules and writes & modules:
                 bindings[path, symbol, binding_digest(node)] += 1
         for node, symbol in nodes:
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -807,24 +858,36 @@ def fusion_cutoff(files):
                     # Other imports in the same statement are not part of the cutoff.
                     binding = (type(node).__name__, getattr(node, 'level', 0), local, name)
                     bindings[path, symbol, binding_digest(node, binding)] += 1
-    uses = Counter()
-    if consumer is not None:
-        for item in ast.walk(consumer):
-            if isinstance(item, (ast.Compare, ast.Subscript)) and any(
-                dotted(child) in tracked for child in ast.walk(item)
-                if isinstance(child, (ast.Name, ast.Attribute)) and isinstance(child.ctx, ast.Load)
-            ):
-                uses[fingerprint(item)] += 1
-    return bindings, uses, consumer is not None
+        if consumer is not None:
+            still_fusing = True
+            for node in ast.walk(consumer):
+                if not (isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load)
+                        and dotted(node) in tracked):
+                    continue
+                # Fingerprint the actual decision/return, not only the name or
+                # slice: a guard or conditional expression can remove the cap.
+                stmt = node
+                while not isinstance(stmt, ast.stmt):
+                    stmt = parents[stmt]
+                subject = stmt.test if isinstance(stmt, (ast.If, ast.While)) else stmt
+                if isinstance(subject, ast.Return) and isinstance(subject.value, ast.Subscript):
+                    # Changes to candidate identity/order upstream of an unconditional
+                    # final slice do not change its cap (e.g. adding asset types).
+                    slice_ = subject.value.slice
+                    if isinstance(slice_, ast.Slice) and node in ast.walk(slice_):
+                        subject = copy.deepcopy(subject)
+                        subject.value.value = ast.Name(id='_bounded_candidates', ctx=ast.Load())
+                uses[binding_digest(stmt, subject)] += 1
+    return bindings, uses, still_fusing
 
 
-def cutoff_changes(base_files, candidate_files, *, check_consumers=True):
+def cutoff_changes(base_files, candidate_files):
     before, old_uses, _ = fusion_cutoff(base_files)
     after, new_uses, still_fusing = fusion_cutoff(candidate_files)
     changes = set()
     for path, symbol, digest in after - before:
         changes.add(f"{FUSION} {path}:{symbol}: new or changed shared cutoff binding {FUSION_CUTOFF} ({digest[:12]})")
-    if check_consumers and still_fusing and (before - after or old_uses != new_uses):
+    if still_fusing and (before - after or old_uses != new_uses):
         changes.add(f"{FUSION} {FUSION_EXECUTION_PATH}:{FUSION_SYMBOL}: changed shared cutoff consumption")
     return changes
 
@@ -843,8 +906,13 @@ def compare(base_files, candidate_files, base, *, loader_reviews=None):
     clone_rules = KNOWN_CLONES | {
         entry[6]: (entry[0], entry[4]) for entry in sorted(allowed) if entry[6]
     }
-    base_problems, base_observed = scan(base_files, clone_rules)
-    problems, observed = scan(candidate_files, clone_rules, loader_reviews=loader_reviews)
+    base_reviews = set() if loader_reviews is not None else None
+    candidate_reviews = set() if loader_reviews is not None else None
+    base_problems, base_observed = scan(base_files, clone_rules, loader_reviews=base_reviews)
+    problems, observed = scan(candidate_files, clone_rules, loader_reviews=candidate_reviews)
+    if loader_reviews is not None:
+        loader_reviews.update((path, line) for path, line in candidate_reviews
+                              if (path, line) not in base_reviews or base_files.get(path) != candidate_files.get(path))
     problems |= base_problems | cutoff_changes(base_files, candidate_files)
     for entry in (base_observed - allowed) + (allowed - base_observed):
         problems.add(describe("CTRL-01 audited base drift", entry))
@@ -882,8 +950,7 @@ def main():
         loader_reviews = set()
         problems, controls = compare(base_files, files, base, loader_reviews=loader_reviews)
         for path, line in sorted(loader_reviews):
-            if base_files.get(path) != files.get(path):
-                print(f"Architecture review required for unresolved loader: {path}:{line}")
+            print(f"Architecture review required for unresolved loader: {path}:{line}")
         for path in controls:
             print(f"CTRL-01 maintenance review required for control change: {path}")
         for path in sorted(base_files.keys() | files.keys()):

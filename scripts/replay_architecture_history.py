@@ -147,8 +147,15 @@ def parent_evidence_edges(base_files, head_files, base_debt, head_debt):
     # Require the exact source import and a single assignment before each call.
     if sum(local == 'field_question' for node in ast.walk(tree) for local, _ in guard.imported(node)) != 1:
         return 0
-    if not any(isinstance(node, ast.ImportFrom) and node.level == 1 and node.module == 'field_question'
-               and ('field_question', 'field_question.field_question') in guard.imported(node) for node in tree.body):
+    sources_import = [node for node in tree.body if isinstance(node, ast.ImportFrom) and node.level == 1
+                      and node.module == 'field_question'
+                      and ('field_question', 'field_question.field_question') in guard.imported(node)]
+    if len(sources_import) != 1:
+        return 0
+    scope = [*guard.scope_statements(stmt for stmt in tree.body if stmt is not sources_import[0]),
+             *guard.scope_statements(ask_head.body)]
+    if ('field_question' in guard.LoaderBindings.writes(scope)
+            or any(isinstance(node, ast.arg) and node.arg == 'field_question' for node in ast.walk(ask_head.args))):
         return 0
     binding = [node for node in ast.walk(ask_head) if isinstance(node, ast.Name)
                and node.id == 'located_field' and isinstance(node.ctx, (ast.Store, ast.Del))]
@@ -199,7 +206,7 @@ def replay(case, run, ref, main):
     for row, count in (head_debt - base_debt).items():
         rule, path, symbol, kind, target, *_ = row
         counts[f'{rule} {path}:{symbol} {kind} {target}'] += count
-    hard = (head_hard - base_hard) | guard.cutoff_changes(base_files, head_files, check_consumers=False)
+    hard = (head_hard - base_hard) | guard.cutoff_changes(base_files, head_files)
     return {'debt': dict(sorted(counts.items())), 'hard': sorted(hard),
             'parent_evidence_edges': parent_evidence_edges(base_files, head_files, base_debt, head_debt)}
 
