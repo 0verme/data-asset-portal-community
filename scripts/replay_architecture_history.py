@@ -21,6 +21,7 @@ else:
 
 FIXTURE = Path(__file__).resolve().parents[1] / 'backend/tests/fixtures/architecture_history.json'
 SHA = re.compile(r'[0-9a-f]{40}')
+FROZEN_PRS = {569, 689, 703, 730, 734, 781, 784, 793}
 DIFF_FLAGS = ('--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=none',
               '--find-renames=50%', '-l0', '--diff-algorithm=myers', '--indent-heuristic')
 
@@ -211,6 +212,14 @@ def replay(case, run, ref, main):
             'parent_evidence_edges': parent_evidence_edges(base_files, head_files, base_debt, head_debt)}
 
 
+def load_cases(path):
+    cases = json.loads(path.read_text())
+    prs = [case['pr'] for case in cases]
+    if len(prs) != len(FROZEN_PRS) or set(prs) != FROZEN_PRS:
+        raise ValueError('expected all eight distinct frozen history PRs')
+    return cases
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', default='.', help='Complete public object store, bare or working repository')
@@ -218,7 +227,7 @@ def main():
     parser.add_argument('--github-diffs', type=Path, help='Optional directory of original gh pr diff outputs (<PR>.diff)')
     args = parser.parse_args()
     try:
-        cases = json.loads(FIXTURE.read_text())
+        cases = load_cases(FIXTURE)
         with frozen_git(args.repo) as (run, ref):
             require_commit(run, 'main', args.main)
             require_ancestor(run, args.main, ref('refs/history/main'))

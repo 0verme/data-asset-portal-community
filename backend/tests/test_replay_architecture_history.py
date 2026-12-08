@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import subprocess
 import tempfile
@@ -99,6 +100,16 @@ class FrozenGitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'shallow source'):
             with history.frozen_git(self.repo):
                 self.fail('shallow repository accepted')
+
+    def test_manifest_requires_all_eight_distinct_prs(self):
+        manifest = Path(self.temp.name) / 'manifest.json'
+        cases = [{'pr': pr} for pr in sorted(history.FROZEN_PRS)]
+        manifest.write_text(json.dumps(cases))
+        self.assertEqual(history.load_cases(manifest), cases)
+        for partial in ([], cases[:-1], cases[:-1] + cases[:1]):
+            manifest.write_text(json.dumps(partial))
+            with self.assertRaisesRegex(ValueError, 'eight distinct'):
+                history.load_cases(manifest)
 
     def test_github_diff_receipt_rejects_different_bytes(self):
         directory = Path(self.temp.name)

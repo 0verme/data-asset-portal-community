@@ -80,7 +80,7 @@ for pr in $(jq -r '.[].pr' "$fixture"); do
   fi
 done
 python scripts/replay_architecture_history.py --repo "$objects" \
-  --main 2312537d809adfbb452a59f299334238cec6c9a5
+  --main 2312537d809adfbb452a59f299334238cec6c9a5 &&
 python -m unittest backend.tests.test_architecture_guard backend.tests.test_replay_architecture_history
 ```
 

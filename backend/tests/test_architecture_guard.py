@@ -195,6 +195,27 @@ class AIAskExecutionService:
         self.assertEqual(guard.cutoff_changes(base, retired), set())
         self.assertTrue(guard.cutoff_changes(retired, base))
 
+    def test_cutoff_caps_selected_branch_and_keeps_sibling_aliases_independent(self):
+        path = guard.FUSION_EXECUTION_PATH
+        source = b'''class AIAskExecutionService:
+    def _merge_results(self, ranked, preserve_types):
+        if preserve_types and len(ranked) > _MAX_CANDIDATES:
+            return ranked[:_MAX_CANDIDATES]
+        return ranked[:_MAX_CANDIDATES]
+    def select(self, ranked):
+        limit = _MAX_CANDIDATES
+        return ranked[:limit]
+    def evidence(self):
+        limit = 50
+        return limit
+'''
+        before = {path: source}
+        self.assertTrue(guard.cutoff_changes(before, {path: source.replace(b'            return ranked[:_MAX_CANDIDATES]',
+                                                                                    b'            return ranked')}))
+        self.assertTrue(guard.cutoff_changes(before, {path: source.replace(b'        return ranked[:_MAX_CANDIDATES]\n    def select',
+            b'        if preserve_types:\n            return ranked\n        return ranked[:_MAX_CANDIDATES]\n    def select')}))
+        self.assertFalse(guard.cutoff_changes(before, {path: source.replace(b'limit = 50', b'limit = 80')}))
+
     def test_literal_dynamic_loader_alias_is_an_edge_but_evidence_text_is_not(self):
         path = "backend/app/new_consumer.py"
         source = b"""import importlib as imports
@@ -252,6 +273,12 @@ alias(query, 5)
             (b"registry[__import__('local_query_plan')] += 1", 1),
             (b"del registry[__import__('local_query_plan')]", 1),
             (b"registry['__import__(local_query_plan)'] = handler", 0),
+            (b"match value:\n case 1:\n  def f(): return __import__('local_query_plan')", 1),
+            (b"match value:\n case loader:\n  loader('local_query_plan')", 0),
+            (b"if (plan := __import__('local_query_plan')): pass", 1),
+            (b"[__import__('local_query_plan') for row in rows]", 1),
+            (b"[__import__('local_query_plan') for __import__ in callbacks]", 0),
+            (b"from importlib import import_module as load\nload('local_query_plan').local_keywords(query, 5)", 2),
             (b"def f():\n from importlib import import_module as load\n return load('local_query_plan')\n"
              b"def g(): return load('local_query_plan')", 1),
             (b"from importlib import import_module as load\nload = ordinary\nload('local_query_plan')", 0),
@@ -283,6 +310,10 @@ alias(query, 5)
             b'import importlib\nimportlib.import_module = other\nimportlib.import_module("local_query_plan")',
             b'from importlib import import_module as load\ndef replace():\n global load\n load = other\n'
             b'replace()\nload("local_query_plan")',
+            b'import importlib\nload = importlib.import_module if flag else other\nload(name)',
+            b'import importlib\ndef setup():\n global load\n load = importlib.import_module\nsetup()\nload(name)',
+            b'import importlib\ndef setup(fn=importlib.import_module): return fn(name)',
+            b'__import__("torch", globals(), locals(), (), 1)',
         )
         for source in cases:
             with self.subTest(source=source):

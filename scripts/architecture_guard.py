@@ -372,6 +372,7 @@ class LoaderBindings:
         self.loading = set()
         self.edges = {}
         self.references = {}
+        self.defaults = {}
         self.reviews = set()
         self.postponed = {path for path, tree in trees.items() if any(
             isinstance(node, ast.ImportFrom) and node.module == '__future__'
@@ -396,6 +397,16 @@ class LoaderBindings:
         return names
 
     def value(self, node, env, path):
+        if isinstance(node, ast.IfExp):
+            left, right = (self.value(branch, env.copy(), path) for branch in (node.body, node.orelse))
+            return self.join({'value': left}, {'value': right})['value']
+        if isinstance(node, ast.Attribute) and not dotted(node):
+            value = self.value(node.value, env, path)
+            if value.startswith(LOADED):
+                target = value[len(LOADED):] + '.' + node.attr
+                self.references[node] = target
+                return LOADED + target
+            return AMBIGUOUS if loader_related(value) else ''
         name = dotted(node)
         if name:
             root, _, rest = name.partition('.')
@@ -429,6 +440,13 @@ class LoaderBindings:
                         try:
                             module = resolve_name(module, package_name)
                         except ImportError:
+                            self.reviews.add((path, node.lineno))
+                            return AMBIGUOUS
+                    if func == 'builtins.__import__':
+                        level = node.args[4] if len(node.args) > 4 else next(
+                            (kw.value for kw in node.keywords if kw.arg == 'level'), None,
+                        )
+                        if level is not None and not (isinstance(level, ast.Constant) and level.value == 0):
                             self.reviews.add((path, node.lineno))
                             return AMBIGUOUS
                     self.edges[node] = module
@@ -505,6 +523,28 @@ class LoaderBindings:
                             self.expression(arg.annotation, env, path)
                     if stmt.returns is not None:
                         self.expression(stmt.returns, env, path)
+                args = stmt.args
+                positional = (*args.posonlyargs, *args.args)
+                defaults = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
+                defaults.extend(zip(args.kwonlyargs, args.kw_defaults))
+                self.defaults[stmt] = {arg.arg for arg, expr in defaults if loader_related(self.value(expr, env, path))}
+                body = list(scope_statements(stmt.body))
+                global_targets = {name for item in body if isinstance(item, ast.Global) for name in item.names}
+                if global_targets:
+                    possible = env.copy()
+                    for item in body:
+                        if isinstance(item, (ast.Import, ast.ImportFrom)):
+                            possible.update(self.imports(item, path))
+                    for item in body:
+                        if isinstance(item, (ast.Assign, ast.AnnAssign)) and not isinstance(item.value, ast.Call):
+                            targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+                            for key in {key for target in targets for key in bind_targets(target)} & global_targets:
+                                if loader_related(self.value(item.value, possible, path)):
+                                    put(key, AMBIGUOUS)
+                        if isinstance(item, (ast.Import, ast.ImportFrom)):
+                            for key, value in self.imports(item, path):
+                                if key in global_targets and loader_related(value):
+                                    put(key, AMBIGUOUS)
                 deferred.append(stmt)
                 put(stmt.name, '')
             elif isinstance(stmt, ast.ClassDef):
@@ -532,6 +572,18 @@ class LoaderBindings:
                 iteration = block(stmt.body, loop)
                 merged = self.join(env, iteration)
                 env.update(self.join(merged, block(stmt.orelse, merged.copy())))
+            elif isinstance(stmt, ast.Match):
+                self.expression(stmt.subject, env, path)
+                combined = env.copy()
+                for case in stmt.cases:
+                    branch = env.copy()
+                    self.expression(case.pattern, branch, path)
+                    for key in self.writes(list(scope_statements([case.pattern]))):
+                        branch[key] = ''
+                    if case.guard is not None:
+                        self.expression(case.guard, branch, path)
+                    combined = self.join(combined, block(case.body, branch))
+                env.update(combined)
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
                     self.expression(item.context_expr, env, path)
@@ -608,15 +660,24 @@ class LoaderBindings:
                 or isinstance(node, ast.Call))
 
     def expression(self, node, env, path):
-        if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.NamedExpr)):
-            # Deferred/comprehension scopes and expression assignments aren't followed.
+        if isinstance(node, ast.NamedExpr):
+            self.expression(node.value, env, path)
+            assigned = self.value(node.value, env, path)
+            env[node.target.id] = AMBIGUOUS if loader_related(assigned) or loader_related(env.get(node.target.id, '')) else ''
+            return
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            inner = env.copy()
+            for generator in node.generators:
+                self.expression(generator.iter, inner, path)
+                inner.update(dict.fromkeys(bind_targets(generator.target), ''))
+                for condition in generator.ifs:
+                    self.expression(condition, inner, path)
+            for item in (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,):
+                self.expression(item, inner, path)
+            return
+        if isinstance(node, ast.Lambda):
             if any(isinstance(child, ast.Call) and self.possible(child.func, env, path) for child in ast.walk(node)):
                 self.reviews.add((path, node.lineno))
-            for child in ast.walk(node):
-                if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
-                    value = (self.value(child.value, env, path) if not isinstance(child.value, ast.Call) else
-                             AMBIGUOUS if self.possible(child.value.func, env, path) else '')
-                    env[child.target.id] = AMBIGUOUS if loader_related(value) or loader_related(env.get(child.target.id, '')) else ''
             return
         for child in ast.iter_child_nodes(node):
             self.expression(child, env, path)
@@ -649,6 +710,7 @@ class LoaderBindings:
             external = {name for item in body if isinstance(item, (ast.Global, ast.Nonlocal)) for name in item.names}
             locals_.update(self.writes(body))
             outer.update(dict.fromkeys(locals_ - external, ''))
+            outer.update(dict.fromkeys(self.defaults.get(node, ()), AMBIGUOUS))
             for name in external:
                 if name in locals_ and loader_related(outer.get(name, '')):
                     outer[name] = AMBIGUOUS
@@ -817,8 +879,15 @@ def fusion_cutoff(files):
                     ["ai_ask_service", FUSION_CUTOFF], ["ai_ask_execution_service", FUSION_CUTOFF],
                 ]:
                     names.add(local)
-        tracked = names | {f"{module}.{FUSION_CUTOFF}" for module in modules}
+        tracked = {('<module>', name) for name in names | {f"{module}.{FUSION_CUTOFF}" for module in modules}}
         assignments = []
+
+        def tracked_in(symbol, name):
+            while symbol and symbol != '<module>':
+                if (symbol, name) in tracked:
+                    return True
+                symbol = symbol.rpartition('.')[0]
+            return ('<module>', name) in tracked
         for node, symbol in nodes:
             if isinstance(node, ast.Assign):
                 targets = node.targets
@@ -836,9 +905,10 @@ def fusion_cutoff(files):
                 consumer = node
         # Simple aliases of the constant are tracked even if later rebound.
         while True:
-            aliases = {name for _, _, writes, read in assignments if read in tracked for name in writes}
+            aliases = {(symbol, name) for _, symbol, writes, read in assignments
+                       if tracked_in(symbol, read) for name in writes}
             module_aliases = {name for _, _, writes, read in assignments if read in modules for name in writes}
-            aliases |= {f"{name}.{FUSION_CUTOFF}" for name in module_aliases}
+            aliases |= {('<module>', f"{name}.{FUSION_CUTOFF}") for name in module_aliases}
             if aliases <= tracked and module_aliases <= modules:
                 break
             tracked.update(aliases)
@@ -859,21 +929,28 @@ def fusion_cutoff(files):
             return fingerprint([binding if binding is not None else node, context])
 
         for node, symbol, writes, read in assignments:
-            if writes & tracked or path in owners and read in modules and writes & modules:
+            if any(tracked_in(symbol, name) for name in writes) or path in owners and read in modules and writes & modules:
                 bindings[path, symbol, binding_digest(node)] += 1
         for node, symbol in nodes:
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue
             for local, name in imported(node):
-                if local in tracked:
+                if tracked_in(symbol, local):
                     # Other imports in the same statement are not part of the cutoff.
                     binding = (type(node).__name__, getattr(node, 'level', 0), local, name)
                     bindings[path, symbol, binding_digest(node, binding)] += 1
         if consumer is not None:
             still_fusing = True
-            for node in ast.walk(consumer):
-                if not (isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load)
-                        and dotted(node) in tracked):
+            def is_read(node):
+                return (isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load)
+                        and tracked_in(FUSION_SYMBOL, dotted(node)))
+
+            for node in scope_statements(consumer.body):
+                if isinstance(node, ast.Return) and not any(is_read(part) for part in ast.walk(node)):
+                    # A new early exit, or changing what the selected branch
+                    # returns, can bypass the limit without touching the constant.
+                    uses[binding_digest(node)] += 1
+                if not is_read(node):
                     continue
                 # Fingerprint the actual decision/return, not only the name or
                 # slice: a guard or conditional expression can remove the cap.
