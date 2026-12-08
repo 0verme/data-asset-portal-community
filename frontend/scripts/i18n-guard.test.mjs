@@ -295,6 +295,18 @@ test("React keys keep debt attached to the same control even if siblings are ins
   assert.equal(newCopy(scan(moved), base).length, 1);
 });
 
+test("React key identity uses decoded JSX attributes and coerced numeric literals", t => {
+  const scan = key => scanCopy(tempTree(t, { "panel.tsx": `<p key=${key}>Legacy</p>` }));
+  const numeric = debtSnapshot(scan('"42"'));
+  for (const key of ["{42}", "{0x2a}", "{4_2n}", "{(42)}"]) assert.deepEqual(newCopy(scan(key), numeric), []);
+  assert.deepEqual(newCopy(scan("{-0}"), debtSnapshot(scan('"0"'))), []);
+  assert.deepEqual(newCopy(scan("{-42n}"), debtSnapshot(scan('"-42"'))), []);
+  assert.deepEqual(newCopy(scan("{null}"), debtSnapshot(scan('"null"'))), []);
+  const entity = debtSnapshot(scan('"A&amp;B"'));
+  assert.deepEqual(newCopy(scan("{'A&B'}"), entity), []);
+  assert.equal(newCopy(scan("{'A&amp;B'}"), entity).length, 1);
+});
+
 test("collection labels stay bound to their option value and static spreads are scanned", t => {
   const a = `{value:"abbr:asc",label:"Legacy"}`;
   const b = `{value:"name:asc",label:t("name")}`;

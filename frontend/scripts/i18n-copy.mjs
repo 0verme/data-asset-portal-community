@@ -51,6 +51,37 @@ function identityValue(node) {
   return syntax(node);
 }
 
+function reactKey(initializer) {
+  if (ts.isStringLiteral(initializer)) {
+    if (!initializer.text.includes("&")) return JSON.stringify(initializer.text);
+    // Use the JSX emit rules to read the decoded attribute. The emitted code
+    // is parsed as data so the guard never executes source under inspection.
+    const { outputText } = ts.transpileModule(`(<div key=${initializer.getText()} />);`, {
+      fileName: "key.tsx",
+      compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
+    });
+    const emitted = ts.createSourceFile("key.js", outputText, ts.ScriptTarget.Latest, true);
+    const call = ts.skipOuterExpressions(emitted.statements.at(-1).expression);
+    return JSON.stringify(call.arguments[1].properties[0].initializer.text);
+  }
+  if (!ts.isJsxExpression(initializer) || !initializer.expression) return syntax(initializer);
+  const value = ts.skipOuterExpressions(initializer.expression);
+  if (value.kind === ts.SyntaxKind.NullKeyword || value.kind === ts.SyntaxKind.TrueKeyword
+      || value.kind === ts.SyntaxKind.FalseKeyword) return JSON.stringify(value.getText());
+  if (ts.isNumericLiteral(value)) return JSON.stringify(String(Number(value.text)));
+  if (ts.isBigIntLiteral(value)) return JSON.stringify(String(BigInt(value.text.slice(0, -1))));
+  if (ts.isPrefixUnaryExpression(value)) {
+    const operand = ts.skipOuterExpressions(value.operand);
+    const minus = value.operator === ts.SyntaxKind.MinusToken;
+    if ((minus || value.operator === ts.SyntaxKind.PlusToken) && ts.isNumericLiteral(operand)) {
+      const number = Number(operand.text);
+      return JSON.stringify(String(minus ? -number : number));
+    }
+    if (minus && ts.isBigIntLiteral(operand)) return JSON.stringify(String(-BigInt(operand.text.slice(0, -1))));
+  }
+  return identityValue(value);
+}
+
 function markup(node) {
   const tag = openingTag(node);
   if (!tag) return;
@@ -60,10 +91,10 @@ function markup(node) {
     const name = property.name.getText();
     if (!jsxIdentityProps.has(name)) continue;
     const value = property.initializer;
-    if (name === "key" && ts.isJsxExpression(value) && value.expression) {
-      identity.push(`key=${identityValue(value.expression)}`);
+    if (name === "key") {
+      identity.push(`key=${reactKey(value)}`);
     } else if (ts.isStringLiteral(value)) {
-      identity.push(`${name}=${name === "key" ? identityValue(value) : value.text}`);
+      identity.push(`${name}=${value.text}`);
     }
   }
   return [tag.tagName.getText(), ...identity].join(" ");
