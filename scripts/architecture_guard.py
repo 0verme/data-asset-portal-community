@@ -17,7 +17,7 @@ from pathlib import PurePosixPath
 
 BASELINE = "scripts/architecture_baseline.json"
 GUARD = "scripts/architecture_guard.py"
-BOOTSTRAP_BASE = "06613062b77966506015f5e7efa9e3be5098ba95"
+BOOTSTRAP_BASE = "541134816219308fbe70901a443d97334e9b6d74"
 NON_RUNTIME = ("backend/tests/", "scripts/", "docs/", "tests/")
 CONTROL_PATHS = (GUARD, "backend/tests/test_architecture_guard.py")
 REVIEW_MODULES = frozenset({

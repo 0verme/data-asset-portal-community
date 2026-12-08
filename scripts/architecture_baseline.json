@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "audited_base": "06613062b77966506015f5e7efa9e3be5098ba95",
+  "audited_base": "541134816219308fbe70901a443d97334e9b6d74",
   "entries": [
     ["DAP-AST-01", "backend/app/services/ai_ask_execution_service.py", "<module>", "edge", "local_query_plan.local_keywords", "ffa14988604b0473118612671382be6ad1ac351f3ad442c434b362fc46be7a2f", ""],
     ["DAP-AST-01", "backend/app/services/ai_ask_execution_service.py", "<module>", "edge", "local_query_plan.preferred_scope", "ffa14988604b0473118612671382be6ad1ac351f3ad442c434b362fc46be7a2f", ""],
