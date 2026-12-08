@@ -436,7 +436,7 @@ export function SearchPortalPage({
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<{ denied: boolean; detail: string } | "">("");
+  const [searchError, setSearchError] = useState<{ kind: "denied" | "timeout" | "proxy" | "failed"; detail: string } | "">("");
   const [searchedTerm, setSearchedTerm] = useState("");
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
@@ -713,10 +713,14 @@ export function SearchPortalPage({
         if (seq !== requestSeq.current) return;
         const { status, payload } = (error as ApiHttpError | null) ?? {};
         const response = payload as { error?: { code?: unknown; message?: unknown }; message?: unknown } | null | undefined;
-        const detail = response?.error?.code === "SEARCH_DATA_SOURCE_ERROR"
-          ? ""
-          : response?.error?.message || response?.message;
-        setSearchError({ denied: status === 401 || status === 403, detail: typeof detail === "string" ? detail : "" });
+        const message = error instanceof Error ? error.message : "";
+        // The shared HTTP client has no typed discriminator for these local failures.
+        const kind = status === 401 || status === 403 ? "denied"
+          : !status && message.startsWith("接口请求超时（") ? "timeout"
+          : !status && message.startsWith("接口返回的是 HTML 页面而不是 JSON") ? "proxy" : "failed";
+        const detail = response?.error?.code === "SEARCH_DATA_SOURCE_ERROR" ? ""
+          : response?.error?.message || response?.message || (!status && kind === "failed" ? message : "");
+        setSearchError({ kind, detail: typeof detail === "string" ? detail : "" });
         setResult(null);
         setSearchLoading(false);
         requestResultScroll();
@@ -1299,8 +1303,8 @@ export function SearchPortalPage({
             />
           ) : searchError ? (
             <ErrorState
-              title={t(searchError.denied ? "portalSearch.results.denied" : "portalSearch.results.status.failed")}
-              desc={searchError.detail || t(searchError.denied ? "portalSearch.results.deniedDescription" : "portalSearch.results.failureDescription")}
+              title={t(searchError.kind === "denied" ? "portalSearch.results.denied" : "portalSearch.results.status.failed")}
+              desc={searchError.detail || t(`portalSearch.results.errorDescriptions.${searchError.kind}`)}
               className="sp-result-error"
             />
           ) : groups.length === 0 ? (

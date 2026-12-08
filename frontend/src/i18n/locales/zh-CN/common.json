@@ -700,10 +700,14 @@
       "emptyTitle": "没有找到精确匹配的资产",
       "emptyDescription": "没有与 “{{query}}” 相关的资产、系统、字段、词根、指标、报表、API、码值表或下游推送。",
       "denied": "没有搜索权限",
-      "deniedDescription": "请确认是否有权搜索当前范围。",
-      "failureDescription": "请使用搜索按钮重试。",
+      "errorDescriptions": {
+        "denied": "请确认是否有权搜索当前范围。",
+        "failed": "请使用搜索按钮重试。",
+        "timeout": "搜索请求超时，请稍后重试。",
+        "proxy": "搜索接口返回了 HTML 而非 JSON，请检查接口代理和后端服务。"
+      },
       "summary_other": "共 <total>{{count}}</total> 条结果，匹配 “<term/>”",
-      "partialSummary_other": "已加载 <total>{{count}}</total> 条结果，匹配 “<term/>”",
+      "partialSummary_other": "已查询模块中有 <total>{{count}}</total> 条结果匹配 “<term/>”",
       "expanded": "（已按同义词/别名扩展：{{terms}}）",
       "termSeparator": "、",
       "displayed": "已显示 {{visible}} / {{count}} 条",

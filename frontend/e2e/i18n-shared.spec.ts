@@ -265,7 +265,12 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
       case "/api/search": {
         if (term === "denied") return route.fulfill({ status: 403, json: { message: "ACL" } });
         if (term === "retry") return route.fulfill({ status: 500, json: { error: { code: "SEARCH_DATA_SOURCE_ERROR", message: "搜索模块暂时不可用，请稍后重试。" } } });
-        if (term === "absent" || term === "partial-empty") return route.fulfill({ json: { query: term, scope: "asset", total: 0, groups: [], partial: term === "partial-empty" } });
+        if (term === "proxy") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Proxy</title>" });
+        const scope = url.searchParams.get("scope");
+        if (term === "absent" || term === "partial-empty") return route.fulfill({ json: {
+          query: term, scope, total: 0, partial: term === "partial-empty",
+          groups: scope === "asset" ? [{ type: "asset", label: "资产", module: "dwm", count: 0, hasMore: false, items: [] }] : [],
+        } });
         await gate;
         return route.fulfill({ json: {
           query: term, scope: "asset", partial: true, total: 8, expandedTerms: ["交易额", "GMV"],
@@ -290,7 +295,7 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
     release();
   }
   await expect(panel).toContainText("Search results are incomplete");
-  await expect(panel.locator(".sp-result-summary")).toContainText(`Loaded 8 results for “${query}”`);
+  await expect(panel.locator(".sp-result-summary")).toContainText(`8 results for “${query}” in the available categories`);
   await expect(panel.locator(".sp-result-summary b")).toHaveText("8");
   await expect(panel).toContainText("including synonyms or aliases: 交易额, GMV");
   await expect(panel).toContainText("Showing 1 of 8");
@@ -303,10 +308,16 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
   expect(requests.filter(request => !request.startsWith("GET "))).toEqual([]);
 
   const input = page.locator(".sp-search-field input");
+  await input.fill("absent");
+  await input.press("Enter");
+  await expect(panel.locator(".sp-group-count")).toHaveText("0 results");
+  await expect(panel.locator(".sp-hit")).toHaveCount(0);
+  await page.getByRole("group", { name: "Search scope" }).getByRole("button", { name: "All", exact: true }).click();
   for (const [term, copy] of [
     ["absent", "No exact asset matches found"],
     ["partial-empty", "No matches in the available categories"],
     ["denied", "You do not have permission to search"],
+    ["proxy", "The search API returned HTML instead of JSON. Check the API proxy and backend service."],
     ["retry", "Search failed"],
   ] as const) {
     await input.fill(term);
