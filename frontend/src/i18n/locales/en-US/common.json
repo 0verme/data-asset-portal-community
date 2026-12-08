@@ -705,7 +705,10 @@
       "emptyTitle": "No exact asset matches found",
       "emptyDescription": "No assets, systems, fields, word roots, metrics, reports, APIs, code tables, or downstream jobs matched “{{query}}”.",
       "denied": "You do not have permission to search",
+      "signIn": "Sign in to search",
       "errorDescriptions": {
+        "signIn": "Sign in to access the catalog.",
+        "http": "The search request returned HTTP {{status}}. Use Search to try again.",
         "denied": "Check your access to the selected search scope.",
         "failed": "Use Search to try again.",
         "timeout": "The search request timed out. Try again in a moment.",

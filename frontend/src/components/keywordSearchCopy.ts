@@ -1,7 +1,7 @@
 import type { ParseKeys, TFunction } from "i18next";
 
 // Display adapters only: navigation and matching keep the original response.
-export type KeywordSearchFailure = "denied" | "timeout" | "proxy" | "failed" | "databaseConfig" | "databaseUnavailable" | "databaseQuery";
+export type KeywordSearchFailure = "signIn" | "denied" | "timeout" | "proxy" | "failed" | "databaseConfig" | "databaseUnavailable" | "databaseQuery";
 
 const dataSourceFailures = new Map<string, KeywordSearchFailure>([
   ["数据库配置文件不存在", "databaseConfig"],

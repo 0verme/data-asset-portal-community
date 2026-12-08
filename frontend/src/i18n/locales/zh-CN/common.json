@@ -700,7 +700,10 @@
       "emptyTitle": "没有找到精确匹配的资产",
       "emptyDescription": "没有与 “{{query}}” 相关的资产、系统、字段、词根、指标、报表、API、码值表或下游推送。",
       "denied": "没有搜索权限",
+      "signIn": "登录后搜索",
       "errorDescriptions": {
+        "signIn": "请登录后访问业务目录。",
+        "http": "搜索请求返回 HTTP {{status}}。请使用搜索按钮重试。",
         "denied": "请确认是否有权搜索当前范围。",
         "failed": "请使用搜索按钮重试。",
         "timeout": "搜索请求超时，请稍后重试。",

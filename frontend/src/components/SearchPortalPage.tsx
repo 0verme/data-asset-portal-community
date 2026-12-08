@@ -436,7 +436,7 @@ export function SearchPortalPage({
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<{ kind: KeywordSearchFailure; detail: string } | "">("");
+  const [searchError, setSearchError] = useState<{ kind: KeywordSearchFailure; detail: string; status?: number | undefined } | "">("");
   const [searchedTerm, setSearchedTerm] = useState("");
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
@@ -718,11 +718,13 @@ export function SearchPortalPage({
         const serverMessage = response?.error?.message || response?.message;
         const dataSourceFailure = response?.error?.code === "SEARCH_DATA_SOURCE_ERROR" && typeof serverMessage === "string"
           ? keywordDataSourceFailure(serverMessage) : undefined;
-        const kind = status === 401 || status === 403 ? "denied"
+        const kind = status === 401 ? "signIn" : status === 403 ? "denied"
           : !status && message.startsWith("接口请求超时（") ? "timeout"
           : !status && message.startsWith("接口返回的是 HTML 页面而不是 JSON") ? "proxy" : dataSourceFailure ?? "failed";
-        const detail = dataSourceFailure ? "" : serverMessage || (!status && kind === "failed" ? message : "");
-        setSearchError({ kind, detail: typeof detail === "string" ? detail : "" });
+        const knownAccessMessage = (status === 401 && serverMessage === "匿名业务目录访问已关闭，请先登录。")
+          || (status === 403 && serverMessage === "当前角色不可访问业务目录。");
+        const detail = dataSourceFailure || knownAccessMessage ? "" : serverMessage || (!status && kind === "failed" ? message : "");
+        setSearchError({ kind, detail: typeof detail === "string" ? detail : "", status });
         setResult(null);
         setSearchLoading(false);
         requestResultScroll();
@@ -1305,8 +1307,10 @@ export function SearchPortalPage({
             />
           ) : searchError ? (
             <ErrorState
-              title={t(searchError.kind === "denied" ? "portalSearch.results.denied" : "portalSearch.results.status.failed")}
-              desc={searchError.detail || t(`portalSearch.results.errorDescriptions.${searchError.kind}`)}
+              title={t(searchError.kind === "signIn" ? "portalSearch.results.signIn" : searchError.kind === "denied" ? "portalSearch.results.denied" : "portalSearch.results.status.failed")}
+              desc={searchError.detail || (searchError.kind === "failed" && searchError.status
+                ? t("portalSearch.results.errorDescriptions.http", { status: searchError.status })
+                : t(`portalSearch.results.errorDescriptions.${searchError.kind}`))}
               className="sp-result-error"
             />
           ) : groups.length === 0 ? (

@@ -263,7 +263,8 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
       case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu] } });
       case "/api/ai/status": return route.fulfill({ json: { enabled: false } });
       case "/api/search": {
-        if (term === "denied") return route.fulfill({ status: 403, json: { message: "ACL" } });
+        if (term === "denied") return route.fulfill({ status: 403, json: { error: { message: "当前角色不可访问业务目录。" } } });
+        if (term === "gateway") return route.fulfill({ status: 503, contentType: "text/plain", body: "Unavailable" });
         if (term === "retry") return route.fulfill({ status: 500, json: { error: { code: "SEARCH_DATA_SOURCE_ERROR", message: "搜索模块暂时不可用，请稍后重试。" } } });
         if (term === "proxy") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Proxy</title>" });
         if (term === "database-config" || term === "custom-error") return route.fulfill({ status: 500, json: {
@@ -319,7 +320,8 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
   for (const [term, copy] of [
     ["absent", "No exact asset matches found"],
     ["partial-empty", "No matches in the available categories"],
-    ["denied", "You do not have permission to search"],
+    ["denied", "Check your access to the selected search scope."],
+    ["gateway", "The search request returned HTTP 503. Use Search to try again."],
     ["proxy", "The search API returned HTML instead of JSON. Check the API proxy and backend service."],
     ["database-config", "The database configuration file is missing. Contact your administrator."],
     ["custom-error", "Custom diagnostic"],
