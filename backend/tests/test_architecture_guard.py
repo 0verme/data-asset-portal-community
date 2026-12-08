@@ -247,6 +247,11 @@ alias(query, 5)
             (b"from importlib import import_module as load\ndef f(rows):\n [load for load in rows]\n return load('local_query_plan')", 1),
             (b"def f(arg: __import__('local_query_plan').T): pass", 1),
             (b"from __future__ import annotations\ndef f(arg: __import__('local_query_plan').T): pass", 0),
+            (b"try: risky()\nexcept __import__('local_query_plan').Error: pass", 1),
+            (b"registry[__import__('local_query_plan')] = handler", 1),
+            (b"registry[__import__('local_query_plan')] += 1", 1),
+            (b"del registry[__import__('local_query_plan')]", 1),
+            (b"registry['__import__(local_query_plan)'] = handler", 0),
             (b"def f():\n from importlib import import_module as load\n return load('local_query_plan')\n"
              b"def g(): return load('local_query_plan')", 1),
             (b"from importlib import import_module as load\nload = ordinary\nload('local_query_plan')", 0),

@@ -548,6 +548,8 @@ class LoaderBindings:
                 merged = normal
                 for handler in stmt.handlers:
                     handler_env = exceptional.copy()
+                    if handler.type is not None:
+                        self.expression(handler.type, handler_env, path)
                     if handler.name:
                         handler_env[handler.name] = ''
                     handler_env = block(handler.body, handler_env)
@@ -555,18 +557,25 @@ class LoaderBindings:
                         handler_env[handler.name] = ''
                     merged = self.join(merged, handler_env)
                 env.update(block(stmt.finalbody, self.join(merged, exceptional)) if stmt.finalbody else merged)
-            elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
-                if isinstance(stmt, ast.AnnAssign) and not local and path not in self.postponed:
-                    self.expression(stmt.annotation, env, path)
-                if stmt.value is None:
-                    continue  # An annotation is not a runtime binding.
-                self.expression(stmt.value, env, path)
-                assigned = self.value(stmt.value, env, path)
-                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
+                targets = stmt.targets if isinstance(stmt, (ast.Assign, ast.Delete)) else [stmt.target]
+                value = getattr(stmt, 'value', None)
+                if value is not None:
+                    if isinstance(stmt, ast.AugAssign):
+                        self.expression(stmt.target, env, path)
+                    self.expression(value, env, path)
+                assigned = self.value(value, env, path) if value is not None else ''
                 for target in targets:
+                    if not isinstance(stmt, ast.AugAssign):
+                        self.expression(target, env, path)
+                    if isinstance(stmt, ast.AnnAssign) and value is None:
+                        continue  # An annotation is not a runtime binding.
                     for key in bind_targets(target):
-                        put(key, assigned if isinstance(target, ast.Name) else
-                            AMBIGUOUS if loader_related(assigned) else '')
+                        if isinstance(stmt, ast.AugAssign):
+                            put(key, AMBIGUOUS if loader_related(env.get(key, '')) or loader_related(assigned) else '')
+                        else:
+                            put(key, assigned if isinstance(target, ast.Name) else
+                                AMBIGUOUS if loader_related(assigned) else '')
                     if not isinstance(target, ast.Name):
                         root = dotted(target).partition('.')[0]
                         if root and loader_related(env.get(root, '')):
@@ -574,6 +583,8 @@ class LoaderBindings:
                             self.reviews.add((path, stmt.lineno))
                         elif loader_related(assigned):
                             self.reviews.add((path, stmt.lineno))
+                if isinstance(stmt, ast.AnnAssign) and not local and path not in self.postponed:
+                    self.expression(stmt.annotation, env, path)
             elif isinstance(stmt, (ast.Expr, ast.Return, ast.Raise, ast.Assert)):
                 self.expression(stmt, env, path)
             else:
