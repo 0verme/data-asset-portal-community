@@ -1,6 +1,6 @@
 Werkzeug==3.1.9
 itsdangerous==2.2.0
-SQLAlchemy==2.1.9
+SQLAlchemy==2.1.10
 psycopg[binary]==3.3.9
 PyYAML==6.0.4
 pydantic==2.14.4
