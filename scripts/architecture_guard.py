@@ -386,6 +386,7 @@ class LoaderBindings:
         self.exports = {}
         self.loading = set()
         self.edges = {}
+        self.call_values = {}
         self.references = {}
         self.defaults = {}
         self.lazy = {}
@@ -432,7 +433,7 @@ class LoaderBindings:
         names.update(name for item in nodes if isinstance(item, COMPREHENSIONS) for name in comp_targets(item))
         return names
 
-    def value(self, node, env, path):
+    def value(self, node, env, path, *, callable_before=None):
         if isinstance(node, ast.NamedExpr):
             return loader_lookup(env, node.target.id)
         if isinstance(node, ast.IfExp):
@@ -466,7 +467,9 @@ class LoaderBindings:
                 self.references[node] = value[len(LOADED):]
             return value
         if isinstance(node, ast.Call):
-            func = self.value(node.func, env, path)
+            if callable_before is None and node in self.call_values:
+                return self.call_values[node]
+            func = self.value(node.func, env, path) if callable_before is None else callable_before
             if func.removeprefix(LOADED) in IMPORT_LOADERS:
                 func = func.removeprefix(LOADED)
                 argument = node.args[0] if node.args else next(
@@ -908,10 +911,17 @@ class LoaderBindings:
             self.remember_lazy([node.body], lexical, shadowed, path)
             self.expression(node.body, inner, path)
             return
-        for child in ast.iter_child_nodes(node):
-            evaluate(child, env)
-        if isinstance(node, (ast.Call, ast.Attribute, ast.Name)):
-            self.value(node, env, path)
+        if isinstance(node, ast.Call):
+            evaluate(node.func, env)
+            callable_before = self.value(node.func, env, path)
+            for arg in (*node.args, *(kw.value for kw in node.keywords)):
+                evaluate(arg, env)
+            self.call_values[node] = self.value(node, env, path, callable_before=callable_before)
+        else:
+            for child in ast.iter_child_nodes(node):
+                evaluate(child, env)
+            if isinstance(node, (ast.Attribute, ast.Name)):
+                self.value(node, env, path)
         if isinstance(node, ast.Call) and any(
             dotted(arg) and loader_related(self.value(arg, env, path))
             for arg in (*node.args, *(kw.value for kw in node.keywords))

@@ -550,6 +550,11 @@ class AIAskExecutionService:
                 self.assertTrue(guard.scan({path: source}, {})[0])
         self.assertFalse(guard.scan({path: b"[__import__('torch') for _ in [] if (__import__ := str)]"}, {})[0])
 
+    def test_review_walrus_argument_does_not_change_already_evaluated_callable(self):
+        bad = b"from importlib import import_module as load\nload('torch', (load := str))"
+        good = b"load = ordinary\nload('torch', (load := __import__))"
+        self.assertLoaderLocation(bad, good)
+
     def test_review_declared_global_deletion_uses_builtin_lookup(self):
         source = b"__import__ = object()\ndef f():\n global __import__\n del __import__\n __import__('torch')\nf()"
         self.assertLoaderLocation(source, source.replace(b' global __import__\n', b'').replace(
