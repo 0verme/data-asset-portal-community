@@ -341,6 +341,92 @@ alias(query, 5)
         self.assertFalse(guard.compare(base, head, BASE, loader_reviews=reviews)[0])
         self.assertEqual(reviews, {(consumer, 2)})
 
+    def assertLoaderLocation(self, bad, good):
+        path = 'backend/app/review_fixture.py'
+        blocked, _ = guard.scan({path: bad}, {})
+        self.assertTrue(any(f'DAP-DEP-01 {path}:' in finding and finding.endswith(': torch')
+                            for finding in blocked), blocked)
+        reviews = set()
+        self.assertEqual(guard.scan({path: good}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertFalse(reviews)
+
+    def test_review_eager_annotations_include_module_parameter_and_return(self):
+        for source in (
+            b"value: __import__('torch').Tensor",
+            b"def f(value: __import__('torch').Tensor): pass",
+            b"def f() -> __import__('torch').Tensor: pass",
+        ):
+            with self.subTest(source=source):
+                self.assertLoaderLocation(source, b'from __future__ import annotations\n' + source)
+        # A local variable annotation does not execute under Python 3.11–3.13.
+        self.assertFalse(guard.scan({'backend/app/fixture.py': b"def f(): value: __import__('torch').Tensor"}, {})[0])
+
+    def test_review_except_type_is_evaluated_before_handler_target(self):
+        for keyword in (b'except ', b'except* '):
+            source = b'try: risky()\n' + keyword + b"__import__('torch').Error as __import__: pass"
+            self.assertLoaderLocation(source, source.replace(b"__import__('torch').Error", b'LookupError'))
+
+    def test_review_evaluated_assignment_targets(self):
+        for source in (
+            b"registry[__import__('torch')] = handler",
+            b"__import__('torch').entry = handler",
+            b"registry[__import__('torch')] += 1",
+            b"del __import__('torch').entry",
+        ):
+            with self.subTest(source=source):
+                self.assertLoaderLocation(source, source.replace(b"__import__('torch')", b'module'))
+
+    def test_review_match_nested_function_retains_lexical_loader(self):
+        source = b"match selector:\n case 1:\n  def helper(): return __import__('torch')"
+        self.assertLoaderLocation(source, source.replace(b'helper()', b'helper(__import__)'))
+
+    def test_review_loader_obtained_by_importing_importlib(self):
+        source = b"import importlib\nimportlib = importlib.import_module('importlib')\nimportlib.import_module('torch')"
+        self.assertLoaderLocation(source, source.replace(b"import_module('torch')", b"import_module('math')"))
+
+    def test_review_sync_and_async_for_with_targets_evaluate_expressions(self):
+        for source in (
+            b"for registry[__import__('torch')] in items: pass",
+            b"with ctx as __import__('torch').entry: pass",
+            b"async def f():\n async for registry[__import__('torch')] in items: pass",
+            b"async def f():\n async with ctx as __import__('torch').entry: pass",
+        ):
+            with self.subTest(source=source):
+                self.assertLoaderLocation(source, source.replace(b"__import__('torch')", b'target'))
+
+    def test_review_cutoff_parameter_shadow_and_default_are_ratcheted(self):
+        path = guard.FUSION_EXECUTION_PATH
+        source = b'''from .ai_ask_service import _MAX_CANDIDATES
+class AIAskExecutionService:
+    def _merge_results(self, rows):
+        return rows[:_MAX_CANDIDATES]
+'''
+        files = with_baseline({path: source})
+        for declaration in (b', *, _MAX_CANDIDATES: int = 200', b', _MAX_CANDIDATES=200, /',
+                            b', _MAX_CANDIDATES=200', b', *, _MAX_CANDIDATES', b', **_MAX_CANDIDATES'):
+            with self.subTest(declaration=declaration):
+                proposed = source.replace(b'rows):', b'rows' + declaration + b'):')
+                errors, _ = guard.compare(files, files | {path: proposed}, BASE)
+                self.assertTrue(any('new or changed shared cutoff binding' in error for error in errors), errors)
+        audited = source.replace(b'rows):', b'rows, *, _MAX_CANDIDATES=20):')
+        errors, _ = guard.compare(files | {path: audited}, files | {path: audited.replace(b'=20', b'=200')}, BASE)
+        self.assertTrue(any('new or changed shared cutoff binding' in error for error in errors), errors)
+        self.assertFalse(guard.compare(files, files | {path: source.replace(b'rows):', b'rows, *, evidence_limit=200):')}, BASE)[0])
+
+    def test_review_module_deletion_restores_builtin_not_deleted_fast_local(self):
+        call = b"__import__('torch')"
+        self.assertLoaderLocation(b'__import__ = object()\ndel __import__\n' + call,
+                                  b'__import__ = object()\n' + call)
+        self.assertLoaderLocation(b'__import__ = object()\nif flag: del __import__\nelse: del __import__\n' + call,
+                                  b'def f(__import__):\n del __import__\n ' + call)
+        self.assertLoaderLocation(b'try: risky()\nexcept Error as __import__: pass\n' + call,
+                                  b'__import__ = object()\nclass C:\n __import__ = other\n del __import__\n ' + call)
+        reviews = set()
+        hard, _ = guard.scan({'backend/app/fixture.py': b'__import__ = object()\nif flag: del __import__\n' + call},
+                             {}, loader_reviews=reviews)
+        self.assertFalse(hard)
+        self.assertEqual(reviews, {('backend/app/fixture.py', 3)})
+
     def test_control_scope_test_removal_and_workflow_edits_need_review_without_debt(self):
         test = "backend/tests/test_architecture_guard.py"
         workflow = ".github/workflows/ci.yml"

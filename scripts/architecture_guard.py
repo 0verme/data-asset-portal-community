@@ -354,6 +354,10 @@ def scope_statements(nodes):
             yield from scope_statements(ast.iter_child_nodes(node))
 
 
+def loader_lookup(env, name):
+    return env.get(name, 'builtins.__import__' if name == '__import__' else '')
+
+
 class LoaderBindings:
     """Small, source-ordered resolver for importlib/__import__ only.
 
@@ -410,7 +414,7 @@ class LoaderBindings:
         name = dotted(node)
         if name:
             root, _, rest = name.partition('.')
-            value = env.get(root, 'builtins.__import__' if root == '__import__' else '')
+            value = loader_lookup(env, root)
             if value.startswith(LOADED):
                 target = value[len(LOADED):] + ('.' + rest if rest else '')
                 self.references[node] = target
@@ -494,14 +498,29 @@ class LoaderBindings:
 
     @staticmethod
     def join(left, right):
-        return {key: left.get(key, '') if left.get(key, '') == right.get(key, '') else
-                AMBIGUOUS if any(loader_related(value) or value.startswith('@')
-                                 for value in (left.get(key, ''), right.get(key, ''))) else ''
-                for key in sorted(left.keys() | right.keys())}
+        joined = {}
+        for key in sorted(left.keys() | right.keys()):
+            a, b = loader_lookup(left, key), loader_lookup(right, key)
+            joined[key] = (a if a == b else AMBIGUOUS if any(
+                loader_related(value) or value.startswith('@') for value in (a, b)) else '')
+        return joined
 
-    def block(self, statements, env, path, deferred, unstable, *, local=False):
+    def block(self, statements, env, path, deferred, unstable, *, local=False, class_outer=None):
         def block(body, bindings):
-            return self.block(body, bindings, path, deferred, unstable, local=local)
+            return self.block(body, bindings, path, deferred, unstable, local=local, class_outer=class_outer)
+
+        def forget(bindings, key):
+            if local:
+                # A deleted fast local is unbound; it does not fall through to builtins.
+                bindings[key] = ''
+            elif class_outer is not None and key in class_outer:
+                bindings[key] = class_outer[key]
+            else:
+                bindings.pop(key, None)
+
+        def replace_env(bindings):
+            env.clear()
+            env.update(bindings)
 
         def put(key, value):
             if not local and key in self.global_writes[path] and loader_related(value):
@@ -552,7 +571,7 @@ class LoaderBindings:
                 for expr in (*stmt.decorator_list, *stmt.bases, *(kw.value for kw in stmt.keywords)):
                     self.expression(expr, env, path)
                 # Class bodies execute in place; methods do not close over class locals.
-                self.block(stmt.body, env.copy(), path, deferred, set())
+                self.block(stmt.body, env.copy(), path, deferred, set(), class_outer=env)
                 put(stmt.name, '')
             elif isinstance(stmt, ast.If):
                 self.expression(stmt.test, env, path)
@@ -561,7 +580,7 @@ class LoaderBindings:
                 else:
                     left = block(stmt.body, env.copy())
                     right = block(stmt.orelse, env.copy())
-                    env.update(self.join(left, right))
+                    replace_env(self.join(left, right))
             elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 self.expression(stmt.test if isinstance(stmt, ast.While) else stmt.iter, env, path)
                 loop = env.copy()
@@ -574,7 +593,7 @@ class LoaderBindings:
                     self.expression(stmt.target, loop, path)
                 iteration = block(stmt.body, loop)
                 merged = self.join(env, iteration)
-                env.update(self.join(merged, block(stmt.orelse, merged.copy())))
+                replace_env(self.join(merged, block(stmt.orelse, merged.copy())))
             elif isinstance(stmt, ast.Match):
                 self.expression(stmt.subject, env, path)
                 combined = env.copy()
@@ -586,7 +605,7 @@ class LoaderBindings:
                     if case.guard is not None:
                         self.expression(case.guard, branch, path)
                     combined = self.join(combined, block(case.body, branch))
-                env.update(combined)
+                replace_env(combined)
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
                     self.expression(item.context_expr, env, path)
@@ -611,9 +630,9 @@ class LoaderBindings:
                         handler_env[handler.name] = ''
                     handler_env = block(handler.body, handler_env)
                     if handler.name:
-                        handler_env[handler.name] = ''
+                        forget(handler_env, handler.name)
                     merged = self.join(merged, handler_env)
-                env.update(block(stmt.finalbody, self.join(merged, exceptional)) if stmt.finalbody else merged)
+                replace_env(block(stmt.finalbody, self.join(merged, exceptional)) if stmt.finalbody else merged)
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
                 targets = stmt.targets if isinstance(stmt, (ast.Assign, ast.Delete)) else [stmt.target]
                 value = getattr(stmt, 'value', None)
@@ -628,7 +647,9 @@ class LoaderBindings:
                     if isinstance(stmt, ast.AnnAssign) and value is None:
                         continue  # An annotation is not a runtime binding.
                     for key in bind_targets(target):
-                        if isinstance(stmt, ast.AugAssign):
+                        if isinstance(stmt, ast.Delete):
+                            forget(env, key)
+                        elif isinstance(stmt, ast.AugAssign):
                             put(key, AMBIGUOUS if loader_related(env.get(key, '')) or loader_related(assigned) else '')
                         else:
                             put(key, assigned if isinstance(target, ast.Name) else
@@ -858,6 +879,21 @@ FUSION_EXECUTION_PATH = "backend/app/services/ai_ask_execution_service.py"
 FUSION_SYMBOL = "AIAskExecutionService._merge_results"
 
 
+def parameter_bindings(args):
+    """Yield parameter kind, declaration and default without hashing unrelated arguments."""
+    positional = [("positional-only", arg) for arg in args.posonlyargs]
+    positional.extend(("positional", arg) for arg in args.args)
+    defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
+    for (kind, arg), default in zip(positional, defaults):
+        yield kind, arg, default
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        yield "keyword-only", arg, default
+    if args.vararg:
+        yield "rest-positional", args.vararg, None
+    if args.kwarg:
+        yield "rest-keyword", args.kwarg, None
+
+
 def fusion_cutoff(files):
     """Inventory bindings without making the remaining cutoff an extra debt row."""
     bindings = Counter()
@@ -937,8 +973,11 @@ def fusion_cutoff(files):
             if any(tracked_in(symbol, name) for name in writes) or path in owners and read in modules and writes & modules:
                 bindings[path, symbol, binding_digest(node)] += 1
         for node, symbol in nodes:
-            if not isinstance(node, (ast.Import, ast.ImportFrom)):
-                continue
+            if isinstance(node, FUNCTIONS):
+                for kind, arg, default in parameter_bindings(node.args):
+                    if tracked_in(symbol, arg.arg):
+                        binding = ["parameter", kind, arg, default]
+                        bindings[path, symbol, binding_digest(node, binding)] += 1
             for local, name in imported(node):
                 if tracked_in(symbol, local):
                     # Other imports in the same statement are not part of the cutoff.
