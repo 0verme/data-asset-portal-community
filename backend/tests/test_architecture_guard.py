@@ -623,6 +623,29 @@ class AIAskExecutionService:
         self.assertEqual(guard.scan({path: ordinary}, {}, loader_reviews=reviews), (set(), {}))
         self.assertFalse(reviews)
 
+    def test_review_class_global_exports_and_evaluated_headers(self):
+        provider = 'backend/app/provider.py'
+        consumer = 'backend/app/consumer.py'
+        files = {provider: b'class C:\n global __import__\n from builtins import __import__',
+                 consumer: b"from .provider import __import__ as load\nload('torch')"}
+        self.assertEqual(guard.scan(files, {})[0], {f'DAP-DEP-01 {consumer}:2: torch'})
+        self.assertLoaderLocation(b"load = str\nclass C:\n global load\n def f(self, default=(load := __import__)): pass\nload('torch')",
+                                  b"load = str\nclass C:\n def f(self, default=(load := __import__)): pass\nload('torch')")
+
+    def test_review_class_global_paths_with_uncertain_order_go_to_review(self):
+        path = 'backend/app/fixture.py'
+        for source, line in (
+            (b"load = str\ntry:\n class C:\n  global load\n  load = __import__\n  may_raise()\n  load = str\nexcept ValueError:\n load('torch')", 9),
+            (b"load = str\nfor row in rows:\n load('torch')\n class C:\n  global load\n  load = __import__", 3),
+            (b"from importlib import import_module as load\ndef f():\n class C:\n  global load\n  load('torch')\nf()\nload = str", 5),
+            (b"load = str\ndef f():\n global load\n load = False or __import__\nf()\nload('torch')", 6),
+            (b"__import__ = str\nclass C:\n global __import__\n del __import__\ndef f():\n global __import__\n __import__ = str\nf()\n__import__('torch')", 9),
+        ):
+            with self.subTest(source=source):
+                reviews = set()
+                self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertIn((path, line), reviews)
+
     def test_review_boolean_chain_keeps_earlier_short_circuit_path(self):
         path = 'backend/app/fixture.py'
         prefix = b'from importlib import import_module as load\n'

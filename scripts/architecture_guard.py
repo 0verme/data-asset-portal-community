@@ -402,6 +402,9 @@ class LoaderBindings:
                     body = list(scope_statements(node.body))
                     globals_ = {name for item in body if isinstance(item, ast.Global) for name in item.names}
                     names.update(globals_ & self.writes(body, reachable=True))
+                    for item in body:
+                        if isinstance(item, ast.ClassDef):
+                            names.update(self.class_global_names(item))
             self.global_writes[path] = names
 
     @staticmethod
@@ -433,11 +436,31 @@ class LoaderBindings:
         names.update(name for item in nodes if isinstance(item, COMPREHENSIONS) for name in comp_targets(item))
         return names
 
+    @classmethod
+    def class_global_names(cls, node):
+        """Summarize possible global names, without modeling deferred execution."""
+        suite = list(scope_statements(node.body))
+        declared = {name for item in suite if isinstance(item, ast.Global) for name in item.names}
+        writes = declared & cls.writes(suite, reachable=True)
+        for item in suite:
+            if isinstance(item, ast.ClassDef):
+                writes.update(cls.class_global_names(item))
+        return writes
+
     def value(self, node, env, path, *, callable_before=None):
         if isinstance(node, ast.NamedExpr):
             return loader_lookup(env, node.target.id)
         if isinstance(node, ast.BoolOp):
-            return self.expression_values.get(node, '')
+            if node in self.expression_values:
+                return self.expression_values[node]
+            # The global-write prepass can see an unevaluated RHS. This is a
+            # possibility test only; never infer a definite loader there.
+            for item in node.values:
+                if self.may_supply_loader(self.value(item, env, path)):
+                    return AMBIGUOUS
+                if isinstance(item, ast.Constant) and bool(item.value) != isinstance(node.op, ast.And):
+                    break
+            return ''
         if isinstance(node, ast.IfExp):
             if node in self.expression_values:
                 return self.expression_values[node]
@@ -570,11 +593,11 @@ class LoaderBindings:
             yield target, AMBIGUOUS if possible else ''
 
     def block(self, statements, env, path, deferred, unstable, *, local=False, class_outer=None,
-              continues=None, globals_=frozenset(), class_effects=None):
+              continues=None, globals_=frozenset(), class_effects=None, module_view=None):
         def block(body, bindings):
             return self.block(body, bindings, path, deferred, unstable, local=local,
                               class_outer=class_outer, continues=continues, globals_=globals_,
-                              class_effects=class_effects)
+                              class_effects=class_effects, module_view=module_view)
 
         def evaluate(node, bindings):
             self.expression(node, bindings, path, class_outer=class_outer, unstable=unstable)
@@ -656,21 +679,32 @@ class LoaderBindings:
                 suite = list(scope_statements(stmt.body))
                 declared = {name for item in suite if isinstance(item, ast.Global) for name in item.names}
                 at_module = not local and class_outer is None
-                module = env if at_module else self.exports.get(path, class_outer or {})
+                module = env if at_module else (module_view or {}) | {
+                    name: loader_lookup(env, name) for name in globals_
+                }
                 namespace = lexical.copy()
-                namespace.update({name: loader_lookup(module, name) for name in declared})
+                for name in declared:
+                    if name in module:
+                        namespace[name] = module[name]
+                    else:
+                        namespace.pop(name, None)
                 class_changes, nested_effects = set(), set()
                 self.block(stmt.body, namespace, path, deferred, class_changes,
-                           class_outer=lexical, globals_=declared, class_effects=nested_effects)
-                for name in sorted(declared & self.writes(suite, reachable=True)):
+                           class_outer=lexical, globals_=declared, class_effects=nested_effects,
+                           module_view=module)
+                for name in sorted(declared):
                     before, after = loader_lookup(module, name), loader_lookup(namespace, name)
                     if at_module:
+                        if name in class_changes:
+                            unstable.add(name)
                         if name in namespace:
-                            if before != after:
+                            if before != after or name not in env:
                                 put(name, after)
                         elif name in env:
                             forget(env, name)
-                            if deferred and before != after and self.may_supply_loader(after):
+                            if name in self.global_writes[path] and self.may_supply_loader(after):
+                                put(name, AMBIGUOUS)
+                            elif deferred and before != after and self.may_supply_loader(after):
                                 unstable.add(name)
                     elif (before != after or name in class_changes) and any(
                             self.may_supply_loader(value) for value in (before, after)):
@@ -709,7 +743,7 @@ class LoaderBindings:
                 loop_changes, continuations = set(), []
                 iteration = self.block(stmt.body, loop, path, deferred, loop_changes, local=local,
                                        class_outer=class_outer, continues=continuations, globals_=globals_,
-                                       class_effects=class_effects)
+                                       class_effects=class_effects, module_view=module_view)
                 unstable.update(loop_changes)
                 # A continue can carry a binding erased on normal completion.
                 # Use these extra bindings for advisory reentry review only:
@@ -720,7 +754,7 @@ class LoaderBindings:
                             and value != loader_lookup(iteration, key)}
                 # One conservative revisit covers loop-carried loader identities
                 # without trying to infer iteration counts or running a fixed point.
-                carried = {key for key in writes if loader_related(loader_lookup(iteration, key))
+                carried = {key for key in writes | iteration.keys() if loader_related(loader_lookup(iteration, key))
                            and loader_lookup(iteration, key) != loader_lookup(env, key)}
                 if carried:
                     reentry = iteration | dict.fromkeys(carried, AMBIGUOUS)
@@ -730,7 +764,8 @@ class LoaderBindings:
                         evaluate(stmt.target, reentry)
                         reentry.update(dict.fromkeys(target_names, ''))
                     self.block(stmt.body, reentry, path, deferred, unstable, local=local,
-                               class_outer=class_outer, globals_=globals_, class_effects=class_effects)
+                               class_outer=class_outer, globals_=globals_, class_effects=class_effects,
+                               module_view=module_view)
                     iteration = self.join(iteration, reentry)
                 if possible:
                     sites = [stmt.test, *stmt.body] if isinstance(stmt, ast.While) else stmt.body
@@ -768,7 +803,7 @@ class LoaderBindings:
                 try_changes = set()
                 normal = self.block(stmt.body, env.copy(), path, deferred, try_changes, local=local,
                                     class_outer=class_outer, continues=continues, globals_=globals_,
-                                    class_effects=class_effects)
+                                    class_effects=class_effects, module_view=module_view)
                 unstable.update(try_changes)
                 exceptional = self.join(env, normal)
                 # A handler can run between a temporary loader binding and an
@@ -1051,7 +1086,7 @@ class LoaderBindings:
                     outer[name] = AMBIGUOUS
                     self.reviews.add((path, node.lineno))
             nested, changes = [], set()
-            self.block(node.body, outer, path, nested, changes, local=True, globals_=globals_)
+            self.block(node.body, outer, path, nested, changes, local=True, globals_=globals_, module_view=module_env)
             nested_module = module_env | dict.fromkeys(changes & globals_, AMBIGUOUS)
             self.children(nested, outer, changes, path, nested_module)
 
