@@ -43,9 +43,32 @@ for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${deta
   await page.goto("/api-assets/ORDERS");
   const alert = page.getByRole("alert").filter({ hasText: diagnostic });
   await expect(alert).toContainText("API 资产详情加载失败");
+  await page.waitForLoadState("networkidle");
   await switchLocale("en-US", async () => {
     await expect(alert).toContainText("Could not load API asset details");
     await expect(alert.getByText(diagnostic, { exact: true })).toBeVisible();
+  });
+});
+
+test("Remote: translating an API list transport failure does not refresh readiness", async ({ page }) => {
+  test.skip(!remote, "Uses intercepted Remote API responses.");
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/public-catalog/config":
+        return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/api-assets/page":
+        return route.fulfill({ contentType: "text/html", body: "<html></html>" });
+      default:
+        return route.fulfill({ json: { items: [] } });
+    }
+  });
+  const switchLocale = await observeLocaleSwitch(page, true);
+  await page.goto("/api-assets");
+  const alert = page.getByRole("alert").filter({ hasText: "HTML" });
+  await expect(alert).toContainText("接口返回的是 HTML 页面而不是 JSON");
+  await page.waitForLoadState("networkidle");
+  await switchLocale("en-US", async () => {
+    await expect(alert).toContainText("The API returned HTML instead of JSON");
   });
 });
 
@@ -75,6 +98,7 @@ for (const malformedItem of [false, true]) test(`Remote: API editor ${malformedI
   const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: /加载关联资产|Retry loading related assets/ }) });
   await expect(alert).toContainText(chinese);
   await page.getByLabel("API 名称", { exact: true }).fill("保留引用草稿");
+  await page.waitForLoadState("networkidle");
   await switchLocale("en-US", async () => {
     await expect(alert).toContainText(english);
     await expect(alert.getByRole("button", { name: "Retry loading related assets" })).toBeVisible();

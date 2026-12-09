@@ -50,13 +50,14 @@ function moduleReadinessRefreshKey(
     case "root":
       return `root:${context.root.rootGlobalTotal}:${context.root.roots.length}:${context.root.rootLoading}:${context.root.rootError}`;
     case "indicator":
-      return `indicator:${context.indicator.indicatorCount}:${context.indicator.indicators.length}:${context.indicator.indicatorLoading}:${context.indicator.indicatorError}`;
+      // Refresh on changes to catalog state, not on translated error copy.
+      return `indicator:${context.indicator.indicatorCount}:${context.indicator.indicators.length}:${context.indicator.indicatorLoading}:${Boolean(context.indicator.indicatorError)}`;
     case "codeTable":
       return `codeTable:${context.manualCodeTable.stats.total}:${context.manualCodeTable.stats.enabled}:${context.manualCodeTable.items.length}:${context.manualCodeTable.loading}:${context.manualCodeTable.error}`;
     case "report":
-      return `report:${context.report.reportCount}:${context.report.reports.length}:${context.report.reportLoading}:${context.report.reportError}`;
+      return `report:${context.report.reportCount}:${context.report.reports.length}:${context.report.reportLoading}:${Boolean(context.report.reportError)}`;
     case "apiAsset":
-      return `apiAsset:${context.apiAsset.globalTotal}:${context.apiAsset.items.length}:${context.apiAsset.loading}:${context.apiAsset.error}`;
+      return `apiAsset:${context.apiAsset.globalTotal}:${context.apiAsset.items.length}:${context.apiAsset.loading}:${Boolean(context.apiAsset.error)}`;
     case "push":
       return `push:${context.push.pushSystemCount}:${context.push.pushSystems.length}:${context.push.pushLoading}:${context.push.pushError}`;
     case "lineage":
