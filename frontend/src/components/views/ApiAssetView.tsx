@@ -48,9 +48,17 @@ function referenceErrorMessage(error: unknown, t: TFunction<"apiAsset">): string
     const fallback = remoteDiagnosticMessage(error, t);
     return "payload" in error ? getErrorMessage({ payload: error.payload }, fallback) : fallback;
   }
-  if (error instanceof Error && ("status" in error || "payload" in error)) return error.message;
-  if (error instanceof TypeError) return t("failure.connection");
-  return t("shared.referenceError", { ns: "common" });
+  if (!(error instanceof Error) || !error.message) return t("shared.referenceError", { ns: "common" });
+  if ("status" in error || "payload" in error) return error.message;
+  if (error instanceof TypeError && /^(failed to fetch|fetch failed|networkerror when attempting to fetch resource\.|network error|load failed)$/i.test(error.message)) {
+    return t("failure.connection");
+  }
+  switch (error.message) {
+    case "数据资产列表接口返回格式无效：预期数组或 items 数组": return t("error.invalidAssets", { ns: "indicator" });
+    case "指标集合接口返回格式无效：预期数组或 items 数组": return t("error.invalidIndicators", { ns: "indicator" });
+    case "Invalid indicator item": return t("error.invalidItem", { ns: "indicator" });
+    default: return error.message;
+  }
 }
 
 interface NormalizedRelations {

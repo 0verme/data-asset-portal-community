@@ -49,8 +49,10 @@ for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${deta
   });
 });
 
-test("Remote: API editor reference failure switches language without reloading or clearing a draft", async ({ page }) => {
+for (const malformedItem of [false, true]) test(`Remote: API editor ${malformedItem ? "reference contract" : "reference transport"} error switches language and keeps the draft`, async ({ page }) => {
   test.skip(!remote, "Uses intercepted Remote API responses.");
+  const chinese = malformedItem ? "指标记录格式无效" : "接口返回的是 HTML 页面而不是 JSON";
+  const english = malformedItem ? "Invalid indicator item" : "The API returned HTML instead of JSON";
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/auth/me":
@@ -61,18 +63,20 @@ test("Remote: API editor reference failure switches language without reloading o
         return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20, stats: { total: 0 },
           facets: { status: {}, method: {}, downstreamSystemId: {} } } });
       case "/api/assets/tables":
-        return route.fulfill({ contentType: "text/html", body: "<html></html>" });
+        return malformedItem ? route.fulfill({ json: { items: [] } }) : route.fulfill({ contentType: "text/html", body: "<html></html>" });
+      case "/api/indicators":
+        return route.fulfill({ json: { items: malformedItem ? [null] : [] } });
       default:
         return route.fulfill({ json: { items: [] } });
     }
   });
   const switchLocale = await observeLocaleSwitch(page, true);
   await page.goto("/api-assets/new");
-  const alert = page.getByRole("alert").filter({ hasText: "HTML" });
-  await expect(alert).toContainText("接口返回的是 HTML 页面而不是 JSON");
+  const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: /加载关联资产|Retry loading related assets/ }) });
+  await expect(alert).toContainText(chinese);
   await page.getByLabel("API 名称", { exact: true }).fill("保留引用草稿");
   await switchLocale("en-US", async () => {
-    await expect(alert).toContainText("The API returned HTML instead of JSON");
+    await expect(alert).toContainText(english);
     await expect(alert.getByRole("button", { name: "Retry loading related assets" })).toBeVisible();
     await expect(page.getByLabel("API name", { exact: true })).toHaveValue("保留引用草稿");
   });
