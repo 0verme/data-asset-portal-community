@@ -25,7 +25,7 @@
     "@lineage-viewer/domain-adapter": "1.4.0",
     "@lineage-viewer/react": "1.4.0",
     "@phosphor-icons/react": "2.1.10",
-    "i18next": "27.2.10",
+    "i18next": "27.2.11",
     "lineage-viewer": "1.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
