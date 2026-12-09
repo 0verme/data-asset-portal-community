@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { observeLocaleSwitch } from './fixtures/locale-switch';
 
 const remote = process.env['VITE_API_MODE'] === 'remote';
 
@@ -255,6 +256,7 @@ for (const module of ['indicator', 'report'] as const) {
   test(`${module} remote paging uses server totals, stable filters and shared page-size controls`, async ({ page }) => {
     test.skip(!remote, 'Exercises the HTTP API mode; fixtures only isolate the remote contract.');
     const fixture = await setupRemoteFixture(page);
+    const switchLocale = await observeLocaleSwitch(page, true);
     const route = module === 'indicator' ? '/indicator-maintenance?view=list' : '/report-assets?view=list';
     const pagerName = module === 'indicator' ? '指标维护分页' : '报表分页';
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -268,7 +270,19 @@ for (const module of ['indicator', 'report'] as const) {
     }
     await pager.getByRole('button', { name: '下一页' }).click();
     await expect(page.locator('table.dt tbody tr')).toHaveCount(3);
-    await expect(page.locator('table.dt tbody')).toContainText(module === 'indicator' ? 'PAG_IND_23' : 'PAG_RPT_23');
+    const lastId = module === 'indicator' ? 'PAG_IND_23' : 'PAG_RPT_23';
+    await expect(page.locator('table.dt tbody')).toContainText(lastId);
+    const beforeSwitch = await page.locator('table.dt tbody tr td:first-child').allTextContents();
+    await switchLocale('en-US', async () => {
+      const next = page.getByRole('button', { name: 'Next', exact: true });
+      await expect(next).toBeDisabled();
+      await expect(page.locator('table.dt tbody tr')).toHaveCount(3);
+      expect(await page.locator('table.dt tbody tr td:first-child').allTextContents()).toEqual(beforeSwitch);
+    });
+    await switchLocale('zh-CN', async () => {
+      await expect(pager).toContainText('2 / 2');
+      await expect(page.locator('table.dt tbody')).toContainText(lastId);
+    });
     if (module === 'indicator') {
       await page.locator('.side-item').filter({ hasText: 'Custom dimension' }).click();
       await expect(page.locator('table.dt tbody tr')).toHaveCount(3);
@@ -328,9 +342,17 @@ test('indicator remote paging retains the explicit unassigned-dimension filter',
 test('indicator remote paging retries a failed page request and does not leave a false empty state', async ({ page }) => {
   test.skip(!remote, 'Exercises the HTTP API mode; fixtures only isolate the remote contract.');
   const fixture = await setupRemoteFixture(page, { failFirstIndicatorList: true });
+  const switchLocale = await observeLocaleSwitch(page, true);
   await page.goto('/indicator-maintenance?view=list');
   await expect(page.getByRole('heading', { name: '指标维护加载失败' })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('Synthetic indicator page unavailable')).toBeVisible();
+  await switchLocale('en-US', async () => {
+    await expect(page.getByRole('heading', { name: /load.*(metric|indicator)|(metric|indicator).*load/i })).toBeVisible();
+    await expect(page.getByText('Synthetic indicator page unavailable', { exact: true })).toBeVisible();
+  });
+  await switchLocale('zh-CN', async () => {
+    await expect(page.getByRole('heading', { name: '指标维护加载失败' })).toBeVisible();
+  });
   await page.getByRole('button', { name: '重新加载' }).click();
   await expect(page.locator('table.dt tbody tr')).toHaveCount(20, { timeout: 20_000 });
   expect(fixture.requests.length).toBeGreaterThan(0);

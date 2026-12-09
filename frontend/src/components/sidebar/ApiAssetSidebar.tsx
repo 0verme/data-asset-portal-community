@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { Dispatch, SetStateAction } from "react";
 
 import type { UseApiAssetModuleResult } from "../../hooks/useApiAssetModule.ts";
@@ -29,6 +30,7 @@ export function ApiAssetSidebar({
   requireLogin,
   canEdit = false,
 }: ApiAssetSidebarProps) {
+  const { t } = useTranslation("apiAsset");
   const isInitialLoading = Boolean(apiAsset.loading) && apiAsset.globalTotal === 0;
   const group = (
     title: string,
@@ -66,17 +68,17 @@ export function ApiAssetSidebar({
   return (
     <>
       {group(
-        "请求方式",
+        t("fields.method"),
         "method",
-        "全部请求方式",
+        t("sidebar.methods"),
         Object.entries(apiAsset.facets.method)
           .sort()
           .map(([value, count]) => ({ value, count, label: value })),
       )}
       {group(
-        "业务系统",
+        t("sidebar.system"),
         "downstreamSystemId",
-        "全部业务系统",
+        t("sidebar.systems"),
         apiAsset.systems
           .filter((system) => apiAsset.facets.downstreamSystemId[system.id])
           .map((system) => ({
@@ -101,7 +103,7 @@ export function ApiAssetSidebar({
             ? [
                 {
                   key: "create-api",
-                  label: "新增 API",
+                  label: t("editor.create"),
                   onClick: () => requireLogin(apiAsset.create),
                 },
               ]

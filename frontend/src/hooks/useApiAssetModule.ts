@@ -1,3 +1,8 @@
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { i18n } from '../i18n/index.ts';
+import { RemoteDiagnosticError } from '../api/http.ts';
+import { remoteDiagnosticMessage } from '../utils/remoteDiagnosticMessage.ts';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   deleteApiAsset,
@@ -10,7 +15,9 @@ import {
 import type { ApiAssetFacets } from '../api/apiAssets.ts';
 import type { MockApiAsset } from '../data/apiAssets.ts';
 import {
-  normalizeApiAssetSaveFailure,
+  apiAssetSaveIssues,
+  displayApiAssetIssues,
+  type ApiAssetFieldIssues,
   type ApiAssetFieldErrors,
 } from '../api/apiAssetValidation.ts';
 import type { MockSystem } from '../data/systems.ts';
@@ -64,6 +71,34 @@ export interface UseApiAssetModuleResult {
   toggle: (item: MockApiAsset) => Promise<void>;
 }
 
+// Remote HTTP errors carry status/payload. Only plain errors from the local API
+// adapter use these legacy strings as their error identifiers.
+const clientErrorKeys = new Map<string, 'failure.invalidPage' | 'failure.invalidStats' | 'failure.invalidDetail' | 'state.missing'>([
+  ['API 资产分页接口返回格式无效', 'failure.invalidPage'],
+  ['API 资产分页统计返回格式无效', 'failure.invalidStats'],
+  ['API 资产详情接口返回格式无效', 'failure.invalidDetail'],
+  ['API asset not found', 'state.missing'],
+]);
+
+function apiAssetErrorMessage(
+  error: unknown,
+  fallback: 'failure.load' | 'failure.detail' | 'failure.status',
+  t: TFunction<'apiAsset'>,
+): string {
+  if (fallback === 'failure.status' && error && typeof error === 'object' && 'payload' in error) {
+    const detail = getErrorMessage({ payload: error.payload }, '');
+    if (detail) return detail;
+  }
+  if (error instanceof RemoteDiagnosticError) return remoteDiagnosticMessage(error, t);
+  if (!(error instanceof Error) || !error.message) return t(fallback);
+  if ('status' in error || 'payload' in error) return error.message;
+  if (error instanceof TypeError && /failed to fetch|fetch failed|networkerror|network error|load failed/i.test(error.message)) {
+    return t('failure.connection');
+  }
+  const key = clientErrorKeys.get(error.message);
+  return key ? t(key) : error.message;
+}
+
 export function useApiAssetModule({
   active,
   query,
@@ -75,6 +110,7 @@ export function useApiAssetModule({
   setAuthError,
   setLoginOpen,
 }: UseApiAssetModuleProps): UseApiAssetModuleResult {
+  const { t } = useTranslation('apiAsset');
   const [items, setItems] = useState<MockApiAsset[]>([]);
   const [total, setTotal] = useState(0);
   const [globalTotal, setGlobalTotal] = useState(0);
@@ -83,18 +119,18 @@ export function useApiAssetModule({
   const [facets, setFacets] = useState<ApiAssetFacets>({ status: {}, method: {}, downstreamSystemId: {} });
   const [currentRecord, setCurrentRecord] = useState<{ code: string; item: MockApiAsset } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState('');
+  const [detailError, setDetailError] = useState<{ cause: unknown } | null>(null);
   const [systems, setSystems] = useState<MockSystem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ cause: unknown } | null>(null);
   const requestSequence = useRef(0);
   const detailSequence = useRef(0);
   const previousFilterKey = useRef<string | null>(null);
-  const [saveError, setSaveError] = useState('');
-  const [saveFieldErrors, setSaveFieldErrors] = useState<ApiAssetFieldErrors>({});
+  const [saveError, setSaveError] = useState<ReturnType<typeof apiAssetSaveIssues>['summary'] | null>(null);
+  const [saveFieldErrors, setSaveFieldErrors] = useState<ApiAssetFieldIssues>({});
   const [saveFailureRevision, setSaveFailureRevision] = useState(0);
   const clearSaveErrors = (fieldPrefix?: string): void => {
-    setSaveError('');
+    setSaveError(null);
     setSaveFailureRevision(0);
     setSaveFieldErrors((current) => {
       if (!fieldPrefix) return {};
@@ -131,10 +167,10 @@ export function useApiAssetModule({
       setSystems(nextSystems);
       if (result.page !== page) setPage(result.page);
       if (result.pageSize !== pageSize) setPageSize(result.pageSize);
-      setError('');
+      setError(null);
     } catch (e: unknown) {
       if (sequence === requestSequence.current) {
-        setError(e instanceof Error && e.message ? e.message : '加载 API 资产失败');
+        setError({ cause: e });
       }
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
@@ -160,18 +196,18 @@ export function useApiAssetModule({
     const code = route.code;
     if (!active || !['view', 'edit'].includes(route.page) || !code) {
       setCurrentRecord(null);
-      setDetailError('');
+      setDetailError(null);
       setDetailLoading(false);
       return;
     }
     setCurrentRecord(null);
     setDetailLoading(true);
-    setDetailError('');
+    setDetailError(null);
     try {
       const item = await getApiAsset(code);
       if (sequence === detailSequence.current) setCurrentRecord({ code, item });
     } catch (e: unknown) {
-      if (sequence === detailSequence.current) setDetailError(e instanceof Error && e.message ? e.message : '加载 API 资产详情失败');
+      if (sequence === detailSequence.current) setDetailError({ cause: e });
     } finally {
       if (sequence === detailSequence.current) setDetailLoading(false);
     }
@@ -202,8 +238,8 @@ export function useApiAssetModule({
       setRoute(DEFAULT_API_ASSET_ROUTE);
       scrollMainToTop();
     } catch (e: unknown) {
-      const failure = normalizeApiAssetSaveFailure(e, payload);
-      setSaveError(failure.summary);
+      const failure = apiAssetSaveIssues(e, payload);
+      setSaveError(() => failure.summary);
       setSaveFieldErrors(failure.fieldErrors);
       setSaveFailureRevision((revision) => revision + 1);
     }
@@ -232,7 +268,9 @@ export function useApiAssetModule({
       },
       rollback: () =>
         setItems((currentItems) => currentItems.map((row) => (row.code === item.code ? item : row))),
-      onError: (e) => toast.error(getErrorMessage(e, '更新 API 资产状态失败。')),
+      onError: (e) => toast.localized('error', () =>
+        apiAssetErrorMessage(e, 'failure.status', i18n.getFixedT(null, 'apiAsset')),
+      ),
     });
     pendingRef.current.delete(item.code);
     setPendingIds((currentIds) => currentIds.filter((code) => code !== item.code));
@@ -250,15 +288,15 @@ export function useApiAssetModule({
     systems,
     loading,
     detailLoading,
-    detailError,
-    error,
+    detailError: detailError ? apiAssetErrorMessage(detailError.cause, 'failure.detail', t) : '',
+    error: error ? apiAssetErrorMessage(error.cause, 'failure.load', t) : '',
     load,
     loadDetail,
     filtered,
     facets,
     current,
-    saveError,
-    saveFieldErrors,
+    saveError: saveError?.(t) || '',
+    saveFieldErrors: displayApiAssetIssues(saveFieldErrors, t),
     saveFailureRevision,
     clearSaveErrors,
     pendingIds,

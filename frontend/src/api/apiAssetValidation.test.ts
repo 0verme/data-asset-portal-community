@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { i18n } from '../i18n/index.ts';
+import { RemoteDiagnosticError } from './http.ts';
 import type { ApiAssetFormValues } from './apiAssetValidation.ts';
 import {
   apiAssetFieldLabel,
+  localizedApiAssetFieldLabel,
+  apiAssetFormIssues,
+  apiAssetSaveIssues,
+  displayApiAssetIssues,
   normalizeApiAssetSaveFailure,
   validateApiAssetForm,
 } from './apiAssetValidation.ts';
@@ -132,4 +138,35 @@ test('auth, permission, server, and network failures are safe and distinct from 
     assert.deepEqual(failure.fieldErrors, {});
     assert.doesNotMatch(failure.summary, /SQL|stack|English server message|invalid body/i);
   }
+});
+
+test('existing client and server issues render in either language with stable field paths', () => {
+  const form = {
+    ...validForm,
+    name: 'x'.repeat(257),
+    params: [{ ...validForm.params[0]!, in: 'unknown-location' }],
+  };
+  const local = apiAssetFormIssues(form, enabledSystems);
+  const server = apiAssetSaveIssues(httpError(422, 'API_ASSET_VALIDATION_FAILED', [
+    { field: 'params[0]', message: 'arbitrary diagnostic' },
+    { field: 'name', code: 'max_length', message: 'different diagnostic' },
+  ]), form);
+  const zh = i18n.getFixedT('zh-CN', 'apiAsset');
+  const en = i18n.getFixedT('en-US', 'apiAsset');
+  for (const issues of [local, server.fieldErrors]) {
+    assert.deepEqual(displayApiAssetIssues(issues, en), {
+      'params.0.in': 'Select the parameter location in row 1.',
+      name: 'API name must be 256 characters or fewer.',
+    });
+    assert.deepEqual(displayApiAssetIssues(issues, zh), validateApiAssetForm(form, enabledSystems));
+  }
+  assert.equal(server.summary(en), 'API asset validation failed. Correct the fields indicated below and try again.');
+  assert.equal(localizedApiAssetFieldLabel('params.0.in', en), 'Request parameters, row 1 (Location)');
+  assert.equal(localizedApiAssetFieldLabel('custom_field', en), 'custom_field');
+});
+
+test('structured timeout keeps its duration across locales', () => {
+  const issue = apiAssetSaveIssues(new RemoteDiagnosticError({ code: 'timeout', timeoutMs: 3200 }), validForm);
+  assert.match(issue.summary(i18n.getFixedT('en-US', 'apiAsset')), /3200\s*ms/i);
+  assert.match(issue.summary(i18n.getFixedT('zh-CN', 'apiAsset')), /3200ms/);
 });

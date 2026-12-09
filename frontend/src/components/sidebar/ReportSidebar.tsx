@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
 import type { Dispatch, SetStateAction } from "react";
 import type { ReportFilter, ReportRoute } from "../../routing/types.ts";
 import type { UseReportModuleResult } from "../../hooks/useReportModule.ts";
@@ -32,6 +33,7 @@ export interface ReportSidebarProps {
 }
 
 export function ReportSidebar({ report, requireLogin, canEdit = false, setReportRoute }: ReportSidebarProps) {
+  const { t } = useTranslation("report");
   const { reportCount, reportFilter, setReportFilter, reportFacets, reportLoading } = report;
   const isInitialLoading = Boolean(reportLoading) && reportCount === 0;
   // Report type is a facet of the current report-asset response, not a
@@ -42,11 +44,11 @@ export function ReportSidebar({ report, requireLogin, canEdit = false, setReport
   return (
     <>
       <SidebarFilterGroup
-        title="报表类型"
+        title={t("field.type")}
         loading={isInitialLoading}
         allOption={{
           key: "all-report-types",
-          label: "全部报表类型",
+          label: t("sidebar.allTypes"),
           count: reportCount,
           active: !reportFilter.type,
           onClick: () => setReportFilter((prev) => ({ ...prev, type: null })),
@@ -75,11 +77,11 @@ export function ReportSidebar({ report, requireLogin, canEdit = false, setReport
       />
 
       <SidebarFilterGroup
-        title="归属部门"
+        title={t("field.department")}
         loading={isInitialLoading}
         allOption={{
           key: "all-owner-depts",
-          label: "全部归属部门",
+          label: t("sidebar.allDepartments"),
           count: reportCount,
           active: !reportFilter.ownerDept,
           onClick: () => setReportFilter((prev) => ({ ...prev, ownerDept: null })),
@@ -98,7 +100,7 @@ export function ReportSidebar({ report, requireLogin, canEdit = false, setReport
       <SidebarActionGroup
         actions={canEdit ? [{
           key: "create-report",
-          label: "新增报表",
+          label: t("list.add"),
           onClick: () => requireLogin(() => setReportRoute({ page: "new", code: null })),
         }] : []}
       />
