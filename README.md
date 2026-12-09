@@ -1,5 +1,6 @@
 <div align="center">
 
+<!-- #836 docs-only CI receipt; verification PR only, do not merge. -->
 <img src="./docs/images/readme/nebula-logo.svg" alt="DAP Logo" width="84" height="84">
 
 # 数据资产门户 · Data Asset Portal (DAP)
