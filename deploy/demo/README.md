@@ -111,6 +111,16 @@ demo_update_guard || return $?
 demo_update_with_rollback # Last command of main; propagate its exit status.
 ```
 
+In the host-local reset wrapper, add the following **after** its existing
+flock and **before** it executes `reset-sqlite.py`, using the same helper and
+checkpoint directories as the update wrapper. This check cannot depend on
+files in the mutable checkout, because a rollback can restore old code.
+
+```bash
+source "$DEMO_HELPERS/update-rollback.sh" || exit $?
+demo_jobs_unblocked || exit $?
+```
+
 Keep the existing `build_frontend`, `sync_backend_deps`, `run_migration`,
 `restart_and_verify` and `publish_frontend_release` hooks. They must return
 nonzero immediately when a required operation fails (including an actual
@@ -146,9 +156,10 @@ the pre-update snapshot after starting an unfenced service.
 nonzero deployment exit; `ROLLBACK_FAILED` retains the checkpoint and
 returns 3. If marker removal is not durably confirmed, report
 `COMMIT_UNCERTAIN`, keep the checkpoint and do not auto-restore over a
-potentially writable DB. Do not remove a leftover `.deploying` marker or re-enable writers
-until the service, snapshot and ledger have been reconciled. Reset refuses to
-run while that marker exists. Keep both jobs paused at initial cutover until
+potentially writable DB. A durable `pending` interlock in the private
+checkpoint directory blocks both host jobs even if the HTTP marker is gone.
+Do not remove either interlock until the service, snapshot and ledger have
+been reconciled. Reset also refuses to run while `.deploying` exists. Keep both jobs paused at initial cutover until
 a manual update through the existing entry point and the failure rehearsal
 are accepted.
 

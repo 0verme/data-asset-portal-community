@@ -37,9 +37,23 @@ git() {
         *) return 91;;
     esac
 }
-curl() { printf '503:frozen'; }
+curl() {
+    while (( $# )); do
+        if [[ "$1" == -D ]]; then printf 'X-DAP-Demo-Deployment: frozen\r\n' > "$2"; shift; fi
+        shift
+    done
+    printf '503'
+}
 _demo_identity() { [[ "$1" == "$revision" && "$state" == active && $(readlink "$CURRENT_RELEASE") == "$WEB_RELEASES/$1-remote" ]]; }
 _demo_config() { printf '%s\n' "$ROOT/profile"; }
+if [[ "$fault" == uncertain ]]; then
+    _demo_checkpoint() {
+        "$DEMO_SYSTEM_PYTHON" "$DEMO_HELPERS/update-sqlite.py" "$1" --lock "$LOCK_FILE" \
+            --database "$DB_FILE" --state "$DEMO_STATE" || return $?
+        # Simulate clear completing unlink but failing durability confirmation.
+        [[ "$1" != clear ]]
+    }
+fi
 _demo_verify_schema() {
     local ledger; ledger=$(sql 'SELECT version_num FROM alembic_version')
     [[ "$ledger:$revision" == "old:$OLD_SHA" || "$ledger:$revision" == "new:$NEW_SHA" ]]
@@ -73,8 +87,14 @@ demo_update_guard
 rc=0; demo_update_with_rollback || rc=$?
 printf 'result=%s state=%s ledger=%s\n' "$rc" "$state" "$(sql 'SELECT version_num FROM alembic_version')"
 case "$fault" in
-    success) [[ "$rc:$state" == '0:active' && "$revision" == "$NEW_SHA" && ! -e "$DB_FILE.deploying" ]];;
-    publish) [[ "$rc:$state" == '19:active' && "$revision" == "$OLD_SHA" && ! -e "$DB_FILE.deploying" ]];;
-    corrupt) [[ "$rc:$state" == '3:inactive' && "$revision" == "$NEW_SHA" && -f "$DB_FILE.deploying" ]];;
+    success) [[ "$rc:$state" == '0:active' && "$revision" == "$NEW_SHA" && ! -e "$DB_FILE.deploying" ]]; demo_jobs_unblocked;;
+    publish) [[ "$rc:$state" == '19:active' && "$revision" == "$OLD_SHA" && ! -e "$DB_FILE.deploying" ]]; demo_jobs_unblocked;;
+    uncertain) [[ "$rc:$state" == '3:active' && "$revision" == "$NEW_SHA" && ! -e "$DB_FILE.deploying" ]]
+        ! demo_jobs_unblocked
+        ! demo_update_guard;;
+    corrupt) [[ "$rc:$state" == '3:inactive' && "$revision" == "$NEW_SHA" && -f "$DB_FILE.deploying" ]]
+        rm "$DB_FILE.deploying"  # Prove the host interlock works independently.
+        ! demo_jobs_unblocked
+        ! demo_update_guard;;
     *) exit 91;;
 esac

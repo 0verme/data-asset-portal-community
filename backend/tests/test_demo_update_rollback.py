@@ -100,6 +100,14 @@ class DemoCheckpointTests(unittest.TestCase):
         self.assertIn('changed after candidate startup', self.action('restore', 1))
         self.assertEqual(self.rows('PRAGMA user_version'), [(22,)])
 
+    def test_empty_wal_is_not_a_candidate_write(self):
+        self.action('capture')
+        self.action('freeze')
+        self.action('candidate-state')
+        self.db.with_name(self.db.name + '-wal').touch()
+        self.action('restore')
+        self.assertEqual(self.rows('SELECT used FROM usage'), [(17,)])
+
     def test_restore_keeps_persistent_wal_mode(self):
         self.sql('PRAGMA journal_mode=WAL')
         self.action('capture')
@@ -126,6 +134,7 @@ class DemoUpdateShellTests(unittest.TestCase):
             ('success', ('STATUS: PASS', 'result=0 state=active ledger=new')),
             ('publish', ('ROLLBACK_SUCCEEDED: deployment_rc=19', 'result=19 state=active ledger=old')),
             ('corrupt', ('ROLLBACK_FAILED: deployment_rc=19', 'result=3 state=inactive ledger=new')),
+            ('uncertain', ('COMMIT_UNCERTAIN:', 'result=3 state=active ledger=new')),
         ):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 result = subprocess.run([

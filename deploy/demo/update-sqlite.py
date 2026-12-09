@@ -40,8 +40,10 @@ def stopped_database_state(path):
     # Include physical SQLite metadata (e.g. user_version and implicit rowids),
     # not just SQL dumps of accessible rows. A WAL checkpoint between stops is
     # treated conservatively as a change. SHM is only a transient WAL index.
+    shm = path.with_name(path.name + '-shm')
+    wal = path.with_name(path.name + '-wal')
     return {entry.name: digest(entry) for entry in [path, *sidecars(path)]
-            if entry != path.with_name(path.name + '-shm')}
+            if entry != shm and not (entry == wal and entry.stat().st_size == 0)}
 
 
 def validate_target(target):

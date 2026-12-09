@@ -45,9 +45,20 @@ _demo_config() {
     sha256sum "$REPO/backend/.env.local" "$OPS_DIR/personal-overrides.json"
 }
 
+# Both host wrappers call this AFTER acquiring the same flock. The jobs
+# interlock survives both a checkout rollback and removal of the HTTP gate.
+demo_jobs_unblocked() {
+    local pending="$DEMO_CHECKPOINT_DIR/pending"
+    if [[ ! -d "$DEMO_CHECKPOINT_DIR" || -e "$pending" || -L "$pending" ||
+        -e "$DB_FILE.deploying" || -L "$DB_FILE.deploying" ]]; then
+        log 'ABORT: unfinished Demo deployment; recovery required'
+        return 2
+    fi
+}
+
 demo_update_guard() {
-    if [[ "$DB_PROFILE" != public_demo || -e "$DB_FILE.deploying" || -L "$DB_FILE.deploying" ]] ||
-        [[ "$(systemctl is-active "$SERVICE" || true)" != active ]]; then
+    demo_jobs_unblocked || return $?
+    if [[ "$DB_PROFILE" != public_demo ]] || [[ "$(systemctl is-active "$SERVICE" || true)" != active ]]; then
         log 'ABORT: invalid Demo profile or unfinished deployment; recovery required'
         return 2
     fi
@@ -110,9 +121,10 @@ _demo_deploy() {
     restart_and_verify || return $?
     STAGE=write-gate
     local gate
-    gate=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}:%header{x-dap-demo-deployment}' \
+    gate=$(curl -sS --max-time 12 -o /dev/null -D "$DEMO_STATE/gate.headers" -w '%{http_code}' \
         "${HEALTH_LOCAL%/api/capabilities}/healthz") || return $?
-    [[ "$gate" == '503:frozen' ]] || return 1
+    [[ "$gate" == 503 ]] && grep -Eqi '^x-dap-demo-deployment:[[:space:]]*frozen[[:space:]]*$' "$DEMO_STATE/gate.headers" || return 1
+    STAGE=publish-frontend
     publish_frontend_release "$NEW_SHA" || return $?
     STAGE=verify-identity
     _demo_identity "$NEW_SHA" || return $?
@@ -154,6 +166,12 @@ _demo_rollback() {
     fi
 }
 
+_demo_finish() {
+    rmdir -- "$DEMO_CHECKPOINT_DIR/pending" || return $?
+    sync -f -- "$DEMO_CHECKPOINT_DIR" || return $?
+    rm -rf -- "$DEMO_STATE" || log 'CLEANUP: could not remove completed checkpoint'
+}
+
 demo_update_with_rollback() {
     local DEMO_STATE DEMO_PREVIOUS_VENV='' DEMO_VENV_MOVED=0 DEMO_MIGRATION_ATTEMPTED=0 DEMO_FROZEN=0
     local failed_rc failed_stage DEMO_PROFILE_PATH
@@ -175,25 +193,31 @@ demo_update_with_rollback() {
         return 2
     fi
     log "CHECKPOINT: prior version and frontend verified old=$OLD_SHA checkpoint=${DEMO_STATE##*/}"
+    # Make the jobs interlock durable before touching the service, even when
+    # the HTTP marker later disappears with an uncertain commit outcome.
+    mkdir -m 700 -- "$DEMO_CHECKPOINT_DIR/pending" || return $?
+    sync -f -- "$DEMO_CHECKPOINT_DIR" || return 3
     if ! _demo_stop; then
         log 'FAILURE: stage=stop-service; no database or checkout changes'
         case "$(systemctl is-active "$SERVICE" || true)" in
-            inactive|failed) if restart_and_verify && _demo_identity "$OLD_SHA"; then
-                log 'ROLLBACK_SUCCEEDED: deployment_rc=1 old deployment was unchanged'
-            else
+            active) _demo_identity "$OLD_SHA" || return 3;;
+            inactive|failed) restart_and_verify && _demo_identity "$OLD_SHA" || {
                 log 'ROLLBACK_FAILED: old deployment did not recover after initial stop'
                 return 3
-            fi;;
+            };;
+            *) log 'ROLLBACK_FAILED: could not establish service state after initial stop'; return 3;;
         esac
+        _demo_finish || return 3
+        log 'ROLLBACK_SUCCEEDED: deployment_rc=1 old deployment was unchanged'
         return 1
     fi
     if _demo_deploy; then
-        log "DEPLOYED: HEAD=$NEW_SHA OLD_SHA=$OLD_SHA NEW_SHA=$NEW_SHA"
-        log 'STATUS: PASS'
+        _demo_finish || { log 'COMMIT_UNCERTAIN: cannot finish the jobs interlock'; return 3; }
         if [[ "$DEMO_VENV_MOVED" == 1 ]]; then
             rm -rf -- "$DEMO_PREVIOUS_VENV" || log 'CLEANUP: could not remove previous venv'
         fi
-        rm -rf -- "$DEMO_STATE" || log 'CLEANUP: could not remove completed checkpoint'
+        log "DEPLOYED: HEAD=$NEW_SHA OLD_SHA=$OLD_SHA NEW_SHA=$NEW_SHA"
+        log 'STATUS: PASS'
         return 0
     else
         failed_rc=$? failed_stage=$STAGE
@@ -204,8 +228,8 @@ demo_update_with_rollback() {
         return 3
     fi
     if _demo_rollback; then
+        _demo_finish || { log 'COMMIT_UNCERTAIN: cannot finish the jobs interlock after rollback'; return 3; }
         log "ROLLBACK_SUCCEEDED: deployment_rc=$failed_rc revision=$OLD_SHA"
-        rm -rf -- "$DEMO_STATE" || log 'CLEANUP: could not remove completed checkpoint'
         return "$failed_rc"
     fi
     log "ROLLBACK_FAILED: deployment_rc=$failed_rc stage=$failed_stage checkpoint=${DEMO_STATE##*/}"
