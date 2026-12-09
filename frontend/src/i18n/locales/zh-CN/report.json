@@ -176,6 +176,7 @@
     "network": "网络连接失败，请检查网络后重试。",
     "timeout": "请求超时，请稍后重试。",
     "unknown": "操作失败，请稍后重试。",
+    "invalidReportCollection": "报表列表接口返回格式无效：预期数组或 items 数组",
     "invalidList": "报表列表接口返回格式无效",
     "invalidOptions": "报表字典响应无效",
     "invalidDetail": "报表详情接口返回格式无效",

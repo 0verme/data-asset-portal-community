@@ -16,14 +16,23 @@ export function reportLoadMessage(error: unknown, source: LoadSource, t: TFuncti
   if (error && typeof error === "object" && ("payload" in error || "status" in error)) {
     return getErrorMessage(error, t(`errors.${source}`));
   }
-  if (error instanceof TypeError) return t("errors.network");
-  if (error instanceof Error) {
-    if (source === "detail" && API_MODE === "mock" && code) return t("errors.notFound", { code });
-    if (source === "list") return t("errors.invalidList");
-    if (source === "options") return t("errors.invalidOptions");
-    if (source === "detail") return t("errors.invalidDetail");
+  if (!(error instanceof Error) || !error.message) return t(`errors.${source}`);
+  if (error instanceof TypeError && /^(failed to fetch|fetch failed|networkerror when attempting to fetch resource\.|network error|load failed)$/i.test(error.message)) {
+    return t("errors.network");
   }
-  return t(`errors.${source}`);
+  if (source === "detail" && API_MODE === "mock" && code && error.message === `Report not found: ${code}`) {
+    return t("errors.notFound", { code });
+  }
+  switch (error.message) {
+    case "报表列表接口返回格式无效": return t("errors.invalidList");
+    case "报表字典响应无效": return t("errors.invalidOptions");
+    case "Invalid report payload": return t("errors.invalidDetail");
+    case "报表列表接口返回格式无效：预期数组或 items 数组": return t("errors.invalidReportCollection");
+    case "数据资产列表接口返回格式无效：预期数组或 items 数组": return t("error.invalidAssets", { ns: "indicator" });
+    case "指标集合接口返回格式无效：预期数组或 items 数组": return t("error.invalidIndicators", { ns: "indicator" });
+    case "Invalid indicator item": return t("error.invalidItem", { ns: "indicator" });
+    default: return error.message;
+  }
 }
 
 export function reportActionErrorMessage(error: unknown, t: TFunction<"report">): string {

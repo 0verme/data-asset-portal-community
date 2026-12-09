@@ -21,7 +21,7 @@ test("Mock: API editor keeps unsaved rows and local validation across a language
   });
 });
 
-test("Remote: API detail errors retain raw server diagnostics across a language switch without reloading", async ({ page }) => {
+for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${detailsOnly ? "server details" : "the raw server message"} across a locale switch`, async ({ page }) => {
   test.skip(!remote, "Uses intercepted Remote API responses.");
   const diagnostic = "API 资产详情接口返回格式无效";
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
@@ -34,7 +34,7 @@ test("Remote: API detail errors retain raw server diagnostics across a language 
         return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20, stats: { total: 0 },
           facets: { status: {}, method: {}, downstreamSystemId: {} } } });
       case "/api/api-assets/ORDERS":
-        return route.fulfill({ status: 503, json: { error: { message: diagnostic } } });
+        return route.fulfill({ status: 503, json: { error: detailsOnly ? { details: [diagnostic] } : { message: diagnostic } } });
       default:
         return route.fulfill({ json: { items: [] } });
     }
@@ -46,5 +46,34 @@ test("Remote: API detail errors retain raw server diagnostics across a language 
   await switchLocale("en-US", async () => {
     await expect(alert).toContainText("Could not load API asset details");
     await expect(alert.getByText(diagnostic, { exact: true })).toBeVisible();
+  });
+});
+
+test("Remote: API editor reference failure switches language without reloading or clearing a draft", async ({ page }) => {
+  test.skip(!remote, "Uses intercepted Remote API responses.");
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/auth/me":
+        return route.fulfill({ json: { data: { role: "admin", user: "tester", permissions: ["api_asset:read", "api_asset:write", "asset:read", "indicator:read"] } } });
+      case "/api/public-catalog/config":
+        return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/api-assets/page":
+        return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20, stats: { total: 0 },
+          facets: { status: {}, method: {}, downstreamSystemId: {} } } });
+      case "/api/assets/tables":
+        return route.fulfill({ contentType: "text/html", body: "<html></html>" });
+      default:
+        return route.fulfill({ json: { items: [] } });
+    }
+  });
+  const switchLocale = await observeLocaleSwitch(page, true);
+  await page.goto("/api-assets/new");
+  const alert = page.getByRole("alert").filter({ hasText: "HTML" });
+  await expect(alert).toContainText("接口返回的是 HTML 页面而不是 JSON");
+  await page.getByLabel("API 名称", { exact: true }).fill("保留引用草稿");
+  await switchLocale("en-US", async () => {
+    await expect(alert).toContainText("The API returned HTML instead of JSON");
+    await expect(alert.getByRole("button", { name: "Retry loading related assets" })).toBeVisible();
+    await expect(page.getByLabel("API name", { exact: true })).toHaveValue("保留引用草稿");
   });
 });

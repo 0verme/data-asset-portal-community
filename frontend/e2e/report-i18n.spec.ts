@@ -16,12 +16,27 @@ test("Mock: the report editor keeps the draft and translates active validation e
     await expect(page.getByRole("button", { name: /Report code.*Enter a report code/ })).toBeVisible();
     await expect(page.getByLabel("Report name", { exact: true })).toHaveValue("业务报表 / Q4");
   });
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toHaveAccessibleName("Discard unsaved changes?");
+  await expect(dialog).toContainText("Discard your unsaved changes and go back?");
+  await expect(dialog.getByRole("button", { name: "Discard changes" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Continue editing" })).toBeFocused();
+  await switchLocale("zh-CN", async () => {
+    await expect(dialog).toHaveAccessibleName("放弃未保存修改？");
+    await expect(dialog).toContainText("当前表单存在未保存内容，确认放弃并返回吗？");
+    await expect(dialog.getByRole("button", { name: "放弃修改" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "继续编辑" })).toBeFocused();
+  }, { modalOpen: true });
+  await dialog.getByRole("button", { name: "继续编辑" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByLabel("报表名称", { exact: true })).toHaveValue("业务报表 / Q4");
 });
 
 test("Remote: option failures keep the raw diagnostic and the draft across locale changes", async ({ page }) => {
   test.skip(!remote, "Uses the Remote report contract.");
   const diagnostic = "REPORT_TYPE / 租户 42";
-  await page.route("**/api/**", async route => {
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/auth/me") return route.fulfill({ json: { data: {
       role: "report_editor", user: "editor", permissions: ["report:write", "asset:read", "indicator:read"],

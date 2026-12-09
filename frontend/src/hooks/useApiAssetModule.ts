@@ -89,7 +89,10 @@ function apiAssetErrorMessage(
     const detail = getErrorMessage({ payload: error.payload }, '');
     if (detail) return detail;
   }
-  if (error instanceof RemoteDiagnosticError) return remoteDiagnosticMessage(error, t);
+  if (error instanceof RemoteDiagnosticError) {
+    const message = remoteDiagnosticMessage(error, t);
+    return 'payload' in error ? getErrorMessage({ payload: error.payload }, message) : message;
+  }
   if (!(error instanceof Error) || !error.message) return t(fallback);
   if ('status' in error || 'payload' in error) return error.message;
   if (error instanceof TypeError && /failed to fetch|fetch failed|networkerror|network error|load failed/i.test(error.message)) {

@@ -48,8 +48,11 @@ test("retained failures and field validation use the selected locale while serve
   const form = { ...validFields, id: "", path: "" };
   const diagnostic = new RemoteDiagnosticError({ code: "httpStatus", status: 503, statusText: "Offline" });
   diagnostic.message = "opaque";
+  const payload = { error: { details: ["Server detail"] } };
+  const detailedDiagnostic = Object.assign(new RemoteDiagnosticError(diagnostic.diagnostic), { payload, message: "opaque" });
   const local = new Error("Indicator already exists: 指标42");
   const server = Object.assign(new Error(local.message), { status: 409 });
+  const detailedServer = Object.assign(new Error(local.message), { status: 409, payload });
 
   for (const language of ["en-US", "zh-CN"] as const) {
     const t = i18n.getFixedT(language, "indicator");
@@ -62,6 +65,15 @@ test("retained failures and field validation use the selected locale while serve
       english ? "Unable to load the indicator path configuration." : "指标路径配置加载失败。");
     assert.equal(indicatorErrorMessage({ error: diagnostic, fallback: "error.list" }, t),
       english ? "Request failed: 503 Offline" : "请求失败: 503 Offline");
+    for (const fallback of ["error.assets", "error.fields", "error.path"] as const) {
+      assert.equal(indicatorErrorMessage({ error: detailedServer, fallback }, t), server.message);
+      assert.equal(indicatorErrorMessage({ error: detailedDiagnostic, fallback }, t),
+        english ? "Request failed: 503 Offline" : "请求失败: 503 Offline");
+    }
+    for (const fallback of ["error.list", "error.detail"] as const) {
+      assert.equal(indicatorErrorMessage({ error: detailedServer, fallback }, t), "Server detail");
+      assert.equal(indicatorErrorMessage({ error: detailedDiagnostic, fallback }, t), "Server detail");
+    }
     assert.equal(indicatorErrorMessage({ error: local, fallback: "error.save" }, t),
       english ? "Indicator already exists: 指标42" : "指标已存在：指标42");
     assert.equal(indicatorErrorMessage({ error: server, fallback: "error.save" }, t), server.message);

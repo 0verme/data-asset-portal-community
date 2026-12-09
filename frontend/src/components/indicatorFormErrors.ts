@@ -46,12 +46,15 @@ const clientErrorKeys = new Map<string, `error.${keyof typeof indicator.error}`>
 export function indicatorErrorMessage(failure: IndicatorFailure | null, t: TFunction<"indicator">): string {
   if (!failure) return "";
   const { error, fallback } = failure;
+  const editorLookup = fallback === "error.assets" || fallback === "error.fields" || fallback === "error.path";
   if (error instanceof RemoteDiagnosticError) {
     const message = remoteDiagnosticMessage(error, t);
-    return "payload" in error ? getErrorMessage({ payload: error.payload }, message) : message;
+    return !editorLookup && "payload" in error ? getErrorMessage({ payload: error.payload }, message) : message;
   }
   if (!(error instanceof Error)) return t(fallback);
-  if ("payload" in error || "status" in error) return getErrorMessage(error, t(fallback));
+  if ("payload" in error || "status" in error) {
+    return editorLookup ? error.message : getErrorMessage(error, t(fallback));
+  }
   if (!error.message) return t(fallback);
 
   const key = clientErrorKeys.get(error.message);

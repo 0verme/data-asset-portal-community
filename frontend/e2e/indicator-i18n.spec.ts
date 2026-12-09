@@ -29,7 +29,7 @@ test("Mock: switching language keeps indicator drafts and updates visible valida
 
 test("Remote: switching language keeps a failed indicator detail request and its diagnostic", async ({ page }) => {
   test.skip(!remote, "Exercises the remote HTTP contract.");
-  await page.route("**/api/**", async route => {
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/indicators/TEST_42") {
       return route.fulfill({ contentType: "text/html", body: "<html></html>" });

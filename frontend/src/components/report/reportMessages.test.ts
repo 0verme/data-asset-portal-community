@@ -30,3 +30,37 @@ test("read failures localize client diagnostics while preserving identical serve
   assert.equal(reportLoadMessage(undefined, "list", t), "Could not load report assets.");
   assert.equal(reportActionErrorMessage(server, t), "The service is temporarily unavailable. Try again later.");
 });
+
+test("unexpected load failures retain their diagnostics in both locales", async () => {
+  await i18nReady;
+  const parserError = await new Response("{").json().catch((error: unknown) => error);
+  assert.ok(parserError instanceof SyntaxError);
+  for (const locale of ["en-US", "zh-CN"]) {
+    const t = i18n.getFixedT(locale, "report");
+    assert.equal(reportLoadMessage(parserError, "options", t), parserError.message);
+    const unexpected = new TypeError("Cannot read report metadata for tenant 42");
+    for (const source of ["list", "detail", "options", "references"] as const) {
+      assert.equal(reportLoadMessage(unexpected, source, t, "RPT_42"), unexpected.message);
+    }
+  }
+});
+
+test("known client contract errors identify the failing reference and preserve matching server text", async () => {
+  await i18nReady;
+  const t = i18n.getFixedT("en-US", "report");
+  for (const [message, source, translated] of [
+    ["报表列表接口返回格式无效", "list", "The report list response is invalid."],
+    ["报表字典响应无效", "options", "The report options response is invalid."],
+    ["Invalid report payload", "detail", "The report details response is invalid."],
+    ["报表列表接口返回格式无效：预期数组或 items 数组", "references", "Invalid report list: expected an array or an items array"],
+    ["指标集合接口返回格式无效：预期数组或 items 数组", "references", "Invalid indicator collection: expected an array or an items array"],
+    ["数据资产列表接口返回格式无效：预期数组或 items 数组", "references", "Invalid asset list: expected an array or an items array"],
+    ["Invalid indicator item", "references", "Invalid indicator item"],
+  ] as const) {
+    assert.equal(reportLoadMessage(new Error(message), source, t), translated);
+    assert.equal(reportLoadMessage(Object.assign(new Error(message), { status: 400 }), source, t), message);
+  }
+  const zh = i18n.getFixedT("zh-CN", "report");
+  assert.equal(reportLoadMessage(new Error("Report not found: RPT_42"), "detail", zh, "RPT_42"), zh("errors.notFound", { code: "RPT_42" }));
+  assert.equal(reportLoadMessage(new TypeError("Failed to fetch"), "references", t), t("errors.network"));
+});

@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import React from "react";
 
@@ -38,6 +39,19 @@ import {
   WideTableScroll,
 } from "../common/index.ts";
 import { Button, Checkbox, Input, Select, TablePagination, Textarea } from "../../ui/index.ts";
+import { RemoteDiagnosticError } from "../../api/http.ts";
+import { remoteDiagnosticMessage } from "../../utils/remoteDiagnosticMessage.ts";
+import { getErrorMessage } from "../../utils/ui.ts";
+
+function referenceErrorMessage(error: unknown, t: TFunction<"apiAsset">): string {
+  if (error instanceof RemoteDiagnosticError) {
+    const fallback = remoteDiagnosticMessage(error, t);
+    return "payload" in error ? getErrorMessage({ payload: error.payload }, fallback) : fallback;
+  }
+  if (error instanceof Error && ("status" in error || "payload" in error)) return error.message;
+  if (error instanceof TypeError) return t("failure.connection");
+  return t("shared.referenceError", { ns: "common" });
+}
 
 interface NormalizedRelations {
   tables: TableReference[];
@@ -652,6 +666,7 @@ function Editor({
           <AssetReferenceSelector
             selectedTables={tables}
             selectedIndicators={indicators}
+            formatError={(error) => referenceErrorMessage(error, t)}
             onTablesChange={(value) => {
               clearErrors("relations");
               setTables(value);
@@ -1041,6 +1056,7 @@ export function ApiAssetView({
           <AssetReferenceSelector
             selectedTables={relations.tables}
             selectedIndicators={relations.indicators}
+            formatError={(error) => referenceErrorMessage(error, t)}
             onTablesChange={() => undefined}
             onIndicatorsChange={() => undefined}
             readonly

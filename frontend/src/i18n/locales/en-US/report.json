@@ -178,6 +178,7 @@
     "network": "Could not connect. Check your connection and try again.",
     "timeout": "The request timed out. Try again later.",
     "unknown": "The action failed. Try again later.",
+    "invalidReportCollection": "Invalid report list: expected an array or an items array",
     "invalidList": "The report list response is invalid.",
     "invalidOptions": "The report options response is invalid.",
     "invalidDetail": "The report details response is invalid.",

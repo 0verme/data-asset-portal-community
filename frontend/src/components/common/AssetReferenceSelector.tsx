@@ -224,6 +224,7 @@ export interface AssetReferenceSelectorProps {
   indicatorOptions?: readonly ReferenceRecord[] | undefined;
   loading?: boolean | undefined;
   readonly?: boolean | undefined;
+  formatError?: ((error: unknown) => string) | undefined;
 }
 
 export function AssetReferenceSelector({
@@ -236,13 +237,14 @@ export function AssetReferenceSelector({
   indicatorOptions,
   loading = false,
   readonly = false,
+  formatError,
 }: AssetReferenceSelectorProps) {
   const { t } = useTranslation("common");
   const [options, setOptions] = React.useState<{
     tables: TableReference[];
     indicators: IndicatorReference[];
   }>({ tables: [], indicators: [] });
-  const [error, setError] = React.useState<string | null>("");
+  const [error, setError] = React.useState<{ cause: unknown } | null>(null);
   const [retryRevision, setRetryRevision] = React.useState(0);
   const externalOptions = Array.isArray(tableOptions) || Array.isArray(indicatorOptions);
 
@@ -255,13 +257,14 @@ export function AssetReferenceSelector({
           tables: uniqueBy(tables.map(normalizeTable), "tableName"),
           indicators: uniqueBy(indicators.map(normalizeIndicator), "indicatorId"),
         });
-        setError("");
+        setError(null);
       }
     }).catch((reason: unknown) => {
-      if (!cancelled) setError(reason instanceof Error ? reason.message : null);
+      if (!cancelled) setError({ cause: reason });
     });
     return () => { cancelled = true; };
   }, [externalOptions, retryRevision]);
+  const errorMessage = error && (formatError?.(error.cause) ?? (error.cause instanceof Error ? error.cause.message : t("shared.referenceError")));
 
   const tableCandidates = uniqueBy((Array.isArray(tableOptions) ? tableOptions : options.tables).map(normalizeTable), "tableName");
   const indicatorCandidates = uniqueBy((Array.isArray(indicatorOptions) ? indicatorOptions : options.indicators).map(normalizeIndicator), "indicatorId");
@@ -277,9 +280,9 @@ export function AssetReferenceSelector({
 
   return (
     <>
-      {error !== "" && (
+      {errorMessage && (
         <div className="match-hint" role="alert" style={{ color: "var(--danger)" }}>
-          {error ?? t("shared.referenceError")}{" "}
+          {errorMessage}{" "}
           <button className="btn" type="button" onClick={() => setRetryRevision((revision) => revision + 1)}>{t("shared.referenceRetry")}</button>
         </div>
       )}
