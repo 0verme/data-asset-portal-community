@@ -850,6 +850,16 @@ class LoaderBindings:
                     evaluate(operand, next_env)
                     env.update(self.join(env, next_env))
             return
+        if isinstance(node, ast.Compare):
+            evaluate(node.left, env)
+            evaluate(node.comparators[0], env)
+            # Later operands only run if every preceding comparison succeeds.
+            # Keep a separate continuing path; any earlier prefix can exit.
+            branch = env.copy()
+            for operand in node.comparators[1:]:
+                evaluate(operand, branch)
+                env.update(self.join(env, branch))
+            return
         if isinstance(node, ast.IfExp):
             evaluate(node.test, env)
             if isinstance(node.test, ast.Constant):
