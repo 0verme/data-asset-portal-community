@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-palette="purple">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -23,45 +23,16 @@
     <meta name="twitter:image" content="https://dap.overme.cn/assets/brand/logo-512.png">
     <meta name="twitter:image:alt" content="DAP Nebula logo for Data Asset Portal">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://dap.overme.cn/en/"},{"@type":"ListItem","position":2,"name":"Metadata Ingestion","item":"https://dap.overme.cn/en/metadata-ingestion/"}]}</script>
+    <meta name="color-scheme" content="light dark">
+    <script src="../../theme.js"></script>
     <link rel="preload" as="image" href="../../assets/media/ingested-field-preview.webp" fetchpriority="high">
     <link rel="stylesheet" href="../../styles.css">
     <link rel="stylesheet" href="../../catalog.css">
     <script src="../../app.js" defer></script>
   </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <div class="ambient-glow" aria-hidden="true"></div>
-
-    <header class="site-header" id="top">
-      <div class="header-bar">
-        <a class="brand" href="../" aria-label="Data Asset Portal DAP home">
-          <span class="brand-mark" aria-hidden="true">
-            <img class="brand-icon" src="../../assets/brand/logo.svg" alt="Data Asset Portal" width="36" height="36">
-          </span>
-          <span class="brand-text">
-            <span class="brand-name">Data Asset Portal</span>
-            <span class="brand-badge">DAP</span>
-          </span>
-        </a>
-        <nav class="primary-nav" aria-label="Main navigation">
-          <a href="../#cases">Examples</a>
-          <a href="../#features">Features</a>
-          <a href="../#readiness">Readiness</a>
-          <a href="../#deployment">Deploy</a>
-          <a href="../#onboarding">Ingestion</a>
-          <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
-        </nav>
-        <div class="header-actions">
-          <nav class="language-switcher" aria-label="Language"><a lang="zh-CN" hreflang="zh-CN" href="/metadata-ingestion/">中文</a><a lang="en" hreflang="en" href="/en/metadata-ingestion/" aria-current="page">EN</a></nav>
-          <a class="header-cta" href="https://data.overme.cn/">
-            <span>Live Demo</span>
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </a>
-        </div>
-      </div>
-    </header>
-
-    <main class="catalog" id="main">
+  <body class="docs-page" data-copy-label="Copy command" data-copied-label="Copied" data-copy-error="Copy failed; select the command manually">
+<a class="skip" href="#main">Skip to main content</a><header class="site-header" id="top"><div class="header-inner"><a class="brand" href="/en/" aria-label="DAP · Data Asset Portal"><img src="/assets/brand/logo-512.png" width="36" height="36" alt="DAP"><span><strong>Data Asset Portal</strong><small>Open-source metadata</small></span><span class="wordmark">DAP</span></a><nav class="desktop-nav" aria-label="Navigation menu"><a href="/en/#product">Product</a><a href="/en/#rag">AI &amp; RAG</a><a href="/en/#deployment">Deployment</a><a href="/en/docs/" aria-current="page">Docs</a></nav><div class="header-actions"><nav class="language-switcher" aria-label="Language"><a lang="zh-CN" hreflang="zh-CN" href="/metadata-ingestion/" class="language" data-language>中文</a><a lang="en" hreflang="en" href="/en/metadata-ingestion/" aria-current="page" hidden>EN</a></nav><button class="icon-button" data-theme aria-label="Toggle light and dark theme" title="Toggle light and dark theme"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.1A8 8 0 0 1 9.9 4a8 8 0 1 0 10.2 10.1Z"/></svg></button><a class="github-nav" href="https://github.com/0verme/data-asset-portal-community" target="_blank" rel="noopener noreferrer">GitHub <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><button class="icon-button menu-trigger" data-toggle="mobile-nav" aria-expanded="false" aria-controls="mobile-nav" aria-label="Navigation menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div><nav id="mobile-nav" class="mobile-nav" aria-label="Navigation menu" hidden><a href="/en/#product">Product<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/en/#rag">AI &amp; RAG<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/en/#deployment">Deployment<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/en/docs/">Docs<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="https://github.com/0verme/data-asset-portal-community">GitHub<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></nav></header>
+<div class="docs-mobile-tools"><button data-toggle="docs-sidebar" aria-expanded="false" aria-controls="docs-sidebar">Documentation navigation ▾</button><button data-toggle="mobile-toc" aria-expanded="false" aria-controls="mobile-toc">On this page ▾</button></div><div id="mobile-toc" class="mobile-toc" hidden><nav aria-label="On this page"><a href="#run-title" data-toc="run-title">Import three tables locally</a><a href="#results-title" data-toc="results-title">Verify the catalog and the batch record</a><a href="#own-title" data-toc="own-title">Use your team’s metadata</a></nav></div><div class="docs-layout"><aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation navigation"><p class="eyebrow">Documentation</p><a href="/en/docs/">From the catalog to field evidence</a><a href="/en/data-catalog/">Data catalog</a><a href="/en/metadata-ingestion/" class="selected" aria-current="page">Metadata ingestion guide</a><div class="sidebar-rule"></div><p class="sidebar-note">Website build for v1.0.1 · The demo uses fictional retail data.</p></aside><main id="main" class="docs-main"><article class="legacy-doc">
       <section class="container hero catalog-hero" aria-labelledby="ingestion-title">
         <nav class="catalog-crumb" aria-label="Breadcrumb">
           <a href="../">Home</a><span aria-hidden="true">/</span><span aria-current="page">Metadata Ingestion</span>
@@ -169,26 +140,8 @@ post_assets ''</code></pre>
           <p class="entry-actions"><a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">Deployment guide</a><a href="https://github.com/0verme/data-asset-portal-community">GitHub</a></p>
         </div>
       </section>
-    </main>
-
-    <footer class="site-footer">
-      <div class="container footer-inner">
-        <div class="footer-brand">
-          <span class="footer-mark" aria-hidden="true"><img src="../../assets/brand/logo.svg" alt="Data Asset Portal" width="24" height="24"></span>
-          <p>Data Asset Portal · Apache-2.0</p>
-        </div>
-        <div class="footer-meta">
-          <p>Website build for v1.0.1 · The demo uses fictional retail data.</p>
-          <nav class="footer-links" aria-label="Project links">
-            <a href="https://github.com/0verme/data-asset-portal-community/releases/latest">Latest stable release</a>
-            <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/README.en.md">Documentation</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">Deployment guide</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">Security</a>
-          </nav>
-        </div>
-      </div>
-    </footer>
-
+    </article></main><aside class="docs-toc"><p>On this page</p><nav aria-label="On this page"><a href="#run-title" data-toc="run-title">Import three tables locally</a><a href="#results-title" data-toc="results-title">Verify the catalog and the batch record</a><a href="#own-title" data-toc="own-title">Use your team’s metadata</a></nav></aside></div>
+<footer class="site-footer"><div class="container footer-grid"><div class="footer-brand"><a class="brand" href="/en/"><img src="/assets/brand/logo-512.png" width="32" height="32" alt="DAP"><strong>Data Asset Portal</strong></a><p>Data assets, backed by evidence.</p><span class="mono">Data Asset Portal</span></div><div><h3>Product</h3><a href="/en/#product">Product</a><a href="/en/#rag">AI & RAG</a><a href="https://data.overme.cn/" target="_blank" rel="noopener noreferrer">Explore the live demo ↗</a></div><div><h3>Learn</h3><a href="/en/docs/">From the catalog to field evidence</a><a href="/en/docs/#deployment">Deployment checklist</a><a href="/en/docs/#references">Evidence & references</a><a href="/en/data-catalog/">Data catalog</a><a href="/en/metadata-ingestion/">Metadata ingestion guide</a></div><div><h3>Open source</h3><a href="https://github.com/0verme/data-asset-portal-community" target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href="https://github.com/0verme/data-asset-portal-community/releases" target="_blank" rel="noopener noreferrer">Browse releases ↗</a><a href="https://github.com/0verme/data-asset-portal-community/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0 ↗</a></div></div><div class="container footer-bottom"><span>Data Asset Portal · Apache-2.0</span><span>Website build for v1.0.1 · The demo uses fictional retail data.</span></div></footer>
+<dialog id="image-dialog" aria-label="View full screenshot"><div class="dialog-bar"><span>View full screenshot</span><button class="icon-button" data-close-image aria-label="Close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div><div class="dialog-scroll"><img alt="View full screenshot"></div></dialog><div id="status-message" class="sr-only" role="status" aria-live="polite"></div><noscript><p class="noscript">JavaScript is off. Content, links and every product task remain readable; theme switching, image dialogs and command copying require JavaScript.</p></noscript>
   </body>
 </html>

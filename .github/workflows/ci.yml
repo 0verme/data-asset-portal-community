@@ -697,7 +697,7 @@ jobs:
         run: |
           node ../website/build.mjs --check
           python3 ../scripts/website/check.py
-          node --test ../website/scripts/readiness.test.mjs
+          node --test ../website/scripts/*.test.mjs
 
 
       - name: Typecheck frontend adoption boundaries

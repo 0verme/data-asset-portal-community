@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-palette="purple">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,451 +22,76 @@
     <meta name="twitter:description" content="Find warehouse tables and columns, trace a metric to its definition and explore imported lineage in Data Asset Portal, an open-source catalog you can run on your own network.">
     <meta name="twitter:image" content="https://dap.overme.cn/assets/brand/logo-512.png">
     <meta name="twitter:image:alt" content="DAP Nebula logo for Data Asset Portal">
-    <link rel="preload" as="image" href="../assets/media/01-asset-search.webp" fetchpriority="high">
+    <meta name="color-scheme" content="light dark">
+    <script src="../theme.js"></script>
+    <link rel="preload" as="image" href="../assets/media/indicator-focus.png" fetchpriority="high">
     <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../hero-background.css">
     <script src="../app.js" defer></script>
   </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <div class="ambient-glow" aria-hidden="true"></div>
-
-    <header class="site-header" id="top">
-      <div class="header-bar">
-        <a class="brand" href="#top" aria-label="Data Asset Portal DAP home">
-          <span class="brand-mark" aria-hidden="true">
-            <img class="brand-icon" src="../assets/brand/logo.svg" alt="Data Asset Portal" width="36" height="36">
-          </span>
-          <span class="brand-text">
-            <span class="brand-name">Data Asset Portal</span>
-            <span class="brand-badge">DAP</span>
-          </span>
-        </a>
-        <nav class="primary-nav" aria-label="Main navigation">
-          <a href="#cases">Examples</a>
-          <a href="#features">Features</a>
-          <a href="#readiness">Readiness</a>
-          <a href="#deployment">Deploy</a>
-          <a href="#onboarding">Ingestion</a>
-          <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
-        </nav>
-        <div class="header-actions">
-          <nav class="language-switcher" aria-label="Language"><a lang="zh-CN" hreflang="zh-CN" href="/">中文</a><a lang="en" hreflang="en" href="/en/" aria-current="page">EN</a></nav>
-          <a class="header-cta" href="https://data.overme.cn/">
-            <span>Live Demo</span>
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </a>
-        </div>
-      </div>
-    </header>
-
-    <main id="main">
-      <section class="hero container" aria-labelledby="hero-title">
-        <div class="hero-intro">
-          <div class="hero-copy">
-            <p class="eyebrow">
-              <span class="eyebrow-dot" aria-hidden="true"></span>
-              <span>Open-source data catalog for warehouse teams</span>
-              <span class="eyebrow-sep" aria-hidden="true">·</span>
-              <span class="eyebrow-version">Website build for v1.0.1</span>
-            </p>
-            <h1 id="hero-title">
-              <span>Find the column</span>
-              <span class="accent-text">behind a metric.</span>
-            </h1>
-            <p class="hero-description">Look up a source table, check a business metric or follow a field mapping in one searchable catalog. <strong>Run DAP on your own network.</strong></p>
-            <div class="hero-actions">
-              <a class="button button-primary" href="https://data.overme.cn/">
-                <span>Live Demo</span>
-                <svg viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4 9h10m0 0L9.75 4.75M14 9l-4.25 4.25" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </a>
-              <a class="button button-secondary" href="#cases">
-                <span>Explore the retail examples</span>
-              </a>
-            </div>
-          </div>
-
-          <figure class="recording-window">
-            <figcaption class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Table and column search in DAP</span></figcaption>
-            <div class="window-screen"><video width="1920" height="1080" controls playsinline preload="none" poster="../assets/media/01-asset-search.webp" src="../assets/media/01-asset-search.mp4" aria-label="Recording of a keyword search in the Chinese retail demo, followed by the matching table and its column descriptions."></video></div>
-          </figure>
-        </div>
-      </section>
-
-      <section class="section container" id="cases" aria-labelledby="cases-title">
-        <h2 id="cases-title">Two questions from a retail warehouse</h2>
-        <p class="section-subnote">Follow the links from a business question to a particular column. The public demo uses fictional retail data. Its original Chinese labels appear in the examples and screenshots.</p>
-        <div class="evidence-grid">
-          <article class="sample-panel">
-            <div class="panel-heading"><h3>Where does the sales total come from?</h3></div>
-            <div class="case-copy">
-              <p>The daily summary table has one column for the amount due before discounts and another for the amount actually paid.</p>
-              <ol><li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">Search for 销售额 (sales) and choose metric ORD00001.</a></li>
-                <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001">Open the certified sales metric</a> and check its registered formula, SUM(gross_sales_amount).</li>
-                <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">Follow its source to field 180 of table 22</a>. The metric uses gross_sales_amount (GMV). Field 179, sales_amount, records net sales.</li></ol>
-            </div>
-            <a class="asset-shot" href="../assets/media/indicator.webp"><img loading="lazy" decoding="async" src="../assets/media/indicator-thumb.webp" width="1440" height="1024" alt="Certified sales metric in the Chinese retail demo showing its formula and source column"></a>
-          </article>
-          <article class="sample-panel">
-            <div class="panel-heading"><h3>How does the warehouse record package status?</h3></div>
-            <div class="case-copy">
-              <p>Trace a status from the fulfillment system to its warehouse column and check the registered conversion rule.</p>
-              <ol><li><a href="https://data.overme.cn/?q=%E5%B1%A5%E7%BA%A6%E5%8C%85%E8%A3%B9">Search for 履约包裹 (fulfillment package) and open the package detail table.</a></li>
-                <li><a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field">Open the fulfillment system’s field mapping for PACKAGE_INFO</a>. Find PACKAGE_STATUS and its rule, 状态字典转换 (status code conversion).</li>
-                <li><a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69">Inspect the target column, package_status</a>. Field 69 of DWD_FULFILLMENT_PACKAGE lists the allowed status values, including SIGNED (signed for).</li></ol>
-            </div>
-            <a class="asset-shot" href="../assets/media/package-mapping.webp"><img loading="lazy" decoding="async" src="../assets/media/package-mapping-thumb.webp" width="2340" height="1664" alt="The PACKAGE_STATUS mapping in the Chinese demo, with source column, target column and conversion rule"></a>
-          </article>
-        </div>
-        <p class="sample-note">Examples and screenshots from the public retail demo on December 2, 2026. The frontend reported v0.2.8, build eef31ab. If a bookmark changes as the demo is updated, use the search term to find the asset again.</p>
-      </section>
-
-      <section class="tinted-section" id="features" aria-labelledby="features-title">
-        <div class="container section">
-          <h2 id="features-title">Find an asset and check its definition</h2>
-          <div class="entry-grid">
-            <article class="entry-link"><strong>Table and column discovery</strong><span>Browse by domain and warehouse layer. Check a table’s grain and owner, then inspect its column descriptions and code values.</span>
-              <div class="entry-actions"><a href="./data-catalog/">Read the catalog walkthrough</a><a href="https://data.overme.cn/data-warehouse">Open the live catalog</a></div>
-            </article>
-            <a class="entry-link" href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field"><strong>Field mapping</strong><span>Follow a source column to its warehouse target and check the registered transformation rule.</span></a>
-            <a class="entry-link" href="https://data.overme.cn/indicator-maintenance/ORD00001"><strong>Business metrics</strong><span>Look up a metric’s business definition, certification status and source table. Naming roots and code lists document the team’s conventions.</span></a>
-            <a class="entry-link" href="https://data.overme.cn/lineage"><strong>Lineage snapshots</strong><span>Trace imported transformations from a root table. With both snapshots loaded, the main branch can compare SQL and scheduler dependencies for a target table.</span></a>
-          </div>
-        </div>
-      </section>
-
-      <section class="container section" id="ask" aria-labelledby="ask-title">
-        <div class="ask-intro">
-          <div>
-            <p class="section-index">Ask AI</p>
-            <h2 id="ask-title">Ask about your data assets</h2>
-            <p class="section-description">Ask AI can identify a column and cite its catalog entry. To get a sales total, use that definition in your authorized reporting system. The example below is translated from a recorded exchange in the public demo.</p>
-            <h3 id="evidence-title">Which column holds the total order amount in the daily omnichannel sales summary?</h3>
-            <blockquote>Column: total order amount (gross_sales_amount). Catalog description: total amount due for the day’s orders, in yuan.</blockquote>
-            <p>The answer cited field 180 of DWS_TRADE_SALES_STAT_1D. In the subsequent catalog record, the Chinese label is 销售总额（GMV）, or gross sales amount. <a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180">Check the current column</a>.</p>
-            <p><a href="https://data.overme.cn/">Open the demo and select 问 AI (Ask AI)</a> · <a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D">Use keyword search</a></p>
-          </div>
-          <figure class="recording-window">
-            <a class="asset-shot" href="../assets/media/ask-field.webp"><img loading="lazy" decoding="async" src="../assets/media/ask-field.webp" width="1440" height="1024" alt="Original Chinese answer identifying the order amount column and citing its catalog entry"></a>
-            <figcaption class="panel-heading"><p>Recorded on December 2, 2026 at 01:24 China Standard Time. The footer showed v0.2.7. The exact build was unavailable. <a id="api-title" href="../evidence/ask-field.json">Read the original answer and citation</a></p></figcaption>
-          </figure>
-        </div>
-        <details class="disclosure"><summary>Watch the earlier product recording</summary>
-          <figure class="recording-window">
-            <figcaption class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Recording · Follow a citation from an answer</span></figcaption>
-            <div class="window-screen"><video width="1920" height="1080" controls playsinline preload="none" poster="../assets/media/02-ai-rag.jpg" src="../assets/media/02-ai-rag.mp4" aria-label="Chinese-language demo recording showing a catalog question, the suggested asset and its source citation"></video></div>
-          </figure>
-        </details>
-      </section>
-
-      <section class="tinted-section" id="readiness" aria-labelledby="readiness-title">
-        <div class="section container readiness-intro">
-          <div class="readiness-copy">
-            <h2 id="readiness-title">How complete are the catalog records?</h2>
-            <p class="section-description">The website and product sidebar use the same module statistics. Each fraction counts the records that meet a module’s criteria out of the records in scope.</p>
-            <p>Latest saved demo sample · China Standard Time <time datetime="2026-12-02T01:32:29.699Z">2026-12-02 09:32</time></p>
-            <p class="sample-note">Demo frontend v0.2.8 (eef31ab)<br>Demo backend v0.2.8 (eef31ab)</p>
-            <p><a href="../evidence/readiness.json">Download the sample</a> · <a href="https://data.overme.cn/api/portal/readiness">Open the public statistics API</a></p>
-          </div>
-          <div class="readiness-panel">
-            <div class="panel-heading"><h3>Public demo by module</h3></div>
-            <ul class="readiness-list"><li class="readiness-row" id="ready-table">
-                <div class="readiness-meta"><span>Warehouse tables</span><span>30 / 30 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Cataloged warehouse tables excluding deleted records · Counts tables with an owner and a description</p>
-              </li>
-              <li class="readiness-row" id="ready-root">
-                <div class="readiness-meta"><span>Naming roots</span><span>40 / 40 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Naming roots excluding deleted records · Counts roots with a full English name and a description</p>
-              </li>
-              <li class="readiness-row" id="ready-lineage">
-                <div class="readiness-meta"><span>Lineage snapshot coverage</span><span>30 / 30 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Cataloged warehouse tables excluding deleted records · Counts tables represented in the imported lineage snapshot</p>
-              </li></ul>
-            <details class="disclosure"><summary>View the other modules and their status</summary><ul class="readiness-list"><li class="readiness-row" id="ready-mapping">
-                <div class="readiness-meta"><span>Field mappings</span><span>48 / 48 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Source fields, excluding deleted fields, source tables and systems · Counts source fields with a target column name</p>
-              </li>
-              <li class="readiness-row" id="ready-metric">
-                <div class="readiness-meta"><span>Metric definitions</span><span>16 / 16 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Enabled metrics · Counts metrics with a written definition and a source table</p>
-              </li>
-              <li class="readiness-row" id="ready-code">
-                <div class="readiness-meta"><span>Reference code lists</span><span>2 / 2 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Enabled manually maintained code lists · Counts code lists with an owner and a description · Disabled records excluded 1</p>
-              </li>
-              <li class="readiness-row" id="ready-report">
-                <div class="readiness-meta"><span>Report references</span><span>7 / 7 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Enabled reports · Counts records linked to a specific table or metric · Disabled records excluded 1</p>
-              </li>
-              <li class="readiness-row" id="ready-apiAsset">
-                <div class="readiness-meta"><span>API references</span><span>9 / 9 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Enabled APIs · Counts records linked to a specific table or metric · Disabled records excluded 1</p>
-              </li>
-              <li class="readiness-row" id="ready-push">
-                <div class="readiness-meta"><span>Data delivery jobs</span><span>5 / 5 · 100%</span></div>
-                <div class="readiness-track" aria-hidden="true"><span style="width: 100%"></span></div><p>Scope · Enabled jobs under enabled systems · Counts jobs with source and destination paths and a description · Disabled records excluded 1</p>
-              </li>
-              <li class="readiness-row" id="ready-system">
-                <div class="readiness-meta"><span>System administration</span><span>Not applicable</span></div>
-                <p>Scope · This module has no asset denominator</p>
-              </li></ul></details>
-            <p class="chart-note" id="ready-field">The denominator depends on the module. Lineage coverage counts catalog tables represented in the snapshot. The sample time records when the API was read. Column-description completeness has no separate metric.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="tinted-section onboarding-section" id="onboarding" aria-labelledby="onboarding-title">
-        <div class="section container">
-          <div class="onboarding-heading">
-            <p class="section-index">Metadata Ingestion</p>
-            <h2 id="onboarding-title">Bring your existing metadata<br>into the catalog.</h2>
-            <p class="section-description">Start with the dictionary or ETL metadata you already maintain. Send table names, column types and descriptions to DAP. Business records stay in their source systems.</p>
-          </div>
-          <div id="contract-sample" class="ecosystem" aria-labelledby="onboarding-title">
-            <ol class="flow-list" aria-label="Supported metadata ingestion path">
-              <li class="flow-node">
-                <h3>External metadata producer</h3>
-                <p>Export technical metadata from a data dictionary, ETL system or custom script. Keep a stable identifier for each table.</p>
-              </li>
-              <li class="flow-arrow" aria-hidden="true"></li>
-              <li class="flow-node">
-                <h3>Metadata Contract</h3>
-                <p>Represent tables and columns as v1.0 JSON. The Agent Ingestion Kit provides the schema, prompts and conversion scripts for offline validation.</p>
-                <a class="flow-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/examples/metadata_ingestion/AGENT-INGESTION.md">View the Agent Ingestion Kit</a>
-              </li>
-              <li class="flow-arrow" aria-hidden="true"></li>
-              <li class="flow-node flow-node-highlight">
-                <h3>DAP</h3>
-                <p>Preview changes in an authorized session and submit the same payload. Check the batch audit and find the imported tables and columns in the catalog.</p>
-                <a class="flow-link" href="./data-catalog/">Explore the Data Catalog</a>
-              </li>
-            </ol>
-            <dl class="ecosystem-roles">
-              <div>
-                <dt><a href="https://github.com/0verme/lakehouse-toolkit">Lakehouse Toolkit</a></dt>
-                <dd>This standalone lakehouse development and audit tool can parse lineage and export a DAP snapshot for a selected scope. Table and column records follow the JSON ingestion path above. <a href="https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_lineage_projection.md">Lineage export guide</a></dd>
-              </div>
-              <div>
-                <dt><a href="https://github.com/0verme/lineage-viewer">Lineage Viewer</a></dt>
-                <dd>DAP embeds this standalone visualization component to display a lineage subgraph. Other applications can embed it to display their own graph data. <a href="https://lineage.overme.cn/">Open the component demo</a></dd>
-              </div>
-              <div>
-                <dt>Optional AI services</dt>
-                <dd>Configure a service when you want semantic recommendations or generated answers. Asset ingestion and keyword search run independently. <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/configuration.md#ai-ask-retrieval-modes">Service configuration</a></dd>
-              </div>
-            </dl>
-            <p class="ecosystem-planned"><strong>Lineage development</strong> For isolated test results and deployment progress on downstream impact analysis, dependency reconciliation, and read-only lineage auditing, see <a href="https://github.com/0verme/data-asset-portal-community/issues/705">#705</a></p>
-          </div>
-          <a class="button button-primary" href="./metadata-ingestion/">Import three tables into a local instance</a>
-        </div>
-      </section>
-
-      <section class="section container philosophy-section" id="philosophy" aria-labelledby="philosophy-title">
-        <div class="boundary-heading">
-          <p class="section-index">Why DAP exists</p>
-          <h2 id="philosophy-title">A warehouse stores data.<br>Who keeps the context?</h2>
-          <p class="section-description">DAP grew out of a warehouse that integrated over 3,800 tables from more than 180 upstream systems and served over 100 business systems. Years later, as systems and people changed, the hardest questions were still the ones SQL could never settle. Why was this table here? Who agreed on this metric? Who owned it, who used it, and who would need to know if the source changed?</p>
-        </div>
-        <div class="boundary-grid">
-          <article class="boundary-item">
-            <span class="boundary-index">01</span>
-            <h3>Record who owns the asset</h3>
-            <p>When a figure looks wrong, a team needs both the person who owns its definition and the person who keeps it available. DAP puts ownership, registered source relationships and change records alongside the asset.</p>
-            <p>Owners · Lineage · Audit log</p>
-          </article>
-          <article class="boundary-item">
-            <span class="boundary-index">02</span>
-            <h3>Keep definitions with the data</h3>
-            <p>A team may only settle a metric definition after testing it against a report. Record the agreed meaning, column description and code values while the reasoning is still fresh. Link the definition to its source.</p>
-            <p>Metric definitions · Column descriptions · Naming roots and code values · Source references</p>
-          </article>
-          <article class="boundary-item">
-            <span class="boundary-index">03</span>
-            <h3>Preserve the reason for a decision</h3>
-            <p>Why does a job need that extra step? Why is a rerun unsafe after a particular failure? The answer often survives only in the memory of the person who handled the incident. A note on the asset gives the next maintainer somewhere to look.</p>
-            <p>Business context · Transformation notes · Lineage snapshots</p>
-          </article>
-        </div>
-        <p class="section-subnote">The main branch includes downstream impact analysis for transformation paths and registered consumers, with coverage reported for each query. The public demo evidence on this page covers browsing an imported lineage snapshot.</p>
-        <div class="boundary-note">
-          <strong>ETL brings the data into the warehouse.</strong>
-          <span>People supply the ownership, definitions and decisions that make it usable. DAP gives them a place to record all three.</span>
-        </div>
-        <p class="section-subnote"><a href="https://overme.cn/blog/data-warehouse-dilemma">Read the original essay (Chinese)</a></p>
-        <details class="disclosure"><summary id="current-title">Where do warehouse handovers break down?</summary>
-          <div id="current"><p>When metadata lives in personal documents or gets passed on by word of mouth, each new team member has to piece it together again.</p>
-        <ol class="pain-list">
-          <li>
-            <span class="list-number">01</span>
-            <div>
-              <strong>A new teammate has to find the author first.</strong>
-              <p>Which table is safe to use, and how often does it refresh? The answer is often with the person who wrote the job.</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">02</span>
-            <div>
-              <strong>Two reports disagree on the same metric.</strong>
-              <p>Both reports count customers who placed an order, but nobody can point to the agreed definition.</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">03</span>
-            <div>
-              <strong>Knowledge leaves with the maintainer.</strong>
-              <p>A former colleague may have been the only person who knew a key column’s meaning, its status codes and the reason for a transformation.</p>
-            </div>
-          </li>
-          <li>
-            <span class="list-number">04</span>
-            <div>
-              <strong>The answer depends on who gets asked.</strong>
-              <p>Without a source for a definition, two analysts or two AI models can interpret the same question differently.</p>
-            </div>
-          </li>
-        </ol>
-          </div>
-        </details>
-      </section>
-
-      <section class="tinted-section boundary-section" id="boundaries" aria-labelledby="boundary-title">
-        <div class="section container">
-          <div class="boundary-heading">
-            <p class="section-index">Product scope</p>
-            <h2 id="boundary-title">DAP catalogs metadata.<br>Your platform runs the jobs.</h2>
-            <p class="section-description">These responsibilities stay with the systems that already operate your data warehouse.</p>
-          </div>
-          <div class="boundary-grid">
-            <article class="boundary-item">
-              <span class="boundary-index">01</span>
-              <h3>Collection and scheduling</h3>
-              <p>Your ETL orchestration and file delivery jobs keep running where they are. External tools prepare technical metadata and submit it through the versioned metadata ingestion contract.</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">02</span>
-              <h3>Production database access</h3>
-              <p>Your collectors retain production credentials and handle schema discovery and SQL parsing. DAP reads the records supplied to the catalog.</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">03</span>
-              <h3>Lineage computation</h3>
-              <p>Upstream tools parse dialect-specific SQL and produce the graph. DAP accepts replacement snapshots with up to 30,000 nodes and 75,000 edges and lets teams explore the imported relationships.</p>
-            </article>
-            <article class="boundary-item">
-              <span class="boundary-index">04</span>
-              <h3>Data quality and approvals</h3>
-              <p>Use your existing systems for data profiling, quality checks and approval workflows. Asset Readiness shows which catalog records meet each module’s documentation criteria.</p>
-            </article>
-          </div>
-          <div class="boundary-note">
-            <strong>Teams that need a broad connector library and end-to-end governance workflows may also want to evaluate OpenMetadata or DataHub.</strong>
-            <span>DAP serves warehouse teams that want a catalog they can operate with a small set of components.</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="section container deployment-section" id="deployment" aria-labelledby="deployment-title">
-        <div class="boundary-heading">
-          <p class="section-index">Deployment and documentation</p>
-          <h2 id="deployment-title">Run DAP<br>on your own network.</h2>
-          <p class="section-description">Serve the static frontend, run one FastAPI process and connect a relational database. The core catalog can operate without Kafka, Elasticsearch or a vector database.</p>
-        </div>
-
-        <div class="code-panel run-panel" aria-labelledby="demo-run-title">
-          <div class="panel-heading">
-            <div>
-              <h3 id="demo-run-title">Start the local demo in three commands</h3>
-              <p>The demo includes a FastAPI backend, a SQLite database and sample metadata for eight retail domains.</p>
-            </div>
-            <span class="sample-label">Linux · macOS · Windows</span>
-          </div>
-          <pre class="code-block" tabindex="0" role="region" aria-labelledby="demo-run-title"><code>git clone https://github.com/0verme/data-asset-portal-community.git
-cd data-asset-portal-community
-./scripts/demo.sh</code></pre>
-          <p class="run-panel-foot">Install Python, Node.js and npm first. On Windows, use scripts/demo.ps1. The terminal prints the local service URLs. For installation details, see <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">DEPLOYMENT.md</a> · <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/community-demo.md">Community Demo guide</a>.</p>
-        </div>
-
-        <details class="disclosure"><summary>Deployment specifications, access controls and database support</summary>
-          <dl class="trust-list">
-            <div><dt>Deployment</dt><dd>A single host on an isolated network, using systemd and Nginx. Offline deployment is supported.</dd></div>
-            <div><dt>Runtime dependencies</dt><dd>One web process and one relational database. The catalog requires no message broker or external search service.</dd></div>
-            <div><dt>Permissions and audit</dt><dd>Permission codes distinguish public catalog reads from management operations. Administrators can inspect the operation log.</dd></div>
-            <div><dt>Security policy</dt><dd><a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">Private vulnerability reporting and CI checks for sensitive data</a></dd></div>
-            <div><dt>License</dt><dd>Apache-2.0</dd></div>
-            <div><dt>Tested environment</dt><dd>A previously tested single-host installation used two CPU cores, about 2 GB of RAM and about 50 GB of disk. Capacity needs vary with catalog size.<br><span>The bundled demo has fictional retail metadata for domains including trade and fulfillment.</span></dd></div>
-            <div><dt>Optional AI and RAG services</dt><dd>Configure HTTP services when needed. The catalog and keyword search work independently.</dd></div>
-            <div><dt>Quick Start</dt><dd>Run ./scripts/demo.sh to initialize the SQLite demo database and start the backend and frontend.</dd></div>
-          </dl>
-        <div class="compatibility">
-          <div class="compatibility-heading">
-            <h3>Database support</h3>
-            <p>Verified databases have been tested against a running instance in CI. Compatible databases have passed offline DDL and migration checks.</p>
-          </div>
-          <div class="table-scroll" tabindex="0" role="region" aria-label="Database compatibility, scroll horizontally for all columns">
-            <table>
-              <thead>
-                <tr><th scope="col">Database</th><th scope="col">Support tier</th><th scope="col">Evidence and intended use</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row"><code>PostgreSQL</code></th><td><span class="badge-verified">Verified</span></td><td>CI runs the full migration, seed and integration tests against PostgreSQL 16. Recommended for production.</td></tr>
-                <tr><th scope="row"><code>MySQL 8.0</code></th><td><span class="badge-verified">Verified</span></td><td>CI checks baseline migrations, CRUD, pagination, unique constraints and transaction rollback against MySQL 8.0.</td></tr>
-                <tr><th scope="row"><code>SQLite</code></th><td><span class="badge-verified">Verified</span></td><td>Default for local development, the Community demo and fast CI checks. Production concurrency is outside its tested scope.</td></tr>
-                <tr><th scope="row"><code>GaussDB / DWS</code></th><td><span class="badge-compatible">Compatible</span></td><td>schema_migrate.py --offline --dialect dws checks generated DDL and incremental migration safety offline.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-        </details>
-      </section>
-
-      <section class="section container open-source-section" id="opensource" aria-labelledby="opensource-title">
-        <p class="section-index">Project resources</p>
-        <h2 id="opensource-title">Source code, documentation and demo</h2>
-        <div class="entry-grid">
-          <a class="entry-link" href="https://github.com/0verme/data-asset-portal-community">
-            <span class="entry-label">GitHub</span>
-            <span class="entry-url">github.com/0verme/data-asset-portal-community <span aria-hidden="true">→</span></span>
-          </a>
-          <a class="entry-link" href="https://data.overme.cn/">
-            <span class="entry-label">Live Demo</span>
-            <span class="entry-url">data.overme.cn · Eight fictional retail domains <span aria-hidden="true">→</span></span>
-          </a>
-          <a class="entry-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/README.en.md">
-            <span class="entry-label">Documentation</span>
-            <span class="entry-url">github.com/0verme/data-asset-portal-community/blob/main/docs/README.en.md <span aria-hidden="true">→</span></span>
-          </a>
-          <a class="entry-link" href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">
-            <span class="entry-label">Deployment guide</span>
-            <span class="entry-url">Single-host setup with systemd and Nginx, including offline builds <span aria-hidden="true">→</span></span>
-          </a>
-        </div>
-      </section>
-
-      <section class="container section" id="faq" aria-labelledby="faq-title">
-        <h2 id="faq-title">Frequently asked questions</h2>
-        <details class="disclosure"><summary>Do we need to upload business records?</summary><p>Send descriptions of tables and columns through the ingestion contract. Source connections stay with your collectors. The portal displays the resulting catalog records.</p></details>
-        <details class="disclosure"><summary>Can we search on a private network without an AI service?</summary><p>Yes. Keyword search covers registered assets and metrics. You can configure Ask AI separately.</p></details>
-        <details class="disclosure"><summary>Where can I check the release and the demo version?</summary><p>The top of this page shows the product version used for this website build. GitHub lists the latest stable release. The website label changes when the version-sync pull request is merged and deployed. The readiness sample records the demo frontend and backend versions and build identifiers at the time of collection. <a href="https://github.com/0verme/data-asset-portal-community/releases/latest">Latest stable release</a> · <a href="#readiness">Demo version snapshot</a></p></details>
-      </section>
-    </main>
-
-    <footer class="site-footer">
-      <div class="container footer-inner">
-        <div class="footer-brand">
-          <span class="footer-mark" aria-hidden="true"><img src="../assets/brand/logo.svg" alt="Data Asset Portal" width="24" height="24"></span>
-          <p>Data Asset Portal · Apache-2.0</p>
-        </div>
-        <div class="footer-meta">
-          <p>Website build for v1.0.1 · The demo uses fictional retail data.</p>
-          <nav class="footer-links" aria-label="Project links">
-            <a href="https://github.com/0verme/data-asset-portal-community/releases/latest">Latest stable release</a>
-            <a href="https://github.com/0verme/data-asset-portal-community">GitHub</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/README.en.md">Documentation</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md">Deployment guide</a>
-            <a href="https://github.com/0verme/data-asset-portal-community/blob/main/SECURITY.md">Security</a>
-          </nav>
-        </div>
-      </div>
-    </footer>
-
+  <body class="home-page" data-copy-label="Copy command" data-copied-label="Copied" data-copy-error="Copy failed; select the command manually">
+<a class="skip" href="#main">Skip to main content</a><header class="site-header" id="top"><div class="header-inner"><a class="brand" href="/en/" aria-label="DAP · Data Asset Portal"><img src="/assets/brand/logo-512.png" width="36" height="36" alt="DAP"><span><strong>Data Asset Portal</strong><small>Open-source metadata</small></span><span class="wordmark">DAP</span></a><nav class="desktop-nav" aria-label="Navigation menu"><a href="/en/#product">Product</a><a href="/en/#rag">AI &amp; RAG</a><a href="/en/#deployment">Deployment</a><a href="/en/docs/">Docs</a></nav><div class="header-actions"><nav class="language-switcher" aria-label="Language"><a lang="zh-CN" hreflang="zh-CN" href="/" class="language" data-language>中文</a><a lang="en" hreflang="en" href="/en/" aria-current="page" hidden>EN</a></nav><button class="icon-button" data-theme aria-label="Toggle light and dark theme" title="Toggle light and dark theme"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.1A8 8 0 0 1 9.9 4a8 8 0 1 0 10.2 10.1Z"/></svg></button><a class="github-nav" href="https://github.com/0verme/data-asset-portal-community" target="_blank" rel="noopener noreferrer">GitHub <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><button class="icon-button menu-trigger" data-toggle="mobile-nav" aria-expanded="false" aria-controls="mobile-nav" aria-label="Navigation menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div><nav id="mobile-nav" class="mobile-nav" aria-label="Navigation menu" hidden><a href="/en/#product">Product<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/en/#rag">AI &amp; RAG<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/en/#deployment">Deployment<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/en/docs/">Docs<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="https://github.com/0verme/data-asset-portal-community">GitHub<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></nav></header>
+<main id="main"><section class="hero"><div class="hero-background hero-background--a" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" class="hero-map hero-map-desktop" viewBox="0 0 1440 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+  <!-- Fixed, asymmetric metadata branches. The central reading area has no nodes. -->
+  <g class="relations">
+    <path d="M-25 190 64 144 154 174 232 111 321 144 385 97"/>
+    <path d="M64 144 83 63 170 36 232 111 277 43"/>
+    <path d="M154 174 200 278 290 235 321 144"/>
+    <path d="M-20 309 67 337 114 260 154 174M67 337 200 278 247 369 334 403"/>
+    <path d="M114 260 18 238M200 278 290 235 368 285"/>
+    <path d="M67 337 119 440 247 369 268 495 369 535 466 548M119 440 29 497"/>
+    <path d="M1070 71 1160 120 1231 67 1333 102 1455 59"/>
+    <path d="M1160 120 1108 224 1238 251 1290 174 1333 102"/>
+    <path d="M1290 174 1394 211 1458 169M1231 67 1290 174"/>
+    <path d="M1238 251 1169 357 1271 389 1360 321 1394 211"/>
+    <path d="M1108 224 1066 321M1238 251 1360 321 1453 345"/>
+    <path d="M1169 357 1113 458 1210 509 1271 389 1361 465 1460 481"/>
+    <path d="M1113 458 1028 522 940 557M1360 321 1361 465"/>
+  </g>
+  <g class="relation-emphasis"><path d="M154 174 200 278 247 369M1108 224 1238 251 1169 357"/></g>
+  <g class="nodes">
+    <circle cx="64" cy="144" r="2.3"/><circle cx="83" cy="63" r="1.8"/><circle cx="170" cy="36" r="1.5"/>
+    <circle cx="232" cy="111" r="3.2"/><circle cx="277" cy="43" r="1.7"/><circle cx="321" cy="144" r="2.2"/><circle cx="385" cy="97" r="1.5"/>
+    <circle cx="290" cy="235" r="2.5"/><circle cx="368" cy="285" r="1.8"/><circle cx="114" cy="260" r="2"/><circle cx="18" cy="238" r="1.4"/>
+    <circle cx="67" cy="337" r="3"/><circle cx="119" cy="440" r="2.3"/><circle cx="334" cy="403" r="2"/><circle cx="268" cy="495" r="2.6"/>
+    <circle cx="369" cy="535" r="1.8"/><circle cx="466" cy="548" r="1.4"/><circle cx="29" cy="497" r="1.6"/>
+    <circle cx="1070" cy="71" r="1.6"/><circle cx="1160" cy="120" r="3"/><circle cx="1231" cy="67" r="1.8"/><circle cx="1333" cy="102" r="2.3"/>
+    <circle cx="1290" cy="174" r="2.8"/><circle cx="1394" cy="211" r="2"/><circle cx="1066" cy="321" r="1.6"/>
+    <circle cx="1360" cy="321" r="3"/><circle cx="1271" cy="389" r="2.2"/><circle cx="1113" cy="458" r="2"/>
+    <circle cx="1210" cy="509" r="1.8"/><circle cx="1361" cy="465" r="2.6"/><circle cx="1028" cy="522" r="1.7"/><circle cx="940" cy="557" r="1.5"/>
+  </g>
+  <g class="nodes-accent"><circle cx="154" cy="174" r="4.5"/><circle cx="200" cy="278" r="5"/><circle cx="247" cy="369" r="3.5"/><circle cx="1108" cy="224" r="3.2"/><circle cx="1238" cy="251" r="5.5"/><circle cx="1169" cy="357" r="3.5"/></g>
+  <g class="satellites"><circle cx="431" cy="43" r="1.1"/><circle cx="577" cy="24" r="1.3"/><circle cx="865" cy="42" r="1"/><circle cx="1032" cy="24" r="1.2"/><circle cx="351" cy="341" r="1"/><circle cx="82" cy="392" r="1.2"/><circle cx="1302" cy="290" r="1"/></g>
+</svg>
+<svg xmlns="http://www.w3.org/2000/svg" class="hero-map hero-map-mobile" viewBox="0 0 390 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+  <!-- Narrow-screen composition. Lower branches stay at the edges so the longer English footer remains clear. -->
+  <g class="relations"><path d="M-8 18 32 36 58 9M32 36 18 91 49 123M18 91-14 153 10 215-8 297M326 15 363 51 404 26M363 51 344 112 383 169 405 235M344 112 398 101M-15 354 18 402-10 440M400 335 365 392 405 427"/></g>
+  <g class="nodes"><circle cx="32" cy="36" r="2"/><circle cx="58" cy="9" r="1.3"/><circle cx="49" cy="123" r="1.5"/><circle cx="10" cy="215" r="1.6"/><circle cx="326" cy="15" r="1.4"/><circle cx="363" cy="51" r="2"/><circle cx="344" cy="112" r="1.7"/><circle cx="18" cy="402" r="2"/></g>
+  <g class="nodes-accent"><circle cx="18" cy="91" r="3"/><circle cx="383" cy="169" r="3"/><circle cx="365" cy="392" r="2.4"/></g>
+</svg>
+</div><div class="container hero-content"><a class="release-pill" href="https://github.com/0verme/data-asset-portal-community" target="_blank" rel="noopener noreferrer"><span class="status-dot"></span>Open source · Self-hosted · Apache-2.0<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><h1 id="hero-title">Data assets.<br><span>Evidence included.</span></h1><p class="hero-description">Where is the table? What does this field mean?<br>Bring scattered metadata into one searchable, understandable, traceable place.</p><div class="cta-row"><a href="https://data.overme.cn/" class="button primary" target="_blank" rel="noopener noreferrer">Explore the live demo<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><a href="/en/docs/" class="button secondary">Read the getting-started guide<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div><p class="hero-foot"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg>Manage metadata and relationships. Not business records.</p></div></section>
+ <section id="product" class="product-section container"><span id="cases" class="legacy-anchor" aria-hidden="true"></span><span id="cases-title" class="legacy-anchor" aria-hidden="true"></span><div class="section-heading"><p class="eyebrow">01 / INSIDE THE PRODUCT</p><h2>From a question to its source.</h2><p class="lede">Choose a task to explore real DAP screens and registered evidence. This is a static walkthrough, not a live search or AI session.</p></div><div class="product-showcase"><div class="task-tabs" role="tablist" aria-label="Product task walkthrough"><button role="tab" id="tab-indicator" aria-controls="panel-indicator" aria-selected="true" tabindex="0"><span class="tab-number">01</span><span>Check a metric</span></button><button role="tab" id="tab-catalog" aria-controls="panel-catalog" aria-selected="false" tabindex="-1"><span class="tab-number">02</span><span>Browse the catalog</span></button><button role="tab" id="tab-package-mapping" aria-controls="panel-package-mapping" aria-selected="false" tabindex="-1"><span class="tab-number">03</span><span>Trace a mapping</span></button></div><div class="workbench"><div class="workbench-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>DAP / Product task walkthrough</span><span class="archive-dot">Real product screens · Fictional retail data</span></div><div class="task-panel" role="tabpanel" id="panel-indicator" aria-labelledby="tab-indicator" tabindex="0">
+   <div class="task-story"><p class="eyebrow">Check a metric</p><h3>What counts as sales?</h3><p>Open sales metric ORD00001. Check its definition, aggregation and registered formula, then follow the source field back to the table.</p><dl><div><dt>Registered formula</dt><dd>SUM(gross_sales_amount)</dd></div><div><dt>Source table</dt><dd>DWS_TRADE_SALES_STAT_1D</dd></div><div><dt>Stable identity</dt><dd>assetId 22 · fieldId 180</dd></div></dl><p class="task-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg>Registered SQL documents the definition. The portal does not execute it.</p></div>
+   <figure class="task-visual"><div class="screenshot-frame"><img src="/assets/media/indicator-focus.png" alt="DAP sales metric details showing SUM(gross_sales_amount) and its source field; original Chinese UI" width="594" height="480" fetchpriority="high"></div>
+     <figcaption><span>Original screenshot detail · UI content unchanged<br>Archived public demo · v0.2.8 · 2026-12-02</span><div class="screenshot-actions"><button class="text-link" data-image="/assets/media/indicator.webp" data-alt="DAP sales metric details showing SUM(gross_sales_amount) and its source field; original Chinese UI" aria-label="View full screenshot — Check a metric">View full screenshot<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button><a href="/evidence/catalog.json" class="text-link" target="_blank" rel="noopener noreferrer">Inspect source evidence<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></div></figcaption>
+   </figure>
+ </div><div class="task-panel" role="tabpanel" id="panel-catalog" aria-labelledby="tab-catalog" tabindex="0" hidden>
+   <div class="task-story"><p class="eyebrow">Browse the catalog</p><h3>Find it. Then understand it.</h3><p>Narrow the catalog by data layer and domain. Read table names, business descriptions and owners within your visible metadata scope.</p><dl><div><dt>Organized by</dt><dd>Data layer / domain</dd></div><div><dt>Read</dt><dd>Name / meaning / owner</dd></div><div><dt>Next step</dt><dd>Open details and verify fields</dd></div></dl><p class="task-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg>Counts and readiness values belong only to the archived sample catalog.</p></div>
+   <figure class="task-visual"><div class="screenshot-frame"><img src="/assets/media/catalog-detail.png" alt="DAP asset catalog with data layers and domains from fictional retail data; original Chinese UI" width="842" height="548" loading="lazy"></div>
+     <figcaption><span>Original screenshot detail · UI content unchanged<br>Archived public demo · v0.2.8 · 2026-12-02</span><div class="screenshot-actions"><button class="text-link" data-image="/assets/media/catalog.webp" data-alt="DAP asset catalog with data layers and domains from fictional retail data; original Chinese UI" aria-label="View full screenshot — Browse the catalog">View full screenshot<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button><a href="/evidence/catalog.json" class="text-link" target="_blank" rel="noopener noreferrer">Inspect source evidence<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></div></figcaption>
+   </figure>
+ </div><div class="task-panel" role="tabpanel" id="panel-package-mapping" aria-labelledby="tab-package-mapping" tabindex="0" hidden>
+   <div class="task-story"><p class="eyebrow">Trace a mapping</p><h3>Where does this status come from?</h3><p>Inspect PACKAGE_INFO in the fulfillment system. Compare source and warehouse fields with the registered status-dictionary conversion rule.</p><dl><div><dt>Source field</dt><dd>PACKAGE_INFO.PACKAGE_STATUS</dd></div><div><dt>Target field</dt><dd>DWD_FULFILLMENT_PACKAGE.package_status</dd></div><div><dt>Mapping rule</dt><dd>Status dictionary conversion</dd></div></dl><p class="task-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg>Mappings describe registered relationships. They do not run ETL.</p></div>
+   <figure class="task-visual"><div class="screenshot-frame"><img src="/assets/media/package-mapping-detail.png" alt="DAP field mapping from source package status to the warehouse field; original Chinese UI" width="1478" height="410" loading="lazy"></div>
+     <figcaption><span>Original screenshot detail · UI content unchanged<br>Archived public demo · v0.2.8 · 2026-12-02</span><div class="screenshot-actions"><button class="text-link" data-image="/assets/media/package-mapping.webp" data-alt="DAP field mapping from source package status to the warehouse field; original Chinese UI" aria-label="View full screenshot — Trace a mapping">View full screenshot<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button><a href="/evidence/catalog.json" class="text-link" target="_blank" rel="noopener noreferrer">Inspect source evidence<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></div></figcaption>
+   </figure>
+ </div></div></div></section>
+ <section id="assets" class="section rail"><span id="features" class="legacy-anchor" aria-hidden="true"></span><span id="features-title" class="legacy-anchor" aria-hidden="true"></span><span id="api-title" class="legacy-anchor" aria-hidden="true"></span><div class="container"><div class="section-heading"><p class="eyebrow">02 / ASSET MANAGEMENT</p><h2>More than a list of tables.<br>A shared understanding of data.</h2><p class="lede">Keep names, meaning, definitions and relationships together. Easier to find. Easier to explain.</p></div><div class="asset-cards"><article class="asset-card"><div class="card-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/></svg></div><span class="card-index">01</span><h3>Catalog &amp; fields</h3><p>Find assets by layer, domain or keyword. Read field definitions, types and visible metadata.</p><a href="/en/docs/#find" class="text-link">Read the task guide<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></article><article class="asset-card"><div class="card-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v16h15M9 15l4-5 3 2 4-7"/></svg></div><span class="card-index">02</span><h3>Metrics &amp; consumers</h3><p>Register metric definitions and formulas. Connect reports, APIs and source tables to their evidence.</p><a href="/en/docs/#verify" class="text-link">Read the task guide<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></article><article class="asset-card"><div class="card-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="2"/><rect x="15" y="14" width="6" height="6" rx="2"/><path d="M6 10v7h9m0-10H9m6 0 3 3m-3-3 3-3"/></svg></div><span class="card-index">03</span><h3>Standards &amp; mappings</h3><p>Connect roots, code dictionaries and source-to-target fields with their registered transformation rules.</p><a href="/en/docs/#verify" class="text-link">Read the task guide<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></article></div></div></section>
+ <section id="rag" class="section"><span id="ask" class="legacy-anchor" aria-hidden="true"></span><span id="ask-title" class="legacy-anchor" aria-hidden="true"></span><span id="evidence-title" class="legacy-anchor" aria-hidden="true"></span><div class="container"><div class="split-head"><div class="section-heading"><p class="eyebrow">03 / AI &amp; RAG</p><h2>Help AI find evidence.<br>Not invent answers.</h2><p class="lede">RAG powers enhanced retrieval in DAP; ordinary keyword search remains independent. Configure retrieval and an answer model as needed. Candidates and citations still pass current catalog and access checks.</p></div><span class="badge">Optional configuration · Off by default</span></div><div class="rag-layout"><div class="rag-flow"><h3>A bounded question-answering flow</h3><div class="flow-step"><span>01</span><div><h4>Retrieve candidates</h4><p>Local metadata lookup or an external HTTP RAG service.</p></div></div><div class="flow-step"><span>02</span><div><h4>Check the catalog</h4><p>Verify stable IDs, parent tables and current access scope.</p></div></div><div class="flow-step"><span>03</span><div><h4>Build an answer</h4><p>An external model selects structured evidence; DAP verifies citations.</p></div></div><a href="/en/docs/#ai" class="text-link">Read the AI integration boundaries<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div><figure class="rag-evidence"><p class="eyebrow">Archived Q&amp;A · Not a live execution</p><blockquote>“Which field holds the total order amount in the daily sales table?”</blockquote><button class="image-open" data-image="/assets/media/ask-field.webp" data-alt="Archived DAP AI answer citing gross_sales_amount; original Chinese UI" aria-label="View full screenshot — AI"><img src="/assets/media/ask-field-detail.png" width="720" height="338" alt="Archived DAP AI answer citing gross_sales_amount; original Chinese UI" loading="lazy"><span class="expand-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg> View full screenshot</span></button><p class="citation-summary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>The archived citation points to gross_sales_amount, assetId 22 / fieldId 180.</p><figcaption>Public demo v0.2.7, captured 2026-12-01. Retrieval mode and model configuration were not recorded, so this is not proof of external RAG quality. The field description changed in the next day&#39;s catalog record. Original Chinese UI retained.<a href="/evidence/ask-field.json" class="text-link" target="_blank" rel="noopener noreferrer">Inspect source evidence<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></figcaption></figure></div><h3 class="table-title">Core capabilities. Optional extensions. Clear boundaries.</h3><div class="table-scroll" role="region" aria-label="Core capabilities. Optional extensions. Clear boundaries." tabindex="0"><table><thead><tr><th scope="col">Capability</th><th scope="col">Requirements</th><th scope="col">Boundary</th></tr></thead><tbody><tr><th scope="row">Keyword search</th><td>DAP metadata catalog</td><td>No model calls or business-record queries</td></tr><tr><th scope="row">RAG recommendations</th><td>External HTTP Search Service v1 + server configuration</td><td>No built-in vector store or embedding runtime</td></tr><tr><th scope="row">AI catalog Q&amp;A</th><td>Enabled model + Local / External / Hybrid retrieval</td><td>Verified catalog citations; insufficient evidence and degraded or partial answers stay explicit</td></tr><tr><th scope="row">Metric development assistance</th><td>Separate opt-in + metric catalog permission</td><td>Facts and advice stay separate; off by default, no SQL execution or metric creation</td></tr></tbody></table></div></div></section>
+ <section id="governance" class="section rail"><span id="readiness" class="legacy-anchor" aria-hidden="true"></span><span id="readiness-title" class="legacy-anchor" aria-hidden="true"></span><span id="ready-table" class="legacy-anchor" aria-hidden="true"></span><span id="ready-root" class="legacy-anchor" aria-hidden="true"></span><span id="ready-lineage" class="legacy-anchor" aria-hidden="true"></span><span id="ready-mapping" class="legacy-anchor" aria-hidden="true"></span><span id="ready-metric" class="legacy-anchor" aria-hidden="true"></span><span id="ready-code" class="legacy-anchor" aria-hidden="true"></span><span id="ready-report" class="legacy-anchor" aria-hidden="true"></span><span id="ready-apiAsset" class="legacy-anchor" aria-hidden="true"></span><span id="ready-push" class="legacy-anchor" aria-hidden="true"></span><span id="ready-system" class="legacy-anchor" aria-hidden="true"></span><span id="ready-field" class="legacy-anchor" aria-hidden="true"></span><span id="philosophy" class="legacy-anchor" aria-hidden="true"></span><span id="philosophy-title" class="legacy-anchor" aria-hidden="true"></span><span id="current-title" class="legacy-anchor" aria-hidden="true"></span><span id="current" class="legacy-anchor" aria-hidden="true"></span><span id="boundaries" class="legacy-anchor" aria-hidden="true"></span><span id="boundary-title" class="legacy-anchor" aria-hidden="true"></span><div class="container"><div class="section-heading"><p class="eyebrow">04 / TRUST &amp; GOVERNANCE</p><h2>See the relationships.<br>Know their limits.</h2><p class="lede">Trust is not a score. It comes from inspectable sources, explicit access boundaries and honest uncertainty.</p></div><div class="trust-layout"><figure class="lineage-figure"><button class="image-open" data-image="/assets/media/lineage-table.png" data-alt="DAP table lineage showing upstream and downstream dependencies of the daily sales table" aria-label="View full screenshot — See the relationships. Know their limits."><img src="/assets/media/lineage-table.png" alt="DAP table lineage showing upstream and downstream dependencies of the daily sales table" width="2560" height="1334" loading="lazy"><span class="expand-label">View full screenshot ↗</span></button><figcaption>Real Remote UI · Isolated SQLite / fictional retail data · ACTIVE snapshot demo-lineage-20261202-001. Not live production lineage. Original Chinese UI retained.</figcaption></figure><div class="trust-list"><article><span class="trust-number">01</span><div><h3>Check the source</h3><p>Lineage uses imported ACTIVE snapshots. Downstream impact analysis shows registered dependencies and coverage, not a guarantee of every possible impact.</p></div></article><article><span class="trust-number">02</span><div><h3>Respect access scope</h3><p>RBAC and public catalog projections constrain visibility. AI citations pass through the same catalog identity and permission checks.</p></div></article><article><span class="trust-number">03</span><div><h3>Validate ingestion</h3><p>Preview metadata imports with dryRun before writing. Contracts support idempotent replay and conflict reporting, without scanning business records.</p></div></article></div></div></div></section>
+ <section id="deployment" class="section"><span id="onboarding" class="legacy-anchor" aria-hidden="true"></span><span id="onboarding-title" class="legacy-anchor" aria-hidden="true"></span><span id="contract-sample" class="legacy-anchor" aria-hidden="true"></span><span id="deployment-title" class="legacy-anchor" aria-hidden="true"></span><span id="demo-run-title" class="legacy-anchor" aria-hidden="true"></span><div class="container"><div class="section-heading"><p class="eyebrow">05 / DEPLOYMENT &amp; ARCHITECTURE</p><h2>Your catalog. Your environment.<br>Connect extensions as needed.</h2><p class="lede">DAP is a metadata portal, not a database engine, scheduler or inference runtime. Start with the catalog; evaluate optional services separately.</p></div><div class="architecture" aria-label="Your catalog. Your environment. Connect extensions as needed."><div class="arch-node"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/></svg><strong>Browser</strong><small>DAP frontend</small></div><span class="arch-arrow" aria-hidden="true">→</span><div class="arch-node arch-core"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg><strong>DAP API</strong><small>FastAPI · Authorization / catalog checks</small></div><span class="arch-arrow" aria-hidden="true">→</span><div class="arch-outputs"><div class="arch-node"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6"/></svg><strong>Metadata storage</strong><small>SQLite Community / configured data source</small></div><div class="arch-node arch-optional"><strong>Optional external services</strong><small>HTTP RAG / OpenAI-compatible model</small></div></div></div><div class="deploy-cards"><article><p class="eyebrow">Explore</p><h3>Live demo</h3><p>Browse fictional retail assets. The current demo version may differ from these archived screenshots.</p><a href="https://data.overme.cn/" class="text-link" target="_blank" rel="noopener noreferrer">Explore the live demo<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></article><article><p class="eyebrow">Evaluate locally</p><h3>Community Demo</h3><p>Python 3.11+, Node.js 22.13+ and npm 10+. The script initializes isolated SQLite and sample metadata. AI / RAG stay off by default.</p><a href="/en/docs/#deployment" class="text-link">Read the deployment checklist<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></article><article><p class="eyebrow">Deploy deliberately</p><h3>Check your environment</h3><p>Review persistence, secrets, access policy, backups and external dependencies. Mock coverage is not Remote deployment readiness.</p><a href="https://github.com/0verme/data-asset-portal-community/blob/main/DEPLOYMENT.md" class="text-link" target="_blank" rel="noopener noreferrer">Read the deployment checklist<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></article></div></div></section>
+ <section id="community" class="community-section"><span id="opensource" class="legacy-anchor" aria-hidden="true"></span><span id="opensource-title" class="legacy-anchor" aria-hidden="true"></span><span id="faq" class="legacy-anchor" aria-hidden="true"></span><span id="faq-title" class="legacy-anchor" aria-hidden="true"></span><div class="container community-inner"><div><div class="section-heading"><p class="eyebrow">06 / OPEN SOURCE</p><h2>Open code. Inspectable evidence.</h2><p class="lede">Start with a real data-asset question. Read the code and documentation, verify the capabilities and decide what fits your team.</p></div></div><div class="community-links"><a href="https://github.com/0verme/data-asset-portal-community" class="button primary" target="_blank" rel="noopener noreferrer">Explore the GitHub source<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><a href="https://github.com/0verme/data-asset-portal-community/blob/main/CONTRIBUTING.md" class="community-link" target="_blank" rel="noopener noreferrer">Read the contribution guide<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><a href="https://github.com/0verme/data-asset-portal-community/releases" class="community-link" target="_blank" rel="noopener noreferrer">Browse releases<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><span class="mono">Apache-2.0 / v1.0.1</span></div></div></section></main>
+<footer class="site-footer"><div class="container footer-grid"><div class="footer-brand"><a class="brand" href="/en/"><img src="/assets/brand/logo-512.png" width="32" height="32" alt="DAP"><strong>Data Asset Portal</strong></a><p>Data assets, backed by evidence.</p><span class="mono">Data Asset Portal</span></div><div><h3>Product</h3><a href="/en/#product">Product</a><a href="/en/#rag">AI & RAG</a><a href="https://data.overme.cn/" target="_blank" rel="noopener noreferrer">Explore the live demo ↗</a></div><div><h3>Learn</h3><a href="/en/docs/">From the catalog to field evidence</a><a href="/en/docs/#deployment">Deployment checklist</a><a href="/en/docs/#references">Evidence & references</a><a href="/en/data-catalog/">Data catalog</a><a href="/en/metadata-ingestion/">Metadata ingestion guide</a></div><div><h3>Open source</h3><a href="https://github.com/0verme/data-asset-portal-community" target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href="https://github.com/0verme/data-asset-portal-community/releases" target="_blank" rel="noopener noreferrer">Browse releases ↗</a><a href="https://github.com/0verme/data-asset-portal-community/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0 ↗</a></div></div><div class="container footer-bottom"><span>Data Asset Portal · Apache-2.0</span><span>Website build for v1.0.1 · The demo uses fictional retail data.</span></div></footer>
+<dialog id="image-dialog" aria-label="View full screenshot"><div class="dialog-bar"><span>View full screenshot</span><button class="icon-button" data-close-image aria-label="Close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div><div class="dialog-scroll"><img alt="View full screenshot"></div></dialog><div id="status-message" class="sr-only" role="status" aria-live="polite"></div><noscript><p class="noscript">JavaScript is off. Content, links and every product task remain readable; theme switching, image dialogs and command copying require JavaScript.</p></noscript>
   </body>
 </html>

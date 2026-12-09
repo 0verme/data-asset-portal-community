@@ -1,0 +1,327 @@
+{
+  "lang": "en",
+  "brand": "Data Asset Portal",
+  "brandSub": "Open-source metadata",
+  "nav": [
+    "Product",
+    "AI & RAG",
+    "Deployment",
+    "Docs"
+  ],
+  "demo": "Explore the live demo",
+  "guide": "Read the getting-started guide",
+  "menu": "Navigation menu",
+  "theme": "Toggle light and dark theme",
+  "skip": "Skip to main content",
+  "eyebrow": "Open source · Self-hosted · Apache-2.0",
+  "hero": [
+    "Data assets.",
+    "Evidence included."
+  ],
+  "heroBody": "Where is the table? What does this field mean?\nBring scattered metadata into one searchable, understandable, traceable place.",
+  "heroFoot": "Manage metadata and relationships. Not business records.",
+  "productKicker": "01 / INSIDE THE PRODUCT",
+  "productTitle": "From a question to its source.",
+  "productBody": "Choose a task to explore real DAP screens and registered evidence. This is a static walkthrough, not a live search or AI session.",
+  "galleryLabel": "Product task walkthrough",
+  "galleryBadge": "Real product screens · Fictional retail data",
+  "gallerySource": "Archived public demo · v0.2.8 · 2026-12-02",
+  "galleryDetail": "Original screenshot detail · UI content unchanged",
+  "galleryTabs": [
+    {
+      "id": "indicator",
+      "tab": "Check a metric",
+      "title": "What counts as sales?",
+      "body": "Open sales metric ORD00001. Check its definition, aggregation and registered formula, then follow the source field back to the table.",
+      "facts": [
+        [
+          "Registered formula",
+          "SUM(gross_sales_amount)"
+        ],
+        [
+          "Source table",
+          "DWS_TRADE_SALES_STAT_1D"
+        ],
+        [
+          "Stable identity",
+          "assetId 22 · fieldId 180"
+        ]
+      ],
+      "note": "Registered SQL documents the definition. The portal does not execute it.",
+      "alt": "DAP sales metric details showing SUM(gross_sales_amount) and its source field; original Chinese UI",
+      "image": "indicator.webp",
+      "detail": "indicator-focus.png"
+    },
+    {
+      "id": "catalog",
+      "tab": "Browse the catalog",
+      "title": "Find it. Then understand it.",
+      "body": "Narrow the catalog by data layer and domain. Read table names, business descriptions and owners within your visible metadata scope.",
+      "facts": [
+        [
+          "Organized by",
+          "Data layer / domain"
+        ],
+        [
+          "Read",
+          "Name / meaning / owner"
+        ],
+        [
+          "Next step",
+          "Open details and verify fields"
+        ]
+      ],
+      "note": "Counts and readiness values belong only to the archived sample catalog.",
+      "alt": "DAP asset catalog with data layers and domains from fictional retail data; original Chinese UI",
+      "image": "catalog.webp",
+      "detail": "catalog-detail.png"
+    },
+    {
+      "id": "package-mapping",
+      "tab": "Trace a mapping",
+      "title": "Where does this status come from?",
+      "body": "Inspect PACKAGE_INFO in the fulfillment system. Compare source and warehouse fields with the registered status-dictionary conversion rule.",
+      "facts": [
+        [
+          "Source field",
+          "PACKAGE_INFO.PACKAGE_STATUS"
+        ],
+        [
+          "Target field",
+          "DWD_FULFILLMENT_PACKAGE.package_status"
+        ],
+        [
+          "Mapping rule",
+          "Status dictionary conversion"
+        ]
+      ],
+      "note": "Mappings describe registered relationships. They do not run ETL.",
+      "alt": "DAP field mapping from source package status to the warehouse field; original Chinese UI",
+      "image": "package-mapping.webp",
+      "detail": "package-mapping-detail.png"
+    }
+  ],
+  "viewFull": "View full screenshot",
+  "evidence": "Inspect source evidence",
+  "close": "Close",
+  "assetsKicker": "02 / ASSET MANAGEMENT",
+  "assetsTitle": "More than a list of tables.\nA shared understanding of data.",
+  "assetsBody": "Keep names, meaning, definitions and relationships together. Easier to find. Easier to explain.",
+  "assetCards": [
+    [
+      "Catalog & fields",
+      "Find assets by layer, domain or keyword. Read field definitions, types and visible metadata.",
+      "catalog"
+    ],
+    [
+      "Metrics & consumers",
+      "Register metric definitions and formulas. Connect reports, APIs and source tables to their evidence.",
+      "indicator"
+    ],
+    [
+      "Standards & mappings",
+      "Connect roots, code dictionaries and source-to-target fields with their registered transformation rules.",
+      "mapping"
+    ]
+  ],
+  "assetLink": "Read the task guide",
+  "ragKicker": "03 / AI & RAG",
+  "ragTitle": "Help AI find evidence.\nNot invent answers.",
+  "ragBody": "RAG powers enhanced retrieval in DAP; ordinary keyword search remains independent. Configure retrieval and an answer model as needed. Candidates and citations still pass current catalog and access checks.",
+  "optional": "Optional configuration · Off by default",
+  "ragFlowTitle": "A bounded question-answering flow",
+  "ragFlow": [
+    [
+      "01",
+      "Retrieve candidates",
+      "Local metadata lookup or an external HTTP RAG service."
+    ],
+    [
+      "02",
+      "Check the catalog",
+      "Verify stable IDs, parent tables and current access scope."
+    ],
+    [
+      "03",
+      "Build an answer",
+      "An external model selects structured evidence; DAP verifies citations."
+    ]
+  ],
+  "ragArchive": "Archived Q&A · Not a live execution",
+  "ragQuestion": "“Which field holds the total order amount in the daily sales table?”",
+  "ragAnswer": "The archived citation points to gross_sales_amount, assetId 22 / fieldId 180.",
+  "ragCaption": "Public demo v0.2.7, captured 2026-12-01. Retrieval mode and model configuration were not recorded, so this is not proof of external RAG quality. The field description changed in the next day's catalog record. Original Chinese UI retained.",
+  "ragAlt": "Archived DAP AI answer citing gross_sales_amount; original Chinese UI",
+  "capTableTitle": "Core capabilities. Optional extensions. Clear boundaries.",
+  "capHeaders": [
+    "Capability",
+    "Requirements",
+    "Boundary"
+  ],
+  "capRows": [
+    [
+      "Keyword search",
+      "DAP metadata catalog",
+      "No model calls or business-record queries"
+    ],
+    [
+      "RAG recommendations",
+      "External HTTP Search Service v1 + server configuration",
+      "No built-in vector store or embedding runtime"
+    ],
+    [
+      "AI catalog Q&A",
+      "Enabled model + Local / External / Hybrid retrieval",
+      "Verified catalog citations; insufficient evidence and degraded or partial answers stay explicit"
+    ],
+    [
+      "Metric development assistance",
+      "Separate opt-in + metric catalog permission",
+      "Facts and advice stay separate; off by default, no SQL execution or metric creation"
+    ]
+  ],
+  "ragLink": "Read the AI integration boundaries",
+  "trustKicker": "04 / TRUST & GOVERNANCE",
+  "trustTitle": "See the relationships.\nKnow their limits.",
+  "trustBody": "Trust is not a score. It comes from inspectable sources, explicit access boundaries and honest uncertainty.",
+  "trustCards": [
+    [
+      "Check the source",
+      "Lineage uses imported ACTIVE snapshots. Downstream impact analysis shows registered dependencies and coverage, not a guarantee of every possible impact."
+    ],
+    [
+      "Respect access scope",
+      "RBAC and public catalog projections constrain visibility. AI citations pass through the same catalog identity and permission checks."
+    ],
+    [
+      "Validate ingestion",
+      "Preview metadata imports with dryRun before writing. Contracts support idempotent replay and conflict reporting, without scanning business records."
+    ]
+  ],
+  "lineageCaption": "Real Remote UI · Isolated SQLite / fictional retail data · ACTIVE snapshot demo-lineage-20261202-001. Not live production lineage. Original Chinese UI retained.",
+  "lineageAlt": "DAP table lineage showing upstream and downstream dependencies of the daily sales table",
+  "deployKicker": "05 / DEPLOYMENT & ARCHITECTURE",
+  "deployTitle": "Your catalog. Your environment.\nConnect extensions as needed.",
+  "deployBody": "DAP is a metadata portal, not a database engine, scheduler or inference runtime. Start with the catalog; evaluate optional services separately.",
+  "architecture": [
+    "Browser",
+    "DAP frontend",
+    "DAP API",
+    "FastAPI · Authorization / catalog checks",
+    "Metadata storage",
+    "SQLite Community / configured data source",
+    "Optional external services",
+    "HTTP RAG / OpenAI-compatible model"
+  ],
+  "deployCards": [
+    [
+      "Explore",
+      "Live demo",
+      "Browse fictional retail assets. The current demo version may differ from these archived screenshots."
+    ],
+    [
+      "Evaluate locally",
+      "Community Demo",
+      "Python 3.11+, Node.js 22.13+ and npm 10+. The script initializes isolated SQLite and sample metadata. AI / RAG stay off by default."
+    ],
+    [
+      "Deploy deliberately",
+      "Check your environment",
+      "Review persistence, secrets, access policy, backups and external dependencies. Mock coverage is not Remote deployment readiness."
+    ]
+  ],
+  "deployLink": "Read the deployment checklist",
+  "communityKicker": "06 / OPEN SOURCE",
+  "communityTitle": "Open code. Inspectable evidence.",
+  "communityBody": "Start with a real data-asset question. Read the code and documentation, verify the capabilities and decide what fits your team.",
+  "communityLinks": [
+    "Explore the GitHub source",
+    "Read the contribution guide",
+    "Browse releases"
+  ],
+  "footerLine": "Data assets, backed by evidence.",
+  "footerGroups": [
+    "Product",
+    "Learn",
+    "Open source"
+  ],
+  "docsTitle": "From the catalog to field evidence",
+  "docsDescription": "Use a fictional retail example to find an asset, check a metric definition and follow it back to a source field.",
+  "docsLabel": "Documentation",
+  "docsNav": "Documentation navigation",
+  "toc": "On this page",
+  "docGroup": "GETTING STARTED",
+  "docNavItems": [
+    "Find and verify an asset",
+    "Capability boundaries",
+    "Deployment checklist",
+    "Evidence & references"
+  ],
+  "docMeta": "TASK GUIDE · METADATA & EVIDENCE",
+  "docSections": [
+    "Before you start",
+    "Find the asset",
+    "Verify the metric and field",
+    "Understand AI and RAG",
+    "Deployment checklist",
+    "Evidence and references"
+  ],
+  "docLead": "The goal is not an answer that merely sounds right. It is registered information you can check. These steps read metadata only: no SQL execution and no queries against sales records.",
+  "docBefore": "For data developers, analysts and governance teams evaluating DAP. The public demo contains fictional retail metadata. In your own environment, first confirm that metadata has been ingested and the catalog is visible to your authorized identity.",
+  "docCallout": "This website presents archived product screens and verifiable references, not a product backend. Reading it does not connect to databases, import metadata or send model requests.",
+  "docFind": [
+    "Open the live demo and select Data Warehouse. Narrow the catalog to the DWS layer or trading domain.",
+    "Use ordinary search to locate DWS_TRADE_SALES_STAT_1D, the omnichannel daily sales summary table. Enter runs keyword search only.",
+    "Open asset details and inspect the registered name, business meaning and fields. If nothing appears, check access and catalog state before assuming the asset does not exist."
+  ],
+  "docExpected": "Expected result: registered table metadata and a field list, not business records. Counts in the screenshot belong to the archived sample, not a deployment-scale benchmark.",
+  "docVerify": "In metric maintenance, open sales metric ORD00001 and verify SUM(gross_sales_amount). Follow its source to assetId 22 and fieldId 180. Do not confuse net sales, sales_amount, with gross sales / GMV, gross_sales_amount.",
+  "docTableHeaders": [
+    "Check",
+    "Archived value",
+    "Why it matters"
+  ],
+  "docTableRows": [
+    [
+      "Metric",
+      "ORD00001 · Sales",
+      "Stable codes distinguish similar names"
+    ],
+    [
+      "Formula",
+      "SUM(gross_sales_amount)",
+      "Check aggregation and source field"
+    ],
+    [
+      "Source table",
+      "DWS_TRADE_SALES_STAT_1D",
+      "Confirm grain and table identity"
+    ],
+    [
+      "Source field",
+      "assetId 22 / fieldId 180",
+      "Return to the verified field record"
+    ]
+  ],
+  "docArchive": "These values come from catalog.json captured on 2026-12-02 (v0.2.8), not a live assertion about the current demo. The AI screenshot from 2026-12-01 preserves an older description. They must not be presented as one execution.",
+  "docAI": "Keyword search, RAG recommendations and explicit AI questions are separate paths. External RAG requires an enabled service, its root URL and the backend RAG_SEARCH_SERVICE_TOKEN secret; DAP does not host models, embeddings or a vector store. Without configuration, keyword search still works and RAG reports disabled or unavailable, not a successful retrieval. AI can use Local, External or Hybrid as configured. Hybrid runs Local only when required runtime-index verification evidence is missing. SSE carries real execution stages and the complete final answer, not token streaming.",
+  "docAIWarn": "Insufficient evidence, partial answers, lost permissions and service failures must remain explicit. Metric development is off by default and needs separate enablement and business acceptance. Registered facts, AI advice and actual execution are different things.",
+  "docDeploy": "Prepare Python 3.11+, Node.js 22.13+ and npm 10+, then follow the Community Demo guide in a separate product directory. These commands are for local evaluation; the website does not execute them.",
+  "docDeployAfter": "The official script creates isolated SQLite, migrations and seed data, then starts real FastAPI and frontend processes. Default ports are 5173 for the frontend and 15099 for the backend. AI Q&A and RAG recommendations are disabled. Production use requires a separate review of secrets, persistence, backups, public catalog policy and external services.",
+  "copy": "Copy command",
+  "copied": "Copied",
+  "copyFailed": "Copy failed; select the command manually",
+  "docRefs": "Use the maintained source and official documentation to check current behavior. Sample facts belong to their own capture versions; records from different dates are not one execution.",
+  "docRefLinks": [
+    "Module inventory",
+    "Configuration guide",
+    "Community Demo guide",
+    "AI Q&A design and boundaries",
+    "Metric development and release boundaries",
+    "Screenshot environment notes"
+  ],
+  "backHome": "Back to the product",
+  "catalogGuide": "Data catalog",
+  "ingestionGuide": "Metadata ingestion guide",
+  "noScript": "JavaScript is off. Content, links and every product task remain readable; theme switching, image dialogs and command copying require JavaScript."
+}

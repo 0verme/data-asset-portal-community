@@ -1,0 +1,423 @@
+{
+  "description": "Published URL and SEO contract before the reviewed V2 integration. Change only with an explicit compatibility decision.",
+  "legacyShareImages": [
+    "/assets/media/01-asset-search.jpg",
+    "/assets/media/02-ai-rag.jpg"
+  ],
+  "pages": {
+    "/": {
+      "title": "数据资产门户 DAP — 面向数仓团队的轻量数据资产目录",
+      "metadata": {
+        "": "",
+        "viewport": "width=device-width, initial-scale=1",
+        "description": "面向数据仓库团队的轻量数据资产目录。DAP 把表、字段、指标口径与血缘快照集中到一个可搜索、可维护的界面里，内网单机即可运行。",
+        "og:type": "website",
+        "og:site_name": "数据资产门户",
+        "og:locale": "zh_CN",
+        "og:title": "数据资产门户 DAP — 面向数仓团队的轻量数据资产目录",
+        "og:description": "面向数据仓库团队的轻量数据资产目录。DAP 把表、字段、指标口径与血缘快照集中到一个可搜索、可维护的界面里，内网单机即可运行。",
+        "og:url": "https://dap.overme.cn/",
+        "og:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "og:image:alt": "数据资产门户 DAP Nebula 品牌标识",
+        "twitter:card": "summary",
+        "twitter:title": "数据资产门户 DAP — 面向数仓团队的轻量数据资产目录",
+        "twitter:description": "面向数据仓库团队的轻量数据资产目录。DAP 把表、字段、指标口径与血缘快照集中到一个可搜索、可维护的界面里，内网单机即可运行。",
+        "twitter:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "twitter:image:alt": "数据资产门户 DAP Nebula 品牌标识"
+      },
+      "canonical": [
+        "https://dap.overme.cn/"
+      ],
+      "alternates": [
+        [
+          "zh-CN",
+          "https://dap.overme.cn/"
+        ],
+        [
+          "en",
+          "https://dap.overme.cn/en/"
+        ]
+      ],
+      "structuredData": [],
+      "anchors": [
+        "top",
+        "main",
+        "hero-title",
+        "cases",
+        "cases-title",
+        "features",
+        "features-title",
+        "ask",
+        "ask-title",
+        "evidence-title",
+        "api-title",
+        "readiness",
+        "readiness-title",
+        "ready-table",
+        "ready-root",
+        "ready-lineage",
+        "ready-mapping",
+        "ready-metric",
+        "ready-code",
+        "ready-report",
+        "ready-apiAsset",
+        "ready-push",
+        "ready-system",
+        "ready-field",
+        "onboarding",
+        "onboarding-title",
+        "contract-sample",
+        "philosophy",
+        "philosophy-title",
+        "current-title",
+        "current",
+        "boundaries",
+        "boundary-title",
+        "deployment",
+        "deployment-title",
+        "demo-run-title",
+        "opensource",
+        "opensource-title",
+        "faq",
+        "faq-title"
+      ]
+    },
+    "/data-catalog/": {
+      "title": "开源数据资产目录：表与字段检索、指标口径 | DAP",
+      "metadata": {
+        "": "",
+        "viewport": "width=device-width, initial-scale=1",
+        "description": "用 DAP 的零售数仓示例，从“销售额”找到来源表，分清优惠前总额与实付金额，核对字段映射和报表引用。了解如何按分层与主题域组织元数据，以及如何在内网接入自己的目录。",
+        "og:type": "website",
+        "og:site_name": "数据资产门户",
+        "og:locale": "zh_CN",
+        "og:title": "开源数据资产目录：表与字段检索、指标口径 | DAP",
+        "og:description": "用 DAP 的零售数仓示例，从“销售额”找到来源表，分清优惠前总额与实付金额，核对字段映射和报表引用。了解如何按分层与主题域组织元数据，以及如何在内网接入自己的目录。",
+        "og:url": "https://dap.overme.cn/data-catalog/",
+        "og:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "og:image:alt": "数据资产门户 DAP Nebula 品牌标识",
+        "twitter:card": "summary",
+        "twitter:title": "开源数据资产目录：表与字段检索、指标口径 | DAP",
+        "twitter:description": "用 DAP 的零售数仓示例，从“销售额”找到来源表，分清优惠前总额与实付金额，核对字段映射和报表引用。了解如何按分层与主题域组织元数据，以及如何在内网接入自己的目录。",
+        "twitter:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "twitter:image:alt": "数据资产门户 DAP Nebula 品牌标识"
+      },
+      "canonical": [
+        "https://dap.overme.cn/data-catalog/"
+      ],
+      "alternates": [
+        [
+          "zh-CN",
+          "https://dap.overme.cn/data-catalog/"
+        ],
+        [
+          "en",
+          "https://dap.overme.cn/en/data-catalog/"
+        ]
+      ],
+      "structuredData": [
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "首页",
+              "item": "https://dap.overme.cn/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "数据资产目录",
+              "item": "https://dap.overme.cn/data-catalog/"
+            }
+          ]
+        }
+      ],
+      "anchors": [
+        "top",
+        "main",
+        "catalog-title",
+        "walk",
+        "walk-title",
+        "fields-title",
+        "organize-title",
+        "search-title",
+        "setup-title"
+      ]
+    },
+    "/metadata-ingestion/": {
+      "title": "元数据接入指南 · 从 JSON 导入表和字段 | DAP 数据资产门户",
+      "metadata": {
+        "": "",
+        "viewport": "width=device-width, initial-scale=1",
+        "description": "用公开的三表样例在本地部署 DAP Community，校验 Metadata Contract v1.0，预演并导入表和字段，重放载荷、查询批次审计并在目录中查看结果。",
+        "og:type": "website",
+        "og:site_name": "数据资产门户",
+        "og:locale": "zh_CN",
+        "og:title": "元数据接入指南 · 从 JSON 导入表和字段 | DAP 数据资产门户",
+        "og:description": "用公开的三表样例在本地部署 DAP Community，校验 Metadata Contract v1.0，预演并导入表和字段，重放载荷、查询批次审计并在目录中查看结果。",
+        "og:url": "https://dap.overme.cn/metadata-ingestion/",
+        "og:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "og:image:alt": "数据资产门户 DAP Nebula 品牌标识",
+        "twitter:card": "summary",
+        "twitter:title": "元数据接入指南 · 从 JSON 导入表和字段 | DAP 数据资产门户",
+        "twitter:description": "用公开的三表样例在本地部署 DAP Community，校验 Metadata Contract v1.0，预演并导入表和字段，重放载荷、查询批次审计并在目录中查看结果。",
+        "twitter:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "twitter:image:alt": "数据资产门户 DAP Nebula 品牌标识"
+      },
+      "canonical": [
+        "https://dap.overme.cn/metadata-ingestion/"
+      ],
+      "alternates": [
+        [
+          "zh-CN",
+          "https://dap.overme.cn/metadata-ingestion/"
+        ],
+        [
+          "en",
+          "https://dap.overme.cn/en/metadata-ingestion/"
+        ]
+      ],
+      "structuredData": [
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "首页",
+              "item": "https://dap.overme.cn/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "把表和字段接入 DAP",
+              "item": "https://dap.overme.cn/metadata-ingestion/"
+            }
+          ]
+        }
+      ],
+      "anchors": [
+        "top",
+        "main",
+        "ingestion-title",
+        "run",
+        "run-title",
+        "results",
+        "results-title",
+        "audit-title",
+        "own-title"
+      ]
+    },
+    "/en/": {
+      "title": "Data Asset Portal | Open-source data catalog for warehouse teams",
+      "metadata": {
+        "": "",
+        "viewport": "width=device-width, initial-scale=1",
+        "description": "Find warehouse tables and columns, trace a metric to its definition and explore imported lineage in Data Asset Portal, an open-source catalog you can run on your own network.",
+        "og:type": "website",
+        "og:site_name": "Data Asset Portal",
+        "og:locale": "en_US",
+        "og:title": "Data Asset Portal | Open-source data catalog for warehouse teams",
+        "og:description": "Find warehouse tables and columns, trace a metric to its definition and explore imported lineage in Data Asset Portal, an open-source catalog you can run on your own network.",
+        "og:url": "https://dap.overme.cn/en/",
+        "og:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "og:image:alt": "DAP Nebula logo for Data Asset Portal",
+        "twitter:card": "summary",
+        "twitter:title": "Data Asset Portal | Open-source data catalog for warehouse teams",
+        "twitter:description": "Find warehouse tables and columns, trace a metric to its definition and explore imported lineage in Data Asset Portal, an open-source catalog you can run on your own network.",
+        "twitter:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "twitter:image:alt": "DAP Nebula logo for Data Asset Portal"
+      },
+      "canonical": [
+        "https://dap.overme.cn/en/"
+      ],
+      "alternates": [
+        [
+          "zh-CN",
+          "https://dap.overme.cn/"
+        ],
+        [
+          "en",
+          "https://dap.overme.cn/en/"
+        ]
+      ],
+      "structuredData": [],
+      "anchors": [
+        "top",
+        "main",
+        "hero-title",
+        "cases",
+        "cases-title",
+        "features",
+        "features-title",
+        "ask",
+        "ask-title",
+        "evidence-title",
+        "api-title",
+        "readiness",
+        "readiness-title",
+        "ready-table",
+        "ready-root",
+        "ready-lineage",
+        "ready-mapping",
+        "ready-metric",
+        "ready-code",
+        "ready-report",
+        "ready-apiAsset",
+        "ready-push",
+        "ready-system",
+        "ready-field",
+        "onboarding",
+        "onboarding-title",
+        "contract-sample",
+        "philosophy",
+        "philosophy-title",
+        "current-title",
+        "current",
+        "boundaries",
+        "boundary-title",
+        "deployment",
+        "deployment-title",
+        "demo-run-title",
+        "opensource",
+        "opensource-title",
+        "faq",
+        "faq-title"
+      ]
+    },
+    "/en/data-catalog/": {
+      "title": "Open-source Data Catalog | Trace a retail sales metric to its source | DAP",
+      "metadata": {
+        "": "",
+        "viewport": "width=device-width, initial-scale=1",
+        "description": "Trace a retail sales metric to its source column, distinguish gross and net amounts, inspect field mappings, and see how to bring your warehouse metadata into DAP.",
+        "og:type": "website",
+        "og:site_name": "Data Asset Portal",
+        "og:locale": "en_US",
+        "og:title": "Open-source Data Catalog | Trace a retail sales metric to its source | DAP",
+        "og:description": "Trace a retail sales metric to its source column, distinguish gross and net amounts, inspect field mappings, and see how to bring your warehouse metadata into DAP.",
+        "og:url": "https://dap.overme.cn/en/data-catalog/",
+        "og:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "og:image:alt": "DAP Nebula logo for Data Asset Portal",
+        "twitter:card": "summary",
+        "twitter:title": "Open-source Data Catalog | Trace a retail sales metric to its source | DAP",
+        "twitter:description": "Trace a retail sales metric to its source column, distinguish gross and net amounts, inspect field mappings, and see how to bring your warehouse metadata into DAP.",
+        "twitter:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "twitter:image:alt": "DAP Nebula logo for Data Asset Portal"
+      },
+      "canonical": [
+        "https://dap.overme.cn/en/data-catalog/"
+      ],
+      "alternates": [
+        [
+          "zh-CN",
+          "https://dap.overme.cn/data-catalog/"
+        ],
+        [
+          "en",
+          "https://dap.overme.cn/en/data-catalog/"
+        ]
+      ],
+      "structuredData": [
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://dap.overme.cn/en/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Data Catalog",
+              "item": "https://dap.overme.cn/en/data-catalog/"
+            }
+          ]
+        }
+      ],
+      "anchors": [
+        "top",
+        "main",
+        "catalog-title",
+        "walk",
+        "walk-title",
+        "fields-title",
+        "organize-title",
+        "search-title",
+        "setup-title"
+      ]
+    },
+    "/en/metadata-ingestion/": {
+      "title": "Metadata Ingestion API | Import tables and columns into DAP",
+      "metadata": {
+        "": "",
+        "viewport": "width=device-width, initial-scale=1",
+        "description": "Validate a three-table payload against the DAP Metadata Ingestion Contract, preview changes, replay an import and inspect its audit record and catalog entries.",
+        "og:type": "website",
+        "og:site_name": "Data Asset Portal",
+        "og:locale": "en_US",
+        "og:title": "Metadata Ingestion API | Import tables and columns into DAP",
+        "og:description": "Validate a three-table payload against the DAP Metadata Ingestion Contract, preview changes, replay an import and inspect its audit record and catalog entries.",
+        "og:url": "https://dap.overme.cn/en/metadata-ingestion/",
+        "og:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "og:image:alt": "DAP Nebula logo for Data Asset Portal",
+        "twitter:card": "summary",
+        "twitter:title": "Metadata Ingestion API | Import tables and columns into DAP",
+        "twitter:description": "Validate a three-table payload against the DAP Metadata Ingestion Contract, preview changes, replay an import and inspect its audit record and catalog entries.",
+        "twitter:image": "https://dap.overme.cn/assets/brand/logo-512.png",
+        "twitter:image:alt": "DAP Nebula logo for Data Asset Portal"
+      },
+      "canonical": [
+        "https://dap.overme.cn/en/metadata-ingestion/"
+      ],
+      "alternates": [
+        [
+          "zh-CN",
+          "https://dap.overme.cn/metadata-ingestion/"
+        ],
+        [
+          "en",
+          "https://dap.overme.cn/en/metadata-ingestion/"
+        ]
+      ],
+      "structuredData": [
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://dap.overme.cn/en/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Metadata Ingestion",
+              "item": "https://dap.overme.cn/en/metadata-ingestion/"
+            }
+          ]
+        }
+      ],
+      "anchors": [
+        "top",
+        "main",
+        "ingestion-title",
+        "run",
+        "run-title",
+        "results",
+        "results-title",
+        "audit-title",
+        "own-title"
+      ]
+    }
+  }
+}
