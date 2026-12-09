@@ -612,7 +612,7 @@ __import__('torch')
                 self.assertEqual(findings, {f'DAP-DEP-01 {path}:{line}: torch'})
                 self.assertFalse(reviews)
 
-    def test_review_break_binding_cannot_feed_continue_or_reentry(self):
+    def test_review_continue_preserves_existing_conservative_break_result(self):
         path = 'backend/app/fixture.py'
         source = b'''load = ordinary
 for item in items:
@@ -623,12 +623,13 @@ for item in items:
     if retry:
         continue
 '''
-        for candidate in (source, source.replace(b'    if stop:\n        from importlib import import_module as load\n        break',
-                                                b'    from importlib import import_module as load\n    break')):
+        # Break handling is already conservative in the base Guard. A continue
+        # after it must neither introduce a hard error nor change that notice.
+        for candidate in (source, source.replace(b'    if retry:\n        continue\n', b'')):
             with self.subTest(source=candidate):
                 reviews = set()
                 self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
-                self.assertFalse(reviews)
+                self.assertEqual(reviews, {(path, 3)})
 
     def test_review_lazy_expression_uses_later_lexical_loader(self):
         path = 'backend/app/fixture.py'

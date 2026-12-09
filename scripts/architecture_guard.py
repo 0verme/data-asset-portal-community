@@ -354,20 +354,6 @@ def scope_statements(nodes):
             yield from scope_statements(ast.iter_child_nodes(node))
 
 
-def leaves_loop_pass(statements):
-    """Recognize only definite exits of a straight-line block or if suite."""
-    for stmt in statements:
-        if isinstance(stmt, (ast.Break, ast.Continue)):
-            return True
-        if isinstance(stmt, ast.If):
-            if isinstance(stmt.test, ast.Constant) and type(stmt.test.value) is bool:
-                if leaves_loop_pass(stmt.body if stmt.test.value else stmt.orelse):
-                    return True
-            elif leaves_loop_pass(stmt.body) and leaves_loop_pass(stmt.orelse):
-                return True
-    return False
-
-
 def loader_lookup(env, name):
     return env.get(name, 'builtins.__import__' if name == '__import__' else '')
 
@@ -526,10 +512,10 @@ class LoaderBindings:
         return joined
 
     def block(self, statements, env, path, deferred, unstable, *, local=False, class_outer=None,
-              loop_exits=None):
+              continues=None):
         def block(body, bindings):
             return self.block(body, bindings, path, deferred, unstable, local=local,
-                              class_outer=class_outer, loop_exits=loop_exits)
+                              class_outer=class_outer, continues=continues)
 
         def evaluate(node, bindings):
             self.expression(node, bindings, path, class_outer=class_outer)
@@ -605,39 +591,14 @@ class LoaderBindings:
             elif isinstance(stmt, ast.If):
                 evaluate(stmt.test, env)
                 if isinstance(stmt.test, ast.Constant) and type(stmt.test.value) is bool:
-                    suite = stmt.body if stmt.test.value else stmt.orelse
-                    block(suite, env)
-                    if loop_exits is not None and leaves_loop_pass(suite):
-                        break
+                    block(stmt.body if stmt.test.value else stmt.orelse, env)
                 else:
                     left = block(stmt.body, env.copy())
                     right = block(stmt.orelse, env.copy())
-                    left_exits = loop_exits is not None and leaves_loop_pass(stmt.body)
-                    right_exits = loop_exits is not None and leaves_loop_pass(stmt.orelse)
-                    if left_exits and right_exits:
-                        break
-                    replace_env(right if left_exits else left if right_exits else self.join(left, right))
-            elif isinstance(stmt, (ast.Break, ast.Continue)) and loop_exits is not None:
-                loop_exits.append((type(stmt), env.copy()))
-                break
+                    replace_env(self.join(left, right))
+            elif isinstance(stmt, ast.Continue) and continues is not None:
+                continues.append(env.copy())
             elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
-                breaks = []
-
-                def iteration_end(bindings, changes):
-                    # Each loop owns its exits: continue feeds the back edge;
-                    # break bypasses both the next iteration and the else suite.
-                    exits = []
-                    end = self.block(stmt.body, bindings, path, deferred, changes, local=local,
-                                     class_outer=class_outer, loop_exits=exits)
-                    if leaves_loop_pass(stmt.body):
-                        end = None
-                    for kind, bindings in exits:
-                        if kind is ast.Continue:
-                            end = bindings if end is None else self.join(end, bindings)
-                        else:
-                            breaks.append(bindings)
-                    return end
-
                 evaluate(stmt.test if isinstance(stmt, ast.While) else stmt.iter, env)
                 loop = env.copy()
                 writes = self.writes(list(scope_statements(stmt.body)))
@@ -647,13 +608,20 @@ class LoaderBindings:
                     target_names.update(bind_targets(stmt.target))
                     loop.update(dict.fromkeys(target_names, ''))
                     writes.update(target_names)
-                loop_changes = set()
-                iteration = iteration_end(loop, loop_changes)
+                loop_changes, continuations = set(), []
+                iteration = self.block(stmt.body, loop, path, deferred, loop_changes, local=local,
+                                       class_outer=class_outer, continues=continuations)
                 unstable.update(loop_changes)
+                # A continue can carry a binding erased on normal completion.
+                # Use these extra bindings for advisory reentry review only:
+                # we do not model all exit paths or cleanup and must not let
+                # the additional uncertainty weaken existing hard findings.
+                possible = {key for bindings in continuations for key in writes - target_names
+                            if (loader_related(value := loader_lookup(bindings, key)) or value.startswith('@'))
+                            and value != loader_lookup(iteration, key)}
                 # One conservative revisit covers loop-carried loader identities
                 # without trying to infer iteration counts or running a fixed point.
-                carried = {key for key in writes if iteration is not None
-                           and loader_related(loader_lookup(iteration, key))
+                carried = {key for key in writes if loader_related(loader_lookup(iteration, key))
                            and loader_lookup(iteration, key) != loader_lookup(env, key)}
                 if carried:
                     reentry = iteration | dict.fromkeys(carried, AMBIGUOUS)
@@ -662,13 +630,19 @@ class LoaderBindings:
                     else:
                         evaluate(stmt.target, reentry)
                         reentry.update(dict.fromkeys(target_names, ''))
-                    revisit = iteration_end(reentry, unstable)
-                    if revisit is not None:
-                        iteration = self.join(iteration, revisit)
-                merged = env if iteration is None else self.join(env, iteration)
-                outgoing = block(stmt.orelse, merged.copy())
-                for exit_env in breaks:
-                    outgoing = self.join(outgoing, exit_env)
+                    self.block(stmt.body, reentry, path, deferred, unstable, local=local, class_outer=class_outer)
+                    iteration = self.join(iteration, reentry)
+                if possible:
+                    sites = [stmt.test, *stmt.body] if isinstance(stmt, ast.While) else stmt.body
+                    for call in scope_statements(sites):
+                        if (isinstance(call, ast.Call) and call not in self.edges
+                                and dotted(call.func).partition('.')[0] in possible):
+                            self.reviews.add((path, call.lineno))
+                merged = self.join(env, iteration)
+                outgoing = self.join(merged, block(stmt.orelse, merged.copy()))
+                if loop_changes and any(isinstance(item, ast.Break) for item in scope_statements(stmt.body)):
+                    # A break may observe a loader bound before a later overwrite.
+                    outgoing.update(dict.fromkeys(loop_changes, AMBIGUOUS))
                 replace_env(outgoing)
             elif isinstance(stmt, ast.Match):
                 evaluate(stmt.subject, env)
@@ -692,13 +666,8 @@ class LoaderBindings:
                 block(stmt.body, env)
             elif isinstance(stmt, (ast.Try, ast.TryStar)):
                 try_changes = set()
-                pending = [] if loop_exits is not None else None
-
-                def try_suite(suite, bindings, changes=unstable, exits=pending):
-                    return self.block(suite, bindings, path, deferred, changes, local=local,
-                                      class_outer=class_outer, loop_exits=exits)
-
-                normal = try_suite(stmt.body, env.copy(), try_changes)
+                normal = self.block(stmt.body, env.copy(), path, deferred, try_changes, local=local,
+                                    class_outer=class_outer, continues=continues)
                 unstable.update(try_changes)
                 exceptional = self.join(env, normal)
                 # A handler can run between a temporary loader binding and an
@@ -707,7 +676,7 @@ class LoaderBindings:
                 for key in self.writes(list(scope_statements(stmt.body))):
                     if loader_related(exceptional.get(key, '')):
                         exceptional[key] = AMBIGUOUS
-                normal = try_suite(stmt.orelse, normal)
+                normal = block(stmt.orelse, normal)
                 merged = normal
                 for handler in stmt.handlers:
                     handler_env = exceptional.copy()
@@ -715,20 +684,10 @@ class LoaderBindings:
                         evaluate(handler.type, handler_env)
                     if handler.name:
                         handler_env[handler.name] = ''
-                    handler_exits = [] if pending is not None else None
-                    handler_env = try_suite(handler.body, handler_env, exits=handler_exits)
+                    handler_env = block(handler.body, handler_env)
                     if handler.name:
                         forget(handler_env, handler.name)
-                        for _, exit_env in handler_exits or ():
-                            forget(exit_env, handler.name)
-                    if pending is not None:
-                        pending.extend(handler_exits)
                     merged = self.join(merged, handler_env)
-                for kind, exit_env in pending or ():
-                    # Handler-name cleanup and finally run before a loop exit.
-                    end = block(stmt.finalbody, exit_env)
-                    if not leaves_loop_pass(stmt.finalbody):
-                        loop_exits.append((kind, end))
                 replace_env(block(stmt.finalbody, self.join(merged, exceptional)) if stmt.finalbody else merged)
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
                 targets = stmt.targets if isinstance(stmt, (ast.Assign, ast.Delete)) else [stmt.target]
