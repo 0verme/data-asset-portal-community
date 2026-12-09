@@ -501,6 +501,73 @@ class AIAskExecutionService:
                 self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
                 self.assertEqual(reviews, expected)
 
+    def test_review_continue_can_carry_intermediate_loader_binding(self):
+        path = 'backend/app/fixture.py'
+        for source, line in (
+            (b'''for i in range(2):
+    if i:
+        load('torch')
+    from importlib import import_module as load
+    if not i:
+        continue
+    load = object()
+''', 3),
+            (b'''load = ordinary
+while load('torch'):
+    from importlib import import_module as load
+    try:
+        if retry:
+            continue
+    finally:
+        record_attempt()
+    load = object()
+''', 2),
+        ):
+            with self.subTest(source=source):
+                reviews = set()
+                self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertEqual(reviews, {(path, line)})
+
+    def test_review_continue_does_not_invent_a_loop_carried_import(self):
+        path = 'backend/app/fixture.py'
+        for source in (
+            # Neither loop can carry the temporary loader: the continue (or
+            # break) is taken only after an ordinary function replaces it.
+            b'''for item in items:
+    if item:
+        load('torch')
+    from importlib import import_module as load
+    load = ordinary
+    if item:
+        continue
+    break
+''',
+            b'''load = ordinary
+while ready():
+    if skip:
+        continue
+    load('torch')
+    load = other_ordinary
+    if done:
+        break
+''',
+            # An inner continue must not feed the enclosing loop's reentry.
+            b'''for row in rows:
+    if row:
+        load('torch')
+    from importlib import import_module as load
+    for part in row:
+        if part:
+            continue
+        break
+    load = ordinary
+''',
+        ):
+            with self.subTest(source=source):
+                reviews = set()
+                self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertFalse(reviews)
+
     def test_review_lazy_expression_uses_later_lexical_loader(self):
         path = 'backend/app/fixture.py'
         binding = b'\nfrom importlib import import_module as load\n'

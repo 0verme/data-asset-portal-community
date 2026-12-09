@@ -511,9 +511,11 @@ class LoaderBindings:
                 loader_related(value) or value.startswith('@') for value in (a, b)) else '')
         return joined
 
-    def block(self, statements, env, path, deferred, unstable, *, local=False, class_outer=None):
+    def block(self, statements, env, path, deferred, unstable, *, local=False, class_outer=None,
+              continue_envs=None):
         def block(body, bindings):
-            return self.block(body, bindings, path, deferred, unstable, local=local, class_outer=class_outer)
+            return self.block(body, bindings, path, deferred, unstable, local=local,
+                              class_outer=class_outer, continue_envs=continue_envs)
 
         def evaluate(node, bindings):
             self.expression(node, bindings, path, class_outer=class_outer)
@@ -594,7 +596,19 @@ class LoaderBindings:
                     left = block(stmt.body, env.copy())
                     right = block(stmt.orelse, env.copy())
                     replace_env(self.join(left, right))
+            elif isinstance(stmt, ast.Continue) and continue_envs is not None:
+                continue_envs.append(env.copy())
             elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
+                def iteration_end(bindings, changes):
+                    # Each loop owns its continues; they join the next iteration,
+                    # unlike a break. Subsequent writes in this body cannot erase them.
+                    continuations = []
+                    end = self.block(stmt.body, bindings, path, deferred, changes, local=local,
+                                     class_outer=class_outer, continue_envs=continuations)
+                    for continuation in continuations:
+                        end = self.join(end, continuation)
+                    return end
+
                 evaluate(stmt.test if isinstance(stmt, ast.While) else stmt.iter, env)
                 loop = env.copy()
                 writes = self.writes(list(scope_statements(stmt.body)))
@@ -605,8 +619,7 @@ class LoaderBindings:
                     loop.update(dict.fromkeys(target_names, ''))
                     writes.update(target_names)
                 loop_changes = set()
-                iteration = self.block(stmt.body, loop, path, deferred, loop_changes,
-                                       local=local, class_outer=class_outer)
+                iteration = iteration_end(loop, loop_changes)
                 unstable.update(loop_changes)
                 # One conservative revisit covers loop-carried loader identities
                 # without trying to infer iteration counts or running a fixed point.
@@ -619,8 +632,7 @@ class LoaderBindings:
                     else:
                         evaluate(stmt.target, reentry)
                         reentry.update(dict.fromkeys(target_names, ''))
-                    block(stmt.body, reentry)
-                    iteration = self.join(iteration, reentry)
+                    iteration = self.join(iteration, iteration_end(reentry, unstable))
                 merged = self.join(env, iteration)
                 outgoing = self.join(merged, block(stmt.orelse, merged.copy()))
                 if loop_changes and any(isinstance(item, ast.Break) for item in scope_statements(stmt.body)):
@@ -649,8 +661,8 @@ class LoaderBindings:
                 block(stmt.body, env)
             elif isinstance(stmt, (ast.Try, ast.TryStar)):
                 try_changes = set()
-                normal = self.block(stmt.body, env.copy(), path, deferred, try_changes,
-                                    local=local, class_outer=class_outer)
+                normal = self.block(stmt.body, env.copy(), path, deferred, try_changes, local=local,
+                                    class_outer=class_outer, continue_envs=continue_envs)
                 unstable.update(try_changes)
                 exceptional = self.join(env, normal)
                 # A handler can run between a temporary loader binding and an
