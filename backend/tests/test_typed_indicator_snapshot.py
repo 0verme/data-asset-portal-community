@@ -208,9 +208,11 @@ class TypedSnapshots(v1.CatalogSnapshotFixture):
     def test_new_grant_observes_and_fences_older_content_generation(self):
         port = self.start()
         _, path, headers = self.issue_typed(port)
-        self._sql("UPDATE dwp.p_indicator_item SET status_code='disabled' WHERE indicator_pk=3")
+        with writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET status_code='disabled' WHERE indicator_pk=3")
         self.issue_typed(port)
-        self._sql("UPDATE dwp.p_indicator_item SET status_code='enabled' WHERE indicator_pk=3")
+        with writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET status_code='enabled' WHERE indicator_pk=3")
         self.get(port, path, headers, 410, "SNAPSHOT_EXPIRED")
 
     def test_catalog_path_retarget_cannot_join_another_rbac_database(self):
