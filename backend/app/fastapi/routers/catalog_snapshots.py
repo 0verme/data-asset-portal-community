@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
+from ...contracts.typed_indicator_snapshot import MEDIA_TYPE, SNAPSHOT_PREFIX
 from ...services.catalog_snapshot_service import SnapshotError
 from ..dependencies import require_authenticated
 
@@ -19,7 +20,16 @@ def snapshot_error_response(code, status):
     )
 
 
-def _register_catalog_snapshot_routes(app, service):
+def typed_representation(request):
+    accept = ",".join(request.headers.getlist("accept")).strip().lower()
+    if accept == MEDIA_TYPE:
+        return True
+    if any(part.strip().startswith("application/vnd.dap.typed-indicator") for part in accept.split(",")):
+        raise SnapshotError("SNAPSHOT_UNSUPPORTED_VERSION")
+    return False
+
+
+def _register_catalog_snapshot_routes(app, service, *, typed_service=None):
     # Deliberately separate from the ordinary browser catalog dependency:
     # a workload grant is its own narrowly scoped proof, never a browser login.
     router = APIRouter(
@@ -52,8 +62,17 @@ def _register_catalog_snapshot_routes(app, service):
                 "catalog_id": catalog_id, "scope_id": scope_id,
                 "snapshot_id": snapshot_id, "workload_id": workloads[0], "proof": parts[1],
             }
+            typed = typed_representation(request)
+            if typed:
+                if typed_service is None:
+                    raise SnapshotError("SNAPSHOT_UNSUPPORTED_VERSION")
+                reader = typed_service
+            else:
+                if snapshot_id.startswith(SNAPSHOT_PREFIX):
+                    raise SnapshotError("SNAPSHOT_UNSUPPORTED_VERSION")
+                reader = service
             if manifest:
-                payload = service.confirm_manifest(**credentials)
+                payload = reader.confirm_manifest(**credentials)
             else:
                 page_size = query.get("pageSize")
                 if page_size is not None:
@@ -65,7 +84,11 @@ def _register_catalog_snapshot_routes(app, service):
                 cursor = query.get("cursor")
                 if cursor is not None and (len(cursor) != 64 or not cursor.isascii()):
                     raise SnapshotError("SNAPSHOT_CURSOR_INVALID")
-                payload = service.read_page(**credentials, cursor=cursor, page_size=page_size)
+                payload = reader.read_page(**credentials, cursor=cursor, page_size=page_size)
+            if typed:
+                return JSONResponse(content=payload, media_type=MEDIA_TYPE, headers={
+                    **_NO_STORE, "Vary": _NO_STORE["Vary"] + ", Accept",
+                })
             return JSONResponse(content=payload, headers=_NO_STORE)
         except SnapshotError as error:
             return snapshot_error_response(error.code, error.status)

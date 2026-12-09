@@ -1,0 +1,148 @@
+"""Typed snapshot leases and online confirmation, independent of any consumer."""
+
+import hashlib
+import hmac
+import json
+
+from ..contracts.catalog_snapshot import canonical_bytes, content_hash
+from ..contracts.typed_indicator_snapshot import (
+    Binding, MAX_PAGE_SIZE, Manifest, Page, PROJECTION_VERSION, SNAPSHOT_PREFIX, data_revision,
+)
+from ..db.facade import get_db_profile
+from .catalog_snapshot_service import CatalogSnapshotService, SnapshotError
+
+
+class TypedIndicatorSnapshotService(CatalogSnapshotService):
+    """Separate lease store; only the dedicated channel composes this service."""
+
+    _max_page_size = MAX_PAGE_SIZE
+
+    def __init__(self, assets, authorization, *, projection, workload_id, config, **options):
+        super().__init__(assets, authorization, catalog_id=projection.catalog_id, **options)
+        self.projection = projection
+        self.workload_id = workload_id
+        self._database_config = content_hash(config)
+
+    def _current_authorization(self, issuer, identity):
+        if identity is None or identity.user != self.workload_id or issuer.user != self.workload_id:
+            raise SnapshotError("SNAPSHOT_FORBIDDEN")
+        try:
+            subject = self._subject(issuer, "metadata:read")
+            if not {"indicator:read", "asset:read"}.issubset(subject["permissions"]):
+                raise SnapshotError("SNAPSHOT_FORBIDDEN")
+            if content_hash(get_db_profile(self.assets._db.profile())) != self._database_config:
+                raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+            rules = self.projection.policy(self.workload_id)
+            scope = content_hash([PROJECTION_VERSION, self.catalog_id, self.workload_id, rules.scopeKey])
+            revision = hmac.new(bytes.fromhex(rules.scopeKey), canonical_bytes([
+                PROJECTION_VERSION, subject, rules.model_dump(mode="json", exclude={"scopeKey"}),
+            ]), hashlib.sha256).hexdigest()
+            return scope, revision, rules
+        except SnapshotError:
+            raise
+        except Exception:
+            raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+
+    def _scope(self, profile):
+        return profile
+
+    def _prepare_lease(self, issuer, identity, authorization, deadline):
+        scope_id, revision, rules = authorization
+        remaining = deadline - self._clock()
+        if remaining <= 0:
+            raise SnapshotError("CAPTURE_TIMEOUT")
+        entities, coverage = self.projection.capture(
+            rules, timeout=remaining, max_documents=self.max_documents, max_bytes=self.max_bytes,
+        )
+        if self._current_authorization(issuer, identity) != authorization:
+            raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+        if self._clock() >= deadline:
+            raise SnapshotError("CAPTURE_TIMEOUT")
+        binding = {
+            "catalogId": self.catalog_id, "scopeId": scope_id, "policyRevision": revision,
+            "projectionVersion": PROJECTION_VERSION, "entityTypes": ["indicator"],
+        }
+        binding["dataRevision"] = data_revision(binding, coverage, entities)
+        return binding, tuple(canonical_bytes(entity.wire()) for entity in entities), coverage
+
+    def _snapshot_id(self):
+        return SNAPSHOT_PREFIX + super()._snapshot_id()
+
+    def _bind_lease(self, binding, snapshot_id, workload_id):
+        if workload_id != self.workload_id:
+            raise SnapshotError("SNAPSHOT_FORBIDDEN")
+        return Binding.model_validate(dict(
+            binding, snapshotId=snapshot_id, workloadId=workload_id, purpose="snapshot-read",
+        )).wire()
+
+    def issue(self, **options):
+        # An incomplete, zero-item projection has no legal page in the frozen
+        # contract. Never turn it into the terminal page of an empty projection.
+        lease = super().issue(**options)
+        with self._store_lock:
+            snapshot = self._snapshots.get(lease.binding["snapshotId"])
+            if snapshot is None or self._expired(snapshot):
+                raise SnapshotError("SNAPSHOT_EXPIRED")
+            if not snapshot.documents and snapshot.coverage != "empty":
+                self.revoke(lease.binding["snapshotId"])
+                raise SnapshotError("SNAPSHOT_UNAVAILABLE" if snapshot.coverage == "unknown"
+                                    else "SNAPSHOT_CONTENT_REJECTED")
+        return lease
+
+    def _check_current_content(self, snapshot, credentials):
+        try:
+            authorization = self._current_authorization(snapshot.issuer, snapshot.identity)
+            binding, _, _ = self._prepare_lease(
+                snapshot.issuer, snapshot.identity, authorization, self._clock() + self.capture_timeout,
+            )
+            if any(snapshot.binding[key] != value for key, value in binding.items()):
+                raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+            self._check(snapshot, **credentials)
+        except SnapshotError:
+            self.revoke(snapshot.binding["snapshotId"])
+            raise
+        except Exception:
+            self.revoke(snapshot.binding["snapshotId"])
+            raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+
+    @staticmethod
+    def _observation(snapshot):
+        return dict(binding=snapshot.binding, observedAt=snapshot.captured_at, expiresAt=snapshot.expires_at)
+
+    def read_page(self, *, snapshot_id, cursor=None, page_size=None, **credentials):
+        snapshot = self._lookup(snapshot_id, credentials)
+        if not self._capture_lock.acquire(blocking=False):
+            raise SnapshotError("SNAPSHOT_BUSY")
+        try:
+            number = snapshot.delivered_pages[0]
+            expected = None if number == 0 else snapshot.cursors[number - 1] if number <= len(snapshot.cursors) else None
+            if (number > len(snapshot.cursors) or cursor != expected
+                    or page_size not in (None, snapshot.page_size)):
+                raise SnapshotError("SNAPSHOT_CURSOR_INVALID")
+            start = number * snapshot.page_size
+            payload = Page(
+                **self._observation(snapshot), pageNumber=number,
+                items=[json.loads(raw) for raw in snapshot.documents[start:start + snapshot.page_size]],
+                nextCursor=snapshot.cursors[number] if number < len(snapshot.cursors) else None,
+            ).wire()
+            self._check_current_content(snapshot, credentials)
+            snapshot.delivered_pages[0] += 1
+            return payload
+        finally:
+            self._capture_lock.release()
+
+    def confirm_manifest(self, *, snapshot_id, **credentials):
+        snapshot = self._lookup(snapshot_id, credentials)
+        if not self._capture_lock.acquire(blocking=False):
+            raise SnapshotError("SNAPSHOT_BUSY")
+        try:
+            if snapshot.delivered_pages[0] != len(snapshot.cursors) + 1:
+                raise SnapshotError("SNAPSHOT_CURSOR_INVALID")
+            payload = Manifest(
+                **self._observation(snapshot), entityCount=len(snapshot.documents),
+                coverageByType={"indicator": snapshot.coverage},
+            ).wire()
+            self._check_current_content(snapshot, credentials)
+            return payload
+        finally:
+            self._capture_lock.release()
