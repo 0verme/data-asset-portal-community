@@ -1,0 +1,35 @@
+{
+  "schemaCases": [
+    ["unknown type", "request", ["entityTypes", 0], "report", false],
+    ["caller chooses scope", "request", ["scopeId"], "synthetic-other", false],
+    ["unbounded K", "request", ["topK"], 21, false],
+    ["K boundary", "request", ["topK"], 20, true],
+    ["guessed parent", "page", ["items", 0, "parentRef"], "metric-other", false],
+    ["raw SQL property", "page", ["items", 0, "sql"], "synthetic only", false],
+    ["unknown version", "request", ["protocol"], "unknown/2", false],
+    ["partial success", "result", ["coverageByType", "indicator"], "partial", false],
+    ["error carries hits", "error", ["results"], [], false]
+  ],
+  "exchangeCases": [
+    ["changed projection bytes", ["page", "items", 0, "formula"], "B / A", "source-version"],
+    ["catalog mismatch", ["result", "results", 0, "ref", "catalogId"], "demo-other", "entity-identity"],
+    ["mixed generation", ["result", "indexGeneration"], "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "generation"],
+    ["incorrect count", ["manifest", "entityCount"], 2, "manifest-count"],
+    ["incorrect chunk selector", ["result", "results", 0, "matchedChunks", 0, "ordinal"], 1, "chunk-proof"],
+    ["duplicate entity", ["result", "results", 1], {"copyFrom": ["result", "results", 0]}, "duplicate-ref"],
+    ["duplicate chunk", ["result", "results", 0, "matchedChunks", 1], {"copyFrom": ["result", "results", 0, "matchedChunks", 0]}, "duplicate-chunk"]
+  ],
+  "implementationCases": [
+    ["projection equivalence cannot be proved before search", "DAP", "zero outbound requests; no hits, hidden counts or scores"],
+    ["authorization or source version changes before answer", "DAP", "discard old hits and references; no direct reuse"],
+    ["two authorized equal names with different registered scope", "DAP", "preserve distinct identities; clarify unless evidence resolves scope"],
+    ["wrong formula side, unregistered operand or parent", "DAP", "no direct reuse or registered relationship claim"],
+    ["formula child ranks above main", "consumer", "one parent entity; return matched child locator, never operand as new entity"],
+    ["non-final cursor repeats or page missing", "consumer", "reject entire staging batch; no generation switch"],
+    ["delete after capture or revoke before switch", "both", "reject obsolete generation and caches; never restore now-forbidden old generation"],
+    ["unknown generation or switch during query", "consumer", "409 generation_conflict, no results"],
+    ["complete projection; bounded search misses target", "both", "empty candidate set is not proof of absence"],
+    ["typed indicator against v1-only endpoint", "both", "explicit unsupported; no field substitution or silent Local fallback"],
+    ["v1 field against v1 index during typed rollout", "both", "original table/field wire, parent assetId, ordering and auth unchanged"]
+  ]
+}

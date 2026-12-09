@@ -1,0 +1,165 @@
+{
+  "grant": {
+    "kind": "grant",
+    "protocol": "typed-indicator/1",
+    "binding": {
+      "catalogId": "demo-orbit",
+      "scopeId": "fd1b178f3cd12845205e9f6730b7cf4392c7c1e97c8eb55a2297eaecff7d4f6e",
+      "policyRevision": "d8855484a2b48114123ad77a50c429baaac764478a8bc2cf9170dad4dc5e5f97",
+      "snapshotId": "synthetic-snapshot-001",
+      "workloadId": "synthetic-builder",
+      "purpose": "snapshot-read",
+      "projectionVersion": "indicator-projection/1",
+      "entityTypes": [
+        "indicator"
+      ],
+      "dataRevision": "158f8b3f3d749d977dbc7089fe7b1cb167feea5d4cfd2d38c6361cbf0f0aefcf"
+    },
+    "expiresAt": "2030-01-01T00:05:00Z",
+    "proof": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "page": {
+    "kind": "page",
+    "protocol": "typed-indicator/1",
+    "binding": {
+      "catalogId": "demo-orbit",
+      "scopeId": "fd1b178f3cd12845205e9f6730b7cf4392c7c1e97c8eb55a2297eaecff7d4f6e",
+      "policyRevision": "d8855484a2b48114123ad77a50c429baaac764478a8bc2cf9170dad4dc5e5f97",
+      "snapshotId": "synthetic-snapshot-001",
+      "workloadId": "synthetic-builder",
+      "purpose": "snapshot-read",
+      "projectionVersion": "indicator-projection/1",
+      "entityTypes": [
+        "indicator"
+      ],
+      "dataRevision": "158f8b3f3d749d977dbc7089fe7b1cb167feea5d4cfd2d38c6361cbf0f0aefcf"
+    },
+    "observedAt": "2030-01-01T00:00:00Z",
+    "expiresAt": "2030-01-01T00:05:00Z",
+    "pageNumber": 0,
+    "items": [
+      {
+        "ref": {
+          "catalogId": "demo-orbit",
+          "entityType": "indicator",
+          "entityId": "00000000-0000-4000-8000-000000000001"
+        },
+        "parentRef": null,
+        "code": "SYN-A",
+        "name": "合成轨道率",
+        "definition": "合成登记说明",
+        "formula": "A / B",
+        "businessScope": "仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；仅限合成月度轨道；",
+        "lifecycle": "active",
+        "sourceVersion": "36c0e7f893e1d4d8f13cde3c3dfa28719a931ff29c3003ec1ea65cd0f567bb55"
+      }
+    ],
+    "nextCursor": null
+  },
+  "manifest": {
+    "kind": "manifest",
+    "protocol": "typed-indicator/1",
+    "binding": {
+      "catalogId": "demo-orbit",
+      "scopeId": "fd1b178f3cd12845205e9f6730b7cf4392c7c1e97c8eb55a2297eaecff7d4f6e",
+      "policyRevision": "d8855484a2b48114123ad77a50c429baaac764478a8bc2cf9170dad4dc5e5f97",
+      "snapshotId": "synthetic-snapshot-001",
+      "workloadId": "synthetic-builder",
+      "purpose": "snapshot-read",
+      "projectionVersion": "indicator-projection/1",
+      "entityTypes": [
+        "indicator"
+      ],
+      "dataRevision": "158f8b3f3d749d977dbc7089fe7b1cb167feea5d4cfd2d38c6361cbf0f0aefcf"
+    },
+    "observedAt": "2030-01-01T00:00:00Z",
+    "expiresAt": "2030-01-01T00:05:00Z",
+    "entityCount": 1,
+    "coverageByType": {
+      "indicator": "complete"
+    }
+  },
+  "publication": {
+    "kind": "publication",
+    "protocol": "typed-indicator/1",
+    "binding": {
+      "catalogId": "demo-orbit",
+      "scopeId": "fd1b178f3cd12845205e9f6730b7cf4392c7c1e97c8eb55a2297eaecff7d4f6e",
+      "policyRevision": "d8855484a2b48114123ad77a50c429baaac764478a8bc2cf9170dad4dc5e5f97",
+      "snapshotId": "synthetic-snapshot-001",
+      "workloadId": "synthetic-builder",
+      "purpose": "snapshot-read",
+      "projectionVersion": "indicator-projection/1",
+      "entityTypes": [
+        "indicator"
+      ],
+      "dataRevision": "158f8b3f3d749d977dbc7089fe7b1cb167feea5d4cfd2d38c6361cbf0f0aefcf"
+    },
+    "modelRevision": "325c003989f248193e6e49dc8aee9492f28cfed7a8f14c46171c9663d100d30e",
+    "artifactDigest": "4d8649c1eb573c5594d5e8977c4174021e54598c5ed77af0d501d2fd3fd6290d",
+    "templateVersion": "indicator-chunk/1",
+    "entityCount": 1,
+    "chunkCount": 3,
+    "coverageByType": {
+      "indicator": "complete"
+    },
+    "indexGeneration": "f662b3b15378ebd885f72d66098c09bdd4366f8a18642e7cfd64290492f14500"
+  },
+  "request": {
+    "kind": "search",
+    "protocol": "typed-indicator/1",
+    "query": "合成月度轨道",
+    "entityTypes": [
+      "indicator"
+    ],
+    "topK": 3
+  },
+  "requestHeaders": {
+    "If-Index-Generation": "f662b3b15378ebd885f72d66098c09bdd4366f8a18642e7cfd64290492f14500"
+  },
+  "result": {
+    "kind": "result",
+    "protocol": "typed-indicator/1",
+    "indexGeneration": "f662b3b15378ebd885f72d66098c09bdd4366f8a18642e7cfd64290492f14500",
+    "coverageByType": {
+      "indicator": "complete"
+    },
+    "truncated": false,
+    "results": [
+      {
+        "ref": {
+          "catalogId": "demo-orbit",
+          "entityType": "indicator",
+          "entityId": "00000000-0000-4000-8000-000000000001"
+        },
+        "parentRef": null,
+        "sourceVersion": "36c0e7f893e1d4d8f13cde3c3dfa28719a931ff29c3003ec1ea65cd0f567bb55",
+        "matchedChunks": [
+          {
+            "chunkId": "fe79ec212990c7644c11e2de0b866810b2aaed193659897de06b1998e72f669b",
+            "chunkType": "businessScope",
+            "ordinal": 0,
+            "contentHash": "426d639f999446969e14728e797bb13233864419cd34627a27d7631ad89d4f8f"
+          },
+          {
+            "chunkId": "cf483aa61fcc8499156c4b220452f117cf46a1933da3c5e1892d8aff24fefaac",
+            "chunkType": "main",
+            "ordinal": 0,
+            "contentHash": "08cf8154c4a788fd144b721a610b057af16d64e92eccd9dcc660dccd0e185eca"
+          }
+        ],
+        "channels": [
+          "bm25",
+          "vector"
+        ],
+        "rank": 1,
+        "score": 0.75
+      }
+    ]
+  },
+  "error": {
+    "kind": "error",
+    "protocol": "typed-indicator/1",
+    "code": "generation_conflict"
+  }
+}

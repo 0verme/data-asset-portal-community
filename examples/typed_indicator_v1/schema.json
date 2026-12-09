@@ -1,0 +1,596 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "typed-indicator/1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/grant"
+    },
+    {
+      "$ref": "#/$defs/page"
+    },
+    {
+      "$ref": "#/$defs/manifest"
+    },
+    {
+      "$ref": "#/$defs/publication"
+    },
+    {
+      "$ref": "#/$defs/search"
+    },
+    {
+      "$ref": "#/$defs/result"
+    },
+    {
+      "$ref": "#/$defs/error"
+    }
+  ],
+  "$defs": {
+    "ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "catalogId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "entityType": {
+          "const": "indicator"
+        },
+        "entityId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "catalogId",
+        "entityType",
+        "entityId"
+      ]
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "catalogId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "scopeId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "dataRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "snapshotId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "workloadId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "purpose": {
+          "const": "snapshot-read"
+        },
+        "projectionVersion": {
+          "const": "indicator-projection/1"
+        },
+        "entityTypes": {
+          "type": "array",
+          "items": {
+            "const": "indicator"
+          },
+          "minItems": 1,
+          "maxItems": 1
+        }
+      },
+      "required": [
+        "catalogId",
+        "scopeId",
+        "policyRevision",
+        "dataRevision",
+        "snapshotId",
+        "workloadId",
+        "purpose",
+        "projectionVersion",
+        "entityTypes"
+      ]
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/ref"
+        },
+        "parentRef": {
+          "type": "null"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "definition": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formula": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "businessScope": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lifecycle": {
+          "const": "active"
+        },
+        "sourceVersion": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "ref",
+        "parentRef",
+        "code",
+        "name",
+        "definition",
+        "formula",
+        "businessScope",
+        "lifecycle",
+        "sourceVersion"
+      ]
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "indicator": {
+          "enum": [
+            "complete",
+            "empty",
+            "partial",
+            "unknown",
+            "unsupported"
+          ]
+        }
+      },
+      "required": [
+        "indicator"
+      ]
+    },
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "grant"
+        },
+        "protocol": {
+          "const": "typed-indicator/1"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "proof": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "kind",
+        "protocol",
+        "binding",
+        "expiresAt",
+        "proof"
+      ]
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "page"
+        },
+        "protocol": {
+          "const": "typed-indicator/1"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "pageNumber": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entity"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "protocol",
+        "binding",
+        "observedAt",
+        "expiresAt",
+        "pageNumber",
+        "items",
+        "nextCursor"
+      ]
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "manifest"
+        },
+        "protocol": {
+          "const": "typed-indicator/1"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "entityCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "coverageByType": {
+          "$ref": "#/$defs/coverage"
+        }
+      },
+      "required": [
+        "kind",
+        "protocol",
+        "binding",
+        "observedAt",
+        "expiresAt",
+        "entityCount",
+        "coverageByType"
+      ]
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "publication"
+        },
+        "protocol": {
+          "const": "typed-indicator/1"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "indexGeneration": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "modelRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "artifactDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "templateVersion": {
+          "const": "indicator-chunk/1"
+        },
+        "entityCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "chunkCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "coverageByType": {
+          "$ref": "#/$defs/coverage"
+        }
+      },
+      "required": [
+        "kind",
+        "protocol",
+        "binding",
+        "indexGeneration",
+        "modelRevision",
+        "artifactDigest",
+        "templateVersion",
+        "entityCount",
+        "chunkCount",
+        "coverageByType"
+      ]
+    },
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "search"
+        },
+        "protocol": {
+          "const": "typed-indicator/1"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "entityTypes": {
+          "type": "array",
+          "items": {
+            "const": "indicator"
+          },
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "topK": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "kind",
+        "protocol",
+        "query",
+        "entityTypes",
+        "topK"
+      ]
+    },
+    "chunk": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "chunkType": {
+          "enum": [
+            "main",
+            "definition",
+            "formula",
+            "businessScope"
+          ]
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "chunkId",
+        "chunkType",
+        "ordinal",
+        "contentHash"
+      ]
+    },
+    "hit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/ref"
+        },
+        "parentRef": {
+          "type": "null"
+        },
+        "sourceVersion": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "matchedChunks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chunk"
+          },
+          "minItems": 1,
+          "maxItems": 3
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "exact",
+              "bm25",
+              "vector"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ref",
+        "parentRef",
+        "sourceVersion",
+        "matchedChunks",
+        "channels",
+        "rank",
+        "score"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "result"
+        },
+        "protocol": {
+          "const": "typed-indicator/1"
+        },
+        "indexGeneration": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "coverageByType": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "indicator": {
+              "enum": [
+                "complete",
+                "empty"
+              ]
+            }
+          },
+          "required": [
+            "indicator"
+          ]
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hit"
+          },
+          "minItems": 0,
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "kind",
+        "protocol",
+        "indexGeneration",
+        "coverageByType",
+        "truncated",
+        "results"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "error"
+        },
+        "protocol": {
+          "const": "typed-indicator/1"
+        },
+        "code": {
+          "enum": [
+            "invalid_request",
+            "unauthorized",
+            "forbidden",
+            "unsupported_version",
+            "unsupported_type",
+            "unverified",
+            "stale",
+            "generation_conflict",
+            "incomplete",
+            "missing",
+            "busy",
+            "unavailable",
+            "timeout"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "protocol",
+        "code"
+      ]
+    }
+  }
+}
