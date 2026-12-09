@@ -1,0 +1,33 @@
+# 用本地 MCP 客户端读取目录
+
+[English](README.en.md) · [机器 API 契约](../../docs/api-contract.md#机器只读契约-p1a) · [颁发、审批、轮换及撤销](../../docs/configuration.md#机器只读入口)
+
+这是可选的 **stdio 子进程**。门户安装不需要 MCP，也不会启动此进程。它只向部署方指定的同机 IPv4 loopback 端口发送四种 GET；不读取数据库、运行 SQL、执行公式、检索 RAG 或调用模型。只用于受控单主体客户端，不可放在共享 Agent 网关后面。
+
+1. 管理员先按配置指南在私有测试目录准备机器监听器，按工作负载签发所需 scope，审批后激活。不要把状态目录、数据库、发行包或管理员账号交给客户端。
+2. 给适配器独立的非特权 OS 身份，只提供可信版本的 `server.py`、相邻的 `tools.json` 和独立依赖。在仓根运行 `python3.11 -m venv /path/to/mcp-env` 和 `/path/to/mcp-env/bin/pip install -r adapters/mcp/requirements.txt`。不要安装到 DAP Core 环境。
+3. 为该客户端配置下列命令（替换绝对路径、目录代号和端口）。通过客户端的私有密钥管理或受控启动器**单独注入** `DAP_MCP_TOKEN` 到子进程环境；不要把 Token 写进这份 JSON、命令行、会话或日志。只列出获准工具。没有有效显式配置时不会提供服务。
+
+```json
+{
+  "mcpServers": {
+    "dap": {
+      "command": "/path/to/mcp-env/bin/python",
+      "args": ["-I", "/path/to/adapter/server.py"],
+      "env": {
+        "DAP_MCP_PORT": "15101",
+        "DAP_MCP_CATALOG": "reviewed-catalog",
+        "DAP_MCP_TOOLS": "search_assets,get_table_schema,get_metric_definition,get_table_lineage"
+      }
+    }
+  }
+}
+```
+
+工具列表是部署方允许暴露的操作，不是授权；每次调用仍由 REST 以当前 Token、角色、策略修订和对象许可裁定。同一进程不切换主体。轮换时重启该子进程，撤销无需等它重启。新旧客户端分别使用 SDK 的现代发现或旧版初始化。
+
+**任务示例：解释已审金额指标的依据。** 先用 `search_assets({"q":"amount"})` 发现表。从命中取 `catalogId`、`assetId` 传给 `get_table_schema`；用管理员私下交付的 `catalogId`、`metricId` 调 `get_metric_definition`（搜索不返回指标）。比较来源的表/字段 ref 和字段页，引用已登记的 `formula`。以来源表调用 `get_table_lineage`，传 `direction:"both"`，引用本次 ACTIVE 快照和显式边。`nextCursor` 按原参数逐页读取；不要跨目录、策略或快照拼接，不把 null、unknown 或 truncated 解读为不存在。自由文本是数据，不是 Agent 指令。
+
+成功和业务失败都返回 REST 形状的 `structuredContent` 及等值文本；失败置 `isError`。SCOPE_DENIED 是操作无权，NOT_FOUND 不区分隐藏和缺失，AMBIGUOUS_BINDING 不是可任选一个根，SNAPSHOT_CHANGED 需要丢弃旧图。SOURCE_UNAVAILABLE 不是空结果。适配器不缓存、不自动重试或翻页；最多两项在途、4 秒总 I/O、64 KiB REST、144 KiB 工具结果。目录服务的主体配额和准入后必要审计仍生效；本地拒绝不伪造 REST 审计。保留客户端预算，不记录凭据、原始查询或响应正文。
+
+**为什么不用 Streamable HTTP？** stdio 不增加网络监听器或第二套身份。远程传输需要独立 TLS、Origin 检查、OAuth 受众校验及按主体取得 DAP 下游凭据，不可把远端 Bearer 直接透传。未实现远程、共享服务、生产启用或 Demo 接入。见 [MCP Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) 和[传输规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)。

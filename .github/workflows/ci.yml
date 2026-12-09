@@ -301,6 +301,14 @@ jobs:
         if: env.DOCS_FAST_PATH != 'true'
         run: python -m unittest discover -s backend/tests
 
+      - name: Optional MCP contract and real stdio client
+        if: env.DOCS_FAST_PATH != 'true' && matrix.python == '3.13'
+        run: |
+          python -m adapters.mcp.export_contract --check
+          python -m venv "$RUNNER_TEMP/dap-mcp"
+          "$RUNNER_TEMP/dap-mcp/bin/pip" install -r backend/requirements.txt -r adapters/mcp/requirements.txt
+          "$RUNNER_TEMP/dap-mcp/bin/python" -m unittest discover -s tests -p 'test_mcp*.py'
+
       - name: Agent Kit offline contract tests
         if: env.DOCS_FAST_PATH != 'true'
         run: |
