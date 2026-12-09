@@ -944,13 +944,13 @@ class LoaderBindings:
             return
         if isinstance(node, ast.Lambda):
             lexical = env if class_outer is None else class_outer
-            inner = lexical.copy()
-            shadowed = set()
+            parameters = {}
             for _, arg, default in parameter_bindings(node.args):
                 if default is not None:
                     evaluate(default, env)
-                inner[arg.arg] = AMBIGUOUS if loader_related(self.value(default, env, path)) else ''
-                shadowed.add(arg.arg)
+                parameters[arg.arg] = AMBIGUOUS if loader_related(self.value(default, env, path)) else ''
+            inner = lexical | parameters
+            shadowed = set(parameters)
             for part in scope_statements([node.body]):
                 if isinstance(part, ast.NamedExpr):
                     inner[part.target.id] = ''
