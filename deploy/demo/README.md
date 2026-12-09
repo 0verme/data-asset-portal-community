@@ -156,8 +156,9 @@ the pre-update snapshot after starting an unfenced service.
 nonzero deployment exit; `ROLLBACK_FAILED` retains the checkpoint and
 returns 3. If marker removal is not durably confirmed, report
 `COMMIT_UNCERTAIN`, keep the checkpoint and do not auto-restore over a
-potentially writable DB. A durable `pending` interlock in the private
-checkpoint directory blocks both host jobs even if the HTTP marker is gone.
+potentially writable DB. A durable `pending` (or `finishing` during
+cleanup) interlock in the private checkpoint directory blocks both host
+jobs even if the HTTP marker is gone.
 Do not remove either interlock until the service, snapshot and ledger have
 been reconciled. Reset also refuses to run while `.deploying` exists. Keep both jobs paused at initial cutover until
 a manual update through the existing entry point and the failure rehearsal

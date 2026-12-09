@@ -46,12 +46,14 @@ curl() {
 }
 _demo_identity() { [[ "$1" == "$revision" && "$state" == active && $(readlink "$CURRENT_RELEASE") == "$WEB_RELEASES/$1-remote" ]]; }
 _demo_config() { printf '%s\n' "$ROOT/profile"; }
-if [[ "$fault" == uncertain ]]; then
+if [[ "$fault" == finish-sync ]]; then
+    sync() { [[ ! -d "$DEMO_CHECKPOINT_DIR/finishing" ]]; }
+elif [[ "$fault" == uncertain || "$fault" == freeze ]]; then
     _demo_checkpoint() {
         "$DEMO_SYSTEM_PYTHON" "$DEMO_HELPERS/update-sqlite.py" "$1" --lock "$LOCK_FILE" \
             --database "$DB_FILE" --state "$DEMO_STATE" || return $?
-        # Simulate clear completing unlink but failing durability confirmation.
-        [[ "$1" != clear ]]
+        # Simulate the helper being interrupted after touching the marker.
+        [[ "$fault:$1" != uncertain:clear && "$fault:$1" != freeze:freeze ]]
     }
 fi
 _demo_verify_schema() {
@@ -89,7 +91,8 @@ printf 'result=%s state=%s ledger=%s\n' "$rc" "$state" "$(sql 'SELECT version_nu
 case "$fault" in
     success) [[ "$rc:$state" == '0:active' && "$revision" == "$NEW_SHA" && ! -e "$DB_FILE.deploying" ]]; demo_jobs_unblocked;;
     publish) [[ "$rc:$state" == '19:active' && "$revision" == "$OLD_SHA" && ! -e "$DB_FILE.deploying" ]]; demo_jobs_unblocked;;
-    uncertain) [[ "$rc:$state" == '3:active' && "$revision" == "$NEW_SHA" && ! -e "$DB_FILE.deploying" ]]
+    freeze) [[ "$rc:$state" == '1:active' && "$revision" == "$OLD_SHA" && ! -e "$DB_FILE.deploying" ]]; demo_jobs_unblocked;;
+    uncertain|finish-sync) [[ "$rc:$state" == '3:active' && "$revision" == "$NEW_SHA" && ! -e "$DB_FILE.deploying" ]]
         ! demo_jobs_unblocked
         ! demo_update_guard;;
     corrupt) [[ "$rc:$state" == '3:inactive' && "$revision" == "$NEW_SHA" && -f "$DB_FILE.deploying" ]]

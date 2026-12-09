@@ -30,10 +30,9 @@ _demo_identity() {
         actual=$(curl -fsS --max-time 20 "$PUBLIC_BASE$path" | sha256sum) || return 1
         [[ "${expected%% *}" == "${actual%% *}" ]] || return 1
     done <<< "$served"
-    # Require the public HTML to reference exactly those entry assets too.
-    actual=$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' "$PUBLIC_BASE/?deploycheck=$sha" |
-        grep -oE '/assets/[A-Za-z0-9_-]+\.(js|css)' | sort -u) || return 1
-    [[ "$actual" == "$served" ]]
+    expected=$(sha256sum "$release/index.html") || return 1
+    actual=$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' "$PUBLIC_BASE/?deploycheck=$sha" | sha256sum) || return 1
+    [[ "${expected%% *}" == "${actual%% *}" ]]
 }
 
 _demo_config() {
@@ -48,9 +47,9 @@ _demo_config() {
 # Both host wrappers call this AFTER acquiring the same flock. The jobs
 # interlock survives both a checkout rollback and removal of the HTTP gate.
 demo_jobs_unblocked() {
-    local pending="$DEMO_CHECKPOINT_DIR/pending"
+    local pending="$DEMO_CHECKPOINT_DIR/pending" finishing="$DEMO_CHECKPOINT_DIR/finishing"
     if [[ ! -d "$DEMO_CHECKPOINT_DIR" || -e "$pending" || -L "$pending" ||
-        -e "$DB_FILE.deploying" || -L "$DB_FILE.deploying" ]]; then
+        -e "$finishing" || -L "$finishing" || -e "$DB_FILE.deploying" || -L "$DB_FILE.deploying" ]]; then
         log 'ABORT: unfinished Demo deployment; recovery required'
         return 2
     fi
@@ -65,7 +64,11 @@ demo_update_guard() {
 }
 
 _demo_verify_schema() {
-    "$PY" backend/scripts/schema_migrate.py verify --profile public_demo --config "$DEMO_PROFILE_PATH"
+    local expected verified
+    expected=$("$PY" backend/scripts/schema_migrate.py head) || return $?
+    verified=$("$PY" backend/scripts/schema_migrate.py verify --profile public_demo --config "$DEMO_PROFILE_PATH") || return $?
+    printf '%s\n' "$verified"
+    [[ -n "$expected" ]] && grep -Fxq "verify=ok revision=$expected" <<< "$verified"
 }
 
 _demo_stop() {
@@ -134,6 +137,9 @@ _demo_deploy() {
 
 _demo_rollback() {
     _demo_stop || return $?
+    # A freezer interrupted after open() may leave a marker without ever
+    # returning success. clear checks its ownership before unlinking it.
+    if [[ -e "$DB_FILE.deploying" || -L "$DB_FILE.deploying" ]]; then DEMO_FROZEN=1; fi
     if [[ "$DEMO_MIGRATION_ATTEMPTED" == 1 ]]; then
         _demo_checkpoint restore || return $?
     fi
@@ -167,8 +173,11 @@ _demo_rollback() {
 }
 
 _demo_finish() {
-    rmdir -- "$DEMO_CHECKPOINT_DIR/pending" || return $?
+    # Keep one interlock visible across a failed durability check. A crash
+    # after removing a synced finishing marker may resurrect it (fail closed).
+    mv -T -- "$DEMO_CHECKPOINT_DIR/pending" "$DEMO_CHECKPOINT_DIR/finishing" || return $?
     sync -f -- "$DEMO_CHECKPOINT_DIR" || return $?
+    rmdir -- "$DEMO_CHECKPOINT_DIR/finishing" || return $?
     rm -rf -- "$DEMO_STATE" || log 'CLEANUP: could not remove completed checkpoint'
 }
 
@@ -185,11 +194,12 @@ demo_update_with_rollback() {
     if ! _demo_identity "$OLD_SHA" || ! _demo_config > "$DEMO_STATE/config.sha256" ||
         ! (find "$WEB_RELEASES/$OLD_SHA-remote" -type f -print0 | sort -z | xargs -0 sha256sum) > "$DEMO_STATE/frontend.sha256"; then
         log 'ABORT: could not verify current deployment identity; no cutover'
+        rm -rf -- "$DEMO_STATE" || log 'CLEANUP: could not remove rejected checkpoint'
         return 2
     fi
-    IFS= read -r DEMO_PROFILE_PATH < "$DEMO_STATE/config.sha256" || return $?
-    if ! _demo_verify_schema; then
+    if ! IFS= read -r DEMO_PROFILE_PATH < "$DEMO_STATE/config.sha256" || ! _demo_verify_schema; then
         log 'ABORT: could not verify current SQLite schema; no cutover'
+        rm -rf -- "$DEMO_STATE" || log 'CLEANUP: could not remove rejected checkpoint'
         return 2
     fi
     log "CHECKPOINT: prior version and frontend verified old=$OLD_SHA checkpoint=${DEMO_STATE##*/}"

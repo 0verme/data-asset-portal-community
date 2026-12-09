@@ -135,6 +135,8 @@ class DemoUpdateShellTests(unittest.TestCase):
             ('publish', ('ROLLBACK_SUCCEEDED: deployment_rc=19', 'result=19 state=active ledger=old')),
             ('corrupt', ('ROLLBACK_FAILED: deployment_rc=19', 'result=3 state=inactive ledger=new')),
             ('uncertain', ('COMMIT_UNCERTAIN:', 'result=3 state=active ledger=new')),
+            ('finish-sync', ('COMMIT_UNCERTAIN:', 'result=3 state=active ledger=new')),
+            ('freeze', ('ROLLBACK_SUCCEEDED: deployment_rc=1', 'result=1 state=active ledger=old')),
         ):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 result = subprocess.run([
@@ -184,7 +186,7 @@ class DemoDeploymentGateTests(unittest.TestCase):
             marker = Path(directory) / 'demo.sqlite.deploying'
             marker.touch()
             settings = {'SECURITY_HEADERS': {'X-Content-Type-Options': 'nosniff'},
-                        'CORS_ORIGINS': ['https://fixture.example']}
+                        'CORS_ORIGINS': ['https://fixture.example'], 'MAX_CONTENT_LENGTH': 8}
             with patch.object(asgi, 'get_runtime_config', return_value=settings), patch.object(
                 asgi, 'gate_public_demo', side_effect=lambda app: DemoDeploymentGate(app, marker),
             ):
@@ -196,3 +198,8 @@ class DemoDeploymentGateTests(unittest.TestCase):
                 self.assertEqual(response.headers['access-control-allow-origin'], 'https://fixture.example')
                 self.assertEqual(response.headers['x-content-type-options'], 'nosniff')
                 self.assertEqual(response.headers['cache-control'], 'no-store')
+                preflight = client.options('/api/system/users', headers={
+                    'Origin': 'https://fixture.example', 'Access-Control-Request-Method': 'GET',
+                })
+                self.assertEqual(preflight.status_code, 200)
+                self.assertEqual(client.post('/api/system/users', content='9' * 9).status_code, 413)
