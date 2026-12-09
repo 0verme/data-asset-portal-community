@@ -574,7 +574,7 @@ class LoaderBindings:
                               class_outer=class_outer, continues=continues, globals_=globals_)
 
         def evaluate(node, bindings):
-            self.expression(node, bindings, path, class_outer=class_outer)
+            self.expression(node, bindings, path, class_outer=class_outer, unstable=unstable)
 
         def forget(bindings, key):
             if key in globals_:
@@ -824,9 +824,16 @@ class LoaderBindings:
                 if root and root not in shadowed:
                     self.lazy.setdefault(path, []).append((node.lineno, root, loader_lookup(lexical, root), lexical))
 
-    def expression(self, node, env, path, *, class_outer=None, walrus=None):
+    def expression(self, node, env, path, *, class_outer=None, walrus=None, unstable=None):
         def evaluate(expr, bindings):
-            self.expression(expr, bindings, path, class_outer=class_outer, walrus=walrus)
+            self.expression(expr, bindings, path, class_outer=class_outer, walrus=walrus, unstable=unstable)
+
+        def bind(name, value):
+            previous = loader_lookup(env, name)
+            if unstable is not None and previous != value and any(
+                    self.may_supply_loader(binding) for binding in (previous, value)):
+                unstable.add(name)
+            env[name] = value
 
         if isinstance(node, ast.BoolOp):
             evaluate(node.values[0], env)
@@ -864,7 +871,7 @@ class LoaderBindings:
             prior = loader_lookup(env, node.target.id)
             if not assigned and self.may_supply_loader(prior) and isinstance(node.value, ast.Call):
                 assigned = AMBIGUOUS
-            env[node.target.id] = assigned
+            bind(node.target.id, assigned)
             if walrus is not None:
                 walrus.add(node.target.id)
             return
@@ -908,7 +915,7 @@ class LoaderBindings:
                 return
             # Even a potential eager iteration may execute zero times.
             for name in writes:
-                env[name] = self.join({name: loader_lookup(env, name)}, {name: loader_lookup(inner, name)})[name]
+                bind(name, self.join({name: loader_lookup(env, name)}, {name: loader_lookup(inner, name)})[name])
             if walrus is not None:
                 walrus.update(writes)
             return

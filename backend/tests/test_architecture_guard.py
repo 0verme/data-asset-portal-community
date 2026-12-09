@@ -555,6 +555,17 @@ class AIAskExecutionService:
         good = b"load = ordinary\nload('torch', (load := __import__))"
         self.assertLoaderLocation(bad, good)
 
+    def test_review_walrus_rebind_marks_deferred_loader_timing_uncertain(self):
+        path = 'backend/app/fixture.py'
+        source = b"from importlib import import_module as load\ndef f(): return load('torch')\nf()\n"
+        reviews = set()
+        self.assertEqual(guard.scan({path: source + b'(load := str)'}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertIn((path, 2), reviews)
+        reviews = set()
+        ordinary = source.replace(b'from importlib import import_module as load', b'load = str')
+        self.assertEqual(guard.scan({path: ordinary + b'(load := ordinary)'}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertFalse(reviews)
+
     def test_review_conditional_walrus_joins_only_possible_writes(self):
         prefix = b'from importlib import import_module as load\n'
         self.assertLoaderLocation(prefix + b"ignored = (load := str) if False else None\nload('torch')",
