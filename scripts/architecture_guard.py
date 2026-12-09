@@ -592,6 +592,18 @@ class LoaderBindings:
                 if not isinstance(stmt, ast.While):
                     self.expression(stmt.target, loop, path)
                 iteration = block(stmt.body, loop)
+                # One conservative revisit covers loop-carried loader identities
+                # without trying to infer iteration counts or running a fixed point.
+                carried = {key for key in writes if loader_related(loader_lookup(iteration, key))
+                           and loader_lookup(iteration, key) != loader_lookup(env, key)}
+                if carried:
+                    reentry = iteration | dict.fromkeys(carried, AMBIGUOUS)
+                    if isinstance(stmt, ast.While):
+                        self.expression(stmt.test, reentry, path)
+                    else:
+                        self.expression(stmt.target, reentry, path)
+                    block(stmt.body, reentry)
+                    iteration = self.join(iteration, reentry)
                 merged = self.join(env, iteration)
                 replace_env(self.join(merged, block(stmt.orelse, merged.copy())))
             elif isinstance(stmt, ast.Match):
@@ -973,6 +985,24 @@ def fusion_cutoff(files):
             if any(tracked_in(symbol, name) for name in writes) or path in owners and read in modules and writes & modules:
                 bindings[path, symbol, binding_digest(node)] += 1
         for node, symbol in nodes:
+            # The syntax that introduces a name matters even when it is not an assignment.
+            other_bindings = []
+            if isinstance(node, (ast.For, ast.AsyncFor)):
+                other_bindings.append((set(bind_targets(node.target)) | {dotted(node.target)},
+                                       [type(node).__name__, node.target, node.iter]))
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                for item in node.items:
+                    other_bindings.append((set(bind_targets(item.optional_vars)) | {dotted(item.optional_vars)},
+                                           [type(node).__name__, item.optional_vars, item.context_expr]))
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                other_bindings.append(({node.name}, ['except', node.name, node.type]))
+            elif isinstance(node, ast.Match):
+                for case in node.cases:
+                    names_ = LoaderBindings.writes(list(scope_statements([case.pattern])))
+                    other_bindings.append((names_, ['match', node.subject, case.pattern, case.guard]))
+            for names_, binding in other_bindings:
+                if any(tracked_in(symbol, name) for name in names_):
+                    bindings[path, symbol, binding_digest(node, binding)] += 1
             if isinstance(node, FUNCTIONS):
                 for kind, arg, default in parameter_bindings(node.args):
                     if tracked_in(symbol, arg.arg):

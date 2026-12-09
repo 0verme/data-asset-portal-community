@@ -413,6 +413,29 @@ class AIAskExecutionService:
         self.assertTrue(any('new or changed shared cutoff binding' in error for error in errors), errors)
         self.assertFalse(guard.compare(files, files | {path: source.replace(b'rows):', b'rows, *, evidence_limit=200):')}, BASE)[0])
 
+    def test_review_loop_carried_loader_uses_manual_review(self):
+        source = b"for i in range(2):\n if i: load('torch')\n from importlib import import_module as load"
+        path = 'backend/app/fixture.py'
+        for candidate, expected in ((source, {(path, 2)}),
+                                    (source.replace(b'from importlib import import_module as load', b'load = ordinary'), set())):
+            with self.subTest(source=candidate):
+                reviews = set()
+                self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertEqual(reviews, expected)
+
+    def test_review_cutoff_tracks_for_targets_without_tracking_ordinary_loop_variables(self):
+        path = guard.FUSION_EXECUTION_PATH
+        source = b'class AIAskExecutionService:\n async def _merge_results(self, rows):\n  return rows[:_MAX_CANDIDATES]'
+        files = with_baseline({path: source})
+        for prefix in (b'for', b'async for'):
+            with self.subTest(prefix=prefix):
+                loop = b'  ' + prefix + b' _MAX_CANDIDATES in changes: pass\n'
+                proposed = source.replace(b'  return', loop + b'  return')
+                errors, _ = guard.compare(files, files | {path: proposed}, BASE)
+                self.assertTrue(any('new or changed shared cutoff binding' in error for error in errors), errors)
+                ordinary = source.replace(b'  return', loop.replace(b'_MAX_CANDIDATES', b'count') + b'  return')
+                self.assertFalse(guard.compare(files, files | {path: ordinary}, BASE)[0])
+
     def test_review_module_deletion_restores_builtin_not_deleted_fast_local(self):
         call = b"__import__('torch')"
         self.assertLoaderLocation(b'__import__ = object()\ndel __import__\n' + call,
