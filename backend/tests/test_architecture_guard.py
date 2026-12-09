@@ -555,6 +555,16 @@ class AIAskExecutionService:
         good = b"load = ordinary\nload('torch', (load := __import__))"
         self.assertLoaderLocation(bad, good)
 
+    def test_review_conditional_walrus_joins_only_possible_writes(self):
+        prefix = b'from importlib import import_module as load\n'
+        self.assertLoaderLocation(prefix + b"ignored = (load := str) if False else None\nload('torch')",
+                                  prefix + b"ignored = (load := str) if True else None\nload('torch')")
+        path = 'backend/app/fixture.py'
+        source = prefix + b"ignored = (load := str) if flag else None\nload('torch')"
+        reviews = set()
+        self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertEqual(reviews, {(path, 3)})
+
     def test_review_declared_global_deletion_uses_builtin_lookup(self):
         source = b"__import__ = object()\ndef f():\n global __import__\n del __import__\n __import__('torch')\nf()"
         self.assertLoaderLocation(source, source.replace(b' global __import__\n', b'').replace(

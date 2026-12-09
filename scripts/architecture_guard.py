@@ -386,7 +386,7 @@ class LoaderBindings:
         self.exports = {}
         self.loading = set()
         self.edges = {}
-        self.call_values = {}
+        self.expression_values = {}
         self.references = {}
         self.defaults = {}
         self.lazy = {}
@@ -437,6 +437,8 @@ class LoaderBindings:
         if isinstance(node, ast.NamedExpr):
             return loader_lookup(env, node.target.id)
         if isinstance(node, ast.IfExp):
+            if node in self.expression_values:
+                return self.expression_values[node]
             left, right = (self.value(branch, env.copy(), path) for branch in (node.body, node.orelse))
             return self.join({'value': left}, {'value': right})['value']
         if isinstance(node, ast.Attribute) and not dotted(node):
@@ -467,8 +469,8 @@ class LoaderBindings:
                 self.references[node] = value[len(LOADED):]
             return value
         if isinstance(node, ast.Call):
-            if callable_before is None and node in self.call_values:
-                return self.call_values[node]
+            if callable_before is None and node in self.expression_values:
+                return self.expression_values[node]
             func = self.value(node.func, env, path) if callable_before is None else callable_before
             if func.removeprefix(LOADED) in IMPORT_LOADERS:
                 func = func.removeprefix(LOADED)
@@ -841,6 +843,21 @@ class LoaderBindings:
                     evaluate(operand, next_env)
                     env.update(self.join(env, next_env))
             return
+        if isinstance(node, ast.IfExp):
+            evaluate(node.test, env)
+            if isinstance(node.test, ast.Constant):
+                branch = node.body if node.test.value else node.orelse
+                evaluate(branch, env)
+                result = self.value(branch, env, path)
+            else:
+                left, right = env.copy(), env.copy()
+                evaluate(node.body, left)
+                evaluate(node.orelse, right)
+                result = self.join({'value': self.value(node.body, left, path)},
+                                   {'value': self.value(node.orelse, right, path)})['value']
+                env.update(self.join(left, right))
+            self.expression_values[node] = result
+            return
         if isinstance(node, ast.NamedExpr):
             evaluate(node.value, env)
             assigned = self.value(node.value, env, path)
@@ -916,7 +933,7 @@ class LoaderBindings:
             callable_before = self.value(node.func, env, path)
             for arg in (*node.args, *(kw.value for kw in node.keywords)):
                 evaluate(arg, env)
-            self.call_values[node] = self.value(node, env, path, callable_before=callable_before)
+            self.expression_values[node] = self.value(node, env, path, callable_before=callable_before)
         else:
             for child in ast.iter_child_nodes(node):
                 evaluate(child, env)
