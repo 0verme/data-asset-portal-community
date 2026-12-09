@@ -538,12 +538,31 @@ class AIAskExecutionService:
         self.assertEqual(guard.scan({path: shadow}, {}, loader_reviews=reviews), (set(), {}))
         self.assertEqual(reviews, {(path, 4)})
 
+    def test_review_comprehension_preserves_definite_loader_on_noop_paths(self):
+        path = 'backend/app/fixture.py'
+        for source in (
+            b"[(__import__ := str) for _ in (1,) if 0]\n__import__('torch')",
+            b"((__import__ := str) for _ in (1,))\n__import__('torch')",
+            b"from importlib import import_module as load\n[(load := load) for _ in items]\nload('torch')",
+            b"from importlib import import_module as load\ndef setup():\n global load\n [(load := str) for _ in ()]\nload('torch')",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(guard.scan({path: source}, {})[0])
+        self.assertFalse(guard.scan({path: b"[__import__('torch') for _ in [] if (__import__ := str)]"}, {})[0])
+
     def test_review_declared_global_deletion_uses_builtin_lookup(self):
         source = b"__import__ = object()\ndef f():\n global __import__\n del __import__\n __import__('torch')\nf()"
         self.assertLoaderLocation(source, source.replace(b' global __import__\n', b'').replace(
             b' del __import__', b' __import__ = ordinary\n del __import__'))
         self.assertLoaderLocation(source.replace(b' del __import__', b' if True: del __import__'),
                                   source.replace(b' del __import__', b' if False: del __import__'))
+
+    def test_review_declared_global_deletion_defers_nested_loader_timing(self):
+        path = 'backend/app/fixture.py'
+        source = b"__import__ = str\ndef outer():\n global __import__\n def inner(): __import__('torch')\n inner()\n del __import__"
+        reviews = set()
+        self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertIn((path, 4), reviews)
 
     def test_review_unpack_preserves_parallel_loader_bindings(self):
         prefix = b'from importlib import import_module as load\nother = ordinary\n'
@@ -558,6 +577,15 @@ class AIAskExecutionService:
         source = prefix + b"load, *rest = (load, None)\nload('torch')"
         self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
         self.assertTrue(reviews)
+
+    def test_review_unpack_snapshots_elements_left_to_right(self):
+        self.assertLoaderLocation(b"alias, _ = (saved := __import__), 0\nalias('torch')",
+                                  b"load = str\nalias, _ = load, (load := __import__)\nalias('torch')")
+        path = 'backend/app/fixture.py'
+        source = b"from importlib import import_module as load\nload, *rest = str, 42\nload('torch')"
+        reviews = set()
+        self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertFalse(reviews)
 
     def test_review_continue_can_carry_intermediate_loader_binding(self):
         path = 'backend/app/fixture.py'
