@@ -452,6 +452,20 @@ class AIAskExecutionService:
         self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
         self.assertEqual(reviews, {(path, 2)})
 
+    def test_review_builtin_is_visible_on_first_loop_iteration_before_rebind(self):
+        bad = b"for i in range(1):\n __import__('torch')\n __import__ = object()"
+        good = b"for i in range(1):\n __import__ = object()\n __import__('torch')"
+        self.assertLoaderLocation(bad, good)
+
+    def test_review_class_comprehension_and_lambda_use_lexical_scope(self):
+        body = b"class C:\n __import__ = object()\n"
+        for bad, good in (
+            (b" data = [__import__('torch') for i in range(1)]", b" data = [i for i in __import__('torch')]"),
+            (b" f = lambda: __import__('torch')", b" f = lambda value=__import__('torch'): value"),
+        ):
+            with self.subTest(source=bad):
+                self.assertLoaderLocation(body + bad, body + good)
+
     def test_review_reexport_of_loader_module_resolves_each_attribute(self):
         path = 'backend/app/fixture.py'
         files = {'backend/app/proxy.py': b'import importlib as loader',

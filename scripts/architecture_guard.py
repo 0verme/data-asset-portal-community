@@ -514,6 +514,9 @@ class LoaderBindings:
         def block(body, bindings):
             return self.block(body, bindings, path, deferred, unstable, local=local, class_outer=class_outer)
 
+        def evaluate(node, bindings):
+            self.expression(node, bindings, path, class_outer=class_outer)
+
         def forget(bindings, key):
             if local:
                 # A deleted fast local is unbound; it does not fall through to builtins.
@@ -543,13 +546,13 @@ class LoaderBindings:
                     put(key, value)
             elif isinstance(stmt, FUNCTIONS):
                 for expr in (*stmt.decorator_list, *stmt.args.defaults, *filter(None, stmt.args.kw_defaults)):
-                    self.expression(expr, env, path)
+                    evaluate(expr, env)
                 if path not in self.postponed:
                     for arg in ast.iter_child_nodes(stmt.args):
                         if isinstance(arg, ast.arg) and arg.annotation is not None:
-                            self.expression(arg.annotation, env, path)
+                            evaluate(arg.annotation, env)
                     if stmt.returns is not None:
-                        self.expression(stmt.returns, env, path)
+                        evaluate(stmt.returns, env)
                 args = stmt.args
                 positional = (*args.posonlyargs, *args.args)
                 defaults = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
@@ -576,12 +579,13 @@ class LoaderBindings:
                 put(stmt.name, '')
             elif isinstance(stmt, ast.ClassDef):
                 for expr in (*stmt.decorator_list, *stmt.bases, *(kw.value for kw in stmt.keywords)):
-                    self.expression(expr, env, path)
+                    evaluate(expr, env)
                 # Class bodies execute in place; methods do not close over class locals.
-                self.block(stmt.body, env.copy(), path, deferred, set(), class_outer=env)
+                lexical = env if class_outer is None else class_outer
+                self.block(stmt.body, env.copy(), path, deferred, set(), class_outer=lexical)
                 put(stmt.name, '')
             elif isinstance(stmt, ast.If):
-                self.expression(stmt.test, env, path)
+                evaluate(stmt.test, env)
                 if isinstance(stmt.test, ast.Constant) and type(stmt.test.value) is bool:
                     block(stmt.body if stmt.test.value else stmt.orelse, env)
                 else:
@@ -589,15 +593,15 @@ class LoaderBindings:
                     right = block(stmt.orelse, env.copy())
                     replace_env(self.join(left, right))
             elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
-                self.expression(stmt.test if isinstance(stmt, ast.While) else stmt.iter, env, path)
+                evaluate(stmt.test if isinstance(stmt, ast.While) else stmt.iter, env)
                 loop = env.copy()
                 writes = self.writes(list(scope_statements(stmt.body)))
+                target_names = set()
                 if not isinstance(stmt, ast.While):
-                    writes.update(bind_targets(stmt.target))
-                for key in writes:
-                    loop[key] = AMBIGUOUS if loader_related(env.get(key, '')) else ''
-                if not isinstance(stmt, ast.While):
-                    self.expression(stmt.target, loop, path)
+                    evaluate(stmt.target, loop)
+                    target_names.update(bind_targets(stmt.target))
+                    loop.update(dict.fromkeys(target_names, ''))
+                    writes.update(target_names)
                 iteration = block(stmt.body, loop)
                 # One conservative revisit covers loop-carried loader identities
                 # without trying to infer iteration counts or running a fixed point.
@@ -606,30 +610,31 @@ class LoaderBindings:
                 if carried:
                     reentry = iteration | dict.fromkeys(carried, AMBIGUOUS)
                     if isinstance(stmt, ast.While):
-                        self.expression(stmt.test, reentry, path)
+                        evaluate(stmt.test, reentry)
                     else:
-                        self.expression(stmt.target, reentry, path)
+                        evaluate(stmt.target, reentry)
+                        reentry.update(dict.fromkeys(target_names, ''))
                     block(stmt.body, reentry)
                     iteration = self.join(iteration, reentry)
                 merged = self.join(env, iteration)
                 replace_env(self.join(merged, block(stmt.orelse, merged.copy())))
             elif isinstance(stmt, ast.Match):
-                self.expression(stmt.subject, env, path)
+                evaluate(stmt.subject, env)
                 combined = env.copy()
                 for case in stmt.cases:
                     branch = env.copy()
-                    self.expression(case.pattern, branch, path)
+                    evaluate(case.pattern, branch)
                     for key in self.writes(list(scope_statements([case.pattern]))):
                         branch[key] = ''
                     if case.guard is not None:
-                        self.expression(case.guard, branch, path)
+                        evaluate(case.guard, branch)
                     combined = self.join(combined, block(case.body, branch))
                 replace_env(combined)
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
-                    self.expression(item.context_expr, env, path)
+                    evaluate(item.context_expr, env)
                     if item.optional_vars is not None:
-                        self.expression(item.optional_vars, env, path)
+                        evaluate(item.optional_vars, env)
                     for key in bind_targets(item.optional_vars):
                         put(key, '')
                 block(stmt.body, env)
@@ -644,7 +649,7 @@ class LoaderBindings:
                 for handler in stmt.handlers:
                     handler_env = exceptional.copy()
                     if handler.type is not None:
-                        self.expression(handler.type, handler_env, path)
+                        evaluate(handler.type, handler_env)
                     if handler.name:
                         handler_env[handler.name] = ''
                     handler_env = block(handler.body, handler_env)
@@ -657,12 +662,12 @@ class LoaderBindings:
                 value = getattr(stmt, 'value', None)
                 if value is not None:
                     if isinstance(stmt, ast.AugAssign):
-                        self.expression(stmt.target, env, path)
-                    self.expression(value, env, path)
+                        evaluate(stmt.target, env)
+                    evaluate(value, env)
                 assigned = self.value(value, env, path) if value is not None else ''
                 for target in targets:
                     if not isinstance(stmt, ast.AugAssign):
-                        self.expression(target, env, path)
+                        evaluate(target, env)
                     if isinstance(stmt, ast.AnnAssign) and value is None:
                         continue  # An annotation is not a runtime binding.
                     for key in bind_targets(target):
@@ -681,9 +686,9 @@ class LoaderBindings:
                         elif loader_related(assigned):
                             self.reviews.add((path, stmt.lineno))
                 if isinstance(stmt, ast.AnnAssign) and not local and path not in self.postponed:
-                    self.expression(stmt.annotation, env, path)
+                    evaluate(stmt.annotation, env)
             elif isinstance(stmt, (ast.Expr, ast.Return, ast.Raise, ast.Assert)):
-                self.expression(stmt, env, path)
+                evaluate(stmt, env)
             else:
                 # Unmodelled writes/control flow: don't infer an executed edge.
                 for node in scope_statements([stmt]):
@@ -704,9 +709,12 @@ class LoaderBindings:
         return (dotted(node) and self.value(node, env, path) in IMPORT_LOADERS | {AMBIGUOUS}
                 or isinstance(node, ast.Call))
 
-    def expression(self, node, env, path):
+    def expression(self, node, env, path, *, class_outer=None):
+        def evaluate(expr, bindings):
+            self.expression(expr, bindings, path, class_outer=class_outer)
+
         if isinstance(node, ast.BoolOp):
-            self.expression(node.values[0], env, path)
+            evaluate(node.values[0], env)
             # Later operands may not run. Stop for literal booleans and join
             # bindings on the two possible paths for unknown conditions.
             for previous, operand in zip(node.values, node.values[1:]):
@@ -714,21 +722,23 @@ class LoaderBindings:
                 if certain and previous.value != isinstance(node.op, ast.And):
                     break
                 if certain:
-                    self.expression(operand, env, path)
+                    evaluate(operand, env)
                 else:
                     next_env = env.copy()
-                    self.expression(operand, next_env, path)
+                    evaluate(operand, next_env)
                     env.update(self.join(env, next_env))
             return
         if isinstance(node, ast.NamedExpr):
-            self.expression(node.value, env, path)
+            evaluate(node.value, env)
             assigned = self.value(node.value, env, path)
             env[node.target.id] = AMBIGUOUS if loader_related(assigned) or loader_related(loader_lookup(env, node.target.id)) else ''
             return
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-            inner = env.copy()
-            for generator in node.generators:
-                self.expression(generator.iter, inner, path)
+            evaluate(node.generators[0].iter, env)
+            inner = (env if class_outer is None else class_outer).copy()
+            for index, generator in enumerate(node.generators):
+                if index:
+                    self.expression(generator.iter, inner, path)
                 self.expression(generator.target, inner, path)
                 inner.update(dict.fromkeys(bind_targets(generator.target), ''))
                 for condition in generator.ifs:
@@ -737,10 +747,10 @@ class LoaderBindings:
                 self.expression(item, inner, path)
             return
         if isinstance(node, ast.Lambda):
-            inner = env.copy()
+            inner = (env if class_outer is None else class_outer).copy()
             for _, arg, default in parameter_bindings(node.args):
                 if default is not None:
-                    self.expression(default, env, path)
+                    evaluate(default, env)
                 inner[arg.arg] = AMBIGUOUS if loader_related(self.value(default, env, path)) else ''
             for part in scope_statements([node.body]):
                 if isinstance(part, ast.NamedExpr):
@@ -748,7 +758,7 @@ class LoaderBindings:
             self.expression(node.body, inner, path)
             return
         for child in ast.iter_child_nodes(node):
-            self.expression(child, env, path)
+            evaluate(child, env)
         if isinstance(node, (ast.Call, ast.Attribute, ast.Name)):
             self.value(node, env, path)
         if isinstance(node, ast.Call) and any(
