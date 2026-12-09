@@ -93,11 +93,11 @@ case "$fault" in
     publish) [[ "$rc:$state" == '19:active' && "$revision" == "$OLD_SHA" && ! -e "$DB_FILE.deploying" ]]; demo_jobs_unblocked;;
     freeze) [[ "$rc:$state" == '1:active' && "$revision" == "$OLD_SHA" && ! -e "$DB_FILE.deploying" ]]; demo_jobs_unblocked;;
     uncertain|finish-sync) [[ "$rc:$state" == '3:active' && "$revision" == "$NEW_SHA" && ! -e "$DB_FILE.deploying" ]]
-        ! demo_jobs_unblocked
-        ! demo_update_guard;;
+        if demo_jobs_unblocked; then exit 92; fi
+        if demo_update_guard; then exit 93; fi;;
     corrupt) [[ "$rc:$state" == '3:inactive' && "$revision" == "$NEW_SHA" && -f "$DB_FILE.deploying" ]]
         rm "$DB_FILE.deploying"  # Prove the host interlock works independently.
-        ! demo_jobs_unblocked
-        ! demo_update_guard;;
+        if demo_jobs_unblocked; then exit 92; fi
+        if demo_update_guard; then exit 93; fi;;
     *) exit 91;;
 esac

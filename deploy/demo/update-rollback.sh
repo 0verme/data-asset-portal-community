@@ -48,7 +48,8 @@ _demo_config() {
 # interlock survives both a checkout rollback and removal of the HTTP gate.
 demo_jobs_unblocked() {
     local pending="$DEMO_CHECKPOINT_DIR/pending" finishing="$DEMO_CHECKPOINT_DIR/finishing"
-    if [[ ! -d "$DEMO_CHECKPOINT_DIR" || -e "$pending" || -L "$pending" ||
+    if [[ ! -d "$DEMO_CHECKPOINT_DIR" || ! -x "$DEMO_CHECKPOINT_DIR" ||
+        ! -x "${DB_FILE%/*}" || -e "$pending" || -L "$pending" ||
         -e "$finishing" || -L "$finishing" || -e "$DB_FILE.deploying" || -L "$DB_FILE.deploying" ]]; then
         log 'ABORT: unfinished Demo deployment; recovery required'
         return 2
@@ -192,7 +193,7 @@ demo_update_with_rollback() {
     }
     DEMO_STATE=$(mktemp -d "$DEMO_CHECKPOINT_DIR/update.XXXXXXXX") || return $?
     if ! _demo_identity "$OLD_SHA" || ! _demo_config > "$DEMO_STATE/config.sha256" ||
-        ! (find "$WEB_RELEASES/$OLD_SHA-remote" -type f -print0 | sort -z | xargs -0 sha256sum) > "$DEMO_STATE/frontend.sha256"; then
+        ! (set -o pipefail; find "$WEB_RELEASES/$OLD_SHA-remote" -type f -print0 | sort -z | xargs -0 sha256sum) > "$DEMO_STATE/frontend.sha256"; then
         log 'ABORT: could not verify current deployment identity; no cutover'
         rm -rf -- "$DEMO_STATE" || log 'CLEANUP: could not remove rejected checkpoint'
         return 2

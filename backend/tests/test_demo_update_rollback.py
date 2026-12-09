@@ -100,6 +100,14 @@ class DemoCheckpointTests(unittest.TestCase):
         self.assertIn('changed after candidate startup', self.action('restore', 1))
         self.assertEqual(self.rows('PRAGMA user_version'), [(22,)])
 
+    def test_clear_refuses_a_database_replaced_under_the_gate(self):
+        self.action('capture')
+        self.action('freeze')
+        self.db.rename(self.root / 'previous.sqlite')
+        self.db.write_bytes((self.root / 'previous.sqlite').read_bytes())
+        self.assertIn('replaced before clearing', self.action('clear', 1))
+        self.assertTrue(self.marker.exists())
+
     def test_empty_wal_is_not_a_candidate_write(self):
         self.action('capture')
         self.action('freeze')

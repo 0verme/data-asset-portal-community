@@ -105,7 +105,11 @@ def checkpoint(action, target, state):
     proof = json.loads(metadata.read_text())
     if proof['target'] != str(target):
         raise Refused('checkpoint does not belong to the authorized database')
+    restored = state / 'restored-identity.json'
     if action == 'clear':
+        expected = json.loads(restored.read_text()) if restored.exists() else proof['target_identity']
+        if identity != tuple(expected):
+            raise Refused('authorized database was replaced before clearing the write gate')
         database_identity(marker)
         if marker.read_text() != state.name:
             raise Refused('write gate does not belong to this update')
@@ -155,11 +159,18 @@ def checkpoint(action, target, state):
             or verified_ledger(snapshot) != proof['ledger']):
         raise Refused('rollback snapshot failed identity, digest or ledger verification')
     with ExitStack() as stack:
-        restore_sqlite(stack, target, snapshot, target_identity=identity,
-                       snapshot_identity=tuple(proof['snapshot_identity']), original_info=info,
-                       journal_mode=proof['journal_mode'])
+        restored_identity = restore_sqlite(
+            stack, target, snapshot, target_identity=identity,
+            snapshot_identity=tuple(proof['snapshot_identity']), original_info=info,
+            journal_mode=proof['journal_mode'],
+        )
     if verified_ledger(target) != proof['ledger']:
         raise Refused('restored database ledger differs from the old revision')
+    with restored.open('x') as out:
+        json.dump(restored_identity, out)
+        out.flush()
+        os.fsync(out.fileno())
+    fsync_directory(state)
     print(f'ROLLBACK_STEP: SQLite snapshot restored revision={proof["ledger"]}')
 
 
