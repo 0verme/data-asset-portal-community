@@ -1,0 +1,199 @@
+[
+  {
+    "pr": 569,
+    "base": "62639cf96749eca922a717decf24b5582635efb6",
+    "head": "faab403dfe036de75c5f0708b90d46faa6c85a79",
+    "patch_id": "3c5af88f78521d39e1dbf74bae511829ac2ddb8f",
+    "expected": {
+      "debt": {},
+      "hard": [],
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/rag_search_service.py",
+        "backend/app/services/retrieval_provider.py",
+        "backend/app/services/search_provider.py"
+      ]
+    },
+    "canonical_patch_id": "3c5af88f78521d39e1dbf74bae511829ac2ddb8f",
+    "raw_diff_sha256": "18e548ffe704569110033c9073cd51c870f549c0c7ee84eba91dc6f469057294",
+    "github_diff_sha256": "93e9425b22f5bc84b5bbec040928290f1cdb61f37371b53217808183de5c1ace"
+  },
+  {
+    "pr": 689,
+    "base": "11f88a6e63dc0a8d0aea528b9630f37a1004a633",
+    "head": "69caaedf39ea610e70581da5442d979a0625f63e",
+    "patch_id": "1237b5f46bb240b0f6de6f141c048dd8d7aded31",
+    "expected": {
+      "debt": {
+        "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService.ask edge ai_ask_execution_service.AIAskExecutionService._merge_results": 2
+      },
+      "hard": [
+        "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService._merge_results: changed shared cutoff consumption"
+      ],
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/ai_ask_worker.py",
+        "backend/app/services/rag_search_service.py",
+        "backend/app/services/retrieval_provider.py"
+      ]
+    },
+    "canonical_patch_id": "58efc82cb6c77218af912443d86483c194903f41",
+    "raw_diff_sha256": "47fa8196e3c6cd3e7d3be3d5f7de34b35b44d96ee8ca32ce86456110b5a57890",
+    "github_diff_sha256": "f4aeb719652f9c9590127237656df535b68c7654508a82bdad99e00ad7606bdd"
+  },
+  {
+    "pr": 703,
+    "base": "716c2802bfaac8743ae5e9e0408a0d64ed3cc0ae",
+    "head": "ceb7ee380c62ba82441f254f3ca08de2b636316d",
+    "patch_id": "2c7f0eb92d78ae9f613e03819eae50d706ddd170",
+    "expected": {
+      "debt": {
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:<module> edge local_query_plan.local_keywords": 1,
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:<module> edge local_query_plan.preferred_scope": 1,
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService._plan_queries edge local_query_plan.local_keywords": 2,
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService._plan_queries subtree Local query plan branch": 1,
+        "DAP-AST-01 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService.ask edge local_query_plan.preferred_scope": 1,
+        "DAP-AST-01 backend/app/services/local_query_plan.py:local_keywords subtree local_keywords": 1,
+        "DAP-AST-01 backend/app/services/local_query_plan.py:preferred_scope subtree preferred_scope": 1
+      },
+      "hard": [],
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/local_query_plan.py",
+        "backend/app/services/retrieval_provider.py",
+        "backend/app/services/search_provider.py"
+      ]
+    },
+    "canonical_patch_id": "2c7f0eb92d78ae9f613e03819eae50d706ddd170",
+    "raw_diff_sha256": "6e1a68b16bd183e2866b45924a77b4855395cb9f277284c3613504b5c2980f8d",
+    "github_diff_sha256": "20638b5d81eb00c88e5d000b3ada0a9dcd9718316462f7f8498e55447456e11a"
+  },
+  {
+    "pr": 730,
+    "base": "7af8845315f1e4b5b0dac41c8b54c4df18c3a2f7",
+    "head": "2fd075aacf12171c03b5fafa8ac51d9f4dd380db",
+    "patch_id": "c34d4d79cacf03205b7578186ac80b8db786a4fe",
+    "expected": {
+      "debt": {},
+      "hard": [],
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/contracts/indicator_development.py",
+        "backend/app/services/indicator_development.py"
+      ]
+    },
+    "canonical_patch_id": "c34d4d79cacf03205b7578186ac80b8db786a4fe",
+    "raw_diff_sha256": "085922116339d8fde33ffa2702f76c05820257652835dcdbca1fe502d6565f41",
+    "github_diff_sha256": "e03aec631f041f46fc6db31a83c01a45a9d663f3f2bed491cd42bae23db58969"
+  },
+  {
+    "pr": 734,
+    "base": "d6eefbbfea2ee539a1964f55ec424eaf11ec8f36",
+    "head": "0ff8ab35d0e4b3cee9b69dd6b9c12af2ac15a0c4",
+    "patch_id": "179c56564a1645ed924261e103c541e53a13c46f",
+    "expected": {
+      "debt": {
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:<module> subtree legacy budget _DIRECTORY_LIMIT": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:<module> subtree legacy budget _ROLE_LIMIT": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.__init__ edge indicator_development_search.recall_tokens": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.__init__ subtree directory token frequency initialization": 2,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.role edge indicator_development_search.recall_tokens": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.role subtree difflib.SequenceMatcher": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.role subtree inverse token frequency weight": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:IndicatorSearch.role subtree per-role candidate scoring loop": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:recall_tokens subtree CJK token extraction": 1,
+        "DAP-AST-02 backend/app/services/indicator_development_search.py:recall_tokens subtree directory tokenization": 1,
+        "DAP-EDGE-01 backend/app/services/indicator_development_execution.py:<module> edge indicator_development_search.IndicatorSearch": 1,
+        "DAP-EDGE-01 backend/app/services/indicator_development_execution.py:IndicatorDevelopmentExecution.ask edge indicator_development_search.IndicatorSearch": 1,
+        "DAP-EDGE-01 backend/app/services/indicator_development_execution.py:IndicatorDevelopmentExecution.ask edge indicator_development_search.IndicatorSearch.role": 2
+      },
+      "hard": [],
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/contracts/indicator_development.py",
+        "backend/app/services/ai_ask_worker.py",
+        "backend/app/services/indicator_development.py",
+        "backend/app/services/indicator_development_execution.py",
+        "backend/app/services/indicator_development_search.py"
+      ]
+    },
+    "canonical_patch_id": "179c56564a1645ed924261e103c541e53a13c46f",
+    "raw_diff_sha256": "32e7942bb1e576f28272a72c2b778e309c8631a0e6491d2423b1a85e929281d6",
+    "github_diff_sha256": "3f8b9bc4c647510798457b02eabf007b0e46f534bf644f8a2a18caabed306337"
+  },
+  {
+    "pr": 781,
+    "base": "f0895f8f8eb3f1fcd992f774dc7838239872dfb8",
+    "head": "ae32af871b9d96d69840155357662794b6bd8089",
+    "patch_id": "d6a1f43d175444b5e14c83338116ebac87d1e64a",
+    "expected": {
+      "debt": {},
+      "hard": [],
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/answer_evidence.py",
+        "backend/app/services/indicator_answer.py",
+        "backend/app/services/retrieval_provider.py",
+        "backend/app/services/search_provider.py"
+      ]
+    },
+    "canonical_patch_id": "d6a1f43d175444b5e14c83338116ebac87d1e64a",
+    "raw_diff_sha256": "5cb05c7bd3f9af9719a5bb263b5412f39f89a5cfa1e878beb2393740e6ba19bb",
+    "github_diff_sha256": "01bc4116ad162663de37525d6733fbca0023054ace48278d72a040c80d8e7ca6"
+  },
+  {
+    "pr": 784,
+    "base": "b5a730ef67260966fdabb77c97527629860ecf03",
+    "head": "ca5d1e243b8bc9e2747a6160febed0449301f415",
+    "patch_id": "611fe7e9d7c3c74c8b6883903a4e5721e470cf59",
+    "expected": {
+      "debt": {
+        "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService.ask edge ai_ask_execution_service.AIAskExecutionService._merge_results": 2
+      },
+      "hard": [],
+      "parent_evidence_edges": 2,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/answer_evidence.py",
+        "backend/app/services/field_question.py",
+        "backend/app/services/indicator_answer.py",
+        "backend/app/services/indicator_development_search.py",
+        "backend/app/services/retrieval_provider.py",
+        "backend/app/services/search_provider.py"
+      ]
+    },
+    "canonical_patch_id": "611fe7e9d7c3c74c8b6883903a4e5721e470cf59",
+    "raw_diff_sha256": "261a4c8a9ef0a79f6ae7b66c2b34ad1386f82f4a9c2e5438b1ea6872677c963f",
+    "github_diff_sha256": "e9fa81b7f42947f52191adf4ca4042d0588856905f6febc00f14b6ede6229d28"
+  },
+  {
+    "pr": 793,
+    "base": "4552314f929b234ddc72ab6064941988f8dc080f",
+    "head": "8aef63f65eb03a13d455809637c24c0279299b8a",
+    "patch_id": "833022c83e78797a574260e9e5cc3d69f6f27ace",
+    "expected": {
+      "debt": {},
+      "hard": [],
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/field_question.py",
+        "backend/app/services/indicator_answer.py",
+        "backend/app/services/retrieval_provider.py"
+      ]
+    },
+    "canonical_patch_id": "833022c83e78797a574260e9e5cc3d69f6f27ace",
+    "raw_diff_sha256": "45d1ce7c83d7fdebaacc410161ad99cc8570b79ed10d6102636456110ece178e",
+    "github_diff_sha256": "0e1e1d0a0a3bb4897bd8f33921e6190a7dfb8ee4439c6b99195469040bb390d1"
+  }
+]
