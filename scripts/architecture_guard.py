@@ -345,13 +345,16 @@ def bind_targets(node):
             yield from bind_targets(child)
 
 
-def scope_statements(nodes):
-    """Walk one lexical block, stopping before nested scope bodies."""
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def scope_statements(nodes, *, comprehensions=False):
+    """Walk one lexical block, optionally including comprehension expressions."""
     for node in nodes:
         yield node
-        if not isinstance(node, (*FUNCTIONS, ast.ClassDef, ast.Lambda,
-                                 ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-            yield from scope_statements(ast.iter_child_nodes(node))
+        if not (isinstance(node, (*FUNCTIONS, ast.ClassDef, ast.Lambda))
+                or not comprehensions and isinstance(node, COMPREHENSIONS)):
+            yield from scope_statements(ast.iter_child_nodes(node), comprehensions=comprehensions)
 
 
 def loader_lookup(env, name):
@@ -399,6 +402,9 @@ class LoaderBindings:
         names.update(item.name for item in nodes if isinstance(item, (*FUNCTIONS, ast.ClassDef, ast.ExceptHandler,
                                                                      ast.MatchAs, ast.MatchStar)) and item.name)
         names.update(item.rest for item in nodes if isinstance(item, ast.MatchMapping) and item.rest)
+        # Comprehension iteration variables stay inside; its walruses do not.
+        names.update(walrus.target.id for item in nodes if isinstance(item, COMPREHENSIONS)
+                     for walrus in scope_statements([item], comprehensions=True) if isinstance(walrus, ast.NamedExpr))
         return names
 
     def value(self, node, env, path):
@@ -511,17 +517,41 @@ class LoaderBindings:
                 loader_related(value) or value.startswith('@') for value in (a, b)) else '')
         return joined
 
+    def unpack(self, target, value, env, path):
+        if not isinstance(target, (ast.Tuple, ast.List)):
+            yield target, self.value(value, env, path)
+        elif (isinstance(value, (ast.Tuple, ast.List)) and len(target.elts) == len(value.elts)
+              and not any(isinstance(item, ast.Starred) for item in (*target.elts, *value.elts))):
+            for left, right in zip(target.elts, value.elts):
+                yield from self.unpack(left, right, env, path)
+        else:
+            def could_supply_loader(item):
+                if isinstance(item, (ast.Tuple, ast.List)):
+                    return any(could_supply_loader(part) for part in item.elts)
+                if isinstance(item, ast.Starred):
+                    return could_supply_loader(item.value)
+                binding = self.value(item, env, path)
+                return loader_related(binding) or binding.startswith('@')
+
+            possible = could_supply_loader(value) or any(
+                loader_related(loader_lookup(env, name)) or loader_lookup(env, name).startswith('@')
+                for name in bind_targets(target))
+            yield target, AMBIGUOUS if possible else ''
+
     def block(self, statements, env, path, deferred, unstable, *, local=False, class_outer=None,
-              continues=None):
+              continues=None, globals_=frozenset()):
         def block(body, bindings):
             return self.block(body, bindings, path, deferred, unstable, local=local,
-                              class_outer=class_outer, continues=continues)
+                              class_outer=class_outer, continues=continues, globals_=globals_)
 
         def evaluate(node, bindings):
             self.expression(node, bindings, path, class_outer=class_outer)
 
         def forget(bindings, key):
-            if local:
+            if key in globals_:
+                # Deleting a declared global restores module/builtin lookup on this path.
+                bindings.pop(key, None)
+            elif local:
                 # A deleted fast local is unbound; it does not fall through to builtins.
                 bindings[key] = ''
             elif class_outer is not None and key in class_outer:
@@ -610,7 +640,7 @@ class LoaderBindings:
                     writes.update(target_names)
                 loop_changes, continuations = set(), []
                 iteration = self.block(stmt.body, loop, path, deferred, loop_changes, local=local,
-                                       class_outer=class_outer, continues=continuations)
+                                       class_outer=class_outer, continues=continuations, globals_=globals_)
                 unstable.update(loop_changes)
                 # A continue can carry a binding erased on normal completion.
                 # Use these extra bindings for advisory reentry review only:
@@ -630,7 +660,8 @@ class LoaderBindings:
                     else:
                         evaluate(stmt.target, reentry)
                         reentry.update(dict.fromkeys(target_names, ''))
-                    self.block(stmt.body, reentry, path, deferred, unstable, local=local, class_outer=class_outer)
+                    self.block(stmt.body, reentry, path, deferred, unstable, local=local,
+                               class_outer=class_outer, globals_=globals_)
                     iteration = self.join(iteration, reentry)
                 if possible:
                     sites = [stmt.test, *stmt.body] if isinstance(stmt, ast.While) else stmt.body
@@ -667,7 +698,7 @@ class LoaderBindings:
             elif isinstance(stmt, (ast.Try, ast.TryStar)):
                 try_changes = set()
                 normal = self.block(stmt.body, env.copy(), path, deferred, try_changes, local=local,
-                                    class_outer=class_outer, continues=continues)
+                                    class_outer=class_outer, continues=continues, globals_=globals_)
                 unstable.update(try_changes)
                 exceptional = self.join(env, normal)
                 # A handler can run between a temporary loader binding and an
@@ -696,8 +727,10 @@ class LoaderBindings:
                     if isinstance(stmt, ast.AugAssign):
                         evaluate(stmt.target, env)
                     evaluate(value, env)
-                assigned = self.value(value, env, path) if value is not None else ''
-                for target in targets:
+                # Resolve all RHS identities before any store (including swaps).
+                stores = ([(target, '') for target in targets] if value is None else
+                          [store for target in targets for store in self.unpack(target, value, env, path)])
+                for target, assigned in stores:
                     if not isinstance(stmt, ast.AugAssign):
                         evaluate(target, env)
                     if isinstance(stmt, ast.AnnAssign) and value is None:
@@ -750,9 +783,9 @@ class LoaderBindings:
                 if root and root not in shadowed:
                     self.lazy.setdefault(path, []).append((node.lineno, root, loader_lookup(lexical, root), lexical))
 
-    def expression(self, node, env, path, *, class_outer=None):
+    def expression(self, node, env, path, *, class_outer=None, walrus=None):
         def evaluate(expr, bindings):
-            self.expression(expr, bindings, path, class_outer=class_outer)
+            self.expression(expr, bindings, path, class_outer=class_outer, walrus=walrus)
 
         if isinstance(node, ast.BoolOp):
             evaluate(node.values[0], env)
@@ -772,9 +805,13 @@ class LoaderBindings:
         if isinstance(node, ast.NamedExpr):
             evaluate(node.value, env)
             assigned = self.value(node.value, env, path)
-            env[node.target.id] = AMBIGUOUS if loader_related(assigned) or loader_related(loader_lookup(env, node.target.id)) else ''
+            prior = loader_lookup(env, node.target.id)
+            env[node.target.id] = AMBIGUOUS if any(loader_related(binding) or binding.startswith('@')
+                                                    for binding in (assigned, prior)) else ''
+            if walrus is not None:
+                walrus.add(node.target.id)
             return
-        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+        if isinstance(node, COMPREHENSIONS):
             evaluate(node.generators[0].iter, env)
             lexical = env if class_outer is None else class_outer
             inner = lexical.copy()
@@ -783,15 +820,33 @@ class LoaderBindings:
                            *(condition for gen in node.generators for condition in gen.ifs)]
                 self.remember_lazy(delayed, lexical,
                                    {name for gen in node.generators for name in bind_targets(gen.target)}, path)
+            possible, writes = True, set()
+
+            def evaluate_inner(expr):
+                # Still scan AST edges in an empty comprehension, but do not
+                # let unreachable walruses affect enclosing lookup.
+                self.expression(expr, inner if possible else inner.copy(), path, walrus=writes if possible else None)
+
             for index, generator in enumerate(node.generators):
                 if index:
-                    self.expression(generator.iter, inner, path)
-                self.expression(generator.target, inner, path)
+                    evaluate_inner(generator.iter)
+                iterable = generator.iter
+                empty = (isinstance(iterable, (ast.List, ast.Tuple)) and not iterable.elts
+                         or isinstance(iterable, ast.Dict) and not iterable.keys)
+                possible &= not empty
+                evaluate_inner(generator.target)
                 inner.update(dict.fromkeys(bind_targets(generator.target), ''))
                 for condition in generator.ifs:
-                    self.expression(condition, inner, path)
+                    evaluate_inner(condition)
+                    possible &= not (isinstance(condition, ast.Constant) and condition.value is False)
             for item in (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,):
-                self.expression(item, inner, path)
+                evaluate_inner(item)
+            # Even a potential eager iteration may execute zero times. Join
+            # rather than overwrite; a generator expression may run later.
+            for name in writes:
+                env[name] = self.join({name: loader_lookup(env, name)}, {name: loader_lookup(inner, name)})[name]
+            if walrus is not None:
+                walrus.update(writes)
             return
         if isinstance(node, ast.Lambda):
             lexical = env if class_outer is None else class_outer
@@ -854,7 +909,7 @@ class LoaderBindings:
                     outer[name] = AMBIGUOUS
                     self.reviews.add((path, node.lineno))
             nested, changes = [], set()
-            self.block(node.body, outer, path, nested, changes, local=True)
+            self.block(node.body, outer, path, nested, changes, local=True, globals_=globals_)
             self.children(nested, outer, changes, path, module_env)
 
 

@@ -501,6 +501,64 @@ class AIAskExecutionService:
                 self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
                 self.assertEqual(reviews, expected)
 
+    def test_review_comprehension_walrus_joins_enclosing_binding(self):
+        path = 'backend/app/fixture.py'
+        for expr in (
+            b'[(load := loader) for _ in items]',
+            b'[(load := loader) for row in rows for _ in row]',
+            b'[[(load := loader) for _ in row] for row in rows]',
+            b'{key: (load := loader) for key in keys}',
+        ):
+            with self.subTest(expr=expr):
+                source = b'from builtins import __import__ as loader\nload = ordinary\n' + expr + b"\nload('torch')"
+                reviews = set()
+                self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertEqual(reviews, {(path, 4)})
+        for expr in (b'[(load := loader) for _ in []]',
+                     b'[(load := loader) for row in rows for _ in ()]',
+                     b'[[(load := loader) for _ in ()] for row in rows]',
+                     b'[(load := ordinary) for _ in items]'):
+            with self.subTest(expr=expr):
+                source = b'from builtins import __import__ as loader\nload = ordinary\n' + expr + b"\nload('torch')"
+                reviews = set()
+                self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertFalse(reviews)
+        builtin = b"[(__import__ := ordinary) for _ in items]\n__import__('torch')"
+        reviews = set()
+        self.assertEqual(guard.scan({path: builtin}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertEqual(reviews, {(path, 2)})
+        self.assertEqual(guard.scan({path: builtin.replace(b'items', b'[]')}, {})[0], {f'DAP-DEP-01 {path}:2: torch'})
+        # A comprehension walrus still makes this a fast local, even if the
+        # builtin call is before the assignment or no iteration can execute.
+        local = b"def f():\n __import__('torch')\n [(__import__ := ordinary) for _ in []]"
+        self.assertFalse(guard.scan({path: local}, {})[0])
+        shadow = (b'from builtins import __import__ as loader\n__import__ = None\n'
+                  b"[(__import__ := loader) for _ in range(1)]\n__import__('torch')")
+        reviews = set()
+        self.assertEqual(guard.scan({path: shadow}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertEqual(reviews, {(path, 4)})
+
+    def test_review_declared_global_deletion_uses_builtin_lookup(self):
+        source = b"__import__ = object()\ndef f():\n global __import__\n del __import__\n __import__('torch')\nf()"
+        self.assertLoaderLocation(source, source.replace(b' global __import__\n', b'').replace(
+            b' del __import__', b' __import__ = ordinary\n del __import__'))
+        self.assertLoaderLocation(source.replace(b' del __import__', b' if True: del __import__'),
+                                  source.replace(b' del __import__', b' if False: del __import__'))
+
+    def test_review_unpack_preserves_parallel_loader_bindings(self):
+        prefix = b'from importlib import import_module as load\nother = ordinary\n'
+        for assignment in (b'load, other = load, None', b'[other, load] = [load, other]',
+                           b'other, (load, extra) = None, (load, None)'):
+            with self.subTest(assignment=assignment):
+                call = b"\nother('torch')" if assignment.startswith(b'[other') else b"\nload('torch')"
+                self.assertLoaderLocation(prefix + assignment + call,
+                                          prefix + b'load, other = ordinary, None' + call)
+        reviews = set()
+        path = 'backend/app/fixture.py'
+        source = prefix + b"load, *rest = (load, None)\nload('torch')"
+        self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertTrue(reviews)
+
     def test_review_continue_can_carry_intermediate_loader_binding(self):
         path = 'backend/app/fixture.py'
         for source, line in (
