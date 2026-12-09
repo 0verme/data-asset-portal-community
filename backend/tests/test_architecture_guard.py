@@ -568,6 +568,68 @@ while ready():
                 self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
                 self.assertFalse(reviews)
 
+    def test_review_continue_keeps_definite_loader_after_loop_else(self):
+        path = 'backend/app/fixture.py'
+        for header in (b'for item in items:', b'while ready():'):
+            with self.subTest(loop=header):
+                source = b'from importlib import import_module as load\n' + header + b'''
+    load = ordinary
+    if skip:
+        continue
+    from importlib import import_module as load
+else:
+    from importlib import import_module as load
+load('torch')
+'''
+                reviews = set()
+                findings, _ = guard.scan({path: source}, {}, loader_reviews=reviews)
+                self.assertEqual(findings, {f'DAP-DEP-01 {path}:9: torch'})
+                self.assertFalse(reviews)
+
+    def test_review_continue_applies_cleanup_before_reentry(self):
+        path = 'backend/app/fixture.py'
+        for source, line in (
+            (b'''from importlib import import_module as load
+for item in items:
+    try:
+        load = ordinary
+        continue
+    finally:
+        from importlib import import_module as load
+load('torch')
+''', 8),
+            (b'''for item in items:
+    try:
+        read(item)
+    except ImportError as __import__:
+        continue
+__import__('torch')
+''', 6),
+        ):
+            with self.subTest(source=source):
+                reviews = set()
+                findings, _ = guard.scan({path: source}, {}, loader_reviews=reviews)
+                self.assertEqual(findings, {f'DAP-DEP-01 {path}:{line}: torch'})
+                self.assertFalse(reviews)
+
+    def test_review_break_binding_cannot_feed_continue_or_reentry(self):
+        path = 'backend/app/fixture.py'
+        source = b'''load = ordinary
+for item in items:
+    load('torch')
+    if stop:
+        from importlib import import_module as load
+        break
+    if retry:
+        continue
+'''
+        for candidate in (source, source.replace(b'    if stop:\n        from importlib import import_module as load\n        break',
+                                                b'    from importlib import import_module as load\n    break')):
+            with self.subTest(source=candidate):
+                reviews = set()
+                self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertFalse(reviews)
+
     def test_review_lazy_expression_uses_later_lexical_loader(self):
         path = 'backend/app/fixture.py'
         binding = b'\nfrom importlib import import_module as load\n'
