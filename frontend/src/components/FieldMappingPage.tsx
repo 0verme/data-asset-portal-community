@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { mappingErrorMessage } from "./fieldMapping/mappingErrorMessage.ts";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
 
 import {
-  FieldMappingResponseError,
   FIELD_MAPPING_DEFAULT_PAGE_SIZE,
   FIELD_MAPPING_PAGE_SIZE_OPTIONS,
   getFieldMappingSourceSystems,
@@ -187,10 +187,6 @@ function MappingCellText({ value, className = "" }: { value: string; className?:
       {value}
     </span>
   );
-}
-
-function responseErrorMessage(error: Error, t: TFunction<"fieldMapping">) {
-  return error instanceof FieldMappingResponseError ? t(`responseErrors.${error.code}`) : error.message;
 }
 
 function renderLoadMode(value: unknown, t: TFunction<"fieldMapping">) {
@@ -740,7 +736,7 @@ export function FieldMappingPage({
         </div>
       </div>
       {exportError ? (
-        <ActionErrorBanner message={t("exportError.prefix", { message: responseErrorMessage(exportError, t) || t("exportError.retry") })} onClose={() => setExportError(null)} />
+        <ActionErrorBanner message={t("exportError.prefix", { message: mappingErrorMessage(exportError, t) || t("exportError.retry") })} onClose={() => setExportError(null)} />
       ) : null}
 
       {linkedView ? (
@@ -770,7 +766,7 @@ export function FieldMappingPage({
         <FieldMappingStats stats={currentStats} status={statsStatus} />
         {currentStatsError ? (
           <div className="fm-stats-error">
-            <ActionErrorBanner title={t("results.statsError")} message={responseErrorMessage(currentStatsError, t) || t("results.statsFailure")} />
+            <ActionErrorBanner title={t("results.statsError")} message={mappingErrorMessage(currentStatsError, t) || t("results.statsFailure")} />
             <Button
               className="btn"
               variant="secondary"
@@ -831,7 +827,7 @@ export function FieldMappingPage({
           <div className="state-card state-card-error" role="alert">
             <div className="ec"><Icon name="inbox" size={24} /></div>
             <h4>{tab === "field" ? t("results.fieldError") : t("results.tableError")}</h4>
-            <p>{responseErrorMessage(currentListError, t) || t("results.listFailure")}</p>
+            <p>{mappingErrorMessage(currentListError, t) || t("results.listFailure")}</p>
             <Button
               className="btn"
               variant="secondary"

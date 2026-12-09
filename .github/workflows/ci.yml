@@ -872,7 +872,7 @@ jobs:
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/api-asset-validation-playwright
           VITE_API_MODE: remote
-        run: npm run test:browser -- --grep "API asset validation|Remote data trust|strict collection response|indicator path malformed envelope|source options failure|field-mapping column contract|report-options-authority"
+        run: npm run test:browser -- --grep "API asset validation|Remote data trust|strict collection response|indicator path malformed envelope|source options failure|field-mapping column contract|field mapping preserves applied filters|registered reference retains|report-options-authority"
 
       - name: Indicator and report database pagination browser regression (Chromium and WebKit)
         if: matrix.lane == 'a'
@@ -909,12 +909,12 @@ jobs:
           VITE_API_MODE: mock
         run: npm run test:browser -- e2e/warehouse-accessibility.spec.ts e2e/warehouse-visual.spec.ts --project=chromium --workers=1
 
-      - name: Field-mapping mock CSV column regression (Chromium and WebKit)
+      - name: Mock field-mapping CSV and root/mapping locale regressions (Chromium and WebKit)
         if: matrix.lane == 'a'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/field-mapping-mock-csv-playwright
           VITE_API_MODE: mock
-        run: npm run test:browser -- --grep "field-mapping mock CSV contract"
+        run: npm run test:browser -- --grep "field-mapping mock CSV contract|field mapping preserves applied filters|word root draft|word root import keeps"
 
       - name: Form error presenter browser regression (Chromium and WebKit)
         if: matrix.lane == 'b'

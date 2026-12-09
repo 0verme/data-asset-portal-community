@@ -17,8 +17,7 @@ import {
 } from "../../api/mappingReferences.ts";
 import { Button, Input, Select, Textarea } from "../../ui/index.ts";
 import { ConfirmDialog, FormModal, FormSection } from "../common/index.ts";
-
-const message = (err: unknown) => (err instanceof Error ? err.message : "");
+import { mappingErrorMessage } from "./mappingErrorMessage.ts";
 
 function Pages({ page, more, change }: { page: number; more: boolean; change: (p: number) => void }) {
   const { t } = useTranslation("common");
@@ -88,7 +87,7 @@ export function RegisteredReferences({ table, canLineage }: { table: string; can
   const { t } = useTranslation("fieldMapping");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<ReferencePage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   useEffect(() => {
     let active = true;
     setResult(null);
@@ -98,7 +97,7 @@ export function RegisteredReferences({ table, canLineage }: { table: string; can
         if (active) setResult(r);
       })
       .catch((err) => {
-        if (active) setError(message(err));
+        if (active) setError(err instanceof Error ? err : new Error());
       });
     return () => {
       active = false;
@@ -107,7 +106,7 @@ export function RegisteredReferences({ table, canLineage }: { table: string; can
   return (
     <>
       <h3>{t("references.title")}</h3>
-      {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
+      {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}</p>}
       {result?.items.map((r) => (
         <ReferenceRow key={r.id} item={r} />
       ))}
@@ -121,7 +120,7 @@ export function RegisteredReferences({ table, canLineage }: { table: string; can
 function CollectedFacts({ table }: { table: string }) {
   const { t } = useTranslation("fieldMapping");
   const [result, setResult] = useState<Awaited<ReturnType<typeof lineageLinks>> | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   useEffect(() => {
     let active = true;
     lineageLinks(table)
@@ -129,7 +128,7 @@ function CollectedFacts({ table }: { table: string }) {
         if (active) setResult(r);
       })
       .catch((err) => {
-        if (active) setError(message(err));
+        if (active) setError(err instanceof Error ? err : new Error());
       });
     return () => {
       active = false;
@@ -138,7 +137,7 @@ function CollectedFacts({ table }: { table: string }) {
   return (
     <section>
       <h3>{t("references.factsTitle")}</h3>
-      {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
+      {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}</p>}
       {result && !result.hasMore && !result.items.length && <p>{t("references.factsEmpty")}</p>}
       {result?.items.map((r) => (
         <p key={r.factId} className="mapping-reference-row">
@@ -170,7 +169,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
   const [role, setRole] = useState<keyof typeof roles>("AUX_LOOKUP");
   const [join, setJoin] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const attempt = useRef({ payload: "", id: "" });
   useEffect(() => {
@@ -182,7 +181,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
         if (active) setChoices(r);
       })
       .catch((err) => {
-        if (active) setError(message(err));
+        if (active) setError(err instanceof Error ? err : new Error());
       });
     return () => {
       active = false;
@@ -202,7 +201,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           if (active) setOptions({ fields, versions: versions.items.filter((v) => v.status === "active") });
         })
         .catch((err) => {
-          if (active) setError(message(err));
+          if (active) setError(err instanceof Error ? err : new Error());
         });
     }
     return () => {
@@ -241,7 +240,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
       await putReference(field, attempt.current.id, body);
       saved();
     } catch (err) {
-      setError(message(err));
+      setError(err instanceof Error ? err : new Error());
     } finally {
       setBusy(false);
     }
@@ -350,7 +349,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           />
         </label>
       </div>
-      {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
+      {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}</p>}
       <Button variant="primary" disabled={busy || !options || !selected || !note.trim()} onClick={save}>
         {t("references.save")}
       </Button>
@@ -372,7 +371,7 @@ export function MappingReferences({
   const [refresh, setRefresh] = useState(0);
   const [revokeTarget, setRevokeTarget] = useState<Reference | null>(null);
   const [data, setData] = useState<ForwardPage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   useEffect(() => {
     let active = true;
     setData(null);
@@ -382,7 +381,7 @@ export function MappingReferences({
         if (active) setData(r);
       })
       .catch((err) => {
-        if (active) setError(message(err));
+        if (active) setError(err instanceof Error ? err : new Error());
       });
     return () => {
       active = false;
@@ -394,13 +393,13 @@ export function MappingReferences({
       await revokeReference(field, r.id);
       setRefresh((n) => n + 1);
     } catch (err) {
-      setError(message(err));
+      setError(err instanceof Error ? err : new Error());
     }
   }
   return (
     <>
     <FormModal open title={t("references.title")} onClose={close} cancelText={t("common:action.close")} showSubmit={false}>
-      {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
+      {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}</p>}
       {data && (
         <>
           <p>

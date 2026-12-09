@@ -64,7 +64,7 @@
   },
   "groups": {
     "source": "Source system",
-    "target": "Data warehouse (DWF)"
+    "target": "Target"
   },
   "columns": {
     "targetLayer": "Target layer",

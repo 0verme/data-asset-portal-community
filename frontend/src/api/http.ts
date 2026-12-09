@@ -48,6 +48,19 @@ export interface ApiHttpError extends Error {
   payload?: unknown | undefined;
 }
 
+type RemoteDiagnostic = { code: 'timeout'; timeoutMs: number } | { code: 'htmlInsteadOfJson' };
+
+export class RemoteDiagnosticError extends Error {
+  readonly diagnostic: RemoteDiagnostic;
+
+  constructor(diagnostic: RemoteDiagnostic) {
+    super(diagnostic.code === 'timeout'
+      ? `接口请求超时（${formatTimeoutLabel(diagnostic.timeoutMs)}），可能是查询数据量较大或后端处理较慢，请稍后重试。`
+      : '接口返回的是 HTML 页面而不是 JSON，请检查 Vite /api 代理或后端服务是否已启动。');
+    this.diagnostic = diagnostic;
+  }
+}
+
 export function buildUrl(path: string, params?: Record<string, unknown> | null): string {
   const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://localhost';
   const url = new URL(`${API_BASE_URL}${path}`, origin);
@@ -247,9 +260,7 @@ export async function requestRemote<T = unknown>(path: string, options: RemoteRe
             /^<html[\s>]/i.test(trimmed);
 
           if (looksLikeHtml) {
-            throw new Error(
-              '接口返回的是 HTML 页面而不是 JSON，请检查 Vite /api 代理或后端服务是否已启动。',
-            );
+            throw new RemoteDiagnosticError({ code: 'htmlInsteadOfJson' });
           }
         }
 
@@ -291,9 +302,7 @@ export async function requestRemote<T = unknown>(path: string, options: RemoteRe
                   body: summarizeRequestPayload(options.body),
                 }),
           });
-          throw new Error(
-            `接口请求超时（${formatTimeoutLabel(timeoutMs)}），可能是查询数据量较大或后端处理较慢，请稍后重试。`,
-          );
+          throw new RemoteDiagnosticError({ code: 'timeout', timeoutMs });
         }
         throw error;
       } finally {

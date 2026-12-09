@@ -1,4 +1,10 @@
 {
+  "remoteDiagnostic": {
+    "htmlInsteadOfJson": "The API returned HTML instead of JSON. Check the Vite /api proxy or make sure the backend is running.",
+    "timeout": "The API request timed out after {{duration}}. The query may be large or the backend may be slow. Please try again later.",
+    "seconds": "{{value}} s",
+    "milliseconds": "{{value}} ms"
+  },
   "askExecution": {
     "stagesLabel": "Answer stages",
     "stages": {

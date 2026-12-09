@@ -1,4 +1,10 @@
 {
+  "remoteDiagnostic": {
+    "htmlInsteadOfJson": "接口返回的是 HTML 页面而不是 JSON，请检查 Vite /api 代理或后端服务是否已启动。",
+    "timeout": "接口请求超时（{{duration}}），可能是查询数据量较大或后端处理较慢，请稍后重试。",
+    "seconds": "{{value}}秒",
+    "milliseconds": "{{value}}ms"
+  },
   "askExecution": {
     "stagesLabel": "问答阶段摘要",
     "stages": {

@@ -8,6 +8,7 @@ import {
 import type { MappingRoute } from "../../routing/types.ts";
 import { Button, Input } from "../../ui/index.ts";
 import { Icon } from "../ui.tsx";
+import { mappingErrorMessage } from "../fieldMapping/mappingErrorMessage.ts";
 import { formatSystemLabel, getRouteSourceSystemId } from "../fieldMapping/fieldMappingUtils.ts";
 
 interface MappingSidebarProps {
@@ -28,7 +29,7 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
   const { t } = useTranslation("fieldMapping");
   const [sourceSystems, setSourceSystems] = useState<FieldMappingSourceSystemOption[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState<Error | null>(null);
   const [retryVersion, setRetryVersion] = useState(0);
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState(true);
@@ -38,24 +39,24 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
     if (!catalogAccessReady) {
       setSourceSystems([]);
       setLoading(false);
-      setLoadFailed(false);
+      setLoadError(null);
       return () => {
         cancelled = true;
       };
     }
 
     setLoading(true);
-    setLoadFailed(false);
+    setLoadError(null);
 
     async function loadSourceSystems(): Promise<void> {
       try {
         const items = await getFieldMappingSourceSystems();
         if (cancelled) return;
         setSourceSystems(items);
-      } catch {
+      } catch (error) {
         if (cancelled) return;
         setSourceSystems([]);
-        setLoadFailed(true);
+        setLoadError(error instanceof Error ? error : new Error());
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -136,9 +137,12 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
               <div className="mapping-system-state" role="status">{t("sidebar.waiting")}</div>
             ) : loading ? (
               <div className="mapping-system-state" role="status">{t("sidebar.loading")}</div>
-            ) : loadFailed ? (
+            ) : loadError ? (
               <div className="mapping-system-state mapping-system-error" role="alert">
-                <span>{t("sidebar.error")}</span>
+                <div>
+                  <span>{t("sidebar.error")}</span>
+                  {loadError.message && <div>{mappingErrorMessage(loadError, t)}</div>}
+                </div>
                 <Button
                   className="mapping-system-retry"
                   variant="tertiary"
