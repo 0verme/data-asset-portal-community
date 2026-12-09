@@ -59,7 +59,7 @@
 
 **数据表**：`p_data_source`、`p_upstream_system`、`p_field_mapping_table`、`p_field_mapping_field`；`p_field_mapping_table.upstream_system_id` 外键关联 `p_upstream_system.system_pk`，`p_data_source` 仅保留为兼容的公共数据源关系。旧 `p_field_mapping_change_log` DDL 仅作为 docs-only reference 保留，当前没有对应 runtime service，不参与 canonical availability contract。
 
-**说明**：展示源系统、源表及字段到目标表字段的映射关系，支持查询、统计和 CSV 导出；外部 Collector 可通过受保护的 `POST /api/field-mappings/import` 批量幂等写入，当前没有前端编辑入口。
+**说明**：展示源系统、源表及字段到目标表字段的映射关系，支持查询、统计和 CSV 导出；外部 Collector 可通过受保护的 `POST /api/field-mappings/import` 批量幂等写入，当前没有前端编辑入口。切换界面语言时，表头和筛选控件随之切换，筛选条件、物理表名、字段名和映射表达式保持原值；导出的 CSV 使用原有列契约。映射页面、侧栏和引用面板中的请求超时提示，以及接口返回 HTML 页面的提示，随界面语言即时更新；服务端错误保留原文。
 
 ## 4. 血缘分析
 
@@ -73,11 +73,11 @@
 
 ## 5. 词根管理
 
-**页面**：词根列表、新增词根、编辑词根、批量导入。
+**页面**：词根列表、详情、新增词根、编辑词根、批量导入。
 
 **数据表**：`p_root_category`、`p_root_item`、`p_root_change_log`。
 
-**说明**：按分类维护词根及中英文信息，支持新增、编辑、删除和批量导入；批量导入先在前端预览，再混合提交新增与更新记录。
+**说明**：按分类维护词根及中英文信息，支持新增、编辑、删除和批量导入；批量导入先在前端预览，再混合提交新增与更新记录。中英文切换只影响界面提示，不会翻译词根编码、分类、释义或已输入的草稿，也不改变导入文件的表头规则。请求超时或接口返回 HTML 页面时，切换语言即可更新提示，无需重新请求。
 
 ## 6. 指标维护
 

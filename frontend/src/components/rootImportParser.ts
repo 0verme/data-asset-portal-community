@@ -1,3 +1,6 @@
+import type { TFunction } from "i18next";
+import { i18n } from "../i18n/index.ts";
+
 export interface ParsedRoot {
   abbr: string;
   en: string;
@@ -16,7 +19,7 @@ interface DelimitedRecord {
 
 interface ParseFailure {
   line: number;
-  message: string;
+  reason: "afterQuote" | "quoteAtStart" | "unquotedQuote" | "unclosedQuote";
 }
 
 type Delimiter = "," | "\t" | "|";
@@ -123,7 +126,7 @@ function parseRecords(text: string, delimiter: Delimiter): { records: DelimitedR
       } else {
         return {
           records: [],
-          failure: { line, message: "闭合引号后存在非法字符" },
+          failure: { line, reason: "afterQuote" },
         };
       }
       continue;
@@ -137,7 +140,7 @@ function parseRecords(text: string, delimiter: Delimiter): { records: DelimitedR
         if (field.trim()) {
           return {
             records: [],
-            failure: { line, message: "引号只能出现在字段开头" },
+            failure: { line, reason: "quoteAtStart" },
           };
         }
         field = "";
@@ -162,7 +165,7 @@ function parseRecords(text: string, delimiter: Delimiter): { records: DelimitedR
     } else if (character === '"') {
       return {
         records: [],
-        failure: { line, message: "未加引号字段中出现双引号" },
+        failure: { line, reason: "unquotedQuote" },
       };
     } else {
       field += character;
@@ -173,7 +176,7 @@ function parseRecords(text: string, delimiter: Delimiter): { records: DelimitedR
   if (state === "quoted") {
     return {
       records: [],
-      failure: { line: quoteStartLine, message: "引号未闭合" },
+      failure: { line: quoteStartLine, reason: "unclosedQuote" },
     };
   }
 
@@ -181,18 +184,21 @@ function parseRecords(text: string, delimiter: Delimiter): { records: DelimitedR
   return { records };
 }
 
-export function parseRootImport(text: string): { items: ParsedRoot[]; error?: string } {
+export function parseRootImport(
+  text: string,
+  t: TFunction<"dictionary"> = i18n.getFixedT("zh-CN", "dictionary"),
+): { items: ParsedRoot[]; error?: string } {
   const content = text.replace(/^\uFEFF/, "");
-  if (!content.trim()) return { items: [], error: "内容为空" };
+  if (!content.trim()) return { items: [], error: t("import.errors.empty") };
 
   const { records, failure } = parseRecords(content, detectDelimiter(content));
   if (failure) {
     return {
       items: [],
-      error: `第 ${failure.line} 行格式错误：${failure.message}`,
+      error: t("import.errors.format", { line: failure.line, message: t(`import.errors.${failure.reason}`) }),
     };
   }
-  if (!records.length) return { items: [], error: "内容为空" };
+  if (!records.length) return { items: [], error: t("import.errors.empty") };
 
   const firstRow = (records[0]?.cells ?? []).map((cell) => cell.toLowerCase());
   const hasHeader = firstRow.some((cell) => /abbr|root|词根|缩写/.test(cell));

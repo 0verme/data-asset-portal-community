@@ -27,7 +27,12 @@ export { DEFAULT_TOAST_DURATION, resolveToastDuration };
 const toastManager = createKumoToastManager();
 let mountedToastHosts = 0;
 
-function emitToast(message: unknown, tone: ToastTone, options: ToastOptions = {}): void {
+function LocalizedToastTitle({ resolveMessage }: { resolveMessage: () => string }) {
+  useTranslation();
+  return resolveMessage();
+}
+
+function emitToast(message: unknown, tone: ToastTone, options: ToastOptions = {}, title?: ReactNode): void {
   const text = typeof message === "string" ? message : String(message ?? "");
   if (mountedToastHosts === 0) {
     if (typeof window !== "undefined") window.alert(text);
@@ -36,7 +41,7 @@ function emitToast(message: unknown, tone: ToastTone, options: ToastOptions = {}
 
   toastManager.add({
     id: createToastId(text, tone),
-    title: text,
+    title: title ?? text,
     variant: tone,
     timeout: resolveToastDuration(options.duration),
     priority: tone === "error" ? "high" : "low",
@@ -44,6 +49,9 @@ function emitToast(message: unknown, tone: ToastTone, options: ToastOptions = {}
 }
 
 export const toast = {
+  localized(tone: ToastTone, resolveMessage: () => string, options?: ToastOptions): void {
+    emitToast(resolveMessage(), tone, options, <LocalizedToastTitle resolveMessage={resolveMessage} />);
+  },
   success: (message: unknown, options?: ToastOptions): void => emitToast(message, "success", options),
   error: (message: unknown, options?: ToastOptions): void => emitToast(message, "error", options),
   warning: (message: unknown, options?: ToastOptions): void => emitToast(message, "warning", options),

@@ -1,0 +1,208 @@
+{
+  "page": {
+    "title": "字段映射查询",
+    "subtitle": "查询源字段与目标字段之间的映射关系，支持字段维度和表维度查看。"
+  },
+  "context": {
+    "currentOnly": "当前仅查看：{{source}}",
+    "defaultSource": "指定源系统",
+    "tableRedirect": "已按源系统跳转到表维度结果。",
+    "fieldRedirect": "已按源系统及表范围跳转到字段维度结果。",
+    "back": "返回上游卸数",
+    "clear": "清除筛选"
+  },
+  "stats": {
+    "labels": {
+      "sourceSystems": "源系统",
+      "tables": "表维度",
+      "fields": "字段维度",
+      "mapped": "有效映射字段",
+      "pending": "待补充",
+      "emptyComments": "空注释",
+      "configured": "入仓配置完整"
+    },
+    "hints": {
+      "sourceSystems": "已纳管映射来源",
+      "tables": "参与映射的全量表数",
+      "fields": "字段映射明细总数",
+      "pending": "已登记字段中目标字段尚未落位",
+      "emptyComments": "源字段注释缺失"
+    },
+    "coverage": "字段映射覆盖率 {{value}}%（字段粒度：已映射目标字段 / 已登记字段）",
+    "loading": "统计加载中",
+    "error": "统计加载失败",
+    "waiting": "等待统计",
+    "noFields": "没有已登记字段，无法计算覆盖率",
+    "noTables": "没有可统计的表映射",
+    "configUnknown": "入仓配置完整率未知",
+    "configCoverage": "表级入仓配置完整率 {{value}}%（表粒度：目标层/目标表/入仓方式均已配齐的表 / 全量源表）"
+  },
+  "filters": {
+    "title": "查询条件",
+    "collapse": "收起",
+    "expand": "展开",
+    "sourceTable": "源系统表名",
+    "sourceTablePlaceholder": "例如：MEMBER_PROFILE",
+    "sourceField": "源字段名",
+    "sourceFieldPlaceholder": "例如：ACCT_NO",
+    "targetTable": "目标表",
+    "targetTablePlaceholder": "例如：SALES_ORDER",
+    "targetField": "目标字段",
+    "targetFieldPlaceholder": "例如：ACCOUNT_NO",
+    "emptyComment": "注释是否为空",
+    "all": "全部",
+    "commentEmpty": "注释为空",
+    "commentPresent": "注释不为空",
+    "helpLabel": "查询帮助",
+    "help": "输入源系统表名、源字段名、目标表或目标字段后点击查询；也可在左侧选择源系统即时筛选。注释条件用于定位源字段注释为空或不为空的记录。重置会清空查询条件并恢复全部源系统。",
+    "reset": "重置",
+    "apply": "查询"
+  },
+  "tabs": {
+    "table": "表维度",
+    "field": "字段维度"
+  },
+  "groups": {
+    "source": "源系统侧 / SOURCE",
+    "target": "目标侧 / TARGET"
+  },
+  "columns": {
+    "targetLayer": "目标层",
+    "targetTable": "目标表",
+    "loadMode": "入仓方式",
+    "targetField": "目标字段",
+    "mappingRule": "映射规则",
+    "mappedCount": "已映射",
+    "emptyCommentRate": "空注释率",
+    "srcSystem": "源系统",
+    "srcTable": "源系统表",
+    "srcTableCn": "表中文名",
+    "srcField": "源字段",
+    "srcType": "字段类型",
+    "srcComment": "字段注释",
+    "__actions": "操作"
+  },
+  "cells": {
+    "mappingDirection": "映射方向",
+    "notFilled": "未填写",
+    "notSet": "未设置",
+    "pending": "待补充",
+    "directMapping": "直接映射",
+    "transformRequired": "需要转换：{{rule}}",
+    "unknownMode": "未知（{{mode}}）",
+    "unknownModeTitle": "未知入仓方式：{{mode}}"
+  },
+  "loadModes": {
+    "full": "全量",
+    "incr": "增量",
+    "incr_zip": "增量拉链",
+    "full_zip": "全量拉链"
+  },
+  "results": {
+    "count": "共 <total>{{count}}</total> 条",
+    "export": "导出 CSV",
+    "viewFieldMapping": "查看字段映射",
+    "loadingFields": "加载字段明细",
+    "loadingTables": "加载表维度",
+    "loadingDescription": "正在根据当前筛选条件准备映射结果。",
+    "fieldError": "字段映射加载失败",
+    "tableError": "表维度加载失败",
+    "retryList": "重试列表",
+    "emptyTitle": "暂无匹配记录",
+    "emptyDescription": "可以调整查询条件，或者清空顶部搜索关键字后重试。",
+    "statsError": "统计加载失败",
+    "retryStats": "重试统计",
+    "paginationLabel": "字段映射分页",
+    "references": "辅助引用",
+    "listFailure": "字段映射列表加载失败",
+    "statsFailure": "字段映射统计加载失败"
+  },
+  "exportError": {
+    "prefix": "导出失败：{{message}}",
+    "retry": "请稍后重试。"
+  },
+  "scrollbar": {
+    "label": "字段映射表格横向滚动",
+    "valueText": "已滚动 {{current}}，可滚动 {{max}} 像素"
+  },
+  "sidebar": {
+    "title": "源系统导航",
+    "collapse": "收起源系统导航",
+    "expand": "展开源系统导航",
+    "search": "搜索源系统",
+    "placeholder": "搜索名称或编码",
+    "list": "源系统列表",
+    "all": "全部源系统",
+    "waiting": "等待目录访问权限…",
+    "loading": "正在加载源系统…",
+    "error": "源系统清单加载失败",
+    "retry": "重试",
+    "empty": "暂无可用源系统",
+    "noMatch": "没有匹配的源系统"
+  },
+  "references": {
+    "revoke": "撤销引用",
+    "title": "人工登记的字段映射引用",
+    "empty": "尚无人工登记的引用。",
+    "factsTitle": "实际采集的下游加工血缘",
+    "factsEmpty": "当前快照无可验证的下游加工事实。",
+    "viewLineage": "查看正式血缘",
+    "new": "登记辅助引用",
+    "search": "搜索已登记资产",
+    "asset": "已登记资产",
+    "selectIdentity": "选择物理身份",
+    "field": "辅助字段",
+    "wholeTable": "整表引用",
+    "edition": "标准版次",
+    "unspecified": "未指定",
+    "role": "来源角色",
+    "joinOptional": "连接条件（选填）",
+    "note": "加工说明",
+    "save": "保存辅助引用",
+    "revokeTitle": "撤销辅助引用",
+    "revokeDescription": "撤销后仍可查看本次登记的字段和版次。",
+    "confirmRevoke": "确认撤销",
+    "requestError": "读取失败，请重试。",
+    "assetId": "（资产 #{{assetId}}）",
+    "assetAndFieldIds": "（资产 #{{assetId}}，字段 #{{fieldId}}）",
+    "mappingId": "字段映射 #{{id}}",
+    "mappingUnavailable": "原映射已不可用",
+    "editionId": "标准版次 {{edition}}（#{{id}}）",
+    "unavailable": "不可用",
+    "retired": "已退役",
+    "joinCondition": "连接条件",
+    "processingNote": "加工说明 {{note}}",
+    "snapshot": "快照 {{id}}",
+    "lineageLimit": "查询达到展示上限，请到<lineage>正式血缘</lineage>继续核对。",
+    "roles": {
+      "AUX_LOOKUP": "辅助查找",
+      "ADDITIONAL_INPUT": "其他输入",
+      "PRIMARY_INPUT": "主输入"
+    },
+    "states": {
+      "ACTIVE": "已登记",
+      "UNBOUND": "登记已解绑",
+      "REVOKED": "已撤销",
+      "UNAVAILABLE": "辅助对象不可用",
+      "REVIEW": "映射需复核"
+    }
+  },
+  "responseErrors": {
+    "list": "字段映射列表接口返回格式无效",
+    "detail": "字段映射接口返回格式无效",
+    "page": "字段映射分页接口返回格式无效",
+    "mappedCounts": "字段映射统计接口中的映射字段计数不一致",
+    "configCounts": "字段映射统计接口中的入仓配置计数不一致",
+    "export": "字段映射导出接口返回格式无效",
+    "sourceSystemCount": "字段映射统计接口缺少有效的源系统计数",
+    "sourceTableCount": "字段映射统计接口缺少有效的表映射计数",
+    "fieldCount": "字段映射统计接口缺少有效的字段计数",
+    "mappedFieldCount": "字段映射统计接口缺少有效的已映射字段计数",
+    "unmappedFieldCount": "字段映射统计接口缺少有效的待补充字段计数",
+    "configuredTableCount": "字段映射统计接口缺少有效的入仓配置完整表计数",
+    "incompleteTableCount": "字段映射统计接口缺少有效的入仓配置不完整表计数",
+    "emptyCommentCount": "字段映射统计接口缺少有效的空注释计数",
+    "coverage": "字段映射统计接口缺少有效的字段映射覆盖率",
+    "tableConfigCoverage": "字段映射统计接口缺少有效的入仓配置完整率"
+  }
+}

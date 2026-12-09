@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { RootClientError } from "./rootErrors.ts";
+
 export const ROOT_ABBR_RE = /^[a-z0-9]+$/;
 export const ROOT_ABBR_RULE_MESSAGE = '词根缩写仅支持小写字母和数字，不允许下划线';
 
@@ -20,5 +22,5 @@ export function isValidRootAbbr(value?: unknown): boolean {
 }
 
 export function assertValidRootAbbr(value?: unknown): void {
-  if (!isValidRootAbbr(value)) throw new Error(ROOT_ABBR_RULE_MESSAGE);
+  if (!isValidRootAbbr(value)) throw new RootClientError("invalidAbbr", ROOT_ABBR_RULE_MESSAGE);
 }

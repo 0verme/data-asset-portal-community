@@ -51,7 +51,7 @@ export interface UseAuthSessionResult {
   requireLogin: (action?: () => void, permission?: string) => boolean;
   runProtectedMutation: (
     task: () => Promise<unknown>,
-    fallbackMessage?: string,
+    fallbackMessage?: string | ((error: unknown) => string),
     permission?: string,
   ) => Promise<boolean>;
   handleLoginSubmit: (credentials: LoginOptions) => Promise<void>;
@@ -114,7 +114,7 @@ export function useAuthSession(): UseAuthSessionResult {
   );
 
   const runProtectedMutation = useCallback(
-    async (task: () => Promise<unknown>, fallbackMessage?: string, permission?: string): Promise<boolean> => {
+    async (task: () => Promise<unknown>, fallbackMessage?: string | ((error: unknown) => string), permission?: string): Promise<boolean> => {
       if (!(permission ? can(permission) : canEdit)) {
         setAuthError('');
         setLoginOpen(true);
@@ -125,7 +125,11 @@ export function useAuthSession(): UseAuthSessionResult {
         return true;
       } catch (error) {
         if (isUnauthorizedError(error)) return false;
-        toast.error(getErrorMessage(error, fallbackMessage));
+        if (typeof fallbackMessage === 'function') {
+          toast.localized('error', () => fallbackMessage(error));
+        } else {
+          toast.error(getErrorMessage(error, fallbackMessage));
+        }
         return false;
       }
     },

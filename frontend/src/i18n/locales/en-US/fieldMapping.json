@@ -1,0 +1,208 @@
+{
+  "page": {
+    "title": "Field Mapping",
+    "subtitle": "Explore mappings between source and target fields in field-level or table-level views."
+  },
+  "context": {
+    "currentOnly": "Viewing only: {{source}}",
+    "defaultSource": "the selected source system",
+    "tableRedirect": "Showing table-level results for the selected source system.",
+    "fieldRedirect": "Showing field-level results for the selected source system and table.",
+    "back": "Back to Upstream Loads",
+    "clear": "Clear filters"
+  },
+  "stats": {
+    "labels": {
+      "sourceSystems": "Source systems",
+      "tables": "Tables",
+      "fields": "Fields",
+      "mapped": "Mapped fields",
+      "pending": "Needs mapping",
+      "emptyComments": "Empty comments",
+      "configured": "Tables with complete load configuration"
+    },
+    "hints": {
+      "sourceSystems": "Managed mapping sources",
+      "tables": "All tables included in mappings",
+      "fields": "Total field mapping rows",
+      "pending": "Registered fields without an assigned target field",
+      "emptyComments": "Source field comments are missing"
+    },
+    "coverage": "Field mapping coverage: {{value}}% (fields with a mapped target / registered fields)",
+    "loading": "Loading statistics",
+    "error": "Statistics could not be loaded",
+    "waiting": "Waiting for statistics",
+    "noFields": "No registered fields to calculate coverage.",
+    "noTables": "No table mappings available.",
+    "configUnknown": "Load configuration completeness is unknown.",
+    "configCoverage": "Load configuration completeness: {{value}}% (tables with a target layer, target table, and load mode / all source tables)"
+  },
+  "filters": {
+    "title": "Filters",
+    "collapse": "Collapse",
+    "expand": "Expand",
+    "sourceTable": "Source table",
+    "sourceTablePlaceholder": "e.g. MEMBER_PROFILE",
+    "sourceField": "Source field",
+    "sourceFieldPlaceholder": "e.g. ACCT_NO",
+    "targetTable": "Target table",
+    "targetTablePlaceholder": "e.g. SALES_ORDER",
+    "targetField": "Target field",
+    "targetFieldPlaceholder": "e.g. ACCOUNT_NO",
+    "emptyComment": "Comment status",
+    "all": "All",
+    "commentEmpty": "Comment is empty",
+    "commentPresent": "Comment is present",
+    "helpLabel": "Search help",
+    "help": "Enter a source table, source field, target table, or target field and select Search. You can also select a source system on the left to filter immediately. Use the comment filter to find rows with or without a source-field comment. Reset clears the filters and restores all source systems.",
+    "reset": "Reset",
+    "apply": "Search"
+  },
+  "tabs": {
+    "table": "Tables",
+    "field": "Fields"
+  },
+  "groups": {
+    "source": "Source system",
+    "target": "Target"
+  },
+  "columns": {
+    "targetLayer": "Target layer",
+    "targetTable": "Target table",
+    "loadMode": "Load mode",
+    "targetField": "Target field",
+    "mappingRule": "Mapping rule",
+    "mappedCount": "Mapped",
+    "emptyCommentRate": "Empty comment rate",
+    "srcSystem": "Source system",
+    "srcTable": "Source table",
+    "srcTableCn": "Table display name",
+    "srcField": "Source field",
+    "srcType": "Field type",
+    "srcComment": "Field comment",
+    "__actions": "Actions"
+  },
+  "cells": {
+    "mappingDirection": "Mapping direction",
+    "notFilled": "Not provided",
+    "notSet": "Not set",
+    "pending": "Pending",
+    "directMapping": "Direct mapping",
+    "transformRequired": "Transformation required: {{rule}}",
+    "unknownMode": "Unknown ({{mode}})",
+    "unknownModeTitle": "Unknown load mode: {{mode}}"
+  },
+  "loadModes": {
+    "full": "Full",
+    "incr": "Incremental",
+    "incr_zip": "Incremental with history",
+    "full_zip": "Full with history"
+  },
+  "results": {
+    "count": "Total: <total>{{count}}</total>",
+    "export": "Export CSV",
+    "viewFieldMapping": "View field mappings",
+    "loadingFields": "Loading field mappings",
+    "loadingTables": "Loading table mappings",
+    "loadingDescription": "Preparing mapping results for the current filters.",
+    "fieldError": "Field mappings could not be loaded",
+    "tableError": "Table mappings could not be loaded",
+    "retryList": "Retry list",
+    "emptyTitle": "No matching records",
+    "emptyDescription": "Adjust the filters or clear the search keyword at the top and try again.",
+    "statsError": "Statistics could not be loaded",
+    "retryStats": "Retry statistics",
+    "paginationLabel": "Field mapping pagination",
+    "references": "Supporting references",
+    "listFailure": "The field mapping list could not be loaded.",
+    "statsFailure": "Field mapping statistics could not be loaded."
+  },
+  "exportError": {
+    "prefix": "Export failed: {{message}}",
+    "retry": "Please try again later."
+  },
+  "scrollbar": {
+    "label": "Field mapping table horizontal scrolling",
+    "valueText": "Scrolled {{current}} pixels; the scroll range is {{max}} pixels"
+  },
+  "sidebar": {
+    "title": "Source system navigation",
+    "collapse": "Collapse source system navigation",
+    "expand": "Expand source system navigation",
+    "search": "Search source systems",
+    "placeholder": "Search by name or code",
+    "list": "Source system list",
+    "all": "All source systems",
+    "waiting": "Waiting for catalog access…",
+    "loading": "Loading source systems…",
+    "error": "Source systems could not be loaded",
+    "retry": "Retry",
+    "empty": "No source systems available",
+    "noMatch": "No matching source systems"
+  },
+  "references": {
+    "revoke": "Revoke reference",
+    "title": "Manually registered field mapping references",
+    "empty": "No references have been registered manually.",
+    "factsTitle": "Collected downstream transformation lineage",
+    "factsEmpty": "This snapshot contains no verifiable downstream transformations.",
+    "viewLineage": "View lineage",
+    "new": "Register an auxiliary reference",
+    "search": "Search registered assets",
+    "asset": "Registered asset",
+    "selectIdentity": "Select a physical asset identity",
+    "field": "Auxiliary field",
+    "wholeTable": "Entire table",
+    "edition": "Standard edition",
+    "unspecified": "Unspecified",
+    "role": "Source role",
+    "joinOptional": "Join condition (optional)",
+    "note": "Processing notes",
+    "save": "Save auxiliary reference",
+    "revokeTitle": "Revoke auxiliary reference",
+    "revokeDescription": "The registered field and edition will remain available to view.",
+    "confirmRevoke": "Confirm revocation",
+    "requestError": "Could not complete the request. Please try again.",
+    "assetId": "(asset #{{assetId}})",
+    "assetAndFieldIds": "(asset #{{assetId}}, field #{{fieldId}})",
+    "mappingId": "Field mapping #{{id}}",
+    "mappingUnavailable": "Original mapping unavailable",
+    "editionId": "Standard edition {{edition}} (#{{id}})",
+    "unavailable": "Unavailable",
+    "retired": "Retired",
+    "joinCondition": "Join condition",
+    "processingNote": "Processing notes: {{note}}",
+    "snapshot": "Snapshot {{id}}",
+    "lineageLimit": "The display limit has been reached. Open <lineage>lineage</lineage> to review additional results.",
+    "roles": {
+      "AUX_LOOKUP": "Auxiliary lookup",
+      "ADDITIONAL_INPUT": "Additional input",
+      "PRIMARY_INPUT": "Primary input"
+    },
+    "states": {
+      "ACTIVE": "Registered",
+      "UNBOUND": "Registration unbound",
+      "REVOKED": "Revoked",
+      "UNAVAILABLE": "Auxiliary object unavailable",
+      "REVIEW": "Mapping needs review"
+    }
+  },
+  "responseErrors": {
+    "list": "Invalid field mapping list response.",
+    "detail": "Invalid field mapping response.",
+    "page": "Invalid field mapping page response.",
+    "mappedCounts": "The mapped field counts are inconsistent.",
+    "configCounts": "The table configuration counts are inconsistent.",
+    "export": "Invalid field mapping export response.",
+    "sourceSystemCount": "The statistics response is missing a valid source system count.",
+    "sourceTableCount": "The statistics response is missing a valid table mapping count.",
+    "fieldCount": "The statistics response is missing a valid field count.",
+    "mappedFieldCount": "The statistics response is missing a valid mapped field count.",
+    "unmappedFieldCount": "The statistics response is missing a valid unmapped field count.",
+    "configuredTableCount": "The statistics response is missing a valid configured table count.",
+    "incompleteTableCount": "The statistics response is missing a valid incomplete table count.",
+    "emptyCommentCount": "The statistics response is missing a valid empty comment count.",
+    "coverage": "The statistics response contains invalid field mapping coverage.",
+    "tableConfigCoverage": "The statistics response contains invalid load configuration coverage."
+  }
+}

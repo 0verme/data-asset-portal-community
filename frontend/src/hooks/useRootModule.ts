@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from 'react-i18next';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   deleteRoot,
@@ -28,7 +29,8 @@ import {
 import { DEFAULT_ROOT_CATEGORY, DEFAULT_ROOT_ROUTE } from '../config/defaults.ts';
 import { clearModuleNavigationState, MODULE_META } from '../routing/navigation.ts';
 import { useSmartBack } from './useSmartBack.ts';
-import { getErrorMessage, scrollMainToTop } from '../utils/ui.ts';
+import { rootErrorMessage } from '../utils/rootErrors.ts';
+import { scrollMainToTop } from '../utils/ui.ts';
 import type { RootRoute } from '../routing/types.ts';
 
 export interface RootNavigationSnapshot {
@@ -45,7 +47,7 @@ export interface UseRootModuleProps {
   setRootRoute: (route: RootRoute) => void;
   runProtectedMutation: (
     task: () => Promise<unknown>,
-    fallbackMessage?: string,
+    fallbackMessage?: string | ((error: unknown) => string),
     permission?: string,
   ) => Promise<boolean>;
 }
@@ -90,6 +92,7 @@ export function useRootModule({
   setRootRoute,
   runProtectedMutation,
 }: UseRootModuleProps): UseRootModuleResult {
+  const { t } = useTranslation('dictionary');
   const [roots, setRoots] = useState<SanitizedWordRoot[]>([]);
   const [rootCategories, setRootCategories] = useState<RootCategoryItem[]>([]);
   const [rootAbbrs, setRootAbbrs] = useState<string[]>([]);
@@ -98,15 +101,15 @@ export function useRootModule({
   const [rootPage, setRootPage] = useState(1);
   const [rootPageSize, setRootPageSize] = useState(20);
   const [rootLoading, setRootLoading] = useState(false);
-  const [rootError, setRootError] = useState('');
+  const [rootFailure, setRootFailure] = useState<{ cause: unknown } | null>(null);
   const [rootLoaded, setRootLoaded] = useState(false);
   const [rootCategory, setRootCategory] = useState<string | null>(DEFAULT_ROOT_CATEGORY);
   const [currentRoot, setCurrentRoot] = useState<SanitizedWordRoot | null>(null);
   const [rootDetailLoading, setRootDetailLoading] = useState(false);
-  const [rootDetailError, setRootDetailError] = useState('');
+  const [rootDetailFailure, setRootDetailFailure] = useState<{ cause: unknown } | null>(null);
   const [rootImportCandidates, setRootImportCandidates] = useState<SanitizedWordRoot[]>([]);
   const [rootImportLoading, setRootImportLoading] = useState(false);
-  const [rootImportError, setRootImportError] = useState('');
+  const [rootImportFailure, setRootImportFailure] = useState<{ cause: unknown } | null>(null);
   const requestSequence = useRef(0);
   const detailSequence = useRef(0);
   const importSequence = useRef(0);
@@ -132,7 +135,7 @@ export function useRootModule({
     const keyword = options?.keyword ?? query;
     const category = options?.cat === undefined ? rootCategory : options.cat;
     setRootLoading(true);
-    setRootError('');
+    setRootFailure(null);
     try {
       const [pageData, categoryList, abbreviations] = await Promise.all([
         getRootPage({ keyword, cat: category || undefined, page: requestedPage, pageSize: rootPageSize }),
@@ -150,7 +153,7 @@ export function useRootModule({
       setRootLoaded(true);
     } catch (error: unknown) {
       if (sequence === requestSequence.current) {
-        setRootError(getErrorMessage(error, '词根数据加载失败。'));
+        setRootFailure({ cause: error });
       }
     } finally {
       if (sequence === requestSequence.current) setRootLoading(false);
@@ -162,19 +165,19 @@ export function useRootModule({
     const abbr = rootRoute.abbr;
     if (!active || !['edit', 'detail'].includes(rootRoute.page) || !abbr) {
       setCurrentRoot(null);
-      setRootDetailError('');
+      setRootDetailFailure(null);
       setRootDetailLoading(false);
       return;
     }
     setCurrentRoot(null);
     setRootDetailLoading(true);
-    setRootDetailError('');
+    setRootDetailFailure(null);
     try {
       const item = await getRootDetail(abbr);
       if (sequence === detailSequence.current) setCurrentRoot(item);
     } catch (error: unknown) {
       if (sequence === detailSequence.current) {
-        setRootDetailError(getErrorMessage(error, '词根详情加载失败。'));
+        setRootDetailFailure({ cause: error });
       }
     } finally {
       if (sequence === detailSequence.current) setRootDetailLoading(false);
@@ -185,18 +188,18 @@ export function useRootModule({
     const sequence = ++importSequence.current;
     if (!active) {
       setRootImportCandidates([]);
-      setRootImportError('');
+      setRootImportFailure(null);
       setRootImportLoading(false);
       return;
     }
     setRootImportLoading(true);
-    setRootImportError('');
+    setRootImportFailure(null);
     try {
       const candidates = await getRoots();
       if (sequence === importSequence.current) setRootImportCandidates(candidates);
     } catch (error: unknown) {
       if (sequence === importSequence.current) {
-        setRootImportError(getErrorMessage(error, '读取词根导入候选失败。'));
+        setRootImportFailure({ cause: error });
       }
     } finally {
       if (sequence === importSequence.current) setRootImportLoading(false);
@@ -259,7 +262,7 @@ export function useRootModule({
         setRootRoute(DEFAULT_ROOT_ROUTE);
         scrollMainToTop();
       },
-      '保存词根失败。',
+      (error) => rootErrorMessage(error, 'saveFailed'),
       'root:write',
     );
   };
@@ -276,7 +279,7 @@ export function useRootModule({
         setRootRoute(DEFAULT_ROOT_ROUTE);
         scrollMainToTop();
       },
-      '删除词根失败。',
+      (error) => rootErrorMessage(error, 'deleteFailed'),
       'root:write',
     );
   };
@@ -292,7 +295,7 @@ export function useRootModule({
         await loadRootImportCandidates();
         rootBack();
       },
-      '导入词根失败。',
+      (error) => rootErrorMessage(error, 'importFailed'),
       'root:write',
     );
   };
@@ -307,7 +310,7 @@ export function useRootModule({
     setRootPage,
     setRootPageSize,
     rootLoading,
-    rootError,
+    rootError: rootFailure ? rootErrorMessage(rootFailure.cause, 'loadFailed', t) : '',
     rootLoaded,
     loadRootData,
     rootCategory,
@@ -322,10 +325,10 @@ export function useRootModule({
     rootAbbrs,
     rootImportCandidates,
     rootImportLoading,
-    rootImportError,
+    rootImportError: rootImportFailure ? rootErrorMessage(rootImportFailure.cause, 'candidatesFailed', t) : '',
     loadRootImportCandidates,
     rootDetailLoading,
-    rootDetailError,
+    rootDetailError: rootDetailFailure ? rootErrorMessage(rootDetailFailure.cause, 'detailFailed', t) : '',
     loadRootDetail,
   };
 }

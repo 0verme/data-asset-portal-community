@@ -42,17 +42,19 @@ test("rendered components import their referenced helpers", async () => {
   );
 });
 
-test("data hooks import the shared error formatter", async () => {
+test("data hooks use the shared error formatter for server diagnostics", async () => {
+  const rootModule = await readSource("../hooks/useRootModule.ts");
+  assert.match(rootModule, /import \{ rootErrorMessage \} from ["']\.\.\/utils\/rootErrors\.ts["'];/);
   const sources = await Promise.all([
     readSource("../hooks/useAssetModule.ts"),
     readSource("../hooks/usePushModule.ts"),
-    readSource("../hooks/useRootModule.ts"),
+    readSource("../utils/rootErrors.ts"),
   ]);
 
   for (const source of sources) {
     assert.match(
       source,
-      /import \{[^}]*getErrorMessage[^}]*\} from ["']\.\.\/utils\/ui\.(js|ts)["'];/,
+      /import \{[^}]*getErrorMessage[^}]*\} from ["'](?:\.\.\/utils|\.)\/ui\.(js|ts)["'];/,
     );
   }
 });

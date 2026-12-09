@@ -8,12 +8,11 @@ export function fieldMappingStatDisplayValue(
   return status === "loading" ? "…" : "—";
 }
 
-export function fieldMappingStatsDisplayHint(
+export function fieldMappingStatsHintKey(
   status: FieldMappingStatsStatus,
-  readyHint: string,
-): string {
-  if (status === "ready") return readyHint;
-  if (status === "loading") return "统计加载中";
-  if (status === "error") return "统计加载失败";
-  return "等待统计";
+): "stats.loading" | "stats.error" | "stats.waiting" | null {
+  if (status === "ready") return null;
+  if (status === "loading") return "stats.loading";
+  if (status === "error") return "stats.error";
+  return "stats.waiting";
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { ChangeEventHandler, ReactNode } from "react";
 
 import type { FieldMappingStats } from "../../api/fieldMapping.ts";
@@ -6,7 +7,7 @@ import { Button, Input, Tooltip } from "../../ui/index.ts";
 import type { FieldMappingFilters } from "./fieldMappingUtils.ts";
 import {
   fieldMappingStatDisplayValue,
-  fieldMappingStatsDisplayHint,
+  fieldMappingStatsHintKey,
   type FieldMappingStatsStatus,
 } from "./fieldMappingStatsState.ts";
 
@@ -35,15 +36,16 @@ export function FieldMappingStats({
   stats,
   status = stats ? "ready" : "unknown",
 }: FieldMappingStatsProps) {
+  const { t } = useTranslation("fieldMapping");
   const value = (count: number | undefined) =>
     fieldMappingStatDisplayValue(count, status);
-  const hint = (readyHint: string) =>
-    fieldMappingStatsDisplayHint(status, readyHint);
+  const statusKey = fieldMappingStatsHintKey(status);
+  const statusHint = statusKey ? t(statusKey) : undefined;
   const mappingCoverageHint = !stats
-    ? hint("")
+    ? statusHint
     : stats.coverage === null
-      ? "没有已登记字段，无法计算覆盖率"
-      : `字段映射覆盖率 ${stats.coverage}%（字段粒度：已映射目标字段 / 已登记字段）`;
+      ? t("stats.noFields")
+      : t("stats.coverage", { value: stats.coverage });
   const mappingCoverageValue = stats
     ? `${stats.mappedFieldCount} / ${stats.fieldCount}`
     : value(undefined);
@@ -51,49 +53,49 @@ export function FieldMappingStats({
     ? `${stats.configuredTableCount} / ${stats.sourceTableCount}`
     : value(undefined);
   const tableConfigHint = !stats
-    ? hint("")
+    ? statusHint
     : stats.sourceTableCount === 0
-      ? "没有可统计的表映射"
+      ? t("stats.noTables")
       : stats.tableConfigCoverage === null
-        ? "入仓配置完整率未知"
-        : `表级入仓配置完整率 ${stats.tableConfigCoverage}%（表粒度：目标层/目标表/入仓方式均已配齐的表 / 全量源表）`;
+        ? t("stats.configUnknown")
+        : t("stats.configCoverage", { value: stats.tableConfigCoverage });
 
   return (
     <div className="fm-stats">
       <StatCard
-        label="源系统"
+        label={t("stats.labels.sourceSystems")}
         value={value(stats?.sourceSystemCount)}
-        hint={hint("已纳管映射来源")}
+        hint={statusHint ?? t("stats.hints.sourceSystems")}
       />
       <StatCard
-        label="表维度"
+        label={t("stats.labels.tables")}
         value={value(stats?.sourceTableCount)}
-        hint={hint("参与映射的全量表数")}
+        hint={statusHint ?? t("stats.hints.tables")}
       />
       <StatCard
-        label="字段维度"
+        label={t("stats.labels.fields")}
         value={value(stats?.fieldCount)}
-        hint={hint("字段映射明细总数")}
+        hint={statusHint ?? t("stats.hints.fields")}
       />
       <StatCard
-        label="有效映射字段"
+        label={t("stats.labels.mapped")}
         value={mappingCoverageValue}
         hint={mappingCoverageHint}
       />
       <StatCard
-        label="待补充"
+        label={t("stats.labels.pending")}
         value={value(stats?.unmappedFieldCount)}
-        hint={hint("已登记字段中目标字段尚未落位")}
+        hint={statusHint ?? t("stats.hints.pending")}
       />
       <StatCard
-        label="入仓配置完整"
+        label={t("stats.labels.configured")}
         value={tableConfigValue}
         hint={tableConfigHint}
       />
       <StatCard
-        label="空注释"
+        label={t("stats.labels.emptyComments")}
         value={value(stats?.emptyCommentCount)}
-        hint={hint("源字段注释缺失")}
+        hint={statusHint ?? t("stats.hints.emptyComments")}
       />
     </div>
   );
@@ -121,15 +123,16 @@ export function FieldMappingFilters({
   onReset,
   onApply,
 }: FieldMappingFiltersProps) {
+  const { t } = useTranslation("fieldMapping");
   return (
     <section className="fm-card">
       <div className="fm-card-head">
         <div className="fm-card-title">
           <Icon name="filter" size={15} color="var(--ink-2)" />
-          查询条件
+          {t("filters.title")}
         </div>
         <button className="fm-toggle" type="button" onClick={onToggle}>
-          {open ? "收起" : "展开"}
+          {open ? t("filters.collapse") : t("filters.expand")}
           <Icon name="chevron" size={14} />
         </button>
       </div>
@@ -138,73 +141,73 @@ export function FieldMappingFilters({
         <>
           <div className="fm-filter-grid">
             <label className="fm-field">
-              <span>源系统表名</span>
+              <span>{t("filters.sourceTable")}</span>
               <Input
-                aria-label="源系统表名"
+                aria-label={t("filters.sourceTable")}
                 className="inp mono"
                 value={draftFilters.srcTable}
                 onChange={onChange("srcTable")}
-                placeholder="例如：MEMBER_PROFILE"
+                placeholder={t("filters.sourceTablePlaceholder")}
               />
             </label>
             <label className="fm-field">
-              <span>源字段名</span>
+              <span>{t("filters.sourceField")}</span>
               <Input
-                aria-label="源字段名"
+                aria-label={t("filters.sourceField")}
                 className="inp mono"
                 value={draftFilters.srcField}
                 onChange={onChange("srcField")}
-                placeholder="例如：ACCT_NO"
+                placeholder={t("filters.sourceFieldPlaceholder")}
               />
             </label>
             <label className="fm-field">
-              <span>目标表</span>
+              <span>{t("filters.targetTable")}</span>
               <Input
-                aria-label="目标表"
+                aria-label={t("filters.targetTable")}
                 className="inp mono"
                 value={draftFilters.targetTable}
                 onChange={onChange("targetTable")}
-                placeholder="例如：SALES_ORDER"
+                placeholder={t("filters.targetTablePlaceholder")}
               />
             </label>
             <label className="fm-field">
-              <span>目标字段</span>
+              <span>{t("filters.targetField")}</span>
               <Input
-                aria-label="目标字段"
+                aria-label={t("filters.targetField")}
                 className="inp mono"
                 value={draftFilters.targetField}
                 onChange={onChange("targetField")}
-                placeholder="例如：ACCOUNT_NO"
+                placeholder={t("filters.targetFieldPlaceholder")}
               />
             </label>
           </div>
           <div className="fm-actions">
             <label className="fm-field fm-optional-filter">
-              <span>注释是否为空</span>
+              <span>{t("filters.emptyComment")}</span>
               <select
                 className="sel"
                 value={draftFilters.emptyComment}
                 onChange={onChange("emptyComment")}
               >
-                <option value="">全部</option>
-                <option value="yes">注释为空</option>
-                <option value="no">注释不为空</option>
+                <option value="">{t("filters.all")}</option>
+                <option value="yes">{t("filters.commentEmpty")}</option>
+                <option value="no">{t("filters.commentPresent")}</option>
               </select>
             </label>
             <Tooltip
               trigger={(
-                <button className="fm-help-trigger" type="button" aria-label="查询帮助">
+                <button className="fm-help-trigger" type="button" aria-label={t("filters.helpLabel")}>
                   <Icon name="info" size={15} />
                 </button>
               )}
-              content="输入源系统表名、源字段名、目标表或目标字段后点击查询；也可在左侧选择源系统即时筛选。注释条件用于定位源字段注释为空或不为空的记录。重置会清空查询条件并恢复全部源系统。"
+              content={t("filters.help")}
             />
             <Button className="btn" variant="secondary" type="button" onClick={onReset}>
-              重置
+              {t("filters.reset")}
             </Button>
             <Button className="btn primary" variant="primary" type="button" onClick={onApply}>
               <Icon name="search" size={15} color="#fff" />
-              查询
+              {t("filters.apply")}
             </Button>
           </div>
         </>

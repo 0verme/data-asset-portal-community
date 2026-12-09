@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { observeLocaleSwitch } from "./fixtures/locale-switch";
 
 interface RootRecord {
   abbr: string;
@@ -135,5 +136,68 @@ test("malformed root CSV quotes show the source row and cannot be submitted", as
 
   await expect(page.getByText("第 3 行格式错误：引号未闭合", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "确认导入" })).toHaveCount(0);
+  expect(imports).toEqual([]);
+});
+
+const remote = process.env["VITE_API_MODE"] === "remote";
+
+test("word root draft and its validation survive a live language switch", async ({ page }) => {
+  await installRootApiFixtures(page);
+  const switchLocale = await observeLocaleSwitch(page, remote);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/root-management");
+  await page.locator(".root-page .page-head").getByRole("button", { name: "新增词根" }).click();
+  const category = remote ? "公共词根" : "时间周期";
+  await page.getByRole("combobox", { name: "分类" }).click();
+  await page.getByRole("option", { name: category, exact: true }).click();
+  await page.getByLabel("词根缩写").fill("sku");
+  await page.getByLabel("用途说明").fill("原始用途 <SKU> & {{count}}");
+  await page.getByLabel("示例字段名").fill("sku_code");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  const summary = page.locator(".dap-ui-form-error-summary");
+  await expect(summary).toContainText("中文名不能为空");
+
+  await switchLocale("en-US", async () => {
+    await expect(page.getByRole("combobox", { name: "Category" })).toHaveText(category);
+    await expect(page.getByLabel("Root abbreviation")).toHaveValue("sku");
+    await expect(page.getByLabel("Usage description")).toHaveValue("原始用途 <SKU> & {{count}}");
+    await expect(page.getByLabel("Example field name")).toHaveValue("sku_code");
+    await expect(page.getByLabel("Chinese name", { exact: true })).toHaveAttribute("aria-invalid", "true");
+    await expect(summary).toContainText("Chinese name is required");
+  });
+  await switchLocale("zh-CN", async () => {
+    await expect(page.getByLabel("词根缩写")).toHaveValue("sku");
+    await expect(summary).toContainText("中文名不能为空");
+  });
+});
+
+test("word root import keeps its pasted source, parsed cells and invalid row across locales", async ({ page }) => {
+  const imports = await installRootApiFixtures(page);
+  const switchLocale = await observeLocaleSwitch(page, remote);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openRootImport(page);
+  const csv = [
+    "abbr,en,cn,cat,desc,example",
+    'sku,"Stock, unit",商品原文,公共词根,保留 <SKU> & {{count}},sku_id',
+    "bad,invalid,,公共词根,缺失,bad_id",
+  ].join("\n");
+  await page.getByLabel("批量导入内容").fill(csv);
+  const rows = page.locator(".fields tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("缺少中文名");
+
+  await switchLocale("en-US", async () => {
+    await expect(page.getByRole("textbox", { name: "Bulk import content", exact: true })).toHaveValue(csv);
+    await expect(rows.first().getByRole("cell")).toHaveText([
+      "2", "New", "sku", "Stock, unit", "商品原文", "公共词根", "保留 <SKU> & {{count}}", "sku_id",
+    ]);
+    await expect(rows.nth(1)).toContainText("Chinese name is missing");
+    await expect(rows.nth(1).locator("td").first()).toHaveText("3");
+    await expect(page.getByRole("button", { name: "Confirm import", exact: true })).toBeEnabled();
+  });
+  await switchLocale("zh-CN", async () => {
+    await expect(page.getByLabel("批量导入内容")).toHaveValue(csv);
+    await expect(rows.nth(1)).toContainText("缺少中文名");
+  });
   expect(imports).toEqual([]);
 });

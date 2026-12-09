@@ -20,6 +20,37 @@ const HEADER_VIEWPORTS = [
   { name: "mobile", width: 390, height: 844 },
 ] as const;
 
+// Verify that translated content still fits the shared shell. The existing
+// visual CI artifact collects these screenshots for both modules.
+for (const module of [
+  { slug: "root-management", title: "词根库", english: /root/i },
+  { slug: "field-mapping", title: "字段映射查询", english: /mapping/i },
+]) {
+  for (const narrow of [false, true]) {
+    const size = narrow ? "narrow-dark" : "desktop-light";
+    test(`shared shell switches language in ${module.slug} (${size})`, async ({ page }, info) => {
+      await page.setViewportSize(narrow ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+      await page.goto(`/${module.slug}`);
+      const title = page.locator(".page-title");
+      await expect(title).toHaveText(module.title);
+      const url = page.url();
+      if (narrow) await page.getByRole("button", { name: "切换到深色主题" }).click();
+      const theme = narrow ? "dark" : "light";
+      const capture = (lang: string) => page.screenshot({
+        path: info.outputPath(`shared-shell-${module.slug}-${size}-${lang}.png`), animations: "disabled",
+      });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await capture("zh");
+      await page.getByRole("button", { name: "切换到英文" }).click();
+      await expect(title).toHaveText(module.english);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(page).toHaveURL(url);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
+      await capture("en");
+    });
+  }
+}
+
 const FOOTER_VIEWPORTS = [
   { name: "1080p", width: 1920, height: 1080 },
   { name: "2k", width: 2560, height: 1440 },
