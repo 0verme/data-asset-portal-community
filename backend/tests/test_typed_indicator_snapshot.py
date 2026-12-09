@@ -8,10 +8,15 @@ import time
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 from uuid import UUID
 
 from backend.app.contracts.typed_indicator_snapshot import MEDIA_TYPE, Entity, data_revision
+from backend.app.db.facade import get_db_profile
 from backend.app.db.metric_identity import enroll
+from backend.app.services.catalog_snapshot_service import SnapshotError
+from backend.app.services.typed_indicator_projection import TypedIndicatorProjection
+from backend.app.services.typed_indicator_snapshot_service import TypedIndicatorSnapshotService
 from backend.tests import test_snapshot_listener as v1
 from backend.tests.test_open_metric import INSERT, approval, writer
 
@@ -214,6 +219,41 @@ class TypedSnapshots(v1.CatalogSnapshotFixture):
         with writer(self.database) as db:
             db.execute("UPDATE dwp.p_indicator_item SET status_code='enabled' WHERE indicator_pk=3")
         self.get(port, path, headers, 410, "SNAPSHOT_EXPIRED")
+
+    def test_policy_observation_evicts_stale_leases_before_capacity_admission(self):
+        port = self.start()
+        drafts = [self.issue_typed(port) for _ in range(4)]
+        self.assertEqual(self.request(port, "POST", v1._GRANTS, headers=ACCEPT)[0], 429)
+        removed = self.registered["metrics"].pop()
+        self.install_policy()
+        self.issue_typed(port)
+        self.registered["metrics"].append(removed)
+        self.install_policy()
+        for _, path, headers in drafts:
+            self.get(port, path, headers, 410, "SNAPSHOT_EXPIRED")
+
+    def test_late_capture_fences_earlier_leases_before_timeout(self):
+        config = get_db_profile("snapshot_test")
+        projection = TypedIndicatorProjection(config, catalog_id=CATALOG, policy_file=self.policy)
+        service = TypedIndicatorSnapshotService(
+            self.assets, self.authorization, projection=projection, workload_id="snapshot-owner", config=config,
+            now=lambda: self.now, clock=lambda: self.clock,
+        )
+        options = dict(issuer=self.issuer, identity=self.issuer, workload_id="snapshot-owner")
+        previous = service.issue(**options)
+        original_capture = projection.capture
+
+        def late_capture(*args, **kwargs):
+            result = original_capture(*args, **kwargs)
+            self.clock += service.capture_timeout
+            return result
+
+        with patch.object(projection, "capture", side_effect=late_capture):
+            with self.assertRaisesRegex(SnapshotError, "CAPTURE_TIMEOUT"):
+                service.issue(**options)
+        with self.assertRaisesRegex(SnapshotError, "SNAPSHOT_EXPIRED"):
+            service.read_page(snapshot_id=previous.binding["snapshotId"], catalog_id=CATALOG,
+                              scope_id=previous.binding["scopeId"], workload_id="snapshot-owner", proof=previous.proof)
 
     def test_catalog_path_retarget_cannot_join_another_rbac_database(self):
         alias = self.database.with_name("current.sqlite")

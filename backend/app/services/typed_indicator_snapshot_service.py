@@ -44,6 +44,14 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         except Exception:
             self._invalidate_all()
             raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+        with self._store_lock:
+            if epoch != self._authorization_epoch:
+                raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+            # This check runs before issuance capacity admission. A valid but
+            # changed policy is an observation even if no new lease is issued.
+            for snapshot_id, other in list(self._snapshots.items()):
+                if (other.binding["scopeId"], other.binding["policyRevision"]) != (scope, revision):
+                    self.revoke(snapshot_id)
         return scope, revision, (subject, rules, epoch)
 
     def _invalidate_all(self):
@@ -73,6 +81,7 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
             self._invalidate_all()
             raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
         if self._clock() >= deadline:
+            self._invalidate_all()
             raise SnapshotError("CAPTURE_TIMEOUT")
         binding = {
             "catalogId": self.catalog_id, "scopeId": scope_id, "policyRevision": revision,
