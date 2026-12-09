@@ -1,10 +1,10 @@
 Werkzeug==3.1.9
 itsdangerous==2.2.0
-SQLAlchemy==2.1.9
+SQLAlchemy==2.1.10
 psycopg[binary]==3.3.9
 PyYAML==6.0.4
 pydantic==2.14.4
-fastapi==0.165.1
+fastapi==0.165.2
 python-multipart==0.0.34
 uvicorn==0.55.0
 httpx==0.29.0
