@@ -32,7 +32,7 @@
 
 - [API 契约](api-contract.md) 统一维护 HTTP 入口、兼容路由和传输格式。门户操作以 FastAPI 应用生成的 OpenAPI 与路由实现核对。
 - [元数据接入契约](metadata-ingestion.md) 维护生产者身份、负载、字段归属、合并和发布语义。[接入样例](../examples/metadata_ingestion/README.md) 提供可执行流程。
-- [只读目录快照](catalog-snapshot.md) 维护受信工作负载的批量快照协议。[P1a 机器只读 API](api-contract.md#机器只读契约-p1a) 使用专用入口，可独立导出 OpenAPI。
+- [只读目录快照](catalog-snapshot.md) 维护受信工作负载的批量快照协议。[P1a 机器只读 API](api-contract.md#机器只读契约-p1a) 使用专用入口，可独立导出 OpenAPI。外部客户端可使用[可选 stdio MCP 适配器](../adapters/mcp/README.md)。
 - [依赖对账](lineage-reconciliation.md#契约与查询) · [解析覆盖](lineage-coverage.md) · [血缘审计接入](lineage-audit.md#离线包发布与权限) · [静态来源候选 API](api-contract.md#静态来源候选)
 
 ## 配置与权限

@@ -1,0 +1,1779 @@
+{
+  "search_assets": {
+    "path": "/open/v1/assets/search",
+    "description": "Search approved tables by keyword or domain.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Q"
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Domain"
+        },
+        "assetType": {
+          "const": "table",
+          "default": "table",
+          "title": "Assettype",
+          "type": "string"
+        },
+        "limit": {
+          "default": 10,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "q"
+          ],
+          "properties": {
+            "q": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        },
+        {
+          "required": [
+            "domain"
+          ],
+          "properties": {
+            "domain": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SearchResponse"
+        },
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      ],
+      "$defs": {
+        "TableRef": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "table",
+              "default": "table"
+            },
+            "assetId": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "assetId"
+          ]
+        },
+        "Hit": {
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/TableRef"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "matchKind": {
+              "type": "string",
+              "enum": [
+                "domain",
+                "keyword",
+                "keyword_and_domain"
+              ]
+            },
+            "evidenceKind": {
+              "type": "string",
+              "const": "retrieval_match",
+              "default": "retrieval_match"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "ref",
+            "label",
+            "matchKind"
+          ]
+        },
+        "Matches": {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Hit"
+              },
+              "type": "array",
+              "maxItems": 20
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "coverage": {
+              "type": "string",
+              "enum": [
+                "complete_for_query",
+                "top_k"
+              ]
+            },
+            "evidenceKind": {
+              "type": "string",
+              "const": "retrieval_match",
+              "default": "retrieval_match"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "items",
+            "truncated",
+            "coverage"
+          ]
+        },
+        "SearchResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true,
+              "default": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0",
+              "default": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/Matches"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "observedAt",
+            "data"
+          ]
+        },
+        "ErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "INVALID_ARGUMENT",
+                "UNSUPPORTED_FILTER",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "ErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    }
+  },
+  "get_table_schema": {
+    "path": "/open/v1/tables/{assetId}/schema",
+    "description": "Read one page of approved fields.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "integer",
+          "maximum": 9007199254740991.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Assetid"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cursor"
+        },
+        "limit": {
+          "default": 25,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "assetId",
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SchemaResponse"
+        },
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      ],
+      "$defs": {
+        "TableRef": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "table",
+              "default": "table"
+            },
+            "assetId": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "assetId"
+          ]
+        },
+        "FieldRef": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "field",
+              "default": "field"
+            },
+            "assetId": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            },
+            "fieldId": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "assetId",
+            "fieldId"
+          ]
+        },
+        "Column": {
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/FieldRef"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "dataType": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "ref",
+            "name",
+            "dataType"
+          ]
+        },
+        "Page": {
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "live_keyset",
+              "default": "live_keyset"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "nextCursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "truncated",
+            "nextCursor"
+          ]
+        },
+        "Schema": {
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/TableRef"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "qualifiedName": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fields": {
+              "items": {
+                "$ref": "#/$defs/Column"
+              },
+              "type": "array",
+              "maxItems": 50
+            },
+            "page": {
+              "$ref": "#/$defs/Page"
+            },
+            "evidenceKind": {
+              "type": "string",
+              "const": "catalog_record",
+              "default": "catalog_record"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "ref",
+            "name",
+            "qualifiedName",
+            "fields",
+            "page"
+          ]
+        },
+        "SchemaResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true,
+              "default": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0",
+              "default": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/Schema"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "observedAt",
+            "data"
+          ]
+        },
+        "ErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "INVALID_ARGUMENT",
+                "UNSUPPORTED_FILTER",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "ErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    }
+  },
+  "get_metric_definition": {
+    "path": "/open/v1/metrics/{metricId}/definition",
+    "description": "Read a reviewed metric UUID, formula and source page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "metricId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cursor"
+        },
+        "limit": {
+          "default": 10,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "metricId",
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MetricResponse"
+        },
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      ],
+      "$defs": {
+        "MetricRef": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "metric",
+              "default": "metric"
+            },
+            "metricId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "metricId"
+          ]
+        },
+        "TableRef": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "table",
+              "default": "table"
+            },
+            "assetId": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "assetId"
+          ]
+        },
+        "FieldRef": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "field",
+              "default": "field"
+            },
+            "assetId": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            },
+            "fieldId": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "assetId",
+            "fieldId"
+          ]
+        },
+        "MetricSource": {
+          "properties": {
+            "table": {
+              "$ref": "#/$defs/TableRef"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FieldRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidenceKind": {
+              "type": "string",
+              "const": "catalog_record",
+              "default": "catalog_record"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "table",
+            "field"
+          ]
+        },
+        "Page": {
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "live_keyset",
+              "default": "live_keyset"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "nextCursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "truncated",
+            "nextCursor"
+          ]
+        },
+        "MetricDefinition": {
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/MetricRef"
+            },
+            "code": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 256,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "meaning": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 4000,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "caliber": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 1000,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "formula": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 4000,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "aggregation": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "semanticState": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sourceUpdatedAt": {
+              "type": "null"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/MetricSource"
+              },
+              "type": "array",
+              "maxItems": 20
+            },
+            "resultField": {
+              "type": "null"
+            },
+            "referenceState": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "unknown"
+              ]
+            },
+            "page": {
+              "$ref": "#/$defs/Page"
+            },
+            "evidenceKind": {
+              "type": "string",
+              "const": "catalog_record",
+              "default": "catalog_record"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "ref",
+            "code",
+            "name",
+            "meaning",
+            "caliber",
+            "formula",
+            "aggregation",
+            "semanticState",
+            "sources",
+            "referenceState",
+            "page"
+          ]
+        },
+        "MetricResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true,
+              "default": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0",
+              "default": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/MetricDefinition"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "observedAt",
+            "data"
+          ]
+        },
+        "ErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "INVALID_ARGUMENT",
+                "UNSUPPORTED_FILTER",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "ErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    }
+  },
+  "get_table_lineage": {
+    "path": "/open/v1/tables/{assetId}/lineage",
+    "description": "Read approved ACTIVE table lineage, optionally pinned to a snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "integer",
+          "maximum": 9007199254740991.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Assetid"
+        },
+        "direction": {
+          "default": "upstream",
+          "enum": [
+            "upstream",
+            "downstream",
+            "both"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "depth": {
+          "default": 1,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Depth",
+          "type": "integer"
+        },
+        "maxNodes": {
+          "default": 15,
+          "maximum": 25,
+          "minimum": 1,
+          "title": "Maxnodes",
+          "type": "integer"
+        },
+        "snapshotId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "type": "string"
+        },
+        "level": {
+          "default": "table",
+          "enum": [
+            "table",
+            "field"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "assetId",
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LineageResponse"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false,
+              "default": false,
+              "type": "boolean"
+            },
+            "requestId": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "UNAUTHENTICATED"
+                  ],
+                  "type": "string"
+                },
+                "retryable": {
+                  "const": false
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ok",
+            "requestId",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false,
+              "default": false,
+              "type": "boolean"
+            },
+            "requestId": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "SCOPE_DENIED"
+                  ],
+                  "type": "string"
+                },
+                "retryable": {
+                  "const": false
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ok",
+            "requestId",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false,
+              "default": false,
+              "type": "boolean"
+            },
+            "requestId": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "NOT_FOUND"
+                  ],
+                  "type": "string"
+                },
+                "retryable": {
+                  "const": false
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ok",
+            "requestId",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false,
+              "default": false,
+              "type": "boolean"
+            },
+            "requestId": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "SNAPSHOT_CHANGED",
+                    "AMBIGUOUS_BINDING"
+                  ],
+                  "type": "string"
+                },
+                "retryable": {
+                  "const": false
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ok",
+            "requestId",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false,
+              "default": false,
+              "type": "boolean"
+            },
+            "requestId": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "INVALID_ARGUMENT",
+                    "UNSUPPORTED_LEVEL"
+                  ],
+                  "type": "string"
+                },
+                "retryable": {
+                  "const": false
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ok",
+            "requestId",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false,
+              "default": false,
+              "type": "boolean"
+            },
+            "requestId": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "RATE_LIMITED"
+                  ],
+                  "type": "string"
+                },
+                "retryable": {
+                  "const": true
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ok",
+            "requestId",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false,
+              "default": false,
+              "type": "boolean"
+            },
+            "requestId": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "BUDGET_EXCEEDED",
+                    "SOURCE_UNAVAILABLE"
+                  ],
+                  "type": "string"
+                },
+                "retryable": {
+                  "const": true
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ok",
+            "requestId",
+            "error"
+          ],
+          "type": "object"
+        }
+      ],
+      "$defs": {
+        "TableRef": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "table",
+              "default": "table"
+            },
+            "assetId": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "assetId"
+          ]
+        },
+        "LineageSnapshot": {
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "generatedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "generator": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "generatedAt",
+            "generator"
+          ]
+        },
+        "LineageNode": {
+          "properties": {
+            "nodeId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "asset": {
+              "$ref": "#/$defs/TableRef"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "nodeId",
+            "asset"
+          ]
+        },
+        "LineageEvidence": {
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "business_fact_program",
+              "default": "business_fact_program"
+            },
+            "programId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "kind",
+            "programId"
+          ]
+        },
+        "LineageEdge": {
+          "properties": {
+            "edgeId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "from": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "to": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "relation": {
+              "type": "string",
+              "const": "business_fact_v1",
+              "default": "business_fact_v1"
+            },
+            "evidence": {
+              "$ref": "#/$defs/LineageEvidence"
+            },
+            "evidenceKind": {
+              "type": "string",
+              "const": "imported_lineage",
+              "default": "imported_lineage"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "edgeId",
+            "from",
+            "to",
+            "relation",
+            "evidence",
+            "evidenceKind"
+          ]
+        },
+        "Lineage": {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "snapshot": {
+                    "type": "null"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "nodes": {
+                    "maxItems": 0
+                  },
+                  "edges": {
+                    "maxItems": 0
+                  },
+                  "factState": {
+                    "const": "unknown"
+                  },
+                  "coverage": {
+                    "const": "unknown"
+                  },
+                  "boundaries": {
+                    "maxItems": 0
+                  },
+                  "truncated": {
+                    "const": false
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "nodes": {
+                    "minItems": 1
+                  },
+                  "factState": {
+                    "enum": [
+                      "explicit",
+                      "unverified"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "edges": {
+                    "minItems": 1
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "factState": {
+                    "const": "explicit"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "factState": {
+                    "enum": [
+                      "unverified",
+                      "unknown"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "truncated": {
+                    "const": true
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "coverage": {
+                    "const": "bounded"
+                  },
+                  "boundaries": {
+                    "contains": {
+                      "const": "visible_budget"
+                    }
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "coverage": {
+                    "enum": [
+                      "unknown",
+                      "within_visible_boundary"
+                    ]
+                  },
+                  "boundaries": {
+                    "not": {
+                      "contains": {
+                        "const": "visible_budget"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "truncated": {
+                    "const": false
+                  },
+                  "factState": {
+                    "const": "explicit"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "coverage": {
+                    "const": "within_visible_boundary"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "truncated": {
+                    "const": false
+                  },
+                  "edges": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "coverage": {
+                    "const": "unknown"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "depth": {
+                    "const": 0
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "nodes": {
+                    "maxItems": 1
+                  },
+                  "edges": {
+                    "maxItems": 0
+                  },
+                  "truncated": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "root": {
+              "$ref": "#/$defs/TableRef"
+            },
+            "snapshot": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LineageSnapshot"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "upstream",
+                "downstream",
+                "both"
+              ]
+            },
+            "depth": {
+              "type": "integer",
+              "maximum": 2.0,
+              "minimum": 0.0
+            },
+            "nodes": {
+              "items": {
+                "$ref": "#/$defs/LineageNode"
+              },
+              "type": "array",
+              "maxItems": 25
+            },
+            "edges": {
+              "items": {
+                "$ref": "#/$defs/LineageEdge"
+              },
+              "type": "array",
+              "maxItems": 50
+            },
+            "factState": {
+              "type": "string",
+              "enum": [
+                "explicit",
+                "unverified",
+                "unknown"
+              ]
+            },
+            "coverage": {
+              "type": "string",
+              "enum": [
+                "within_visible_boundary",
+                "bounded",
+                "unknown"
+              ]
+            },
+            "boundaries": {
+              "items": {
+                "type": "string",
+                "enum": [
+                  "requested_depth",
+                  "dwf_boundary",
+                  "visible_budget"
+                ]
+              },
+              "type": "array",
+              "maxItems": 3,
+              "uniqueItems": true
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "evidenceKind": {
+              "type": "string",
+              "const": "imported_lineage",
+              "default": "imported_lineage"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "root",
+            "snapshot",
+            "direction",
+            "depth",
+            "nodes",
+            "edges",
+            "factState",
+            "coverage",
+            "boundaries",
+            "truncated",
+            "evidenceKind"
+          ]
+        },
+        "LineageResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true,
+              "default": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0",
+              "default": "1.0"
+            },
+            "observedAt": {
+              "type": "string",
+              "maxLength": 40,
+              "minLength": 1,
+              "format": "date-time"
+            },
+            "data": {
+              "$ref": "#/$defs/Lineage"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "ok",
+            "schemaVersion",
+            "observedAt",
+            "data"
+          ]
+        }
+      }
+    }
+  }
+}
