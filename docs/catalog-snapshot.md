@@ -3,6 +3,8 @@
 Refs #478 / #683 / #467 / #465 / #444。`contractVersion=1.0`，
 `projectionVersion=catalog-business-v1`。
 
+指标候选的[独立 typed 契约与公开合成用例](../examples/typed_indicator_v1/README.md)用于后续双端实现；当前 v1 不提供指标快照或指标搜索。
+
 ## 边界与默认状态
 
 这是现有资产读取的 batch/snapshot representation，不是新 Metadata 存储、
