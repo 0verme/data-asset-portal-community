@@ -535,8 +535,9 @@ class LoaderBindings:
         def put(key, value):
             if not local and key in self.global_writes[path] and loader_related(value):
                 value = AMBIGUOUS
-            if key in env and env[key] != value and (loader_related(env[key]) or loader_related(value)
-                                                    or env[key].startswith('@') or value.startswith('@')):
+            previous = loader_lookup(env, key)
+            if previous != value and (key in env or key == '__import__' and deferred) and any(
+                    loader_related(binding) or binding.startswith('@') for binding in (previous, value)):
                 unstable.add(key)
             env[key] = value
 
@@ -582,7 +583,7 @@ class LoaderBindings:
                     evaluate(expr, env)
                 # Class bodies execute in place; methods do not close over class locals.
                 lexical = env if class_outer is None else class_outer
-                self.block(stmt.body, env.copy(), path, deferred, set(), class_outer=lexical)
+                self.block(stmt.body, lexical.copy(), path, deferred, set(), class_outer=lexical)
                 put(stmt.name, '')
             elif isinstance(stmt, ast.If):
                 evaluate(stmt.test, env)
@@ -639,8 +640,14 @@ class LoaderBindings:
                         put(key, '')
                 block(stmt.body, env)
             elif isinstance(stmt, (ast.Try, ast.TryStar)):
-                normal = block(stmt.body, env.copy())
+                try_changes = set()
+                normal = self.block(stmt.body, env.copy(), path, deferred, try_changes,
+                                    local=local, class_outer=class_outer)
+                unstable.update(try_changes)
                 exceptional = self.join(env, normal)
+                # A handler can run between a temporary loader binding and an
+                # overwrite, even if neither endpoint retains that loader.
+                exceptional.update(dict.fromkeys(try_changes, AMBIGUOUS))
                 for key in self.writes(list(scope_statements(stmt.body))):
                     if loader_related(exceptional.get(key, '')):
                         exceptional[key] = AMBIGUOUS

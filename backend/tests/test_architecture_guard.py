@@ -466,6 +466,32 @@ class AIAskExecutionService:
             with self.subTest(source=bad):
                 self.assertLoaderLocation(body + bad, body + good)
 
+    def test_review_handler_can_see_intermediate_loader_binding(self):
+        path = 'backend/app/fixture.py'
+        source = b"try:\n from importlib import import_module as load\n risky()\n load = object()\nexcept Exception: load('torch')"
+        for candidate, expected in ((source, {(path, 5)}),
+                                    (source.replace(b'from importlib import import_module as load', b'load = ordinary'), set())):
+            with self.subTest(candidate=candidate):
+                reviews = set()
+                self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertEqual(reviews, expected)
+
+    def test_review_deferred_function_preserves_implicitly_shadowed_builtin(self):
+        path = 'backend/app/fixture.py'
+        source = b"def f(): return __import__('torch')\nf()\n__import__ = object()"
+        for candidate, expected in ((source, {(path, 1)}),
+                                    (b"__import__ = object()\ndef f(): return __import__('torch')\nf()", set()),
+                                    (b"def f(__import__): return __import__('torch')", set())):
+            with self.subTest(candidate=candidate):
+                reviews = set()
+                self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertEqual(reviews, expected)
+
+    def test_review_nested_class_body_does_not_inherit_outer_class_namespace(self):
+        body = b"class C:\n __import__ = object()\n"
+        self.assertLoaderLocation(body + b" class D: dep = __import__('torch')",
+                                  body + b" class D(__import__('torch')): pass")
+
     def test_review_reexport_of_loader_module_resolves_each_attribute(self):
         path = 'backend/app/fixture.py'
         files = {'backend/app/proxy.py': b'import importlib as loader',
