@@ -2,7 +2,6 @@
   "version": 1,
   "audited_base": "541134816219308fbe70901a443d97334e9b6d74",
   "entries": [
-    ["DAP-AST-01", "backend/app/services/ai_ask_execution_service.py", "<module>", "edge", "local_query_plan.local_keywords", "ffa14988604b0473118612671382be6ad1ac351f3ad442c434b362fc46be7a2f", ""],
     ["DAP-AST-01", "backend/app/services/ai_ask_execution_service.py", "<module>", "edge", "local_query_plan.preferred_scope", "ffa14988604b0473118612671382be6ad1ac351f3ad442c434b362fc46be7a2f", ""],
     ["DAP-AST-01", "backend/app/services/ai_ask_execution_service.py", "<module>", "subtree", "legacy budget _MAX_INITIAL_QUERIES", "1a4a555a64503b5bd35dda1e8e35320cbcb1ac55a8ad1233441e17aa5bd0b766", ""],
     ["DAP-AST-01", "backend/app/services/ai_ask_execution_service.py", "<module>", "subtree", "legacy budget _MAX_TOTAL_SEARCHES", "1d68b60772d675424acaacaa229432415857ca137cb729dec28acfe58dc30272", ""],
