@@ -48,6 +48,9 @@ def export():
         tools[name] = dict(path=path, description=description, inputSchema=dict(
             type='object', properties=props, required=required, additionalProperties=False),
             outputSchema={'type': 'object', 'required': ['ok'], 'oneOf': branches, '$defs': definitions})
+    search = tools['search_assets']['inputSchema']
+    search['anyOf'] = [{'required': [k], 'properties': {k: {'type': 'string', 'pattern': r'\S'}}}
+                       for k in ('q', 'domain')]
     return json.dumps(tools, ensure_ascii=False, indent=2) + '\n'
 
 

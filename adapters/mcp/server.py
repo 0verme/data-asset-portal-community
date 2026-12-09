@@ -71,6 +71,11 @@ class Adapter:
             return failure('INVALID_ARGUMENT')
         if args.pop('catalogId', self.catalog) != self.catalog:
             return failure('NOT_FOUND')
+        # JSON Schema integers include 10.0; the machine API expects decimal digits.
+        props = self.tools[name].input_schema['properties']
+        args = {k: int(v) if props[k].get('type') == 'integer' else v for k, v in args.items()}
+        if 'metricId' in args and not re.fullmatch(props['metricId']['pattern'], args['metricId']):
+            return failure('INVALID_ARGUMENT')
         path = CONTRACT[name]['path']
         for key in ('assetId', 'metricId'):
             if key in args:

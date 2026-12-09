@@ -1,6 +1,7 @@
 """Opt-in end-to-end test: official client -> stdio subprocess -> private TCP listener."""
 import asyncio
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -8,7 +9,9 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from jsonschema import Draft202012Validator
 from mcp import Client, StdioServerParameters
+from mcp.shared.exceptions import MCPError
 
 from backend.app.contracts.open_catalog import SCOPES
 from backend.tests.test_open_lineage import (
@@ -20,10 +23,10 @@ SERVER = Path(__file__).resolve().parents[1] / 'adapters/mcp/server.py'
 NAMES = ('search_assets', 'get_table_schema', 'get_metric_definition', 'get_table_lineage')
 
 
-def client(svc, token, mode='auto'):
-    return Client(StdioServerParameters(command=sys.executable, args=['-I', str(SERVER)], env=dict(
+def client(svc, token, mode='auto', tools=NAMES):
+    return Client(StdioServerParameters(command=os.getenv('MCP_TEST_PYTHON', sys.executable), args=['-I', str(SERVER)], env=dict(
         DAP_MCP_PORT=str(svc.port), DAP_MCP_TOKEN=token, DAP_MCP_CATALOG=svc.catalog,
-        DAP_MCP_TOOLS=','.join(NAMES))), mode=mode, cache=None)
+        DAP_MCP_TOOLS=','.join(tools))), mode=mode, cache=None)
 
 
 async def call(c, name, args, error=None):
@@ -62,8 +65,17 @@ class ClientTask(unittest.IsolatedAsyncioTestCase):
             alpha['metrics'] = [dict(metricId=metric, attributes={'formula': approval('SUM(amount)', dep)}, sources=[dep])]
             beta = dict(subject='beta', tokens=[bc], role='reader', tables=[alpha['tables'][1]])
             svc.activate(1, [alpha, beta], lineageAliasKey=KEY)
-            async with client(svc, a) as first, client(svc, b, 'legacy') as second:
-                self.assertEqual({t.name for t in (await first.list_tools()).tools}, set(NAMES))
+            async with client(svc, a) as first, client(svc, b, 'legacy', NAMES[:3]) as second:
+                discovered = {t.name: t for t in (await first.list_tools()).tools}
+                self.assertEqual(set(discovered), set(NAMES))
+                search = Draft202012Validator(discovered[NAMES[0]].input_schema)
+                for args in ({}, {'limit': 1}, {'q': None}, {'domain': '  '}):
+                    self.assertFalse(search.is_valid(args))
+                for args in ({'q': 'amount'}, {'domain': 'sales'}):
+                    self.assertTrue(search.is_valid(args))
+                self.assertEqual({t.name for t in (await second.list_tools()).tools}, set(NAMES[:3]))
+                with self.assertRaises(MCPError):
+                    await second.call_tool(NAMES[3], {'assetId': ROOT, 'catalogId': svc.catalog})
                 self.assertEqual(first.session.protocol_version, '2026-07-28')
                 self.assertEqual(second.session.protocol_version, '2025-11-25')
 
@@ -77,9 +89,11 @@ class ClientTask(unittest.IsolatedAsyncioTestCase):
                 hits = await compare(NAMES[0], {'q': 'amount'}, '/open/v1/assets/search?q=amount')
                 found, = hits['items']
                 table = {k: found['ref'][k] for k in ('catalogId', 'assetId')}
-                schema = await compare(NAMES[1], table, f'/open/v1/tables/{ROOT}/schema')
+                schema = await compare(NAMES[1], {**table, 'assetId': float(ROOT), 'limit': 2.0},
+                                       f'/open/v1/tables/{ROOT}/schema?limit=2')
                 metric_args = dict(catalogId=svc.catalog, metricId=metric)
                 registered = await compare(NAMES[2], metric_args, definition(metric))
+                await call(first, NAMES[2], {**metric_args, 'metricId': metric + '\n'}, 'INVALID_ARGUMENT')
                 source, = registered['sources']
                 field, = schema['fields']
                 self.assertEqual(source['field'], field['ref'])

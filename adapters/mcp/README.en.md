@@ -2,6 +2,8 @@
 
 [中文 / sample client configuration](README.md) · [Machine REST contract](../../docs/api-contract.md#机器只读契约-p1a) · [Private listener and policy lifecycle](../../docs/configuration.md#机器只读入口)
 
+**Isolated acceptance only.** Treat client and adapter as one trusted workload: environment injection does not conceal a credential from the client or another process under the same account. Use only an operator-controlled private test host where the endpoint is exclusively reserved for the intended listener. Loopback is not peer authentication. Do not use this example on a shared desktop or a host with untrusted workloads.
+
 Run one optional stdio subprocess per explicitly authorized workload. It forwards only four GET operations to a trusted same-host IPv4 loopback listener. It neither loads Core nor opens a database, executes formulas or SQL, searches RAG, or calls a model. Ordinary portal users install nothing.
 
 1. Have the operator set up a private machine listener and approve the workload’s role, scopes, objects and attributes. Keep the database, control directory and operator account inaccessible to the client.

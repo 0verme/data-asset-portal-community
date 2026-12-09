@@ -306,8 +306,10 @@ jobs:
         run: |
           python -m adapters.mcp.export_contract --check
           python -m venv "$RUNNER_TEMP/dap-mcp"
-          "$RUNNER_TEMP/dap-mcp/bin/pip" install -r backend/requirements.txt -r adapters/mcp/requirements.txt
-          "$RUNNER_TEMP/dap-mcp/bin/python" -m unittest discover -s tests -p 'test_mcp*.py'
+          "$RUNNER_TEMP/dap-mcp/bin/pip" install -r adapters/mcp/requirements.txt
+          python -m venv --system-site-packages "$RUNNER_TEMP/dap-mcp-client"
+          "$RUNNER_TEMP/dap-mcp-client/bin/pip" install -r adapters/mcp/requirements.txt
+          MCP_TEST_PYTHON="$RUNNER_TEMP/dap-mcp/bin/python" "$RUNNER_TEMP/dap-mcp-client/bin/python" -m unittest discover -s tests -p 'test_mcp*.py'
 
       - name: Agent Kit offline contract tests
         if: env.DOCS_FAST_PATH != 'true'
