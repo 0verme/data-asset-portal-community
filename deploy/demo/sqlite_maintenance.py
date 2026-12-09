@@ -92,7 +92,7 @@ def fsync_directory(path):
         os.close(fd)
 
 
-def restore_sqlite(stack, target, snapshot, *, target_identity, snapshot_identity, original_info):
+def restore_sqlite(stack, target, snapshot, *, target_identity, snapshot_identity, original_info, journal_mode='delete'):
     """Replace a stopped database with a verified standalone file."""
     def check_target():
         if database_identity(canonical(target)) != target_identity:
@@ -104,6 +104,14 @@ def restore_sqlite(stack, target, snapshot, *, target_identity, snapshot_identit
     temporary, fd = temporary_file(stack, target.parent, '.demo-restore-')
     shutil.copyfile(snapshot, temporary)
     verify_copy(temporary)
+    if journal_mode == 'wal':
+        with closing(sqlite3.connect(temporary)) as db:
+            if db.execute('PRAGMA journal_mode=WAL').fetchone() != ('wal',):
+                raise Refused('could not restore SQLite WAL mode')
+    elif journal_mode != 'delete':
+        raise Refused('unsupported persistent journal mode')
+    if sidecars(temporary):
+        raise Refused('restored file is not standalone')
     preserve_metadata(fd, original_info)
     os.fsync(fd)
     check_target()

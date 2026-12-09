@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from starlette.responses import PlainTextResponse
+from starlette.responses import JSONResponse
 
 
 class DemoDeploymentGate:
@@ -21,8 +21,9 @@ class DemoDeploymentGate:
             except FileNotFoundError:
                 pass
             else:
-                response = PlainTextResponse(
-                    'Demo deployment in progress', status_code=503,
+                response = JSONResponse(
+                    {'error': {'code': 'DEMO_DEPLOYMENT_IN_PROGRESS',
+                               'message': 'Demo deployment in progress'}}, status_code=503,
                     headers={'Cache-Control': 'no-store', 'X-DAP-Demo-Deployment': 'frozen'},
                 )
                 await response(scope, receive, send)

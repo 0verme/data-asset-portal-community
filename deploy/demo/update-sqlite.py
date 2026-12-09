@@ -56,7 +56,12 @@ def validate_target(target):
     config = get_db_profile('public_demo')
     if config['type'] != 'sqlite' or Path(config['database']) != target:
         raise Refused('effective database is not the authorized Demo SQLite file')
-    profile_path = Path(os.environ.get('ASSET_DB_CONFIG_PATH') or DEFAULT_CONFIG_PATH)
+    if config.get('metric_identity_dir'):
+        raise Refused('inode-bound metric catalogs require their identity-aware recovery procedure')
+    profile_path = Path(os.environ.get('ASSET_DB_CONFIG_PATH') or DEFAULT_CONFIG_PATH).resolve(strict=True)
+    if '\n' in str(profile_path):
+        raise Refused('unsupported database profile path')
+    print(profile_path)
     print('profile-config sha256=' + digest(profile_path))
 
 
@@ -72,6 +77,10 @@ def checkpoint(action, target, state):
     if action == 'capture':
         if metadata.exists() or snapshot.exists() or os.path.lexists(marker):
             raise Refused('an update checkpoint or write gate already exists')
+        with closing(sqlite3.connect(target.as_uri() + '?mode=ro', uri=True)) as db:
+            journal_mode, = db.execute('PRAGMA journal_mode').fetchone()
+        if journal_mode not in {'delete', 'wal'}:
+            raise Refused('unsupported persistent journal mode')
         with ExitStack() as stack:
             copy, fd = temporary_file(stack, state, '.update-backup-')
             sqlite_backup(target, copy)
@@ -80,7 +89,7 @@ def checkpoint(action, target, state):
                 raise Refused('authorized database was replaced during backup')
             proof = dict(target=str(target), ledger=ledger, target_identity=identity,
                          mode=stat.S_IMODE(info.st_mode), owner=(info.st_uid, info.st_gid),
-                         snapshot_identity=database_identity(copy), sha256=digest(copy))
+                         journal_mode=journal_mode, snapshot_identity=database_identity(copy), sha256=digest(copy))
             os.fsync(fd)
             copy.replace(snapshot)
             with metadata.open('x') as out:
@@ -98,9 +107,10 @@ def checkpoint(action, target, state):
         database_identity(marker)
         if marker.read_text() != state.name:
             raise Refused('write gate does not belong to this update')
-        # This unlink is the commit point: never report a new failure after
-        # making writable application routes available again.
+        # Unlink is the write-availability commit point. If the sync fails,
+        # the wrapper must retain the checkpoint but must not auto-restore it.
         marker.unlink()
+        fsync_directory(target.parent)
         return
     if identity != tuple(proof['target_identity']):
         raise Refused('authorized database was replaced since backup')
@@ -123,8 +133,13 @@ def checkpoint(action, target, state):
         return
     candidate_state = state / 'candidate-files.json'
     if action == 'candidate-state':
-        with candidate_state.open('x') as out:
-            json.dump(stopped_database_state(target), out)
+        data = stopped_database_state(target)
+        with ExitStack() as stack:
+            temp, fd = temporary_file(stack, state, '.candidate-files-')
+            temp.write_text(json.dumps(data))
+            os.fsync(fd)
+            temp.replace(candidate_state)
+            fsync_directory(state)
         return
     if (action == 'restore' and candidate_state.exists()
             and stopped_database_state(target) != json.loads(candidate_state.read_text())):
@@ -139,7 +154,8 @@ def checkpoint(action, target, state):
         raise Refused('rollback snapshot failed identity, digest or ledger verification')
     with ExitStack() as stack:
         restore_sqlite(stack, target, snapshot, target_identity=identity,
-                       snapshot_identity=tuple(proof['snapshot_identity']), original_info=info)
+                       snapshot_identity=tuple(proof['snapshot_identity']), original_info=info,
+                       journal_mode=proof['journal_mode'])
     if verified_ledger(target) != proof['ledger']:
         raise Refused('restored database ledger differs from the old revision')
     print(f'ROLLBACK_STEP: SQLite snapshot restored revision={proof["ledger"]}')

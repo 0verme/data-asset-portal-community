@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import closing
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -99,6 +100,15 @@ class DemoCheckpointTests(unittest.TestCase):
         self.assertIn('changed after candidate startup', self.action('restore', 1))
         self.assertEqual(self.rows('PRAGMA user_version'), [(22,)])
 
+    def test_restore_keeps_persistent_wal_mode(self):
+        self.sql('PRAGMA journal_mode=WAL')
+        self.action('capture')
+        self.action('freeze')
+        self.sql('UPDATE usage SET used=99')
+        self.action('restore')
+        self.assertEqual(self.rows('PRAGMA journal_mode'), [('wal',)])
+        self.assertEqual(self.rows('SELECT used FROM usage'), [(17,)])
+
     def test_candidate_start_without_writes_allows_recovery(self):
         self.action('capture')
         self.action('freeze')
@@ -106,6 +116,26 @@ class DemoCheckpointTests(unittest.TestCase):
         self.action('candidate-state')
         self.action('restore')
         self.assertEqual(self.rows('SELECT version_num FROM alembic_version'), [('old',)])
+
+
+@unittest.skipUnless(sys.platform == 'linux', 'The host updater uses GNU utilities on Linux')
+class DemoUpdateShellTests(unittest.TestCase):
+    def test_update_and_rollback_through_shell_entry(self):
+        hooks = Path(__file__).parent / 'fixtures/demo_update_hooks.sh'
+        for scenario, evidence in (
+            ('success', ('STATUS: PASS', 'result=0 state=active ledger=new')),
+            ('publish', ('ROLLBACK_SUCCEEDED: deployment_rc=19', 'result=19 state=active ledger=old')),
+            ('corrupt', ('ROLLBACK_FAILED: deployment_rc=19', 'result=3 state=inactive ledger=new')),
+        ):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                result = subprocess.run([
+                    'bash', str(hooks), str(SCRIPT.with_name('update-rollback.sh')), directory,
+                    sys.executable, scenario,
+                ], text=True, capture_output=True, timeout=30)
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 0, output)
+                for line in evidence:
+                    self.assertIn(line, output)
 
 
 class DemoDeploymentGateTests(unittest.TestCase):
@@ -136,3 +166,24 @@ class DemoDeploymentGateTests(unittest.TestCase):
                 marker.unlink()
                 self.assertEqual(client.get('/write-on-read').status_code, 200)
                 self.assertEqual(calls, ['write'])
+
+    def test_native_app_applies_response_headers_to_the_frozen_envelope(self):
+        with patch.dict(os.environ, {'APP_SECRET_KEY': 'deployment-gate-test-only'}):
+            from backend import asgi
+
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / 'demo.sqlite.deploying'
+            marker.touch()
+            settings = {'SECURITY_HEADERS': {'X-Content-Type-Options': 'nosniff'},
+                        'CORS_ORIGINS': ['https://fixture.example']}
+            with patch.object(asgi, 'get_runtime_config', return_value=settings), patch.object(
+                asgi, 'gate_public_demo', side_effect=lambda app: DemoDeploymentGate(app, marker),
+            ):
+                runtime = asgi.create_native_app(fastapi_application=FastAPI())
+            with TestClient(runtime) as client:
+                response = client.get('/api/system/users', headers={'Origin': 'https://fixture.example'})
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.json()['error']['code'], 'DEMO_DEPLOYMENT_IN_PROGRESS')
+                self.assertEqual(response.headers['access-control-allow-origin'], 'https://fixture.example')
+                self.assertEqual(response.headers['x-content-type-options'], 'nosniff')
+                self.assertEqual(response.headers['cache-control'], 'no-store')

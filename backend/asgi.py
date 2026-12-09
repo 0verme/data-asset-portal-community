@@ -70,7 +70,7 @@ def create_native_app(
         }
 
     settings = get_runtime_config()
-    runtime: Callable[..., Awaitable[Any]] = native_app
+    runtime: Callable[..., Awaitable[Any]] = gate_public_demo(native_app)
     origins = settings.get("CORS_ORIGINS") or []
     if origins:
         runtime = CORSMiddleware(
@@ -85,10 +85,7 @@ def create_native_app(
     except (TypeError, ValueError):
         max_content_length = 0
     runtime = RequestSizeLimitMiddleware(runtime, max_content_length)
-    return gate_public_demo(SecurityHeadersMiddleware(
-        runtime,
-        settings.get("SECURITY_HEADERS") or {},
-    ))
+    return SecurityHeadersMiddleware(runtime, settings.get("SECURITY_HEADERS") or {})
 
 
 if __name__ == "__main__":

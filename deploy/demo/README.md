@@ -97,15 +97,17 @@ the rollback helper must remain available even if Git returns to a revision
 that predates it. The system Python for checkpoint and restore must be
 Python 3.11+; the existing venv is used for runtime config and schema checks.
 
-In the host updater, replace only the deployment body *after* `NO_UPDATE`
-(the legacy `ERR` trap and `rollback` handler must no longer be called):
+In the host updater, load and check the helper after resolving the two SHAs
+under the shared lock but **before** the existing `NO_UPDATE` branch:
 
 ```bash
 # These paths are independently confirmed on the host, as for reset.
 DEMO_HELPERS=...          # The private, reviewed helper directory.
 DEMO_CHECKPOINT_DIR=...   # Existing private/writable directory outside the checkout.
 DB_FILE=...               # Explicit canonical authorized public_demo SQLite file.
-source "$DEMO_HELPERS/update-rollback.sh"
+source "$DEMO_HELPERS/update-rollback.sh" || return $?
+demo_update_guard || return $?
+# Existing NO_UPDATE branch here. Replace the deployment body after it:
 demo_update_with_rollback # Last command of main; propagate its exit status.
 ```
 
@@ -135,9 +137,16 @@ rollback verifies the saved snapshot and restores it atomically **before**
 starting old code. If data or schema changed after the candidate started,
 rollback refuses to overwrite it and retains both states for reconciliation.
 The original venv and verified frontend release are reused without a build
-or package install during recovery. `ROLLBACK_SUCCEEDED` keeps the original
+or package install during recovery. On the first rollout, for an old app
+that predates the HTTP fence, finish and validate the local data, runtime and
+asset restore before removing the marker and starting it. If its network
+checks fail, stop it and preserve the now-authoritative live DB; never replay
+the pre-update snapshot after starting an unfenced service.
+`ROLLBACK_SUCCEEDED` keeps the original
 nonzero deployment exit; `ROLLBACK_FAILED` retains the checkpoint and
-returns 3. Do not remove a leftover `.deploying` marker or re-enable writers
+returns 3. If marker removal is not durably confirmed, report
+`COMMIT_UNCERTAIN`, keep the checkpoint and do not auto-restore over a
+potentially writable DB. Do not remove a leftover `.deploying` marker or re-enable writers
 until the service, snapshot and ledger have been reconciled. Reset refuses to
 run while that marker exists. Keep both jobs paused at initial cutover until
 a manual update through the existing entry point and the failure rehearsal

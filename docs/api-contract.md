@@ -98,7 +98,7 @@ Accept: application/json
 - `409 Conflict`：唯一键冲突
 - `422 Unprocessable Entity`：业务校验失败
 - `500 Internal Server Error`：未预期的服务端异常
-- `503 Service Unavailable`：依赖的数据源或认证配置暂不可用
+- `503 Service Unavailable`：依赖的数据源或认证配置暂不可用。公网 Demo 部署停写期间，除版本与能力探针外，响应使用 `error.code=DEMO_DEPLOYMENT_IN_PROGRESS` 和 `Cache-Control: no-store`。
 
 ### Binary availability status
 

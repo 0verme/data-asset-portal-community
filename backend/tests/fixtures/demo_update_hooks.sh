@@ -1,0 +1,80 @@
+# Linux disposable host fixture; invoked only by test_demo_update_rollback.py.
+set -eu -o pipefail
+HELPER=$1; ROOT=$2; DEMO_SYSTEM_PYTHON=$3; fault=$4
+REPO=$ROOT/checkout; WEB_RELEASES=$ROOT/releases; OPS_DIR=$ROOT/ops
+CURRENT_RELEASE=$WEB_RELEASES/current; DB_FILE=$ROOT/demo.sqlite
+PY=$REPO/backend/.venv/bin/python; DEMO_CHECKPOINT_DIR=$ROOT/checkpoints
+DEMO_HELPERS=$(dirname "$HELPER"); LOCK_FILE=$ROOT/lock
+OLD_SHA=$(printf 'a%.0s' {1..40}); NEW_SHA=$(printf 'b%.0s' {1..40})
+DB_PROFILE=public_demo; SERVICE=fixture; HEALTH_LOCAL=http://fixture/api/capabilities
+STAGE=initial; state=active; revision=$OLD_SHA
+mkdir -p "$WEB_RELEASES/$OLD_SHA-remote" "$WEB_RELEASES/$NEW_SHA-remote" \
+    "$REPO/backend/.venv/bin" "$REPO/backend/app/fastapi" "$DEMO_CHECKPOINT_DIR"
+ln -s "$WEB_RELEASES/$OLD_SHA-remote" "$CURRENT_RELEASE"
+touch "$REPO/backend/app/fastapi/demo_deployment.py"
+printf 'old runtime' > "$REPO/backend/.venv/runtime"
+printf 'old asset' > "$WEB_RELEASES/$OLD_SHA-remote/index.html"
+printf 'fixture profile' > "$ROOT/profile"
+sql() {
+    "$DEMO_SYSTEM_PYTHON" - "$DB_FILE" "$1" <<'PY'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    cursor = db.execute(sys.argv[2]); print(' '.join(str(row[0]) for row in cursor))
+PY
+}
+sql 'CREATE TABLE alembic_version(version_num)'; sql "INSERT INTO alembic_version VALUES('old')"
+sql 'CREATE TABLE usage(used)'; sql 'INSERT INTO usage VALUES(17)'
+cd "$REPO"
+source "$HELPER"
+log() { printf '%s\n' "$*"; }
+systemctl() { printf '%s\n' "$state"; }
+sudo() { [[ "$*" == '-n /usr/bin/systemctl stop fixture' ]]; state=inactive; }
+git() {
+    case "$1" in
+        merge) revision=$NEW_SHA;;
+        reset) revision=$OLD_SHA;;
+        rev-parse) printf '%s\n' "$revision";;
+        *) return 91;;
+    esac
+}
+curl() { printf '503:frozen'; }
+_demo_identity() { [[ "$1" == "$revision" && "$state" == active && $(readlink "$CURRENT_RELEASE") == "$WEB_RELEASES/$1-remote" ]]; }
+_demo_config() { printf '%s\n' "$ROOT/profile"; }
+_demo_verify_schema() {
+    local ledger; ledger=$(sql 'SELECT version_num FROM alembic_version')
+    [[ "$ledger:$revision" == "old:$OLD_SHA" || "$ledger:$revision" == "new:$NEW_SHA" ]]
+}
+build_frontend() { [[ "$state" == inactive && "$revision" == "$NEW_SHA" ]]; }
+sync_backend_deps() { printf 'candidate runtime' > "$REPO/backend/.venv/runtime"; }
+run_migration() {
+    [[ "$state" == inactive && -e "$DB_FILE.deploying" && "$ASSET_DB_PROFILE" == public_demo && "$ASSET_DB_CONFIG_PATH" == "$ROOT/profile" ]] || return 91
+    sql "UPDATE alembic_version SET version_num='new'"; sql 'UPDATE usage SET used=99'
+}
+restart_and_verify() {
+    [[ "$state" == inactive ]] || return 91
+    _demo_verify_schema || return 91
+    if [[ "$revision" == "$OLD_SHA" ]]; then
+        [[ $(sql 'SELECT used FROM usage') == 17 ]] || return 91
+        [[ $(<"$REPO/backend/.venv/runtime") == 'old runtime' ]] || return 91
+        [[ $(readlink "$CURRENT_RELEASE") == "$WEB_RELEASES/$OLD_SHA-remote" ]] || return 91
+    fi
+    state=active
+}
+publish_frontend_release() {
+    if [[ "$fault" == corrupt ]]; then
+        printf 'corrupt backup' > "$DEMO_STATE/database.sqlite"; return 19
+    elif [[ "$fault" == publish ]]; then
+        return 19
+    fi
+    ln -sfn "$WEB_RELEASES/$NEW_SHA-remote" "$CURRENT_RELEASE"
+}
+exec 9>>"$LOCK_FILE"; flock -x 9
+demo_update_guard
+rc=0; demo_update_with_rollback || rc=$?
+printf 'result=%s state=%s ledger=%s\n' "$rc" "$state" "$(sql 'SELECT version_num FROM alembic_version')"
+case "$fault" in
+    success) [[ "$rc:$state" == '0:active' && "$revision" == "$NEW_SHA" && ! -e "$DB_FILE.deploying" ]];;
+    publish) [[ "$rc:$state" == '19:active' && "$revision" == "$OLD_SHA" && ! -e "$DB_FILE.deploying" ]];;
+    corrupt) [[ "$rc:$state" == '3:inactive' && "$revision" == "$NEW_SHA" && -f "$DB_FILE.deploying" ]];;
+    *) exit 91;;
+esac

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Source from the host updater after its shared lock, preflight and NO_UPDATE.
+# Source from the host updater under its shared lock, before NO_UPDATE.
 # This file and the two Python helpers must live outside the mutable checkout.
 
 _demo_checkpoint() {
@@ -43,6 +43,18 @@ _demo_config() {
     target=$(_demo_target) || return 1
     printf '%s\n' "$target"
     sha256sum "$REPO/backend/.env.local" "$OPS_DIR/personal-overrides.json"
+}
+
+demo_update_guard() {
+    if [[ "$DB_PROFILE" != public_demo || -e "$DB_FILE.deploying" || -L "$DB_FILE.deploying" ]] ||
+        [[ "$(systemctl is-active "$SERVICE" || true)" != active ]]; then
+        log 'ABORT: invalid Demo profile or unfinished deployment; recovery required'
+        return 2
+    fi
+}
+
+_demo_verify_schema() {
+    "$PY" backend/scripts/schema_migrate.py verify --profile public_demo --config "$DEMO_PROFILE_PATH"
 }
 
 _demo_stop() {
@@ -91,8 +103,8 @@ _demo_deploy() {
     STAGE=db-migration
     # Even a failed/partially committed migration can alter the DB.
     DEMO_MIGRATION_ATTEMPTED=1
-    run_migration || return $?
-    "$PY" backend/scripts/schema_migrate.py verify --profile "$DB_PROFILE" || return $?
+    ASSET_DB_PROFILE=public_demo ASSET_DB_CONFIG_PATH="$DEMO_PROFILE_PATH" run_migration || return $?
+    _demo_verify_schema || return $?
     _demo_checkpoint candidate-state || return $?
 
     restart_and_verify || return $?
@@ -123,10 +135,20 @@ _demo_rollback() {
     if [[ "$DEMO_MIGRATION_ATTEMPTED" != 1 && -f "$DEMO_STATE/database.json" ]]; then
         _demo_checkpoint verify-old || return $?
     fi
-    "$PY" backend/scripts/schema_migrate.py verify --profile "$DB_PROFILE" || return $?
+    _demo_verify_schema || return $?
     _demo_switch_old_frontend || return $?
-    restart_and_verify || return $?
-    _demo_identity "$OLD_SHA" || return $?
+    if [[ "$DEMO_FROZEN" == 1 && ! -f "$REPO/backend/app/fastapi/demo_deployment.py" ]]; then
+        # The original DB/source/runtime/asset proof is complete. A legacy
+        # app opens writes on launch, so commit this restored state BEFORE
+        # starting it. Never replay the pre-update snapshot after that point.
+        _demo_checkpoint clear || return $?
+        DEMO_FROZEN=0
+        log 'ROLLBACK_STEP: restored legacy data committed before startup; do not replay checkpoint'
+    fi
+    if ! restart_and_verify || ! _demo_identity "$OLD_SHA"; then
+        _demo_stop || log 'ROLLBACK_STEP: could not stop unverified service'
+        return 1
+    fi
     if [[ "$DEMO_FROZEN" == 1 ]]; then
         _demo_checkpoint clear || return $?
     fi
@@ -134,7 +156,7 @@ _demo_rollback() {
 
 demo_update_with_rollback() {
     local DEMO_STATE DEMO_PREVIOUS_VENV='' DEMO_VENV_MOVED=0 DEMO_MIGRATION_ATTEMPTED=0 DEMO_FROZEN=0
-    local failed_rc failed_stage
+    local failed_rc failed_stage DEMO_PROFILE_PATH
     [[ "$PY" == "$REPO/backend/.venv/bin/python" && ! -L "$REPO/backend/.venv" &&
        "$OLD_SHA" =~ ^[a-f0-9]{40}$ && "$NEW_SHA" =~ ^[a-f0-9]{40}$ &&
        ! -e "$DB_FILE.deploying" && ! -L "$DB_FILE.deploying" ]] || {
@@ -147,9 +169,22 @@ demo_update_with_rollback() {
         log 'ABORT: could not verify current deployment identity; no cutover'
         return 2
     fi
+    IFS= read -r DEMO_PROFILE_PATH < "$DEMO_STATE/config.sha256" || return $?
+    if ! _demo_verify_schema; then
+        log 'ABORT: could not verify current SQLite schema; no cutover'
+        return 2
+    fi
     log "CHECKPOINT: prior version and frontend verified old=$OLD_SHA checkpoint=${DEMO_STATE##*/}"
     if ! _demo_stop; then
         log 'FAILURE: stage=stop-service; no database or checkout changes'
+        case "$(systemctl is-active "$SERVICE" || true)" in
+            inactive|failed) if restart_and_verify && _demo_identity "$OLD_SHA"; then
+                log 'ROLLBACK_SUCCEEDED: deployment_rc=1 old deployment was unchanged'
+            else
+                log 'ROLLBACK_FAILED: old deployment did not recover after initial stop'
+                return 3
+            fi;;
+        esac
         return 1
     fi
     if _demo_deploy; then
@@ -164,6 +199,10 @@ demo_update_with_rollback() {
         failed_rc=$? failed_stage=$STAGE
     fi
     log "FAILURE: stage=$failed_stage rc=$failed_rc"
+    if [[ "$failed_stage" == release-write-gate && ! -e "$DB_FILE.deploying" && ! -L "$DB_FILE.deploying" ]]; then
+        log "COMMIT_UNCERTAIN: write gate was removed; do not restore over a potentially writable DB; checkpoint=${DEMO_STATE##*/}"
+        return 3
+    fi
     if _demo_rollback; then
         log "ROLLBACK_SUCCEEDED: deployment_rc=$failed_rc revision=$OLD_SHA"
         rm -rf -- "$DEMO_STATE" || log 'CLEANUP: could not remove completed checkpoint'
