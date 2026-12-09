@@ -209,6 +209,7 @@ def replay(case, run, ref, main):
         counts[f'{rule} {path}:{symbol} {kind} {target}'] += count
     hard = (head_hard - base_hard) | guard.cutoff_changes(base_files, head_files)
     return {'debt': dict(sorted(counts.items())), 'hard': sorted(hard),
+            'review_paths': guard.architecture_review_paths(base_files, head_files),
             'parent_evidence_edges': parent_evidence_edges(base_files, head_files, base_debt, head_debt)}
 
 
@@ -258,6 +259,8 @@ def main():
                     print(f'  {count} {rule}')
                 for finding in actual['hard']:
                     print(f'  {finding}')
+                for path in actual['review_paths']:
+                    print(f'  Architecture review required for discovery or evidence semantics: {path}')
             print('Historical replay: matching observations are not policy approvals')
             return int(failed)
     except (KeyError, OSError, SyntaxError, ValueError) as exc:

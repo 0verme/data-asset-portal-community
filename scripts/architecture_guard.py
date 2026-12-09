@@ -423,9 +423,14 @@ class LoaderBindings:
                 return value
             if value == AMBIGUOUS:
                 return value
-            if value.startswith('@'):
-                return self.export(value[1:] + '.' + rest)
-            return value + '.' + rest if value else ''
+            for attr in rest.split('.'):
+                if value.startswith('@'):
+                    value = self.export(value[1:] + '.' + attr)
+                elif value and value != AMBIGUOUS:
+                    value += '.' + attr
+            if value.startswith(LOADED):
+                self.references[node] = value[len(LOADED):]
+            return value
         if isinstance(node, ast.Call):
             func = self.value(node.func, env, path)
             if func.removeprefix(LOADED) in IMPORT_LOADERS:
@@ -516,6 +521,8 @@ class LoaderBindings:
             elif class_outer is not None and key in class_outer:
                 bindings[key] = class_outer[key]
             else:
+                if key != '__import__' and loader_related(bindings.get(key, '')):
+                    unstable.add(key)
                 bindings.pop(key, None)
 
         def replace_env(bindings):
@@ -698,15 +705,31 @@ class LoaderBindings:
                 or isinstance(node, ast.Call))
 
     def expression(self, node, env, path):
+        if isinstance(node, ast.BoolOp):
+            self.expression(node.values[0], env, path)
+            # Later operands may not run. Stop for literal booleans and join
+            # bindings on the two possible paths for unknown conditions.
+            for previous, operand in zip(node.values, node.values[1:]):
+                certain = isinstance(previous, ast.Constant) and type(previous.value) is bool
+                if certain and previous.value != isinstance(node.op, ast.And):
+                    break
+                if certain:
+                    self.expression(operand, env, path)
+                else:
+                    next_env = env.copy()
+                    self.expression(operand, next_env, path)
+                    env.update(self.join(env, next_env))
+            return
         if isinstance(node, ast.NamedExpr):
             self.expression(node.value, env, path)
             assigned = self.value(node.value, env, path)
-            env[node.target.id] = AMBIGUOUS if loader_related(assigned) or loader_related(env.get(node.target.id, '')) else ''
+            env[node.target.id] = AMBIGUOUS if loader_related(assigned) or loader_related(loader_lookup(env, node.target.id)) else ''
             return
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             inner = env.copy()
             for generator in node.generators:
                 self.expression(generator.iter, inner, path)
+                self.expression(generator.target, inner, path)
                 inner.update(dict.fromkeys(bind_targets(generator.target), ''))
                 for condition in generator.ifs:
                     self.expression(condition, inner, path)
@@ -714,8 +737,15 @@ class LoaderBindings:
                 self.expression(item, inner, path)
             return
         if isinstance(node, ast.Lambda):
-            if any(isinstance(child, ast.Call) and self.possible(child.func, env, path) for child in ast.walk(node)):
-                self.reviews.add((path, node.lineno))
+            inner = env.copy()
+            for _, arg, default in parameter_bindings(node.args):
+                if default is not None:
+                    self.expression(default, env, path)
+                inner[arg.arg] = AMBIGUOUS if loader_related(self.value(default, env, path)) else ''
+            for part in scope_statements([node.body]):
+                if isinstance(part, ast.NamedExpr):
+                    inner[part.target.id] = ''
+            self.expression(node.body, inner, path)
             return
         for child in ast.iter_child_nodes(node):
             self.expression(child, env, path)
@@ -735,17 +765,21 @@ class LoaderBindings:
         env = self.block(self.trees[path].body, {}, path, deferred, unstable)
         self.exports[path] = env
         self.loading.remove(path)
-        self.children(deferred, env, unstable, path)
+        module_env = env | dict.fromkeys(unstable, AMBIGUOUS)
+        self.children(deferred, module_env, set(), path, module_env)
         return env
 
-    def children(self, deferred, env, unstable, path):
+    def children(self, deferred, env, unstable, path, module_env):
         for node in deferred:
-            outer = {key: AMBIGUOUS if key in unstable else value for key, value in env.items()}
+            outer = env | dict.fromkeys(unstable, AMBIGUOUS)
             body = list(scope_statements(node.body))
             args = node.args
             locals_ = {arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs,
                                          *filter(None, (args.vararg, args.kwarg)))}
-            external = {name for item in body if isinstance(item, (ast.Global, ast.Nonlocal)) for name in item.names}
+            globals_ = {name for item in body if isinstance(item, ast.Global) for name in item.names}
+            nonlocals = {name for item in body if isinstance(item, ast.Nonlocal) for name in item.names}
+            external = globals_ | nonlocals
+            outer.update({name: loader_lookup(module_env, name) for name in globals_})
             locals_.update(self.writes(body))
             outer.update(dict.fromkeys(locals_ - external, ''))
             outer.update(dict.fromkeys(self.defaults.get(node, ()), AMBIGUOUS))
@@ -755,7 +789,7 @@ class LoaderBindings:
                     self.reviews.add((path, node.lineno))
             nested, changes = [], set()
             self.block(node.body, outer, path, nested, changes, local=True)
-            self.children(nested, outer, changes, path)
+            self.children(nested, outer, changes, path, module_env)
 
 
 def scan(files, clone_rules, *, loader_reviews=None):
@@ -975,8 +1009,13 @@ def fusion_cutoff(files):
                 parent = parents[item]
                 if isinstance(parent, ast.If):
                     context.append((fingerprint(parent.test), item in parent.body))
-                elif isinstance(parent, (ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar,
-                                         ast.With, ast.AsyncWith, ast.Match)):
+                elif isinstance(parent, (ast.For, ast.AsyncFor)):
+                    context.append(fingerprint([type(parent).__name__, parent.target, parent.iter, item in parent.orelse]))
+                elif isinstance(parent, (ast.With, ast.AsyncWith)):
+                    context.append(fingerprint([type(parent).__name__, parent.items]))
+                elif isinstance(parent, ast.While):
+                    context.append(fingerprint([parent.test, item in parent.orelse]))
+                elif isinstance(parent, (ast.Try, ast.TryStar, ast.Match)):
                     context.append(fingerprint(parent))
                 item = parent
             return fingerprint([binding if binding is not None else node, context])
@@ -1019,7 +1058,20 @@ def fusion_cutoff(files):
                 return (isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load)
                         and tracked_in(FUSION_SYMBOL, dotted(node)))
 
+            # This is the audited type-preserving shortlist, not a generic
+            # interprocedural data-flow analysis. The remaining fusion semantics
+            # (including arbitrary helper mutations) still need architecture review.
+            selection = {'first_by_type', 'selected'}
             for node in scope_statements(consumer.body):
+                if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete, ast.Expr)):
+                    if isinstance(node, (ast.Assign, ast.Delete)):
+                        targets = node.targets
+                    else:
+                        targets = [node.target] if hasattr(node, 'target') else []
+                    if (any(dotted(part).split('.')[0] in selection for target in targets for part in ast.walk(target))
+                            or isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+                            and dotted(node.value.func).split('.')[0] in selection):
+                        uses[binding_digest(node)] += 1
                 if isinstance(node, ast.Return) and not any(is_read(part) for part in ast.walk(node)):
                     # A new early exit, or changing what the selected branch
                     # returns, can bypass the limit without touching the constant.
@@ -1093,6 +1145,11 @@ def compare(base_files, candidate_files, base, *, loader_reviews=None):
     return problems, controls
 
 
+def architecture_review_paths(base_files, candidate_files):
+    return [path for path in sorted(base_files.keys() | candidate_files.keys())
+            if PurePosixPath(path).name in REVIEW_MODULES and base_files.get(path) != candidate_files.get(path)]
+
+
 def describe(message, entry):
     rule, path, symbol, kind, target, digest, _ = entry
     return f"{rule} {path}:{symbol}: {message} ({kind} {target}, {digest[:12]})"
@@ -1115,9 +1172,8 @@ def main():
             print(f"Architecture review required for unresolved loader: {path}:{line}")
         for path in controls:
             print(f"CTRL-01 maintenance review required for control change: {path}")
-        for path in sorted(base_files.keys() | files.keys()):
-            if (PurePosixPath(path).name in REVIEW_MODULES and base_files.get(path) != files.get(path)):
-                print(f"Architecture review required for discovery or evidence semantics: {path}")
+        for path in architecture_review_paths(base_files, files):
+            print(f"Architecture review required for discovery or evidence semantics: {path}")
         for problem in sorted(problems):
             print(problem, file=sys.stderr)
         print(f"Architecture Guard: base={base} tree={tree} baseline={sum(load_baseline(files)[1].values())}"

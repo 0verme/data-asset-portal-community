@@ -7,7 +7,14 @@
     "expected": {
       "debt": {},
       "hard": [],
-      "parent_evidence_edges": 0
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/rag_search_service.py",
+        "backend/app/services/retrieval_provider.py",
+        "backend/app/services/search_provider.py"
+      ]
     },
     "canonical_patch_id": "3c5af88f78521d39e1dbf74bae511829ac2ddb8f",
     "raw_diff_sha256": "18e548ffe704569110033c9073cd51c870f549c0c7ee84eba91dc6f469057294",
@@ -25,7 +32,14 @@
       "hard": [
         "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService._merge_results: changed shared cutoff consumption"
       ],
-      "parent_evidence_edges": 0
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/ai_ask_worker.py",
+        "backend/app/services/rag_search_service.py",
+        "backend/app/services/retrieval_provider.py"
+      ]
     },
     "canonical_patch_id": "58efc82cb6c77218af912443d86483c194903f41",
     "raw_diff_sha256": "47fa8196e3c6cd3e7d3be3d5f7de34b35b44d96ee8ca32ce86456110b5a57890",
@@ -47,7 +61,14 @@
         "DAP-AST-01 backend/app/services/local_query_plan.py:preferred_scope subtree preferred_scope": 1
       },
       "hard": [],
-      "parent_evidence_edges": 0
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/local_query_plan.py",
+        "backend/app/services/retrieval_provider.py",
+        "backend/app/services/search_provider.py"
+      ]
     },
     "canonical_patch_id": "2c7f0eb92d78ae9f613e03819eae50d706ddd170",
     "raw_diff_sha256": "6e1a68b16bd183e2866b45924a77b4855395cb9f277284c3613504b5c2980f8d",
@@ -61,7 +82,11 @@
     "expected": {
       "debt": {},
       "hard": [],
-      "parent_evidence_edges": 0
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/contracts/indicator_development.py",
+        "backend/app/services/indicator_development.py"
+      ]
     },
     "canonical_patch_id": "c34d4d79cacf03205b7578186ac80b8db786a4fe",
     "raw_diff_sha256": "085922116339d8fde33ffa2702f76c05820257652835dcdbca1fe502d6565f41",
@@ -89,7 +114,14 @@
         "DAP-EDGE-01 backend/app/services/indicator_development_execution.py:IndicatorDevelopmentExecution.ask edge indicator_development_search.IndicatorSearch.role": 2
       },
       "hard": [],
-      "parent_evidence_edges": 0
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/contracts/indicator_development.py",
+        "backend/app/services/ai_ask_worker.py",
+        "backend/app/services/indicator_development.py",
+        "backend/app/services/indicator_development_execution.py",
+        "backend/app/services/indicator_development_search.py"
+      ]
     },
     "canonical_patch_id": "179c56564a1645ed924261e103c541e53a13c46f",
     "raw_diff_sha256": "32e7942bb1e576f28272a72c2b778e309c8631a0e6491d2423b1a85e929281d6",
@@ -103,7 +135,15 @@
     "expected": {
       "debt": {},
       "hard": [],
-      "parent_evidence_edges": 0
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/answer_evidence.py",
+        "backend/app/services/indicator_answer.py",
+        "backend/app/services/retrieval_provider.py",
+        "backend/app/services/search_provider.py"
+      ]
     },
     "canonical_patch_id": "d6a1f43d175444b5e14c83338116ebac87d1e64a",
     "raw_diff_sha256": "5cb05c7bd3f9af9719a5bb263b5412f39f89a5cfa1e878beb2393740e6ba19bb",
@@ -119,7 +159,17 @@
         "DAP-AST-03 backend/app/services/ai_ask_execution_service.py:AIAskExecutionService.ask edge ai_ask_execution_service.AIAskExecutionService._merge_results": 2
       },
       "hard": [],
-      "parent_evidence_edges": 2
+      "parent_evidence_edges": 2,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/answer_evidence.py",
+        "backend/app/services/field_question.py",
+        "backend/app/services/indicator_answer.py",
+        "backend/app/services/indicator_development_search.py",
+        "backend/app/services/retrieval_provider.py",
+        "backend/app/services/search_provider.py"
+      ]
     },
     "canonical_patch_id": "611fe7e9d7c3c74c8b6883903a4e5721e470cf59",
     "raw_diff_sha256": "261a4c8a9ef0a79f6ae7b66c2b34ad1386f82f4a9c2e5438b1ea6872677c963f",
@@ -133,7 +183,14 @@
     "expected": {
       "debt": {},
       "hard": [],
-      "parent_evidence_edges": 0
+      "parent_evidence_edges": 0,
+      "review_paths": [
+        "backend/app/services/ai_ask_execution_service.py",
+        "backend/app/services/ai_ask_service.py",
+        "backend/app/services/field_question.py",
+        "backend/app/services/indicator_answer.py",
+        "backend/app/services/retrieval_provider.py"
+      ]
     },
     "canonical_patch_id": "833022c83e78797a574260e9e5cc3d69f6f27ace",
     "raw_diff_sha256": "45d1ce7c83d7fdebaacc410161ad99cc8570b79ed10d6102636456110ece178e",

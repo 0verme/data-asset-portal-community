@@ -436,6 +436,45 @@ class AIAskExecutionService:
                 ordinary = source.replace(b'  return', loop.replace(b'_MAX_CANDIDATES', b'count') + b'  return')
                 self.assertFalse(guard.compare(files, files | {path: ordinary}, BASE)[0])
 
+    def test_review_expression_scopes_and_short_circuit_preserve_literal_import(self):
+        for bad, good in (
+            (b"[None for registry[__import__('torch')] in items]", b"[None for registry['torch'] in items]"),
+            (b"lambda dep=__import__('torch'): dep", b"lambda dep='torch': dep"),
+            (b"False and (__import__ := object())\n__import__('torch')", b"True or __import__('torch')"),
+            (b"from importlib import import_module as load\ndef outer(load):\n def nested():\n  global load\n  load('torch')",
+             b"from importlib import import_module as load\ndef outer(load):\n def nested(): load('torch')"),
+        ):
+            with self.subTest(source=bad):
+                self.assertLoaderLocation(bad, good)
+        path = 'backend/app/fixture.py'
+        reviews = set()
+        source = b"from importlib import import_module as load\ndef f(): load('torch')\nf()\ndel load"
+        self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertEqual(reviews, {(path, 2)})
+
+    def test_review_reexport_of_loader_module_resolves_each_attribute(self):
+        path = 'backend/app/fixture.py'
+        files = {'backend/app/proxy.py': b'import importlib as loader',
+                 path: b"from . import proxy\nproxy.loader.import_module('torch')"}
+        self.assertEqual(guard.scan(files, {})[0], {f'DAP-DEP-01 {path}:2: torch'})
+        self.assertFalse(guard.scan(files | {path: files[path].replace(b"'torch'", b"'math'")}, {})[0])
+
+    def test_review_cutoff_tracks_selection_mutation_but_not_logging(self):
+        path = guard.FUSION_EXECUTION_PATH
+        source = b'''class AIAskExecutionService:
+    def _merge_results(self, ranked):
+        selected = set()
+        for index in range(len(ranked)):
+            if len(selected) >= _MAX_CANDIDATES:
+                break
+            selected.add(index)
+        return [ranked[index] for index in sorted(selected)]
+'''
+        base = {path: source}
+        self.assertTrue(guard.cutoff_changes(base, {path: source.replace(b'selected = set()', b'selected = set(range(len(ranked)))')}))
+        self.assertFalse(guard.cutoff_changes(base, {path: source.replace(b'            selected.add(index)',
+                                 b'            log(index)\n            selected.add(index)')}))
+
     def test_review_module_deletion_restores_builtin_not_deleted_fast_local(self):
         call = b"__import__('torch')"
         self.assertLoaderLocation(b'__import__ = object()\ndel __import__\n' + call,
