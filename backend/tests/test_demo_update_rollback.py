@@ -91,6 +91,14 @@ class DemoCheckpointTests(unittest.TestCase):
         self.assertEqual(self.rows('SELECT used FROM usage'), [(18,)])
         self.assertTrue(self.marker.exists())
 
+    def test_physical_changes_outside_row_dump_are_not_overwritten(self):
+        self.action('capture')
+        self.action('freeze')
+        self.action('candidate-state')
+        self.sql('PRAGMA user_version=22')
+        self.assertIn('changed after candidate startup', self.action('restore', 1))
+        self.assertEqual(self.rows('PRAGMA user_version'), [(22,)])
+
     def test_candidate_start_without_writes_allows_recovery(self):
         self.action('capture')
         self.action('freeze')

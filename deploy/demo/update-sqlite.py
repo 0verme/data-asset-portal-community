@@ -36,17 +36,12 @@ def verified_ledger(path):
         return rows[0][0]
 
 
-def logical_digest(path):
-    # No application writer is running at either comparison point. Include
-    # schema and rows (including SQLite sequence state), even across WAL
-    # checkpoint or journal-mode changes.
-    result = hashlib.sha256()
-    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
-        for statement in db.iterdump():
-            raw = statement.encode('utf-8')
-            result.update(len(raw).to_bytes(8, 'big'))
-            result.update(raw)
-    return result.hexdigest()
+def stopped_database_state(path):
+    # Include physical SQLite metadata (e.g. user_version and implicit rowids),
+    # not just SQL dumps of accessible rows. A WAL checkpoint between stops is
+    # treated conservatively as a change. SHM is only a transient WAL index.
+    return {entry.name: digest(entry) for entry in [path, *sidecars(path)]
+            if entry != path.with_name(path.name + '-shm')}
 
 
 def validate_target(target):
@@ -126,12 +121,13 @@ def checkpoint(action, target, state):
             marker.unlink()
             raise
         return
+    candidate_state = state / 'candidate-files.json'
     if action == 'candidate-state':
-        with (state / 'candidate.sha256').open('x') as out:
-            out.write(logical_digest(target))
+        with candidate_state.open('x') as out:
+            json.dump(stopped_database_state(target), out)
         return
-    candidate_state = state / 'candidate.sha256'
-    if action == 'restore' and candidate_state.exists() and logical_digest(target) != candidate_state.read_text():
+    if (action == 'restore' and candidate_state.exists()
+            and stopped_database_state(target) != json.loads(candidate_state.read_text())):
         raise Refused('database changed after candidate startup; preserve both states for reconciliation')
     if action == 'verify-old':
         if verified_ledger(target) != proof['ledger']:
