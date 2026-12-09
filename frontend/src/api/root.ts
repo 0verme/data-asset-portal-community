@@ -17,6 +17,7 @@ import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
+import { RootClientError } from '../utils/rootErrors.ts';
 import { assertValidRootAbbr } from '../utils/rootValidation.ts';
 import { ROOT_CATEGORIES, WORD_ROOTS } from '../data/roots.ts';
 
@@ -92,7 +93,12 @@ export function getMockRootReadinessCounts(): { numerator: number; denominator: 
 }
 
 export function normalizeCollection<T>(payload: unknown): T[] {
-  return parseCollectionResponse<T>(payload, '词根列表');
+  try {
+    return parseCollectionResponse<T>(payload, '词根列表');
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    throw new RootClientError('invalidCollection', error.message);
+  }
 }
 
 function normalizeDetail<T>(payload: unknown): T {
@@ -100,7 +106,7 @@ function normalizeDetail<T>(payload: unknown): T {
     const record = payload as Record<string, unknown>;
     return (record['data'] && typeof record['data'] === 'object' ? record['data'] : payload) as T;
   }
-  throw new Error('Invalid root payload');
+  throw new RootClientError('invalidPayload', 'Invalid root payload');
 }
 
 function sanitizeRootItem(item: unknown): SanitizedWordRoot | null {
@@ -153,7 +159,7 @@ export async function getRootPage(params: RootPageParams = {}): Promise<RootPage
     const payload = await requestRemote<unknown>('/roots/_page', {
       params: { keyword: params.keyword, cat: params.cat, page: requestedPage, pageSize },
     });
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('词根分页接口返回格式无效');
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new RootClientError('invalidPage', '词根分页接口返回格式无效');
     const record = payload as Record<string, unknown>;
     const stats = record['stats'];
     if (!Array.isArray(record['items']) || !Number.isSafeInteger(record['total']) || Number(record['total']) < 0 ||
@@ -161,7 +167,7 @@ export async function getRootPage(params: RootPageParams = {}): Promise<RootPage
       !Number.isSafeInteger(record['pageSize']) || Number(record['pageSize']) < 1 ||
       !stats || typeof stats !== 'object' || Array.isArray(stats) ||
       !Number.isSafeInteger((stats as Record<string, unknown>)['total']) || Number((stats as Record<string, unknown>)['total']) < 0) {
-      throw new Error('词根分页接口返回格式无效');
+      throw new RootClientError('invalidPage', '词根分页接口返回格式无效');
     }
     return {
       items: sanitizeRoots(record['items']),
@@ -198,7 +204,7 @@ export async function getRootDetail(abbr: string): Promise<SanitizedWordRoot> {
     return normalizeDetail<SanitizedWordRoot>(await requestRemote(`/roots/${encodeURIComponent(abbr)}`));
   }
   const item = sanitizeRoots(readStore()).find((root) => root.abbr === abbr);
-  if (!item) throw new Error(`词根不存在：${abbr}`);
+  if (!item) throw new RootClientError('missingRoot', `词根不存在：${abbr}`, abbr);
   return clone(item);
 }
 
@@ -238,7 +244,7 @@ export async function saveRoot(root: unknown, oldAbbr?: string): Promise<Sanitiz
 
   const items = sanitizeRoots(readStore());
   const normalizedRoot = sanitizeRootItem(root);
-  if (!normalizedRoot) throw new Error('Invalid root payload');
+  if (!normalizedRoot) throw new RootClientError('invalidPayload', 'Invalid root payload');
   assertValidRootAbbr(normalizedRoot.abbr);
   const next = items.filter((item) => item.abbr !== oldAbbr && item.abbr !== normalizedRoot.abbr);
   next.unshift(normalizedRoot);

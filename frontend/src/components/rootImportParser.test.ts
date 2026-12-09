@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { i18n, i18nReady } from "../i18n/index.ts";
 import {
   parseRootImport,
   preserveOmittedRootImportFields,
@@ -178,4 +179,23 @@ test("malformed quoting after an embedded newline points at its physical line", 
 test("header-only and whitespace-only inputs retain distinct empty-input behavior", () => {
   assert.deepEqual(parseRootImport("\uFEFFabbr,en,cn\r\n"), { items: [] });
   assert.deepEqual(parseRootImport("\uFEFF \r\n\t\r\n"), { items: [], error: "内容为空" });
+});
+
+test("switching the preview language localizes parse diagnostics and preserves the imported values", async () => {
+  await i18nReady;
+  const en = i18n.getFixedT("en-US", "dictionary");
+  const zh = i18n.getFixedT("zh-CN", "dictionary");
+  const malformed = 'abbr,en,cn\r\nraw,"first\nsecond"tail,业务名称';
+
+  assert.equal(parseRootImport(malformed, en).error, "Invalid format on line 3: Unexpected character after a closing quote");
+  assert.equal(parseRootImport(malformed, zh).error, "第 3 行格式错误：闭合引号后存在非法字符");
+  assert.equal(parseRootImport(" ", en).error, "No content");
+
+  const valid = "缩写,全称,中文名,类别,示例字段\r\nraw,Raw name,业务名称,自定义分类,raw_name";
+  const englishPreview = parseRootImport(valid, en);
+  assert.deepEqual(englishPreview, parseRootImport(valid, zh));
+  assert.deepEqual(englishPreview.items[0], {
+    abbr: "raw", en: "Raw name", cn: "业务名称", cat: "自定义分类", desc: "", example: "raw_name",
+    missingFields: ["desc"], _line: 2,
+  });
 });

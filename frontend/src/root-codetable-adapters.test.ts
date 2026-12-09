@@ -14,7 +14,7 @@ test("root pages use frozen DAP adapters and keep legacy classes", () => {
   assert.equal((rootPages.match(/<Input/g) ?? []).length, 3);
   assert.equal((rootPages.match(/<Select<string>/g) ?? []).length, 1);
   assert.equal((rootPages.match(/<Textarea/g) ?? []).length, 3);
-  assert.match(rootPages, /<Select<string> aria-label="分类" className="sel"/);
+  assert.match(rootPages, /<Select<string> aria-label=\{t\("fields\.cat"\)\} className="sel"/);
   assert.match(rootPages, /<Textarea[\s\S]*?className="paste-ta"/);
   assert.match(rootPages, /<Button className="btn primary" variant="primary" type="button" disabled=\{!summary\.new && !summary\.update\}/);
 });
@@ -22,8 +22,8 @@ test("root pages use frozen DAP adapters and keep legacy classes", () => {
 test("root pages keep the documented native exceptions only", () => {
   const nativeButtons = rootPages.match(/<button/g) ?? [];
   assert.equal(nativeButtons.length, 2, "only the two chip-clear micro buttons stay native");
-  assert.match(rootPages, /<button type="button" onClick=\{\(\) => onSetCategory\(null\)\}>/);
-  assert.match(rootPages, /<button type="button" onClick=\{onClearQuery\}>/);
+  assert.match(rootPages, /<button type="button" aria-label=\{t\("library\.clearCategory", \{ category: activeCategory \}\)\} onClick=\{\(\) => onSetCategory\(null\)\}>/);
+  assert.match(rootPages, /<button type="button" aria-label=\{t\("library\.clearQuery", \{ query \}\)\} onClick=\{onClearQuery\}>/);
   assert.match(rootPages, /ref=\{fileRef\}[\s\S]*?type="file"/);
   assert.doesNotMatch(rootPages, /from "@cloudflare\/kumo\//);
 });

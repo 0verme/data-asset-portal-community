@@ -1,5 +1,6 @@
 import "./mappingReferences.css";
 import { useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { getAssetFields, type AssetTableField } from "../../api/assets.ts";
 import { editions, type Edition, type Registration } from "../../api/manualGovernance.ts";
 import {
@@ -10,7 +11,6 @@ import {
   reverseReferences,
   revokeReference,
   roles,
-  states,
   type ForwardPage,
   type Reference,
   type ReferencePage,
@@ -18,22 +18,24 @@ import {
 import { Button, Input, Select, Textarea } from "../../ui/index.ts";
 import { confirmAction, FormModal, FormSection } from "../common/index.ts";
 
-const message = (err: unknown) => (err instanceof Error ? err.message : "读取失败，请重试。");
+const message = (err: unknown) => (err instanceof Error ? err.message : "");
 
 function Pages({ page, more, change }: { page: number; more: boolean; change: (p: number) => void }) {
+  const { t } = useTranslation("common");
   return page > 1 || more ? (
     <div className="head-actions">
       <Button disabled={page === 1} onClick={() => change(page - 1)}>
-        上一页
+        {t("pagination.previous")}
       </Button>
       <Button disabled={!more} onClick={() => change(page + 1)}>
-        下一页
+        {t("pagination.next")}
       </Button>
     </div>
   ) : null;
 }
 
 function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Reference) => void }) {
+  const { t } = useTranslation("fieldMapping");
   const { mapping } = item;
   const asset = [item.sourceKey, item.schema, item.assetName, item.fieldName].filter(Boolean).join(" / ");
   const link =
@@ -44,48 +46,53 @@ function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Refe
     (item.fieldId ? "&fieldId=" + item.fieldId : "");
   return (
     <article className="mapping-reference-row">
-      <strong>{roles[item.sourceRole]}</strong> · {states[item.status]}
+      <strong>{t(`references.roles.${item.sourceRole}`)}</strong> · {t(`references.states.${item.status}`)}
       <p>
-        {item.assetAvailable && item.assetName ? <a href={link}>{asset}</a> : asset}（资产 #{item.assetId}
-        {item.fieldId ? "，字段 #" + item.fieldId : ""}）
+        {item.assetAvailable && item.assetName ? <a href={link}>{asset}</a> : asset}{" "}
+        {item.fieldId
+          ? t("references.assetAndFieldIds", { assetId: item.assetId, fieldId: item.fieldId })
+          : t("references.assetId", { assetId: item.assetId })}
       </p>
       <p>
-        {mapping.sourceTable}.{mapping.sourceField} → {mapping.targetTable || "待补充"}.
-        {mapping.targetField || "待补充"}
+        {mapping.sourceTable}.{mapping.sourceField} → {mapping.targetTable || t("cells.pending")}.
+        {mapping.targetField || t("cells.pending")}
         {" · "}
         {item.mappingAvailable ? (
-          <a href={"/field-mapping?tab=field&tablePk=" + mapping.tablePk}>字段映射 #{item.fieldPk}</a>
+          <a href={"/field-mapping?tab=field&tablePk=" + mapping.tablePk}>
+            {t("references.mappingId", { id: item.fieldPk })}
+          </a>
         ) : (
-          "原映射已不可用"
+          t("references.mappingUnavailable")
         )}
       </p>
       {item.standardVersionId && (
         <p>
-          标准版次 {item.edition ?? "不可用"}（#{item.standardVersionId}）
-          {item.editionStatus === "retired" && " · 已退役"}
+          {t("references.editionId", { edition: item.edition ?? t("references.unavailable"), id: item.standardVersionId })}
+          {item.editionStatus === "retired" && ` · ${t("references.retired")}`}
         </p>
       )}
       {item.joinCondition && (
         <p>
-          连接条件 <code>{item.joinCondition}</code>
+          {t("references.joinCondition")} <code>{item.joinCondition}</code>
         </p>
       )}
-      <p>加工说明 {item.processingNote}</p>
+      <p>{t("references.processingNote", { note: item.processingNote })}</p>
       {onRevoke && item.status !== "REVOKED" && item.status !== "UNBOUND" && (
-        <Button onClick={() => onRevoke(item)}>撤销引用</Button>
+        <Button onClick={() => onRevoke(item)}>{t("references.revoke")}</Button>
       )}
     </article>
   );
 }
 
 export function RegisteredReferences({ table, canLineage }: { table: string; canLineage: boolean }) {
+  const { t } = useTranslation("fieldMapping");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<ReferencePage | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     setResult(null);
-    setError("");
+    setError(null);
     reverseReferences(table, page)
       .then((r) => {
         if (active) setResult(r);
@@ -99,12 +106,12 @@ export function RegisteredReferences({ table, canLineage }: { table: string; can
   }, [table, page]);
   return (
     <>
-      <h3>人工登记的字段映射引用</h3>
-      {error && <p role="alert">{error}</p>}
+      <h3>{t("references.title")}</h3>
+      {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
       {result?.items.map((r) => (
         <ReferenceRow key={r.id} item={r} />
       ))}
-      {result && !result.items.length && <p>尚无人工登记的引用。</p>}
+      {result && !result.items.length && <p>{t("references.empty")}</p>}
       {result && <Pages page={page} more={result.hasMore} change={setPage} />}
       {canLineage && <CollectedFacts table={table} />}
     </>
@@ -112,8 +119,9 @@ export function RegisteredReferences({ table, canLineage }: { table: string; can
 }
 
 function CollectedFacts({ table }: { table: string }) {
+  const { t } = useTranslation("fieldMapping");
   const [result, setResult] = useState<Awaited<ReturnType<typeof lineageLinks>> | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     lineageLinks(table)
@@ -129,21 +137,21 @@ function CollectedFacts({ table }: { table: string }) {
   }, [table]);
   return (
     <section>
-      <h3>实际采集的下游加工血缘</h3>
-      {error && <p role="alert">{error}</p>}
-      {result && !result.hasMore && !result.items.length && <p>当前快照无可验证的下游加工事实。</p>}
+      <h3>{t("references.factsTitle")}</h3>
+      {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
+      {result && !result.hasMore && !result.items.length && <p>{t("references.factsEmpty")}</p>}
       {result?.items.map((r) => (
         <p key={r.factId} className="mapping-reference-row">
-          {r.program} → {r.target} · {r.factId} · 快照 {r.snapshotId}
+          {r.program} → {r.target} · {r.factId} · {t("references.snapshot", { id: r.snapshotId })}
           {" · "}
           <a href={"/lineage?direction=downstream&depth=2&rootId=" + encodeURIComponent(r.rootId)}>
-            查看正式血缘
+            {t("references.viewLineage")}
           </a>
         </p>
       ))}
       {result?.hasMore && (
         <p>
-          查询达到展示上限，请到<a href="/lineage">正式血缘</a>继续核对。
+          <Trans ns="fieldMapping" i18nKey="references.lineageLimit" components={{ lineage: <a href="/lineage" /> }} />
         </p>
       )}
     </section>
@@ -151,6 +159,7 @@ function CollectedFacts({ table }: { table: string }) {
 }
 
 function ReferenceForm({ field, revision, saved }: { field: number; revision: string; saved: () => void }) {
+  const { t } = useTranslation("fieldMapping");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [choices, setChoices] = useState<Awaited<ReturnType<typeof registrationChoices>> | null>(null);
@@ -161,13 +170,13 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
   const [role, setRole] = useState<keyof typeof roles>("AUX_LOOKUP");
   const [join, setJoin] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const attempt = useRef({ payload: "", id: "" });
   useEffect(() => {
     let active = true;
     setChoices(null);
-    setError("");
+    setError(null);
     registrationChoices(q, page)
       .then((r) => {
         if (active) setChoices(r);
@@ -227,7 +236,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
       };
     }
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       await putReference(field, attempt.current.id, body);
       saved();
@@ -238,10 +247,10 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
     }
   }
   return (
-    <FormSection title="登记辅助引用">
+    <FormSection title={t("references.new")}>
       <div className="form-grid">
         <label>
-          搜索已登记资产
+          {t("references.search")}
           <Input
             className="inp"
             value={q}
@@ -253,12 +262,12 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           />
         </label>
         <label>
-          已登记资产
+          {t("references.asset")}
           <Select<string>
             className="inp"
-            aria-label="已登记资产"
+            aria-label={t("references.asset")}
             value={selected ? String(selected.tableId) : ""}
-            placeholder="选择物理身份"
+            placeholder={t("references.selectIdentity")}
             items={(choices?.items ?? []).map((r) => ({
               value: String(r.tableId),
               label: [
@@ -284,13 +293,13 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           }}
         />
         <label>
-          辅助字段
+          {t("references.field")}
           <Select<string>
             className="inp"
-            aria-label="辅助字段"
+            aria-label={t("references.field")}
             value={fieldId || "all"}
             items={[
-              { value: "all", label: "整表引用" },
+              { value: "all", label: t("references.wholeTable") },
               ...(options?.fields ?? [])
                 .filter((f) => f.fieldId)
                 .map((f) => ({ value: String(f.fieldId), label: f.name + " #" + f.fieldId })),
@@ -299,13 +308,13 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           />
         </label>
         <label>
-          标准版次
+          {t("references.edition")}
           <Select<string>
             className="inp"
-            aria-label="标准版次"
+            aria-label={t("references.edition")}
             value={version || "none"}
             items={[
-              { value: "none", label: "未指定" },
+              { value: "none", label: t("references.unspecified") },
               ...(options?.versions ?? []).map((v) => ({
                 value: String(v.id),
                 label: [v.authority, v.standardCode, v.scheme, v.edition].join(" / "),
@@ -315,24 +324,24 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           />
         </label>
         <label>
-          来源角色
+          {t("references.role")}
           <Select<keyof typeof roles>
             className="inp"
-            aria-label="来源角色"
+            aria-label={t("references.role")}
             value={role}
             items={(Object.keys(roles) as (keyof typeof roles)[]).map((value) => ({
               value,
-              label: roles[value],
+              label: t(`references.roles.${value}`),
             }))}
             onValueChange={(v) => setRole(v ?? "AUX_LOOKUP")}
           />
         </label>
         <label>
-          连接条件（选填）
+          {t("references.joinOptional")}
           <Textarea className="inp" maxLength={8192} value={join} onChange={(e) => setJoin(e.target.value)} />
         </label>
         <label>
-          加工说明
+          {t("references.note")}
           <Textarea
             className="inp"
             maxLength={16384}
@@ -341,9 +350,9 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           />
         </label>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
       <Button variant="primary" disabled={busy || !options || !selected || !note.trim()} onClick={save}>
-        保存辅助引用
+        {t("references.save")}
       </Button>
     </FormSection>
   );
@@ -358,14 +367,15 @@ export function MappingReferences({
   canWrite: boolean;
   close: () => void;
 }) {
+  const { t } = useTranslation(["fieldMapping", "common"]);
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState<ForwardPage | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     setData(null);
-    setError("");
+    setError(null);
     getReferences(field, page)
       .then((r) => {
         if (active) setData(r);
@@ -379,9 +389,9 @@ export function MappingReferences({
   }, [field, page, refresh]);
   async function revoke(r: Reference) {
     const confirmed = await confirmAction({
-      title: "撤销辅助引用",
-      content: "撤销后仍可查看本次登记的字段和版次。",
-      confirmText: "确认撤销",
+      title: t("references.revokeTitle"),
+      content: t("references.revokeDescription"),
+      confirmText: t("references.confirmRevoke"),
     });
     if (!confirmed) return;
     try {
@@ -392,18 +402,18 @@ export function MappingReferences({
     }
   }
   return (
-    <FormModal open title="人工登记的字段映射引用" onClose={close} cancelText="关闭" showSubmit={false}>
-      {error && <p role="alert">{error}</p>}
+    <FormModal open title={t("references.title")} onClose={close} cancelText={t("common:action.close")} showSubmit={false}>
+      {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
       {data && (
         <>
           <p>
             {data.mapping.sourceTable}.{data.mapping.sourceField} → {data.mapping.targetTable}.
-            {data.mapping.targetField}（#{field}）
+            {data.mapping.targetField} (#{field})
           </p>
           {data.items.map((r) => (
             <ReferenceRow key={r.id} item={r} {...(canWrite ? { onRevoke: revoke } : {})} />
           ))}
-          {!data.items.length && <p>尚无人工登记的引用。</p>}
+          {!data.items.length && <p>{t("references.empty")}</p>}
           <Pages page={page} more={data.hasMore} change={setPage} />
           {canWrite && (
             <ReferenceForm

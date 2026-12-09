@@ -28,10 +28,7 @@ export const DEFAULT_FILTERS: FieldMappingFilters = {
   targetField: "",
 };
 
-export const DIMENSION_TABS = [
-  { key: "table", label: "表维度" },
-  { key: "field", label: "字段维度" },
-];
+export const DIMENSION_TABS = ["table", "field"] as const;
 
 export const RULE_TAGS: Record<string, string> = {
   直接映射: "tag-info",

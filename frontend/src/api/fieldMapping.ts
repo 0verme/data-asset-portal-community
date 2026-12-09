@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import defaultMessages from "../i18n/locales/zh-CN/fieldMapping.json" with { type: "json" };
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
@@ -24,6 +25,15 @@ import {
 
 export const FIELD_MAPPING_PAGE_SIZE_OPTIONS: readonly number[] = [50, 100, 150] as const;
 export const FIELD_MAPPING_DEFAULT_PAGE_SIZE = FIELD_MAPPING_PAGE_SIZE_OPTIONS[0] ?? 50;
+
+export class FieldMappingResponseError extends Error {
+  readonly code: keyof typeof defaultMessages.responseErrors;
+
+  constructor(code: keyof typeof defaultMessages.responseErrors) {
+    super(defaultMessages.responseErrors[code]);
+    this.code = code;
+  }
+}
 
 function clone<T>(value: T): T {
   try {
@@ -42,7 +52,7 @@ export function normalizeCollection(payload: unknown, fallbackKey?: string): unk
   const record = payload as Record<string, unknown> | null | undefined;
   if (record && Array.isArray(record['items'])) return record['items'];
   if (record && fallbackKey && Array.isArray(record[fallbackKey])) return record[fallbackKey] as unknown[];
-  throw new Error('字段映射列表接口返回格式无效');
+  throw new FieldMappingResponseError("list");
 }
 
 function normalizeDetail(payload: unknown): Record<string, unknown> {
@@ -52,7 +62,7 @@ function normalizeDetail(payload: unknown): Record<string, unknown> {
       ? (record['data'] as Record<string, unknown>)
       : record;
   }
-  throw new Error('字段映射接口返回格式无效');
+  throw new FieldMappingResponseError("detail");
 }
 
 export interface PagedFieldMappingResult<T> {
@@ -64,7 +74,7 @@ export interface PagedFieldMappingResult<T> {
 
 function normalizePaged<T>(payload: unknown): PagedFieldMappingResult<T> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new Error('字段映射分页接口返回格式无效');
+    throw new FieldMappingResponseError("page");
   }
   const record = payload as Record<string, unknown>;
   return {
@@ -327,20 +337,19 @@ export interface FieldMappingStats {
   tableConfigCoverage: number | null;
 }
 
-function readStatsCount(detail: Record<string, unknown>, key: string, label: string): number {
+function readStatsCount(detail: Record<string, unknown>, key: keyof FieldMappingStats): number {
   const value = detail[key];
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
-    throw new Error(`字段映射统计接口缺少有效的${label}`);
+    throw new FieldMappingResponseError(key);
   }
   return value;
 }
 
 function readStatsCoverage(
   detail: Record<string, unknown>,
-  key: string,
+  key: keyof FieldMappingStats,
   numerator: number,
   denominator: number,
-  label: string,
 ): number | null {
   const value = detail[key];
   if (denominator === 0 && value === null) return null;
@@ -355,24 +364,24 @@ function readStatsCoverage(
   if (value === expected) {
     return expected;
   }
-  throw new Error(`字段映射统计接口缺少有效的${label}`);
+  throw new FieldMappingResponseError(key);
 }
 
 export function normalizeFieldMappingStats(payload: unknown): FieldMappingStats {
   const detail = normalizeDetail(payload);
-  const sourceSystemCount = readStatsCount(detail, 'sourceSystemCount', '源系统计数');
-  const sourceTableCount = readStatsCount(detail, 'sourceTableCount', '表映射计数');
-  const fieldCount = readStatsCount(detail, 'fieldCount', '字段计数');
-  const mappedFieldCount = readStatsCount(detail, 'mappedFieldCount', '已映射字段计数');
-  const unmappedFieldCount = readStatsCount(detail, 'unmappedFieldCount', '待补充字段计数');
-  const configuredTableCount = readStatsCount(detail, 'configuredTableCount', '入仓配置完整表计数');
-  const incompleteTableCount = readStatsCount(detail, 'incompleteTableCount', '入仓配置不完整表计数');
-  const emptyCommentCount = readStatsCount(detail, 'emptyCommentCount', '空注释计数');
+  const sourceSystemCount = readStatsCount(detail, 'sourceSystemCount');
+  const sourceTableCount = readStatsCount(detail, 'sourceTableCount');
+  const fieldCount = readStatsCount(detail, 'fieldCount');
+  const mappedFieldCount = readStatsCount(detail, 'mappedFieldCount');
+  const unmappedFieldCount = readStatsCount(detail, 'unmappedFieldCount');
+  const configuredTableCount = readStatsCount(detail, 'configuredTableCount');
+  const incompleteTableCount = readStatsCount(detail, 'incompleteTableCount');
+  const emptyCommentCount = readStatsCount(detail, 'emptyCommentCount');
   if (mappedFieldCount + unmappedFieldCount !== fieldCount) {
-    throw new Error('字段映射统计接口中的映射字段计数不一致');
+    throw new FieldMappingResponseError("mappedCounts");
   }
   if (configuredTableCount + incompleteTableCount !== sourceTableCount) {
-    throw new Error('字段映射统计接口中的入仓配置计数不一致');
+    throw new FieldMappingResponseError("configCounts");
   }
   return {
     sourceSystemCount,
@@ -383,13 +392,12 @@ export function normalizeFieldMappingStats(payload: unknown): FieldMappingStats 
     configuredTableCount,
     incompleteTableCount,
     emptyCommentCount,
-    coverage: readStatsCoverage(detail, 'coverage', mappedFieldCount, fieldCount, '字段映射覆盖率'),
+    coverage: readStatsCoverage(detail, 'coverage', mappedFieldCount, fieldCount),
     tableConfigCoverage: readStatsCoverage(
       detail,
       'tableConfigCoverage',
       configuredTableCount,
       sourceTableCount,
-      '入仓配置完整率',
     ),
   };
 }
@@ -542,7 +550,7 @@ export async function exportFieldMappingCsv(
     timeout: LONG_REQUEST_TIMEOUT,
   });
   if (typeof payload !== "string") {
-    throw new Error("字段映射导出接口返回格式无效");
+    throw new FieldMappingResponseError("export");
   }
   return payload;
 }

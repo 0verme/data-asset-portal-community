@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
 import type { UseRootModuleResult } from "../../hooks/useRootModule.ts";
 import type { RootRoute } from "../../routing/types.ts";
 import { pushModuleNavigationState } from "../../routing/navigation.ts";
@@ -40,6 +41,7 @@ export function RootView({
   setRootRoute,
   canEdit = false,
 }: RootViewProps) {
+  const { t } = useTranslation("dictionary");
   const {
     rootCategories = [],
     rootTotal,
@@ -71,13 +73,13 @@ export function RootView({
 
   if (rootRoute.page === "library" && rootLoading) {
     return (
-      <LoadingState title="加载词根库" desc="正在准备词根清单和分类统计。" />
+      <LoadingState title={t("module.libraryLoading")} desc={t("module.libraryLoadingDescription")} />
     );
   }
   if (rootRoute.page === "library" && rootError) {
     return (
       <ErrorState
-        title="词根模块加载失败"
+        title={t("module.libraryError")}
         desc={rootError}
         onRetry={() => loadRootData()}
       />
@@ -86,8 +88,8 @@ export function RootView({
   if (!canEdit && rootRoute.page !== "library" && rootRoute.page !== "detail") {
     return (
       <div className="state-card" role="status">
-        <h4>当前页面仅对维护权限开放</h4>
-        <p>词根目录仍可公开浏览，新增、编辑、导入和删除需要相应权限。</p>
+        <h4>{t("module.accessTitle")}</h4>
+        <p>{t("module.accessDescription")}</p>
       </div>
     );
   }
@@ -158,16 +160,16 @@ export function RootView({
     );
   }
   if ((rootRoute.page === "edit" || rootRoute.page === "detail") && rootDetailLoading) {
-    return <LoadingState title="加载词根详情" desc="正在按词根缩写读取记录。" />;
+    return <LoadingState title={t("module.detailLoading")} desc={t("module.detailLoadingDescription")} />;
   }
   if ((rootRoute.page === "edit" || rootRoute.page === "detail") && rootDetailError) {
-    return <ErrorState title="词根详情加载失败" desc={rootDetailError} onRetry={loadRootDetail} />;
+    return <ErrorState title={t("module.detailError")} desc={rootDetailError} onRetry={loadRootDetail} />;
   }
   if (rootRoute.page === "import" && rootImportLoading) {
-    return <LoadingState title="读取导入候选" desc="正在读取完整词根集合用于导入预览。" />;
+    return <LoadingState title={t("module.importLoading")} desc={t("module.importLoadingDescription")} />;
   }
   if (rootRoute.page === "import" && rootImportError) {
-    return <ErrorState title="导入候选读取失败" desc={rootImportError} onRetry={loadRootImportCandidates} />;
+    return <ErrorState title={t("module.importError")} desc={rootImportError} onRetry={loadRootImportCandidates} />;
   }
   if (rootRoute.page === "new") {
     return (
@@ -220,9 +222,9 @@ export function RootView({
   if ((rootRoute.page === "edit" || rootRoute.page === "detail") && !currentRoot) {
     return (
       <EmptyState
-        title="词根不存在"
-        desc="当前词根不存在、已被删除，或当前数据源中不包含该记录。"
-        actionText="返回词根库"
+        title={t("module.notFound")}
+        desc={t("module.notFoundDescription")}
+        actionText={t("module.backToLibrary")}
         onAction={rootBack}
       />
     );
@@ -232,7 +234,7 @@ export function RootView({
       <div className="ec">
         <Icon name="inbox" size={26} />
       </div>
-      <h4>词根页面不存在</h4>
+      <h4>{t("module.pageNotFound")}</h4>
     </div>
   );
 }

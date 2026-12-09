@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -24,9 +25,10 @@ function sourceSystemCode(system: FieldMappingSourceSystemOption): string {
 }
 
 export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingSidebarProps) {
+  const { t } = useTranslation("fieldMapping");
   const [sourceSystems, setSourceSystems] = useState<FieldMappingSourceSystemOption[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const [retryVersion, setRetryVersion] = useState(0);
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState(true);
@@ -36,24 +38,24 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
     if (!catalogAccessReady) {
       setSourceSystems([]);
       setLoading(false);
-      setError("");
+      setLoadFailed(false);
       return () => {
         cancelled = true;
       };
     }
 
     setLoading(true);
-    setError("");
+    setLoadFailed(false);
 
     async function loadSourceSystems(): Promise<void> {
       try {
         const items = await getFieldMappingSourceSystems();
         if (cancelled) return;
         setSourceSystems(items);
-      } catch (loadError: unknown) {
+      } catch {
         if (cancelled) return;
         setSourceSystems([]);
-        setError(loadError instanceof Error ? loadError.message : "源系统清单加载失败");
+        setLoadFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -96,13 +98,13 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
   };
 
   return (
-    <section className="mapping-sidebar side-group" aria-label="源系统导航">
+    <section className="mapping-sidebar side-group" aria-label={t("sidebar.title")}>
       <div className="mapping-sidebar-heading">
-        <div className="side-title">源系统导航</div>
+        <div className="side-title">{t("sidebar.title")}</div>
         <button
           className="mapping-sidebar-toggle"
           type="button"
-          aria-label={expanded ? "收起源系统导航" : "展开源系统导航"}
+          aria-label={expanded ? t("sidebar.collapse") : t("sidebar.expand")}
           aria-expanded={expanded}
           onClick={() => setExpanded((current) => !current)}
         >
@@ -112,31 +114,31 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
       {expanded ? (
         <>
           <Input
-            aria-label="搜索源系统"
+            aria-label={t("sidebar.search")}
             className="mapping-sidebar-search"
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="搜索名称或编码"
+            placeholder={t("sidebar.placeholder")}
           />
-          <nav className="mapping-system-list" aria-label="源系统列表">
+          <nav className="mapping-system-list" aria-label={t("sidebar.list")}>
             <button
               className={`side-item mapping-system-item${selectedSourceSystemId ? "" : " active"}`}
               type="button"
-              aria-label="全部源系统"
+              aria-label={t("sidebar.all")}
               data-sidebar-dismiss
               aria-pressed={!selectedSourceSystemId}
               onClick={() => selectSourceSystem("")}
             >
-              <span className="mapping-system-name">全部源系统</span>
+              <span className="mapping-system-name">{t("sidebar.all")}</span>
             </button>
             {!catalogAccessReady ? (
-              <div className="mapping-system-state" role="status">等待目录访问权限…</div>
+              <div className="mapping-system-state" role="status">{t("sidebar.waiting")}</div>
             ) : loading ? (
-              <div className="mapping-system-state" role="status">正在加载源系统…</div>
-            ) : error ? (
+              <div className="mapping-system-state" role="status">{t("sidebar.loading")}</div>
+            ) : loadFailed ? (
               <div className="mapping-system-state mapping-system-error" role="alert">
-                <span>源系统清单加载失败</span>
+                <span>{t("sidebar.error")}</span>
                 <Button
                   className="mapping-system-retry"
                   variant="tertiary"
@@ -144,13 +146,13 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
                   type="button"
                   onClick={() => setRetryVersion((current) => current + 1)}
                 >
-                  重试
+                  {t("sidebar.retry")}
                 </Button>
               </div>
             ) : sourceSystems.length === 0 ? (
-              <div className="mapping-system-state">暂无可用源系统</div>
+              <div className="mapping-system-state">{t("sidebar.empty")}</div>
             ) : filteredSystems.length === 0 ? (
-              <div className="mapping-system-state">没有匹配的源系统</div>
+              <div className="mapping-system-state">{t("sidebar.noMatch")}</div>
             ) : filteredSystems.map((system) => {
               const sourceSystemId = String(system.sourceSystemId ?? system.id ?? system.upstreamSystemId);
               const name = sourceSystemName(system) || sourceSystemCode(system);

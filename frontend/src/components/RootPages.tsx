@@ -13,11 +13,11 @@
 // limitations under the License.
 
 import React from "react";
+import { useTranslation } from "react-i18next";
 
 import type { RootCategoryItem, SanitizedWordRoot } from "../api/root.ts";
-import { buildModuleBreadcrumbs } from "../routing/navigation.ts";
-import { ROOT_ABBR_RULE_MESSAGE, isValidRootAbbr } from "../utils/rootValidation.ts";
-import { ActionErrorBanner, confirmDeleteAction, DangerZone, EmptyState, FormActionBar, PageHeader, RowActions, WideTableScroll } from "./common/index.ts";
+import { isValidRootAbbr } from "../utils/rootValidation.ts";
+import { ActionErrorBanner, ConfirmDialog, DangerZone, EmptyState, FormActionBar, PageHeader, RowActions, WideTableScroll } from "./common/index.ts";
 import { Highlight, Icon } from "./ui.tsx";
 import {
   Button,
@@ -36,6 +36,10 @@ import {
   preserveOmittedRootImportFields,
   type ParsedRoot,
 } from "./rootImportParser.ts";
+
+function buildRootBreadcrumbs(moduleName: string, page: string, onBack: () => void) {
+  return [{ label: moduleName, onClick: onBack }, { label: page }];
+}
 
 interface CatBadgeProps {
   cat: string;
@@ -84,26 +88,27 @@ export function RootLibrary({
   onClearQuery,
   canEdit = false,
 }: RootLibraryProps) {
+  const { t } = useTranslation("dictionary");
   return (
     <div className="root-page">
       <div className="page-head">
         <div>
-          <div className="page-title"><Icon name="book" size={21} color="var(--ink-2)" />词根库</div>
+          <div className="page-title"><Icon name="book" size={21} color="var(--ink-2)" />{t("library.title")}</div>
           <div className="page-sub">
-            数据仓库命名规范词根，用于拼装表名与字段名，共 <b>{total}</b> 个匹配词根
-            {query ? <>，匹配 “{query}”</> : null}
+            {t("library.summary", { count: total })}
+            {query ? t("library.query", { query }) : null}
           </div>
         </div>
         <div className="head-actions">
-          {canEdit ? <Button className="btn" variant="secondary" type="button" onClick={onImport}><Icon name="upload" size={15} />批量导入</Button> : null}
-          {canEdit ? <Button className="btn primary" variant="primary" type="button" onClick={onNew}><Icon name="plus" size={15} />新增词根</Button> : null}
+          {canEdit ? <Button className="btn" variant="secondary" type="button" onClick={onImport}><Icon name="upload" size={15} />{t("library.bulkImport")}</Button> : null}
+          {canEdit ? <Button className="btn primary" variant="primary" type="button" onClick={onNew}><Icon name="plus" size={15} />{t("library.add")}</Button> : null}
         </div>
       </div>
 
       <div className="stat-row">
         <div className="stat-card">
           <div className="sv">{globalTotal}</div>
-          <div className="sl">词根总数</div>
+          <div className="sl">{t("library.total")}</div>
         </div>
         {categories.map((item) => (
           <div
@@ -119,17 +124,17 @@ export function RootLibrary({
 
       {(activeCategory || query) ? (
         <div className="filter-bar">
-          <span className="fb-label">筛选:</span>
+          <span className="fb-label">{t("library.filters")}</span>
           {activeCategory ? (
             <span className="chip-active">
               {activeCategory}
-              <button type="button" onClick={() => onSetCategory(null)}><Icon name="close" size={12} /></button>
+              <button type="button" aria-label={t("library.clearCategory", { category: activeCategory })} onClick={() => onSetCategory(null)}><Icon name="close" size={12} /></button>
             </span>
           ) : null}
           {query ? (
             <span className="chip-active">
               “{query}”
-              <button type="button" onClick={onClearQuery}><Icon name="close" size={12} /></button>
+              <button type="button" aria-label={t("library.clearQuery", { query })} onClick={onClearQuery}><Icon name="close" size={12} /></button>
             </span>
           ) : null}
         </div>
@@ -137,35 +142,35 @@ export function RootLibrary({
 
       {!roots.length ? (
         <EmptyState
-          title={globalTotal === 0 ? "当前没有词根数据" : "未找到匹配的词根"}
-          desc={globalTotal === 0 ? "请由有维护权限的用户录入或导入经过确认的词根内容。" : "换个关键词或分类，再查看词根。"}
-          actionText={globalTotal === 0 && canEdit ? "新增词根" : ""}
+          title={globalTotal === 0 ? t("library.noRoots") : t("library.noMatches")}
+          desc={globalTotal === 0 ? t("library.emptyHint") : t("library.noMatchesHint")}
+          actionText={globalTotal === 0 && canEdit ? t("library.add") : ""}
           onAction={globalTotal === 0 && canEdit ? onNew : undefined}
         />
       ) : (
         <div className="tbl-wrap root-tbl">
-          <WideTableScroll ariaLabel="数据词根列表" className="root-wide-scroll">
+          <WideTableScroll ariaLabel={t("library.table")} className="root-wide-scroll">
             <table className="dt mobile-card-table root-wide-table">
             <thead>
               <tr>
-                <th style={{ width: 130 }}>词根缩写</th>
-                <th style={{ width: 180 }}>英文全称</th>
-                <th style={{ width: 140 }}>中文含义</th>
-                <th style={{ width: 120 }}>分类</th>
-                <th>用途说明</th>
-                <th>示例字段名</th>
-                <th style={{ width: 100, textAlign: "right" }}>操作</th>
+                <th style={{ width: 130 }}>{t("fields.abbr")}</th>
+                <th style={{ width: 180 }}>{t("fields.en")}</th>
+                <th style={{ width: 140 }}>{t("fields.cn")}</th>
+                <th style={{ width: 120 }}>{t("fields.cat")}</th>
+                <th>{t("fields.desc")}</th>
+                <th>{t("fields.example")}</th>
+                <th style={{ width: 100, textAlign: "right" }}>{t("library.actions")}</th>
               </tr>
             </thead>
             <tbody>
               {roots.map((item) => (
                 <tr key={item.abbr} onClick={() => onView(item.abbr)}>
                   <td data-label=""><span className="root-abbr"><Highlight text={item.abbr} q={query} /></span></td>
-                  <td data-label="英文全称"><RootEnglishName item={item} query={query} /></td>
-                  <td data-label="中文含义"><Highlight text={item.cn} q={query} /></td>
-                  <td data-label="分类"><CatBadge cat={item.cat} /></td>
-                  <td data-label="用途说明">{item.desc || <span style={{ color: "var(--ink-3)" }}>未填写</span>}</td>
-                  <td data-label="示例字段名" className="mono">{item.example || <span style={{ color: "var(--ink-3)" }}>未填写</span>}</td>
+                  <td data-label={t("fields.en")}><RootEnglishName item={item} query={query} /></td>
+                  <td data-label={t("fields.cn")}><Highlight text={item.cn} q={query} /></td>
+                  <td data-label={t("fields.cat")}><CatBadge cat={item.cat} /></td>
+                  <td data-label={t("fields.desc")}>{item.desc || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}</td>
+                  <td data-label={t("fields.example")} className="mono">{item.example || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}</td>
                   <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }} onClick={(event) => event.stopPropagation()}>
                     <RowActions
                       onView={() => onView(item.abbr)}
@@ -185,16 +190,17 @@ export function RootLibrary({
         total={total}
         onPageChange={onPageChange}
         onPageSizeChange={onPageSizeChange}
-        ariaLabel="词根列表分页"
+        ariaLabel={t("library.pagination")}
       />
     </div>
   );
 }
 
 function RootEnglishName({ item, query }: { item: SanitizedWordRoot; query: string }) {
-  if (!item.en) return <span style={{ color: "var(--ink-3)" }}>未填写</span>;
+  const { t } = useTranslation("dictionary");
+  if (!item.en) return <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>;
   if (item.en.trim().toLowerCase() === item.abbr.trim().toLowerCase()) {
-    return <span className="tag tag-warn" title="记录值与词根缩写相同，英文全称尚未确认。">待确认</span>;
+    return <span className="tag tag-warn" title={t("detail.unconfirmedHint")}>{t("detail.unconfirmed")}</span>;
   }
   return <span className="root-en"><Highlight text={item.en} q={query} /></span>;
 }
@@ -207,39 +213,40 @@ export interface RootDetailProps {
 }
 
 export function RootDetail({ item, canEdit, onBack, onEdit }: RootDetailProps) {
+  const { t } = useTranslation("dictionary");
   const englishNameIsUnconfirmed = Boolean(item.en) &&
     item.en.trim().toLowerCase() === item.abbr.trim().toLowerCase();
   return (
     <div className="root-page">
       <PageHeader
-        back={{ onClick: onBack, text: "返回词根列表" }}
-        breadcrumbs={buildModuleBreadcrumbs("root", [{ label: "词根详情" }], onBack)}
+        back={{ onClick: onBack, text: t("detail.back") }}
+        breadcrumbs={buildRootBreadcrumbs(t("menus.root", { ns: "navigation" }), t("detail.title"), onBack)}
         icon="book"
-        title="词根详情"
+        title={t("detail.title")}
         subtitle={item.abbr}
       />
       <div className="form-card">
-        <h3><Icon name="book" size={14} />词根释义</h3>
+        <h3><Icon name="book" size={14} />{t("detail.definition")}</h3>
         <div className="indicator-detail-grid">
-          <div className="indicator-detail-item"><div className="indicator-detail-label">词根缩写 / 代码</div><div className="indicator-detail-value mono">{item.abbr}</div></div>
-          <div className="indicator-detail-item"><div className="indicator-detail-label">英文全称</div><div className="indicator-detail-value">
+          <div className="indicator-detail-item"><div className="indicator-detail-label">{t("detail.code")}</div><div className="indicator-detail-value mono">{item.abbr}</div></div>
+          <div className="indicator-detail-item"><div className="indicator-detail-label">{t("fields.en")}</div><div className="indicator-detail-value">
             {englishNameIsUnconfirmed ? (
-              <span className="tag tag-warn" title={`原始记录值：${item.en}`}>待确认：原始值与缩写相同</span>
-            ) : item.en || <span style={{ color: "var(--ink-3)" }}>未填写</span>}
+              <span className="tag tag-warn" title={t("detail.rawValue", { value: item.en })}>{t("detail.unconfirmedValue")}</span>
+            ) : item.en || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}
           </div></div>
-          <div className="indicator-detail-item"><div className="indicator-detail-label">中文含义</div><div className="indicator-detail-value">{item.cn || <span style={{ color: "var(--ink-3)" }}>未填写</span>}</div></div>
-          <div className="indicator-detail-item"><div className="indicator-detail-label">分类</div><div className="indicator-detail-value"><CatBadge cat={item.cat} /></div></div>
-          <div className="indicator-detail-item full"><div className="indicator-detail-label">用途说明</div><div className="indicator-detail-value">{item.desc || <span style={{ color: "var(--ink-3)" }}>未填写</span>}</div></div>
-          <div className="indicator-detail-item full"><div className="indicator-detail-label">示例字段名</div><div className="indicator-detail-value mono">{item.example || <span style={{ color: "var(--ink-3)" }}>未填写</span>}</div></div>
+          <div className="indicator-detail-item"><div className="indicator-detail-label">{t("fields.cn")}</div><div className="indicator-detail-value">{item.cn || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}</div></div>
+          <div className="indicator-detail-item"><div className="indicator-detail-label">{t("fields.cat")}</div><div className="indicator-detail-value"><CatBadge cat={item.cat} /></div></div>
+          <div className="indicator-detail-item full"><div className="indicator-detail-label">{t("fields.desc")}</div><div className="indicator-detail-value">{item.desc || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}</div></div>
+          <div className="indicator-detail-item full"><div className="indicator-detail-label">{t("fields.example")}</div><div className="indicator-detail-value mono">{item.example || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}</div></div>
         </div>
-        {englishNameIsUnconfirmed ? <p className="page-sub">记录中的英文全称与缩写相同，系统不会推断或补造全称；请按业务含义确认后维护。</p> : null}
-        {!canEdit ? <p className="page-sub">当前为只读访问。</p> : null}
+        {englishNameIsUnconfirmed ? <p className="page-sub">{t("detail.verifyName")}</p> : null}
+        {!canEdit ? <p className="page-sub">{t("detail.readOnly")}</p> : null}
       </div>
       {canEdit ? (
         <div className="ed-foot">
-          <span className="ef-note">释义来自当前词根记录。</span>
+          <span className="ef-note">{t("detail.source")}</span>
           <div className="ed-foot-actions">
-            <Button className="btn primary" variant="primary" type="button" onClick={onEdit}><Icon name="edit" size={14} />编辑词根</Button>
+            <Button className="btn primary" variant="primary" type="button" onClick={onEdit}><Icon name="edit" size={14} />{t("detail.edit")}</Button>
           </div>
         </div>
       ) : null}
@@ -248,14 +255,6 @@ export function RootDetail({ item, canEdit, onBack, onEdit }: RootDetailProps) {
 }
 
 type RootFormData = Pick<SanitizedWordRoot, "abbr" | "en" | "cn" | "cat" | "desc" | "example">;
-
-const ROOT_FIELD_LABELS: Readonly<Record<string, string>> = {
-  abbr: "词根缩写",
-  cn: "中文名",
-  en: "英文全称",
-  desc: "用途说明",
-  example: "示例字段名",
-};
 
 export interface RootEditorProps {
   mode: "new" | "edit";
@@ -268,6 +267,8 @@ export interface RootEditorProps {
 }
 
 export function RootEditor({ mode, initial = null, categories, existingAbbrs, onSave, onCancel, onDelete }: RootEditorProps) {
+  const { t } = useTranslation("dictionary");
+  const [confirmation, setConfirmation] = React.useState<"delete" | "discard" | null>(null);
   const isEdit = mode === "edit";
   const oldAbbr = initial?.abbr || "";
   const defaultForm: RootFormData = {
@@ -317,9 +318,16 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
     initialSnapshotRef.current = JSON.stringify(nextForm);
   }, [initial, mode, categories, isDirty]);
 
+  const fieldLabels: Readonly<Record<string, string>> = {
+    abbr: t("fields.abbr"),
+    cn: t("fields.name"),
+    en: t("fields.en"),
+    desc: t("fields.desc"),
+    example: t("fields.example"),
+  };
   const categoryNames = categories.map((item) => item.name);
   const errors: FormFieldErrors = touched
-    ? validateRootForm(form, existingAbbrs, oldAbbr)
+    ? validateRootForm(form, existingAbbrs, oldAbbr, t)
     : {};
 
   React.useLayoutEffect(() => {
@@ -329,7 +337,7 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
   }, [errors, validationFocusRequest]);
 
   const save = async (): Promise<void> => {
-    const nextErrors = validateRootForm(form, existingAbbrs, oldAbbr);
+    const nextErrors = validateRootForm(form, existingAbbrs, oldAbbr, t);
     setTouched(true);
     if (saving) return;
     if (Object.keys(nextErrors).length) {
@@ -354,85 +362,95 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
   return (
     <div id={formId} ref={formRef}>
       <PageHeader
-        back={{ onClick: onCancel, text: isEdit ? "返回上一层" : "返回词根列表" }}
-        breadcrumbs={buildModuleBreadcrumbs("root", [
-          { label: isEdit ? "编辑词根" : "新增词根" },
-        ], onCancel)}
+        back={{ onClick: onCancel, text: isEdit ? t("editor.back") : t("detail.back") }}
+        breadcrumbs={buildRootBreadcrumbs(t("menus.root", { ns: "navigation" }), isEdit ? t("detail.edit") : t("library.add"), onCancel)}
         icon={isEdit ? "edit" : "plus"}
-        title={isEdit ? "编辑词根" : "新增词根"}
-        subtitle={isEdit ? oldAbbr : "添加一个命名词根"}
+        title={isEdit ? t("detail.edit") : t("library.add")}
+        subtitle={isEdit ? oldAbbr : t("editor.newSubtitle")}
       />
 
       <FormErrorSummary
         formId={formId}
         errors={errors}
-        getFieldLabel={(field) => ROOT_FIELD_LABELS[field] || "表单字段"}
+        getFieldLabel={(field) => fieldLabels[field] || t("editor.fieldFallback")}
       />
 
       <div className="form-card">
-        <h3><Icon name="book" size={14} />词根信息</h3>
+        <h3><Icon name="book" size={14} />{t("editor.information")}</h3>
         <div className="form-grid">
-          <FormField className="fl" formId={formId} name="abbr" label="词根缩写" error={errors["abbr"]}>
-            <Input aria-label="词根缩写" className={`inp mono${errors["abbr"] ? " invalid" : ""}`} value={form.abbr} maxLength={64} onChange={(event) => setForm((prev) => ({ ...prev, abbr: event.target.value }))} placeholder="例如：abc" />
+          <FormField className="fl" formId={formId} name="abbr" label={t("fields.abbr")} error={errors["abbr"]}>
+            <Input aria-label={t("fields.abbr")} className={`inp mono${errors["abbr"] ? " invalid" : ""}`} value={form.abbr} maxLength={64} onChange={(event) => setForm((prev) => ({ ...prev, abbr: event.target.value }))} placeholder={t("editor.abbrPlaceholder")} />
           </FormField>
           <div className="fl">
-            <label>英文全称</label>
-            <Input aria-label="英文全称" className="inp mono" value={form.en} onChange={(event) => setForm((prev) => ({ ...prev, en: event.target.value }))} placeholder="完整英文词或短语；无法确认可留空" maxLength={256} />
-            {isEdit && form.en.trim().toLowerCase() === form.abbr.trim().toLowerCase() ? <small className="page-sub">当前值与缩写相同，请核实；系统不会自动推断英文全称。</small> : null}
+            <label>{t("fields.en")}</label>
+            <Input aria-label={t("fields.en")} className="inp mono" value={form.en} onChange={(event) => setForm((prev) => ({ ...prev, en: event.target.value }))} placeholder={t("editor.enPlaceholder")} maxLength={256} />
+            {isEdit && form.en.trim().toLowerCase() === form.abbr.trim().toLowerCase() ? <small className="page-sub">{t("editor.verifyEnglishName")}</small> : null}
           </div>
-          <FormField className="fl" formId={formId} name="cn" label="中文名" error={errors["cn"]}>
-            <Input aria-label="中文名" className={`inp${errors["cn"] ? " invalid" : ""}`} value={form.cn} maxLength={256} onChange={(event) => setForm((prev) => ({ ...prev, cn: event.target.value }))} placeholder="填写中文含义" />
+          <FormField className="fl" formId={formId} name="cn" label={t("fields.name")} error={errors["cn"]}>
+            <Input aria-label={t("fields.name")} className={`inp${errors["cn"] ? " invalid" : ""}`} value={form.cn} maxLength={256} onChange={(event) => setForm((prev) => ({ ...prev, cn: event.target.value }))} placeholder={t("editor.namePlaceholder")} />
           </FormField>
           <div className="fl">
-            <label>分类</label>
-            <Select<string> aria-label="分类" className="sel" value={form.cat || null} onValueChange={(value) => setForm((prev) => ({ ...prev, cat: value || prev.cat }))}>
+            <label>{t("fields.cat")}</label>
+            <Select<string> aria-label={t("fields.cat")} className="sel" value={form.cat || null} onValueChange={(value) => setForm((prev) => ({ ...prev, cat: value || prev.cat }))}>
               {categoryNames.map((item) => <Select.Option key={item} value={item}>{item}</Select.Option>)}
             </Select>
           </div>
           <div className="fl full">
-            <label>用途说明</label>
-            <Textarea aria-label="用途说明" className="ta" value={form.desc} onChange={(event) => setForm((prev) => ({ ...prev, desc: event.target.value }))} placeholder="描述该词根的业务用途" maxLength={2000} />
+            <label>{t("fields.desc")}</label>
+            <Textarea aria-label={t("fields.desc")} className="ta" value={form.desc} onChange={(event) => setForm((prev) => ({ ...prev, desc: event.target.value }))} placeholder={t("editor.descPlaceholder")} maxLength={2000} />
           </div>
           <div className="fl full">
-            <label>示例字段名</label>
-            <Textarea aria-label="示例字段名" className="ta mono" value={form.example} onChange={(event) => setForm((prev) => ({ ...prev, example: event.target.value }))} placeholder="补充经过确认的字段名示例" maxLength={2000} />
+            <label>{t("fields.example")}</label>
+            <Textarea aria-label={t("fields.example")} className="ta mono" value={form.example} onChange={(event) => setForm((prev) => ({ ...prev, example: event.target.value }))} placeholder={t("editor.examplePlaceholder")} maxLength={2000} />
           </div>
         </div>
       </div>
 
       <FormActionBar
-        note={isEdit ? "保存后将更新该词根" : "保存后将加入词根库"}
-        onCancel={onCancel}
+        note={isEdit ? t("editor.saveEditNote") : t("editor.saveNewNote")}
+        onCancel={() => isDirty ? setConfirmation("discard") : onCancel()}
         onSave={save}
         saving={saving}
-        isDirty={isDirty}
       />
       {isEdit ? (
         <DangerZone
-          description="删除词根可能影响字段命名规范、字段映射和历史命名追溯，建议谨慎操作。"
+          description={t("editor.deleteWarning")}
           actions={[
             {
               key: "delete-root",
-              label: "删除词根",
+              label: t("editor.deleteAction"),
               icon: "trash",
               danger: true,
-              onClick: async () => {
-                if (await confirmDeleteAction({
-                  name: oldAbbr,
-                  typeLabel: "词根",
-                  impact: "该词根删除后，可能影响字段命名规范、字段映射和历史命名追溯。建议谨慎操作。",
-                  consequences: [
-                    "删除前应以服务端依赖校验结果为准。",
-                    "若后端返回不可删除原因，页面会直接展示原因。",
-                  ],
-                  confirmKeyword: oldAbbr,
-                  confirmKeywordLabel: "请输入词根缩写二次确认",
-                })) await onDelete?.(oldAbbr);
-              },
+              onClick: () => setConfirmation("delete"),
             },
           ]}
         />
       ) : null}
+      <ConfirmDialog
+        open={isEdit && confirmation === "delete"}
+        danger
+        content={t("editor.deleteImpact")}
+        details={[t("editor.checkDependencies"), t("editor.showDeleteReason")]}
+        confirmKeyword={oldAbbr}
+        confirmKeywordLabel={t("editor.confirmKeyword")}
+        onCancel={() => setConfirmation(null)}
+        onConfirm={() => {
+          setConfirmation(null);
+          return onDelete?.(oldAbbr);
+        }}
+      />
+      <ConfirmDialog
+        open={confirmation === "discard"}
+        title={t("shared.discardTitle", { ns: "common" })}
+        content={t("shared.discardBody", { ns: "common" })}
+        confirmText={t("shared.discard", { ns: "common" })}
+        cancelText={t("shared.continueEditing", { ns: "common" })}
+        onCancel={() => setConfirmation(null)}
+        onConfirm={() => {
+          setConfirmation(null);
+          onCancel();
+        }}
+      />
     </div>
   );
 }
@@ -460,23 +478,24 @@ export interface RootImportProps {
 
 export function RootImport({ roots, categories, onBack, onCommit }: RootImportProps) {
   const [text, setText] = React.useState("");
-  const [preview, setPreview] = React.useState<ImportPreview | null>(null);
+  const { t } = useTranslation("dictionary");
+  const [showPreview, setShowPreview] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
-  const categoryNames = categories.map((item) => item.name);
   const existingMap = React.useMemo(() => new Map(roots.map((item) => [item.abbr, item])), [roots]);
 
-  const analyze = React.useCallback((value: string) => {
-    const parsed = parseRootImport(value);
+  const preview = React.useMemo<ImportPreview | null>(() => {
+    if (!showPreview) return null;
+    const categoryNames = categories.map((item) => item.name);
+    const parsed = parseRootImport(text, t);
     if (parsed.error) {
-      setPreview({ error: parsed.error, items: [] });
-      return;
+      return { error: parsed.error, items: [] };
     }
 
     const seen = new Set<string>();
     const items: ImportPreviewItem[] = parsed.items.map((item) => {
-      if (!item.abbr) return { row: item, action: "error", message: "缺少词根缩写" };
-      if (!isValidRootAbbr(item.abbr)) return { row: item, action: "error", message: ROOT_ABBR_RULE_MESSAGE };
-      if (seen.has(item.abbr)) return { row: item, action: "error", message: "导入文件内词根重复" };
+      if (!item.abbr) return { row: item, action: "error", message: t("import.errors.missingAbbr") };
+      if (!isValidRootAbbr(item.abbr)) return { row: item, action: "error", message: t("import.errors.invalidAbbr") };
+      if (seen.has(item.abbr)) return { row: item, action: "error", message: t("import.errors.duplicate") };
       seen.add(item.abbr);
 
       const oldItem = existingMap.get(item.abbr);
@@ -487,7 +506,7 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
           ? oldItem.cat
           : categoryNames.includes(preserved.cat) ? preserved.cat : "公共词根",
       };
-      if (!normalized.cn) return { row: normalized, action: "error", message: "缺少中文名" };
+      if (!normalized.cn) return { row: normalized, action: "error", message: t("import.errors.missingName") };
       if (!oldItem) return { row: normalized, action: "new" };
       const editableKeys: Array<keyof Pick<SanitizedWordRoot, "en" | "cn" | "cat" | "desc" | "example">> = ["en", "cn", "cat", "desc", "example"];
       const changed = editableKeys.filter((key) => (oldItem[key] || "") !== (normalized[key] || ""));
@@ -495,8 +514,8 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
       return { row: normalized, action: "update", changed };
     });
 
-    setPreview({ items });
-  }, [categoryNames, existingMap]);
+    return { items };
+  }, [showPreview, text, t, categories, existingMap]);
 
   const summary = (preview?.items || []).reduce<Record<ImportAction, number>>((acc, item) => {
     acc[item.action] = (acc[item.action] || 0) + 1;
@@ -521,30 +540,28 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
   return (
     <div>
       <PageHeader
-        back={{ onClick: onBack, text: "返回词根列表" }}
-        breadcrumbs={buildModuleBreadcrumbs("root", [
-          { label: "批量导入" },
-        ], onBack)}
+        back={{ onClick: onBack, text: t("detail.back") }}
+        breadcrumbs={buildRootBreadcrumbs(t("menus.root", { ns: "navigation" }), t("library.bulkImport"), onBack)}
       />
 
       <div className="editor-head">
         <div>
           <div className="editor-title">
             <Icon name="upload" size={20} color="var(--ink-2)" />
-            <h2>批量导入词根</h2>
+            <h2>{t("import.title")}</h2>
           </div>
-          <div className="editor-sub">支持 Excel 粘贴、CSV / TSV 文件导入，预览后执行 upsert。</div>
+          <div className="editor-sub">{t("import.description")}</div>
         </div>
         <div className="editor-actions">
-          <Button className="btn" variant="secondary" type="button" onClick={onBack}><Icon name="close" size={14} />返回</Button>
+          <Button className="btn" variant="secondary" type="button" onClick={onBack}><Icon name="close" size={14} />{t("import.back")}</Button>
         </div>
       </div>
 
       <div className="import-zone">
         <div className="drop-area" onClick={() => fileRef.current?.click()}>
           <div className="di"><Icon name="file" size={26} /></div>
-          <h4>选择 CSV / TSV 文件，或直接粘贴 Excel 内容</h4>
-          <p>列顺序建议: abbr, en, cn, cat, desc, example。首行支持表头自动识别。</p>
+          <h4>{t("import.chooseFile")}</h4>
+          <p>{t("import.columnOrder")}</p>
           <input
             ref={fileRef}
             type="file"
@@ -557,7 +574,7 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
               reader.onload = () => {
                 const value = String(reader.result || "");
                 setText(value);
-                analyze(value);
+                setShowPreview(true);
               };
               reader.readAsText(file, "utf-8");
             }}
@@ -565,32 +582,28 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
         </div>
 
         <Textarea
-          aria-label="批量导入内容"
+          aria-label={t("import.inputLabel")}
           className="paste-ta"
           value={text}
           onChange={(event) => {
             const value = event.target.value;
             setText(value);
-            if (!value.trim()) {
-              setPreview(null);
-              return;
-            }
-            analyze(value);
+            setShowPreview(Boolean(value.trim()));
           }}
-          placeholder={"abbr,en,cn,cat,desc,example\n缩写,已确认的英文全称,中文含义,分类,用途说明,示例字段名"}
+          placeholder={t("import.placeholder")}
         />
       </div>
 
       {preview ? (
         preview.error ? (
-          <ActionErrorBanner title="导入预览失败" message={preview.error} />
+          <ActionErrorBanner title={t("import.previewFailure")} message={preview.error} />
         ) : (
           <>
             <div className="imp-summary">
-              <span className="imp-chip new">新增 {summary.new}</span>
-              <span className="imp-chip upd">更新 {summary.update}</span>
-              <span className="imp-chip same">不变 {summary.same}</span>
-              <span className="imp-chip err">错误 {summary.error}</span>
+              <span className="imp-chip new">{t("import.summary.new", { total: summary.new })}</span>
+              <span className="imp-chip upd">{t("import.summary.update", { total: summary.update })}</span>
+              <span className="imp-chip same">{t("import.summary.same", { total: summary.same })}</span>
+              <span className="imp-chip err">{t("import.summary.error", { total: summary.error })}</span>
             </div>
 
             <div className="panel">
@@ -598,21 +611,21 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
                 <table className="fields">
                   <thead>
                     <tr>
-                      <th className="c-idx">行</th>
-                      <th style={{ width: 90 }}>动作</th>
-                      <th style={{ width: 120 }}>词根</th>
-                      <th style={{ width: 140 }}>英文全称</th>
-                      <th style={{ width: 140 }}>中文名</th>
-                      <th style={{ width: 120 }}>分类</th>
-                      <th>用途说明</th>
-                      <th>示例字段名</th>
+                      <th className="c-idx">{t("import.row")}</th>
+                      <th style={{ width: 90 }}>{t("import.action")}</th>
+                      <th style={{ width: 120 }}>{t("import.root")}</th>
+                      <th style={{ width: 140 }}>{t("fields.en")}</th>
+                      <th style={{ width: 140 }}>{t("fields.name")}</th>
+                      <th style={{ width: 120 }}>{t("fields.cat")}</th>
+                      <th>{t("fields.desc")}</th>
+                      <th>{t("fields.example")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {preview.items.map((item) => (
                       <tr key={`${item.row.abbr}_${item.row._line}`}>
                         <td className="c-idx">{item.row._line}</td>
-                        <td>{item.action}</td>
+                        <td>{t(`import.actions.${item.action}`)}</td>
                         <td className="c-name">{item.row.abbr || "-"}</td>
                         <td>{item.row.en || "-"}</td>
                         <td>{item.row.cn || "-"}</td>
@@ -627,11 +640,11 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
             </div>
 
             <div className="ed-foot">
-              <span className="ef-note">仅会提交新增与更新项，错误项会被跳过。</span>
+              <span className="ef-note">{t("import.submissionNote")}</span>
               <div className="ed-foot-actions">
-                <Button className="btn" variant="secondary" type="button" onClick={() => { setText(""); setPreview(null); }}>清空</Button>
+                <Button className="btn" variant="secondary" type="button" onClick={() => { setText(""); setShowPreview(false); }}>{t("import.clear")}</Button>
                 <Button className="btn primary" variant="primary" type="button" disabled={!summary.new && !summary.update} onClick={commit}>
-                  <Icon name="check" size={14} />确认导入
+                  <Icon name="check" size={14} />{t("import.confirm")}
                 </Button>
               </div>
             </div>

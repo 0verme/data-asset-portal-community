@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Download, type Locator, type Page, type Route, type TestInfo } from "@playwright/test";
+import { observeLocaleSwitch } from "./fixtures/locale-switch";
 
 const remoteFixturesEnabled = String(process.env["VITE_API_MODE"] || "")
   .trim()
@@ -13,6 +14,7 @@ interface RequestLog {
 }
 
 interface MappingFixtureOptions {
+  permissions?: string[];
   onStats?: (route: Route, url: URL) => Promise<void>;
   onTables?: (route: Route, url: URL) => Promise<void>;
   onFields?: (route: Route, url: URL) => Promise<void>;
@@ -88,7 +90,7 @@ async function installApiFixtures(
           role: "admin",
           user: "field-mapping-e2e",
           name: "字段映射 E2E",
-          permissions: ["field_mapping:read", "system:menu:read"],
+          permissions: options.permissions ?? ["field_mapping:read", "system:menu:read"],
         },
       });
       return;
@@ -234,7 +236,7 @@ async function exportAndAssertColumns(
 }
 
 async function countEffectiveHeaderColumns(table: Locator): Promise<number[]> {
-  return table.locator("thead").evaluate((thead) => {
+  return table.locator("thead").evaluate((thead: HTMLTableSectionElement) => {
     const occupiedUntil = new Map<number, number>();
     const rowWidths: number[] = [];
     Array.from(thead.rows).forEach((row, rowIndex) => {
@@ -936,4 +938,115 @@ test("field-mapping mock CSV contract keeps ten business fields and excludes the
   expect(csvRows.length).toBeGreaterThan(1);
   for (const row of csvRows) expect(row).toHaveLength(10);
   expect(csvRows[0]).not.toContain("映射方向");
+});
+
+test("field mapping preserves applied filters, a pending edit and the associated field route across locales", async ({ page }) => {
+  const remote = remoteFixturesEnabled;
+  const source = remote ? "SRC_ORDER" : "PIM_SKU";
+  const target = remote ? "DWF_SRC_ORDER" : "DWD_PRODUCT_SKU";
+  const field = remote ? "ORDER_CODE" : "SKU_CODE";
+  const comment = remote ? "订单原始编码" : "SKU 编码";
+  const targetField = remote ? "order_id" : "sku_id";
+  const rule = remote ? "coalesce(订单, 'N/A')" : "直接映射";
+  const requests = await installApiFixtures(page, {
+    onTables: route => route.fulfill({ json: { items: [tableRow(source)], page: 1, pageSize: 50, total: 1 } }),
+    onFields: route => route.fulfill({ json: {
+      items: [{ ...fieldRow, tablePk: `pk-${source}`, srcTable: source, targetTable: target,
+        srcField: field, srcComment: comment, targetField, mappingRule: rule }],
+      page: 1, pageSize: 50, total: 1,
+    } }),
+  });
+  const switchLocale = await observeLocaleSwitch(page, remote);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/field-mapping");
+  const results = page.locator("#field-mapping-results-table");
+  const row = results.getByRole("row").filter({ has: page.getByRole("cell", { name: source, exact: true }) });
+  await expect(row.getByRole("button", { name: "查看字段映射" })).toBeVisible();
+  await page.getByLabel("源系统表名").fill(source);
+  await page.getByLabel("注释是否为空").selectOption("no");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(results.locator("tbody tr")).toHaveCount(1);
+  if (remote) {
+    await expect.poll(() => requests.tables.at(-1)?.searchParams.get("srcTable")).toBe(source);
+    expect(requests.tables.at(-1)?.searchParams.get("emptyComment")).toBe("no");
+  }
+  const draft = "未提交 <draft>";
+  await page.getByLabel("源字段名").fill(draft);
+  await switchLocale("en-US", async () => {
+    await expect(page.getByRole("textbox", { name: "Source table", exact: true })).toHaveValue(source);
+    await expect(page.getByRole("textbox", { name: "Source field", exact: true })).toHaveValue(draft);
+    await expect(page.getByRole("combobox", { name: "Comment status" })).toHaveValue("no");
+    await expect(row.getByRole("cell", { name: target, exact: true })).toBeVisible();
+    await expect(row.getByRole("button", { name: "View field mappings", exact: true })).toBeVisible();
+  });
+
+  await row.getByRole("button", { name: "View field mappings", exact: true }).click();
+  const fieldRowLocator = results.getByRole("row").filter({ has: page.getByRole("cell", { name: field, exact: true }) });
+  await expect(fieldRowLocator.getByRole("cell", { name: rule, exact: true })).toBeVisible();
+  const routeParams = Object.fromEntries(new URL(page.url()).searchParams);
+  expect(routeParams).toMatchObject({
+    tab: "field", sourceSystemId: remote ? "1" : "2", sourceTable: source, dwfTable: target,
+  });
+  if (remote) {
+    expect(routeParams.tablePk).toBe(`pk-${source}`);
+    expect(Object.fromEntries(requests.fields.at(-1)!.searchParams)).toMatchObject({
+      tablePk: routeParams.tablePk, sourceSystemId: "1", srcTable: source, targetTable: target, emptyComment: "no",
+    });
+  }
+  await expect(results.getByRole("columnheader", { name: /Mapping rule/ })).toBeVisible();
+  await switchLocale("zh-CN", async () => {
+    await expect(results.getByRole("columnheader", { name: "映射规则" })).toBeVisible();
+    await expect(page.getByLabel("源系统表名")).toHaveValue(source);
+    await expect(page.getByLabel("目标表", { exact: true })).toHaveValue(target);
+    for (const value of [source, field, comment, target, targetField, rule]) {
+      await expect(fieldRowLocator.getByRole("cell", { name: value, exact: true })).toBeVisible();
+    }
+  });
+});
+
+test("remote registered reference retains its associated asset and field links when translated", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled, "Registered references use the remote transport.");
+  const mapping = { tablePk: 31, sourceTable: "SRC_ORDER", sourceField: "SKU",
+    targetTable: "DWF_ORDER", targetField: "sku_id", rule: "直接映射" };
+  const note = "核对 <SKU> & {{count}}";
+  const join = "src.SKU = dim.sku_id";
+  await installApiFixtures(page, {
+    permissions: ["field_mapping:read", "code_table:read", "asset:read", "system:menu:read"],
+    onFields: route => route.fulfill({ json: {
+      items: [{ ...fieldRow, fieldPk: 17, tablePk: mapping.tablePk, srcTable: mapping.sourceTable,
+        srcField: mapping.sourceField, targetTable: mapping.targetTable, targetField: mapping.targetField }],
+      page: 1, pageSize: 50, total: 1,
+    } }),
+  });
+  let reads = 0;
+  await page.route(url => url.pathname === "/api/field-mappings/fields/17/references", route => {
+    reads++;
+    return route.fulfill({ json: {
+      mapping, mappingRevision: "rev-1", hasMore: false,
+      items: [{ id: "ref-1", fieldPk: 17, mapping, mappingAvailable: true,
+        assetId: 42, assetName: "dim_sku", assetAvailable: true, fieldId: 99, fieldName: "sku_id",
+        schema: "commerce", sourceKey: "商品目录", sourceRole: "AUX_LOOKUP", status: "ACTIVE",
+        joinCondition: join, processingNote: note, standardVersionId: null, edition: null, editionStatus: null }],
+    } });
+  });
+  const switchLocale = await observeLocaleSwitch(page, true);
+  await page.goto("/field-mapping?tab=field&tablePk=31");
+  await page.getByRole("button", { name: "辅助引用" }).click();
+  const dialog = page.getByRole("dialog");
+  const asset = dialog.getByRole("link", { name: "商品目录 / commerce / dim_sku / sku_id" });
+  const assetPath = "/data-warehouse/dim_sku?assetId=42&fieldId=99";
+  const mappingPath = "/field-mapping?tab=field&tablePk=31";
+  await expect(asset).toHaveAttribute("href", assetPath);
+  await expect(dialog.getByRole("link", { name: "字段映射 #17" })).toHaveAttribute("href", mappingPath);
+  expect(reads).toBe(1);
+
+  await switchLocale("en-US", async () => {
+    await expect(dialog).toHaveAccessibleName("Manually registered field mapping references");
+    await expect(dialog.getByText("Auxiliary lookup", { exact: true })).toBeVisible();
+    await expect(dialog.locator("code")).toHaveText(join);
+    await expect(dialog).toContainText(`Processing notes: ${note}`);
+    await expect(asset).toHaveAttribute("href", assetPath);
+    await expect(dialog.getByRole("link", { name: "Field mapping #17" })).toHaveAttribute("href", mappingPath);
+    expect(reads).toBe(1);
+  }, { modalOpen: true });
 });
