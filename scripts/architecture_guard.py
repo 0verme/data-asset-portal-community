@@ -436,6 +436,8 @@ class LoaderBindings:
     def value(self, node, env, path, *, callable_before=None):
         if isinstance(node, ast.NamedExpr):
             return loader_lookup(env, node.target.id)
+        if isinstance(node, ast.BoolOp):
+            return self.expression_values.get(node, '')
         if isinstance(node, ast.IfExp):
             if node in self.expression_values:
                 return self.expression_values[node]
@@ -568,10 +570,11 @@ class LoaderBindings:
             yield target, AMBIGUOUS if possible else ''
 
     def block(self, statements, env, path, deferred, unstable, *, local=False, class_outer=None,
-              continues=None, globals_=frozenset()):
+              continues=None, globals_=frozenset(), class_effects=None):
         def block(body, bindings):
             return self.block(body, bindings, path, deferred, unstable, local=local,
-                              class_outer=class_outer, continues=continues, globals_=globals_)
+                              class_outer=class_outer, continues=continues, globals_=globals_,
+                              class_effects=class_effects)
 
         def evaluate(node, bindings):
             self.expression(node, bindings, path, class_outer=class_outer, unstable=unstable)
@@ -650,7 +653,38 @@ class LoaderBindings:
                     evaluate(expr, env)
                 # Class bodies execute in place; methods do not close over class locals.
                 lexical = env if class_outer is None else class_outer
-                self.block(stmt.body, lexical.copy(), path, deferred, set(), class_outer=lexical)
+                suite = list(scope_statements(stmt.body))
+                declared = {name for item in suite if isinstance(item, ast.Global) for name in item.names}
+                at_module = not local and class_outer is None
+                module = env if at_module else self.exports.get(path, class_outer or {})
+                namespace = lexical.copy()
+                namespace.update({name: loader_lookup(module, name) for name in declared})
+                class_changes, nested_effects = set(), set()
+                self.block(stmt.body, namespace, path, deferred, class_changes,
+                           class_outer=lexical, globals_=declared, class_effects=nested_effects)
+                for name in sorted(declared & self.writes(suite, reachable=True)):
+                    before, after = loader_lookup(module, name), loader_lookup(namespace, name)
+                    if at_module:
+                        if name in namespace:
+                            if before != after:
+                                put(name, after)
+                        elif name in env:
+                            forget(env, name)
+                            if deferred and before != after and self.may_supply_loader(after):
+                                unstable.add(name)
+                    elif (before != after or name in class_changes) and any(
+                            self.may_supply_loader(value) for value in (before, after)):
+                        # A nested class or a deferred function may have a
+                        # different module view. Do not guess when it executes.
+                        self.reviews.add((path, stmt.lineno))
+                        nested_effects.add(name)
+                        if name in globals_:
+                            put(name, AMBIGUOUS)
+                if at_module:
+                    for name in sorted(nested_effects):
+                        put(name, AMBIGUOUS)
+                elif class_effects is not None:
+                    class_effects.update(nested_effects)
                 put(stmt.name, '')
             elif isinstance(stmt, ast.If):
                 evaluate(stmt.test, env)
@@ -674,7 +708,8 @@ class LoaderBindings:
                     writes.update(target_names)
                 loop_changes, continuations = set(), []
                 iteration = self.block(stmt.body, loop, path, deferred, loop_changes, local=local,
-                                       class_outer=class_outer, continues=continuations, globals_=globals_)
+                                       class_outer=class_outer, continues=continuations, globals_=globals_,
+                                       class_effects=class_effects)
                 unstable.update(loop_changes)
                 # A continue can carry a binding erased on normal completion.
                 # Use these extra bindings for advisory reentry review only:
@@ -695,7 +730,7 @@ class LoaderBindings:
                         evaluate(stmt.target, reentry)
                         reentry.update(dict.fromkeys(target_names, ''))
                     self.block(stmt.body, reentry, path, deferred, unstable, local=local,
-                               class_outer=class_outer, globals_=globals_)
+                               class_outer=class_outer, globals_=globals_, class_effects=class_effects)
                     iteration = self.join(iteration, reentry)
                 if possible:
                     sites = [stmt.test, *stmt.body] if isinstance(stmt, ast.While) else stmt.body
@@ -732,7 +767,8 @@ class LoaderBindings:
             elif isinstance(stmt, (ast.Try, ast.TryStar)):
                 try_changes = set()
                 normal = self.block(stmt.body, env.copy(), path, deferred, try_changes, local=local,
-                                    class_outer=class_outer, continues=continues, globals_=globals_)
+                                    class_outer=class_outer, continues=continues, globals_=globals_,
+                                    class_effects=class_effects)
                 unstable.update(try_changes)
                 exceptional = self.join(env, normal)
                 # A handler can run between a temporary loader binding and an
@@ -847,14 +883,20 @@ class LoaderBindings:
             # Keep exits from earlier operands even if a later literal can
             # unconditionally advance the path that is still running.
             branch, exits = env.copy(), None
+            result = None
+            current = self.value(node.values[0], env, path)
             for previous, operand in zip(node.values, node.values[1:]):
-                if isinstance(previous, ast.Constant) and type(previous.value) is bool:
-                    if previous.value != isinstance(node.op, ast.And):
+                if isinstance(previous, ast.Constant):
+                    if bool(previous.value) != isinstance(node.op, ast.And):
                         break
                 else:
                     exits = branch.copy() if exits is None else self.join(exits, branch)
+                    result = current if result is None else self.join({'value': result}, {'value': current})['value']
                 evaluate(operand, branch)
+                current = self.value(operand, branch, path)
             env.update(branch if exits is None else self.join(exits, branch))
+            self.expression_values[node] = (current if result is None else
+                                            self.join({'value': result}, {'value': current})['value'])
             return
         if isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values):

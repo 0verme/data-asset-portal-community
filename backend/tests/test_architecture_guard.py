@@ -580,6 +580,49 @@ class AIAskExecutionService:
             self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
             self.assertEqual(reviews, expected)
 
+    def test_review_boolean_result_retains_possible_loader(self):
+        path = 'backend/app/fixture.py'
+        prefix = b'from importlib import import_module as load\n'
+        for expr, expected in ((b'load or None', {(path, 3)}),
+                               (b'flag and load', {(path, 3)}),
+                               (b'False or load', set()),
+                               (b'False and load', set()),
+                               (b'ordinary or None', set())):
+            with self.subTest(expr=expr):
+                reviews = set()
+                source = prefix + b'load = ' + expr + b"\nload('torch')"
+                findings, debt = guard.scan({path: source}, {}, loader_reviews=reviews)
+                self.assertFalse(debt)
+                self.assertEqual(findings, {f'DAP-DEP-01 {path}:3: torch'} if expr == b'False or load' else set())
+                self.assertEqual(reviews, expected)
+
+    def test_review_module_class_global_writes_and_deletes(self):
+        for body in (b' from builtins import __import__', b' __import__ = importer', b' del __import__'):
+            with self.subTest(body=body):
+                prefix = b'from builtins import __import__ as importer\n__import__ = None\nclass C:\n'
+                source = prefix + b' global __import__\n' + body + b"\n__import__('torch')"
+                self.assertLoaderLocation(source, source.replace(b' global __import__\n', b''))
+        path = 'backend/app/fixture.py'
+        source = (b'__import__ = None\nclass C:\n global __import__\n'
+                  b" if flag: from builtins import __import__\n__import__('torch')")
+        for candidate, expected in ((source, {(path, 5)}), (source.replace(b'if flag', b'if False'), set()),
+                                    (source.replace(b'from builtins import __import__', b'__import__ = ordinary'), set())):
+            reviews = set()
+            self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
+            self.assertEqual(reviews, expected)
+
+    def test_review_nested_class_global_loader_requires_review(self):
+        path = 'backend/app/fixture.py'
+        prefix = b"__import__ = None\nclass Outer:\n class Inner:\n  global __import__\n"
+        source = prefix + b"  from builtins import __import__\n__import__('torch')"
+        reviews = set()
+        self.assertEqual(guard.scan({path: source}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertEqual(reviews, {(path, 3), (path, 6)})
+        reviews = set()
+        ordinary = source.replace(b'from builtins import __import__', b'__import__ = ordinary')
+        self.assertEqual(guard.scan({path: ordinary}, {}, loader_reviews=reviews), (set(), {}))
+        self.assertFalse(reviews)
+
     def test_review_boolean_chain_keeps_earlier_short_circuit_path(self):
         path = 'backend/app/fixture.py'
         prefix = b'from importlib import import_module as load\n'
