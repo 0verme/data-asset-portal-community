@@ -844,18 +844,17 @@ class LoaderBindings:
 
         if isinstance(node, ast.BoolOp):
             evaluate(node.values[0], env)
-            # Later operands may not run. Stop for literal booleans and join
-            # bindings on the two possible paths for unknown conditions.
+            # Keep exits from earlier operands even if a later literal can
+            # unconditionally advance the path that is still running.
+            branch, exits = env.copy(), None
             for previous, operand in zip(node.values, node.values[1:]):
-                certain = isinstance(previous, ast.Constant) and type(previous.value) is bool
-                if certain and previous.value != isinstance(node.op, ast.And):
-                    break
-                if certain:
-                    evaluate(operand, env)
+                if isinstance(previous, ast.Constant) and type(previous.value) is bool:
+                    if previous.value != isinstance(node.op, ast.And):
+                        break
                 else:
-                    next_env = env.copy()
-                    evaluate(operand, next_env)
-                    env.update(self.join(env, next_env))
+                    exits = branch.copy() if exits is None else self.join(exits, branch)
+                evaluate(operand, branch)
+            env.update(branch if exits is None else self.join(exits, branch))
             return
         if isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values):

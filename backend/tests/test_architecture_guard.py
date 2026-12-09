@@ -580,6 +580,16 @@ class AIAskExecutionService:
             self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
             self.assertEqual(reviews, expected)
 
+    def test_review_boolean_chain_keeps_earlier_short_circuit_path(self):
+        path = 'backend/app/fixture.py'
+        prefix = b'from importlib import import_module as load\n'
+        for source, expected in ((b"flag and True and (load := str)\nload('torch')", {(path, 3)}),
+                                 (b"True and True and (load := str)\nload('torch')", set())):
+            with self.subTest(source=source):
+                reviews = set()
+                self.assertEqual(guard.scan({path: prefix + source}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertEqual(reviews, expected)
+
     def test_review_lambda_default_walrus_updates_free_binding(self):
         prefix = b'from builtins import __import__ as importer\n__import__ = None\n'
         self.assertLoaderLocation(prefix + b"f = lambda unused=(__import__ := importer): __import__('torch')\nf()",
