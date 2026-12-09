@@ -604,7 +604,10 @@ class LoaderBindings:
                     target_names.update(bind_targets(stmt.target))
                     loop.update(dict.fromkeys(target_names, ''))
                     writes.update(target_names)
-                iteration = block(stmt.body, loop)
+                loop_changes = set()
+                iteration = self.block(stmt.body, loop, path, deferred, loop_changes,
+                                       local=local, class_outer=class_outer)
+                unstable.update(loop_changes)
                 # One conservative revisit covers loop-carried loader identities
                 # without trying to infer iteration counts or running a fixed point.
                 carried = {key for key in writes if loader_related(loader_lookup(iteration, key))
@@ -619,7 +622,11 @@ class LoaderBindings:
                     block(stmt.body, reentry)
                     iteration = self.join(iteration, reentry)
                 merged = self.join(env, iteration)
-                replace_env(self.join(merged, block(stmt.orelse, merged.copy())))
+                outgoing = self.join(merged, block(stmt.orelse, merged.copy()))
+                if loop_changes and any(isinstance(item, ast.Break) for item in scope_statements(stmt.body)):
+                    # A break may observe a loader bound before a later overwrite.
+                    outgoing.update(dict.fromkeys(loop_changes, AMBIGUOUS))
+                replace_env(outgoing)
             elif isinstance(stmt, ast.Match):
                 evaluate(stmt.subject, env)
                 combined = env.copy()

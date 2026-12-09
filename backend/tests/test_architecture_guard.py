@@ -492,6 +492,15 @@ class AIAskExecutionService:
         self.assertLoaderLocation(body + b" class D: dep = __import__('torch')",
                                   body + b" class D(__import__('torch')): pass")
 
+    def test_review_break_can_export_intermediate_loader_binding(self):
+        path = 'backend/app/fixture.py'
+        source = b"for item in queue:\n from importlib import import_module as load\n if ready(item): break\n load = object()\nload('torch')"
+        for candidate, expected in ((source, {(path, 5)}), (source.replace(b'if ready(item): break', b'pass'), set())):
+            with self.subTest(candidate=candidate):
+                reviews = set()
+                self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertEqual(reviews, expected)
+
     def test_review_lazy_expression_uses_later_lexical_loader(self):
         path = 'backend/app/fixture.py'
         binding = b'\nfrom importlib import import_module as load\n'
