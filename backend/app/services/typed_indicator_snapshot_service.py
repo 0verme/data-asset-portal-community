@@ -22,10 +22,13 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         self.projection = projection
         self.workload_id = workload_id
         self._database_config = content_hash(config)
+        self._authorization_epoch = 0
 
     def _current_authorization(self, issuer, identity):
         if identity is None or identity.user != self.workload_id or issuer.user != self.workload_id:
             raise SnapshotError("SNAPSHOT_FORBIDDEN")
+        with self._store_lock:
+            epoch = self._authorization_epoch
         try:
             if content_hash(get_db_profile(self.assets._db.profile())) != self._database_config:
                 raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
@@ -35,25 +38,39 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
             revision = hmac.new(bytes.fromhex(rules.scopeKey), canonical_bytes([
                 PROJECTION_VERSION, subject, rules.model_dump(mode="json", exclude={"scopeKey"}),
             ]), hashlib.sha256).hexdigest()
-            return scope, revision, (subject, rules)
         except SnapshotError:
+            self._invalidate_all()
             raise
         except Exception:
+            self._invalidate_all()
             raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+        return scope, revision, (subject, rules, epoch)
+
+    def _invalidate_all(self):
+        # The listener serves a single registered typed workload. An authority
+        # failure also fences in-flight captures that have not stored a lease.
+        with self._store_lock:
+            self._authorization_epoch += 1
+            self._snapshots.clear()
 
     def _scope(self, profile):
         return profile
 
     def _prepare_lease(self, issuer, identity, authorization, deadline):
-        scope_id, revision, (subject, rules) = authorization
+        scope_id, revision, (subject, rules, _) = authorization
         remaining = deadline - self._clock()
         if remaining <= 0:
             raise SnapshotError("CAPTURE_TIMEOUT")
-        entities, coverage = self.projection.capture(
-            rules, issuer=issuer, subject=subject, timeout=remaining,
-            max_documents=self.max_documents, max_bytes=self.max_bytes,
-        )
+        try:
+            entities, coverage = self.projection.capture(
+                rules, issuer=issuer, subject=subject, timeout=remaining,
+                max_documents=self.max_documents, max_bytes=self.max_bytes,
+            )
+        except Exception:
+            self._invalidate_all()
+            raise
         if self._current_authorization(issuer, identity) != authorization:
+            self._invalidate_all()
             raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
         if self._clock() >= deadline:
             raise SnapshotError("CAPTURE_TIMEOUT")
@@ -62,6 +79,12 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
             "projectionVersion": PROJECTION_VERSION, "entityTypes": ["indicator"],
         }
         binding["dataRevision"] = data_revision(binding, coverage, entities)
+        # Successful captures also observe changed policy/content. Do not leave
+        # another grant able to confirm after the old projection reappears.
+        with self._store_lock:
+            for snapshot_id, other in list(self._snapshots.items()):
+                if any(other.binding[key] != value for key, value in binding.items()):
+                    self.revoke(snapshot_id)
         return binding, tuple(canonical_bytes(entity.wire()) for entity in entities), coverage
 
     def _snapshot_id(self):

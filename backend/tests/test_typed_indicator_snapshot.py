@@ -194,6 +194,25 @@ class TypedSnapshots(v1.CatalogSnapshotFixture):
         self.get(port, a + "/manifest", auth_a, 410, "SNAPSHOT_EXPIRED")
         self.get(port, b, auth_b, 410, "SNAPSHOT_EXPIRED")
 
+    def test_observing_revocation_on_new_grant_fences_outstanding_proofs(self):
+        port = self.start()
+        _, first, first_auth = self.issue_typed(port)
+        _, second, second_auth = self.issue_typed(port)
+        self._sql("DELETE FROM dwp.p_role_permission WHERE permission_code='metadata:read'")
+        self.assertEqual(self.request(port, "POST", v1._GRANTS, headers=ACCEPT)[0], 403)
+        self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer','metadata:read')")
+        self.issue_typed(port)
+        self.get(port, first, first_auth, 410, "SNAPSHOT_EXPIRED")
+        self.get(port, second, second_auth, 410, "SNAPSHOT_EXPIRED")
+
+    def test_new_grant_observes_and_fences_older_content_generation(self):
+        port = self.start()
+        _, path, headers = self.issue_typed(port)
+        self._sql("UPDATE dwp.p_indicator_item SET status_code='disabled' WHERE indicator_pk=3")
+        self.issue_typed(port)
+        self._sql("UPDATE dwp.p_indicator_item SET status_code='enabled' WHERE indicator_pk=3")
+        self.get(port, path, headers, 410, "SNAPSHOT_EXPIRED")
+
     def test_catalog_path_retarget_cannot_join_another_rbac_database(self):
         alias = self.database.with_name("current.sqlite")
         other = self.database.with_name("other.sqlite")
