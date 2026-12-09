@@ -17,7 +17,9 @@ test("root and mapping views relocalize retained transport diagnostics and prese
       });
     }
     if (url.endsWith("/html")) return new Response("<html></html>");
-    const message = url.endsWith("/html-collision") ? htmlMessage : timeoutMessage;
+    if (url.endsWith("/status")) return new Response(null, { status: 503, statusText: "Service Unavailable" });
+    const message = url.endsWith("/html-collision") ? htmlMessage : url.endsWith("/status-collision")
+      ? "请求失败: 503 Service Unavailable" : timeoutMessage;
     return Response.json({ error: { code: "timeout", message } }, { status: 500 });
   });
   ctx.mock.method(console, "warn", () => {});
@@ -25,6 +27,7 @@ test("root and mapping views relocalize retained transport diagnostics and prese
   try {
     for (const [path, legacy, english] of [
       ["html", htmlMessage, "The API returned HTML instead of JSON. Check the Vite /api proxy or make sure the backend is running."],
+      ["status", "请求失败: 503 Service Unavailable", "Request failed: 503 Service Unavailable"],
       ["timeout", timeoutMessage, "The API request timed out after 5 ms. The query may be large or the backend may be slow. Please try again later."],
     ] as const) {
       const local = await requestRemote("/" + path, { timeout: 5 }).catch((cause: unknown) => cause);
@@ -32,7 +35,9 @@ test("root and mapping views relocalize retained transport diagnostics and prese
       assert.ok(local instanceof RemoteDiagnosticError);
       assert.ok(server instanceof Error && !(server instanceof RemoteDiagnosticError));
       assert.equal(local.message, legacy);
-      assert.deepEqual(local.diagnostic, path === "html" ? { code: "htmlInsteadOfJson" } : { code: "timeout", timeoutMs: 5 });
+      const expectedDiagnostic = { html: { code: "htmlInsteadOfJson" }, timeout: { code: "timeout", timeoutMs: 5 },
+        status: { code: "httpStatus", status: 503, statusText: "Service Unavailable" } };
+      assert.deepEqual(local.diagnostic, expectedDiagnostic[path]);
       for (const lng of ["en-US", "zh-CN", "en-US"] as const) {
         await changeLanguage(lng);
         const expected = lng === "zh-CN" ? legacy : english;
@@ -43,7 +48,7 @@ test("root and mapping views relocalize retained transport diagnostics and prese
         assert.equal(rootErrorMessage(server, "loadFailed"), legacy);
       }
     }
-    assert.equal(fetch.mock.callCount(), 4);
+    assert.equal(fetch.mock.callCount(), 6);
     const seconds = new RemoteDiagnosticError({ code: "timeout", timeoutMs: 60000 });
     assert.match(rootErrorMessage(seconds, "detailFailed"), /after 60 s\./);
   } finally {
