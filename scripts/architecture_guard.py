@@ -377,6 +377,7 @@ class LoaderBindings:
         self.edges = {}
         self.references = {}
         self.defaults = {}
+        self.lazy = {}
         self.reviews = set()
         self.postponed = {path for path, tree in trees.items() if any(
             isinstance(node, ast.ImportFrom) and node.module == '__future__'
@@ -716,6 +717,15 @@ class LoaderBindings:
         return (dotted(node) and self.value(node, env, path) in IMPORT_LOADERS | {AMBIGUOUS}
                 or isinstance(node, ast.Call))
 
+    def remember_lazy(self, nodes, lexical, shadowed, path):
+        # Do not model consumers or call timing. A later lexical binding which
+        # can change a lazy call's target is enough to require human review.
+        for node in scope_statements(nodes):
+            if isinstance(node, ast.Call):
+                root = dotted(node.func).partition('.')[0]
+                if root and root not in shadowed:
+                    self.lazy.setdefault(path, []).append((node.lineno, root, loader_lookup(lexical, root), lexical))
+
     def expression(self, node, env, path, *, class_outer=None):
         def evaluate(expr, bindings):
             self.expression(expr, bindings, path, class_outer=class_outer)
@@ -742,7 +752,13 @@ class LoaderBindings:
             return
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             evaluate(node.generators[0].iter, env)
-            inner = (env if class_outer is None else class_outer).copy()
+            lexical = env if class_outer is None else class_outer
+            inner = lexical.copy()
+            if isinstance(node, ast.GeneratorExp):
+                delayed = [node.elt, *(gen.iter for gen in node.generators[1:]),
+                           *(condition for gen in node.generators for condition in gen.ifs)]
+                self.remember_lazy(delayed, lexical,
+                                   {name for gen in node.generators for name in bind_targets(gen.target)}, path)
             for index, generator in enumerate(node.generators):
                 if index:
                     self.expression(generator.iter, inner, path)
@@ -754,14 +770,19 @@ class LoaderBindings:
                 self.expression(item, inner, path)
             return
         if isinstance(node, ast.Lambda):
-            inner = (env if class_outer is None else class_outer).copy()
+            lexical = env if class_outer is None else class_outer
+            inner = lexical.copy()
+            shadowed = set()
             for _, arg, default in parameter_bindings(node.args):
                 if default is not None:
                     evaluate(default, env)
                 inner[arg.arg] = AMBIGUOUS if loader_related(self.value(default, env, path)) else ''
+                shadowed.add(arg.arg)
             for part in scope_statements([node.body]):
                 if isinstance(part, ast.NamedExpr):
                     inner[part.target.id] = ''
+                    shadowed.add(part.target.id)
+            self.remember_lazy([node.body], lexical, shadowed, path)
             self.expression(node.body, inner, path)
             return
         for child in ast.iter_child_nodes(node):
@@ -784,6 +805,10 @@ class LoaderBindings:
         self.loading.remove(path)
         module_env = env | dict.fromkeys(unstable, AMBIGUOUS)
         self.children(deferred, module_env, set(), path, module_env)
+        for line, root, previous, lexical in self.lazy.pop(path, ()):
+            current = loader_lookup(lexical, root)
+            if current != previous and (loader_related(current) or current.startswith('@')):
+                self.reviews.add((path, line))
         return env
 
     def children(self, deferred, env, unstable, path, module_env):

@@ -492,6 +492,19 @@ class AIAskExecutionService:
         self.assertLoaderLocation(body + b" class D: dep = __import__('torch')",
                                   body + b" class D(__import__('torch')): pass")
 
+    def test_review_lazy_expression_uses_later_lexical_loader(self):
+        path = 'backend/app/fixture.py'
+        binding = b'\nfrom importlib import import_module as load\n'
+        for expression in (b"f = lambda: load('torch')", b"f = (load('torch') for i in items)"):
+            with self.subTest(expression=expression):
+                reviews = set()
+                self.assertEqual(guard.scan({path: expression + binding}, {}, loader_reviews=reviews), (set(), {}))
+                self.assertEqual(reviews, {(path, 1)})
+        for expression in (b"f = lambda load: load('torch')", b"f = (load('torch') for load in actions)"):
+            reviews = set()
+            self.assertEqual(guard.scan({path: expression + binding}, {}, loader_reviews=reviews), (set(), {}))
+            self.assertFalse(reviews)
+
     def test_review_reexport_of_loader_module_resolves_each_attribute(self):
         path = 'backend/app/fixture.py'
         files = {'backend/app/proxy.py': b'import importlib as loader',
