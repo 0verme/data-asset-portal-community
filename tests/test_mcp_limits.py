@@ -2,6 +2,8 @@
 import asyncio
 import json
 import os
+import secrets
+import socket
 import subprocess
 import sys
 import unittest
@@ -24,36 +26,63 @@ class Limits(unittest.IsolatedAsyncioTestCase):
     async def test_size_and_partial_frame_deadline(self):
         os.write(self.input, b'12345678')
         with patch.object(stdio, 'FRAME', 8), self.assertRaises(stdio.StreamLimit):
-            await anext(self.io)
-        with patch.object(stdio, 'IO_SECONDS', .02), self.assertRaises(TimeoutError):
-            await anext(self.io)
+            await self.io.frame()
+        self.io.partial_deadline = asyncio.get_running_loop().time() + .02
+        with self.assertRaises(TimeoutError):
+            await self.io.frame()
 
     async def test_delivery_controls_admission(self):
-        frames = [json.dumps({'id': k, 'method': 'ping'}) + '\n' for k in (1, 2, 3)]
-        os.write(self.input, ''.join(frames).encode())
-        self.assertEqual(await anext(self.io), frames[0])
-        self.assertEqual(await anext(self.io), frames[1])
-        third = asyncio.create_task(anext(self.io))
+        def request(k):
+            return json.dumps(dict(jsonrpc='2.0', id=k, method='ping'))
+
+        first = await self.io.admit(request(1))
+        with self.assertRaises(stdio.StreamLimit):
+            await self.io.admit(request('1'))
+        await self.io.admit(request(2))
+        third = asyncio.create_task(self.io.admit(request(3)))
         await asyncio.sleep(.01)
         self.assertFalse(third.done())
-        await self.io.write('{"id":1,"result":{}}\n')
-        self.assertEqual(await asyncio.wait_for(third, 1), frames[2])
-        self.assertEqual(self.io.pending, {2, 3})
+        await first.metadata.on_request_unanswered()
+        self.assertEqual((await asyncio.wait_for(third, 1)).message.id, 3)
+        await self.io.write(stdio.types.JSONRPCResponse(jsonrpc='2.0', id=2, result={}))
+        self.assertEqual(self.io.pending, {3})
 
     async def test_slow_write_keeps_slot(self):
         self.io.pending.add(1)
         # Simulate the OS reporting backpressure; don't fill a production pipe.
         with patch.object(os, 'write', side_effect=BlockingIOError), patch.object(stdio, 'IO_SECONDS', .02), self.assertRaises(TimeoutError):
-            await self.io.write('{"id":1,"result":{}}\n')
+            await self.io.write(stdio.types.JSONRPCResponse(jsonrpc='2.0', id=1, result={}))
         self.assertEqual(self.io.pending, {1})
+
+    async def test_buffered_prefix_keeps_deadline(self):
+        os.write(self.input, b'{}\n{')
+        with patch.object(stdio, 'IO_SECONDS', .02):
+            self.assertEqual(await self.io.frame(), b'{}\n')
+        deadline = self.io.partial_deadline
+        await asyncio.sleep(.03)
+        self.assertLess(deadline, asyncio.get_running_loop().time())
+        with self.assertRaises(TimeoutError):
+            await self.io.frame()
+
+    def test_local_socketpair_stdio(self):
+        left, right = socket.socketpair()
+        with left, right:
+            self.assertTrue(stdio.local_pipe(left.fileno()))
+        with socket.socket(socket.AF_INET) as inet:
+            self.assertFalse(stdio.local_pipe(inet.fileno()))
+
+    async def test_invalid_envelope_does_not_consume_slot(self):
+        with self.assertRaises(ValueError):
+            await self.io.admit(b'{}')
+        self.assertFalse(self.io.pending)
 
     async def test_rate_and_reply_budgets(self):
         self.io.window.extend([stdio.time.monotonic()] * 24)
         os.write(self.input, b'{"method":"ping","id":1}\n')
         with self.assertRaises(stdio.StreamLimit):
-            await anext(self.io)
+            await self.io.frame()
         with patch.object(stdio, 'REPLY', 4), self.assertRaises(stdio.StreamLimit):
-            await self.io.write('{"id":1}')
+            await self.io.write(stdio.types.JSONRPCResponse(jsonrpc='2.0', id=1, result={}))
 
 
 class Admission(unittest.TestCase):
@@ -69,6 +98,15 @@ class Admission(unittest.TestCase):
 
         with reserved('fixture'):
             self.assertTrue(allowed())
+            # Check the retired setting with otherwise eligible credentials and stdio.
+            env = dict(DAP_MCP_TOKEN='dapm_' + secrets.token_urlsafe(32), DAP_MCP_CATALOG='fixture',
+                       DAP_MCP_TOOLS='search_assets', DAP_MCP_PORT='15101')
+            server = Path(__file__).resolve().parents[1] / 'adapters/mcp/server.py'
+            run = subprocess.run(['/usr/bin/setpriv', f'--reuid={WORKLOAD}', f'--regid={WORKLOAD}',
+                                  '--clear-groups', '--no-new-privs', os.environ['MCP_TEST_PYTHON'], '-I', str(server)],
+                                 env=env, input=b'', capture_output=True, timeout=5)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertEqual(run.stderr.strip(), b'Missing or invalid DAP MCP configuration')
             self.assertFalse(allowed(WORKLOAD + 1))
             lock = claim()
             try:

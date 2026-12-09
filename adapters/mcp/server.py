@@ -12,7 +12,6 @@ import httpx2
 from jsonschema import Draft202012Validator
 from mcp import types
 from mcp.server.lowlevel import Server
-from mcp.server.stdio import stdio_server
 from mcp.shared.exceptions import MCPError
 
 # -I excludes the working directory; only add the trusted adapter installation.
@@ -49,6 +48,10 @@ class Adapter:
         self.catalog = os.getenv('DAP_MCP_CATALOG', '')
         self.endpoint = admit(self.catalog)
         self.instance_fd = claim()
+        self.socket_fd = os.open(ENDPOINT, os.O_PATH | os.O_NOFOLLOW)
+        pinned = os.fstat(self.socket_fd)
+        if self.endpoint != (pinned.st_dev, pinned.st_ino):
+            raise ValueError('reservation changed')
         self.token = os.environ.pop('DAP_MCP_TOKEN', '')
         enabled = set(os.getenv('DAP_MCP_TOOLS', '').split(','))
         if (not re.fullmatch(r'dapm_[A-Za-z0-9_-]{43}', self.token) or 'DAP_MCP_PORT' in os.environ
@@ -93,7 +96,9 @@ class Adapter:
                 # No client cookie jar or connection is reused between calls. No retries.
                 if admit(self.catalog) != self.endpoint:
                     return failure('SOURCE_UNAVAILABLE')
-                transport = httpx2.AsyncHTTPTransport(uds=str(ENDPOINT), trust_env=False)
+                # Connect to the admitted inode, never re-resolve the published name
+                # between validation and credential delivery (Linux procfs magic link).
+                transport = httpx2.AsyncHTTPTransport(uds=f'/proc/self/fd/{self.socket_fd}', trust_env=False)
                 async with httpx2.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, timeout=3.5) as client:
                     async with client.stream('GET', 'http://localhost' + path, params={k:v for k,v in args.items() if v is not None},
                                              headers={'Authorization': 'Bearer ' + self.token, 'Accept-Encoding': 'identity'}) as r:
@@ -126,9 +131,8 @@ async def main():
         raise SystemExit('Missing or invalid DAP MCP configuration') from None
     server = Server('dap-catalog', version='1', on_list_tools=adapter.list_tools, on_call_tool=adapter.call_tool)
     try:
-        with pipes() as io:
-            async with stdio_server(stdin=io, stdout=io) as (receive, send):
-                await server.run(receive, send, server.create_initialization_options())
+        async with pipes() as (receive, send):
+            await server.run(receive, send, server.create_initialization_options())
     except Exception:
         raise SystemExit('MCP stdio session closed') from None
 

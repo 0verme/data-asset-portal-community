@@ -110,10 +110,18 @@ class Listener:
             if self.proc.poll() is not None:
                 raise AssertionError(self.proc.stderr.read().decode())
             try:
-                with (socket.create_connection(("127.0.0.1", self.port), timeout=0.1) if listen_fd is None
-                      else socket.socket(socket.AF_UNIX)):
-                    self.epoch = (self.dir / "epoch").read_text()
-                    return
+                if listen_fd is None:
+                    with socket.create_connection(("127.0.0.1", self.port), timeout=0.1):
+                        pass
+                else:
+                    with socket.socket(socket.AF_UNIX) as probe:
+                        probe.settimeout(0.1)
+                        probe.connect('/run/dap-mcp/catalog.sock')
+                        probe.sendall(b'GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
+                        if not probe.recv(64).startswith(b'HTTP/1.1 404'):
+                            continue
+                self.epoch = (self.dir / "epoch").read_text()
+                return
             except (OSError, FileNotFoundError):
                 time.sleep(0.02)
         raise AssertionError("listener did not start")
