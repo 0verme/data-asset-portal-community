@@ -1,0 +1,130 @@
+"""Public Demo checkpoint and write-gate contracts (disposable SQLite only)."""
+
+import fcntl
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.app.fastapi.demo_deployment import DemoDeploymentGate
+
+SCRIPT = Path(__file__).resolve().parents[2] / 'deploy/demo/update-sqlite.py'
+
+
+class DemoCheckpointTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.db = self.root / 'demo.sqlite'
+        self.state = self.root / 'update'
+        self.state.mkdir(mode=0o700)
+        self.marker = self.db.with_name(self.db.name + '.deploying')
+        self.lock = self.enterContext((self.root / 'update.lock').open('w'))
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
+        self.sql("""
+            CREATE TABLE alembic_version(version_num TEXT NOT NULL);
+            INSERT INTO alembic_version VALUES ('old');
+            CREATE TABLE usage (used INTEGER);
+            INSERT INTO usage VALUES (17);
+            CREATE TABLE ops (name TEXT PRIMARY KEY, value TEXT);
+            INSERT INTO ops VALUES ('brand', 'fixture'), ('role', 'maintainer');
+        """)
+        self.db.chmod(0o640)
+
+    def sql(self, script):
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript(script)
+
+    def rows(self, query):
+        with closing(sqlite3.connect(self.db.as_uri() + '?mode=ro', uri=True)) as db:
+            return db.execute(query).fetchall()
+
+    def action(self, action, expected=0):
+        # Duplicate our already-locked file description in a child shell.
+        fd = self.lock.fileno()
+        result = subprocess.run([
+            'bash', '-c', 'exec 9>&"$1"; shift; exec "$@"', 'bash', str(fd),
+            sys.executable, str(SCRIPT), action, '--lock', self.lock.name,
+            '--database', str(self.db), '--state', str(self.state),
+        ], pass_fds=(fd,), text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def test_partial_commit_restores_same_ledger_rows_and_permissions(self):
+        self.action('capture')
+        self.action('freeze')
+        self.sql('CREATE TABLE partially_migrated(value); UPDATE usage SET used=99; DELETE FROM ops')
+        self.action('restore')
+        self.assertEqual(self.rows('SELECT version_num FROM alembic_version'), [('old',)])
+        self.assertEqual(self.rows('SELECT used FROM usage'), [(17,)])
+        self.assertEqual(self.rows('SELECT * FROM ops ORDER BY name'), [('brand', 'fixture'), ('role', 'maintainer')])
+        self.assertEqual(self.rows("SELECT name FROM sqlite_master WHERE name='partially_migrated'"), [])
+        self.assertEqual(self.rows('PRAGMA integrity_check'), [('ok',)])
+        self.assertEqual(self.rows('PRAGMA foreign_key_check'), [])
+        self.assertEqual(self.db.stat().st_mode & 0o777, 0o640)
+        self.action('clear')
+        self.assertFalse(self.marker.exists())
+
+    def test_corrupt_snapshot_refuses_to_replace_current_db(self):
+        self.action('capture')
+        self.action('freeze')
+        self.sql("UPDATE alembic_version SET version_num='new'")
+        (self.state / 'database.sqlite').write_bytes(b'not SQLite')
+        before = self.db.read_bytes()
+        self.assertIn('snapshot failed', self.action('restore', 1))
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertTrue(self.marker.exists())
+
+    def test_unexpected_writes_after_candidate_start_fail_closed(self):
+        self.action('capture')
+        self.action('freeze')
+        self.sql("UPDATE alembic_version SET version_num='new'")
+        self.action('candidate-state')
+        self.sql('UPDATE usage SET used=18')
+        self.assertIn('changed after candidate startup', self.action('restore', 1))
+        self.assertEqual(self.rows('SELECT used FROM usage'), [(18,)])
+        self.assertTrue(self.marker.exists())
+
+    def test_candidate_start_without_writes_allows_recovery(self):
+        self.action('capture')
+        self.action('freeze')
+        self.sql("UPDATE alembic_version SET version_num='new'")
+        self.action('candidate-state')
+        self.action('restore')
+        self.assertEqual(self.rows('SELECT version_num FROM alembic_version'), [('old',)])
+
+
+class DemoDeploymentGateTests(unittest.TestCase):
+    def test_only_explicit_read_probes_enter_the_app_until_gate_is_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / 'demo.sqlite.deploying'
+            app = FastAPI()
+            calls = []
+
+            @app.get('/api/version')
+            @app.get('/api/capabilities')
+            def status():
+                return {'ok': True}
+
+            @app.get('/write-on-read')
+            @app.post('/api/version')
+            def write():
+                calls.append('write')
+                return {'ok': True}
+
+            with TestClient(DemoDeploymentGate(app, marker)) as client:
+                marker.touch()
+                for route in ('/api/version', '/api/capabilities'):
+                    self.assertEqual(client.get(route).status_code, 200)
+                self.assertEqual(client.get('/write-on-read').status_code, 503)
+                self.assertEqual(client.post('/api/version').headers['x-dap-demo-deployment'], 'frozen')
+                self.assertEqual(calls, [])
+                marker.unlink()
+                self.assertEqual(client.get('/write-on-read').status_code, 200)
+                self.assertEqual(calls, ['write'])

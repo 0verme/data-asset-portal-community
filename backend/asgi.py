@@ -17,6 +17,7 @@ load_runtime_env()
 from backend.app.authorization.repository import DatabaseAuthorizationRepository
 from backend.app.core.capabilities import resolve_capabilities
 from backend.app.fastapi.auth import get_native_session_identity
+from backend.app.fastapi.demo_deployment import gate_public_demo
 from backend.app.fastapi.request_body import RequestSizeLimitMiddleware
 from backend.app.fastapi_app import create_fastapi_app
 from fastapi import FastAPI  # pyright: ignore[reportAttributeAccessIssue]
@@ -84,10 +85,10 @@ def create_native_app(
     except (TypeError, ValueError):
         max_content_length = 0
     runtime = RequestSizeLimitMiddleware(runtime, max_content_length)
-    return SecurityHeadersMiddleware(
+    return gate_public_demo(SecurityHeadersMiddleware(
         runtime,
         settings.get("SECURITY_HEADERS") or {},
-    )
+    ))
 
 
 if __name__ == "__main__":

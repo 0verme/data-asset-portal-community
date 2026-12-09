@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Checkpoint a stopped public Demo database for the host-local updater."""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+import sys
+from contextlib import ExitStack, closing
+from pathlib import Path
+
+from sqlite_maintenance import (
+    Refused, canonical, database_identity, file_identity, fsync_directory,
+    restore_sqlite, sidecars, sqlite_backup, temporary_file, verify_copy,
+)
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def verified_ledger(path):
+    verify_copy(path)
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+        if db.execute('PRAGMA foreign_key_check').fetchone():
+            raise Refused('SQLite foreign key check failed')
+        rows = db.execute('SELECT version_num FROM alembic_version').fetchall()
+        if len(rows) != 1 or not rows[0][0]:
+            raise Refused('SQLite does not have a single known revision')
+        return rows[0][0]
+
+
+def logical_digest(path):
+    # No application writer is running at either comparison point. Include
+    # schema and rows (including SQLite sequence state), even across WAL
+    # checkpoint or journal-mode changes.
+    result = hashlib.sha256()
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+        for statement in db.iterdump():
+            raw = statement.encode('utf-8')
+            result.update(len(raw).to_bytes(8, 'big'))
+            result.update(raw)
+    return result.hexdigest()
+
+
+def validate_target(target):
+    # This action runs under the existing deployment interpreter from the
+    # current checkout; recovery itself needs only the system Python.
+    sys.path.insert(0, str(Path.cwd()))
+    from backend.app.settings import load_runtime_env
+    load_runtime_env()
+    from backend.app.db.facade import DEFAULT_CONFIG_PATH, get_db_profile, resolve_db_profile_name
+    if resolve_db_profile_name() != 'public_demo':
+        raise Refused('effective database profile is not public_demo')
+    config = get_db_profile('public_demo')
+    if config['type'] != 'sqlite' or Path(config['database']) != target:
+        raise Refused('effective database is not the authorized Demo SQLite file')
+    profile_path = Path(os.environ.get('ASSET_DB_CONFIG_PATH') or DEFAULT_CONFIG_PATH)
+    print('profile-config sha256=' + digest(profile_path))
+
+
+def checkpoint(action, target, state):
+    marker = target.with_name(target.name + '.deploying')
+    snapshot = state / 'database.sqlite'
+    metadata = state / 'database.json'
+    info = target.lstat()
+    identity = file_identity(info)
+    if action == 'target':
+        validate_target(target)
+        return
+    if action == 'capture':
+        if metadata.exists() or snapshot.exists() or os.path.lexists(marker):
+            raise Refused('an update checkpoint or write gate already exists')
+        with ExitStack() as stack:
+            copy, fd = temporary_file(stack, state, '.update-backup-')
+            sqlite_backup(target, copy)
+            ledger = verified_ledger(copy)
+            if identity != database_identity(target):
+                raise Refused('authorized database was replaced during backup')
+            proof = dict(target=str(target), ledger=ledger, target_identity=identity,
+                         mode=stat.S_IMODE(info.st_mode), owner=(info.st_uid, info.st_gid),
+                         snapshot_identity=database_identity(copy), sha256=digest(copy))
+            os.fsync(fd)
+            copy.replace(snapshot)
+            with metadata.open('x') as out:
+                json.dump(proof, out)
+                out.flush()
+                os.fsync(out.fileno())
+            fsync_directory(state)
+        print(f'CHECKPOINT: SQLite snapshot verified revision={ledger}')
+        return
+
+    proof = json.loads(metadata.read_text())
+    if proof['target'] != str(target):
+        raise Refused('checkpoint does not belong to the authorized database')
+    if action == 'clear':
+        database_identity(marker)
+        if marker.read_text() != state.name:
+            raise Refused('write gate does not belong to this update')
+        # This unlink is the commit point: never report a new failure after
+        # making writable application routes available again.
+        marker.unlink()
+        return
+    if identity != tuple(proof['target_identity']):
+        raise Refused('authorized database was replaced since backup')
+    if ((info.st_uid, info.st_gid) != tuple(proof['owner'])
+            or stat.S_IMODE(info.st_mode) != proof['mode']):
+        raise Refused('database ownership or mode changed since backup')
+    if action == 'freeze':
+        # A top-level deployment may fail before capture. Never claim a
+        # marker belonging to another or interrupted deployment.
+        file = marker.open('x')
+        try:
+            with file:
+                file.write(state.name)
+                file.flush()
+                os.fsync(file.fileno())
+            fsync_directory(target.parent)
+        except Exception:
+            marker.unlink()
+            raise
+        return
+    if action == 'candidate-state':
+        with (state / 'candidate.sha256').open('x') as out:
+            out.write(logical_digest(target))
+        return
+    candidate_state = state / 'candidate.sha256'
+    if action == 'restore' and candidate_state.exists() and logical_digest(target) != candidate_state.read_text():
+        raise Refused('database changed after candidate startup; preserve both states for reconciliation')
+    if action == 'verify-old':
+        if verified_ledger(target) != proof['ledger']:
+            raise Refused('active database ledger differs from the old revision')
+        return
+    if (database_identity(canonical(snapshot)) != tuple(proof['snapshot_identity'])
+            or sidecars(snapshot) or digest(snapshot) != proof['sha256']
+            or verified_ledger(snapshot) != proof['ledger']):
+        raise Refused('rollback snapshot failed identity, digest or ledger verification')
+    with ExitStack() as stack:
+        restore_sqlite(stack, target, snapshot, target_identity=identity,
+                       snapshot_identity=tuple(proof['snapshot_identity']), original_info=info)
+    if verified_ledger(target) != proof['ledger']:
+        raise Refused('restored database ledger differs from the old revision')
+    print(f'ROLLBACK_STEP: SQLite snapshot restored revision={proof["ledger"]}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('target', 'capture', 'freeze', 'candidate-state', 'restore', 'verify-old', 'clear'))
+    parser.add_argument('--lock', type=Path, required=True)
+    parser.add_argument('--database', type=Path, required=True)
+    parser.add_argument('--state', type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        os.umask(0o077)
+        # Debian /var/lock can alias /run/lock. The inode must match the
+        # existing shared descriptor, regardless of the directory spelling.
+        if not args.lock.is_absolute() or file_identity(os.fstat(9)) != database_identity(args.lock.resolve(strict=True)):
+            raise Refused('inherited lock does not match the configured shared lock')
+        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        target, state = canonical(args.database), canonical(args.state)
+        if not state.is_dir() or state.stat().st_uid != os.geteuid() or state.stat().st_mode & 0o077:
+            raise Refused('checkpoint directory is not private to the update user')
+        checkpoint(args.action, target, state)
+    except Exception as exc:
+        print(f'CHECKPOINT_ERROR: action={args.action} ' +
+              (str(exc) if isinstance(exc, Refused) else type(exc).__name__), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

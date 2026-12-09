@@ -86,6 +86,63 @@ these checks on the host.
    probe_json "$HEALTH_PUBLIC" || return 1
    ```
 
+## SQLite checkpoint for the host update
+
+Keep the 05:00 entry point, lock acquisition, branch/clean/fast-forward
+preflight, and `NO_UPDATE` exit unchanged. Install the reviewed
+`update-rollback.sh`, `update-sqlite.py`, and `sqlite_maintenance.py` together
+in a private, versioned directory **outside** the mutable checkout. An
+operator installs them from the reviewed commit under the existing lock;
+the rollback helper must remain available even if Git returns to a revision
+that predates it. The system Python for checkpoint and restore must be
+Python 3.11+; the existing venv is used for runtime config and schema checks.
+
+In the host updater, replace only the deployment body *after* `NO_UPDATE`
+(the legacy `ERR` trap and `rollback` handler must no longer be called):
+
+```bash
+# These paths are independently confirmed on the host, as for reset.
+DEMO_HELPERS=...          # The private, reviewed helper directory.
+DEMO_CHECKPOINT_DIR=...   # Existing private/writable directory outside the checkout.
+DB_FILE=...               # Explicit canonical authorized public_demo SQLite file.
+source "$DEMO_HELPERS/update-rollback.sh"
+demo_update_with_rollback # Last command of main; propagate its exit status.
+```
+
+Keep the existing `build_frontend`, `sync_backend_deps`, `run_migration`,
+`restart_and_verify` and `publish_frontend_release` hooks. They must return
+nonzero immediately when a required operation fails (including an actual
+failed restart). The helper uses the existing `REPO`, `PY`, `LOCK_FILE`,
+`SERVICE`, `DB_PROFILE`, `OPS_DIR`, `HEALTH_LOCAL`, `PUBLIC_BASE`,
+`WEB_RELEASES`, `CURRENT_RELEASE`, `OLD_SHA` and `NEW_SHA` values and the
+inherited descriptor 9. Confirm disk space for a SQLite snapshot and a venv
+copy, check `bash -n`, and rehearse the assembled wrapper on an isolated
+service/DB before switching the existing launcher atomically. No dotenv,
+Nginx, systemd or cron command changes are needed for this integration.
+
+Normal update stops the sole application DB writer before taking a verified
+standalone SQLite snapshot. The candidate runs with a `.deploying` marker
+beside the authorized DB. Only the read-only capabilities and version probes
+are admitted by the Public Demo ASGI entry point until cutover validation
+passes. Do not run other DB or config writers in this interval (including
+operators, external jobs, and alternate app instances). The existing trusted
+service start-pre account check remains in place. No attempted deployment
+reapplies the captured operational baseline; its fingerprint, the dotenv
+and the effective DB profile fingerprint must still match.
+
+After any migration attempt, even one that did not advance the ledger,
+rollback verifies the saved snapshot and restores it atomically **before**
+starting old code. If data or schema changed after the candidate started,
+rollback refuses to overwrite it and retains both states for reconciliation.
+The original venv and verified frontend release are reused without a build
+or package install during recovery. `ROLLBACK_SUCCEEDED` keeps the original
+nonzero deployment exit; `ROLLBACK_FAILED` retains the checkpoint and
+returns 3. Do not remove a leftover `.deploying` marker or re-enable writers
+until the service, snapshot and ledger have been reconciled. Reset refuses to
+run while that marker exists. Keep both jobs paused at initial cutover until
+a manual update through the existing entry point and the failure rehearsal
+are accepted.
+
 ## Release and rollback
 
 Apply host changes only after approval. Use the existing shared lock for the
