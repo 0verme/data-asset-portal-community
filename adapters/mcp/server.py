@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+import sys
 from pathlib import Path
 
 import httpx2
@@ -13,6 +14,11 @@ from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.shared.exceptions import MCPError
+
+# -I excludes the working directory; only add the trusted adapter installation.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bounded_stdio import pipes
+from local_endpoint import ENDPOINT, admit, claim
 
 CONTRACT = json.loads(Path(__file__).with_name('tools.json').read_text())
 REST_BYTES = 64 * 1024
@@ -40,14 +46,14 @@ def same_catalog(value, catalog):
 
 class Adapter:
     def __init__(self):
-        self.token = os.environ.pop('DAP_MCP_TOKEN', '')
         self.catalog = os.getenv('DAP_MCP_CATALOG', '')
+        self.endpoint = admit(self.catalog)
+        self.instance_fd = claim()
+        self.token = os.environ.pop('DAP_MCP_TOKEN', '')
         enabled = set(os.getenv('DAP_MCP_TOOLS', '').split(','))
-        port = int(os.environ['DAP_MCP_PORT'])
-        if (not re.fullmatch(r'dapm_[A-Za-z0-9_-]{43}', self.token) or not 1 <= port <= 65535
+        if (not re.fullmatch(r'dapm_[A-Za-z0-9_-]{43}', self.token) or 'DAP_MCP_PORT' in os.environ
                 or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', self.catalog) or not enabled <= CONTRACT.keys()):
             raise ValueError('invalid configuration')
-        self.origin = f'http://127.0.0.1:{port}'
         self.tools = {}
         self.validators = {}
         for name in sorted(enabled):
@@ -85,8 +91,11 @@ class Adapter:
         try:
             async with self.slots, asyncio.timeout(4):
                 # No client cookie jar or connection is reused between calls. No retries.
-                async with httpx2.AsyncClient(trust_env=False, follow_redirects=False, timeout=3.5) as client:
-                    async with client.stream('GET', self.origin + path, params={k:v for k,v in args.items() if v is not None},
+                if admit(self.catalog) != self.endpoint:
+                    return failure('SOURCE_UNAVAILABLE')
+                transport = httpx2.AsyncHTTPTransport(uds=str(ENDPOINT), trust_env=False)
+                async with httpx2.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, timeout=3.5) as client:
+                    async with client.stream('GET', 'http://localhost' + path, params={k:v for k,v in args.items() if v is not None},
                                              headers={'Authorization': 'Bearer ' + self.token, 'Accept-Encoding': 'identity'}) as r:
                         if (r.headers.get('content-type', '').split(';')[0] != 'application/json'
                                 or r.headers.get('content-encoding', 'identity') != 'identity'
@@ -106,18 +115,22 @@ class Adapter:
                         if self.token in wire:
                             return failure('SOURCE_UNAVAILABLE')
                         return response if len(wire.encode()) <= RESULT_BYTES else failure('BUDGET_EXCEEDED')
-        except (httpx2.HTTPError, TimeoutError, ValueError, RecursionError):
+        except (httpx2.HTTPError, OSError, ValueError, KeyError, RecursionError):
             return failure('SOURCE_UNAVAILABLE')
 
 
 async def main():
     try:
         adapter = Adapter()
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, OSError, AttributeError):
         raise SystemExit('Missing or invalid DAP MCP configuration') from None
     server = Server('dap-catalog', version='1', on_list_tools=adapter.list_tools, on_call_tool=adapter.call_tool)
-    async with stdio_server() as (receive, send):
-        await server.run(receive, send, server.create_initialization_options())
+    try:
+        with pipes() as io:
+            async with stdio_server(stdin=io, stdout=io) as (receive, send):
+                await server.run(receive, send, server.create_initialization_options())
+    except Exception:
+        raise SystemExit('MCP stdio session closed') from None
 
 
 if __name__ == '__main__':

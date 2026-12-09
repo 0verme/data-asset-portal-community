@@ -520,7 +520,11 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 
 ### 可选 MCP 子进程
 
-适配器不属于 Web 服务。单主体客户端显式设置 `DAP_MCP_PORT`（私有监听器端口）、`DAP_MCP_CATALOG`（核准的目录 ID）、`DAP_MCP_TOOLS`（逗号分隔的工具名）并通过私有启动环境注入 `DAP_MCP_TOKEN`。配置缺失或不合法时退出；不使用默认凭据。换证后重启子进程，服务端撤销不依赖重启。参见[接入示例和限制](../adapters/mcp/README.md)。
+适配器不属于 Web 服务。仅支持专用 Linux 实例：客户端和适配器使用同一专属非 root UID/GID，无附加组、无有效/允许/继承/ambient capabilities，启用 `NoNewPrivileges`，使用仅含 `lo` 的独立网络命名空间。监听器使用另一服务账号。宿主、管理员、客户端和安装目录必须可信，不能靠进程自报证明整台物理机的租户清单。
+
+1. 由受信管理器创建 `/run/dap-mcp`，属主 root、属组为工作负载组、权限 0750。路径各级不能为符号链接，不可由非 root 写入。在其中创建 root 所有、0644 的 `instance.json`，只包含五项：工作负载的数值 `uid`、`gid`、`catalog` 目录代号、`boot`（当前 `/proc/sys/kernel/random/boot_id`）及数值 `netns`（管理器选定的工作负载网络命名空间 inode）。从受管实例取值，不采信调用方提交的 PID 或路径；重启或替换命名空间后重新装配。
+2. 管理器绑定并保持监听 `/run/dap-mcp/catalog.sock`（Unix stream，root:工作负载组，0660）。只将此 FD 交给受信的专用机器监听器；不要将目录写权限交给监听器或客户端。使用 systemd 时，在 `.socket` 中配置 `ListenStream=/run/dap-mcp/catalog.sock`、`SocketUser=root`、对应 `SocketGroup` 和 `SocketMode=0660`；配对的 service 单独以监听器身份运行 `python -m backend.open_catalog --state-dir <私有目录> serve --catalog <目录代号> --mcp-listen-fd 3`，只传一个监听 FD。该实例仅继承此本地端点，不另行绑定 TCP。普通 P1 TCP 启动方式不变，但 MCP 不再接入 TCP。
+3. 在工作负载身份下启动可信客户端，通过私有环境为子进程注入 `DAP_MCP_TOKEN`，显式设置 `DAP_MCP_CATALOG` 和 `DAP_MCP_TOOLS`。旧 `DAP_MCP_PORT` 配置会导致启动被拒绝，没有兼容回退。启动检查身份和独占目录锁；发送每个 GET 前复查授权实例和 socket 身份、所有权、模式。不得在运行中替换实例；换证时重启子进程，服务端撤销立即生效。见[客户端配置](../adapters/mcp/README.md)。
 
 ### 指标身份登记和恢复
 

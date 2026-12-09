@@ -74,9 +74,20 @@ def serve(args, directory):
                 control.unlink(missing_ok=True)
                 database.engine.dispose()
 
-        app = create_open_catalog(authority, database, lifespan)
+        inherited = args.mcp_listen_fd
+        if inherited is not None:
+            if inherited < 3:
+                raise ValueError('expected inherited listener')
+            with socket.socket(fileno=os.dup(inherited)) as sock:
+                if (sock.family != socket.AF_UNIX or sock.type != socket.SOCK_STREAM
+                        or not sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+                        or sock.getsockname() != '/run/dap-mcp/catalog.sock'):
+                    raise ValueError('invalid inherited MCP endpoint')
+            os.set_inheritable(inherited, False)
+        app = create_open_catalog(authority, database, lifespan, inherited_unix=inherited is not None)
         uvicorn.run(
             app,
+            fd=inherited,
             host="127.0.0.1",
             port=args.port,
             workers=1,
@@ -137,7 +148,9 @@ def main():
     actions.add_parser("contract")
     launch = actions.add_parser("serve")
     launch.add_argument("--catalog", required=True)
-    launch.add_argument("--port", type=int, default=15101)
+    endpoint = launch.add_mutually_exclusive_group()
+    endpoint.add_argument("--port", type=int, default=15101)
+    endpoint.add_argument("--mcp-listen-fd", type=int, help="adopt the supervisor's reserved local socket instead of TCP")
     mint = actions.add_parser("issue")
     mint.add_argument(
         "--scope", choices=SCOPES, action="append", required=True

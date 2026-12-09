@@ -1,4 +1,4 @@
-"""Opt-in end-to-end test: official client -> stdio subprocess -> private TCP listener."""
+"""Opt-in end-to-end test: official client -> stdio subprocess -> reserved Unix listener."""
 import asyncio
 import json
 import os
@@ -12,6 +12,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from mcp import Client, StdioServerParameters
 from mcp.shared.exceptions import MCPError
+from mcp_instance import SOCKET, WORKLOAD, reserved, rest
 
 from backend.app.contracts.open_catalog import SCOPES
 from backend.tests.test_open_lineage import (
@@ -24,8 +25,10 @@ NAMES = ('search_assets', 'get_table_schema', 'get_metric_definition', 'get_tabl
 
 
 def client(svc, token, mode='auto', tools=NAMES):
-    return Client(StdioServerParameters(command=os.getenv('MCP_TEST_PYTHON', sys.executable), args=['-I', str(SERVER)], env=dict(
-        DAP_MCP_PORT=str(svc.port), DAP_MCP_TOKEN=token, DAP_MCP_CATALOG=svc.catalog,
+    return Client(StdioServerParameters(command='/usr/bin/setpriv', args=[
+        f'--reuid={WORKLOAD}', f'--regid={WORKLOAD}', '--clear-groups', '--no-new-privs',
+        os.getenv('MCP_TEST_PYTHON', sys.executable), '-I', str(SERVER)], env=dict(
+        DAP_MCP_TOKEN=token, DAP_MCP_CATALOG=svc.catalog,
         DAP_MCP_TOOLS=','.join(tools))), mode=mode, cache=None)
 
 
@@ -56,7 +59,8 @@ class ClientTask(unittest.IsolatedAsyncioTestCase):
                 conn.execute('INSERT INTO dwp.p_indicator_source(source_pk,indicator_pk,source_asset_id,source_field_id,source_order) VALUES (1,10,10,1,1)')
             enroll(db, root, svc.catalog)
             metric = ref(db)
-            svc.start()
+            listener = self.enterContext(reserved(svc.catalog))
+            svc.start(listen_fd=listener.fileno())
             self.addCleanup(svc.stop)
             a, ac = svc.issue(SCOPES)
             b, bc = svc.issue(['catalog.search', 'catalog.table.schema'])
@@ -65,27 +69,34 @@ class ClientTask(unittest.IsolatedAsyncioTestCase):
             alpha['metrics'] = [dict(metricId=metric, attributes={'formula': approval('SUM(amount)', dep)}, sources=[dep])]
             beta = dict(subject='beta', tokens=[bc], role='reader', tables=[alpha['tables'][1]])
             svc.activate(1, [alpha, beta], lineageAliasKey=KEY)
-            async with client(svc, a) as first, client(svc, b, 'legacy', NAMES[:3]) as second:
+            async with client(svc, a) as first:
                 discovered = {t.name: t for t in (await first.list_tools()).tools}
                 self.assertEqual(set(discovered), set(NAMES))
                 search = Draft202012Validator(discovered[NAMES[0]].input_schema)
-                for args in ({}, {'limit': 1}, {'q': None}, {'domain': '  '}):
+                for args in ({}, {'limit': 1}, {'q': None}, {'domain': '  '},
+                             {'q': 'orders', 'domain': ' '}, {'q': '\t', 'domain': 'sales'}):
                     self.assertFalse(search.is_valid(args))
                 for args in ({'q': 'amount'}, {'domain': 'sales'}):
                     self.assertTrue(search.is_valid(args))
-                self.assertEqual({t.name for t in (await second.list_tools()).tools}, set(NAMES[:3]))
-                with self.assertRaises(MCPError):
-                    await second.call_tool(NAMES[3], {'assetId': ROOT, 'catalogId': svc.catalog})
+                metric_schema = Draft202012Validator(discovered[NAMES[2]].input_schema)
+                self.assertFalse(metric_schema.is_valid(dict(catalogId=svc.catalog, metricId=metric + '\n')))
                 self.assertEqual(first.session.protocol_version, '2026-07-28')
-                self.assertEqual(second.session.protocol_version, '2025-11-25')
 
                 async def compare(name, args, path):
                     data = await call(first, name, args)
-                    status, body = await asyncio.to_thread(svc.get, path, a)
+                    status, body = await asyncio.to_thread(rest, path, a)
                     self.assertEqual(status, 200)
                     self.assertEqual(data, body['data'])
                     return data
 
+                # A provisioning change between calls closes the path before HTTP/audit.
+                audit_before = svc.audit.stat().st_size
+                SOCKET.chmod(0o666)
+                try:
+                    await call(first, NAMES[0], {'q': 'amount'}, 'SOURCE_UNAVAILABLE')
+                    self.assertEqual(audit_before, svc.audit.stat().st_size)
+                finally:
+                    SOCKET.chmod(0o660)
                 hits = await compare(NAMES[0], {'q': 'amount'}, '/open/v1/assets/search?q=amount')
                 found, = hits['items']
                 table = {k: found['ref'][k] for k in ('catalogId', 'assetId')}
@@ -107,11 +118,6 @@ class ClientTask(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(bounded['truncated'])
                 await call(first, NAMES[3], dict(**table, snapshotId='obsolete'), 'SNAPSHOT_CHANGED')
                 await call(first, NAMES[3], dict(**table, level='field'), 'UNSUPPORTED_LEVEL')
-                await call(second, NAMES[2], metric_args, 'SCOPE_DENIED')
-                await call(second, NAMES[1], table, 'NOT_FOUND')
-                await call(second, NAMES[1], {**table, 'assetId': 9999}, 'NOT_FOUND')
-                restricted = await call(second, NAMES[0], {'q': 'orders'})
-                self.assertEqual([h['ref']['assetId'] for h in restricted['items']], [UP])
                 hidden = {'q': 'secret_match'}
                 before = await call(first, NAMES[0], hidden)
                 with closing(sqlite3.connect(db)) as sql, sql:
@@ -120,6 +126,16 @@ class ClientTask(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(before['items'], [])
                 svc.activate(2, [beta], lineageAliasKey=KEY)
                 await call(first, NAMES[1], table, 'UNAUTHENTICATED')
+            async with client(svc, b, 'legacy', NAMES[:3]) as second:
+                self.assertEqual(second.session.protocol_version, '2025-11-25')
+                self.assertEqual({t.name for t in (await second.list_tools()).tools}, set(NAMES[:3]))
+                with self.assertRaises(MCPError):
+                    await second.call_tool(NAMES[3], table)
+                await call(second, NAMES[2], metric_args, 'SCOPE_DENIED')
+                await call(second, NAMES[1], table, 'NOT_FOUND')
+                await call(second, NAMES[1], {**table, 'assetId': 9999}, 'NOT_FOUND')
+                restricted = await call(second, NAMES[0], {'q': 'orders'})
+                self.assertEqual([h['ref']['assetId'] for h in restricted['items']], [UP])
                 events = svc.audit.read_text()
                 for secret in (a, b):
                     self.assertFalse(secret in events)

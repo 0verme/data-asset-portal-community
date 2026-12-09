@@ -16,7 +16,8 @@
               "type": "null"
             }
           ],
-          "title": "Q"
+          "title": "Q",
+          "pattern": "\\S"
         },
         "domain": {
           "anyOf": [
@@ -29,7 +30,8 @@
               "type": "null"
             }
           ],
-          "title": "Domain"
+          "title": "Domain",
+          "pattern": "\\S"
         },
         "assetType": {
           "const": "table",
@@ -564,7 +566,8 @@
         "metricId": {
           "type": "string",
           "format": "uuid",
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "maxLength": 36
         },
         "cursor": {
           "anyOf": [

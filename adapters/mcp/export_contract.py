@@ -25,6 +25,8 @@ def export():
         if required:
             props['catalogId'] = models['TableRef']['properties']['catalogId']
             required.append('catalogId')
+        if 'metricId' in props:
+            props['metricId'] = {**props['metricId'], 'maxLength': 36}
         if 'assetId' in props:
             props['assetId'] = models['TableRef']['properties']['assetId']
         definitions = {}
@@ -49,6 +51,8 @@ def export():
             type='object', properties=props, required=required, additionalProperties=False),
             outputSchema={'type': 'object', 'required': ['ok'], 'oneOf': branches, '$defs': definitions})
     search = tools['search_assets']['inputSchema']
+    for key in ('q', 'domain'):
+        search['properties'][key]['pattern'] = r'\S'
     search['anyOf'] = [{'required': [k], 'properties': {k: {'type': 'string', 'pattern': r'\S'}}}
                        for k in ('q', 'domain')]
     return json.dumps(tools, ensure_ascii=False, indent=2) + '\n'

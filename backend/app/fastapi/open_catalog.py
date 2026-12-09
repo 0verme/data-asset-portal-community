@@ -238,7 +238,8 @@ class RequestBudget:
 
 
 class Reads:
-    def __init__(self, authority, database):
+    def __init__(self, authority, database, *, inherited_unix=False):
+        self.inherited_unix = inherited_unix
         self.authority = authority
         self.database = database
         self.quota = Quota()
@@ -381,7 +382,9 @@ class Reads:
     async def admitted(self, request, scope, rid, stop):
         try:
             # The launcher binds loopback and disables proxy headers; trust the socket peer.
-            if not request.client or not ipaddress.ip_address(request.client.host).is_loopback:
+            local = (self.inherited_unix if request.client is None
+                     else ipaddress.ip_address(request.client.host).is_loopback)
+            if not local:
                 raise MachineError("SCOPE_DENIED", 403)
             headers = request.headers.getlist("authorization")
             if len(headers) != 1 or "cookie" in request.headers or "origin" in request.headers:
@@ -494,8 +497,8 @@ class Reads:
         return failure(error, rid)
 
 
-def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan):
-    reads = Reads(authority, database)
+def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan, *, inherited_unix=False):
+    reads = Reads(authority, database, inherited_unix=inherited_unix)
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False, lifespan=lifespan)
 
     app.add_middleware(RequestBudget)

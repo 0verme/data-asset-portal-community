@@ -1,0 +1,6 @@
+**
+!backend
+!backend/requirements.txt
+!adapters
+!adapters/mcp
+!adapters/mcp/requirements.txt

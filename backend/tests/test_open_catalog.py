@@ -78,7 +78,7 @@ class Listener:
         self.proc = None
         self.client = build_opener(ProxyHandler({}))
 
-    def start(self):
+    def start(self, *, listen_fd=None):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
@@ -89,14 +89,14 @@ class Listener:
             "--state-dir",
             str(self.dir),
             "serve",
-            "--port",
-            str(self.port),
+            *(["--port", str(self.port)] if listen_fd is None else ["--mcp-listen-fd", str(listen_fd)]),
             "--catalog",
             self.catalog,
         ]
         self.proc = subprocess.Popen(
             cmd,
             cwd=ROOT,
+            pass_fds=() if listen_fd is None else (listen_fd,),
             env={
                 **os.environ,
                 "ASSET_DB_CONFIG_PATH": str(self.config),
@@ -110,7 +110,8 @@ class Listener:
             if self.proc.poll() is not None:
                 raise AssertionError(self.proc.stderr.read().decode())
             try:
-                with socket.create_connection(("127.0.0.1", self.port), timeout=0.1):
+                with (socket.create_connection(("127.0.0.1", self.port), timeout=0.1) if listen_fd is None
+                      else socket.socket(socket.AF_UNIX)):
                     self.epoch = (self.dir / "epoch").read_text()
                     return
             except (OSError, FileNotFoundError):
