@@ -24,7 +24,18 @@ def typed_representation(request):
     accept = ",".join(request.headers.getlist("accept")).strip().lower()
     if accept == MEDIA_TYPE:
         return True
-    if any(part.strip().startswith("application/vnd.dap.typed-indicator") for part in accept.split(",")):
+    alternatives = [part.strip().split(";") for part in accept.split(",")]
+    for media, *params in alternatives:
+        if media.strip() != "application/json":
+            continue
+        weights = [value.strip() for p in params for key, sep, value in [p.partition("=")]
+                   if sep and key.strip() == "q"]
+        try:
+            if not weights or len(weights) == 1 and 0 < float(weights[0]) <= 1:
+                return False
+        except ValueError:
+            pass
+    if any(parts[0].strip().startswith("application/vnd.dap.typed-indicator") for parts in alternatives):
         raise SnapshotError("SNAPSHOT_UNSUPPORTED_VERSION")
     return False
 

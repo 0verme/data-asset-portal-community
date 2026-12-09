@@ -101,8 +101,6 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
     service = CatalogSnapshotService(assets, authorization, catalog_id=catalog_id)
     typed_service = None
     if typed_policy is not None:
-        if projection != "workload" or page_size > MAX_PAGE_SIZE:
-            raise ValueError("Invalid typed snapshot listener configuration")
         typed_service = TypedIndicatorSnapshotService(
             assets, authorization, config=config, workload_id=workload_id,
             projection=TypedIndicatorProjection(config, catalog_id=catalog_id, policy_file=typed_policy),
@@ -125,8 +123,9 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
             if typed and typed_service is None:
                 raise SnapshotError("SNAPSHOT_UNSUPPORTED_VERSION")
             exporter = typed_service if typed else service
-            lease = exporter.issue(issuer=issuer, identity=subject, workload_id=workload_id,
-                                   page_size=page_size, ttl_seconds=ttl_seconds)
+            lease = exporter.issue(issuer=issuer, identity=issuer if typed else subject, workload_id=workload_id,
+                                   page_size=min(page_size, MAX_PAGE_SIZE) if typed else page_size,
+                                   ttl_seconds=ttl_seconds)
             if typed:
                 payload = Grant(binding=lease.binding, expiresAt=lease.expires_at, proof=lease.proof)
                 return JSONResponse(payload.wire(), status_code=201, media_type=MEDIA_TYPE,

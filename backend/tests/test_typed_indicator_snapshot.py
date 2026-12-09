@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import sqlite3
 import time
 from contextlib import closing
 from datetime import datetime
@@ -191,6 +192,25 @@ class TypedSnapshots(v1.CatalogSnapshotFixture):
         self.get(port, a + "/manifest", auth_a, 403, "SNAPSHOT_FORBIDDEN")
         self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer','metadata:read')")
         self.get(port, a + "/manifest", auth_a, 410, "SNAPSHOT_EXPIRED")
+        self.get(port, b, auth_b, 410, "SNAPSHOT_EXPIRED")
+
+    def test_catalog_path_retarget_cannot_join_another_rbac_database(self):
+        alias = self.database.with_name("current.sqlite")
+        other = self.database.with_name("other.sqlite")
+        with closing(sqlite3.connect(self.database)) as source, closing(sqlite3.connect(other)) as target:
+            source.backup(target)
+        alias.symlink_to(self.database)
+        config = Path(os.environ["ASSET_DB_CONFIG_PATH"])
+        config.write_text(config.read_text().replace(str(self.database), str(alias)))
+        port = self.start()
+        _, path, headers = self.issue_typed(port)
+        alias.unlink()
+        alias.symlink_to(other)
+        self.get(port, path, headers, 409, "SNAPSHOT_POLICY_CHANGED")
+        self.assertEqual(self.request(port, "POST", v1._GRANTS, headers=ACCEPT)[0], 409)
+        alias.unlink()
+        alias.symlink_to(self.database)
+        self.get(port, path, headers, 410, "SNAPSHOT_EXPIRED")
 
     def test_after_retirement_or_policy_edit_old_data_cannot_be_paged_or_confirmed(self):
         port = self.start()
@@ -219,13 +239,20 @@ class TypedSnapshots(v1.CatalogSnapshotFixture):
     def test_content_drift_and_unapproved_sql_are_not_returned(self):
         port = self.start()
         _, path, headers = self.issue_typed(port)
-        page = self.get(port, path, headers)
-        self.get(port, path + "?cursor=" + page["nextCursor"], headers)
+        _, peer_path, peer_headers = self.issue_typed(port)
+        for delivery_path, delivery_headers in ((path, headers), (peer_path, peer_headers)):
+            page = self.get(port, delivery_path, delivery_headers)
+            self.get(port, delivery_path + "?cursor=" + page["nextCursor"], delivery_headers)
         # Even a string with an exact review digest must pass the content guard.
         unsafe = "SELECT amount FROM hidden_table"
         with writer(self.database) as db:
             db.execute("UPDATE dwp.p_indicator_item SET caliber_formula=? WHERE indicator_pk=1", (unsafe,))
         self.get(port, path + "/manifest", headers, 409, "SNAPSHOT_POLICY_CHANGED")
+        with writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET caliber_formula=? WHERE indicator_pk=1", (ENTITY["formula"],))
+        self.get(port, peer_path + "/manifest", peer_headers, 410, "SNAPSHOT_EXPIRED")
+        with writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET caliber_formula=? WHERE indicator_pk=1", (unsafe,))
         self.registered["metrics"][0]["attributes"]["formula"]["digest"] = approval(unsafe)["digest"]
         self.install_policy()
         _, pages, manifest = self.receive(port)
@@ -249,6 +276,21 @@ class TypedSnapshots(v1.CatalogSnapshotFixture):
         self.policy.unlink()
         self.assertEqual(self.request(enabled, "POST", v1._GRANTS, headers=ACCEPT)[0], 403)
         self.assertEqual(self.request(enabled, "POST", v1._GRANTS)[0], 201)
+
+    def test_public_v1_settings_stay_independent_from_typed(self):
+        port, _ = self._start_listener(catalog=CATALOG, projection="public", page_size=200,
+                                       extra=("--typed-indicator-policy", self.policy))
+        grant, path, headers = self.issue(port)
+        status, page, _ = self.request(port, "GET", path, headers={**headers, "Accept": (
+            f"application/json, {MEDIA_TYPE};q=0"
+        )}, media="application/json")
+        self.assertEqual(status, 200)
+        self.assertEqual(page["pageSize"], 200)
+        self.assertEqual(page["binding"]["dataRevision"], grant.binding.dataRevision)
+        _, path, headers = self.issue_typed(port)
+        self.get(port, path + "?pageSize=200", headers, 409, "SNAPSHOT_CURSOR_INVALID")
+        self.get(port, path + "?pageSize=100", headers)
+        self.get(port, path + "/manifest", headers)
 
     def test_frozen_digest_known_answer(self):
         entity = Entity.model_validate(ENTITY)

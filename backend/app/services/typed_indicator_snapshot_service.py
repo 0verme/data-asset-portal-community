@@ -27,17 +27,15 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         if identity is None or identity.user != self.workload_id or issuer.user != self.workload_id:
             raise SnapshotError("SNAPSHOT_FORBIDDEN")
         try:
-            subject = self._subject(issuer, "metadata:read")
-            if not {"indicator:read", "asset:read"}.issubset(subject["permissions"]):
-                raise SnapshotError("SNAPSHOT_FORBIDDEN")
             if content_hash(get_db_profile(self.assets._db.profile())) != self._database_config:
                 raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+            subject = self.projection.subject(issuer, self.capture_timeout)
             rules = self.projection.policy(self.workload_id)
-            scope = content_hash([PROJECTION_VERSION, self.catalog_id, self.workload_id, rules.scopeKey])
+            scope = content_hash([PROJECTION_VERSION, self.catalog_id, rules.scopeKey])
             revision = hmac.new(bytes.fromhex(rules.scopeKey), canonical_bytes([
                 PROJECTION_VERSION, subject, rules.model_dump(mode="json", exclude={"scopeKey"}),
             ]), hashlib.sha256).hexdigest()
-            return scope, revision, rules
+            return scope, revision, (subject, rules)
         except SnapshotError:
             raise
         except Exception:
@@ -47,12 +45,13 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         return profile
 
     def _prepare_lease(self, issuer, identity, authorization, deadline):
-        scope_id, revision, rules = authorization
+        scope_id, revision, (subject, rules) = authorization
         remaining = deadline - self._clock()
         if remaining <= 0:
             raise SnapshotError("CAPTURE_TIMEOUT")
         entities, coverage = self.projection.capture(
-            rules, timeout=remaining, max_documents=self.max_documents, max_bytes=self.max_bytes,
+            rules, issuer=issuer, subject=subject, timeout=remaining,
+            max_documents=self.max_documents, max_bytes=self.max_bytes,
         )
         if self._current_authorization(issuer, identity) != authorization:
             raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
@@ -89,21 +88,33 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
                                     else "SNAPSHOT_CONTENT_REJECTED")
         return lease
 
+    def _invalidate_generation(self, snapshot, *, data_only=False):
+        keys = ("scopeId", "policyRevision", "dataRevision") if data_only else ("scopeId", "policyRevision")
+        with self._store_lock:
+            for snapshot_id, other in list(self._snapshots.items()):
+                if all(other.binding[key] == snapshot.binding[key] for key in keys):
+                    self.revoke(snapshot_id)
+
+    def _invalidate_authorization(self, snapshot):
+        self._invalidate_generation(snapshot)
+
     def _check_current_content(self, snapshot, credentials):
         try:
             authorization = self._current_authorization(snapshot.issuer, snapshot.identity)
             binding, _, _ = self._prepare_lease(
                 snapshot.issuer, snapshot.identity, authorization, self._clock() + self.capture_timeout,
             )
-            if any(snapshot.binding[key] != value for key, value in binding.items()):
-                raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
-            self._check(snapshot, **credentials)
         except SnapshotError:
-            self.revoke(snapshot.binding["snapshotId"])
+            self._invalidate_generation(snapshot)
             raise
         except Exception:
-            self.revoke(snapshot.binding["snapshotId"])
+            self._invalidate_generation(snapshot)
             raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+        if any(snapshot.binding[key] != value for key, value in binding.items()):
+            same_policy = all(snapshot.binding[key] == binding[key] for key in ("scopeId", "policyRevision"))
+            self._invalidate_generation(snapshot, data_only=same_policy)
+            raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+        self._check(snapshot, **credentials)
 
     @staticmethod
     def _observation(snapshot):

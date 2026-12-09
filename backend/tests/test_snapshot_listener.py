@@ -56,7 +56,7 @@ class SnapshotListenerTests(CatalogSnapshotFixture):
                     "-extensions", "server" if name == "server" else "client", "-out", f"{name}.pem")
 
     def start_listener(self, *, ttl=300, projection="workload", environment=None, catalog="synthetic-catalog",
-                       extra=()):
+                       extra=(), page_size=2):
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
@@ -67,7 +67,7 @@ class SnapshotListenerTests(CatalogSnapshotFixture):
                  "--server-cert", self.pki / "server.pem", "--server-key", self.pki / "server.key",
                  "--client-ca", self.pki / "ca.pem", "--workload-cert", self.pki / "builder.pem",
                  "--workload-id", "snapshot-owner", "--catalog-id", catalog,
-                 "--projection", projection, "--page-size", "2", "--ttl-seconds", str(ttl), *extra],
+                 "--projection", projection, "--page-size", str(page_size), "--ttl-seconds", str(ttl), *extra],
                 env={**os.environ, **(environment or {})}, cwd=_ROOT, stdout=output, stderr=output,
             )
 

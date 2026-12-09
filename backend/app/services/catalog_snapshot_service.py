@@ -384,6 +384,9 @@ class CatalogSnapshotService:
         with self._store_lock:
             self._snapshots.pop(snapshot_id, None)
 
+    def _invalidate_authorization(self, snapshot):
+        self.revoke(snapshot.binding["snapshotId"])
+
     def _check(self, snapshot, *, catalog_id, scope_id, workload_id, proof):
         if not isinstance(proof, str) or not _PROOF.fullmatch(proof):
             raise SnapshotError("SNAPSHOT_AUTH_REQUIRED")
@@ -403,7 +406,7 @@ class CatalogSnapshotService:
         except SnapshotError:
             # Once observed invalid, this lease can never be revived by restoring
             # a role/configuration. Wrong external proofs above cannot revoke it.
-            self.revoke(snapshot.binding["snapshotId"])
+            self._invalidate_authorization(snapshot)
             raise
         with self._store_lock:
             if self._snapshots.get(snapshot.binding["snapshotId"]) is not snapshot or self._expired(snapshot):

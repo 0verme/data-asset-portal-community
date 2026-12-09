@@ -235,9 +235,10 @@ projectionVersion、policyRevision 后作同一规范 SHA-256；即 dataRevision
 
 仅文件型 SQLite 的专用 mTLS 监听支持。需要已完成现有指标 UUID enrollment，并在同一
 DB profile 中设置 `metric_identity_dir`；监听的 `--catalog-id` 必须与 enrollment 一致。
-在已有监听参数上使用 `--projection workload --typed-indicator-policy /path/to/reviewed.json`；
-页大小设置为 1–100。省略该参数时不启用 typed，不会从已有机器读凭据或普通目录权限继承
-批量导出资格。普通门户不装配此服务，不依赖 RAG 进程、库或凭据。
+在已有监听参数上增加 `--typed-indicator-policy /path/to/reviewed.json`；typed 使用证书登记的
+工作负载身份，页大小最多 100。既有 `--projection` 和 v1 的页大小不变。省略该参数时不启用
+实例的 typed 表示；已有机器读凭据和普通目录权限都不会授予批量导出资格。普通门户不装配此服务，不依赖
+RAG 进程、库或凭据。
 
 `reviewed.json` 是本地运维审批文件，不是公共协议、HTTP 入参或开放 API 的 token policy。
 文件及其父目录必须由监听的 OS 用户所有且不可被组或其他用户访问（通常为 `0600` / `0700`）。
@@ -270,9 +271,10 @@ manifest；这不证明客户端下载成功。消费者仍须按冻结规范验
 稳定绑定产生 `unknown`；端点失效、已退役或批准内容无法安全投影产生 `partial`。若这样的不完整
 投影没有任何可安全交付实体，则签发失败（503 或 422），绝不发送合法空页。计数只含实际导出的实体。
 
-每页及每次确认重新读取已登记范围、当前授权和一致的获准内容。策略或投影漂移返回
-409/SNAPSHOT_POLICY_CHANGED；授权丢失、租约过期和实例不匹配沿用 v1 状态。一经观察到失效，
-旧租约不可恢复。这里确认的是本次观察，不授予或延长查询权限。回滚 typed 只需移除启用参数并重启
+每页及每次确认重新读取已登记范围和获准内容，在同一个已登记 SQLite 读视图内核对 RBAC；
+拒绝配置路径或文件身份变化。策略或投影漂移返回 409/SNAPSHOT_POLICY_CHANGED；授权丢失、
+租约过期和实例不匹配沿用 v1 状态。一经观察到策略或内容失效，同一失效策略或投影下尚存的
+租约全部销毁，恢复原配置或内容不会复活旧 proof。这里确认的是本次观察，不授予或延长查询权限。回滚 typed 只需移除启用参数并重启
 监听；普通门户及旧 table/field v1 不使用 typed 的租约、Schema 或摘要。
 
 ## 验证、回滚与后续门禁
