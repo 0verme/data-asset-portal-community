@@ -38,13 +38,18 @@ updates:
       prefix: "chore(deps)"
     labels:
       - "dependencies"
+    ignore:
+      # Require manual GaussDB JDBC/JVM review (see backend/README.md).
+      # Filter version updates only; keep eligible security updates enabled.
+      - dependency-name: "jpype1"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     groups:
       pip-minor-and-patch:
         patterns:
           - "*"
-        # Review JPype1 separately against the GaussDB JDBC/JVM matrix in backend/README.md.
-        exclude-patterns:
-          - "jpype1"
         update-types:
           - "minor"
           - "patch"
