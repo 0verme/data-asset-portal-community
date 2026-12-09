@@ -611,19 +611,21 @@ class LoaderBindings:
                 for key, value in self.imports(stmt, path):
                     put(key, value)
             elif isinstance(stmt, FUNCTIONS):
-                for expr in (*stmt.decorator_list, *stmt.args.defaults, *filter(None, stmt.args.kw_defaults)):
+                for expr in stmt.decorator_list:
                     evaluate(expr, env)
+                defaults = set()
+                for _, arg, expr in parameter_bindings(stmt.args):
+                    if expr is not None:
+                        evaluate(expr, env)
+                        if loader_related(self.value(expr, env, path)):
+                            defaults.add(arg.arg)
+                self.defaults[stmt] = defaults
                 if path not in self.postponed:
                     for arg in ast.iter_child_nodes(stmt.args):
                         if isinstance(arg, ast.arg) and arg.annotation is not None:
                             evaluate(arg.annotation, env)
                     if stmt.returns is not None:
                         evaluate(stmt.returns, env)
-                args = stmt.args
-                positional = (*args.posonlyargs, *args.args)
-                defaults = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
-                defaults.extend(zip(args.kwonlyargs, args.kw_defaults))
-                self.defaults[stmt] = {arg.arg for arg, expr in defaults if loader_related(self.value(expr, env, path))}
                 body = list(scope_statements(stmt.body))
                 global_targets = {name for item in body if isinstance(item, ast.Global) for name in item.names}
                 if global_targets:
@@ -793,7 +795,12 @@ class LoaderBindings:
                             self.reviews.add((path, stmt.lineno))
                 if isinstance(stmt, ast.AnnAssign) and not local and path not in self.postponed:
                     evaluate(stmt.annotation, env)
-            elif isinstance(stmt, (ast.Expr, ast.Return, ast.Raise, ast.Assert)):
+            elif isinstance(stmt, ast.Assert):
+                evaluate(stmt.test, env)
+                if stmt.msg is not None and not (isinstance(stmt.test, ast.Constant) and stmt.test.value):
+                    # The message runs only on the raising path, not on fallthrough.
+                    self.expression(stmt.msg, env.copy(), path, class_outer=class_outer)
+            elif isinstance(stmt, (ast.Expr, ast.Return, ast.Raise)):
                 evaluate(stmt, env)
             else:
                 # Unmodelled writes/control flow: don't infer an executed edge.
@@ -849,6 +856,12 @@ class LoaderBindings:
                     next_env = env.copy()
                     evaluate(operand, next_env)
                     env.update(self.join(env, next_env))
+            return
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if key is not None:
+                    evaluate(key, env)
+                evaluate(value, env)
             return
         if isinstance(node, ast.Compare):
             evaluate(node.left, env)

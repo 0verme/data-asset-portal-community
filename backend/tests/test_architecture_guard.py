@@ -566,6 +566,20 @@ class AIAskExecutionService:
         self.assertEqual(guard.scan({path: ordinary + b'(load := ordinary)'}, {}, loader_reviews=reviews), (set(), {}))
         self.assertFalse(reviews)
 
+    def test_review_walrus_preserves_default_capture_and_expression_order(self):
+        prefix = b'from importlib import import_module as load\n'
+        self.assertLoaderLocation(prefix + b"assert True, (load := str)\nload('torch')",
+                                  b"load = ordinary\nassert True, (load := __import__)\nload('torch')")
+        self.assertLoaderLocation(prefix + b"{0: load('torch'), (load := str): None}",
+                                  b"load = ordinary\n{0: load('torch'), (load := __import__): None}")
+        path = 'backend/app/fixture.py'
+        source = prefix + b"def f(load=load, other=(load := str)): return load('torch')\nf()"
+        for candidate, expected in ((source, {(path, 2)}),
+                                    (source.replace(b'load=load', b'load=str'), set())):
+            reviews = set()
+            self.assertEqual(guard.scan({path: candidate}, {}, loader_reviews=reviews), (set(), {}))
+            self.assertEqual(reviews, expected)
+
     def test_review_chained_comparison_keeps_skipped_walrus_path(self):
         path = 'backend/app/fixture.py'
         prefix = b'from importlib import import_module as load\n'
