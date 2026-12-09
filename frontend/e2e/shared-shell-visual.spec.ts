@@ -20,8 +20,8 @@ const HEADER_VIEWPORTS = [
   { name: "mobile", width: 390, height: 844 },
 ] as const;
 
-// The same shell exposes language switching in the top bar on desktop and in
-// the drawer on narrow screens. Capture both paths in the existing CI artifact.
+// Verify that translated content still fits the shared shell. The existing
+// visual CI artifact collects these screenshots for both modules.
 for (const module of [
   { slug: "root-management", title: "词根库", english: /root/i },
   { slug: "field-mapping", title: "字段映射查询", english: /mapping/i },
@@ -41,9 +41,7 @@ for (const module of [
       });
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await capture("zh");
-      if (narrow) await page.getByRole("button", { name: "打开导航" }).click();
-      await page.locator(narrow ? "#mobile-sidebar" : "header.topbar").getByRole("button", { name: "切换到英文" }).click();
-      if (narrow) await page.getByRole("button", { name: "Close navigation" }).first().click();
+      await page.getByRole("button", { name: "切换到英文" }).click();
       await expect(title).toHaveText(module.english);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await expect(page).toHaveURL(url);

@@ -16,7 +16,7 @@ import {
   type ReferencePage,
 } from "../../api/mappingReferences.ts";
 import { Button, Input, Select, Textarea } from "../../ui/index.ts";
-import { confirmAction, FormModal, FormSection } from "../common/index.ts";
+import { ConfirmDialog, FormModal, FormSection } from "../common/index.ts";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : "");
 
@@ -370,6 +370,7 @@ export function MappingReferences({
   const { t } = useTranslation(["fieldMapping", "common"]);
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
+  const [revokeTarget, setRevokeTarget] = useState<Reference | null>(null);
   const [data, setData] = useState<ForwardPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -388,12 +389,7 @@ export function MappingReferences({
     };
   }, [field, page, refresh]);
   async function revoke(r: Reference) {
-    const confirmed = await confirmAction({
-      title: t("references.revokeTitle"),
-      content: t("references.revokeDescription"),
-      confirmText: t("references.confirmRevoke"),
-    });
-    if (!confirmed) return;
+    setRevokeTarget(null);
     try {
       await revokeReference(field, r.id);
       setRefresh((n) => n + 1);
@@ -402,6 +398,7 @@ export function MappingReferences({
     }
   }
   return (
+    <>
     <FormModal open title={t("references.title")} onClose={close} cancelText={t("common:action.close")} showSubmit={false}>
       {error !== null && <p role="alert">{error || t("references.requestError")}</p>}
       {data && (
@@ -411,7 +408,7 @@ export function MappingReferences({
             {data.mapping.targetField} (#{field})
           </p>
           {data.items.map((r) => (
-            <ReferenceRow key={r.id} item={r} {...(canWrite ? { onRevoke: revoke } : {})} />
+            <ReferenceRow key={r.id} item={r} {...(canWrite ? { onRevoke: setRevokeTarget } : {})} />
           ))}
           {!data.items.length && <p>{t("references.empty")}</p>}
           <Pages page={page} more={data.hasMore} change={setPage} />
@@ -428,5 +425,14 @@ export function MappingReferences({
         </>
       )}
     </FormModal>
+    <ConfirmDialog
+      open={canWrite && revokeTarget !== null}
+      title={t("references.revokeTitle")}
+      content={t("references.revokeDescription")}
+      confirmText={t("references.confirmRevoke")}
+      onCancel={() => setRevokeTarget(null)}
+      onConfirm={() => revokeTarget && canWrite ? revoke(revokeTarget) : undefined}
+    />
+    </>
   );
 }

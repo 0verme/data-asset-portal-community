@@ -147,6 +147,9 @@ test("word root draft and its validation survive a live language switch", async 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/root-management");
   await page.locator(".root-page .page-head").getByRole("button", { name: "新增词根" }).click();
+  const category = remote ? "公共词根" : "时间周期";
+  await page.getByRole("combobox", { name: "分类" }).click();
+  await page.getByRole("option", { name: category, exact: true }).click();
   await page.getByLabel("词根缩写").fill("sku");
   await page.getByLabel("用途说明").fill("原始用途 <SKU> & {{count}}");
   await page.getByLabel("示例字段名").fill("sku_code");
@@ -155,6 +158,7 @@ test("word root draft and its validation survive a live language switch", async 
   await expect(summary).toContainText("中文名不能为空");
 
   await switchLocale("en-US", async () => {
+    await expect(page.getByRole("combobox", { name: "Category" })).toHaveText(category);
     await expect(page.getByLabel("Root abbreviation")).toHaveValue("sku");
     await expect(page.getByLabel("Usage description")).toHaveValue("原始用途 <SKU> & {{count}}");
     await expect(page.getByLabel("Example field name")).toHaveValue("sku_code");
