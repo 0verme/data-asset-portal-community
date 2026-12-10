@@ -21,9 +21,20 @@ class PageHandler(SimpleHTTPRequestHandler):
     def error_document(self):
         root = Path(self.directory)
         requested = Path(self.translate_path(self.path))
-        file = next(candidate for directory in requested.parents
-                    if directory == root or root in directory.parents
-                    if (candidate := directory / "404.html").is_file())
+        file = root / "404.html"
+        for directory in requested.parents:
+            if directory == root:
+                break
+            if root not in directory.parents:
+                continue
+            candidate = directory / "404.html"
+            try:
+                if candidate.is_file():
+                    file = candidate
+                    break
+            except OSError:
+                # Malformed/overlong path components cannot contain a handler.
+                continue
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(file.stat().st_size))
         self.end_headers()

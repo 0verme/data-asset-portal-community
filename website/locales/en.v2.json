@@ -104,10 +104,11 @@
         ]
       ],
       "note": "Mappings describe registered relationships. They do not run ETL.",
-      "alt": "English Field Mapping table showing the registered mapping from source package status to the warehouse field",
-      "image": "package-mapping-en.png",
-      "detail": "package-mapping-detail-en.png",
-      "dimensions": [1970, 410]
+      "alt": "Archived Chinese Field Mapping table showing the registered mapping from source package status to the warehouse field",
+      "image": "package-mapping.webp",
+      "detail": "package-mapping-detail.png",
+      "dimensions": [1478, 410],
+      "source": "Archived public demo · v0.2.8 · 2026-12-02 · Original Chinese UI"
     }
   ],
   "viewFull": "View full screenshot",

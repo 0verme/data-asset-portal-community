@@ -28,7 +28,7 @@ const icon = (name, size = 20) => {
 };
 const idText = value => esc(value).replaceAll('.', '.<wbr>');
 const a = (href, text, cls = '', ext = false) => `<a href="${esc(href)}" class="${cls}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(text)}${icon(ext ? 'external' : 'arrow', 17)}</a>`;
-const table = (headers, rows, label, hint) => `<div class="table-wrap"><p class="table-hint">${esc(hint)}</p><div class="table-scroll" role="region" aria-label="${esc(label)}" tabindex="0"><table><thead><tr>${headers.map(x=>`<th scope="col">${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((x,i)=>i ? `<td>${esc(x)}</td>` : `<th scope="row">${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+const table = (headers, rows, label, hint) => `<div class="table-wrap"><p class="table-hint" hidden>${esc(hint)}</p><div class="table-scroll" role="region" aria-label="${esc(label)}" tabindex="0"><table><thead><tr>${headers.map(x=>`<th scope="col">${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((x,i)=>i ? `<td>${esc(x)}</td>` : `<th scope="row">${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
 const evidence = (c, name, summary) => `<details class="evidence-note"><summary>${esc(c.evidence)}</summary><p>${esc(summary)} ${a(`/evidence/${name}.json`,c.rawEvidence,'text-link')}</p></details>`;
 const sectionHead = (k,t,b) => `<div class="section-heading"><p class="eyebrow">${esc(k)}</p><h2>${lines(t)}</h2>${b ? `<p class="lede">${esc(b)}</p>` : ''}</div>`;
 
@@ -43,7 +43,7 @@ function gallery(c) {
  const panels = c.galleryTabs.map((x,i)=>`<div class="task-panel" role="tabpanel" id="panel-${x.id}" aria-labelledby="tab-${x.id}" tabindex="0"${i?' hidden':''}>
    <div class="task-story"><p class="eyebrow">${esc(x.tab)}</p><h3>${esc(x.title)}</h3><p>${esc(x.body)}</p><dl>${x.facts.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${idText(v)}</dd></div>`).join('')}</dl><p class="task-note">${icon('shield',16)}${esc(x.note)}</p></div>
    <figure class="task-visual"><div class="screenshot-frame"><img src="/assets/media/${x.detail}" alt="${esc(x.alt)}" width="${x.dimensions[0]}" height="${x.dimensions[1]}" ${i?'loading="lazy"':'fetchpriority="high"'}></div>
-     <figcaption><span>${esc(c.galleryDetail)}<br>${esc(c.gallerySource)}</span><div class="screenshot-actions"><button class="text-link" data-image="/assets/media/${x.image}" data-alt="${esc(x.alt)}" aria-label="${esc(c.viewFull)} — ${esc(x.tab)}">${esc(c.viewFull)}${icon('external',14)}</button>${evidence(c,'catalog',c.catalogEvidence)}</div></figcaption>
+     <figcaption><span>${esc(c.galleryDetail)}<br>${esc(x.source ?? c.gallerySource)}</span><div class="screenshot-actions"><button class="text-link" data-image="/assets/media/${x.image}" data-alt="${esc(x.alt)}" aria-label="${esc(c.viewFull)} — ${esc(x.tab)}">${esc(c.viewFull)}${icon('external',14)}</button>${evidence(c,'catalog',c.catalogEvidence)}</div></figcaption>
    </figure>
  </div>`).join('');
  return `<div class="product-showcase"><div class="task-tabs" role="tablist" aria-label="${esc(c.galleryLabel)}">${tabs}</div><div class="workbench"><div class="workbench-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>DAP / ${esc(c.galleryLabel)}</span><span class="archive-dot">${esc(c.galleryBadge)}</span></div>${panels}</div></div>`;

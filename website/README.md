@@ -74,16 +74,15 @@ Pages 按最近目录的 `404.html` 提供真正的 HTTP 404：`/en/` 下使用 
 
 金额口径必须区分 `gross_sales_amount`（字段180、GMV）与 `sales_amount`（字段179、净销售额）。`ORD00001` 的登记公式是 `SUM(gross_sales_amount)`，不是在门户中执行SQL。包裹映射为 `PACKAGE_INFO.PACKAGE_STATUS` → `DWD_FULFILLMENT_PACKAGE.package_status`，登记“状态字典转换”。测试直接核对当前公开Seed中的这些事实。
 
-英文官网的指标、目录、字段映射与表级血缘图片来自 **v1.0.1 / `605205823e298dc2748fc63160bddfb2e016f026`** 的隔离 Community Demo：在该提交启动 `./scripts/demo.sh`，使用默认虚构零售 SQLite 种子、匿名只读、浅色主题，关闭 AI 与 RAG，使用工作台语言开关选择英文。原图保留英文 UI 中的中文业务元数据，不翻译数据，不重绘控件。
+英文官网的指标、目录与表级血缘图片来自 **v1.0.1 / `605205823e298dc2748fc63160bddfb2e016f026`** 的隔离 Community Demo：在该提交启动 `DAP_RELEASE_TAG=v1.0.1 ./scripts/demo.sh`，使用默认虚构零售 SQLite 种子、匿名只读、浅色主题，关闭 AI 与 RAG，使用工作台语言开关选择英文。原图保留英文 UI 中的中文业务元数据，不翻译数据，不重绘控件。
 
 | 新素材 | 工作台入口和取图方式 |
 |---|---|
 | `indicator-en.png`、`indicator-detail-en.png` | 1440×1024；`/indicator-maintenance/ORD00001`，在详情抽屉滚至登记公式；局部图从原图 `(814, 242, 618, 700)` 裁切。 |
 | `catalog-en.png`、`catalog-detail-en.png` | 2548×1322；`/data-warehouse` 默认列表；局部图从原图 `(441, 77, 1668, 860)` 裁切。英文目录文章与入门文档复用此素材。 |
-| `package-mapping-en.png`、`package-mapping-detail-en.png` | 2304×1296；`/field-mapping?sourceSystemId=7&sourceTable=PACKAGE_INFO&tablePk=7&tab=field`；局部图从原图 `(278, 884, 1970, 410)` 裁切。 |
 | `lineage-table-en.png` | 2548×1322；`/lineage?rootId=DWS_TRADE_SALES_STAT_1D&direction=both&depth=3`，表级概览，当前合成快照 `demo-lineage-20261202-001`。不作为新增正式案例或生产覆盖证据。 |
 
-AI 问答原图和来源保留；英文界面截图依赖 #840 的相应补偿与真实案例取证，不使用重放或新模型输出冒充历史回答。
+字段映射保留并标注 v0.2.8 中文归档图：v1.0.1 英文工作台在同一路径的固定列宽使 `Incremental with history` 遮挡目标字段 `package_status`，加宽视口不能解决。待工作台布局修复后复拍，本轮不临时修改应用样式。AI 问答原图和来源保留；英文界面截图依赖 #840 的相应补偿与真实案例取证，不使用重放或新模型输出冒充历史回答。
 
 接入文章的英文图 `ingested-field-en.png` 来自固定的 v0.2.8 / `50009cd411ef8180828bad834e1c46979aa6a104`。按文章启动隔离演示并导入原始 `assets.example.json`，在访客工作台选择英文，打开 `/data-warehouse/customer_info?assetId=31&fieldId=266`。1440×900 原图包含已定位的 `customer_id`；`ingested-field-preview-en.png` 从 `(278, 104, 1128, 685)` 裁切。该截图是独立复现实验，不是原审计批次；中文图与原始 JSON 均保留。
 

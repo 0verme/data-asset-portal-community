@@ -107,7 +107,8 @@
       "alt": "DAP 字段映射查询，展示包裹状态从源系统到数仓的映射规则",
       "image": "package-mapping.webp",
       "detail": "package-mapping-detail.png",
-      "dimensions": [1478, 410]
+      "dimensions": [1478, 410],
+      "source": "归档公开演示 · v0.2.8 · 2026-12-02"
     }
   ],
   "viewFull": "查看完整截图",
