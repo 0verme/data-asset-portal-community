@@ -82,3 +82,16 @@ test("local contract errors translate by type while identical API diagnostic tex
     "Code table not found: 数据００１");
   assert.equal(manualCodeTableErrorMessage(new Error(message), "loadTables", t), message);
 });
+
+test("manual table load keeps server details when the HTTP error has no message", async () => {
+  const { i18n, i18nReady } = await import("../i18n/index.ts");
+  const { RemoteDiagnosticError } = await import("../api/http.ts");
+  const { manualCodeTableErrorMessage } = await import("./manualCodeTableErrors.ts");
+  await i18nReady;
+  const error = Object.assign(new RemoteDiagnosticError({ code: "httpStatus", status: 422, statusText: "Unprocessable Entity" }), {
+    payload: { error: { details: ["CUSTOM_E42 / 原始诊断"] } },
+  });
+  for (const language of ["zh-CN", "en-US"]) {
+    assert.equal(manualCodeTableErrorMessage(error, "loadTables", i18n.getFixedT(language, "dictionary")), "CUSTOM_E42 / 原始诊断");
+  }
+});

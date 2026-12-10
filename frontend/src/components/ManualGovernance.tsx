@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { governanceErrorMessage, type GovernanceError } from "./manualGovernanceError.ts";
 import { RegisteredReferences } from "./fieldMapping/MappingReferences.tsx";
@@ -20,8 +21,16 @@ import { Button, Input, Select, Textarea } from "../ui/index.ts";
 import { ErrorState, FormModal, FormSection, LoadingState, WideTableScroll } from "./common/index.ts";
 
 type Action = "register" | "bind" | "update" | "unbind" | "standards";
-const labelOptions = (values: Record<string, string>) =>
-  Object.entries(values).map(([value, label]) => ({ value, label }));
+
+function governanceLabels(t: TFunction<"manualGovernance">) {
+  const kindCodes = Object.keys(kinds) as (keyof typeof kinds)[];
+  const sourceCodes = Object.keys(sources) as (keyof typeof sources)[];
+  return {
+    governanceKind: new Map<string, string>(kindCodes.map(code => [code, t(`kind.${code}`)])),
+    maintenanceSourceKind: new Map<string, string>(sourceCodes.map(code => [code, t(`source.${code}`)])),
+    status: new Map([["enabled", t("form.enabled")], ["disabled", t("form.disabled")]]),
+  };
+}
 
 function Identity({ asset }: { asset: PhysicalIdentity }) {
   const { t } = useTranslation("manualGovernance");
@@ -157,19 +166,26 @@ export function GovernanceForm({
       <Input aria-label={label} className="inp" value={form[key]} onChange={(e) => set(key, e.target.value)} />
     </label>
   );
-  const select = (label: string, key: keyof typeof form, values: Record<string, string>) => (
-    <label className="form-field">
-      {label}
-      <Select<string>
-        className="inp"
-        aria-label={label}
-        placeholder={t("form.select")}
-        items={labelOptions(values)}
-        value={form[key]}
-        onValueChange={(v) => set(key, v || "")}
-      />
-    </label>
-  );
+  const labels = governanceLabels(t);
+  const select = (label: string, key: keyof typeof labels) => {
+    const options = labels[key];
+    const current = form[key];
+    const items = Array.from(options, ([value, label]) => ({ value, label }));
+    if (current && !options.has(current)) items.push({ value: current, label: current });
+    return (
+      <label className="form-field">
+        {label}
+        <Select<string>
+          className="inp"
+          aria-label={label}
+          placeholder={t("form.select")}
+          items={items}
+          value={form[key]}
+          onValueChange={(v) => set(key, v || "")}
+        />
+      </label>
+    );
+  };
   const binding = action === "register" || action === "bind";
   const attempt = useRef({ payload: "", key: "" });
   async function save() {
@@ -221,12 +237,12 @@ export function GovernanceForm({
       {binding ? <Picker selected={asset} onSelect={setAsset} /> : null}
       {binding || action === "update" ? (
         <FormSection title={t("form.governance")}>
-          {select(t("form.kind"), "governanceKind", kinds)}
+          {select(t("form.kind"), "governanceKind")}
           {field(t("form.purpose"), "purpose")}
-          {select(t("form.source"), "maintenanceSourceKind", sources)}
+          {select(t("form.source"), "maintenanceSourceKind")}
           {field(t("form.sourceNote"), "maintenanceRef")}
           {field(t("form.maintainer"), "maintainer")}
-          {select(t("form.status"), "status", { enabled: t("form.enabled"), disabled: t("form.disabled") })}
+          {select(t("form.status"), "status")}
         </FormSection>
       ) : null}
       {action === "standards" ? (
@@ -298,6 +314,7 @@ export function GovernanceDetail({
   if (error) return <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)} onRetry={() => refresh(rev + 1)} />;
   if (!data) return <LoadingState title={t("detail.loading")} desc={t("detail.loadingHint")} />;
   const { item, fields, standards, events } = data;
+  const labels = governanceLabels(t);
   const button = (a: Action) => (
     <Button variant="secondary" onClick={() => setAction(a)}>
       {t(`action.${a}`)}
@@ -316,10 +333,10 @@ export function GovernanceDetail({
       {item.version ? (
         <dl className="indicator-detail-grid">
           {([
-            ["form.kind", item.governanceKind && kinds[item.governanceKind]],
+            ["form.kind", item.governanceKind && (labels.governanceKind.get(item.governanceKind) ?? item.governanceKind)],
             ["detail.purpose", item.purpose],
-            ["form.status", item.status === "enabled" ? t("form.enabled") : t("form.disabled")],
-            ["form.source", item.maintenanceSourceKind && sources[item.maintenanceSourceKind]],
+            ["form.status", labels.status.get(item.status) ?? item.status],
+            ["form.source", item.maintenanceSourceKind && (labels.maintenanceSourceKind.get(item.maintenanceSourceKind) ?? item.maintenanceSourceKind)],
             ["form.maintainer", item.maintainer],
             ["detail.sourceNote", item.maintenanceRef],
           ] as const).map(([k, v]) => (

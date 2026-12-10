@@ -1,4 +1,10 @@
 {
+  "businessOptions": {
+    "structure": "Invalid business options response structure",
+    "category": "Invalid option category: {{code}}",
+    "item": "Invalid option item in category: {{code}}",
+    "missingMarker": "Invalid missing-category marker: {{code}}"
+  },
   "remoteDiagnostic": {
     "httpStatus": "Request failed: {{status}}",
     "htmlInsteadOfJson": "The API returned HTML instead of JSON. Check the Vite /api proxy or make sure the backend is running.",

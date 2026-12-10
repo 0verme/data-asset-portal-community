@@ -32,17 +32,21 @@ test("Mock: push system validation, connection and latest output time survive a 
 });
 
 async function installRemotePushFixture(page: Page) {
-  const job = {
-    id: "JOB_KEEP", cn: "业务作业", sourcePath: "/dw/${dt}", sourceFileName: "source.dat",
-    targetPath: "/incoming", targetFileName: "renamed.dat", delimiter: "^", encoding: "GBK",
-    freqType: "每周", freq: "7", rowCnt: "00042", enabled: true, desc: "业务说明",
+  const publicJob = {
+    id: "JOB_KEEP", cn: "业务作业", sourceFileName: "source.dat", targetFileName: "renamed.dat",
+    freqType: "每周", freq: "7", enabled: true, desc: "业务说明",
     fields: [{ name: "amount", cn: "金额", meaning: "", type: "decimal(10,4)", src: "DWM" }],
   };
-  const system = {
-    id: "SYS_KEEP", name: "业务系统", abbr: "KEEP", protocol: "CUSTOM_HTTPS", status: "enabled",
+  const job = {
+    ...publicJob, sourcePath: "/dw/${dt}", targetPath: "/incoming", delimiter: "^", encoding: "GBK", rowCnt: "00042",
+  };
+  const publicSystem = {
+    systemId: 42, id: "SYS_KEEP", name: "业务系统", abbr: "KEEP", protocol: "CUSTOM_HTTPS", status: "enabled",
     dept: "业务部", desc: "", importanceLevel: "important", latestOutputTime: "00:07",
-    auth: "AUTH_CERT", host: "push.example.invalid", port: 22, account: "user_01",
-    downstreamContact: "", dataDeveloperContact: "", jobs: [job],
+    downstreamContact: "", dataDeveloperContact: "", jobs: [publicJob],
+  };
+  const system = {
+    ...publicSystem, auth: "AUTH_CERT", host: "push.example.invalid", port: 22, account: "user_01", jobs: [job],
   };
   const option = (value: string, name = value) => ({ code: value, value, name });
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
@@ -55,12 +59,15 @@ async function installRemotePushFixture(page: Page) {
       missingCategories: [],
     } });
     if (path === "/api/push/systems") return route.fulfill({ json: {
-      items: [system], total: 1, page: 1, pageSize: 20, facets: { dept: {}, status: {}, protocol: {}, importanceLevel: {} },
+      items: [publicSystem], total: 1, page: 1, pageSize: 20, facets: { dept: {}, status: {}, protocol: {}, importanceLevel: {} },
       options: { protocols: [system.protocol], depts: [], freqTypes: ["每周"], systemIds: [system.id] }, stats: { systemCount: 1, jobCount: 1 },
     } });
-    if (route.request().method() === "PUT" && path.startsWith("/api/push/systems/SYS_KEEP"))
+    const method = route.request().method();
+    const systemPath = "/api/push/systems/SYS_KEEP";
+    if (method === "GET" && path === systemPath) return route.fulfill({ json: { data: publicSystem } });
+    if (method === "GET" && path === `${systemPath}/admin-detail`) return route.fulfill({ json: { data: system } });
+    if (method === "PUT" && (path === systemPath || path === `${systemPath}/jobs/JOB_KEEP`))
       return route.fulfill({ json: { data: route.request().postDataJSON() } });
-    if (path.startsWith("/api/push/systems/SYS_KEEP")) return route.fulfill({ json: { data: system } });
     return route.fulfill({ json: { items: [] } });
   });
   return { job, system };
@@ -96,9 +103,12 @@ test("Remote: editing in English submits configured system codes and exact deadl
   const { system } = await installRemotePushFixture(page);
   const switchLocale = await observeLocaleSwitch(page, true);
   await page.goto("/push/SYS_KEEP/edit");
-  await page.getByLabel("最晚出数时间").fill("03:05");
-  await page.getByLabel("端口", { exact: true }).fill("00080");
   await page.waitForLoadState("networkidle");
+  const latestOutputTime = page.getByLabel("最晚出数时间");
+  await expect(latestOutputTime).toHaveValue("00:07");
+  await latestOutputTime.fill("03:05");
+  await page.getByLabel("端口", { exact: true }).fill("00080");
+  await expect(latestOutputTime).toHaveValue("03:05");
   await switchLocale("en-US", async () => {
     await expect(page.getByLabel("Latest output time")).toHaveValue("03:05");
     await expect(page.getByLabel("Port", { exact: true })).toHaveValue("00080");
@@ -110,4 +120,22 @@ test("Remote: editing in English submits configured system codes and exact deadl
   expect((await submitted).postDataJSON()).toEqual({
     ...system, latestOutputTime: "03:05", port: 80, desc: "暂无说明",
   });
+});
+
+test("Remote: push option parser errors switch language and server diagnostics stay verbatim", async ({ page }) => {
+  test.skip(!remote, "Uses the Remote push options endpoint.");
+  await installRemotePushFixture(page);
+  const optionsPath = "**/api/push/options";
+  await page.route(optionsPath, route => route.fulfill({ json: { categories: {}, missingCategories: [] } }));
+  const switchLocale = await observeLocaleSwitch(page, true);
+  await page.goto("/push/new");
+  const diagnostic = "业务候选分类响应无效: PUSH_PROTOCOL";
+  await expect(page.getByText(diagnostic, { exact: true })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await switchLocale("en-US", async () => {
+    await expect(page.getByText("Invalid option category: PUSH_PROTOCOL", { exact: true })).toBeVisible();
+  });
+  await page.route(optionsPath, route => route.fulfill({ status: 422, json: { error: { message: diagnostic } } }));
+  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await expect(page.getByText(diagnostic, { exact: true })).toBeVisible();
 });

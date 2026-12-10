@@ -34,7 +34,8 @@ test("Remote: upstream edit keeps configured values and submits identical schedu
     dbType: "DRIVER_01", host: "db.demo.invalid", db: "0042", schema: "SC_001", status: "enabled",
     desc: "原始说明", unloadTimes: ["02:05", "23:59"],
   };
-  const diagnostic = "系统标识不能为空";
+  const diagnostic = "此连接暂时不可用";
+  const privateDiagnostic = "private upstream diagnostic";
   const writes: unknown[] = [];
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     const path = new URL(route.request().url()).pathname;
@@ -56,7 +57,11 @@ test("Remote: upstream edit keeps configured values and submits identical schedu
     if (path === "/api/upstreams/systems/up_0042" && route.request().method() === "PUT") {
       writes.push(route.request().postDataJSON());
       return route.fulfill({ status: 422, json: { error: { code: "UPSTREAM_VALIDATION_FAILED",
-        message: "DB42 / E007", details: [{ field: "host", message: diagnostic }] } } });
+        message: privateDiagnostic, details: [
+          { field: "host", message: diagnostic },
+          { field: "dbType", message: "dbType is not allowed: DRIVER_01" },
+          { field: "privateField", message: privateDiagnostic },
+        ] } } });
     }
     return route.fulfill({ json: { items: [] } });
   });
@@ -93,12 +98,41 @@ test("Remote: upstream edit keeps configured values and submits identical schedu
   });
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByLabel("JDBC address")).toHaveAccessibleDescription(diagnostic);
+  const databaseTypeError = page.locator('[data-form-field="dbType"] .upstream-field-error');
+  await expect(databaseTypeError).toContainText(/choose another value/i);
+  await expect(page.getByText("Could not save. Check your entries.", { exact: true })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(privateDiagnostic);
   await switchLocale("zh-CN", async () => {
     await expect(page.getByLabel("JDBC 地址")).toHaveAccessibleDescription(diagnostic);
-    await expect(page.getByRole("alert").filter({ hasText: "DB42 / E007" })).toContainText("还有 1 项需要修改");
+    await expect(databaseTypeError).toContainText("重新选择");
+    const banner = page.getByRole("alert").filter({ hasText: "保存失败，请检查填写内容。" });
+    await expect(banner).toContainText("还有 3 项需要修改");
+    await expect(page.locator("body")).not.toContainText(privateDiagnostic);
     await expect(page.getByLabel("卸数时间点 2", { exact: true })).toHaveValue("23:59");
   });
   await page.getByRole("button", { name: "保存", exact: true }).click();
   const expected = { ...system, name: "系统 0042", unloadTimes: ["00:07", "23:59"] };
   await expect.poll(() => writes).toEqual([expected, expected]);
+});
+
+test("Remote: upstream option item errors keep their category across a language switch", async ({ page }) => {
+  test.skip(!remote, "Uses the Remote upstream options endpoint.");
+  await page.route(url => url.pathname.startsWith("/api/"), route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me") return route.fulfill({ json: { data: {
+      user: "editor", role: "admin", permissions: ["upstream:write", "asset:read", "indicator:read"],
+    } } });
+    if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+    if (path === "/api/upstreams/options") return route.fulfill({ json: {
+      categories: { UPSTREAM_DB_TYPE: [], UPSTREAM_DEPT: [null] }, missingCategories: [],
+    } });
+    return route.fulfill({ json: { items: [] } });
+  });
+  const switchLocale = await observeLocaleSwitch(page, true);
+  await page.goto("/upstream/new");
+  await expect(page.getByText("业务候选项响应无效: UPSTREAM_DEPT", { exact: true })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await switchLocale("en-US", async () => {
+    await expect(page.getByText("Invalid option item in category: UPSTREAM_DEPT", { exact: true })).toBeVisible();
+  });
 });

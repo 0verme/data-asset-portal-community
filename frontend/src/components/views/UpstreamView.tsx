@@ -14,7 +14,7 @@
 
 import { useTranslation } from "react-i18next";
 import { upstreamErrorMessage } from "../upstream/upstreamFormErrors.ts";
-import { getUpstreamBusinessOptions } from "../../api/businessOptions.ts";
+import { BusinessOptionParseError, getUpstreamBusinessOptions } from "../../api/businessOptions.ts";
 import type { UseUpstreamModuleResult } from "../../hooks/useUpstreamModule.ts";
 import type { MappingRoute, UpstreamRoute } from "../../routing/types.ts";
 import {
@@ -118,11 +118,14 @@ export function UpstreamView({
     return <div className="upstream-state-page"><LoadingState title={t("state.optionsLoading")} desc={t("state.optionsHint")} /></div>;
   }
   if (needsBusinessOptions && optionLoad.catalog && !configuredOptions) {
+    const { error } = optionLoad.catalog;
     return (
       <div className="upstream-state-page">
         <ErrorState
           title={t("state.optionsFailed")}
-          desc={upstreamErrorMessage(optionLoad.catalog.error, t("state.optionsFailed"), t)}
+          desc={error instanceof BusinessOptionParseError
+            ? t(error.key, { ns: "common", code: error.categoryCode })
+            : upstreamErrorMessage(error, t("state.optionsFailed"), t)}
           onRetry={() => { void optionLoad.reload(); }}
         />
       </div>

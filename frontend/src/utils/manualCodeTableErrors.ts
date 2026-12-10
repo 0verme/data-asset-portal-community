@@ -29,6 +29,10 @@ export function localizeManualFormErrors(issues: ManualCodeTableFormFieldError[]
 
 export function manualCodeTableErrorMessage(error: unknown, fallback: keyof Resources["errors"], t: TFunction<"dictionary">) {
   if (error instanceof ManualCodeTableClientError) return t(`manualCodeTable.${error.key}`, { value: error.value });
-  if (error instanceof RemoteDiagnosticError) return remoteDiagnosticMessage(error, t);
+  if (error instanceof RemoteDiagnosticError) {
+    // Keep server details ahead of the localized transport-status fallback.
+    const payload = "payload" in error ? error.payload : undefined;
+    return getErrorMessage({ payload }, remoteDiagnosticMessage(error, t));
+  }
   return getErrorMessage(error, t(`manualCodeTable.errors.${fallback}`));
 }

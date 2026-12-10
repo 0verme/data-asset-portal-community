@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/index.ts";
 import { governanceErrorMessage, type GovernanceError } from "./manualGovernanceError.ts";
@@ -12,6 +13,12 @@ import { Button, Select, TablePagination, Textarea } from "../ui/index.ts";
 import { EmptyState, ErrorState, FormModal, LoadingState, PageHeader, toast } from "./common/index.ts";
 
 type Action = "confirm" | "revoke";
+
+const classificationCodes = Object.keys(classifications) as Classification[];
+
+function classificationLabel(t: TFunction<"manualGovernance">, code: Classification) {
+  return classificationCodes.includes(code) ? t(`classification.${code}`) : code;
+}
 
 function useResource<T>(request: () => Promise<T>) {
   const { t } = useTranslation("manualGovernance");
@@ -66,6 +73,8 @@ function ReviewForm({ item, action, close, saved }: {
 }) {
   const { t } = useTranslation("manualGovernance");
   const [classification, setClassification] = useState<Classification | null>(item.classification);
+  const choices = item.classification && !classificationCodes.includes(item.classification)
+    ? [...classificationCodes, item.classification] : classificationCodes;
   const [reason, setReason] = useState("");
   const [failure, setFailure] = useState<GovernanceError | null>(null);
   const error = failure && governanceErrorMessage(failure, t);
@@ -102,7 +111,7 @@ function ReviewForm({ item, action, close, saved }: {
         {t("decision.classification")}
         <Select<Classification> aria-label={t("decision.classification")} placeholder={t("decision.select")} value={classification}
           onValueChange={setClassification}
-          items={(Object.keys(classifications) as Classification[]).map(value => ({ value, label: classifications[value] }))} />
+          items={choices.map(value => ({ value, label: classificationLabel(t, value) }))} />
       </label> : null}
       <label className="form-field">{t("decision.reason")}
         <Textarea aria-label={t("decision.reason")} value={reason} maxLength={512} onChange={event => setReason(event.target.value)} />
@@ -143,7 +152,7 @@ function HistoryPage({ candidateKey, page, onPageChange }: {
     <ul>{data.items.map(item => <li key={item.version}>
       <Button variant="secondary" aria-expanded={selected === item.version}
         onClick={() => setSelected(selected === item.version ? null : item.version)}>
-        {t("history.version", { version: item.version })} · {item.classification ? classifications[item.classification] : t("history.revoked")}
+        {t("history.version", { version: item.version })} · {item.classification ? classificationLabel(t, item.classification) : t("history.revoked")}
       </Button>
       <div>{item.actor} · {item.decidedAt} · {t("assetNumber", { id: item.assetId })}</div>
       <p>{item.reason}</p>
@@ -169,7 +178,7 @@ function DetailPage({ keyValue, canEdit, canReadHistory, back, page, onPageChang
     {!data && !error ? <LoadingState title={t("candidate.loading")} desc={t("candidate.loadingHint")} /> : null}
     {data ? <>
       <div className="reference-candidate-actions">
-        <p>{t(`review.${data.reviewState}`)}{data.classification ? " · " + classifications[data.classification] : ""}
+        <p>{t(`review.${data.reviewState}`)}{data.classification ? " · " + classificationLabel(t, data.classification) : ""}
            · {data.sourceAssetId ? t("assetNumber", { id: data.sourceAssetId }) : t("candidate.unbound")}</p>
         <Button variant="secondary" onClick={reload}>{t("candidate.refresh")}</Button>
         {canEdit && data.canConfirm ? <Button variant="primary" onClick={() => setAction("confirm")}>{t("candidate.confirm")}</Button> : null}

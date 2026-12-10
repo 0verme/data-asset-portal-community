@@ -167,5 +167,24 @@
     "empty": "当前没有来源候选",
     "pages": "来源候选分页",
     "separator": "、"
+  },
+  "kind": {
+    "STANDARD_REFERENCE": "标准参考",
+    "BUSINESS_CODE": "业务码表",
+    "HIERARCHY": "层级区划",
+    "MAPPING": "业务映射",
+    "OTHER_REFERENCE": "其他参考"
+  },
+  "source": {
+    "WAREHOUSE_MANAGED": "数仓维护",
+    "EXTERNAL": "外部维护",
+    "UPSTREAM": "上游维护",
+    "UNKNOWN": "待核实"
+  },
+  "classification": {
+    "MANUAL_TABLE": "手工码表",
+    "STATIC_REFERENCE": "静态参考表",
+    "EXTERNAL_INPUT": "外部输入",
+    "OTHER": "其他辅助资产"
   }
 }

@@ -184,8 +184,8 @@ export function UpstreamEditor({
   };
   const errorSummary = [
     ...getUpstreamErrorSummary(fieldErrors, t),
-    ...saveFieldErrors.flatMap(error => "diagnostic" in error.message ? [error.message.diagnostic] : []),
-    saveError,
+    ...fieldErrors.filter(error => !error.field || error.field === "form").map(error => formatUpstreamFieldError(error, t)),
+    ...(saveFieldErrors.length ? [] : [saveError]),
   ].filter(Boolean);
 
   React.useEffect(() => {

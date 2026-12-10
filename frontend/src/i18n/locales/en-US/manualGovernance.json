@@ -170,5 +170,24 @@
     "pages": "Source candidate pagination",
     "relations_one": "{{count}} relation",
     "separator": ", "
+  },
+  "kind": {
+    "STANDARD_REFERENCE": "Standard reference",
+    "BUSINESS_CODE": "Business code table",
+    "HIERARCHY": "Hierarchical division",
+    "MAPPING": "Business mapping",
+    "OTHER_REFERENCE": "Other reference"
+  },
+  "source": {
+    "WAREHOUSE_MANAGED": "Warehouse-managed",
+    "EXTERNAL": "Externally maintained",
+    "UPSTREAM": "Maintained upstream",
+    "UNKNOWN": "Pending verification"
+  },
+  "classification": {
+    "MANUAL_TABLE": "Manual code table",
+    "STATIC_REFERENCE": "Static reference table",
+    "EXTERNAL_INPUT": "External input",
+    "OTHER": "Other supporting asset"
   }
 }

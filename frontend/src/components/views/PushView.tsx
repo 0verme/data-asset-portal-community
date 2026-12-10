@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Trans, useTranslation } from "react-i18next";
-import { getPushBusinessOptions } from "../../api/businessOptions.ts";
+import { BusinessOptionParseError, getPushBusinessOptions } from "../../api/businessOptions.ts";
 import { pushErrorMessage, type UsePushModuleResult } from "../../hooks/usePushModule.ts";
 import { useBusinessOptionCatalog } from "../../hooks/useBusinessOptionCatalog.ts";
 import type { PushRoute } from "../../routing/types.ts";
@@ -137,7 +137,9 @@ export function PushView({
     return (
       <ErrorState
         title={t("view.optionsFailed")}
-        desc={pushErrorMessage(result.cause, "error.options", t)}
+        desc={result.cause instanceof BusinessOptionParseError
+          ? t(result.cause.key, { ns: "common", code: result.cause.categoryCode })
+          : pushErrorMessage(result.cause, "error.options", t)}
         onRetry={() => { void optionLoad.reload(); }}
       />
     );

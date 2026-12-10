@@ -24,6 +24,7 @@ test("Remote: system management entry translates loading and retry without chang
   let releaseUsers!: () => void;
   const pendingUsers = new Promise<void>(resolve => { releaseUsers = resolve; });
   const diagnostic = "FIXTURE: 系统目录暂不可用 (SYS_42)";
+  let transportError = false;
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/auth/me":
@@ -33,6 +34,7 @@ test("Remote: system management entry translates loading and retry without chang
         return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
       case "/api/system/users/page":
         await pendingUsers;
+        if (transportError) return route.fulfill({ contentType: "text/html", body: "<html></html>" });
         return route.fulfill({ status: 503, json: { error: { code: "FIXTURE", message: diagnostic } } });
       default:
         return route.fulfill({ json: { items: [] } });
@@ -57,5 +59,13 @@ test("Remote: system management entry translates loading and retry without chang
   await switchLocale("zh-CN", async () => {
     await expect(failure.getByRole("heading")).toHaveText("系统管理加载失败");
     await expect(failure.getByRole("button", { name: "重新加载", exact: true })).toBeVisible();
+  });
+
+  transportError = true;
+  await failure.getByRole("button", { name: "重新加载", exact: true }).click();
+  const alert = page.locator(".main [role=alert]");
+  await expect(alert).toContainText("接口返回的是 HTML 页面而不是 JSON");
+  await switchLocale("en-US", async () => {
+    await expect(alert).toContainText("The API returned HTML instead of JSON");
   });
 });

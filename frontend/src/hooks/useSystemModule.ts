@@ -44,6 +44,7 @@ import {
 } from '../api/menus.ts';
 import type { MenuItem } from '../data/menus.ts';
 import { getErrorMessage } from '../utils/ui.ts';
+import { systemEntryErrorMessage } from '../components/system/systemEntryError.ts';
 import { clearFormFieldErrorEntry, mapApiFormFieldErrors } from '../utils/formFieldErrorMapping.ts';
 import { toast } from '../components/common/index.ts';
 import { DEFAULT_MENU_FORM, DEFAULT_PARAM_FORM, DEFAULT_USER_FORM } from '../components/system/constants.ts';
@@ -177,7 +178,7 @@ export function useSystemModule({
   const currentPage = ['menus', 'param-dicts', 'roles'].includes(page || '') ? page : 'users';
   const [loading, setLoading] = React.useState(true);
   const { t } = useTranslation('common');
-  const [error, setError] = React.useState<{ diagnostic: string; fallback: 'systemManagement.loadDataFailed' | 'systemManagement.loadParametersFailed' } | null>(null);
+  const [error, setError] = React.useState<{ cause: unknown; fallback: 'systemManagement.loadDataFailed' | 'systemManagement.loadParametersFailed' } | null>(null);
   const [users, setUsers] = React.useState<MockSystemUser[]>([]);
   const [usersTotal, setUsersTotal] = React.useState(0);
   const [userPage, setUserPage] = React.useState(1);
@@ -395,7 +396,7 @@ export function useSystemModule({
       }
     } catch (nextError: unknown) {
       if (requestSeq === pageRequestSeq.current) {
-        setError({ diagnostic: getErrorMessage(nextError, ''), fallback: 'systemManagement.loadDataFailed' });
+        setError({ cause: nextError, fallback: 'systemManagement.loadDataFailed' });
       }
     } finally {
       if (requestSeq === pageRequestSeq.current) setLoading(false);
@@ -441,7 +442,7 @@ export function useSystemModule({
     const parentRequestSeq = pageRequestSeq.current;
     loadItems(selectedCategoryCode, parentRequestSeq).catch((nextError: unknown) => {
       if (parentRequestSeq === pageRequestSeq.current && selectedCategoryCodeRef.current === selectedCategoryCode) {
-        setError({ diagnostic: getErrorMessage(nextError, ''), fallback: 'systemManagement.loadParametersFailed' });
+        setError({ cause: nextError, fallback: 'systemManagement.loadParametersFailed' });
       }
     });
   }, [currentPage, itemPage, itemPageSize, loadItems, query, selectedCategoryCode]);
@@ -769,7 +770,7 @@ export function useSystemModule({
 
   return {
     loading,
-    error: error ? error.diagnostic || t(error.fallback) : '',
+    error: error ? systemEntryErrorMessage(error.cause, error.fallback, t) : '',
     users,
     usersTotal,
     userPage,

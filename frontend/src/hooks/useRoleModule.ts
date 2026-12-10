@@ -26,6 +26,7 @@ import {
 } from '../api/systemRoles.ts';
 import { toast } from '../components/common/index.ts';
 import { getErrorMessage } from '../utils/ui.ts';
+import { systemEntryErrorMessage } from '../components/system/systemEntryError.ts';
 import { clearFormFieldErrorEntry, mapApiFormFieldErrors } from '../utils/formFieldErrorMapping.ts';
 import { normalizeRolePermissionCodes } from '../auth/permissions.ts';
 
@@ -106,7 +107,7 @@ export function useRoleModule({
 }: UseRoleModuleProps): UseRoleModuleResult {
   const [loading, setLoading] = React.useState(false);
   const { t } = useTranslation('common');
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<{ cause: unknown } | null>(null);
   const [roles, setRoles] = React.useState<SystemRoleItem[]>([]);
   const [pageRoles, setPageRoles] = React.useState<SystemRoleItem[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -172,7 +173,7 @@ export function useRoleModule({
       }
       setPermissions(nextPermissions);
     } catch (nextError: unknown) {
-      if (requestId === requestSeq.current) setError(getErrorMessage(nextError, ''));
+      if (requestId === requestSeq.current) setError({ cause: nextError });
     } finally {
       if (requestId === requestSeq.current) setLoading(false);
     }
@@ -295,7 +296,7 @@ export function useRoleModule({
 
   return {
     loading,
-    error: error === null ? '' : error || t('systemManagement.loadRolePermissionsFailed'),
+    error: error ? systemEntryErrorMessage(error.cause, 'systemManagement.loadRolePermissionsFailed', t) : '',
     roles,
     pageRoles,
     total,

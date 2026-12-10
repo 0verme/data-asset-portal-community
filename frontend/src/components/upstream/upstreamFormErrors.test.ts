@@ -87,19 +87,60 @@ test("multiple local errors keep field order and report the correct count", () =
   ]);
 });
 
-test("structured diagnostics retain their original language and field association", () => {
-  const diagnostic = "系统标识不能为空";
+test("422 details produce localized guidance and retain the original diagnostics separately", () => {
   const result = normalizeUpstreamApiError(apiError([
-    { field: "system_id", message: diagnostic },
-    { field: "internalOnlyField", message: "internalOnlyField is required" },
+    { field: "system_id", message: "id is required" },
+    { field: "db_type", message: "dbType is not allowed: PostgreSQL" },
+    { field: "internalOnlyField", message: "  private diagnostic  " },
+    " unloadTimes[2]: time format invalid ",
   ]));
-  assert.deepEqual(result.fieldErrors.map(error => error.field), ["id", null]);
-  for (const t of [en, zh]) {
-    assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, t)),
-      [diagnostic, "internalOnlyField is required"]);
-  }
+  assert.deepEqual(result.fieldErrors.map(error => error.field), ["id", "dbType", null, "unloadTimes[2]"]);
+  assert.deepEqual(result.fieldErrors.map(error => error.diagnostic), [
+    "id is required", "dbType is not allowed: PostgreSQL", "  private diagnostic  ", " unloadTimes[2]: time format invalid ",
+  ]);
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, en)), [
+    "System ID is required",
+    "Database type (PostgreSQL) — This value is missing from the configured options. Add it or choose another value.",
+    "Could not save. Check your entries.",
+    "Use HH:mm for unload times",
+  ]);
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, zh)), [
+    "系统标识不能为空", "数据库类型 (PostgreSQL) — 当前值未在码值中维护，请补充码值或重新选择。", "保存失败，请检查填写内容。", "卸数时间点格式必须为 HH:mm",
+  ]);
   assert.equal(result.diagnostic, "Upstream validation failed");
-  assert.deepEqual(getUpstreamErrorSummary(result.fieldErrors, en), ["Fields to correct: 2", "System ID", "Form"]);
+});
+
+test("only recognized fields can show baseline-approved server prose verbatim", () => {
+  const diagnostic = "此连接暂时不可用";
+  const result = normalizeUpstreamApiError(apiError([
+    { loc: ["body", "host_name"], msg: diagnostic },
+    { field: "private", message: diagnostic },
+    { field: "schema", message: "内部 schema 信息" },
+    { field: "dept", message: "validation failed 内部信息" },
+  ]));
+  for (const t of [zh, en]) {
+    assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, t)), [
+      diagnostic, t("error.generic"),
+      t("manualCodeTable.validation.serverField", { ns: "dictionary" }),
+      t("manualCodeTable.validation.serverField", { ns: "dictionary" }),
+    ]);
+  }
+});
+
+test("server validation uses the baseline field and reason to select guidance", () => {
+  const result = normalizeUpstreamApiError(apiError([
+    { field: "dbType", message: "field required" },
+    { field: "status_code", message: "invalid state" },
+    { field: "unload_times", message: "must contain at least one time" },
+    "dept_name: not permitted: HR",
+    { field: "host", message: "内部连接 invalid format" },
+    { field: "body", message: "内部参数" },
+  ]));
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, en)), [
+    "Select a database type", "Invalid status.", "Keep at least one unload time",
+    "Business department (HR) — This value is missing from the configured options. Add it or choose another value.",
+    "Server validation failed. Check this field.", "Could not save. Check your entries.",
+  ]);
 });
 
 test("only typed transport failures are retranslated when a save error is already visible", () => {
