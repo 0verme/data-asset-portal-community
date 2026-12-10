@@ -562,7 +562,7 @@ Base Path: `/api/field-mappings`
 
 #### TableMappingRow
 
-`GET /api/field-mappings/tables` 按持久化映射实体 `tablePk` 返回表维度聚合行；同一上游系统和源表映射到不同目标表或入仓方式时分别返回。`loadMode` 为入仓方式码值，取值 `full`（全量）/ `incr`（增量）/ `incr_zip`（增量拉链）/ `full_zip`（全量拉链）。
+`GET /api/field-mappings/tables` 按持久化映射实体 `tablePk` 返回表维度聚合行；同一上游系统和源表映射到不同目标表或入仓方式时分别返回。`loadMode` 的受支持码值为 `full`（全量）/ `incr`（增量）/ `incr_zip`（增量拉链）/ `full_zip`（全量拉链）。导入增量映射时请使用 `incr`；`incremental` 不是兼容别名。读取旧记录时，未知码值仍保留，不计入入仓配置完整率的分子；未设置的入仓方式也不计入。
 
 ```json
 {

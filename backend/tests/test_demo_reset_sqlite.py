@@ -19,6 +19,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.app import settings
+from backend.app.db.facade import clear_engine_cache
+from backend.app.services.field_mapping_service import FieldMappingService
 from demo.seed_loader import community_seed_plan
 
 REPO = Path(__file__).resolve().parents[2]
@@ -209,6 +211,30 @@ os._exit(0)
         self.assertEqual(self.snapshot_seed(), first)
         self.assertEqual(len(list(self.backups.iterdir())), 7)
         self.assertEqual(self.commands.count("smoke"), 2)
+
+    def test_reset_seeds_canonical_mapping_modes_and_config_coverage(self):
+        expected_incremental = {"CAMPAIGN_EVENT", "ORDER_HEADER", "POS_RECEIPT"}
+        self.addCleanup(clear_engine_cache)
+        for attempt in range(2):
+            with self.subTest(attempt=attempt):
+                self.reset(0)
+                with closing(sqlite3.connect(self.database)) as db:
+                    self.assertEqual(expected_incremental, {
+                        table for (table,) in db.execute(
+                            "SELECT source_table_name FROM p_field_mapping_table WHERE load_mode = 'incr'"
+                        )
+                    })
+                service = FieldMappingService(db_profile="public_demo")
+                self.assertEqual(expected_incremental, {
+                    row["srcTable"] for row in service.get_table_mappings({"pageSize": 50})["items"]
+                    if row["loadMode"] == "incr"
+                })
+                stats = service.get_stats()
+                self.assertEqual((8, 8, 0, 100), (
+                    stats["sourceTableCount"], stats["configuredTableCount"],
+                    stats["incompleteTableCount"], stats["tableConfigCoverage"],
+                ))
+                clear_engine_cache()
 
     def test_versioned_baseline_is_transactional_and_usage_survives_reset(self):
         from backend.app.services.ai_llm_daily_quota import current_business_date

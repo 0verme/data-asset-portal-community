@@ -307,6 +307,32 @@ class FieldMappingImportServiceTests(unittest.TestCase):
             ).fetchall(),
         )
 
+    def test_imported_load_modes_preserve_unknown_values_without_counting_them_as_configured(self):
+        cases = (
+            ("CANONICAL_INCR", " INCR ", "incr", True),
+            ("CANONICAL_FULL", "full", "full", True),
+            ("WITH_HISTORY", "incr_zip", "incr_zip", True),
+            ("LEGACY_SEED", "incremental", "incremental", False),
+            ("UNKNOWN_MODE", "future_mode", "future_mode", False),
+            ("UNSET_MODE", None, "", False),
+        )
+        items = [self._request(source_table=table, load_mode=mode).items[0]
+                 for table, mode, _, _ in cases]
+        items.append(self._request(source_table="NO_TARGET_TABLE", target_table=None).items[0])
+        result = self.service.import_mappings(FieldMappingImportRequest(items=items))
+        self.assertEqual(len(items), result["summary"]["created"])
+        for table, _, wire_mode, configured in cases:
+            with self.subTest(table=table):
+                query = {"srcTable": table}
+                self.assertEqual(wire_mode, self.service.get_table_mappings(query)["items"][0]["loadMode"])
+                self.assertEqual(wire_mode, self.service.get_field_mappings(query)["items"][0]["loadMode"])
+                self.assertEqual(int(configured), self.service.get_stats(query)["configuredTableCount"])
+        stats = self.service.get_stats()
+        self.assertEqual((7, 3, 4, 43), (
+            stats["sourceTableCount"], stats["configuredTableCount"],
+            stats["incompleteTableCount"], stats["tableConfigCoverage"],
+        ))
+
     def test_duplicate_existing_business_identity_is_rejected_without_choosing_a_row(self):
         request = self._request()
         self.service.import_mappings(request)
