@@ -38,6 +38,7 @@ _SUSPECT_TEXT = re.compile(
     r"\b(?:ghp_|github_pat_|AKIA)[A-Za-z0-9_]+", re.IGNORECASE,
 )
 _STATUS = {
+    "SNAPSHOT_UNSUPPORTED_VERSION": 406,
     "SNAPSHOT_DISABLED": 503,
     "SNAPSHOT_UNAVAILABLE": 503,
     "CAPTURE_UNSUPPORTED": 503,
@@ -77,12 +78,14 @@ class _FrozenSnapshot:
     deadline: float
     issuer: Identity
     identity: Identity | None
-    authorization_fence: str
+    authorization_fence: object = field(repr=False)
     proof_hash: bytes = field(repr=False)
     documents: tuple[bytes, ...] = field(repr=False)
     cursors: tuple[str, ...] = field(repr=False)
     page_size: int
     size_bytes: int
+    coverage: str | None = None
+    delivered_pages: list[int] = field(default_factory=lambda: [0], repr=False)
 
 
 class CatalogSnapshotService:
@@ -93,6 +96,8 @@ class CatalogSnapshotService:
     projection subject (None = current anonymous policy/export gate), NEVER a
     profile or allowed-ID list. The workload gets no issuer session/CRUD rights.
     """
+
+    _max_page_size = MAX_PAGE_SIZE
 
     def __init__(self, assets, authorization: AuthorizationService, *, catalog_id: str,
                  max_documents=10000, max_bytes=32 * 1024 * 1024, max_snapshots=4,
@@ -255,6 +260,23 @@ class CatalogSnapshotService:
         validate_documents(documents)
         return tuple(canonical_bytes(document) for document in documents)
 
+    def _scope(self, profile):
+        return content_hash({"catalogId": self.catalog_id, "profile": profile,
+                             "projectionVersion": PROJECTION_VERSION})
+
+    def _prepare_lease(self, issuer, identity, authorization, deadline):
+        binding, documents, _, _ = self._capture_projection(issuer, identity, authorization, deadline)
+        return binding, documents, None
+
+    def _snapshot_id(self):
+        return secrets.token_urlsafe(24)
+
+    def _bind_lease(self, binding, snapshot_id, workload_id):
+        return SnapshotBinding.model_validate(dict(
+            binding, contractVersion=CONTRACT_VERSION, snapshotId=snapshot_id,
+            workloadId=workload_id, purpose="snapshot-read",
+        )).wire()
+
     def _expired(self, snapshot):
         return self._now() >= snapshot.expires_at or self._clock() >= snapshot.deadline
 
@@ -295,7 +317,7 @@ class CatalogSnapshotService:
     def issue(self, *, issuer: Identity, identity: Identity | None, workload_id: str,
               page_size: int = 100, ttl_seconds: int = 300) -> SnapshotLease:
         if (not isinstance(workload_id, str) or not _NAME.fullmatch(workload_id)
-                or type(page_size) is not int or not 1 <= page_size <= MAX_PAGE_SIZE
+                or type(page_size) is not int or not 1 <= page_size <= self._max_page_size
                 or type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 300):
             raise SnapshotError("SNAPSHOT_INPUT_INVALID")
         if not self._capture_lock.acquire(blocking=False):
@@ -311,14 +333,12 @@ class CatalogSnapshotService:
                     raise SnapshotError("SNAPSHOT_BUSY")
             captured_at = self._now()
             deadline = self._clock() + ttl_seconds
-            binding, documents, _, _ = self._capture_projection(
+            binding, documents, coverage = self._prepare_lease(
                 issuer, identity, (profile, policy_revision, fence), capture_deadline,
             )
             size_bytes = sum(map(len, documents))
-            snapshot_id = secrets.token_urlsafe(24)
-            binding.update(contractVersion=CONTRACT_VERSION, snapshotId=snapshot_id,
-                           workloadId=workload_id, purpose="snapshot-read")
-            binding = SnapshotBinding.model_validate(binding).wire()
+            snapshot_id = self._snapshot_id()
+            binding = self._bind_lease(binding, snapshot_id, workload_id)
             proof = secrets.token_urlsafe(32)
             pages = max(1, (len(documents) + page_size - 1) // page_size)
             cursors = tuple(
@@ -329,7 +349,7 @@ class CatalogSnapshotService:
             snapshot = _FrozenSnapshot(
                 binding, captured_at, captured_at + timedelta(seconds=ttl_seconds), deadline,
                 issuer, identity, fence, hashlib.sha256(proof.encode()).digest(), documents,
-                cursors, page_size, size_bytes,
+                cursors, page_size, size_bytes, coverage,
             )
             with self._store_lock:
                 self._prune()
@@ -364,6 +384,9 @@ class CatalogSnapshotService:
         with self._store_lock:
             self._snapshots.pop(snapshot_id, None)
 
+    def _invalidate_authorization(self, snapshot):
+        self.revoke(snapshot.binding["snapshotId"])
+
     def _check(self, snapshot, *, catalog_id, scope_id, workload_id, proof):
         if not isinstance(proof, str) or not _PROOF.fullmatch(proof):
             raise SnapshotError("SNAPSHOT_AUTH_REQUIRED")
@@ -376,18 +399,17 @@ class CatalogSnapshotService:
             raise SnapshotError("SNAPSHOT_EXPIRED")
         try:
             profile, revision, fence = self._current_authorization(snapshot.issuer, snapshot.identity)
-            expected_scope = content_hash({"catalogId": self.catalog_id, "profile": profile,
-                                           "projectionVersion": PROJECTION_VERSION})
+            expected_scope = self._scope(profile)
             if (revision != snapshot.binding["policyRevision"] or fence != snapshot.authorization_fence
                     or expected_scope != scope_id):
                 raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
         except SnapshotError:
             # Once observed invalid, this lease can never be revived by restoring
             # a role/configuration. Wrong external proofs above cannot revoke it.
-            self.revoke(snapshot.binding["snapshotId"])
+            self._invalidate_authorization(snapshot)
             raise
         with self._store_lock:
-            if self._snapshots.get(snapshot.binding["snapshotId"]) is not snapshot:
+            if self._snapshots.get(snapshot.binding["snapshotId"]) is not snapshot or self._expired(snapshot):
                 raise SnapshotError("SNAPSHOT_EXPIRED")
 
     def _lookup(self, snapshot_id, credentials):

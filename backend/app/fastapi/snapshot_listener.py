@@ -19,10 +19,15 @@ from ..application import Identity
 from ..authorization.core import AuthorizationService
 from ..authorization.repository import DatabaseAuthorizationRepository
 from ..contracts.catalog_snapshot import SnapshotGrant
+from ..contracts.typed_indicator_snapshot import Grant, MAX_PAGE_SIZE, MEDIA_TYPE
 from ..db.facade import get_db_profile, resolve_db_profile_name
 from ..services.assets_service import AssetsService
 from ..services.catalog_snapshot_service import CatalogSnapshotService, SnapshotError
-from .routers.catalog_snapshots import _register_catalog_snapshot_routes, snapshot_error_response
+from ..services.typed_indicator_projection import TypedIndicatorProjection
+from ..services.typed_indicator_snapshot_service import TypedIndicatorSnapshotService
+from .routers.catalog_snapshots import (
+    _register_catalog_snapshot_routes, snapshot_error_response, typed_representation,
+)
 
 _PEER = "dap.snapshot.verified_peer"
 _INSTANCE = "X-DAP-Snapshot-Instance"
@@ -79,7 +84,8 @@ class WorkloadChannel:
         await self.app(scope, receive, protected_send)
 
 
-def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, page_size, ttl_seconds):
+def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, page_size, ttl_seconds,
+                        typed_policy=None):
     if (projection not in {"workload", "public"} or not 1 <= page_size <= 200
             or not 1 <= ttl_seconds <= 300 or len(fingerprint) != 32
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", workload_id)):
@@ -90,16 +96,22 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
         raise SnapshotError("CAPTURE_UNSUPPORTED")
     if not Path(config["database"]).expanduser().is_file():
         raise ValueError("Snapshot listener requires an existing SQLite catalog")
-    service = CatalogSnapshotService(
-        AssetsService(), AuthorizationService(DatabaseAuthorizationRepository()), catalog_id=catalog_id,
-    )
+    assets = AssetsService()
+    authorization = AuthorizationService(DatabaseAuthorizationRepository(lambda: profile))
+    service = CatalogSnapshotService(assets, authorization, catalog_id=catalog_id)
+    typed_service = None
+    if typed_policy is not None:
+        typed_service = TypedIndicatorSnapshotService(
+            assets, authorization, config=config, workload_id=workload_id,
+            projection=TypedIndicatorProjection(config, catalog_id=catalog_id, policy_file=typed_policy),
+        )
     # The certificate is registered to the DAP account of the same name. Its role
     # and permissions are always resolved by DatabaseAuthorizationRepository.
     issuer = Identity(role="", user=workload_id)
     subject = issuer if projection == "workload" else None
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False)
     app.add_middleware(WorkloadChannel, workload_id=workload_id, fingerprint=fingerprint)
-    _register_catalog_snapshot_routes(app, service)
+    _register_catalog_snapshot_routes(app, service, typed_service=typed_service)
 
     @app.post("/api/assets/snapshots/grants")
     def issue(request: Request):
@@ -107,8 +119,17 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
                 or request.headers.get("content-length", "0") != "0" or "authorization" in request.headers):
             return snapshot_error_response("SNAPSHOT_INPUT_INVALID", 422)
         try:
-            lease = service.issue(issuer=issuer, identity=subject, workload_id=workload_id,
-                                  page_size=page_size, ttl_seconds=ttl_seconds)
+            typed = typed_representation(request)
+            if typed and typed_service is None:
+                raise SnapshotError("SNAPSHOT_UNSUPPORTED_VERSION")
+            exporter = typed_service if typed else service
+            lease = exporter.issue(issuer=issuer, identity=issuer if typed else subject, workload_id=workload_id,
+                                   page_size=min(page_size, MAX_PAGE_SIZE) if typed else page_size,
+                                   ttl_seconds=ttl_seconds)
+            if typed:
+                payload = Grant(binding=lease.binding, expiresAt=lease.expires_at, proof=lease.proof)
+                return JSONResponse(payload.wire(), status_code=201, media_type=MEDIA_TYPE,
+                                    headers={"Vary": "Accept"})
             payload = SnapshotGrant(binding=lease.binding, expiresAt=lease.expires_at, proof=lease.proof)
             return JSONResponse(payload.wire(), status_code=201)
         except SnapshotError as error:
@@ -133,13 +154,15 @@ def run_snapshot_listener():
     parser.add_argument("--projection", choices=("public", "workload"), required=True)
     parser.add_argument("--page-size", type=int, default=100)
     parser.add_argument("--ttl-seconds", type=int, default=300)
+    parser.add_argument("--typed-indicator-policy", type=Path,
+                        help="Private reviewed typed indicator export registration; default disabled")
     options = parser.parse_args()
     try:
         der = ssl.PEM_cert_to_DER_cert(options.workload_cert.read_text(encoding="ascii"))
         app = create_snapshot_app(
             catalog_id=options.catalog_id, workload_id=options.workload_id,
             fingerprint=hashlib.sha256(der).digest(), projection=options.projection,
-            page_size=options.page_size, ttl_seconds=options.ttl_seconds,
+            page_size=options.page_size, ttl_seconds=options.ttl_seconds, typed_policy=options.typed_indicator_policy,
         )
     except SnapshotError as error:
         parser.exit(2, f"{error.code}\n")

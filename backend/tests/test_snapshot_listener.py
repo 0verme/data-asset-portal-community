@@ -55,7 +55,8 @@ class SnapshotListenerTests(CatalogSnapshotFixture):
                     "-set_serial", str(serial), "-days", "1", "-extfile", config.name,
                     "-extensions", "server" if name == "server" else "client", "-out", f"{name}.pem")
 
-    def start_listener(self, *, ttl=300, projection="workload", environment=None):
+    def start_listener(self, *, ttl=300, projection="workload", environment=None, catalog="synthetic-catalog",
+                       extra=(), page_size=2):
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
@@ -65,8 +66,8 @@ class SnapshotListenerTests(CatalogSnapshotFixture):
                 [sys.executable, "-m", "backend.asgi", "--port", str(port),
                  "--server-cert", self.pki / "server.pem", "--server-key", self.pki / "server.key",
                  "--client-ca", self.pki / "ca.pem", "--workload-cert", self.pki / "builder.pem",
-                 "--workload-id", "snapshot-owner", "--catalog-id", "synthetic-catalog",
-                 "--projection", projection, "--page-size", "2", "--ttl-seconds", str(ttl)],
+                 "--workload-id", "snapshot-owner", "--catalog-id", catalog,
+                 "--projection", projection, "--page-size", str(page_size), "--ttl-seconds", str(ttl), *extra],
                 env={**os.environ, **(environment or {})}, cwd=_ROOT, stdout=output, stderr=output,
             )
 
@@ -84,7 +85,7 @@ class SnapshotListenerTests(CatalogSnapshotFixture):
                 time.sleep(0.05)
         self.fail(f"Snapshot listener failed to start: {log.read_text()}")
 
-    def request(self, port, method, path, *, cert="builder", headers=None, body=None):
+    def request(self, port, method, path, *, cert="builder", headers=None, body=None, media=None):
         tls = ssl.create_default_context(cafile=str(self.pki / "ca.pem"))
         if cert:
             tls.load_cert_chain(str(self.pki / f"{cert}.pem"), str(self.pki / f"{cert}.key"))
@@ -93,6 +94,8 @@ class SnapshotListenerTests(CatalogSnapshotFixture):
             response = conn.getresponse()
             result = json.loads(response.read())
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            if media is not None and response.status in (200, 201):
+                self.assertEqual(response.getheader("Content-Type"), media)
             return response.status, result, response.getheader("X-DAP-Snapshot-Instance")
 
     def issue(self, port):

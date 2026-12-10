@@ -3,7 +3,7 @@
 Refs #478 / #683 / #467 / #465 / #444。`contractVersion=1.0`，
 `projectionVersion=catalog-business-v1`。
 
-指标候选的[独立 typed 契约与公开合成用例](../examples/typed_indicator_v1/README.md)用于后续双端实现；当前 v1 不提供指标快照或指标搜索。
+默认表示仍只包含 table/field。指标批量导出是独立、显式启用的 [`typed-indicator/1`](../examples/typed_indicator_v1/README.md) 表示；本监听不提供指标搜索或索引发布。
 
 ## 边界与默认状态
 
@@ -231,9 +231,58 @@ projectionVersion、policyRevision 后作同一规范 SHA-256；即 dataRevision
 5. 仅返回成功验证的 documents，由调用者自行原子发布 staging。失败时丢弃本次 staging，
    不触发 mark-and-sweep、不推导删除，不能把新旧快照的页拼起来。索引发布器不在本 PR。
 
+## 可选的 typed 指标生产者
+
+仅文件型 SQLite 的专用 mTLS 监听支持。需要已完成现有指标 UUID enrollment，并在同一
+DB profile 中设置 `metric_identity_dir`；监听的 `--catalog-id` 必须与 enrollment 一致。
+在已有监听参数上增加 `--typed-indicator-policy /path/to/reviewed.json`；typed 使用证书登记的
+工作负载身份，页大小最多 100。既有 `--projection` 和 v1 的页大小不变。省略该参数时不启用
+实例的 typed 表示；已有机器读凭据和普通目录权限都不会授予批量导出资格。普通门户不装配此服务，不依赖
+RAG 进程、库或凭据。
+
+`reviewed.json` 是本地运维审批文件，不是公共协议、HTTP 入参或开放 API 的 token policy。
+文件及其父目录必须由监听的 OS 用户所有且不可被组或其他用户访问（通常为 `0600` / `0700`）。
+使用原子替换更新；删除文件禁用该工作负载的 typed 导出。文件根对象必须包含：
+
+- `catalogId`、`workloadId`：与专用监听登记值一致，证书绑定的 DAP 账号须当前有效且拥有
+  `metadata:read` 及现有 `indicator:read`、`asset:read` 读取权限。
+- `scopeKey`：为这个审批投影独立生成的 32 字节随机值（64 位小写十六进制），不得公开或跨范围复用。
+  `revision` 是正整数，审批变更时递增；服务端也将完整审批和当前授权事实绑定到策略摘要，
+  不是只比较运维填写的数字。
+- `metrics`：范围的明确、**完整**清单（最多 64 个稳定 `metricId`）。复用现有 `MetricGrant` 的
+  `attributes` / `sources` 结构。每项需审批 `code`、`name`，可逐值审批 `meaning`、`formula`、
+  `caliber`，分别映射到 `definition`、`formula`、`businessScope`。审批值的 `digest` 是登记原文
+  UTF-8 的 SHA-256；`dependencies` 必须列出原文所依赖的已审批表/字段。业务口径和公式按原文
+  导出，不导出执行 SQL，不推断来源关系。未经审批的可选文本始终为 null。运维须同时审查文本
+  不含内部位置、人员、真实数据、SQL 或未审批依赖；内容过滤不是自由文本的完备分类器。
+- `tables`：复用现有 `TableGrant`，提供依赖和 `sources` 的完整表/字段 ID 与登记名称，用于在线
+  可见端点核对。端点本身不出现在 typed 响应里。未登记指标不被扫描，不影响摘要、coverage 或计数。
+  `tables` / `metrics` 可以是空数组；明确审批的空 `metrics` 和不可解析的非空清单不是同一状态。
+
+三个操作都显式发送 `Accept: application/vnd.dap.typed-indicator-v1+json`，成功响应
+`Content-Type` 原样一致。POST 仍为空体；GET 沿用上文路径、proof、游标和 workload/instance 头。
+使用公共 Schema 的 `grant/page/manifest` 信封，不提交角色、scope、实体范围或策略等请求参数。
+未启用或请求不支持的 typed 版本返回 406，不能将 v1 响应当 typed 使用。
+
+typed 按完整 ref 排序；按顺序请求页 0 和每个返回的 cursor，末页以 `nextCursor=null` 标识。
+漏页、重放或混租约游标会拒绝；页丢失则重新签发，从头 staging。只在服务端已处理末页后确认
+manifest；这不证明客户端下载成功。消费者仍须按冻结规范验证完整 binding、页链、授权实体数和
+重算摘要，收到末页后在线确认，并在发布前再次在线确认。仅 `complete` 和 `empty` 可发布：缺少
+稳定绑定产生 `unknown`；端点失效、已退役或批准内容无法安全投影产生 `partial`。若这样的不完整
+投影没有任何可安全交付实体，则签发失败（503 或 422），绝不发送合法空页。计数只含实际导出的实体。
+
+每页及每次确认重新读取已登记范围和获准内容，在同一个已登记 SQLite 读视图内核对 RBAC；
+拒绝配置路径或文件身份变化。策略或投影漂移返回 409/SNAPSHOT_POLICY_CHANGED；授权丢失、
+租约过期和实例不匹配沿用 v1 状态。一经观察到策略或内容失效，同一失效策略或投影下尚存的
+租约全部销毁，恢复原配置或内容不会复活旧 proof。这里确认的是本次观察，不授予或延长查询权限。回滚 typed 只需移除启用参数并重启
+监听；普通门户及旧 table/field v1 不使用 typed 的租约、Schema 或摘要。
+
 ## 验证、回滚与后续门禁
 
 ```bash
+# 在验证环境按冻结规范安装 jsonschema[format]==4.25.1 后：
+python examples/typed_indicator_v1/verify.py
+python -m unittest backend.tests.test_typed_indicator_snapshot -v
 python -m unittest backend.tests.test_catalog_snapshot backend.tests.test_snapshot_listener -v
 python -m unittest backend.tests.test_assets_core_crud backend.tests.test_asset_identity \
   backend.tests.test_field_identity backend.tests.test_asset_sync_lifecycle \
