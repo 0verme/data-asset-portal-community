@@ -1412,7 +1412,7 @@ Base Path: `/api/lineage`
 
 ## 机器只读契约 P1a
 
-专用监听器接受机器 Bearer 凭据；发行、撤销及启用条件见[配置指南](configuration.md#机器只读入口)。可离线运行 `python -m backend.open_catalog contract` 导出已注册的机器操作及其 Pydantic OpenAPI 模型。
+专用监听器接受机器 Bearer 凭据；发行、撤销及启用条件见[配置指南](configuration.md#机器只读入口)。可离线运行 `python -m backend.open_catalog contract` 导出已注册的机器操作及其 Pydantic OpenAPI 模型。四项操作的 `x-required-scope` 均标注运行时所需作用域；Bearer 声明并不替代当前角色、对象与属性审批。为兼容已能从 `main` 导出契约并生成客户端的使用者，v1 血缘保留 `getTableLineage` / `machineBearer`，其余三项使用 `MachineBearer`。两个方案名均表示同一种机器 HTTP Bearer 认证，并不代表不同的凭据。MCP 工具名仍为 `get_table_lineage`；不从 REST `operationId` 推导。
 
 |方法与路径|能力和输入|成功数据|
 |---|---|---|
