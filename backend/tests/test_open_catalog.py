@@ -328,8 +328,8 @@ class CatalogHTTPTests(unittest.TestCase):
             db = root / "catalog.db"
             fixture(db)
             svc = Listener(root, db)
-            svc.start()
             try:
+                svc.start()
                 tokens = [svc.issue([scope]) for _, _, scope in routes]
                 svc.activate(1, [
                     dict(subject=f"reader-{i}", role="reader", tokens=[grant],
