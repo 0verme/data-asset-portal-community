@@ -52,10 +52,14 @@ html:not(.js) .task-panel[hidden]{display:grid!important}
 .rag-evidence .evidence-note a{display:inline-flex;margin:0}
 .dialog-scroll img{width:auto;min-width:0;max-width:none}
 .rag-evidence .expand-label,.lineage-figure .expand-label{position:static;justify-content:flex-end;box-shadow:none;border:0;border-radius:0;background:var(--card);color:var(--accent);padding:6px 10px}
-@media(max-width:739px){
-  /* Without JS, the mobile content width is at least 40px smaller than the viewport,
-     so even the narrowest (700px) table requires scrolling. */
-  html:not(.js) .table-hint[hidden]{display:block!important}
+/* No-script fallback: compare actual container width with the table minimum
+   (720px on the home page, 700px in docs) plus the scroll region's borders. */
+html:not(.js) .table-wrap{container:website-table / inline-size}
+@container website-table (width < 722px){
+  html:not(.js) .home-page .table-hint[hidden]{display:block!important}
+}
+@container website-table (width < 702px){
+  html:not(.js) .docs-main .table-hint[hidden]{display:block!important}
 }
 @media(max-width:767px){
   .demo-nav{font-size:11px;padding-inline:6px}

@@ -44,7 +44,10 @@ test('Registry preloads match the image rendered in each locale',async()=>{
   const paths=[...html.matchAll(/rel="preload" as="image" href="([^"]+)"/g)].map(([,href])=>resolve(href));
   const preload=page.preload?.[locale];
   assert.deepEqual(paths,preload?[`/${preload}`]:[]);
-  if (preload) assert.ok([...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].some(([,src])=>resolve(src)===`/${preload}`));
+  const priorityImages=[...html.matchAll(/<img\b[^>]*>/g)].map(([tag])=>tag)
+   .filter(tag=>/\sfetchpriority="high"/.test(tag))
+   .map(tag=>resolve(tag.match(/\ssrc="([^"]+)"/)[1]));
+  assert.deepEqual(paths,priorityImages);
  }
 });
 test('Product archive facts remain consistent with the current public seed, without claiming current screenshots',async()=>{
