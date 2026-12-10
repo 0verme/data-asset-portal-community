@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Event
+from threading import BoundedSemaphore, Event
 from typing import Callable, Literal
 
 from ..application.identity import Identity
@@ -59,12 +59,13 @@ class TypedIndicatorSearch:
 
     def __init__(
         self, *, profile: str, catalog_id: str, workload_id: str, policy_file: Path,
-        publication: dict | None, config: RagSearchConfig, token_getter: Callable[[], str],
+        publication: dict | None, config_getter: Callable[[], RagSearchConfig], token_getter: Callable[[], str],
         http_client: RagSearchHttpClient,
     ):
         self._profile = profile
         self._workload_id = workload_id  # From the local producer enrollment, never from HTTP.
-        self._config = config.model_copy()
+        self._config_getter = config_getter
+        self._capacity = BoundedSemaphore(4)
         self._token_getter = token_getter
         self._http = http_client
         self._publication = None
@@ -75,6 +76,7 @@ class TypedIndicatorSearch:
         if publication is None:
             return
         try:
+            self._approved_url = RagSearchConfig.model_validate(config_getter()).service_url.rstrip("/")
             receipt = Publication.model_validate(publication)
             if (receipt.binding.catalogId, receipt.binding.workloadId) != (catalog_id, workload_id):
                 raise ValueError("wrong enrollment")
@@ -116,25 +118,39 @@ class TypedIndicatorSearch:
             self._fenced.set()
             raise
 
+    def _checked_db_profile(self):
+        try:
+            revision = content_hash(get_db_profile(self._profile))
+        except KeyError:
+            self._stale()
+        if revision != self._database_config:
+            self._stale()
+
+    def _current_config(self):
+        config = RagSearchConfig.model_validate(self._config_getter())
+        if not config.enabled or config.retrieval_mode == "local":
+            raise RagHttpClientError("disabled")
+        if not self._approved_url or config.service_url.rstrip("/") != self._approved_url:
+            self._stale()
+        return config
+
     def _observe(self, identity, receipt, cancel_event):
         self._check_fence(cancel_event)
-        db_config = content_hash(get_db_profile(self._profile))
-        if db_config != self._database_config:
-            self._stale()
+        self._checked_db_profile()
         projection = self._projection
         binding = receipt.binding
-        subject = projection.subject(identity, _CAPTURE_TIMEOUT)
+        subject = projection.subject(identity, _CAPTURE_TIMEOUT, cancel_event=cancel_event)
         policy = self._reviewed_policy()
         if policy_binding(policy, subject) != (binding.scopeId, binding.policyRevision):
             self._stale()
         observations, coverage = projection.capture_with_sources(
             policy, issuer=identity, subject=subject, max_documents=_MAX_METRICS,
-            max_bytes=_MAX_BYTES, timeout=_CAPTURE_TIMEOUT,
+            max_bytes=_MAX_BYTES, timeout=_CAPTURE_TIMEOUT, cancel_event=cancel_event,
         )
-        if (subject != projection.subject(identity, _CAPTURE_TIMEOUT)
-                or policy != self._reviewed_policy()
-                or db_config != content_hash(get_db_profile(self._profile))):
+        if (subject != projection.subject(identity, _CAPTURE_TIMEOUT, cancel_event=cancel_event)
+                or policy != self._reviewed_policy()):
             self._stale()
+        self._checked_db_profile()
         if coverage not in {"complete", "empty"}:
             self._fenced.set()
             return self._coverage_failure(coverage)
@@ -151,8 +167,6 @@ class TypedIndicatorSearch:
         self, query: str, *, identity: Identity | None, profile: str,
         requirements: EvidenceRequirements = EvidenceRequirements(), cancel_event: Event | None = None,
     ) -> IndicatorDiscovery:
-        if not self._config.enabled or self._config.retrieval_mode == "local":
-            return IndicatorDiscovery("unsupported", "disabled")
         # This producer signs one exact DB subject, not a role equivalence class.
         # Anonymous callers and other users (even with the same role) cannot use
         # its enrollment. Do not fence the receipt for their denied attempts.
@@ -161,7 +175,11 @@ class TypedIndicatorSearch:
         receipt = self._publication
         if receipt is None:
             return self._setup_failure
+        if not self._capacity.acquire(blocking=False):
+            return IndicatorDiscovery("unavailable", "busy")
         try:
+            self._check_fence(cancel_event)
+            self._current_config()
             token = self._token_getter()
             if not token:
                 return IndicatorDiscovery("unavailable", "service_auth_not_configured")
@@ -170,8 +188,10 @@ class TypedIndicatorSearch:
             before = self._observe(identity, receipt, cancel_event)
             if isinstance(before, IndicatorDiscovery):
                 return before
+            config = self._current_config()
+            self._check_fence(cancel_event)
             remote = self._http.search_indicators(
-                self._config, token=token, query=query, expected_generation=receipt.indexGeneration,
+                config, token=token, query=query, expected_generation=receipt.indexGeneration,
                 cancel_event=cancel_event,
             )
             if (remote.coverageByType.indicator != receipt.coverageByType.indicator
@@ -200,13 +220,14 @@ class TypedIndicatorSearch:
                         and (requirements.source is None or requirements.source in item.sources)
                     ),
                 ))
+            self._current_config()
             self._check_fence(cancel_event)
             return IndicatorDiscovery("truncated" if remote.truncated else "ok", candidates=tuple(verified))
         except RagHttpClientError as error:
             reason = error.reason_code
             if reason in {"stale", "generation_conflict"}:
                 self._fenced.set()
-            if reason in {"unsupported_version", "unsupported_type"}:
+            if reason in {"disabled", "unsupported_version", "unsupported_type"}:
                 return IndicatorDiscovery("unsupported", reason)
             if reason == "incomplete":
                 return IndicatorDiscovery("partial", reason)
@@ -215,8 +236,12 @@ class TypedIndicatorSearch:
             if error.code in {"SNAPSHOT_AUTH_REQUIRED", "SNAPSHOT_FORBIDDEN", "SNAPSHOT_POLICY_CHANGED"}:
                 self._fenced.set()
                 return IndicatorDiscovery("unavailable", "stale")
+            if cancel_event is not None and cancel_event.is_set():
+                return IndicatorDiscovery("unavailable", "cancelled")
             if error.code == "CAPTURE_TIMEOUT":
                 return IndicatorDiscovery("unavailable", "timeout")
             return IndicatorDiscovery("unavailable", "unverified")
         except Exception:
-            return IndicatorDiscovery("unavailable", "unverified")
+            return IndicatorDiscovery("unavailable", "cancelled" if cancel_event and cancel_event.is_set() else "unverified")
+        finally:
+            self._capacity.release()

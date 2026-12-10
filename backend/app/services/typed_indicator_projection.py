@@ -128,18 +128,30 @@ class TypedIndicatorProjection:
     def __init__(self, config, *, catalog_id, policy_file):
         self.database = MachineCatalog(config)
         self.configured_path = Path(config["database"]).expanduser()
-        self.identity_dir = Path(config["metric_identity_dir"]).expanduser().resolve(strict=True)
+        self.configured_identity_dir = Path(config["metric_identity_dir"]).expanduser()
+        self.identity_dir = self.configured_identity_dir.resolve(strict=True)
+        self._identity_location = self._directory_identity()
         self.catalog_id = catalog_id
         self.policy_file = policy_file
 
-    def _verify_location(self):
-        if (self.configured_path.resolve(strict=True) != self.database.path
-                or self.database.file_identity() != self.database.identity):
-            raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+    def _directory_identity(self):
+        info = self.identity_dir.stat()
+        return info.st_dev, info.st_ino
 
-    def subject(self, identity, timeout):
+    def _verify_location(self):
+        try:
+            if (self.configured_path.resolve(strict=True) == self.database.path
+                    and self.database.file_identity() == self.database.identity
+                    and self.configured_identity_dir.resolve(strict=True) == self.identity_dir
+                    and self._directory_identity() == self._identity_location):
+                return
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+
+    def subject(self, identity, timeout, *, cancel_event=None):
         self._verify_location()
-        with self.database.view(monotonic() + timeout, Event()) as read:
+        with self.database.view(monotonic() + timeout, cancel_event or Event()) as read:
             return _authorized_subject(read, identity)
 
     def policy(self, workload_id):
@@ -185,12 +197,12 @@ class TypedIndicatorProjection:
         observations, coverage = self.capture_with_sources(policy, **options)
         return [item.entity for item in observations], coverage
 
-    def capture_with_sources(self, policy, *, issuer, subject, timeout, max_documents, max_bytes):
+    def capture_with_sources(self, policy, *, issuer, subject, timeout, max_documents, max_bytes, cancel_event=None):
         observations, gaps, bytes_used = [], set(), 0
         deadline = monotonic() + timeout
         try:
             self._verify_location()
-            with self.database.view(deadline, Event()) as read:
+            with self.database.view(deadline, cancel_event or Event()) as read:
                 if _authorized_subject(read, issuer) != subject:
                     raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)

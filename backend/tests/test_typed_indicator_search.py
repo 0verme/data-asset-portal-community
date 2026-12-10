@@ -1,8 +1,12 @@
 """Public wire replay and a real DAP catalog; the search peer is always synthetic."""
 
 import json
+import os
 import unittest
 from copy import deepcopy
+from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
 import httpx
 from pydantic import ValidationError
@@ -180,7 +184,7 @@ class TypedDiscoveryTests(fixture.TypedSnapshotFixture):
                            chunkCount=3 * sum(len(page["items"]) for page in pages),
                            coverageByType=manifest["coverageByType"])
 
-    def make_search(self, receipt, handler=None, *, config=CONFIG):
+    def make_search(self, receipt, handler=None, *, config=CONFIG, config_getter=None):
         def handle(request):
             self.calls.append((request.method, request.url.path))
             self.assertEqual(request.url.path, "/api/v2/search")
@@ -194,7 +198,8 @@ class TypedDiscoveryTests(fixture.TypedSnapshotFixture):
         self.addCleanup(client.close)
         return TypedIndicatorSearch(
             profile=PROFILE, catalog_id=fixture.CATALOG, workload_id="snapshot-owner", policy_file=self.policy,
-            publication=receipt, config=config, token_getter=lambda: "synthetic-token", http_client=client,
+            publication=receipt, config_getter=config_getter or (lambda: config),
+            token_getter=lambda: "synthetic-token", http_client=client,
         )
 
     def discover(self, service, **kwargs):
@@ -251,6 +256,66 @@ class TypedDiscoveryTests(fixture.TypedSnapshotFixture):
         self._sql("UPDATE dwp.p_asset_field SET is_deleted='Y' WHERE field_name='amount'")
         self.assertEqual(self.discover(self.make_search(receipt)).status, "partial")
         self.assertEqual(self.calls, [])
+
+    def test_current_service_config_disables_dispatch_and_endpoint_change_fences(self):
+        receipt = self.make_receipt()
+        config = CONFIG
+        service = self.make_search(receipt, config_getter=lambda: config)
+        for changed in (CONFIG.model_copy(update={"enabled": False}), CONFIG.model_copy(update={"retrieval_mode": "local"})):
+            config = changed
+            self.assertEqual(self.discover(service).reason_code, "disabled")
+        config = CONFIG.model_copy(update={"service_url": "http://127.0.0.1:15401"})
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        config = CONFIG
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        self.assertEqual(self.calls, [])
+
+    def test_identity_directory_retarget_and_removed_db_profile_fence(self):
+        config = Path(os.environ["ASSET_DB_CONFIG_PATH"])
+        current = self.database.parent
+        link = current / "identity-link"
+        link.symlink_to(current, target_is_directory=True)
+        alternative = current / "alternate"
+        alternative.mkdir()
+        config_text = config.read_text().replace(f"metric_identity_dir: {current.as_posix()}",
+                                                f"metric_identity_dir: {link.as_posix()}")
+        config.write_text(config_text)
+        receipt = self.make_receipt()
+        service = self.make_search(receipt)
+        link.unlink()
+        link.symlink_to(alternative, target_is_directory=True)
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        link.unlink()
+        link.symlink_to(current, target_is_directory=True)
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        service = self.make_search(receipt)
+        with patch("backend.app.services.typed_indicator_search.get_db_profile", side_effect=KeyError):
+            self.assertEqual(self.discover(service).reason_code, "stale")
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        self.assertEqual(self.calls, [])
+
+    def test_admission_precedes_sql_and_cancel_reaches_catalog_view(self):
+        service = self.make_search(self.make_receipt())
+        for _ in range(4):
+            self.assertTrue(service._capacity.acquire(blocking=False))
+        with patch.object(service._projection, "subject") as subject:
+            self.assertEqual(self.discover(service).reason_code, "busy")
+            subject.assert_not_called()
+        for _ in range(4):
+            service._capacity.release()
+        stop = Event()
+        database = service._projection.database
+        view = database.view
+
+        def cancel(deadline, event):
+            self.assertIs(event, stop)
+            stop.set()
+            return view(deadline, event)
+
+        with patch.object(database, "view", side_effect=cancel):
+            self.assertEqual(self.discover(service, cancel_event=stop).reason_code, "cancelled")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.discover(service).status, "ok")
 
     def test_invalid_local_approval_fences_receipt_even_after_recovery(self):
         receipt = self.make_receipt()
