@@ -13,7 +13,7 @@ from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
 from backend.app.services.search_provider import KeywordSearchProvider
-from .catalog import DATASET, identity
+from .catalog import COLLECTION, DATASET, identity, load_gold
 from .fixtures import sqlite_catalog
 from .scoring import count_match
 
@@ -151,9 +151,20 @@ def replay_case(case, variant, gold, record):
 
 
 def replay(snapshot=None, dataset=DATASET):
-    gold = json.loads(dataset.read_text())
     plans = json.loads(PLANS.read_text())
     with sqlite_catalog(snapshot):
+        collections = None
+        if snapshot is not None:
+            from fastapi.testclient import TestClient
+            from backend.app.fastapi_app import create_fastapi_app
+
+            with TestClient(create_fastapi_app()) as client:
+                collections = {}
+                for kind, path in COLLECTION.items():
+                    response = client.get(f"/api/{path}")
+                    response.raise_for_status()
+                    collections[kind] = response.json()["items"]
+        gold, _, _ = load_gold(dataset, seed=collections)
         return {name: replay_case(case, i, gold, plans.get(name, {}))
                 for case in gold["cases"] for i in range(len(case["questions"]))
                 if (name := f"{case['id']}-{i + 1}") in plans or not case.get("assets")}

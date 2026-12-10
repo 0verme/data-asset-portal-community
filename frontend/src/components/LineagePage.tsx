@@ -20,7 +20,7 @@ import { LineageCanvas } from "./lineage/LineageCanvas.tsx";
 import { LineageSnapshotTime } from "./lineage/LineageSnapshotTime.tsx";
 import { LineageInspector } from "./lineage/LineageInspector.tsx";
 import { lineageUnavailableState } from "./lineage/lineageUnavailableState.ts";
-import { describeLineageNode, lineageNodeKindKey, retailTaskLabel } from "./lineage/lineageNodePresentation.ts";
+import { describeLineageNode, lineageNodeKindKey, retailTaskLabels } from "./lineage/lineageNodePresentation.ts";
 import {
   lineageSearchQueryForCandidate,
   resolveLineageSearchMatches,
@@ -327,6 +327,7 @@ export function LineagePage({
     onBack={() => setImpactRoot(null)} onReload={() => void loadGraph(route)} />;
   const canAnalyze = bootstrap?.mode === "persistent" && modules.includes("dwm");
   const selectedLabel = selected && describeLineageNode(selected);
+  const retailLabels = listView ? retailTaskLabels(graph.nodes, i18n.resolvedLanguage ?? "zh-CN") : null;
   const inspectedEdge = graph.edges.find(edge => edge.id === inspectedEdgeId);
   const inspectEdge = (id: string) => {
     const edge = graph.edges.find(candidate => candidate.id === id);
@@ -406,7 +407,7 @@ export function LineagePage({
           {listView ? <ul className="lineage-node-list" aria-label={t("assetInGraph")}>
             {graph.nodes.map(node => {
               const label = describeLineageNode(node);
-              const display = retailTaskLabel(node, i18n.resolvedLanguage ?? "zh-CN");
+              const display = retailLabels?.get(node.id);
               return <li key={node.id}><button type="button" aria-pressed={node.id === selected?.id} onClick={() => inspectNode(node.id)}>
                 <span>{t(lineageNodeKindKey(node.kind))}</span>
                 <strong>{display || label.subtitle || t("missing")}</strong>

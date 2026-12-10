@@ -37,6 +37,24 @@ export function retailTaskLabel(node: NodeLabelMetadata, language: string) {
   return name ? retailProgramDisplayName(node.name, language, name) : undefined;
 }
 
+export function retailTaskLabels(nodes: readonly (NodeLabelMetadata & { id: string })[], language: string) {
+  const labels = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const node of nodes) {
+    const label = retailTaskLabel(node, language);
+    if (!label) continue;
+    labels.set(node.id, label);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  for (const node of nodes) {
+    const label = labels.get(node.id);
+    if (!label || (counts.get(label) ?? 0) < 2) continue;
+    const layer = /^FIXTURE_BUILD_(DWD|DWM|DWS)_/.exec(node.name)?.[1];
+    if (layer) labels.set(node.id, `${layer} · ${label}`);
+  }
+  return labels;
+}
+
 export function lineageNodeKindKey(kind: string) {
   switch (kind) {
     case "table": return "kind.table";

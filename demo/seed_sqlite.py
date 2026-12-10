@@ -95,7 +95,10 @@ def _assert_existing_indicator_seed_rows_compatible(connection, seed_plan):
 def _assert_reference_seed_compatible(connection, seed_plan):
     for table, spec, keys in reference_seed_guards(seed_plan):
         columns = spec["columns"]
-        condition = " OR ".join("(" + " AND ".join(f"{c} = ?" for c in key) + ")" for key in keys)
+        def match(column):
+            return "lower(trim(field_name)) = lower(trim(?))" if column == "field_name" else f"{column} = ?"
+
+        condition = " OR ".join("(" + " AND ".join(match(c) for c in key) + ")" for key in keys)
         for row in spec["rows"]:
             params = [row[columns.index(column)] for key in keys for column in key]
             matches = connection.execute(
@@ -103,16 +106,17 @@ def _assert_reference_seed_compatible(connection, seed_plan):
             )
             if any(tuple(current) != tuple(row) for current in matches):
                 raise ValueError(f"Demo seed aborted: conflicting reference identity in {table}")
+    header_codes = {row[0]: row[1] for row in seed_plan["p_manual_code_table"]["rows"]}
     for table_id, asset_id, *_ in seed_plan["p_manual_code_registration"]["rows"]:
         if connection.execute("SELECT 1 FROM p_manual_code_registration WHERE table_id=?", (table_id,)).fetchone():
             continue  # Respect prior edits, including explicit unbinds.
         if connection.execute("SELECT 1 FROM p_manual_code_registration WHERE asset_id=?", (asset_id,)).fetchone():
             raise ValueError("Demo seed aborted: reference asset is already registered to another header")
         # ORDER_STATUS is the seeded, already read-only shared parameter group.
-        if connection.execute("""
-            SELECT 1 FROM p_manual_code_table h JOIN p_code_item i ON i.category_code=h.table_code
-            WHERE h.table_id=? AND h.table_code <> 'ORDER_STATUS' LIMIT 1
-        """, (table_id,)).fetchone():
+        code = header_codes[table_id]
+        if code != "ORDER_STATUS" and connection.execute(
+            "SELECT 1 FROM p_code_item WHERE category_code=? LIMIT 1", (code,)
+        ).fetchone():
             raise ValueError("Demo seed aborted: existing legacy reference values require explicit claim")
 
 
