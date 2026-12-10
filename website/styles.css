@@ -54,16 +54,18 @@ html:not(.js) .task-panel[hidden]{display:grid!important}
 .rag-evidence .expand-label,.lineage-figure .expand-label{position:static;justify-content:flex-end;box-shadow:none;border:0;border-radius:0;background:var(--card);color:var(--accent);padding:6px 10px}
 /* No-script fallback: compare actual container width with the table minimum
    (720px on the home page, 700px in docs) plus the scroll region's borders. */
-html:not(.js) .table-wrap{container:website-table / inline-size}
-@container website-table (width < 722px){
-  html:not(.js) .home-page .table-hint[hidden]{display:block!important}
-}
-@container website-table (width < 702px){
-  html:not(.js) .docs-main .table-hint[hidden]{display:block!important}
-}
-@supports not (container-type:inline-size){
-  @media(max-width:739px){
-    html:not(.js) .table-hint[hidden]{display:block!important}
+@media screen{
+  html:not(.js) .table-wrap{container:website-table / inline-size}
+  @container website-table (width < 722px){
+    html:not(.js) .home-page .table-hint[hidden]{display:block!important}
+  }
+  @container website-table (width < 702px){
+    html:not(.js) .docs-main .table-hint[hidden]{display:block!important}
+  }
+  @supports not (container-type:inline-size){
+    @media(max-width:739px){
+      html:not(.js) .table-hint[hidden]{display:block!important}
+    }
   }
 }
 @media(max-width:767px){
@@ -80,4 +82,4 @@ html:not(.js) .table-wrap{container:website-table / inline-size}
   .header-inner .brand small{display:none}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
-@media print{.site-header,.docs-sidebar,.docs-toc,.docs-mobile-tools,.site-footer{display:none}.docs-layout{display:block}.docs-main{max-width:none}.table-scroll{overflow:visible}body{color:#000;background:#fff}}
+@media print{.site-header,.docs-sidebar,.docs-toc,.docs-mobile-tools,.site-footer,.table-hint{display:none}.docs-layout{display:block}.docs-main{max-width:none}.table-scroll{overflow:visible}body{color:#000;background:#fff}}
