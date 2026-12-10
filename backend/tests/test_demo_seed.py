@@ -248,12 +248,29 @@ class CommunityDemoSeedTests(unittest.TestCase):
         with sqlite3.connect(self.database) as db:
             db.execute("UPDATE p_manual_code_registration SET purpose='Edited', row_version=2 WHERE table_id=1")
             db.execute("UPDATE p_manual_code_registration SET asset_id=NULL, row_version=2 WHERE table_id=2")
+            db.execute("""
+                INSERT INTO p_manual_code_registration
+                SELECT 3, 32, governance_kind, purpose, maintenance_source_kind,
+                       maintenance_ref, maintainer_principal, 1
+                FROM p_manual_code_registration WHERE table_id=2
+            """)
         self._seed()
         with sqlite3.connect(self.database) as db:
             self.assertEqual(db.execute("SELECT purpose, row_version FROM p_manual_code_registration WHERE table_id=1").fetchone(),
                              ("Edited", 2))
             self.assertEqual(db.execute("SELECT asset_id, row_version FROM p_manual_code_registration WHERE table_id=2").fetchone(),
                              (None, 2))
+            self.assertEqual(db.execute("SELECT asset_id FROM p_manual_code_registration WHERE table_id=3").fetchone(), (32,))
+
+    def test_reference_seed_does_not_claim_non_demo_header(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id=2")
+            db.execute("UPDATE p_manual_code_table SET created_by='operator' WHERE table_id=2")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_manual_code_table"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertIsNone(db.execute("SELECT table_id FROM p_manual_code_registration WHERE table_id=2").fetchone())
 
     def test_reference_seed_refuses_conflicting_catalog_identity(self):
         self._seed()

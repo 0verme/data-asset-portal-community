@@ -293,7 +293,7 @@
     "scope": "Select audit source",
     "profile": "Source profile",
     "apply": "Apply scope",
-    "search": "Search program or table",
+    "search": "Search original job identifier or target table",
     "schema": "Schema",
     "all": "All",
     "evidence": "Evidence",

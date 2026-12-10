@@ -59,6 +59,7 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
             "p_lineage_snapshot": {"rows": [("demo",)]},
             "p_code_category": {"rows": [{"category_code": "DEMO"}]},
             "p_code_item": {"rows": [{"category_code": "DEMO"}]},
+            "p_manual_code_registration": {"rows": [(1, 31), (2, 32)]},
         })
         with closing(sqlite3.connect(database)) as connection:
             for table in tables:
@@ -69,6 +70,8 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
             connection.execute("INSERT INTO p_lineage_snapshot VALUES ('demo', 'ACTIVE')")
             connection.execute("INSERT INTO p_lineage_snapshot VALUES ('previous', 'INACTIVE')")
             connection.execute("INSERT INTO p_lineage_node VALUES ('previous', NULL)")
+            connection.execute("CREATE TABLE p_manual_code_registration (table_id INTEGER PRIMARY KEY)")
+            connection.executemany("INSERT INTO p_manual_code_registration VALUES (?)", [(1,), (2,), (3,)])
             connection.execute(
                 "CREATE TABLE p_code_category "
                 "(category_code TEXT, category_name TEXT, is_active TEXT)"
@@ -119,6 +122,7 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
             counts = verify_demo_database(database)
             self.assertEqual(3, counts["p_code_category"])
             self.assertEqual(3, counts["p_code_item"])
+            self.assertEqual(2, counts["p_manual_code_registration"])
             with closing(sqlite3.connect(database)) as connection:
                 connection.execute(
                     "UPDATE p_code_item SET item_value = '75' "

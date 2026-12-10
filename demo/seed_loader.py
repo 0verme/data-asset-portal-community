@@ -112,7 +112,7 @@ def reference_seed_guards(plan):
     header_ids = {row[0] for row in bindings}
     asset_ids = {row[1] for row in bindings}
     for table, keys, extra, subset in (
-        ("p_manual_code_table", (("table_id",), ("table_code",)), ("table_name", "table_style"),
+        ("p_manual_code_table", (("table_id",), ("table_code",)), ("table_name", "table_style", "created_by"),
          lambda row: row[0] in header_ids),
         ("p_asset_table", (("asset_id",), ("source_key", "asset_type", "external_id")),
          ("table_name", "schema_name", "qualified_name", "is_deleted"), lambda row: row[0] in asset_ids),

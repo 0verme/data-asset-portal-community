@@ -276,7 +276,7 @@ function Results({
                     <tr key={r.stable_key}>
                       <td>{t("audit.types." + r.issue_type, r.issue_type)}</td>
                       <td>
-                        {programName(r.program)}
+                        <span title={r.program}>{programName(r.program)}</span>
                         <small>{r.target_table}</small>
                       </td>
                       <td>

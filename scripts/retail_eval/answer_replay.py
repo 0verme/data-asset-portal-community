@@ -11,10 +11,10 @@ import httpx
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
-from .catalog import catalog_identities, identity, load_gold
+from .catalog import COLLECTION, DATASET, catalog_identities, identity, load_gold
 from .fixtures import sqlite_catalog
 from .local_recall import K, PLANS, ReplayExecutor, SearchTrace, key
-from .remote import read, verify_details
+from .remote import get_json, read, verify_details
 from .scoring import new_sample, observe, parse_sse
 
 BASELINE = Path(__file__).with_name("fixtures") / "r2-local-recall-baseline.json"
@@ -60,13 +60,10 @@ def semantic_checks(case, body, refs, expected, allowed, edges):
     return checks
 
 
-async def replay_answers(snapshot=None):
-    gold, catalog, facts = load_gold()
+async def replay_answers(snapshot=None, dataset=DATASET):
     baseline = json.loads(BASELINE.read_text())
     recorded = json.loads(PLANS.read_text())
-    plans = {c["questions"][i]: {k: v for k, v in recorded[name].items() if k != "requestId"} for c in gold["cases"] for i in range(len(c["questions"]))
-             if (name := f"{c['id']}-{i+1}") in recorded}
-    selector = RecordedSelector(plans)
+    selector = RecordedSelector({})
     rows = {}
     with sqlite_catalog(snapshot):
         trace = SearchTrace()
@@ -77,6 +74,15 @@ async def replay_answers(snapshot=None):
         executor = ReplayExecutor(base, assets_service)
         app = create_fastapi_app(ai_ask_service_instance=base, ai_ask_execution_service_instance=executor)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://replay.test") as client:
+            collections = None if snapshot is None else {
+                kind: (await get_json(client, f"/api/{path}"))["items"] for kind, path in COLLECTION.items()
+            }
+            gold, catalog, facts = load_gold(dataset, seed=collections)
+            selector.plans = {
+                question: {k: v for k, v in recorded[name].items() if k != "requestId"}
+                for case in gold["cases"] for i, question in enumerate(case["questions"], 1)
+                if (name := f"{case['id']}-{i}") in recorded
+            }
             for case in gold["cases"]:
                 expected = {identity(gold["assets"][k]) for k in case.get("assets", [])}
                 allowed = expected | {identity(gold["assets"][k]) for k in case.get("allowed", [])}
@@ -116,9 +122,12 @@ async def replay_answers(snapshot=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path)
+    parser.add_argument("--gold-version", choices=("retail-v2", DATASET.stem), default=DATASET.stem)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    rows = asyncio.run(replay_answers(args.catalog))
+    if args.catalog is None and args.gold_version != DATASET.stem:
+        parser.error("A historical --gold-version requires the matching --catalog snapshot")
+    rows = asyncio.run(replay_answers(args.catalog, DATASET.with_name(args.gold_version + ".json")))
     args.out.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
     for name, row in rows.items():
         print(name, row["status"], row["frozenFailures"], row.get("semantic", {}))

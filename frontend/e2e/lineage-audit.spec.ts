@@ -21,7 +21,7 @@ test("Remote audit filters retain the current authorized query when an older req
     await gate;
     await route.fulfill({ response }).catch(() => {});
   });
-  const search = panel.getByRole("textbox", { name: "搜索程序或目标表" });
+  const search = panel.getByRole("textbox", { name: "搜索原始作业标识或目标表" });
   try {
     await search.fill("FIXTURE_AUDIT_CYCLE");
     await started;
@@ -35,6 +35,7 @@ test("Remote audit filters retain the current authorized query when an older req
   await expect(panel.locator(".audit-witness")).toContainText("retail-audit-active-001");
   await expect(panel.locator(".audit-witness code")).toHaveText(["FIXTURE_AUDIT_EMPTY", /^[a-f0-9]{64}$/]);
   await expect(rows.first()).toContainText("检查订单提取的空结果");
+  await expect(rows.first().locator("[title=FIXTURE_AUDIT_EMPTY]")).toHaveText("检查订单提取的空结果");
   await expect(rows.first()).not.toContainText("FIXTURE_AUDIT_EMPTY");
 });
 

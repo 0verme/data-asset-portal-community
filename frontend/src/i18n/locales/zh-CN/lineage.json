@@ -293,7 +293,7 @@
     "scope": "切换审计来源",
     "profile": "来源配置",
     "apply": "应用范围",
-    "search": "搜索程序或目标表",
+    "search": "搜索原始作业标识或目标表",
     "schema": "Schema",
     "all": "全部",
     "evidence": "审计证据",
