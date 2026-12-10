@@ -20,7 +20,7 @@ from ..contracts.catalog_snapshot import canonical_bytes, content_hash
 from ..contracts.open_catalog import Account, Label, MetricGrant, TableGrant, Wire
 from ..contracts.open_catalog_types import Digest
 from ..contracts.typed_indicator_snapshot import Entity, PROJECTION_VERSION, Ref, ref_key
-from ..db.machine_catalog import MachineCatalog
+from ..db.machine_catalog import MachineCatalog, MetricCatalogInvalid
 from ..db.metric_identity import is_retired
 from ..db.tables import admin_user, indicator_item, rbac_permission, rbac_role, rbac_role_permission
 from ..security.machine_policy import MachineError, private_read
@@ -168,8 +168,14 @@ class TypedIndicatorProjection:
             raise SnapshotError("SNAPSHOT_FORBIDDEN")
         return policy
 
+    def _retired(self, metric_id):
+        try:
+            return is_retired(self.identity_dir, metric_id)
+        except MachineError:
+            raise SnapshotError("SNAPSHOT_POLICY_CHANGED") from None
+
     def _entity(self, read, grant, tables):
-        if is_retired(self.identity_dir, grant.metricId):
+        if self._retired(grant.metricId):
             return None, "partial"
         try:
             pk = resolve_metric(read, grant.metricId)
@@ -218,9 +224,11 @@ class TypedIndicatorProjection:
                 # Retirement files fence even a concurrent rollback. Check again
                 # after using the fixed SQL view, without consulting hidden rows.
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)
-                if any(is_retired(self.identity_dir, item.entity.ref.entityId) for item in observations):
+                if any(self._retired(item.entity.ref.entityId) for item in observations):
                     raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
             self._verify_location()
+        except MetricCatalogInvalid:
+            raise SnapshotError("SNAPSHOT_POLICY_CHANGED") from None
         except MachineError:
             code = "CAPTURE_TIMEOUT" if monotonic() >= deadline else "SNAPSHOT_UNAVAILABLE"
             raise SnapshotError(code) from None

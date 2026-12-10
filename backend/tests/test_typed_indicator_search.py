@@ -270,6 +270,18 @@ class TypedDiscoveryTests(fixture.TypedSnapshotFixture):
         self.assertEqual(self.discover(service).reason_code, "stale")
         self.assertEqual(self.calls, [])
 
+    def test_closed_identity_ledger_fences_receipt_after_marker_is_removed(self):
+        receipt = self.make_receipt()
+        service = self.make_search(receipt)
+        directory = self.database.parent
+        generation = (directory / f"catalog-{fixture.CATALOG}").read_text()
+        marker = directory / f"closed-{generation}"
+        marker.touch(mode=0o600)
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        marker.unlink()
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        self.assertEqual(self.calls, [])
+
     def test_identity_directory_retarget_and_removed_db_profile_fence(self):
         config = Path(os.environ["ASSET_DB_CONFIG_PATH"])
         current = self.database.parent

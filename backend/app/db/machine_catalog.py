@@ -57,6 +57,10 @@ def authorize(read, account, permission="asset:read"):
     return permissions
 
 
+class MetricCatalogInvalid(MachineError):
+    """Enrollment or identity ledger is not valid, distinct from a failed SQL read."""
+
+
 class MachineCatalog:
     def __init__(self, config):
         if config.get("type") != "sqlite" or config.get("database") == ":memory:":
@@ -85,11 +89,14 @@ class MachineCatalog:
             bindparam("names", tuple(OBJECTS), expanding=True)
         )
         if {row["name"]: row["sql"] for row in read(objects)} != OBJECTS:
-            raise MachineError()
+            raise MetricCatalogInvalid()
         generations = read(text(GENERATION + " LIMIT 2"))
         if len(generations) != 1:
-            raise MachineError()
-        registered_generation(directory, self.path, generations[0]["generation"], catalog)
+            raise MetricCatalogInvalid()
+        try:
+            registered_generation(directory, self.path, generations[0]["generation"], catalog)
+        except (MachineError, OSError, ValueError, TypeError, KeyError):
+            raise MetricCatalogInvalid() from None
 
     @contextmanager
     def view(self, deadline, cancelled):
