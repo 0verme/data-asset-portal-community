@@ -12,11 +12,12 @@
 - As the operator, choose an absolute `STATE` **outside the checkout** and a `CATALOG` ID (1–64 ASCII letters, digits, `_` or `-`). On a fresh path create the directory as `0700` and initialize an empty regular `audit.jsonl` as `0600`, both owned by the listener service UID. For example, as the privileged supervisor with the service user and group in `LISTENER_USER` and `LISTENER_GROUP`:
 
   ```sh
-  install -d -m 0700 -o "$LISTENER_USER" -g "$LISTENER_GROUP" "$STATE"
-  install -m 0600 -o "$LISTENER_USER" -g "$LISTENER_GROUP" /dev/null "$STATE/audit.jsonl"
+  mkdir -m 0700 -- "$STATE" &&
+    install -m 0600 -o "$LISTENER_USER" -g "$LISTENER_GROUP" /dev/null "$STATE/audit.jsonl" &&
+    chown -- "$LISTENER_USER:$LISTENER_GROUP" "$STATE"
   ```
 
-  Run this only for a fresh state directory; never truncate an existing audit file. Keep the parent paths operator-controlled. Allow space for synchronous audit and set a private retention policy. Required audit failure prevents data release.
+  The parent must already exist. If `STATE` already exists, `mkdir` fails and the audit file is not touched. Stop if any command fails; do not delete or overwrite existing state to retry. Keep the parent paths operator-controlled. Allow space for synchronous audit and set a private retention policy. Required audit failure prevents data release.
 - Store a private YAML database config outside the checkout, readable by the listener but not the workload. Select it with `ASSET_DB_CONFIG_PATH` (absolute path), `ASSET_DB_PROFILE=community_sqlite` and `PUBLIC_CATALOG_PROFILE=internal` for listener and maintenance commands. Use the same config for migrations. Example config (replace both paths):
 
   ```yaml
@@ -88,7 +89,7 @@ with os.fdopen(read_fd, "rb") as receiver:
 
 The writable pipe descriptor must be at least 3. Pass only `packet["token"]` to the designated workload via a private launcher or secret channel, and place only `packet["credential"]` in the policy. Do not serialize the packet, print the token, persist it in client JSON, pass it in argv, or log the environment. If you cannot deliver it privately, stop. Credentials expire after 1–30 days; retain the returned `scopes`, `keyId`, `issuedAt`, `expiresAt` and epoch-bound `digest` without edits.
 
-Build `policy.json` with `epoch` read from the current `STATE/epoch`, `catalogId`, a positively increasing integer `revision` (start at 1), and `accounts`. Each account includes a non-personal `subject` (audit namespace `machine/`), `role`, `tables` and `tokens`. Example of a **table grant**, not a complete policy:
+Build `policy.json` with `epoch` read from the current `STATE/epoch`, `catalogId`, a positively increasing integer `revision` (start at 1), and `accounts`. Each account includes a bare non-personal `subject` (for example, `fixture-reader`), `role`, `tables` and `tokens`. The audit records the bare subject; only the internal authorization identity adds the `machine/` prefix. Example of a **table grant**, not a complete policy:
 
 ```json
 {"assetId":10,"name":"orders","searchable":true,"domain":"sales","fields":[{"fieldId":1,"name":"amount","searchable":true,"dataType":"INTEGER"}]}
