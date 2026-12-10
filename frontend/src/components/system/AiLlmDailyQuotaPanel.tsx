@@ -16,6 +16,8 @@ const MAX_TIMEOUT_MS = 60_000;
 const MIN_MAX_TOKENS = 64;
 const MAX_MAX_TOKENS = 4096;
 
+type QuotaErrorKey = `aiManagement.quota.${"readFailed" | "saveFailed" | "invalidLimit" | "invalidTimeout" | "invalidMaxTokens"}`;
+
 export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation("common");
   const [quota, setQuota] = useState<AiLlmDailyQuota>({ ...DEFAULT_AI_LLM_DAILY_QUOTA });
@@ -30,8 +32,9 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [failure, setError] = useState<QuotaErrorKey | Error | null>(null);
+  const [notice, setNotice] = useState<"aiManagement.quota.saved" | null>(null);
+  const error = failure instanceof Error ? failure.message : failure && t(failure);
   const supported = supportsAiLlmDailyQuota();
   const usageAvailable = supported && loaded && !error;
   const configAvailable = loaded || !supported;
@@ -57,33 +60,33 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
         if (!active) return;
         applyLoaded(current);
         setLoaded(true);
-        setError("");
+        setError(null);
       })
       .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : t("aiManagement.quota.readFailed"));
+        if (active) setError(reason instanceof Error ? reason : "aiManagement.quota.readFailed");
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [t]);
+  }, []);
 
   const save = async (): Promise<void> => {
     if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > MAX_DAILY_LIMIT) {
-      setError(t("aiManagement.quota.invalidLimit"));
+      setError("aiManagement.quota.invalidLimit");
       return;
     }
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < MIN_TIMEOUT_MS || timeoutMs > MAX_TIMEOUT_MS) {
-      setError(t("aiManagement.quota.invalidTimeout"));
+      setError("aiManagement.quota.invalidTimeout");
       return;
     }
     if (!Number.isSafeInteger(maxTokens) || maxTokens < MIN_MAX_TOKENS || maxTokens > MAX_MAX_TOKENS) {
-      setError(t("aiManagement.quota.invalidMaxTokens"));
+      setError("aiManagement.quota.invalidMaxTokens");
       return;
     }
     setSaving(true);
-    setError("");
-    setNotice("");
+    setError(null);
+    setNotice(null);
     try {
       const saved = await updateAiLlmDailyQuota({
         dailyLimit,
@@ -97,9 +100,9 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
       });
       applyLoaded(saved);
       setLoaded(true);
-      setNotice(t("aiManagement.quota.saved"));
+      setNotice("aiManagement.quota.saved");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("aiManagement.quota.saveFailed"));
+      setError(reason instanceof Error ? reason : "aiManagement.quota.saveFailed");
     } finally {
       setSaving(false);
     }
@@ -136,7 +139,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
         {loaded && quota.availability === "invalid_deployment" && (
           <div className="rag-config-error" role="alert">{t("aiManagement.quota.invalidDeployment")}</div>
         )}
-        {notice ? <div className="rag-config-message" role="status">{notice}</div> : null}
+        {notice ? <div className="rag-config-message" role="status">{t(notice)}</div> : null}
 
         <div className="rag-config-form">
           <label className="rag-config-toggle">
@@ -146,7 +149,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
               disabled={!canEdit || !supported || !loaded || loading || saving}
               onChange={(event) => {
                 setEnabled(event.target.checked);
-                setNotice("");
+                setNotice(null);
               }}
             />
             <span>{t("aiManagement.quota.enabled")}</span>
@@ -164,7 +167,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
               aria-describedby="indicator-development-description"
               onChange={(event) => {
                 setIndicatorDevelopmentEnabled(event.target.checked);
-                setNotice("");
+                setNotice(null);
               }}
             />
             <span>{t("aiManagement.quota.indicatorDevelopment")}</span>
@@ -183,7 +186,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
               disabled={!canEdit || !supported || !loaded || loading || saving}
               onChange={(event) => {
                 setBaseUrl(event.target.value);
-                setNotice("");
+                setNotice(null);
               }}
               autoComplete="off"
               spellCheck={false}
@@ -200,7 +203,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
               disabled={!canEdit || !supported || !loaded || loading || saving}
               onChange={(event) => {
                 setModel(event.target.value);
-                setNotice("");
+                setNotice(null);
               }}
               autoComplete="off"
               spellCheck={false}
@@ -219,7 +222,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
               disabled={!canEdit || !supported || !loaded || loading || saving}
               onChange={(event) => {
                 setDailyLimit(Number(event.target.value));
-                setNotice("");
+                setNotice(null);
               }}
             />
             <small>{t("aiManagement.quota.limitRange")}</small>
@@ -236,7 +239,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
               disabled={!canEdit || !supported || !loaded || loading || saving}
               onChange={(event) => {
                 setTimeoutMs(Number(event.target.value));
-                setNotice("");
+                setNotice(null);
               }}
             />
             <small>{t("aiManagement.quota.timeoutRange")}</small>
@@ -253,7 +256,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
               disabled={!canEdit || !supported || !loaded || loading || saving}
               onChange={(event) => {
                 setMaxTokens(Number(event.target.value));
-                setNotice("");
+                setNotice(null);
               }}
             />
             <small>{t("aiManagement.quota.maxTokensRange")}</small>
@@ -266,7 +269,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
               disabled={!canEdit || !supported || !loaded || loading || saving}
               onChange={(event) => {
                 setDisableThinking(event.target.checked);
-                setNotice("");
+                setNotice(null);
               }}
             />
             <span>{t("aiManagement.quota.disableThinking")}</span>

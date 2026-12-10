@@ -71,8 +71,8 @@ test("table overflow is scoped to the reusable table viewport, not globally over
 });
 
 test("menu description precedes actions without legacy navigation position column and the action cell stays in the same row", () => {
-  const descHeading = menuSource.indexOf(">说明</th>");
-  const actionHeading = menuSource.indexOf(">操作</th>");
+  const descHeading = menuSource.indexOf('>{t("adminDirectory.description")}</th>');
+  const actionHeading = menuSource.indexOf('>{t("adminDirectory.actions")}</th>');
   assert.ok(descHeading >= 0 && actionHeading > descHeading);
   assert.equal(menuSource.includes("导航位置"), false);
   assert.match(menuSource, /className="mobile-card-actions menu-actions-cell"/);

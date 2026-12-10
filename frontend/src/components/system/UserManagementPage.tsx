@@ -12,44 +12,55 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Trans, useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import { i18n } from "../../i18n/index.ts";
 import type { RowAction } from "../common/RowActions.tsx";
 import type { MockSystemUser } from "../../data/systemUsers.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { EmptyState, RowActions, StatusBadge, WideTableScroll } from "../common/index.ts";
 import { Highlight, Icon, initial } from "../ui.tsx";
 import { Button, TablePagination } from "../../ui/index.ts";
-import { USER_ROLE_META, USER_STATUS_META } from "./constants.ts";
 
 // 用户账号状态统一为启用/禁用，重置密码和状态切换作为业务动作展示。
 export function buildUserStatusActions(
   user: MockSystemUser,
   onResetPassword: (user: MockSystemUser) => void,
   onChangeStatus: (user: MockSystemUser, status: string) => void,
+  t: TFunction<"common"> = i18n.getFixedT(null, "common"),
 ): RowAction[] {
   const label = user.displayName || user.username;
   return [
     {
       key: "reset",
-      label: "重置密码",
+      label: t("adminDirectory.user.reset"),
       icon: "key",
       onClick: () => onResetPassword(user),
       confirm: {
-        title: "确认重置密码？",
-        content: "重置后，该用户的密码将恢复为当前用户名。",
-        details: [`用户名：${user.username}`, `显示名：${user.displayName || "-"}`],
-        confirmText: "确认重置",
-        cancelText: "取消",
+        renderCopy: (t) => ({
+          title: t("adminDirectory.user.resetTitle"),
+          content: t("adminDirectory.user.resetHint"),
+          details: [t("adminDirectory.user.usernameDetail", { name: user.username }), t("adminDirectory.user.displayNameDetail", { name: user.displayName || "-" })],
+          confirmText: t("adminDirectory.user.confirmReset"),
+          cancelText: t("adminDirectory.cancel"),
+        }),
       },
     },
     user.status === "enabled"
       ? {
           key: "disable",
-          label: "禁用",
+          label: t("adminDirectory.disable"),
           icon: "close",
           onClick: () => onChangeStatus(user, "disabled"),
-          confirm: { title: "禁用", content: `确定禁用 ${label} 吗？`, confirmText: "禁用" },
+          confirm: {
+            renderCopy: (t) => ({
+              title: t("adminDirectory.disable"),
+              content: t("adminDirectory.user.disableConfirm", { name: label }),
+              confirmText: t("adminDirectory.disable"),
+            }),
+          },
         }
-      : { key: "enable", label: "启用", icon: "check", onClick: () => onChangeStatus(user, "enabled") },
+      : { key: "enable", label: t("adminDirectory.enable"), icon: "check", onClick: () => onChangeStatus(user, "enabled") },
   ];
 }
 
@@ -82,45 +93,46 @@ export function UserManagementPage({
   onResetPassword,
   onChangeStatus,
 }: UserManagementPageProps) {
+  const { t } = useTranslation("common");
   const filteredUsers = users;
 
   return (
     <div className="system-page">
       <div className="page-head">
         <div>
-          <div className="page-title"><span className="pt-code">SYS</span>用户管理</div>
+          <div className="page-title"><span className="pt-code">{t("adminDirectory.user.pageCode")}</span>{t("adminDirectory.user.title")}</div>
           <div className="page-sub">
-            共 <b>{total}</b> 个账号
-            {query ? <>，匹配 “{query}”</> : null}
+            <Trans t={t} i18nKey="adminDirectory.user.total" count={total} components={{ b: <b /> }} />
+            {query ? t("adminDirectory.matching", { query }) : null}
           </div>
         </div>
         <div className="head-actions">
           <Button className="btn primary" variant="primary" type="button" onClick={onNew}>
-            <Icon name="plus" size={15} />新增用户
+            <Icon name="plus" size={15} />{t("adminDirectory.user.new")}
           </Button>
         </div>
       </div>
 
       {!filteredUsers.length ? (
         <EmptyState
-          title="未找到匹配的用户"
-          desc="可以调整搜索条件，或直接新增一个系统账号。"
-          actionText={canEdit ? "新增用户" : ""}
+          title={t("adminDirectory.user.empty")}
+          desc={t("adminDirectory.user.emptyHint")}
+          actionText={canEdit ? t("adminDirectory.user.new") : ""}
           onAction={canEdit ? onNew : undefined}
         />
       ) : (
         <div className="tbl-wrap">
-          <WideTableScroll ariaLabel="用户管理表格" className="system-users-wide-scroll">
+          <WideTableScroll ariaLabel={t("adminDirectory.user.table")} className="system-users-wide-scroll">
             <table className="dt mobile-card-table system-users-table">
             <thead>
               <tr>
-                <th style={{ width: 180 }}>用户名</th>
-                <th style={{ width: 160 }}>显示名</th>
-                <th style={{ width: 96 }}>状态</th>
-                <th style={{ width: 176 }}>最后登录时间</th>
-                <th style={{ width: 176 }}>创建时间</th>
-                <th>备注</th>
-                <th style={{ width: 280, textAlign: "right" }}>操作</th>
+                <th style={{ width: 180 }}>{t("adminDirectory.username")}</th>
+                <th style={{ width: 160 }}>{t("adminDirectory.displayName")}</th>
+                <th style={{ width: 96 }}>{t("adminDirectory.status")}</th>
+                <th style={{ width: 176 }}>{t("adminDirectory.user.lastLoginTime")}</th>
+                <th style={{ width: 176 }}>{t("adminDirectory.createdAt")}</th>
+                <th>{t("adminDirectory.remark")}</th>
+                <th style={{ width: 280, textAlign: "right" }}>{t("adminDirectory.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -134,19 +146,19 @@ export function UserManagementPage({
                         {user.email.trim() ? (
                           <div className="system-user-sub"><Highlight text={user.email} q={query} /></div>
                         ) : null}
-                        <div className="system-user-sub">{USER_ROLE_META[user.role] || "系统管理员"}</div>
+                        <div className="system-user-sub">{user.role === "admin" ? t("adminDirectory.user.admin") : user.role === "maintainer" ? t("adminDirectory.user.maintainer") : user.role}</div>
                       </div>
                     </div>
                   </td>
-                  <td data-label="显示名"><Highlight text={user.displayName || "-"} q={query} /></td>
-                  <td data-label="状态"><StatusBadge status={user.status} metaMap={USER_STATUS_META} /></td>
-                  <td data-label="最后登录" className="mono">{formatDateTime(user.lastLoginAt)}</td>
-                  <td data-label="创建时间" className="mono">{formatDateTime(user.createdAt)}</td>
-                  <td data-label="备注"><span className="system-line-clamp"><Highlight text={user.remark || "-"} q={query} /></span></td>
+                  <td data-label={t("adminDirectory.displayName")}><Highlight text={user.displayName || "-"} q={query} /></td>
+                  <td data-label={t("adminDirectory.status")}><StatusBadge status={user.status} /></td>
+                  <td data-label={t("adminDirectory.user.lastLogin")} className="mono">{formatDateTime(user.lastLoginAt)}</td>
+                  <td data-label={t("adminDirectory.createdAt")} className="mono">{formatDateTime(user.createdAt)}</td>
+                  <td data-label={t("adminDirectory.remark")}><span className="system-line-clamp"><Highlight text={user.remark || "-"} q={query} /></span></td>
                   <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }}>
                     <RowActions
                       onEdit={() => onEdit(user)}
-                      extraActions={buildUserStatusActions(user, onResetPassword, onChangeStatus)}
+                      extraActions={buildUserStatusActions(user, onResetPassword, onChangeStatus, t)}
                     />
                   </td>
                 </tr>
@@ -157,7 +169,7 @@ export function UserManagementPage({
         </div>
       )}
       <TablePagination
-        ariaLabel="用户管理分页"
+        ariaLabel={t("adminDirectory.user.pagination")}
         page={page}
         pageSize={pageSize}
         total={total}

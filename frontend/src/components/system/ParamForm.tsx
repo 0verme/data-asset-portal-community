@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 
 import type {
@@ -18,15 +19,6 @@ import { FormErrorSummary, FormField, focusFirstFormError, Input, Select, Textar
 import { formFieldErrorEntries } from "../../utils/formFieldErrorMapping.ts";
 
 const PARAM_FORM_ID = "system-param-form";
-const PARAM_FIELD_LABELS: Readonly<Record<string, string>> = {
-  categoryCode: "参数分类",
-  code: "参数编码",
-  name: "参数名称",
-  value: "参数值",
-  status: "状态",
-  desc: "说明",
-};
-
 function normalizeStatus(value: string | boolean): string {
   return typeof value === "boolean" ? (value ? "enabled" : "disabled") : value;
 }
@@ -54,6 +46,15 @@ export function ParamForm({
   initial = null,
   onDelete,
 }: ParamFormProps) {
+  const { t } = useTranslation("common", { keyPrefix: "systemParameters" });
+  const fieldLabels = new Map([
+    ["categoryCode", t("fields.categoryCode")],
+    ["code", t("fields.code")],
+    ["name", t("fields.name")],
+    ["value", t("fields.value")],
+    ["status", t("fields.status")],
+    ["desc", t("fields.desc")],
+  ]);
   const isEdit = mode === "edit";
   const fieldErrors = useMemo(() => formFieldErrorEntries(errors), [errors]);
   const formRef = useRef<HTMLDivElement>(null);
@@ -70,16 +71,16 @@ export function ParamForm({
       <FormErrorSummary
         formId={PARAM_FORM_ID}
         errors={fieldErrors}
-        getFieldLabel={(field) => PARAM_FIELD_LABELS[field] || "表单内容"}
+        getFieldLabel={(field) => fieldLabels.get(field) || t("form.fallbackLabel")}
       />
-      <FormSection title="参数信息">
+      <FormSection title={t("form.section")}>
         <div className="form-grid">
-          <FormField className="fl" formId={PARAM_FORM_ID} name="categoryCode" label="参数分类" error={fieldErrors["categoryCode"]}>
+          <FormField className="fl" formId={PARAM_FORM_ID} name="categoryCode" label={t("fields.categoryCode")} error={fieldErrors["categoryCode"]}>
             <Select<string>
-              aria-label="参数分类"
+              aria-label={t("fields.categoryCode")}
               className={`inp${fieldErrors["categoryCode"] ? " invalid" : ""}`}
-              placeholder="请选择分类"
-              items={[{ label: "请选择分类", value: "" }, ...categories
+              placeholder={t("form.selectCategory")}
+              items={[{ label: t("form.selectCategory"), value: "" }, ...categories
                 .filter((item) => !item.readOnlyReason && (!isEdit || item.configured !== false))
                 .map((item) => ({ label: item.name, value: item.code }))]}
               value={form.categoryCode || ""}
@@ -89,9 +90,9 @@ export function ParamForm({
               }}
             />
           </FormField>
-          <FormField className="fl" formId={PARAM_FORM_ID} name="code" label="参数编码" error={fieldErrors["code"]}>
+          <FormField className="fl" formId={PARAM_FORM_ID} name="code" label={t("fields.code")} error={fieldErrors["code"]}>
             <Input
-              aria-label="参数编码"
+              aria-label={t("fields.code")}
               className={`inp mono${fieldErrors["code"] ? " invalid" : ""}`}
               value={form.code}
               readOnly={isEdit}
@@ -99,58 +100,58 @@ export function ParamForm({
                 clearField("code");
                 setForm((prev) => ({ ...prev, code: event.target.value }));
               }}
-              placeholder="例如：ENABLED"
+              placeholder={t("form.codeHint")}
             />
           </FormField>
-          <FormField className="fl" formId={PARAM_FORM_ID} name="name" label="参数名称" error={fieldErrors["name"]}>
-            <Input aria-label="参数名称" className={`inp${fieldErrors["name"] ? " invalid" : ""}`} value={form.name} onChange={(event) => {
+          <FormField className="fl" formId={PARAM_FORM_ID} name="name" label={t("fields.name")} error={fieldErrors["name"]}>
+            <Input aria-label={t("fields.name")} className={`inp${fieldErrors["name"] ? " invalid" : ""}`} value={form.name} onChange={(event) => {
               clearField("name");
               setForm((prev) => ({ ...prev, name: event.target.value }));
-            }} placeholder="例如：启用" />
+            }} placeholder={t("form.nameHint")} />
           </FormField>
-          <FormField className="fl" formId={PARAM_FORM_ID} name="value" label="参数值" error={fieldErrors["value"]}>
-            <Input aria-label="参数值" className={`inp mono${fieldErrors["value"] ? " invalid" : ""}`} value={form.value} onChange={(event) => {
+          <FormField className="fl" formId={PARAM_FORM_ID} name="value" label={t("fields.value")} error={fieldErrors["value"]}>
+            <Input aria-label={t("fields.value")} className={`inp mono${fieldErrors["value"] ? " invalid" : ""}`} value={form.value} onChange={(event) => {
               clearField("value");
               setForm((prev) => ({ ...prev, value: event.target.value }));
-            }} placeholder="例如：enabled" />
+            }} placeholder={t("form.valueHint")} />
           </FormField>
-          <FormField className="fl full" formId={PARAM_FORM_ID} name="status" label="状态" error={fieldErrors["status"]}>
-            <div role="group" aria-label="状态">
+          <FormField className="fl full" formId={PARAM_FORM_ID} name="status" label={t("fields.status")} error={fieldErrors["status"]}>
+            <div role="group" aria-label={t("fields.status")}>
               <BinaryStatusToggle mode="status" value={form.status} className="system-status-seg" onChange={(value) => {
                 clearField("status");
                 setForm((prev) => ({ ...prev, status: normalizeStatus(value) }));
               }} />
             </div>
           </FormField>
-          <FormField className="fl full" formId={PARAM_FORM_ID} name="desc" label="说明" error={fieldErrors["desc"]}>
-            <Textarea aria-label="说明" className="ta" value={form.desc} onChange={(event) => {
+          <FormField className="fl full" formId={PARAM_FORM_ID} name="desc" label={t("fields.desc")} error={fieldErrors["desc"]}>
+            <Textarea aria-label={t("fields.desc")} className="ta" value={form.desc} onChange={(event) => {
               clearField("desc");
               setForm((prev) => ({ ...prev, desc: event.target.value }));
-            }} placeholder="补充参数用途、业务说明或取值约束" />
+            }} placeholder={t("form.descHint")} />
           </FormField>
         </div>
       </FormSection>
 
       {isEdit && initial ? (
         <DangerZone
-          description="删除参数可能影响码值解析和页面筛选。若参数暂时下线，建议优先禁用。"
+          description={t("deletion.description")}
           actions={[
             {
               key: "delete-param",
-              label: "删除参数",
+              label: t("deletion.action"),
               icon: "trash",
               danger: true,
               onClick: async () => {
                 if (await confirmDeleteAction({
-                  name: initial.name,
-                  typeLabel: "参数字典",
-                  impact: "该参数删除后，可能影响码值解析、页面筛选和历史配置追溯。建议优先禁用，而不是删除。",
-                  consequences: [
-                    "删除前应以后端依赖校验结果为准。",
-                    "若后端返回不可删除原因，页面会直接展示原因。",
-                  ],
+                  renderCopy: (t) => ({
+                    content: t("systemParameters.deletion.impact"),
+                    details: [
+                      t("systemParameters.deletion.dependencies"),
+                      t("systemParameters.deletion.reason"),
+                    ],
+                    confirmKeywordLabel: t("systemParameters.deletion.confirmCode"),
+                  }),
                   confirmKeyword: initial.code || "",
-                  confirmKeywordLabel: "请输入参数编码二次确认",
                 })) {
                   onDelete?.(initial);
                 }

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 
 import type { MockSystemUser } from "../../data/systemUsers.ts";
@@ -9,14 +10,6 @@ import { Input, Select, Textarea } from "../../ui/index.ts";
 import { formFieldErrorEntries } from "../../utils/formFieldErrorMapping.ts";
 
 const USER_FORM_ID = "system-user-form";
-const USER_FIELD_LABELS: Readonly<Record<string, string>> = {
-  username: "用户名",
-  displayName: "显示名",
-  email: "邮箱",
-  status: "账号状态",
-  role: "账号角色",
-  remark: "备注",
-};
 
 function normalizeStatus(value: string | boolean): string {
   return typeof value === "boolean" ? (value ? "enabled" : "disabled") : value;
@@ -47,6 +40,15 @@ export function UserForm({
   initial = null,
   onDelete,
 }: UserFormProps) {
+  const { t } = useTranslation("common");
+  const fieldLabels: Readonly<Record<string, string>> = {
+    username: t("adminDirectory.username"),
+    displayName: t("adminDirectory.displayName"),
+    email: t("adminDirectory.email"),
+    status: t("adminDirectory.accountStatus"),
+    role: t("adminDirectory.accountRole"),
+    remark: t("adminDirectory.remark"),
+  };
   const isEdit = mode === "edit";
   const fieldErrors = useMemo(() => formFieldErrorEntries(errors), [errors]);
   const formRef = useRef<HTMLDivElement>(null);
@@ -58,8 +60,8 @@ export function UserForm({
   }, [fieldErrors, focusRevision]);
   const clearField = (field: string) => onFieldChange?.(field);
   const roleOptions: readonly UserRoleOption[] = roles.length ? roles : [
-    { roleCode: "admin", name: "系统管理员" },
-    { roleCode: "maintainer", name: "业务维护员" },
+    { roleCode: "admin", name: t("adminDirectory.user.admin") },
+    { roleCode: "maintainer", name: t("adminDirectory.user.maintainer") },
   ];
 
   return (
@@ -67,20 +69,20 @@ export function UserForm({
       <FormErrorSummary
         formId={USER_FORM_ID}
         errors={fieldErrors}
-        getFieldLabel={(field) => USER_FIELD_LABELS[field] || "表单内容"}
+        getFieldLabel={(field) => fieldLabels[field] || t("adminDirectory.form")}
       />
-      <FormSection title="基本信息">
+      <FormSection title={t("adminDirectory.basicInfo")}>
         <div className="form-grid">
           <FormField
             className="fl"
             formId={USER_FORM_ID}
             name="username"
-            label="用户名"
+            label={t("adminDirectory.username")}
             error={fieldErrors["username"]}
-            description={!isEdit ? "初始密码默认为用户名，可由管理员后续重置。" : undefined}
+            description={!isEdit ? t("adminDirectory.user.passwordHint") : undefined}
           >
             <Input
-              aria-label="用户名"
+              aria-label={t("adminDirectory.username")}
               className={`inp mono${fieldErrors["username"] ? " invalid" : ""}`}
               value={form.username}
               maxLength={64}
@@ -88,44 +90,44 @@ export function UserForm({
                 clearField("username");
                 setForm((prev) => ({ ...prev, username: event.target.value }));
               }}
-              placeholder="例如：admin"
+              placeholder={t("adminDirectory.user.usernameExample")}
             />
           </FormField>
-          <FormField className="fl" formId={USER_FORM_ID} name="displayName" label="显示名" error={fieldErrors["displayName"]}>
+          <FormField className="fl" formId={USER_FORM_ID} name="displayName" label={t("adminDirectory.displayName")} error={fieldErrors["displayName"]}>
             <Input
-              aria-label="显示名"
+              aria-label={t("adminDirectory.displayName")}
               className={`inp${fieldErrors["displayName"] ? " invalid" : ""}`}
               value={form.displayName}
               onChange={(event) => {
                 clearField("displayName");
                 setForm((prev) => ({ ...prev, displayName: event.target.value }));
               }}
-              placeholder="例如：系统管理员"
+              placeholder={t("adminDirectory.user.nameExample")}
             />
           </FormField>
-          <FormField className="fl" formId={USER_FORM_ID} name="email" label="邮箱" error={fieldErrors["email"]}>
+          <FormField className="fl" formId={USER_FORM_ID} name="email" label={t("adminDirectory.email")} error={fieldErrors["email"]}>
             <Input
-              aria-label="邮箱"
+              aria-label={t("adminDirectory.email")}
               className={`inp${fieldErrors["email"] ? " invalid" : ""}`}
               value={form.email}
               onChange={(event) => {
                 clearField("email");
                 setForm((prev) => ({ ...prev, email: event.target.value }));
               }}
-              placeholder="例如：admin@dataportal.local"
+              placeholder={t("adminDirectory.user.emailExample")}
             />
           </FormField>
-          <FormField className="fl" formId={USER_FORM_ID} name="status" label="账号状态" error={fieldErrors["status"]}>
-            <div role="group" aria-label="账号状态">
+          <FormField className="fl" formId={USER_FORM_ID} name="status" label={t("adminDirectory.accountStatus")} error={fieldErrors["status"]}>
+            <div role="group" aria-label={t("adminDirectory.accountStatus")}>
               <BinaryStatusToggle mode="status" value={form.status} className="system-status-seg" onChange={(value) => {
                 clearField("status");
                 setForm((prev) => ({ ...prev, status: normalizeStatus(value) }));
               }} />
             </div>
           </FormField>
-          <FormField className="fl" formId={USER_FORM_ID} name="role" label="账号角色" error={fieldErrors["role"]}>
+          <FormField className="fl" formId={USER_FORM_ID} name="role" label={t("adminDirectory.accountRole")} error={fieldErrors["role"]}>
             <Select<string>
-              aria-label="账号角色"
+              aria-label={t("adminDirectory.accountRole")}
               className="sel"
               items={roleOptions.filter((role) => role.enabled !== "disabled").map((role) => ({ label: role.name || role.roleCode, value: role.roleCode }))}
               value={form.role || null}
@@ -135,16 +137,16 @@ export function UserForm({
               }}
             />
           </FormField>
-          <FormField className="fl full" formId={USER_FORM_ID} name="remark" label="备注" error={fieldErrors["remark"]}>
+          <FormField className="fl full" formId={USER_FORM_ID} name="remark" label={t("adminDirectory.remark")} error={fieldErrors["remark"]}>
             <Textarea
-              aria-label="备注"
+              aria-label={t("adminDirectory.remark")}
               className="ta"
               value={form.remark}
               onChange={(event) => {
                 clearField("remark");
                 setForm((prev) => ({ ...prev, remark: event.target.value }));
               }}
-              placeholder="补充账号用途、职责范围或禁用原因"
+              placeholder={t("adminDirectory.user.remarkHint")}
             />
           </FormField>
         </div>
@@ -152,24 +154,24 @@ export function UserForm({
 
       {isEdit && initial ? (
         <DangerZone
-          description="删除用户后将无法恢复，相关历史审计记录仍会保留。若账号不再使用，建议优先禁用。"
+          description={t("adminDirectory.user.deleteHint")}
           actions={[
             {
               key: "delete-user",
-              label: "删除用户",
+              label: t("adminDirectory.user.delete"),
               icon: "trash",
               danger: true,
               onClick: async () => {
                 if (await confirmDeleteAction({
-                  name: initial.displayName || initial.username,
-                  typeLabel: "用户",
-                  impact: "该用户删除后，可能影响权限追溯、历史任务记录和审计日志。若仅停止使用，建议优先禁用。",
-                  consequences: [
-                    "删除前应以后端权限和审计规则校验结果为准。",
-                    "若后端返回不可删除原因，页面会直接展示原因。",
-                  ],
+                  renderCopy: (t) => ({
+                    content: t("adminDirectory.user.deleteImpact"),
+                    details: [
+                      t("adminDirectory.user.deleteCheck"),
+                      t("adminDirectory.deleteReason"),
+                    ],
+                    confirmKeywordLabel: t("adminDirectory.user.deleteKeyword"),
+                  }),
                   confirmKeyword: initial.username || "",
-                  confirmKeywordLabel: "请输入用户名二次确认",
                 })) {
                   onDelete?.(initial);
                 }

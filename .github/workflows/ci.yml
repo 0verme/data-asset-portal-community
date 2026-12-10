@@ -981,6 +981,12 @@ jobs:
           VITE_API_MODE: remote
         run: npm run test:browser -- e2e/admin-form-errors.spec.ts --workers=2
 
+      - name: System administration locale interactions (Chromium and WebKit)
+        if: matrix.lane == 'b'
+        run: |
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/system-admin-i18n-mock" VITE_API_MODE=mock npm run test:browser -- e2e/system-admin-i18n.spec.ts --grep 'Mock system directory' --workers=2
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/system-admin-i18n-remote" VITE_API_MODE=remote npm run test:browser -- e2e/system-admin-i18n.spec.ts --grep 'Remote system administration' --workers=2
+
       - name: Menu management operation column regression (Chromium and WebKit)
         if: matrix.lane == 'b'
         env:
@@ -1068,6 +1074,16 @@ jobs:
           name: operations-catalog-i18n-screenshots
           path: ${{ runner.temp }}/operations-i18n-mock/**/p1-4-*.png
           if-no-files-found: ignore
+
+      - name: Upload system administration i18n screenshots
+        if: always() && matrix.lane == 'b'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: system-admin-i18n-screenshots
+          path: |
+            ${{ runner.temp }}/system-admin-i18n-mock/**/p1-5-*.png
+            ${{ runner.temp }}/system-admin-i18n-remote/**/p1-5-*.png
+          if-no-files-found: error
 
       - name: Upload data warehouse workspace visual screenshots
         if: always() && matrix.lane == 'a'

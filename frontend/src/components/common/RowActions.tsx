@@ -2,15 +2,14 @@ import { useTranslation } from "react-i18next";
 import type { MouseEventHandler, ReactNode } from "react";
 
 import { Icon } from "../ui.tsx";
-import { confirmAction } from "./confirmService.tsx";
-import type { ConfirmOptions } from "./ConfirmDialog.tsx";
+import { confirmAction, type ServiceConfirmOptions } from "./confirmService.tsx";
 
 export interface RowAction {
   key: string;
   label: ReactNode;
   icon?: string | undefined;
   danger?: boolean | undefined;
-  confirm?: true | ConfirmOptions | undefined;
+  confirm?: true | ServiceConfirmOptions | undefined;
   onClick: () => void | Promise<unknown>;
 }
 
@@ -37,7 +36,7 @@ export function RowActions({
 }: RowActionsProps) {
   const { t } = useTranslation("common");
   const runConfirm = async (
-    options: true | ConfirmOptions | undefined,
+    options: true | ServiceConfirmOptions | undefined,
     action: (() => void | Promise<unknown>) | undefined,
   ): Promise<void> => {
     if (!action) return;

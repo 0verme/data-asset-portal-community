@@ -27,7 +27,7 @@ import {
 import { toast } from '../components/common/index.ts';
 import { getErrorMessage } from '../utils/ui.ts';
 import { systemEntryErrorMessage } from '../components/system/systemEntryError.ts';
-import { clearFormFieldErrorEntry, mapApiFormFieldErrors } from '../utils/formFieldErrorMapping.ts';
+import { clearSystemIssue, presentSystemIssues, systemApiIssues, systemClientIssue, type SystemFormIssue } from '../components/system/systemFormCopy.ts';
 import { normalizeRolePermissionCodes } from '../auth/permissions.ts';
 
 export interface RoleFormData {
@@ -49,10 +49,6 @@ const DEFAULT_FORM: RoleFormData = {
 export interface RoleFormFieldError {
   field: string;
   message: string;
-}
-
-function getFieldErrors(error: unknown, fields: readonly string[]): RoleFormFieldError[] {
-  return mapApiFormFieldErrors(error, fields);
 }
 
 export interface RoleModalState {
@@ -106,7 +102,7 @@ export function useRoleModule({
   onActionHandled,
 }: UseRoleModuleProps): UseRoleModuleResult {
   const [loading, setLoading] = React.useState(false);
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
   const [error, setError] = React.useState<{ cause: unknown } | null>(null);
   const [roles, setRoles] = React.useState<SystemRoleItem[]>([]);
   const [pageRoles, setPageRoles] = React.useState<SystemRoleItem[]>([]);
@@ -121,11 +117,11 @@ export function useRoleModule({
     busy: false,
   });
   const [form, setForm] = React.useState<RoleFormData>(DEFAULT_FORM);
-  const [errors, setErrors] = React.useState<RoleFormFieldError[]>([]);
+  const [errors, setErrors] = React.useState<SystemFormIssue[]>([]);
   const [errorFocusRevision, setErrorFocusRevision] = React.useState(0);
   const submitInFlight = React.useRef(false);
   const clearFieldError = React.useCallback((field: string) => {
-    setErrors((current) => clearFormFieldErrorEntry(current, field));
+    setErrors((current) => clearSystemIssue(current, field));
   }, []);
   const [deletingRoleCode, setDeletingRoleCode] = React.useState('');
   const requestSeq = React.useRef(0);
@@ -227,12 +223,12 @@ export function useRoleModule({
   }, [actionIntent, onActionHandled, openNew]);
 
   const validate = React.useCallback((): boolean => {
-    const nextErrors: RoleFormFieldError[] = [];
-    if (!form.roleCode.trim()) nextErrors.push({ field: 'roleCode', message: '角色编码不能为空' });
+    const nextErrors: SystemFormIssue[] = [];
+    if (!form.roleCode.trim()) nextErrors.push(systemClientIssue('roleCode', 'roleCodeRequired'));
     else if (!/^[a-z][a-z0-9_-]{0,63}$/.test(form.roleCode.trim())) {
-      nextErrors.push({ field: 'roleCode', message: '角色编码格式不正确' });
+      nextErrors.push(systemClientIssue('roleCode', 'roleCodeFormat'));
     }
-    if (!form.name.trim()) nextErrors.push({ field: 'name', message: '角色名称不能为空' });
+    if (!form.name.trim()) nextErrors.push(systemClientIssue('name', 'roleNameRequired'));
     setErrors(nextErrors);
     if (nextErrors.length) setErrorFocusRevision((revision) => revision + 1);
     return !nextErrors.length;
@@ -260,7 +256,7 @@ export function useRoleModule({
       setModal({ open: false, mode: 'new', initial: null, busy: false });
       setForm(DEFAULT_FORM);
     } catch (nextError: unknown) {
-      setErrors(getFieldErrors(nextError, ['roleCode', 'name', 'description', 'enabled', 'permissionCodes']));
+      setErrors(systemApiIssues(nextError, ['roleCode', 'name', 'description', 'enabled', 'permissionCodes']));
       setErrorFocusRevision((revision) => revision + 1);
       setModal((previous) => ({ ...previous, busy: false }));
     } finally {
@@ -281,9 +277,9 @@ export function useRoleModule({
         await load();
         setModal({ open: false, mode: 'new', initial: null, busy: false });
         setForm(DEFAULT_FORM);
-        toast.success(`角色「${role?.name || code}」已删除`);
+        toast.success(i18n.t('adminDirectory.role.deleted', { name: role?.name || code }));
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '删除角色失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('adminDirectory.role.deleteFailed')));
         setModal((previous) => ({ ...previous, busy: false }));
         throw nextError;
       } finally {
@@ -291,7 +287,7 @@ export function useRoleModule({
         setDeletingRoleCode((current) => (current === code ? '' : current));
       }
     },
-    [load],
+    [i18n, load],
   );
 
   return {
@@ -309,7 +305,7 @@ export function useRoleModule({
     setModal,
     form,
     setForm,
-    errors,
+    errors: presentSystemIssues(errors, t),
     errorFocusRevision,
     clearFieldError,
     deletingRoleCode,

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 
 import type { MenuItem } from "../../data/menus.ts";
@@ -8,16 +9,6 @@ import { Checkbox, FormErrorSummary, FormField, focusFirstFormError, Input, Sele
 import { formFieldErrorEntries } from "../../utils/formFieldErrorMapping.ts";
 
 const MENU_FORM_ID = "system-menu-form";
-const MENU_FIELD_LABELS: Readonly<Record<string, string>> = {
-  code: "菜单编码",
-  name: "菜单名称",
-  icon: "菜单图标",
-  path: "路由路径",
-  order: "排序号",
-  status: "状态",
-  adminOnly: "可见范围",
-  desc: "说明",
-};
 
 function normalizeStatus(value: string | boolean): string {
   return typeof value === "boolean" ? (value ? "enabled" : "disabled") : value;
@@ -44,6 +35,17 @@ export function MenuForm({
   initial = null,
   onDelete,
 }: MenuFormProps) {
+  const { t } = useTranslation("common");
+  const fieldLabels: Readonly<Record<string, string>> = {
+    code: t("adminDirectory.menu.code"),
+    name: t("adminDirectory.menu.name"),
+    icon: t("adminDirectory.menu.icon"),
+    path: t("adminDirectory.menu.path"),
+    order: t("adminDirectory.menu.orderNumber"),
+    status: t("adminDirectory.status"),
+    adminOnly: t("adminDirectory.menu.visibility"),
+    desc: t("adminDirectory.description"),
+  };
   const isEdit = mode === "edit";
   const fieldErrors = useMemo(() => formFieldErrorEntries(errors), [errors]);
   const formRef = useRef<HTMLDivElement>(null);
@@ -60,83 +62,83 @@ export function MenuForm({
       <FormErrorSummary
         formId={MENU_FORM_ID}
         errors={fieldErrors}
-        getFieldLabel={(field) => MENU_FIELD_LABELS[field] || "表单内容"}
+        getFieldLabel={(field) => fieldLabels[field] || t("adminDirectory.form")}
       />
-      <FormSection title="菜单信息">
+      <FormSection title={t("adminDirectory.menu.info")}>
         <div className="form-grid">
-          <FormField className="fl" formId={MENU_FORM_ID} name="code" label="菜单编码" error={fieldErrors["code"]}>
-            <Input aria-label="菜单编码" className={`inp mono${fieldErrors["code"] ? " invalid" : ""}`} value={form.code} onChange={(event) => {
+          <FormField className="fl" formId={MENU_FORM_ID} name="code" label={t("adminDirectory.menu.code")} error={fieldErrors["code"]}>
+            <Input aria-label={t("adminDirectory.menu.code")} className={`inp mono${fieldErrors["code"] ? " invalid" : ""}`} value={form.code} onChange={(event) => {
               clearField("code");
               setForm((prev) => ({ ...prev, code: event.target.value }));
-            }} placeholder="例如：indicator" />
+            }} placeholder={t("adminDirectory.menu.codeExample")} />
           </FormField>
-          <FormField className="fl" formId={MENU_FORM_ID} name="name" label="菜单名称" error={fieldErrors["name"]}>
-            <Input aria-label="菜单名称" className={`inp${fieldErrors["name"] ? " invalid" : ""}`} value={form.name} onChange={(event) => {
+          <FormField className="fl" formId={MENU_FORM_ID} name="name" label={t("adminDirectory.menu.name")} error={fieldErrors["name"]}>
+            <Input aria-label={t("adminDirectory.menu.name")} className={`inp${fieldErrors["name"] ? " invalid" : ""}`} value={form.name} onChange={(event) => {
               clearField("name");
               setForm((prev) => ({ ...prev, name: event.target.value }));
-            }} placeholder="例如：指标维护" />
+            }} placeholder={t("adminDirectory.menu.nameExample")} />
           </FormField>
-          <FormField className="fl" formId={MENU_FORM_ID} name="icon" label="菜单图标" error={fieldErrors["icon"]}>
-            <Select<string> aria-label="菜单图标" className="inp" items={MENU_ICON_OPTIONS.map((item) => ({ label: item.name, value: item.value }))} value={form.icon || null} onValueChange={(value) => {
+          <FormField className="fl" formId={MENU_FORM_ID} name="icon" label={t("adminDirectory.menu.icon")} error={fieldErrors["icon"]}>
+            <Select<string> aria-label={t("adminDirectory.menu.icon")} className="inp" items={MENU_ICON_OPTIONS.map((item) => ({ label: t(`adminDirectory.menu.icons.${item.value}`, { defaultValue: item.name }), value: item.value }))} value={form.icon || null} onValueChange={(value) => {
               clearField("icon");
               setForm((prev) => ({ ...prev, icon: value || "" }));
             }} />
           </FormField>
-          <FormField className="fl" formId={MENU_FORM_ID} name="path" label="路由路径" error={fieldErrors["path"]}>
-            <Input aria-label="路由路径" className={`inp mono${fieldErrors["path"] ? " invalid" : ""}`} value={form.path} onChange={(event) => {
+          <FormField className="fl" formId={MENU_FORM_ID} name="path" label={t("adminDirectory.menu.path")} error={fieldErrors["path"]}>
+            <Input aria-label={t("adminDirectory.menu.path")} className={`inp mono${fieldErrors["path"] ? " invalid" : ""}`} value={form.path} onChange={(event) => {
               clearField("path");
               setForm((prev) => ({ ...prev, path: event.target.value }));
-            }} placeholder="例如：/indicator-maintenance" />
+            }} placeholder={t("adminDirectory.menu.pathExample")} />
           </FormField>
-          <FormField className="fl" formId={MENU_FORM_ID} name="order" label="排序号" error={fieldErrors["order"]}>
-            <Input aria-label="排序号" className={`inp mono${fieldErrors["order"] ? " invalid" : ""}`} value={form.order} onChange={(event) => {
+          <FormField className="fl" formId={MENU_FORM_ID} name="order" label={t("adminDirectory.menu.orderNumber")} error={fieldErrors["order"]}>
+            <Input aria-label={t("adminDirectory.menu.orderNumber")} className={`inp mono${fieldErrors["order"] ? " invalid" : ""}`} value={form.order} onChange={(event) => {
               clearField("order");
               setForm((prev) => ({ ...prev, order: event.target.value }));
-            }} placeholder="数字越小越靠前，例如 10" />
+            }} placeholder={t("adminDirectory.menu.orderHint")} />
           </FormField>
-          <FormField className="fl" formId={MENU_FORM_ID} name="status" label="状态" error={fieldErrors["status"]}>
-            <div role="group" aria-label="状态">
+          <FormField className="fl" formId={MENU_FORM_ID} name="status" label={t("adminDirectory.status")} error={fieldErrors["status"]}>
+            <div role="group" aria-label={t("adminDirectory.status")}>
               <BinaryStatusToggle mode="status" value={form.status} className="system-status-seg" onChange={(value) => {
                 clearField("status");
                 setForm((prev) => ({ ...prev, status: normalizeStatus(value) }));
               }} />
             </div>
           </FormField>
-          <FormField className="fl full" formId={MENU_FORM_ID} name="adminOnly" label="可见范围" error={fieldErrors["adminOnly"]}>
-            <Checkbox label="仅管理员可见" checked={form.adminOnly} onCheckedChange={(checked) => {
+          <FormField className="fl full" formId={MENU_FORM_ID} name="adminOnly" label={t("adminDirectory.menu.visibility")} error={fieldErrors["adminOnly"]}>
+            <Checkbox label={t("adminDirectory.menu.adminOnlyHint")} checked={form.adminOnly} onCheckedChange={(checked) => {
               clearField("adminOnly");
               setForm((prev) => ({ ...prev, adminOnly: checked }));
             }} />
           </FormField>
-          <FormField className="fl full" formId={MENU_FORM_ID} name="desc" label="说明" error={fieldErrors["desc"]}>
-            <Textarea aria-label="说明" className="ta" value={form.desc} onChange={(event) => {
+          <FormField className="fl full" formId={MENU_FORM_ID} name="desc" label={t("adminDirectory.description")} error={fieldErrors["desc"]}>
+            <Textarea aria-label={t("adminDirectory.description")} className="ta" value={form.desc} onChange={(event) => {
               clearField("desc");
               setForm((prev) => ({ ...prev, desc: event.target.value }));
-            }} placeholder="补充菜单用途或权限说明" />
+            }} placeholder={t("adminDirectory.menu.descHint")} />
           </FormField>
         </div>
       </FormSection>
 
       {isEdit && initial ? (
         <DangerZone
-          description="删除菜单会影响导航和权限配置。若菜单暂时不再使用，建议优先禁用。"
+          description={t("adminDirectory.menu.deleteHint")}
           actions={[
             {
               key: "delete-menu",
-              label: "删除菜单",
+              label: t("adminDirectory.menu.delete"),
               icon: "trash",
               danger: true,
               onClick: async () => {
                 if (await confirmDeleteAction({
-                  name: initial.name,
-                  typeLabel: "菜单",
-                  impact: "该菜单删除后，可能影响系统导航、权限配置和历史访问追溯。建议优先禁用，而不是删除。",
-                  consequences: [
-                    "删除前应以后端权限与依赖校验结果为准。",
-                    "若后端返回不可删除原因，页面会直接展示原因。",
-                  ],
+                  renderCopy: (t) => ({
+                    content: t("adminDirectory.menu.deleteImpact"),
+                    details: [
+                      t("adminDirectory.menu.deleteCheck"),
+                      t("adminDirectory.deleteReason"),
+                    ],
+                    confirmKeywordLabel: t("adminDirectory.menu.deleteKeyword"),
+                  }),
                   confirmKeyword: initial.code || "",
-                  confirmKeywordLabel: "请输入菜单编码二次确认",
                 })) {
                   onDelete?.(initial);
                 }

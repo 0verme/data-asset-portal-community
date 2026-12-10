@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Trans, useTranslation } from "react-i18next";
+
 import React from "react";
 
 import {
@@ -39,11 +41,11 @@ interface OperationLogDetailState {
   open: boolean;
   log: MockOperationLogItem | null;
   loading: boolean;
-  error: string;
+  error: string | null;
 }
 
-function getErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "";
 }
 
 /**
@@ -56,6 +58,7 @@ export interface OperationLogPageProps {
 }
 
 export function OperationLogPage({ query, canViewAll = true }: OperationLogPageProps) {
+  const { t } = useTranslation("common");
   const [listQuery, setListQuery] = React.useState<OperationLogQueryState>(
     createOperationLogQueryState,
   );
@@ -64,13 +67,13 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
   const [total, setTotal] = React.useState(0);
   const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
 
   const [detail, setDetail] = React.useState<OperationLogDetailState>({
     open: false,
     log: null,
     loading: false,
-    error: "",
+    error: null,
   });
   const detailRequestSeq = React.useRef(0);
   const requestSeq = React.useRef(0);
@@ -94,7 +97,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
   const load = React.useCallback(async () => {
     const seq = ++requestSeq.current;
     setLoading(true);
-    setError("");
+    setError(null);
     try {
       const result = await getOperationLogList(queryFilter);
       if (seq !== requestSeq.current) return;
@@ -110,7 +113,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
       }
     } catch (nextError) {
       if (seq !== requestSeq.current) return;
-      setError(getErrorMessage(nextError, "加载操作日志失败。"));
+      setError(getErrorMessage(nextError));
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
@@ -131,25 +134,25 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
 
   const openDetail = React.useCallback(async (log: MockOperationLogItem) => {
     const seq = ++detailRequestSeq.current;
-    setDetail({ open: true, log, loading: true, error: "" });
+    setDetail({ open: true, log, loading: true, error: null });
     try {
       const full = await getOperationLogDetail(log.id);
       if (seq !== detailRequestSeq.current) return;
-      setDetail({ open: true, log: full, loading: false, error: "" });
+      setDetail({ open: true, log: full, loading: false, error: null });
     } catch (nextError) {
       if (seq !== detailRequestSeq.current) return;
       setDetail({
         open: true,
         log,
         loading: false,
-        error: getErrorMessage(nextError, "加载日志详情失败。"),
+        error: getErrorMessage(nextError),
       });
     }
   }, []);
 
   const closeDetail = React.useCallback(() => {
     detailRequestSeq.current += 1;
-    setDetail({ open: false, log: null, loading: false, error: "" });
+    setDetail({ open: false, log: null, loading: false, error: null });
   }, []);
 
 
@@ -158,13 +161,13 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
       <div className="page-head">
         <div>
           <div className="page-title">
-            <span className="pt-code">LOG</span>操作日志
+            <span className="pt-code">{t("operationLogUi.code")}</span>{t("operationLogUi.title")}
           </div>
-          {!loading && !error ? (
+          {!loading && error === null ? (
             <div className="page-sub">
-              {!canViewAll ? "仅展示本人操作记录 · " : null}
-              共 <b>{total}</b> 条操作记录
-              {query ? <>，匹配 “{query}”</> : null}
+              {!canViewAll ? t("operationLogUi.own") : null}
+              <Trans t={t} i18nKey="operationLogUi.count" count={total} components={{ b: <b /> }} />
+              {query ? t("operationLogUi.matched", { query }) : null}
             </div>
           ) : null}
         </div>
@@ -185,23 +188,23 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
       {loading ? (
         <div className="state-card" role="status" aria-live="polite">
           <div className="state-spinner" aria-hidden="true"></div>
-          <h4>加载操作日志</h4>
-          <p>正在准备审计日志记录。</p>
+          <h4>{t("operationLogUi.loadingList")}</h4>
+          <p>{t("operationLogUi.preparing")}</p>
         </div>
-      ) : error ? (
+      ) : error !== null ? (
         <div className="state-card state-card-error" role="alert">
           <div className="ec">
             <Icon name="inbox" size={24} />
           </div>
-          <h4>操作日志加载失败</h4>
-          <p>{error}</p>
+          <h4>{t("operationLogUi.listError")}</h4>
+          <p>{error || t("operationLogUi.listFallback")}</p>
           <Button
             className="btn state-btn"
             variant="secondary"
             type="button"
             onClick={() => void load()}
           >
-            重新加载
+            {t("operationLogUi.retry")}
           </Button>
         </div>
       ) : !logs.length ? (
@@ -209,21 +212,21 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
           <div className="ec">
             <Icon name="inbox" size={26} />
           </div>
-          <h4>未找到匹配的操作日志</h4>
-          <p>可以调整筛选条件或时间范围后重试。</p>
+          <h4>{t("operationLogUi.empty")}</h4>
+          <p>{t("operationLogUi.emptyHint")}</p>
         </div>
       ) : (
         <OperationLogTable logs={logs} query={query} onView={openDetail} />
       )}
 
       <TablePagination
-        ariaLabel="操作日志分页"
+        ariaLabel={t("operationLogUi.pagination")}
         page={page}
         pageSize={pageSize}
-        total={error ? null : total}
+        total={error !== null ? null : total}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
         loading={loading}
-        disabled={Boolean(error)}
+        disabled={error !== null}
         onPageChange={(nextPage) => {
           setListQuery((current) => ({ ...current, page: nextPage }));
         }}
@@ -237,7 +240,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
         open={detail.open}
         log={detail.log}
         loading={detail.loading}
-        error={detail.error}
+        error={detail.error === null ? "" : detail.error || t("operationLogUi.detailFallback")}
         onClose={closeDetail}
       />
     </div>

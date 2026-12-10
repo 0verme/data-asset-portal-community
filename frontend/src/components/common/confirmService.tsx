@@ -1,11 +1,17 @@
+import type { TFunction } from "i18next";
 import React from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog, DeleteConfirmationContent, type ConfirmOptions } from "./ConfirmDialog.tsx";
 
-type ServiceConfirmOptions = ConfirmOptions & {
+type ConfirmCopy = Pick<ConfirmOptions,
+  "title" | "content" | "desc" | "details" | "confirmText" | "cancelText" | "confirmKeywordLabel" | "keywordPlaceholder"
+>;
+
+export interface ServiceConfirmOptions extends ConfirmOptions {
+  renderCopy?: ((t: TFunction<"common">) => ConfirmCopy) | undefined;
   preset?: "discard" | { toggleEnabled: boolean; name: string } | undefined;
-};
+}
 
 let openConfirm: ((options: ServiceConfirmOptions) => Promise<boolean>) | null = null;
 
@@ -16,14 +22,14 @@ export function confirmAction(options: ServiceConfirmOptions = {}): Promise<bool
   return openConfirm(options);
 }
 
-export function confirmDelete(options: ConfirmOptions = {}): Promise<boolean> {
+export function confirmDelete(options: ServiceConfirmOptions = {}): Promise<boolean> {
   return confirmAction({
     danger: true,
     ...options,
   });
 }
 
-export interface ConfirmDeleteActionOptions extends ConfirmOptions {
+export interface ConfirmDeleteActionOptions extends ServiceConfirmOptions {
   name?: string | undefined;
   typeLabel?: string | undefined;
   impact?: string | undefined;
@@ -99,7 +105,7 @@ export function ConfirmDialogHost() {
     settle(true);
   };
 
-  const { options } = state;
+  const options = { ...state.options, ...state.options.renderCopy?.(t) };
   const discard = options.preset === "discard";
   const toggle = typeof options.preset === "object" ? options.preset : undefined;
   const action = toggle ? t(toggle.toggleEnabled ? "shared.disable" : "shared.enable") : undefined;

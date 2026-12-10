@@ -12,8 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
+
 import type { CSSProperties } from "react";
 
+import { operationLogStatusLabel } from "./operationLogUiLabels.ts";
 import type { MockOperationLogItem } from "../../data/operationLogs.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { RowActions, StatusBadge, WideTableScroll } from "../common/index.ts";
@@ -37,25 +40,26 @@ export function OperationLogTable({
   query,
   onView,
 }: OperationLogTableProps) {
+  const { t } = useTranslation("common");
   const width = (value: number): CSSProperties => ({ width: value });
 
   return (
     <div className="tbl-wrap">
-      <WideTableScroll ariaLabel="系统操作日志列表" className="operation-log-wide-scroll">
+      <WideTableScroll ariaLabel={t("operationLogUi.table")} className="operation-log-wide-scroll">
         <table className="dt mobile-card-table operation-log-wide-table">
         <thead>
           <tr>
-            <th style={width(168)}>操作时间</th>
-            <th style={width(110)}>操作用户</th>
-            <th style={width(120)}>所属部门</th>
-            <th style={width(96)}>模块</th>
-            <th style={width(80)}>操作类型</th>
-            <th style={width(180)}>操作对象</th>
-            <th>操作内容</th>
-            <th style={width(88)}>结果</th>
-            <th style={width(124)}>IP 地址</th>
-            <th style={width(88)}>耗时</th>
-            <th style={{ width: 96, textAlign: "right" }}>操作</th>
+            <th style={width(168)}>{t("operationLogUi.time")}</th>
+            <th style={width(110)}>{t("operationLogUi.user")}</th>
+            <th style={width(120)}>{t("operationLogUi.department")}</th>
+            <th style={width(96)}>{t("operationLogUi.module")}</th>
+            <th style={width(80)}>{t("operationLogUi.type")}</th>
+            <th style={width(180)}>{t("operationLogUi.object")}</th>
+            <th>{t("operationLogUi.description")}</th>
+            <th style={width(88)}>{t("operationLogUi.result")}</th>
+            <th style={width(124)}>{t("operationLogUi.ip")}</th>
+            <th style={width(88)}>{t("operationLogUi.duration")}</th>
+            <th style={{ width: 96, textAlign: "right" }}>{t("operationLogUi.actions")}</th>
           </tr>
         </thead>
         <tbody>
@@ -64,34 +68,34 @@ export function OperationLogTable({
               <td data-label="" className="mono">
                 {formatDateTime(log.createdAt)}
               </td>
-              <td data-label="操作用户">
+              <td data-label={t("operationLogUi.user")}>
                 <Highlight text={log.userName || "-"} q={query} />
               </td>
-              <td data-label="所属部门">{log.deptName || "-"}</td>
-              <td data-label="模块">
+              <td data-label={t("operationLogUi.department")}>{log.deptName || "-"}</td>
+              <td data-label={t("operationLogUi.module")}>
                 <Highlight text={log.moduleName || "-"} q={query} />
               </td>
-              <td data-label="操作类型">{log.operationType || "-"}</td>
-              <td data-label="操作对象" className="mono">
+              <td data-label={t("operationLogUi.type")}>{log.operationType || "-"}</td>
+              <td data-label={t("operationLogUi.object")} className="mono">
                 <span className="system-line-clamp">
                   <Highlight text={log.operationObject || "-"} q={query} />
                 </span>
               </td>
-              <td data-label="操作内容">
+              <td data-label={t("operationLogUi.description")}>
                 <span className="system-line-clamp">
                   <Highlight text={log.operationDesc || "-"} q={query} />
                 </span>
               </td>
-              <td data-label="结果">
+              <td data-label={t("operationLogUi.result")}>
                 <StatusBadge
                   on={log.resultStatus === "success"}
-                  label={log.resultStatus === "success" ? "成功" : "失败"}
+                  label={operationLogStatusLabel(t, log.resultStatus)}
                 />
               </td>
-              <td data-label="IP 地址" className="mono">
+              <td data-label={t("operationLogUi.ip")} className="mono">
                 {log.ipAddress || "-"}
               </td>
-              <td data-label="耗时" className="mono">
+              <td data-label={t("operationLogUi.duration")} className="mono">
                 {formatCost(log.costTimeMs)}
               </td>
               <td
@@ -103,7 +107,7 @@ export function OperationLogTable({
                   extraActions={[
                     {
                       key: "view",
-                      label: "详情",
+                      label: t("operationLogUi.detail"),
                       icon: "eye",
                       onClick: () => onView(log),
                     },

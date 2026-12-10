@@ -12,8 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
+
 import React, { type ReactNode } from "react";
 
+import { operationLogStatusLabel } from "./operationLogUiLabels.ts";
 import type { MockOperationLogItem } from "../../data/operationLogs.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { ActionErrorBanner, StatusBadge } from "../common/index.ts";
@@ -57,6 +60,7 @@ export function OperationLogDetail({
   error,
   onClose,
 }: OperationLogDetailProps) {
+  const { t } = useTranslation("common");
   React.useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent) => {
@@ -80,14 +84,14 @@ export function OperationLogDetail({
           <div>
             <div className="editor-title">
               <Icon name="eye" size={18} color="var(--accent)" />
-              <h2>操作日志详情</h2>
+              <h2>{t("operationLogUi.detailTitle")}</h2>
             </div>
-            {log ? <div className="editor-sub">日志编号 #{log.id}</div> : null}
+            {log ? <div className="editor-sub">{t("operationLogUi.recordId", { id: log.id })}</div> : null}
           </div>
           <div className="editor-actions">
             <Button className="btn" variant="secondary" type="button" onClick={onClose}>
               <Icon name="close" size={14} />
-              关闭
+              {t("operationLogUi.close")}
             </Button>
           </div>
         </div>
@@ -96,59 +100,59 @@ export function OperationLogDetail({
           {loading ? (
             <div className="state-card" role="status" aria-live="polite">
               <div className="state-spinner" aria-hidden="true"></div>
-              <h4>加载日志详情</h4>
+              <h4>{t("operationLogUi.loadingDetail")}</h4>
             </div>
           ) : error ? (
-            <ActionErrorBanner title="日志详情加载失败" message={error} />
+            <ActionErrorBanner title={t("operationLogUi.detailError")} message={error} />
           ) : log ? (
             <div className="oplog-detail-grid">
-              <Row label="操作时间" mono>
+              <Row label={t("operationLogUi.time")} mono>
                 {formatDateTime(log.createdAt)}
               </Row>
-              <Row label="操作用户">{log.userName}</Row>
-              <Row label="用户 ID" mono>
+              <Row label={t("operationLogUi.user")}>{log.userName}</Row>
+              <Row label={t("operationLogUi.userId")} mono>
                 {log.userId}
               </Row>
-              <Row label="所属部门">{log.deptName}</Row>
-              <Row label="模块名称">{log.moduleName}</Row>
-              <Row label="操作类型">{log.operationType}</Row>
-              <Row label="操作对象" mono full>
+              <Row label={t("operationLogUi.department")}>{log.deptName}</Row>
+              <Row label={t("operationLogUi.moduleName")}>{log.moduleName}</Row>
+              <Row label={t("operationLogUi.type")}>{log.operationType}</Row>
+              <Row label={t("operationLogUi.object")} mono full>
                 {log.operationObject}
               </Row>
-              <Row label="请求方式" mono>
+              <Row label={t("operationLogUi.method")} mono>
                 {log.requestMethod}
               </Row>
-              <Row label="请求地址" mono full>
+              <Row label={t("operationLogUi.url")} mono full>
                 {log.requestUrl}
               </Row>
-              <Row label="请求参数" mono full>
+              <Row label={t("operationLogUi.params")} mono full>
                 <pre className="oplog-detail-pre">
                   {log.requestParams || "-"}
                 </pre>
               </Row>
-              <Row label="操作结果">
+              <Row label={t("operationLogUi.operationResult")}>
                 <StatusBadge
                   on={log.resultStatus === "success"}
-                  label={log.resultStatus === "success" ? "成功" : "失败"}
+                  label={operationLogStatusLabel(t, log.resultStatus)}
                 />
               </Row>
-              <Row label="耗时" mono>
+              <Row label={t("operationLogUi.duration")} mono>
                 {formatCost(log.costTimeMs)}
               </Row>
-              <Row label="错误信息" full>
+              <Row label={t("operationLogUi.errorMessage")} full>
                 {log.errorMessage ? (
                   <span className="oplog-detail-error">{log.errorMessage}</span>
                 ) : (
                   "-"
                 )}
               </Row>
-              <Row label="IP 地址" mono>
+              <Row label={t("operationLogUi.ip")} mono>
                 {log.ipAddress}
               </Row>
-              <Row label="User-Agent" mono full>
+              <Row label={t("operationLogUi.agent")} mono full>
                 <pre className="oplog-detail-pre">{log.userAgent || "-"}</pre>
               </Row>
-              <Row label="备注" full>
+              <Row label={t("operationLogUi.remark")} full>
                 {log.remark || "-"}
               </Row>
             </div>
