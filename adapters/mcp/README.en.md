@@ -28,7 +28,7 @@
   ```
 
   `metric_identity_dir` is required for metric enrollment and must equal `STATE`. Keep the data file, maintenance commands, and any SQLite catalog writer under trusted control; the MCP client cannot write. Do not clone or roll back the state directory alongside the database; in particular preserve `retired-*` and `closed-*` separately.
-- From `backend/`, as the listener UID, initialize or migrate the disposable test database with `"$CORE_PY" -m alembic -x profile=community_sqlite upgrade head`. A migration does not create your approved sample metadata. Supply synthetic tables, fields and an enabled role with explicit `metadata:read`; authorization also checks `asset:read`. Supply test indicator rows/source relations and, for lineage, a verified imported ACTIVE snapshot before approving them.
+- From the repository root as the listener UID, initialize a **fresh** disposable database with `"$CORE_PY" backend/scripts/schema_migrate.py apply --profile community_sqlite --config "$ASSET_DB_CONFIG_PATH"`. This wrapper installs the baseline before applying forward migrations; do not use bare Alembic on an empty file. The database's parent directory must be writable by the listener and inaccessible to the workload. Migrations do not create your approved sample metadata. Supply synthetic tables, fields and an enabled role with explicit `metadata:read`; authorization also checks `asset:read`. Supply test indicator rows/source relations and, for lineage, a verified imported ACTIVE snapshot before approving them.
 - From the repository root as the listener UID, with the listener and catalog writers stopped, prepare any capabilities you intend to grant:
 
   ```sh
