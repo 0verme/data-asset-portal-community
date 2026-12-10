@@ -45,7 +45,7 @@
   "catalog.ask.search.body": "已知表名、字段英文名或指标名称时，直接输入它即可查看命中项。即使没有配置 AI 服务，仍可用关键词定位资产。",
   "catalog.ask.ai": "Ask AI",
   "catalog.ask.ai.body": "不知道字段名时，可以问“全渠道销售汇总日表的订单总额在哪个字段？”。归档 v0.2.7 访客问答引用了表 22 的字段 180，当时检索和模型配置未记录。打开引用，可核对目录当前维护的字段名与说明。",
-  "catalog.ask.record": "查看这次问答的原始记录",
+  "catalog.ask.record": "原始回答与引用（JSON）",
   "catalog.reference.body": "配置试点后，授权管理员可在手工码表管理核对静态来源候选和逐目标证据，并人工确认分类。",
   "catalog.reference.guide": "试点条件与权限",
   "catalog.setup.title": "把自己的数仓元数据接入 DAP",
@@ -59,7 +59,7 @@
   "catalog.faq.scope.q": "哪些工作需要团队已有的平台配合？",
   "catalog.faq.scope.a": "DAP 适合维护数据资产目录、交接表和字段、核对指标与映射。数据库采集、ETL 调度、生产数据处理和血缘解析由上游工具执行，DAP 接收元数据及快照供团队查阅。",
   "catalog.evidence.date": "目录截图、金额字段和日报引用核对自 2026 年 12 月 2 日的公开零售演示。",
-  "catalog.evidence.link": "查看取证记录",
+  "catalog.evidence.link": "目录原始记录（JSON）",
   "catalog.links.install": "打开安装与部署手册",
   "catalog.links.github": "查看 GitHub 源码",
   "catalog.links.cases": "返回首页查看零售案例"

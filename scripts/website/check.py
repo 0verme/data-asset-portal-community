@@ -259,7 +259,9 @@ class Audit:
     def run(self):
         self.production_headers()
         html = {p.relative_to(WEBSITE).as_posix() for p in WEBSITE.rglob("*.html")}
-        expected = {p[1:] + "index.html" for p in ROUTES} | {"404.html"}
+        expected = {p[1:] + "index.html" for p in ROUTES} | {
+            config["prefix"] + "404.html" for config in REGISTRY["locales"].values()
+        }
         require(html == expected, f"Unregistered or missing HTML: {html ^ expected}")
         self.pages()
         self.compatibility()
@@ -276,12 +278,18 @@ class Audit:
         require(parser.site_maps() == [ORIGIN + "/sitemap.xml"], "Incorrect Sitemap in robots.txt")
         require(all(parser.can_fetch("*", ORIGIN + p) for p in ROUTES), "Public page disallowed")
         unknown = "missing-" + uuid.uuid4().hex + "/nested/"
-        missing = [prefix + unknown for prefix in GROUPS["home"].values()] + ["/page.template"]
-        for path in missing:
+        missing = {prefix + unknown: lang for lang, prefix in GROUPS["home"].items()}
+        missing.update({"/page.template": "zh-CN", "/en/missing-asset.png": "en"})
+        for path, lang in missing.items():
             body, _ = self.get(path, {404}, {"text/html"})
-            require(body == (WEBSITE / "404.html").read_bytes(), f"{path}: missing branded 404")
+            error_file = WEBSITE / (REGISTRY["locales"][lang]["prefix"] + "404.html")
+            require(body == error_file.read_bytes(), f"{path}: missing localized branded 404")
             error = Document(body)
-            require(error.meta.get("robots") == "noindex", f"{path}: 404 indexing")
+            require(error.lang == lang and error.meta.get("robots") == "noindex" and
+                    not error.canonicals and not error.alternates, f"{path}: invalid 404 SEO")
+            other = next(locale for locale in REGISTRY["locales"] if locale != lang)
+            require(any(a.get("hreflang") == other and a.get("href") == GROUPS["home"][other]
+                        and not a.get("aria-current") for a in error.switches), f"{path}: 404 language switch")
             self.docs[path] = error
         self.resources()
 

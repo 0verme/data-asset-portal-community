@@ -7,6 +7,7 @@ import {
   normalizeLanguage,
   persistLanguagePreference,
   resolveInitialLanguage,
+  resolveEntryLanguage,
 } from "./locale.ts";
 
 const storage = (value: string | null, onWrite?: (key: string, next: string) => void) => ({
@@ -35,6 +36,26 @@ test("unavailable or throwing storage degrades without throwing", () => {
     getItem: () => null,
     setItem: () => { throw new Error("storage blocked"); },
   })));
+});
+
+test("entry links accept only one exact supported locale and retain it in this tab", () => {
+  const cache = new Map<string, string>();
+  const tab = { getItem: (key: string) => cache.get(key) ?? null, setItem: cache.set.bind(cache) };
+  const resolve = (query: string) => resolveEntryLanguage(new URL(`https://demo.example/${query}`), tab);
+  assert.equal(resolve("?lang=en"), undefined);
+  assert.equal(resolve("?lang=en-US&lang=zh-CN"), undefined);
+  assert.equal(resolve("?assetId=22&lang=en-US#fields"), "en-US");
+  assert.equal(resolve(""), "en-US");
+  assert.equal(resolve("?lang=invalid"), "en-US");
+  assert.equal(resolve("?lang=zh-CN"), "zh-CN");
+  assert.equal(cache.has(LANGUAGE_STORAGE_KEY), false);
+});
+
+test("explicit entry language works even when session storage is denied", () => {
+  const denied = () => { throw new Error("storage blocked"); };
+  const tab = { getItem: denied, setItem: denied };
+  assert.equal(resolveEntryLanguage(new URL("https://demo.example/?lang=en-US"), tab), "en-US");
+  assert.equal(resolveEntryLanguage(new URL("https://demo.example/?lang=unknown"), tab), undefined);
 });
 
 test("language preference persistence uses its own storage key", () => {

@@ -16,7 +16,15 @@ python3 scripts/website/check.py
 python3 scripts/website/serve.py --port 8080
 ```
 
-本地入口 `http://127.0.0.1:8080/`。页头切换语言时保留同内容页及锚点；主题偏好仅写入官网自己的 `dap-website-theme`，不与产品应用共享配置。
+本地入口 `http://127.0.0.1:8080/`。页头切换语言时保留同内容页及锚点；404 切换到另一语言的首页。主题偏好仅写入官网自己的 `dap-website-theme`，不与产品应用共享配置。
+
+### 演示语言入口
+
+[官网链接生成器](../scripts/website/demo-links.mjs)为所有演示入口增加 `lang=zh-CN` 或 `lang=en-US`，保留原有路径、搜索词和资产参数。工作台复用现有 i18next 初始化和语言切换：
+
+1. 单个、精确匹配的 `lang` 优先，仅应用于当前标签页，不改写用户的 `dap-language` 偏好。应用启动用 `replaceState` 消费参数，不新增历史条目；其它参数和锚点不变。空值、未知值或重复值不生效。
+2. 无有效参数时，依次使用同源标签页的临时入口语言、用户已保存的语言、默认中文。临时值通过 `sessionStorage` 跨 SPA 导航与刷新保留。返回官网时没有跨站写入；浏览器后退/前进若恢复缓存中的页面，页面保持其原有状态，重新加载才走初始化。官网的跨标签链接不传递 opener。
+3. 用户主动切换时清除临时入口语言，沿用原 `dap-language` 持久化。禁用存储时仍可在当前页面使用链接指定的语言及主动切换，但重载后可能回到默认值。不同部署按自身 origin 隔离。旧版工作台不会消费 `lang`；发布官网前需单独确认演示工作台已支持此契约。
 
 验收真实的Cloudflare提交预览：
 
@@ -39,9 +47,11 @@ python3 scripts/website/check.py --base "https://${PAGES_PREVIEW_HOST}" --previe
 
 新增页面在注册表登记 `id/slug/copy/image`，补两份语言资源及模板。每页填写独立 `seo.title`、`seo.description`、`seo.ogImageAlt`，分享图使用真实品牌资源。构建自动生成canonical、OG/Twitter、互返hreflang、目录规范化及sitemap；无中立语言分发页，因此不添加x-default。含可见面包屑的原页面继续生成对应BreadcrumbList。
 
-首页与文档组件需同时维护两种语言，类型/数组结构由测试比对。事实字段、SQL、资产技术名和原始产品截图不翻译成虚构数据；英文页面使用英文解释，并明确截图保留原始中文界面。专业术语见[术语表](../scripts/website/GLOSSARY.md)。
+首页与文档组件需同时维护两种语言，类型/数组结构由测试比对。英文界面截图应来自实际工作台；业务名称、技术标识、公式与模型输出保留原文。历史中文素材以英文解释并明确标注其出处。专业术语见[术语表](../scripts/website/GLOSSARY.md)。
 
 ### 已发布URL与SEO契约
+
+Pages 按最近目录的 `404.html` 提供真正的 HTTP 404：`/en/` 下使用 `en/404.html`，其它地址使用根 404。两份错误页都保留 `noindex`，不加入 sitemap，也不声明 canonical 或 hreflang 页面等价关系。
 
 [兼容夹具](../scripts/website/fixtures/seo-baseline.json)记录V2前六个正式页面的Title、Description、canonical、hreflang、OG/Twitter、结构化数据及锚点。HTTP门禁要求旧集合仍是新集合的子集，元数据不漂移。新增 `/docs/` 与 `/en/docs/`，不删除或重命名旧页面。历史首页片段转到对应V2章节，原就绪度统计不再作为首页营销数字展示。
 
@@ -63,6 +73,18 @@ python3 scripts/website/check.py --base "https://${PAGES_PREVIEW_HOST}" --previe
 历史已发布的 `01-asset-search.jpg`、`02-ai-rag.jpg` 分享URL按兼容契约保留并检查HTTP可达，不由当前页面加载，也不代表新增验收。其余无消费者的旧AI录屏、任务小缩略图和旧官网营销截图已移除。
 
 金额口径必须区分 `gross_sales_amount`（字段180、GMV）与 `sales_amount`（字段179、净销售额）。`ORD00001` 的登记公式是 `SUM(gross_sales_amount)`，不是在门户中执行SQL。包裹映射为 `PACKAGE_INFO.PACKAGE_STATUS` → `DWD_FULFILLMENT_PACKAGE.package_status`，登记“状态字典转换”。测试直接核对当前公开Seed中的这些事实。
+
+英文官网的指标、目录与表级血缘图片来自 **v1.0.1 / `605205823e298dc2748fc63160bddfb2e016f026`** 的隔离 Community Demo：在该提交启动 `DAP_RELEASE_TAG=v1.0.1 ./scripts/demo.sh`，使用默认虚构零售 SQLite 种子、匿名只读、浅色主题，关闭 AI 与 RAG，使用工作台语言开关选择英文。原图保留英文 UI 中的中文业务元数据，不翻译数据，不重绘控件。
+
+| 新素材 | 工作台入口和取图方式 |
+|---|---|
+| `indicator-en.png`、`indicator-detail-en.png` | 1440×1024；`/indicator-maintenance/ORD00001`，在详情抽屉滚至登记公式；局部图从原图 `(814, 242, 618, 700)` 裁切。 |
+| `catalog-en.png`、`catalog-detail-en.png` | 2548×1322；`/data-warehouse` 默认列表；局部图从原图 `(441, 77, 1668, 860)` 裁切。英文目录文章与入门文档复用此素材。 |
+| `lineage-table-en.png` | 2548×1322；`/lineage?rootId=DWS_TRADE_SALES_STAT_1D&direction=both&depth=3`，表级概览，当前合成快照 `demo-lineage-20261202-001`。不作为新增正式案例或生产覆盖证据。 |
+
+字段映射使用 v0.2.8 中文归档图。图中展示的是登记的字段关系，不代表执行过转换。AI 问答使用 v0.2.7 中文归档图；没有同次执行的英文截图或已记录的检索配置。不得用重放或新模型输出替代历史回答。
+
+接入文章的英文图 `ingested-field-en.png` 来自固定的 v0.2.8 / `50009cd411ef8180828bad834e1c46979aa6a104`。按文章启动隔离演示并导入原始 `assets.example.json`，在访客工作台选择英文，打开 `/data-warehouse/customer_info?assetId=31&fieldId=266`。1440×900 原图包含已定位的 `customer_id`；`ingested-field-preview-en.png` 从 `(278, 104, 1128, 685)` 裁切。该截图是独立复现实验，不是原审计批次；中文图与原始 JSON 均保留。
 
 更新素材时，在隔离环境使用公开合成数据记录实际版本、构建SHA、身份/权限、配置、步骤及同次取证。截图内容应真实，主题切换不重新着色产品原图。不要使用Mock或模型替身运行证明真实外部RAG已验收；临时验收截图/日志放仓外acceptance、CI artifacts或PR附件。
 

@@ -7,7 +7,7 @@
   "catalog.hero.lead": "A report calls for sales, but the daily summary table has two amount columns. Follow the registered metric to its source and check which amount belongs in your query.",
   "catalog.hero.demo": "Open the live catalog",
   "catalog.hero.walk": "Trace a sales metric",
-  "catalog.hero.caption": "Archived retail demo · v0.2.8 · 2026-12-02",
+  "catalog.hero.caption": "DAP v1.0.1 · 60520582 · Local retail demo",
   "catalog.hero.original": "Full screenshot",
   "catalog.hero.alt": "Retail warehouse catalog showing layer and business-domain filters next to warehouse table descriptions in Chinese",
   "catalog.walk.title": "From a business term to a column",
@@ -44,7 +44,7 @@
   "catalog.ask.search.body": "Enter a table name, a column name or a registered metric. Keyword search also works when the optional AI service is unconfigured.",
   "catalog.ask.ai": "Ask AI",
   "catalog.ask.ai.body": "An archived v0.2.7 question asked which column held the total order amount in the daily sales summary. Retrieval and model configuration were not recorded. The answer cited field 180 of table 22. Open the citation and check the current catalog description before using it.",
-  "catalog.ask.record": "Read the recorded answer and citation",
+  "catalog.ask.record": "Original answer and citation (JSON)",
   "catalog.reference.body": "In a configured pilot, authorized administrators can review static-source candidates and per-target evidence in Manual Code Tables, then confirm their classification.",
   "catalog.reference.guide": "Pilot requirements and permissions",
   "catalog.setup.title": "Bring your warehouse metadata into DAP",
@@ -60,7 +60,7 @@
   "catalog.links.install": "Read the deployment guide",
   "catalog.links.github": "View the source code",
   "catalog.links.cases": "Back to the retail examples",
-  "catalog.evidence.date": "The catalog screenshot, amount columns and report references were verified in the public retail demo on December 2, 2026.",
-  "catalog.evidence.link": "Read the evidence record",
+  "catalog.evidence.date": "The archived public demo record (v0.2.8, December 2, 2026) verifies the amount columns, mapping and report references. It is separate from the newer screenshot above.",
+  "catalog.evidence.link": "Original catalog record (JSON)",
   "seo.ogImageAlt": "DAP Nebula logo for Data Asset Portal"
 }

@@ -36,6 +36,20 @@ test('Published pages have no prototype paths, debug controls or unresolved loca
   }
  }
 });
+test('Registry preloads match the image rendered in each locale',async()=>{
+ for(const [locale,{prefix}] of Object.entries(registry.locales)) for(const page of registry.pages) {
+  const route=prefix+page.slug;
+  const html=await read(`website/${route}index.html`);
+  const resolve=href=>new URL(href,`https://example.test/${route}`).pathname;
+  const paths=[...html.matchAll(/rel="preload" as="image" href="([^"]+)"/g)].map(([,href])=>resolve(href));
+  const preload=page.preload?.[locale];
+  assert.deepEqual(paths,preload?[`/${preload}`]:[]);
+  const priorityImages=[...html.matchAll(/<img\b[^>]*>/g)].map(([tag])=>tag)
+   .filter(tag=>/\sfetchpriority="high"/.test(tag))
+   .map(tag=>resolve(tag.match(/\ssrc="([^"]+)"/)[1]));
+  assert.deepEqual(paths,priorityImages);
+ }
+});
 test('Product archive facts remain consistent with the current public seed, without claiming current screenshots',async()=>{
  const metric=(await json('demo/datasets/indicators.json')).find(x=>x.code==='ORD00001');
  assert.equal(metric.caliberFormula,'SUM(gross_sales_amount)');assert.equal(metric.table,'DWS_TRADE_SALES_STAT_1D');
@@ -45,21 +59,57 @@ test('Product archive facts remain consistent with the current public seed, with
  assert.equal(mapping.targetTable,'DWD_FULFILLMENT_PACKAGE');
  assert.equal(mapping.fields.find(x=>x.source==='PACKAGE_STATUS').target,'package_status');
  assert.equal(mapping.fields.find(x=>x.source==='PACKAGE_STATUS').rule,'状态字典转换');
+ assert.match(copies[0].gallerySource,/v0\.2\.8.*2026-12-02/);
+ assert.match(copies[1].gallerySource,/v1\.0\.1.*60520582/);
  for(const c of copies) {
-  assert.match(c.gallerySource,/v0\.2\.8/);assert.match(c.gallerySource,/2026-12-02/);
+  assert.match(c.catalogEvidence,/v0\.2\.8/);
   assert.match(c.ragCaption,/v0\.2\.7/);assert.match(c.docAI,/RAG_SEARCH_SERVICE_TOKEN/);assert.match(c.docAI,/Hybrid/);
   assert.match(c.galleryTabs[0].facts[0][1],/SUM\(gross_sales_amount\)/);
  }
 });
 test('Shipped media are page references or explicitly retained historical share URLs',async()=>{
  const files=await readdir(path.join(root,'website/assets/media'));
- const html=(await Promise.all(['index.html','data-catalog/index.html','metadata-ingestion/index.html','docs/index.html'].map(p=>read('website/'+p)))).join('\n');
+ const html=(await Promise.all(Object.values(registry.locales).flatMap(({prefix})=>registry.pages.map(({slug})=>read(`website/${prefix}${slug}index.html`))))).join('\n');
  const legacy=(await json('scripts/website/fixtures/seo-baseline.json')).legacyShareImages;
  for(const file of files) assert.ok(html.includes('/'+file)||legacy.includes('/assets/media/'+file),`Unused media: ${file}`);
  for(const c of copies) for(const task of c.galleryTabs) {
   assert.ok((await stat(path.join(root,'website/assets/media',task.image))).isFile());
   const png=await readFile(path.join(root,'website/assets/media',task.detail));
   assert.equal(png.subarray(1,4).toString(),'PNG');
+ }
+});
+test('Every demo link carries the page locale without changing its destination or asset selectors',async()=>{
+ // Public walkthrough contract, pinned independently of the link generator.
+ const catalogDemoPaths = {
+  warehouse: '/data-warehouse',
+  search: '/?q=%E9%94%80%E5%94%AE%E9%A2%9D',
+  metric: '/indicator-maintenance/ORD00001',
+  field: '/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180',
+  package: '/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&fieldId=69',
+  mapping: '/field-mapping?sourceSystemId=7&sourceTable=PACKAGE_INFO&tablePk=7&tab=field',
+  report: '/report-assets/RPT_RETAIL_DAILY',
+  lineage: '/lineage',
+ };
+ const pathWithoutLocale = href => {
+  const url=new URL(href.replaceAll('&amp;','&'));
+  url.searchParams.delete('lang');
+  return url.pathname+url.search;
+ };
+ for(const [locale,{prefix}] of Object.entries(registry.locales)) for(const {slug,id} of registry.pages) {
+  const html=await read(`website/${prefix}${slug}index.html`);
+  const hrefs=[...html.matchAll(/href="(https:\/\/data\.overme\.cn\/[^"\s]*)"/g)].map(([,href])=>new URL(href.replaceAll('&amp;','&')));
+  const named=[...html.matchAll(/href="(https:\/\/data\.overme\.cn\/[^"\s]*)" data-demo="([^"]+)"/g)];
+  const expected=id==='data-catalog'?catalogDemoPaths:{};
+  assert.equal(named.length,Object.keys(expected).length);
+  assert.deepEqual(Object.fromEntries(named.map(([,href,key])=>[key,pathWithoutLocale(href)])),expected);
+  const nav=html.match(/<a class="demo-nav" href="(https:\/\/data\.overme\.cn\/[^"\s]*)"/);
+  assert.ok(nav);
+  assert.equal(pathWithoutLocale(nav[1]),'/');
+  for(const url of hrefs) {
+   assert.deepEqual(url.searchParams.getAll('lang'),[locale==='en'?'en-US':'zh-CN']);
+   url.searchParams.delete('lang');
+  }
+  assert.deepEqual(new Set(hrefs.map(url=>url.pathname+url.search)),new Set(['/',...Object.values(expected)]));
  }
 });
 test('The retained catalog video pauses on collapse and never auto-resumes on expansion',async()=>{

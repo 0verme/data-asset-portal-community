@@ -25,7 +25,12 @@
   "productBody": "Choose a task to explore real DAP screens and registered evidence. This is a static walkthrough, not a live search or AI session.",
   "galleryLabel": "Product task walkthrough",
   "galleryBadge": "Real product screens · Fictional retail data",
-  "gallerySource": "Archived public demo · v0.2.8 · 2026-12-02",
+  "demoNav": "Live Demo",
+  "tableHint": "Scroll horizontally to see all columns.",
+  "gallerySource": "DAP v1.0.1 · 60520582 · Local demo with fictional retail metadata",
+  "catalogEvidence": "Public demo v0.2.8 (December 2, 2026). The archived record links ORD00001 to the gross amount (field 180) and records the package status mapping and report references.",
+  "askEvidence": "Public demo v0.2.7 (December 1, 2026). The archived answer cited table 22, field 180. Retrieval and model configuration were not recorded.",
+  "rawEvidence": "Original record (JSON)",
   "galleryDetail": "Original screenshot detail · UI content unchanged",
   "galleryTabs": [
     {
@@ -48,9 +53,10 @@
         ]
       ],
       "note": "Registered SQL documents the definition. The portal does not execute it.",
-      "alt": "DAP sales metric details showing SUM(gross_sales_amount) and its source field; original Chinese UI",
-      "image": "indicator.webp",
-      "detail": "indicator-focus.png"
+      "alt": "English indicator details showing the registered formula SUM(gross_sales_amount) and its source field",
+      "image": "indicator-en.png",
+      "detail": "indicator-detail-en.png",
+      "dimensions": [618, 700]
     },
     {
       "id": "catalog",
@@ -71,10 +77,12 @@
           "Open details and verify fields"
         ]
       ],
-      "note": "Counts and readiness values belong only to the archived sample catalog.",
-      "alt": "DAP asset catalog with data layers and domains from fictional retail data; original Chinese UI",
-      "image": "catalog.webp",
-      "detail": "catalog-detail.png"
+      "note": "Counts and readiness values describe this sample catalog only.",
+      "alt": "English warehouse catalog with data layer and subject area filters and original sample metadata",
+      "image": "catalog-en.png",
+      "detail": "catalog-detail-en.png",
+      "dimensions": [1668, 860],
+      "originalSize": [2548, 1322]
     },
     {
       "id": "package-mapping",
@@ -96,9 +104,11 @@
         ]
       ],
       "note": "Mappings describe registered relationships. They do not run ETL.",
-      "alt": "DAP field mapping from source package status to the warehouse field; original Chinese UI",
+      "alt": "Archived Chinese Field Mapping table showing the registered mapping from source package status to the warehouse field",
       "image": "package-mapping.webp",
-      "detail": "package-mapping-detail.png"
+      "detail": "package-mapping-detail.png",
+      "dimensions": [1478, 410],
+      "source": "Archived public demo · v0.2.8 · 2026-12-02 · Original Chinese UI"
     }
   ],
   "viewFull": "View full screenshot",
@@ -187,7 +197,7 @@
   "trustCards": [
     [
       "Check the source",
-      "Lineage uses imported ACTIVE snapshots. Downstream impact analysis shows registered dependencies and coverage, not a guarantee of every possible impact."
+      "Lineage reflects the active imported snapshot. Downstream impact analysis shows registered dependencies and coverage, not every possible impact."
     ],
     [
       "Respect access scope",
@@ -198,7 +208,9 @@
       "Preview metadata imports with dryRun before writing. Contracts support idempotent replay and conflict reporting, without scanning business records."
     ]
   ],
-  "lineageCaption": "Real Remote UI · Isolated SQLite / fictional retail data · ACTIVE snapshot demo-lineage-20261202-001. Not live production lineage. Original Chinese UI retained.",
+  "lineageImage": "lineage-table-en.png",
+  "lineageSize": [2548, 1322],
+  "lineageCaption": "DAP v1.0.1 · 60520582 · Local demo, snapshot demo-lineage-20261202-001. Node names are original sample metadata. Not live production lineage.",
   "lineageAlt": "DAP table lineage showing upstream and downstream dependencies of the daily sales table",
   "deployKicker": "05 / DEPLOYMENT & ARCHITECTURE",
   "deployTitle": "Your catalog. Your environment.\nConnect extensions as needed.",
@@ -227,7 +239,7 @@
     [
       "Deploy deliberately",
       "Check your environment",
-      "Review persistence, secrets, access policy, backups and external dependencies. Mock coverage is not Remote deployment readiness."
+      "Review persistence, secrets, access policy, backups and external services before going live. A browser-only demo does not validate a server deployment."
     ]
   ],
   "deployLink": "Read the deployment checklist",
@@ -303,7 +315,7 @@
       "Return to the verified field record"
     ]
   ],
-  "docArchive": "These values come from catalog.json captured on 2026-12-02 (v0.2.8), not a live assertion about the current demo. The AI screenshot from 2026-12-01 preserves an older description. They must not be presented as one execution.",
+  "docArchive": "These values were recorded in the public catalog on December 2, 2026 (v0.2.8). The archived AI answer from December 1 shows an earlier field description; it is a separate run.",
   "docAI": "Keyword search, RAG recommendations and explicit AI questions are separate paths. External RAG requires an enabled service, its root URL and the backend RAG_SEARCH_SERVICE_TOKEN secret; DAP does not host models, embeddings or a vector store. Without configuration, keyword search still works and RAG reports disabled or unavailable, not a successful retrieval. AI can use Local, External or Hybrid as configured. Hybrid runs Local only when required runtime-index verification evidence is missing. SSE carries real execution stages and the complete final answer, not token streaming.",
   "docAIWarn": "Insufficient evidence, partial answers, lost permissions and service failures must remain explicit. Metric development is off by default and needs separate enablement and business acceptance. Registered facts, AI advice and actual execution are different things.",
   "docDeploy": "Prepare Python 3.11+, Node.js 22.13+ and npm 10+, then follow the Community Demo guide in a separate product directory. These commands are for local evaluation; the website does not execute them.",

@@ -81,6 +81,42 @@ test("desktop language switching is immediate, persistent, and preserves route/s
   await expect(page.locator("html")).toHaveAttribute("data-accent", "purple");
 });
 
+test("localized demo entry is tab-scoped until the visitor explicitly switches language", async ({ page, context }) => {
+  // This test intentionally uses several document loads; CI can run the two
+  // browsers on a busy runner. Do not relax individual state assertions.
+  test.setTimeout(60_000);
+  await page.goto("/data-warehouse", { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.setItem("dap-language", "zh-CN"));
+  await page.goto("/data-warehouse?lang=en-US&q=sales", { waitUntil: "domcontentloaded" });
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("lang", "en-US");
+  await expect(page.getByRole("textbox", { name: "Global search" })).toHaveValue("sales");
+  await expect.poll(() => new URL(page.url()).search).toBe("?q=sales");
+  expect(await page.evaluate(() => localStorage.getItem("dap-language"))).toBe("zh-CN");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(html).toHaveAttribute("lang", "en-US");
+
+  const other = await context.newPage();
+  await other.goto("/data-warehouse?lang=en-US&lang=bogus", { waitUntil: "domcontentloaded" });
+  await expect(other.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await other.close();
+
+  await page.goto("/data-warehouse?lang=bogus", { waitUntil: "domcontentloaded" });
+  await expect(html).toHaveAttribute("lang", "en-US");
+  await page.getByRole("button", { name: "Switch language to Chinese" }).click();
+  await expect(html).toHaveAttribute("lang", "zh-CN");
+  await page.goBack({ waitUntil: "domcontentloaded" });
+  // The consumed query must not reapply. A browser can restore the old document
+  // from its back/forward cache, so check initialization on a fresh load.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(html).toHaveAttribute("lang", "zh-CN");
+  await expect(page.getByRole("textbox", { name: "全局搜索" })).toHaveValue("sales");
+  await page.goto("/data-warehouse?lang=en-US", { waitUntil: "domcontentloaded" });
+  await expect(html).toHaveAttribute("lang", "en-US");
+  await page.goto("/data-warehouse?lang=zh-CN", { waitUntil: "domcontentloaded" });
+  await expect(html).toHaveAttribute("lang", "zh-CN");
+});
+
 test("medium desktop exposes language in the sidebar and keeps translated menus reachable", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 900 });
   await page.goto("/data-warehouse");

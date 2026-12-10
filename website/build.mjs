@@ -5,6 +5,7 @@ import { parseStableReleaseTag } from "../frontend/scripts/release-metadata.mjs"
 import { snapshotFile, validateSnapshot } from "./scripts/readiness.mjs";
 import { header, footer, homePage, docsPage } from "../scripts/website/components.mjs";
 import { documentationFrame, preserveHomeAnchors, uiExtras } from "../scripts/website/document-components.mjs";
+import { catalogDemoPaths, demoLink } from "../scripts/website/demo-links.mjs";
 
 // Preserve the existing snapshot/release contracts; browsing never requests product APIs.
 validateSnapshot(JSON.parse(await readFile(snapshotFile, "utf8")));
@@ -59,7 +60,7 @@ function registerPage(route, html) {
 }
 async function visualCopy(locale, common) {
   const copy = await readJSON(path.join(localesDir, locale + ".v2.json"));
-  return { ...copy, releaseTag, footerNote: common["footer.title"], buildNotice: common["footer.description"].replaceAll("{releaseTag}", releaseTag) };
+  return { ...copy, releaseTag, demoUrl: demoLink(locale), footerNote: common["footer.title"], buildNotice: common["footer.description"].replaceAll("{releaseTag}", releaseTag) };
 }
 function chrome(c, home, docs, isDocs, switcher) {
   return {
@@ -82,8 +83,21 @@ for (const [locale, { prefix, ogLocale }] of languageEntries) {
     for (const key of ["seo.title", "seo.description", "seo.ogImageAlt"]) if (!featureCopy[key]) throw new Error("Missing " + locale + "/" + page.id + ": " + key);
     const canonical = new URL(route, origin).href;
     const language = translations(page, locale, common["language.label"]);
+    const english = locale === "en";
+    const catalogPreview = english ? `assets/media/${c.galleryTabs[1].detail}` : "assets/media/catalog-preview.webp";
+    const ingestionPreview = english ? "assets/media/ingested-field-preview-en.png" : "assets/media/ingested-field-preview.webp";
+    const preloadedImage = page.preload?.[locale];
     const strings = {
+      "catalogPreview.image": catalogPreview,
+      "catalogPreview.original": `assets/media/${c.galleryTabs[1].image}`,
+      "catalogPreview.width": english ? String(c.galleryTabs[1].dimensions[0]) : "800",
+      "catalogPreview.height": english ? String(c.galleryTabs[1].dimensions[1]) : "500",
+      "ingestionPreview.image": ingestionPreview,
+      "ingestionPreview.original": english ? "assets/media/ingested-field-en.png" : "assets/media/ingested-field.webp",
+      "ingestionPreview.width": english ? "1128" : "800",
+      "ingestionPreview.height": english ? "685" : "569",
       ...common, ...featureCopy, ...language,
+      ...Object.fromEntries(Object.entries(catalogDemoPaths).map(([key, pathname]) => ["demo." + key, demoLink(locale, pathname)])),
       ...Object.fromEntries(pages.map(target => ["site." + target.id, home + target.slug])),
       "site.assetPrefix": root, "site.homeNav": page.slug ? home : "", "site.brandLink": page.slug ? home : "#top",
       "seo.url": canonical, "seo.image": new URL(page.image, origin).href, "seo.htmlLang": locale, "seo.ogLocale": ogLocale,
@@ -102,23 +116,27 @@ for (const [locale, { prefix, ogLocale }] of languageEntries) {
     else body = documentationFrame(c, absoluteHome, docs, render(await template(page.id), strings, locale).trimEnd(), page.id);
     registerPage(route, render(layout, {
       ...strings, "head.metadata": head,
-      "head.preload": page.preload ? `    <link rel="preload" as="image" href="${root}${page.preload}" fetchpriority="high">\n` : "",
+      "head.preload": preloadedImage ? `    <link rel="preload" as="image" href="${root}${preloadedImage}" fetchpriority="high">\n` : "",
       "head.styles": page.stylesheet ? `    <link rel="stylesheet" href="${root}${page.stylesheet}">\n` : "", body,
     }, locale));
   }
 }
 
-// Unknown URLs retain a branded, noindex 404 at arbitrary nesting depth.
-const errorLocale = "zh-CN";
-const common = await readJSON(path.join(localesDir, errorLocale + ".json"));
-const c = await visualCopy(errorLocale, common);
-const errorStrings = {
-  ...common, ...chrome(c, "/", "/docs/", false, ""),
-  "site.assetPrefix": "/", "site.home": "/", "site.homeNav": "/", "site.brandLink": "/", "site.data-catalog": "/data-catalog/",
-  "language.switcher": "", "seo.htmlLang": errorLocale, "seo.title": common["error.title"], "seo.description": common["error.description"],
-  "head.metadata": '    <meta name="robots" content="noindex">', "head.preload": "", "head.styles": "",
-};
-outputs.set("404.html", render(layout, { ...errorStrings, body: render(await template("404"), errorStrings, errorLocale).trimEnd() }, errorLocale));
+// Pages serves the closest 404.html without redirecting or turning the miss into a 200.
+for (const [locale, { prefix }] of languageEntries) {
+  const common = await readJSON(path.join(localesDir, locale + ".json"));
+  const c = await visualCopy(locale, common);
+  const home = "/" + prefix;
+  // A missing page has no translated counterpart: switch to the other locale's home.
+  const { "language.switcher": switcher } = translations({ slug: "" }, locale, common["language.label"]);
+  const errorStrings = {
+    ...common, ...chrome(c, home, home + "docs/", false, switcher),
+    "site.assetPrefix": "/", "site.home": home, "site.data-catalog": home + "data-catalog/",
+    "seo.htmlLang": locale, "seo.title": common["error.title"], "seo.description": common["error.description"],
+    "head.metadata": '    <meta name="robots" content="noindex">', "head.preload": "", "head.styles": "",
+  };
+  outputs.set(prefix + "404.html", render(layout, { ...errorStrings, body: render(await template("404"), errorStrings, locale).trimEnd() }, locale));
+}
 outputs.set("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + [...routes].map(route => new URL(route, origin).href).map(url => '  <url><loc>' + escapeAttribute(url) + '</loc></url>').join("\n") + "\n</urlset>\n");
 outputs.set("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`);
 outputs.set("_redirects", [...routes].filter(Boolean).map(route => "/" + route.slice(0, -1) + " /" + route + " 301\n").join(""));

@@ -8,7 +8,7 @@ repo=${GITHUB_REPOSITORY:?}
 compare="https://github.com/$repo/compare/main...$branch?expand=1"
 
 git diff --check
-git add -- frontend/package.json frontend/package-lock.json website/404.html ':(glob)website/**/index.html'
+git add -- frontend/package.json frontend/package-lock.json ':(glob)website/**/404.html' ':(glob)website/**/index.html'
 # Fail if the renderer starts writing files outside the sync contract.
 if [[ -n $(git ls-files --others --exclude-standard) ]] || ! git diff --quiet; then
   echo "::error::Unexpected generated files. Check the release sync paths."

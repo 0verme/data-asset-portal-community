@@ -17,7 +17,7 @@
       "id": "home",
       "slug": "",
       "image": "assets/brand/logo-512.png",
-      "preload": "assets/media/indicator-focus.png",
+      "preload": { "zh-CN": "assets/media/indicator-focus.png", "en": "assets/media/indicator-detail-en.png" },
       "stylesheet": "hero-background.css",
       "copy": "home"
     },
@@ -28,7 +28,7 @@
       "breadcrumb": "catalog.title",
       "stylesheet": "catalog.css",
       "image": "assets/brand/logo-512.png",
-      "preload": "assets/media/catalog-preview.webp"
+      "preload": { "zh-CN": "assets/media/catalog-preview.webp", "en": "assets/media/catalog-detail-en.png" }
     },
     {
       "id": "metadata-ingestion",
@@ -37,7 +37,7 @@
       "breadcrumb": "ingestion.title",
       "stylesheet": "catalog.css",
       "image": "assets/brand/logo-512.png",
-      "preload": "assets/media/ingested-field-preview.webp"
+      "preload": { "zh-CN": "assets/media/ingested-field-preview.webp", "en": "assets/media/ingested-field-preview-en.png" }
     },
     {
       "id": "docs",

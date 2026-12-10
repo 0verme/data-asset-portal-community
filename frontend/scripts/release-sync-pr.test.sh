@@ -29,7 +29,7 @@ git config user.name fixture
 git config user.email fixture@example.invalid
 mkdir -p frontend website/future/nested
 echo '{"version":"1.0.0"}' > frontend/package.json
-touch frontend/package-lock.json website/{index,404}.html website/future/nested/index.html
+touch frontend/package-lock.json website/{index,404}.html website/future/nested/{index,404}.html
 git add . && git commit -qm baseline && git push -q origin main
 base=$(git rev-parse HEAD)
 ref=refs/heads/automation/release-version-sync
@@ -37,7 +37,7 @@ sync_fixture() {
   git checkout -q --detach "$base"
   # Change every relevant output, including a future nested page.
   echo "{\"version\":\"$1\"}" > frontend/package.json
-  for file in frontend/package-lock.json website/{index,404}.html website/future/nested/index.html; do
+  for file in frontend/package-lock.json website/{index,404}.html website/future/nested/{index,404}.html; do
     echo "$1" > "$file"
   done
   bash "$script"
@@ -56,7 +56,9 @@ sync_fixture 1.1.0
 [[ $(remote_head) == "$first" ]]
 sync_fixture 1.2.0
 [[ $(remote_head) != "$first" ]]
-[[ $(git --git-dir="$tmp/origin.git" show "$ref:website/future/nested/index.html") == '1.2.0' ]]
+for page in index 404; do
+  [[ $(git --git-dir="$tmp/origin.git" show "$ref:website/future/nested/$page.html") == '1.2.0' ]]
+done
 [[ $(git --git-dir="$tmp/origin.git" rev-parse main) == "$base" ]]
 git checkout -q --detach "$base"
 bash "$script"
