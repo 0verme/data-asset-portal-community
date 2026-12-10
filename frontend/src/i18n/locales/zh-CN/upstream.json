@@ -134,6 +134,7 @@
     "required": "{{field}}不能为空",
     "noTimes": "至少保留一个卸数时间点",
     "timeFormat": "卸数时间点格式必须为 HH:mm",
+    "invalidFormat": "{{field}}格式不正确",
     "summary": "还有 {{total}} 项需要修改",
     "invalidSave": "保存失败，还有 {{total}} 项需要修改",
     "generic": "保存失败，请检查填写内容。",

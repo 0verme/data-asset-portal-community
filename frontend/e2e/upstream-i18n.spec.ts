@@ -60,6 +60,7 @@ test("Remote: upstream edit keeps configured values and submits identical schedu
         message: privateDiagnostic, details: [
           { field: "host", message: diagnostic },
           { field: "dbType", message: "dbType is not allowed: DRIVER_01" },
+          { field: "owner", message: "owner is required" },
           { field: "privateField", message: privateDiagnostic },
         ] } } });
     }
@@ -101,12 +102,14 @@ test("Remote: upstream edit keeps configured values and submits identical schedu
   const databaseTypeError = page.locator('[data-form-field="dbType"] .upstream-field-error');
   await expect(databaseTypeError).toContainText(/choose another value/i);
   await expect(page.getByText("Could not save. Check your entries.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Owner is required", { exact: true })).toBeVisible();
   await expect(page.locator("body")).not.toContainText(privateDiagnostic);
   await switchLocale("zh-CN", async () => {
     await expect(page.getByLabel("JDBC 地址")).toHaveAccessibleDescription(diagnostic);
     await expect(databaseTypeError).toContainText("重新选择");
     const banner = page.getByRole("alert").filter({ hasText: "保存失败，请检查填写内容。" });
-    await expect(banner).toContainText("还有 3 项需要修改");
+    await expect(banner).toContainText("还有 4 项需要修改");
+    await expect(banner).toContainText("负责人不能为空");
     await expect(page.locator("body")).not.toContainText(privateDiagnostic);
     await expect(page.getByLabel("卸数时间点 2", { exact: true })).toHaveValue("23:59");
   });

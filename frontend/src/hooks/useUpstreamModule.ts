@@ -164,7 +164,7 @@ export function useUpstreamModule({
     setUpstreamSaveError(previous => {
       if (!previous || !field) return null;
       const fieldErrors = previous.fieldErrors.filter(item => !isSameUpstreamField(item.field, field));
-      return fieldErrors.length ? { fieldErrors, messageKey: null, diagnostic: "" } : null;
+      return fieldErrors.length ? { ...previous, fieldErrors, messageKey: null, diagnostic: "" } : null;
     });
   }, []);
   const [upstreamLoaded, setUpstreamLoaded] = useState(false);

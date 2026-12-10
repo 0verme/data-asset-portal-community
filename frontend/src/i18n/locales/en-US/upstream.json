@@ -135,6 +135,7 @@
     "required": "{{field}} is required",
     "noTimes": "Keep at least one unload time",
     "timeFormat": "Use HH:mm for unload times",
+    "invalidFormat": "Invalid format for {{field}}",
     "summary": "Fields to correct: {{total}}",
     "invalidSave": "Save failed. Fields to correct: {{total}}",
     "generic": "Could not save. Check your entries.",

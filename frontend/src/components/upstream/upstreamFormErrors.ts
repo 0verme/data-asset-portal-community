@@ -13,7 +13,7 @@ type FieldPath = UpstreamField | `unloadTimes[${number}]`;
 export interface UpstreamFormError {
   field: FieldPath | null;
   message:
-    | { key: ClientMessageKey | "error.generic" }
+    | { key: ClientMessageKey | "error.generic" | "error.invalidFormat" }
     | { key: "editor.legacy"; value: string }
     | { key: "manualCodeTable.validation.entryStatus" | "manualCodeTable.validation.serverField"; ns: "dictionary" }
     | { text: string };
@@ -24,6 +24,8 @@ export interface UpstreamApiErrorResult {
   fieldErrors: UpstreamFormError[];
   messageKey: SaveMessageKey | null;
   diagnostic: string | RemoteDiagnosticError;
+  // Keep the server's details independently of the deduplicated UI errors.
+  rawDetails: readonly unknown[];
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -146,9 +148,7 @@ function fieldGuidance(field: FieldPath | null, message: string): UpstreamFormEr
   if (field === "status" && /invalid/i.test(message)) {
     return { key: "manualCodeTable.validation.entryStatus", ns: "dictionary" };
   }
-  if (/format.*invalid|invalid format/i.test(message)) {
-    return { key: "manualCodeTable.validation.serverField", ns: "dictionary" };
-  }
+  if (/format.*invalid|invalid format/i.test(message)) return { key: "error.invalidFormat" };
   if (/[\u4e00-\u9fff]/.test(message) && !INTERNAL_FIELD_PATTERN.test(message) && !TECHNICAL_ERROR_PATTERN.test(message)) {
     return { text: message };
   }
@@ -209,7 +209,7 @@ export function normalizeUpstreamApiError(error: unknown): UpstreamApiErrorResul
   const messageKey = fieldErrors.length ? null
     : code === "UPSTREAM_SYSTEM_ALREADY_EXISTS" ? "error.duplicate"
     : code === "UPSTREAM_DATA_SOURCE_ERROR" ? "error.retry" : "error.generic";
-  return { fieldErrors, messageKey, diagnostic };
+  return { fieldErrors, messageKey, diagnostic, rawDetails: details };
 }
 
 export function mergeUpstreamFieldErrors(

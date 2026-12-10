@@ -184,7 +184,9 @@ export function UpstreamEditor({
   };
   const errorSummary = [
     ...getUpstreamErrorSummary(fieldErrors, t),
-    ...fieldErrors.filter(error => !error.field || error.field === "form").map(error => formatUpstreamFieldError(error, t)),
+    // Owner, database name, and schema have no inline error slot.
+    ...fieldErrors.filter(({ field }) => !field || ["form", "owner", "db", "schema"].includes(field))
+      .map(error => formatUpstreamFieldError(error, t)),
     ...(saveFieldErrors.length ? [] : [saveError]),
   ].filter(Boolean);
 

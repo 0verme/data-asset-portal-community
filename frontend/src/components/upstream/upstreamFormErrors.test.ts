@@ -139,7 +139,24 @@ test("server validation uses the baseline field and reason to select guidance", 
   assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, en)), [
     "Select a database type", "Invalid status.", "Keep at least one unload time",
     "Business department (HR) — This value is missing from the configured options. Add it or choose another value.",
-    "Server validation failed. Check this field.", "Could not save. Check your entries.",
+    "Invalid format for JDBC address", "Could not save. Check your entries.",
+  ]);
+});
+
+test("deduplicates UI guidance without losing raw details or format-specific errors", () => {
+  const details = [
+    { field: "id", message: "id format is invalid" },
+    { field: "id", message: "invalid prefix: DB_004" },
+    { field: "internalFieldOne", message: "  internal diagnostic one  " },
+    { field: "internalFieldTwo", message: "internal diagnostic two" },
+  ];
+  const result = normalizeUpstreamApiError(apiError(details));
+  assert.deepEqual(result.rawDetails, details);
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, en)), [
+    "Invalid format for System ID", "Could not save. Check your entries.",
+  ]);
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, zh)), [
+    "系统标识格式不正确", "保存失败，请检查填写内容。",
   ]);
 });
 
