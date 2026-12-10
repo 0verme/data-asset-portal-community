@@ -277,13 +277,38 @@ manifest；这不证明客户端下载成功。消费者仍须按冻结规范验
 租约全部销毁，恢复原配置或内容不会复活旧 proof。这里确认的是本次观察，不授予或延长查询权限。回滚 typed 只需移除启用参数并重启
 监听；普通门户及旧 table/field v1 不使用 typed 的租约、Schema 或摘要。
 
+## DAP 侧 typed 指标候选与权威回查
+
+`TypedIndicatorSearch.discover` 是后端内部能力，不是新的门户 HTTP 接口。由受信代码装配同一文件型
+SQLite profile、指标身份登记、审批策略、服务认证以及经受信发布流程交付的 `publication`。
+摘要只能证明收据字节一致，不能代替发布审批或鉴别收据来源。没有已批准收据时不发请求；不从 RAG
+查询、浏览器参数或快照 proof 得到收据、目录或权限。账号和 profile 必须来自当前已认证的 DAP 上下文。
+
+- 当前生产者的策略摘要绑定完整 DB 主体；仅同一登记账号及相同的当前投影可通过。相同角色、历史会话角色、
+  其他 profile、匿名访问或 RAG 服务 token 都不能证明等价。DAP 每次在发请求前以及返回候选前重新核对
+  RBAC、scope、策略、完整投影摘要、coverage、实体数及块数；构建租约不参与查询授权。
+- 只调用 `POST /api/v2/search`，带服务认证和固定的 `If-Index-Generation`。完整校验返回信封、代次、
+  排名约束、实体身份、来源版本和匹配块定位符；不使用远端文本、分数或排名作为事实。不混用 v1。
+- 权威视图仅返回审批过且仍有效的指标登记、公式和口径，以及仍登记、具备授权且归属正确的来源表/字段。
+  匹配块不是关系；公式依赖不等于来源。不同稳定身份不合并；同名检查覆盖整个已授权投影，即使其他同名项
+  未进入 Top-K。调用方可以提交要求核对的原文口径、公式或登记来源，必须检查 `requirements_match`
+  以及 `same_name_ambiguous`，不能把高排名当作消歧或直接复用公式的理由。
+- `ok` 可带零个候选，`truncated` 表示服务声明截断；两者都不能用来证明指标不存在。
+  `partial` 表示已知投影不完整，不带候选；`unsupported` 与 `unavailable` 分开。代次漂移、
+  响应畸形、权限变化或无法核验时，不出具旧候选，不静默回退 Local。实例一经观察到策略/内容失效或
+  代次冲突即封禁该收据。没有持久查询缓存；重建实例须重新走受信审批，不能靠重启复活旧授权。
+
+没有新增默认装配、数据迁移或运行依赖。Ask AI、指标研发、Local 和旧 table/field v1 均保持原路径。
+权威回查测试使用真实 DAP SQLite 目录和生产者，RAG 端只回放公共合成契约，不代表真实 RAG R2 联调。
+
 ## 验证、回滚与后续门禁
 
 ```bash
 # 在验证环境按冻结规范安装 jsonschema[format]==4.25.1 后：
 python examples/typed_indicator_v1/verify.py
-python -m unittest backend.tests.test_typed_indicator_snapshot -v
-python -m unittest backend.tests.test_catalog_snapshot backend.tests.test_snapshot_listener -v
+python -m unittest backend.tests.test_typed_indicator_snapshot backend.tests.test_typed_indicator_search -v
+python -m unittest backend.tests.test_catalog_snapshot backend.tests.test_snapshot_listener \
+  backend.tests.test_rag_search_contract backend.tests.test_rag_search_service -v
 python -m unittest backend.tests.test_assets_core_crud backend.tests.test_asset_identity \
   backend.tests.test_field_identity backend.tests.test_asset_sync_lifecycle \
   backend.tests.test_public_catalog_profiles backend.tests.test_public_catalog_search_policy

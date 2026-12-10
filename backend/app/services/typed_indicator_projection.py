@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import re
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Event
 from time import monotonic
@@ -17,7 +19,7 @@ from ..authorization.repository import _enabled
 from ..contracts.catalog_snapshot import canonical_bytes, content_hash
 from ..contracts.open_catalog import Account, Label, MetricGrant, TableGrant, Wire
 from ..contracts.open_catalog_types import Digest
-from ..contracts.typed_indicator_snapshot import Entity, Ref, ref_key
+from ..contracts.typed_indicator_snapshot import Entity, PROJECTION_VERSION, Ref, ref_key
 from ..db.machine_catalog import MachineCatalog
 from ..db.metric_identity import is_retired
 from ..db.tables import admin_user, indicator_item, rbac_permission, rbac_role, rbac_role_permission
@@ -107,6 +109,21 @@ def _authorized_subject(read, identity):
     return {"subject": asdict(decision.subject), "permissions": permissions}
 
 
+@dataclass(frozen=True)
+class IndicatorObservation:
+    entity: Entity
+    # Only current, reviewed source relations. Zero denotes a table-only source.
+    sources: tuple[tuple[int, int], ...]
+
+
+def policy_binding(policy, subject):
+    scope = content_hash([PROJECTION_VERSION, policy.catalogId, policy.scopeKey])
+    revision = hmac.new(bytes.fromhex(policy.scopeKey), canonical_bytes([
+        PROJECTION_VERSION, subject, policy.model_dump(mode="json", exclude={"scopeKey"}),
+    ]), hashlib.sha256).hexdigest()
+    return scope, revision
+
+
 class TypedIndicatorProjection:
     def __init__(self, config, *, catalog_id, policy_file):
         self.database = MachineCatalog(config)
@@ -157,14 +174,19 @@ class TypedIndicatorProjection:
                 or set(sources) != {source.key() for source in grant.sources}):
             return None, "partial"
         projected = {
-            "ref": Ref(catalogId=self.catalog_id, entityId=grant.metricId).wire(),
+            "ref": Ref(catalogId=self.catalog_id, entityType="indicator", entityId=grant.metricId).wire(),
             "parentRef": None, "lifecycle": "active",
             **{wire: values[key] for key, wire in _FIELDS.items()},
         }
-        return Entity.model_validate(dict(projected, sourceVersion=content_hash(projected))), None
+        entity = Entity.model_validate(dict(projected, sourceVersion=content_hash(projected)))
+        return IndicatorObservation(entity, tuple(sources)), None
 
-    def capture(self, policy, *, issuer, subject, timeout, max_documents, max_bytes):
-        entities, gaps, bytes_used = [], set(), 0
+    def capture(self, policy, **options):
+        observations, coverage = self.capture_with_sources(policy, **options)
+        return [item.entity for item in observations], coverage
+
+    def capture_with_sources(self, policy, *, issuer, subject, timeout, max_documents, max_bytes):
+        observations, gaps, bytes_used = [], set(), 0
         deadline = monotonic() + timeout
         try:
             self._verify_location()
@@ -173,18 +195,18 @@ class TypedIndicatorProjection:
                     raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)
                 for grant in policy.metrics:
-                    entity, gap = self._entity(read, grant, policy.tables)
+                    observation, gap = self._entity(read, grant, policy.tables)
                     if gap:
                         gaps.add(gap)
                         continue
-                    bytes_used += len(canonical_bytes(entity.wire()))
-                    if len(entities) >= max_documents or bytes_used > max_bytes:
+                    bytes_used += len(canonical_bytes(observation.entity.wire()))
+                    if len(observations) >= max_documents or bytes_used > max_bytes:
                         raise SnapshotError("SNAPSHOT_LIMIT")
-                    entities.append(entity)
+                    observations.append(observation)
                 # Retirement files fence even a concurrent rollback. Check again
                 # after using the fixed SQL view, without consulting hidden rows.
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)
-                if any(is_retired(self.identity_dir, item.ref.entityId) for item in entities):
+                if any(is_retired(self.identity_dir, item.entity.ref.entityId) for item in observations):
                     raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
             self._verify_location()
         except MachineError:
@@ -195,5 +217,5 @@ class TypedIndicatorProjection:
         elif gaps:
             coverage = "partial"
         else:
-            coverage = "complete" if entities else "empty"
-        return sorted(entities, key=lambda item: ref_key(item.ref)), coverage
+            coverage = "complete" if observations else "empty"
+        return sorted(observations, key=lambda item: ref_key(item.entity.ref)), coverage

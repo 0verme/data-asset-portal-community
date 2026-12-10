@@ -40,7 +40,7 @@ def digest(value):
     return hashlib.sha256(dump(value)).hexdigest()
 
 
-class TypedSnapshots(v1.CatalogSnapshotFixture):
+class TypedSnapshotFixture(v1.CatalogSnapshotFixture):
     setUpClass = classmethod(v1.SnapshotListenerTests.setUpClass.__func__)
     request = v1.SnapshotListenerTests.request
     _start_listener = v1.SnapshotListenerTests.start_listener
@@ -132,6 +132,8 @@ class TypedSnapshots(v1.CatalogSnapshotFixture):
             self.assertEqual(page["expiresAt"], grant["expiresAt"])
         return grant, pages, manifest
 
+
+class TypedSnapshots(TypedSnapshotFixture):
     def test_real_projection_golden_and_hidden_twins_do_not_affect_binding(self):
         port = self.start()
         first, pages, manifest = self.receive(port)
