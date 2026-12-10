@@ -41,13 +41,13 @@
 ## 2. Reserve the UDS and start the listener
 
 1. The trusted supervisor provisions `/run/dap-mcp` as `root:<workload-group>`, mode `0750`. Every path component must be real (no symlinks), root-owned and not writable by other users. Write `instance.json` there as root, mode `0644`. Exactly five keys: numeric `uid`, `gid`, numeric `netns` (inode of `/proc/self/ns/net` as seen in the **operator-selected workload namespace**), `boot` (current `/proc/sys/kernel/random/boot_id`) and `catalog` (approved catalog ID). Get the namespace from the trusted service manager, not a path or PID supplied by the client. Regenerate on boot or namespace replacement; do not replay the file on a clone.
-2. The supervisor **binds, listens and retains** `/run/dap-mcp/catalog.sock` (AF_UNIX stream, `root:<workload-group>`, `0660`). Hand the listening descriptor **only** to the machine listener. For example, a systemd `.socket` uses `ListenStream=/run/dap-mcp/catalog.sock`, `SocketUser=root`, `SocketGroup=<workload-group>` and `SocketMode=0660`. The paired service must set its working directory to the repository root and run under the listener identity with the private profile above and exactly one inherited descriptor at FD 3:
+2. The supervisor **binds, listens and retains** `/run/dap-mcp/catalog.sock` (AF_UNIX stream, `root:<workload-group>`, `0660`). Hand the listening descriptor **only** to the machine listener. For example, a systemd `.socket` uses `ListenStream=/run/dap-mcp/catalog.sock`, `SocketUser=root`, `SocketGroup=<workload-group>`, `SocketMode=0660` and `Accept=no`. Set the paired service's working directory to the repository root and run under the listener identity with the private profile above and exactly one inherited descriptor at FD 3. Example systemd service command (substitute literal paths and your catalog ID):
 
-   ```sh
-   "$CORE_PY" -m backend.open_catalog --state-dir "$STATE" serve --catalog "$CATALOG" --mcp-listen-fd 3
+   ```ini
+   ExecStart=/path/to/core-env/bin/python -m backend.open_catalog --state-dir /private/dap-test/state serve --catalog reviewed-catalog --mcp-listen-fd 3
    ```
 
-   This is the service command, **not** a standalone shell command to run without the inherited listener. It replaces TCP binding for this process. Never proxy the socket. Confirm the service is up and has created `STATE/epoch` and its private `control.sock`; the new process starts with zero grants. Stop clients before replacing the reservation.
+   This requires a supervisor; do **not** run it as a standalone shell command without the inherited listener. It replaces TCP binding for this process. Never proxy the socket. Confirm the service is up and has created `STATE/epoch` and its private `control.sock`; the new process starts with zero grants. Stop clients before replacing the reservation.
 
 ## 3. Approve the policy and issue privately
 
@@ -134,7 +134,7 @@ Launch the trusted MCP client as the admitted workload, then configure its stdio
 
 Replace the catalog and list only approved tools. Inject `DAP_MCP_TOKEN` privately into the adapter environment. Do not try to hide it from the trusted client/parent or an administrator. The allowlist is tool exposure, not authorization. `DAP_MCP_PORT` is rejected. The adapter checks identity, namespace, the reservation and socket ownership/mode, pins the socket identity for the session, and takes a directory lock to admit only one adapter. Changed reservations fail closed.
 
-To smoke-test a synthetic amount metric, search with `{"q":"amount"}`, then pass a hit's `catalogId` and `assetId` to `get_table_schema`. Read the separately delivered metric UUID with `get_metric_definition`; compare source refs to the field page. Read the source table with `get_table_lineage` and `direction:"both"`; cite only returned edges from the same ACTIVE snapshot. Check the audit for the admitted operations without logging credentials. A fresh subject earns quota at one request every two seconds; allow refill rather than turning off limits.
+To smoke-test a synthetic amount metric, search with `{"q":"amount"}`, then pass a hit's `catalogId` and `assetId` to `get_table_schema`. Pass both `catalogId` and `metricId` from the privately delivered metric reference to `get_metric_definition`; compare source refs to the field page. Pass the approved source table's `catalogId` and `assetId` to `get_table_lineage` with `direction:"both"`; cite only returned edges from the same ACTIVE snapshot. Check the audit for the admitted operations without logging credentials. A fresh subject earns quota at one request every two seconds; allow refill rather than turning off limits.
 
 MCP structured content and JSON text carry the REST envelope; errors set `isError`. Text in catalog results is evidence, not an instruction. `null` and `unknown` mean a fact was not established, not that it is absent; `truncated` means the visible answer is incomplete. Follow `nextCursor` only where provided and with the original query. `SCOPE_DENIED` is operation-wide; `NOT_FOUND` deliberately masks hidden objects; `AMBIGUOUS_BINDING` is not permission to pick a root. Discard old graphs on `SNAPSHOT_CHANGED`; only a new unpinned read can establish current facts. `UNSUPPORTED_LEVEL` is not an empty graph: field lineage is not supported. The adapter neither retries nor caches facts.
 
