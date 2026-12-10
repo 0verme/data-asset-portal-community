@@ -303,6 +303,7 @@
     "form": "Form",
     "basicInfo": "Basic information",
     "user": {
+      "pageCode": "SYS",
       "passwordHint": "The initial password is the username. An administrator can reset it later.",
       "usernameExample": "e.g. admin",
       "nameExample": "e.g. System administrator",
@@ -342,6 +343,7 @@
     "createdAt": "Created at",
     "actions": "Actions",
     "menu": {
+      "pageCode": "MENU",
       "code": "Menu code",
       "name": "Menu name",
       "icon": "Menu icon",
@@ -392,6 +394,7 @@
     },
     "description": "Description",
     "role": {
+      "pageCode": "RBAC",
       "code": "Role code",
       "name": "Role name",
       "status": "Role status",
@@ -1172,6 +1175,7 @@
     "noIndicators": "No matching indicators"
   },
   "recommendations": {
+    "pageCode": "PORTAL",
     "title": "Homepage Recommendations",
     "type": "Recommendation type",
     "scope": "Search category",

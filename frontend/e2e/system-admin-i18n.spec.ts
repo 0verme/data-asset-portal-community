@@ -127,6 +127,37 @@ test.describe("Remote system administration", () => {
     expect(api.writes).toEqual([]);
   });
 
+  test("open role deletion confirmation translates and retains the typed role code", async ({ page }) => {
+    const api = await installRemote(page, ["system:role:read", "system:role:write"]);
+    await page.goto("/system-management/roles");
+    const row = page.getByRole("row").filter({ hasText: role.roleCode });
+    await row.getByRole("button", { name: "删除", exact: true }).click();
+
+    const dialog = page.getByRole("alertdialog");
+    const chineseInput = dialog.getByRole("textbox", { name: "请输入角色编码二次确认" });
+    await expect(dialog).toHaveAccessibleName("删除角色");
+    await chineseInput.fill(role.roleCode.slice(0, -1));
+    await expect(dialog.getByRole("button", { name: "确认删除", exact: true })).toBeDisabled();
+    await api.switchLocale("en-US", async () => {
+      await expect(dialog).toHaveAccessibleName("Delete role");
+      const input = dialog.getByRole("textbox", { name: "Enter the role code to confirm" });
+      await expect(input).toHaveAccessibleDescription(`Enter ${role.roleCode} to confirm deletion.`);
+      await expect(input).toHaveValue(role.roleCode.slice(0, -1));
+      const confirm = dialog.getByRole("button", { name: "Confirm deletion", exact: true });
+      await expect(confirm).toBeDisabled();
+      await input.fill(role.roleCode);
+      await expect(confirm).toBeEnabled();
+    }, { modalOpen: true });
+    await api.switchLocale("zh-CN", async () => {
+      await expect(dialog).toHaveAccessibleName("删除角色");
+      await expect(chineseInput).toHaveValue(role.roleCode);
+      await expect(dialog.getByRole("button", { name: "确认删除", exact: true })).toBeEnabled();
+    }, { modalOpen: true });
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(api.writes).toEqual([]);
+  });
+
   test("audit labels translate while custom values, query and recorded body stay verbatim", async ({ page }, testInfo) => {
     const api = await installRemote(page, ["operation_log:read"]);
     await page.goto("/system-management/operation-logs");

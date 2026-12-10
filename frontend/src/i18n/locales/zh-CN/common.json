@@ -303,6 +303,7 @@
     "form": "表单内容",
     "basicInfo": "基本信息",
     "user": {
+      "pageCode": "SYS",
       "passwordHint": "初始密码默认为用户名，可由管理员后续重置。",
       "usernameExample": "例如：admin",
       "nameExample": "例如：系统管理员",
@@ -341,6 +342,7 @@
     "createdAt": "创建时间",
     "actions": "操作",
     "menu": {
+      "pageCode": "MENU",
       "code": "菜单编码",
       "name": "菜单名称",
       "icon": "菜单图标",
@@ -390,6 +392,7 @@
     },
     "description": "说明",
     "role": {
+      "pageCode": "RBAC",
       "code": "角色编码",
       "name": "角色名称",
       "status": "角色状态",
@@ -1156,6 +1159,7 @@
     "noIndicators": "未找到关联指标"
   },
   "recommendations": {
+    "pageCode": "PORTAL",
     "title": "首页推荐配置",
     "type": "推荐类型",
     "scope": "关联搜索分类",

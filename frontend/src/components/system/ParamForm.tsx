@@ -143,15 +143,15 @@ export function ParamForm({
               danger: true,
               onClick: async () => {
                 if (await confirmDeleteAction({
-                  name: initial.name,
-                  typeLabel: t("title"),
-                  impact: t("deletion.impact"),
-                  consequences: [
-                    t("deletion.dependencies"),
-                    t("deletion.reason"),
-                  ],
+                  renderCopy: (t) => ({
+                    content: t("systemParameters.deletion.impact"),
+                    details: [
+                      t("systemParameters.deletion.dependencies"),
+                      t("systemParameters.deletion.reason"),
+                    ],
+                    confirmKeywordLabel: t("systemParameters.deletion.confirmCode"),
+                  }),
                   confirmKeyword: initial.code || "",
-                  confirmKeywordLabel: t("deletion.confirmCode"),
                 })) {
                   onDelete?.(initial);
                 }

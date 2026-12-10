@@ -95,18 +95,6 @@
     "0/1/0/1/2/4/0/1 ed54725539f09a70f87a aria-label: Schema",
     "0/1:0/4 485bc978dd08b9adefc6 child: NO_INTERNAL_PROGRAM ·"
   ],
-  "components/system/MenuManagementPage.tsx": [
-    "0/1/0/1/0/1/0/1:0/1 cf57455fa4c7797e2a74 child: MENU"
-  ],
-  "components/system/PortalRecommendationsPage.tsx": [
-    "0/1/0/1/0/1/0/1:0/1 817b229424985b2cb593 child: PORTAL"
-  ],
-  "components/system/RoleManagementPage.tsx": [
-    "0/1/0/1/0/1/0/1:0/1 f00e12181f70fedc640d child: RBAC"
-  ],
-  "components/system/UserManagementPage.tsx": [
-    "0/1/0/1/0/1/0/1:0/1 9df99f95a4a9831501f5 child: SYS"
-  ],
   "hooks/useAuthSession.ts": [
     "- fe730d8b8ea3dbf139ce error fallback: 登录失败，请稍后重试。"
   ],

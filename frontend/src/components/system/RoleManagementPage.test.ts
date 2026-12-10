@@ -45,7 +45,7 @@ test("custom role rows expose a confirmed delete action while builtin rows do no
   assert.match(page, /label: t\("adminDirectory\.delete"\)/);
   assert.match(
     page,
-    /onClick:\s*\(\)\s*=>\s*requestRoleDeletion\(role, onDelete, t\)/,
+    /onClick:\s*\(\)\s*=>\s*requestRoleDeletion\(role, onDelete\)/,
   );
   assert.match(page, /confirmKeyword: role\.roleCode/);
 });

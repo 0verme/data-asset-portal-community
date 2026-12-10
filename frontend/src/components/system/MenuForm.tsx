@@ -130,15 +130,15 @@ export function MenuForm({
               danger: true,
               onClick: async () => {
                 if (await confirmDeleteAction({
-                  name: initial.name,
-                  typeLabel: t("adminDirectory.menu.type"),
-                  impact: t("adminDirectory.menu.deleteImpact"),
-                  consequences: [
-                    t("adminDirectory.menu.deleteCheck"),
-                    t("adminDirectory.deleteReason"),
-                  ],
+                  renderCopy: (t) => ({
+                    content: t("adminDirectory.menu.deleteImpact"),
+                    details: [
+                      t("adminDirectory.menu.deleteCheck"),
+                      t("adminDirectory.deleteReason"),
+                    ],
+                    confirmKeywordLabel: t("adminDirectory.menu.deleteKeyword"),
+                  }),
                   confirmKeyword: initial.code || "",
-                  confirmKeywordLabel: t("adminDirectory.menu.deleteKeyword"),
                 })) {
                   onDelete?.(initial);
                 }

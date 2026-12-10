@@ -59,7 +59,7 @@ export function MenuManagementPage({
     <div className="system-page">
       <div className="page-head">
         <div>
-          <div className="page-title"><span className="pt-code">MENU</span>{t("adminDirectory.menu.title")}</div>
+          <div className="page-title"><span className="pt-code">{t("adminDirectory.menu.pageCode")}</span>{t("adminDirectory.menu.title")}</div>
           <div className="page-sub">
             <Trans t={t} i18nKey="adminDirectory.menu.total" count={total} components={{ b: <b /> }} />
             {query ? t("adminDirectory.matching", { query }) : null}

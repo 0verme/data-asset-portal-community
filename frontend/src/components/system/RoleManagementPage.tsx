@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import { Trans, useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 
 import { isPublicPermission } from "../../auth/permissions.ts";
@@ -44,20 +43,19 @@ const ROLE_FORM_ID = "system-role-form";
 function requestRoleDeletion(
   role: SystemRoleItem,
   onDelete: (role: SystemRoleItem) => void | Promise<unknown>,
-  t: TFunction<"common">,
 ): Promise<boolean> {
   const name = role.name || role.roleCode;
   return confirmDeleteAction({
-    title: t("adminDirectory.role.delete"),
-    name,
-    typeLabel: t("adminDirectory.role.type"),
-    impact: t("adminDirectory.role.deleteConfirm", { name }),
-    consequences: [
-      t("adminDirectory.role.builtinCheck"),
-      t("adminDirectory.role.unassignCheck"),
-    ],
+    renderCopy: (t) => ({
+      title: t("adminDirectory.role.delete"),
+      content: t("adminDirectory.role.deleteConfirm", { name }),
+      details: [
+        t("adminDirectory.role.builtinCheck"),
+        t("adminDirectory.role.unassignCheck"),
+      ],
+      confirmKeywordLabel: t("adminDirectory.role.deleteKeyword"),
+    }),
     confirmKeyword: role.roleCode,
-    confirmKeywordLabel: t("adminDirectory.role.deleteKeyword"),
     onConfirm: () => onDelete(role),
   });
 }
@@ -239,7 +237,7 @@ export function RoleForm({
               icon: "trash",
               danger: true,
               onClick: () =>
-                requestRoleDeletion(initial, onDelete || (() => undefined), t),
+                requestRoleDeletion(initial, onDelete || (() => undefined)),
             },
           ]}
         />
@@ -293,7 +291,7 @@ export function RoleManagementPage({
       <div className="page-head">
         <div>
           <div className="page-title">
-            <span className="pt-code">RBAC</span>{t("adminDirectory.role.title")}
+            <span className="pt-code">{t("adminDirectory.role.pageCode")}</span>{t("adminDirectory.role.title")}
           </div>
           <div className="page-sub">
             <Trans t={t} i18nKey="adminDirectory.role.total" count={total} components={{ b: <b /> }} />
@@ -379,7 +377,7 @@ export function RoleManagementPage({
                                 icon: "trash",
                                 danger: true,
                                 onClick: () =>
-                                  requestRoleDeletion(role, onDelete, t),
+                                  requestRoleDeletion(role, onDelete),
                               },
                             ]
                           : []

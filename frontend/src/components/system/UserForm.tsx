@@ -163,15 +163,15 @@ export function UserForm({
               danger: true,
               onClick: async () => {
                 if (await confirmDeleteAction({
-                  name: initial.displayName || initial.username,
-                  typeLabel: t("adminDirectory.user.type"),
-                  impact: t("adminDirectory.user.deleteImpact"),
-                  consequences: [
-                    t("adminDirectory.user.deleteCheck"),
-                    t("adminDirectory.deleteReason"),
-                  ],
+                  renderCopy: (t) => ({
+                    content: t("adminDirectory.user.deleteImpact"),
+                    details: [
+                      t("adminDirectory.user.deleteCheck"),
+                      t("adminDirectory.deleteReason"),
+                    ],
+                    confirmKeywordLabel: t("adminDirectory.user.deleteKeyword"),
+                  }),
                   confirmKeyword: initial.username || "",
-                  confirmKeywordLabel: t("adminDirectory.user.deleteKeyword"),
                 })) {
                   onDelete?.(initial);
                 }

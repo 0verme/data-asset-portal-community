@@ -375,9 +375,11 @@ export function PortalRecommendationsPage({
 
   const handleRestoreDefaults = async () => {
     if (!await confirmAction({
-      title: t("restore"),
-      content: t("restoreConfirm", { group: t(groupFilter) }),
-      confirmText: t("restore"),
+      renderCopy: (t) => ({
+        title: t("recommendations.restore"),
+        content: t("recommendations.restoreConfirm", { group: t(`recommendations.${groupFilter}`) }),
+        confirmText: t("recommendations.restore"),
+      }),
     })) return;
     setRestoring(true);
     setGroupError(null);
@@ -411,7 +413,7 @@ export function PortalRecommendationsPage({
       <div className="page-head">
         <div>
           <div className="page-title">
-            <span className="pt-code">PORTAL</span>{t("title")}
+            <span className="pt-code">{t("pageCode")}</span>{t("title")}
           </div>
           <div className="page-sub">
             {t("summary", { count: filteredItems.length })} {query && t("matching", { query })}
@@ -774,9 +776,7 @@ export function PortalRecommendationsPage({
                     if (
                       modal.initial &&
                       (await confirmDeleteAction({
-                        name: modal.initial.keyword,
-                        typeLabel: t(modal.initial.itemType),
-                        impact: t("impact"),
+                        renderCopy: (t) => ({ content: t("recommendations.impact") }),
                       }))
                     ) {
                       await handleDelete(modal.initial);

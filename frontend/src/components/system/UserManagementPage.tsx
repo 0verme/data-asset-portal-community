@@ -37,11 +37,13 @@ export function buildUserStatusActions(
       icon: "key",
       onClick: () => onResetPassword(user),
       confirm: {
-        title: t("adminDirectory.user.resetTitle"),
-        content: t("adminDirectory.user.resetHint"),
-        details: [t("adminDirectory.user.usernameDetail", { name: user.username }), t("adminDirectory.user.displayNameDetail", { name: user.displayName || "-" })],
-        confirmText: t("adminDirectory.user.confirmReset"),
-        cancelText: t("adminDirectory.cancel"),
+        renderCopy: (t) => ({
+          title: t("adminDirectory.user.resetTitle"),
+          content: t("adminDirectory.user.resetHint"),
+          details: [t("adminDirectory.user.usernameDetail", { name: user.username }), t("adminDirectory.user.displayNameDetail", { name: user.displayName || "-" })],
+          confirmText: t("adminDirectory.user.confirmReset"),
+          cancelText: t("adminDirectory.cancel"),
+        }),
       },
     },
     user.status === "enabled"
@@ -50,7 +52,13 @@ export function buildUserStatusActions(
           label: t("adminDirectory.disable"),
           icon: "close",
           onClick: () => onChangeStatus(user, "disabled"),
-          confirm: { title: t("adminDirectory.disable"), content: t("adminDirectory.user.disableConfirm", { name: label }), confirmText: t("adminDirectory.disable") },
+          confirm: {
+            renderCopy: (t) => ({
+              title: t("adminDirectory.disable"),
+              content: t("adminDirectory.user.disableConfirm", { name: label }),
+              confirmText: t("adminDirectory.disable"),
+            }),
+          },
         }
       : { key: "enable", label: t("adminDirectory.enable"), icon: "check", onClick: () => onChangeStatus(user, "enabled") },
   ];
@@ -92,7 +100,7 @@ export function UserManagementPage({
     <div className="system-page">
       <div className="page-head">
         <div>
-          <div className="page-title"><span className="pt-code">SYS</span>{t("adminDirectory.user.title")}</div>
+          <div className="page-title"><span className="pt-code">{t("adminDirectory.user.pageCode")}</span>{t("adminDirectory.user.title")}</div>
           <div className="page-sub">
             <Trans t={t} i18nKey="adminDirectory.user.total" count={total} components={{ b: <b /> }} />
             {query ? t("adminDirectory.matching", { query }) : null}

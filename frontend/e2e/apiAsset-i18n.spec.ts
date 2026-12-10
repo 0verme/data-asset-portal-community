@@ -67,21 +67,36 @@ for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${deta
 
 test("Remote: translating an API list transport failure does not refresh readiness", async ({ page }) => {
   test.skip(!remote, "Uses intercepted Remote API responses.");
+  let releaseCatalog = () => {};
+  const catalogResponse = new Promise<void>(resolve => { releaseCatalog = resolve; });
+  let listReleased = false;
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/public-catalog/config":
         return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
       case "/api/api-assets/page":
+        await catalogResponse;
         return route.fulfill({ contentType: "text/html", body: "<html></html>" });
+      case "/api/portal/readiness":
+        return route.fulfill({ json: { status: "ready", numerator: 0, denominator: 1,
+          definition: listReleased ? "Catalog failure settled" : "Catalog fixture loading" } });
       default:
         return route.fulfill({ json: { items: [] } });
     }
   });
   const switchLocale = await observeLocaleSwitch(page, true);
-  await page.goto("/api-assets");
+  const readiness = page.locator('.module-readiness[data-module="apiAsset"]');
+  try {
+    await page.goto("/api-assets");
+    await expect(readiness).toContainText("Catalog fixture loading");
+  } finally {
+    listReleased = true;
+    releaseCatalog();
+  }
   const alert = page.getByRole("alert").filter({ hasText: "HTML" });
   await expect(alert).toContainText("接口返回的是 HTML 页面而不是 JSON");
-  await page.waitForLoadState("networkidle");
+  // Wait for the refresh caused by the failed catalog load, not just nominal network idle.
+  await expect(readiness).toContainText("Catalog failure settled");
   await switchLocale("en-US", async () => {
     await expect(alert).toContainText("The API returned HTML instead of JSON");
   });
