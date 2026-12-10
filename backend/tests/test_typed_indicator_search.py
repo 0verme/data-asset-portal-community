@@ -252,6 +252,27 @@ class TypedDiscoveryTests(fixture.TypedSnapshotFixture):
         self.assertEqual(self.discover(self.make_search(receipt)).status, "partial")
         self.assertEqual(self.calls, [])
 
+    def test_invalid_local_approval_fences_receipt_even_after_recovery(self):
+        receipt = self.make_receipt()
+        service = self.make_search(receipt)
+        self.policy.write_text("{")
+        first = self.discover(service)
+        self.assertEqual((first.status, first.reason_code, first.candidates), ("unavailable", "unverified", ()))
+        self.install_policy()
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        self.assertEqual(self.calls, [])
+
+        def handler(result):
+            self.policy.write_text("{}")
+            return httpx.Response(200, json=result)
+
+        service = self.make_search(receipt, handler)
+        result = self.discover(service)
+        self.assertEqual((result.status, result.reason_code, result.candidates), ("unavailable", "unverified", ()))
+        self.install_policy()
+        self.assertEqual(self.discover(service).reason_code, "stale")
+        self.assertEqual(len(self.calls), 1)
+
     def catalog_write(self, sql):
         with fixture.writer(self.database) as db:
             db.execute(sql)

@@ -107,6 +107,15 @@ class TypedIndicatorSearch:
         if cancel_event is not None and cancel_event.is_set():
             raise RagHttpClientError("cancelled")
 
+    def _reviewed_policy(self):
+        try:
+            return self._projection.policy(self._workload_id)
+        except SnapshotError:
+            # A missing or unreadable/invalid local approval is not a transient
+            # peer failure. Restoring the file cannot reapprove this receipt.
+            self._fenced.set()
+            raise
+
     def _observe(self, identity, receipt, cancel_event):
         self._check_fence(cancel_event)
         db_config = content_hash(get_db_profile(self._profile))
@@ -115,7 +124,7 @@ class TypedIndicatorSearch:
         projection = self._projection
         binding = receipt.binding
         subject = projection.subject(identity, _CAPTURE_TIMEOUT)
-        policy = projection.policy(self._workload_id)
+        policy = self._reviewed_policy()
         if policy_binding(policy, subject) != (binding.scopeId, binding.policyRevision):
             self._stale()
         observations, coverage = projection.capture_with_sources(
@@ -123,7 +132,7 @@ class TypedIndicatorSearch:
             max_bytes=_MAX_BYTES, timeout=_CAPTURE_TIMEOUT,
         )
         if (subject != projection.subject(identity, _CAPTURE_TIMEOUT)
-                or policy != projection.policy(self._workload_id)
+                or policy != self._reviewed_policy()
                 or db_config != content_hash(get_db_profile(self._profile))):
             self._stale()
         if coverage not in {"complete", "empty"}:
