@@ -211,19 +211,22 @@ test("field mapping stats reject missing or invalid counts instead of defaulting
 });
 
 test("field mapping statistics do not treat missing targets or unknown modes as complete", () => {
-  assert.equal(formatFieldMappingLoadMode(""), "未设置");
-  assert.equal(formatFieldMappingLoadMode("future_mode"), "未知（future_mode）");
-  assert.equal(formatFieldMappingLoadMode("incr"), "增量");
-  assert.equal(isCompleteFieldMappingTableConfig({
-    targetLayer: "DWD",
-    targetTable: "DWD_EXAMPLE",
-    loadMode: "incr",
-  }), true);
-  assert.equal(isCompleteFieldMappingTableConfig({
-    targetLayer: "DWF",
-    targetTable: "DWF_EXAMPLE",
-    loadMode: "future_mode",
-  }), false);
+  const target = { targetLayer: "DWD", targetTable: "DWD_EXAMPLE" };
+  for (const [loadMode, label, complete] of [
+    ["full", "全量", true],
+    ["incr", "增量", true],
+    ["incr_zip", "增量拉链", true],
+    ["full_zip", "全量拉链", true],
+    ["incremental", "未知（incremental）", false],
+    ["future_mode", "未知（future_mode）", false],
+    [null, "未设置", false],
+    ["", "未设置", false],
+  ] as const) {
+    assert.equal(formatFieldMappingLoadMode(loadMode), label);
+    assert.equal(isCompleteFieldMappingTableConfig({ ...target, loadMode }), complete);
+  }
+  assert.equal(isCompleteFieldMappingTableConfig({ ...target, loadMode: "incr", targetLayer: "" }), false);
+  assert.equal(isCompleteFieldMappingTableConfig({ ...target, loadMode: "incr", targetTable: " " }), false);
   const summary = summarizeTables([{
     sourceSystemId: 1,
     srcTable: "source",

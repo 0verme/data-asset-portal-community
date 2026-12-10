@@ -22,7 +22,7 @@ from sqlalchemy import text
 from starlette.datastructures import Headers, QueryParams
 
 from backend.app.db.machine_catalog import MachineCatalog
-from backend.app.fastapi.open_catalog import SCHEMA, SEARCH, Quota, Reads
+from backend.app.fastapi.open_catalog import SCHEMA, SEARCH, Quota, Reads, create_open_catalog
 from backend.app.security.machine_policy import Authority, MachineError, issue
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -316,6 +316,35 @@ class CatalogHTTPTests(unittest.TestCase):
                 for forbidden in (token_a, token_b, "secret_match", "amount", "Authorization", "?q="):
                     self.assertNotIn(forbidden, logged)
         self.assertEqual(evidence[0], evidence[1])
+
+    def test_openapi_scope_matches_runtime_for_search_and_schema(self):
+        routes = (
+            ("/open/v1/assets/search", "?q=orders", "catalog.search"),
+            ("/open/v1/tables/{assetId}/schema", "", "catalog.table.schema"),
+        )
+        operations = create_open_catalog(None, None, None).openapi()["paths"]
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp)
+            db = root / "catalog.db"
+            fixture(db)
+            svc = Listener(root, db)
+            try:
+                svc.start()
+                tokens = [svc.issue([scope]) for _, _, scope in routes]
+                svc.activate(1, [
+                    dict(subject=f"reader-{i}", role="reader", tokens=[grant],
+                         tables=[grant_table(10, [(1, "amount")])])
+                    for i, (_, grant) in enumerate(tokens)
+                ])
+                for i, (path, query, scope) in enumerate(routes):
+                    with self.subTest(path=path):
+                        self.assertEqual(scope, operations[path]["get"]["x-required-scope"])
+                        url = path.format(assetId=10) + query
+                        self.assertEqual(200, svc.get(url, tokens[i][0])[0])
+                        status, error = svc.get(url, tokens[1 - i][0])
+                        self.assertEqual((403, "SCOPE_DENIED"), (status, error["error"]["code"]))
+            finally:
+                svc.stop()
 
     def test_machine_auth_across_public_catalog_profiles(self):
         for profile in ("internal", "strict", "disabled"):
