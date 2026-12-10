@@ -118,10 +118,9 @@ def reference_seed_guards(plan):
          ("table_name", "schema_name", "qualified_name", "is_deleted"), lambda row: row[0] in asset_ids),
         ("p_asset_field", (("field_id",), ("asset_id", "field_name")),
          ("data_type", "pk_flag", "is_deleted"), lambda row: row[1] in asset_ids),
-        ("p_manual_code_registration", (("table_id",), ("asset_id",)), None, lambda row: True),
     ):
         spec = plan[table]
-        columns = spec["columns"] if extra is None else [column for key in keys for column in key] + list(extra)
+        columns = [column for key in keys for column in key] + list(extra)
         # Both directory tables default to active; refuse a soft-deleted identity.
         indices = [spec["columns"].index(column) if column != "is_deleted" else None for column in columns]
         yield table, {"columns": columns, "rows": [
@@ -209,7 +208,13 @@ def community_seed_plan() -> dict[str, dict]:
                 )
             )
 
+    from backend.app.contracts.metadata_ingestion import MetadataSource, metadata_source_key
+
     assets = load_dataset("assets.json")
+    reference_specs = {item["qualifiedName"]: item for item in load_dataset("manual_code_bindings.json")}
+    reference_source_key = metadata_source_key(MetadataSource(
+        type="fixture", namespace="RETAIL_DEMO", name="retail-demo-warehouse",
+    ))
     # Canonical p_asset_domain: domain_code is the primary key (no domain_id).
     domains = []
     seen_domains = set()
@@ -269,11 +274,16 @@ def community_seed_plan() -> dict[str, dict]:
     }
 
     asset_meta_by_table = {}
+    physical_assets = {}
     asset_tables = []
     for item in assets:
         index = item["id"]
         schema_name = item["layer"].lower()
         owner_name = DOMAIN_OWNER_BY_NAME.get(item["domain"], "零售数据治理组")
+        qualified_name = f"{schema_name}.{item['table']}"
+        reference = reference_specs.get(qualified_name)
+        if reference:
+            physical_assets[qualified_name] = item
         asset_meta_by_table[item["table"]] = {
             "assetId": index,
             "tableName": item["table"],
@@ -286,11 +296,12 @@ def community_seed_plan() -> dict[str, dict]:
             (
                 index, item["table"], item["name"], schema_name,
                 item["layer"], DOMAIN_CODE_BY_NAME[item["domain"]],
-                owner_name, item.get("grain") or grain_by_layer.get(item["layer"], "按业务主题汇总"),
-                item.get("cycle") or _cycle_desc(item["table"], item["layer"]),
+                owner_name, reference["grain"] if reference else grain_by_layer.get(item["layer"], "按业务主题汇总"),
+                reference["cycle"] if reference else _cycle_desc(item["table"], item["layer"]),
                 item.get("desc"),
                 field_counts.get(item["table"], 0),
-                item.get("sourceKey"), item.get("assetType"), item.get("externalId"), item.get("qualifiedName"),
+                reference_source_key if reference else None, "table" if reference else None,
+                qualified_name if reference else None, qualified_name if reference else None,
             )
         )
 
@@ -459,7 +470,8 @@ def community_seed_plan() -> dict[str, dict]:
                 f"{abbr.lower()}.consumer.demo.invalid", 443 if item["protocol"] == "HTTP" else 9000,
                 f"SVC_{abbr}_PUSH", DEMO_PUSH_AUTH_TYPE, contact_name, dev_owner,
                 item["department"], sys_desc,
-                item["status"], item.get("importance", "normal"), ts[11:16], 1, "N", "demo",
+                item["status"], "important" if code in {"DEMO_REPL", "DEMO_FUL"} else "normal",
+                ts[11:16], 1, "N", "demo",
                 ts, "demo", ts,
             )
         )
@@ -538,13 +550,12 @@ def community_seed_plan() -> dict[str, dict]:
 
     reference_rows = []
     table_id_by_code = {row[1]: row[0] for row in manual_code_table_rows}
-    physical_assets = {item["qualifiedName"]: item for item in assets if "qualifiedName" in item}
-    for item in load_dataset("manual_code_bindings.json"):
-        asset = physical_assets[item["qualifiedName"]]
+    for qualified_name, item in reference_specs.items():
+        asset = physical_assets[qualified_name]
         binding = Binding(
             assetId=asset["id"], governanceKind="BUSINESS_CODE",
             purpose=item["purpose"], maintenanceSourceKind="WAREHOUSE_MANAGED",
-            maintenanceRef=asset["qualifiedName"], maintainer=DOMAIN_OWNER_BY_NAME[asset["domain"]],
+            maintenanceRef=qualified_name, maintainer=DOMAIN_OWNER_BY_NAME[asset["domain"]],
             reason="初始化零售演示目录登记",
         )
         reference_rows.append((

@@ -53,11 +53,11 @@ python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
 | gmv-caliber | ORD00001 汇总有效订单的优惠前金额，排除已取消订单，并区分实付额 |
 | daily-report、order-api | RPT_RETAIL_DAILY 的自然日及 T-1 口径，ORDER_QUERY 的方法和资源路径 |
 | daily-gmv-lineage | 日报 → 销售额指标 → 来源表 → 结果字段，四个最终引用均需命中 |
-| table-count、report-count | 30 张数据表与 8 个报表资产 |
-| layer-count、domain-count、domain-layer-count | DWS 13 张、交易主题域 5 张、两者交集 2 张 |
+| table-count、report-count | 32 张数据表与 8 个报表资产 |
+| layer-count、domain-count、domain-layer-count | DWS 13 张、交易主题域 7 张、两者交集 2 张 |
 | unknown-scope、ambiguous-scope、no-evidence | 未知域、相互冲突的统计对象、健康检索无证据。核对拒答状态和澄清要点 |
 
-版本化文件还锁定了 265 个字段、16 个指标和 10 个 API。若种子发生有意变更，核对新生成的目录身份、口径、数量与相关问题后增加数据集版本并记录新摘要。历史报告保留原版本与内容 SHA-256。[零售金标](../scripts/retail_eval/retail-v2.json)
+[当前零售金标 retail-v3](../scripts/retail_eval/retail-v3.json) 还锁定了 269 个字段、16 个指标和 10 个 API。两张交易参考表只改变目录数量，不改既有问答证据和口径。若种子发生有意变更，核对目录身份、口径、数量与相关问题后增加数据集版本并记录新摘要。历史报告保留[原金标](../scripts/retail_eval/retail-v2.json)和内容 SHA-256。
 
 | 指标 | 计算与复核方式 |
 |---|---|

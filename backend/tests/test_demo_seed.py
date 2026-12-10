@@ -230,6 +230,31 @@ class CommunityDemoSeedTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_lineage_only_upgrade_does_not_require_unrelated_reference_assets(self):
+        from demo.seed_governance import upgrade_lineage
+
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_manual_code_registration")
+            db.execute("DELETE FROM p_asset_field WHERE asset_id IN (31, 32)")
+            db.execute("DELETE FROM p_asset_table WHERE asset_id IN (31, 32)")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
+            upgrade_lineage(db)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_lineage_edge").fetchone(), (147,))
+
+    def test_reference_seed_preserves_existing_governance_edits(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE p_manual_code_registration SET purpose='Edited', row_version=2 WHERE table_id=1")
+            db.execute("UPDATE p_manual_code_registration SET asset_id=NULL, row_version=2 WHERE table_id=2")
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT purpose, row_version FROM p_manual_code_registration WHERE table_id=1").fetchone(),
+                             ("Edited", 2))
+            self.assertEqual(db.execute("SELECT asset_id, row_version FROM p_manual_code_registration WHERE table_id=2").fetchone(),
+                             (None, 2))
+
     def test_reference_seed_refuses_conflicting_catalog_identity(self):
         self._seed()
         with sqlite3.connect(self.database) as db:

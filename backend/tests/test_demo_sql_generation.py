@@ -85,6 +85,23 @@ class DemoSqlManifestCoverageTests(unittest.TestCase):
                 self.assertEqual({r["code"]: r.get(key) for r in rows},
                                  {code: json.loads(value) if value else None for code, value in actual})
 
+    def test_raw_catalog_sql_replays_over_previous_dataset_shapes(self):
+        from demo.generate_demo_sql import build_dataset_sql
+
+        old_columns = {
+            "assets": {"id", "layer", "domain", "table", "name", "desc"},
+            "push_systems": {"id", "code", "name", "department", "protocol", "status"},
+        }
+        with sqlite3.connect(":memory:") as db:
+            db.execute("ATTACH ':memory:' AS public")
+            for name, columns in old_columns.items():
+                rows = json.loads((DATASET_ROOT / f"{name}.json").read_text())
+                self.assertEqual(set().union(*(row.keys() for row in rows)), columns)
+                legacy = [row for row in rows if name != "assets" or row["id"] <= 30]
+                for version in (legacy, rows):
+                    db.executescript(build_dataset_sql(name, version).replace("TRUNCATE TABLE", "DELETE FROM"))
+                    self.assertEqual(db.execute(f"SELECT count(*) FROM public.{name}").fetchone(), (len(version),))
+
     def test_database_seed_repairs_legacy_demo_auth_for_each_supported_sql_dialect(self):
         for dialect in ("postgres", "dws"):
             with self.subTest(dialect=dialect):

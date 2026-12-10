@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.app import settings
+from backend.app.contracts.metadata_ingestion import MetadataSource, metadata_source_key
 from demo.seed_loader import community_seed_plan
 
 REPO = Path(__file__).resolve().parents[2]
@@ -185,14 +186,17 @@ os._exit(0)
                 self.assertTrue(rows[table])
                 if expected is not None:
                     self.assertEqual(len(rows[table]), expected)
+            source_key = metadata_source_key(MetadataSource(
+                type="fixture", namespace="RETAIL_DEMO", name="retail-demo-warehouse",
+            ))
             self.assertEqual(db.execute("""
                 SELECT m.table_code, a.qualified_name, a.source_key, r.governance_kind
                 FROM p_manual_code_table m LEFT JOIN p_manual_code_registration r USING (table_id)
                 LEFT JOIN p_asset_table a ON a.asset_id = r.asset_id ORDER BY m.table_code
                 """).fetchall(), [
-                    ("CHANNEL_TYPE", "dwd.DWD_REF_CHANNEL_TYPE", "retail-demo-warehouse", "BUSINESS_CODE"),
+                    ("CHANNEL_TYPE", "dwd.DWD_REF_CHANNEL_TYPE", source_key, "BUSINESS_CODE"),
                     ("DELIVERY_MODE", None, None, None),
-                    ("ORDER_STATUS", "dwd.DWD_REF_ORDER_STATUS", "retail-demo-warehouse", "BUSINESS_CODE"),
+                    ("ORDER_STATUS", "dwd.DWD_REF_ORDER_STATUS", source_key, "BUSINESS_CODE"),
                 ])
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (0,))
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])

@@ -245,12 +245,6 @@
     "domain": "交易",
     "table": "DWD_REF_ORDER_STATUS",
     "name": "零售订单状态参考表",
-    "sourceKey": "retail-demo-warehouse",
-    "assetType": "table",
-    "externalId": "dwd.DWD_REF_ORDER_STATUS",
-    "qualifiedName": "dwd.DWD_REF_ORDER_STATUS",
-    "grain": "一行一个零售订单状态",
-    "cycle": "随订单状态定义变更维护",
     "desc": "交易数仓组维护的订单生命周期状态结构，供统一订单明细中的订单状态释义使用。"
   },
   {
@@ -259,12 +253,6 @@
     "domain": "交易",
     "table": "DWD_REF_CHANNEL_TYPE",
     "name": "零售渠道分类参考表",
-    "sourceKey": "retail-demo-warehouse",
-    "assetType": "table",
-    "externalId": "dwd.DWD_REF_CHANNEL_TYPE",
-    "qualifiedName": "dwd.DWD_REF_CHANNEL_TYPE",
-    "grain": "一行一个零售渠道分类",
-    "cycle": "随渠道分类变更维护",
-    "desc": "交易数仓组维护的内部渠道分类结构，为全渠道订单和销售汇总使用统一分类。"
+    "desc": "交易数仓组维护的内部销售渠道分类结构，用于对照订单与销售汇总中的渠道口径。"
   }
 ]
