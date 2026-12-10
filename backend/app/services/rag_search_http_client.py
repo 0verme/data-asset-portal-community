@@ -1,4 +1,4 @@
-"""HTTP client for the dap-rag-lab HTTP Search Service v1 contract.
+"""HTTP client for the isolated v1 and typed indicator search contracts.
 
 This module deliberately has no imports from dap-rag-lab and performs no local
 model/index loading. Retrieval strategy is selected by the RAG service.
@@ -11,15 +11,19 @@ import threading
 from typing import Any, Callable
 
 import httpx
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from ..contracts.rag_search import (
     RagHttpSearchRequest,
     RagHttpSearchResponse,
     RagSearchConfig,
 )
+from ..contracts.catalog_snapshot import canonical_bytes
+from ..contracts.typed_indicator_search import ERROR_STATUS, SearchError, SearchRequest, SearchResult, decode_wire
+from ..contracts.typed_indicator_snapshot import Digest
 
 MAX_HTTP_RESPONSE_BYTES = 1_000_000
+_GENERATION = TypeAdapter(Digest)
 
 
 class RagHttpClientError(RuntimeError):
@@ -104,6 +108,7 @@ class RagSearchHttpClient:
         cancel_event: threading.Event | None = None,
         expected_generation: str | None = None,
         on_request_start: Callable[[], None] | None = None,
+        check_response: Callable[[httpx.Response, bytes], None] | None = None,
     ) -> bytes:
         if not token:
             raise RagHttpClientError("service_unavailable")
@@ -179,11 +184,14 @@ class RagSearchHttpClient:
                     raise RagHttpClientError("cancelled") from None
                 raise RagHttpClientError("service_unavailable") from None
             content = bytes(chunks)
-            if response.status_code == 409 and expected_generation is not None:
-                raise RagHttpClientError("index_generation_conflict")
-            if response.status_code == 404 and method == "GET" and url.endswith("/api/v1/index-status"):
-                raise RagHttpClientError("index_source_unverified")
-            self._raise_for_status(response.status_code, content)
+            if check_response is not None:
+                check_response(response, content)
+            else:
+                if response.status_code == 409 and expected_generation is not None:
+                    raise RagHttpClientError("index_generation_conflict")
+                if response.status_code == 404 and method == "GET" and url.endswith("/api/v1/index-status"):
+                    raise RagHttpClientError("index_source_unverified")
+                self._raise_for_status(response.status_code, content)
             return content
         finally:
             cancel_watch_stop.set()
@@ -227,6 +235,58 @@ class RagSearchHttpClient:
             return RagHttpSearchResponse.model_validate(body)
         except ValidationError:
             raise RagHttpClientError("invalid_response") from None
+
+    @staticmethod
+    def _check_typed_response(response: httpx.Response, content: bytes) -> None:
+        status = response.status_code
+        # A legacy-only deployment has no v2 route (no typed envelope).
+        if status == 404:
+            raise RagHttpClientError("unsupported_version")
+        types = response.headers.get_list("content-type")
+        if len(types) != 1 or types[0].split(";", 1)[0].strip().lower() != "application/json":
+            raise RagHttpClientError("invalid_response")
+        if status == 200:
+            return
+        try:
+            error = SearchError.model_validate(decode_wire(content))
+            if ERROR_STATUS[error.code] != status:
+                raise ValueError("unexpected HTTP status")
+        except (ValueError, RecursionError):
+            raise RagHttpClientError("invalid_response") from None
+        raise RagHttpClientError(error.code)
+
+    def search_indicators(
+        self,
+        config: RagSearchConfig,
+        *,
+        token: str,
+        query: str,
+        expected_generation: str,
+        cancel_event: threading.Event | None = None,
+        on_request_start: Callable[[], None] | None = None,
+    ) -> SearchResult:
+        """Wire-only transport. Call through TypedIndicatorSearch for authorization."""
+        try:
+            generation = _GENERATION.validate_python(expected_generation, strict=True)
+            request = SearchRequest(query=query, topK=config.top_k, entityTypes=["indicator"]).wire()
+            canonical_bytes(request)
+        except ValueError:
+            raise RagHttpClientError("invalid_request") from None
+        content = self._request(
+            "POST", self._endpoint(config, "/api/v2/search"), token=token,
+            timeout_ms=config.timeout_ms, json_body=request, expected_generation=generation,
+            cancel_event=cancel_event, check_response=self._check_typed_response,
+            on_request_start=on_request_start,
+        )
+        try:
+            result = SearchResult.model_validate(decode_wire(content))
+        except (ValueError, RecursionError):
+            raise RagHttpClientError("invalid_response") from None
+        if result.indexGeneration != generation:
+            raise RagHttpClientError("generation_conflict")
+        if len(result.results) > request["topK"]:
+            raise RagHttpClientError("invalid_response")
+        return result
 
     def index_status(self, config: RagSearchConfig, *, token: str, cancel_event=None) -> dict:
         return self._decode_json(self._request(

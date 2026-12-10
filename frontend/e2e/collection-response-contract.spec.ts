@@ -198,6 +198,8 @@ test("Remote strict collection response reloads a failed category after navigati
     }
     if (path === "/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
     if (path === "/system/param-dicts/categories") {
+      // Model a slower category list on re-entry; overlapping GET coalescing can otherwise hide a premature B request.
+      if (categoryBRequests > 0) await new Promise((resolve) => setTimeout(resolve, 400));
       return route.fulfill({ json: { items: [
         { code: "CATEGORY_A", name: "分类 A", count: 1 },
         { code: "CATEGORY_B", name: "分类 B", count: 1 },

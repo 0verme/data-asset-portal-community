@@ -25,6 +25,12 @@
 `catalog.metric.definition` 只由新凭据显式申请。读取要求有效机器角色、当前 `metadata:read` 与 `indicator:read` 和同目录指标 UUID 许可。来源另需 `asset:read`、来源关系元组及其表、字段当前许可。各属性逐值审核，并复核其披露依赖。公共目录和浏览器会话不授予机器权限。旧策略中的指标许可缺省为空，既有凭据的 scope 只能通过重新发行改变。 [机器 HTTP 契约](../api-contract.md#指标定义-p1b1)
 
 
+### DAP typed 指标候选核验
+
+[Typed 指标候选与权威回查](../catalog-snapshot.md#dap-侧-typed-指标候选与权威回查)要求当前已认证的 DAP 主体与
+已发布审批投影等价，并在查询前后验证目录、授权和登记来源。相同角色、机器读 scope、快照 proof 或 RAG 服务 token
+均不能代替主体授权；未获准的候选及端点不会通过权威回查。
+
 ### 机器表级血缘
 
 `catalog.lineage` 由新凭据显式申请。当前角色须通过 `metadata:read`、`lineage:read` 和 `asset:read`。另须命中主体的根和快照许可。每条事实边要求同快照的两端节点、边本身和程序证据均获准。未满足的事实不能进入遍历、计数、排序或预算。已签发的 P1a 和 P1b.1 凭据保持各自作用域。 [机器血缘契约](../api-contract.md#表级血缘-p1b2)

@@ -28,7 +28,7 @@ class Wire(BaseModel):
 
 class Ref(Wire):
     catalogId: Label
-    entityType: Literal["indicator"] = "indicator"
+    entityType: Literal["indicator"]
     entityId: Annotated[str, Field(pattern=UUID_PATTERN)]
 
 

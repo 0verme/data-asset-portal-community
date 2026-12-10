@@ -240,6 +240,7 @@ export function useSystemModule({
   const itemsLoadingKeyRef = React.useRef('');
   const loadedItemsKeyRef = React.useRef('');
   const pageRequestSeq = React.useRef(0);
+  const categoriesReadySeq = React.useRef(-1);
   const previousQueryRef = React.useRef(query.trim());
   const queryRef = React.useRef(query);
   const itemPageRef = React.useRef(itemPage);
@@ -390,6 +391,7 @@ export function useSystemModule({
       } else if (currentPage === "param-dicts") {
         const categoryCode = await loadCategories(requestSeq);
         if (requestSeq !== pageRequestSeq.current) return;
+        categoriesReadySeq.current = requestSeq;
         await loadItems(categoryCode, requestSeq);
       } else if (currentPage !== 'roles') {
         await loadUsers();
@@ -436,6 +438,8 @@ export function useSystemModule({
 
   React.useEffect(() => {
     if (currentPage !== "param-dicts" || !selectedCategoryCode) return;
+    // On re-entry loadAll validates the remembered category and owns the first items request.
+    if (categoriesReadySeq.current !== pageRequestSeq.current) return;
     const requestKey = `${selectedCategoryCode}|${query.trim()}|${itemPage}|${itemPageSize}`;
     if (loadedItemsKeyRef.current === requestKey) return;
     if (itemsLoadingKeyRef.current === requestKey) return;

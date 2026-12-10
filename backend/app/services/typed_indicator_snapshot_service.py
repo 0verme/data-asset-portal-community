@@ -1,7 +1,5 @@
 """Typed snapshot leases and online confirmation, independent of any consumer."""
 
-import hashlib
-import hmac
 import json
 
 from ..contracts.catalog_snapshot import canonical_bytes, content_hash
@@ -10,6 +8,7 @@ from ..contracts.typed_indicator_snapshot import (
 )
 from ..db.facade import get_db_profile
 from .catalog_snapshot_service import CatalogSnapshotService, SnapshotError
+from .typed_indicator_projection import policy_binding
 
 
 class TypedIndicatorSnapshotService(CatalogSnapshotService):
@@ -34,10 +33,7 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
                 raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
             subject = self.projection.subject(issuer, self.capture_timeout)
             rules = self.projection.policy(self.workload_id)
-            scope = content_hash([PROJECTION_VERSION, self.catalog_id, rules.scopeKey])
-            revision = hmac.new(bytes.fromhex(rules.scopeKey), canonical_bytes([
-                PROJECTION_VERSION, subject, rules.model_dump(mode="json", exclude={"scopeKey"}),
-            ]), hashlib.sha256).hexdigest()
+            scope, revision = policy_binding(rules, subject)
         except SnapshotError:
             self._invalidate_all()
             raise
