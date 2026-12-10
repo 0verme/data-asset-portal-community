@@ -27,6 +27,8 @@ function indexStateFor(reason: string | null) {
   }
 }
 
+type RagErrorKey = `aiManagement.rag.${"readFailed" | "saveFailed" | "checkFailed"}`;
+
 export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
   const { t, i18n } = useTranslation("common");
   const [config, setConfig] = useState<RagSearchConfig>({ ...DEFAULT_RAG_SEARCH_CONFIG });
@@ -40,8 +42,9 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [failure, setError] = useState<RagErrorKey | Error | null>(null);
+  const [notice, setNotice] = useState<"aiManagement.rag.saved" | null>(null);
+  const error = failure instanceof Error ? failure.message : failure && t(failure);
   const supported = supportsRagSearchConfig();
 
   const statusLabel = (status: RagSearchDiagnostics["status"]): string =>
@@ -61,11 +64,11 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
         if (!active) return;
         setConfig(nextConfig);
         setDiagnostics(nextDiagnostics);
-        setError("");
+        setError(null);
       })
       .catch((reason: unknown) => {
         if (!active) return;
-        setError(reason instanceof Error ? reason.message : t("aiManagement.rag.readFailed"));
+        setError(reason instanceof Error ? reason : "aiManagement.rag.readFailed");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -73,24 +76,24 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
     return () => {
       active = false;
     };
-  }, [t]);
+  }, []);
 
   const update = <K extends keyof RagSearchConfig>(key: K, value: RagSearchConfig[K]): void => {
     setConfig((current) => ({ ...current, [key]: value }));
-    setNotice("");
+    setNotice(null);
   };
 
   const save = async (): Promise<void> => {
     setSaving(true);
-    setError("");
-    setNotice("");
+    setError(null);
+    setNotice(null);
     try {
       const saved = await updateRagSearchConfig(config);
       setConfig(saved);
-      setNotice(t("aiManagement.rag.saved"));
+      setNotice("aiManagement.rag.saved");
       setDiagnostics(await getRagSearchDiagnostics());
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("aiManagement.rag.saveFailed"));
+      setError(reason instanceof Error ? reason : "aiManagement.rag.saveFailed");
     } finally {
       setSaving(false);
     }
@@ -98,11 +101,11 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
 
   const check = async (): Promise<void> => {
     setChecking(true);
-    setError("");
+    setError(null);
     try {
       setDiagnostics(await getRagSearchDiagnostics());
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("aiManagement.rag.checkFailed"));
+      setError(reason instanceof Error ? reason : "aiManagement.rag.checkFailed");
     } finally {
       setChecking(false);
     }
@@ -126,7 +129,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
         ) : null}
         {loading ? <div className="rag-config-message" role="status">{t("aiManagement.rag.reading")}</div> : null}
         {error ? <div className="rag-config-error" role="alert">{error}</div> : null}
-        {notice ? <div className="rag-config-message" role="status">{notice}</div> : null}
+        {notice ? <div className="rag-config-message" role="status">{t(notice)}</div> : null}
 
         <div className="rag-config-form">
           <label className="rag-config-field rag-config-field-wide">

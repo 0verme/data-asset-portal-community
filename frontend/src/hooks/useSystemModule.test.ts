@@ -11,7 +11,7 @@ test("user validation allows flexible usernames and reset feedback does not disc
   assert.match(source, /username\.length > 64/);
   assert.match(source, /\\p\{Cc\}/);
   assert.doesNotMatch(source, /\^\[A-Za-z\]\[A-Za-z0-9_.-\]/);
-  assert.match(source, /密码已重置为当前用户名/);
+  assert.match(source, /toast\.success\(i18n\.t\('systemFeedback\.actions\.passwordResetDone'\)\)/);
   assert.doesNotMatch(source, /临时密码|tempPassword/);
 });
 

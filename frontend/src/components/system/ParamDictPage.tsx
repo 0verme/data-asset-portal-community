@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Trans, useTranslation } from "react-i18next";
 import type {
   ParamDictCategoryWithCount,
   ParamDictItemWithCategoryName,
@@ -20,7 +21,6 @@ import { formatDateTime } from "../../utils/date.ts";
 import { EmptyState, RowActions, StatusBadge, WideTableScroll } from "../common/index.ts";
 import { Highlight, Icon } from "../ui.tsx";
 import { Button, TablePagination } from "../../ui/index.ts";
-import { PARAM_STATUS_META } from "./constants.ts";
 
 export interface ParamDictPageProps {
   categories: readonly ParamDictCategoryWithCount[];
@@ -55,6 +55,7 @@ export function ParamDictPage({
   onEdit,
   onChangeStatus,
 }: ParamDictPageProps) {
+  const { t } = useTranslation("common", { keyPrefix: "systemParameters" });
   const selectedCategory =
     categories.find((item) => item.code === selectedCategoryCode) || null;
   const canEditCategory = Boolean(canEdit && selectedCategory && !selectedCategory.readOnlyReason);
@@ -82,22 +83,20 @@ export function ParamDictPage({
       <div className="page-head">
         <div>
           <div className="page-title">
-            <span className="pt-code">DICT</span>参数字典
+            <span className="pt-code">{t("pageCode")}</span>{t("title")}
           </div>
           <div className="page-sub">
-            当前分类 <b>{selectedCategory?.name || "未选择"}</b>
+            {t("currentCategory")}<b>{selectedCategory?.name || t("noneSelected")}</b>
             {selectedCategory ? (
-              <>
-                ，共 <b>{total}</b> 条字典项
-              </>
+              <Trans t={t} i18nKey="entryCount" count={total} components={{ strong: <b /> }} />
             ) : null}
-            {query ? <>，匹配 “{query}”</> : null}
+            {query ? t("match", { query }) : null}
           </div>
         </div>
         <div className="head-actions">
           <Button className="btn primary" variant="primary" type="button" onClick={onNew} disabled={!canEditCategory}>
             <Icon name="plus" size={15} />
-            新增参数
+            {t("add")}
           </Button>
         </div>
       </div>
@@ -107,7 +106,7 @@ export function ParamDictPage({
           <div className="system-panel-head">
             <h3>
               <Icon name="book" size={14} />
-              参数分类
+              {t("fields.categoryCode")}
             </h3>
           </div>
           <div className="system-category-list">
@@ -135,9 +134,9 @@ export function ParamDictPage({
         <div className="system-panel system-panel-main">
           <div className="system-panel-head">
             <div>
-              <h3>{selectedCategory?.name || "参数字典"}</h3>
+              <h3>{selectedCategory?.name || t("title")}</h3>
               <div className="system-panel-sub">
-                {selectedCategory?.usage || selectedCategory?.desc || "请选择一个分类查看字典项。"}
+                {selectedCategory?.usage || selectedCategory?.desc || t("chooseToView")}
               </div>
               {selectedCategory?.readOnlyReason && (
                 <div className="system-panel-sub">{selectedCategory.readOnlyReason}</div>
@@ -146,28 +145,28 @@ export function ParamDictPage({
           </div>
 
           {!selectedCategory ? (
-            <EmptyState title="暂无参数分类" desc="当前没有可用分类。" />
+            <EmptyState title={t("noCategories")} desc={t("noCategoriesHint")} />
           ) : !filteredItems.length ? (
             <EmptyState
-              title="当前分类暂无字典项"
-              desc={canEditCategory ? "新增参数后可供相关功能读取。" : "可以切换到其他分类。"}
-              actionText={canEditCategory ? "新增参数" : ""}
+              title={t("noEntries")}
+              desc={canEditCategory ? t("noEntriesEditable") : t("noEntriesReadOnly")}
+              actionText={canEditCategory ? t("add") : ""}
               onAction={canEditCategory ? onNew : undefined}
             />
           ) : (
             <div className="tbl-wrap system-inner-table param-dict-table-wrap">
-              <WideTableScroll ariaLabel="参数字典表格" className="param-dict-wide-scroll">
+              <WideTableScroll ariaLabel={t("table")} className="param-dict-wide-scroll">
                 <table className="dt param-dict-table mobile-card-table">
                 <thead>
                   <tr>
-                    <th className="param-col-category">参数分类</th>
-                    <th className="param-col-code">参数编码</th>
-                    <th className="param-col-name">参数名称</th>
-                    <th className="param-col-value">参数值</th>
-                    <th className="param-col-status">状态</th>
-                    <th className="param-col-updated">更新时间</th>
-                    <th className="param-col-desc">说明</th>
-                    <th className="param-col-actions">操作</th>
+                    <th className="param-col-category">{t("fields.categoryCode")}</th>
+                    <th className="param-col-code">{t("fields.code")}</th>
+                    <th className="param-col-name">{t("fields.name")}</th>
+                    <th className="param-col-value">{t("fields.value")}</th>
+                    <th className="param-col-status">{t("fields.status")}</th>
+                    <th className="param-col-updated">{t("updatedAt")}</th>
+                    <th className="param-col-desc">{t("fields.desc")}</th>
+                    <th className="param-col-actions">{t("actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -181,34 +180,31 @@ export function ParamDictPage({
                           />
                         </span>
                       </td>
-                      <td data-label="参数编码" className="mono">
+                      <td data-label={t("fields.code")} className="mono">
                         <span className="system-line-clamp">
                           <Highlight text={item.code} q={query} />
                         </span>
                       </td>
-                      <td data-label="参数名称">
+                      <td data-label={t("fields.name")}>
                         <span className="system-line-clamp">
                           <Highlight text={item.name} q={query} />
                         </span>
                       </td>
-                      <td data-label="参数值" className="mono">
+                      <td data-label={t("fields.value")} className="mono">
                         <span className="system-line-clamp">
                           <Highlight text={item.value} q={query} />
                         </span>
                       </td>
-                      <td data-label="状态">
-                        <StatusBadge
-                          status={item.status}
-                          metaMap={PARAM_STATUS_META}
-                        />
+                      <td data-label={t("fields.status")}>
+                        <StatusBadge status={item.status} />
                       </td>
                       <td
-                        data-label="更新时间"
+                        data-label={t("updatedAt")}
                         className="mono param-updated-cell"
                       >
                         {formatDateTime(item.updatedAt)}
                       </td>
-                      <td data-label="说明">
+                      <td data-label={t("fields.desc")}>
                         <span className="system-line-clamp">
                           <Highlight text={item.desc || "-"} q={query} />
                         </span>
@@ -242,7 +238,7 @@ export function ParamDictPage({
         </div>
       </div>
       <TablePagination
-        ariaLabel="参数字典明细分页"
+        ariaLabel={t("pagination")}
         page={page}
         pageSize={pageSize}
         total={total}

@@ -60,8 +60,12 @@ interface RecommendationFormState {
 
 interface RecommendationFieldError {
   field: string;
-  message: string;
+  key: `required.${RecommendationType}` | "maxLength" | "sortError" | "duplicate" | "saveError" | "deleteError";
 }
+
+type RecommendationNotice =
+  | { key: "updated" | "created" | "groupSaved" | "restored" }
+  | { key: "enabledNotice" | "disabledNotice" | "deleted"; name: string };
 
 const RECOMMENDATION_FORM_ID = "portal-recommendation-form";
 
@@ -85,8 +89,8 @@ export function PortalRecommendationsPage({
   };
   const [items, setItems] = useState<AdminPortalRecommendationItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [error, setError] = useState<"loadError" | "toggleError" | "restoreError" | null>(null);
+  const [notice, setNotice] = useState<RecommendationNotice | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [groupFilter, setGroupFilter] = useState<RecommendationGroupFilter>("all");
   const [page, setPage] = useState(1);
@@ -94,7 +98,7 @@ export function PortalRecommendationsPage({
   const [groupSettings, setGroupSettings] = useState<RecommendationGroupSettings[] | null>(null);
   const [groupLoading, setGroupLoading] = useState(true);
   const [groupSaving, setGroupSaving] = useState(false);
-  const [groupError, setGroupError] = useState("");
+  const [groupError, setGroupError] = useState<"groupLoadError" | "groupSaveError" | "groupSaveUnconfirmed" | null>(null);
   const [draggedGroup, setDraggedGroup] = useState<RecommendationType | null>(null);
   const [pageSize, setPageSize] = useState(10);
 
@@ -119,7 +123,10 @@ export function PortalRecommendationsPage({
   });
   const [formErrors, setFormErrors] = useState<RecommendationFieldError[]>([]);
   const [focusRevision, setFocusRevision] = useState(0);
-  const fieldErrors = useMemo(() => formFieldErrorEntries(formErrors), [formErrors]);
+  const fieldErrors = useMemo(
+    () => formFieldErrorEntries(formErrors.map(({ field, key }) => ({ field, message: t(key) }))),
+    [formErrors, t],
+  );
   const formRef = useRef<HTMLDivElement>(null);
   const previousFocusRevision = useRef(focusRevision);
 
@@ -131,12 +138,12 @@ export function PortalRecommendationsPage({
 
   const loadItems = async () => {
     setLoading(true);
-    setError("");
+    setError(null);
     try {
       const loaded = await getAdminPortalRecommendations();
       setItems(loaded);
     } catch {
-      setError(t("loadError"));
+      setError("loadError");
     } finally {
       setLoading(false);
     }
@@ -147,7 +154,7 @@ export function PortalRecommendationsPage({
     let active = true;
     getAdminRecommendationGroups()
       .then((groups) => { if (active) setGroupSettings(groups); })
-      .catch(() => { if (active) setGroupError(t("groupLoadError")); })
+      .catch(() => { if (active) setGroupError("groupLoadError"); })
       .finally(() => { if (active) setGroupLoading(false); });
     return () => { active = false; };
   }, []);
@@ -193,7 +200,7 @@ export function PortalRecommendationsPage({
       status: "enabled",
     });
     setFormErrors([]);
-    setNotice("");
+    setNotice(null);
     setModal({ open: true, mode: "new", initial: null, busy: false });
   };
 
@@ -206,7 +213,7 @@ export function PortalRecommendationsPage({
       status: item.status,
     });
     setFormErrors([]);
-    setNotice("");
+    setNotice(null);
     setModal({ open: true, mode: "edit", initial: item, busy: false });
   };
 
@@ -216,12 +223,12 @@ export function PortalRecommendationsPage({
     if (!trimmedKeyword) {
       nextErrors.push({
         field: "keyword",
-        message: t(`required.${form.itemType}`),
+        key: `required.${form.itemType}`,
       });
     } else if (trimmedKeyword.length > 255) {
       nextErrors.push({
         field: "keyword",
-        message: t("maxLength"),
+        key: "maxLength",
       });
     }
 
@@ -229,7 +236,7 @@ export function PortalRecommendationsPage({
     if (!form.sortOrder.trim() || !Number.isInteger(parsedSort) || parsedSort < -9999 || parsedSort > 99999) {
       nextErrors.push({
         field: "sortOrder",
-        message: t("sortError"),
+        key: "sortError",
       });
     }
 
@@ -251,7 +258,7 @@ export function PortalRecommendationsPage({
           sortOrder: parsedSort,
           status: form.status,
         });
-        setNotice(t("updated"));
+        setNotice({ key: "updated" });
       } else {
         await createAdminPortalRecommendation({
           keyword: trimmedKeyword,
@@ -259,7 +266,7 @@ export function PortalRecommendationsPage({
           sortOrder: parsedSort,
           status: form.status,
         });
-        setNotice(t("created"));
+        setNotice({ key: "created" });
       }
       setModal({ open: false, mode: "new", initial: null, busy: false });
       await loadItems();
@@ -268,7 +275,7 @@ export function PortalRecommendationsPage({
       setFormErrors([
         {
           field: "keyword",
-          message: t((error as ApiHttpError)?.status === 409 ? "duplicate" : "saveError"),
+          key: (error as ApiHttpError)?.status === 409 ? "duplicate" : "saveError",
         },
       ]);
       setFocusRevision((rev) => rev + 1);
@@ -279,32 +286,32 @@ export function PortalRecommendationsPage({
     item: AdminPortalRecommendationItem,
     nextStatus: "enabled" | "disabled",
   ) => {
-    setError("");
-    setNotice("");
+    setError(null);
+    setNotice(null);
     try {
       await updateAdminPortalRecommendationStatus(item.id, nextStatus);
-      setNotice(t(nextStatus === "enabled" ? "enabledNotice" : "disabledNotice", { name: item.keyword }));
+      setNotice({ key: nextStatus === "enabled" ? "enabledNotice" : "disabledNotice", name: item.keyword });
       await loadItems();
     } catch {
-      setError(t("toggleError"));
+      setError("toggleError");
     }
   };
 
   const handleDelete = async (item: AdminPortalRecommendationItem) => {
     setModal((current) => ({ ...current, busy: true }));
-    setError("");
-    setNotice("");
+    setError(null);
+    setNotice(null);
     try {
       await deleteAdminPortalRecommendation(item.id);
       setModal({ open: false, mode: "new", initial: null, busy: false });
-      setNotice(t("deleted", { name: item.keyword }));
+      setNotice({ key: "deleted", name: item.keyword });
       await loadItems();
     } catch {
       setModal((current) => ({ ...current, busy: false }));
       setFormErrors([
         {
           field: "keyword",
-          message: t("deleteError"),
+          key: "deleteError",
         },
       ]);
       setFocusRevision((rev) => rev + 1);
@@ -315,17 +322,17 @@ export function PortalRecommendationsPage({
   const saveGroups = async (next: RecommendationGroupSettings[]) => {
     if (groupControlsDisabled) return;
     setGroupSaving(true);
-    setGroupError("");
-    setNotice("");
+    setGroupError(null);
+    setNotice(null);
     try {
       setGroupSettings(await saveAdminRecommendationGroups(next));
       setPage(1);
-      setNotice(t("groupSaved"));
+      setNotice({ key: "groupSaved" });
     } catch {
       // The response can be lost after commit. Refresh before showing the saved settings.
       const saved = await getAdminRecommendationGroups().catch(() => null);
       if (saved) setGroupSettings(saved);
-      setGroupError(t(saved ? "groupSaveError" : "groupSaveUnconfirmed"));
+      setGroupError(saved ? "groupSaveError" : "groupSaveUnconfirmed");
     } finally {
       setGroupSaving(false);
     }
@@ -373,17 +380,17 @@ export function PortalRecommendationsPage({
       confirmText: t("restore"),
     })) return;
     setRestoring(true);
-    setGroupError("");
-    setError("");
-    setNotice("");
+    setGroupError(null);
+    setError(null);
+    setNotice(null);
     try {
       const updated = await restoreAdminPortalRecommendationDefaults(groupFilter);
       setItems(updated);
       setGroupSettings(defaultRecommendationGroups());
       setPage(1);
-      setNotice(t("restored"));
+      setNotice({ key: "restored" });
     } catch {
-      setError(t("restoreError"));
+      setError("restoreError");
     } finally {
       setRestoring(false);
     }
@@ -441,13 +448,13 @@ export function PortalRecommendationsPage({
       ) : null}
       {error ? (
         <div className="rag-config-error" role="alert">
-          {error}
+          {t(error)}
         </div>
       ) : null}
-      {groupError && <div className="rag-config-error" role="alert">{groupError}</div>}
+      {groupError && <div className="rag-config-error" role="alert">{t(groupError)}</div>}
       {notice ? (
         <div className="rag-config-message" role="status">
-          {notice}
+          {"name" in notice ? t(notice.key, { name: notice.name }) : t(notice.key)}
         </div>
       ) : null}
 

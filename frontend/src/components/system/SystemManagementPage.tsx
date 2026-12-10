@@ -156,12 +156,12 @@ export function SystemManagementPage({
 
       <FormModal
         open={userModal.open}
-        title={userModal.mode === "edit" ? "编辑用户" : "新增用户"}
-        subtitle={userModal.mode === "edit" ? `正在编辑：${userModal.initial?.username || "-"}` : "创建新的用户账号"}
+        title={t(userModal.mode === "edit" ? "systemFeedback.dialog.editUser" : "systemManagement.newUser")}
+        subtitle={userModal.mode === "edit" ? t("systemFeedback.dialog.editing", { name: userModal.initial?.username || "-" }) : t("systemFeedback.dialog.newUser")}
         icon="user"
         onClose={() => !userModal.busy && setUserModal({ open: false, mode: "new", initial: null, busy: false })}
         onSubmit={handleSubmitUser}
-        submitText={userModal.mode === "edit" ? "保存修改" : "创建"}
+        submitText={t(userModal.mode === "edit" ? "systemFeedback.dialog.save" : "systemFeedback.dialog.create")}
         busy={userModal.busy}
       >
         <UserForm form={userForm} setForm={setUserForm} roles={roleModule.roles} errors={userErrors} focusRevision={userErrorFocusRevision} onFieldChange={clearUserFieldError} mode={userModal.mode} initial={userModal.initial} onDelete={handleDeleteUser} />
@@ -169,12 +169,12 @@ export function SystemManagementPage({
 
       <FormModal
         open={roleModule.modal.open}
-        title={roleModule.modal.mode === "edit" ? "编辑角色" : "新增角色"}
-        subtitle={roleModule.modal.mode === "edit" ? `正在编辑：${roleModule.modal.initial?.roleCode || "-"}` : "创建新的自定义角色"}
+        title={t(roleModule.modal.mode === "edit" ? "systemFeedback.dialog.editRole" : "systemManagement.newRole")}
+        subtitle={roleModule.modal.mode === "edit" ? t("systemFeedback.dialog.editing", { name: roleModule.modal.initial?.roleCode || "-" }) : t("systemFeedback.dialog.newRole")}
         icon="shield"
         onClose={() => !roleModule.modal.busy && roleModule.setModal({ open: false, mode: "new", initial: null, busy: false })}
         onSubmit={roleModule.submit}
-        submitText={roleModule.modal.mode === "edit" ? "保存修改" : "创建"}
+        submitText={t(roleModule.modal.mode === "edit" ? "systemFeedback.dialog.save" : "systemFeedback.dialog.create")}
         busy={roleModule.modal.busy}
       >
         <RoleForm form={roleModule.form} setForm={roleModule.setForm} permissions={roleModule.permissions} errors={roleModule.errors} focusRevision={roleModule.errorFocusRevision} onFieldChange={roleModule.clearFieldError} mode={roleModule.modal.mode} initial={roleModule.modal.initial} onDelete={roleModule.remove} />
@@ -182,12 +182,12 @@ export function SystemManagementPage({
 
       <FormModal
         open={paramModal.open}
-        title={paramModal.mode === "edit" ? "编辑参数" : "新增参数"}
-        subtitle={paramModal.mode === "edit" ? `正在编辑：${paramModal.initial?.code || "-"}` : "创建新的参数字典"}
+        title={t(paramModal.mode === "edit" ? "systemFeedback.dialog.editParam" : "systemManagement.newParam")}
+        subtitle={paramModal.mode === "edit" ? t("systemFeedback.dialog.editing", { name: paramModal.initial?.code || "-" }) : t("systemFeedback.dialog.newParam")}
         icon="book"
         onClose={() => !paramModal.busy && setParamModal({ open: false, mode: "new", initial: null, busy: false })}
         onSubmit={handleSubmitParam}
-        submitText={paramModal.mode === "edit" ? "保存修改" : "创建"}
+        submitText={t(paramModal.mode === "edit" ? "systemFeedback.dialog.save" : "systemFeedback.dialog.create")}
         busy={paramModal.busy}
       >
         <ParamForm form={paramForm} categories={categories} setForm={setParamForm} errors={paramErrors} focusRevision={paramErrorFocusRevision} onFieldChange={clearParamFieldError} mode={paramModal.mode} initial={paramModal.initial} onDelete={handleDeleteParam} />
@@ -195,12 +195,12 @@ export function SystemManagementPage({
 
       <FormModal
         open={menuModal.open}
-        title={menuModal.mode === "edit" ? "编辑菜单" : "新增菜单"}
-        subtitle={menuModal.mode === "edit" ? `正在编辑：${menuModal.initial?.name || "-"}` : "创建新的菜单配置"}
+        title={t(menuModal.mode === "edit" ? "systemFeedback.dialog.editMenu" : "systemManagement.newMenu")}
+        subtitle={menuModal.mode === "edit" ? t("systemFeedback.dialog.editing", { name: menuModal.initial?.name || "-" }) : t("systemFeedback.dialog.newMenu")}
         icon="layers"
         onClose={() => !menuModal.busy && setMenuModal({ open: false, mode: "new", initial: null, busy: false })}
         onSubmit={handleSubmitMenu}
-        submitText={menuModal.mode === "edit" ? "保存修改" : "创建"}
+        submitText={t(menuModal.mode === "edit" ? "systemFeedback.dialog.save" : "systemFeedback.dialog.create")}
         busy={menuModal.busy}
       >
         <MenuForm form={menuForm} setForm={setMenuForm} errors={menuErrors} focusRevision={menuErrorFocusRevision} onFieldChange={clearMenuFieldError} mode={menuModal.mode} initial={menuModal.initial} onDelete={handleDeleteMenu} />

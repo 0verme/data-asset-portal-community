@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
+
+import { operationLogOptionKeys, operationLogStatusLabel } from "./operationLogUiLabels.ts";
 import {
   OPERATION_MODULES,
   OPERATION_RESULTS,
@@ -49,6 +52,7 @@ export function OperationLogFilter({
   onChange,
   onReset,
 }: OperationLogFilterProps) {
+  const { t } = useTranslation("common");
   const update = (patch: Partial<OperationLogFilterState>) =>
     onChange({ ...filter, ...patch });
 
@@ -65,13 +69,13 @@ export function OperationLogFilter({
       <div className="oplog-filter-field">
         <label>
           <Icon name="layers" size={13} />
-          模块
+          {t("operationLogUi.module")}
         </label>
         <Select<string>
-          aria-label="模块"
+          aria-label={t("operationLogUi.module")}
           className="inp"
-          placeholder="全部模块"
-          items={[{ label: "全部模块", value: "" }, ...OPERATION_MODULES.map((item) => ({ label: item, value: item }))]}
+          placeholder={t("operationLogUi.allModules")}
+          items={[{ label: t("operationLogUi.allModules"), value: "" }, ...OPERATION_MODULES.map((item) => ({ label: t(operationLogOptionKeys[item]), value: item }))]}
           value={filter.module || ""}
           onValueChange={(value) => update({ module: value || "" })}
         />
@@ -80,13 +84,13 @@ export function OperationLogFilter({
       <div className="oplog-filter-field">
         <label>
           <Icon name="filter" size={13} />
-          操作类型
+          {t("operationLogUi.type")}
         </label>
         <Select<string>
-          aria-label="操作类型"
+          aria-label={t("operationLogUi.type")}
           className="inp"
-          placeholder="全部类型"
-          items={[{ label: "全部类型", value: "" }, ...OPERATION_TYPES.map((item) => ({ label: item, value: item }))]}
+          placeholder={t("operationLogUi.allTypes")}
+          items={[{ label: t("operationLogUi.allTypes"), value: "" }, ...OPERATION_TYPES.map((item) => ({ label: t(operationLogOptionKeys[item]), value: item }))]}
           value={filter.operationType || ""}
           onValueChange={(value) => update({ operationType: value || "" })}
         />
@@ -95,13 +99,13 @@ export function OperationLogFilter({
       <div className="oplog-filter-field">
         <label>
           <Icon name="check" size={13} />
-          操作结果
+          {t("operationLogUi.operationResult")}
         </label>
         <Select<string>
-          aria-label="操作结果"
+          aria-label={t("operationLogUi.operationResult")}
           className="inp"
-          placeholder="全部"
-          items={[{ label: "全部", value: "all" }, ...OPERATION_RESULTS.map((item) => ({ label: item.name, value: item.value }))]}
+          placeholder={t("operationLogUi.all")}
+          items={[{ label: t("operationLogUi.all"), value: "all" }, ...OPERATION_RESULTS.map((item) => ({ label: operationLogStatusLabel(t, item.value, item.name), value: item.value }))]}
           value={filter.result || "all"}
           onValueChange={(value) => update({ result: value || "all" })}
         />
@@ -110,10 +114,10 @@ export function OperationLogFilter({
       <div className="oplog-filter-field">
         <label>
           <Icon name="clock" size={13} />
-          开始时间
+          {t("operationLogUi.start")}
         </label>
         <Input
-          aria-label="开始时间"
+          aria-label={t("operationLogUi.start")}
           className="inp"
           type="datetime-local"
           value={toLocalInput(filter.startTime)}
@@ -126,10 +130,10 @@ export function OperationLogFilter({
       <div className="oplog-filter-field">
         <label>
           <Icon name="clock" size={13} />
-          结束时间
+          {t("operationLogUi.end")}
         </label>
         <Input
-          aria-label="结束时间"
+          aria-label={t("operationLogUi.end")}
           className="inp"
           type="datetime-local"
           value={toLocalInput(filter.endTime)}
@@ -147,7 +151,7 @@ export function OperationLogFilter({
           onClick={onReset}
         >
           <Icon name="refresh" size={14} />
-          重置筛选
+          {t("operationLogUi.reset")}
         </Button>
       ) : null}
     </div>

@@ -45,7 +45,7 @@ import {
 import type { MenuItem } from '../data/menus.ts';
 import { getErrorMessage } from '../utils/ui.ts';
 import { systemEntryErrorMessage } from '../components/system/systemEntryError.ts';
-import { clearFormFieldErrorEntry, mapApiFormFieldErrors } from '../utils/formFieldErrorMapping.ts';
+import { clearSystemIssue, presentSystemIssues, systemApiIssues, systemClientIssue, type SystemFormIssue } from '../components/system/systemFormCopy.ts';
 import { toast } from '../components/common/index.ts';
 import { DEFAULT_MENU_FORM, DEFAULT_PARAM_FORM, DEFAULT_USER_FORM } from '../components/system/constants.ts';
 
@@ -82,10 +82,6 @@ export interface MenuFormData {
 export interface SystemFormFieldError {
   field: string;
   message: string;
-}
-
-function getFieldErrors(error: unknown, fields: readonly string[]): SystemFormFieldError[] {
-  return mapApiFormFieldErrors(error, fields);
 }
 
 export interface SystemModalState<T> {
@@ -177,7 +173,7 @@ export function useSystemModule({
 }: UseSystemModuleProps): UseSystemModuleResult {
   const currentPage = ['menus', 'param-dicts', 'roles'].includes(page || '') ? page : 'users';
   const [loading, setLoading] = React.useState(true);
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
   const [error, setError] = React.useState<{ cause: unknown; fallback: 'systemManagement.loadDataFailed' | 'systemManagement.loadParametersFailed' } | null>(null);
   const [users, setUsers] = React.useState<MockSystemUser[]>([]);
   const [usersTotal, setUsersTotal] = React.useState(0);
@@ -216,9 +212,9 @@ export function useSystemModule({
   const [userForm, setUserForm] = React.useState<UserFormData>(DEFAULT_USER_FORM);
   const [paramForm, setParamForm] = React.useState<ParamFormData>(DEFAULT_PARAM_FORM);
   const [menuForm, setMenuForm] = React.useState<MenuFormData>(DEFAULT_MENU_FORM);
-  const [userErrors, setUserErrors] = React.useState<SystemFormFieldError[]>([]);
-  const [paramErrors, setParamErrors] = React.useState<SystemFormFieldError[]>([]);
-  const [menuErrors, setMenuErrors] = React.useState<SystemFormFieldError[]>([]);
+  const [userErrors, setUserErrors] = React.useState<SystemFormIssue[]>([]);
+  const [paramErrors, setParamErrors] = React.useState<SystemFormIssue[]>([]);
+  const [menuErrors, setMenuErrors] = React.useState<SystemFormIssue[]>([]);
   const [userErrorFocusRevision, setUserErrorFocusRevision] = React.useState(0);
   const [paramErrorFocusRevision, setParamErrorFocusRevision] = React.useState(0);
   const [menuErrorFocusRevision, setMenuErrorFocusRevision] = React.useState(0);
@@ -226,13 +222,13 @@ export function useSystemModule({
   const paramSubmitInFlight = React.useRef(false);
   const menuSubmitInFlight = React.useRef(false);
   const clearUserFieldError = React.useCallback((field: string) => {
-    setUserErrors((current) => clearFormFieldErrorEntry(current, field));
+    setUserErrors((current) => clearSystemIssue(current, field));
   }, []);
   const clearParamFieldError = React.useCallback((field: string) => {
-    setParamErrors((current) => clearFormFieldErrorEntry(current, field));
+    setParamErrors((current) => clearSystemIssue(current, field));
   }, []);
   const clearMenuFieldError = React.useCallback((field: string) => {
-    setMenuErrors((current) => clearFormFieldErrorEntry(current, field));
+    setMenuErrors((current) => clearSystemIssue(current, field));
   }, []);
   const usersRequestSeq = React.useRef(0);
   const menusRequestSeq = React.useRef(0);
@@ -544,40 +540,40 @@ export function useSystemModule({
     });
 
   const validateUserForm = (): boolean => {
-    const errors: SystemFormFieldError[] = [];
+    const errors: SystemFormIssue[] = [];
     const username = userForm.username.trim();
-    if (!username) errors.push({ field: 'username', message: '用户名不能为空' });
+    if (!username) errors.push(systemClientIssue('username', 'usernameRequired'));
     else if (username.length > 64) {
-      errors.push({ field: 'username', message: '用户名长度不能超过 64 个字符' });
+      errors.push(systemClientIssue('username', 'usernameLength'));
     } else if (/\p{Cc}/u.test(username)) {
-      errors.push({ field: 'username', message: '用户名不能包含换行、制表符等控制字符' });
+      errors.push(systemClientIssue('username', 'usernameControls'));
     }
-    if (!userForm.displayName.trim()) errors.push({ field: 'displayName', message: '显示名不能为空' });
+    if (!userForm.displayName.trim()) errors.push(systemClientIssue('displayName', 'displayNameRequired'));
     setUserErrors(errors);
     if (errors.length) setUserErrorFocusRevision((revision) => revision + 1);
     return !errors.length;
   };
 
   const validateParamForm = (): boolean => {
-    const errors: SystemFormFieldError[] = [];
-    if (!paramForm.categoryCode.trim()) errors.push({ field: 'categoryCode', message: '请选择参数分类' });
-    if (!paramForm.code.trim()) errors.push({ field: 'code', message: '参数编码不能为空' });
-    if (!paramForm.name.trim()) errors.push({ field: 'name', message: '参数名称不能为空' });
-    if (!paramForm.value.trim()) errors.push({ field: 'value', message: '参数值不能为空' });
+    const errors: SystemFormIssue[] = [];
+    if (!paramForm.categoryCode.trim()) errors.push(systemClientIssue('categoryCode', 'categoryRequired'));
+    if (!paramForm.code.trim()) errors.push(systemClientIssue('code', 'paramCodeRequired'));
+    if (!paramForm.name.trim()) errors.push(systemClientIssue('name', 'paramNameRequired'));
+    if (!paramForm.value.trim()) errors.push(systemClientIssue('value', 'paramValueRequired'));
     setParamErrors(errors);
     if (errors.length) setParamErrorFocusRevision((revision) => revision + 1);
     return !errors.length;
   };
 
   const validateMenuForm = (): boolean => {
-    const errors: SystemFormFieldError[] = [];
-    if (!menuForm.code.trim()) errors.push({ field: 'code', message: '菜单编码不能为空' });
+    const errors: SystemFormIssue[] = [];
+    if (!menuForm.code.trim()) errors.push(systemClientIssue('code', 'menuCodeRequired'));
     else if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,31}$/.test(menuForm.code.trim())) {
-      errors.push({ field: 'code', message: '编码需以字母开头，可包含字母、数字、_-' });
+      errors.push(systemClientIssue('code', 'menuCodeFormat'));
     }
-    if (!menuForm.name.trim()) errors.push({ field: 'name', message: '菜单名称不能为空' });
+    if (!menuForm.name.trim()) errors.push(systemClientIssue('name', 'menuNameRequired'));
     if (menuForm.order !== '' && !/^\d+$/.test(String(menuForm.order).trim())) {
-      errors.push({ field: 'order', message: '排序号需为非负整数' });
+      errors.push(systemClientIssue('order', 'orderInvalid'));
     }
     setMenuErrors(errors);
     if (errors.length) setMenuErrorFocusRevision((revision) => revision + 1);
@@ -607,7 +603,7 @@ export function useSystemModule({
       setUserModal({ open: false, mode: 'new', initial: null, busy: false });
       setUserForm(DEFAULT_USER_FORM);
     } catch (nextError: unknown) {
-      setUserErrors(getFieldErrors(nextError, ['username', 'displayName', 'status', 'role', 'email', 'remark']));
+      setUserErrors(systemApiIssues(nextError, ['username', 'displayName', 'status', 'role', 'email', 'remark']));
       setUserErrorFocusRevision((revision) => revision + 1);
       setUserModal((prev) => ({ ...prev, busy: false }));
     } finally {
@@ -643,7 +639,7 @@ export function useSystemModule({
       setParamModal({ open: false, mode: 'new', initial: null, busy: false });
       setParamForm(DEFAULT_PARAM_FORM);
     } catch (nextError: unknown) {
-      setParamErrors(getFieldErrors(nextError, ['categoryCode', 'code', 'name', 'value', 'status', 'desc']));
+      setParamErrors(systemApiIssues(nextError, ['categoryCode', 'code', 'name', 'value', 'status', 'desc']));
       setParamErrorFocusRevision((revision) => revision + 1);
       setParamModal((prev) => ({ ...prev, busy: false }));
     } finally {
@@ -677,7 +673,7 @@ export function useSystemModule({
       setMenuModal({ open: false, mode: 'new', initial: null, busy: false });
       setMenuForm(DEFAULT_MENU_FORM);
     } catch (nextError: unknown) {
-      setMenuErrors(getFieldErrors(nextError, ['code', 'name', 'icon', 'path', 'order', 'adminOnly', 'status', 'desc']));
+      setMenuErrors(systemApiIssues(nextError, ['code', 'name', 'icon', 'path', 'order', 'adminOnly', 'status', 'desc']));
       setMenuErrorFocusRevision((revision) => revision + 1);
       setMenuModal((prev) => ({ ...prev, busy: false }));
     } finally {
@@ -691,7 +687,7 @@ export function useSystemModule({
         await updateMenuStatus(menu.id, status);
         await reloadMenusForCurrentView();
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '更新菜单状态失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.menuStatus')));
       }
     });
 
@@ -701,7 +697,7 @@ export function useSystemModule({
         await moveMenu(menu.id, direction);
         await reloadMenusForCurrentView();
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '调整菜单排序失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.menuOrder')));
       }
     });
 
@@ -712,7 +708,7 @@ export function useSystemModule({
         await deleteMenu(menu.id);
         await reloadMenusForCurrentView();
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '删除菜单失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.menuDelete')));
       }
     });
 
@@ -720,9 +716,9 @@ export function useSystemModule({
     guarded(async () => {
       try {
         await resetUserPassword(user.username);
-        toast.success('密码已重置为当前用户名');
+        toast.success(i18n.t('systemFeedback.actions.passwordResetDone'));
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '重置密码失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.passwordReset')));
       }
     });
 
@@ -732,7 +728,7 @@ export function useSystemModule({
         await updateUserStatus(user.username, status);
         await reloadUsersForCurrentView();
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '更新用户状态失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.userStatus')));
       }
     });
 
@@ -743,7 +739,7 @@ export function useSystemModule({
         await loadCategories();
         await reloadCurrentItems();
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '更新参数状态失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.paramStatus')));
       }
     });
 
@@ -753,7 +749,7 @@ export function useSystemModule({
         await deleteUser(user.username);
         await reloadUsersForCurrentView();
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '删除用户失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.userDelete')));
       }
     });
 
@@ -764,7 +760,7 @@ export function useSystemModule({
         await loadCategories();
         await reloadCurrentItems();
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '删除参数失败。'));
+        toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.paramDelete')));
       }
     });
 
@@ -804,9 +800,9 @@ export function useSystemModule({
     setParamForm,
     menuForm,
     setMenuForm,
-    userErrors,
-    paramErrors,
-    menuErrors,
+    userErrors: presentSystemIssues(userErrors, t),
+    paramErrors: presentSystemIssues(paramErrors, t),
+    menuErrors: presentSystemIssues(menuErrors, t),
     userErrorFocusRevision,
     paramErrorFocusRevision,
     menuErrorFocusRevision,

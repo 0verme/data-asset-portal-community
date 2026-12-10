@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Trans, useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 
 import { isPublicPermission } from "../../auth/permissions.ts";
@@ -38,39 +40,24 @@ import { Button, FormErrorSummary, FormField, focusFirstFormError, Input, TableP
 import { formFieldErrorEntries } from "../../utils/formFieldErrorMapping.ts";
 
 const ROLE_FORM_ID = "system-role-form";
-const ROLE_FIELD_LABELS: Readonly<Record<string, string>> = {
-  roleCode: "角色编码",
-  name: "角色名称",
-  enabled: "角色状态",
-  description: "角色说明",
-  permissionCodes: "附加权限",
-};
-
-const ROLE_STATUS_META = {
-  enabled: { label: "启用", className: "st-on" },
-  disabled: { label: "禁用", className: "st-off" },
-};
-
-function permissionName(permission: SystemPermissionItem | undefined): string {
-  return permission?.name || permission?.code || "未知权限";
-}
 
 function requestRoleDeletion(
   role: SystemRoleItem,
   onDelete: (role: SystemRoleItem) => void | Promise<unknown>,
+  t: TFunction<"common">,
 ): Promise<boolean> {
   const name = role.name || role.roleCode;
   return confirmDeleteAction({
-    title: "删除角色",
+    title: t("adminDirectory.role.delete"),
     name,
-    typeLabel: "角色",
-    impact: `确定删除角色「${name}」吗？删除后不可恢复。`,
+    typeLabel: t("adminDirectory.role.type"),
+    impact: t("adminDirectory.role.deleteConfirm", { name }),
     consequences: [
-      "内置角色不可删除。",
-      "仍绑定用户的角色必须先解除用户关联。",
+      t("adminDirectory.role.builtinCheck"),
+      t("adminDirectory.role.unassignCheck"),
     ],
     confirmKeyword: role.roleCode,
-    confirmKeywordLabel: "请输入角色编码二次确认",
+    confirmKeywordLabel: t("adminDirectory.role.deleteKeyword"),
     onConfirm: () => onDelete(role),
   });
 }
@@ -102,6 +89,14 @@ export function RoleForm({
   initial = null,
   onDelete,
 }: RoleFormProps) {
+  const { t } = useTranslation("common");
+  const fieldLabels: Readonly<Record<string, string>> = {
+    roleCode: t("adminDirectory.role.code"),
+    name: t("adminDirectory.role.name"),
+    enabled: t("adminDirectory.role.status"),
+    description: t("adminDirectory.role.description"),
+    permissionCodes: t("adminDirectory.role.additional"),
+  };
   const isEdit = mode === "edit";
   const fieldErrors = useMemo(() => formFieldErrorEntries(errors), [errors]);
   const formRef = useRef<HTMLDivElement>(null);
@@ -140,20 +135,20 @@ export function RoleForm({
       <FormErrorSummary
         formId={ROLE_FORM_ID}
         errors={fieldErrors}
-        getFieldLabel={(field) => ROLE_FIELD_LABELS[field] || "表单内容"}
+        getFieldLabel={(field) => fieldLabels[field] || t("adminDirectory.form")}
       />
-      <FormSection title="角色信息">
+      <FormSection title={t("adminDirectory.role.info")}>
         <div className="form-grid">
           <FormField
             className="fl"
             formId={ROLE_FORM_ID}
             name="roleCode"
-            label="角色编码"
+            label={t("adminDirectory.role.code")}
             error={fieldErrors["roleCode"]}
-            description={!isEdit ? "仅允许小写字母、数字、短横线和下划线，创建后不可修改。" : undefined}
+            description={!isEdit ? t("adminDirectory.role.codeHint") : undefined}
           >
             <Input
-              aria-label="角色编码"
+              aria-label={t("adminDirectory.role.code")}
               className={`inp mono${fieldErrors["roleCode"] ? " invalid" : ""}`}
               value={form.roleCode}
               disabled={isEdit}
@@ -162,12 +157,12 @@ export function RoleForm({
                 clearField("roleCode");
                 setForm((previous) => ({ ...previous, roleCode: event.target.value }));
               }}
-              placeholder="例如：indicator-maintainer"
+              placeholder={t("adminDirectory.role.codeExample")}
             />
           </FormField>
-          <FormField className="fl" formId={ROLE_FORM_ID} name="name" label="角色名称" error={fieldErrors["name"]}>
+          <FormField className="fl" formId={ROLE_FORM_ID} name="name" label={t("adminDirectory.role.name")} error={fieldErrors["name"]}>
             <Input
-              aria-label="角色名称"
+              aria-label={t("adminDirectory.role.name")}
               className={`inp${fieldErrors["name"] ? " invalid" : ""}`}
               value={form.name}
               disabled={Boolean(initial?.builtin)}
@@ -176,11 +171,11 @@ export function RoleForm({
                 clearField("name");
                 setForm((previous) => ({ ...previous, name: event.target.value }));
               }}
-              placeholder="例如：指标维护员"
+              placeholder={t("adminDirectory.role.nameExample")}
             />
           </FormField>
-          <FormField className="fl" formId={ROLE_FORM_ID} name="enabled" label="角色状态" error={fieldErrors["enabled"]}>
-            <div role="group" aria-label="角色状态">
+          <FormField className="fl" formId={ROLE_FORM_ID} name="enabled" label={t("adminDirectory.role.status")} error={fieldErrors["enabled"]}>
+            <div role="group" aria-label={t("adminDirectory.role.status")}>
               <BinaryStatusToggle
                 mode="status"
                 value={form.enabled}
@@ -193,9 +188,9 @@ export function RoleForm({
               />
             </div>
           </FormField>
-          <FormField className="fl full" formId={ROLE_FORM_ID} name="description" label="角色说明" error={fieldErrors["description"]}>
+          <FormField className="fl full" formId={ROLE_FORM_ID} name="description" label={t("adminDirectory.role.description")} error={fieldErrors["description"]}>
             <Textarea
-              aria-label="角色说明"
+              aria-label={t("adminDirectory.role.description")}
               className="ta"
               value={form.description}
               disabled={Boolean(initial?.builtin)}
@@ -204,18 +199,18 @@ export function RoleForm({
                 clearField("description");
                 setForm((previous) => ({ ...previous, description: event.target.value }));
               }}
-              placeholder="说明该角色的职责范围"
+              placeholder={t("adminDirectory.role.descHint")}
             />
           </FormField>
         </div>
       </FormSection>
 
-      <FormSection title={`权限映射（已选 ${selected.size} 项）`}>
+      <FormSection title={t("adminDirectory.role.selected", { number: selected.size })}>
         <p className="form-hint">
-          公共只读权限已默认开放，无需在角色中重复配置；此处仅配置角色的额外权限。
+          {t("adminDirectory.role.publicHint")}
         </p>
-        <FormField className="fl full" formId={ROLE_FORM_ID} name="permissionCodes" label="附加权限" error={fieldErrors["permissionCodes"]}>
-          <div className="role-permission-grid" role="group" aria-label="附加权限">
+        <FormField className="fl full" formId={ROLE_FORM_ID} name="permissionCodes" label={t("adminDirectory.role.additional")} error={fieldErrors["permissionCodes"]}>
+          <div className="role-permission-grid" role="group" aria-label={t("adminDirectory.role.additional")}>
             {assignablePermissions.map((permission) => (
               <label className="role-permission-option" key={permission.code}>
                 <input
@@ -225,7 +220,7 @@ export function RoleForm({
                   onChange={() => togglePermission(permission.code)}
                 />
                 <span>
-                  <b>{permissionName(permission)}</b>
+                  <b>{permission.name || permission.code || t("adminDirectory.role.unknownPermission")}</b>
                   <small className="mono">{permission.code}</small>
                 </span>
               </label>
@@ -236,15 +231,15 @@ export function RoleForm({
 
       {isEdit && initial && !initial.builtin ? (
         <DangerZone
-          description="删除角色后将无法恢复。后端会拒绝删除仍绑定用户的角色。"
+          description={t("adminDirectory.role.deleteHint")}
           actions={[
             {
               key: "delete-role",
-              label: "删除角色",
+              label: t("adminDirectory.role.delete"),
               icon: "trash",
               danger: true,
               onClick: () =>
-                requestRoleDeletion(initial, onDelete || (() => undefined)),
+                requestRoleDeletion(initial, onDelete || (() => undefined), t),
             },
           ]}
         />
@@ -283,6 +278,7 @@ export function RoleManagementPage({
   onDelete,
   deletingRoleCode = "",
 }: RoleManagementPageProps) {
+  const { t } = useTranslation("common");
   const normalizedQuery = query.trim().toLowerCase();
   const filteredRoles = roles.filter((role) =>
     [role.roleCode, role.name, role.description].some((value) =>
@@ -297,18 +293,18 @@ export function RoleManagementPage({
       <div className="page-head">
         <div>
           <div className="page-title">
-            <span className="pt-code">RBAC</span>角色管理
+            <span className="pt-code">RBAC</span>{t("adminDirectory.role.title")}
           </div>
           <div className="page-sub">
-            共 <b>{total}</b> 个角色
-            {query ? <>，匹配 “{query}”</> : null}
+            <Trans t={t} i18nKey="adminDirectory.role.total" count={total} components={{ b: <b /> }} />
+            {query ? t("adminDirectory.matching", { query }) : null}
           </div>
         </div>
         {canEdit ? (
           <div className="head-actions">
             <Button className="btn primary" variant="primary" type="button" onClick={onNew}>
               <Icon name="plus" size={15} />
-              新增角色
+              {t("adminDirectory.role.new")}
             </Button>
           </div>
         ) : null}
@@ -316,30 +312,30 @@ export function RoleManagementPage({
 
       {!filteredRoles.length ? (
         <EmptyState
-          title="未找到匹配的角色"
-          desc="可以调整搜索条件，或新增一个自定义角色。"
-          actionText={canEdit ? "新增角色" : ""}
+          title={t("adminDirectory.role.empty")}
+          desc={t("adminDirectory.role.emptyHint")}
+          actionText={canEdit ? t("adminDirectory.role.new") : ""}
           onAction={canEdit ? onNew : undefined}
         />
       ) : (
         <div className="tbl-wrap">
-          <WideTableScroll ariaLabel="角色管理表格" className="system-roles-wide-scroll">
+          <WideTableScroll ariaLabel={t("adminDirectory.role.table")} className="system-roles-wide-scroll">
             <table className="dt mobile-card-table system-roles-table">
             <thead>
               <tr>
-                <th>角色</th>
-                <th>类型</th>
-                <th>状态</th>
-                <th>权限</th>
-                <th>绑定用户</th>
-                <th>说明</th>
-                <th style={{ width: 180, textAlign: "right" }}>操作</th>
+                <th>{t("adminDirectory.role.type")}</th>
+                <th>{t("adminDirectory.type")}</th>
+                <th>{t("adminDirectory.status")}</th>
+                <th>{t("adminDirectory.role.permissions")}</th>
+                <th>{t("adminDirectory.role.users")}</th>
+                <th>{t("adminDirectory.description")}</th>
+                <th style={{ width: 180, textAlign: "right" }}>{t("adminDirectory.actions")}</th>
               </tr>
             </thead>
             <tbody>
               {filteredRoles.map((role) => (
                 <tr key={role.roleCode}>
-                  <td data-label="角色">
+                  <td data-label={t("adminDirectory.role.type")}>
                     <div className="system-user-name">
                       <Highlight text={role.name || role.roleCode} q={query} />
                     </div>
@@ -347,18 +343,17 @@ export function RoleManagementPage({
                       <Highlight text={role.roleCode} q={query} />
                     </div>
                   </td>
-                  <td data-label="类型">{role.builtin ? "内置" : "自定义"}</td>
-                  <td data-label="状态">
+                  <td data-label={t("adminDirectory.type")}>{role.builtin ? t("adminDirectory.role.builtin") : t("adminDirectory.role.custom")}</td>
+                  <td data-label={t("adminDirectory.status")}>
                     <StatusBadge
                       status={role.enabled}
-                      metaMap={ROLE_STATUS_META}
                     />
                   </td>
-                  <td data-label="权限">
-                    {role.permissionCodes?.length || 0} 项
+                  <td data-label={t("adminDirectory.role.permissions")}>
+                    {t("adminDirectory.role.permissionCount", { count: role.permissionCodes?.length || 0 })}
                   </td>
-                  <td data-label="绑定用户">{role.userCount || 0} 个</td>
-                  <td data-label="说明">
+                  <td data-label={t("adminDirectory.role.users")}>{t("adminDirectory.role.userCount", { count: role.userCount || 0 })}</td>
+                  <td data-label={t("adminDirectory.description")}>
                     <span className="system-line-clamp">
                       {role.description || "-"}
                     </span>
@@ -380,11 +375,11 @@ export function RoleManagementPage({
                           ? [
                               {
                                 key: "delete-role",
-                                label: "删除",
+                                label: t("adminDirectory.delete"),
                                 icon: "trash",
                                 danger: true,
                                 onClick: () =>
-                                  requestRoleDeletion(role, onDelete),
+                                  requestRoleDeletion(role, onDelete, t),
                               },
                             ]
                           : []
@@ -399,7 +394,7 @@ export function RoleManagementPage({
         </div>
       )}
       <TablePagination
-        ariaLabel="角色管理分页"
+        ariaLabel={t("adminDirectory.role.pagination")}
         page={page}
         pageSize={pageSize}
         total={total}

@@ -62,6 +62,8 @@ function LocalizedField({ label, value, disabled, multiline = false, onChange }:
   );
 }
 
+type BrandingErrorKey = `branding.${'saveFailed' | 'resetFailed' | 'uploadFailed'}`;
+
 export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation('common');
   const [config, setConfig] = useState<BrandingConfig>(() => cloneBrandingConfig());
@@ -70,8 +72,9 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
   const [reloadCount, setReloadCount] = useState(0);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<'logo' | 'favicon' | ''>('');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [failure, setError] = useState<BrandingErrorKey | Error | null>(null);
+  const [notice, setNotice] = useState<'branding.saved' | 'branding.restored' | 'branding.uploaded' | null>(null);
+  const error = failure instanceof Error ? failure.message : failure && t(failure);
   const remote = isBrandingRemoteMode();
   const controlsDisabled = !canEdit || !remote || loadState !== 'loaded' || saving || Boolean(uploading);
 
@@ -82,20 +85,20 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
         if (!active) return;
         setConfig(response.config);
         setSavedFooterExternalLinks(response.supportsFooterExternalLinks ? response.config.site.show_footer_external_links : null);
-        setError('');
+        setError(null);
         setLoadState('loaded');
       })
       .catch(() => {
         if (!active) return;
-        setError('');
+        setError(null);
         setLoadState('error');
       });
     return () => { active = false; };
   }, [reloadCount]);
 
   const retryLoad = (): void => {
-    setNotice('');
-    setError('');
+    setNotice(null);
+    setError(null);
     setLoadState('loading');
     setReloadCount((current) => current + 1);
   };
@@ -114,23 +117,23 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
       sectionConfig[field] = { ...translations, [language]: value };
       return next;
     });
-    setNotice('');
+    setNotice(null);
   };
 
   const save = async (): Promise<void> => {
     if (!canEdit || !remote || loadState !== 'loaded' || saving || Boolean(uploading)) return;
     setSaving(true);
-    setError('');
-    setNotice('');
+    setError(null);
+    setNotice(null);
     try {
       const saved = await updateAdminBrandingConfig(config, savedFooterExternalLinks);
       setConfig(saved.config);
       const confirmed = saved.supportsFooterExternalLinks ? saved.config.site.show_footer_external_links : null;
       setSavedFooterExternalLinks(confirmed);
-      setNotice(t('branding.saved'));
+      setNotice('branding.saved');
       window.dispatchEvent(new CustomEvent(BRANDING_CONFIG_CHANGED_EVENT, { detail: confirmed }));
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : t('branding.saveFailed'));
+      setError(reason instanceof Error ? reason : 'branding.saveFailed');
     } finally {
       setSaving(false);
     }
@@ -139,17 +142,17 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
   const restoreDefaults = async (): Promise<void> => {
     if (!canEdit || !remote || loadState !== 'loaded' || saving || Boolean(uploading)) return;
     setSaving(true);
-    setError('');
-    setNotice('');
+    setError(null);
+    setNotice(null);
     try {
       const restored = await resetAdminBrandingConfig();
       setConfig(restored.config);
       const confirmed = restored.supportsFooterExternalLinks ? restored.config.site.show_footer_external_links : null;
       setSavedFooterExternalLinks(confirmed);
-      setNotice(t('branding.restored'));
+      setNotice('branding.restored');
       window.dispatchEvent(new CustomEvent(BRANDING_CONFIG_CHANGED_EVENT, { detail: confirmed }));
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : t('branding.resetFailed'));
+      setError(reason instanceof Error ? reason : 'branding.resetFailed');
     } finally {
       setSaving(false);
     }
@@ -158,17 +161,17 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
   const upload = async (kind: 'logo' | 'favicon', file: File | undefined): Promise<void> => {
     if (!file || !canEdit || !remote || loadState !== 'loaded' || saving || Boolean(uploading)) return;
     setUploading(kind);
-    setError('');
-    setNotice('');
+    setError(null);
+    setNotice(null);
     try {
       const url = await uploadBrandingAsset(kind, file);
       setConfig((current) => ({
         ...current,
         site: { ...current.site, [kind === 'logo' ? 'logo_url' : 'favicon_url']: url },
       }));
-      setNotice(t('branding.uploaded'));
+      setNotice('branding.uploaded');
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : t('branding.uploadFailed'));
+      setError(reason instanceof Error ? reason : 'branding.uploadFailed');
     } finally {
       setUploading('');
     }
@@ -205,7 +208,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
           {!remote ? <div className="rag-config-message" role="status">{t('branding.mockNotice')}</div> : null}
           {!canEdit ? <div className="rag-config-message" role="status">{t('branding.readOnly')}</div> : null}
           {error ? <div className="rag-config-error" role="alert">{error}</div> : null}
-          {notice ? <div className="rag-config-message" role="status">{notice}</div> : null}
+          {notice ? <div className="rag-config-message" role="status">{t(notice)}</div> : null}
 
           <div className="branding-section-heading">{t('branding.siteSection')}</div>
           <div className="branding-fields-grid">
@@ -230,7 +233,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
                   if (value === 'purple' || value === 'green' || value === 'blue' || value === 'orange') {
                     const nextAccent: AccentPreset = value;
                     setConfig((current) => ({ ...current, site: { ...current.site, default_accent: nextAccent } }));
-                    setNotice('');
+                    setNotice(null);
                   }
                 }}
               />
@@ -294,7 +297,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
                 disabled={controlsDisabled || savedFooterExternalLinks === null}
                 onCheckedChange={(checked) => {
                   setConfig((current) => ({ ...current, site: { ...current.site, show_footer_external_links: checked } }));
-                  setNotice('');
+                  setNotice(null);
                 }}
               />
             </Field>
