@@ -522,7 +522,7 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
         response_model=SearchResponse,
         dependencies=auth,
         responses=errors,
-        openapi_extra=describe_query(SearchQuery),
+        openapi_extra={**describe_query(SearchQuery), "x-required-scope": SEARCH},
     )
     async def search(request: Request):
         return await reads.call(request, SEARCH)
@@ -533,7 +533,7 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
         response_model=SchemaResponse,
         dependencies=auth,
         responses=errors,
-        openapi_extra=describe_query(FieldsQuery),
+        openapi_extra={**describe_query(FieldsQuery), "x-required-scope": SCHEMA},
     )
     async def schema(assetId: str, request: Request):
         return await reads.call(request, SCHEMA)
@@ -558,6 +558,7 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
 
     @app.get(
         "/open/v1/tables/{assetId}/lineage",
+        # Preserve the exported v1 names for clients generated from main.
         operation_id="getTableLineage",
         response_model=LineageResponse,
         dependencies=[Depends(HTTPBearer(auto_error=False, scheme_name="machineBearer"))],
