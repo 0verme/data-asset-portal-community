@@ -61,6 +61,11 @@ html:not(.js) .table-wrap{container:website-table / inline-size}
 @container website-table (width < 702px){
   html:not(.js) .docs-main .table-hint[hidden]{display:block!important}
 }
+@supports not (container-type:inline-size){
+  @media(max-width:739px){
+    html:not(.js) .table-hint[hidden]{display:block!important}
+  }
+}
 @media(max-width:767px){
   .demo-nav{font-size:11px;padding-inline:6px}
   .lineage-figure img,.doc-figure img{min-height:0;object-fit:contain}
