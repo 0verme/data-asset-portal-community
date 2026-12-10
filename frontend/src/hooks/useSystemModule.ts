@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   createParamDict,
   deleteParamDict,
@@ -175,7 +176,8 @@ export function useSystemModule({
 }: UseSystemModuleProps): UseSystemModuleResult {
   const currentPage = ['menus', 'param-dicts', 'roles'].includes(page || '') ? page : 'users';
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState('');
+  const { t } = useTranslation('common');
+  const [error, setError] = React.useState<{ diagnostic: string; fallback: 'systemManagement.loadDataFailed' | 'systemManagement.loadParametersFailed' } | null>(null);
   const [users, setUsers] = React.useState<MockSystemUser[]>([]);
   const [usersTotal, setUsersTotal] = React.useState(0);
   const [userPage, setUserPage] = React.useState(1);
@@ -249,7 +251,7 @@ export function useSystemModule({
   const pickCategory = React.useCallback((categoryCode: string): void => {
     selectedCategoryCodeRef.current = categoryCode;
     loadedItemsKeyRef.current = '';
-    setError('');
+    setError(null);
     setItemPage(1);
     setSelectedCategoryCode(categoryCode);
   }, []);
@@ -380,7 +382,7 @@ export function useSystemModule({
   const loadAll = React.useCallback(async (): Promise<void> => {
     const requestSeq = ++pageRequestSeq.current;
     setLoading(true);
-    setError('');
+    setError(null);
     try {
       if (currentPage === "menus") {
         await loadMenus();
@@ -393,7 +395,7 @@ export function useSystemModule({
       }
     } catch (nextError: unknown) {
       if (requestSeq === pageRequestSeq.current) {
-        setError(getErrorMessage(nextError, '加载系统管理数据失败。'));
+        setError({ diagnostic: getErrorMessage(nextError, ''), fallback: 'systemManagement.loadDataFailed' });
       }
     } finally {
       if (requestSeq === pageRequestSeq.current) setLoading(false);
@@ -439,7 +441,7 @@ export function useSystemModule({
     const parentRequestSeq = pageRequestSeq.current;
     loadItems(selectedCategoryCode, parentRequestSeq).catch((nextError: unknown) => {
       if (parentRequestSeq === pageRequestSeq.current && selectedCategoryCodeRef.current === selectedCategoryCode) {
-        setError(getErrorMessage(nextError, '加载参数字典失败。'));
+        setError({ diagnostic: getErrorMessage(nextError, ''), fallback: 'systemManagement.loadParametersFailed' });
       }
     });
   }, [currentPage, itemPage, itemPageSize, loadItems, query, selectedCategoryCode]);
@@ -767,7 +769,7 @@ export function useSystemModule({
 
   return {
     loading,
-    error,
+    error: error ? error.diagnostic || t(error.fallback) : '',
     users,
     usersTotal,
     userPage,

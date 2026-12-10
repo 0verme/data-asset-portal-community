@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { UsePushModuleResult } from "../../hooks/usePushModule.ts";
 import type { DictOption } from "../../utils/optionUtils.ts";
 import { DEFAULT_PUSH_FILTER } from "../../config/defaults.ts";
@@ -20,6 +21,7 @@ export function PushSidebar({
   canEdit = false,
   pushRoute,
 }: PushSidebarProps) {
+  const { t } = useTranslation("push");
   const {
     pushSystemCount,
     pushProtocolOptions,
@@ -40,10 +42,10 @@ export function PushSidebar({
   return (
     <>
       <SidebarFilterGroup
-        title="连接协议"
+        title={t("system.protocol")}
         allOption={{
           key: "all-protocols",
-          label: "全部协议",
+          label: t("nav.allProtocols"),
           count: pushSystemCount,
           active: !pushFilter.protocol,
           onClick: () => setPushFilter((prev) => ({ ...prev, protocol: null })),
@@ -75,18 +77,18 @@ export function PushSidebar({
       />
 
       <SidebarFilterGroup
-        title="重要程度"
+        title={t("system.importance")}
         allOption={{
           key: "all-importance-levels",
-          label: "全部重要程度",
+          label: t("nav.allImportance"),
           count: pushSystemCount,
           active: !pushFilter.importanceLevel,
           onClick: () =>
             setPushFilter((prev) => ({ ...prev, importanceLevel: null })),
         }}
         items={[
-          { value: "important", label: "重要" },
-          { value: "normal", label: "普通" },
+          { value: "important", label: t("system.important") },
+          { value: "normal", label: t("system.normal") },
         ].map((item) => ({
           key: item.value,
           label: item.label,
@@ -107,7 +109,7 @@ export function PushSidebar({
             ? [
                 {
                   key: "create-push-system",
-                  label: "新增系统",
+                  label: t("system.create"),
                   onClick: () => requireLogin(() => pushGoSystemEdit(null)),
                 },
               ]
@@ -117,7 +119,7 @@ export function PushSidebar({
 
       {recentPushSystems.length ? (
         <SidebarFilterGroup
-          title="最近访问"
+          title={t("nav.recent")}
           items={recentPushSystems.map((system) => ({
             key: system.id,
             active: pushRoute.sys === system.id,

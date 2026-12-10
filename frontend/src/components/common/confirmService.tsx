@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog, DeleteConfirmationContent, type ConfirmOptions } from "./ConfirmDialog.tsx";
 
-type ServiceConfirmOptions = ConfirmOptions & { preset?: "discard" | undefined };
+type ServiceConfirmOptions = ConfirmOptions & {
+  preset?: "discard" | { toggleEnabled: boolean; name: string } | undefined;
+};
 
 let openConfirm: ((options: ServiceConfirmOptions) => Promise<boolean>) | null = null;
 
@@ -99,18 +101,21 @@ export function ConfirmDialogHost() {
 
   const { options } = state;
   const discard = options.preset === "discard";
+  const toggle = typeof options.preset === "object" ? options.preset : undefined;
+  const action = toggle ? t(toggle.toggleEnabled ? "shared.disable" : "shared.enable") : undefined;
   return (
     <ConfirmDialog
       open={state.open}
-      title={options.title ?? (discard ? t("shared.discardTitle") : undefined)}
-      content={options.content ?? (discard ? t("shared.discardBody") : undefined)}
+      title={options.title ?? (discard ? t("shared.discardTitle") : action)}
+      content={options.content ?? (discard ? t("shared.discardBody") : toggle && action
+        ? t("shared.toggle", { action, name: toggle.name ? ` ${toggle.name}` : "" }) : undefined)}
       desc={options.desc}
       details={options.details}
       confirmKeyword={options.confirmKeyword}
       confirmKeywordLabel={options.confirmKeywordLabel}
       keywordPlaceholder={options.keywordPlaceholder}
-      confirmText={options.confirmText ?? (discard ? t("shared.discard") : undefined)}
-      cancelText={options.cancelText ?? (discard ? t("shared.continueEditing") : undefined)}
+      confirmText={options.confirmText ?? (discard ? t("shared.discard") : action)}
+      cancelText={options.cancelText ?? (discard ? t("shared.continueEditing") : toggle ? t("action.cancel") : undefined)}
       maskClosable={options.maskClosable !== false}
       busy={state.busy}
       danger={options.danger === true}

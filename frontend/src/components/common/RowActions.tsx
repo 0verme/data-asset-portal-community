@@ -49,18 +49,11 @@ export function RowActions({
     if (await confirmAction(opts)) action();
   };
 
-  const handleToggle = () => {
+  const handleToggle = async () => {
     if (!toggle) return;
-    const acting = toggle.enabled ? t("shared.disable") : t("shared.enable");
-    void runConfirm(
-      {
-        title: acting,
-        content: t("shared.toggle", { action: acting, name: toggle.label ? ` ${toggle.label}` : "" }),
-        confirmText: acting,
-        cancelText: t("action.cancel"),
-      },
-      toggle.onToggle,
-    );
+    if (await confirmAction({ preset: { toggleEnabled: toggle.enabled, name: toggle.label ?? "" } })) {
+      toggle.onToggle();
+    }
   };
 
   return (

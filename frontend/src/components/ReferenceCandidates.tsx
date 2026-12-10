@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { i18n } from "../i18n/index.ts";
+import { governanceErrorMessage, type GovernanceError } from "./manualGovernanceError.ts";
 import {
   candidateDetail, candidateHistory, candidatePageSize, candidates, classifications, reviewCandidate,
   reviewEvidence,
@@ -8,31 +11,21 @@ import "./referenceCandidates.css";
 import { Button, Select, TablePagination, Textarea } from "../ui/index.ts";
 import { EmptyState, ErrorState, FormModal, LoadingState, PageHeader, toast } from "./common/index.ts";
 
-const reviewLabels = {
-  PENDING: "待人工确认", CONFIRMED: "已确认", NEEDS_REVIEW: "待复核", REVOKED: "已撤销",
-};
-const evidenceLabels = {
-  READY: "有效", CONFLICT: "发布冲突", AMBIGUOUS_ASSET: "资产身份有歧义",
-  ASSET_UNAVAILABLE: "资产不可用", UNAVAILABLE: "对账暂不可用", EXPIRED: "已过期", UNPAIRED: "同批次程序证据不全",
-};
 type Action = "confirm" | "revoke";
 
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : "读取失败，请重试。";
-}
-
 function useResource<T>(request: () => Promise<T>) {
-  const [state, setState] = useState<{ data?: T; error?: string }>({});
+  const { t } = useTranslation("manualGovernance");
+  const [state, setState] = useState<{ data?: T; failure?: GovernanceError }>({});
   useEffect(() => {
     let active = true;
     void request().then(data => {
       if (active) setState({ data });
     }, error => {
-      if (active) setState({ error: errorText(error) });
+      if (active) setState({ failure: { cause: error } });
     });
     return () => { active = false; };
   }, [request]);
-  return state;
+  return { data: state.data, error: state.failure && governanceErrorMessage(state.failure, t) };
 }
 
 function Pager({ page, total, label, onPageChange }: {
@@ -45,22 +38,23 @@ function Pager({ page, total, label, onPageChange }: {
 }
 
 function RelationCard({ item }: { item: Relation }) {
+  const { t } = useTranslation("manualGovernance");
   return (
     <details className="reference-candidate-evidence">
-      <summary><strong>{item.targetTable}</strong> · {evidenceLabels[item.state]} · {item.sqlProgramCount} 个程序</summary>
+      <summary><strong>{item.targetTable}</strong> · {t(`evidence.${item.state}`)} · {t("relation.programs", { count: item.sqlProgramCount })}</summary>
       <dl>
-        <dt>目标资产</dt><dd>{item.targetAssetId ? "#" + item.targetAssetId : "未绑定"}</dd>
-        <dt>发布范围</dt><dd>{item.coverage === "FULL" ? "全量" : "指定目标"}</dd>
-        <dt>原始关系</dt><dd className="mono">{item.relationId}</dd>
-        <dt>发布标识</dt><dd className="mono">{item.publicationId} · {item.batchKey}</dd>
-        <dt>SQL 批次</dt><dd className="mono">{item.sql.batch_id} · {item.sql.observed_at}</dd>
-        <dt>Schedule 批次</dt><dd className="mono">{item.schedule.batch_id} · {item.schedule.observed_at}</dd>
-        <dt>抑制原因</dt><dd className="mono">{item.reason}</dd>
+        <dt>{t("relation.target")}</dt><dd>{item.targetAssetId ? "#" + item.targetAssetId : t("relation.unbound")}</dd>
+        <dt>{t("relation.coverage")}</dt><dd>{item.coverage === "FULL" ? t("relation.full") : t("relation.targets")}</dd>
+        <dt>{t("relation.original")}</dt><dd className="mono">{item.relationId}</dd>
+        <dt>{t("relation.publication")}</dt><dd className="mono">{item.publicationId} · {item.batchKey}</dd>
+        <dt>{t("relation.sql")}</dt><dd className="mono">{item.sql.batch_id} · {item.sql.observed_at}</dd>
+        <dt>{t("relation.schedule")}</dt><dd className="mono">{item.schedule.batch_id} · {item.schedule.observed_at}</dd>
+        <dt>{t("relation.reason")}</dt><dd className="mono">{item.reason}</dd>
       </dl>
       {item.programs.length ? <ul>{item.programs.map(program => (
         <li key={program.factId}>
-          {program.programName} <div className="mono">程序 {program.programId}</div>
-          <div className="mono">事实 {program.factId}</div>
+          {program.programName} <div className="mono">{t("relation.programId", { id: program.programId })}</div>
+          <div className="mono">{t("relation.factId", { id: program.factId })}</div>
         </li>
       ))}</ul> : null}
     </details>
@@ -70,15 +64,17 @@ function RelationCard({ item }: { item: Relation }) {
 function ReviewForm({ item, action, close, saved }: {
   item: CandidateDetail; action: Action; close: () => void; saved: () => void;
 }) {
+  const { t } = useTranslation("manualGovernance");
   const [classification, setClassification] = useState<Classification | null>(item.classification);
   const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<GovernanceError | null>(null);
+  const error = failure && governanceErrorMessage(failure, t);
   const attempt = useRef({ payload: "", id: "" });
 
   async function submit() {
-    setError("");
+    setFailure(null);
     if (!reason.trim() || (action === "confirm" && !classification)) {
-      setError("请填写操作所需的分类和理由。");
+      setFailure({ key: "error.review" });
       return;
     }
     const body = {
@@ -92,24 +88,24 @@ function ReviewForm({ item, action, close, saved }: {
     }
     try {
       await reviewCandidate(item.key, body, attempt.current.id);
-      toast.success(action === "confirm" ? "已确认来源分类" : "已撤销来源分类");
+      toast.localized("success", () => i18n.t(action === "confirm" ? "manualGovernance:decision.confirmed" : "manualGovernance:decision.revoked"));
       saved();
     } catch (failure) {
-      setError(errorText(failure));
+      setFailure({ cause: failure });
     }
   }
 
   return (
-    <FormModal open title={action === "confirm" ? "确认来源分类" : "撤销来源分类"}
-      subtitle={item.sourceTable} onClose={close} onSubmit={submit} submitText="确认保存">
+    <FormModal open title={action === "confirm" ? t("decision.confirm") : t("decision.revoke")}
+      subtitle={item.sourceTable} onClose={close} onSubmit={submit} submitText={t("form.save")}>
       {action === "confirm" ? <label className="form-field">
-        来源分类
-        <Select<Classification> aria-label="来源分类" placeholder="请选择来源分类" value={classification}
+        {t("decision.classification")}
+        <Select<Classification> aria-label={t("decision.classification")} placeholder={t("decision.select")} value={classification}
           onValueChange={setClassification}
           items={(Object.keys(classifications) as Classification[]).map(value => ({ value, label: classifications[value] }))} />
       </label> : null}
-      <label className="form-field">操作理由
-        <Textarea aria-label="操作理由" value={reason} maxLength={512} onChange={event => setReason(event.target.value)} />
+      <label className="form-field">{t("decision.reason")}
+        <Textarea aria-label={t("decision.reason")} value={reason} maxLength={512} onChange={event => setReason(event.target.value)} />
       </label>
       {error ? <p role="alert">{error}</p> : null}
     </FormModal>
@@ -117,41 +113,43 @@ function ReviewForm({ item, action, close, saved }: {
 }
 
 function SavedEvidence({ candidateKey, version }: { candidateKey: string; version: number }) {
+  const { t } = useTranslation("manualGovernance");
   const [page, onPageChange] = useState(1);
   const query = useCallback(() => reviewEvidence(candidateKey, version, page), [candidateKey, version, page]);
   const { data, error } = useResource(query);
   if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p role="status">正在读取决策证据</p>;
+  if (!data) return <p role="status">{t("history.loadingEvidence")}</p>;
   return <>
     <ul>{data.items.map(item => <li key={item.relationId + item.factId}>
       <strong>{item.targetTable}</strong> · {item.programName || item.programId}
-      <div className="mono">发布 {item.publication?.publication_id || item.batchKey}</div>
-      <div className="mono">关系 {item.relationId}</div>
-      <div className="mono">事实 {item.factId}</div>
+      <div className="mono">{t("history.publication", { id: item.publication?.publication_id || item.batchKey })}</div>
+      <div className="mono">{t("history.relation", { id: item.relationId })}</div>
+      <div className="mono">{t("relation.factId", { id: item.factId })}</div>
     </li>)}</ul>
-    <Pager page={page} total={data.total} label="历史证据分页" onPageChange={onPageChange} />
+    <Pager page={page} total={data.total} label={t("history.evidencePages")} onPageChange={onPageChange} />
   </>;
 }
 
 function HistoryPage({ candidateKey, page, onPageChange }: {
   candidateKey: string; page: number; onPageChange: (page: number) => void;
 }) {
+  const { t } = useTranslation("manualGovernance");
   const query = useCallback(() => candidateHistory(candidateKey, page), [candidateKey, page]);
   const { data, error } = useResource(query);
   const [selected, setSelected] = useState<number | null>(null);
   if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p role="status">正在读取治理历史</p>;
+  if (!data) return <p role="status">{t("history.loading")}</p>;
   return <>
     <ul>{data.items.map(item => <li key={item.version}>
       <Button variant="secondary" aria-expanded={selected === item.version}
         onClick={() => setSelected(selected === item.version ? null : item.version)}>
-        版本 {item.version} · {item.classification ? classifications[item.classification] : "撤销"}
+        {t("history.version", { version: item.version })} · {item.classification ? classifications[item.classification] : t("history.revoked")}
       </Button>
-      <div>{item.actor} · {item.decidedAt} · 资产 #{item.assetId}</div>
+      <div>{item.actor} · {item.decidedAt} · {t("assetNumber", { id: item.assetId })}</div>
       <p>{item.reason}</p>
       {selected === item.version ? <SavedEvidence candidateKey={candidateKey} version={item.version} /> : null}
     </li>)}</ul>
-    <Pager page={page} total={data.total} label="治理历史分页" onPageChange={onPageChange} />
+    <Pager page={page} total={data.total} label={t("history.pages")} onPageChange={onPageChange} />
   </>;
 }
 
@@ -159,34 +157,35 @@ function DetailPage({ keyValue, canEdit, canReadHistory, back, page, onPageChang
   keyValue: string; canEdit: boolean; canReadHistory: boolean; back: () => void;
   page: number; onPageChange: (page: number) => void; reload: () => void;
 }) {
+  const { t } = useTranslation("manualGovernance");
   const query = useCallback(() => candidateDetail(keyValue, page), [keyValue, page]);
   const { data, error } = useResource(query);
   const [action, setAction] = useState<Action | null>(null);
   const [historyPage, setHistoryPage] = useState(0);
   return <>
-    <PageHeader title={data?.sourceTable || "候选详情"} icon="table"
-      back={{ onClick: back, text: "返回静态来源候选" }} />
-    {error ? <ErrorState title="候选读取失败" desc={error} onRetry={reload} /> : null}
-    {!data && !error ? <LoadingState title="正在读取候选详情" desc="读取当前发布的逐关系证据。" /> : null}
+    <PageHeader title={data?.sourceTable || t("candidate.detail")} icon="table"
+      back={{ onClick: back, text: t("candidate.back") }} />
+    {error ? <ErrorState title={t("candidate.error")} desc={error} onRetry={reload} /> : null}
+    {!data && !error ? <LoadingState title={t("candidate.loading")} desc={t("candidate.loadingHint")} /> : null}
     {data ? <>
       <div className="reference-candidate-actions">
-        <p>{reviewLabels[data.reviewState]}{data.classification ? " · " + classifications[data.classification] : ""}
-          {data.sourceAssetId ? " · 资产 #" + data.sourceAssetId : " · 资产未绑定"}</p>
-        <Button variant="secondary" onClick={reload}>刷新证据</Button>
-        {canEdit && data.canConfirm ? <Button variant="primary" onClick={() => setAction("confirm")}>确认分类</Button> : null}
-        {canEdit && data.classification ? <Button variant="secondary" onClick={() => setAction("revoke")}>撤销分类</Button> : null}
+        <p>{t(`review.${data.reviewState}`)}{data.classification ? " · " + classifications[data.classification] : ""}
+           · {data.sourceAssetId ? t("assetNumber", { id: data.sourceAssetId }) : t("candidate.unbound")}</p>
+        <Button variant="secondary" onClick={reload}>{t("candidate.refresh")}</Button>
+        {canEdit && data.canConfirm ? <Button variant="primary" onClick={() => setAction("confirm")}>{t("candidate.confirm")}</Button> : null}
+        {canEdit && data.classification ? <Button variant="secondary" onClick={() => setAction("revoke")}>{t("candidate.revoke")}</Button> : null}
         {canReadHistory && data.version ? <Button variant="secondary" aria-expanded={historyPage > 0}
-          onClick={() => setHistoryPage(historyPage > 0 ? 0 : 1)}>治理历史</Button> : null}
+          onClick={() => setHistoryPage(historyPage > 0 ? 0 : 1)}>{t("candidate.history")}</Button> : null}
       </div>
-      {historyPage > 0 ? <section className="reference-candidate-evidence" aria-label="治理历史">
+      {historyPage > 0 ? <section className="reference-candidate-evidence" aria-label={t("candidate.history")}>
         <HistoryPage key={historyPage} page={historyPage} candidateKey={data.key} onPageChange={setHistoryPage} />
       </section> : null}
-      <section aria-label="当前关系证据">
-        {data.evidence.length ? <p className="page-sub">对账在本作用域未观察到来源表的内部加工程序。请根据资产用途人工判定。</p> : null}
+      <section aria-label={t("candidate.evidence")}>
+        {data.evidence.length ? <p className="page-sub">{t("candidate.evidenceHint")}</p> : null}
         {data.evidence.length ? data.evidence.map(item => <RelationCard key={item.batchKey + item.relationId} item={item} />) :
-          <p>当前覆盖范围内无候选关系。</p>}
+          <p>{t("candidate.noRelations")}</p>}
       </section>
-      <Pager page={page} total={data.relationCount} label="关系证据分页" onPageChange={onPageChange} />
+      <Pager page={page} total={data.relationCount} label={t("candidate.pages")} onPageChange={onPageChange} />
       {action ? <ReviewForm item={data} action={action} close={() => setAction(null)} saved={reload} /> : null}
     </> : null}
   </>;
@@ -195,28 +194,29 @@ function DetailPage({ keyValue, canEdit, canReadHistory, back, page, onPageChang
 function ListPage({ page, onPageChange, onSelect, back, reload }: {
   page: number; onPageChange: (page: number) => void; onSelect: (key: string) => void; back: () => void; reload: () => void;
 }) {
+  const { t } = useTranslation("manualGovernance");
   const query = useCallback(() => candidates(page), [page]);
   const { data, error } = useResource(query);
   return <>
-    <PageHeader title="静态来源候选" icon="table" back={{ onClick: back, text: "返回手工码表管理" }} />
-    {error ? <ErrorState title="候选列表读取失败" desc={error} onRetry={reload} /> : null}
-    {!data && !error ? <LoadingState title="正在读取候选列表" desc="核对试点作用域的有效发布。" /> : null}
+    <PageHeader title={t("list.title")} icon="table" back={{ onClick: back, text: t("list.back") }} />
+    {error ? <ErrorState title={t("list.error")} desc={error} onRetry={reload} /> : null}
+    {!data && !error ? <LoadingState title={t("list.loading")} desc={t("list.loadingHint")} /> : null}
     {data?.scope ? <p className="page-sub">
-      {data.scope.environment} · {data.scope.sqlProfile} / {data.scope.scheduleProfile} · {data.scope.schemas.join("、")}
+      {data.scope.environment} · {data.scope.sqlProfile} / {data.scope.scheduleProfile} · {data.scope.schemas.join(t("list.separator"))}
     </p> : null}
-    {data?.state === "UNAVAILABLE" ? <p role="status">最近一次对账不可用，暂缓确认。历史决策仍可查看。</p> : null}
+    {data?.state === "UNAVAILABLE" ? <p role="status">{t("list.unavailable")}</p> : null}
     {data?.items.length ? <ul className="reference-candidate-list">{data.items.map((item: Candidate) => (
       <li key={item.key} className="reference-candidate-evidence">
         <Button variant="secondary" onClick={() => onSelect(item.key)}>{item.sourceTable}</Button>
-        <span>{reviewLabels[item.reviewState]} · {item.relationCount} 条关系</span>
-        {item.sourceAssetId ? <span className="mono">资产 #{item.sourceAssetId}</span> : null}
+        <span>{t(`review.${item.reviewState}`)} · {t("list.relations", { count: item.relationCount })}</span>
+        {item.sourceAssetId ? <span className="mono">{t("assetNumber", { id: item.sourceAssetId })}</span> : null}
       </li>
     ))}</ul> : null}
     {data && !data.total ? <EmptyState title={
-      data.state === "NOT_CONFIGURED" ? "尚未配置试点作用域" :
-        data.state === "NOT_CONNECTED" ? "当前作用域未接入对账发布" : "当前没有来源候选"
+      data.state === "NOT_CONFIGURED" ? t("list.noScope") :
+        data.state === "NOT_CONNECTED" ? t("list.noConnection") : t("list.empty")
     } /> : null}
-    {data ? <Pager page={page} total={data.total} label="来源候选分页" onPageChange={onPageChange} /> : null}
+    {data ? <Pager page={page} total={data.total} label={t("list.pages")} onPageChange={onPageChange} /> : null}
   </>;
 }
 

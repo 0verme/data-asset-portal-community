@@ -1,23 +1,25 @@
+import { i18n } from "../../i18n/index.ts";
+import type { ParseKeys } from "i18next";
 import { formatFreq, type PushJobLike } from "./pushUtils.ts";
 
 export type PushJobTableColumnKey = "job" | "frequency" | "status" | "action";
 
 export interface PushJobTableColumn {
   key: PushJobTableColumnKey;
-  label: string;
-  mobileLabel: string;
+  label: ParseKeys<["push", "common"]>;
+  mobileLabel: ParseKeys<["push", "common"]> | "";
   width?: string | number | undefined;
   align?: string | undefined;
   className?: string | undefined;
 }
 
 export const PUSH_JOB_TABLE_COLUMNS: readonly PushJobTableColumn[] = [
-  { key: "job", label: "推送作业 / 文件名", mobileLabel: "推送作业", width: "42%" },
-  { key: "frequency", label: "推送频率", mobileLabel: "推送频率", width: 140 },
-  { key: "status", label: "状态", mobileLabel: "状态", width: 100 },
+  { key: "job", label: "table.jobFile", mobileLabel: "table.job", width: "42%" },
+  { key: "frequency", label: "job.frequency", mobileLabel: "job.frequency", width: 140 },
+  { key: "status", label: "common:shared.status", mobileLabel: "common:shared.status", width: 100 },
   {
     key: "action",
-    label: "操作",
+    label: "table.actions",
     mobileLabel: "",
     width: 100,
     align: "right",
@@ -38,6 +40,7 @@ export interface PushJobTableValues {
 
 export function getPushJobTableValues(
   job: PushJobLike = {},
+  t = i18n.getFixedT(null, "push"),
 ): PushJobTableValues {
   return {
     job: {
@@ -45,8 +48,8 @@ export function getPushJobTableValues(
       sourceFileName: job.sourceFileName || job.targetFileName || "",
       targetFileName: job.targetFileName || job.sourceFileName || "",
     },
-    frequency: formatFreq(job),
-    status: job.enabled ? "启用" : "禁用",
-    action: "编辑",
+    frequency: formatFreq(job, t),
+    status: t(job.enabled ? "shared.enabled" : "shared.disabled", { ns: "common" }),
+    action: t("shared.edit", { ns: "common" }),
   };
 }

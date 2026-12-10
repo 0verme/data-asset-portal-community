@@ -11,12 +11,12 @@ test("classifies a four-point schedule around the next unload", () => {
 
   assert.equal(steps.length, times.length);
   assert.deepEqual(
-    steps.map(({ label, status, statusLabel }) => ({ label, status, statusLabel })),
+    steps,
     [
-      { label: "01:00", status: "completed", statusLabel: "已完成" },
-      { label: "07:00", status: "completed", statusLabel: "已完成" },
-      { label: "13:00", status: "next", statusLabel: "下一次" },
-      { label: "19:00", status: "pending", statusLabel: "待执行" },
+      { label: "01:00", status: "completed" },
+      { label: "07:00", status: "completed" },
+      { label: "13:00", status: "next" },
+      { label: "19:00", status: "pending" },
     ],
   );
   assert.deepEqual(nextUnload(times, at(12)), { label: "13:00", nextDay: false });
@@ -24,7 +24,7 @@ test("classifies a four-point schedule around the next unload", () => {
 
 test("keeps one schedule point usable", () => {
   assert.deepEqual(getScheduleSteps(["01:00"], at(0)), [
-    { label: "01:00", status: "next", statusLabel: "下一次" },
+    { label: "01:00", status: "next" },
   ]);
 });
 

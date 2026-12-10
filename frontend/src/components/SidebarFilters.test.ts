@@ -29,10 +29,6 @@ const stylesPath = fileURLToPath(new URL("../styles/app.css", import.meta.url));
 const readSources = async (...paths: string[]) =>
 	(await Promise.all(paths.map((path) => readFile(path, "utf8")))).join("\n");
 
-function assertAllOption(source: string, label: string) {
-	assert.match(source, new RegExp(`allOption=\\{[\\s\\S]*?label: "${label}"`));
-}
-
 test("shared sidebar groups prepend an all option and expose accessible button semantics", async () => {
 	const [common, status, styles] = await Promise.all([
 		readFile(commonSidebarPath, "utf8"),
@@ -73,7 +69,7 @@ test("all target asset sidebar dimensions have an explicit reset entry", async (
 	assert.match(asset, /active: !domain/);
 	assert.match(asset, /setSelectedLayer\(null\)/);
 	assert.match(asset, /setDomain\(null\)/);
-	assertAllOption(upstream, "全部类型");
+	assert.match(upstream, /allOption=\{\{\s*key: "all-db-types",\s*label: t\("sidebar\.allTypes"\)/);
 	assert.match(report, /allOption=\{\{\s*key: "all-report-types",\s*label: t\("sidebar\.allTypes"\)/);
 	assert.match(report, /allOption=\{\{\s*key: "all-owner-depts",\s*label: t\("sidebar\.allDepartments"\)/);
 	assert.match(api, /group\(\s*t\("fields\.method"\),\s*"method",\s*t\("sidebar\.methods"\)/);
@@ -81,8 +77,8 @@ test("all target asset sidebar dimensions have an explicit reset entry", async (
 		api,
 		/group\(\s*t\("sidebar\.system"\),\s*"downstreamSystemId",\s*t\("sidebar\.systems"\)/,
 	);
-	assertAllOption(push, "全部协议");
-	assertAllOption(push, "全部重要程度");
+	assert.match(push, /allOption=\{\{\s*key: "all-protocols",\s*label: t\("nav\.allProtocols"\)/);
+	assert.match(push, /allOption=\{\{\s*key: "all-importance-levels",\s*label: t\("nav\.allImportance"\)/);
 });
 
 test("sidebar all entries clear only their own dimension while preserving peer filters", async () => {

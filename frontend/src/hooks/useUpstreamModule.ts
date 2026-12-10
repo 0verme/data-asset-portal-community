@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
+import { i18n } from "../i18n/index.ts";
 import { VITE_API_MODE } from "../config/apiMode.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -45,10 +47,13 @@ import {
   UPSTREAM_DEPT_OPTIONS,
 } from '../data/commonCodes.ts';
 import { normalizeDictOptions, type DictOption } from '../utils/optionUtils.ts';
-import { getErrorMessage, scrollMainToTop } from '../utils/ui.ts';
+import { scrollMainToTop } from '../utils/ui.ts';
 import {
+  formatSaveDiagnostic,
+  upstreamErrorMessage,
   isSameUpstreamField,
   normalizeUpstreamApiError,
+  type UpstreamApiErrorResult,
   type UpstreamFormError,
 } from '../components/upstream/upstreamFormErrors.ts';
 import type { UpstreamFilter, UpstreamRoute } from '../routing/types.ts';
@@ -81,7 +86,7 @@ export interface UseUpstreamModuleProps {
   requireLogin?: ((action: () => void, permission?: string) => boolean) | undefined;
   runProtectedMutation: (
     task: () => Promise<unknown>,
-    fallbackMessage?: string,
+    fallbackMessage?: string | ((error: unknown) => string),
     permission?: string,
   ) => Promise<boolean>;
   setAuthError: (error: string) => void;
@@ -143,6 +148,7 @@ export function useUpstreamModule({
   setAuthError,
   setLoginOpen,
 }: UseUpstreamModuleProps): UseUpstreamModuleResult {
+  const { t } = useTranslation("upstream");
   const [upstreamSystems, setUpstreamSystems] = useState<PublicUpstreamSystem[]>([]);
   const [upstreamDbTypes, setUpstreamDbTypes] = useState<DictOption[]>([]);
   const [upstreamDeptOptions, setUpstreamDeptOptions] = useState<DictOption[]>([]);
@@ -151,17 +157,14 @@ export function useUpstreamModule({
   const [upstreamLoading, setUpstreamLoading] = useState(false);
   const [upstreamDetailLoading, setUpstreamDetailLoading] = useState(false);
   const [upstreamDetailPage, setUpstreamDetailPage] = useState<string | null>(null);
-  const [upstreamError, setUpstreamError] = useState('');
-  const [upstreamListError, setUpstreamListError] = useState('');
-  const [upstreamSaveError, setUpstreamSaveError] = useState('');
-  const [upstreamSaveFieldErrors, setUpstreamSaveFieldErrors] = useState<UpstreamFormError[]>([]);
-  const upstreamSaveRawErrorRef = useRef('');
+  const [upstreamError, setUpstreamError] = useState<{ cause: unknown } | null>(null);
+  const [upstreamListError, setUpstreamListError] = useState<{ cause: unknown } | null>(null);
+  const [upstreamSaveError, setUpstreamSaveError] = useState<UpstreamApiErrorResult | null>(null);
   const clearUpstreamSaveError = useCallback((field?: string): void => {
-    setUpstreamSaveError('');
-    upstreamSaveRawErrorRef.current = '';
-    setUpstreamSaveFieldErrors((previous) => {
-      if (!field) return [];
-      return previous.filter((item) => !isSameUpstreamField(item.field, field));
+    setUpstreamSaveError(previous => {
+      if (!previous || !field) return null;
+      const fieldErrors = previous.fieldErrors.filter(item => !isSameUpstreamField(item.field, field));
+      return fieldErrors.length ? { fieldErrors, messageKey: null, diagnostic: "" } : null;
     });
   }, []);
   const [upstreamLoaded, setUpstreamLoaded] = useState(false);
@@ -202,7 +205,7 @@ export function useUpstreamModule({
   const loadUpstreamData = useCallback(async (): Promise<void> => {
     const sequence = ++upstreamListSequence.current;
     setUpstreamLoading(true);
-    setUpstreamListError('');
+    setUpstreamListError(null);
     try {
       const result = await getUpstreamSystemPage({
         keyword: query, status: upFilter.status || undefined, dbType: upFilter.dbType || undefined,
@@ -223,7 +226,7 @@ export function useUpstreamModule({
       setUpstreamLoaded(true);
     } catch (error: unknown) {
       if (sequence === upstreamListSequence.current && latestListKey.current === listKey) {
-        setUpstreamListError(getErrorMessage(error, '上游卸数系统加载失败。'));
+        setUpstreamListError({ cause: error });
       }
     } finally {
       if (sequence === upstreamListSequence.current && latestListKey.current === listKey) setUpstreamLoading(false);
@@ -238,7 +241,7 @@ export function useUpstreamModule({
       setCurrentUpstream(null);
       setUpstreamDetailPage(null);
       setUpstreamDetailLoading(true);
-      setUpstreamError('');
+      setUpstreamError(null);
       try {
         const detail = await (upRoute.page === 'edit'
           ? getUpstreamSystemAdminDetail(systemId)
@@ -250,7 +253,7 @@ export function useUpstreamModule({
       } catch (error: unknown) {
         if (sequence === upstreamDetailSequence.current) {
           setCurrentUpstream(null);
-          setUpstreamError(getErrorMessage(error, '上游卸数系统详情加载失败。'));
+          setUpstreamError({ cause: error });
         }
       } finally {
         if (sequence === upstreamDetailSequence.current) setUpstreamDetailLoading(false);
@@ -284,7 +287,7 @@ export function useUpstreamModule({
       setUpstreamDetailLoading(false);
     }
     return () => { upstreamDetailSequence.current += 1; };
-  }, [active, upRoute, loadUpstreamDetail, canEdit]);
+  }, [active, upRoute.page, upRoute.id, loadUpstreamDetail, canEdit]);
 
   const upBack = useSmartBack<UpstreamNavigationSnapshot>({
     moduleKey: 'upstream',
@@ -357,17 +360,17 @@ export function useUpstreamModule({
     } catch (error: unknown) {
       if (isUnauthorizedError(error)) return false;
       const normalizedError = normalizeUpstreamApiError(error);
-      upstreamSaveRawErrorRef.current = normalizedError.rawMessage;
-      setUpstreamSaveError(normalizedError.message);
-      setUpstreamSaveFieldErrors(normalizedError.fieldErrors);
-      toast.error(normalizedError.fieldErrors.length
-        ? `保存失败，还有 ${normalizedError.fieldErrors.length} 项需要修改`
-        : normalizedError.message);
+      setUpstreamSaveError(normalizedError);
+      toast.localized("error", () => {
+        const translate = i18n.getFixedT(null, "upstream");
+        return normalizedError.fieldErrors.length
+          ? translate("error.invalidSave", { total: normalizedError.fieldErrors.length })
+          : formatSaveDiagnostic(normalizedError, translate) || translate(normalizedError.messageKey ?? "error.generic");
+      });
       return false;
     }
   };
 
-  // 二次确认由调用方（列表 RowActions / 详情 / 编辑器）通过 confirmDelete 负责。
   const handleDeleteUpstream = async (systemId: string): Promise<void> => {
     await runProtectedMutation(
       async () => {
@@ -378,7 +381,7 @@ export function useUpstreamModule({
         setUpRoute(getModuleListRoute('upstream') as UpstreamRoute);
         scrollMainToTop();
       },
-      '删除上游系统失败。',
+      (error) => upstreamErrorMessage(error, i18n.t("upstream:error.delete"), i18n.getFixedT(null, "upstream")),
       'upstream:write',
     );
   };
@@ -405,7 +408,7 @@ export function useUpstreamModule({
       }
     } catch (error: unknown) {
       if (!isUnauthorizedError(error)) {
-        toast.error(getErrorMessage(error, '更新上游系统状态失败。'));
+        toast.localized("error", () => upstreamErrorMessage(error, i18n.t("upstream:error.toggle"), i18n.getFixedT(null, "upstream")));
       }
       setUpstreamSystems((prev) => prev.map((item) => (item.id === systemId ? previousSystem : item)));
       setCurrentUpstream((prev) => (prev?.id === systemId ? previousSystem : prev));
@@ -422,6 +425,13 @@ export function useUpstreamModule({
     if (upRoute.page !== 'edit' || !upRoute.id) return null;
     return upstreamDetailPage === 'edit' && currentUpstream?.id === upRoute.id ? currentUpstream : null;
   }, [upRoute, upstreamDetailPage, currentUpstream]);
+
+  const isDetail = upRoute.page === "detail" || upRoute.page === "edit";
+  const loadError = isDetail ? upstreamError : upstreamListError;
+  const saveMessage = [
+    upstreamSaveError?.messageKey && t(upstreamSaveError.messageKey),
+    upstreamSaveError && formatSaveDiagnostic(upstreamSaveError, t),
+  ].filter(Boolean).join(" ");
 
   return {
     upstreamSystems,
@@ -440,9 +450,9 @@ export function useUpstreamModule({
     upstreamPendingIds,
     upstreamLoading,
     upstreamDetailLoading,
-    upstreamError: ['detail', 'edit'].includes(upRoute.page) ? upstreamError : upstreamListError,
-    upstreamSaveError,
-    upstreamSaveFieldErrors,
+    upstreamError: loadError ? upstreamErrorMessage(loadError.cause, t(isDetail ? "error.detail" : "error.list"), t) : "",
+    upstreamSaveError: saveMessage,
+    upstreamSaveFieldErrors: upstreamSaveError?.fieldErrors ?? [],
     clearUpstreamSaveError,
     upstreamLoaded,
     upstreamView,

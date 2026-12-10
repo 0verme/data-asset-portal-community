@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 
 import { getScheduleSteps, type ScheduleStatus } from "./scheduleStepper.ts";
@@ -39,24 +40,25 @@ export interface ScheduleStepperProps {
 }
 
 export function ScheduleStepper({ times, muted = false, now = new Date() }: ScheduleStepperProps) {
+  const { t } = useTranslation("upstream");
   const steps = getScheduleSteps(times, now);
   if (!steps.length) return null;
 
   return (
     <div className={`schedule-stepper${muted ? " muted" : ""}`}>
       <div className="schedule-stepper-scroll">
-        <ol className="schedule-steps" aria-label="卸数计划执行状态">
+        <ol className="schedule-steps" aria-label={t("schedule.progress")}>
           {steps.map((step, index) => (
             <li
               key={`${step.label}-${index}`}
               className={`schedule-step schedule-step-${step.status}`}
-              aria-label={`${step.label}，${step.statusLabel}`}
+              aria-label={t("schedule.step", { time: step.label, status: t(`schedule.${step.status}`) })}
               aria-current={step.status === "next" ? "step" : undefined}
             >
               <div className="schedule-step-content">
                 <span className="schedule-step-node" aria-hidden="true">{STATUS_SYMBOLS[step.status]}</span>
                 <span className="schedule-step-time mono">{step.label}</span>
-                <span className="schedule-step-status">{step.statusLabel}</span>
+                <span className="schedule-step-status">{t(`schedule.${step.status}`)}</span>
               </div>
               {index < steps.length - 1 ? <span className="schedule-step-connector" aria-hidden="true" /> : null}
             </li>

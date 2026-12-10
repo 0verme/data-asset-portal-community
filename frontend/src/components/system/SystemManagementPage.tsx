@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { SystemRoute } from "../../routing/types.ts";
 import type { UseRoleModuleResult } from "../../hooks/useRoleModule.ts";
 import type { UseSystemModuleResult } from "../../hooks/useSystemModule.ts";
@@ -31,6 +32,7 @@ export function SystemManagementPage({
   actionIntent,
   onActionHandled,
 }: SystemManagementPageProps) {
+  const { t } = useTranslation("common");
   const systemModule: UseSystemModuleResult = useSystemModule({ page: route.page, query, requireLogin, actionIntent, onActionHandled });
   const {
     loading,
@@ -109,8 +111,8 @@ export function SystemManagementPage({
     return (
       <div className="state-card" role="status" aria-live="polite">
         <div className="state-spinner" aria-hidden="true"></div>
-        <h4>加载系统管理模块</h4>
-        <p>正在加载当前子页面所需数据。</p>
+        <h4>{t("systemManagement.loadingTitle")}</h4>
+        <p>{t("systemManagement.loadingDescription")}</p>
       </div>
     );
   }
@@ -119,9 +121,9 @@ export function SystemManagementPage({
     return (
       <div className="state-card state-card-error" role="alert">
         <div className="ec"><Icon name="inbox" size={24} /></div>
-        <h4>系统管理加载失败</h4>
+        <h4>{t("systemManagement.loadFailedTitle")}</h4>
         <p>{error || roleModule.error}</p>
-        <Button className="btn state-btn" variant="secondary" type="button" onClick={route.page === "roles" ? () => void roleModule.load() : () => void loadAll()}>重新加载</Button>
+        <Button className="btn state-btn" variant="secondary" type="button" onClick={route.page === "roles" ? () => void roleModule.load() : () => void loadAll()}>{t("shared.reload")}</Button>
       </div>
     );
   }

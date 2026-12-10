@@ -854,6 +854,13 @@ jobs:
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/specialized-i18n-mock" VITE_API_MODE=mock npm run test:browser -- "${specs[@]}" --grep "Mock:" --workers=2
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/specialized-i18n-remote" VITE_API_MODE=remote npm run test:browser -- "${specs[@]}" --grep "Remote:" --workers=2
 
+      - name: Operations catalog language switching and screenshots (Chromium and WebKit)
+        if: matrix.lane == 'c'
+        run: |
+          specs=(e2e/manual-code-table-i18n.spec.ts e2e/manual-governance-i18n.spec.ts e2e/upstream-i18n.spec.ts e2e/push-i18n.spec.ts e2e/system-entry-i18n.spec.ts)
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/operations-i18n-mock" VITE_API_MODE=mock npm run test:browser -- "${specs[@]}" e2e/operations-i18n-visual.spec.ts --grep "Mock:" --workers=2
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/operations-i18n-remote" VITE_API_MODE=remote npm run test:browser -- "${specs[@]}" --grep "Remote:" --workers=2
+
       - name: Global UX regression in Mock and Remote (Chromium and WebKit)
         if: matrix.lane == 'a'
         env:
@@ -1052,6 +1059,14 @@ jobs:
         with:
           name: specialized-catalog-i18n-screenshots
           path: ${{ runner.temp }}/specialized-i18n-visual/**/p1-3-*.png
+          if-no-files-found: ignore
+
+      - name: Upload operations catalog i18n screenshots
+        if: always() && matrix.lane == 'c'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: operations-catalog-i18n-screenshots
+          path: ${{ runner.temp }}/operations-i18n-mock/**/p1-4-*.png
           if-no-files-found: ignore
 
       - name: Upload data warehouse workspace visual screenshots

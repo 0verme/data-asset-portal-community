@@ -14,13 +14,7 @@
 
 const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
-export const SCHEDULE_STATUS_LABELS = Object.freeze({
-  completed: "已完成",
-  next: "下一次",
-  pending: "待执行",
-});
-
-export type ScheduleStatus = keyof typeof SCHEDULE_STATUS_LABELS;
+export type ScheduleStatus = "completed" | "next" | "pending";
 
 interface SchedulePoint {
   label: string;
@@ -30,7 +24,6 @@ interface SchedulePoint {
 export interface ScheduleStep {
   label: string;
   status: ScheduleStatus;
-  statusLabel: string;
 }
 
 export interface NextUnloadResult {
@@ -83,7 +76,6 @@ export function getScheduleSteps(
     return {
       label: point.label,
       status,
-      statusLabel: SCHEDULE_STATUS_LABELS[status],
     };
   });
 }
