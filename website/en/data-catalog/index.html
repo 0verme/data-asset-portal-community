@@ -44,7 +44,7 @@
             <h1 id="catalog-title">Data Catalog</h1>
             <p class="hero-description">A report calls for sales, but the daily summary table has two amount columns. Follow the registered metric to its source and check which amount belongs in your query.</p>
             <div class="hero-actions">
-              <a class="button button-primary" href="https://data.overme.cn/data-warehouse?lang=en-US">Open the live catalog</a>
+              <a class="button button-primary" href="https://data.overme.cn/data-warehouse?lang=en-US" data-demo="warehouse">Open the live catalog</a>
               <a class="button button-secondary" href="#walk">Trace a sales metric</a>
             </div>
           </div>
@@ -64,9 +64,9 @@
           <p class="section-subnote">The public demo uses a fictional retail warehouse with Chinese labels. Use the original search terms to retrace the example.</p>
           <div class="catalog-walk">
             <ol class="catalog-steps">
-              <li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D&amp;lang=en-US">Search for 销售额 (sales)</a><p>Find 销售额 among the metric results and open its definition.</p></li>
-              <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001?lang=en-US">Check the definition of ORD00001</a><p>The certified sales metric sums amounts due on valid orders before discounts and excludes canceled orders. The recorded formula is <code>SUM(gross_sales_amount)</code>.</p></li>
-              <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180&amp;lang=en-US">Open the source column in the daily sales summary</a><p>Follow the source reference to field 180. Compare its definition with field 179 in the same table before choosing a column.</p></li>
+              <li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D&amp;lang=en-US" data-demo="search">Search for 销售额 (sales)</a><p>Find 销售额 among the metric results and open its definition.</p></li>
+              <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001?lang=en-US" data-demo="metric">Check the definition of ORD00001</a><p>The certified sales metric sums amounts due on valid orders before discounts and excludes canceled orders. The recorded formula is <code>SUM(gross_sales_amount)</code>.</p></li>
+              <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180&amp;lang=en-US" data-demo="field">Open the source column in the daily sales summary</a><p>Follow the source reference to field 180. Compare its definition with field 179 in the same table before choosing a column.</p></li>
             </ol>
             <aside class="sample-panel" aria-labelledby="fields-title">
               <div class="panel-heading"><div><h3 id="fields-title">Two amounts in one table</h3><p><code>DWS_TRADE_SALES_STAT_1D</code></p></div></div>
@@ -99,20 +99,20 @@
             <h2 id="organize-title">Browse by warehouse layer and business domain</h2>
             <p class="section-description">For package data, select the fulfillment domain (履约) and the DWD detail layer. Open the fulfillment package table to inspect its owner, record grain, column types and status codes.</p>
             <p>The demo also has intermediate DWM and aggregate DWS layers. For a transaction summary, start in DWS and inspect the table description and refresh schedule.</p>
-            <a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69&amp;lang=en-US">Inspect the package status column</a>
+            <a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69&amp;lang=en-US" data-demo="package">Inspect the package status column</a>
           </div>
           <div class="catalog-relations">
             <article>
               <h3>Field Mapping for package status</h3>
               <p>The fulfillment system maps <code>PACKAGE_INFO.PACKAGE_STATUS</code> to <code>DWD_FULFILLMENT_PACKAGE.package_status</code>. The recorded rule is 状态字典转换 (status dictionary conversion). In target field 69, SIGNED means 已签收 (signed for).</p>
-              <a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field&amp;lang=en-US">Open the field mapping</a>
+              <a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field&amp;lang=en-US" data-demo="mapping">Open the field mapping</a>
             </article>
             <article>
               <h3>Check registered report references</h3>
               <p>The daily retail operations report lists the daily sales summary among its associated tables and ORD00001 among its associated metrics. Both references are available in the report record.</p>
-              <a href="https://data.overme.cn/report-assets/RPT_RETAIL_DAILY?lang=en-US">View the report record</a>
+              <a href="https://data.overme.cn/report-assets/RPT_RETAIL_DAILY?lang=en-US" data-demo="report">View the report record</a>
               <p>Lineage snapshots record relationships supplied by upstream tools. Choose a root, direction and depth to inspect the available context.</p>
-              <a href="https://data.overme.cn/lineage?lang=en-US">Explore the Data Lineage snapshot</a>
+              <a href="https://data.overme.cn/lineage?lang=en-US" data-demo="lineage">Explore the Data Lineage snapshot</a>
               <p>In a configured pilot, authorized administrators can review static-source candidates and per-target evidence in Manual Code Tables, then confirm their classification. <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/reference-candidates.md">Pilot requirements and permissions</a></p>
             </article>
           </div>

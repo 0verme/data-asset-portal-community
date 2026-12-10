@@ -65,19 +65,37 @@ test('Shipped media are page references or explicitly retained historical share 
  }
 });
 test('Every demo link carries the page locale without changing its destination or asset selectors',async()=>{
- const { catalogDemoPaths } = await import('../../scripts/website/demo-links.mjs');
+ // Public walkthrough contract, pinned independently of the link generator.
+ const catalogDemoPaths = {
+  warehouse: '/data-warehouse',
+  search: '/?q=%E9%94%80%E5%94%AE%E9%A2%9D',
+  metric: '/indicator-maintenance/ORD00001',
+  field: '/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&fieldId=180',
+  package: '/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&fieldId=69',
+  mapping: '/field-mapping?sourceSystemId=7&sourceTable=PACKAGE_INFO&tablePk=7&tab=field',
+  report: '/report-assets/RPT_RETAIL_DAILY',
+  lineage: '/lineage',
+ };
+ const pathWithoutLocale = href => {
+  const url=new URL(href.replaceAll('&amp;','&'));
+  url.searchParams.delete('lang');
+  return url.pathname+url.search;
+ };
  for(const [locale,{prefix}] of Object.entries(registry.locales)) for(const {slug,id} of registry.pages) {
   const html=await read(`website/${prefix}${slug}index.html`);
   const hrefs=[...html.matchAll(/href="(https:\/\/data\.overme\.cn\/[^"\s]*)"/g)].map(([,href])=>new URL(href.replaceAll('&amp;','&')));
-  const expected=[...(id==='data-catalog'?Object.values(catalogDemoPaths):[]),'/'];
-  assert.match(html,/<a class="demo-nav" href="https:\/\/data\.overme\.cn\//);
+  const named=[...html.matchAll(/href="(https:\/\/data\.overme\.cn\/[^"\s]*)" data-demo="([^"]+)"/g)];
+  const expected=id==='data-catalog'?catalogDemoPaths:{};
+  assert.equal(named.length,Object.keys(expected).length);
+  assert.deepEqual(Object.fromEntries(named.map(([,href,key])=>[key,pathWithoutLocale(href)])),expected);
+  const nav=html.match(/<a class="demo-nav" href="(https:\/\/data\.overme\.cn\/[^"\s]*)"/);
+  assert.ok(nav);
+  assert.equal(pathWithoutLocale(nav[1]),'/');
   for(const url of hrefs) {
    assert.deepEqual(url.searchParams.getAll('lang'),[locale==='en'?'en-US':'zh-CN']);
    url.searchParams.delete('lang');
   }
-  assert.deepEqual(new Set(hrefs.map(url=>url.pathname+url.search)),new Set(expected.map(path=>{
-   const url=new URL(path,'https://data.overme.cn/');return url.pathname+url.search;
-  })));
+  assert.deepEqual(new Set(hrefs.map(url=>url.pathname+url.search)),new Set(['/',...Object.values(expected)]));
  }
 });
 test('The retained catalog video pauses on collapse and never auto-resumes on expansion',async()=>{

@@ -83,7 +83,9 @@ Pages 按最近目录的 `404.html` 提供真正的 HTTP 404：`/en/` 下使用 
 | `package-mapping-en.png`、`package-mapping-detail-en.png` | 2304×1296；`/field-mapping?sourceSystemId=7&sourceTable=PACKAGE_INFO&tablePk=7&tab=field`；局部图从原图 `(278, 884, 1970, 410)` 裁切。 |
 | `lineage-table-en.png` | 2548×1322；`/lineage?rootId=DWS_TRADE_SALES_STAT_1D&direction=both&depth=3`，表级概览，当前合成快照 `demo-lineage-20261202-001`。不作为新增正式案例或生产覆盖证据。 |
 
-AI 问答原图和来源保留；英文界面截图依赖 #840 的相应补偿与真实案例取证，不使用重放或新模型输出冒充历史回答。接入文章保留 v0.2.8 原图与固定提交的教程，不把新版截图和旧版批次结果混为一谈。
+AI 问答原图和来源保留；英文界面截图依赖 #840 的相应补偿与真实案例取证，不使用重放或新模型输出冒充历史回答。
+
+接入文章的英文图 `ingested-field-en.png` 来自固定的 v0.2.8 / `50009cd411ef8180828bad834e1c46979aa6a104`。按文章启动隔离演示并导入原始 `assets.example.json`，在访客工作台选择英文，打开 `/data-warehouse/customer_info?assetId=31&fieldId=266`。1440×900 原图包含已定位的 `customer_id`；`ingested-field-preview-en.png` 从 `(278, 104, 1128, 685)` 裁切。该截图是独立复现实验，不是原审计批次；中文图与原始 JSON 均保留。
 
 更新素材时，在隔离环境使用公开合成数据记录实际版本、构建SHA、身份/权限、配置、步骤及同次取证。截图内容应真实，主题切换不重新着色产品原图。不要使用Mock或模型替身运行证明真实外部RAG已验收；临时验收截图/日志放仓外acceptance、CI artifacts或PR附件。
 

@@ -10,7 +10,7 @@
             <h1 id="catalog-title">{{catalog.title}}</h1>
             <p class="hero-description">{{catalog.hero.lead}}</p>
             <div class="hero-actions">
-              <a class="button button-primary" href="{{@demo.warehouse}}">{{catalog.hero.demo}}</a>
+              <a class="button button-primary" href="{{@demo.warehouse}}" data-demo="warehouse">{{catalog.hero.demo}}</a>
               <a class="button button-secondary" href="#walk">{{catalog.hero.walk}}</a>
             </div>
           </div>
@@ -30,9 +30,9 @@
           <p class="section-subnote">{{catalog.walk.intro}}</p>
           <div class="catalog-walk">
             <ol class="catalog-steps">
-              <li><a href="{{@demo.search}}">{{catalog.walk.search}}</a><p>{{catalog.walk.search.body}}</p></li>
-              <li><a href="{{@demo.metric}}">{{catalog.walk.metric}}</a><p>{{catalog.walk.metric.body}}</p></li>
-              <li><a href="{{@demo.field}}">{{catalog.walk.field}}</a><p>{{catalog.walk.field.body}}</p></li>
+              <li><a href="{{@demo.search}}" data-demo="search">{{catalog.walk.search}}</a><p>{{catalog.walk.search.body}}</p></li>
+              <li><a href="{{@demo.metric}}" data-demo="metric">{{catalog.walk.metric}}</a><p>{{catalog.walk.metric.body}}</p></li>
+              <li><a href="{{@demo.field}}" data-demo="field">{{catalog.walk.field}}</a><p>{{catalog.walk.field.body}}</p></li>
             </ol>
             <aside class="sample-panel" aria-labelledby="fields-title">
               <div class="panel-heading"><div><h3 id="fields-title">{{catalog.fields.title}}</h3><p><code>DWS_TRADE_SALES_STAT_1D</code></p></div></div>
@@ -65,20 +65,20 @@
             <h2 id="organize-title">{{catalog.organize.title}}</h2>
             <p class="section-description">{{catalog.organize.body}}</p>
             <p>{{catalog.organize.layers}}</p>
-            <a href="{{@demo.package}}">{{catalog.organize.link}}</a>
+            <a href="{{@demo.package}}" data-demo="package">{{catalog.organize.link}}</a>
           </div>
           <div class="catalog-relations">
             <article>
               <h3>{{catalog.mapping.title}}</h3>
               <p>{{catalog.mapping.body}}</p>
-              <a href="{{@demo.mapping}}">{{catalog.mapping.link}}</a>
+              <a href="{{@demo.mapping}}" data-demo="mapping">{{catalog.mapping.link}}</a>
             </article>
             <article>
               <h3>{{catalog.usage.title}}</h3>
               <p>{{catalog.usage.body}}</p>
-              <a href="{{@demo.report}}">{{catalog.usage.report}}</a>
+              <a href="{{@demo.report}}" data-demo="report">{{catalog.usage.report}}</a>
               <p>{{catalog.usage.note}}</p>
-              <a href="{{@demo.lineage}}">{{catalog.usage.lineage}}</a>
+              <a href="{{@demo.lineage}}" data-demo="lineage">{{catalog.usage.lineage}}</a>
               <p>{{catalog.reference.body}} <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/reference-candidates.md">{{catalog.reference.guide}}</a></p>
             </article>
           </div>

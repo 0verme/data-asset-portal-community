@@ -13,7 +13,7 @@
             </div>
           </div>
           <figure class="recording-window">
-            <a href="{{@site.assetPrefix}}assets/media/ingested-field.webp"><img class="catalog-screen" width="800" height="569" fetchpriority="high" src="{{@site.assetPrefix}}assets/media/ingested-field-preview.webp" alt="{{@result.alt}}"></a>
+            <a href="{{@site.assetPrefix}}{{@ingestionPreview.original}}"><img class="catalog-screen" width="{{@ingestionPreview.width}}" height="{{@ingestionPreview.height}}" fetchpriority="high" src="{{@site.assetPrefix}}{{@ingestionPreview.image}}" alt="{{@result.alt}}"></a>
             <figcaption class="window-bar"><span class="window-title">{{result.caption}}</span><a href="#results">{{result.link}}</a></figcaption>
           </figure>
         </div>

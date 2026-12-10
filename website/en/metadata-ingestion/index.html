@@ -25,7 +25,7 @@
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://dap.overme.cn/en/"},{"@type":"ListItem","position":2,"name":"Metadata Ingestion","item":"https://dap.overme.cn/en/metadata-ingestion/"}]}</script>
     <meta name="color-scheme" content="light dark">
     <script src="../../theme.js"></script>
-    <link rel="preload" as="image" href="../../assets/media/ingested-field-preview.webp" fetchpriority="high">
+    <link rel="preload" as="image" href="../../assets/media/ingested-field-preview-en.png" fetchpriority="high">
     <link rel="stylesheet" href="../../styles.css">
     <link rel="stylesheet" href="../../catalog.css">
     <script src="../../app.js" defer></script>
@@ -47,8 +47,8 @@
             </div>
           </div>
           <figure class="recording-window">
-            <a href="../../assets/media/ingested-field.webp"><img class="catalog-screen" width="800" height="569" fetchpriority="high" src="../../assets/media/ingested-field-preview.webp" alt="The customer_id column of customer_info in a local Community instance. Open the full screenshot for details."></a>
-            <figcaption class="window-bar"><span class="window-title">Archived local example (Chinese UI) · v0.2.8 · customer_info / customer_id</span><a href="#results">Verify the result</a></figcaption>
+            <a href="../../assets/media/ingested-field-en.png"><img class="catalog-screen" width="1128" height="685" fetchpriority="high" src="../../assets/media/ingested-field-preview-en.png" alt="The customer_id column of customer_info in a local Community instance. Open the full screenshot for details."></a>
+            <figcaption class="window-bar"><span class="window-title">Local replay · v0.2.8 · 50009cd · customer_info / customer_id</span><a href="#results">Verify the result</a></figcaption>
           </figure>
         </div>
       </section>
@@ -112,7 +112,7 @@ post_assets ''</code></pre>
         <div class="catalog-walk">
           <ol class="catalog-steps">
             <li><strong>Find the imported table</strong><p>Open http://127.0.0.1:5197, choose the warehouse (数据仓库), search for customer_info and open the customer information table.</p></li>
-            <li><strong>Check the column definition</strong><p>Under 字段信息 (column details), filter by customer_id. Verify the BIGINT type, the primary key flag and the description 客户唯一标识 (unique customer identifier). The screenshot uses the same public payload. The recorded run opened asset 31, field 266.</p></li>
+            <li><strong>Check the column definition</strong><p>On the Fields tab (字段信息 in Chinese), filter by customer_id. Verify the BIGINT type, primary key flag and description 客户唯一标识 (unique customer identifier). The screenshot is from a separate replay of the same public payload and pinned build. The archived record opened asset 31, field 266.</p></li>
             <li><strong>Change one property and run the preview again</strong><p>Copy assets.example.json, change only the first table’s description and point FILE to the copy. Keep source and externalId. Repeat the preview in step 3 and the first submission in step 4. Compare the items in the two batch records.</p></li>
           </ol>
           <aside class="sample-panel" aria-labelledby="audit-title">

@@ -56,13 +56,13 @@ html:not(.js) .task-panel[hidden]{display:grid!important}
   .demo-nav{font-size:11px;padding-inline:6px}
   .lineage-figure img,.doc-figure img{min-height:0;object-fit:contain}
   .task-visual figcaption{align-items:flex-start;flex-direction:column}
+  .header-inner .brand{min-width:0;flex-shrink:1}
+  .header-inner .brand span{min-width:0}
+  .header-inner .brand strong,.header-inner .brand small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .header-inner .brand img{flex-shrink:0}
 }
 @media(max-width:360px){
   .header-inner{padding-inline:12px;gap:6px}
-  .header-inner .brand{min-width:0;flex-shrink:1}
-  .header-inner .brand span{min-width:0}
-  .header-inner .brand strong{overflow:hidden;text-overflow:ellipsis}
-  .header-inner .brand img{flex-shrink:0}
   .header-inner .brand small{display:none}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}

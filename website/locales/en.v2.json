@@ -81,7 +81,8 @@
       "alt": "English warehouse catalog with data layer and subject area filters and original sample metadata",
       "image": "catalog-en.png",
       "detail": "catalog-detail-en.png",
-      "dimensions": [1668, 860]
+      "dimensions": [1668, 860],
+      "originalSize": [2548, 1322]
     },
     {
       "id": "package-mapping",

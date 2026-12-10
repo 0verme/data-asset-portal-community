@@ -113,8 +113,8 @@ $$('[data-image]').forEach(button => button.addEventListener('click', () => {
   img.src = button.dataset.image;
   img.alt = button.dataset.alt;
   const viewport = $('.dialog-scroll', dialog);
-  viewport.scrollTop = viewport.scrollLeft = 0;
   dialog.showModal();
+  viewport.scrollTop = viewport.scrollLeft = 0;
 }));
 $('[data-close-image]')?.addEventListener('click', () => dialog.close());
 dialog?.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });

@@ -83,14 +83,19 @@ for (const [locale, { prefix, ogLocale }] of languageEntries) {
     for (const key of ["seo.title", "seo.description", "seo.ogImageAlt"]) if (!featureCopy[key]) throw new Error("Missing " + locale + "/" + page.id + ": " + key);
     const canonical = new URL(route, origin).href;
     const language = translations(page, locale, common["language.label"]);
-    const localizedCatalog = locale === "en";
-    const catalogPreview = localizedCatalog ? `assets/media/${c.galleryTabs[1].detail}` : "assets/media/catalog-preview.webp";
-    const preloadedImage = page.id === "home" ? `assets/media/${c.galleryTabs[0].detail}` : page.id === "data-catalog" ? catalogPreview : page.preload;
+    const english = locale === "en";
+    const catalogPreview = english ? `assets/media/${c.galleryTabs[1].detail}` : "assets/media/catalog-preview.webp";
+    const ingestionPreview = english ? "assets/media/ingested-field-preview-en.png" : "assets/media/ingested-field-preview.webp";
+    const preloadedImage = { home: `assets/media/${c.galleryTabs[0].detail}`, "data-catalog": catalogPreview, "metadata-ingestion": ingestionPreview }[page.id] ?? page.preload;
     const strings = {
       "catalogPreview.image": catalogPreview,
       "catalogPreview.original": `assets/media/${c.galleryTabs[1].image}`,
-      "catalogPreview.width": localizedCatalog ? String(c.galleryTabs[1].dimensions[0]) : "800",
-      "catalogPreview.height": localizedCatalog ? String(c.galleryTabs[1].dimensions[1]) : "500",
+      "catalogPreview.width": english ? String(c.galleryTabs[1].dimensions[0]) : "800",
+      "catalogPreview.height": english ? String(c.galleryTabs[1].dimensions[1]) : "500",
+      "ingestionPreview.image": ingestionPreview,
+      "ingestionPreview.original": english ? "assets/media/ingested-field-en.png" : "assets/media/ingested-field.webp",
+      "ingestionPreview.width": english ? "1128" : "800",
+      "ingestionPreview.height": english ? "685" : "569",
       ...common, ...featureCopy, ...language,
       ...Object.fromEntries(Object.entries(catalogDemoPaths).map(([key, pathname]) => ["demo." + key, demoLink(locale, pathname)])),
       ...Object.fromEntries(pages.map(target => ["site." + target.id, home + target.slug])),

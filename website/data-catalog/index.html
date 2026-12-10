@@ -44,7 +44,7 @@
             <h1 id="catalog-title">数据资产目录</h1>
             <p class="hero-description">报表要用“销售额”，汇总表里却有两个金额字段。用 DAP 搜业务词、读字段释义、核对指标引用，写 SQL 前先弄清该取哪一列。</p>
             <div class="hero-actions">
-              <a class="button button-primary" href="https://data.overme.cn/data-warehouse?lang=zh-CN">打开演示目录</a>
+              <a class="button button-primary" href="https://data.overme.cn/data-warehouse?lang=zh-CN" data-demo="warehouse">打开演示目录</a>
               <a class="button button-secondary" href="#walk">跟着案例查字段</a>
             </div>
           </div>
@@ -64,9 +64,9 @@
           <p class="section-subnote">在公开零售演示里，按下面的顺序可以重走这条路径。</p>
           <div class="catalog-walk">
             <ol class="catalog-steps">
-              <li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D&amp;lang=zh-CN">搜索业务词“销售额”</a><p>在统一搜索里按结果类型查看命中项。选指标组里的“销售额”，进入团队登记口径的地方。</p></li>
-              <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001?lang=zh-CN">核对指标 ORD00001</a><p>这个已认证指标按有效订单的优惠前应付金额汇总，排除已取消订单。详情里登记的公式为 <code>SUM(gross_sales_amount)</code>。</p></li>
-              <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180&amp;lang=zh-CN">打开“全渠道销售汇总日表”的来源字段</a><p>从指标的来源引用进入表详情，会直接定位到字段 180。将它与同表的字段 179 对照，就能分清应付额和实付额。</p></li>
+              <li><a href="https://data.overme.cn/?q=%E9%94%80%E5%94%AE%E9%A2%9D&amp;lang=zh-CN" data-demo="search">搜索业务词“销售额”</a><p>在统一搜索里按结果类型查看命中项。选指标组里的“销售额”，进入团队登记口径的地方。</p></li>
+              <li><a href="https://data.overme.cn/indicator-maintenance/ORD00001?lang=zh-CN" data-demo="metric">核对指标 ORD00001</a><p>这个已认证指标按有效订单的优惠前应付金额汇总，排除已取消订单。详情里登记的公式为 <code>SUM(gross_sales_amount)</code>。</p></li>
+              <li><a href="https://data.overme.cn/data-warehouse/DWS_TRADE_SALES_STAT_1D?assetId=22&amp;fieldId=180&amp;lang=zh-CN" data-demo="field">打开“全渠道销售汇总日表”的来源字段</a><p>从指标的来源引用进入表详情，会直接定位到字段 180。将它与同表的字段 179 对照，就能分清应付额和实付额。</p></li>
             </ol>
             <aside class="sample-panel" aria-labelledby="fields-title">
               <div class="panel-heading"><div><h3 id="fields-title">同一张表，两种金额</h3><p><code>DWS_TRADE_SALES_STAT_1D</code></p></div></div>
@@ -99,20 +99,20 @@
             <h2 id="organize-title">按数仓分层和主题域找表</h2>
             <p class="section-description">接手一个新主题时，从表清单出发。先选“履约”缩小业务范围，再选 DWD 明细层。打开“履约包裹明细”，可以从负责人、记录粒度读到字段类型和状态枚举。</p>
             <p>零售演示的其他层级有 DWM 中间层和 DWS 汇总层。查交易指标的汇总字段时，可以切换到 DWS，再看表上的业务说明和更新周期。</p>
-            <a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69&amp;lang=zh-CN">查看履约包裹的状态字段</a>
+            <a href="https://data.overme.cn/data-warehouse/DWD_FULFILLMENT_PACKAGE?assetId=8&amp;fieldId=69&amp;lang=zh-CN" data-demo="package">查看履约包裹的状态字段</a>
           </div>
           <div class="catalog-relations">
             <article>
               <h3>从源字段核对转换规则</h3>
               <p>在履约平台的字段映射里，源列 <code>PACKAGE_INFO.PACKAGE_STATUS</code> 映射到 <code>DWD_FULFILLMENT_PACKAGE.package_status</code>。规则登记为“状态字典转换”。打开目标字段 69，还能查到 SIGNED 代表“已签收”。</p>
-              <a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field&amp;lang=zh-CN">查看这条字段映射</a>
+              <a href="https://data.overme.cn/field-mapping?sourceSystemId=7&amp;sourceTable=PACKAGE_INFO&amp;tablePk=7&amp;tab=field&amp;lang=zh-CN" data-demo="mapping">查看这条字段映射</a>
             </article>
             <article>
               <h3>确认哪些下游资产引用这张表</h3>
               <p>“全渠道零售经营日报”在关联表中登记了全渠道销售汇总日表，在关联指标中登记了销售额 ORD00001。交接报表时，可以从日报反查指标，再核对结果字段。</p>
-              <a href="https://data.overme.cn/report-assets/RPT_RETAIL_DAILY?lang=zh-CN">查看日报登记的关联</a>
+              <a href="https://data.overme.cn/report-assets/RPT_RETAIL_DAILY?lang=zh-CN" data-demo="report">查看日报登记的关联</a>
               <p>血缘工作台可按根表、方向和深度浏览已有快照。判断下游用途时，逐项核对快照中的关系和资产详情里的登记记录。</p>
-              <a href="https://data.overme.cn/lineage?lang=zh-CN">浏览已导入的血缘快照</a>
+              <a href="https://data.overme.cn/lineage?lang=zh-CN" data-demo="lineage">浏览已导入的血缘快照</a>
               <p>配置试点后，授权管理员可在手工码表管理核对静态来源候选和逐目标证据，并人工确认分类。 <a href="https://github.com/0verme/data-asset-portal-community/blob/main/docs/reference-candidates.md">试点条件与权限</a></p>
             </article>
           </div>
