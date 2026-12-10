@@ -18,21 +18,11 @@ import type { ManualCodeTablePage, ManualCodeValue } from '../api/manualCodeTabl
 import type { MockManualCodeTable } from '../data/manualCodeTables.ts';
 import { getBinaryStatusValue, toast } from '../components/common/index.ts';
 import { downloadCsvRows, downloadCsvContent } from '../utils/csv.ts';
-import { getErrorMessage } from '../utils/ui.ts';
-import { clearFormFieldErrorEntry, mapApiFormFieldErrors } from '../utils/formFieldErrorMapping.ts';
+import { i18n } from '../i18n/index.ts';
+import { manualCodeTableErrorMessage, manualApiFormIssues, type ManualCodeTableFormFieldError } from '../utils/manualCodeTableErrors.ts';
+import { MANUAL_CODE_TABLE_STYLES } from '../utils/manualCodeTableOptions.ts';
 
-export interface ManualCodeTableStyleOption {
-  value: string;
-  label: string;
-}
-
-export const MANUAL_CODE_TABLE_STYLES: readonly ManualCodeTableStyleOption[] = [
-  { value: 'enum', label: '标准枚举' },
-  { value: 'dim', label: '维度字典' },
-  { value: 'status', label: '状态流转' },
-  { value: 'map', label: '业务映射' },
-  { value: 'custom', label: '自定义结构' },
-] as const;
+const t = i18n.getFixedT(null, 'dictionary');
 
 export interface StatusMetaItem {
   label: string;
@@ -69,11 +59,6 @@ const EMPTY_CODE_VALUE_FORM: ManualCodeValueFormData = {
   description: '',
   status: 'enabled',
 };
-
-export interface ManualCodeTableFormFieldError {
-  field: string;
-  message: string;
-}
 
 export interface ManualCodeTableModalState {
   open: boolean;
@@ -114,7 +99,7 @@ export interface UseManualCodeTableModuleResult {
   setPage: React.Dispatch<React.SetStateAction<number>>;
   setPageSize: React.Dispatch<React.SetStateAction<number>>;
   loading: boolean;
-  error: string;
+  error: { cause: unknown } | null;
   load: () => Promise<void>;
   styleFilter: string;
   setStyleFilter: React.Dispatch<React.SetStateAction<string>>;
@@ -142,7 +127,7 @@ export interface UseManualCodeTableModuleResult {
   setCodeItemPage: React.Dispatch<React.SetStateAction<number>>;
   setCodeItemPageSize: React.Dispatch<React.SetStateAction<number>>;
   codeItemLoading: boolean;
-  codeItemError: string;
+  codeItemError: { cause: unknown } | null;
   codeItemQuery: string;
   setCodeItemQuery: React.Dispatch<React.SetStateAction<string>>;
   codeItemStatus: string;
@@ -188,7 +173,7 @@ export function useManualCodeTableModule({
   const codeItemDetailRequestSequence = useRef(0);
   const previousFilterKey = useRef<string | null>(null);
   const previousCodeItemFilterKey = useRef<string | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ cause: unknown } | null>(null);
   const [styleFilter, setStyleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [formModal, setFormModal] = useState<ManualCodeTableModalState>({
@@ -204,7 +189,7 @@ export function useManualCodeTableModule({
   const [codeItemPage, setCodeItemPage] = useState(1);
   const [codeItemPageSize, setCodeItemPageSize] = useState(20);
   const [codeItemLoading, setCodeItemLoading] = useState(false);
-  const [codeItemError, setCodeItemError] = useState('');
+  const [codeItemError, setCodeItemError] = useState<{ cause: unknown } | null>(null);
   const [codeItemQuery, setCodeItemQuery] = useState('');
   const [codeItemStatus, setCodeItemStatus] = useState('');
   const [codeItemDetail, setCodeItemDetail] = useState<ManualCodeValue | null>(null);
@@ -223,16 +208,16 @@ export function useManualCodeTableModule({
   const submitInFlight = useRef(false);
   const codeItemSubmitInFlight = useRef(false);
   const clearFieldError = useCallback((field: string) => {
-    setFormErrors((current) => clearFormFieldErrorEntry(current, field));
+    setFormErrors((current) => current.filter(issue => issue.field !== field));
   }, []);
   const clearCodeItemFormError = useCallback((field: string) => {
-    setCodeItemFormErrors((current) => clearFormFieldErrorEntry(current, field));
+    setCodeItemFormErrors((current) => current.filter(issue => issue.field !== field));
   }, []);
 
   const load = useCallback(async (requestedPage = page): Promise<void> => {
     const sequence = ++requestSequence.current;
     setLoading(true);
-    setError('');
+    setError(null);
     try {
       const result = await getManualCodeTablePage({
         keyword: query || '',
@@ -248,7 +233,7 @@ export function useManualCodeTableModule({
       if (result.page !== page) setPage(result.page);
       if (result.pageSize !== pageSize) setPageSize(result.pageSize);
     } catch (nextError: unknown) {
-      if (sequence === requestSequence.current) setError(getErrorMessage(nextError, '加载码值表失败。'));
+      if (sequence === requestSequence.current) setError({ cause: nextError });
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
@@ -277,11 +262,11 @@ export function useManualCodeTableModule({
       setCodeItemTotal(0);
       setCodeItemGroupTotal(0);
       setCodeItemLoading(false);
-      setCodeItemError('');
+      setCodeItemError(null);
       return;
     }
     setCodeItemLoading(true);
-    setCodeItemError('');
+    setCodeItemError(null);
     try {
       const result = await getManualCodeValuePage(
         detailItem.id,
@@ -297,7 +282,7 @@ export function useManualCodeTableModule({
       if (result.pageSize !== codeItemPageSize) setCodeItemPageSize(result.pageSize);
     } catch (nextError: unknown) {
       if (sequence === codeItemRequestSequence.current) {
-        setCodeItemError(getErrorMessage(nextError, '读取码值条目失败。'));
+        setCodeItemError({ cause: nextError });
       }
     } finally {
       if (sequence === codeItemRequestSequence.current) setCodeItemLoading(false);
@@ -318,7 +303,7 @@ export function useManualCodeTableModule({
     setDetailItem(null);
     setCodeItemDetail(null);
     setCodeItems([]);
-    setCodeItemError('');
+    setCodeItemError(null);
     setCodeItemLoading(false);
   };
 
@@ -330,7 +315,7 @@ export function useManualCodeTableModule({
       if (sequence === codeItemDetailRequestSequence.current) setCodeItemDetail(result);
     } catch (nextError: unknown) {
       if (sequence === codeItemDetailRequestSequence.current) {
-        toast.error(getErrorMessage(nextError, '读取码值条目详情失败。'));
+        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryDetail', t));
       }
     }
   };
@@ -417,12 +402,12 @@ export function useManualCodeTableModule({
     };
     const errors: ManualCodeTableFormFieldError[] = [];
     if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(payload.code)) {
-      errors.push({ field: 'code', message: '条目编码须以英文字母开头，只能包含字母、数字和下划线，长度为 1–64 位' });
+      errors.push({ field: 'code', key: 'validation.entryCode' });
     }
-    if (!payload.label) errors.push({ field: 'label', message: '条目名称不能为空' });
-    if (payload.label.length > 128) errors.push({ field: 'label', message: '条目名称不能超过 128 个字符' });
-    if (payload.description.length > 512) errors.push({ field: 'description', message: '条目说明不能超过 512 个字符' });
-    if (!['enabled', 'disabled'].includes(payload.status)) errors.push({ field: 'status', message: '状态无效' });
+    if (!payload.label) errors.push({ field: 'label', key: 'validation.entryName' });
+    if (payload.label.length > 128) errors.push({ field: 'label', key: 'validation.entryNameLength' });
+    if (payload.description.length > 512) errors.push({ field: 'description', key: 'validation.entryDescriptionLength' });
+    if (!['enabled', 'disabled'].includes(payload.status)) errors.push({ field: 'status', key: 'validation.entryStatus' });
     if (errors.length) {
       setCodeItemFormErrors(errors);
       setCodeItemErrorFocusRevision((revision) => revision + 1);
@@ -440,9 +425,9 @@ export function useManualCodeTableModule({
         await loadCodeItems(1);
       }
       setCodeItemFormModal({ open: false, mode: 'new', initial: null, busy: false });
-      toast.success(codeItemFormModal.mode === 'edit' ? '码值条目已更新' : '码值条目已新增');
+      toast.localized("success", () => codeItemFormModal.mode === 'edit' ? t("manualCodeTable.feedback.entryUpdated") : t("manualCodeTable.feedback.entryCreated"));
     } catch (nextError: unknown) {
-      setCodeItemFormErrors(mapApiFormFieldErrors(nextError, ['code', 'label', 'description', 'status']));
+      setCodeItemFormErrors(manualApiFormIssues(nextError, ['code', 'label', 'description', 'status']));
       setCodeItemErrorFocusRevision((revision) => revision + 1);
       setCodeItemFormModal((current) => ({ ...current, busy: false }));
     } finally {
@@ -456,9 +441,9 @@ export function useManualCodeTableModule({
       try {
         await updateManualCodeValueStatus(detailItem.id, item.id, status);
         await loadCodeItems();
-        toast.success(`已${status === 'enabled' ? '启用' : '禁用'} ${item.code}`);
+        toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.code }));
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '更新码值条目状态失败。'));
+        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryStatus', t));
       }
     }, 'code_table:write');
   };
@@ -470,9 +455,9 @@ export function useManualCodeTableModule({
         await deleteManualCodeValue(detailItem.id, item.id);
         setCodeItemDetail(null);
         await loadCodeItems();
-        toast.success(`已删除 ${item.code}`);
+        toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.code }));
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '删除码值条目失败。'));
+        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteEntry', t));
       }
     }, 'code_table:write');
   };
@@ -491,11 +476,11 @@ export function useManualCodeTableModule({
     if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(payload.tableCode)) {
       errors.push({
         field: 'tableCode',
-        message: '表编码须以大写字母开头，只能包含大写字母、数字和下划线，长度为 2–64 位',
+        key: 'validation.code',
       });
     }
-    if (!payload.tableName) errors.push({ field: 'tableName', message: '表名称不能为空' });
-    if (!payload.style) errors.push({ field: 'style', message: '请选择表样式' });
+    if (!payload.tableName) errors.push({ field: 'tableName', key: 'validation.name' });
+    if (!payload.style) errors.push({ field: 'style', key: 'form.chooseStyle' });
     if (errors.length) {
       setFormErrors(errors);
       setErrorFocusRevision((revision) => revision + 1);
@@ -513,9 +498,9 @@ export function useManualCodeTableModule({
         await load(1);
       }
       setFormModal({ open: false, mode: 'new', initial: null, busy: false });
-      toast.success(formModal.mode === 'edit' ? '码值表已更新' : '码值表已新增');
+      toast.localized("success", () => formModal.mode === 'edit' ? t("manualCodeTable.feedback.tableUpdated") : t("manualCodeTable.feedback.tableCreated"));
     } catch (nextError: unknown) {
-      setFormErrors(mapApiFormFieldErrors(nextError, ['tableCode', 'tableName', 'style', 'owner', 'status', 'remark']));
+      setFormErrors(manualApiFormIssues(nextError, ['tableCode', 'tableName', 'style', 'owner', 'status', 'remark']));
       setErrorFocusRevision((revision) => revision + 1);
       setFormModal((current) => ({ ...current, busy: false }));
     } finally {
@@ -528,9 +513,9 @@ export function useManualCodeTableModule({
       try {
         await updateManualCodeTableStatus(item.id, status);
         await load();
-        toast.success(`已${status === 'enabled' ? '启用' : '禁用'} ${item.tableName}`);
+        toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.tableName }));
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '更新码值表状态失败。'));
+        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'tableStatus', t));
       }
     }, 'code_table:write');
   };
@@ -541,9 +526,9 @@ export function useManualCodeTableModule({
         await deleteManualCodeTable(item.id);
         await load();
         setFormModal({ open: false, mode: 'new', initial: null, busy: false });
-        toast.success(`已删除 ${item.tableName}`);
+        toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.tableName }));
       } catch (nextError: unknown) {
-        toast.error(getErrorMessage(nextError, '删除码值表失败。'));
+        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteTable', t));
       }
     }, 'code_table:write');
   };
@@ -583,7 +568,7 @@ export function useManualCodeTableModule({
       ];
       downloadCsvRows('手工码值表清单.csv', rows);
     } catch (exportError: unknown) {
-      toast.error(getErrorMessage(exportError, '导出码值表失败。'));
+      toast.localized("error", () => manualCodeTableErrorMessage(exportError, 'export', t));
     }
   };
 

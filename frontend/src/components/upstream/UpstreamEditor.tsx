@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
+import { i18n } from "../../i18n/index.ts";
 import React from "react";
 import { Icon } from "../ui.tsx";
 import { Button, IconButton, Input, Select, Textarea } from "../../ui/index.ts";
@@ -25,12 +27,12 @@ import {
   ActionErrorBanner,
   BinaryStatusToggle,
   DangerZone,
+  ConfirmDialog,
   FormActionBar,
   PageHeader,
   TimeInput,
   toast,
 } from "../common/index.ts";
-import { buildModuleBreadcrumbs } from "../../routing/navigation.ts";
 import {
   getLegacyAwareOptions,
   isLegacyDictValue,
@@ -40,8 +42,9 @@ import {
 } from "../../utils/optionUtils.ts";
 import { optionLabel } from "../../utils/ui.ts";
 
-import { getUpstreamFieldLabel } from "./upstreamFieldContract.ts";
+import type { UpstreamFieldKey } from "./upstreamFieldContract.ts";
 import {
+  formatUpstreamFieldError,
   getUpstreamErrorSummary,
   mergeUpstreamFieldErrors,
   scrollToFirstUpstreamError,
@@ -119,6 +122,8 @@ export function UpstreamEditor({
   saveFieldErrors = [],
   onClearSaveError,
 }: UpstreamEditorProps) {
+  const { t } = useTranslation("upstream");
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
   const isEdit = mode === "edit";
   const oldId = initial?.id || "";
   const normalizedStatusOptions = normalizeBinaryStatusOptions(statusOptions);
@@ -173,15 +178,17 @@ export function UpstreamEditor({
     const error = getFieldError(field);
     return error ? (
       <div id={fieldErrorId(field)} className="upstream-field-error" role="alert">
-        {error.message}
+        {formatUpstreamFieldError(error, t)}
       </div>
     ) : null;
   };
-  const errorSummary = fieldErrors.length
-    ? getUpstreamErrorSummary(fieldErrors)
-    : saveError
-      ? [saveError]
-      : [];
+  const errorSummary = [
+    ...getUpstreamErrorSummary(fieldErrors, t),
+    // Owner, database name, and schema have no inline error slot.
+    ...fieldErrors.filter(({ field }) => !field || ["form", "owner", "db", "schema"].includes(field))
+      .map(error => formatUpstreamFieldError(error, t)),
+    ...(saveFieldErrors.length ? [] : [saveError]),
+  ].filter(Boolean);
 
   React.useEffect(() => {
     const hadSaveErrors = previousSaveErrorCountRef.current > 0;
@@ -200,10 +207,10 @@ export function UpstreamEditor({
   const dbTypeLegacy = isLegacyDictValue(dbTypeOptions, form.dbType);
   const deptLegacy =
     Boolean(form.dept) && isLegacyDictValue(deptOptions, form.dept);
-  const requiredLabel = (field: string): React.ReactNode => (
+  const requiredLabel = (field: UpstreamFieldKey): React.ReactNode => (
     <>
-      {getUpstreamFieldLabel(field)}
-      <span className="upstream-required" aria-hidden="true">必填</span>
+      {t(`fields.${field}`)}
+      <span className="upstream-required" aria-hidden="true">{t("editor.required")}</span>
     </>
   );
 
@@ -234,7 +241,7 @@ export function UpstreamEditor({
     onClearSaveError?.();
     if (nextErrors.length) {
       scrollToFirstUpstreamError(nextErrors);
-      toast.error(`保存失败，还有 ${nextErrors.length} 项需要修改`);
+      toast.localized("error", () => i18n.t("upstream:error.invalidSave", { total: nextErrors.length }));
       return;
     }
     const normalizedAbbr = form.abbr.trim().toUpperCase();
@@ -270,39 +277,34 @@ export function UpstreamEditor({
       <PageHeader
         back={{
           onClick: onCancel,
-          text: isEdit ? "返回上一层" : "返回上游卸数列表",
+          text: isEdit ? t("shared.back", { ns: "common" }) : t("detail.back"),
         }}
-        breadcrumbs={buildModuleBreadcrumbs(
-          "upstream",
-          [
-            ...(isEdit
-              ? [{ label: form.abbr || oldId, onClick: onBackToDetail }]
-              : []),
-            { label: isEdit ? "编辑系统" : "新增系统" },
-          ],
-          onBackToList,
-        )}
+        breadcrumbs={[
+          { label: t("menus.upstream", { ns: "navigation" }), onClick: onBackToList },
+          ...(isEdit ? [{ label: form.abbr || oldId, onClick: onBackToDetail }] : []),
+          { label: isEdit ? t("editor.edit") : t("list.create") },
+        ]}
         icon={isEdit ? "edit" : "plus"}
-        title={isEdit ? "编辑上游卸数系统" : "新增上游卸数系统"}
-        subtitle={isEdit ? oldId : "配置上游系统连接和卸数时间点"}
+        title={isEdit ? t("editor.editTitle") : t("editor.createTitle")}
+        subtitle={isEdit ? oldId : t("editor.subtitle")}
       />
 
-      <ActionErrorBanner title="保存失败" messages={errorSummary} />
+      <ActionErrorBanner title={t("editor.failed")} messages={errorSummary} />
 
       <div className="form-card">
         <h3>
           <Icon name="server" size={14} />
-          基本信息
+          {t("editor.basic")}
         </h3>
         <div className="form-grid">
           <div className="fl upstream-field" data-form-field="id">
             <label>{requiredLabel("id")}</label>
             <Input
-              aria-label={getUpstreamFieldLabel("id")}
+              aria-label={t("fields.id")}
               className={`inp mono${getFieldError("id") ? " invalid" : ""}`}
               value={form.id}
               onChange={(event) => setValue("id", event.target.value)}
-              placeholder="例如：up_cbs"
+              placeholder={t("editor.idExample")}
               data-form-control
               required
               aria-invalid={Boolean(getFieldError("id")) || undefined}
@@ -313,11 +315,11 @@ export function UpstreamEditor({
           <div className="fl upstream-field" data-form-field="abbr">
             <label>{requiredLabel("abbr")}</label>
             <Input
-              aria-label={getUpstreamFieldLabel("abbr")}
+              aria-label={t("fields.abbr")}
               className={`inp mono${getFieldError("abbr") ? " invalid" : ""}`}
               value={form.abbr}
               onChange={(event) => setValue("abbr", event.target.value)}
-              placeholder="例如：CBS"
+              placeholder={t("editor.abbrExample")}
               data-form-control
               required
               aria-invalid={Boolean(getFieldError("abbr")) || undefined}
@@ -328,11 +330,11 @@ export function UpstreamEditor({
           <div className="fl upstream-field" data-form-field="name">
             <label>{requiredLabel("name")}</label>
             <Input
-              aria-label={getUpstreamFieldLabel("name")}
+              aria-label={t("fields.name")}
               className={`inp${getFieldError("name") ? " invalid" : ""}`}
               value={form.name}
               onChange={(event) => setValue("name", event.target.value)}
-              placeholder="例如：商品中心"
+              placeholder={t("editor.nameExample")}
               data-form-control
               required
               aria-invalid={Boolean(getFieldError("name")) || undefined}
@@ -343,9 +345,9 @@ export function UpstreamEditor({
           <div className="fl upstream-field" data-form-field="dbType">
             <label>{requiredLabel("dbType")}</label>
             <Select<string>
-              aria-label={getUpstreamFieldLabel("dbType")}
+              aria-label={t("fields.dbType")}
               className={`sel${getFieldError("dbType") ? " invalid" : ""}`}
-              placeholder="请选择数据库类型"
+              placeholder={t("editor.dbPrompt")}
               value={form.dbType || null}
               required
               onValueChange={(value) => setValue("dbType", value || "")}
@@ -353,7 +355,7 @@ export function UpstreamEditor({
               aria-invalid={Boolean(getFieldError("dbType")) || undefined}
               aria-describedby={getFieldError("dbType") ? fieldErrorId("dbType") : undefined}
             >
-              <Select.Option value="">请选择数据库类型</Select.Option>
+              <Select.Option value="">{t("editor.dbPrompt")}</Select.Option>
               {dbTypeSelectOptions.map((item) => (
                 <Select.Option key={item.value} value={item.value}>
                   {optionLabel(item)}
@@ -365,34 +367,34 @@ export function UpstreamEditor({
                 className="editor-sub"
                 style={{ marginTop: 6, color: "var(--warn)" }}
               >
-                当前值未在码值中维护，请补充码值或重新选择。
+                {t("editor.legacy")}
               </div>
             ) : null}
             {renderFieldError("dbType")}
           </div>
           <div className="fl">
-            <label>{getUpstreamFieldLabel("owner")}</label>
+            <label>{t("fields.owner")}</label>
             <Input
-              aria-label={getUpstreamFieldLabel("owner")}
+              aria-label={t("fields.owner")}
               className="inp"
               value={form.owner}
               onChange={(event) => setValue("owner", event.target.value)}
-              placeholder="例如：王芳"
+              placeholder={t("editor.ownerExample")}
             />
           </div>
           <div className="fl upstream-field" data-form-field="dept">
-            <label>{getUpstreamFieldLabel("dept")}</label>
+            <label>{t("fields.dept")}</label>
             <Select<string>
-              aria-label={getUpstreamFieldLabel("dept")}
+              aria-label={t("fields.dept")}
               className={`sel${getFieldError("dept") ? " invalid" : ""}`}
-              placeholder="请选择业务部门"
+              placeholder={t("editor.deptPrompt")}
               value={form.dept || null}
               onValueChange={(value) => setValue("dept", value || "")}
               data-form-control
               aria-invalid={Boolean(getFieldError("dept")) || undefined}
               aria-describedby={getFieldError("dept") ? fieldErrorId("dept") : undefined}
             >
-              <Select.Option value="">请选择业务部门</Select.Option>
+              <Select.Option value="">{t("editor.deptPrompt")}</Select.Option>
               {deptSelectOptions.map((item) => (
                 <Select.Option key={item.value} value={item.value}>
                   {optionLabel(item)}
@@ -404,13 +406,13 @@ export function UpstreamEditor({
                 className="editor-sub"
                 style={{ marginTop: 6, color: "var(--warn)" }}
               >
-                当前值未在码值中维护，请补充码值或重新选择。
+                {t("editor.legacy")}
               </div>
             ) : null}
             {renderFieldError("dept")}
           </div>
           <div className="fl upstream-field" data-form-field="status">
-            <label>{getUpstreamFieldLabel("status")}</label>
+            <label>{t("fields.status")}</label>
             <div data-form-control>
               <BinaryStatusToggle
                 mode="status"
@@ -431,13 +433,13 @@ export function UpstreamEditor({
             {renderFieldError("status")}
           </div>
           <div className="fl full">
-            <label>{getUpstreamFieldLabel("desc")}</label>
+            <label>{t("fields.desc")}</label>
             <Textarea
-              aria-label={getUpstreamFieldLabel("desc")}
+              aria-label={t("fields.desc")}
               className="ta"
               value={form.desc}
               onChange={(event) => setValue("desc", event.target.value)}
-              placeholder="描述该系统提供哪些数据，以及卸数用途。"
+              placeholder={t("editor.descriptionHint")}
             />
           </div>
         </div>
@@ -446,17 +448,17 @@ export function UpstreamEditor({
       <div className="form-card">
         <h3>
           <Icon name="db" size={14} />
-          数据库连接
+          {t("detail.connection")}
         </h3>
         <div className="form-grid">
           <div className="fl upstream-field" data-form-field="host">
             <label>{requiredLabel("host")}</label>
             <Input
-              aria-label={getUpstreamFieldLabel("host")}
+              aria-label={t("fields.host")}
               className={`inp mono${getFieldError("host") ? " invalid" : ""}`}
               value={form.host}
               onChange={(event) => setValue("host", event.target.value)}
-              placeholder="例如：product.source.demo.invalid"
+              placeholder={t("editor.hostExample")}
               data-form-control
               required
               aria-invalid={Boolean(getFieldError("host")) || undefined}
@@ -465,13 +467,13 @@ export function UpstreamEditor({
             {renderFieldError("host")}
           </div>
           <div className="fl">
-            <label>{getUpstreamFieldLabel("schema")}</label>
+            <label>{t("fields.schema")}</label>
             <Input
-              aria-label={getUpstreamFieldLabel("schema")}
+              aria-label={t("fields.schema")}
               className="inp mono"
               value={form.schema}
               onChange={(event) => setValue("schema", event.target.value)}
-              placeholder="例如：CBS_OWNER"
+              placeholder={t("editor.schemaExample")}
             />
           </div>
         </div>
@@ -483,7 +485,7 @@ export function UpstreamEditor({
             <Icon name="clock" size={14} />
             {requiredLabel("unloadTimes")}
           </h3>
-          <span className="form-card-meta">{unloadTimes.length} 个</span>
+          <span className="form-card-meta">{t("editor.timeTotal", { total: unloadTimes.length })}</span>
         </div>
         <div className="time-rows">
           {unloadTimes.map((item, index) => {
@@ -500,7 +502,7 @@ export function UpstreamEditor({
                     value={item}
                     invalid={Boolean(timeError)}
                     onChange={(event) => setTime(index, event.target.value)}
-                    aria-label={`卸数时间点 ${index + 1}`}
+                    aria-label={t("editor.time", { index: index + 1 })}
                     data-form-control
                     aria-required="true"
                     aria-invalid={Boolean(timeError) || undefined}
@@ -513,7 +515,7 @@ export function UpstreamEditor({
                   {renderFieldError(`unloadTimes[${index}]`)}
                 </div>
                 <IconButton
-                  aria-label={`删除时间点 ${index + 1}`}
+                  aria-label={t("editor.removeTime", { index: index + 1 })}
                   className="icon-btn danger"
                   disabled={unloadTimes.length === 1}
                   icon={<Icon name="trash" size={14} />}
@@ -548,14 +550,14 @@ export function UpstreamEditor({
           }}
         >
           <Icon name="plus" size={14} />
-          新增时间点
+          {t("editor.addTime")}
         </Button>
         {renderFieldError("unloadTimes")}
       </div>
 
       <FormActionBar
         note={
-          isEdit ? "保存后将更新该系统配置" : "保存后将加入上游卸数系统清单"
+          isEdit ? t("editor.updateNote") : t("editor.createNote")
         }
         onCancel={onCancel}
         onSave={save}
@@ -563,19 +565,34 @@ export function UpstreamEditor({
         isDirty={isDirty}
       />
       {isEdit && onDelete ? (
-        <DangerZone
-          description="删除上游系统前，应优先评估禁用是否足够。存在关联入仓表、字段映射、卸数计划或历史记录时，不应允许删除。"
-          actions={[
-            {
-              key: "delete-upstream",
-              label: "删除上游系统",
-              icon: "trash",
-              danger: true,
-              onClick: onDelete,
-              hint: "删除失败时应直接展示后端返回的不可删除原因。",
-            },
-          ]}
-        />
+        <>
+          <DangerZone
+            description={t("delete.warning")}
+            actions={[
+              {
+                key: "delete-upstream",
+                label: t("delete.action"),
+                icon: "trash",
+                danger: true,
+                onClick: () => setDeleteOpen(true),
+                hint: t("delete.hint"),
+              },
+            ]}
+          />
+          <ConfirmDialog
+            open={deleteOpen}
+            danger
+            content={t("delete.impact")}
+            details={[t("delete.check"), t("delete.blocked")]}
+            confirmKeyword={oldId}
+            confirmKeywordLabel={t("delete.keyword")}
+            onCancel={() => setDeleteOpen(false)}
+            onConfirm={() => {
+              setDeleteOpen(false);
+              return onDelete();
+            }}
+          />
+        </>
       ) : null}
     </div>
   );

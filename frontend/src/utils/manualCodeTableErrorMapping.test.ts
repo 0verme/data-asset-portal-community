@@ -52,3 +52,46 @@ test("maps duplicate conflicts to safe messages without inventing field paths", 
     message: "当前数据存在冲突，请检查后重试。",
   }]);
 });
+
+test("stored manual table issues render in either language without exposing field diagnostics", async () => {
+  const { i18n, i18nReady } = await import("../i18n/index.ts");
+  const { manualApiFormIssues, localizeManualFormErrors } = await import("./manualCodeTableErrors.ts");
+  await i18nReady;
+  const issues = manualApiFormIssues(httpError(409, { error: { details: [
+    { field: "tableCode", message: "private code detail" },
+    { field: "tenantId", message: "private tenant detail" },
+  ] } }), MANUAL_CODE_TABLE_FIELDS);
+  assert.deepEqual(localizeManualFormErrors(issues, i18n.getFixedT("zh-CN", "dictionary")), {
+    tableCode: "此字段与现有数据冲突，请修改后重试。",
+    form: "当前数据存在冲突，请检查后重试。",
+  });
+  assert.deepEqual(localizeManualFormErrors(issues, i18n.getFixedT("en-US", "dictionary")), {
+    tableCode: "This field conflicts with existing data. Change it and try again.",
+    form: "The data conflicts with an existing record. Check it and try again.",
+  });
+});
+
+test("local contract errors translate by type while identical API diagnostic text stays verbatim", async () => {
+  const { i18n, i18nReady } = await import("../i18n/index.ts");
+  const { ManualCodeTableClientError } = await import("../api/manualCodeTableClientError.ts");
+  const { manualCodeTableErrorMessage } = await import("./manualCodeTableErrors.ts");
+  await i18nReady;
+  const t = i18n.getFixedT("en-US", "dictionary");
+  const message = "码值表不存在：数据００１";
+  assert.equal(manualCodeTableErrorMessage(new ManualCodeTableClientError("client.missingTable", message, "数据００１"), "loadTables", t),
+    "Code table not found: 数据００１");
+  assert.equal(manualCodeTableErrorMessage(new Error(message), "loadTables", t), message);
+});
+
+test("manual table load keeps server details when the HTTP error has no message", async () => {
+  const { i18n, i18nReady } = await import("../i18n/index.ts");
+  const { RemoteDiagnosticError } = await import("../api/http.ts");
+  const { manualCodeTableErrorMessage } = await import("./manualCodeTableErrors.ts");
+  await i18nReady;
+  const error = Object.assign(new RemoteDiagnosticError({ code: "httpStatus", status: 422, statusText: "Unprocessable Entity" }), {
+    payload: { error: { details: ["CUSTOM_E42 / 原始诊断"] } },
+  });
+  for (const language of ["zh-CN", "en-US"]) {
+    assert.equal(manualCodeTableErrorMessage(error, "loadTables", i18n.getFixedT(language, "dictionary")), "CUSTOM_E42 / 原始诊断");
+  }
+});

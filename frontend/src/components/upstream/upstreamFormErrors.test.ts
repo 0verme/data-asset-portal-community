@@ -2,12 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  formatSaveDiagnostic,
+  formatUpstreamFieldError,
   getUpstreamErrorSummary,
   mergeUpstreamFieldErrors,
   normalizeUpstreamApiError,
   scrollToFirstUpstreamError,
   validateUpstreamForm,
 } from "./upstreamFormErrors.ts";
+
+import { RemoteDiagnosticError } from "../../api/http.ts";
+import { i18n, i18nReady } from "../../i18n/index.ts";
+
+await i18nReady;
+const zh = i18n.getFixedT("zh-CN", "upstream");
+const en = i18n.getFixedT("en-US", "upstream");
 
 const validForm = {
   id: "up_cbs",
@@ -54,7 +63,8 @@ test("empty upstream fields produce local errors without relying on async state"
   assert.deepEqual(errors.map((item) => item.field), ["abbr"]);
   const [firstError] = errors;
   assert.ok(firstError);
-  assert.equal(firstError.message, "系统简称不能为空");
+  assert.equal(formatUpstreamFieldError(firstError, zh), "系统简称不能为空");
+  assert.equal(formatUpstreamFieldError(firstError, en), "Abbreviation is required");
   assert.deepEqual(validateUpstreamForm(validForm), []);
 });
 
@@ -68,7 +78,7 @@ test("multiple local errors keep field order and report the correct count", () =
   });
 
   assert.deepEqual(errors.map((item) => item.field), ["abbr", "dbType", "host", "unloadTimes"]);
-  assert.deepEqual(getUpstreamErrorSummary(errors), [
+  assert.deepEqual(getUpstreamErrorSummary(errors, zh), [
     "还有 4 项需要修改",
     "系统简称",
     "数据库类型",
@@ -77,39 +87,93 @@ test("multiple local errors keep field order and report the correct count", () =
   ]);
 });
 
-test("structured backend details are translated to Chinese business messages", () => {
+test("422 details produce localized guidance and retain the original diagnostics separately", () => {
   const result = normalizeUpstreamApiError(apiError([
-    { field: "abbr", message: "abbr is required" },
-    { field: "dbType", message: "dbType is not allowed: PostgreSQL" },
-    { field: "dept", message: "dept is not allowed: 未分配" },
+    { field: "system_id", message: "id is required" },
+    { field: "db_type", message: "dbType is not allowed: PostgreSQL" },
+    { field: "internalOnlyField", message: "  private diagnostic  " },
+    " unloadTimes[2]: time format invalid ",
   ]));
-  const messages = result.fieldErrors.map((item) => item.message).join("\n");
-
-  assert.deepEqual(result.fieldErrors.map((item) => item.field), ["abbr", "dbType", "dept"]);
-  assert.deepEqual(result.fieldErrors.map((item) => item.message), [
-    "系统简称不能为空",
-    "数据库类型“PostgreSQL”当前不可用，请重新选择",
-    "业务部门“未分配”当前不可用，请重新选择",
+  assert.deepEqual(result.fieldErrors.map(error => error.field), ["id", "dbType", null, "unloadTimes[2]"]);
+  assert.deepEqual(result.fieldErrors.map(error => error.diagnostic), [
+    "id is required", "dbType is not allowed: PostgreSQL", "  private diagnostic  ", " unloadTimes[2]: time format invalid ",
   ]);
-  assert.doesNotMatch(messages, /abbr|dbType|dept|is required|is not allowed/);
-  const [abbrError] = result.fieldErrors;
-  assert.ok(abbrError);
-  assert.equal(abbrError.rawMessage, "abbr is required");
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, en)), [
+    "System ID is required",
+    "Database type (PostgreSQL) — This value is missing from the configured options. Add it or choose another value.",
+    "Could not save. Check your entries.",
+    "Use HH:mm for unload times",
+  ]);
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, zh)), [
+    "系统标识不能为空", "数据库类型 (PostgreSQL) — 当前值未在码值中维护，请补充码值或重新选择。", "保存失败，请检查填写内容。", "卸数时间点格式必须为 HH:mm",
+  ]);
+  assert.equal(result.diagnostic, "Upstream validation failed");
 });
 
-test("unknown backend fields degrade safely to a generic form error", () => {
+test("only recognized fields can show baseline-approved server prose verbatim", () => {
+  const diagnostic = "此连接暂时不可用";
   const result = normalizeUpstreamApiError(apiError([
-    { field: "internalOnlyField", message: "internalOnlyField is required" },
+    { loc: ["body", "host_name"], msg: diagnostic },
+    { field: "private", message: diagnostic },
+    { field: "schema", message: "内部 schema 信息" },
+    { field: "dept", message: "validation failed 内部信息" },
   ]));
+  for (const t of [zh, en]) {
+    assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, t)), [
+      diagnostic, t("error.generic"),
+      t("manualCodeTable.validation.serverField", { ns: "dictionary" }),
+      t("manualCodeTable.validation.serverField", { ns: "dictionary" }),
+    ]);
+  }
+});
 
-  assert.equal(result.fieldErrors.length, 1);
-  const [fieldError] = result.fieldErrors;
-  assert.ok(fieldError);
-  assert.equal(fieldError.field, null);
-  assert.equal(fieldError.label, "表单内容");
-  assert.equal(fieldError.message, "保存失败，请检查填写内容。");
-  assert.equal(fieldError.rawMessage, "internalOnlyField is required");
-  assert.doesNotMatch(fieldError.message, /internalOnlyField|is required/);
+test("server validation uses the baseline field and reason to select guidance", () => {
+  const result = normalizeUpstreamApiError(apiError([
+    { field: "dbType", message: "field required" },
+    { field: "status_code", message: "invalid state" },
+    { field: "unload_times", message: "must contain at least one time" },
+    "dept_name: not permitted: HR",
+    { field: "host", message: "内部连接 invalid format" },
+    { field: "body", message: "内部参数" },
+  ]));
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, en)), [
+    "Select a database type", "Invalid status.", "Keep at least one unload time",
+    "Business department (HR) — This value is missing from the configured options. Add it or choose another value.",
+    "Invalid format for JDBC address", "Could not save. Check your entries.",
+  ]);
+});
+
+test("deduplicates UI guidance without losing raw details or format-specific errors", () => {
+  const details = [
+    { field: "id", message: "id format is invalid" },
+    { field: "id", message: "invalid prefix: DB_004" },
+    { field: "internalFieldOne", message: "  internal diagnostic one  " },
+    { field: "internalFieldTwo", message: "internal diagnostic two" },
+  ];
+  const result = normalizeUpstreamApiError(apiError(details));
+  assert.deepEqual(result.rawDetails, details);
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, en)), [
+    "Invalid format for System ID", "Could not save. Check your entries.",
+  ]);
+  assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, zh)), [
+    "系统标识格式不正确", "保存失败，请检查填写内容。",
+  ]);
+});
+
+test("only typed transport failures are retranslated when a save error is already visible", () => {
+  const transport = new RemoteDiagnosticError({ code: "htmlInsteadOfJson" });
+  const local = normalizeUpstreamApiError(transport);
+  const raw = normalizeUpstreamApiError(new Error(transport.message));
+  assert.match(formatSaveDiagnostic(local, en), /returned HTML instead of JSON/);
+  assert.equal(formatSaveDiagnostic(raw, en), transport.message);
+  assert.equal(formatSaveDiagnostic(normalizeUpstreamApiError(new Error("  JDBC E042  ")), en), "  JDBC E042  ");
+});
+
+test("known server codes retain a localizable key alongside the original diagnostic", () => {
+  const result = normalizeUpstreamApiError(apiError([], "UPSTREAM_SYSTEM_ALREADY_EXISTS"));
+  assert.equal(result.messageKey, "error.duplicate");
+  assert.equal(result.diagnostic, "Upstream validation failed");
+  assert.equal(en(result.messageKey), "This system ID already exists. Enter another ID and retry.");
 });
 
 test("client errors take priority over backend errors for the same field", () => {
@@ -123,7 +187,7 @@ test("client errors take priority over backend errors for the same field", () =>
   assert.deepEqual(merged.map((item) => item.field), ["abbr", "dept"]);
   const [firstMergedError] = merged;
   assert.ok(firstMergedError);
-  assert.equal(firstMergedError.message, "系统简称不能为空");
+  assert.equal(formatUpstreamFieldError(firstMergedError, zh), "系统简称不能为空");
   assert.equal(mergeUpstreamFieldErrors(validateUpstreamForm(validForm), []).length, 0);
 });
 
@@ -174,8 +238,8 @@ test("first invalid upstream field is scrolled into view and focused safely", ()
 
   try {
     assert.equal(scrollToFirstUpstreamError([
-      { field: "host", label: "JDBC 地址", message: "JDBC 地址不能为空" },
-      { field: "abbr", label: "系统简称", message: "系统简称不能为空" },
+      { field: "host", message: { key: "error.required" } },
+      { field: "abbr", message: { key: "error.required" } },
     ]), true);
     assert.deepEqual(calls, [{
       field: "abbr",

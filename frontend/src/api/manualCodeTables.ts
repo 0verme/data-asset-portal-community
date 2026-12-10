@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { API_MODE } from "../config/apiMode.ts";
+import { ManualCodeTableClientError } from './manualCodeTableClientError.ts';
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import { PARAM_DICT_CATEGORIES } from '../data/paramDicts.ts';
@@ -25,7 +26,7 @@ export interface ManualCodeTablePayload extends Omit<MockManualCodeTable, 'id' |
 function normalizeManualCodeTablePayload(payload: ManualCodeTablePayload): ManualCodeTablePayload {
   const normalized = { ...clone(payload), status: String(payload?.status || 'enabled').trim().toLowerCase() };
   if (!MANUAL_CODE_TABLE_STATUS_VALUES.has(normalized.status)) {
-    throw new Error('码值表状态仅支持启用或禁用');
+    throw new ManualCodeTableClientError("client.tableStatus", '码值表状态仅支持启用或禁用');
   }
   return normalized;
 }
@@ -33,7 +34,7 @@ function normalizeManualCodeTablePayload(payload: ManualCodeTablePayload): Manua
 function normalizeManualCodeTableStatus(status: unknown): string {
   const normalized = String(status || '').trim().toLowerCase();
   if (!MANUAL_CODE_TABLE_STATUS_VALUES.has(normalized)) {
-    throw new Error('码值表状态仅支持启用或禁用');
+    throw new ManualCodeTableClientError("client.tableStatus", '码值表状态仅支持启用或禁用');
   }
   return normalized;
 }
@@ -119,23 +120,23 @@ function normalizeManualCodeValuePayload(payload: ManualCodeValuePayload): Manua
     description: String(payload?.description || '').trim(),
     status: String(payload?.status || 'enabled').trim().toLowerCase(),
   };
-  if (!MANUAL_CODE_VALUE_CODE_RE.test(normalized.code)) throw new Error('条目编码格式无效');
-  if (!normalized.label) throw new Error('条目名称不能为空');
-  if (normalized.label.length > 128) throw new Error('条目名称不能超过 128 个字符');
-  if (normalized.description.length > 512) throw new Error('条目说明不能超过 512 个字符');
-  if (!MANUAL_CODE_VALUE_STATUS_VALUES.has(normalized.status)) throw new Error('条目状态仅支持启用或禁用');
+  if (!MANUAL_CODE_VALUE_CODE_RE.test(normalized.code)) throw new ManualCodeTableClientError("client.entryCode", '条目编码格式无效');
+  if (!normalized.label) throw new ManualCodeTableClientError("validation.entryName", '条目名称不能为空');
+  if (normalized.label.length > 128) throw new ManualCodeTableClientError("validation.entryNameLength", '条目名称不能超过 128 个字符');
+  if (normalized.description.length > 512) throw new ManualCodeTableClientError("validation.entryDescriptionLength", '条目说明不能超过 512 个字符');
+  if (!MANUAL_CODE_VALUE_STATUS_VALUES.has(normalized.status)) throw new ManualCodeTableClientError("client.entryStatus", '条目状态仅支持启用或禁用');
   return normalized;
 }
 
 function normalizeManualCodeValue(payload: unknown): ManualCodeValue {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('码值条目接口返回格式无效');
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ManualCodeTableClientError("client.entryResponse", '码值条目接口返回格式无效');
   const record = payload as Record<string, unknown>;
   const status = String(record['status'] || '').trim().toLowerCase();
-  if (!MANUAL_CODE_VALUE_STATUS_VALUES.has(status)) throw new Error('码值条目状态无效');
+  if (!MANUAL_CODE_VALUE_STATUS_VALUES.has(status)) throw new ManualCodeTableClientError("client.entryStatusResponse", '码值条目状态无效');
   const id = String(record['id'] || '').trim();
   const code = String(record['code'] || '').trim();
   const label = String(record['label'] || '').trim();
-  if (!id || !code || !label) throw new Error('码值条目接口缺少必要字段');
+  if (!id || !code || !label) throw new ManualCodeTableClientError("client.missingFields", '码值条目接口缺少必要字段');
   return {
     id,
     code,
@@ -153,12 +154,12 @@ function normalizeManualCodeValueDetail(payload: unknown): ManualCodeValue {
 
 function requireMockTable(tableId: string): MockManualCodeTable {
   const item = mockItems.find((current) => current.id === String(tableId));
-  if (!item) throw new Error(`码值表不存在：${tableId}`);
+  if (!item) throw new ManualCodeTableClientError("client.missingTable", `码值表不存在：${tableId}`, tableId);
   return item;
 }
 
 function requireWritableMockCode(code: string): void {
-  if (protectedMockCodes.has(code)) throw new Error('门户参数、专属配置和历史共享码值仅供兼容读取');
+  if (protectedMockCodes.has(code)) throw new ManualCodeTableClientError("client.protected", '门户参数、专属配置和历史共享码值仅供兼容读取');
 }
 
 function mockValuesForTable(tableId: string): ManualCodeValue[] {
@@ -167,7 +168,12 @@ function mockValuesForTable(tableId: string): ManualCodeValue[] {
 }
 
 export function normalizeCollection(payload: unknown): MockManualCodeTable[] {
-  return parseCollectionResponse<MockManualCodeTable>(payload, '码值表列表');
+  try {
+    return parseCollectionResponse<MockManualCodeTable>(payload, '码值表列表');
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    throw new ManualCodeTableClientError("client.collection", error.message);
+  }
 }
 
 export function getMockManualCodeTableReadinessCounts(): { numerator: number; denominator: number } {
@@ -184,7 +190,7 @@ export async function exportManualCodeTablesCsv(
 ): Promise<string | null> {
   if (API_MODE !== 'remote') return null;
   const payload = await requestRemote<unknown>(governance ? '/manual-code-tables/registrations/export' : '/manual-code-tables/export', { params: filters });
-  if (typeof payload !== 'string') throw new Error('码值表导出接口返回格式无效');
+  if (typeof payload !== 'string') throw new ManualCodeTableClientError("client.export", '码值表导出接口返回格式无效');
   return payload;
 }
 
@@ -200,7 +206,7 @@ export async function getManualCodeTablePage(
     const payload = await requestRemote<unknown>(governance ? '/manual-code-tables/registrations/page' : '/manual-code-tables/page', {
       params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize },
     });
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('码值表分页接口返回格式无效');
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');
     const record = payload as Record<string, unknown>;
     const stats = record['stats'];
     const facets = record['facets'];
@@ -208,27 +214,27 @@ export async function getManualCodeTablePage(
       !Number.isSafeInteger(record['page']) || Number(record['page']) < 1 ||
       !Number.isSafeInteger(record['pageSize']) || Number(record['pageSize']) < 1 ||
       !stats || typeof stats !== 'object' || Array.isArray(stats) ||
-      !facets || typeof facets !== 'object' || Array.isArray(facets)) throw new Error('码值表分页接口返回格式无效');
+      !facets || typeof facets !== 'object' || Array.isArray(facets)) throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');
     const statRecord = stats as Record<string, unknown>;
     const facetRecord = facets as Record<string, unknown>;
     const statusCounts = facetRecord['statuses'];
     const styleCounts = facetRecord['styles'];
     const statKeys = ['total', 'enabled', 'disabled', 'styleCount'] as const;
     for (const key of statKeys) {
-      if (!Number.isSafeInteger(statRecord[key]) || Number(statRecord[key]) < 0) throw new Error('码值表统计接口返回格式无效');
+      if (!Number.isSafeInteger(statRecord[key]) || Number(statRecord[key]) < 0) throw new ManualCodeTableClientError("client.stats", '码值表统计接口返回格式无效');
     }
     if (!Number.isSafeInteger(facetRecord['styleTotal']) || Number(facetRecord['styleTotal']) < 0 ||
       !Number.isSafeInteger(facetRecord['statusTotal']) || Number(facetRecord['statusTotal']) < 0 ||
       !styleCounts || typeof styleCounts !== 'object' || Array.isArray(styleCounts) ||
-      !statusCounts || typeof statusCounts !== 'object' || Array.isArray(statusCounts)) throw new Error('码值表筛选统计返回格式无效');
+      !statusCounts || typeof statusCounts !== 'object' || Array.isArray(statusCounts)) throw new ManualCodeTableClientError("client.facets", '码值表筛选统计返回格式无效');
     const styles: Record<string, number> = {};
     for (const [key, value] of Object.entries(styleCounts as Record<string, unknown>)) {
-      if (!Number.isSafeInteger(value) || Number(value) < 0) throw new Error('码值表筛选统计返回格式无效');
+      if (!Number.isSafeInteger(value) || Number(value) < 0) throw new ManualCodeTableClientError("client.facets", '码值表筛选统计返回格式无效');
       styles[key] = Number(value);
     }
     const statusRecord = statusCounts as Record<string, unknown>;
     for (const key of ['enabled', 'disabled'] as const) {
-      if (!Number.isSafeInteger(statusRecord[key]) || Number(statusRecord[key]) < 0) throw new Error('码值表筛选统计返回格式无效');
+      if (!Number.isSafeInteger(statusRecord[key]) || Number(statusRecord[key]) < 0) throw new ManualCodeTableClientError("client.facets", '码值表筛选统计返回格式无效');
     }
     return {
       items: normalizeCollection(record['items']),
@@ -309,7 +315,7 @@ export async function createManualCodeTable(payload: ManualCodeTablePayload): Pr
     );
   }
   if (mockItems.some((item) => item.tableCode === normalizedPayload.tableCode)) {
-    throw new Error(`码表编码已存在：${normalizedPayload.tableCode}`);
+    throw new ManualCodeTableClientError("client.duplicateTable", `码表编码已存在：${normalizedPayload.tableCode}`, normalizedPayload.tableCode);
   }
   requireWritableMockCode(normalizedPayload.tableCode);
   const id = String(Math.max(0, ...mockItems.map((item) => Number(item.id) || 0)) + 1);
@@ -341,14 +347,14 @@ export async function updateManualCodeTable(
     );
   }
   if (mockItems.some((item) => item.id !== id && item.tableCode === normalizedPayload.tableCode)) {
-    throw new Error(`码表编码已存在：${normalizedPayload.tableCode}`);
+    throw new ManualCodeTableClientError("client.duplicateTable", `码表编码已存在：${normalizedPayload.tableCode}`, normalizedPayload.tableCode);
   }
   const current = mockItems.find((item) => item.id === id);
-  if (!current) throw new Error(`码表不存在：${id}`);
+  if (!current) throw new ManualCodeTableClientError("client.missingRegistration", `码表不存在：${id}`, id);
   if (current.tableCode !== normalizedPayload.tableCode) {
     requireWritableMockCode(current.tableCode);
     requireWritableMockCode(normalizedPayload.tableCode);
-    if (mockValuesForTable(id).length) throw new Error('该码值表已有条目，不能修改表编码');
+    if (mockValuesForTable(id).length) throw new ManualCodeTableClientError("client.tableHasEntries", '该码值表已有条目，不能修改表编码');
   }
   const item: MockManualCodeTable = {
     ...current,
@@ -371,7 +377,7 @@ export async function updateManualCodeTableStatus(id: string, status: unknown): 
     );
   }
   const current = mockItems.find((item) => item.id === id);
-  if (!current) throw new Error(`码表不存在：${id}`);
+  if (!current) throw new ManualCodeTableClientError("client.missingRegistration", `码表不存在：${id}`, id);
   const item: MockManualCodeTable = { ...current, status: normalizedStatus, updatedAt: nowText() };
   mockItems = mockItems.map((row) => (row.id === id ? item : row));
   return clone(item);
@@ -383,7 +389,7 @@ export async function deleteManualCodeTable(id: string): Promise<void> {
     return;
   }
   requireWritableMockCode(requireMockTable(id).tableCode);
-  if (mockValuesForTable(id).length) throw new Error('请先处理该表的码值条目，再删除码值表');
+  if (mockValuesForTable(id).length) throw new ManualCodeTableClientError("client.deleteEntriesFirst", '请先处理该表的码值条目，再删除码值表');
   mockItems = mockItems.filter((item) => item.id !== id);
 }
 
@@ -399,7 +405,7 @@ export async function getManualCodeValuePage(
     const payload = await requestRemote<unknown>(`/manual-code-tables/${encodeURIComponent(tableId)}/items/page`, {
       params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize },
     });
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('码值条目分页接口返回格式无效');
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ManualCodeTableClientError("client.entryPage", '码值条目分页接口返回格式无效');
     const record = payload as Record<string, unknown>;
     const stats = record['stats'];
     if (!Array.isArray(record['items']) || !Number.isSafeInteger(record['total']) || Number(record['total']) < 0 ||
@@ -407,7 +413,7 @@ export async function getManualCodeValuePage(
       !Number.isSafeInteger(record['pageSize']) || Number(record['pageSize']) < 1 ||
       !stats || typeof stats !== 'object' || Array.isArray(stats) ||
       !Number.isSafeInteger((stats as Record<string, unknown>)['total']) || Number((stats as Record<string, unknown>)['total']) < 0) {
-      throw new Error('码值条目分页接口返回格式无效');
+      throw new ManualCodeTableClientError("client.entryPage", '码值条目分页接口返回格式无效');
     }
     return {
       items: record['items'].map(normalizeManualCodeValue),
@@ -442,7 +448,7 @@ export async function getManualCodeValue(tableId: string, itemId: string): Promi
     ));
   }
   const item = mockValuesForTable(tableId).find((current) => current.id === itemId);
-  if (!item) throw new Error(`码值条目不存在：${itemId}`);
+  if (!item) throw new ManualCodeTableClientError("client.missingEntry", `码值条目不存在：${itemId}`, itemId);
   return clone(item);
 }
 
@@ -456,7 +462,7 @@ export async function createManualCodeValue(tableId: string, payload: ManualCode
   }
   requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
-  if (all.some((item) => item.code === normalized.code)) throw new Error(`码值条目已存在：${normalized.code}`);
+  if (all.some((item) => item.code === normalized.code)) throw new ManualCodeTableClientError("client.duplicateEntry", `码值条目已存在：${normalized.code}`, normalized.code);
   const id = String(Math.max(0, ...Object.values(mockCodeValues).flat().map((item) => Number(item.id) || 0)) + 1);
   const item: ManualCodeValue = { ...normalized, id, updatedAt: nowText() };
   mockCodeValues[String(tableId)] = [...all, item];
@@ -477,9 +483,9 @@ export async function updateManualCodeValue(
   }
   requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
-  if (all.some((item) => item.id !== itemId && item.code === normalized.code)) throw new Error(`码值条目已存在：${normalized.code}`);
+  if (all.some((item) => item.id !== itemId && item.code === normalized.code)) throw new ManualCodeTableClientError("client.duplicateEntry", `码值条目已存在：${normalized.code}`, normalized.code);
   const current = all.find((item) => item.id === itemId);
-  if (!current) throw new Error(`码值条目不存在：${itemId}`);
+  if (!current) throw new ManualCodeTableClientError("client.missingEntry", `码值条目不存在：${itemId}`, itemId);
   const updated: ManualCodeValue = { ...normalized, id: current.id, updatedAt: nowText() };
   mockCodeValues[String(tableId)] = all.map((item) => item.id === itemId ? updated : item);
   return clone(updated);
@@ -487,7 +493,7 @@ export async function updateManualCodeValue(
 
 export async function updateManualCodeValueStatus(tableId: string, itemId: string, status: unknown): Promise<ManualCodeValue> {
   const normalizedStatus = String(status || '').trim().toLowerCase();
-  if (!MANUAL_CODE_VALUE_STATUS_VALUES.has(normalizedStatus)) throw new Error('码值条目状态仅支持启用或禁用');
+  if (!MANUAL_CODE_VALUE_STATUS_VALUES.has(normalizedStatus)) throw new ManualCodeTableClientError("client.entryStatus", '码值条目状态仅支持启用或禁用');
   if (API_MODE === 'remote') {
     return normalizeManualCodeValueDetail(await requestRemote(
       `/manual-code-tables/${encodeURIComponent(tableId)}/items/${encodeURIComponent(itemId)}/status`,
@@ -497,7 +503,7 @@ export async function updateManualCodeValueStatus(tableId: string, itemId: strin
   requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
   const current = all.find((item) => item.id === itemId);
-  if (!current) throw new Error(`码值条目不存在：${itemId}`);
+  if (!current) throw new ManualCodeTableClientError("client.missingEntry", `码值条目不存在：${itemId}`, itemId);
   const updated = { ...current, status: normalizedStatus, updatedAt: nowText() };
   mockCodeValues[String(tableId)] = all.map((item) => item.id === itemId ? updated : item);
   return clone(updated);
@@ -510,6 +516,6 @@ export async function deleteManualCodeValue(tableId: string, itemId: string): Pr
   }
   requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
-  if (!all.some((item) => item.id === itemId)) throw new Error(`码值条目不存在：${itemId}`);
+  if (!all.some((item) => item.id === itemId)) throw new ManualCodeTableClientError("client.missingEntry", `码值条目不存在：${itemId}`, itemId);
   mockCodeValues[String(tableId)] = all.filter((item) => item.id !== itemId);
 }

@@ -25,6 +25,26 @@ export const PUSH_OPTION_CATEGORIES = [
   "FREQ_TYPE",
 ] as const;
 
+const parseErrorMessages = {
+  structure: "业务候选响应结构无效",
+  category: "业务候选分类响应无效",
+  item: "业务候选项响应无效",
+  missingMarker: "业务候选缺失标记无效",
+} as const;
+
+type ParseErrorKind = keyof typeof parseErrorMessages;
+
+export class BusinessOptionParseError extends Error {
+  readonly key: `businessOptions.${ParseErrorKind}`;
+  readonly categoryCode: string | undefined;
+
+  constructor(...[kind, categoryCode]: ["structure"] | [Exclude<ParseErrorKind, "structure">, string]) {
+    super(parseErrorMessages[kind] + (categoryCode === undefined ? "" : `: ${categoryCode}`));
+    this.key = `businessOptions.${kind}`;
+    this.categoryCode = categoryCode;
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -35,7 +55,7 @@ export function parseBusinessOptionCatalog(
   expectedCategories: readonly string[],
 ): BusinessOptionCatalog {
   if (!isRecord(payload) || !isRecord(payload["categories"]) || !Array.isArray(payload["missingCategories"])) {
-    throw new Error("业务候选响应结构无效");
+    throw new BusinessOptionParseError("structure");
   }
 
   const source = payload["categories"];
@@ -44,13 +64,13 @@ export function parseBusinessOptionCatalog(
     !missingCategories.every((code) => typeof code === "string" && expectedCategories.includes(code)) ||
     new Set(missingCategories).size !== missingCategories.length
   ) {
-    throw new Error("业务候选响应结构无效");
+    throw new BusinessOptionParseError("structure");
   }
 
   const categories: Record<string, BusinessOptionItem[]> = {};
   for (const categoryCode of expectedCategories) {
     const rawItems = source[categoryCode];
-    if (!Array.isArray(rawItems)) throw new Error(`业务候选分类响应无效: ${categoryCode}`);
+    if (!Array.isArray(rawItems)) throw new BusinessOptionParseError("category", categoryCode);
     const items: BusinessOptionItem[] = [];
     for (const rawItem of rawItems) {
       if (
@@ -60,7 +80,7 @@ export function parseBusinessOptionCatalog(
         typeof rawItem["value"] !== "string" ||
         !rawItem["value"].trim()
       ) {
-        throw new Error(`业务候选项响应无效: ${categoryCode}`);
+        throw new BusinessOptionParseError("item", categoryCode);
       }
       items.push({
         code: rawItem["code"],
@@ -69,7 +89,7 @@ export function parseBusinessOptionCatalog(
       });
     }
     if (missingCategories.includes(categoryCode) && items.length > 0) {
-      throw new Error(`业务候选缺失标记无效: ${categoryCode}`);
+      throw new BusinessOptionParseError("missingMarker", categoryCode);
     }
     categories[categoryCode] = items;
   }

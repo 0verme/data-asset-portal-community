@@ -1,6 +1,6 @@
-import { kinds } from "../../api/manualGovernance.ts";
+import { useTranslation } from "react-i18next";
+import { manualCodeTableOptions } from "../../utils/manualCodeTableOptions.ts";
 import type { UseManualCodeTableModuleResult } from "../../hooks/useManualCodeTableModule.ts";
-import { MANUAL_CODE_TABLE_STYLES } from "../../hooks/useManualCodeTableModule.ts";
 import { SidebarActionGroup } from "./common/SidebarActionGroup.tsx";
 import { SidebarFilterGroup } from "./common/SidebarFilterGroup.tsx";
 import { StatusFilterGroup } from "./common/StatusFilterGroup.tsx";
@@ -18,17 +18,19 @@ export function ManualCodeTableSidebar({
   physical,
   canExport,
 }: ManualCodeTableSidebarProps) {
-  const categories = physical ? Object.entries({...kinds, LEGACY:"历史码表"}).map(([value,label]) => ({value,label})) : MANUAL_CODE_TABLE_STYLES;
+  const { t } = useTranslation("dictionary");
+  const { kinds, styles } = manualCodeTableOptions(t);
+  const categories = physical ? kinds : styles;
   const facets = module.facets;
   const isInitialLoading = Boolean(module.loading) && facets.styleTotal === 0;
   return (
     <>
       <SidebarFilterGroup
-        title={physical ? "治理分类" : "码表样式"}
+        title={physical ? t("manualCodeTable.sidebar.kind") : t("manualCodeTable.sidebar.style")}
         loading={isInitialLoading}
         allOption={{
           key: "all",
-          label: "全部码表",
+          label: t("manualCodeTable.sidebar.all"),
           count: facets.styleTotal,
           active: !module.styleFilter,
           onClick: () => module.setStyleFilter(""),
@@ -55,10 +57,10 @@ export function ManualCodeTableSidebar({
       <SidebarActionGroup
         actions={[
           canEdit
-            ? { key: "new", label: physical ? "登记物理资产" : "新增码值表", onClick: module.openNew }
+            ? { key: "new", label: physical ? t("manualCodeTable.list.register") : t("manualCodeTable.list.new"), onClick: module.openNew }
             : null,
           canExport
-            ? { key: "export", label: "导出表名清单", onClick: module.exportCsv }
+            ? { key: "export", label: t("manualCodeTable.sidebar.export"), onClick: module.exportCsv }
             : null,
         ].filter((action): action is NonNullable<typeof action> =>
           Boolean(action),

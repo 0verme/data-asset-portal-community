@@ -21,7 +21,7 @@
  */
 type DetailLocation = "metadata" | "hero" | "schedule";
 type UpstreamFieldVisibility = "business" | "connection";
-type UpstreamFieldKey =
+export type UpstreamFieldKey =
  | "id"
  | "abbr"
  | "name"
@@ -37,7 +37,6 @@ type UpstreamFieldKey =
 
 export interface UpstreamFieldDefinition {
  key: UpstreamFieldKey;
- label: string;
  editable: boolean;
  detailLocations: readonly DetailLocation[];
  mono?: boolean | undefined;
@@ -47,42 +46,36 @@ export interface UpstreamFieldDefinition {
 const fieldDefinitions = [
  {
   key: "id",
-  label: "系统标识",
   editable: true,
   detailLocations: ["metadata"],
   mono: true,
  },
  {
   key: "abbr",
-  label: "系统简称",
   editable: true,
   detailLocations: ["hero", "metadata"],
   mono: true,
  },
- { key: "name", label: "系统名称", editable: true, detailLocations: ["hero"] },
+ { key: "name", editable: true, detailLocations: ["hero"] },
  {
   key: "dbType",
-  label: "数据库类型",
   editable: true,
   detailLocations: ["metadata"],
  },
  {
   key: "owner",
-  label: "负责人",
   editable: true,
   detailLocations: ["metadata"],
  },
  {
   key: "dept",
-  label: "业务部门",
   editable: true,
   detailLocations: ["metadata"],
  },
- { key: "status", label: "状态", editable: true, detailLocations: ["hero"] },
- { key: "desc", label: "系统说明", editable: true, detailLocations: ["hero"] },
+ { key: "status", editable: true, detailLocations: ["hero"] },
+ { key: "desc", editable: true, detailLocations: ["hero"] },
  {
   key: "host",
-  label: "JDBC 地址",
   editable: true,
   detailLocations: ["metadata"],
   visibility: "connection",
@@ -90,7 +83,6 @@ const fieldDefinitions = [
  },
  {
   key: "db",
-  label: "数据库",
   editable: false,
   detailLocations: ["metadata"],
   visibility: "connection",
@@ -98,7 +90,6 @@ const fieldDefinitions = [
  },
  {
   key: "schema",
-  label: "Schema",
   editable: true,
   detailLocations: ["metadata"],
   visibility: "connection",
@@ -106,7 +97,6 @@ const fieldDefinitions = [
  },
  {
   key: "unloadTimes",
-  label: "卸数时间点",
   editable: true,
   detailLocations: ["schedule"],
   mono: true,
@@ -142,18 +132,7 @@ export const UPSTREAM_DETAIL_METADATA_FIELDS = Object.freeze(
  ),
 );
 
-const fieldByKey = new Map<string, UpstreamFieldDefinition>(
- UPSTREAM_SYSTEM_FIELD_CONTRACT.map((definition) => [
-  definition.key,
-  definition,
- ]),
-);
-
 export const EMPTY_UPSTREAM_VALUE = "—";
-
-export function getUpstreamFieldLabel(key: string): string {
- return fieldByKey.get(key)?.label || String(key || "");
-}
 
 export function displayUpstreamValue(value: unknown): string {
  if (value === null || value === undefined) return EMPTY_UPSTREAM_VALUE;

@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from "react-i18next";
 import type { PublicPushSystem } from "../../api/push.ts";
 import { getSystemBadgeText } from "../../utils/push.ts";
 import { EmptyState, StatusBadge, WideTableScroll } from "../common/index.ts";
@@ -26,29 +27,30 @@ export interface PushSystemListProps {
 }
 
 export function PushSystemList({ systems, query, view, onOpen }: PushSystemListProps) {
+  const { t } = useTranslation("push");
   const showContactDetails = systems.some((system) => (
     getSystemText(system, "downstreamContact") || getSystemText(system, "dataDeveloperContact")
   ));
 
   if (!systems.length) {
-    return <EmptyState title="未找到匹配的系统" desc="没有符合当前筛选条件的下游系统，试试调整搜索词或清空筛选。" />;
+    return <EmptyState title={t("system.empty")} desc={t("system.emptyHint")} />;
   }
 
   if (view === "list") {
     return (
       <div className="tbl-wrap">
-        <WideTableScroll ariaLabel="下游推送系统列表" className="push-systems-wide-scroll">
+        <WideTableScroll ariaLabel={t("system.table")} className="push-systems-wide-scroll">
           <table className="dt mobile-card-table push-systems-wide-table">
           <thead>
             <tr>
-              <th style={{ width: "26%" }}>系统</th>
-              <th>连接协议</th>
+              <th style={{ width: "26%" }}>{t("system.system")}</th>
+              <th>{t("system.protocol")}</th>
               {showContactDetails ? <>
-                <th style={{ width: 140 }}>下游对接人</th>
-                <th style={{ width: 140 }}>数据开发对接人</th>
+                <th style={{ width: 140 }}>{t("system.downstreamContact")}</th>
+                <th style={{ width: 140 }}>{t("system.dataDeveloperContact")}</th>
               </> : null}
-              <th style={{ width: 96, textAlign: "center" }}>作业数</th>
-              <th style={{ width: 96 }}>状态</th>
+              <th style={{ width: 96, textAlign: "center" }}>{t("system.jobCount")}</th>
+              <th style={{ width: 96 }}>{t("shared.status", { ns: "common" })}</th>
             </tr>
           </thead>
           <tbody>
@@ -65,19 +67,19 @@ export function PushSystemList({ systems, query, view, onOpen }: PushSystemListP
                       <div>
                         <div className="sys-name-line">
                           <div className="sys-name"><Highlight text={system.name} q={query} /></div>
-                          {isImportant ? <span className="tag tag-danger">重要</span> : null}
+                          {isImportant ? <span className="tag tag-danger">{t("system.important")}</span> : null}
                         </div>
                         <div className="sys-id"><Highlight text={system.id} q={query} /></div>
                       </div>
                     </div>
                   </td>
-                  <td data-label="连接"><span className="path-txt"><ProtocolTag protocol={system.protocol} /></span></td>
+                  <td data-label={t("system.connectionShort")}><span className="path-txt"><ProtocolTag protocol={system.protocol} /></span></td>
                   {showContactDetails ? <>
-                    <td data-label="下游对接人" style={{ color: "var(--ink-2)" }}>{downstreamContact || "未指定"}</td>
-                    <td data-label="数据开发对接人" style={{ color: "var(--ink-2)" }}>{dataDeveloperContact || "未指定"}</td>
+                    <td data-label={t("system.downstreamContact")} style={{ color: "var(--ink-2)" }}>{downstreamContact || t("system.unassigned")}</td>
+                    <td data-label={t("system.dataDeveloperContact")} style={{ color: "var(--ink-2)" }}>{dataDeveloperContact || t("system.unassigned")}</td>
                   </> : null}
-                  <td data-label="作业数" style={{ textAlign: "center" }}><span className="t-num">{system.jobCount ?? system.jobs.length}</span></td>
-                  <td data-label="状态"><StatusBadge status={system.status} /></td>
+                  <td data-label={t("system.jobCount")} style={{ textAlign: "center" }}><span className="t-num">{system.jobCount ?? system.jobs.length}</span></td>
+                  <td data-label={t("shared.status", { ns: "common" })}><StatusBadge status={system.status} /></td>
                 </tr>
               );
             })}
@@ -110,28 +112,28 @@ export function PushSystemList({ systems, query, view, onOpen }: PushSystemListP
                 </div>
               </div>
               <div className="sys-card-statuses">
-                {isImportant ? <span className="tag tag-danger">重要</span> : null}
+                {isImportant ? <span className="tag tag-danger">{t("system.important")}</span> : null}
                 <StatusBadge status={system.status} />
               </div>
             </div>
             <div className="sys-desc">{system.desc}</div>
             {isImportant ? (
               <div className="sys-conn sys-deadline">
-                <span className="ck">最晚出数时间</span>
-                <span className="cv mono">{system.latestOutputTime || "未配置"}</span>
+                <span className="ck">{t("system.deadline")}</span>
+                <span className="cv mono">{system.latestOutputTime || t("system.unconfigured")}</span>
               </div>
             ) : null}
             {downstreamContact ? <div className="sys-conn">
-              <span className="ck">下游对接人</span>
+              <span className="ck">{t("system.downstreamContact")}</span>
               <span className="cv">{downstreamContact}</span>
             </div> : null}
             {dataDeveloperContact ? <div className="sys-conn">
-              <span className="ck">数据开发对接</span>
+              <span className="ck">{t("system.developerShort")}</span>
               <span className="cv">{dataDeveloperContact}</span>
             </div> : null}
             <div className="sys-card-foot">
-              <span className="jobs-n"><Icon name="push" size={14} color="var(--ink-3)" /><b>{system.jobCount ?? system.jobs.length}</b> 个推送作业</span>
-              <span className="enter-link">进入 <Icon name="arrow" size={14} /></span>
+              <span className="jobs-n"><Icon name="push" size={14} color="var(--ink-3)" /><Trans t={t} i18nKey="system.jobs" count={system.jobCount ?? system.jobs.length} components={{ strong: <b /> }} /></span>
+              <span className="enter-link">{t("system.enter")} <Icon name="arrow" size={14} /></span>
             </div>
           </div>
         );

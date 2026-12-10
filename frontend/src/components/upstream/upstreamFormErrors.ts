@@ -1,36 +1,34 @@
+import { RemoteDiagnosticError } from "../../api/http.ts";
+import { remoteDiagnosticMessage } from "../../utils/remoteDiagnosticMessage.ts";
+import { getErrorMessage } from "../../utils/ui.ts";
 import { isValidTime } from "../common/time.ts";
-import { getUpstreamFieldLabel } from "./upstreamFieldContract.ts";
+import type { TFunction } from "i18next";
+import type { UpstreamFieldKey } from "./upstreamFieldContract.ts";
 
-export const UPSTREAM_SAVE_GENERIC_ERROR = "保存失败，请检查填写内容。";
-export const UPSTREAM_SAVE_RETRY_ERROR = "保存失败，请稍后重试。";
+type ClientMessageKey = "error.required" | "editor.dbPrompt" | "error.noTimes" | "error.timeFormat";
+type SaveMessageKey = "error.duplicate" | "error.retry" | "error.generic";
+type UpstreamField = UpstreamFieldKey | "form";
+type FieldPath = UpstreamField | `unloadTimes[${number}]`;
 
 export interface UpstreamFormError {
-  field: string | null;
-  label: string;
-  message: string;
-  rawMessage?: string;
+  field: FieldPath | null;
+  message:
+    | { key: ClientMessageKey | "error.generic" | "error.invalidFormat" }
+    | { key: "editor.legacy"; value: string }
+    | { key: "manualCodeTable.validation.entryStatus" | "manualCodeTable.validation.serverField"; ns: "dictionary" }
+    | { text: string };
+  diagnostic?: string;
 }
 
 export interface UpstreamApiErrorResult {
   fieldErrors: UpstreamFormError[];
-  message: string;
-  rawMessage: string;
+  messageKey: SaveMessageKey | null;
+  diagnostic: string | RemoteDiagnosticError;
+  // Keep the server's details independently of the deduplicated UI errors.
+  rawDetails: readonly unknown[];
 }
 
 type UnknownRecord = Record<string, unknown>;
-type UpstreamField =
-  | "form"
-  | "id"
-  | "abbr"
-  | "name"
-  | "dbType"
-  | "owner"
-  | "dept"
-  | "status"
-  | "host"
-  | "db"
-  | "schema"
-  | "unloadTimes";
 
 const FIELD_ALIASES: Readonly<Record<string, UpstreamField>> = Object.freeze({
   body: "form",
@@ -72,18 +70,15 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : String(value ?? "").trim();
 }
 
+function diagnosticText(value: unknown): string {
+  return typeof value === "string" && value.trim() ? value : "";
+}
+
 function baseField(field: string | null): string {
   return field?.split("[")[0] || "";
 }
 
-function fieldLabel(field: string | null): string {
-  const base = baseField(field) as UpstreamField;
-  if (!KNOWN_FIELDS.has(base)) return "表单内容";
-  if (base === "form") return "表单内容";
-  return String(getUpstreamFieldLabel(base));
-}
-
-function normalizeFieldPath(value: unknown): string | null {
+function normalizeFieldPath(value: unknown): FieldPath | null {
   const rawField = text(value);
   if (!rawField) return null;
 
@@ -96,8 +91,8 @@ function normalizeFieldPath(value: unknown): string | null {
   if (!KNOWN_FIELDS.has(canonicalBase)) return null;
 
   const index = match[2] ?? match[3];
-  if (index !== undefined && canonicalBase !== "unloadTimes") return null;
-  return index === undefined ? canonicalBase : `${canonicalBase}[${index}]`;
+  if (index === undefined) return canonicalBase;
+  return canonicalBase === "unloadTimes" ? `unloadTimes[${Number(index)}]` : null;
 }
 
 function getApiError(error: unknown): UnknownRecord | null {
@@ -115,76 +110,60 @@ function getErrorCode(error: unknown): string {
   return text(getApiError(error)?.["code"]).toUpperCase();
 }
 
-function getRawErrorMessage(error: unknown): string {
+export function upstreamErrorMessage(error: unknown, fallback: string, t: TFunction<"upstream">): string {
+  if (error instanceof RemoteDiagnosticError) {
+    const payload = "payload" in error ? error.payload : undefined;
+    return getErrorMessage({ payload }, remoteDiagnosticMessage(error, t));
+  }
+  return getErrorMessage(error, fallback);
+}
+
+export function formatSaveDiagnostic(error: UpstreamApiErrorResult, t: TFunction<"upstream">): string {
+  return typeof error.diagnostic === "string" ? error.diagnostic : remoteDiagnosticMessage(error.diagnostic, t);
+}
+
+function getRawErrorMessage(error: unknown): string | RemoteDiagnosticError {
+  if (error instanceof RemoteDiagnosticError) return error;
   const errorRecord = asRecord(error);
   const apiError = getApiError(error);
-  return text(apiError?.["message"]) || text(errorRecord?.["message"]);
+  return diagnosticText(apiError?.["message"]) || diagnosticText(errorRecord?.["message"]);
 }
 
-function readDetail(detail: unknown): { field: string | null; rawMessage: string } {
-  if (typeof detail === "string") {
-    const rawMessage = detail.trim();
-    const match = DETAIL_FIELD_PATTERN.exec(rawMessage);
-    return {
-      field: normalizeFieldPath(match?.[1]),
-      rawMessage: match?.[2]?.trim() || rawMessage,
-    };
+function fieldGuidance(field: FieldPath | null, message: string): UpstreamFormError["message"] {
+  if (!field || field === "form") return { key: "error.generic" };
+  if (baseField(field) === "unloadTimes") {
+    if (/at least one time|contain at least/i.test(message)) return { key: "error.noTimes" };
+    if (/time format|hh:mm/i.test(message)) return { key: "error.timeFormat" };
   }
+  if (/is required|field required|must not be empty|cannot be empty|不能为空/i.test(message)) {
+    return { key: field === "dbType" ? "editor.dbPrompt" : "error.required" };
+  }
+  if (/not allowed|not permitted|must be one of|invalid enum/i.test(message)) {
+    if (field === "status") return { key: "manualCodeTable.validation.entryStatus", ns: "dictionary" };
+    const value = field === "dbType" || field === "dept"
+      ? message.match(/(?:not allowed|not permitted)\s*:\s*(.+)$/i)?.[1]?.trim() ?? ""
+      : "";
+    return { key: "editor.legacy", value };
+  }
+  if (field === "status" && /invalid/i.test(message)) {
+    return { key: "manualCodeTable.validation.entryStatus", ns: "dictionary" };
+  }
+  if (/format.*invalid|invalid format/i.test(message)) return { key: "error.invalidFormat" };
+  if (/[\u4e00-\u9fff]/.test(message) && !INTERNAL_FIELD_PATTERN.test(message) && !TECHNICAL_ERROR_PATTERN.test(message)) {
+    return { text: message };
+  }
+  return { key: "manualCodeTable.validation.serverField", ns: "dictionary" };
+}
 
+function readDetail(detail: unknown): UpstreamFormError | null {
   const record = asRecord(detail);
-  if (!record) return { field: null, rawMessage: "" };
+  const diagnostic = diagnosticText(typeof detail === "string" ? detail : record?.["message"] ?? record?.["msg"]);
+  if (!diagnostic) return null;
 
-  const location = Array.isArray(record["loc"]) ? record["loc"].slice().reverse().find((item) => typeof item === "string") : undefined;
-  const rawField = record["field"] ?? location;
-  const rawMessage = text(record["message"] ?? record["msg"]);
-  return { field: normalizeFieldPath(rawField), rawMessage };
-}
-
-function allowedValue(rawMessage: string): string {
-  return rawMessage.match(/(?:is not allowed|not allowed|not permitted)\s*:\s*(.+)$/i)?.[1]?.trim() || "";
-}
-
-function formatKnownMessage(field: string, rawMessage: string): string {
-  const label = fieldLabel(field);
-  const base = baseField(field);
-  const lowerMessage = rawMessage.toLowerCase();
-
-  if (base === "unloadTimes" && /at least one time|contain at least/i.test(lowerMessage)) {
-    return "至少保留一个卸数时间点";
-  }
-  if (base === "unloadTimes" && /time format|hh:mm/.test(lowerMessage)) {
-    return "卸数时间点格式必须为 HH:mm";
-  }
-  if (/is required|field required|must not be empty|cannot be empty|不能为空/i.test(rawMessage)) {
-    return base === "dbType" ? "请选择数据库类型" : `${label}不能为空`;
-  }
-  if (/is not allowed|not allowed|not permitted|must be one of|invalid enum/i.test(lowerMessage)) {
-    if (base === "dbType" || base === "dept") {
-      const value = allowedValue(rawMessage);
-      return value
-        ? `${label}“${value}”当前不可用，请重新选择`
-        : `${label}当前值不可用，请重新选择`;
-    }
-    if (base === "status") return "请选择有效的状态";
-    return `${label}当前值不可用，请重新选择`;
-  }
-  if (base === "status" && /invalid/.test(lowerMessage)) return "请选择有效的状态";
-  if (/format.*invalid|invalid format/.test(lowerMessage)) return `${label}格式不正确`;
-
-  if (/[\u4e00-\u9fff]/.test(rawMessage) && !INTERNAL_FIELD_PATTERN.test(rawMessage) && !TECHNICAL_ERROR_PATTERN.test(rawMessage)) {
-    return rawMessage;
-  }
-  return `${label}填写内容不符合要求`;
-}
-
-function buildFieldError(field: string | null, rawMessage: string): UpstreamFormError {
-  const message = field ? formatKnownMessage(field, rawMessage) : UPSTREAM_SAVE_GENERIC_ERROR;
-  return {
-    field,
-    label: fieldLabel(field),
-    message,
-    ...(rawMessage ? { rawMessage } : {}),
-  };
+  const match = typeof detail === "string" ? DETAIL_FIELD_PATTERN.exec(diagnostic.trim()) : null;
+  const location = Array.isArray(record?.["loc"]) ? record["loc"].slice().reverse().find((item) => typeof item === "string") : undefined;
+  const field = normalizeFieldPath(match?.[1] ?? record?.["field"] ?? location);
+  return { field, message: fieldGuidance(field, match?.[2] ?? diagnostic), diagnostic };
 }
 
 function uniqueErrors(errors: readonly UpstreamFormError[]): UpstreamFormError[] {
@@ -193,29 +172,29 @@ function uniqueErrors(errors: readonly UpstreamFormError[]): UpstreamFormError[]
     const key = error.field || "form";
     if (seen.has(key)) return false;
     seen.add(key);
-    return Boolean(error.message);
+    return true;
   });
 }
 
 export function validateUpstreamForm(form: unknown): UpstreamFormError[] {
   const values = asRecord(form) || {};
   const errors: UpstreamFormError[] = [];
-  const add = (field: string, message: string): void => {
-    errors.push({ field, label: fieldLabel(field), message });
+  const add = (field: FieldPath, key: ClientMessageKey): void => {
+    errors.push({ field, message: { key } });
   };
   const value = (key: string): string => text(values[key]);
   const unloadTimes = Array.isArray(values["unloadTimes"]) ? values["unloadTimes"] : [];
 
-  if (!value("id")) add("id", "系统标识不能为空");
-  if (!value("abbr")) add("abbr", "系统简称不能为空");
-  if (!value("name")) add("name", "系统名称不能为空");
-  if (!value("dbType")) add("dbType", "请选择数据库类型");
-  if (!value("host")) add("host", "JDBC 地址不能为空");
+  if (!value("id")) add("id", "error.required");
+  if (!value("abbr")) add("abbr", "error.required");
+  if (!value("name")) add("name", "error.required");
+  if (!value("dbType")) add("dbType", "editor.dbPrompt");
+  if (!value("host")) add("host", "error.required");
   if (!unloadTimes.length) {
-    add("unloadTimes", "至少保留一个卸数时间点");
+    add("unloadTimes", "error.noTimes");
   } else {
     unloadTimes.forEach((item, index) => {
-      if (!isValidTime(item)) add(`unloadTimes[${index}]`, "卸数时间点格式必须为 HH:mm");
+      if (!isValidTime(item)) add(`unloadTimes[${index}]`, "error.timeFormat");
     });
   }
 
@@ -224,28 +203,13 @@ export function validateUpstreamForm(form: unknown): UpstreamFormError[] {
 
 export function normalizeUpstreamApiError(error: unknown): UpstreamApiErrorResult {
   const details = getErrorDetails(error);
-  const fieldErrors = uniqueErrors(
-    details
-      .map((detail) => readDetail(detail))
-      .filter(({ rawMessage }) => Boolean(rawMessage))
-      .map(({ field, rawMessage }) => buildFieldError(field, rawMessage)),
-  );
-  const rawMessage = [
-    ...details.map((detail) => readDetail(detail).rawMessage).filter(Boolean),
-    getRawErrorMessage(error),
-  ].join("；");
-
-  if (fieldErrors.length) {
-    return { fieldErrors, message: "", rawMessage };
-  }
-
+  const fieldErrors = uniqueErrors(details.map(readDetail).filter(error => error !== null));
+  const diagnostic = getRawErrorMessage(error);
   const code = getErrorCode(error);
-  const message = code === "UPSTREAM_SYSTEM_ALREADY_EXISTS"
-    ? "系统标识已存在，请更换后重试。"
-    : code === "UPSTREAM_DATA_SOURCE_ERROR"
-      ? UPSTREAM_SAVE_RETRY_ERROR
-      : UPSTREAM_SAVE_GENERIC_ERROR;
-  return { fieldErrors: [], message, rawMessage };
+  const messageKey = fieldErrors.length ? null
+    : code === "UPSTREAM_SYSTEM_ALREADY_EXISTS" ? "error.duplicate"
+    : code === "UPSTREAM_DATA_SOURCE_ERROR" ? "error.retry" : "error.generic";
+  return { fieldErrors, messageKey, diagnostic, rawDetails: details };
 }
 
 export function mergeUpstreamFieldErrors(
@@ -255,12 +219,28 @@ export function mergeUpstreamFieldErrors(
   return uniqueErrors([...clientErrors, ...serverErrors]);
 }
 
-export function getUpstreamErrorSummary(errors: readonly UpstreamFormError[]): string[] {
-  const normalized = uniqueErrors(errors);
-  if (!normalized.length) return [];
+function fieldLabel(error: UpstreamFormError, t: TFunction<"upstream">): string {
+  const field = error.field;
+  const key = !field ? "form" : field.startsWith("unloadTimes[") ? "unloadTimes" : field as UpstreamField;
+  return t(`fields.${key}`);
+}
+
+export function formatUpstreamFieldError(error: UpstreamFormError, t: TFunction<"upstream">): string {
+  const { message } = error;
+  if ("text" in message) return message.text;
+  if ("ns" in message) return t(message.key, { ns: message.ns });
+  if (message.key === "editor.legacy") {
+    const field = fieldLabel(error, t);
+    return `${message.value ? `${field} (${message.value})` : field} — ${t(message.key)}`;
+  }
+  return t(message.key, { field: fieldLabel(error, t) });
+}
+
+export function getUpstreamErrorSummary(errors: readonly UpstreamFormError[], t: TFunction<"upstream">): string[] {
+  if (!errors.length) return [];
   return [
-    `还有 ${normalized.length} 项需要修改`,
-    ...Array.from(new Set(normalized.map((error) => error.label))),
+    t("error.summary", { total: errors.length }),
+    ...new Set(errors.map(error => fieldLabel(error, t))),
   ];
 }
 
@@ -269,7 +249,7 @@ export function isSameUpstreamField(left: string | null, right: string): boolean
 }
 
 export function scrollToFirstUpstreamError(errors: readonly UpstreamFormError[]): boolean {
-  const fieldKeys = new Set(errors.map((error) => error.field).filter((field): field is string => Boolean(field)));
+  const fieldKeys = new Set<string>(errors.flatMap(({ field }) => field ? [field] : []));
   if (!fieldKeys.size || typeof document === "undefined") return false;
 
   const fieldElement = Array.from(document.querySelectorAll<HTMLElement>("[data-form-field]")).find((element) => {

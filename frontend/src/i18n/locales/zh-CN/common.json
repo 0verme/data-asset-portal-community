@@ -1,4 +1,10 @@
 {
+  "businessOptions": {
+    "structure": "业务候选响应结构无效",
+    "category": "业务候选分类响应无效: {{code}}",
+    "item": "业务候选项响应无效: {{code}}",
+    "missingMarker": "业务候选缺失标记无效: {{code}}"
+  },
   "remoteDiagnostic": {
     "httpStatus": "请求失败: {{status}}",
     "htmlInsteadOfJson": "接口返回的是 HTML 页面而不是 JSON，请检查 Vite /api 代理或后端服务是否已启动。",
@@ -270,6 +276,12 @@
     "noPageAccessTitle": "无权访问系统管理页面",
     "noPageAccessDescription": "当前账号没有访问此系统管理页面的权限。",
     "navigation": "系统管理",
+    "loadingTitle": "加载系统管理模块",
+    "loadingDescription": "正在加载当前子页面所需数据。",
+    "loadFailedTitle": "系统管理加载失败",
+    "loadDataFailed": "加载系统管理数据失败。",
+    "loadParametersFailed": "加载参数字典失败。",
+    "loadRolePermissionsFailed": "加载角色权限数据失败。",
     "users": "用户管理",
     "roles": "角色管理",
     "menus": "菜单管理",

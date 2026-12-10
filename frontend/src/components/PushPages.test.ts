@@ -3,6 +3,9 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
+import { i18n } from "../i18n/index.ts";
+import { RemoteDiagnosticError } from "../api/http.ts";
+import { pushErrorMessage } from "../hooks/usePushModule.ts";
 import { PUSH_SYSTEMS } from "../data/pushSystems.ts";
 import {
   comparePushSystemImportance,
@@ -60,8 +63,8 @@ const readSources = async (...paths: string[]) =>
 test("push systems keep downstream and data-developer contacts separate", async () => {
   const source = await readSources(systemListPath, systemEditorPath);
 
-  assert.match(source, /下游对接人/);
-  assert.match(source, /数据开发对接人/);
+  assert.match(source, /t\("system\.downstreamContact"\)/);
+  assert.match(source, /t\("system\.dataDeveloperContact"\)/);
   assert.match(source, /downstreamContact/);
   assert.match(source, /dataDeveloperContact/);
   assert.equal(
@@ -84,8 +87,8 @@ test("public push cards keep business contacts without exposing connection detai
     readFile(pushApiPath, "utf8"),
   ]);
 
-  assert.match(source, /下游对接人/);
-  assert.match(source, /数据开发对接人/);
+  assert.match(source, /t\("system\.downstreamContact"\)/);
+  assert.match(source, /t\("system\.dataDeveloperContact"\)/);
   assert.doesNotMatch(api, /host: system\.host/);
   assert.match(api, /downstreamContact: system\.downstreamContact/);
   assert.match(api, /dataDeveloperContact: system\.dataDeveloperContact/);
@@ -181,7 +184,7 @@ test("push system importance defaults and latest output time rules are explicit"
   assert.ok(
     source.includes('className={`sys-card${isImportant ? " important" : ""}`}'),
   );
-  assert.match(source, /最晚出数时间/);
+  assert.match(source, /t\("system\.deadline"\)/);
   assert.match(systemEditorSource, /className="push-system-editor"/);
   assert.match(systemEditorSource, /<Input\s+type="time"\s+step=\{60\}/);
   assert.doesNotMatch(systemEditorSource, /<TimeInput/);
@@ -217,7 +220,7 @@ test("push system list marks important rows with a label and semantic background
   );
   assert.match(
     source,
-    /\{isImportant \? <span className="tag tag-danger">重要<\/span> : null\}/,
+    /\{isImportant \? <span className="tag tag-danger">\{t\("system\.important"\)\}<\/span> : null\}/,
   );
 });
 
@@ -225,9 +228,9 @@ test("push sidebar filters systems by importance with counts and a clearable sel
   const source = await readSources(defaultsPath, pushHookPath, pushSidebarPath);
 
   assert.match(source, /importanceLevel: null/);
-  assert.match(source, /title="重要程度"/);
-  assert.match(source, /\{ value: "important", label: "重要" \}/);
-  assert.match(source, /\{ value: "normal", label: "普通" \}/);
+  assert.match(source, /title=\{t\("system\.importance"\)\}/);
+  assert.match(source, /\{ value: "important", label: t\("system\.important"\) \}/);
+  assert.match(source, /\{ value: "normal", label: t\("system\.normal"\) \}/);
   assert.match(source, /pushFacets\.importanceLevel\[item\.value\] \|\| 0/);
   assert.match(
     source,
@@ -262,7 +265,7 @@ test("push system ids allow a numeric prefix without relaxing other ids", async 
 
   assert.match(source, /const SYSTEM_ID_RE = \/\^\[A-Za-z0-9_\]\+\$\//);
   assert.match(source, /const ID_RE = \/\^\[A-Za-z_\]\[A-Za-z0-9_\]\*\$\//);
-  assert.match(source, /系统编号只允许字母、数字和下划线。/);
+  assert.match(source, /t\("validation\.idFormat"\)/);
   assert.doesNotMatch(
     source,
     /系统编号只允许字母、数字和下划线，且不能以数字开头。/,
@@ -352,4 +355,26 @@ test("push job validation exposes safe keyed errors and caller-owned labels", ()
   assert.equal(getJobFormFieldLabel("freq", fields, "每周"), "星期几");
   assert.equal(getJobFormFieldLabel("fields.job-row-2.name", fields, "每周"), "字段2字段名");
   assert.equal(getJobFormFieldLabel("fields.unknown.name", fields, "每周"), "表单字段");
+});
+
+test("English schedules format built-in parameters and preserve configured codes", () => {
+  const t = i18n.getFixedT("en-US", "push");
+  assert.equal(formatFreq({ freqType: "每周", freq: "1" }, t), "Every Monday");
+  assert.equal(formatFreq({ freqType: "准实时", freq: "30" }, t), "Every 30 minutes");
+  assert.equal(formatFreq({ freqType: "每月", freq: "LAST" }, t), "Last day of each month");
+  assert.equal(formatFreq({ freqType: "每月", freq: "02" }, t), "Day 02 of each month");
+  for (const configured of ["租户季报", "constructor"]) {
+    assert.equal(formatFreq({ freqType: configured, freq: "02" }, t), configured);
+  }
+});
+
+test("push failures render the current language while retaining server diagnostics", () => {
+  const en = i18n.getFixedT("en-US", "push");
+  const zh = i18n.getFixedT("zh-CN", "push");
+  const timeout = new RemoteDiagnosticError({ code: "timeout", timeoutMs: 2000 });
+  assert.match(pushErrorMessage(timeout, "error.list", en), /timed out after 2 s/);
+  assert.match(pushErrorMessage(timeout, "error.list", zh), /2秒/);
+  assert.equal(pushErrorMessage(undefined, "error.detail", en), "Could not load downstream system details.");
+  const diagnostic = new Error("下游推送系统加载失败。");
+  assert.equal(pushErrorMessage(diagnostic, "error.list", en), diagnostic.message);
 });

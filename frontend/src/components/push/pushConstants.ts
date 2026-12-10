@@ -1,3 +1,5 @@
+import type { ParseKeys } from "i18next";
+
 export interface PushOption {
   value: string;
   name: string;
@@ -5,8 +7,8 @@ export interface PushOption {
 }
 
 export interface FrequencyParamConfig {
-  label: string;
-  options: readonly PushOption[];
+  labelKey: ParseKeys<"push">;
+  options: readonly ScheduleOption[];
 }
 
 export const DEFAULT_PROTOCOL_OPTIONS: readonly string[] = ["HTTP", "OSS"];
@@ -23,37 +25,46 @@ export const DEFAULT_FREQ_TYPE_OPTIONS: readonly PushOption[] = [
   { value: "每月", name: "每月" },
 ];
 
-const FREQ_INTERVAL_OPTIONS: readonly PushOption[] = [
-  { value: "5", name: "每 5 分钟" },
-  { value: "30", name: "每 30 分钟" },
-  { value: "60", name: "每小时" },
-];
-const FREQ_WEEKDAY_OPTIONS: readonly PushOption[] = [
-  { value: "1", name: "周一" },
-  { value: "2", name: "周二" },
-  { value: "3", name: "周三" },
-  { value: "4", name: "周四" },
-  { value: "5", name: "周五" },
-  { value: "6", name: "周六" },
-  { value: "7", name: "周日" },
-];
-const FREQ_MONTHDAY_OPTIONS: readonly PushOption[] = [
-  ...Array.from(
-    { length: 28 },
-    (_, index): PushOption => ({
-      value: String(index + 1),
-      name: `${index + 1} 号`,
-    }),
-  ),
-  { value: "LAST", name: "月末" },
-];
+interface ScheduleOption {
+  value: string;
+  labelKey: ParseKeys<"push">;
+}
+const FREQ_PARAM_CONFIG: Readonly<Record<string, FrequencyParamConfig>> = {
+  准实时: {
+    labelKey: "schedule.interval",
+    options: [
+      { value: "5", labelKey: "schedule.everyMinutes" },
+      { value: "30", labelKey: "schedule.everyMinutes" },
+      { value: "60", labelKey: "schedule.hourly" },
+    ],
+  },
+  每周: {
+    labelKey: "schedule.weekday",
+    options: [
+      { value: "1", labelKey: "schedule.monday" },
+      { value: "2", labelKey: "schedule.tuesday" },
+      { value: "3", labelKey: "schedule.wednesday" },
+      { value: "4", labelKey: "schedule.thursday" },
+      { value: "5", labelKey: "schedule.friday" },
+      { value: "6", labelKey: "schedule.saturday" },
+      { value: "7", labelKey: "schedule.sunday" },
+    ],
+  },
+  每月: {
+    labelKey: "schedule.monthDay",
+    options: [
+      ...Array.from({ length: 28 }, (_, index): ScheduleOption => ({
+        value: String(index + 1), labelKey: "schedule.day",
+      })),
+      { value: "LAST", labelKey: "schedule.lastDay" },
+    ],
+  },
+};
 
-export const FREQ_PARAM_CONFIG: Readonly<Record<string, FrequencyParamConfig>> =
-  {
-    准实时: { label: "推送间隔", options: FREQ_INTERVAL_OPTIONS },
-    每周: { label: "星期几", options: FREQ_WEEKDAY_OPTIONS },
-    每月: { label: "推送日", options: FREQ_MONTHDAY_OPTIONS },
-  };
+export function getFrequencyParamConfig(type: string): FrequencyParamConfig | undefined {
+  return Object.hasOwn(FREQ_PARAM_CONFIG, type) ? FREQ_PARAM_CONFIG[type] : undefined;
+}
+
 export const DEFAULT_DELIMITER_OPTIONS: readonly PushOption[] = [
   { value: "|", name: "|" },
   { value: ",", name: "," },

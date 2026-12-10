@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   createRole,
   deleteRole,
@@ -25,6 +26,7 @@ import {
 } from '../api/systemRoles.ts';
 import { toast } from '../components/common/index.ts';
 import { getErrorMessage } from '../utils/ui.ts';
+import { systemEntryErrorMessage } from '../components/system/systemEntryError.ts';
 import { clearFormFieldErrorEntry, mapApiFormFieldErrors } from '../utils/formFieldErrorMapping.ts';
 import { normalizeRolePermissionCodes } from '../auth/permissions.ts';
 
@@ -104,7 +106,8 @@ export function useRoleModule({
   onActionHandled,
 }: UseRoleModuleProps): UseRoleModuleResult {
   const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState('');
+  const { t } = useTranslation('common');
+  const [error, setError] = React.useState<{ cause: unknown } | null>(null);
   const [roles, setRoles] = React.useState<SystemRoleItem[]>([]);
   const [pageRoles, setPageRoles] = React.useState<SystemRoleItem[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -144,7 +147,7 @@ export function useRoleModule({
     const requestedPageSize = pageSizeRef.current;
     const requestId = ++requestSeq.current;
     setLoading(true);
-    setError('');
+    setError(null);
     try {
       const [roleResult, nextPermissions] = await Promise.all([
         paged
@@ -170,7 +173,7 @@ export function useRoleModule({
       }
       setPermissions(nextPermissions);
     } catch (nextError: unknown) {
-      if (requestId === requestSeq.current) setError(getErrorMessage(nextError, '加载角色权限数据失败。'));
+      if (requestId === requestSeq.current) setError({ cause: nextError });
     } finally {
       if (requestId === requestSeq.current) setLoading(false);
     }
@@ -293,7 +296,7 @@ export function useRoleModule({
 
   return {
     loading,
-    error,
+    error: error ? systemEntryErrorMessage(error.cause, 'systemManagement.loadRolePermissionsFailed', t) : '',
     roles,
     pageRoles,
     total,

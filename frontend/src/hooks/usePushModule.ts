@@ -12,6 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
+import { i18n } from "../i18n/index.ts";
+import type { TFunction } from "i18next";
+import { RemoteDiagnosticError } from "../api/http.ts";
+import { remoteDiagnosticMessage } from "../utils/remoteDiagnosticMessage.ts";
 import { VITE_API_MODE } from "../config/apiMode.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -51,6 +56,16 @@ import { normalizeDictOptions, type DictOption } from '../utils/optionUtils.ts';
 import { getErrorMessage, scrollMainToTop } from '../utils/ui.ts';
 import type { PushFilter, PushRoute } from '../routing/types.ts';
 
+type PushErrorKey = `error.${"list" | "detail" | "options" | "saveSystem" | "deleteSystem" | "saveJob" | "deleteJob"}`;
+
+export function pushErrorMessage(cause: unknown, fallback: PushErrorKey, t: TFunction<"push">): string {
+  if (cause instanceof RemoteDiagnosticError) {
+    const payload = "payload" in cause ? cause.payload : undefined;
+    return getErrorMessage({ payload }, remoteDiagnosticMessage(cause, t));
+  }
+  return getErrorMessage(cause, t(fallback));
+}
+
 function fallbackOptions(values: readonly unknown[]): DictOption[] {
   const normalizedValues = values.filter(
     (value): value is string | Record<string, unknown> =>
@@ -83,7 +98,7 @@ export interface UsePushModuleProps {
   requireLogin?: ((action: () => void, permission?: string) => boolean) | undefined;
   runProtectedMutation: (
     task: () => Promise<unknown>,
-    fallbackMessage?: string,
+    fallbackMessage?: string | ((error: unknown) => string),
     permission?: string,
   ) => Promise<boolean>;
 }
@@ -148,6 +163,7 @@ export function usePushModule({
   requireLogin: _requireLogin,
   runProtectedMutation,
 }: UsePushModuleProps): UsePushModuleResult {
+  const { t } = useTranslation("push");
   const [pushSystems, setPushSystems] = useState<PublicPushSystem[]>([]);
   const [pushProtocolOptions, setPushProtocolOptions] = useState<DictOption[]>([]);
   const [pushAuthOptions, setPushAuthOptions] = useState<DictOption[]>([]);
@@ -156,8 +172,8 @@ export function usePushModule({
   const [pushFreqTypeOptions, setPushFreqTypeOptions] = useState<DictOption[]>([]);
   const [pushDeptOptions, setPushDeptOptions] = useState<DictOption[]>([]);
   const [pushLoading, setPushLoading] = useState(false);
-  const [pushError, setPushError] = useState('');
-  const [pushListError, setPushListError] = useState('');
+  const [pushError, setPushError] = useState<{ cause: unknown } | null>(null);
+  const [pushListError, setPushListError] = useState<{ cause: unknown } | null>(null);
   const [detailReloadVersion, setDetailReloadVersion] = useState(0);
   const [pushLoaded, setPushLoaded] = useState(false);
   const [pushView, setPushView] = useState(initialView);
@@ -182,7 +198,7 @@ export function usePushModule({
   const loadPushData = useCallback(async (): Promise<void> => {
     const sequence = ++listSequence.current;
     setPushLoading(true);
-    setPushListError('');
+    setPushListError(null);
     try {
       const result = await getPushSystemPage({
         keyword: query, status: pushFilter.status || undefined, protocol: pushFilter.protocol || undefined,
@@ -213,7 +229,7 @@ export function usePushModule({
       setPushLoaded(true);
     } catch (error: unknown) {
       if (sequence === listSequence.current && latestListKey.current === listKey) {
-        setPushListError(getErrorMessage(error, '下游推送系统加载失败。'));
+        setPushListError({ cause: error });
       }
     } finally {
       if (sequence === listSequence.current && latestListKey.current === listKey) setPushLoading(false);
@@ -244,7 +260,7 @@ export function usePushModule({
       return;
     }
     setPushDetailLoading(true);
-    setPushError('');
+    setPushError(null);
     try {
       const detail = await getPushSystem(pushRoute.sys);
       if (sequence !== detailSequence.current) return;
@@ -254,7 +270,7 @@ export function usePushModule({
         ...previous.filter((item) => item.id !== detail.id),
       ].slice(0, 6));
     } catch (error: unknown) {
-      if (sequence === detailSequence.current) setPushError(getErrorMessage(error, '下游推送系统详情加载失败。'));
+      if (sequence === detailSequence.current) setPushError({ cause: error });
     } finally {
       if (sequence === detailSequence.current) setPushDetailLoading(false);
     }
@@ -284,11 +300,11 @@ export function usePushModule({
     let alive = true;
     setPushAdminDetail(null);
     setPushAdminDetailLoading(true);
-    setPushError('');
+    setPushError(null);
     if (pushRoute.sys) {
       getPushSystemAdminDetail(pushRoute.sys)
         .then((detail) => alive && setPushAdminDetail(detail))
-        .catch((error: unknown) => alive && setPushError(getErrorMessage(error, '下游推送系统详情加载失败。')))
+        .catch((error: unknown) => alive && setPushError({ cause: error }))
         .finally(() => alive && setPushAdminDetailLoading(false));
     }
     return () => {
@@ -366,7 +382,7 @@ export function usePushModule({
         rememberSystem(system.id);
         scrollMainToTop();
       },
-      '保存下游系统失败。',
+      (error) => pushErrorMessage(error, "error.saveSystem", i18n.getFixedT(null, "push")),
       'push:write',
     );
   };
@@ -380,7 +396,7 @@ export function usePushModule({
         setPushRoute(getModuleListRoute('push') as PushRoute);
         scrollMainToTop();
       },
-      '删除下游系统失败。',
+      (error) => pushErrorMessage(error, "error.deleteSystem", i18n.getFixedT(null, "push")),
       'push:write',
     );
   };
@@ -395,7 +411,7 @@ export function usePushModule({
         setPushRoute(getPushInterfaceDetailRoute(pushRoute.sys!, job.id) as PushRoute);
         scrollMainToTop();
       },
-      '保存推送作业失败。',
+      (error) => pushErrorMessage(error, "error.saveJob", i18n.getFixedT(null, "push")),
       'push:write',
     );
   };
@@ -409,7 +425,7 @@ export function usePushModule({
         setPushRoute(getPushSystemDetailRoute(pushRoute.sys!) as PushRoute);
         scrollMainToTop();
       },
-      '删除推送作业失败。',
+      (error) => pushErrorMessage(error, "error.deleteJob", i18n.getFixedT(null, "push")),
       'push:write',
     );
   };
@@ -434,6 +450,8 @@ export function usePushModule({
     [recentSystems, recentSystemRecords],
   );
 
+  const listPage = ['systems', 'sysNew'].includes(pushRoute.page);
+  const failure = listPage ? pushListError : pushError;
   return {
     pushSystems,
     pushPage,
@@ -452,7 +470,7 @@ export function usePushModule({
     pushEncodingOptions,
     pushFreqTypeOptions,
     pushLoading,
-    pushError: ['systems', 'sysNew'].includes(pushRoute.page) ? pushListError : pushError,
+    pushError: failure ? pushErrorMessage(failure.cause, listPage ? "error.list" : "error.detail", t) : "",
     pushLoaded,
     loadPushData: retryPushData,
     pushView,

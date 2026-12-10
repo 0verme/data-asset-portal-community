@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { getUpstreamBusinessOptions } from "../../api/businessOptions.ts";
-import type { PublicUpstreamSystem } from "../../api/upstream.ts";
-import type { MockUpstreamSystem } from "../../data/upstreamSystems.ts";
+import { useTranslation } from "react-i18next";
+import { upstreamErrorMessage } from "../upstream/upstreamFormErrors.ts";
+import { BusinessOptionParseError, getUpstreamBusinessOptions } from "../../api/businessOptions.ts";
 import type { UseUpstreamModuleResult } from "../../hooks/useUpstreamModule.ts";
 import type { MappingRoute, UpstreamRoute } from "../../routing/types.ts";
 import {
@@ -24,7 +24,6 @@ import {
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
 import { useBusinessOptionCatalog } from "../../hooks/useBusinessOptionCatalog.ts";
 import {
-  confirmDeleteAction,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -38,32 +37,14 @@ import { Icon } from "../ui.tsx";
 import { TablePagination } from "../../ui/index.ts";
 
 type RequireLogin = (action?: () => void, permission?: string) => boolean;
-type UpstreamSystem = PublicUpstreamSystem | MockUpstreamSystem;
-
-const confirmDeleteUpstream =
-  (
-    system: UpstreamSystem | null | undefined,
-    run: (systemId: string) => void | Promise<unknown>,
-  ) =>
-  async (): Promise<void> => {
-    if (!system) return;
-    if (
-      await confirmDeleteAction({
-        name: system.name || system.id,
-        typeLabel: "上游卸数系统",
-        impact:
-          "该系统删除后，可能影响入仓表清单、卸数计划、字段映射和历史记录。若该系统不再使用，建议优先禁用。",
-        consequences: [
-          "删除前必须校验是否存在入仓表、字段映射、卸数计划和历史记录。",
-          "存在任一关联时，应由后端拒绝删除并返回明确原因。",
-        ],
-        confirmKeyword: system.id || "",
-        confirmKeywordLabel: "请输入系统标识二次确认",
-      })
-    ) {
-      await run(system.id);
-    }
-  };
+// Keep the request independent of the locale. Format a failure on each render.
+async function loadEditorOptions() {
+  try {
+    return { catalog: await getUpstreamBusinessOptions() };
+  } catch (error) {
+    return { catalog: null, error };
+  }
+}
 
 export interface UpstreamViewProps {
   upstream: UseUpstreamModuleResult;
@@ -86,6 +67,7 @@ export function UpstreamView({
   setUpRoute,
   onViewTables,
 }: UpstreamViewProps) {
+  const { t } = useTranslation("upstream");
   const {
     upstreamDbTypes,
     upstreamDeptOptions,
@@ -124,23 +106,26 @@ export function UpstreamView({
   const needsBusinessOptions = ["new", "edit"].includes(upRoute.page);
   const optionLoad = useBusinessOptionCatalog(
     needsBusinessOptions,
-    getUpstreamBusinessOptions,
+    loadEditorOptions,
     upRoute.page,
-    "上游业务候选加载失败。",
+    "",
   );
-  const configuredOptions = optionLoad.catalog;
+  const configuredOptions = optionLoad.catalog?.catalog;
   const editorDbTypeOptions = configuredOptions?.categories["UPSTREAM_DB_TYPE"] ?? upstreamDbTypes;
   const editorDeptOptions = configuredOptions?.categories["UPSTREAM_DEPT"] ?? upstreamDeptOptions;
 
-  if (needsBusinessOptions && (optionLoad.loading || (!configuredOptions && !optionLoad.error))) {
-    return <div className="upstream-state-page"><LoadingState title="加载上游业务候选" desc="正在读取已配置的数据库类型和业务部门。" /></div>;
+  if (needsBusinessOptions && (optionLoad.loading || !optionLoad.catalog)) {
+    return <div className="upstream-state-page"><LoadingState title={t("state.optionsLoading")} desc={t("state.optionsHint")} /></div>;
   }
-  if (needsBusinessOptions && optionLoad.error) {
+  if (needsBusinessOptions && optionLoad.catalog && !configuredOptions) {
+    const { error } = optionLoad.catalog;
     return (
       <div className="upstream-state-page">
         <ErrorState
-          title="上游业务候选加载失败"
-          desc={optionLoad.error}
+          title={t("state.optionsFailed")}
+          desc={error instanceof BusinessOptionParseError
+            ? t(error.key, { ns: "common", code: error.categoryCode })
+            : upstreamErrorMessage(error, t("state.optionsFailed"), t)}
           onRetry={() => { void optionLoad.reload(); }}
         />
       </div>
@@ -151,13 +136,13 @@ export function UpstreamView({
     configuredOptions.categories["UPSTREAM_DB_TYPE"]?.length === 0
   ) {
     const categoryState = configuredOptions.missingCategories.includes("UPSTREAM_DB_TYPE")
-      ? "数据库类型分类不存在或未启用"
-      : "数据库类型分类没有启用项";
+      ? t("state.categoryMissing")
+      : t("state.categoryEmpty");
     return (
       <div className="upstream-state-page">
         <ErrorState
-          title="上游数据库类型尚未配置"
-          desc={`${categoryState}；请先维护真实码值后重试，不会回退到 Demo 候选。`}
+          title={t("state.noDbType")}
+          desc={categoryState}
           onRetry={() => { void optionLoad.reload(); }}
         />
       </div>
@@ -168,12 +153,12 @@ export function UpstreamView({
     return (
       <div className="upstream-state-page">
         <LoadingState
-          title="加载上游卸数配置"
-          desc="正在准备系统清单和卸数计划。"
+          title={t("state.listLoading")}
+          desc={t("state.listHint")}
         />
         {upRoute.page === "list" ? (
           <TablePagination
-            ariaLabel="上游系统分页"
+            ariaLabel={t("list.pagination")}
             page={upstreamPage}
             pageSize={upstreamPageSize}
             total={upstreamTotal}
@@ -190,13 +175,13 @@ export function UpstreamView({
     return (
       <div className="upstream-state-page">
         <ErrorState
-          title="上游卸数加载失败"
+          title={t("state.listFailed")}
           desc={upstreamError}
           onRetry={loadUpstreamData}
         />
         {upRoute.page === "list" ? (
           <TablePagination
-            ariaLabel="上游系统分页"
+            ariaLabel={t("list.pagination")}
             page={upstreamPage}
             pageSize={upstreamPageSize}
             total={upstreamTotal}
@@ -213,8 +198,8 @@ export function UpstreamView({
     return (
       <div className="upstream-state-page">
         <EmptyState
-          title="当前页面需要上游系统维护权限"
-          desc="上游系统目录可以公开浏览，新增和编辑需要相应写权限。"
+          title={t("state.permission")}
+          desc={t("state.permissionHint")}
         />
       </div>
     );
@@ -251,7 +236,7 @@ export function UpstreamView({
           onSortChange={setUpstreamSort}
         />
         <TablePagination
-          ariaLabel="上游系统分页"
+          ariaLabel={t("list.pagination")}
           page={upstreamPage}
           pageSize={upstreamPageSize}
           total={upstreamTotal}
@@ -271,8 +256,8 @@ export function UpstreamView({
       return (
         <div className="upstream-detail-page upstream-state-page">
           <LoadingState
-            title="加载上游系统详情"
-            desc="正在准备系统连接和卸数时间点。"
+            title={t("state.detailLoading")}
+            desc={t("state.detailHint")}
           />
         </div>
       );
@@ -281,7 +266,7 @@ export function UpstreamView({
       return (
         <div className="upstream-detail-page upstream-state-page">
           <ErrorState
-            title="上游系统详情加载失败"
+            title={t("state.detailFailed")}
             desc={upstreamError}
             onRetry={() => loadUpstreamDetail(upRoute.id || "")}
           />
@@ -294,7 +279,7 @@ export function UpstreamView({
           <div className="ec">
             <Icon name="inbox" size={26} />
           </div>
-          <h4>系统不存在</h4>
+          <h4>{t("state.noSystem")}</h4>
         </div>
       );
     }
@@ -338,8 +323,8 @@ export function UpstreamView({
       return (
         <div className="upstream-editor-page upstream-state-page">
           <LoadingState
-            title="加载编辑页"
-            desc="正在准备系统元数据和卸数配置。"
+            title={t("state.editLoading")}
+            desc={t("state.editHint")}
           />
         </div>
       );
@@ -348,7 +333,7 @@ export function UpstreamView({
       return (
         <div className="upstream-editor-page upstream-state-page">
           <ErrorState
-            title="编辑页加载失败"
+            title={t("state.editFailed")}
             desc={upstreamError}
             onRetry={() => loadUpstreamDetail(upRoute.id || "")}
           />
@@ -361,12 +346,13 @@ export function UpstreamView({
           <div className="ec">
             <Icon name="inbox" size={26} />
           </div>
-          <h4>系统不存在</h4>
+          <h4>{t("state.noSystem")}</h4>
         </div>
       );
     }
     return (
       <UpstreamEditor
+        key={currentUpstreamEdit.id}
         mode="edit"
         initial={currentUpstreamEdit}
         dbTypeOptions={editorDbTypeOptions}
@@ -376,10 +362,7 @@ export function UpstreamView({
         onCancel={() => upGoDetail(currentUpstreamEdit.id)}
         onBackToList={upGoList}
         onBackToDetail={() => upGoDetail(currentUpstreamEdit.id)}
-        onDelete={confirmDeleteUpstream(
-          currentUpstreamEdit,
-          handleDeleteUpstream,
-        )}
+        onDelete={() => handleDeleteUpstream(currentUpstreamEdit.id)}
         saveError={upstreamSaveError}
         saveFieldErrors={upstreamSaveFieldErrors}
         onClearSaveError={clearUpstreamSaveError}
@@ -391,7 +374,7 @@ export function UpstreamView({
       <div className="ec">
         <Icon name="inbox" size={26} />
       </div>
-      <h4>页面不存在</h4>
+      <h4>{t("state.noPage")}</h4>
     </div>
   );
 }

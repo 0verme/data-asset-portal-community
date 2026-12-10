@@ -1,4 +1,10 @@
 {
+  "businessOptions": {
+    "structure": "Invalid business options response structure",
+    "category": "Invalid option category: {{code}}",
+    "item": "Invalid option item in category: {{code}}",
+    "missingMarker": "Invalid missing-category marker: {{code}}"
+  },
   "remoteDiagnostic": {
     "httpStatus": "Request failed: {{status}}",
     "htmlInsteadOfJson": "The API returned HTML instead of JSON. Check the Vite /api proxy or make sure the backend is running.",
@@ -270,6 +276,12 @@
     "noPageAccessTitle": "No access to system management",
     "noPageAccessDescription": "This account does not have permission to view this system management page.",
     "navigation": "System management",
+    "loadingTitle": "Loading system management",
+    "loadingDescription": "Loading the data for this page.",
+    "loadFailedTitle": "Could not load system management",
+    "loadDataFailed": "Could not load system management data.",
+    "loadParametersFailed": "Could not load the parameter dictionary.",
+    "loadRolePermissionsFailed": "Could not load role and permission data.",
     "users": "Users",
     "roles": "Roles",
     "menus": "Menus",
