@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  BusinessOptionParseError,
   getPushBusinessOptions,
   getUpstreamBusinessOptions,
   parseBusinessOptionCatalog,
@@ -60,5 +61,26 @@ test("malformed success envelopes are errors, not empty candidate lists", () => 
     { categories: { UPSTREAM_DB_TYPE: [{ code: "x", name: "x", value: " " }], UPSTREAM_DEPT: [] }, missingCategories: [] },
   ]) {
     assert.throws(() => parseBusinessOptionCatalog(payload, expected));
+  }
+});
+
+test("parser errors expose translation keys and category codes while preserving their messages", () => {
+  const code = "CUSTOM_CONFIG";
+  const item = { code: "X", name: "X", value: "X" };
+  const cases = [
+    [null, "structure", undefined, "业务候选响应结构无效"],
+    [{ categories: {}, missingCategories: [code, code] }, "structure", undefined, "业务候选响应结构无效"],
+    [{ categories: {}, missingCategories: [] }, "category", code, "业务候选分类响应无效: CUSTOM_CONFIG"],
+    [{ categories: { [code]: [null] }, missingCategories: [] }, "item", code, "业务候选项响应无效: CUSTOM_CONFIG"],
+    [{ categories: { [code]: [item] }, missingCategories: [code] }, "missingMarker", code, "业务候选缺失标记无效: CUSTOM_CONFIG"],
+  ] as const;
+  for (const [payload, kind, categoryCode, message] of cases) {
+    assert.throws(() => parseBusinessOptionCatalog(payload, [code]), (error: unknown) => {
+      assert.ok(error instanceof BusinessOptionParseError);
+      assert.equal(error.key, `businessOptions.${kind}`);
+      assert.equal(error.categoryCode, categoryCode);
+      assert.equal(error.message, message);
+      return true;
+    });
   }
 });

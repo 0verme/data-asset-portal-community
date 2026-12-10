@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { DictOption } from "../../utils/optionUtils.ts";
 import type { UpstreamFilter, UpstreamRoute } from "../../routing/types.ts";
 import type { UseUpstreamModuleResult } from "../../hooks/useUpstreamModule.ts";
@@ -16,6 +17,7 @@ export interface UpstreamSidebarProps {
 }
 
 export function UpstreamSidebar({ upstream, statusOptions, requireLogin, canEdit = false, setUpRoute }: UpstreamSidebarProps) {
+  const { t } = useTranslation("upstream");
   const { upstreamSystemCount, upstreamFacets, upstreamDbTypes, upFilter, setUpFilter } = upstream;
   const dbTypeCounts = upstreamFacets.dbType;
 
@@ -25,12 +27,12 @@ export function UpstreamSidebar({ upstream, statusOptions, requireLogin, canEdit
 
   return (
     <div className="upstream-sidebar">
-      <h2 className="upstream-sidebar-heading">数据源 <small lang="en">SOURCES</small></h2>
+      <h2 className="upstream-sidebar-heading">{t("sidebar.sources")} <small lang="en">{t("sidebar.caption")}</small></h2>
       <SidebarFilterGroup
-        title="数据库类型"
+        title={t("fields.dbType")}
         allOption={{
           key: "all-db-types",
-          label: "全部类型",
+          label: t("sidebar.allTypes"),
           leading: <Icon name="layers" size={15} />,
           count: upstreamSystemCount,
           active: !upFilter.dbType,
@@ -69,14 +71,14 @@ export function UpstreamSidebar({ upstream, statusOptions, requireLogin, canEdit
           disabled={!hasActiveFilters}
           onClick={() => setUpFilter(() => ({ ...DEFAULT_UP_FILTER }))}
         >
-          <Icon name="close" size={13} />清空筛选
+          <Icon name="close" size={13} />{t("sidebar.clear")}
         </button>
       </div>
 
       <SidebarActionGroup
         actions={canEdit ? [{
           key: "create-upstream",
-          label: "新增系统",
+          label: t("list.create"),
           onClick: () => requireLogin(() => setUpRoute({ page: "new", id: null })),
         }] : []}
       />
@@ -96,24 +98,25 @@ function upstreamStatusFacets(upstream: UseUpstreamModuleResult, statusOptions: 
 }
 
 export function UpstreamCoverageSummary({ upstream, statusOptions }: Pick<UpstreamSidebarProps, "upstream" | "statusOptions">) {
+  const { t } = useTranslation("upstream");
   const { upstreamSystemCount, upstreamFacets } = upstream;
   const { enabledCount } = upstreamStatusFacets(upstream, statusOptions);
   const typeCount = Object.values(upstreamFacets.dbType).filter((count) => count > 0).length;
   return (
-    <section className="upstream-summary" aria-label="系统覆盖摘要" aria-busy={upstream.upstreamLoading}>
-      <h3>系统覆盖摘要</h3>
+    <section className="upstream-summary" aria-label={t("sidebar.summary")} aria-busy={upstream.upstreamLoading}>
+      <h3>{t("sidebar.summary")}</h3>
       {upstream.upstreamLoaded ? (
         <>
           <div className="upstream-summary-number">{enabledCount} <small>/ {upstreamSystemCount}</small></div>
-          <p>已启用 {enabledCount} 个上游系统</p>
+          <p>{t("sidebar.enabled", { total: enabledCount })}</p>
           {upstreamSystemCount > 0 ? (
-            <progress className="sidebar-progress-track" aria-label="系统启用比例" max={upstreamSystemCount} value={enabledCount} />
+            <progress className="sidebar-progress-track" aria-label={t("sidebar.ratio")} max={upstreamSystemCount} value={enabledCount} />
           ) : (
             <div className="sidebar-progress-track sidebar-progress-track--empty" aria-hidden="true" />
           )}
-          <div className="upstream-summary-types"><Icon name="layers" size={14} />类型覆盖：<strong>{typeCount} 类</strong></div>
+          <div className="upstream-summary-types"><Icon name="layers" size={14} />{t("sidebar.coverage")}<strong>{t("sidebar.types", { count: typeCount })}</strong></div>
         </>
-      ) : <p>{upstream.upstreamError ? "统计暂不可用" : "正在加载统计…"}</p>}
+      ) : <p>{upstream.upstreamError ? t("sidebar.unavailable") : t("sidebar.loading")}</p>}
     </section>
   );
 }

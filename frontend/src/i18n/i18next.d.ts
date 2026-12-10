@@ -7,8 +7,11 @@ import type dictionary from "./locales/zh-CN/dictionary.json" with { "resolution
 import type fieldMapping from "./locales/zh-CN/fieldMapping.json" with { "resolution-mode": "import" };
 import type indicator from "./locales/zh-CN/indicator.json" with { "resolution-mode": "import" };
 import type lineage from "./locales/zh-CN/lineage.json" with { "resolution-mode": "import" };
+import type manualGovernance from "./locales/zh-CN/manualGovernance.json" with { "resolution-mode": "import" };
 import type navigation from "./locales/zh-CN/navigation.json" with { "resolution-mode": "import" };
+import type push from "./locales/zh-CN/push.json" with { "resolution-mode": "import" };
 import type report from "./locales/zh-CN/report.json" with { "resolution-mode": "import" };
+import type upstream from "./locales/zh-CN/upstream.json" with { "resolution-mode": "import" };
 import type warehouse from "./locales/zh-CN/warehouse.json" with { "resolution-mode": "import" };
 
 type DeepStringify<T> = {
@@ -29,6 +32,9 @@ declare module "i18next" {
       indicator: DeepStringify<typeof indicator>;
       report: DeepStringify<typeof report>;
       apiAsset: DeepStringify<typeof apiAsset>;
+      upstream: DeepStringify<typeof upstream>;
+      push: DeepStringify<typeof push>;
+      manualGovernance: DeepStringify<typeof manualGovernance>;
     };
     returnNull: false;
   }

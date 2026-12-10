@@ -8,8 +8,11 @@ import dictionaryEn from "./locales/en-US/dictionary.json" with { type: "json" }
 import fieldMappingEn from "./locales/en-US/fieldMapping.json" with { type: "json" };
 import indicatorEn from "./locales/en-US/indicator.json" with { type: "json" };
 import lineageEn from "./locales/en-US/lineage.json" with { type: "json" };
+import manualGovernanceEn from "./locales/en-US/manualGovernance.json" with { type: "json" };
 import navigationEn from "./locales/en-US/navigation.json" with { type: "json" };
+import pushEn from "./locales/en-US/push.json" with { type: "json" };
 import reportEn from "./locales/en-US/report.json" with { type: "json" };
+import upstreamEn from "./locales/en-US/upstream.json" with { type: "json" };
 import warehouseEn from "./locales/en-US/warehouse.json" with { type: "json" };
 import apiAssetZh from "./locales/zh-CN/apiAsset.json" with { type: "json" };
 import authZh from "./locales/zh-CN/auth.json" with { type: "json" };
@@ -18,8 +21,11 @@ import dictionaryZh from "./locales/zh-CN/dictionary.json" with { type: "json" }
 import fieldMappingZh from "./locales/zh-CN/fieldMapping.json" with { type: "json" };
 import indicatorZh from "./locales/zh-CN/indicator.json" with { type: "json" };
 import lineageZh from "./locales/zh-CN/lineage.json" with { type: "json" };
+import manualGovernanceZh from "./locales/zh-CN/manualGovernance.json" with { type: "json" };
 import navigationZh from "./locales/zh-CN/navigation.json" with { type: "json" };
+import pushZh from "./locales/zh-CN/push.json" with { type: "json" };
 import reportZh from "./locales/zh-CN/report.json" with { type: "json" };
+import upstreamZh from "./locales/zh-CN/upstream.json" with { type: "json" };
 import warehouseZh from "./locales/zh-CN/warehouse.json" with { type: "json" };
 
 import {
@@ -36,8 +42,8 @@ export type { SupportedLanguage } from "./locale.ts";
 export const i18n = i18next.createInstance();
 
 const resources = {
-  "zh-CN": { common: commonZh, dictionary: dictionaryZh, fieldMapping: fieldMappingZh, lineage: lineageZh, navigation: navigationZh, auth: authZh, warehouse: warehouseZh, indicator: indicatorZh, report: reportZh, apiAsset: apiAssetZh },
-  "en-US": { common: commonEn, dictionary: dictionaryEn, fieldMapping: fieldMappingEn, lineage: lineageEn, navigation: navigationEn, auth: authEn, warehouse: warehouseEn, indicator: indicatorEn, report: reportEn, apiAsset: apiAssetEn },
+  "zh-CN": { common: commonZh, dictionary: dictionaryZh, fieldMapping: fieldMappingZh, lineage: lineageZh, navigation: navigationZh, auth: authZh, warehouse: warehouseZh, indicator: indicatorZh, report: reportZh, apiAsset: apiAssetZh, upstream: upstreamZh, push: pushZh, manualGovernance: manualGovernanceZh },
+  "en-US": { common: commonEn, dictionary: dictionaryEn, fieldMapping: fieldMappingEn, lineage: lineageEn, navigation: navigationEn, auth: authEn, warehouse: warehouseEn, indicator: indicatorEn, report: reportEn, apiAsset: apiAssetEn, upstream: upstreamEn, push: pushEn, manualGovernance: manualGovernanceEn },
 } as const;
 
 function syncDocumentLanguage(language: string): void {
@@ -57,7 +63,7 @@ export const i18nReady = i18n
     fallbackLng: DEFAULT_LANGUAGE,
     supportedLngs: ["zh-CN", "en-US"],
     load: "currentOnly",
-    ns: ["common", "navigation", "auth", "warehouse", "lineage", "dictionary", "fieldMapping", "indicator", "report", "apiAsset"],
+    ns: ["common", "navigation", "auth", "warehouse", "lineage", "dictionary", "fieldMapping", "indicator", "report", "apiAsset", "upstream", "push", "manualGovernance"],
     defaultNS: "common",
     returnNull: false,
     saveMissing: false,

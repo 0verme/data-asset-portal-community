@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { getPushBusinessOptions } from "../../api/businessOptions.ts";
-import type { UsePushModuleResult } from "../../hooks/usePushModule.ts";
+import { Trans, useTranslation } from "react-i18next";
+import { BusinessOptionParseError, getPushBusinessOptions } from "../../api/businessOptions.ts";
+import { pushErrorMessage, type UsePushModuleResult } from "../../hooks/usePushModule.ts";
 import { useBusinessOptionCatalog } from "../../hooks/useBusinessOptionCatalog.ts";
 import type { PushRoute } from "../../routing/types.ts";
 import type { OptionInputItem } from "../../utils/optionUtils.ts";
@@ -34,6 +35,14 @@ import {
 import { Icon } from "../ui.tsx";
 import { Button, Select, TablePagination } from "../../ui/index.ts";
 
+async function loadPushOptions() {
+  try {
+    return { ok: true, catalog: await getPushBusinessOptions() } as const;
+  } catch (cause) {
+    return { ok: false, cause } as const;
+  }
+}
+
 type RequireLogin = (action?: () => void, permission?: string) => boolean;
 
 export interface PushViewProps {
@@ -53,6 +62,7 @@ export function PushView({
   canEdit,
   pushRoute,
 }: PushViewProps) {
+  const { t } = useTranslation("push");
   const {
     pushProtocolOptions,
     pushPage,
@@ -95,11 +105,12 @@ export function PushView({
   const needsBusinessOptions = ["sysNew", "sysEdit", "jobNew", "jobEdit"].includes(pushRoute.page);
   const optionLoad = useBusinessOptionCatalog(
     needsBusinessOptions,
-    getPushBusinessOptions,
+    loadPushOptions,
     pushRoute.page,
-    "下游推送业务候选加载失败。",
+    "",
   );
-  const configuredOptions = optionLoad.catalog;
+  const result = optionLoad.catalog;
+  const configuredOptions = result?.ok ? result.catalog : null;
   const editorCategories = configuredOptions?.categories;
   const editorDepts = editorCategories?.["UPSTREAM_DEPT"] ?? pushDepts;
   const editorProtocols = editorCategories?.["PUSH_PROTOCOL"] ?? pushProtocolOptions;
@@ -116,17 +127,19 @@ export function PushView({
     ? requiredOptionCategories.filter((code) => configuredOptions.categories[code]?.length === 0)
     : [];
   const optionConfigMessage = emptyRequiredCategories.map((code) => (
-    configuredOptions?.missingCategories.includes(code) ? `${code} 分类不存在或未启用` : `${code} 没有启用项`
-  )).join("；");
+    configuredOptions?.missingCategories.includes(code) ? t("view.missingCategory", { code }) : t("view.emptyCategory", { code })
+  )).join(t("view.separator"));
 
-  if (needsBusinessOptions && (optionLoad.loading || (!configuredOptions && !optionLoad.error))) {
-    return <LoadingState title="加载下游业务候选" desc="正在读取已配置的协议、部门和作业选项。" />;
+  if (needsBusinessOptions && (optionLoad.loading || !result)) {
+    return <LoadingState title={t("view.loadOptions")} desc={t("view.loadOptionsHint")} />;
   }
-  if (needsBusinessOptions && optionLoad.error) {
+  if (needsBusinessOptions && result && !result.ok) {
     return (
       <ErrorState
-        title="下游推送业务候选加载失败"
-        desc={optionLoad.error}
+        title={t("view.optionsFailed")}
+        desc={result.cause instanceof BusinessOptionParseError
+          ? t(result.cause.key, { ns: "common", code: result.cause.categoryCode })
+          : pushErrorMessage(result.cause, "error.options", t)}
         onRetry={() => { void optionLoad.reload(); }}
       />
     );
@@ -134,8 +147,8 @@ export function PushView({
   if (requiredOptionCategories.length && emptyRequiredCategories.length) {
     return (
       <ErrorState
-        title="下游推送选项尚未配置"
-        desc={`${optionConfigMessage}；请先维护真实码值后重试，不会回退到 Demo 候选。`}
+        title={t("view.optionsMissing")}
+        desc={t("view.optionsHint", { reason: optionConfigMessage })}
         onRetry={() => { void optionLoad.reload(); }}
       />
     );
@@ -145,12 +158,12 @@ export function PushView({
     return (
       <>
         <LoadingState
-          title="加载下游推送配置"
-          desc="正在准备系统清单、作业和筛选信息。"
+          title={t("view.loadSystems")}
+          desc={t("view.loadSystemsHint")}
         />
         {pushRoute.page === "systems" ? (
           <TablePagination
-            ariaLabel="下游系统分页"
+            ariaLabel={t("view.pagination")}
             page={pushPage}
             pageSize={pushPageSize}
             total={pushTotal}
@@ -166,13 +179,13 @@ export function PushView({
     return (
       <>
         <ErrorState
-          title="下游推送加载失败"
+          title={t("view.loadFailed")}
           desc={pushError}
           onRetry={() => { void loadPushData(); void loadPushDetail(); }}
         />
         {pushRoute.page === "systems" ? (
           <TablePagination
-            ariaLabel="下游系统分页"
+            ariaLabel={t("view.pagination")}
             page={pushPage}
             pageSize={pushPageSize}
             total={pushTotal}
@@ -190,8 +203,8 @@ export function PushView({
   ) {
     return (
       <EmptyState
-        title="当前页面需要下游推送维护权限"
-        desc="下游推送目录可以公开浏览，新增和编辑需要相应写权限。"
+        title={t("view.permission")}
+        desc={t("view.permissionHint")}
       />
     );
   }
@@ -202,24 +215,24 @@ export function PushView({
           <div>
             <div className="page-title">
               <Icon name="upload" size={21} color="var(--ink-2)" />
-              下游系统推送
+              {t("system.title")}
             </div>
             <div className="page-sub">
-              共 <b>{pushTotal}</b> 个系统
+              <Trans t={t} i18nKey="system.total" count={pushTotal} components={{ strong: <b /> }} />
             </div>
           </div>
           <div className="head-actions">
             <Select<string>
-              aria-label="下游系统排序"
+              aria-label={t("sort.label")}
               className="table-list-sort"
               size="sm"
               value={pushSort}
               onValueChange={(value) => setPushSort(value || "importanceLevel:asc")}
               items={[
-                { label: "重要优先", value: "importanceLevel:asc" },
-                { label: "名称升序", value: "name:asc" },
-                { label: "标识升序", value: "id:asc" },
-                { label: "标识降序", value: "id:desc" },
+                { label: t("sort.importance"), value: "importanceLevel:asc" },
+                { label: t("sort.name"), value: "name:asc" },
+                { label: t("sort.idAsc"), value: "id:asc" },
+                { label: t("sort.idDesc"), value: "id:desc" },
               ]}
             />
             <ViewModeSwitcher
@@ -237,7 +250,7 @@ export function PushView({
                 }
               >
                 <Icon name="plus" size={15} />
-                新增系统
+                {t("system.create")}
               </Button>
             ) : null}
           </div>
@@ -249,7 +262,7 @@ export function PushView({
           onOpen={pushOpenSystem}
         />
         <TablePagination
-          ariaLabel="下游系统分页"
+          ariaLabel={t("view.pagination")}
           page={pushPage}
           pageSize={pushPageSize}
           total={pushTotal}
@@ -305,8 +318,8 @@ export function PushView({
     if (canEdit && pushAdminDetailLoading) {
       return (
         <LoadingState
-          title="加载作业详情"
-          desc="正在加载文件头信息和字段清单。"
+          title={t("view.loadJob")}
+          desc={t("view.loadJobHint")}
         />
       );
     }
@@ -350,13 +363,13 @@ export function PushView({
   if (pushRoute.page === "sysEdit" && currentSystem) {
     if (pushAdminDetailLoading)
       return (
-        <LoadingState title="加载系统编辑页" desc="正在加载管理员维护信息。" />
+        <LoadingState title={t("view.systemEditor")} desc={t("view.adminHint")} />
       );
     if (!pushAdminDetail)
       return (
         <ErrorState
-          title="系统编辑信息不可用"
-          desc={pushError || "无法加载管理员维护信息。"}
+          title={t("view.noSystemEditor")}
+          desc={pushError || t("view.noAdmin")}
           onRetry={loadPushData}
         />
       );
@@ -395,13 +408,13 @@ export function PushView({
   if (pushRoute.page === "jobEdit" && currentSystem && currentJob) {
     if (pushAdminDetailLoading)
       return (
-        <LoadingState title="加载作业编辑页" desc="正在加载管理员维护信息。" />
+        <LoadingState title={t("view.jobEditor")} desc={t("view.adminHint")} />
       );
     if (!pushAdminDetail)
       return (
         <ErrorState
-          title="作业编辑信息不可用"
-          desc={pushError || "无法加载管理员维护信息。"}
+          title={t("view.noJobEditor")}
+          desc={pushError || t("view.noAdmin")}
           onRetry={loadPushData}
         />
       );
@@ -411,8 +424,8 @@ export function PushView({
     if (!adminJob)
       return (
         <ErrorState
-          title="作业编辑信息不可用"
-          desc={pushError || "无法加载管理员维护信息。"}
+          title={t("view.noJobEditor")}
+          desc={pushError || t("view.noAdmin")}
           onRetry={loadPushData}
         />
       );
@@ -433,5 +446,5 @@ export function PushView({
       />
     );
   }
-  return <EmptyState title="页面不存在" />;
+  return <EmptyState title={t("view.notFound")} />;
 }

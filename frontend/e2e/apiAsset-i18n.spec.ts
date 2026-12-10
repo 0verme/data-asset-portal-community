@@ -24,6 +24,9 @@ test("Mock: API editor keeps unsaved rows and local validation across a language
 for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${detailsOnly ? "server details" : "the raw server message"} across a locale switch`, async ({ page }) => {
   test.skip(!remote, "Uses intercepted Remote API responses.");
   const diagnostic = "API 资产详情接口返回格式无效";
+  let releaseCatalog = () => {};
+  const catalogResponse = new Promise<void>(resolve => { releaseCatalog = resolve; });
+  let listReleased = false;
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/auth/me":
@@ -31,8 +34,12 @@ for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${deta
       case "/api/public-catalog/config":
         return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
       case "/api/api-assets/page":
+        await catalogResponse;
         return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20, stats: { total: 0 },
           facets: { status: {}, method: {}, downstreamSystemId: {} } } });
+      case "/api/portal/readiness":
+        return route.fulfill({ json: { status: "ready", numerator: 0, denominator: 1,
+          definition: listReleased ? "Catalog fixture settled" : "Catalog fixture loading" } });
       case "/api/api-assets/ORDERS":
         return route.fulfill({ status: 503, json: { error: detailsOnly ? { details: [diagnostic] } : { message: diagnostic } } });
       default:
@@ -42,8 +49,16 @@ for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${deta
   const switchLocale = await observeLocaleSwitch(page, true);
   await page.goto("/api-assets/ORDERS");
   const alert = page.getByRole("alert").filter({ hasText: diagnostic });
-  await expect(alert).toContainText("API 资产详情加载失败");
-  await page.waitForLoadState("networkidle");
+  const readiness = page.locator('.module-readiness[data-module="apiAsset"]');
+  try {
+    await expect(alert).toContainText("API 资产详情加载失败");
+    // Network quiescence alone can precede the list's readiness refresh in WebKit.
+    await expect(readiness).toContainText("Catalog fixture loading");
+  } finally {
+    listReleased = true;
+    releaseCatalog();
+  }
+  await expect(readiness).toContainText("Catalog fixture settled");
   await switchLocale("en-US", async () => {
     await expect(alert).toContainText("Could not load API asset details");
     await expect(alert.getByText(diagnostic, { exact: true })).toBeVisible();

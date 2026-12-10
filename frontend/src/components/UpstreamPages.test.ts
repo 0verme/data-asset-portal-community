@@ -50,8 +50,8 @@ test("upstream unload times use the shared time input", async () => {
 
   assert.match(source, /<TimeInput/);
   assert.match(source, /unloadTimes\.map/);
-  assert.match(source, /新增时间点/);
-  assert.match(formErrorsSource, /至少保留一个卸数时间点/);
+  assert.match(source, /editor\.addTime/);
+  assert.match(formErrorsSource, /error\.noTimes/);
 });
 
 test("upstream editor submits canonical dictionary values and normalizes edit values", async () => {
@@ -70,12 +70,12 @@ test("upstream detail renders one dynamic schedule stepper", async () => {
     readFile(upstreamStylesPath, "utf8"),
   ]);
 
-  assert.match(detailSource, /每日自动执行 · \{unloadTimes\.length\} 次/);
+  assert.match(detailSource, /t\("schedule\.frequency", \{ total: unloadTimes\.length \}\)/);
   assert.match(
     detailSource,
     /<ScheduleStepper times=\{unloadTimes\} muted=\{!enabled\} now=\{scheduleNow\} \/>/,
   );
-  assert.match(detailSource, /暂无卸数计划/);
+  assert.match(detailSource, /schedule\.empty/);
   assert.doesNotMatch(
     detailSource,
     /ScheduleTimeline|time-chip|sched-hours|next-pill/,
@@ -104,7 +104,7 @@ test("upstream detail consumes the shared field contract without ambiguous conta
     (key) => {
       assert.match(
         editorSource,
-        new RegExp(`getUpstreamFieldLabel\\("${key}"\\)`),
+        new RegExp(`t\\("fields\\.${key}"\\)`),
       );
     },
   );
@@ -116,7 +116,7 @@ test("upstream save failures use one summary, inline field errors, and first-err
   assert.match(source, /const nextErrors = validateUpstreamForm\(form\)/);
   assert.match(source, /if \(nextErrors\.length\)/);
   assert.match(source, /scrollToFirstUpstreamError\(nextErrors\)/);
-  assert.match(source, /toast\.error\(`保存失败，还有 \$\{nextErrors\.length\} 项需要修改`\)/);
+  assert.match(source, /toast\.localized\("error", \(\) => i18n\.t\("upstream:error\.invalidSave", \{ total: nextErrors\.length \}\)\)/);
   assert.match(source, /data-form-field="abbr"/);
   assert.match(source, /renderFieldError\("abbr"\)/);
   assert.match(source, /messages=\{errorSummary\}/);
@@ -131,8 +131,8 @@ test("upstream cards render connection metadata only when the profile returns it
   ]);
 
   assert.match(listSource, /function UpstreamConnectionMeta/);
-  assert.match(listSource, /if \(system\.schema\) items\.push\(\["Schema", system\.schema\]\)/);
-  assert.match(listSource, /if \(system\.host\) items\.push\(\["连接", system\.host\]\)/);
+  assert.match(listSource, /if \(system\.schema\) items\.push\(\[t\("fields\.schema"\), system\.schema\]\)/);
+  assert.match(listSource, /if \(system\.host\) items\.push\(\[t\("list\.connection"\), system\.host\]\)/);
   assert.match(listSource, /if \(!items\.length\) return null/);
   assert.match(listSource, /<UpstreamConnectionMeta system=\{item\} \/>/);
   assert.match(styles, /\.upstream-connection/);
@@ -147,7 +147,7 @@ test("upstream views consume the frozen DAP adapters without changing legacy cla
 
   assert.match(listSource, /import \{ Button, Select \} from "\.\.\/\.\.\/ui\/index\.ts"/);
   assert.match(listSource, /<Button className="btn primary" variant="primary" type="button" onClick=\{onNew\}>/);
-  assert.match(listSource, /aria-label="上游系统排序"/);
+  assert.match(listSource, /aria-label=\{t\("list\.sort"\)\}/);
   assert.match(detailSource, /import \{ Button \} from "\.\.\/\.\.\/ui\/index\.ts"/);
   assert.match(detailSource, /<Button className="btn" variant="secondary" type="button" onClick=\{onEdit\}>/);
   assert.match(editorSource, /import \{ Button, IconButton, Input, Select, Textarea \} from "\.\.\/\.\.\/ui\/index\.ts"/);
@@ -158,8 +158,8 @@ test("upstream views consume the frozen DAP adapters without changing legacy cla
   assert.equal((editorSource.match(/<IconButton/g) ?? []).length, 1);
   assert.match(editorSource, /<IconButton[\s\S]*?className="icon-btn danger"/);
   assert.match(editorSource, /<Button[\s\S]*?className="add-field"/);
-  assert.match(editorSource, /placeholder="请选择数据库类型"/);
-  assert.match(editorSource, /placeholder="请选择业务部门"/);
+  assert.match(editorSource, /placeholder=\{t\("editor\.dbPrompt"\)\}/);
+  assert.match(editorSource, /placeholder=\{t\("editor\.deptPrompt"\)\}/);
   assert.doesNotMatch(editorSource, /<input|<select|<textarea/);
   [listSource, detailSource, editorSource].forEach((source) => {
     assert.doesNotMatch(source, /from "@cloudflare\/kumo\//);
