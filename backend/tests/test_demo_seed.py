@@ -272,6 +272,28 @@ class CommunityDemoSeedTests(unittest.TestCase):
         with sqlite3.connect(self.database) as db:
             self.assertIsNone(db.execute("SELECT table_id FROM p_manual_code_registration WHERE table_id=2").fetchone())
 
+    def test_reference_seed_refuses_legacy_channel_values_and_another_claim(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id=2")
+            db.execute("INSERT INTO p_code_item (item_id, category_code, item_code, item_name) "
+                       "VALUES (99999, 'CHANNEL_TYPE', 'LOCAL', 'Operator value')")
+        with self.assertRaisesRegex(ValueError, "existing legacy reference values"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_code_item WHERE item_id=99999")
+            db.execute("""
+                INSERT INTO p_manual_code_registration
+                SELECT 3, 32, governance_kind, purpose, maintenance_source_kind,
+                       maintenance_ref, maintainer_principal, 1
+                FROM p_manual_code_registration WHERE table_id=1
+            """)
+        with self.assertRaisesRegex(ValueError, "already registered to another header"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT table_id FROM p_manual_code_registration WHERE asset_id=32").fetchone(),
+                             (3,))
+
     def test_reference_seed_refuses_conflicting_catalog_identity(self):
         self._seed()
         with sqlite3.connect(self.database) as db:

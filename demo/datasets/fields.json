@@ -3074,8 +3074,8 @@
   {
     "table": "DWD_REF_CHANNEL_TYPE",
     "fields": [
-      {"id":268,"name":"channel_code","cn":"渠道分类码","type":"VARCHAR(32)","pk":true,"nullable":false,"desc":"交易数仓统一使用的内部销售渠道分类编码"},
-      {"id":269,"name":"channel_name","cn":"渠道分类名","type":"VARCHAR(64)","pk":false,"nullable":false,"desc":"渠道分类的业务名称"}
+      {"id":268,"name":"channel_code","cn":"零售触点编码","type":"VARCHAR(32)","pk":true,"nullable":false,"desc":"交易域标识门店、网店等零售触点的内部键"},
+      {"id":269,"name":"channel_name","cn":"零售触点名称","type":"VARCHAR(64)","pk":false,"nullable":false,"desc":"零售触点分类的业务名称"}
     ]
   }
 ]

@@ -103,6 +103,17 @@ def _assert_reference_seed_compatible(connection, seed_plan):
             )
             if any(tuple(current) != tuple(row) for current in matches):
                 raise ValueError(f"Demo seed aborted: conflicting reference identity in {table}")
+    for table_id, asset_id, *_ in seed_plan["p_manual_code_registration"]["rows"]:
+        if connection.execute("SELECT 1 FROM p_manual_code_registration WHERE table_id=?", (table_id,)).fetchone():
+            continue  # Respect prior edits, including explicit unbinds.
+        if connection.execute("SELECT 1 FROM p_manual_code_registration WHERE asset_id=?", (asset_id,)).fetchone():
+            raise ValueError("Demo seed aborted: reference asset is already registered to another header")
+        # ORDER_STATUS is the seeded, already read-only shared parameter group.
+        if connection.execute("""
+            SELECT 1 FROM p_manual_code_table h JOIN p_code_item i ON i.category_code=h.table_code
+            WHERE h.table_id=? AND h.table_code <> 'ORDER_STATUS' LIMIT 1
+        """, (table_id,)).fetchone():
+            raise ValueError("Demo seed aborted: existing legacy reference values require explicit claim")
 
 
 def prepare_snapshot(connection, seed_plan):

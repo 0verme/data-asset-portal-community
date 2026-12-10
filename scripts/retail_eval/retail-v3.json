@@ -1,6 +1,6 @@
 {
   "version": "retail-v3",
-  "seedDigest": "1546dfa5243f62e7f594edde22998158332fc4f59e9a08c2f739401d60528aa5",
+  "seedDigest": "aa17acfa1c94aa7a539ef0f56920d8c6858d3a7066d0329da97089473c569364",
   "counts": {"table": 32, "field": 269, "indicator": 16, "report": 8, "api": 10},
   "assets": {
     "salesTable": {"assetType": "table", "assetId": 22, "name": "DWS_TRADE_SALES_STAT_1D", "displayName": "全渠道销售汇总日表"},

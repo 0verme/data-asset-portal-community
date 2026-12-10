@@ -150,8 +150,8 @@ def replay_case(case, variant, gold, record):
     return summary
 
 
-def replay(snapshot=None):
-    gold = json.loads(DATASET.read_text())
+def replay(snapshot=None, dataset=DATASET):
+    gold = json.loads(dataset.read_text())
     plans = json.loads(PLANS.read_text())
     with sqlite_catalog(snapshot):
         return {name: replay_case(case, i, gold, plans.get(name, {}))
@@ -162,9 +162,12 @@ def replay(snapshot=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, help="copy an existing SQLite snapshot read-only (default: fresh seed)")
+    parser.add_argument("--gold-version", choices=("retail-v2", DATASET.stem), default=DATASET.stem)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    rows = replay(args.catalog)
+    if args.catalog is None and args.gold_version != DATASET.stem:
+        parser.error("A historical --gold-version requires the matching --catalog snapshot")
+    rows = replay(args.catalog, DATASET.with_name(args.gold_version + ".json"))
     args.out.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
     for name, row in rows.items():
         print("PASS" if row["pass"] else "FAIL", name, row["plan"], row["evidenceHits"])

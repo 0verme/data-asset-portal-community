@@ -1,6 +1,6 @@
 import type { LineageNode } from "../../api/lineage.ts";
 import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
-import { isRetailDemoScope } from "./retailLineagePresentation.ts";
+import { isRetailDemoScope, retailProgramDisplayName } from "./retailLineagePresentation.ts";
 
 type NodeLabelMetadata = Pick<LineageNode, "kind" | "name" | "schema"> & {
   attributes?: LineageNode["attributes"] | undefined;
@@ -29,6 +29,12 @@ export function describeLineageNode(node: NodeLabelMetadata) {
   const showNamespace = namespace && !title.toLowerCase().startsWith(`${namespace.toLowerCase()}.`);
 
   return { title, subtitle, tableName, namespace: showNamespace ? namespace : undefined };
+}
+
+export function retailTaskLabel(node: NodeLabelMetadata, language: string) {
+  if (!isRetailDemoTask(node)) return undefined;
+  const name = describeLineageNode(node).subtitle;
+  return name ? retailProgramDisplayName(node.name, language, name) : undefined;
 }
 
 export function lineageNodeKindKey(kind: string) {

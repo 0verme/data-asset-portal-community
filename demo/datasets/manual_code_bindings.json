@@ -9,8 +9,8 @@
   {
     "tableCode": "CHANNEL_TYPE",
     "qualifiedName": "dwd.DWD_REF_CHANNEL_TYPE",
-    "grain": "一行一个渠道分类",
-    "cycle": "随渠道分类变更维护",
+    "grain": "一行一个零售触点类别",
+    "cycle": "触点分类规则变更时维护",
     "purpose": "统一订单与全渠道销售汇总（DWD_TRADE_ORDER.channel_code、DWS_TRADE_SALES_STAT_1D.channel_code）的渠道分类。"
   }
 ]

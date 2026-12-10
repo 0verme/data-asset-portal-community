@@ -156,6 +156,17 @@ def main():
         )
     for table, spec, (primary_key, *natural_keys) in reference_seed_guards(seed_plan):
         print(conflict_guard_sql(schema, table, spec, primary_key[0], natural_keys), end="")
+    reference_headers = ", ".join(literal(row[0]) for row in seed_plan["p_manual_code_registration"]["rows"])
+    if reference_headers:
+        # Preserve operator-maintained legacy values. ORDER_STATUS is already
+        # shared/read-only. A duplicate header aborts the transaction.
+        print(f"""INSERT INTO {schema}.p_manual_code_table
+            (table_id, table_code, table_name, table_style)
+            SELECT h.table_id, h.table_code, h.table_name, h.table_style
+            FROM {schema}.p_manual_code_table h
+            WHERE h.table_id IN ({reference_headers}) AND h.table_code <> 'ORDER_STATUS'
+              AND NOT EXISTS (SELECT 1 FROM {schema}.p_manual_code_registration r WHERE r.table_id = h.table_id)
+              AND EXISTS (SELECT 1 FROM {schema}.p_code_item i WHERE i.category_code = h.table_code);""")
     print(
         "-- p_admin_user is not seeded here: create the first admin with"
     )

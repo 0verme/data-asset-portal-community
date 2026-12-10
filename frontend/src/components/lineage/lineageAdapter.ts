@@ -4,8 +4,7 @@ import {
 } from "@lineage-viewer/domain-adapter";
 
 import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
-import { describeLineageNode, isRetailDemoTask } from "./lineageNodePresentation.ts";
-import { retailProgramDisplayName } from "./retailLineagePresentation.ts";
+import { describeLineageNode, isRetailDemoTask, retailTaskLabel } from "./lineageNodePresentation.ts";
 
 export function toViewerGraph(
   graph: DomainLineageGraph,
@@ -29,9 +28,9 @@ export function toViewerGraph(
     },
     nodeLabel: (node) => {
       const { subtitle, tableName, title } = describeLineageNode(node);
-      if (isRetailDemoTask(node) && subtitle) {
-        const label = retailProgramDisplayName(node.name, language, subtitle) ?? subtitle;
-        if (label === subtitle && (retailJobNames.get(subtitle) ?? 0) > 1) {
+      const label = retailTaskLabel(node, language);
+      if (label) {
+        if (label === subtitle && (retailJobNames.get(label) ?? 0) > 1) {
           // The Viewer hides subtitles at far zoom, so qualify duplicate labels.
           const layer = /^FIXTURE_BUILD_(DWD|DWM|DWS)_/.exec(node.name)?.[1];
           if (layer) return `${layer} · ${label}`;

@@ -20,7 +20,7 @@ import { LineageCanvas } from "./lineage/LineageCanvas.tsx";
 import { LineageSnapshotTime } from "./lineage/LineageSnapshotTime.tsx";
 import { LineageInspector } from "./lineage/LineageInspector.tsx";
 import { lineageUnavailableState } from "./lineage/lineageUnavailableState.ts";
-import { describeLineageNode, lineageNodeKindKey } from "./lineage/lineageNodePresentation.ts";
+import { describeLineageNode, lineageNodeKindKey, retailTaskLabel } from "./lineage/lineageNodePresentation.ts";
 import {
   lineageSearchQueryForCandidate,
   resolveLineageSearchMatches,
@@ -107,7 +107,7 @@ export function LineagePage({
   onNodesChange,
   onSelectedNodeChange,
 }: LineagePageProps) {
-  const { t } = useTranslation("lineage");
+  const { t, i18n } = useTranslation("lineage");
   const [graph, setGraph] = React.useState<LineageSubgraph | null>(null);
   const [pendingFilters, setPendingFilters] = React.useState<PendingLineageFilters>(() => routeFilters(route));
   const [query, setQuery] = React.useState("");
@@ -406,10 +406,11 @@ export function LineagePage({
           {listView ? <ul className="lineage-node-list" aria-label={t("assetInGraph")}>
             {graph.nodes.map(node => {
               const label = describeLineageNode(node);
+              const display = retailTaskLabel(node, i18n.resolvedLanguage ?? "zh-CN");
               return <li key={node.id}><button type="button" aria-pressed={node.id === selected?.id} onClick={() => inspectNode(node.id)}>
                 <span>{t(lineageNodeKindKey(node.kind))}</span>
-                <strong>{label.subtitle || t("missing")}</strong>
-                <small>{label.title}</small>
+                <strong>{display || label.subtitle || t("missing")}</strong>
+                {!display && <small>{label.title}</small>}
               </button></li>;
             })}
           </ul> : <LineageCanvas mode={graph.view} truncated={graph.truncated} pending={loading || querying || error !== null} traceable={graph.view === "detail" || graph.businessFactStatus === "explicit"} verticalLayout={verticalLayout} graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId} direction={route.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
