@@ -82,7 +82,7 @@ Pages 按最近目录的 `404.html` 提供真正的 HTTP 404：`/en/` 下使用 
 | `catalog-en.png`、`catalog-detail-en.png` | 2548×1322；`/data-warehouse` 默认列表；局部图从原图 `(441, 77, 1668, 860)` 裁切。英文目录文章与入门文档复用此素材。 |
 | `lineage-table-en.png` | 2548×1322；`/lineage?rootId=DWS_TRADE_SALES_STAT_1D&direction=both&depth=3`，表级概览，当前合成快照 `demo-lineage-20261202-001`。不作为新增正式案例或生产覆盖证据。 |
 
-字段映射保留并标注 v0.2.8 中文归档图：v1.0.1 英文工作台在同一路径的固定列宽使 `Incremental with history` 遮挡目标字段 `package_status`，加宽视口不能解决。待工作台布局修复后复拍，本轮不临时修改应用样式。AI 问答原图和来源保留；英文界面截图依赖 #840 的相应补偿与真实案例取证，不使用重放或新模型输出冒充历史回答。
+字段映射使用 v0.2.8 中文归档图。图中展示的是登记的字段关系，不代表执行过转换。AI 问答使用 v0.2.7 中文归档图；没有同次执行的英文截图或已记录的检索配置。不得用重放或新模型输出替代历史回答。
 
 接入文章的英文图 `ingested-field-en.png` 来自固定的 v0.2.8 / `50009cd411ef8180828bad834e1c46979aa6a104`。按文章启动隔离演示并导入原始 `assets.example.json`，在访客工作台选择英文，打开 `/data-warehouse/customer_info?assetId=31&fieldId=266`。1440×900 原图包含已定位的 `customer_id`；`ingested-field-preview-en.png` 从 `(278, 104, 1128, 685)` 裁切。该截图是独立复现实验，不是原审计批次；中文图与原始 JSON 均保留。
 

@@ -86,7 +86,7 @@ for (const [locale, { prefix, ogLocale }] of languageEntries) {
     const english = locale === "en";
     const catalogPreview = english ? `assets/media/${c.galleryTabs[1].detail}` : "assets/media/catalog-preview.webp";
     const ingestionPreview = english ? "assets/media/ingested-field-preview-en.png" : "assets/media/ingested-field-preview.webp";
-    const preloadedImage = { home: `assets/media/${c.galleryTabs[0].detail}`, "data-catalog": catalogPreview, "metadata-ingestion": ingestionPreview }[page.id] ?? page.preload;
+    const preloadedImage = page.preload?.[locale];
     const strings = {
       "catalogPreview.image": catalogPreview,
       "catalogPreview.original": `assets/media/${c.galleryTabs[1].image}`,

@@ -36,6 +36,17 @@ test('Published pages have no prototype paths, debug controls or unresolved loca
   }
  }
 });
+test('Registry preloads match the image rendered in each locale',async()=>{
+ for(const [locale,{prefix}] of Object.entries(registry.locales)) for(const page of registry.pages) {
+  const route=prefix+page.slug;
+  const html=await read(`website/${route}index.html`);
+  const resolve=href=>new URL(href,`https://example.test/${route}`).pathname;
+  const paths=[...html.matchAll(/rel="preload" as="image" href="([^"]+)"/g)].map(([,href])=>resolve(href));
+  const preload=page.preload?.[locale];
+  assert.deepEqual(paths,preload?[`/${preload}`]:[]);
+  if (preload) assert.ok([...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].some(([,src])=>resolve(src)===`/${preload}`));
+ }
+});
 test('Product archive facts remain consistent with the current public seed, without claiming current screenshots',async()=>{
  const metric=(await json('demo/datasets/indicators.json')).find(x=>x.code==='ORD00001');
  assert.equal(metric.caliberFormula,'SUM(gross_sales_amount)');assert.equal(metric.table,'DWS_TRADE_SALES_STAT_1D');
