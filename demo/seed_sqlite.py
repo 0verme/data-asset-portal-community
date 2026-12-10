@@ -30,6 +30,7 @@ try:
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        reference_seed_guards,
     )
 except ImportError:  # invoked directly from demo/
     from backend.app.authorization.persistence import seed_rbac  # noqa: E402
@@ -39,6 +40,7 @@ except ImportError:  # invoked directly from demo/
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        reference_seed_guards,
     )
 
 
@@ -90,6 +92,19 @@ def _assert_existing_indicator_seed_rows_compatible(connection, seed_plan):
                 )
 
 
+def _assert_reference_seed_compatible(connection, seed_plan):
+    for table, spec, keys in reference_seed_guards(seed_plan):
+        columns = spec["columns"]
+        condition = " OR ".join("(" + " AND ".join(f"{c} = ?" for c in key) + ")" for key in keys)
+        for row in spec["rows"]:
+            params = [row[columns.index(column)] for key in keys for column in key]
+            matches = connection.execute(
+                f"SELECT {', '.join(columns)} FROM {table} WHERE {condition}", params
+            )
+            if any(tuple(current) != tuple(row) for current in matches):
+                raise ValueError(f"Demo seed aborted: conflicting reference identity in {table}")
+
+
 def prepare_snapshot(connection, seed_plan):
     snapshot = seed_plan["p_lineage_snapshot"]
     content_hash = snapshot["rows"][0][snapshot["columns"].index("content_hash")]
@@ -114,6 +129,7 @@ def insert_rows(connection, seed_plan):
 def seed_rows(connection, database, *, include_demo_admin=True):
     seed_plan = community_seed_plan()
     _assert_existing_indicator_seed_rows_compatible(connection, seed_plan)
+    _assert_reference_seed_compatible(connection, seed_plan)
     seed_rbac(
         connection,
         {"type": "sqlite", "database": str(database)},

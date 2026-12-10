@@ -35,6 +35,7 @@ try:
         community_seed_plan,
         demo_push_system_codes,
         rbac_seed_plan,
+        reference_seed_guards,
     )
 except ImportError:  # imported as demo.seed_postgres from tests
     from demo.seed_loader import (  # noqa: E402
@@ -43,6 +44,7 @@ except ImportError:  # imported as demo.seed_postgres from tests
         community_seed_plan,
         demo_push_system_codes,
         rbac_seed_plan,
+        reference_seed_guards,
     )
 
 
@@ -71,9 +73,12 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=()):
     for row in spec["rows"]:
         identity_conditions = []
         for key in (primary_key, *natural_keys):
-            value = row[columns.index(key)]
-            if value is not None:
-                identity_conditions.append(f"existing.{key} = {literal(value)}")
+            parts = (key,) if isinstance(key, str) else key
+            key_values = [row[columns.index(part)] for part in parts]
+            if None not in key_values:
+                identity_conditions.append(" AND ".join(
+                    f"existing.{part} = {literal(value)}" for part, value in zip(parts, key_values)
+                ))
         if not identity_conditions:
             continue
 
@@ -149,6 +154,8 @@ def main():
             ),
             end="",
         )
+    for table, spec, (primary_key, *natural_keys) in reference_seed_guards(seed_plan):
+        print(conflict_guard_sql(schema, table, spec, primary_key[0], natural_keys), end="")
     print(
         "-- p_admin_user is not seeded here: create the first admin with"
     )

@@ -159,7 +159,7 @@
     "coverage": {
       "snapshot": "Table facts cover the published snapshot.",
       "local": "Only locally verified table facts are counted. Snapshot-wide coverage is unknown.",
-      "unverified": "No verified downstream table facts are available for this root."
+      "unverified": "This snapshot cannot verify downstream processing tables or establish that there are none. Registered consumers are counted separately."
     },
     "restricted": "Results reflect your catalog and evidence permissions.",
     "truncated": "Discovered results only ({{reasons}}).",
@@ -200,6 +200,9 @@
     "noMatch": "No discovered assets match these filters.",
     "noRows": "No visible assets were discovered within this query.",
     "unverifiedShort": "Unverified",
+    "unknownShort": "Unknown",
+    "notApplicableShort": "Not applicable",
+    "rootOnly": "Depth 0 does not traverse downstream processing tables.",
     "error": {
       "changed": "The active snapshot changed. Reload the root to run the analysis again.",
       "noSnapshot": "No active lineage snapshot.",
@@ -267,7 +270,9 @@
     "modes": "Lineage workspace modes",
     "explore": "Explore lineage",
     "title": "Lineage audit",
-    "description": "Review materialized Toolkit findings, risk policy and disposition evidence.",
+    "description": "Review published program audit findings, risk policy and disposition evidence.",
+    "retailScope": "Retail demo · Job audit",
+    "programKey": "Original job identifier",
     "active": "ACTIVE facts only. Historical totals and lifecycle transitions are unavailable.",
     "FULL": "Full source scope",
     "PROGRAM": "Selected program scope",

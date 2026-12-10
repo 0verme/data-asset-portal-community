@@ -44,6 +44,8 @@ erDiagram
 
 ## 合成订单状态对照示例
 
+Public Demo 的标准 Seed（含正式 SQLite reset）预登记两张合成目录参考资产：订单状态、渠道分类。登记仅覆盖结构、用途和维护责任，不提供物理行快照，也不宣称符合外部标准。停用的 `DELIVERY_MODE` 保留为历史未绑定例；两张新增参考表没有采集到的加工证据，不计入血缘覆盖分子。
+
 下例使用合成数仓的 `DEMO.CHECKOUT_STATUS_MAP`。源系统为「合成订单源」，源字段为 `orders.status`，数仓目标为 `fact_orders.order_status`。对照表有 `source_status`、`target_status` 两个目录字段。版次 `fixture-2026-01` 仅用于演示。可在独立测试库运行下列回归，复验目录接入、静态候选、登记、映射和撤销。
 
 ```bash

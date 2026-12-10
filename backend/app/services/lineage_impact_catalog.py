@@ -261,14 +261,14 @@ def catalog_relations(reader, snapshot, nodes, visible, budget):
             status[kind] = "partial"
         return rows[:budget]
 
-    def add(parent, kind, code, title, relation, ref, detail):
+    def add(parent, kind, code, title, relation, ref, detail, *, name=None):
         candidates.append(
             (
                 parent,
                 {
                     "id": f"{kind}/{code}",
                     "kind": kind,
-                    "name": code,
+                    "name": code if name is None else name,
                     "title": title,
                     "detail": detail,
                     "layer": None,
@@ -439,6 +439,7 @@ def catalog_relations(reader, snapshot, nodes, visible, budget):
                                 "push_registration",
                                 edge["edge_id"],
                                 detail,
+                                name=code,
                             )
                             if status["push"] != "partial":
                                 status["push"] = "observed"

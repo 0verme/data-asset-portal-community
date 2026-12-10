@@ -1,0 +1,12 @@
+[
+  {
+    "tableCode": "ORDER_STATUS",
+    "qualifiedName": "dwd.DWD_REF_ORDER_STATUS",
+    "purpose": "统一订单明细（DWD_TRADE_ORDER.order_status）的生命周期状态释义。"
+  },
+  {
+    "tableCode": "CHANNEL_TYPE",
+    "qualifiedName": "dwd.DWD_REF_CHANNEL_TYPE",
+    "purpose": "统一订单与全渠道销售汇总（DWD_TRADE_ORDER.channel_code、DWS_TRADE_SALES_STAT_1D.channel_code）的渠道分类。"
+  }
+]

@@ -159,7 +159,7 @@
     "coverage": {
       "snapshot": "表级事实覆盖本次发布快照。",
       "local": "仅统计已核验的局部表级事实，快照整体覆盖范围未知。",
-      "unverified": "当前根资产缺少可验证的下游加工事实。"
+      "unverified": "本快照没有足够证据核验下游加工表，不能据此判定没有下游。目录消费关系另行统计。"
     },
     "restricted": "结果限于当前可见目录和证据权限。",
     "truncated": "仅展示已发现范围（{{reasons}}）。",
@@ -200,6 +200,9 @@
     "noMatch": "已发现资产中没有符合筛选条件的结果。",
     "noRows": "本次查询范围内尚未发现可见的受影响资产。",
     "unverifiedShort": "未验证",
+    "unknownShort": "未知",
+    "notApplicableShort": "不适用",
+    "rootOnly": "深度为 0 时不遍历下游加工表。",
     "error": {
       "changed": "ACTIVE 快照已切换。请刷新根资产后重新分析。",
       "noSnapshot": "当前没有 ACTIVE 血缘快照。",
@@ -267,7 +270,9 @@
     "modes": "血缘工作模式",
     "explore": "血缘探索",
     "title": "血缘审计",
-    "description": "查看 Toolkit 已物化的程序审计事实、风险策略和处置证据。",
+    "description": "查看已发布的程序审计发现、风险策略和处置证据。",
+    "retailScope": "零售演示 · 作业审计",
+    "programKey": "原始作业标识",
     "active": "仅含 ACTIVE 事实，未提供跨批次生命周期及历史总量。",
     "FULL": "完整来源范围",
     "PROGRAM": "指定程序范围",

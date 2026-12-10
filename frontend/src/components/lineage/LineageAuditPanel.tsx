@@ -5,6 +5,7 @@ import type { LineageSubgraph } from "../../api/lineage.ts";
 import { Button, Input, Select, TablePagination } from "../../ui/index.ts";
 import { WideTableScroll } from "../common/WideTableScroll.tsx";
 import { LineageSnapshotTime } from "./LineageSnapshotTime.tsx";
+import { isRetailDemoScope, retailProgramDisplayName } from "./retailLineagePresentation.ts";
 import "./lineageImpact.css";
 import "./reconciliation.css";
 import "./lineageAudit.css";
@@ -64,7 +65,7 @@ type Listing = {
   truncated: boolean;
 };
 
-function Witness({ item, graph, onLocate }: Props & { item: Detail }) {
+function Witness({ item, programName, graph, onLocate }: Props & { item: Detail; programName: string }) {
   const { t } = useTranslation("lineage");
   const binding = [item.table_node, item.program_node].find(
     (b) =>
@@ -82,9 +83,13 @@ function Witness({ item, graph, onLocate }: Props & { item: Detail }) {
       <dl>
         <dt>{t("audit.program")}</dt>
         <dd>
-          {item.program} ·{" "}
+          {programName} ·{" "}
           {t(item.program_node ? "audit.bound" : "audit.unbound")}
         </dd>
+        {programName !== item.program && <>
+          <dt>{t("audit.programKey")}</dt>
+          <dd><code>{item.program}</code></dd>
+        </>}
         <dt>{t("audit.target_table")}</dt>
         <dd>
           {item.target_table || "—"} ·{" "}
@@ -141,7 +146,11 @@ function Results({
   refresh,
   ...props
 }: Props & { info: Overview; attempt: number; refresh: () => void }) {
-  const { t } = useTranslation("lineage");
+  const { t, i18n } = useTranslation("lineage");
+  const retail = isRetailDemoScope(info.environment, info.source_profile);
+  const programName = (program: string) => retail
+    ? retailProgramDisplayName(program, i18n.resolvedLanguage ?? "zh-CN") ?? program
+    : program;
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [selected, select] = useState("");
   const [page, setPage] = useState(1);
@@ -196,7 +205,8 @@ function Results({
             ))}
           </div>
           <p className="impact-scope">
-            {info.environment} / {info.source_profile} ·{" "}
+            {retail ? t("audit.retailScope") : `${info.environment} / ${info.source_profile}`} ·{" "}
+
             {t("audit." + info.coverage, info.coverage)} {info.program_scope} ·{" "}
             {t("rec." + info.visibility, info.visibility)} · {t("audit.active")}
           </p>
@@ -266,7 +276,7 @@ function Results({
                     <tr key={r.stable_key}>
                       <td>{t("audit.types." + r.issue_type, r.issue_type)}</td>
                       <td>
-                        {r.program}
+                        {programName(r.program)}
                         <small>{r.target_table}</small>
                       </td>
                       <td>
@@ -328,7 +338,7 @@ function Results({
           </>
         )}
       </section>
-      {!failure && witness?.data && <Witness item={witness.data} {...props} />}
+      {!failure && witness?.data && <Witness item={witness.data} programName={programName(witness.data.program)} {...props} />}
     </>
   );
 }
@@ -390,6 +400,7 @@ function AuditFindings(props: Props) {
       </header>
       <details className="rec-snapshots">
         <summary>{t("audit.scope")}</summary>
+        {info?.state === "ready" && <p><code>{info.environment} / {info.source_profile}</code></p>}
         <form
           className="impact-toolbar"
           onSubmit={(e) => {

@@ -19,7 +19,7 @@
 | truncated / reasons | depth、maxNodes、edgeBudget、catalogBudget 分开报告。边界探测仅发现已访问表时视为自然终点。读取预算不足以继续证明时提前停止。 |
 | tableCountsComplete | 只有获得快照覆盖证明且加工遍历穷尽时为 true。此时零张下游表才可解释为该快照内没有下游加工影响。 |
 
-未验证时加工统计为 null。没有 ACTIVE 为 404 NO_ACTIVE_SNAPSHOT，根缺失为 404 LINEAGE_NOT_FOUND，快照不匹配为 409 LINEAGE_SNAPSHOT_CHANGED，访问范围不允许为 401/403，来源故障为 503，非法查询为 422。页面会取消失效请求，切回窗口或保持可见满一分钟会按原快照复核。
+未验证时加工统计为 null。界面仅在 `coverage=snapshot` 且 `tableCountsComplete=true` 时展示加工统计的零值；局部范围或截断不能确认的零值显示「未知」，无可核验事实显示「未验证」，深度为 0 且无完整结论时显示「不适用」。已发现的正数仍展示，并标明范围。Public Demo 销售汇总的消费关系不能证明没有下游加工表。没有 ACTIVE 为 404 NO_ACTIVE_SNAPSHOT，根缺失为 404 LINEAGE_NOT_FOUND，快照不匹配为 409 LINEAGE_SNAPSHOT_CHANGED，访问范围不允许为 401/403，来源故障为 503，非法查询为 422。页面会取消失效请求，切回窗口或保持可见满一分钟会按原快照复核。
 
 ## 权威关系与目录身份
 
@@ -30,7 +30,7 @@
 | 表 → 指标 | 当前 p_indicator_source.source_asset_id；若有字段，核验字段仍属于该表。没有有效多源登记时采用指标自身的旧版稳定来源 ID。也接受同作用域 indicator 边及当前存在的 indicatorId。 |
 | 表 → 报表 | 当前报表的 relatedTables 中显式 assetId。 |
 | 指标 → 报表 | 当前报表的 relatedIndicators 中显式 indicatorId，且前驱指标可见可达。与直接表引用重复时保留较短路径。 |
-| 表 → 推送 | 当前快照的显式 push 边指向同作用域 push_job，jobCode 与可选 systemCode 须唯一解析到当前作业和所属系统。返回作业字段详情的稳定路由。没有显式登记时，推送覆盖未知。 |
+| 表 → 推送 | 当前快照的显式 push 边指向同作用域 push_job，jobCode 与可选 systemCode 须唯一解析到当前作业和所属系统。返回作业字段详情的稳定路由。`assets[].name` 展示已唯一解析的作业编码，原 `assets[].id` 和路径引用不变。没有显式登记时，推送覆盖未知。 |
 | 表 → API | p_api_relation 明确登记 relation_type=table，target_code 在有效目录中唯一且与已绑定源表精确对应。含义为 API 台账中的表关联；该模型没有 SQL 调用或运行流量证据。 |
 
 迁移 0018 新增有序非唯一索引 `(snapshot_id, kind_code, source_node_id, edge_id)`。旧版应用可继续读取同库，不需重导事实。

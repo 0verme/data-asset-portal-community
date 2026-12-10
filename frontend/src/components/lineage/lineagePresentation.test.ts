@@ -6,6 +6,8 @@ import { toViewerGraph } from "./lineageAdapter.ts";
 import { describeLineageNode } from "./lineageNodePresentation.ts";
 import { lineageUnavailableState } from "./lineageUnavailableState.ts";
 import { formatLineageSnapshotTime } from "./lineageSnapshotTime.ts";
+import { impactTableMetric } from "./lineageImpactPresentation.ts";
+import { isRetailDemoScope, retailProgramDisplayName } from "./retailLineagePresentation.ts";
 
 const table: LineageNode = {
   id: "table:analytics:orders",
@@ -63,10 +65,12 @@ test("retail job cards display the program name and retain the technical key for
   };
   const graph = toViewerGraph({ nodes: [job, unrelated, withoutProgramName], edges: [] });
   assert.deepEqual(graph.nodes.map(({ id, label, subtitle }) => [id, label, subtitle]), [
-    [job.id, programName, key],
+    [job.id, programName, undefined],
     [unrelated.id, programName, key],
     [withoutProgramName.id, key, undefined],
   ]);
+  assert.equal(toViewerGraph({ nodes: [job], edges: [] }, "—", "en-US").nodes[0]?.label,
+    "Publish daily omnichannel sales totals");
   assert.equal(describeLineageNode(job).title, key);
   assert.equal(describeLineageNode(job).subtitle, programName);
 });
@@ -81,9 +85,26 @@ test("retail jobs sharing a business name show their respective layers", () => {
     attributes: { environment: "RETAIL_DEMO", sourceProfile: "retail-fixture", displayName: programName },
   }));
   assert.deepEqual(toViewerGraph({ nodes, edges: [] }).nodes.map(({ label, subtitle }) => [label, subtitle]), [
-    [`DWM · ${programName}`, nodes[0]?.name],
-    [`DWS · ${programName}`, nodes[1]?.name],
+    [`DWM · ${programName}`, undefined],
+    [`DWS · ${programName}`, undefined],
   ]);
+});
+
+test("retail audit names are bilingual without guessing unknown program names", () => {
+  assert.equal(isRetailDemoScope("RETAIL_DEMO", "retail-fixture"), true);
+  assert.equal(isRetailDemoScope("PROD", "retail-fixture"), false);
+  assert.equal(retailProgramDisplayName("FIXTURE_AUDIT_DYNAMIC", "zh-CN"), "检查订单导出的动态目标");
+  assert.equal(retailProgramDisplayName("FIXTURE_AUDIT_DYNAMIC", "en-US"), "Check a dynamic order export target");
+  assert.equal(retailProgramDisplayName("constructor", "en-US"), undefined);
+});
+
+test("only complete snapshot evidence turns a zero into a verified result", () => {
+  assert.equal(impactTableMetric(0, "snapshot", true, 3), 0);
+  assert.equal(impactTableMetric(0, "snapshot", false, 1), "unknown");
+  assert.equal(impactTableMetric(0, "local", false, 3), "unknown");
+  assert.equal(impactTableMetric(2, "local", false, 3), 2);
+  assert.equal(impactTableMetric(null, "unverified", false, 3), "unverified");
+  assert.equal(impactTableMetric(null, "unverified", false, 0), "notApplicable");
 });
 
 test("full names and meaningful subtitles remain available to the viewer, with no inferred schema", () => {

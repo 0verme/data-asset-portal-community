@@ -5,13 +5,14 @@ import { Button, TablePagination } from "../../ui/index.ts";
 import { LineageCanvas } from "./LineageCanvas.tsx";
 import { LineageSnapshotTime } from "./LineageSnapshotTime.tsx";
 import { useLineageImpact } from "./useLineageImpact.ts";
+import { impactTableMetric } from "./lineageImpactPresentation.ts";
 import "./lineageImpact.css";
 
 function physicalName(asset: ImpactAsset) {
   return asset.schema && !asset.name.startsWith(asset.schema + ".") ? asset.schema + "." + asset.name : asset.name;
 }
 
-function ImpactResults({ data }: { data: ImpactResult }) {
+function ImpactResults({ data, depth }: { data: ImpactResult; depth: number }) {
   const { t } = useTranslation("lineage");
   const [view, setView] = React.useState<"list" | "graph" | "path">("list");
   const [kind, setKind] = React.useState("");
@@ -54,8 +55,10 @@ function ImpactResults({ data }: { data: ImpactResult }) {
   const pick = (a: ImpactAsset) => { select(a.id); };
   return <>
     <div className="impact-summary" aria-label={t("impact.summary")}>
-      {(["direct", "indirect", "maxDepth"] as const).map(key =>
-        <div key={key}><span>{t(`impact.${key}`)}</span><strong>{data.summary[key] ?? t("impact.unverifiedShort")}</strong></div>)}
+      {(["direct", "indirect", "maxDepth"] as const).map(key => {
+        const value = impactTableMetric(data.summary[key], data.coverage, data.tableCountsComplete, depth);
+        return <div key={key}><span>{t(`impact.${key}`)}</span><strong>{typeof value === "number" ? value : t(`impact.${value}Short`)}</strong></div>;
+      })}
       {consumerKinds.map(key => {
         const c = data.summary.consumers[key];
         return <div key={key}><span>{t(`impact.kind.${key}`)}</span><strong>{c.count ?? "—"}</strong>
@@ -63,7 +66,7 @@ function ImpactResults({ data }: { data: ImpactResult }) {
       })}
     </div>
     <p className="impact-scope" role="status">{t(`impact.coverage.${data.coverage}`)}{" "}
-      {data.truncated && t("impact.truncated", { reasons: data.reasons.map(r => t(`impact.reason.${r}`)).join(" / ") })}{" "}
+      {depth === 0 && !data.tableCountsComplete && t("impact.rootOnly")} {data.truncated && t("impact.truncated", { reasons: data.reasons.map(r => t(`impact.reason.${r}`)).join(" / ") })}{" "}
       {data.visibility.restricted && t("impact.restricted")}
       {data.tableCountsComplete && data.summary.direct === 0 && <b> {t("impact.noDownstream")}</b>}
     </p>
@@ -134,6 +137,6 @@ export function LineageImpactPanel({ rootId, title, snapshot, onBack, onReload }
       </div></div>
     {!state ? <p role="status">{t("loading")}</p> : state.error ? <div role="alert"><p>{t(`impact.error.${state.error}`)}</p>
       <Button size="sm" onClick={state.error === "changed" || state.error === "missingRoot" ? onReload : retry}>{t("refresh")}</Button>
-    </div> : state.result && <ImpactResults data={state.result} />}
+    </div> : state.result && <ImpactResults data={state.result} depth={depth} />}
   </section>;
 }

@@ -45,7 +45,8 @@ export const LineageCanvas = React.forwardRef<
     LineageCanvasHandle,
     LineageCanvasProps
 >(function LineageCanvas({ graph, comparison = false, mode, truncated, pending = false, traceable = false, verticalLayout = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
-    const { t } = useTranslation("lineage");
+    const { t, i18n } = useTranslation("lineage");
+    const language = i18n.resolvedLanguage;
     const viewerRef = React.useRef<LineageViewerCanvasHandle | null>(null);
     const [viewer, setViewer] = React.useState<LineageViewerElement | null>(null);
     const [selection, setSelection] = React.useState<string | null>(null);
@@ -89,7 +90,7 @@ export const LineageCanvas = React.forwardRef<
         };
     }, [viewer, traceable, available, graph, direction, mode]);
     const viewerGraph = React.useMemo(() => {
-        const adapted = toViewerGraph(graph, t("missing"));
+        const adapted = toViewerGraph(graph, t("missing"), language);
         if (comparison) adapted.nodes.forEach((card, index) => {
             const asset = graph.nodes[index]!;
             card.label = asset.displayName || asset.name;
@@ -101,7 +102,7 @@ export const LineageCanvas = React.forwardRef<
             edge.metadata = { ...edge.metadata, styleToken: kind.toLowerCase().replaceAll("_", "-") };
         });
         return adapted;
-    }, [graph, t, comparison]);
+    }, [graph, t, language, comparison]);
     const rootNodeIds = React.useMemo(
         () => getRootNeighborhoodNodeIds(graph),
         [graph],

@@ -1,5 +1,6 @@
 import type { LineageNode } from "../../api/lineage.ts";
 import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
+import { isRetailDemoScope } from "./retailLineagePresentation.ts";
 
 type NodeLabelMetadata = Pick<LineageNode, "kind" | "name" | "schema"> & {
   attributes?: LineageNode["attributes"] | undefined;
@@ -9,8 +10,7 @@ type NodeLabelMetadata = Pick<LineageNode, "kind" | "name" | "schema"> & {
 
 export function isRetailDemoTask({ kind, attributes }: NodeLabelMetadata) {
   return kind === "task"
-    && attributes?.["environment"] === "RETAIL_DEMO"
-    && attributes["sourceProfile"] === "retail-fixture";
+    && isRetailDemoScope(attributes?.["environment"], attributes?.["sourceProfile"]);
 }
 
 export function describeLineageNode(node: NodeLabelMetadata) {

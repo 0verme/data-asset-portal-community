@@ -3063,5 +3063,19 @@
         "desc": "顾客主动提交且未作废的评价为真，系统默认评价为假"
       }
     ]
+  },
+  {
+    "table": "DWD_REF_ORDER_STATUS",
+    "fields": [
+      {"id":266,"name":"order_status","cn":"订单状态码","type":"VARCHAR(32)","pk":true,"nullable":false,"desc":"零售订单生命周期状态编码"},
+      {"id":267,"name":"status_name","cn":"订单状态名","type":"VARCHAR(64)","pk":false,"nullable":false,"desc":"状态的业务名称"}
+    ]
+  },
+  {
+    "table": "DWD_REF_CHANNEL_TYPE",
+    "fields": [
+      {"id":268,"name":"channel_code","cn":"渠道分类码","type":"VARCHAR(32)","pk":true,"nullable":false,"desc":"全渠道零售使用的内部渠道分类编码"},
+      {"id":269,"name":"channel_name","cn":"渠道分类名","type":"VARCHAR(64)","pk":false,"nullable":false,"desc":"渠道分类的业务名称"}
+    ]
   }
 ]
