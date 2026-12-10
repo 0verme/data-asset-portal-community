@@ -7,48 +7,30 @@ import argparse
 import fcntl
 import json
 import os
-import shutil
 import signal
 import sqlite3
-import stat
 import subprocess
 import sys
-import tempfile
-import time
 from contextlib import ExitStack, closing
 from datetime import date, datetime
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from sqlite_maintenance import (
+    Refused, canonical, database_identity, file_identity, fsync_directory,
+    preserve_metadata, restore_sqlite, sidecars, sqlite_backup, temporary_file,
+)
+
+REPO = HERE.parents[1]
 PROFILE = "public_demo"
 LOCK_FD = 9  # Inherited from the host's reset-seed.sh.
 SERVICE = "data-asset-portal"
 SYSTEMCTL = "/usr/bin/systemctl"
-SIDECARS = ("-wal", "-shm", "-journal")
-
-
-class Refused(RuntimeError):
-    """An error message that is safe to write to the reset log."""
 
 
 def log(message):
     print(f"[{datetime.now().astimezone().isoformat(timespec='seconds')}] {message}", flush=True)
-
-
-def canonical(path):
-    if not path.is_absolute() or path != path.resolve(strict=True):
-        raise Refused("a noncanonical path was supplied")
-    return path
-
-
-def file_identity(info):
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-        raise Refused("a database, sidecar, or lock is not a singly linked regular file")
-    return info.st_dev, info.st_ino
-
-
-def database_identity(path):
-    return file_identity(path.lstat())
 
 
 def effective_target():
@@ -79,46 +61,6 @@ def effective_target():
         os.environ.update(inherited)
 
 
-def sidecars(path):
-    found = []
-    for suffix in SIDECARS:
-        entry = path.with_name(path.name + suffix)
-        try:
-            database_identity(entry)
-        except FileNotFoundError:
-            continue
-        found.append(entry)
-    return found
-
-
-def check_integrity(connection):
-    if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-        raise Refused("SQLite integrity check failed")
-
-
-def sqlite_backup(source, destination):
-    deadline = time.monotonic() + 60
-
-    def progress(*_):
-        if time.monotonic() > deadline:
-            raise Refused("SQLite backup timed out")
-
-    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original:
-        with closing(sqlite3.connect(destination)) as backup:
-            original.backup(backup, pages=256, progress=progress)
-            # A standalone copy must open without any WAL from the live DB.
-            if backup.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
-                raise Refused("could not make the backup self-contained")
-    verify_copy(destination)
-
-
-def verify_copy(path):
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as reader:
-        check_integrity(reader)
-        if not reader.execute("SELECT 1 FROM sqlite_schema WHERE type='table' LIMIT 1").fetchone():
-            raise Refused("SQLite backup has no tables")
-
-
 def run_command(command, *, env=None):
     # Tool output may contain runtime paths, configuration values or credentials.
     subprocess.run(
@@ -144,14 +86,6 @@ def change_service(action, expected):
     if service_state() != expected:
         raise Refused(f"service failed to reach {expected} state")
     log(f"SERVICE_STATE: {expected}")
-
-
-def temporary_file(stack, directory, prefix):
-    fd, name = tempfile.mkstemp(dir=directory, prefix=prefix)
-    path = Path(name)
-    stack.callback(path.unlink, missing_ok=True)
-    stack.callback(os.close, fd)
-    return path, fd
 
 
 class Reset:
@@ -183,25 +117,14 @@ class Reset:
         name = f"{self.database.name}.{datetime.now():%Y%m%dT%H%M%S.%f}"
         backup = self.backups / name
         temporary.rename(backup)
-        directory = os.open(self.backups, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        fsync_directory(self.backups)
         self.backup = backup
         self.backup_identity = file_identity(os.fstat(fd))
         log("BACKUP: SQLite snapshot verified")
 
-    def preserve_database_metadata(self, fd):
-        replacement = os.fstat(fd)
-        original = self.original_info
-        if (replacement.st_uid, replacement.st_gid) != (original.st_uid, original.st_gid):
-            os.fchown(fd, original.st_uid, original.st_gid)
-        os.fchmod(fd, stat.S_IMODE(original.st_mode))
-
     def prepare_replacement(self, stack):
         replacement, fd = temporary_file(stack, self.database.parent, ".reset-new-")
-        self.preserve_database_metadata(fd)
+        preserve_metadata(fd, self.original_info)
         self.replacement_identity = file_identity(os.fstat(fd))
         self.check_target(self.original)
         # Flush the old WAL through SQLite before swapping the main file. An
@@ -332,21 +255,10 @@ class Reset:
 
     def restore_database(self, stack):
         self.check_identity(self.replacement_identity)
-        if database_identity(self.backup) != self.backup_identity:
-            raise Refused("backup file was replaced")
-        temporary, fd = temporary_file(stack, self.database.parent, ".reset-restore-")
-        shutil.copyfile(self.backup, temporary)
-        verify_copy(temporary)
-        self.preserve_database_metadata(fd)
-        os.fsync(fd)
-        self.check_identity(self.replacement_identity)
-        for entry in sidecars(self.database):
-            entry.unlink()
-        self.check_identity(self.replacement_identity)
-        if sidecars(self.database):
-            raise Refused("SQLite sidecars reappeared during rollback")
-        temporary.replace(self.database)
-        return file_identity(os.fstat(fd))
+        return restore_sqlite(
+            stack, self.database, self.backup, target_identity=self.replacement_identity,
+            snapshot_identity=self.backup_identity, original_info=self.original_info,
+        )
 
     def prune_backups(self):
         files = sorted(
@@ -365,6 +277,8 @@ class Reset:
                 file_identity(os.fstat(LOCK_FD))
                 fcntl.flock(LOCK_FD, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 self.database = canonical(self.args.authorized_database)
+                if os.path.lexists(self.database.with_name(self.database.name + '.deploying')):
+                    raise Refused("unfinished Demo deployment; keep database for recovery")
                 self.backups = canonical(self.args.backup_dir)
                 if not self.backups.is_dir() or not self.args.overrides.is_file():
                     raise Refused("backup directory or operational baseline is missing")
