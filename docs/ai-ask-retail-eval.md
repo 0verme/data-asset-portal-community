@@ -75,7 +75,7 @@ python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
 
 ## #704 答案选证与语义重放
 
-`python -m scripts.retail_eval.answer_replay --out /tmp/answers.json` 逐题经过真实 Local、权威详情和 SSE，规划与选证使用离线替身。可通过 `--catalog` 传入对应版本的只读 SQLite 副本。历史 30 表目录需同时指定 `--gold-version retail-v2`；默认使用当前 `retail-v3`。输出保留冻结评分的失败原因，同时记录原始、融合、权威身份、选证、最终引用、口径与登记边。模型提示中的候选正文只来自当前授权投影。
+`python -m scripts.retail_eval.answer_replay --out /tmp/answers.json` 逐题经过真实 Local、权威详情和 SSE，规划与选证使用离线替身。可通过 `--catalog` 传入对应版本的只读 SQLite 副本。历史 30 表目录需同时指定 `--gold-version retail-v2`；默认使用当前 `retail-v3`。`scripts.retail_eval.local_recall` 的离线候选回放接受同样的版本参数。输出保留冻结评分的失败原因，同时记录原始、融合、权威身份、选证、最终引用、口径与登记边。模型提示中的候选正文只来自当前授权投影。
 
 常规报告的 `businessQuestionCoverage@K` 以全部业务正例为分母，每题合并各次搜索的前 K 个权威命中，全部必需身份命中计一次。历史 `recall@K` 继续按含有效 hits 的搜索统计。原始 SQL 命中、融合、权威回查的逐层数据来自离线执行器插桩，浏览器落点需要实际点击核对。
 

@@ -51,7 +51,7 @@ R2 真实问答基线为 `a36ca43414b647554fc0df3e0f28995e5ce2d0d8`，修复分�
 在仓库根目录、安装 backend/requirements.txt 的 Python 环境中运行。默认创建一次性 SQLite 并载入同版种子。要重放验收备份，可在命令中加入 `--catalog /path/to/before-ingestion.sqlite`，工具以只读方式打开来源，并复制到临时库。
 
 ```sh
-python -m scripts.retail_eval.local_recall --catalog /tmp/retail-v2.sqlite --gold-version retail-v2 --out /tmp/r2-local-replay.json
+python -m scripts.retail_eval.local_recall --out /tmp/r2-local-replay.json
 python -m unittest backend.tests.test_local_query_plan backend.tests.test_retrieval_provider backend.tests.test_ai_ask_hybrid backend.tests.test_search_synonyms
 ```
 
