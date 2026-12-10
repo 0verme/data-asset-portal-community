@@ -13,14 +13,14 @@
     {"id":10,"source":"CITY_CODE","type":"VARCHAR(20)","comment":"城市编码","target":"city_level","rule":"按合成城市字典映射到城市层级","order":4},
     {"id":11,"source":"CONTACT_TEXT","type":"VARCHAR(40)","comment":"联系信息","target":"phone_masked","rule":"仅输出固定掩码，不保留原始联系文本","order":5},
     {"id":12,"source":"CONSENT_FLAG","type":"CHAR(1)","comment":"营销授权","target":"consent_flag","rule":"Y/N 转布尔值","order":6}]},
-  {"id":3,"dataSourceId":3,"upstreamSystemId":3,"sourceTable":"ORDER_HEADER","sourceTableName":"订单主表","targetLayer":"DWD","targetTable":"DWD_TRADE_ORDER","loadMode":"incremental","fields":[
+  {"id":3,"dataSourceId":3,"upstreamSystemId":3,"sourceTable":"ORDER_HEADER","sourceTableName":"订单主表","targetLayer":"DWD","targetTable":"DWD_TRADE_ORDER","loadMode":"incr","fields":[
     {"id":13,"source":"ORDER_CODE","type":"VARCHAR(40)","comment":"订单编码","target":"order_id","rule":"按合成订单编码查订单代理键","order":1},
     {"id":14,"source":"MEMBER_CODE","type":"VARCHAR(40)","comment":"会员编码","target":"member_id","rule":"按合成会员编码查统一会员代理键","order":2},
     {"id":15,"source":"STORE_CODE","type":"VARCHAR(40)","comment":"门店编码","target":"store_id","rule":"按合成门店编码查门店代理键","order":3},
     {"id":16,"source":"ORDER_AMT_CENT","type":"BIGINT","comment":"订单金额（分）","target":"order_amount","rule":"金额除以 100","order":4},
     {"id":17,"source":"PAID_AMT_CENT","type":"BIGINT","comment":"实付金额（分）","target":"payment_amount","rule":"金额除以 100","order":5},
     {"id":18,"source":"ORDER_STATUS","type":"VARCHAR(20)","comment":"订单状态","target":"order_status","rule":"状态字典转换","order":6}]},
-  {"id":4,"dataSourceId":4,"upstreamSystemId":4,"sourceTable":"POS_RECEIPT","sourceTableName":"门店小票","targetLayer":"DWD","targetTable":"DWD_STORE_POS_ORDER","loadMode":"incremental","fields":[
+  {"id":4,"dataSourceId":4,"upstreamSystemId":4,"sourceTable":"POS_RECEIPT","sourceTableName":"门店小票","targetLayer":"DWD","targetTable":"DWD_STORE_POS_ORDER","loadMode":"incr","fields":[
     {"id":19,"source":"RECEIPT_CODE","type":"VARCHAR(50)","comment":"小票编码","target":"receipt_id","rule":"按合成小票编码查小票代理键","order":1},
     {"id":20,"source":"STORE_CODE","type":"VARCHAR(40)","comment":"门店编码","target":"store_code","rule":"直接映射","order":2},
     {"id":21,"source":"TERMINAL_CODE","type":"VARCHAR(30)","comment":"终端编码","target":"pos_no","rule":"直接映射","order":3},
@@ -34,7 +34,7 @@
     {"id":28,"source":"AVAILABLE_QTY","type":"BIGINT","comment":"可售数量","target":"available_qty","rule":"空值补零","order":4},
     {"id":29,"source":"LOCKED_QTY","type":"BIGINT","comment":"锁定数量","target":"locked_qty","rule":"空值补零","order":5},
     {"id":30,"source":"TRANSIT_QTY","type":"BIGINT","comment":"在途数量","target":"in_transit_qty","rule":"空值补零","order":6}]},
-  {"id":6,"dataSourceId":6,"upstreamSystemId":6,"sourceTable":"CAMPAIGN_EVENT","sourceTableName":"活动互动事件","targetLayer":"DWD","targetTable":"DWD_MARKETING_INTERACTION","loadMode":"incremental","fields":[
+  {"id":6,"dataSourceId":6,"upstreamSystemId":6,"sourceTable":"CAMPAIGN_EVENT","sourceTableName":"活动互动事件","targetLayer":"DWD","targetTable":"DWD_MARKETING_INTERACTION","loadMode":"incr","fields":[
     {"id":31,"source":"EVENT_CODE","type":"VARCHAR(50)","comment":"互动事件编码","target":"event_id","rule":"按合成事件编码查互动事件代理键","order":1},
     {"id":32,"source":"CAMPAIGN_CODE","type":"VARCHAR(40)","comment":"活动编码","target":"campaign_code","rule":"直接映射","order":2},
     {"id":33,"source":"MEMBER_CODE","type":"VARCHAR(40)","comment":"会员编码","target":"member_id","rule":"按合成会员编码查统一会员代理键","order":3},

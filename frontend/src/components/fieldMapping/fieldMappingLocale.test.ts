@@ -22,6 +22,16 @@ test("localized mapping context and tooltips preserve source labels and mapping 
   assert.match(page, /title=\{row\.mappingRule\}>\s*\{row\.mappingRule\}/);
 });
 
+test("canonical load modes have distinct Chinese and English labels", async () => {
+  await i18nReady;
+  const zh = i18n.getFixedT("zh-CN", "fieldMapping");
+  const en = i18n.getFixedT("en-US", "fieldMapping");
+  assert.deepEqual([zh("loadModes.incr"), en("loadModes.incr")], ["增量", "Incremental"]);
+  assert.deepEqual([zh("loadModes.full"), en("loadModes.full")], ["全量", "Full"]);
+  assert.deepEqual([zh("loadModes.incr_zip"), en("loadModes.incr_zip")], ["增量拉链", "Incremental with history"]);
+  assert.deepEqual([zh("loadModes.full_zip"), en("loadModes.full_zip")], ["全量拉链", "Full with history"]);
+});
+
 test("translated comment options keep the original filter values", () => {
   assert.match(controls, /value=\{draftFilters\.emptyComment\}\s+onChange=\{onChange\("emptyComment"\)\}/);
   assert.match(controls, /<option value="">\{t\("filters\.all"\)\}/);
