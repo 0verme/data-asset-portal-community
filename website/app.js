@@ -22,8 +22,27 @@ themeButton?.addEventListener('click', () => {
 // Preserve a shared section anchor when switching language; never copy query strings.
 const language = $('[data-language]');
 function syncLanguage() { if (language) language.href = language.getAttribute('href').split('#')[0] + location.hash; }
-syncLanguage();
-window.addEventListener('hashchange', syncLanguage);
+if (!$('.error-page')) {
+  syncLanguage();
+  window.addEventListener('hashchange', syncLanguage);
+}
+
+const tableRegions = $$('.table-scroll');
+if (tableRegions.length) {
+  const updateTableHint = region => {
+    const hint = region.previousElementSibling;
+    const overflows = region.scrollWidth > region.clientWidth;
+    hint.hidden = !overflows;
+    if (overflows) region.setAttribute('aria-describedby', hint.id);
+    else region.removeAttribute('aria-describedby');
+  };
+  const observer = new ResizeObserver(entries => entries.forEach(({ target }) => updateTableHint(target)));
+  tableRegions.forEach((region, index) => {
+    region.previousElementSibling.id = `table-scroll-hint-${index + 1}`;
+    updateTableHint(region);
+    observer.observe(region);
+  });
+}
 
 const toggles = $$('[data-toggle]');
 function setPanel(button, open) {
@@ -93,6 +112,8 @@ $$('[data-image]').forEach(button => button.addEventListener('click', () => {
   const img = $('img', dialog);
   img.src = button.dataset.image;
   img.alt = button.dataset.alt;
+  const viewport = $('.dialog-scroll', dialog);
+  viewport.scrollTop = viewport.scrollLeft = 0;
   dialog.showModal();
 }));
 $('[data-close-image]')?.addEventListener('click', () => dialog.close());

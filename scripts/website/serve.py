@@ -19,7 +19,11 @@ class PageHandler(SimpleHTTPRequestHandler):
         return super().send_head()
 
     def error_document(self):
-        file = Path(self.directory) / "404.html"
+        root = Path(self.directory)
+        requested = Path(self.translate_path(self.path))
+        file = next(candidate for directory in requested.parents
+                    if directory == root or root in directory.parents
+                    if (candidate := directory / "404.html").is_file())
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(file.stat().st_size))
         self.end_headers()

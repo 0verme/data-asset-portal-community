@@ -29,10 +29,11 @@ import upstreamZh from "./locales/zh-CN/upstream.json" with { type: "json" };
 import warehouseZh from "./locales/zh-CN/warehouse.json" with { type: "json" };
 
 import {
+  clearEntryLanguage,
   DEFAULT_LANGUAGE,
   normalizeLanguage,
   persistLanguagePreference,
-  resolveInitialLanguage,
+  resolveBrowserLanguage,
   type SupportedLanguage,
 } from "./locale.ts";
 
@@ -59,7 +60,7 @@ export const i18nReady = i18n
   .use(initReactI18next)
   .init({
     resources,
-    lng: resolveInitialLanguage(),
+    lng: resolveBrowserLanguage(),
     fallbackLng: DEFAULT_LANGUAGE,
     supportedLngs: ["zh-CN", "en-US"],
     load: "currentOnly",
@@ -79,5 +80,6 @@ export async function changeLanguage(value: unknown): Promise<SupportedLanguage>
   const language = normalizeLanguage(value);
   await i18n.changeLanguage(language);
   persistLanguagePreference(language);
+  clearEntryLanguage();
   return language;
 }

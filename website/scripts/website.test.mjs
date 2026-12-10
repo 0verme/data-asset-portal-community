@@ -45,21 +45,39 @@ test('Product archive facts remain consistent with the current public seed, with
  assert.equal(mapping.targetTable,'DWD_FULFILLMENT_PACKAGE');
  assert.equal(mapping.fields.find(x=>x.source==='PACKAGE_STATUS').target,'package_status');
  assert.equal(mapping.fields.find(x=>x.source==='PACKAGE_STATUS').rule,'状态字典转换');
+ assert.match(copies[0].gallerySource,/v0\.2\.8.*2026-12-02/);
+ assert.match(copies[1].gallerySource,/v1\.0\.1.*60520582/);
  for(const c of copies) {
-  assert.match(c.gallerySource,/v0\.2\.8/);assert.match(c.gallerySource,/2026-12-02/);
+  assert.match(c.catalogEvidence,/v0\.2\.8/);
   assert.match(c.ragCaption,/v0\.2\.7/);assert.match(c.docAI,/RAG_SEARCH_SERVICE_TOKEN/);assert.match(c.docAI,/Hybrid/);
   assert.match(c.galleryTabs[0].facts[0][1],/SUM\(gross_sales_amount\)/);
  }
 });
 test('Shipped media are page references or explicitly retained historical share URLs',async()=>{
  const files=await readdir(path.join(root,'website/assets/media'));
- const html=(await Promise.all(['index.html','data-catalog/index.html','metadata-ingestion/index.html','docs/index.html'].map(p=>read('website/'+p)))).join('\n');
+ const html=(await Promise.all(Object.values(registry.locales).flatMap(({prefix})=>registry.pages.map(({slug})=>read(`website/${prefix}${slug}index.html`))))).join('\n');
  const legacy=(await json('scripts/website/fixtures/seo-baseline.json')).legacyShareImages;
  for(const file of files) assert.ok(html.includes('/'+file)||legacy.includes('/assets/media/'+file),`Unused media: ${file}`);
  for(const c of copies) for(const task of c.galleryTabs) {
   assert.ok((await stat(path.join(root,'website/assets/media',task.image))).isFile());
   const png=await readFile(path.join(root,'website/assets/media',task.detail));
   assert.equal(png.subarray(1,4).toString(),'PNG');
+ }
+});
+test('Every demo link carries the page locale without changing its destination or asset selectors',async()=>{
+ const { catalogDemoPaths } = await import('../../scripts/website/demo-links.mjs');
+ for(const [locale,{prefix}] of Object.entries(registry.locales)) for(const {slug,id} of registry.pages) {
+  const html=await read(`website/${prefix}${slug}index.html`);
+  const hrefs=[...html.matchAll(/href="(https:\/\/data\.overme\.cn\/[^"\s]*)"/g)].map(([,href])=>new URL(href.replaceAll('&amp;','&')));
+  const expected=[...(id==='data-catalog'?Object.values(catalogDemoPaths):[]),'/'];
+  assert.match(html,/<a class="demo-nav" href="https:\/\/data\.overme\.cn\//);
+  for(const url of hrefs) {
+   assert.deepEqual(url.searchParams.getAll('lang'),[locale==='en'?'en-US':'zh-CN']);
+   url.searchParams.delete('lang');
+  }
+  assert.deepEqual(new Set(hrefs.map(url=>url.pathname+url.search)),new Set(expected.map(path=>{
+   const url=new URL(path,'https://data.overme.cn/');return url.pathname+url.search;
+  })));
  }
 });
 test('The retained catalog video pauses on collapse and never auto-resumes on expansion',async()=>{

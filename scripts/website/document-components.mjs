@@ -12,7 +12,7 @@ export function documentationFrame(c, home, docs, body, active) {
 }
 
 export function uiExtras(c) {
- return `<dialog id="image-dialog" aria-label="${esc(c.viewFull)}"><div class="dialog-bar"><span>${esc(c.viewFull)}</span><button class="icon-button" data-close-image aria-label="${esc(c.close)}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div><div class="dialog-scroll"><img alt="${esc(c.viewFull)}"></div></dialog><div id="status-message" class="sr-only" role="status" aria-live="polite"></div><noscript><p class="noscript">${esc(c.noScript)}</p></noscript>`;
+ return `<dialog id="image-dialog" aria-label="${esc(c.viewFull)}"><div class="dialog-bar"><span>${esc(c.viewFull)}</span><button class="icon-button" data-close-image aria-label="${esc(c.close)}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div><div class="dialog-scroll" role="region" aria-label="${esc(c.viewFull)}" tabindex="0"><img alt="${esc(c.viewFull)}"></div></dialog><div id="status-message" class="sr-only" role="status" aria-live="polite"></div><noscript><p class="noscript">${esc(c.noScript)}</p></noscript>`;
 }
 
 // Keep published fragment URLs useful without adding visual sections or changing layout.
