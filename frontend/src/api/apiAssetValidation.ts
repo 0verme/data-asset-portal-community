@@ -1,3 +1,7 @@
+import type { TFunction } from 'i18next';
+import { i18n } from '../i18n/index.ts';
+import { RemoteDiagnosticError } from './http.ts';
+import { remoteDiagnosticMessage } from '../utils/remoteDiagnosticMessage.ts';
 import type {
   ApiAssetParam,
   ApiAssetRelation,
@@ -35,35 +39,46 @@ export interface ApiAssetSaveFailure {
   fieldErrors: ApiAssetFieldErrors;
 }
 
+type Translate = TFunction<'apiAsset'>;
+const contractTranslation = i18n.getFixedT('zh-CN', 'apiAsset');
+
+// Keep validation decisions in state and resolve their labels in the current language.
+type Issue = (t: Translate) => string;
+export type ApiAssetFieldIssues = Record<string, Issue>;
+
+export function displayApiAssetIssues(issues: ApiAssetFieldIssues, t: Translate): ApiAssetFieldErrors {
+  return Object.fromEntries(Object.entries(issues).map(([field, describe]) => [field, describe(t)]));
+}
+
 const API_CODE_PATTERN = /^[A-Z][A-Z0-9_-]{2,63}$/;
 const API_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 const PARAM_LOCATIONS = new Set(['query', 'path', 'header', 'body']);
 const RELATION_TYPES = new Set(['table', 'indicator', 'system']);
 const TEXT_LIMITS = { name: 256, path: 512, version: 64, type: 64, ownerDept: 128, ownerName: 64, maintainerName: 64, description: 2000, remark: 2000 } as const;
 
-export function validateApiAssetForm(
+export function apiAssetFormIssues(
   form: ApiAssetFormValues,
   systems: readonly ApiAssetValidationSystem[],
-): ApiAssetFieldErrors {
-  const errors: ApiAssetFieldErrors = {};
+): ApiAssetFieldIssues {
+  const errors: ApiAssetFieldIssues = {};
   const code = form.code.trim().toUpperCase();
   if (!API_CODE_PATTERN.test(code)) {
-    errors['code'] = '请输入有效的 API 编码：首位为字母，其余为大写字母、数字、下划线或连字符，共 3–64 位。';
+    errors['code'] = (t) => t('validation.code');
   }
-  if (!form.name.trim()) errors['name'] = '请输入 API 名称。';
+  if (!form.name.trim()) errors['name'] = (t) => t('validation.name');
   if (!API_METHODS.has(form.method.trim().toUpperCase())) {
-    errors['method'] = '请选择有效的请求方式。';
+    errors['method'] = (t) => t('validation.method');
   }
-  if (!form.path.trim().startsWith('/')) errors['path'] = '请求路径必须以“/”开头。';
+  if (!form.path.trim().startsWith('/')) errors['path'] = (t) => t('validation.path');
   if (!['enabled', 'disabled'].includes(form.status.trim())) {
-    errors['status'] = '请选择有效的 API 状态。';
+    errors['status'] = (t) => t('validation.status');
   }
-  if (!form.ownerDept.trim()) errors['ownerDept'] = '请输入归属部门。';
-  if (!form.ownerName.trim()) errors['ownerName'] = '请输入负责人。';
+  if (!form.ownerDept.trim()) errors['ownerDept'] = (t) => t('validation.ownerDept');
+  if (!form.ownerName.trim()) errors['ownerName'] = (t) => t('validation.ownerName');
   for (const [field, limit] of Object.entries(TEXT_LIMITS)) {
     const value = form[field as keyof typeof TEXT_LIMITS];
     if (value && Array.from(value.trim()).length > limit) {
-      errors[field] = `${apiAssetFieldLabel(field)}不能超过 ${limit} 个字符。`;
+      errors[field] = (t) => t('validation.maxLength', { field: localizedApiAssetFieldLabel(field, t), limit });
     }
   }
 
@@ -73,50 +88,57 @@ export function validateApiAssetForm(
     !Number.isInteger(systemId) ||
     !systems.some((system) => system.id === systemId && system.status === 'enabled')
   ) {
-    errors['systemId'] = '请选择有效且已启用的下游调用系统。';
+    errors['systemId'] = (t) => t('validation.systemId');
   }
 
   const paramKeys = new Set<string>();
   form.params.forEach((row, index) => {
     const prefix = `params.${index}`;
-    if (!row.name.trim()) errors[`${prefix}.name`] = `请输入第 ${index + 1} 行参数名称。`;
+    if (!row.name.trim()) errors[`${prefix}.name`] = (t) => t('validation.paramName', { row: index + 1 });
     if (!PARAM_LOCATIONS.has(row.in.trim())) {
-      errors[`${prefix}.in`] = `请选择第 ${index + 1} 行参数位置。`;
+      errors[`${prefix}.in`] = (t) => t('validation.paramLocation', { row: index + 1 });
     }
-    if (!row.dataType.trim()) errors[`${prefix}.dataType`] = `请输入第 ${index + 1} 行参数类型。`;
+    if (!row.dataType.trim()) errors[`${prefix}.dataType`] = (t) => t('validation.paramType', { row: index + 1 });
     const key = JSON.stringify([row.name.trim(), row.in.trim()]);
-    if (paramKeys.has(key)) errors[prefix] = `第 ${index + 1} 行参数名称与位置重复。`;
+    if (paramKeys.has(key)) errors[prefix] = (t) => t('validation.paramDuplicate', { row: index + 1 });
     paramKeys.add(key);
   });
 
   const responseNames = new Set<string>();
   form.responseFields.forEach((row, index) => {
     const prefix = `responseFields.${index}`;
-    if (!row.name.trim()) errors[`${prefix}.name`] = `请输入第 ${index + 1} 行响应字段名称。`;
-    if (!row.dataType.trim()) errors[`${prefix}.dataType`] = `请输入第 ${index + 1} 行响应字段类型。`;
-    if (responseNames.has(row.name.trim())) errors[prefix] = `第 ${index + 1} 行响应字段名称重复。`;
+    if (!row.name.trim()) errors[`${prefix}.name`] = (t) => t('validation.responseName', { row: index + 1 });
+    if (!row.dataType.trim()) errors[`${prefix}.dataType`] = (t) => t('validation.responseType', { row: index + 1 });
+    if (responseNames.has(row.name.trim())) errors[prefix] = (t) => t('validation.responseDuplicate', { row: index + 1 });
     responseNames.add(row.name.trim());
   });
 
   form.relations.forEach((row, index) => {
     if (!RELATION_TYPES.has(row.type.trim()) || !row.targetCode.trim()) {
-      errors[`relations.${index}`] = `第 ${index + 1} 项关联资产不完整，请重新选择。`;
+      errors[`relations.${index}`] = (t) => t('validation.incompleteRelation', { row: index + 1 });
     }
   });
 
   return errors;
 }
 
-const API_FIELD_ERRORS: Record<string, string> = {
-  code: 'API 编码格式不正确，请按规则修正。',
-  name: '请输入 API 名称。',
-  method: '请选择有效的请求方式。',
-  path: '请求路径必须以“/”开头。',
-  status: '请选择有效的 API 状态。',
-  ownerDept: '请输入归属部门。',
-  ownerName: '请输入负责人。',
-  systemId: '请选择有效且已启用的下游调用系统。',
-  body: '提交内容格式不正确，请检查 API 资产表单。',
+export function validateApiAssetForm(
+  form: ApiAssetFormValues,
+  systems: readonly ApiAssetValidationSystem[],
+): ApiAssetFieldErrors {
+  return displayApiAssetIssues(apiAssetFormIssues(form, systems), contractTranslation);
+}
+
+const API_FIELD_ERRORS: Record<string, Issue> = {
+  code: (t) => t('validation.serverCode'),
+  name: (t) => t('validation.name'),
+  method: (t) => t('validation.method'),
+  path: (t) => t('validation.path'),
+  status: (t) => t('validation.status'),
+  ownerDept: (t) => t('validation.ownerDept'),
+  ownerName: (t) => t('validation.ownerName'),
+  systemId: (t) => t('validation.systemId'),
+  body: (t) => t('validation.body'),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -126,30 +148,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function rowFieldErrors(
   field: string,
   form: ApiAssetFormValues,
-): ApiAssetFieldErrors | null {
+): ApiAssetFieldIssues | null {
   const match = /^(params|responseFields)\[(\d+)\]$/.exec(field);
   if (match) {
     const kind = match[1] as 'params' | 'responseFields';
     const index = Number(match[2]);
     const row = kind === 'params' ? form.params[index] : form.responseFields[index];
-    if (!row) return { [`${kind}.${index}`]: `第 ${index + 1} 行内容已被服务端拒绝，请检查后重试。` };
+    if (!row) return { [`${kind}.${index}`]: (t) => t('validation.rejectedRow', { row: index + 1 }) };
 
-    const errors: ApiAssetFieldErrors = {};
+    const errors: ApiAssetFieldIssues = {};
     if (!row.name.trim()) {
       errors[`${kind}.${index}.name`] = kind === 'params'
-        ? `请输入第 ${index + 1} 行参数名称。`
-        : `请输入第 ${index + 1} 行响应字段名称。`;
+        ? (t) => t('validation.paramName', { row: index + 1 })
+        : (t) => t('validation.responseName', { row: index + 1 });
     }
     if (kind === 'params' && !PARAM_LOCATIONS.has((row as ApiAssetParam).in.trim())) {
-      errors[`${kind}.${index}.in`] = `请选择第 ${index + 1} 行参数位置。`;
+      errors[`${kind}.${index}.in`] = (t) => t('validation.paramLocation', { row: index + 1 });
     }
     if (!row.dataType.trim()) {
       errors[`${kind}.${index}.dataType`] = kind === 'params'
-        ? `请输入第 ${index + 1} 行参数类型。`
-        : `请输入第 ${index + 1} 行响应字段类型。`;
+        ? (t) => t('validation.paramType', { row: index + 1 })
+        : (t) => t('validation.responseType', { row: index + 1 });
     }
     return Object.keys(errors).length ? errors : {
-      [`${kind}.${index}`]: `第 ${index + 1} 行内容未通过服务端校验，请检查名称、位置和类型。`,
+      [`${kind}.${index}`]: (t) => t('validation.invalidRow', { row: index + 1 }),
     };
   }
 
@@ -158,18 +180,18 @@ function rowFieldErrors(
   const index = Number(relationMatch[1]);
   const relation = form.relations[index];
   if (!relation || !RELATION_TYPES.has(relation.type.trim()) || !relation.targetCode.trim()) {
-    return { [`relations.${index}`]: `请选择有效的第 ${index + 1} 项关联资产。` };
+    return { [`relations.${index}`]: (t) => t('validation.selectRelation', { row: index + 1 }) };
   }
   return {
-    [`relations.${index}`]: `关联资产第 ${index + 1} 项未通过服务端校验，请重新选择。`,
+    [`relations.${index}`]: (t) => t('validation.invalidRelation', { row: index + 1 }),
   };
 }
 
 function validationFieldErrors(
   details: unknown,
   form: ApiAssetFormValues,
-): ApiAssetFieldErrors {
-  const fieldErrors: ApiAssetFieldErrors = {};
+): ApiAssetFieldIssues {
+  const fieldErrors: ApiAssetFieldIssues = {};
   if (!Array.isArray(details)) return fieldErrors;
 
   for (const detail of details) {
@@ -179,11 +201,11 @@ function validationFieldErrors(
         ? detail['field'].trim()
         : '';
     if (!field) {
-      fieldErrors['form'] = '表单中有字段未通过校验，请检查后重试。';
+      fieldErrors['form'] = (t) => t('validation.form');
       continue;
     }
     if (isRecord(detail) && detail['code'] === 'max_length' && Object.hasOwn(TEXT_LIMITS, field)) {
-      fieldErrors[field] = `${apiAssetFieldLabel(field)}不能超过 ${TEXT_LIMITS[field as keyof typeof TEXT_LIMITS]} 个字符。`;
+      fieldErrors[field] = (t) => t('validation.maxLength', { field: localizedApiAssetFieldLabel(field, t), limit: TEXT_LIMITS[field as keyof typeof TEXT_LIMITS] });
       continue;
     }
     const rowErrors = rowFieldErrors(field, form);
@@ -195,16 +217,16 @@ function validationFieldErrors(
     if (Object.prototype.hasOwnProperty.call(API_FIELD_ERRORS, field) && mappedError !== undefined) {
       fieldErrors[field] = mappedError;
     } else {
-      fieldErrors['form'] = '表单中有字段未通过校验，请检查后重试。';
+      fieldErrors['form'] = (t) => t('validation.form');
     }
   }
   return fieldErrors;
 }
 
-export function normalizeApiAssetSaveFailure(
+export function apiAssetSaveIssues(
   error: unknown,
   form: ApiAssetFormValues,
-): ApiAssetSaveFailure {
+): { summary: Issue; fieldErrors: ApiAssetFieldIssues } {
   const errorRecord = isRecord(error) ? error : {};
   const status = typeof errorRecord['status'] === 'number' ? errorRecord['status'] : undefined;
   const payload = isRecord(errorRecord['payload']) ? errorRecord['payload'] : {};
@@ -213,84 +235,90 @@ export function normalizeApiAssetSaveFailure(
   const details = envelope['details'];
 
   if (status === 401) {
-    return { summary: '登录状态已失效，请重新登录后再保存。', fieldErrors: {} };
+    return { summary: (t) => t('failure.session'), fieldErrors: {} };
   }
   if (status === 403) {
-    return { summary: '当前账号没有新增或编辑 API 资产的权限。', fieldErrors: {} };
+    return { summary: (t) => t('failure.permission'), fieldErrors: {} };
   }
   if (status === 409 && code === 'API_ASSET_ALREADY_EXISTS') {
     return {
-      summary: 'API 编码已存在，请修改编码后重试。',
-      fieldErrors: { code: '该 API 编码已存在，请使用其他编码。' },
+      summary: (t) => t('failure.duplicate'),
+      fieldErrors: { code: (t) => t('validation.duplicateCode') },
     };
   }
   if (status === 422 && code === 'API_ASSET_VALIDATION_FAILED') {
     const fieldErrors = validationFieldErrors(details, form);
     return {
       summary: Object.keys(fieldErrors).length
-        ? 'API 资产校验未通过，请根据下方字段提示修正后重试。'
-        : 'API 资产校验未通过，请检查表单后重试。',
+        ? (t) => t('failure.fields')
+        : (t) => t('failure.validation'),
       fieldErrors,
     };
   }
   if (status === 409) {
-    return { summary: 'API 资产存在数据冲突，请检查编码或当前数据后重试。', fieldErrors: {} };
+    return { summary: (t) => t('failure.conflict'), fieldErrors: {} };
   }
   if (status !== undefined && status >= 500) {
-    return { summary: '服务暂时不可用，API 资产未能保存，请稍后重试。', fieldErrors: {} };
+    return { summary: (t) => t('failure.service'), fieldErrors: {} };
   }
   if (status === 404) {
-    return { summary: 'API 资产或关联业务系统不存在，请刷新后重试。', fieldErrors: {} };
+    return { summary: (t) => t('failure.missing'), fieldErrors: {} };
   }
   if (status === 422 || code === 'VALIDATION_ERROR') {
-    return { summary: '提交内容格式不符合接口要求，请检查 API 资产表单后重试。', fieldErrors: {} };
+    return { summary: (t) => t('failure.format'), fieldErrors: {} };
   }
   if (status !== undefined) {
-    return { summary: `API 资产保存失败（HTTP ${status}），请检查输入后重试。`, fieldErrors: {} };
+    return { summary: (t) => t('failure.http', { status }), fieldErrors: {} };
   }
 
+  if (error instanceof RemoteDiagnosticError && error.diagnostic.code === 'timeout') {
+    return { summary: (t) => remoteDiagnosticMessage(error, t), fieldErrors: {} };
+  }
   if (error instanceof Error && /^接口请求超时/.test(error.message)) {
-    return { summary: error.message, fieldErrors: {} };
+    return { summary: () => error.message, fieldErrors: {} };
   }
   if (error instanceof TypeError || (error instanceof Error && /failed to fetch|network error/i.test(error.message))) {
-    return { summary: '网络连接失败，API 资产未能保存，请检查网络后重试。', fieldErrors: {} };
+    return { summary: (t) => t('failure.network'), fieldErrors: {} };
   }
   if (error instanceof Error && error.message === 'API 编码已存在') {
     return {
-      summary: 'API 编码已存在，请修改编码后重试。',
-      fieldErrors: { code: '该 API 编码已存在，请使用其他编码。' },
+      summary: (t) => t('failure.duplicate'),
+      fieldErrors: { code: (t) => t('validation.duplicateCode') },
     };
   }
-  return { summary: 'API 资产保存失败，请检查网络连接后重试。', fieldErrors: {} };
+  return { summary: (t) => t('failure.save'), fieldErrors: {} };
 }
 
+export function normalizeApiAssetSaveFailure(
+  error: unknown,
+  form: ApiAssetFormValues,
+): ApiAssetSaveFailure {
+  const failure = apiAssetSaveIssues(error, form);
+  return { summary: failure.summary(contractTranslation), fieldErrors: displayApiAssetIssues(failure.fieldErrors, contractTranslation) };
+}
+
+const fieldKeys = [
+  'code', 'name', 'method', 'path', 'status', 'ownerDept', 'ownerName', 'version',
+  'type', 'maintainerName', 'description', 'remark', 'systemId', 'form',
+] as const;
+
 export function apiAssetFieldLabel(field: string): string {
-  const labels: Record<string, string> = {
-    code: 'API 编码',
-    name: 'API 名称',
-    method: '请求方式',
-    path: '请求路径',
-    status: '状态',
-    ownerDept: '归属部门',
-    ownerName: '负责人',
-    version: '版本',
-    type: 'API 类型',
-    maintainerName: '维护人',
-    description: '说明',
-    remark: '备注',
-    systemId: '下游调用系统',
-    body: '表单',
-    form: '表单',
-  };
-  const label = labels[field];
-  if (label) return label;
+  return localizedApiAssetFieldLabel(field, contractTranslation);
+}
+
+export function localizedApiAssetFieldLabel(field: string, t: Translate): string {
+  if (field === 'body') return t('fields.form');
+  const key = fieldKeys.find((candidate) => candidate === field);
+  if (key) return t(`fields.${key}`);
   const row = /^(params|responseFields)\.(\d+)(?:\.(name|in|dataType))?$/.exec(field);
   if (row) {
-    const rowLabel = row[1] === 'params' ? '请求参数' : '响应字段';
-    const column = row[3] === 'name' ? '名称' : row[3] === 'in' ? '位置' : row[3] === 'dataType' ? '类型' : '';
-    return `${rowLabel}第 ${Number(row[2]) + 1} 行${column ? ` ${column}` : ''}`;
+    const section = t(row[1] === 'params' ? 'rows.params' : 'rows.responseFields');
+    const column = row[3];
+    const values = { section, row: Number(row[2]) + 1 };
+    return column === 'name' || column === 'in' || column === 'dataType'
+      ? t('validation.rowColumn', { ...values, column: t(`rows.${column}`) })
+      : t('validation.row', values);
   }
   const relation = /^relations\.(\d+)$/.exec(field);
-  if (relation) return `关联资产第 ${Number(relation[1]) + 1} 项`;
-  return field;
+  return relation ? t('validation.relation', { row: Number(relation[1]) + 1 }) : field;
 }

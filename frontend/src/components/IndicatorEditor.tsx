@@ -9,8 +9,7 @@ import {
   type IndicatorPathOptionNode,
 } from "../data/indicatorPathOptions.ts";
 import { INDICATOR_AGGREGATION_OPTIONS, type IndicatorAggregation, type IndicatorSource, type MockIndicatorItem } from "../data/indicators.ts";
-import { buildModuleBreadcrumbs } from "../routing/navigation.ts";
-import { ActionErrorBanner, BinaryStatusToggle, DangerZone, FormActionBar, PageHeader } from "./common/index.ts";
+import { ActionErrorBanner, BinaryStatusToggle, ConfirmDialog, DangerZone, FormActionBar, PageHeader } from "./common/index.ts";
 import IndicatorPathCascader, { type IndicatorPathChangeMeta } from "./IndicatorPathCascader.tsx";
 import { Icon } from "./ui.tsx";
 import {
@@ -23,21 +22,10 @@ import {
   Textarea,
   type FormFieldErrors,
 } from "../ui/index.ts";
-import { validateIndicatorForm } from "./indicatorFormErrors.ts";
+import { indicatorErrorMessage, type IndicatorFailure, validateIndicatorForm } from "./indicatorFormErrors.ts";
 
 const INDICATOR_FORM_ID = "indicator-editor-form";
-const INDICATOR_FIELD_LABELS: Readonly<Record<string, string>> = {
-  id: "指标 ID",
-  name: "指标中文名",
-  registrar: "登记人",
-  registeredAt: "登记日期",
-  path: "指标路径",
-};
-const SEMANTIC_STATE_OPTIONS = [
-  { value: "candidate", label: "候选" },
-  { value: "certified", label: "已认证" },
-  { value: "deprecated", label: "已废弃" },
-] as const;
+const SEMANTIC_STATE_OPTIONS = ["candidate", "certified", "deprecated"] as const;
 
 interface IndicatorFormData {
   id: string;
@@ -79,11 +67,11 @@ function getFieldOptionId(field: AssetTableField): number | null {
 function assetLabel(asset: AssetTableItem): string {
   const qualifiedName = String(asset["qualifiedName"] || asset["qualified_name"] || "");
   const schema = String(asset["schemaName"] || asset["schema_name"] || asset.schema || qualifiedName.split(".").slice(0, -1).join("."));
-  return [asset.cn, schema, asset.name].filter(Boolean).join(" · ") || "未命名资产";
+  return [asset.cn, schema, asset.name].filter(Boolean).join(" · ");
 }
 
 function fieldLabel(field: AssetTableField): string {
-  return [field.cn, field.name].filter(Boolean).join(" · ") || "未命名字段";
+  return [field.cn, field.name].filter(Boolean).join(" · ");
 }
 
 function createDefaultForm(): IndicatorFormData {
@@ -195,7 +183,15 @@ export function IndicatorEditor({
   saveError = "",
   onClearSaveError,
 }: IndicatorEditorProps) {
-  const { t } = useTranslation("common");
+  const { t } = useTranslation("indicator");
+  const fieldLabels: Record<string, string> = {
+    id: t("fields.id"),
+    name: t("fields.name"),
+    registrar: t("fields.registrar"),
+    registeredAt: t("fields.registeredAt"),
+    path: t("fields.path"),
+  };
+  const [confirmDiscard, setConfirmDiscard] = React.useState(false);
   const isEdit = mode === "edit";
   const [form, setForm] = React.useState<IndicatorFormData>(() => createFormState(initial));
   const [touched, setTouched] = React.useState(false);
@@ -204,13 +200,16 @@ export function IndicatorEditor({
   const handledFocusRequestRef = React.useRef(0);
   const [pathOptions, setPathOptions] = React.useState<IndicatorPathOptionNode[]>([]);
   const [pathLoading, setPathLoading] = React.useState(false);
-  const [pathError, setPathError] = React.useState("");
+  const [pathFailure, setPathFailure] = React.useState<IndicatorFailure | null>(null);
+  const pathError = indicatorErrorMessage(pathFailure, t);
   const [assetOptions, setAssetOptions] = React.useState<AssetTableItem[]>([]);
   const [assetLoading, setAssetLoading] = React.useState(false);
-  const [assetError, setAssetError] = React.useState("");
+  const [assetFailure, setAssetFailure] = React.useState<IndicatorFailure | null>(null);
+  const assetError = indicatorErrorMessage(assetFailure, t);
   const [fieldOptions, setFieldOptions] = React.useState<Record<number, AssetTableField[]>>({});
   const [fieldLoading, setFieldLoading] = React.useState(false);
-  const [fieldError, setFieldError] = React.useState("");
+  const [fieldFailure, setFieldFailure] = React.useState<IndicatorFailure | null>(null);
+  const fieldError = indicatorErrorMessage(fieldFailure, t);
   const [assetRetryRevision, setAssetRetryRevision] = React.useState(0);
   const [fieldRetryRevision, setFieldRetryRevision] = React.useState(0);
   const [pathRetryRevision, setPathRetryRevision] = React.useState(0);
@@ -230,7 +229,7 @@ export function IndicatorEditor({
 
     async function loadAssetOptions(): Promise<void> {
       setAssetLoading(true);
-      setAssetError("");
+      setAssetFailure(null);
       try {
         const items = await getAssetTables();
         if (!cancelled) {
@@ -238,7 +237,7 @@ export function IndicatorEditor({
         }
       } catch (error: unknown) {
         if (!cancelled) {
-          setAssetError(error instanceof Error ? error.message : "来源资产加载失败。");
+          setAssetFailure({ error, fallback: "error.assets" });
         }
       } finally {
         if (!cancelled) setAssetLoading(false);
@@ -256,14 +255,14 @@ export function IndicatorEditor({
     const assetIds = sourceAssetIdKey ? sourceAssetIdKey.split(",").map(Number) : [];
     if (!assetIds.length) {
       setFieldOptions({});
-      setFieldError("");
+      setFieldFailure(null);
       setFieldLoading(false);
       return undefined;
     }
 
     async function loadFieldOptions(): Promise<void> {
       setFieldLoading(true);
-      setFieldError("");
+      setFieldFailure(null);
       try {
         const entries = await Promise.all(assetIds.map(async (assetId) => [
           assetId,
@@ -274,7 +273,7 @@ export function IndicatorEditor({
         }
       } catch (error: unknown) {
         if (!cancelled) {
-          setFieldError(error instanceof Error ? error.message : "来源资产字段加载失败。");
+          setFieldFailure({ error, fallback: "error.fields" });
         }
       } finally {
         if (!cancelled) setFieldLoading(false);
@@ -292,13 +291,13 @@ export function IndicatorEditor({
 
     async function loadPathOptions(): Promise<void> {
       setPathLoading(true);
-      setPathError("");
+      setPathFailure(null);
       try {
         const items = await getIndicatorPathTree();
         if (!cancelled) setPathOptions(parseIndicatorPathOptions(items));
       } catch (error: unknown) {
         if (!cancelled) {
-          setPathError(error instanceof Error ? error.message : "指标路径配置加载失败。");
+          setPathFailure({ error, fallback: "error.path" });
         }
       } finally {
         if (!cancelled) setPathLoading(false);
@@ -312,8 +311,8 @@ export function IndicatorEditor({
   }, [pathRetryRevision]);
 
   const errors: FormFieldErrors = React.useMemo(
-    () => touched ? validateIndicatorForm(form) : {},
-    [form, touched],
+    () => touched ? validateIndicatorForm(form, t) : {},
+    [form, touched, t],
   );
 
   React.useLayoutEffect(() => {
@@ -399,7 +398,7 @@ export function IndicatorEditor({
   ].filter(Boolean).join(" ") || undefined;
 
   const submit = () => {
-    const nextErrors = validateIndicatorForm(form);
+    const nextErrors = validateIndicatorForm(form, t);
     setTouched(true);
     if (saveBusy) return;
     if (Object.keys(nextErrors).length) {
@@ -440,98 +439,99 @@ export function IndicatorEditor({
   return (
     <div id={INDICATOR_FORM_ID} ref={formRef}>
       <PageHeader
-        back={{ onClick: onCancel, text: isEdit ? "返回上一层" : "返回指标列表" }}
-        breadcrumbs={buildModuleBreadcrumbs("indicator", [
-          { label: isEdit ? "编辑指标" : "新增指标" },
-        ], onCancel)}
+        back={{ onClick: onCancel, text: isEdit ? t("editor.back") : t("editor.backToList") }}
+        breadcrumbs={[
+          { label: t("menus.indicator", { ns: "navigation" }), onClick: onCancel },
+          { label: isEdit ? t("editor.edit") : t("editor.create") },
+        ]}
         icon={isEdit ? "edit" : "plus"}
-        title={isEdit ? "编辑指标" : "新增指标"}
-        subtitle={isEdit ? form.id : "登记新的口径指标并纳入统一指标管理。"}
+        title={isEdit ? t("editor.edit") : t("editor.create")}
+        subtitle={isEdit ? form.id : t("editor.subtitle")}
       />
 
-      <ActionErrorBanner title="保存失败" message={saveError} />
+      <ActionErrorBanner title={t("editor.saveFailed")} message={saveError} />
       <FormErrorSummary
         formId={INDICATOR_FORM_ID}
         errors={errors}
-        getFieldLabel={(field) => INDICATOR_FIELD_LABELS[field] || "表单字段"}
+        getFieldLabel={(field) => fieldLabels[field] || t("editor.fieldFallback")}
       />
 
       <div className="form-card">
-        <h3><Icon name="hash" size={14} />基本信息</h3>
+        <h3><Icon name="hash" size={14} />{t("section.basic")}</h3>
         <div className="form-grid">
-          <FormField className="fl" formId={INDICATOR_FORM_ID} name="id" label="指标 ID" error={errors["id"]}>
-            <Input aria-label="指标 ID" className={`inp mono${errors["id"] ? " invalid" : ""}`} value={form.id} onChange={(event) => setValue("id", event.target.value)} placeholder="例如：CUST00001" />
+          <FormField className="fl" formId={INDICATOR_FORM_ID} name="id" label={t("fields.id")} error={errors["id"]}>
+            <Input aria-label={t("fields.id")} className={`inp mono${errors["id"] ? " invalid" : ""}`} value={form.id} onChange={(event) => setValue("id", event.target.value)} placeholder={t("placeholder.id")} />
           </FormField>
-          <FormField className="fl" formId={INDICATOR_FORM_ID} name="name" label="指标中文名" error={errors["name"]}>
-            <Input aria-label="指标中文名" className={`inp${errors["name"] ? " invalid" : ""}`} value={form.name} onChange={(event) => setValue("name", event.target.value)} placeholder="例如：会员复购率" />
+          <FormField className="fl" formId={INDICATOR_FORM_ID} name="name" label={t("fields.name")} error={errors["name"]}>
+            <Input aria-label={t("fields.name")} className={`inp${errors["name"] ? " invalid" : ""}`} value={form.name} onChange={(event) => setValue("name", event.target.value)} placeholder={t("placeholder.name")} />
           </FormField>
-          <FormField className="fl" formId={INDICATOR_FORM_ID} name="registrar" label="登记人" error={errors["registrar"]}>
-            <Input aria-label="登记人" className={`inp${errors["registrar"] ? " invalid" : ""}`} value={form.registrar} onChange={(event) => setValue("registrar", event.target.value)} placeholder="例如：何嘉佳" />
+          <FormField className="fl" formId={INDICATOR_FORM_ID} name="registrar" label={t("fields.registrar")} error={errors["registrar"]}>
+            <Input aria-label={t("fields.registrar")} className={`inp${errors["registrar"] ? " invalid" : ""}`} value={form.registrar} onChange={(event) => setValue("registrar", event.target.value)} placeholder={t("placeholder.registrar")} />
           </FormField>
-          <FormField className="fl" formId={INDICATOR_FORM_ID} name="registeredAt" label="登记日期" error={errors["registeredAt"]}>
-            <Input aria-label="登记日期" className={`inp mono${errors["registeredAt"] ? " invalid" : ""}`} value={form.registeredAt} onChange={(event) => setValue("registeredAt", event.target.value)} placeholder="例如：2025-06-17" />
+          <FormField className="fl" formId={INDICATOR_FORM_ID} name="registeredAt" label={t("fields.registeredAt")} error={errors["registeredAt"]}>
+            <Input aria-label={t("fields.registeredAt")} className={`inp mono${errors["registeredAt"] ? " invalid" : ""}`} value={form.registeredAt} onChange={(event) => setValue("registeredAt", event.target.value)} placeholder={t("placeholder.date")} />
           </FormField>
           <div className="fl">
-            <label>状态</label>
+            <label>{t("fields.status")}</label>
             <BinaryStatusToggle mode="status" value={form.status} onChange={(value) => setValue("status", normalizeStatus(value))} />
           </div>
         </div>
       </div>
 
       <div className="form-card">
-        <h3><Icon name="info" size={14} />口径信息</h3>
+        <h3><Icon name="info" size={14} />{t("section.definition")}</h3>
         <div className="form-grid">
           <div className="fl full">
-            <label>指标含义</label>
-            <Textarea aria-label="指标含义" className="ta" value={form.meaning} onChange={(event) => setValue("meaning", event.target.value)} placeholder="描述该指标的业务含义、取值逻辑和使用范围。" />
+            <label>{t("fields.meaning")}</label>
+            <Textarea aria-label={t("fields.meaning")} className="ta" value={form.meaning} onChange={(event) => setValue("meaning", event.target.value)} placeholder={t("placeholder.meaning")} />
           </div>
           <div className="fl full">
-            <label>来源表与字段（稳定引用）</label>
+            <label>{t("fields.sourceReferences")}</label>
             {form.sources.map((source, index) => {
               const currentFields = fieldOptionsFor(source.assetId);
               const extraAsset = source.assetId !== null && !assetOptions.some((item) => getAssetOptionId(item) === source.assetId)
-                ? [{ label: `${source.qualifiedName || [source.schemaName, source.tableName].filter(Boolean).join(".") || source.tableName}（当前关系不可解析）`, value: source.assetId }]
+                ? [{ label: t("source.unresolved", { name: source.qualifiedName || [source.schemaName, source.tableName].filter(Boolean).join(".") || source.tableName }), value: source.assetId }]
                 : [];
               const extraField = source.fieldId !== null && !currentFields.some((item) => getFieldOptionId(item) === source.fieldId)
-                ? [{ label: `${source.fieldName || "当前来源字段"}（当前关系不可解析）`, value: source.fieldId }]
+                ? [{ label: t("source.unresolved", { name: source.fieldName || t("source.currentField") }), value: source.fieldId }]
                 : [];
               return (
                 <div className="form-grid" key={`${source.assetId || "new"}-${source.fieldId || "table"}-${index}`}>
                   <div className="fl">
-                    <label htmlFor={`indicator-source-table-${index}`}>来源表 {index + 1}</label>
+                    <label htmlFor={`indicator-source-table-${index}`}>{t("source.tableNumber", { number: index + 1 })}</label>
                     <Select<string | number>
-                      aria-label={`来源表 ${index + 1}`}
+                      aria-label={t("source.tableNumber", { number: index + 1 })}
                       className="inp"
                       disabled={assetLoading}
                       items={[
-                        { label: "请选择来源表", value: "" },
+                        { label: t("source.selectTable"), value: "" },
                         ...extraAsset,
                         ...assetOptions.flatMap((asset) => {
                           const assetId = getAssetOptionId(asset);
-                          return assetId === null ? [] : [{ label: assetLabel(asset), value: assetId }];
+                          return assetId === null ? [] : [{ label: assetLabel(asset) || t("source.unnamedAsset"), value: assetId }];
                         }),
                       ]}
                       value={source.assetId || ""}
-                      placeholder="请选择来源表"
+                      placeholder={t("source.selectTable")}
                       onValueChange={(value) => handleSourceAssetChange(index, value === null ? "" : String(value))}
                     />
                   </div>
                   <div className="fl">
-                    <label htmlFor={`indicator-source-field-${index}`}>来源字段（可选）</label>
+                    <label htmlFor={`indicator-source-field-${index}`}>{t("source.optionalField")}</label>
                     <Select<string | number>
-                      aria-label={`来源字段 ${index + 1}`}
+                      aria-label={t("source.fieldNumber", { number: index + 1 })}
                       className="inp"
                       disabled={!source.assetId || fieldLoading}
                       items={[
-                        { label: "整表来源 / 未指定字段", value: "" },
+                        { label: t("source.wholeTable"), value: "" },
                         ...extraField,
                         ...currentFields.flatMap((field) => {
                           const fieldId = getFieldOptionId(field);
-                          return fieldId === null ? [] : [{ label: fieldLabel(field), value: fieldId }];
+                          return fieldId === null ? [] : [{ label: fieldLabel(field) || t("source.unnamedField"), value: fieldId }];
                         }),
                       ]}
                       value={source.fieldId || ""}
-                      placeholder="整表来源 / 未指定字段"
+                      placeholder={t("source.wholeTable")}
                       onValueChange={(value) => handleSourceFieldChange(index, value === null ? "" : String(value))}
                     />
                   </div>
@@ -552,7 +552,7 @@ export function IndicatorEditor({
                           sourceAssetQualifiedName: first?.qualifiedName || "",
                         });
                       }}
-                    >移除来源</button>
+                    >{t("source.remove")}</button>
                   </div>
                 </div>
               );
@@ -569,50 +569,50 @@ export function IndicatorEditor({
                 fieldName: "",
                 availability: "unknown",
               }] })}
-            >添加来源表</button>
+            >{t("source.add")}</button>
             {assetError ? (
               <div className="match-hint" role="alert" style={{ color: "var(--danger)" }}>
                 {assetError}{" "}
-                <button className="btn" type="button" onClick={() => setAssetRetryRevision((revision) => revision + 1)}>重试加载资产</button>
+                <button className="btn" type="button" onClick={() => setAssetRetryRevision((revision) => revision + 1)}>{t("source.retryAssets")}</button>
               </div>
             ) : null}
             {fieldError ? (
               <div className="match-hint" role="alert" style={{ color: "var(--danger)" }}>
                 {fieldError}{" "}
-                <button className="btn" type="button" onClick={() => setFieldRetryRevision((revision) => revision + 1)}>重试加载字段</button>
+                <button className="btn" type="button" onClick={() => setFieldRetryRevision((revision) => revision + 1)}>{t("source.retryFields")}</button>
               </div>
             ) : null}
-            {!assetLoading && !assetError && !assetOptions.length ? <div className="match-hint">当前数据源未提供稳定资产 ID，保留兼容文本录入。</div> : null}
+            {!assetLoading && !assetError && !assetOptions.length ? <div className="match-hint">{t("source.noStableIds")}</div> : null}
           </div>
           {!form.sources.length ? <>
             <div className="fl">
-              <label>结果表兼容快照</label>
-              <Input aria-label="结果表兼容快照" className="inp mono" value={form.resultTableName} onChange={(event) => setValue("resultTableName", event.target.value)} placeholder="例如：dws.ads_indicator_result_di" />
+              <label>{t("fields.tableSnapshot")}</label>
+              <Input aria-label={t("fields.tableSnapshot")} className="inp mono" value={form.resultTableName} onChange={(event) => setValue("resultTableName", event.target.value)} placeholder={t("placeholder.table")} />
             </div>
             <div className="fl">
-              <label>结果字段兼容快照</label>
-              <Input aria-label="结果字段兼容快照" className="inp mono" value={form.resultFieldName} onChange={(event) => setValue("resultFieldName", event.target.value)} placeholder="例如：first_loan_flag" />
+              <label>{t("fields.fieldSnapshot")}</label>
+              <Input aria-label={t("fields.fieldSnapshot")} className="inp mono" value={form.resultFieldName} onChange={(event) => setValue("resultFieldName", event.target.value)} placeholder={t("placeholder.field")} />
             </div>
           </> : null}
           <div className="fl">
-            <label>聚合方式</label>
-            <Select<string> aria-label="聚合方式" className="inp mono" placeholder="未指定（兼容历史指标）" items={[{ label: "未指定（兼容历史指标）", value: "" }, ...INDICATOR_AGGREGATION_OPTIONS.map((value) => ({ label: value, value }))]} value={form.aggregation || ""} onValueChange={(value) => setValue("aggregation", value || "")} />
+            <label>{t("fields.aggregation")}</label>
+            <Select<string> aria-label={t("fields.aggregation")} className="inp mono" placeholder={t("placeholder.aggregation")} items={[{ label: t("placeholder.aggregation"), value: "" }, ...INDICATOR_AGGREGATION_OPTIONS.map((value) => ({ label: value, value }))]} value={form.aggregation || ""} onValueChange={(value) => setValue("aggregation", value || "")} />
           </div>
           <div className="fl">
-            <label>语义生命周期</label>
-            <Select<string> aria-label="语义生命周期" className="inp" items={SEMANTIC_STATE_OPTIONS.map((option) => ({ label: t(`catalog.indicator.lifecycle.${option.value}`), value: option.value }))} value={form.semanticState || null} onValueChange={(value) => setValue("semanticState", value || form.semanticState)} />
+            <label>{t("fields.lifecycle")}</label>
+            <Select<string> aria-label={t("fields.lifecycle")} className="inp" items={SEMANTIC_STATE_OPTIONS.map((value) => ({ label: t(`catalog.indicator.lifecycle.${value}`, { ns: "common" }), value }))} value={form.semanticState || null} onValueChange={(value) => setValue("semanticState", value || form.semanticState)} />
           </div>
           <div className="fl">
-            <label>指标口径</label>
-            <Input aria-label="指标口径" className="inp" value={form.caliber} onChange={(event) => setValue("caliber", event.target.value)} placeholder="例如：一表通口径" />
+            <label>{t("fields.definition")}</label>
+            <Input aria-label={t("fields.definition")} className="inp" value={form.caliber} onChange={(event) => setValue("caliber", event.target.value)} placeholder={t("placeholder.definition")} />
           </div>
           <div className="fl full">
-            <label>口径公式</label>
-            <Textarea aria-label="口径公式" className="ta mono" value={form.caliberFormula} onChange={(event) => setValue("caliberFormula", event.target.value)} placeholder="补充已确认的计算公式；未知时留空" />
+            <label>{t("fields.formula")}</label>
+            <Textarea aria-label={t("fields.formula")} className="ta mono" value={form.caliberFormula} onChange={(event) => setValue("caliberFormula", event.target.value)} placeholder={t("placeholder.formula")} />
           </div>
           <div className="fl full">
-            <label>口径 SQL</label>
-            <Textarea aria-label="口径 SQL" className="ta mono" value={form.caliberSql} onChange={(event) => setValue("caliberSql", event.target.value)} placeholder="补充已验证的查询 SQL；未知时留空" />
+            <label>{t("fields.sql")}</label>
+            <Textarea aria-label={t("fields.sql")} className="ta mono" value={form.caliberSql} onChange={(event) => setValue("caliberSql", event.target.value)} placeholder={t("placeholder.sql")} />
           </div>
           <div
             id={pathFieldMarkerId}
@@ -620,7 +620,7 @@ export function IndicatorEditor({
             data-form-field="path"
             tabIndex={-1}
           >
-            <label id={`${pathFieldMarkerId}-label`}>指标路径</label>
+            <label id={`${pathFieldMarkerId}-label`}>{t("fields.path")}</label>
             <IndicatorPathCascader
               value={form.path}
               options={pathOptions}
@@ -640,12 +640,12 @@ export function IndicatorEditor({
             {pathError ? (
               <div id={pathConfigErrorId} className="match-hint" role="alert" style={{ color: "var(--danger)" }}>
                 {pathError}{" "}
-                <button className="btn" type="button" onClick={() => setPathRetryRevision((revision) => revision + 1)}>重试加载路径</button>
+                <button className="btn" type="button" onClick={() => setPathRetryRevision((revision) => revision + 1)}>{t("path.retry")}</button>
               </div>
             ) : null}
             {!pathLoading && !pathError && form.path.trim() && !getIndicatorDimensionFromPath(form.path) ? (
               <div className="match-hint">
-                当前保留原始路径文本，未匹配到级联配置；可直接保存，或重新选择规范路径。
+                {t("path.unmatched")}
               </div>
             ) : null}
           </div>
@@ -653,21 +653,33 @@ export function IndicatorEditor({
       </div>
 
       <FormActionBar
-        note={isEdit ? "保存后会更新指标口径、状态和登记信息。" : "保存后会加入指标维护清单并可立即启用或禁用。"}
-        onCancel={onCancel}
+        note={isEdit ? t("editor.saveEditHint") : t("editor.saveNewHint")}
+        onCancel={() => isDirty ? setConfirmDiscard(true) : onCancel()}
         onSave={submit}
         saving={saveBusy}
-        isDirty={isDirty}
-        saveText={isEdit ? "保存修改" : "创建指标"}
+        saveText={isEdit ? t("editor.saveEdit") : t("editor.saveNew")}
+      />
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        title={t("shared.discardTitle", { ns: "common" })}
+        content={t("shared.discardBody", { ns: "common" })}
+        confirmText={t("shared.discard", { ns: "common" })}
+        cancelText={t("shared.continueEditing", { ns: "common" })}
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          onCancel();
+        }}
       />
 
       {isEdit && initial ? (
         <DangerZone
-          description="删除指标后将无法恢复，相关历史引用仍会保留。若指标暂时不再使用，建议优先禁用。"
+          description={t("editor.deleteHint")}
           actions={[
             {
               key: "delete-indicator",
-              label: "删除指标",
+              label: t("editor.delete"),
               icon: "trash",
               danger: true,
               onClick: () => onDelete(initial.id),

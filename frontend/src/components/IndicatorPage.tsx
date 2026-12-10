@@ -1,4 +1,5 @@
-import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import { Trans, useTranslation } from "react-i18next";
 import type { IndicatorDimensionOption, MockIndicatorItem } from "../data/indicators.ts";
 import {
   findIndicatorDimensionOption,
@@ -27,9 +28,10 @@ function DimensionBadge({
   dimension: string;
   dimensionOptions: readonly IndicatorDimensionOption[];
 }) {
+  const { t } = useTranslation("indicator");
   const option = findIndicatorDimensionOption(dimensionOptions, dimension);
   // Unknown codes fall back to their own code instead of being hidden as "-".
-  const label = option?.label || indicatorDimensionLabel(dimension);
+  const label = option?.label || (dimension ? indicatorDimensionLabel(dimension) : t("list.unassigned"));
   const code = option?.code || indicatorDimensionCodeLabel(dimension);
   return (
     <span className="tag tag-neutral">
@@ -63,7 +65,7 @@ interface AdditionalField {
   value: string;
 }
 
-function getAdditionalFields(indicator: MockIndicatorItem): AdditionalField[] {
+function getAdditionalFields(indicator: MockIndicatorItem, t: TFunction<"indicator">): AdditionalField[] {
   const knownKeys = new Set([
     "id",
     "name",
@@ -90,25 +92,25 @@ function getAdditionalFields(indicator: MockIndicatorItem): AdditionalField[] {
     "registeredAt",
   ]);
   const labelMap: Record<string, string> = {
-    englishName: "英文名",
-    enName: "英文名",
-    tags: "标签",
-    tag: "标签",
-    source: "来源",
-    sourceSystem: "来源系统",
-    remark: "备注",
-    remarks: "备注",
-    createdAt: "创建时间",
-    updatedAt: "更新时间",
+    englishName: t("fields.englishName"),
+    enName: t("fields.englishName"),
+    tags: t("fields.tags"),
+    tag: t("fields.tags"),
+    source: t("fields.source"),
+    sourceSystem: t("fields.sourceSystem"),
+    remark: t("fields.remarks"),
+    remarks: t("fields.remarks"),
+    createdAt: t("fields.createdAt"),
+    updatedAt: t("fields.updatedAt"),
   };
 
   return Object.entries(indicator)
     .filter(([key, value]) => !knownKeys.has(key) && isPresent(value))
     .map(([key, value]) => ({
       key,
-      label: labelMap[key] || key,
+      label: Object.hasOwn(labelMap, key) ? labelMap[key]! : key,
       value: Array.isArray(value)
-        ? value.join("、")
+        ? value.join(t("detail.listSeparator"))
         : key === "createdAt" || key === "updatedAt"
           ? formatDateTime(value)
           : String(value),
@@ -123,15 +125,18 @@ export interface MetricDetailDrawerProps {
 }
 
 export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions }: MetricDetailDrawerProps) {
-  const { t } = useTranslation("common");
+  const { t } = useTranslation("indicator");
   if (!open || !indicator) return null;
-  const additionalFields = getAdditionalFields(indicator);
+  const additionalFields = getAdditionalFields(indicator, t);
   const sourceStatus = indicator.sourceRelationsStatus || (indicator.sources?.length ? "configured" : "unconfigured");
+  const sourceStatusLabel = ["configured", "unconfigured", "partial", "unknown"].includes(sourceStatus)
+    ? t(`catalog.indicator.sourceStatus.${sourceStatus}`, { ns: "common" })
+    : indicator.sourceRelationsStatus;
   const lifecycle = indicator.semanticState || "candidate";
   const lifecycleLabels = {
-    candidate: t("catalog.indicator.lifecycle.candidate"),
-    certified: t("catalog.indicator.lifecycle.certified"),
-    deprecated: t("catalog.indicator.lifecycle.deprecated"),
+    candidate: t("catalog.indicator.lifecycle.candidate", { ns: "common" }),
+    certified: t("catalog.indicator.lifecycle.certified", { ns: "common" }),
+    deprecated: t("catalog.indicator.lifecycle.deprecated", { ns: "common" }),
   };
 
   return (
@@ -147,76 +152,76 @@ export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions 
           <div>
             <div className="editor-title">
               <Icon name="eye" size={20} color="var(--ink-2)" />
-              <h2 id="indicator-detail-title">指标详情</h2>
+              <h2 id="indicator-detail-title">{t("detail.title")}</h2>
             </div>
-            <div className="editor-sub">查看该指标的完整登记信息</div>
+            <div className="editor-sub">{t("detail.subtitle")}</div>
           </div>
-          <Button className="btn" variant="secondary" type="button" onClick={onClose} aria-label="关闭指标详情">
-            <Icon name="close" size={14} />关闭
+          <Button className="btn" variant="secondary" type="button" onClick={onClose} aria-label={t("detail.closeLabel")}>
+            <Icon name="close" size={14} />{t("detail.close")}
           </Button>
         </div>
 
         <div className="indicator-detail-body">
           <div className="form-card">
-            <h3><Icon name="hash" size={14} />基本信息</h3>
+            <h3><Icon name="hash" size={14} />{t("section.basic")}</h3>
             <div className="indicator-detail-grid">
-              <DetailItem label="指标 ID" value={indicator.id} type="mono" />
-              <DetailItem label="指标中文名" value={indicator.name} />
-              <DetailItem label="登记人" value={indicator.registrar} />
-              <DetailItem label="登记日期" value={formatDate(indicator.registeredAt)} type="mono" />
+              <DetailItem label={t("fields.id")} value={indicator.id} type="mono" />
+              <DetailItem label={t("fields.name")} value={indicator.name} />
+              <DetailItem label={t("fields.registrar")} value={indicator.registrar} />
+              <DetailItem label={t("fields.registeredAt")} value={formatDate(indicator.registeredAt)} type="mono" />
             </div>
           </div>
 
           <div className="form-card">
-            <h3><Icon name="layers" size={14} />维度与状态</h3>
+            <h3><Icon name="layers" size={14} />{t("section.dimensionStatus")}</h3>
             <div className="indicator-detail-grid">
               <div className="indicator-detail-item">
-                <div className="indicator-detail-label">指标维度</div>
+                <div className="indicator-detail-label">{t("fields.dimension")}</div>
                 <div className="indicator-detail-value"><DimensionBadge dimension={indicator.dimension} dimensionOptions={dimensionOptions} /></div>
               </div>
               <div className="indicator-detail-item">
-                <div className="indicator-detail-label">状态</div>
+                <div className="indicator-detail-label">{t("fields.status")}</div>
                 <div className="indicator-detail-value"><StatusBadge status={indicator.status} /></div>
               </div>
-              <DetailItem label="语义生命周期" value={lifecycleLabels[lifecycle as keyof typeof lifecycleLabels] || lifecycle} />
+              <DetailItem label={t("fields.lifecycle")} value={Object.hasOwn(lifecycleLabels, lifecycle) ? lifecycleLabels[lifecycle as keyof typeof lifecycleLabels] : lifecycle} />
             </div>
           </div>
 
           <div className="form-card">
-            <h3><Icon name="info" size={14} />口径信息</h3>
+            <h3><Icon name="info" size={14} />{t("section.definition")}</h3>
             <div className="indicator-detail-grid">
-              <DetailItem label="指标含义" value={indicator.meaning} full fallback />
+              <DetailItem label={t("fields.meaning")} value={indicator.meaning} full fallback />
               <div className="indicator-detail-item full">
-                <div className="indicator-detail-label">来源表 / 字段</div>
+                <div className="indicator-detail-label">{t("detail.sources")}</div>
                 <div className="indicator-detail-value">
-                  <div>{t(`catalog.indicator.sourceStatus.${sourceStatus}`)}{indicator.sourceUnknownCount ? `（${indicator.sourceUnknownCount}）` : ""}</div>
+                  <div>{indicator.sourceUnknownCount ? t("source.statusCount", { status: sourceStatusLabel, number: indicator.sourceUnknownCount }) : sourceStatusLabel}</div>
                   {(indicator.sources || []).map((source, index) => {
                     const available = source.availability === "available" && source.assetId != null && Boolean(source.tableName);
-                    const label = [source.qualifiedName || [source.schemaName, source.tableName].filter(Boolean).join("."), source.fieldName].filter(Boolean).join(" · ") || "未知来源";
+                    const label = [source.qualifiedName || [source.schemaName, source.tableName].filter(Boolean).join("."), source.fieldName].filter(Boolean).join(" · ") || t("source.unknown");
                     const href = available
                       ? `/data-warehouse/${encodeURIComponent(source.tableName)}?assetId=${source.assetId}${source.fieldId ? `&fieldId=${source.fieldId}` : ""}`
                       : "";
                     return (
                       <div key={`${source.relationId || source.assetId || "unknown"}-${source.fieldId || "table"}-${index}`}>
-                        {href ? <a href={href} className="crumb-link" style={{ color: "var(--ink)", textDecoration: "underline" }}>{label}</a> : <span>{label}（关系未知）</span>}
+                        {href ? <a href={href} className="crumb-link" style={{ color: "var(--ink)", textDecoration: "underline" }}>{label}</a> : <span>{t("source.relationUnknown", { name: label })}</span>}
                       </div>
                     );
                   })}
                   {!indicator.sources?.length ? <span>—</span> : null}
                 </div>
               </div>
-              {!indicator.sources?.length ? <DetailItem label="旧版来源快照（非权威关系）" value={[indicator.resultTableName, indicator.resultFieldName].filter(Boolean).join(" · ")} type="mono" fallback /> : null}
-              <DetailItem label="聚合方式" value={indicator.aggregation} type="mono" fallback />
-              <DetailItem label="指标口径" value={indicator.caliber} fallback />
-              <DetailItem label="口径公式" value={indicator.caliberFormula} type="mono" full fallback />
-              <DetailItem label="口径 SQL" value={indicator.caliberSql} type="mono" full fallback />
-              <DetailItem label="指标路径" value={indicator.path} type="mono" full fallback />
+              {!indicator.sources?.length ? <DetailItem label={t("detail.snapshot")} value={[indicator.resultTableName, indicator.resultFieldName].filter(Boolean).join(" · ")} type="mono" fallback /> : null}
+              <DetailItem label={t("fields.aggregation")} value={indicator.aggregation} type="mono" fallback />
+              <DetailItem label={t("fields.definition")} value={indicator.caliber} fallback />
+              <DetailItem label={t("fields.formula")} value={indicator.caliberFormula} type="mono" full fallback />
+              <DetailItem label={t("fields.sql")} value={indicator.caliberSql} type="mono" full fallback />
+              <DetailItem label={t("fields.path")} value={indicator.path} type="mono" full fallback />
             </div>
           </div>
 
           {additionalFields.length ? (
             <div className="form-card">
-              <h3><Icon name="book" size={14} />扩展信息</h3>
+              <h3><Icon name="book" size={14} />{t("section.additional")}</h3>
               <div className="indicator-detail-grid">
                 {additionalFields.map((field) => (
                   <DetailItem
@@ -233,7 +238,7 @@ export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions 
 
         <div className="indicator-detail-foot">
           <Button className="btn" variant="secondary" type="button" onClick={onClose}>
-            <Icon name="close" size={14} />关闭
+            <Icon name="close" size={14} />{t("detail.close")}
           </Button>
         </div>
       </aside>
@@ -250,18 +255,22 @@ function buildFilterChips(
   filter: IndicatorFilter,
   query: string,
   dimensionOptions: readonly IndicatorDimensionOption[],
+  t: TFunction<"indicator">,
 ): IndicatorFilterChip[] {
   const chips: IndicatorFilterChip[] = [];
   const dimensionMeta = findIndicatorDimensionOption(dimensionOptions, filter.dimension);
 
   if (filter.dimension && filter.dimension !== "all" && dimensionMeta) {
-    chips.push({ key: "dimension", label: `维度：${dimensionMeta.label}` });
+    chips.push({ key: "dimension", label: t("list.dimensionFilter", { value: dimensionMeta.label }) });
   }
   if (filter.status && filter.status !== "all") {
-    chips.push({ key: "status", label: `状态：${filter.status === "enabled" ? "启用" : "禁用"}` });
+    const value = filter.status === "enabled" || filter.status === "disabled"
+      ? t(`shared.${filter.status}`, { ns: "common" })
+      : filter.status;
+    chips.push({ key: "status", label: t("list.statusFilter", { value }) });
   }
   if (query) {
-    chips.push({ key: "query", label: `搜索：${query}` });
+    chips.push({ key: "query", label: t("list.searchFilter", { value: query }) });
   }
   return chips;
 }
@@ -277,13 +286,14 @@ interface IndicatorFilterBarProps {
 }
 
 function IndicatorFilterBar({ filter, query, dimensionOptions, onClearDimension, onClearStatus, onClearQuery, onReset }: IndicatorFilterBarProps) {
-  const chips = buildFilterChips(filter, query, dimensionOptions);
+  const { t } = useTranslation("indicator");
+  const chips = buildFilterChips(filter, query, dimensionOptions, t);
 
   if (!chips.length) return null;
 
   return (
     <div className="filter-bar">
-      <span className="fb-label">筛选</span>
+      <span className="fb-label">{t("list.filters")}</span>
       {chips.map((item) => (
         <span key={item.key} className="chip-active">
           {item.label}
@@ -301,7 +311,7 @@ function IndicatorFilterBar({ filter, query, dimensionOptions, onClearDimension,
           </button>
         </span>
       ))}
-      <button className="clear-all" type="button" onClick={onReset}>清除全部</button>
+      <button className="clear-all" type="button" onClick={onReset}>{t("list.clearAll")}</button>
     </div>
   );
 }
@@ -318,22 +328,23 @@ interface IndicatorTableProps {
 }
 
 function IndicatorTable({ indicators, query, dimensionOptions, pendingIds = [], canEdit, onView, onEdit, onToggleStatus }: IndicatorTableProps) {
-  if (!indicators.length) return <EmptyState title="没有匹配的指标" desc="试着调整搜索词或筛选条件。" />;
+  const { t } = useTranslation("indicator");
+  if (!indicators.length) return <EmptyState title={t("list.empty")} desc={t("list.emptyHint")} />;
 
   return (
     <div className="tbl-wrap indicator-tbl">
-      <WideTableScroll ariaLabel="指标列表" className="indicator-wide-scroll">
+      <WideTableScroll ariaLabel={t("list.table")} className="indicator-wide-scroll">
         <table className="dt mobile-card-table indicator-wide-table">
         <thead>
           <tr>
-            <th style={{ width: 148 }}>指标 ID</th>
-            <th>指标中文名 / 含义</th>
-            <th style={{ width: 140 }}>维度</th>
-            <th style={{ width: 250 }}>指标口径 / 指标路径</th>
-            <th style={{ width: 96 }}>状态</th>
-            <th style={{ width: 96 }}>登记人</th>
-            <th style={{ width: 118 }}>登记日期</th>
-            <th style={{ width: 220, textAlign: "right" }}>操作</th>
+            <th style={{ width: 148 }}>{t("fields.id")}</th>
+            <th>{t("list.nameMeaning")}</th>
+            <th style={{ width: 140 }}>{t("list.dimension")}</th>
+            <th style={{ width: 250 }}>{t("list.definitionPath")}</th>
+            <th style={{ width: 96 }}>{t("fields.status")}</th>
+            <th style={{ width: 96 }}>{t("fields.registrar")}</th>
+            <th style={{ width: 118 }}>{t("fields.registeredAt")}</th>
+            <th style={{ width: 220, textAlign: "right" }}>{t("list.actions")}</th>
           </tr>
         </thead>
         <tbody>
@@ -347,20 +358,20 @@ function IndicatorTable({ indicators, query, dimensionOptions, pendingIds = [], 
                     <span className="indicator-id mono"><Highlight text={item.id} q={query} /></span>
                   </div>
                 </td>
-                <td data-label="指标含义">
+                <td data-label={t("fields.meaning")}>
                   <button className="indicator-summary-btn" type="button" onClick={() => onView(item.id)}>
                     <span className="indicator-name"><Highlight text={item.name} q={query} /></span>
                     <span className="indicator-meaning"><Highlight text={item.meaning} q={query} /></span>
                   </button>
                 </td>
-                <td data-label="维度"><DimensionBadge dimension={item.dimension} dimensionOptions={dimensionOptions} /></td>
-                <td data-label="口径 / 路径">
+                <td data-label={t("list.dimension")}><DimensionBadge dimension={item.dimension} dimensionOptions={dimensionOptions} /></td>
+                <td data-label={t("list.shortDefinitionPath")}>
                   <div className="indicator-caliber"><Highlight text={displayValue(item.caliber)} q={query} /></div>
                   <div className="indicator-path mono"><Highlight text={displayValue(item.path)} q={query} /></div>
                 </td>
-                <td data-label="状态"><StatusBadge status={item.status} /></td>
-                <td data-label="登记人">{item.registrar}</td>
-                <td data-label="登记日期" className="mono indicator-date">{formatDate(item.registeredAt)}</td>
+                <td data-label={t("fields.status")}><StatusBadge status={item.status} /></td>
+                <td data-label={t("fields.registrar")}>{item.registrar}</td>
+                <td data-label={t("fields.registeredAt")} className="mono indicator-date">{formatDate(item.registeredAt)}</td>
                 <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }}>
                   <RowActions
                     disabled={pending}
@@ -426,6 +437,7 @@ interface IndicatorGroupLayoutProps {
 }
 
 function IndicatorGroupLayout({ indicators, query, dimensionOptions, onView }: IndicatorGroupLayoutProps) {
+  const { t } = useTranslation("indicator");
   return (
     <GroupView
       items={indicators}
@@ -436,7 +448,7 @@ function IndicatorGroupLayout({ indicators, query, dimensionOptions, onView }: I
       renderGroupLabel={(dimension) => (
         <DimensionBadge dimension={dimension} dimensionOptions={dimensionOptions} />
       )}
-      renderGroupCount={(count) => `${count} 个指标`}
+      renderGroupCount={(count) => t("list.count", { count })}
       renderCardName={(item) => <Highlight text={item.id} q={query} />}
       renderCardBody={(item) => (
         <>
@@ -499,6 +511,7 @@ export function IndicatorPage({
   onClearQuery,
   onResetFilters,
 }: IndicatorPageProps) {
+  const { t } = useTranslation("indicator");
   const activeDimension = findIndicatorDimensionOption(dimensionOptions, filter.dimension);
   const hasActiveDimension = Boolean(activeDimension && activeDimension.value !== "all");
 
@@ -506,18 +519,18 @@ export function IndicatorPage({
     <div className="indicator-page">
       <div className="page-head">
         <div>
-          <div className="page-title"><span className="pt-code">指标</span>指标管理</div>
+          <div className="page-title"><span className="pt-code">{t("list.badge")}</span>{t("list.title")}</div>
           <div className="page-sub">
-            共 <b>{total}</b> 个口径指标
-            {dimensionOptions.length ? <>，覆盖 <b>{dimensionOptions.length}</b> 个业务维度</> : null}
-            {hasActiveDimension && activeDimension ? <>，当前维度 <b>{activeDimension.label}</b></> : null}
-            {overallCount !== total ? <>，总量 <b>{overallCount}</b></> : null}
+            <Trans t={t} i18nKey="list.summary" count={total} components={{ b: <b /> }} />
+            {dimensionOptions.length ? <Trans t={t} i18nKey="list.dimensions" count={dimensionOptions.length} components={{ b: <b /> }} /> : null}
+            {hasActiveDimension && activeDimension ? <Trans t={t} i18nKey="list.currentDimension" values={{ value: activeDimension.label }} components={{ b: <b /> }} /> : null}
+            {overallCount !== total ? <Trans t={t} i18nKey="list.total" values={{ value: overallCount }} components={{ b: <b /> }} /> : null}
           </div>
         </div>
         <div className="head-actions">
           <ViewModeSwitcher value={view} onChange={onChangeView} />
           {canEdit ? <Button className="btn primary" variant="primary" type="button" onClick={onNew}>
-            <Icon name="plus" size={15} />新增指标
+            <Icon name="plus" size={15} />{t("editor.create")}
           </Button> : null}
         </div>
       </div>
@@ -546,7 +559,7 @@ export function IndicatorPage({
           onToggleStatus={onToggleStatus}
         />
       ) : !indicators.length ? (
-        <EmptyState title="没有匹配的指标" desc="试着调整搜索词或筛选条件。" />
+        <EmptyState title={t("list.empty")} desc={t("list.emptyHint")} />
       ) : view === "card" ? (
         <IndicatorCardLayout
           indicators={indicators}

@@ -122,10 +122,7 @@ export function FormActionBar({
     if (saving || !onCancel) return;
     if (isDirty) {
       const confirmed = await confirmAction({
-        title: t("shared.discardTitle"),
-        content: t("shared.discardBody"),
-        confirmText: t("shared.discard"),
-        cancelText: t("shared.continueEditing"),
+        preset: "discard",
         ...cancelConfirmOptions,
       });
       if (!confirmed) return;

@@ -17,12 +17,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createReport, deleteReport, getReportDetail, getReportPage, updateReport, type ReportPageResult } from '../api/report.ts';
 import type { MockReportItem } from '../data/reports.ts';
 import { isUnauthorizedError } from '../api/http.ts';
-import { normalizeApiError } from '../api/errorNormalizer.ts';
+import { i18n } from '../i18n/index.ts';
+import { useTranslation } from 'react-i18next';
+import { reportLoadMessage, reportActionErrorMessage } from '../components/report/reportMessages.ts';
 import { DEFAULT_REPORT_ROUTE } from '../config/defaults.ts';
-import { getErrorMessage, scrollMainToTop } from '../utils/ui.ts';
-import { clearFormFieldErrors } from '../ui/formErrors.ts';
+import { scrollMainToTop } from '../utils/ui.ts';
 import { toast } from '../ui/index.ts';
-import { mapReportApiFieldErrors } from '../components/report/reportFormErrors.ts';
+import { localizeReportFieldIssues, reportApiFieldIssues, type ReportFieldIssues } from '../components/report/reportFormErrors.ts';
 import type { ReportFilter, ReportRoute } from '../routing/types.ts';
 import type { FormFieldErrors } from '../ui/formErrors.ts';
 
@@ -110,12 +111,15 @@ export function useReportModule({
   setAuthError,
   setLoginOpen,
 }: UseReportModuleProps): UseReportModuleResult {
+  const { t } = useTranslation("report");
   const [reports, setReports] = useState<MockReportItem[]>([]);
   const [reportLoading, setReportLoading] = useState(false);
-  const [reportError, setReportError] = useState('');
+  const [listFailure, setListFailure] = useState<{ error: unknown } | null>(null);
+  const reportError = listFailure ? reportLoadMessage(listFailure.error, "list", t) : "";
   const [reportLoaded, setReportLoaded] = useState(false);
   const [reportSaveBusy, setReportSaveBusy] = useState(false);
-  const [reportSaveFieldErrors, setReportSaveFieldErrors] = useState<FormFieldErrors>({});
+  const [fieldIssues, setFieldIssues] = useState<ReportFieldIssues>({});
+  const reportSaveFieldErrors = useMemo(() => localizeReportFieldIssues(fieldIssues, t), [fieldIssues, t]);
   const [reportSaveFieldErrorFocusRequest, setReportSaveFieldErrorFocusRequest] =
     useState<FormFieldErrors | null>(null);
   const reportSaveInFlight = useRef(false);
@@ -128,19 +132,20 @@ export function useReportModule({
   const listKey = JSON.stringify([active, query, reportFilter, reportPage, reportPageSize, reportSort, canEdit]);
   const latestListKey = useRef(listKey);
   latestListKey.current = listKey;
-  const [detail, setDetail] = useState<{ key: string; item: MockReportItem | null; error: string }>({ key: '', item: null, error: '' });
+  const [detail, setDetail] = useState<{ key: string; item: MockReportItem | null; error?: unknown }>({ key: '', item: null });
   const [detailVersion, setDetailVersion] = useState(0);
   const detailKey = JSON.stringify([active, reportRoute.page, reportRoute.code, canEdit, detailVersion]);
   const latestDetailKey = useRef(detailKey);
   latestDetailKey.current = detailKey;
   const needsDetail = ['view', 'edit'].includes(reportRoute.page) && Boolean(reportRoute.code);
   const reportDetailLoading = needsDetail && detail.key !== detailKey;
-  const reportDetailError = needsDetail && detail.key === detailKey ? detail.error : '';
+  const reportDetailError = needsDetail && detail.key === detailKey && 'error' in detail
+    ? reportLoadMessage(detail.error, 'detail', t, reportRoute.code) : '';
 
   const loadReportData = useCallback(async (): Promise<void> => {
     const sequence = ++listSequence.current;
     setReportLoading(true);
-    setReportError('');
+    setListFailure(null);
     try {
       const result = await getReportPage({
         keyword: query, type: reportFilter.type === 'all' ? undefined : reportFilter.type || undefined,
@@ -158,7 +163,7 @@ export function useReportModule({
       setReportLoaded(true);
     } catch (error: unknown) {
       if (sequence === listSequence.current && latestListKey.current === listKey) {
-        setReportError(getErrorMessage(error, '加载报表资产失败。'));
+        setListFailure({ error });
       }
     } finally {
       if (sequence === listSequence.current && latestListKey.current === listKey) setReportLoading(false);
@@ -181,22 +186,26 @@ export function useReportModule({
     let cancelled = false;
     void getReportDetail(reportRoute.code).then((item) => {
       if (!cancelled && latestDetailKey.current === detailKey) {
-        setDetail({ key: detailKey, item, error: '' });
+        setDetail({ key: detailKey, item });
       }
     }).catch((error: unknown) => {
       if (!cancelled && latestDetailKey.current === detailKey) {
-        setDetail({ key: detailKey, item: null, error: getErrorMessage(error, '报表详情加载失败。') });
+        setDetail({ key: detailKey, item: null, error });
       }
     });
     return () => { cancelled = true; };
   }, [active, needsDetail, reportRoute.code, detailKey]);
 
   const clearReportSaveFieldError = (field: string): void => {
-    setReportSaveFieldErrors((current) => clearFormFieldErrors(current, field));
+    setFieldIssues((current) => {
+      const remaining = { ...current };
+      delete remaining[field];
+      return remaining;
+    });
   };
 
   const reportBack = (): void => {
-    setReportSaveFieldErrors({});
+    setFieldIssues({});
     setReportSaveFieldErrorFocusRequest(null);
     setReportRoute(DEFAULT_REPORT_ROUTE);
     scrollMainToTop();
@@ -208,7 +217,7 @@ export function useReportModule({
 
   const reportCreate = (): void => {
     requireLogin(() => {
-      setReportSaveFieldErrors({});
+      setFieldIssues({});
       setReportSaveFieldErrorFocusRequest(null);
       setReportRoute({ page: 'new', code: null });
       scrollMainToTop();
@@ -217,7 +226,7 @@ export function useReportModule({
 
   const reportEdit = (reportCode: string): void => {
     requireLogin(() => {
-      setReportSaveFieldErrors({});
+      setFieldIssues({});
       setReportSaveFieldErrorFocusRequest(null);
       setReportRoute({ page: 'edit', code: reportCode });
       scrollMainToTop();
@@ -237,7 +246,7 @@ export function useReportModule({
     if (reportSaveInFlight.current) return;
     reportSaveInFlight.current = true;
     const isEditing = reportRoute.page === 'edit' && Boolean(reportRoute.code);
-    setReportSaveFieldErrors({});
+    setFieldIssues({});
     setReportSaveFieldErrorFocusRequest(null);
     setReportSaveBusy(true);
     try {
@@ -247,21 +256,21 @@ export function useReportModule({
         await createReport(payload);
       }
       await reloadRef.current();
-      toast.success(isEditing ? '报表已更新' : '报表已创建');
-      setReportSaveFieldErrors({});
+      toast.localized('success', () => i18n.t(isEditing ? 'report:feedback.updated' : 'report:feedback.created'));
+      setFieldIssues({});
       setReportSaveFieldErrorFocusRequest(null);
       setReportRoute(DEFAULT_REPORT_ROUTE);
       scrollMainToTop();
     } catch (error: unknown) {
       if (isUnauthorizedError(error)) return;
-      const mappedErrors = mapReportApiFieldErrors(error);
-      const hasFieldErrors = Object.keys(mappedErrors.fieldErrors).length > 0;
+      const mappedErrors = reportApiFieldIssues(error);
+      const hasFieldErrors = Object.keys(mappedErrors.fieldIssues).length > 0;
       if (hasFieldErrors) {
-        setReportSaveFieldErrors(mappedErrors.fieldErrors);
-        setReportSaveFieldErrorFocusRequest(mappedErrors.fieldErrors);
+        setFieldIssues(mappedErrors.fieldIssues);
+        setReportSaveFieldErrorFocusRequest(mappedErrors.fieldIssues);
       }
       if (!hasFieldErrors || mappedErrors.hasUnmappedErrors) {
-        toast.error(normalizeApiError(error).safeMessage);
+        toast.localized('error', () => reportActionErrorMessage(error, i18n.getFixedT(null, 'report')));
       }
     } finally {
       reportSaveInFlight.current = false;
@@ -282,10 +291,10 @@ export function useReportModule({
       if (reportRoute.code === reportCode) {
         setReportRoute(DEFAULT_REPORT_ROUTE);
       }
-      toast.success('报表已删除');
+      toast.localized('success', () => i18n.t('report:feedback.deleted'));
       scrollMainToTop();
     } catch (error: unknown) {
-      if (!isUnauthorizedError(error)) toast.error(normalizeApiError(error).safeMessage);
+      if (!isUnauthorizedError(error)) toast.localized('error', () => reportActionErrorMessage(error, i18n.getFixedT(null, 'report')));
     }
   };
 

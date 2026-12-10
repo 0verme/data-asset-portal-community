@@ -1,10 +1,13 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog, DeleteConfirmationContent, type ConfirmOptions } from "./ConfirmDialog.tsx";
 
-let openConfirm: ((options: ConfirmOptions) => Promise<boolean>) | null = null;
+type ServiceConfirmOptions = ConfirmOptions & { preset?: "discard" | undefined };
 
-export function confirmAction(options: ConfirmOptions = {}): Promise<boolean> {
+let openConfirm: ((options: ServiceConfirmOptions) => Promise<boolean>) | null = null;
+
+export function confirmAction(options: ServiceConfirmOptions = {}): Promise<boolean> {
   if (!openConfirm) {
     return Promise.resolve(false);
   }
@@ -48,16 +51,17 @@ export function confirmDeleteAction({
 
 interface ConfirmDialogState {
   open: boolean;
-  options: ConfirmOptions;
+  options: ServiceConfirmOptions;
   busy: boolean;
 }
 
 export function ConfirmDialogHost() {
+  const { t } = useTranslation("common");
   const [state, setState] = React.useState<ConfirmDialogState>({ open: false, options: {}, busy: false });
   const resolverRef = React.useRef<((result: boolean) => void) | null>(null);
 
   React.useEffect(() => {
-    openConfirm = (options: ConfirmOptions) => {
+    openConfirm = (options: ServiceConfirmOptions) => {
       if (resolverRef.current) return Promise.resolve(false);
       return new Promise<boolean>((resolve) => {
         resolverRef.current = resolve;
@@ -94,18 +98,19 @@ export function ConfirmDialogHost() {
   };
 
   const { options } = state;
+  const discard = options.preset === "discard";
   return (
     <ConfirmDialog
       open={state.open}
-      title={options.title}
-      content={options.content}
+      title={options.title ?? (discard ? t("shared.discardTitle") : undefined)}
+      content={options.content ?? (discard ? t("shared.discardBody") : undefined)}
       desc={options.desc}
       details={options.details}
       confirmKeyword={options.confirmKeyword}
       confirmKeywordLabel={options.confirmKeywordLabel}
       keywordPlaceholder={options.keywordPlaceholder}
-      confirmText={options.confirmText}
-      cancelText={options.cancelText}
+      confirmText={options.confirmText ?? (discard ? t("shared.discard") : undefined)}
+      cancelText={options.cancelText ?? (discard ? t("shared.continueEditing") : undefined)}
       maskClosable={options.maskClosable !== false}
       busy={state.busy}
       danger={options.danger === true}

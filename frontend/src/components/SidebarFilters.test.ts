@@ -74,12 +74,12 @@ test("all target asset sidebar dimensions have an explicit reset entry", async (
 	assert.match(asset, /setSelectedLayer\(null\)/);
 	assert.match(asset, /setDomain\(null\)/);
 	assertAllOption(upstream, "全部类型");
-	assertAllOption(report, "全部报表类型");
-	assertAllOption(report, "全部归属部门");
-	assert.match(api, /group\(\s*"请求方式",\s*"method",\s*"全部请求方式"/);
+	assert.match(report, /allOption=\{\{\s*key: "all-report-types",\s*label: t\("sidebar\.allTypes"\)/);
+	assert.match(report, /allOption=\{\{\s*key: "all-owner-depts",\s*label: t\("sidebar\.allDepartments"\)/);
+	assert.match(api, /group\(\s*t\("fields\.method"\),\s*"method",\s*t\("sidebar\.methods"\)/);
 	assert.match(
 		api,
-		/group\(\s*"业务系统",\s*"downstreamSystemId",\s*"全部业务系统"/,
+		/group\(\s*t\("sidebar\.system"\),\s*"downstreamSystemId",\s*t\("sidebar\.systems"\)/,
 	);
 	assertAllOption(push, "全部协议");
 	assertAllOption(push, "全部重要程度");

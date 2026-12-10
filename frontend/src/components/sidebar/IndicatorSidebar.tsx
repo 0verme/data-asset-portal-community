@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { Dispatch, SetStateAction } from "react";
 
 import { DEFAULT_INDICATOR_ROUTE } from "../../config/defaults.ts";
@@ -22,17 +23,18 @@ export function IndicatorSidebar({
   setIndicatorRoute,
   canEdit = false,
 }: IndicatorSidebarProps) {
+  const { t } = useTranslation("indicator");
   const { indicatorCount, indicatorFacets, indicatorDimensions, indicatorCreate, indicatorLoading } = indicator;
   const isInitialLoading = Boolean(indicatorLoading) && indicatorCount === 0;
 
   return (
     <>
       <SidebarFilterGroup
-        title="指标维度"
+        title={t("fields.dimension")}
         loading={isInitialLoading}
         allOption={{
           key: "all",
-          label: "全部指标",
+          label: t("sidebar.all"),
           count: indicatorCount,
           active: indicatorFilter.dimension === "all",
           onClick: () => {
@@ -81,7 +83,7 @@ export function IndicatorSidebar({
             ? [
                 {
                   key: "create-indicator",
-                  label: "新增指标",
+                  label: t("editor.create"),
                   onClick: indicatorCreate,
                 },
               ]

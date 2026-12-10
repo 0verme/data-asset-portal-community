@@ -30,7 +30,9 @@ import {
 } from '../data/indicatorDimensions.ts';
 import { isUnauthorizedError } from '../api/http.ts';
 import { DEFAULT_INDICATOR_ROUTE } from '../config/defaults.ts';
-import { getErrorMessage, scrollMainToTop } from '../utils/ui.ts';
+import { useTranslation } from "react-i18next";
+import { indicatorErrorMessage, type IndicatorFailure } from "../components/indicatorFormErrors.ts";
+import { scrollMainToTop } from '../utils/ui.ts';
 import type { IndicatorFilter, IndicatorRoute } from '../routing/types.ts';
 
 export interface IndicatorFacets {
@@ -70,9 +72,9 @@ export interface UseIndicatorModuleResult {
   indicatorPendingIds: string[];
   indicatorSaveBusy: boolean;
   indicatorSaveError: string;
-  setIndicatorSaveError: React.Dispatch<React.SetStateAction<string>>;
+  setIndicatorSaveError: (message: string) => void;
   indicatorActionError: string;
-  setIndicatorActionError: React.Dispatch<React.SetStateAction<string>>;
+  setIndicatorActionError: (message: string) => void;
   indicatorBack: () => void;
   indicatorCloseDetail: () => void;
   indicatorCreate: () => void;
@@ -100,17 +102,18 @@ export function useIndicatorModule({
   setAuthError,
   setLoginOpen,
 }: UseIndicatorModuleProps): UseIndicatorModuleResult {
+  const { t } = useTranslation("indicator");
   const [indicators, setIndicators] = useState<MockIndicatorItem[]>([]);
   const [indicatorDimensionCatalog, setIndicatorDimensionCatalog] = useState<
     IndicatorDimensionCatalogEntry[]
   >([]);
   const [indicatorLoading, setIndicatorLoading] = useState(false);
-  const [indicatorError, setIndicatorError] = useState('');
+  const [listFailure, setListFailure] = useState<IndicatorFailure | null>(null);
   const [indicatorLoaded, setIndicatorLoaded] = useState(false);
   const [indicatorPendingIds, setIndicatorPendingIds] = useState<string[]>([]);
   const [indicatorSaveBusy, setIndicatorSaveBusy] = useState(false);
-  const [indicatorSaveError, setIndicatorSaveError] = useState('');
-  const [indicatorActionError, setIndicatorActionError] = useState('');
+  const [indicatorSaveError, setIndicatorSaveError] = useState<IndicatorFailure | string>('');
+  const [indicatorActionError, setIndicatorActionError] = useState<IndicatorFailure | string>('');
 
   const [indicatorPage, setIndicatorPage] = useState(1);
   const [indicatorPageSize, setIndicatorPageSize] = useState(20);
@@ -120,19 +123,19 @@ export function useIndicatorModule({
   const listKey = JSON.stringify([active, query, indicatorFilter, indicatorPage, indicatorPageSize, indicatorSort, canEdit]);
   const latestListKey = useRef(listKey);
   latestListKey.current = listKey;
-  const [detail, setDetail] = useState<{ key: string; item: MockIndicatorItem | null; error: string }>({ key: '', item: null, error: '' });
+  const [detail, setDetail] = useState<{ key: string; item: MockIndicatorItem | null; failure: IndicatorFailure | null }>({ key: '', item: null, failure: null });
   const [detailVersion, setDetailVersion] = useState(0);
   const detailKey = JSON.stringify([active, indicatorRoute.page, indicatorRoute.id, canEdit, detailVersion]);
   const latestDetailKey = useRef(detailKey);
   latestDetailKey.current = detailKey;
   const needsDetail = ['view', 'edit'].includes(indicatorRoute.page) && Boolean(indicatorRoute.id);
   const indicatorDetailLoading = needsDetail && detail.key !== detailKey;
-  const indicatorDetailError = needsDetail && detail.key === detailKey ? detail.error : '';
+  const indicatorDetailError = needsDetail && detail.key === detailKey ? indicatorErrorMessage(detail.failure, t) : '';
 
   const loadIndicatorData = useCallback(async (): Promise<void> => {
     const sequence = ++listSequence.current;
     setIndicatorLoading(true);
-    setIndicatorError('');
+    setListFailure(null);
     try {
       const [result, dimensionCatalog] = await Promise.all([
         getIndicatorPage({
@@ -164,7 +167,7 @@ export function useIndicatorModule({
       setIndicatorLoaded(true);
     } catch (error: unknown) {
       if (sequence === listSequence.current && latestListKey.current === listKey) {
-        setIndicatorError(getErrorMessage(error, '指标数据加载失败。'));
+        setListFailure({ error, fallback: "error.list" });
       }
     } finally {
       if (sequence === listSequence.current && latestListKey.current === listKey) setIndicatorLoading(false);
@@ -187,11 +190,11 @@ export function useIndicatorModule({
     let cancelled = false;
     void getIndicatorDetail(indicatorRoute.id).then((item) => {
       if (!cancelled && latestDetailKey.current === detailKey) {
-        setDetail({ key: detailKey, item, error: '' });
+        setDetail({ key: detailKey, item, failure: null });
       }
     }).catch((error: unknown) => {
       if (!cancelled && latestDetailKey.current === detailKey) {
-        setDetail({ key: detailKey, item: null, error: getErrorMessage(error, '指标详情加载失败。') });
+        setDetail({ key: detailKey, item: null, failure: { error, fallback: "error.detail" } });
       }
     });
     return () => { cancelled = true; };
@@ -246,7 +249,7 @@ export function useIndicatorModule({
       scrollMainToTop();
     } catch (error: unknown) {
       if (!isUnauthorizedError(error)) {
-        setIndicatorSaveError(getErrorMessage(error, '保存指标失败。'));
+        setIndicatorSaveError({ error, fallback: "error.save" });
       }
     } finally {
       setIndicatorSaveBusy(false);
@@ -270,7 +273,7 @@ export function useIndicatorModule({
       scrollMainToTop();
     } catch (error: unknown) {
       if (!isUnauthorizedError(error)) {
-        setIndicatorActionError(getErrorMessage(error, '删除指标失败。'));
+        setIndicatorActionError({ error, fallback: "error.delete" });
       }
     }
   };
@@ -292,7 +295,7 @@ export function useIndicatorModule({
       await reloadRef.current();
     } catch (error: unknown) {
       if (!isUnauthorizedError(error)) {
-        setIndicatorActionError(getErrorMessage(error, '更新指标状态失败。'));
+        setIndicatorActionError({ error, fallback: "error.status" });
       }
       setIndicators((prev) => prev.map((item) => (item.id === indicator.id ? indicator : item)));
     } finally {
@@ -302,8 +305,11 @@ export function useIndicatorModule({
 
   const indicatorFacets = pageData?.facets || { dimension: {}, status: {} };
   const indicatorDimensions = useMemo(
-    () => buildIndicatorDimensionOptions(indicatorDimensionCatalog, indicatorFacets.dimension),
-    [indicatorDimensionCatalog, indicatorFacets.dimension],
+    () => buildIndicatorDimensionOptions(indicatorDimensionCatalog, indicatorFacets.dimension).map((option) =>
+      option.value || indicatorDimensionCatalog.some((entry) => !entry.code && entry.label?.trim())
+        ? option
+        : { ...option, label: t("list.unassigned") }),
+    [indicatorDimensionCatalog, indicatorFacets.dimension, t],
   );
   const filteredIndicators = indicators;
   const current = detail.key === detailKey ? detail.item : null;
@@ -313,7 +319,7 @@ export function useIndicatorModule({
   return {
     indicators,
     indicatorLoading,
-    indicatorError,
+    indicatorError: indicatorErrorMessage(listFailure, t),
     indicatorLoaded,
     indicatorTotal: pageData?.total || 0,
     indicatorCount: pageData?.stats.indicatorCount || 0,
@@ -323,9 +329,9 @@ export function useIndicatorModule({
     loadIndicatorData,
     indicatorPendingIds,
     indicatorSaveBusy,
-    indicatorSaveError,
+    indicatorSaveError: typeof indicatorSaveError === "string" ? indicatorSaveError : indicatorErrorMessage(indicatorSaveError, t),
     setIndicatorSaveError,
-    indicatorActionError,
+    indicatorActionError: typeof indicatorActionError === "string" ? indicatorActionError : indicatorErrorMessage(indicatorActionError, t),
     setIndicatorActionError,
     indicatorBack,
     indicatorCloseDetail,
