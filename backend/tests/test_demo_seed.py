@@ -340,7 +340,9 @@ class CommunityDemoSeedTests(unittest.TestCase):
             """)
             db.execute("DELETE FROM p_asset_field WHERE field_id=270")
             db.execute("UPDATE p_mapping_reference SET reference_id='alternate-uuid' WHERE standard_version_id=88607")
-            db.execute("DELETE FROM p_field_mapping_field WHERE field_pk=49")
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("DELETE FROM p_field_mapping_field WHERE table_pk=9")
+            db.execute("DELETE FROM p_field_mapping_table WHERE table_pk=9")
             db.execute("UPDATE p_asset_table SET is_deleted='Y' WHERE asset_id=39")
             db.execute("UPDATE p_asset_field SET is_deleted='Y' WHERE asset_id=39")
         self._seed()
@@ -351,12 +353,32 @@ class CommunityDemoSeedTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (9,))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (3,))
             self.assertIsNone(db.execute("SELECT field_id FROM p_asset_field WHERE field_id=270").fetchone())
-            self.assertIsNone(db.execute("SELECT field_pk FROM p_field_mapping_field WHERE field_pk=49").fetchone())
+            self.assertIsNone(db.execute("SELECT field_pk FROM p_field_mapping_field WHERE table_pk=9").fetchone())
+            self.assertIsNone(db.execute("SELECT table_pk FROM p_field_mapping_table WHERE table_pk=9").fetchone())
             self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference WHERE standard_version_id=88607").fetchone(),
                              ("alternate-uuid",))
             self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_table WHERE asset_id=39").fetchone(), ("Y",))
             self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_field WHERE asset_id=39 ORDER BY field_id").fetchall(),
                              [("Y",), ("Y",)])
+
+    def test_reference_history_does_not_bypass_checks_for_new_bindings(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                INSERT INTO p_mapping_reference
+                SELECT 'operator-history', field_pk, 4, 33, 270, 88601,
+                       source_role, join_condition, processing_note, mapping_snapshot, 'UNBOUND'
+                FROM p_mapping_reference WHERE standard_version_id=88607
+            """)
+            db.execute("DELETE FROM p_mapping_reference WHERE standard_version_id=88607")
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id=4")
+            db.execute("UPDATE p_asset_table SET source_key='different-instance' WHERE asset_id=33")
+            db.execute("UPDATE p_field_mapping_field SET source_field_name='DIFFERENT' WHERE field_pk=49")
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertIsNone(db.execute("SELECT asset_id FROM p_manual_code_registration WHERE table_id=4").fetchone())
+            self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference").fetchall(),
+                             [("operator-history",)])
 
     def test_bootstrap_skips_ineligible_governance_seed_rows(self):
         from scripts.community_demo import verify_demo_database

@@ -209,17 +209,41 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
     Use parameters for values in SQLite and the SQL generator's normal literal
     serializer for exported SQL. Existing editions/references stay insert-only.
     """
+    def planned(table_name, pk):
+        spec = plan[table_name]
+        values = next(candidate for candidate in spec["rows"] if candidate[0] == pk)
+        return dict(zip(spec["columns"], values, strict=True))
+
+    def live(table_name, pk, *columns):
+        values = planned(table_name, pk)
+        columns = (plan[table_name]["columns"][0], *columns)
+        predicates = " AND ".join(f"{column} = ?" for column in columns)
+        return (f"EXISTS (SELECT 1 FROM {schema_prefix}{table_name} WHERE {predicates} AND is_deleted = 'N')",
+                tuple(values[column] for column in columns))
+
+    def live_asset(asset_id):
+        return live("p_asset_table", asset_id, "source_key", "asset_type", "external_id")
+
+    if table == "p_manual_code_registration":
+        return live_asset(row[1]) if "columns" in plan["p_asset_table"] else ("", ())
     if table not in {"p_manual_code_table_standard", "p_mapping_reference"}:
         endpoint = inputs.get((table, row[0]))
         if not endpoint:
             return "", ()
         condition, params = endpoint_history(schema_prefix, endpoint)
-        return f"NOT {condition}", params
+        condition = f"NOT {condition}"
+        if table == "p_field_mapping_field":
+            parent, parent_params = live("p_field_mapping_table", row[1], "upstream_system_id", "source_table_name",
+                                         "target_layer_code", "target_table_name", "load_mode")
+            condition += f" AND {parent}"
+            params += parent_params
+        return condition, params
     table_id = row[1] if table == "p_manual_code_table_standard" else row[2]
     asset_id = next(r[1] for r in plan["p_manual_code_registration"]["rows"] if r[0] == table_id)
-    condition = (f"EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_registration "
+    asset, asset_params = live_asset(asset_id)
+    condition = (f"{asset} AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_registration "
                  "WHERE table_id = ? AND asset_id = ? AND row_version = 1)")
-    params = (table_id, asset_id)
+    params = (*asset_params, table_id, asset_id)
     if table == "p_mapping_reference":
         condition += (f" AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_table_standard "
                       "WHERE standard_version_id = ? AND table_id = ? AND status = 'active')"
@@ -228,6 +252,18 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
         history, history_params = reference_seed_history(plan, schema_prefix, (row[0],))
         condition += f" AND NOT {history}"
         params += (row[5], table_id, table_id, *history_params)
+        field = planned("p_field_mapping_field", row[1])
+        mapping = planned("p_field_mapping_table", field["table_pk"])
+        for live_check, live_params in (
+            live("p_asset_field", row[4], "asset_id", "field_name", "data_type"),
+            live("p_field_mapping_field", row[1], "table_pk", "source_field_name", "target_field_name", "mapping_rule"),
+            live("p_field_mapping_table", field["table_pk"], "upstream_system_id", "data_source_id", "source_table_name",
+                 "target_layer_code", "target_table_name", "load_mode"),
+            live("p_upstream_system", mapping["upstream_system_id"], "system_id", "data_source_id"),
+            live("p_data_source", mapping["data_source_id"], "source_code"),
+        ):
+            condition += f" AND {live_check}"
+            params += live_params
     return condition, params
 
 
