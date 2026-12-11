@@ -85,7 +85,7 @@
     "reference": {
       "id": "88600000-0000-4000-8000-000000000001",
       "mappingFieldId": 49,
-      "mapping": {"sourceTable":"STORE_MARKET_CALENDAR","sourceField":"MARKET_ALPHA3","targetLayer":"DWD","targetTable":"DWD_REF_BUSINESS_CALENDAR","targetField":"market_alpha2"},
+      "mapping": {"sourceSystemId":4,"sourceTable":"STORE_MARKET_CALENDAR","sourceField":"MARKET_ALPHA3","targetLayer":"DWD","targetTable":"DWD_REF_BUSINESS_CALENDAR","targetField":"market_alpha2"},
       "documentedOnly": true,
       "field": "source_alpha3",
       "join": "STORE_MARKET_CALENDAR.MARKET_ALPHA3 = DWD_REF_COUNTRY_CODE_MAP.source_alpha3",

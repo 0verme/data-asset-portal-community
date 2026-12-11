@@ -332,6 +332,13 @@ class CommunityDemoSeedTests(unittest.TestCase):
                        source_role, join_condition, processing_note, mapping_snapshot, 'REVOKED'
                 FROM p_mapping_reference WHERE standard_version_id=88607
             """)
+            db.execute("""
+                INSERT INTO p_mapping_reference
+                SELECT 'other-asset-reference', field_pk, 4, 33, 270, 88601,
+                       source_role, join_condition, processing_note, mapping_snapshot, 'ACTIVE'
+                FROM p_mapping_reference WHERE standard_version_id=88607
+            """)
+            db.execute("DELETE FROM p_asset_field WHERE field_id=270")
             db.execute("UPDATE p_mapping_reference SET reference_id='alternate-uuid' WHERE standard_version_id=88607")
             db.execute("DELETE FROM p_field_mapping_field WHERE field_pk=49")
             db.execute("UPDATE p_asset_table SET is_deleted='Y' WHERE asset_id=39")
@@ -342,13 +349,30 @@ class CommunityDemoSeedTests(unittest.TestCase):
         self.assertEqual(counts["p_mapping_reference"], 1)
         with sqlite3.connect(self.database) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (9,))
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (2,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (3,))
+            self.assertIsNone(db.execute("SELECT field_id FROM p_asset_field WHERE field_id=270").fetchone())
             self.assertIsNone(db.execute("SELECT field_pk FROM p_field_mapping_field WHERE field_pk=49").fetchone())
             self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference WHERE standard_version_id=88607").fetchone(),
                              ("alternate-uuid",))
             self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_table WHERE asset_id=39").fetchone(), ("Y",))
             self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_field WHERE asset_id=39 ORDER BY field_id").fetchall(),
                              [("Y",), ("Y",)])
+
+    def test_bootstrap_skips_ineligible_governance_seed_rows(self):
+        from scripts.community_demo import verify_demo_database
+
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "schema_migrate.py"), "apply",
+                        "--profile", "community_sqlite", "--config", str(self.config_path)],
+                       check=True, capture_output=True, text=True)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("UPDATE p_manual_code_table SET status_code='disabled' WHERE table_id=10")
+            db.execute("DELETE FROM p_manual_code_table_standard WHERE table_id=4")
+            db.execute("UPDATE p_manual_code_registration SET asset_id=NULL, row_version=2 WHERE table_id=4")
+        self._seed()
+        counts = verify_demo_database(self.database)
+        self.assertEqual((counts["p_manual_code_table_standard"], counts["p_mapping_reference"]), (7, 0))
 
     def test_reference_seed_rejects_conflicting_edition_date(self):
         self._seed()

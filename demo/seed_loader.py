@@ -129,21 +129,28 @@ def reference_seed_history(plan, schema_prefix, reference_ids):
 
 
 def reference_seed_inputs(plan):
-    """Fixture endpoints that must not be recreated once history exists."""
-    inputs = {}
+    """Protect reference-fixture inputs used by seeded or operator-authored history."""
+    assets = {row[1] for row in plan.get("p_manual_code_registration", {}).get("rows", ()) if len(row) > 2}
     fields = plan.get("p_field_mapping_field", {}).get("rows", ())
-    table_ids = {row[0]: row[1] for row in fields}
-    for ref_id, field_pk, _, asset_id, *_ in plan.get("p_mapping_reference", {}).get("rows", ()):
-        table_id = table_ids[field_pk]
-        keys = [("p_asset_table", asset_id), ("p_field_mapping_table", table_id)]
-        keys.extend(("p_asset_field", row[0]) for row in plan["p_asset_field"]["rows"] if row[1] == asset_id)
-        keys.extend(("p_field_mapping_field", row[0]) for row in fields if row[1] == table_id)
-        for key in keys:
-            inputs.setdefault(key, []).append(ref_id)
-    return {key: tuple(ids) for key, ids in inputs.items()}
+    linked_fields = {row[1] for row in plan.get("p_mapping_reference", {}).get("rows", ())}
+    mapping_ids = {row[1] for row in fields if row[0] in linked_fields}
+    inputs = {("p_asset_table", asset_id): ("asset_id", (asset_id,)) for asset_id in assets}
+    inputs.update({("p_asset_field", row[0]): ("asset_id", (row[1],))
+                   for row in plan.get("p_asset_field", {}).get("rows", ()) if row[1] in assets})
+    for table_id in mapping_ids:
+        field_ids = tuple(row[0] for row in fields if row[1] == table_id)
+        inputs[("p_field_mapping_table", table_id)] = ("field_pk", field_ids)
+        inputs.update({("p_field_mapping_field", pk): ("field_pk", (pk,)) for pk in field_ids})
+    return inputs
 
 
-def reference_seed_guards(plan):
+def endpoint_history(schema_prefix, endpoint):
+    column, params = endpoint
+    placeholders = ", ".join("?" for _ in params)
+    return f"EXISTS (SELECT 1 FROM {schema_prefix}p_mapping_reference WHERE {column} IN ({placeholders}))", params
+
+
+def reference_seed_guards(plan, schema_prefix=""):
     """Match only IDs/identities used by the synthetic registrations."""
     bindings = plan["p_manual_code_registration"]["rows"]
     header_ids = {row[0] for row in bindings}
@@ -187,10 +194,13 @@ def reference_seed_guards(plan):
         grouped = {}
         for row in spec["rows"]:
             if subset(row):
-                until_attached = pending if table in {"p_upstream_system", "p_data_source"} else inputs.get((table, row[0]), ())
-                grouped.setdefault(until_attached, []).append([row[i] if i is not None else "N" for i in indices])
-        for until_attached, rows in grouped.items():
-            yield table, {"columns": columns, "rows": rows}, keys, until_attached
+                endpoint = inputs.get((table, row[0]))
+                history = (endpoint_history(schema_prefix, endpoint) if endpoint else
+                           reference_seed_history(plan, schema_prefix, pending)
+                           if table in {"p_upstream_system", "p_data_source"} else ("", ()))
+                grouped.setdefault(history, []).append([row[i] if i is not None else "N" for i in indices])
+        for (history, params), rows in grouped.items():
+            yield table, {"columns": columns, "rows": rows}, keys, history, params
 
 
 def reference_seed_condition(table, row, plan, schema_prefix, inputs):
@@ -200,10 +210,10 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
     serializer for exported SQL. Existing editions/references stay insert-only.
     """
     if table not in {"p_manual_code_table_standard", "p_mapping_reference"}:
-        ids = inputs.get((table, row[0]), ())
-        if not ids:
+        endpoint = inputs.get((table, row[0]))
+        if not endpoint:
             return "", ()
-        condition, params = reference_seed_history(plan, schema_prefix, ids)
+        condition, params = endpoint_history(schema_prefix, endpoint)
         return f"NOT {condition}", params
     table_id = row[1] if table == "p_manual_code_table_standard" else row[2]
     asset_id = next(r[1] for r in plan["p_manual_code_registration"]["rows"] if r[0] == table_id)

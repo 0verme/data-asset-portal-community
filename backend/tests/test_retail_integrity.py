@@ -75,8 +75,13 @@ class RetailIntegrityTests(unittest.TestCase):
 
     def test_documented_only_mapping_must_match_its_declared_endpoints(self):
         reference = next(item["reference"] for item in self.data["manual_code_governance.json"] if "reference" in item)
+        error = "STORE_MARKET_CALENDAR: upstream, data source or lineage mismatch"
         reference["mappingFieldId"] = 50
-        self.assertIn("STORE_MARKET_CALENDAR: upstream, data source or lineage mismatch", validate_relations(self.data))
+        self.assertIn(error, validate_relations(self.data))
+        reference["mappingFieldId"] = 49
+        mapping = next(m for m in self.data["mappings.json"] if m["sourceTable"] == "STORE_MARKET_CALENDAR")
+        mapping.update(upstreamSystemId=1, dataSourceId=1)
+        self.assertIn(error, validate_relations(self.data))
 
     def test_original_identities_and_gold_expectations(self):
         plans = self.data["fields.json"]

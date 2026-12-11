@@ -6,7 +6,8 @@ from contextlib import closing
 
 
 def mapping_endpoint(mapping, field):
-    return {"sourceTable": mapping["sourceTable"], "sourceField": field["source"],
+    return {"sourceSystemId": mapping["upstreamSystemId"],
+            "sourceTable": mapping["sourceTable"], "sourceField": field["source"],
             "targetLayer": mapping["targetLayer"], "targetTable": mapping["targetTable"],
             "targetField": field["target"]}
 

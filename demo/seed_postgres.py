@@ -38,7 +38,6 @@ try:
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
-        reference_seed_history,
         reference_seed_inputs,
     )
 except ImportError:  # imported as demo.seed_postgres from tests
@@ -51,7 +50,6 @@ except ImportError:  # imported as demo.seed_postgres from tests
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
-        reference_seed_history,
         reference_seed_inputs,
     )
 
@@ -174,10 +172,9 @@ def main():
             ),
             end="",
         )
-    for table, spec, (primary_key, *natural_keys), pending in reference_seed_guards(seed_plan):
+    for table, spec, (primary_key, *natural_keys), history, params in reference_seed_guards(seed_plan, f"{schema}."):
         guard_filter = ""
-        if pending:
-            history, params = reference_seed_history(seed_plan, f"{schema}.", pending)
+        if history:
             guard_filter = "NOT " + history.replace("?", "{}").format(*map(literal, params)) + " AND "
         print(conflict_guard_sql(schema, table, spec, primary_key[0], natural_keys, guard_filter=guard_filter), end="")
     header_codes = {row[0]: row[1] for row in seed_plan["p_manual_code_table"]["rows"]}

@@ -498,7 +498,9 @@ def verify_demo_database(database: Path) -> dict[str, int]:
         RAG_CONFIG_ITEM_CODE,
         RAG_CONFIG_ITEM_NAME,
     )
-    from demo.seed_loader import ADMIN_USER, community_seed_plan, reference_seed_history, reference_seed_inputs
+    from demo.seed_loader import (
+        ADMIN_USER, community_seed_plan, reference_seed_condition, reference_seed_history, reference_seed_inputs,
+    )
 
     if not database.is_file():
         raise BootstrapError(f"Demo database was not created: {database}")
@@ -603,6 +605,10 @@ def verify_demo_database(database: Path) -> dict[str, int]:
         for table, _ in retained_inputs:
             identity_columns[table] = plan[table]["columns"][0]
 
+        def seed_eligible(table, row):
+            condition, params = reference_seed_condition(table, row, plan, "", retained_inputs)
+            return not condition or connection.execute(f"SELECT 1 WHERE {condition}", params).fetchone() is not None
+
         counts: dict[str, int] = {}
         for table, spec in plan.items():
             # The migration-owned inactive configuration rows are intentionally
@@ -615,12 +621,13 @@ def verify_demo_database(database: Path) -> dict[str, int]:
                 ).fetchone()[0]
             elif table == "p_mapping_reference":
                 count = len(reference_ids)
+                expected = sum(row[0] in reference_ids or seed_eligible(table, row) for row in spec["rows"])
             elif table in identity_columns:
                 # User-authored governance history is outside the seed plan.
                 # Existing references may point to intentionally removed inputs.
                 ids = {row[0] for row in connection.execute(f"SELECT {identity_columns[table]} FROM {table}")}
                 required_ids = {row[0] for row in spec["rows"]
-                                if row[0] in ids or not reference_ids.intersection(retained_inputs.get((table, row[0]), ()))}
+                                if row[0] in ids or seed_eligible(table, row)}
                 count = len(ids & required_ids)
                 expected = len(required_ids)
             else:
