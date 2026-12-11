@@ -103,7 +103,8 @@ cd data-asset-portal-community
 | 静态预览 · `VITE_API_MODE=mock` | 前端内置数据（不调用后端） | 不调用 | 不调用 |
 
 - **生产部署与数据库支持**：前端为 React + TypeScript + Vite 单页应用，后端为 FastAPI 服务，支持 Nginx + `systemd` 单机部署。SQLite 适用于本地开发与轻量演示；PostgreSQL 与 MySQL 8.0 具备真实数据库实例回归验证；GaussDB / DWS 当前提供方言兼容与离线静态校验，未经公开 CI 真实集群实例验证。[数据库支持矩阵](./docs/database-support.md) · [架构图](./docs/architecture.md)
-- **导入 PostgreSQL / MySQL 元数据**：使用 [Lakehouse Toolkit 采集指南](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_catalog.md)填写连接配置，再运行 `check`、`preview`、`sync`。采集器只读源库目录，通过版本化 API 写入 DAP，无需手写 JSON。已有治理包或 JSON 可用[文件导入示例](./examples/metadata_ingestion/README.md)。
+- **导入 PostgreSQL / MySQL 元数据**：使用 [Lakehouse Toolkit 采集指南](https://github.com/0verme/lakehouse-toolkit/blob/a88d813c331e01057a748dc4fcfbefb91f29cd7f/docs/dev/dap_catalog.md)填写连接配置，再运行 `check`、`preview`、`sync`。采集器只读源库目录，通过版本化 API 写入 DAP，无需手写 JSON。
+- **导入已有文件**：资产和血缘 JSON 见[文件导入示例](./examples/metadata_ingestion/README.md)；治理包使用各自的[血缘审计](./docs/lineage-audit.md)和[血缘对账](./docs/lineage-reconciliation.md)接口。
 - **静态预览**：独立构建纯前端演示包还需设置 `DAP_STATIC_MOCK_BUILD=1`。[构建说明](./docs/ai-ask-static-mock.md)
 
 ### 自建 AI 配置
