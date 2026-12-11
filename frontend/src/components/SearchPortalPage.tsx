@@ -47,7 +47,7 @@ import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
 import { clearCompletedAsk, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
 import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import { portalRecommendationLabel, portalStatLabel } from "./portal/portalCopy.ts";
-import { countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
+import { askErrorText, countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
 import {
   getRagRecommendations,
   unifiedSearch,
@@ -325,7 +325,7 @@ function AiAskSection({
     ? response.reasonCode === "llm_timeout" ? t("development.timeout")
       : response.reasonCode === "llm_unavailable" ? t("development.unavailable") : ""
     : "";
-  const errorText = error ? ("key" in error ? t(error.key, error.values ?? {}) : error.message) : "";
+  const errorText = error ? askErrorText(error, t) : "";
   const failureMessage = errorText || developmentFailure || responseFailure;
   const sourceCandidates = response
     ? selectVerifiedCitedCandidates(response.candidates, response.citations)
@@ -351,7 +351,9 @@ function AiAskSection({
       <div className="sp-ai-answer-content">
         {!loading && failureMessage ? (
           <div className="sp-ai-state sp-ai-error" role={executionStatus === "cancelled" ? "status" : "alert"}>
-            <span>{error && executionStatus !== "cancelled" ? t("aiAsk.errors.request", { error: errorText }) : failureMessage}</span>
+            <span title={error && "contract" in error ? error.contract : undefined}>
+              {error && executionStatus !== "cancelled" ? t("aiAsk.errors.request", { error: errorText }) : failureMessage}
+            </span>
             {executionStatus !== "cancelled" && (
               <Button variant="tertiary" type="button" className="sp-ai-retry" onClick={onRetry}>
                 {t("aiAsk.retry")}

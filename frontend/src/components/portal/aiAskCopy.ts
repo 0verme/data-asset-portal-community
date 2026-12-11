@@ -3,7 +3,43 @@ import type { AiAskResponse } from "../../api/aiAsk.ts";
 import { AiAskExecutionContractError } from "../../api/aiAskExecution.ts";
 
 type AskErrorKey = "development.cancelled" | `aiAsk.errors.${"cancelled" | "generic" | "contract" | "questionLength" | "streamMissing" | "streamTooLarge" | "transportTimeout" | "http"}`;
-export type AskDisplayError = { key: AskErrorKey; values?: Record<string, string | number> } | { message: string };
+export type AskDisplayError = { key: AskErrorKey; values?: Record<string, string | number> }
+  | { message: string }
+  | { contract: string }
+  | { timeout: number; unit: "seconds" | "milliseconds" };
+
+const contractReasons = new Map<string, string>([
+  ["AI 问答进度流的请求标识不一致。", "requestMismatch"],
+  ["AI 问答结束后仍收到进度事件。", "eventsAfterDone"],
+  ["AI 问答进度流返回了多个答案。", "multipleAnswers"],
+  ["AI 问答答案与执行终态原因不一致。", "terminalMismatch"],
+  ["AI 问答答案与执行终态不一致。", "terminalMismatch"],
+  ["AI 问答返回答案后仍收到执行步骤。", "stepsAfterAnswer"],
+  ["AI 问答进度流未正常结束。", "missingDone"],
+  ["AI 问答进度流缺少完整答案。", "missingAnswer"],
+  ["指标研发结果与请求契约不一致。", "developmentMismatch"],
+  ...[
+    "AI 问答进度事件包含不支持的数据。", "AI 问答进度事件包含不支持的阶段标识。", "AI 问答阶段耗时事件格式无效。",
+    "AI 问答证据引用事件格式无效。", "AI 问答进度流包含未知事件。", "AI 问答进度事件格式无效。",
+    "AI 问答 keep-alive 事件包含不支持的数据。", "AI 问答答案事件包含不支持的数据。", "AI 问答答案事件格式无效。",
+    "AI 问答统计进度事件格式无效。", "AI 问答检索命中事件格式无效。", "AI 问答检索模式无效。", "AI 问答检索分支无效。",
+    "AI 问答完整性诊断无效。", "AI 问答结束事件包含不支持的数据。", "AI 问答结束事件状态无效。",
+  ].map((message): [string, string] => [message, "invalidEvent"]),
+]);
+
+export function askErrorText(error: AskDisplayError, t: TFunction<"common">): string {
+  if ("message" in error) return error.message;
+  if ("contract" in error) {
+    const key = contractReasons.get(error.contract);
+    const message = key ? t(`askExecution.contract.${key}`, { defaultValue: error.contract }) : error.contract;
+    return t("aiAsk.errors.contract", { message });
+  }
+  if ("timeout" in error) {
+    const duration = t(`remoteDiagnostic.${error.unit}`, { value: error.timeout });
+    return t("aiAsk.errors.transportTimeout", { duration });
+  }
+  return t(error.key, error.values ?? {});
+}
 
 const fixedErrors = new Map<string, AskErrorKey>([
   ["问题长度必须为 1–500 个字符。", "aiAsk.errors.questionLength"],
@@ -14,19 +50,36 @@ const fixedErrors = new Map<string, AskErrorKey>([
 export function describeAskError(error: unknown): AskDisplayError {
   if (!(error instanceof Error)) return { key: "aiAsk.errors.generic" };
   const { message } = error;
-  if (error instanceof AiAskExecutionContractError) return { key: "aiAsk.errors.contract", values: { message } };
-  const fixed = fixedErrors.get(message);
-  if (fixed) return { key: fixed };
-  const timeout = /^AI 问答请求超时（(.+)），请重试。$/.exec(message);
-  if (timeout?.[1]) return { key: "aiAsk.errors.transportTimeout", values: { duration: timeout[1] } };
-  if ("status" in error && typeof error.status === "number" && message.startsWith(`请求失败: ${error.status} `)) {
-    return { key: "aiAsk.errors.http", values: { status: error.status } };
+  if (error instanceof AiAskExecutionContractError) return { contract: message };
+  if ("status" in error && typeof error.status === "number") {
+    // requestRemoteEventStream gives server-provided messages precedence, even
+    // when their wording happens to resemble the transport fallback.
+    const payload = "payload" in error ? error.payload : undefined;
+    const record = payload as { error?: { message?: unknown }; message?: unknown } | null | undefined;
+    const supplied = [record?.error?.message, record?.message].some(value => typeof value === "string" && value.length > 0);
+    if (!supplied && message.startsWith(`请求失败: ${error.status} `)) {
+      return { key: "aiAsk.errors.http", values: { status: error.status } };
+    }
+  } else {
+    const fixed = fixedErrors.get(message);
+    if (fixed) return { key: fixed };
+    const timeout = /^AI 问答请求超时（(\d+)(秒|ms)），请重试。$/.exec(message);
+    if (timeout) return { timeout: Number(timeout[1]), unit: timeout[2] === "秒" ? "seconds" : "milliseconds" };
   }
   return message ? { message } : { key: "aiAsk.errors.generic" };
 }
 
 const stepMessages = new Map([
   ["正在按资产与字段 ID 批量核验当前 DAP 目录。", "batchVerify"],
+  ["DAP 目录候选核验完成。", "batchVerified"],
+  ["DAP 目录候选核验失败。", "batchFailed"],
+  ["DAP 报表资产目录精确 COUNT 已完成。", "reportCountDone"],
+  ["DAP 数据表目录精确 COUNT 已完成。", "tableCountDone"],
+  ["无法唯一确认 DAP 目录统计范围，未执行 COUNT。", "countAmbiguous"],
+  ["DAP 目录精确 COUNT 未返回可核实数值。", "countMissing"],
+  ["识别演示目录检索意图", "mockAnalyze"],
+  ["检索本地演示表和字段", "mockRetrieve"],
+  ["整理已匹配的演示资产", "mockOrganize"],
   ["正在解析统计对象与范围，并核对 DAP 权威目录计数。", "countStart"],
   ["DAP 目录精确 COUNT 超过单次问答总时限。", "countTimeout"],
   ["DAP 目录精确 COUNT 未能完成。", "countFailed"],
@@ -108,6 +161,8 @@ export function executionStepLabel(id: string, message: string, t: TFunction<"co
 export function countFailureCopy(response: AiAskResponse, t: TFunction<"common">): string {
   const { answer, status } = response;
   if (status === "ambiguous_scope") {
+    if (answer === "当前报表资产统计仅支持全量范围；检测到未支持的筛选条件，未执行 COUNT。") return t("aiAsk.errors.reportCountScope");
+    if (answer === "问题同时涉及数据表和报表资产，无法确定统计对象；请分开询问其中一种资产。") return t("aiAsk.errors.countObjectAmbiguous");
     return !answer || answer === "无法从当前 DAP 目录唯一确认统计范围，请明确主题域或数据分层后重试。"
       ? t("aiAsk.errors.ambiguousScope") : answer;
   }

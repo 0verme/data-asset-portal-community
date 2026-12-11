@@ -290,9 +290,12 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
       case "/api/ai/status": return route.fulfill({ json: { enabled: false } });
       case "/api/search/recommendations": return route.fulfill({ json: {
         query: term, status: term === "partial-empty" ? "degraded" : "disabled",
+        count: term === "partial-empty" ? 1 : 0, elapsedMs: 1,
+        reasonCode: term === "partial-empty" ? "timeout" : "disabled",
         recommendations: term === "partial-empty" ? [{
           assetType: "field", assetId: 99, fieldId: 77, name: "member_id", displayName: "会员编码",
-          description: "真实目录文案不翻译", relatedTable: { name: "members", displayName: "会员表" },
+          description: "真实目录文案不翻译", domain: "Membership", layer: "DWD",
+          relatedTable: { assetId: 99, name: "members", displayName: "会员表", description: "会员目录", domain: "Membership", layer: "DWD" },
           evidence: ["业务证据原文"],
         }] : [],
       } });

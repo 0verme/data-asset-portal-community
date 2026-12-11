@@ -17,8 +17,19 @@
       "metadataCount": "查询 DAP 元数据精确总数", "planning": "分析问题并规划查询", "retrieval": "检索数据资产",
       "merge": "合并并去重检索结果", "verification": "读取并核实资产明细", "generating": "生成回答", "generic": "执行问答步骤"
     },
+    "contract": {
+      "requestMismatch": "AI 问答进度流的请求标识不一致。", "eventsAfterDone": "AI 问答结束后仍收到进度事件。",
+      "multipleAnswers": "AI 问答进度流返回了多个答案。", "terminalMismatch": "AI 问答答案与执行终态不一致。",
+      "stepsAfterAnswer": "AI 问答返回答案后仍收到执行步骤。", "missingDone": "AI 问答进度流未正常结束。",
+      "missingAnswer": "AI 问答进度流缺少完整答案。", "developmentMismatch": "指标研发结果与请求契约不一致。",
+      "invalidEvent": "AI 问答进度流包含无效或不受支持的事件。"
+    },
     "messages": {
       "batchVerify": "正在按资产与字段 ID 批量核验当前 DAP 目录。",
+      "batchVerified": "DAP 目录候选核验完成。", "batchFailed": "DAP 目录候选核验失败。",
+      "reportCountDone": "DAP 报表资产目录精确 COUNT 已完成。", "tableCountDone": "DAP 数据表目录精确 COUNT 已完成。",
+      "countAmbiguous": "无法唯一确认 DAP 目录统计范围，未执行 COUNT。", "countMissing": "DAP 目录精确 COUNT 未返回可核实数值。",
+      "mockAnalyze": "识别演示目录检索意图", "mockRetrieve": "检索本地演示表和字段", "mockOrganize": "整理已匹配的演示资产",
       "countStart": "正在解析统计对象与范围，并核对 DAP 权威目录计数。",
       "countTimeout": "DAP 目录精确 COUNT 超过单次问答总时限。",
       "countFailed": "DAP 目录精确 COUNT 未能完成。",
@@ -1029,6 +1040,8 @@
       "ambiguousScope": "无法从当前 DAP 目录唯一确认统计范围，请明确主题域或数据分层后重试。",
       "countUnavailable": "当前 DAP 目录统计暂不可用，未将检索候选数当作总数；请稍后重试。",
       "countTimeout": "DAP 目录统计超过本次问答时限；未返回未核实的统计结果，请稍后重试。",
+      "reportCountScope": "当前报表资产统计仅支持全量范围；检测到未支持的筛选条件，未执行 COUNT。",
+      "countObjectAmbiguous": "问题同时涉及数据表和报表资产，无法确定统计对象；请分开询问其中一种资产。",
       "disabled": "问答服务未启用，关键词搜索仍可使用。",
       "modelBusy": "AI 问答服务繁忙，请稍后重试。",
       "modelNotConfigured": "模型服务未完成配置。",
