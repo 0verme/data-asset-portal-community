@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  askAi,
   parseAiAskAvailability,
   parseAiAskProgressStep,
   parseAiAskResponse,
@@ -476,12 +475,6 @@ test("mock mode refuses remote AI and never invents table or report counts", asy
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (() => { throw new Error("Mock mode must not call the remote API."); }) as typeof fetch;
   try {
-    const unavailable = await askAi("贷款余额在哪个表？");
-    assert.equal(unavailable.status, "generation_unavailable");
-    assert.equal(unavailable.generationStatus, "disabled");
-    assert.deepEqual(unavailable.candidates, []);
-    assert.deepEqual(unavailable.citations, []);
-
     const mockReportCount = await createMockAiAnswer("报表资产总数是多少？");
     assert.equal(mockReportCount.metadataCount, null);
     assert.notEqual(mockReportCount.status, "metadata_count_answered");

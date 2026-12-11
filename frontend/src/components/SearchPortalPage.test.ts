@@ -270,11 +270,12 @@ test("statistics cards identify asset type, exact source and the matching catalo
 });
 
 test("AI answers use the catalog projection and keep model URLs out of asset navigation", async () => {
-  const [source, answer, citations, api] = await Promise.all([
+  const [source, answer, citations, api, executionApi] = await Promise.all([
     readFile(searchPagePath, "utf8"),
     readFile(new URL("./AiAskAnswer.tsx", import.meta.url), "utf8"),
     readFile(new URL("./AiAskCitationList.tsx", import.meta.url), "utf8"),
     readFile(new URL("../api/aiAsk.ts", import.meta.url), "utf8"),
+    readFile(executionApiPath, "utf8"),
   ]);
 
   assert.match(source, /selectVerifiedCitedCandidates\(response\.candidates, response\.citations\)/);
@@ -283,8 +284,10 @@ test("AI answers use the catalog projection and keep model URLs out of asset nav
   assert.match(citations, /onNavigate\(target\)/);
   assert.match(answer, /a: \(\{ children \}\) => <>{children}<\/>/);
   assert.doesNotMatch(answer, /rehypeRaw|dangerouslySetInnerHTML/);
-  assert.match(api, /suppressTimeoutPayloadLogging: true/);
-  assert.doesNotMatch(api, /fetch\(.*AI_LLM|AI_LLM_BASE_URL/);
+  assert.match(executionApi, /suppressTimeoutPayloadLogging: true/);
+  for (const client of [api, executionApi]) {
+    assert.doesNotMatch(client, /fetch\(.*AI_LLM|AI_LLM_BASE_URL/);
+  }
 });
 
 test("AI progress displays real SSE execution, search evidence, authoritative verification, and collapsible status", async () => {

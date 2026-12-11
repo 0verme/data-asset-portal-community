@@ -138,25 +138,11 @@ export function parseColumnType(type?: unknown): ColumnTypeParts {
   };
 }
 
-export function parseDataTypeParts(type?: unknown): ColumnTypeParts {
-  return parseColumnType(type);
-}
-
 function sanitizePositiveInteger(value?: unknown): string {
   return String(value ?? "").replace(/\D/g, "");
 }
 
-export function buildColumnType(
-  input?: ColumnTypeInput | string,
-  legacyLength?: string | number,
-): string {
-  const source: ColumnTypeInput =
-    typeof input === "object" && input !== null
-      ? input
-      : {
-          baseType: typeof input === "string" ? input : undefined,
-          length: legacyLength,
-        };
+export function buildColumnType(source: ColumnTypeInput): string {
   const normalizedBaseType = String(source.baseType || source.typeBase || "")
     .trim()
     .toUpperCase();
@@ -182,13 +168,6 @@ export function buildColumnType(
   }
 
   return normalizeDataType(normalizedBaseType || DEFAULT_DATA_TYPE);
-}
-
-export function buildDataType(
-  baseType?: ColumnTypeInput | string,
-  length?: string | number,
-): string {
-  return buildColumnType(baseType, length);
 }
 
 export function validateColumnType(input?: ColumnTypeInput | string): string {

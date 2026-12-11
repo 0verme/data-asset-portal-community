@@ -5,7 +5,7 @@ export { BinaryStatusToggle } from "./BinaryStatusToggle.tsx";
 export { TimeInput } from "./TimeInput.tsx";
 export { isValidTime } from "./time.ts";
 export { RowActions } from "./RowActions.tsx";
-export { ConfirmDialog, ConfirmModal } from "./ConfirmDialog.tsx";
+export { ConfirmDialog } from "./ConfirmDialog.tsx";
 export { DeleteConfirmDialog } from "./DeleteConfirmDialog.tsx";
 export { confirmAction, confirmDelete, confirmDeleteAction, ConfirmDialogHost } from "./confirmService.tsx";
 export { toast, ToastHost } from "./toastService.tsx";
@@ -23,7 +23,6 @@ export {
   BINARY_STATUS_OPTIONS,
   BINARY_STATUS_LABELS,
   getBinaryStatusValue,
-  normalizeBinaryStatusLabel,
   normalizeBinaryStatusOptions,
   normalizeBinaryStatusValue,
 } from "./status.ts";

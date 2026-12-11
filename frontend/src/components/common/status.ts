@@ -52,22 +52,6 @@ export function getBinaryStatusValue(value: unknown): BinaryStatusValue {
   return normalizeBinaryStatusValue(value) || "enabled";
 }
 
-export function normalizeBinaryStatusLabel(value: unknown, fallback?: unknown): string {
-  const normalized = normalizeBinaryStatusValue(value);
-  if (normalized) return BINARY_STATUS_LABELS[normalized];
-
-  if (typeof fallback === "string") {
-    const fallbackValue = normalizeBinaryStatusValue(fallback);
-    if (fallbackValue) return BINARY_STATUS_LABELS[fallbackValue];
-  }
-
-  return typeof fallback === "string" && fallback
-    ? fallback
-    : typeof value === "string"
-      ? value
-      : "-";
-}
-
 export function normalizeBinaryStatusOptions(
   options: readonly BinaryStatusOption[] | undefined = [],
 ): NormalizedBinaryStatusOption[] {

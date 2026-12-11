@@ -6,7 +6,6 @@ import {
   getModuleDefinition,
   isRegisteredModule,
   listModuleCodes,
-  resolveDefaultEnabledModules,
   resolveRepositoryModuleCodes,
   validateModuleRegistry,
 } from "./moduleRegistry.ts";
@@ -27,7 +26,6 @@ test("module registry is internally consistent and complete", () => {
 test("all repository modules are source-backed and open by default", () => {
   const moduleCodes = resolveRepositoryModuleCodes();
   assert.deepEqual([...moduleCodes].sort(), [...listModuleCodes()].sort());
-  assert.deepEqual([...resolveDefaultEnabledModules()].sort(), [...moduleCodes].sort());
   assert.equal(isRegisteredModule("dwm"), true);
   assert.equal(isRegisteredModule("not-a-repository-module"), false);
   const mapping = getModuleDefinition("mapping");

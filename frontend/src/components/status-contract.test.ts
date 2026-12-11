@@ -8,7 +8,6 @@ import {
   BINARY_STATUS_LABELS,
   BINARY_STATUS_OPTIONS,
   getBinaryStatusValue,
-  normalizeBinaryStatusLabel,
   normalizeBinaryStatusOptions,
   normalizeBinaryStatusValue,
 } from "./common/status.ts";
@@ -39,16 +38,14 @@ test("binary status values and labels are canonical", () => {
   ]);
   assert.equal(normalizeBinaryStatusValue("enabled"), "enabled");
   assert.equal(normalizeBinaryStatusValue("disabled"), "disabled");
-  assert.equal(normalizeBinaryStatusLabel("enabled"), "启用");
-  assert.equal(normalizeBinaryStatusLabel("disabled"), "禁用");
 });
 
 test("legacy binary values are read as canonical values without becoming options", () => {
   assert.equal(getBinaryStatusValue("active"), "enabled");
   assert.equal(getBinaryStatusValue("inactive"), "disabled");
   assert.equal(getBinaryStatusValue("draft"), "disabled");
-  assert.equal(normalizeBinaryStatusLabel("停用"), "禁用");
-  assert.equal(normalizeBinaryStatusLabel("已停用"), "禁用");
+  assert.equal(normalizeBinaryStatusValue("停用"), "disabled");
+  assert.equal(normalizeBinaryStatusValue("已停用"), "disabled");
 
   assert.deepEqual(
     normalizeBinaryStatusOptions([

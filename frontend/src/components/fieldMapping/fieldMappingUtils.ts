@@ -112,10 +112,6 @@ export function resolveSourceSystemLabel(
   return sourceSystemMatch ? formatSystemLabel(sourceSystemMatch) : "";
 }
 
-// Kept as an additive compatibility export for existing callers. It now
-// returns the same disambiguating label as the source-system selector.
-export const resolveSourceSystemName = resolveSourceSystemLabel;
-
 export function buildLinkedFilters(
   route: FieldMappingRoute | null | undefined,
   _sourceSystemLabel?: string,

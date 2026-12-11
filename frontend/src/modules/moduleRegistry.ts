@@ -16,8 +16,6 @@
  * Frontend module registry — source for repository module codes, paths, and
  * static metadata. Codes match the backend capability compatibility contract
  * and menu codes; instance menu status is applied by the navigation layer.
- * `enabledByDefault` is retained metadata for the open module contract, not a
- * license, Edition, permission, menu, profile, or dependency-readiness gate.
  */
 
 export interface ModuleDefinition {
@@ -27,7 +25,6 @@ export interface ModuleDefinition {
   pathPrefixes: readonly string[];
   icon: string;
   requires: readonly string[];
-  enabledByDefault: boolean;
   nav: boolean;
 }
 
@@ -39,7 +36,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['', 'portal'],
     icon: 'search',
     requires: [],
-    enabledByDefault: true,
     nav: false,
   },
   {
@@ -49,7 +45,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['upstream'],
     icon: 'download',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -59,7 +54,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['data-warehouse'],
     icon: 'db',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -69,7 +63,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['field-mapping'],
     icon: 'link',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -79,7 +72,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['lineage'],
     icon: 'layers',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -89,7 +81,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['root-management'],
     icon: 'book',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -99,7 +90,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['indicator-maintenance'],
     icon: 'hash',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -109,7 +99,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['report-assets'],
     icon: 'file',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -119,7 +108,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['api-assets'],
     icon: 'api',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -129,7 +117,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['push'],
     icon: 'upload',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -139,7 +126,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['code-table-maintenance'],
     icon: 'table',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
   {
@@ -149,7 +135,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     pathPrefixes: ['system-management'],
     icon: 'shield',
     requires: [],
-    enabledByDefault: true,
     nav: true,
   },
 ] as const;
@@ -197,18 +182,8 @@ export function resolveRepositoryModuleCodes(): Set<string> {
   return new Set(listModuleCodes());
 }
 
-/** Compatibility alias retained for callers using the old enablement name. */
-export function resolveDefaultEnabledModules(): Set<string> {
-  return resolveRepositoryModuleCodes();
-}
-
 export function isRegisteredModule(code: string): boolean {
   return BY_CODE.has(code);
-}
-
-/** Compatibility alias; this checks registry identity, not a mutable gate. */
-export function isModuleEnabled(code: string): boolean {
-  return isRegisteredModule(code);
 }
 
 export function validateModuleRegistry(): boolean {

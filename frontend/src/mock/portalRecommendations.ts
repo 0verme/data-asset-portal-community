@@ -72,7 +72,7 @@ export function listAdmin() {
   return sorted(read().items);
 }
 
-export function listPublic() {
+function listPublic() {
   return sorted(read().items.filter(item => item.enabled === "Y" && item.itemType !== "indicator_development")).map(({ id, keyword, category, sortOrder }) => (
     { id, keyword, category, sortOrder }
   ));

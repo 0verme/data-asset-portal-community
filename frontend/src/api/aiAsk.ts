@@ -1,6 +1,5 @@
 import { API_MODE } from "../config/apiMode.ts";
-import { AI_ASK_REQUEST_TIMEOUT } from "../config/request.ts";
-import { requestRemote, requestRemoteEventStream } from "./http.ts";
+import { requestRemote } from "./http.ts";
 
 export type AiAskStatus =
   | "answered"
@@ -122,7 +121,6 @@ export interface AiAskResponse {
   statisticalResult?: AiAskStatisticalResult;
 }
 
-const AI_ASK_TIMEOUT_MS = AI_ASK_REQUEST_TIMEOUT;
 const RETRIEVAL_STATUSES = new Set<string>(["available", "degraded", "unavailable", "not_run"]);
 const GENERATION_STATUSES = new Set<string>(["completed", "unavailable", "disabled", "not_run"]);
 const ASK_STATUSES = new Set<string>([
@@ -594,86 +592,4 @@ export async function getAiAskAvailability(signal?: AbortSignal): Promise<AiAskA
     suppressUnauthorizedEvent: true,
   });
   return parseAiAskAvailability(response);
-}
-
-export async function askAiWithProgress(
-  query: string,
-  onProgress: (step: AiAskProgressStep) => void,
-  scope = "all",
-  topK = 10,
-  signal?: AbortSignal,
-): Promise<AiAskResponse> {
-  const normalizedQuery = String(query ?? "").trim();
-  if (!normalizedQuery || normalizedQuery.length > 500) {
-    throw new Error("问题长度必须为 1–500 个字符。");
-  }
-  if (typeof import.meta.env !== "undefined" && import.meta.env.VITE_API_MODE === "mock") {
-    const { askMockAiWithProgress } = await import("../mock/aiAsk.ts");
-    return askMockAiWithProgress(normalizedQuery, onProgress, topK, signal);
-  }
-  if (API_MODE !== "remote") {
-    return parseAiAskResponse({
-      status: "generation_unavailable",
-      answer: "AI 问答暂不可用，请稍后重试。",
-      citations: [], candidates: [], retrievalStatus: "not_run",
-      generationStatus: "disabled", resultsTruncated: false,
-      reasonCode: "ai_disabled", elapsedMs: 0,
-    });
-  }
-
-  let result: AiAskResponse | null = null;
-  await requestRemoteEventStream("/ai/ask/progress", {
-    method: "POST",
-    body: { query: normalizedQuery, scope, topK },
-    timeout: AI_ASK_TIMEOUT_MS,
-    suppressUnauthorizedEvent: true,
-    suppressTimeoutPayloadLogging: true,
-    signal,
-  }, (event) => {
-    if (event.event === "progress") {
-      onProgress(parseAiAskProgressStep(JSON.parse(event.data) as unknown));
-    } else if (event.event === "result") {
-      if (result !== null) throw new Error("AI ask returned more than one final result.");
-      result = parseAiAskResponse(JSON.parse(event.data) as unknown);
-    }
-  });
-  if (result === null) throw new Error("AI 问答进度流未返回完整答案。");
-  return result;
-}
-
-export async function askAi(
-  query: string,
-  scope = "all",
-  topK = 10,
-): Promise<AiAskResponse> {
-  const normalizedQuery = String(query ?? "").trim();
-  if (!normalizedQuery || normalizedQuery.length > 500) {
-    throw new Error("问题长度必须为 1–500 个字符。");
-  }
-  if (typeof import.meta.env !== "undefined" && import.meta.env.VITE_API_MODE === "mock") {
-    const { createMockAiAnswer } = await import("../mock/aiAsk.ts");
-    return createMockAiAnswer(normalizedQuery, topK);
-  }
-  if (API_MODE !== "remote") {
-    return {
-      status: "generation_unavailable",
-      answer: "AI 问答暂不可用，请稍后重试。",
-      citations: [],
-      candidates: [],
-      metadataCount: null,
-      retrievalStatus: "not_run",
-      generationStatus: "disabled",
-      resultsTruncated: false,
-      reasonCode: "ai_disabled",
-      elapsedMs: 0,
-    };
-  }
-  const response = await requestRemote<unknown>("/ai/ask", {
-    method: "POST",
-    body: { query: normalizedQuery, scope, topK },
-    timeout: AI_ASK_TIMEOUT_MS,
-    suppressUnauthorizedEvent: true,
-    suppressTimeoutPayloadLogging: true,
-  });
-  return parseAiAskResponse(response);
 }
