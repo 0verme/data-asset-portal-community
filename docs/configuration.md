@@ -155,7 +155,7 @@ rollback and remaining integration gates are documented in
 | AI 管理 / `GET, PUT /api/system/ai-llm-daily-quota` | 每日上限为 `item_value` 正整数，模型与两项开关等字段在 `ext_json`。优先执行部署应急停用，模型可用性还依赖 Key 和并发配置。 |
 | AI 管理 / `GET, PUT /api/system/rag-search-config` | 从保留 DB 配置读取。旧记录缺少模式时按现有规则推导。当前页面将外部 `strategy` 作为只读状态展示，兼容 API 可写该保留字段，外部检索的实际算法由外部服务决定。 |
 | 站点品牌 / `GET, PUT /api/system/branding-config`、`POST …/reset`、`POST …/assets/{kind}` | 共用 DB 中的双语站点、首页、登录和外观字段；访客经 `GET /api/system/public-config` 读取。页脚仅支持外链显示开关。固定关闭的快速登录没有可运营开关。 |
-| 首页推荐 / `GET, POST /api/system/search-hot-keywords`、`PUT, DELETE …/{id}`、`PATCH …/{id}/status`、`POST …/restore-defaults` | DB 中的关键字、分类、排序和启用状态。ID 和时间戳由存储生成。公开接口仍应用分类、鉴权和启用过滤。 |
+| 首页推荐 / `GET, POST /api/system/search-hot-keywords`、`PUT, DELETE …/{id}`、`PATCH …/{id}/status`、`POST …/restore-defaults` | DB 中的关键字、分类、排序和启用状态。ID 和时间戳由存储生成。公开接口仍应用分类、鉴权和启用过滤。门户只对与内置默认项的分类、文案完全相同的条目显示双语标签；公开接口不区分同文同类条目的来源。管理页和点击提交仍使用原文，其余推荐内容原样展示。 |
 | 首页推荐分组 / `GET, PUT /api/system/search-hot-keywords/groups` | 保留参数 `p_code_item.ext_json` 的 `HOME_RECOMMENDATION_GROUPS/DEFAULT` 行。默认问 AI 示例、指标研发、热门搜索依次为 10、20、30，默认显示。首次更改时写入，旧库读取缺省值。普通启动、升级及 NO_UPDATE 保留保存值，主动演示重置读取经审核的 `homepage.groups`。 |
 
 ### 运营基线之外的后台数据

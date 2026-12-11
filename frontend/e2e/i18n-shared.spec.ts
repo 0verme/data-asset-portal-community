@@ -52,6 +52,32 @@ test("Mock: language preserves a warehouse filter, next page, and displayed rows
   expect(requests).toEqual([]);
 });
 
+test("Mock: mobile dark homepage relabels the twelve cards and default examples", async ({ page }, testInfo) => {
+  test.skip(remote, "Uses built-in Mock portal data.");
+  const requests = recordApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  const cards = page.locator(".sp-stat-card:not(.sp-stat-placeholder)");
+  const values = cards.locator(".sp-stat-num");
+  await expect(cards).toHaveCount(12);
+  await expect(page.getByRole("button", { name: "订单", exact: true })).toBeVisible();
+  const originalValues = await values.allTextContents();
+  await page.screenshot({ path: testInfo.outputPath("p1-6-home-mobile-zh.png"), fullPage: true });
+  await toEnglish(page);
+  await expect(cards.locator(".sp-stat-label")).toHaveText([
+    "Source Systems", "Source Tables", "Fields", "Metrics", "Downstream Systems", "Downstream Pushes",
+    "Subject Areas", "Subject Tables", "Reports", "APIs", "Term Roots", "Code Tables",
+  ]);
+  await expect(values).toHaveText(originalValues);
+  await expect(page.getByRole("button", { name: "Orders", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Which table and metric should I use to track daily sales?" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(requests).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath("p1-6-home-mobile-en.png"), fullPage: true });
+});
+
 test("Mock: mobile dark portal keeps the active Ask AI result and its original answer", async ({ page }) => {
   test.skip(remote, "Uses built-in Mock AI and does not call an external model.");
   const requests = recordApi(page);
@@ -262,6 +288,14 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
       case "/api/system/public-config": return route.fulfill({ json: { data: { site: { display_name: url.searchParams.get("lang") === "en-US" ? "English portal" : "中文门户" } } } });
       case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu] } });
       case "/api/ai/status": return route.fulfill({ json: { enabled: false } });
+      case "/api/search/recommendations": return route.fulfill({ json: {
+        query: term, status: term === "partial-empty" ? "degraded" : "disabled",
+        recommendations: term === "partial-empty" ? [{
+          assetType: "field", assetId: 99, fieldId: 77, name: "member_id", displayName: "会员编码",
+          description: "真实目录文案不翻译", relatedTable: { name: "members", displayName: "会员表" },
+          evidence: ["业务证据原文"],
+        }] : [],
+      } });
       case "/api/search": {
         if (term === "denied") return route.fulfill({ status: 403, json: { error: { message: "当前角色不可访问业务目录。" } } });
         if (term === "gateway") return route.fulfill({ status: 503, contentType: "text/plain", body: "Unavailable" });
@@ -330,6 +364,14 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
     await input.fill(term);
     await input.press("Enter");
     await expect(panel.getByText(copy, { exact: true })).toBeVisible();
+    if (term === "partial-empty") {
+      const related = panel.getByRole("region", { name: "Related Asset Recommendations" });
+      await expect(related).toContainText("Some recommendations are unavailable.");
+      await expect(related).toContainText("1 result");
+      await expect(related.getByRole("button")).toContainText("会员编码");
+      await expect(related).toContainText("Parent table: 会员表");
+      await expect(related).toContainText("Matched on: 业务证据原文");
+    }
   }
   await expect(panel.getByRole("alert")).toContainText("Use Search to try again.");
   await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -381,6 +423,10 @@ test("Remote: live switching never replays a completed search or AI request", as
   const answerText = page.locator(".sp-ai-summary");
   await expect(answerText).toContainText(answer.split("\n")[0]!);
   const original = await answerText.innerText();
+  const process = page.locator(".sp-ai-execution");
+  await process.locator(":scope > summary").click();
+  await process.getByText("查看完整执行步骤", { exact: true }).click();
+  await expect(process).toContainText("实际 HTTP 检索请求 3 次");
   expect(requests.filter(request => request.startsWith("POST /api/ai/ask/stream"))).toHaveLength(1);
   expect(requests.filter(request => request.startsWith("GET /api/search?"))).toHaveLength(1);
 
@@ -390,6 +436,9 @@ test("Remote: live switching never replays a completed search or AI request", as
   await expect(page.locator(".brand-name")).toContainText("English portal");
   await expect(page.locator("#sp-ai-tab")).toHaveAttribute("aria-selected", "true");
   await expect(answerText).toHaveText(original);
+  await expect(process.getByText("Full execution steps", { exact: true })).toBeVisible();
+  await expect(process.getByText(/3 HTTP retrieval requests sent/).first()).toBeVisible();
+  await expect(process.getByText(/Candidates merged and deduplicated/)).toBeVisible();
   await expect(page.locator(".sp-search-field input")).toHaveValue(scenario.query);
   await expect(page).toHaveURL(url);
   await page.locator("#sp-search-tab").click();

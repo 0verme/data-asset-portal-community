@@ -264,6 +264,7 @@
     "SQL_SNAPSHOT_INCOMPLETE": "The SQL snapshot did not pass completeness verification.",
     "RECONCILIATION_SNAPSHOT_CHANGED": "A source snapshot changed during export. A new comparison is required."
   },
+  "levels": { "HIGH": "High", "MEDIUM": "Medium", "LOW": "Low", "UNKNOWN": "Unknown" },
   "audit": {
     "filters": "Search and filters",
     "coverage": "Parsing coverage",

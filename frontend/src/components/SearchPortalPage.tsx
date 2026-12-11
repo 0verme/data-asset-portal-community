@@ -46,6 +46,8 @@ import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
 import { clearCompletedAsk, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
 import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
+import { portalRecommendationLabel, portalStatLabel } from "./portal/portalCopy.ts";
+import { countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
 import {
   getRagRecommendations,
   unifiedSearch,
@@ -149,6 +151,7 @@ function RagRecommendationsSection({
   term,
   onNavigate,
 }: RagRecommendationsSectionProps) {
+  const { t } = useTranslation();
   if (response?.status === "disabled") return null;
 
   if (
@@ -158,14 +161,14 @@ function RagRecommendationsSection({
   ) {
     return (
       <div className="sp-rag-unavailable" role="status">
-        相关资产推荐暂不可用，关键词搜索不受影响。
+        {t("portalSearch.related.unavailable")}
       </div>
     );
   }
 
   if (loading && !response) {
     return (
-      <div className="sp-rag-loading" role="status" aria-label="正在加载相关资产推荐">
+      <div className="sp-rag-loading" role="status" aria-label={t("portalSearch.related.loading")}>
         <span className="sp-rag-skeleton sp-rag-skeleton-title" />
         <span className="sp-rag-skeleton" />
         <span className="sp-rag-skeleton" />
@@ -184,14 +187,14 @@ function RagRecommendationsSection({
   if (!recommendations.length) return null;
 
   return (
-    <section className="sp-rag-group" aria-label="相关资产推荐">
+    <section className="sp-rag-group" aria-label={t("portalSearch.related.title")}>
       <div className="sp-group-head">
-        <span className="sp-group-title">相关资产推荐</span>
-        <span className="sp-group-count">{recommendations.length} 条</span>
+        <span className="sp-group-title">{t("portalSearch.related.title")}</span>
+        <span className="sp-group-count">{t("portalSearch.related.count", { count: recommendations.length })}</span>
       </div>
       {response.status === "degraded" ? (
         <div className="sp-rag-unavailable" role="status">
-          部分推荐暂不可用，以下结果已通过目录校验。
+          {t("portalSearch.related.degraded")}
         </div>
       ) : null}
       <div className="sp-rag-list">
@@ -208,17 +211,17 @@ function RagRecommendationsSection({
               <span className="sp-rag-hit-main">
                 <span className="sp-rag-hit-heading">
                   <span className="sp-rag-hit-title">{item.displayName || item.name}</span>
-                  <span className="sp-rag-hit-type">{item.assetType === "field" ? "字段" : "数据表"}</span>
+                  <span className="sp-rag-hit-type">{t(item.assetType === "field" ? "aiAsk.citations.types.field" : "aiAsk.citations.types.table")}</span>
                 </span>
                 {item.displayName && item.displayName !== item.name ? (
                   <span className="sp-rag-hit-name">{item.name}</span>
                 ) : null}
                 {item.description ? <span className="sp-rag-hit-desc">{item.description}</span> : null}
                 {item.relatedTable ? (
-                  <span className="sp-rag-hit-table">所属表：{item.relatedTable.displayName || item.relatedTable.name}</span>
+                  <span className="sp-rag-hit-table">{t("portalSearch.related.parent", { name: item.relatedTable.displayName || item.relatedTable.name })}</span>
                 ) : null}
                 {item.evidence.length ? (
-                  <span className="sp-rag-hit-evidence">匹配依据：{item.evidence.join("、")}</span>
+                  <span className="sp-rag-hit-evidence">{t("portalSearch.related.evidence", { evidence: item.evidence.join(t("askExecution.detail.separator")) })}</span>
                 ) : null}
               </span>
               <span className="sp-hit-go" aria-hidden="true">
@@ -270,7 +273,7 @@ interface AiAskSectionProps {
   showQuestion: boolean;
   stateLabel: string;
   loading: boolean;
-  error: string;
+  error: AskDisplayError | "";
   response: AiAskResponse | null;
   developmentAnswer: DevelopmentAnswer | null;
   developmentRun: boolean;
@@ -311,17 +314,19 @@ function AiAskSection({
           ? t("aiAsk.errors.quotaUnavailable")
           : response.reasonCode === "llm_timeout"
             ? t("aiAsk.errors.generationTimeout")
-            : t("aiAsk.errors.generationUnavailable")
-      : !response?.metadataCount && response?.status === "ambiguous_scope"
-        ? response.answer || t("aiAsk.errors.ambiguousScope")
-        : !response?.metadataCount && response?.status === "metadata_count_unavailable"
-          ? response.answer || t("aiAsk.errors.countUnavailable")
-          : "";
+            : response.reasonCode === "ai_disabled" ? t("aiAsk.errors.disabled")
+              : response.reasonCode === "llm_busy" ? t("aiAsk.errors.modelBusy")
+                : response.reasonCode === "llm_not_configured" ? t("aiAsk.errors.modelNotConfigured")
+                  : t("aiAsk.errors.generationUnavailable")
+      : !response?.metadataCount && (response?.status === "ambiguous_scope" || response?.status === "metadata_count_unavailable")
+        ? countFailureCopy(response, t)
+        : "";
   const developmentFailure = developmentRun && response?.status === "generation_unavailable"
     ? response.reasonCode === "llm_timeout" ? t("development.timeout")
       : response.reasonCode === "llm_unavailable" ? t("development.unavailable") : ""
     : "";
-  const failureMessage = error || developmentFailure || responseFailure;
+  const errorText = error ? ("key" in error ? t(error.key, error.values ?? {}) : error.message) : "";
+  const failureMessage = errorText || developmentFailure || responseFailure;
   const sourceCandidates = response
     ? selectVerifiedCitedCandidates(response.candidates, response.citations)
     : [];
@@ -346,7 +351,7 @@ function AiAskSection({
       <div className="sp-ai-answer-content">
         {!loading && failureMessage ? (
           <div className="sp-ai-state sp-ai-error" role={executionStatus === "cancelled" ? "status" : "alert"}>
-            <span>{error && executionStatus !== "cancelled" ? t("aiAsk.errors.request", { error }) : failureMessage}</span>
+            <span>{error && executionStatus !== "cancelled" ? t("aiAsk.errors.request", { error: errorText }) : failureMessage}</span>
             {executionStatus !== "cancelled" && (
               <Button variant="tertiary" type="button" className="sp-ai-retry" onClick={onRetry}>
                 {t("aiAsk.retry")}
@@ -452,7 +457,7 @@ export function SearchPortalPage({
   const [aiQuery, setAiQuery] = useState("");
   const [aiResponse, setAiResponse] = useState<AiAskResponse | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState("");
+  const [aiError, setAiError] = useState<AskDisplayError | "">("");
   const [aiProtocolError, setAiProtocolError] = useState(false);
   const [aiExecutionEvents, setAiExecutionEvents] = useState<AiAskExecutionEvent[]>([]);
   const [aiExecutionStatus, setAiExecutionStatus] = useState<AiAskExecutionStatus | null>(null);
@@ -470,9 +475,10 @@ export function SearchPortalPage({
   const askExamples = useMemo(() => {
     return filterPortalExamples(hotKeywords, "ai_example").map((item) => ({
       key: String(item.id), question: item.keyword,
+      label: portalRecommendationLabel(item.category, item.keyword, t),
     }));
-  }, [hotKeywords]);
-  const primaryAskExample = askExamples[0]?.question ?? "";
+  }, [hotKeywords, t]);
+  const primaryAskExample = askExamples[0]?.label ?? "";
   const staticSearchPlaceholder = useMemo(
     () => String(searchPlaceholder || "").trim(),
     [searchPlaceholder],
@@ -485,7 +491,7 @@ export function SearchPortalPage({
     }
     const candidates = [
       staticSearchPlaceholder,
-      ...askExamples.map((item) => t("portalSearch.placeholderAskPrefix", { example: item.question })),
+      ...askExamples.map((item) => t("portalSearch.placeholderAskPrefix", { example: item.label })),
     ].filter(Boolean);
     if (candidates.length <= 1) {
       setTypewriterText("");
@@ -813,7 +819,7 @@ export function SearchPortalPage({
         setAiLoading(false);
         setAiExecutionStatus(status);
         if (status === "completed" && !asDevelopment) saveCompletedAsk(askHistoryOwner, question, scope, events);
-        if (status === "cancelled") setAiError(t(asDevelopment ? "development.cancelled" : "aiAsk.errors.cancelled"));
+        if (status === "cancelled") setAiError({ key: asDevelopment ? "development.cancelled" : "aiAsk.errors.cancelled" });
       })
       .catch((error: unknown) => {
         if (seq !== aiRequestSeq.current) return;
@@ -826,17 +832,12 @@ export function SearchPortalPage({
           return;
         }
         if (controller.signal.aborted) {
-          setAiError(t("aiAsk.errors.cancelled"));
+          setAiError({ key: "aiAsk.errors.cancelled" });
           setAiExecutionStatus("cancelled");
           return;
         }
         setAiProtocolError(error instanceof AiAskExecutionContractError);
-        const message = error instanceof Error ? error.message : t("aiAsk.errors.generic");
-        setAiError(
-          error instanceof AiAskExecutionContractError
-            ? t("aiAsk.errors.contract", { message })
-            : message,
-        );
+        setAiError(describeAskError(error));
         setAiExecutionStatus("failed");
       });
   };
@@ -847,7 +848,7 @@ export function SearchPortalPage({
     aiAbortController.current.abort();
     aiAbortController.current = null;
     setAiLoading(false);
-    setAiError(t(developmentRun.current ? "development.cancelled" : "aiAsk.errors.cancelled"));
+    setAiError({ key: developmentRun.current ? "development.cancelled" : "aiAsk.errors.cancelled" });
     setAiExecutionStatus("cancelled");
   };
 
@@ -1084,7 +1085,7 @@ export function SearchPortalPage({
           <Button type="button" key={item.key} variant="tertiary" className="sp-ask-pill"
             disabled={aiLoading && !developmentRun.current && aiQuery === item.question}
             onClick={() => runAiAsk(item.question, false)}>
-            <span>{item.question}</span>
+            <span>{item.label}</span>
           </Button>
         ))}
       </RecommendationGroup>
@@ -1101,7 +1102,7 @@ export function SearchPortalPage({
         {developmentExamples.map((item) => (
           <Button type="button" key={item.id} variant="tertiary" className="sp-ask-pill"
             disabled={aiLoading && developmentRun.current && aiQuery === item.keyword}
-            onClick={() => runAiAsk(item.keyword, true)}>{item.keyword}</Button>
+            onClick={() => runAiAsk(item.keyword, true)}>{portalRecommendationLabel(item.category, item.keyword, t)}</Button>
         ))}
       </RecommendationGroup>
     ) : null,
@@ -1110,7 +1111,7 @@ export function SearchPortalPage({
         {hotTags.map((item) => (
           <Button type="button" key={item.id} variant="tertiary" className="sp-hot-item"
             onClick={() => pickHot(item.keyword)}>
-            <span className={isMonospaceHotKeyword(item.keyword) ? "mono" : ""}>{item.keyword}</span>
+            <span className={isMonospaceHotKeyword(item.keyword) ? "mono" : ""}>{portalRecommendationLabel(item.category, item.keyword, t)}</span>
           </Button>
         ))}
       </RecommendationGroup>
@@ -1497,7 +1498,7 @@ export function SearchPortalPage({
             <div className="sp-stats-grid">
               {stats.map((item) => (
                 <div key={item.label} className="sp-stat-card">
-                  <div className="sp-stat-label">{item.label}</div>
+                  <div className="sp-stat-label">{portalStatLabel(item.label, t)}</div>
                   <div className="sp-stat-num">{item.value}</div>
                 </div>
               ))}

@@ -1385,8 +1385,8 @@ test("indicator development selects one intent, renders each V03 branch and clea
     requests.push(request);
     await route.fulfill(request.intent ? {
       contentType: "text/event-stream",
-      body: executionEvent("step_start", "planning", "拆解公式", { intent: "indicator_development" })
-        + executionEvent("step_complete", "planning", "拆解完成", {})
+      body: executionEvent("step_start", "planning", "拆解指标与公式分支。", { intent: "indicator_development" })
+        + executionEvent("step_complete", "planning", "已完成指标拆解。", {})
         + executionEvent("answer", "answer", "", { response: sample })
         + executionEvent("done", "done", "", { status: "completed", reasonCode: "partial_results" }),
     } : sseResponse(answer(request.query), request.query));
@@ -1414,9 +1414,14 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await expect(result.getByText("可见指标目录 · 完整", { exact: false }).first()).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
+  const progress = page.locator(".sp-ai-execution");
+  await progress.locator(":scope > summary").click();
+  await progress.getByText("查看完整执行步骤", { exact: true }).click();
+  await expect(progress.getByText("已完成指标拆解。", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(result).toHaveAccessibleName("Metric Development");
+  await expect(progress.getByText("Metric decomposition complete.", { exact: true })).toBeVisible();
   await expect(facts.locator("dd:last-child")).toHaveText(["No aggregation", "Sum", "Distinct count", "—", "—"]);
   await expect(result.getByText("Certification and status", { exact: true })).toHaveCount(0);
   await expect(result).not.toContainText(/\b(certified|enabled)\b/);

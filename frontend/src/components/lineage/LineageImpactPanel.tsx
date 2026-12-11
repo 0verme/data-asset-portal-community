@@ -1,5 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { lineageLevelLabel } from "./lineageLevelLabel.ts";
 import { consumerKinds, type ImpactAsset, type ImpactResult, type ImpactStep } from "../../api/lineageImpact.ts";
 import { Button, TablePagination } from "../../ui/index.ts";
 import { LineageCanvas } from "./LineageCanvas.tsx";
@@ -104,7 +105,7 @@ function ImpactResults({ data, depth }: { data: ImpactResult; depth: number }) {
               <strong>{assets.get(s.target)?.title}</strong>
               {s.evidence.map(ref => <details key={ref.kind + ref.id}><summary>{t(`impact.relation.${ref.kind}`)}</summary>
                 {ref.program && <p>{t("impact.program")} · {ref.program}</p>}
-                {ref.confidence && <p>{t("impact.confidence")} · {ref.confidence}</p>}
+                {ref.confidence && <p>{t("impact.confidence")} · {lineageLevelLabel(ref.confidence, t)}</p>}
                 <code>{ref.id}</code>{ref.programId && <code>{ref.programId}</code>}
               </details>)}</li>)}</ol></>}
           {active.detail ? <a className="lineage-catalog-link" href={active.detail}>{t("openAsset")} ↗</a> : <p>{t("noBinding")}</p>}

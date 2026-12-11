@@ -5,6 +5,7 @@ import type { LineageSubgraph } from "../../api/lineage.ts";
 import { Button, Input, Select, TablePagination } from "../../ui/index.ts";
 import { WideTableScroll } from "../common/WideTableScroll.tsx";
 import { LineageSnapshotTime } from "./LineageSnapshotTime.tsx";
+import { lineageLevelLabel } from "./lineageLevelLabel.ts";
 import { isRetailDemoScope, retailProgramDisplayName } from "./retailLineagePresentation.ts";
 import "./lineageImpact.css";
 import "./reconciliation.css";
@@ -105,10 +106,10 @@ function Witness({ item, programName, graph, onLocate }: Props & { item: Detail;
         <dd>{item.rule_version}</dd>
         <dt>{t("audit.policy")}</dt>
         <dd>
-          {item.policy_version} · {item.severity}
+          {item.policy_version} · {lineageLevelLabel(item.severity, t)}
         </dd>
         <dt>{t("audit.confidence")}</dt>
-        <dd>{item.confidence}</dd>
+        <dd>{lineageLevelLabel(item.confidence, t)}</dd>
         <dt>{t("audit.disposition")}</dt>
         <dd>{t("audit." + item.disposition, item.disposition)}</dd>
         <dt>{t("audit.snapshot")}</dt>
@@ -247,7 +248,7 @@ function Results({
                         ? t("audit.types." + v, v)
                         : key === "disposition"
                           ? t("audit." + v, v)
-                          : v,
+                          : lineageLevelLabel(v, t),
                 }))}
                 onValueChange={(v) => filter(key, v === "ALL" ? "" : v || "")}
               />
@@ -283,10 +284,10 @@ function Results({
                         <span
                           className={r.severity === "HIGH" ? "tag tag-warn" : "tag"}
                         >
-                          {r.severity}
+                          {lineageLevelLabel(r.severity, t)}
                         </span>
                       </td>
-                      <td>{r.confidence}</td>
+                      <td>{lineageLevelLabel(r.confidence, t)}</td>
                       <td>{t("audit." + r.disposition, r.disposition)}</td>
                       <td>{info.snapshot.batch_id}</td>
                       <td>
