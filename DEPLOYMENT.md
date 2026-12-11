@@ -29,14 +29,14 @@ docker compose exec backend dap-backend python -m backend.scripts.create_admin
 
 打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)；用 CLI 中创建的管理员登录，打开「数据仓库」查看表目录。请选择密码管理器生成的强密码。首次联网下载镜像和依赖；后续 `docker compose up -d` 不需要重建镜像。无演示账号或业务种子；普通目录和关键词搜索不需要 RAG 或模型服务。
 
-- 仅首次生成 `.env`（权限 `0600`）；它承载三个独立随机密钥。保管并安全备份，不要提交、打印或重复生成。Compose 将密钥注入为容器文件；不要分享 `docker compose config --environment` 的输出。已有 `.env` 时请使用专用 checkout，不要覆盖它。管理员密码仅在交互提示处输入。
+- 使用 Docker 能访问的 checkout 路径（Docker Desktop/虚拟机需要共享该目录）。仅首次生成 `.env`（权限 `0600`）；它承载三个独立随机密钥。保管并安全备份，不要提交、打印或重复生成。Compose 将密钥注入为容器文件；不要分享 `docker compose config --environment` 的输出。已有 `.env` 时请使用专用 checkout，不要覆盖它。管理员密码仅在交互提示处输入。
 - 仅 Web 发布到回环；如端口冲突，在 `.env` 中设 `DAP_HTTP_PORT=8081`。不要把本地 HTTP 配置暴露到网络。远程服务应通过同主机受控 HTTPS 网关转发至此端口，在 `.env` 设置 `DAP_APP_ENV=production` 以启用 Secure Cookie 和关闭交互式 OpenAPI 文档；仍禁止匿名目录访问。
 - `docker compose ps` 检查三个服务是否 healthy；`curl -fsS http://127.0.0.1:8080/healthz` 检查同源 API。迁移失败查看 `docker compose logs backend`；DB 未就绪查看 `docker compose logs db`。后端启动前自动执行现有 `schema_migrate apply` 和 `verify`；同一数据库只运行一套部署，不并发迁移。
 - `docker compose down` 停止但保留 PostgreSQL 和上传文件卷；**不要加 `-v`**。重新 `up` 应继续使用相同 Compose 项目名、同一组密钥和同一卷。
 
 ### Compose 升级与回滚
 
-以下适用于同一主机、同一项目名、同一 PostgreSQL 主版本；PostgreSQL 主版本升级另行迁移。先读目标版本说明，在隔离环境演练。记录当前 checkout 的 `git rev-parse HEAD`、`docker compose images`、`/build-info.json` 和 `/api/version`，保留旧 checkout 和旧镜像（不要清理或覆盖旧标签）。Compose 构建从所选 checkout 校验三处 npm 版本快照，不读取 `releases/latest`；两端使用同一 stamp，构建上下文不包含 Git，因此 `buildSha` 为 `null`，用实际 checkout 和镜像 ID 记录身份。
+以下适用于同一主机、同一项目名、同一 PostgreSQL 主版本；PostgreSQL 主版本升级另行迁移。先读目标版本说明，在隔离环境演练。记录当前 checkout 的 `git rev-parse HEAD`、`docker compose images`、`/build-info.json` 和 `/api/version`，保留旧 checkout 和旧镜像（不要清理或覆盖旧标签）。Compose 是本地源码构建：两端的 `productVersion` 表示 checkout 内三处一致的 npm 版本快照，不证明该提交已发布或等于 checkout 的 Git 标签；版本同步合并前，两者可能不同。构建不访问 `releases/latest`，也不接受环境覆盖版本。上下文不包含 Git，`buildSha` 为 `null`；请以实际 checkout SHA 和镜像 ID 核对升级及恢复目标。正式发行构建另见[版本说明](docs/release-versioning.md#构建和发布)。
 
 1. 在新 checkout 准备目标 tag/commit，安全复制原 `.env`（如 `cp -p .env ../dap-next/.env`）。用原项目名（见 `docker compose ls`）设置 `COMPOSE_PROJECT_NAME`。在新 checkout 的 `.env` 中只更新非密钥配置，将 `DAP_BACKEND_IMAGE` 和 `DAP_WEB_IMAGE` 设为此项目和目标 commit 专用的两个新镜像标签，运行 `docker compose build backend web`。构建失败不影响原服务。
 2. 阻止用户和自动化写入。在原 checkout 运行 `docker compose stop web backend`，确认写入停止。以相同项目名执行以下命令；备份路径须在源码之外的私有目录。任何命令失败都不要继续切换：

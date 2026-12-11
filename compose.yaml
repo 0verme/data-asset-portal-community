@@ -5,6 +5,7 @@ services:
       POSTGRES_DB: dap
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     secrets:
       - postgres_password
       - dap_db_password
@@ -18,8 +19,8 @@ services:
           create_host_path: false
     networks: [database]
     healthcheck:
-      # Query as the app role over TCP, not the socket used during initdb.
-      test: ["CMD-SHELL", "PGPASSWORD=$$(cat /run/secrets/dap_db_password) psql -X -w -h 127.0.0.1 -U dap -d dap -qAtc 'SELECT 1' >/dev/null"]
+      # Use the same network endpoint and password as the app, not local socket trust.
+      test: ["CMD-SHELL", "PGPASSWORD=$$(cat /run/secrets/dap_db_password) psql -X -w -h db -U dap -d dap -qAtc 'SELECT 1' >/dev/null"]
       interval: 3s
       timeout: 2s
       retries: 40
