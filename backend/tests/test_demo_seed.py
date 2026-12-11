@@ -45,10 +45,13 @@ COMMUNITY_CONFIG = ROOT / "configs" / "database.community.yaml"
 
 # Expected deterministic demo volumes (aligned with demo/validate_demo_data.py).
 EXPECTED_COUNTS = {
-    "p_asset_table": 32,
-    "p_asset_field": 269,
-    "p_manual_code_registration": 2,
-    "p_manual_code_table_standard": 0,
+    "p_asset_table": 40,
+    "p_asset_field": 300,
+    "p_manual_code_registration": 10,
+    "p_manual_code_table_standard": 8,
+    "p_mapping_reference": 1,
+    "p_field_mapping_table": 9,
+    "p_field_mapping_field": 53,
     "p_code_category": 11,
     "p_code_item": 49,
     "p_indicator_path_config": 62,
@@ -70,7 +73,7 @@ EXPECTED_COUNTS = {
     "p_push_job_field": 18,
     "p_push_change_log": 6,
     "p_report_asset": 8,
-    "p_manual_code_table": 3,
+    "p_manual_code_table": 11,
     "p_lineage_snapshot": 1,
     "p_lineage_node": 97,
     "p_lineage_edge": 147,
@@ -103,6 +106,9 @@ COUNT_QUERIES = {
     "p_manual_code_table": "SELECT COUNT(*) FROM p_manual_code_table",
     "p_manual_code_registration": "SELECT COUNT(*) FROM p_manual_code_registration",
     "p_manual_code_table_standard": "SELECT COUNT(*) FROM p_manual_code_table_standard",
+    "p_mapping_reference": "SELECT COUNT(*) FROM p_mapping_reference",
+    "p_field_mapping_table": "SELECT COUNT(*) FROM p_field_mapping_table",
+    "p_field_mapping_field": "SELECT COUNT(*) FROM p_field_mapping_field",
     "p_lineage_snapshot": "SELECT COUNT(*) FROM p_lineage_snapshot",
     "p_lineage_node": "SELECT COUNT(*) FROM p_lineage_node",
     "p_lineage_edge": "SELECT COUNT(*) FROM p_lineage_edge",
@@ -236,8 +242,10 @@ class CommunityDemoSeedTests(unittest.TestCase):
         self._seed()
         with sqlite3.connect(self.database) as db:
             db.execute("DELETE FROM p_manual_code_registration")
-            db.execute("DELETE FROM p_asset_field WHERE asset_id IN (31, 32)")
-            db.execute("DELETE FROM p_asset_table WHERE asset_id IN (31, 32)")
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("DELETE FROM p_manual_code_table_standard")
+            db.execute("DELETE FROM p_asset_field WHERE asset_id > 30")
+            db.execute("DELETE FROM p_asset_table WHERE asset_id > 30")
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
             upgrade_lineage(db)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
@@ -261,6 +269,29 @@ class CommunityDemoSeedTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT asset_id, row_version FROM p_manual_code_registration WHERE table_id=2").fetchone(),
                              (None, 2))
             self.assertEqual(db.execute("SELECT asset_id FROM p_manual_code_registration WHERE table_id=3").fetchone(), (32,))
+
+    def test_reference_seed_preserves_retirement_and_revocation(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE p_manual_code_table_standard SET status='retired' WHERE table_id=10")
+            db.execute("UPDATE p_mapping_reference SET status='REVOKED' WHERE table_id=10")
+            db.execute("UPDATE p_manual_code_registration SET row_version=2 WHERE table_id=10")
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT status FROM p_manual_code_table_standard WHERE table_id=10").fetchall(),
+                             [("retired",)])
+            self.assertEqual(db.execute("SELECT status FROM p_mapping_reference WHERE table_id=10").fetchall(),
+                             [("REVOKED",)])
+
+    def test_reference_seed_refuses_mapping_identity_collision(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("UPDATE p_field_mapping_field SET target_field_name='another_field' WHERE field_pk=49")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_field_mapping_field"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (0,))
 
     def test_reference_seed_does_not_claim_non_demo_header(self):
         self._seed()
@@ -562,7 +593,7 @@ class CommunityDemoSeedTests(unittest.TestCase):
             ).fetchall()
         finally:
             connection.close()
-        self.assertEqual(8, len(rows))
+        self.assertEqual(9, len(rows))
         self.assertTrue(all(row[0] == row[1] for row in rows))
         self.assertEqual({"MEM", "PIM", "OMS", "POS", "IMS", "MKT", "FUL", "SVC"}, {row[2] for row in rows})
         self.assertTrue(any(row[2] == "p_upstream_system" and row[3] == "upstream_system_id" for row in foreign_keys))
@@ -708,6 +739,14 @@ class CommunityDemoSeedTests(unittest.TestCase):
                 ("ORDER_STATUS", "enabled"),
                 ("CHANNEL_TYPE", "enabled"),
                 ("DELIVERY_MODE", "disabled"),
+                ("COUNTRY_CODE", "enabled"),
+                ("CURRENCY_CODE", "enabled"),
+                ("GENDER_CODE", "enabled"),
+                ("LANGUAGE_CODE", "enabled"),
+                ("ADMIN_DIVISION", "enabled"),
+                ("INDUSTRY_CODE", "enabled"),
+                ("COUNTRY_CODE_MAP", "enabled"),
+                ("BUSINESS_CALENDAR", "enabled"),
             ],
             statuses,
         )
@@ -1156,8 +1195,9 @@ class CommunityDemoSeedTests(unittest.TestCase):
             connection.close()
 
         readiness = {item["moduleId"]: item for item in portal_service.get_readiness()}
-        self.assertEqual((readiness["lineage"]["numerator"], readiness["lineage"]["denominator"]), (30, 32))
-        for module_id in ("data-warehouse", "root", "indicator", "report", "apiAsset", "lineage"):
+        self.assertEqual((readiness["lineage"]["numerator"], readiness["lineage"]["denominator"]), (30, 40))
+        self.assertEqual(readiness["lineage"]["percentage"], 75.0)
+        for module_id in ("data-warehouse", "root", "indicator", "report", "apiAsset"):
             self.assertGreaterEqual(
                 readiness[module_id]["percentage"],
                 90.0,

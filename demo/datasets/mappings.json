@@ -54,5 +54,11 @@
     {"id":45,"source":"SKU_CODE","type":"VARCHAR(40)","comment":"SKU 编码","target":"sku_id","rule":"按合成 SKU 编码查商品代理键","order":3},
     {"id":46,"source":"REASON_CODE","type":"VARCHAR(30)","comment":"退货原因编码","target":"reason_code","rule":"原因字典转换","order":4},
     {"id":47,"source":"RETURN_QTY","type":"INTEGER","comment":"退货数量","target":"return_qty","rule":"空值补零","order":5},
-    {"id":48,"source":"RETURN_STATUS","type":"VARCHAR(20)","comment":"退货状态","target":"return_status","rule":"状态字典转换","order":6}]}
+    {"id":48,"source":"RETURN_STATUS","type":"VARCHAR(20)","comment":"退货状态","target":"return_status","rule":"状态字典转换","order":6}]},
+  {"id":9,"dataSourceId":4,"upstreamSystemId":4,"sourceTable":"STORE_MARKET_CALENDAR","sourceTableName":"门店市场日历配置","targetLayer":"DWD","targetTable":"DWD_REF_BUSINESS_CALENDAR","loadMode":"full","evidence":"documented-only","fields":[
+    {"id":49,"source":"MARKET_ALPHA3","type":"CHAR(3)","comment":"门店系统三字母市场国家码","target":"market_alpha2","rule":"按同版国家码制转换表查找两字母市场码","order":1},
+    {"id":50,"source":"LOCAL_DATE","type":"DATE","comment":"市场本地日期","target":"calendar_date","rule":"按源市场的本地日期直接映射","order":2},
+    {"id":51,"source":"WORKDAY_FLAG","type":"CHAR(1)","comment":"工作日标记","target":"is_workday","rule":"Y/N 转布尔值","order":3},
+    {"id":52,"source":"HOLIDAY_LABEL","type":"VARCHAR(80)","comment":"节假日名称","target":"holiday_name","rule":"直接映射，非节假日置空","order":4},
+    {"id":53,"source":"MAKEUP_FLAG","type":"CHAR(1)","comment":"调休补班标记","target":"is_makeup_workday","rule":"Y/N 转布尔值","order":5}]}
 ]

@@ -30,6 +30,7 @@ try:
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        reference_seed_condition,
         reference_seed_guards,
     )
 except ImportError:  # invoked directly from demo/
@@ -40,6 +41,7 @@ except ImportError:  # invoked directly from demo/
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        reference_seed_condition,
         reference_seed_guards,
     )
 
@@ -138,7 +140,9 @@ def insert_rows(connection, seed_plan):
             f"INSERT OR IGNORE INTO {table} ({columns}) VALUES ({placeholders})"
         )
         for row in spec["rows"]:
-            connection.execute(statement, row)
+            condition, params = reference_seed_condition(table, row, seed_plan, "")
+            if not condition or connection.execute(f"SELECT 1 WHERE {condition}", params).fetchone():
+                connection.execute(statement, row)
 
 
 def seed_rows(connection, database, *, include_demo_admin=True):

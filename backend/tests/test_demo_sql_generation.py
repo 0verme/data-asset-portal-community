@@ -25,7 +25,7 @@ class DemoSqlManifestCoverageTests(unittest.TestCase):
         cls.dataset_names = [entry.stem for entry in cls.dataset_entries]
 
     def test_manifest_entries_are_unique_valid_and_present(self):
-        self.assertEqual(5, self.manifest["version"])
+        self.assertEqual(6, self.manifest["version"])
         self.assertTrue(self.manifest["theme"].strip())
         self.assertTrue(self.dataset_entries)
         self.assertEqual(len(self.dataset_names), len(set(self.dataset_names)))

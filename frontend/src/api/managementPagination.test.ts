@@ -56,7 +56,7 @@ test('root mock mode stays empty until confirmed database content is available',
 
 test('manual code-table management page keeps global status/style stats and legacy list complete', async () => {
   const all = await getManualCodeTables();
-  assert.ok(all.length > 1);
+  assert.equal(all.length, 11);
   const pageSize = 1;
   const first = await getManualCodeTablePage({}, 1, pageSize);
   assert.equal(first.total, all.length);
@@ -64,7 +64,8 @@ test('manual code-table management page keeps global status/style stats and lega
   assert.equal(first.stats.total, all.length);
   assert.equal(first.stats.enabled, all.filter((item) => item.status === 'enabled').length);
   assert.equal(first.stats.disabled, all.filter((item) => item.status === 'disabled').length);
-  assert.equal(first.stats.styleCount, new Set(all.map((item) => item.style)).size);
+  assert.equal(first.stats.styleCount, 5);
+  assert.deepEqual(first.facets.styles, { enum: 5, dim: 2, status: 1, map: 2, custom: 1 });
   assert.equal(first.facets.styleTotal, all.length);
   assert.equal(first.facets.statusTotal, all.length);
   assert.equal(first.facets.statuses.enabled, all.filter((item) => item.status === 'enabled').length);
@@ -88,7 +89,7 @@ test('manual code values page filters, paginates, opens details, and manages onl
     code: "FIXTURE", label: "历史只读", description: "", status: "enabled",
   }), /仅供兼容读取/);
 
-  const table = (await getManualCodeTables()).find((item) => item.tableCode === "DIM_MEMBER_LEVEL");
+  const table = (await getManualCodeTables()).find((item) => item.tableCode === "ADMIN_DIVISION");
   assert.ok(table);
   const tableId = table.id;
   const empty = await getManualCodeValuePage(tableId, {}, 1, 5);

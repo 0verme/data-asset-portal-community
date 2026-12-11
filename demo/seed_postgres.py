@@ -35,6 +35,7 @@ try:
         community_seed_plan,
         demo_push_system_codes,
         rbac_seed_plan,
+        reference_seed_condition,
         reference_seed_guards,
     )
 except ImportError:  # imported as demo.seed_postgres from tests
@@ -44,6 +45,7 @@ except ImportError:  # imported as demo.seed_postgres from tests
         community_seed_plan,
         demo_push_system_codes,
         rbac_seed_plan,
+        reference_seed_condition,
         reference_seed_guards,
     )
 
@@ -69,6 +71,12 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=()):
     """
     qualified_table = f"{schema}.{table}"
     columns = spec["columns"]
+    # Supply required columns for the deliberately conflicting INSERT, without
+    # treating a legitimate edition retirement or reference revocation as drift.
+    insert_only = {
+        "p_manual_code_table_standard": {"status": "'active'", "created_at": "CURRENT_TIMESTAMP"},
+        "p_mapping_reference": {"status": "'ACTIVE'"},
+    }.get(table, {})
     branches = []
     for row in spec["rows"]:
         identity_conditions = []
@@ -91,12 +99,10 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=()):
                 mismatch_conditions.append(
                     f"(existing.{column} IS NULL OR existing.{column} <> {literal(value)})"
                 )
-        selected_values = ", ".join(
-            f"existing.{column}"
-            if column == primary_key
-            else literal(value)
+        selected_values = ", ".join([
+            f"existing.{column}" if column == primary_key else literal(value)
             for column, value in zip(columns, row)
-        )
+        ] + list(insert_only.values()))
         branches.append(
             f"SELECT {selected_values}\n"
             f"FROM {qualified_table} AS existing\n"
@@ -114,7 +120,7 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=()):
         "ID/natural key but differs from the Demo contract.\n"
         "-- Canonical values satisfy row constraints; the deliberate duplicate "
         "primary key aborts the transaction.\n"
-        f"INSERT INTO {qualified_table} ({', '.join(columns)})\n"
+        f"INSERT INTO {qualified_table} ({', '.join([*columns, *insert_only])})\n"
         + "\nUNION ALL\n".join(branches)
         + ";\n"
     )
@@ -196,11 +202,19 @@ def main():
             "p_lineage_edge": "snapshot_id,edge_id",
             "p_role_permission": "role_code,permission_code",
         }.get(table, spec["columns"][0])
-        print(
-            f"INSERT INTO {schema}.{table} ({columns}) VALUES\n"
-            + values(spec["rows"])
-            + f"\nON CONFLICT ({key_column}) DO NOTHING;"
-        )
+        if table in {"p_manual_code_table_standard", "p_mapping_reference"}:
+            for row in spec["rows"]:
+                condition, params = reference_seed_condition(table, row, seed_plan, f"{schema}.")
+                where = condition.replace("?", "{}").format(*map(literal, params))
+                print(f"INSERT INTO {schema}.{table} ({columns})\n"
+                      f"SELECT {', '.join(map(literal, row))} WHERE {where}\n"
+                      f"ON CONFLICT ({key_column}) DO NOTHING;")
+        else:
+            print(
+                f"INSERT INTO {schema}.{table} ({columns}) VALUES\n"
+                + values(spec["rows"])
+                + f"\nON CONFLICT ({key_column}) DO NOTHING;"
+            )
     system_codes = ", ".join(literal(code) for code in demo_push_system_codes())
     # pi-lens-ignore: python-sql-injection
     print(

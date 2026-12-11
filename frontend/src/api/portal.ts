@@ -16,6 +16,7 @@
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { getMenus } from './menus.ts';
+import { getManualCodeTables } from './manualCodeTables.ts';
 
 export interface PortalStatItem {
   label: string;
@@ -38,7 +39,7 @@ const MOCK_PORTAL_STATS: readonly MockPortalStatConfig[] = [
   { label: '报表', value: '8', moduleKey: 'report' },
   { label: 'API', value: '10', moduleKey: 'apiAsset' },
   { label: '词根', value: '40', moduleKey: 'root' },
-  { label: '码值表', value: '8', moduleKey: 'codeTable' },
+  { label: '码值表', value: '', moduleKey: 'codeTable' },
 ] as const;
 
 function normalizeStats(payload: unknown): PortalStatItem[] {
@@ -70,7 +71,8 @@ export async function getPortalStats(): Promise<PortalStatItem[]> {
       .map((item) => String(item.code || '').trim())
       .filter(Boolean),
   );
+  const manualCodeCount = enabledMenuCodes.has('codeTable') ? (await getManualCodeTables()).length : 0;
   return MOCK_PORTAL_STATS
     .filter((row) => !row.moduleKey || enabledMenuCodes.has(row.moduleKey))
-    .map(({ moduleKey: _moduleKey, ...row }) => ({ ...row }));
+    .map(({ moduleKey, label, value }) => ({ label, value: moduleKey === 'codeTable' ? String(manualCodeCount) : value }));
 }

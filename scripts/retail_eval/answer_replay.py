@@ -11,7 +11,7 @@ import httpx
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
-from .catalog import COLLECTION, DATASET, catalog_identities, identity, load_gold
+from .catalog import COLLECTION, DATASET, GOLD_VERSIONS, catalog_identities, identity, load_gold
 from .fixtures import sqlite_catalog
 from .local_recall import K, PLANS, ReplayExecutor, SearchTrace, key
 from .remote import get_json, read, verify_details
@@ -122,7 +122,7 @@ async def replay_answers(snapshot=None, dataset=DATASET):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path)
-    parser.add_argument("--gold-version", choices=("retail-v2", DATASET.stem), default=DATASET.stem)
+    parser.add_argument("--gold-version", choices=GOLD_VERSIONS, default=DATASET.stem)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.catalog is None and args.gold_version != DATASET.stem:

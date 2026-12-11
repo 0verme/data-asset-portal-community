@@ -254,5 +254,13 @@
     "table": "DWD_REF_CHANNEL_TYPE",
     "name": "零售触点分类参考表",
     "desc": "交易数仓组维护门店、直营网店等零售触点的内部分类。"
-  }
+  },
+  {"id":33,"layer":"DWD","domain":"门店","table":"DWD_REF_COUNTRY_CODE","name":"国家及地区参考表","desc":"合成零售市场的国家及地区编码结构；区分两种字母码和三位文本数字码。"},
+  {"id":34,"layer":"DWD","domain":"交易","table":"DWD_REF_CURRENCY_CODE","name":"零售币种参考表","desc":"交易金额采用的币种格式与小数位说明，不提供汇率。"},
+  {"id":35,"layer":"DWD","domain":"会员","table":"DWD_REF_GENDER_CODE","name":"会员自报性别枚举","desc":"合成会员档案的自述选项，不用于推定个人性别或代表完整国家标准。"},
+  {"id":36,"layer":"DWD","domain":"会员","table":"DWD_REF_LANGUAGE_CODE","name":"会员服务语言参考表","desc":"会员服务语言偏好的双字母编码结构。"},
+  {"id":37,"layer":"DWD","domain":"门店","table":"DWD_REF_ADMIN_DIVISION","name":"门店经营行政区划维度","desc":"按省、市、区县三个层级描述合成门店地理口径。"},
+  {"id":38,"layer":"DWD","domain":"商品","table":"DWD_REF_INDUSTRY_CODE","name":"供应商主营行业维度","desc":"按大类、中类、小类归组的合成供应商主营行业结构。"},
+  {"id":39,"layer":"DWD","domain":"门店","table":"DWD_REF_COUNTRY_CODE_MAP","name":"门店市场国家码对照表","desc":"同一演示版次内从三字母国家码查找两字母国家码的结构。"},
+  {"id":40,"layer":"DWD","domain":"门店","table":"DWD_REF_BUSINESS_CALENDAR","name":"门店市场工作日历","desc":"按市场和日期记录门店运营的工作日、节假日及调休口径。"}
 ]

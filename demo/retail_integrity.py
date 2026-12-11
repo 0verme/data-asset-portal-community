@@ -169,11 +169,19 @@ def retail_integrity_errors(data):
     mappings = rows("mappings")
     _check_ids((f for m in mappings for f in m["fields"]), "mapping fields", errors)
     _unique([(m["upstreamSystemId"], m["sourceTable"]) for m in mappings], "mapping tables", errors)
+    reference_fields = {
+        item["reference"]["mappingFieldId"] for item in rows("manual_code_bindings") if "reference" in item
+    }
     for m in mappings:
         table = m["targetTable"]
         source = sources.get(m["dataSourceId"])
         # Community upstream PK and data source FK are both the source id.
-        if not source or m["upstreamSystemId"] != m["dataSourceId"] or (source, table, "business_fact_v1") not in edges:
+        # Only explicit auxiliary-reference examples can omit a collected edge.
+        documented = m.get("evidence") == "documented-only"
+        has_edge = (source, table, "business_fact_v1") in edges
+        if (not source or m["upstreamSystemId"] != m["dataSourceId"]
+                or (documented and (has_edge or not any(f["id"] in reference_fields for f in m["fields"])))
+                or (not documented and not has_edge)):
             errors.append(f"{m['sourceTable']}: upstream, data source or lineage mismatch")
         if tables.get(table, {}).get("layer") != m["targetLayer"]:
             errors.append(f"{table}: mapping target schema mismatch")

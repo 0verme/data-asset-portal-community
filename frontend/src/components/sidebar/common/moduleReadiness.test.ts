@@ -103,8 +103,8 @@ test("buildModuleReadinessResult and mock readiness compute live primary-table r
     assert.ok(readinessPercentage(live) !== null);
   }
 
-  assert.equal(getMockModuleReadiness("codeTable").denominator, 7);
-  assert.equal(getMockModuleReadiness("codeTable").numerator, 7);
+  assert.equal(getMockModuleReadiness("codeTable").denominator, 10);
+  assert.equal(getMockModuleReadiness("codeTable").numerator, 10);
   assert.equal(getMockModuleReadiness("push").denominator, 5);
   assert.equal(getMockModuleReadiness("push").numerator, 5);
   assert.equal(getMockModuleReadiness("system").status, "not_applicable");

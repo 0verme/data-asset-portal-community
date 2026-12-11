@@ -1,0 +1,13 @@
+[
+  {"id":"1","tableCode":"ORDER_STATUS","tableName":"订单状态","style":"status","owner":"交易数仓组","status":"enabled","remark":"全渠道零售订单生命周期状态。门户中的历史共享条目仍按原权限只读，与目录参考表结构分开。","updatedAt":"2026-11-18 10:00:00"},
+  {"id":"2","tableCode":"CHANNEL_TYPE","tableName":"渠道类型","style":"enum","owner":"交易数仓组","status":"enabled","remark":"全渠道销售采用的内部渠道分类，用于统一订单和销售汇总的渠道口径。","updatedAt":"2026-11-19 11:30:00"},
+  {"id":"3","tableCode":"DELIVERY_MODE","tableName":"履约方式","style":"map","owner":"履约物流数据组","status":"disabled","remark":"仓配直发、门店自提与同城即时配履约方式历史映射表（已归档停用）。","updatedAt":"2026-11-12 15:20:00"},
+  {"id":"4","tableCode":"COUNTRY_CODE","tableName":"国家及地区","style":"enum","owner":"门店经营分析组","status":"enabled","remark":"统一门店经营市场的国家和地区标识，演示三种码制列。","updatedAt":"2026-11-20 10:00:00"},
+  {"id":"5","tableCode":"CURRENCY_CODE","tableName":"币种","style":"enum","owner":"交易数仓组","status":"enabled","remark":"标识零售交易币种及金额小数位，不登记汇率。","updatedAt":"2026-11-20 10:00:00"},
+  {"id":"6","tableCode":"GENDER_CODE","tableName":"性别","style":"enum","owner":"会员增长数据组","status":"enabled","remark":"仅用于合成会员自报档案；区分自述其他、未填写和不愿透露，不推定个人性别。","updatedAt":"2026-11-20 10:00:00"},
+  {"id":"7","tableCode":"LANGUAGE_CODE","tableName":"语言","style":"enum","owner":"会员增长数据组","status":"enabled","remark":"用于会员服务语言偏好，保留两字母原码的小写形式。","updatedAt":"2026-11-20 10:00:00"},
+  {"id":"8","tableCode":"ADMIN_DIVISION","tableName":"行政区划","style":"dim","owner":"门店经营分析组","status":"enabled","remark":"按门店所在地的省、市、区县汇总经营数据；仅演示宽表结构。","updatedAt":"2026-11-20 10:00:00"},
+  {"id":"9","tableCode":"INDUSTRY_CODE","tableName":"行业分类","style":"dim","owner":"商品数据组","status":"enabled","remark":"将合成供应商按主营行业的大类、中类、小类归组。","updatedAt":"2026-11-20 10:00:00"},
+  {"id":"10","tableCode":"COUNTRY_CODE_MAP","tableName":"国家码制转换","style":"map","owner":"门店经营分析组","status":"enabled","remark":"说明门店市场日历加工中同版国家三字母码与两字母码的对应关系。","updatedAt":"2026-11-20 10:00:00"},
+  {"id":"11","tableCode":"BUSINESS_CALENDAR","tableName":"工作日历","style":"custom","owner":"门店经营分析组","status":"enabled","remark":"按市场与日期记录经营工作日、节假日和补班口径，用于门店营运排期。","updatedAt":"2026-11-20 10:00:00"}
+]

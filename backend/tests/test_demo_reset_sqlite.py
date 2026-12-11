@@ -175,7 +175,8 @@ os._exit(0)
         with closing(sqlite3.connect(self.database)) as db:
             rows = {}
             for table in ("p_asset_table", "p_asset_field", "p_indicator_item", "p_manual_code_table",
-                          "p_manual_code_registration", "p_report_asset", "p_push_system", "p_push_job"):
+                          "p_manual_code_registration", "p_manual_code_table_standard", "p_mapping_reference",
+                          "p_field_mapping_table", "p_field_mapping_field", "p_report_asset", "p_push_system", "p_push_job"):
                 columns = ", ".join(plan[table]["columns"])
                 rows[table] = db.execute(f"SELECT {columns} FROM {table} ORDER BY 1").fetchall()
                 self.assertEqual(rows[table], sorted(map(tuple, plan[table]["rows"])))
@@ -196,11 +197,19 @@ os._exit(0)
                 FROM p_manual_code_table m LEFT JOIN p_manual_code_registration r USING (table_id)
                 LEFT JOIN p_asset_table a ON a.asset_id = r.asset_id ORDER BY m.table_code
                 """).fetchall(), [
+                    ("ADMIN_DIVISION", "dwd.DWD_REF_ADMIN_DIVISION", source_key, "HIERARCHY"),
+                    ("BUSINESS_CALENDAR", "dwd.DWD_REF_BUSINESS_CALENDAR", source_key, "OTHER_REFERENCE"),
                     ("CHANNEL_TYPE", "dwd.DWD_REF_CHANNEL_TYPE", source_key, "BUSINESS_CODE"),
+                    ("COUNTRY_CODE", "dwd.DWD_REF_COUNTRY_CODE", source_key, "STANDARD_REFERENCE"),
+                    ("COUNTRY_CODE_MAP", "dwd.DWD_REF_COUNTRY_CODE_MAP", source_key, "MAPPING"),
+                    ("CURRENCY_CODE", "dwd.DWD_REF_CURRENCY_CODE", source_key, "STANDARD_REFERENCE"),
                     ("DELIVERY_MODE", None, None, None),
+                    ("GENDER_CODE", "dwd.DWD_REF_GENDER_CODE", source_key, "BUSINESS_CODE"),
+                    ("INDUSTRY_CODE", "dwd.DWD_REF_INDUSTRY_CODE", source_key, "HIERARCHY"),
+                    ("LANGUAGE_CODE", "dwd.DWD_REF_LANGUAGE_CODE", source_key, "STANDARD_REFERENCE"),
                     ("ORDER_STATUS", "dwd.DWD_REF_ORDER_STATUS", source_key, "BUSINESS_CODE"),
                 ])
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (0,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (8,))
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             rag, = db.execute("SELECT ext_json FROM p_code_item WHERE category_code=?",
                               ("RAG_SEARCH_CONFIG",)).fetchone()
@@ -246,7 +255,7 @@ os._exit(0)
                     if row["loadMode"] == "incr"
                 })
                 stats = service.get_stats()
-                self.assertEqual((8, 8, 0, 100), (
+                self.assertEqual((9, 9, 0, 100), (
                     stats["sourceTableCount"], stats["configuredTableCount"],
                     stats["incompleteTableCount"], stats["tableConfigCoverage"],
                 ))
