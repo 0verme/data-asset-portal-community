@@ -82,9 +82,12 @@ test("Remote SVG clicks identify parallel facts, preserve zoom on inspect and ig
     const fact = facts.find(edge => edge.id === events[index]!.id)!;
     expect(events[index]).toEqual({ key: await paths.nth(index).getAttribute("data-edge-key"), id: fact.id, source: root, target });
     await expect(panel).toHaveAttribute("data-relation-id", fact.id);
-    for (const text of [fact.sourceId, fact.targetId, fact.kind, fact.confidence, fact.programId!, ...fact.viaJobs!]) {
+    for (const text of [fact.sourceId, fact.targetId, fact.kind, fact.programId!, ...fact.viaJobs!]) {
       await expect(panel).toContainText(text);
     }
+    const confidenceLabels = new Map([["high", "High"], ["medium", "Medium"], ["low", "Low"], ["unknown", "Unknown"]]);
+    await expect(panel.getByText("Confidence", { exact: true }).locator("xpath=following-sibling::dd[1]"))
+      .toHaveText(confidenceLabels.get(fact.confidence.toLowerCase()) ?? fact.confidence);
     if (fact.evidence.description) await expect(panel).toContainText(fact.evidence.description);
     // Opening the inspector narrows the canvas. The next screen-space click
     // needs the SVG projection for that width, after the resize notification.

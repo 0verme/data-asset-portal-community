@@ -5,8 +5,13 @@ test.skip(process.env["VITE_API_MODE"] !== "remote", "Run with the Remote portal
 
 const statItems = ([
   ["源系统", 8], ["源表", 12], ["源字段", 72], ["指标", 36], ["下游系统", 6], ["下游推送文件", 6],
-  ["主题域", 8], ["主题表", 224], ["报表", 8], ["API", 10], ["词根", 40], ["码值表", 0],
+  ["主题域", 8], ["主题表", 224], ["报表", 8], ["API", 10], ["词根", 40], ["手工码表管理", 0],
 ] as const).map(([label, value]) => ({ label, value }));
+
+const englishLabels = [
+  "Source Systems", "Source Tables", "Source Fields", "Metrics", "Downstream Systems", "Downstream Push Files",
+  "Subject Areas", "Subject Tables", "Reports", "APIs", "Term Roots", "Manual Code Tables",
+];
 
 async function routePortal(page: Page) {
   await page.route("**/api/**", async (route) => {
@@ -19,6 +24,10 @@ async function routePortal(page: Page) {
       case "/api/system/public-config": return json({ data: { site: { show_footer_external_links: true } } });
       case "/api/ai/status": return json({ enabled: true });
       case "/api/portal/stats": return json({ items: statItems });
+      case "/api/search": {
+        const params = new URL(route.request().url()).searchParams;
+        return json({ query: params.get("q"), scope: params.get("scope"), groups: [], total: 0, partial: false });
+      }
       case "/api/system/menus": return json({ items: [
         ["dwm", "数据仓库", "/data-warehouse"], ["report", "报表资产", "/report-assets"],
         ["indicator", "指标维护", "/indicator-maintenance"], ["apiAsset", "API资产", "/api-assets"],
@@ -67,7 +76,7 @@ for (const { name, theme, accent, density, language } of appearances) {
 
     const grid = page.locator(".sp-stats-grid");
     await expect(grid.locator(".sp-stat-num")).toHaveText(statItems.map(({ value }) => String(value)));
-    await expect(grid.locator(".sp-stat-label")).toHaveText(statItems.map(({ label }) => label));
+    await expect(grid.locator(".sp-stat-label")).toHaveText(language === "en-US" ? englishLabels : statItems.map(({ label }) => label));
     await expect(grid.locator("a, button, [tabindex], svg")).toHaveCount(0);
     await expect(grid.locator(".sp-stat-card").first().locator(":scope > :first-child")).toHaveClass("sp-stat-label");
     await expect(page.locator(".sp-hot-item").first()).toHaveText("catalog_events");
@@ -298,7 +307,14 @@ test("all three default groups keep the desktop statistics panel in view", async
   const items = Object.entries(starterGroups).flatMap(([type, keywords]) => keywords.map((keyword, sortOrder) => ({
     keyword, sortOrder, category: type === "hot_keyword" ? "all" : type,
   }))).map((item, id) => ({ ...item, id: id + 1 }));
-  await page.route("**/api/search/hot-keywords*", route => route.fulfill({ json: { items } }));
+  const custom = { id: 999, category: "ai_example", keyword: "业务自定义：我想看每天的销售情况，应该用哪张表哪个指标？", sortOrder: 90 };
+  await page.route("**/api/search/hot-keywords*", route => route.fulfill({ json: { items: [...items, custom] } }));
+  const businessRequests: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") && path !== "/api/system/public-config") businessRequests.push(path);
+  });
+  await page.setViewportSize({ width: 1440, height: 1024 });
   await page.goto("/");
   await expect(page.locator(".sp-recommendation-group")).toHaveCount(3);
   await expect(page.locator(".sp-stat-num")).toHaveCount(12);
@@ -306,6 +322,27 @@ test("all three default groups keep the desktop statistics panel in view", async
     await page.setViewportSize({ width, height });
     await expect(page.locator(".sp-stats")).toBeInViewport({ ratio: 1 });
   }
+  await expect(page.getByRole("button", { name: starterGroups.ai_example[0], exact: true })).toBeVisible();
+  const before = [...businessRequests];
+  await page.locator('button[data-locale-target="en-US"]:visible').click();
+  await expect(page.locator(".sp-stat-label")).toHaveText(englishLabels);
+  await expect(page.locator(".sp-stat-num")).toHaveText(statItems.map(({ value }) => String(value)));
+  await expect(page.getByRole("button", { name: "Which table and metric should I use to track daily sales?" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Design a member repeat purchase rate" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Orders", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: custom.keyword, exact: true })).toBeVisible();
+  expect(businessRequests).toEqual(before);
+  expect(new URL(page.url()).pathname).toBe("/");
+
+  const ask = page.waitForRequest(request => new URL(request.url()).pathname === "/api/ai/ask/stream");
+  await page.getByRole("button", { name: "Which table and metric should I use to track daily sales?" }).click();
+  expect((await ask).postDataJSON()).toMatchObject({ query: starterGroups.ai_example[0] });
+  const develop = page.waitForRequest(request => new URL(request.url()).pathname === "/api/ai/ask/stream");
+  await page.getByRole("button", { name: "Design a member repeat purchase rate" }).click();
+  expect((await develop).postDataJSON()).toEqual({ query: starterGroups.indicator_development[1], intent: "indicator_development" });
+  const search = page.waitForRequest(request => new URL(request.url()).pathname === "/api/search");
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  expect(new URL((await search).url()).searchParams.get("q")).toBe(starterGroups.hot_keyword[0]);
 });
 
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { i18n, i18nReady } from "../i18n/index.ts";
 import type { AiAskExecutionEvent } from "./aiAskExecution.ts";
 import {
   httpRequestCountLabel,
@@ -8,6 +9,10 @@ import {
   requestCountEvidence,
   searchRequestNote,
 } from "./aiAskExecutionSummary.ts";
+
+await i18nReady;
+const zh = i18n.getFixedT("zh-CN", "common");
+const en = i18n.getFixedT("en-US", "common");
 
 function event(name: AiAskExecutionEvent["event"], stepId = "search-1"): AiAskExecutionEvent {
   return {
@@ -33,17 +38,20 @@ test("requestCountEvidence only trusts reported non-negative integers", () => {
 });
 
 test("httpRequestCountLabel never renders an unknown request count as zero", () => {
-  assert.equal(httpRequestCountLabel({ requestCount: 3 }), "实际 HTTP 检索请求 3 次");
-  assert.equal(httpRequestCountLabel({ requestCount: 0 }), "实际 HTTP 检索请求 0 次");
-  assert.equal(httpRequestCountLabel({}), "实际 HTTP 检索请求次数未上报");
-  assert.equal(httpRequestCountLabel(undefined), "实际 HTTP 检索请求次数未上报");
+  assert.equal(httpRequestCountLabel({ requestCount: 3 }, zh), "实际 HTTP 检索请求 3 次");
+  assert.equal(httpRequestCountLabel({ requestCount: 0 }, zh), "实际 HTTP 检索请求 0 次");
+  assert.equal(httpRequestCountLabel({}, zh), "实际 HTTP 检索请求次数未上报");
+  assert.equal(httpRequestCountLabel(undefined, zh), "实际 HTTP 检索请求次数未上报");
+  assert.equal(httpRequestCountLabel({ requestCount: 0 }, en), "0 HTTP retrieval requests sent");
+  assert.equal(httpRequestCountLabel({}, en), "HTTP retrieval request count not reported");
 });
 
 test("searchRequestNote separates an explicit zero request from missing evidence", () => {
-  assert.equal(searchRequestNote({ requestCount: 2 }), null);
-  assert.equal(searchRequestNote({ requestCount: 0 }), "未向 RAG HTTP Search API 发出请求。");
+  assert.equal(searchRequestNote({ requestCount: 2 }, zh), null);
+  assert.equal(searchRequestNote({ requestCount: 0 }, zh), "未向 RAG HTTP Search API 发出请求。");
+  assert.equal(searchRequestNote({ requestCount: 0 }, en), "No request was sent to the RAG HTTP Search API.");
   assert.equal(
-    searchRequestNote({}),
+    searchRequestNote({}, zh),
     "该步骤未上报请求次数；不能据此判断后端是否发起检索。",
   );
 });

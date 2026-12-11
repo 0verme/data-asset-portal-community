@@ -56,7 +56,33 @@ test("Remote audit filters can be corrected after the API rejects a query", asyn
   await expect(severity).toBeEditable();
   await severity.fill("HIGH");
   await expect(rows).toHaveCount(3);
+  await expect(rows.first().locator("td").nth(2)).toHaveText("高（HIGH）");
   await expect(panel.getByRole("alert")).toHaveCount(0);
-  await severity.clear();
-  await expect(rows).toHaveCount(8);
+  const confidence = panel.getByRole("combobox", { name: "置信度" });
+  await confidence.click();
+  const filtered = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith("/audit/issues") && url.searchParams.get("severity") === "HIGH"
+      && url.searchParams.get("confidence") === "HIGH" && response.ok();
+  });
+  await page.getByRole("option", { name: "高", exact: true }).click();
+  await filtered;
+  await expect(rows.first().locator("td").nth(3)).toHaveText("高");
+  await rows.first().getByRole("button").click();
+  const witness = panel.locator(".audit-witness");
+  await expect(witness.locator("code").last()).toHaveText(/^[a-f0-9]{64}$/);
+  const identity = await witness.locator("code").last().innerText();
+  const url = page.url();
+  const refetches: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.includes("/api/lineage/")) refetches.push(request.url());
+  });
+  await page.locator('button[data-locale-target="en-US"]:visible').click();
+  await expect(panel.getByRole("textbox", { name: "Severity" })).toHaveValue("HIGH");
+  await expect(panel.getByRole("combobox", { name: "Confidence" })).toHaveText("High");
+  await expect(rows.first().locator("td").nth(2)).toHaveText("High (HIGH)");
+  await expect(rows.first().locator("td").nth(3)).toHaveText("High");
+  await expect(witness.locator("code").last()).toHaveText(identity);
+  await expect(page).toHaveURL(url);
+  expect(refetches).toEqual([]);
 });

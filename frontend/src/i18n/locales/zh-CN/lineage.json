@@ -264,6 +264,7 @@
     "SQL_SNAPSHOT_INCOMPLETE": "SQL 侧快照未通过完整性校验。",
     "RECONCILIATION_SNAPSHOT_CHANGED": "读取过程中来源快照已切换，需要重新导出。"
   },
+  "levels": { "HIGH": "高", "MEDIUM": "中", "LOW": "低", "UNKNOWN": "未知" },
   "audit": {
     "filters": "搜索与筛选",
     "coverage": "解析覆盖",
@@ -287,6 +288,7 @@
     "program": "关联程序",
     "target_table": "关联目标表",
     "severity": "风险等级",
+    "severityWithCode": "{{label}}（{{code}}）",
     "confidence": "置信度",
     "disposition": "处置状态",
     "snapshot": "血缘批次",

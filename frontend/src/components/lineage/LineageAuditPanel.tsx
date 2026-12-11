@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useGovernanceQuery } from "../../api/governance.ts";
 import type { LineageSubgraph } from "../../api/lineage.ts";
 import { Button, Input, Select, TablePagination } from "../../ui/index.ts";
 import { WideTableScroll } from "../common/WideTableScroll.tsx";
 import { LineageSnapshotTime } from "./LineageSnapshotTime.tsx";
+import { lineageLevelLabel } from "./lineageLevelLabel.ts";
 import { isRetailDemoScope, retailProgramDisplayName } from "./retailLineagePresentation.ts";
 import "./lineageImpact.css";
 import "./reconciliation.css";
@@ -65,6 +67,12 @@ type Listing = {
   truncated: boolean;
 };
 
+// The severity textbox matches the exact policy token, including its casing.
+function severityLabel(value: string, t: TFunction<"lineage">): string {
+  const label = lineageLevelLabel(value, t);
+  return label === value ? value : t("audit.severityWithCode", { label, code: value });
+}
+
 function Witness({ item, programName, graph, onLocate }: Props & { item: Detail; programName: string }) {
   const { t } = useTranslation("lineage");
   const binding = [item.table_node, item.program_node].find(
@@ -105,10 +113,10 @@ function Witness({ item, programName, graph, onLocate }: Props & { item: Detail;
         <dd>{item.rule_version}</dd>
         <dt>{t("audit.policy")}</dt>
         <dd>
-          {item.policy_version} · {item.severity}
+          {item.policy_version} · {severityLabel(item.severity, t)}
         </dd>
         <dt>{t("audit.confidence")}</dt>
-        <dd>{item.confidence}</dd>
+        <dd>{lineageLevelLabel(item.confidence, t)}</dd>
         <dt>{t("audit.disposition")}</dt>
         <dd>{t("audit." + item.disposition, item.disposition)}</dd>
         <dt>{t("audit.snapshot")}</dt>
@@ -247,7 +255,7 @@ function Results({
                         ? t("audit.types." + v, v)
                         : key === "disposition"
                           ? t("audit." + v, v)
-                          : v,
+                          : lineageLevelLabel(v, t),
                 }))}
                 onValueChange={(v) => filter(key, v === "ALL" ? "" : v || "")}
               />
@@ -283,10 +291,10 @@ function Results({
                         <span
                           className={r.severity === "HIGH" ? "tag tag-warn" : "tag"}
                         >
-                          {r.severity}
+                          {severityLabel(r.severity, t)}
                         </span>
                       </td>
-                      <td>{r.confidence}</td>
+                      <td>{lineageLevelLabel(r.confidence, t)}</td>
                       <td>{t("audit." + r.disposition, r.disposition)}</td>
                       <td>{info.snapshot.batch_id}</td>
                       <td>

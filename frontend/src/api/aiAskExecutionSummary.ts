@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { AiAskExecutionEvent, AiAskExecutionStatus } from "./aiAskExecution.ts";
 
 /**
@@ -24,17 +25,16 @@ export function requestCountEvidence(
 }
 
 /** 合并/轮次类步骤的请求次数文案：未上报时明确说明未知，不显示 0。 */
-export function httpRequestCountLabel(data: Record<string, unknown> | undefined): string {
-  const { reported, count } = requestCountEvidence(data);
-  if (!reported || count === null) return "实际 HTTP 检索请求次数未上报";
-  return `实际 HTTP 检索请求 ${count} 次`;
+export function httpRequestCountLabel(data: Record<string, unknown> | undefined, t: TFunction<"common">): string {
+  const { count } = requestCountEvidence(data);
+  return count === null ? t("askExecution.detail.requestsUnknown") : t("askExecution.detail.requests", { count });
 }
 
 /** 单个检索步骤的附加说明；返回 null 表示无需额外说明。 */
-export function searchRequestNote(data: Record<string, unknown> | undefined): string | null {
+export function searchRequestNote(data: Record<string, unknown> | undefined, t: TFunction<"common">): string | null {
   const { reported, count } = requestCountEvidence(data);
-  if (!reported) return "该步骤未上报请求次数；不能据此判断后端是否发起检索。";
-  if (count === 0) return "未向 RAG HTTP Search API 发出请求。";
+  if (!reported) return t("askExecution.detail.unreportedSearch");
+  if (count === 0) return t("askExecution.detail.noHttpRequest");
   return null;
 }
 

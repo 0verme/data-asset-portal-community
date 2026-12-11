@@ -15,6 +15,7 @@ import {
 } from "./aiAskExecutionSummary.ts";
 import { parseAiAskProgressStep, parseAiAskResponse } from "./aiAsk.ts";
 import { requestRemoteEventStream } from "./http.ts";
+import { i18n, i18nReady } from "../i18n/index.ts";
 
 /**
  * 真实后端事件样本。由 backend/tests/test_ai_ask_sse_contract.py 通过
@@ -307,13 +308,15 @@ test("请求次数展示口径：未知不等于 0", async () => {
   assert.ok(merge, "样本缺少 merge 完成事件");
   const mergeData = merge.data || {};
   assert.equal(mergeData["requestCount"], 3);
-  assert.equal(httpRequestCountLabel(mergeData), "实际 HTTP 检索请求 3 次");
+  await i18nReady;
+  const t = i18n.getFixedT("zh-CN", "common");
+  assert.equal(httpRequestCountLabel(mergeData, t), "实际 HTTP 检索请求 3 次");
 
   // 缺少 requestCount 时不得冒充 0 次请求。
-  assert.equal(httpRequestCountLabel({}), "实际 HTTP 检索请求次数未上报");
-  assert.equal(searchRequestNote({}), "该步骤未上报请求次数；不能据此判断后端是否发起检索。");
-  assert.equal(searchRequestNote({ requestCount: 0 }), "未向 RAG HTTP Search API 发出请求。");
-  assert.equal(searchRequestNote({ requestCount: 2 }), null);
+  assert.equal(httpRequestCountLabel({}, t), "实际 HTTP 检索请求次数未上报");
+  assert.equal(searchRequestNote({}, t), "该步骤未上报请求次数；不能据此判断后端是否发起检索。");
+  assert.equal(searchRequestNote({ requestCount: 0 }, t), "未向 RAG HTTP Search API 发出请求。");
+  assert.equal(searchRequestNote({ requestCount: 2 }, t), null);
 });
 
 test("回放 Phase 2 两次现场故障的逐帧字段、答案和引用", async () => {

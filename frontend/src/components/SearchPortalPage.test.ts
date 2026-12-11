@@ -234,7 +234,7 @@ test("AI is explicitly enabled, Enter remains traditional search, and model requ
   assert.match(source, /response\?\.status === "partial_answer"/);
   assert.match(source, /executionWasInterrupted\(aiExecutionStatus, aiExecutionEvents, aiProtocolError\)/);
   assert.match(source, /response\.statisticalResult && <AiAskStatisticalCard/);
-  assert.match(source, /!response\?\.metadataCount && response\?\.status === "ambiguous_scope"/);
+  assert.match(source, /!response\?\.metadataCount && \(response\?\.status === "ambiguous_scope"/);
   assert.match(source, /onRetry=\{\(\) => runAiAsk\(aiQuery\)\}/);
   assert.match(source, /onCancel=\{cancelAiAsk\}/);
   assert.match(source, /onNavigate\?\.\(target, query\)/);
@@ -314,7 +314,7 @@ test("AI progress displays real SSE execution, search evidence, authoritative ve
   assert.match(detail, /tableCount/);
   assert.match(detail, /reportCount/);
   assert.match(detail, /dap_authoritative_metadata/);
-  assert.match(detail, /RRF/);
+  assert.match(detail, /askExecution\.detail\.fusion/);
   assert.match(panel, /aiAsk\.progress\.cancel/);
   assert.match(summary, /askExecution\.outcomes/);
   assert.match(summary, /TECHNICAL_TERMS/);
@@ -342,8 +342,8 @@ test("AI execution panel never reports an unreported request count as zero reque
 
   // 请求次数必须走统一口径，未知不得冒充 0 次。
   assert.match(detail, /from "\.\.\/api\/aiAskExecutionSummary\.ts"/);
-  assert.match(detail, /httpRequestCountLabel\(data\)/);
-  assert.match(detail, /searchRequestNote\(data\)/);
+  assert.match(detail, /httpRequestCountLabel\(data, t\)/);
+  assert.match(detail, /searchRequestNote\(data, t\)/);
   assert.doesNotMatch(detail, /requestCount \?\? 0/);
 
   // 未收到后端 done 时不得直接断言后端检索失败。
@@ -352,7 +352,7 @@ test("AI execution panel never reports an unreported request count as zero reque
 
   // 前端契约解析失败与后端失败必须可区分。
   assert.match(source, /AiAskExecutionContractError/);
-  assert.match(source, /aiAsk\.errors\.contract/);
+  assert.match(source, /describeAskError\(error\)/);
 });
 
 test("RAG recommendations are a separate business group with asynchronous non-blocking state", async () => {
@@ -368,7 +368,7 @@ test("RAG recommendations are a separate business group with asynchronous non-bl
   assert.match(source, /assetId: item\.assetId/);
   assert.match(source, /sp-business-group-title">\{t\("portalSearch\.results\.title"\)\}/);
   assert.match(source, /!searchLoading && !searchError \? \([\s\S]*?<RagRecommendationsSection/);
-  assert.match(source, /相关资产推荐/);
+  assert.match(source, /portalSearch\.related\.title/);
   assert.doesNotMatch(source, /智能解答|关键词检索|向量检索|混合检索|检索模式/);
   assert.match(api, /status: 'disabled'[\s\S]*recommendations: \[\]/);
   assert.match(api, /suppressUnauthorizedEvent: true/);

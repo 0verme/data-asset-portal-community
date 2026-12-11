@@ -1,5 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { lineageLevelLabel } from "./lineageLevelLabel.ts";
 import { getAssetDetail } from "../../api/assets.ts";
 import type { LineageEdge, LineageNode, LineageSubgraph } from "../../api/lineage.ts";
 import { Button } from "../../ui/index.ts";
@@ -55,7 +56,7 @@ function RelationEvidence({ graph, edge, onSelect }: {
     })}
     <dt>{t("relationKind")}</dt><dd>{edge.kind}</dd>
     <dt>{t("evidenceType")}</dt><dd>{edge.evidence.type}</dd>
-    <dt>{t("confidence")}</dt><dd>{edge.confidence}</dd>
+    <dt>{t("confidence")}</dt><dd>{lineageLevelLabel(edge.confidence, t)}</dd>
     {edge.viaJobs?.length ? <><dt>{t("program")}</dt><dd>{edge.viaJobs.join(", ")}</dd></> : null}
     {edge.programId && <><dt>{t("programId")}</dt><dd><code>{edge.programId}</code></dd></>}
     <dt>{t("summary")}</dt><dd>{edge.evidence.description || t("missing")}</dd>
