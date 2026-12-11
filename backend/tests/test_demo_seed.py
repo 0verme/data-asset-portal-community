@@ -299,7 +299,7 @@ class CommunityDemoSeedTests(unittest.TestCase):
         self._seed()
         with sqlite3.connect(self.database) as db:
             original = db.execute("SELECT mapping_snapshot FROM p_mapping_reference").fetchone()
-            db.execute("UPDATE p_field_mapping_field SET mapping_rule='Revised' WHERE field_pk=49")
+            db.execute("UPDATE p_field_mapping_field SET mapping_rule='Revised' WHERE field_pk IN (49, 50)")
             db.execute("""
                 INSERT INTO p_field_mapping_field (field_pk, table_pk, source_field_name, target_field_name)
                 VALUES (990, 9, 'MARKET_ALPHA3', 'another_target')
@@ -307,8 +307,8 @@ class CommunityDemoSeedTests(unittest.TestCase):
         self._seed()
         with sqlite3.connect(self.database) as db:
             self.assertEqual(db.execute("SELECT mapping_snapshot FROM p_mapping_reference").fetchall(), [original])
-            self.assertEqual(db.execute("SELECT mapping_rule FROM p_field_mapping_field WHERE field_pk=49").fetchone(),
-                             ("Revised",))
+            self.assertEqual(db.execute("SELECT mapping_rule FROM p_field_mapping_field WHERE field_pk IN (49, 50) ORDER BY field_pk").fetchall(),
+                             [("Revised",), ("Revised",)])
             self.assertEqual(db.execute("SELECT target_field_name FROM p_field_mapping_field WHERE field_pk=990").fetchone(),
                              ("another_target",))
 
@@ -320,6 +320,8 @@ class CommunityDemoSeedTests(unittest.TestCase):
                        check=True, capture_output=True, text=True)
         self._seed()
         with sqlite3.connect(self.database) as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone(), (1,))
             db.execute("""
                 INSERT INTO p_manual_code_table_standard
                 SELECT 99001, table_id, authority, standard_code, scheme, 'Operator edition',
@@ -340,8 +342,6 @@ class CommunityDemoSeedTests(unittest.TestCase):
             """)
             db.execute("DELETE FROM p_asset_field WHERE field_id=270")
             db.execute("UPDATE p_mapping_reference SET reference_id='alternate-uuid' WHERE standard_version_id=88607")
-            db.execute("PRAGMA foreign_keys=ON")
-            db.execute("DELETE FROM p_field_mapping_field WHERE table_pk=9")
             db.execute("DELETE FROM p_field_mapping_table WHERE table_pk=9")
             db.execute("UPDATE p_asset_table SET is_deleted='Y' WHERE asset_id=39")
             db.execute("UPDATE p_asset_field SET is_deleted='Y' WHERE asset_id=39")
@@ -379,6 +379,28 @@ class CommunityDemoSeedTests(unittest.TestCase):
             self.assertIsNone(db.execute("SELECT asset_id FROM p_manual_code_registration WHERE table_id=4").fetchone())
             self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference").fetchall(),
                              [("operator-history",)])
+
+    def test_mapping_reference_seed_does_not_attach_to_ambiguous_mapping(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                INSERT INTO p_mapping_reference
+                SELECT 'operator-history', field_pk, 4, 33, 270, 88601,
+                       source_role, join_condition, processing_note, mapping_snapshot, 'ACTIVE'
+                FROM p_mapping_reference
+            """)
+            db.execute("DELETE FROM p_mapping_reference WHERE standard_version_id=88607")
+            db.execute("""
+                INSERT INTO p_field_mapping_field (field_pk, table_pk, source_field_name, target_field_name)
+                VALUES (999, 9, char(9) || 'MARKET_ALPHA3', 'market_alpha2')
+            """)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference").fetchall(),
+                             [("operator-history",)])
+            db.execute("DELETE FROM p_mapping_reference")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_field_mapping_field"):
+            self._seed()
 
     def test_bootstrap_skips_ineligible_governance_seed_rows(self):
         from scripts.community_demo import verify_demo_database

@@ -107,12 +107,14 @@ def demo_push_system_codes() -> tuple[str, ...]:
     return tuple(item["code"] for item in load_dataset("push_systems.json"))
 
 
-def normalized_seed_key(column, value):
+def normalized_seed_key(column, value, *, exported_sql=False):
     # These catalog/field-mapping fixture identities use ASCII names. Match
     # case-insensitively and trim padding, as the catalog/importer does.
     if column in {"field_name", "source_table_name", "target_layer_code", "target_table_name",
                   "load_mode", "source_field_name", "target_field_name"}:
-        return f"lower(trim({value}))"
+        if exported_sql:
+            return f"lower(btrim({value}, E' \\t\\n\\r\\v\\f'))"
+        return f"lower(trim({value}, char(32, 9, 10, 13, 11, 12)))"
     return value
 
 
@@ -140,7 +142,7 @@ def reference_seed_inputs(plan):
     for table_id in mapping_ids:
         field_ids = tuple(row[0] for row in fields if row[1] == table_id)
         inputs[("p_field_mapping_table", table_id)] = ("field_pk", field_ids)
-        inputs.update({("p_field_mapping_field", pk): ("field_pk", (pk,)) for pk in field_ids})
+        inputs.update({("p_field_mapping_field", pk): ("field_pk", field_ids) for pk in field_ids})
     return inputs
 
 
@@ -224,6 +226,16 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
     def live_asset(asset_id):
         return live("p_asset_table", asset_id, "source_key", "asset_type", "external_id")
 
+    def unambiguous(table_name, pk, *columns):
+        pk_column = plan[table_name]["columns"][0]
+        values = planned(table_name, pk)
+        def key(column, value):
+            return normalized_seed_key(column, value, exported_sql=bool(schema_prefix))
+        predicates = " AND ".join(f"{key(column, column)} = {key(column, '?')}" for column in columns)
+        return (f"NOT EXISTS (SELECT 1 FROM {schema_prefix}{table_name} "
+                f"WHERE {pk_column} <> ? AND {predicates} AND is_deleted = 'N')",
+                (pk, *(values[column] for column in columns)))
+
     if table == "p_manual_code_registration":
         return live_asset(row[1]) if "columns" in plan["p_asset_table"] else ("", ())
     if table not in {"p_manual_code_table_standard", "p_mapping_reference"}:
@@ -261,6 +273,9 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
                  "target_layer_code", "target_table_name", "load_mode"),
             live("p_upstream_system", mapping["upstream_system_id"], "system_id", "data_source_id"),
             live("p_data_source", mapping["data_source_id"], "source_code"),
+            unambiguous("p_field_mapping_field", row[1], "table_pk", "source_field_name", "target_field_name"),
+            unambiguous("p_field_mapping_table", field["table_pk"], "upstream_system_id", "source_table_name",
+                        "target_layer_code", "target_table_name", "load_mode"),
         ):
             condition += f" AND {live_check}"
             params += live_params

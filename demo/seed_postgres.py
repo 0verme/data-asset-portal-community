@@ -96,7 +96,8 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=(), *, gua
             key_values = [row[columns.index(part)] for part in parts]
             if None not in key_values:
                 identity_conditions.append(" AND ".join(
-                    f"{normalized_seed_key(part, f'existing.{part}')} = {normalized_seed_key(part, literal(value))}"
+                    f"{normalized_seed_key(part, f'existing.{part}', exported_sql=True)} = "
+                    f"{normalized_seed_key(part, literal(value), exported_sql=True)}"
                     for part, value in zip(parts, key_values)
                 ))
         if not identity_conditions:
