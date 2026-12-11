@@ -116,14 +116,27 @@ def normalized_seed_key(column, value):
     return value
 
 
+REFERENCE_IDENTITY_COLUMNS = ("field_pk", "table_id", "asset_id", "field_id", "standard_version_id", "source_role")
+
+
+def reference_seed_history(plan, schema_prefix, reference_ids):
+    """Match the lookup identity, not the UUID assigned by the first author."""
+    rows = [row for row in plan["p_mapping_reference"]["rows"] if row[0] in reference_ids]
+    key = " AND ".join(f"{column} = ?" for column in REFERENCE_IDENTITY_COLUMNS)
+    keys = " OR ".join(f"({key})" for _ in rows)
+    params = tuple(value for row in rows for value in row[1:7])
+    return f"EXISTS (SELECT 1 FROM {schema_prefix}p_mapping_reference WHERE {keys})", params
+
+
 def reference_seed_inputs(plan):
     """Fixture endpoints that must not be recreated once history exists."""
     inputs = {}
     fields = plan.get("p_field_mapping_field", {}).get("rows", ())
     table_ids = {row[0]: row[1] for row in fields}
-    for ref_id, field_pk, _, _, field_id, *_ in plan.get("p_mapping_reference", {}).get("rows", ()):
+    for ref_id, field_pk, _, asset_id, *_ in plan.get("p_mapping_reference", {}).get("rows", ()):
         table_id = table_ids[field_pk]
-        keys = [("p_asset_field", field_id), ("p_field_mapping_table", table_id)]
+        keys = [("p_asset_table", asset_id), ("p_field_mapping_table", table_id)]
+        keys.extend(("p_asset_field", row[0]) for row in plan["p_asset_field"]["rows"] if row[1] == asset_id)
         keys.extend(("p_field_mapping_field", row[0]) for row in fields if row[1] == table_id)
         for key in keys:
             inputs.setdefault(key, []).append(ref_id)
@@ -190,9 +203,8 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
         ids = inputs.get((table, row[0]), ())
         if not ids:
             return "", ()
-        markers = ", ".join("?" for _ in ids)
-        return (f"NOT EXISTS (SELECT 1 FROM {schema_prefix}p_mapping_reference "
-                f"WHERE reference_id IN ({markers}))", ids)
+        condition, params = reference_seed_history(plan, schema_prefix, ids)
+        return f"NOT {condition}", params
     table_id = row[1] if table == "p_manual_code_table_standard" else row[2]
     asset_id = next(r[1] for r in plan["p_manual_code_registration"]["rows"] if r[0] == table_id)
     condition = (f"EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_registration "
@@ -202,11 +214,10 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
         condition += (f" AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_table_standard "
                       "WHERE standard_version_id = ? AND table_id = ? AND status = 'active')"
                       f" AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_table "
-                      "WHERE table_id = ? AND status_code = 'enabled')"
-                      f" AND NOT EXISTS (SELECT 1 FROM {schema_prefix}p_mapping_reference "
-                      "WHERE field_pk = ? AND table_id = ? AND asset_id = ? AND field_id = ? "
-                      "AND standard_version_id = ? AND source_role = ?)")
-        params += (row[5], table_id, table_id, *row[1:7])
+                      "WHERE table_id = ? AND status_code = 'enabled')")
+        history, history_params = reference_seed_history(plan, schema_prefix, (row[0],))
+        condition += f" AND NOT {history}"
+        params += (row[5], table_id, table_id, *history_params)
     return condition, params
 
 
@@ -273,6 +284,9 @@ def community_seed_plan() -> dict[str, dict]:
 
     mapping_tables = []
     mapping_fields = []
+    mapping_endpoints = {}
+    from demo.retail_integrity import mapping_endpoint
+
     for mapping in load_dataset("mappings.json"):
         mapping_tables.append(
             (
@@ -283,6 +297,7 @@ def community_seed_plan() -> dict[str, dict]:
             )
         )
         for field in mapping["fields"]:
+            mapping_endpoints[field["id"]] = mapping_endpoint(mapping, field)
             mapping_fields.append(
                 (
                     field["id"], mapping["id"], field["source"], field["type"],
@@ -664,6 +679,8 @@ def community_seed_plan() -> dict[str, dict]:
         if "reference" not in enrichment:
             continue
         ref = enrichment["reference"]
+        if mapping_endpoints.get(ref["mappingFieldId"]) != ref["mapping"]:
+            raise ValueError("Demo auxiliary reference does not match its mapping endpoints")
         field_pk, mapping_id, source, _, _, target, rule, _ = next(
             row for row in mapping_fields if row[0] == ref["mappingFieldId"]
         )

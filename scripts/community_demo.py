@@ -498,7 +498,7 @@ def verify_demo_database(database: Path) -> dict[str, int]:
         RAG_CONFIG_ITEM_CODE,
         RAG_CONFIG_ITEM_NAME,
     )
-    from demo.seed_loader import ADMIN_USER, community_seed_plan, reference_seed_inputs
+    from demo.seed_loader import ADMIN_USER, community_seed_plan, reference_seed_history, reference_seed_inputs
 
     if not database.is_file():
         raise BootstrapError(f"Demo database was not created: {database}")
@@ -591,12 +591,14 @@ def verify_demo_database(database: Path) -> dict[str, int]:
             raise BootstrapError("Expected exactly the current retail seed as ACTIVE lineage snapshot")
 
         retained_inputs = reference_seed_inputs(plan)
-        reference_ids = ({row[0] for row in connection.execute("SELECT reference_id FROM p_mapping_reference")}
-                         if "p_mapping_reference" in plan else set())
+        reference_ids = set()
+        for row in plan.get("p_mapping_reference", {}).get("rows", ()):
+            history, params = reference_seed_history(plan, "", (row[0],))
+            if connection.execute(f"SELECT 1 WHERE {history}", params).fetchone():
+                reference_ids.add(row[0])
         identity_columns = {
             "p_manual_code_registration": "table_id",
             "p_manual_code_table_standard": "standard_version_id",
-            "p_mapping_reference": "reference_id",
         }
         for table, _ in retained_inputs:
             identity_columns[table] = plan[table]["columns"][0]
@@ -611,6 +613,8 @@ def verify_demo_database(database: Path) -> dict[str, int]:
                 count = connection.execute(
                     f"SELECT COUNT(*) FROM {table} WHERE snapshot_id = ?", (snapshot_id,)
                 ).fetchone()[0]
+            elif table == "p_mapping_reference":
+                count = len(reference_ids)
             elif table in identity_columns:
                 # User-authored governance history is outside the seed plan.
                 # Existing references may point to intentionally removed inputs.

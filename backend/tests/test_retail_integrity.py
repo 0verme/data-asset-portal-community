@@ -73,6 +73,11 @@ class RetailIntegrityTests(unittest.TestCase):
                 item["caliberSql"] = sql
                 self.assertIn(reason, "\n".join(validate_relations(self.data)))
 
+    def test_documented_only_mapping_must_match_its_declared_endpoints(self):
+        reference = next(item["reference"] for item in self.data["manual_code_governance.json"] if "reference" in item)
+        reference["mappingFieldId"] = 50
+        self.assertIn("STORE_MARKET_CALENDAR: upstream, data source or lineage mismatch", validate_relations(self.data))
+
     def test_original_identities_and_gold_expectations(self):
         plans = self.data["fields.json"]
         old = sorted((f["id"], p["table"], f["name"]) for p in plans for f in p["fields"] if f["id"] <= 251)

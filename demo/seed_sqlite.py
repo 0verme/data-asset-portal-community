@@ -33,6 +33,7 @@ try:
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
+        reference_seed_history,
         reference_seed_inputs,
     )
 except ImportError:  # invoked directly from demo/
@@ -46,6 +47,7 @@ except ImportError:  # invoked directly from demo/
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
+        reference_seed_history,
         reference_seed_inputs,
     )
 
@@ -100,10 +102,10 @@ def _assert_existing_indicator_seed_rows_compatible(connection, seed_plan):
 
 def _assert_reference_seed_compatible(connection, seed_plan):
     for table, spec, keys, until_attached in reference_seed_guards(seed_plan):
-        if until_attached and all(connection.execute(
-            "SELECT 1 FROM p_mapping_reference WHERE reference_id=?", (ref_id,)
-        ).fetchone() for ref_id in until_attached):
-            continue
+        if until_attached:
+            history, params = reference_seed_history(seed_plan, "", until_attached)
+            if connection.execute(f"SELECT 1 WHERE {history}", params).fetchone():
+                continue
         columns = spec["columns"]
         def match(column):
             return f"{normalized_seed_key(column, column)} = {normalized_seed_key(column, '?')}"

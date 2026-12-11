@@ -332,8 +332,10 @@ class CommunityDemoSeedTests(unittest.TestCase):
                        source_role, join_condition, processing_note, mapping_snapshot, 'REVOKED'
                 FROM p_mapping_reference WHERE standard_version_id=88607
             """)
+            db.execute("UPDATE p_mapping_reference SET reference_id='alternate-uuid' WHERE standard_version_id=88607")
             db.execute("DELETE FROM p_field_mapping_field WHERE field_pk=49")
-            db.execute("UPDATE p_asset_field SET is_deleted='Y' WHERE field_id=294")
+            db.execute("UPDATE p_asset_table SET is_deleted='Y' WHERE asset_id=39")
+            db.execute("UPDATE p_asset_field SET is_deleted='Y' WHERE asset_id=39")
         self._seed()
         counts = verify_demo_database(self.database)
         self.assertEqual(counts["p_manual_code_table_standard"], 8)
@@ -342,7 +344,11 @@ class CommunityDemoSeedTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (9,))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (2,))
             self.assertIsNone(db.execute("SELECT field_pk FROM p_field_mapping_field WHERE field_pk=49").fetchone())
-            self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_field WHERE field_id=294").fetchone(), ("Y",))
+            self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference WHERE standard_version_id=88607").fetchone(),
+                             ("alternate-uuid",))
+            self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_table WHERE asset_id=39").fetchone(), ("Y",))
+            self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_field WHERE asset_id=39 ORDER BY field_id").fetchall(),
+                             [("Y",), ("Y",)])
 
     def test_reference_seed_rejects_conflicting_edition_date(self):
         self._seed()

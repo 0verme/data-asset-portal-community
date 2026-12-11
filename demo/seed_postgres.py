@@ -38,6 +38,7 @@ try:
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
+        reference_seed_history,
         reference_seed_inputs,
     )
 except ImportError:  # imported as demo.seed_postgres from tests
@@ -50,6 +51,7 @@ except ImportError:  # imported as demo.seed_postgres from tests
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
+        reference_seed_history,
         reference_seed_inputs,
     )
 
@@ -71,7 +73,7 @@ def select_literal(column, value):
     return f"CAST({sql} AS DATE)" if column == "effective_from" else sql
 
 
-def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=(), *, pending_references=()):
+def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=(), *, guard_filter=""):
     """Render an insert-only guard that aborts on conflicting seeded rows.
 
     Each SELECT returns the existing primary key plus valid canonical row
@@ -88,11 +90,6 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=(), *, pen
         "p_data_source": {k: f"existing.{k}" for k in ("source_name", "source_type")},
         "p_upstream_system": {k: f"existing.{k}" for k in ("system_name", "system_abbr", "db_type", "host_name")},
     }.get(table, {})
-    pending_condition = ""
-    if pending_references:
-        ids = ", ".join(map(literal, pending_references))
-        pending_condition = (f"(SELECT count(*) FROM {schema}.p_mapping_reference "
-                             f"WHERE reference_id IN ({ids})) < {len(pending_references)} AND ")
     branches = []
     for row in spec["rows"]:
         identity_conditions = []
@@ -122,7 +119,7 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=(), *, pen
         branches.append(
             f"SELECT {selected_values}\n"
             f"FROM {qualified_table} AS existing\n"
-            f"WHERE {pending_condition}("
+            f"WHERE {guard_filter}("
             + " OR ".join(identity_conditions)
             + ") AND ("
             + " OR ".join(mismatch_conditions)
@@ -178,7 +175,11 @@ def main():
             end="",
         )
     for table, spec, (primary_key, *natural_keys), pending in reference_seed_guards(seed_plan):
-        print(conflict_guard_sql(schema, table, spec, primary_key[0], natural_keys, pending_references=pending), end="")
+        guard_filter = ""
+        if pending:
+            history, params = reference_seed_history(seed_plan, f"{schema}.", pending)
+            guard_filter = "NOT " + history.replace("?", "{}").format(*map(literal, params)) + " AND "
+        print(conflict_guard_sql(schema, table, spec, primary_key[0], natural_keys, guard_filter=guard_filter), end="")
     header_codes = {row[0]: row[1] for row in seed_plan["p_manual_code_table"]["rows"]}
     for table_id, *_ in seed_plan["p_manual_code_registration"]["rows"]:
         code = header_codes[table_id]
