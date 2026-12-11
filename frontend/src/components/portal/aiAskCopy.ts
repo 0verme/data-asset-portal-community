@@ -77,9 +77,6 @@ const stepMessages = new Map([
   ["DAP 数据表目录精确 COUNT 已完成。", "tableCountDone"],
   ["无法唯一确认 DAP 目录统计范围，未执行 COUNT。", "countAmbiguous"],
   ["DAP 目录精确 COUNT 未返回可核实数值。", "countMissing"],
-  ["识别演示目录检索意图", "mockAnalyze"],
-  ["检索本地演示表和字段", "mockRetrieve"],
-  ["整理已匹配的演示资产", "mockOrganize"],
   ["正在解析统计对象与范围，并核对 DAP 权威目录计数。", "countStart"],
   ["DAP 目录精确 COUNT 超过单次问答总时限。", "countTimeout"],
   ["DAP 目录精确 COUNT 未能完成。", "countFailed"],
@@ -142,7 +139,14 @@ const fallbackStep = new Map<string, "metadataCount" | "planning" | "merge" | "v
 
 // Translate only known progress envelopes. The suffix is query/asset data,
 // and unknown server diagnostics and the stored SSE events remain verbatim.
-export function executionStepLabel(id: string, message: string, t: TFunction<"common">): string {
+export function executionStepLabel(id: string, message: string, t: TFunction<"common">, mock = false): string {
+  // Mock stages are emitted locally. Resolve by ID only in Mock mode so the
+  // Remote bundle need not embed the Mock adapter's message markers.
+  if (mock) {
+    if (id === "analyzing") return t("askExecution.messages.mockAnalyze");
+    if (id === "retrieving") return t("askExecution.messages.mockRetrieve");
+    if (id === "organizing") return t("askExecution.messages.mockOrganize");
+  }
   if (!message) {
     const key = id.startsWith("rag-round-") ? "retrieval" : fallbackStep.get(id) ?? "generic";
     return t(`askExecution.stepFallback.${key}`);

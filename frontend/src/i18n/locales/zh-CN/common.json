@@ -29,7 +29,7 @@
       "batchVerified": "DAP 目录候选核验完成。", "batchFailed": "DAP 目录候选核验失败。",
       "reportCountDone": "DAP 报表资产目录精确 COUNT 已完成。", "tableCountDone": "DAP 数据表目录精确 COUNT 已完成。",
       "countAmbiguous": "无法唯一确认 DAP 目录统计范围，未执行 COUNT。", "countMissing": "DAP 目录精确 COUNT 未返回可核实数值。",
-      "mockAnalyze": "识别演示目录检索意图", "mockRetrieve": "检索本地演示表和字段", "mockOrganize": "整理已匹配的演示资产",
+      "mockAnalyze": "确定要在演示目录中查找的内容", "mockRetrieve": "在本地演示目录中查找表和字段", "mockOrganize": "整理已匹配的演示资产",
       "countStart": "正在解析统计对象与范围，并核对 DAP 权威目录计数。",
       "countTimeout": "DAP 目录精确 COUNT 超过单次问答总时限。",
       "countFailed": "DAP 目录精确 COUNT 未能完成。",

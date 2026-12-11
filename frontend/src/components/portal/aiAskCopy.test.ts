@@ -10,7 +10,8 @@ const zh = i18n.getFixedT("zh-CN", "common");
 
 test("execution labels translate product messages while retaining original query and unknown diagnostics", () => {
   assert.equal(executionStepLabel("catalog-1", "DAP 目录候选核验完成。", en), "DAP catalog candidate verification complete.");
-  assert.equal(executionStepLabel("retrieving", "检索本地演示表和字段", en), "Search local demo tables and fields");
+  assert.equal(executionStepLabel("retrieving", "检索本地演示表和字段", en, true), "Search local demo tables and fields");
+  assert.equal(executionStepLabel("retrieving", "自定义检索状态", en), "自定义检索状态");
   assert.equal(executionStepLabel("search-1", "检索完成：订单额 <literal>", en), "Search complete: 订单额 <literal>");
   assert.equal(executionStepLabel("search-1", "自定义诊断", en), "自定义诊断");
 });

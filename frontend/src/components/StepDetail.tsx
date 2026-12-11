@@ -1,6 +1,7 @@
 import type { AiAskExecutionStatus } from "../api/aiAskExecution.ts";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { VITE_API_MODE } from "../config/apiMode.ts";
 import { executionStepLabel } from "./portal/aiAskCopy.ts";
 import { displayStepStatus, type AiAskRawStep } from "./aiAskStepSummary.ts";
 import {
@@ -176,7 +177,7 @@ export function StepDetail({ steps, status, messagesOnly }: {
             <span className="sp-ai-execution-marker" aria-hidden="true" />
             <div className="sp-ai-execution-step-body">
               <div className="sp-ai-execution-step-head">
-                <strong>{executionStepLabel(step.id, step.message || "", t)}</strong>
+                <strong>{executionStepLabel(step.id, step.message || "", t, VITE_API_MODE === "mock")}</strong>
                 <span>{t(`askExecution.statuses.${displayStatus}`)}</span>
               </div>
               {!messagesOnly && <StepDetails step={step} />}
