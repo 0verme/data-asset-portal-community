@@ -13,10 +13,6 @@
 // limitations under the License.
 
 import { API_MODE } from "./apiMode.ts";
-import {
-  UPSTREAM_DB_TYPE_VALUES,
-  UPSTREAM_DEPT_VALUES,
-} from "../data/commonCodes.ts";
 
 export interface AssetRoute {
   page: string;
@@ -166,11 +162,6 @@ export const ASSET_VIEW_OPTIONS: ReadonlySet<string> = new Set([
   "group",
 ]);
 export const DATA_MODE = API_MODE;
-
-// Compatibility aliases retained for modules that use the defaults namespace.
-// The option values themselves are defined by the local common-code catalog.
-export const DEFAULT_UPSTREAM_DB_TYPES = UPSTREAM_DB_TYPE_VALUES;
-export const DEFAULT_UPSTREAM_DEPTS = UPSTREAM_DEPT_VALUES;
 
 export const DEFAULT_PUSH_PROTOCOL_OPTIONS = ["HTTP", "OSS"] as const;
 export const DEFAULT_PUSH_AUTH_OPTIONS = ["密钥认证", "账号密码"] as const;

@@ -4,7 +4,7 @@
  * The directory identities come from the existing mock asset API.
  */
 import { getAssetTables, type AssetTableField, type AssetTableItem } from "../api/assets.ts";
-import { parseAiAskResponse, type AiAskCandidate, type AiAskResponse, type AiAskProgressStep } from "../api/aiAsk.ts";
+import { parseAiAskResponse, type AiAskCandidate, type AiAskResponse } from "../api/aiAsk.ts";
 import type { AiAskExecutionEvent } from "../api/aiAskExecution.ts";
 
 interface DemoConcept {
@@ -196,22 +196,4 @@ export async function askMockAiWithExecution(
   emit("answer", "answer", "演示答案已就绪", { response: answer });
   emit("done", "done", "演示问答完成", { status: "completed", stepCount: 3 });
   return { response: answer, status: "completed" };
-}
-
-export async function askMockAiWithProgress(
-  query: string,
-  onProgress: (step: AiAskProgressStep) => void,
-  topK = 10,
-  signal?: AbortSignal,
-): Promise<AiAskResponse> {
-  const result = await askMockAiWithExecution(query, (event) => {
-    if (event.event === "step_start" || event.event === "step_complete") {
-      onProgress({
-        id: event.stepId as AiAskProgressStep["id"],
-        status: event.event === "step_start" ? "running" : "completed",
-        elapsedMs: 0,
-      });
-    }
-  }, "all", topK, signal);
-  return result.response;
 }

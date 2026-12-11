@@ -90,7 +90,6 @@ export const UPSTREAM_DEPT_OPTIONS = [
 ] as const satisfies readonly UpstreamOption[];
 
 export const UPSTREAM_DB_TYPE_VALUES = UPSTREAM_DB_TYPE_OPTIONS.map(({ value }) => value);
-export const UPSTREAM_DEPT_VALUES = UPSTREAM_DEPT_OPTIONS.map(({ value }) => value);
 
 const COMMON_CODES: CommonCodeCatalog = {
   categories: [

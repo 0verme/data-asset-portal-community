@@ -90,15 +90,6 @@ function parseGroups(value: unknown): RecommendationGroupSettings[] {
   return groups.sort((left, right) => left.sortOrder - right.sortOrder);
 }
 
-/** Legacy consumers still read the original item-only response. */
-export async function getHotKeywords(includeDevelopment = false): Promise<PortalHotKeyword[]> {
-  if (VITE_API_MODE === 'mock') return (await import('../mock/portalRecommendations.ts')).listPublic();
-  return parsePublicItems(await requestRemote<{ items?: unknown }>('/search/hot-keywords', {
-    params: includeDevelopment ? { includeDevelopment: true } : undefined,
-    suppressUnauthorizedEvent: true,
-  }));
-}
-
 export async function getPortalRecommendations(includeDevelopment: boolean) {
   if (VITE_API_MODE === 'mock') {
     return (await import('../mock/portalRecommendations.ts')).getPublicRecommendations();
