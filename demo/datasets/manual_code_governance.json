@@ -85,6 +85,7 @@
     "reference": {
       "id": "88600000-0000-4000-8000-000000000001",
       "mappingFieldId": 49,
+      "documentedOnly": true,
       "field": "source_alpha3",
       "join": "STORE_MARKET_CALENDAR.MARKET_ALPHA3 = DWD_REF_COUNTRY_CODE_MAP.source_alpha3",
       "note": "在同一演示版次取 target_alpha2（例如 CHN → CN）；未命中交由上游复核。仅为加工说明，不在门户执行转换。"

@@ -38,6 +38,7 @@ try:
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
+        reference_seed_inputs,
     )
 except ImportError:  # imported as demo.seed_postgres from tests
     from demo.seed_loader import (  # noqa: E402
@@ -49,6 +50,7 @@ except ImportError:  # imported as demo.seed_postgres from tests
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
+        reference_seed_inputs,
     )
 
 
@@ -62,6 +64,11 @@ def literal(value):
 
 def values(items):
     return ",\n".join("(" + ",".join(literal(value) for value in row) + ")" for row in items)
+
+
+def select_literal(column, value):
+    sql = literal(value)
+    return f"CAST({sql} AS DATE)" if column == "effective_from" else sql
 
 
 def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=(), *, pending_references=()):
@@ -109,7 +116,7 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=(), *, pen
                     f"(existing.{column} IS NULL OR existing.{column} <> {literal(value)})"
                 )
         selected_values = ", ".join([
-            f"existing.{column}" if column == primary_key else literal(value)
+            f"existing.{column}" if column == primary_key else select_literal(column, value)
             for column, value in zip(columns, row)
         ] + list(insert_only.values()))
         branches.append(
@@ -195,6 +202,7 @@ def main():
     print(f"LOCK TABLE {table_name} IN SHARE ROW EXCLUSIVE MODE;")
     for statement in snapshot_transition_sql(table_name, content_hash):
         print(statement + ";")
+    inputs = reference_seed_inputs(seed_plan)
     for table, spec in seed_plan.items():
         if not spec["rows"]:
             continue
@@ -211,17 +219,21 @@ def main():
             "p_lineage_edge": "snapshot_id,edge_id",
             "p_role_permission": "role_code,permission_code",
         }.get(table, spec["columns"][0])
-        if table in {"p_manual_code_table_standard", "p_mapping_reference"}:
-            for row in spec["rows"]:
-                condition, params = reference_seed_condition(table, row, seed_plan, f"{schema}.")
-                where = condition.replace("?", "{}").format(*map(literal, params))
-                print(f"INSERT INTO {schema}.{table} ({columns})\n"
-                      f"SELECT {', '.join(map(literal, row))} WHERE {where}\n"
-                      f"ON CONFLICT ({key_column}) DO NOTHING;")
-        else:
+        unconditional = []
+        for row in spec["rows"]:
+            condition, params = reference_seed_condition(table, row, seed_plan, f"{schema}.", inputs)
+            if not condition:
+                unconditional.append(row)
+                continue
+            where = condition.replace("?", "{}").format(*map(literal, params))
+            selected = ", ".join(select_literal(column, value) for column, value in zip(spec["columns"], row))
+            print(f"INSERT INTO {schema}.{table} ({columns})\n"
+                  f"SELECT {selected} WHERE {where}\n"
+                  f"ON CONFLICT ({key_column}) DO NOTHING;")
+        if unconditional:
             print(
                 f"INSERT INTO {schema}.{table} ({columns}) VALUES\n"
-                + values(spec["rows"])
+                + values(unconditional)
                 + f"\nON CONFLICT ({key_column}) DO NOTHING;"
             )
     system_codes = ", ".join(literal(code) for code in demo_push_system_codes())

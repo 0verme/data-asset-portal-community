@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing, redirect_stderr, redirect_stdout
 from io import StringIO
 import tempfile
@@ -309,6 +311,45 @@ class CommunityDemoSeedTests(unittest.TestCase):
                              ("Revised",))
             self.assertEqual(db.execute("SELECT target_field_name FROM p_field_mapping_field WHERE field_pk=990").fetchone(),
                              ("another_target",))
+
+    def test_reference_seed_and_bootstrap_retain_user_history_and_removed_inputs(self):
+        from scripts.community_demo import verify_demo_database
+
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "schema_migrate.py"), "apply",
+                        "--profile", "community_sqlite", "--config", str(self.config_path)],
+                       check=True, capture_output=True, text=True)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                INSERT INTO p_manual_code_table_standard
+                SELECT 99001, table_id, authority, standard_code, scheme, 'Operator edition',
+                       'operator-edition', evidence_ref, effective_from, status, created_at
+                FROM p_manual_code_table_standard WHERE standard_version_id=88607
+            """)
+            db.execute("""
+                INSERT INTO p_mapping_reference
+                SELECT 'operator-reference', field_pk, table_id, asset_id, field_id, 99001,
+                       source_role, join_condition, processing_note, mapping_snapshot, 'REVOKED'
+                FROM p_mapping_reference WHERE standard_version_id=88607
+            """)
+            db.execute("DELETE FROM p_field_mapping_field WHERE field_pk=49")
+            db.execute("UPDATE p_asset_field SET is_deleted='Y' WHERE field_id=294")
+        self._seed()
+        counts = verify_demo_database(self.database)
+        self.assertEqual(counts["p_manual_code_table_standard"], 8)
+        self.assertEqual(counts["p_mapping_reference"], 1)
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (9,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (2,))
+            self.assertIsNone(db.execute("SELECT field_pk FROM p_field_mapping_field WHERE field_pk=49").fetchone())
+            self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_field WHERE field_id=294").fetchone(), ("Y",))
+
+    def test_reference_seed_rejects_conflicting_edition_date(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE p_manual_code_table_standard SET effective_from='2026-01-01' WHERE standard_version_id=88607")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_manual_code_table_standard"):
+            self._seed()
 
     def test_reference_seed_refuses_wrong_upstream_and_duplicate_mapping(self):
         self._seed()

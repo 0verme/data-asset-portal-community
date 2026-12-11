@@ -498,7 +498,7 @@ def verify_demo_database(database: Path) -> dict[str, int]:
         RAG_CONFIG_ITEM_CODE,
         RAG_CONFIG_ITEM_NAME,
     )
-    from demo.seed_loader import ADMIN_USER, community_seed_plan
+    from demo.seed_loader import ADMIN_USER, community_seed_plan, reference_seed_inputs
 
     if not database.is_file():
         raise BootstrapError(f"Demo database was not created: {database}")
@@ -590,28 +590,37 @@ def verify_demo_database(database: Path) -> dict[str, int]:
         if active != [(snapshot_id,)]:
             raise BootstrapError("Expected exactly the current retail seed as ACTIVE lineage snapshot")
 
+        retained_inputs = reference_seed_inputs(plan)
+        reference_ids = ({row[0] for row in connection.execute("SELECT reference_id FROM p_mapping_reference")}
+                         if "p_mapping_reference" in plan else set())
+        identity_columns = {
+            "p_manual_code_registration": "table_id",
+            "p_manual_code_table_standard": "standard_version_id",
+            "p_mapping_reference": "reference_id",
+        }
+        for table, _ in retained_inputs:
+            identity_columns[table] = plan[table]["columns"][0]
+
         counts: dict[str, int] = {}
         for table, spec in plan.items():
+            # The migration-owned inactive configuration rows are intentionally
+            # outside the deterministic Community demo seed plan.
+            expected = len(spec["rows"]) + {"p_code_category": 2, "p_code_item": 2}.get(table, 0)
             if table in ("p_lineage_snapshot", "p_lineage_node", "p_lineage_edge"):
                 # Historical snapshots remain available after an in-place retail seed upgrade.
                 count = connection.execute(
                     f"SELECT COUNT(*) FROM {table} WHERE snapshot_id = ?", (snapshot_id,)
                 ).fetchone()[0]
-            elif table == "p_manual_code_registration":
-                # Existing registrations and unbinds are maintained by the user.
-                expected_ids = {row[0] for row in spec["rows"]}
-                registered_ids = {row[0] for row in connection.execute(
-                    "SELECT table_id FROM p_manual_code_registration"
-                )}
-                count = len(registered_ids & expected_ids)
+            elif table in identity_columns:
+                # User-authored governance history is outside the seed plan.
+                # Existing references may point to intentionally removed inputs.
+                ids = {row[0] for row in connection.execute(f"SELECT {identity_columns[table]} FROM {table}")}
+                required_ids = {row[0] for row in spec["rows"]
+                                if row[0] in ids or not reference_ids.intersection(retained_inputs.get((table, row[0]), ()))}
+                count = len(ids & required_ids)
+                expected = len(required_ids)
             else:
                 count = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            # The migration-owned inactive configuration rows are intentionally
-            # outside the deterministic Community demo seed plan.
-            expected = len(spec["rows"]) + {
-                "p_code_category": 2,
-                "p_code_item": 2,
-            }.get(table, 0)
             if count != expected:
                 raise BootstrapError(
                     f"Unexpected demo count for {table}: {count} (expected {expected})"

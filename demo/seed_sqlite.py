@@ -33,6 +33,7 @@ try:
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
+        reference_seed_inputs,
     )
 except ImportError:  # invoked directly from demo/
     from backend.app.authorization.persistence import seed_rbac  # noqa: E402
@@ -45,6 +46,7 @@ except ImportError:  # invoked directly from demo/
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
+        reference_seed_inputs,
     )
 
 
@@ -139,6 +141,7 @@ def prepare_snapshot(connection, seed_plan):
 
 
 def insert_rows(connection, seed_plan):
+    inputs = reference_seed_inputs(seed_plan)
     for table, spec in seed_plan.items():
         columns = ", ".join(spec["columns"])
         placeholders = ", ".join("?" for _ in spec["columns"])
@@ -146,7 +149,7 @@ def insert_rows(connection, seed_plan):
             f"INSERT OR IGNORE INTO {table} ({columns}) VALUES ({placeholders})"
         )
         for row in spec["rows"]:
-            condition, params = reference_seed_condition(table, row, seed_plan, "")
+            condition, params = reference_seed_condition(table, row, seed_plan, "", inputs)
             if not condition or connection.execute(f"SELECT 1 WHERE {condition}", params).fetchone():
                 connection.execute(statement, row)
 

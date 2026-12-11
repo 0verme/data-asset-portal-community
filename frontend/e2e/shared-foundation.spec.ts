@@ -54,7 +54,7 @@ for (const [theme, accent, language] of [["light", "green", "zh-CN"], ["dark", "
       return { line: getComputedStyle(el, "::before").backgroundColor, expected };
     });
     expect(colors.line).toBe(colors.expected);
-    await expect(page.locator(".code-table-page table tbody tr")).toHaveCount(8);
+    await expect(page.locator(".code-table-page table tbody tr")).toHaveCount(11);
     if (accent === "purple") await page.screenshot({ path: info.outputPath("shared-filter.png") });
     await page.goto("/data-warehouse?layout=list&q=" + encodeURIComponent("订单"));
     const mark = page.locator("mark.hl").first();

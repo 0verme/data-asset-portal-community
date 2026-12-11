@@ -116,6 +116,20 @@ def normalized_seed_key(column, value):
     return value
 
 
+def reference_seed_inputs(plan):
+    """Fixture endpoints that must not be recreated once history exists."""
+    inputs = {}
+    fields = plan.get("p_field_mapping_field", {}).get("rows", ())
+    table_ids = {row[0]: row[1] for row in fields}
+    for ref_id, field_pk, _, _, field_id, *_ in plan.get("p_mapping_reference", {}).get("rows", ()):
+        table_id = table_ids[field_pk]
+        keys = [("p_asset_field", field_id), ("p_field_mapping_table", table_id)]
+        keys.extend(("p_field_mapping_field", row[0]) for row in fields if row[1] == table_id)
+        for key in keys:
+            inputs.setdefault(key, []).append(ref_id)
+    return {key: tuple(ids) for key, ids in inputs.items()}
+
+
 def reference_seed_guards(plan):
     """Match only IDs/identities used by the synthetic registrations."""
     bindings = plan["p_manual_code_registration"]["rows"]
@@ -130,6 +144,7 @@ def reference_seed_guards(plan):
     # Once the reference exists, let the product retain its original snapshot
     # and report REVIEW/UNAVAILABLE if the user edits the live mapping.
     pending = tuple(row[0] for row in refs)
+    inputs = reference_seed_inputs(plan)
     for table, keys, extra, subset in (
         ("p_manual_code_table", (("table_id",), ("table_code",)), ("table_name", "table_style", "created_by"),
          lambda row: row[0] in header_ids),
@@ -147,7 +162,7 @@ def reference_seed_guards(plan):
         ("p_data_source", (("source_id",), ("source_code",)),
          ("is_deleted",), lambda row: row[0] in source_ids),
         ("p_manual_code_table_standard", (("standard_version_id",), ("table_id", "edition_key")),
-         ("authority", "standard_code", "scheme", "edition", "evidence_ref"), lambda row: True),
+         ("authority", "standard_code", "scheme", "edition", "evidence_ref", "effective_from"), lambda row: True),
         ("p_mapping_reference", (("reference_id",),),
          ("field_pk", "table_id", "asset_id", "field_id", "standard_version_id", "source_role",
           "join_condition", "processing_note", "mapping_snapshot"), lambda row: True),
@@ -156,22 +171,28 @@ def reference_seed_guards(plan):
         columns = [column for key in keys for column in key] + list(extra)
         # Directory and mapping rows default to active; refuse a soft-deleted identity.
         indices = [spec["columns"].index(column) if column != "is_deleted" else None for column in columns]
-        until_attached = pending if table in {
-            "p_field_mapping_table", "p_field_mapping_field", "p_upstream_system", "p_data_source",
-        } else ()
-        yield table, {"columns": columns, "rows": [
-            [row[i] if i is not None else "N" for i in indices] for row in spec["rows"] if subset(row)
-        ]}, keys, until_attached
+        grouped = {}
+        for row in spec["rows"]:
+            if subset(row):
+                until_attached = pending if table in {"p_upstream_system", "p_data_source"} else inputs.get((table, row[0]), ())
+                grouped.setdefault(until_attached, []).append([row[i] if i is not None else "N" for i in indices])
+        for until_attached, rows in grouped.items():
+            yield table, {"columns": columns, "rows": rows}, keys, until_attached
 
 
-def reference_seed_condition(table, row, plan, schema_prefix):
+def reference_seed_condition(table, row, plan, schema_prefix, inputs):
     """Guard new dependent rows against existing governance edits on seed replay.
 
     Use parameters for values in SQLite and the SQL generator's normal literal
     serializer for exported SQL. Existing editions/references stay insert-only.
     """
     if table not in {"p_manual_code_table_standard", "p_mapping_reference"}:
-        return "", ()
+        ids = inputs.get((table, row[0]), ())
+        if not ids:
+            return "", ()
+        markers = ", ".join("?" for _ in ids)
+        return (f"NOT EXISTS (SELECT 1 FROM {schema_prefix}p_mapping_reference "
+                f"WHERE reference_id IN ({markers}))", ids)
     table_id = row[1] if table == "p_manual_code_table_standard" else row[2]
     asset_id = next(r[1] for r in plan["p_manual_code_registration"]["rows"] if r[0] == table_id)
     condition = (f"EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_registration "
@@ -638,6 +659,7 @@ def community_seed_plan() -> dict[str, dict]:
         # Same edition identity as the governance service.
         key = hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
         standard_rows.append((edition_id, table_id, *parts, key, edition.evidenceRef,
+                              edition.effectiveFrom.isoformat() if edition.effectiveFrom else None,
                               "active", header["updatedAt"]))
         if "reference" not in enrichment:
             continue
@@ -912,7 +934,7 @@ def community_seed_plan() -> dict[str, dict]:
         ),
         "p_manual_code_table_standard": spec(
             ("standard_version_id", "table_id", "authority", "standard_code", "scheme", "edition",
-             "edition_key", "evidence_ref", "status", "created_at"),
+             "edition_key", "evidence_ref", "effective_from", "status", "created_at"),
             standard_rows,
         ),
         "p_mapping_reference": spec(

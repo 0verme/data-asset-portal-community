@@ -66,8 +66,8 @@ test("admin code-table status filter and form use their intended controls", asyn
   const allStatus = sidebar.getByRole("button", { name: /全部状态/ });
   const enabled = sidebar.getByRole("button", { name: /启用/ });
   await expect(allStatus).toHaveAttribute("aria-pressed", "true");
-  await expect(allStatus).toContainText("8");
-  await expect(enabled).toContainText("7");
+  await expect(allStatus).toContainText("11");
+  await expect(enabled).toContainText("10");
   await expect(sidebar.getByRole("button", { name: /禁用/ })).toContainText("1");
   await expect(page.getByRole("combobox", { name: "状态筛选" })).toHaveCount(0);
   await expect(page.locator(".code-table-status-filter")).toHaveCount(0);
@@ -83,13 +83,13 @@ test("admin code-table status filter and form use their intended controls", asyn
   });
   await enabled.click();
   await expect(enabled).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(7);
+  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(10);
   await expect(page.getByRole("button", { name: "清除状态筛选：启用" })).toBeVisible();
   await expect(page.locator(".code-table-page .status-action-disable").first()).toBeVisible();
   expect(new URL(page.url()).searchParams.has("status")).toBe(false);
   expect(statusMutations).toEqual([]);
   await page.getByRole("button", { name: "清除状态筛选：启用" }).click();
-  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(8);
+  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(11);
 
   await page.getByRole("main").getByRole("button", { name: "新增码值表" }).click();
   const codeInput = page.getByLabel("表编码");
@@ -116,9 +116,9 @@ test("code-table facet counts combine search, style, and status and clear indepe
   const disabled = sidebar.getByRole("button", { name: /禁用/ });
   await dimension.click();
   await expect(dimension).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(4);
-  await expect(allStatus).toContainText("4");
-  await expect(sidebar.getByRole("button", { name: /启用/ })).toContainText("4");
+  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(2);
+  await expect(allStatus).toContainText("2");
+  await expect(sidebar.getByRole("button", { name: /启用/ })).toContainText("2");
   await expect(disabled).toContainText("0");
 
   await disabled.click();
@@ -126,29 +126,29 @@ test("code-table facet counts combine search, style, and status and clear indepe
   await expect(page.getByRole("button", { name: "清除状态筛选：禁用" })).toBeVisible();
   await expect(page.getByRole("button", { name: "清除样式筛选：维度字典" })).toBeVisible();
   await page.getByRole("button", { name: "清除状态筛选：禁用" }).click();
-  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(4);
+  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(2);
   await expect(dimension).toHaveAttribute("aria-pressed", "true");
   await expect(allStatus).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "清除样式筛选：维度字典" }).click();
-  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(8);
+  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(11);
 
-  await page.goto("/code-table-maintenance?q=STATUS");
-  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(3);
-  await expect(allStatus).toContainText("3");
-  await expect(sidebar.getByRole("button", { name: /启用/ })).toContainText("2");
+  await page.goto("/code-table-maintenance?q=DELIVERY");
+  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(1);
+  await expect(allStatus).toContainText("1");
+  await expect(sidebar.getByRole("button", { name: /启用/ })).toContainText("0");
   await expect(disabled).toContainText("1");
   await disabled.click();
   await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(1);
-  await expect(sidebar.getByRole("button", { name: /状态流转/ })).toContainText("1");
-  expect(new URL(page.url()).searchParams.get("q")).toBe("STATUS");
+  const mappingStyle = sidebar.getByRole("button", { name: /业务映射/ });
+  await expect(mappingStyle).toContainText("1");
+  expect(new URL(page.url()).searchParams.get("q")).toBe("DELIVERY");
   expect(new URL(page.url()).searchParams.has("status")).toBe(false);
 
-  const statusStyle = sidebar.getByRole("button", { name: /状态流转/ });
-  await statusStyle.click();
-  await expect(statusStyle).toHaveAttribute("aria-pressed", "true");
+  await mappingStyle.click();
+  await expect(mappingStyle).toHaveAttribute("aria-pressed", "true");
   await allStatus.click();
-  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(3);
-  await expect(statusStyle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(1);
+  await expect(mappingStyle).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "清除状态筛选：禁用" })).toHaveCount(0);
 });
 
@@ -224,7 +224,7 @@ test("mobile status drawer leaves a keyboard-accessible summary and clear action
     await clearStatus.focus();
     await expect(clearStatus).toBeFocused();
     await clearStatus.press("Enter");
-    await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(8);
+    await expect(page.locator(".code-table-page table.dt tbody tr")).toHaveCount(11);
     expect(new URL(page.url()).searchParams.has("status")).toBe(false);
   }
 });
