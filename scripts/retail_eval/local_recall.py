@@ -13,7 +13,7 @@ from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
 from backend.app.services.search_provider import KeywordSearchProvider
-from .catalog import DATASET, identity
+from .catalog import COLLECTION, DATASET, identity, load_gold
 from .fixtures import sqlite_catalog
 from .scoring import count_match
 
@@ -150,10 +150,21 @@ def replay_case(case, variant, gold, record):
     return summary
 
 
-def replay(snapshot=None):
-    gold = json.loads(DATASET.read_text())
+def replay(snapshot=None, dataset=DATASET):
     plans = json.loads(PLANS.read_text())
     with sqlite_catalog(snapshot):
+        collections = None
+        if snapshot is not None:
+            from fastapi.testclient import TestClient
+            from backend.app.fastapi_app import create_fastapi_app
+
+            with TestClient(create_fastapi_app()) as client:
+                collections = {}
+                for kind, path in COLLECTION.items():
+                    response = client.get(f"/api/{path}")
+                    response.raise_for_status()
+                    collections[kind] = response.json()["items"]
+        gold, _, _ = load_gold(dataset, seed=collections)
         return {name: replay_case(case, i, gold, plans.get(name, {}))
                 for case in gold["cases"] for i in range(len(case["questions"]))
                 if (name := f"{case['id']}-{i + 1}") in plans or not case.get("assets")}
@@ -162,9 +173,12 @@ def replay(snapshot=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, help="copy an existing SQLite snapshot read-only (default: fresh seed)")
+    parser.add_argument("--gold-version", choices=("retail-v2", DATASET.stem), default=DATASET.stem)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    rows = replay(args.catalog)
+    if args.catalog is None and args.gold_version != DATASET.stem:
+        parser.error("A historical --gold-version requires the matching --catalog snapshot")
+    rows = replay(args.catalog, DATASET.with_name(args.gold_version + ".json"))
     args.out.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
     for name, row in rows.items():
         print("PASS" if row["pass"] else "FAIL", name, row["plan"], row["evidenceHits"])

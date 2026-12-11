@@ -30,6 +30,7 @@ try:
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        reference_seed_guards,
     )
 except ImportError:  # invoked directly from demo/
     from backend.app.authorization.persistence import seed_rbac  # noqa: E402
@@ -39,6 +40,7 @@ except ImportError:  # invoked directly from demo/
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        reference_seed_guards,
     )
 
 
@@ -90,6 +92,34 @@ def _assert_existing_indicator_seed_rows_compatible(connection, seed_plan):
                 )
 
 
+def _assert_reference_seed_compatible(connection, seed_plan):
+    for table, spec, keys in reference_seed_guards(seed_plan):
+        columns = spec["columns"]
+        def match(column):
+            return "lower(trim(field_name)) = lower(trim(?))" if column == "field_name" else f"{column} = ?"
+
+        condition = " OR ".join("(" + " AND ".join(match(c) for c in key) + ")" for key in keys)
+        for row in spec["rows"]:
+            params = [row[columns.index(column)] for key in keys for column in key]
+            matches = connection.execute(
+                f"SELECT {', '.join(columns)} FROM {table} WHERE {condition}", params
+            )
+            if any(tuple(current) != tuple(row) for current in matches):
+                raise ValueError(f"Demo seed aborted: conflicting reference identity in {table}")
+    header_codes = {row[0]: row[1] for row in seed_plan["p_manual_code_table"]["rows"]}
+    for table_id, asset_id, *_ in seed_plan["p_manual_code_registration"]["rows"]:
+        if connection.execute("SELECT 1 FROM p_manual_code_registration WHERE table_id=?", (table_id,)).fetchone():
+            continue  # Respect prior edits, including explicit unbinds.
+        if connection.execute("SELECT 1 FROM p_manual_code_registration WHERE asset_id=?", (asset_id,)).fetchone():
+            raise ValueError("Demo seed aborted: reference asset is already registered to another header")
+        # ORDER_STATUS is the seeded, already read-only shared parameter group.
+        code = header_codes[table_id]
+        if code != "ORDER_STATUS" and connection.execute(
+            "SELECT 1 FROM p_code_item WHERE category_code=? LIMIT 1", (code,)
+        ).fetchone():
+            raise ValueError("Demo seed aborted: existing legacy reference values require explicit claim")
+
+
 def prepare_snapshot(connection, seed_plan):
     snapshot = seed_plan["p_lineage_snapshot"]
     content_hash = snapshot["rows"][0][snapshot["columns"].index("content_hash")]
@@ -114,6 +144,7 @@ def insert_rows(connection, seed_plan):
 def seed_rows(connection, database, *, include_demo_admin=True):
     seed_plan = community_seed_plan()
     _assert_existing_indicator_seed_rows_compatible(connection, seed_plan)
+    _assert_reference_seed_compatible(connection, seed_plan)
     seed_rbac(
         connection,
         {"type": "sqlite", "database": str(database)},

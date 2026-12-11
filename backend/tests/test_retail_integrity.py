@@ -82,9 +82,14 @@ class RetailIntegrityTests(unittest.TestCase):
         self.assertEqual("cff5ab95634cfbd03301cae314b3f4c52308438583ca15625fdc46c2d693430d",
                          hashlib.sha256(payload.encode()).hexdigest())
         gold, _, _ = load_gold()
-        previous = json.loads(Path(DATASET).with_name("retail-v1.json").read_text())
-        self.assertEqual(previous["cases"], gold["cases"])
+        previous = json.loads(Path(DATASET).with_name("retail-v2.json").read_text())
         self.assertEqual(previous["assets"], gold["assets"])
+        self.assertEqual((32, 269), (gold["counts"]["table"], gold["counts"]["field"]))
+        revised_counts = {"table-count": 32, "domain-count": 7}
+        for case in previous["cases"]:
+            if case["id"] in revised_counts:
+                case["count"]["value"] = revised_counts[case["id"]]
+        self.assertEqual(previous["cases"], gold["cases"])
 
     def test_synthetic_metadata_excludes_credential_values(self):
         self.assertFalse(contains_sensitive_value(self.data))

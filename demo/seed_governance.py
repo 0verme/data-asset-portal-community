@@ -11,13 +11,15 @@ from demo.seed_sqlite import insert_rows, prepare_snapshot, seed_rows
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "metadata_ingestion"
 
 
-def complete_retail_fields(connection, plan):
+def complete_retail_fields(connection, plan, lineage_tables):
     """Add missing V5 fields only to exact, unbound retail seed tables."""
     fields = plan["p_asset_field"]
     assets = plan["p_asset_table"]
     asset_columns = ", ".join(assets["columns"])
     field_columns = ", ".join(fields["columns"])
     for asset in assets["rows"]:
+        if asset[assets["columns"].index("table_name")] not in lineage_tables:
+            continue
         asset_id = asset[assets["columns"].index("asset_id")]
         expected = {tuple(row) for row in fields["rows"] if row[1] == asset_id}
         stored = set(connection.execute(
@@ -55,11 +57,17 @@ def upgrade_lineage(connection):
         raise ValueError("Refusing to replace another lineage source")
     # Publication catalog bindings refer to the deterministic retail asset IDs.
     assets = plan["p_asset_table"]
+    nodes = plan["p_lineage_node"]
+    lineage_tables = {
+        row[nodes["columns"].index("node_name")] for row in nodes["rows"]
+        if row[nodes["columns"].index("kind_code")] == "table"
+    }
     actual = dict(connection.execute("SELECT asset_id, table_name FROM p_asset_table WHERE is_deleted='N'"))
     for row in assets["rows"]:
-        if actual.get(row[assets["columns"].index("asset_id")]) != row[assets["columns"].index("table_name")]:
+        name = row[assets["columns"].index("table_name")]
+        if name in lineage_tables and actual.get(row[assets["columns"].index("asset_id")]) != name:
             raise ValueError("Retail asset identity differs from the Demo catalog")
-    complete_retail_fields(connection, plan)
+    complete_retail_fields(connection, plan, lineage_tables)
     prepare_snapshot(connection, plan)
     insert_rows(connection, {table: plan[table] for table in tables})
     for table in tables:

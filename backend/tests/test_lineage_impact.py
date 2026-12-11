@@ -146,6 +146,9 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual("local", data["coverage"])
         self.assertEqual({"DWM": 2, "DWS": 1}, s["layers"])
         self.assertTrue(all(c["count"] for c in s["consumers"].values()), s)
+        push = next(asset for asset in data["assets"] if asset["kind"] == "push")
+        self.assertEqual((push["id"], push["name"], push["detail"]),
+                         ("push/10", "JOB_BI_01", "/push/DEMO_BI/JOB_BI_01"))
         self.assertEqual(len(set(data["items"])), len(data["items"]))
         paths = {p["target"]: p for p in data["paths"]}
         self.assertEqual(2, len(paths["table/12"]["evidence"]))

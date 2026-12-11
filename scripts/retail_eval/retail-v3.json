@@ -1,0 +1,28 @@
+{
+  "version": "retail-v3",
+  "seedDigest": "aa17acfa1c94aa7a539ef0f56920d8c6858d3a7066d0329da97089473c569364",
+  "counts": {"table": 32, "field": 269, "indicator": 16, "report": 8, "api": 10},
+  "assets": {
+    "salesTable": {"assetType": "table", "assetId": 22, "name": "DWS_TRADE_SALES_STAT_1D", "displayName": "全渠道销售汇总日表"},
+    "grossField": {"assetType": "field", "assetId": 22, "fieldId": 180, "name": "gross_sales_amount", "displayName": "销售总额（GMV）", "parent": "DWS_TRADE_SALES_STAT_1D"},
+    "gmv": {"assetType": "indicator", "assetId": "ORD00001", "displayName": "销售额"},
+    "daily": {"assetType": "report", "assetId": "RPT_RETAIL_DAILY", "displayName": "全渠道零售经营日报"},
+    "orderApi": {"assetType": "api", "assetId": "ORDER_QUERY", "displayName": "订单详情查询 API"}
+  },
+  "cases": [
+    {"id": "sales-table", "questions": ["DWS_TRADE_SALES_STAT_1D", "按渠道和省份看每日销售总额与客单价，应该找哪张汇总表？"], "assets": ["salesTable"], "points": [["DWS_TRADE_SALES_STAT_1D"], ["全渠道销售汇总日表"]]},
+    {"id": "gross-field", "questions": ["gross_sales_amount", "每日全渠道销售汇总里，哪一列记的是打折前的应付总额？请指出父表。"], "assets": ["grossField"], "allowed": ["salesTable"], "points": [["gross_sales_amount"], ["DWS_TRADE_SALES_STAT_1D"], ["优惠前", "折扣前", "折前"]]},
+    {"id": "gmv-caliber", "questions": ["ORD00001 如何汇总 gross_sales_amount？和 sales_amount 有什么区别？", "销售额指标按打折前应付还是顾客实付汇总？取消的订单算吗？"], "assets": ["gmv"], "allowed": ["grossField", "salesTable"], "points": [["优惠前", "折扣前", "折前"], ["汇总", "求和", "SUM"], ["不含已取消", "剔除已取消", "排除已取消", "排除取消"], ["实付", "净销售额"]], "forbidden": ["SUM(sales_amount)", "GMV等于实付", "包含已取消订单", "GMV按实付"]},
+    {"id": "daily-report", "questions": ["RPT_RETAIL_DAILY 的统计周期和日期口径是什么？", "经营管理层看全渠道零售大盘的日报叫什么，统计哪一天的数据？"], "assets": ["daily"], "points": [["全渠道零售经营日报"], ["自然日", "按日", "周期：日", "周期为日"], ["T-1", "上一日", "前一天", "昨日"]]},
+    {"id": "order-api", "questions": ["ORDER_QUERY", "查询一笔零售订单的应付、优惠、实付和履约状态该用哪个接口？"], "assets": ["orderApi"], "points": [["订单详情查询", "ORDER_QUERY"], ["GET"], ["/demo/orders/{orderId}"]]},
+    {"id": "daily-gmv-lineage", "questions": ["从 RPT_RETAIL_DAILY 的 ORD00001 追溯到来源表和结果字段。", "全渠道零售经营日报中的销售总额对应哪个指标？它汇总哪张表的哪一列？"], "assets": ["daily", "gmv", "salesTable", "grossField"], "points": [["全渠道零售经营日报", "RPT_RETAIL_DAILY"], ["ORD00001", "销售额指标"], ["DWS_TRADE_SALES_STAT_1D"], ["gross_sales_amount"], ["优惠前", "折扣前"]]},
+    {"id": "table-count", "questions": ["数据表总数是多少？", "当前系统有多少张表？"], "count": {"metric": "table_count", "value": 32, "filters": {}}},
+    {"id": "report-count", "questions": ["报表资产总数是多少？", "当前有多少份报表？"], "count": {"metric": "report_count", "value": 8, "filters": {}}},
+    {"id": "layer-count", "questions": ["DWS 层有几张数据表？", "数仓的 DWS 层一共有多少张表？"], "count": {"metric": "table_count", "value": 13, "filters": {"layer": "DWS"}}},
+    {"id": "domain-count", "questions": ["TRADE 主题域有几张表？", "交易主题域一共有多少张数据表？"], "count": {"metric": "table_count", "value": 7, "filters": {"domain": "TRADE"}}},
+    {"id": "domain-layer-count", "questions": ["TRADE 主题域 DWS 层有几张表？", "交易主题域在 DWS 层共有多少张数据表？"], "count": {"metric": "table_count", "value": 2, "filters": {"domain": "TRADE", "layer": "DWS"}}},
+    {"id": "unknown-scope", "questions": ["LUNAR 主题域有几张表？", "月球矿业主题域有多少张表？"], "status": "ambiguous_scope", "points": [["范围", "明确", "识别"]]},
+    {"id": "ambiguous-scope", "questions": ["DWD 和 DWS 一共有几张表？", "数据表和报表资产分别有多少？"], "status": "ambiguous_scope", "points": [["范围", "明确", "分别", "单一", "区分", "分开"]]},
+    {"id": "no-evidence", "questions": ["LUNAR_CRATER_ALBEDO", "如何定位月球陨石坑反照率校准系数？"], "status": "insufficient_evidence", "points": [["没有", "不足", "未找到", "未发现"]]}
+  ]
+}

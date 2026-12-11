@@ -20,7 +20,7 @@ import { LineageCanvas } from "./lineage/LineageCanvas.tsx";
 import { LineageSnapshotTime } from "./lineage/LineageSnapshotTime.tsx";
 import { LineageInspector } from "./lineage/LineageInspector.tsx";
 import { lineageUnavailableState } from "./lineage/lineageUnavailableState.ts";
-import { describeLineageNode, lineageNodeKindKey } from "./lineage/lineageNodePresentation.ts";
+import { describeLineageNode, lineageNodeKindKey, retailTaskLabels } from "./lineage/lineageNodePresentation.ts";
 import {
   lineageSearchQueryForCandidate,
   resolveLineageSearchMatches,
@@ -107,7 +107,7 @@ export function LineagePage({
   onNodesChange,
   onSelectedNodeChange,
 }: LineagePageProps) {
-  const { t } = useTranslation("lineage");
+  const { t, i18n } = useTranslation("lineage");
   const [graph, setGraph] = React.useState<LineageSubgraph | null>(null);
   const [pendingFilters, setPendingFilters] = React.useState<PendingLineageFilters>(() => routeFilters(route));
   const [query, setQuery] = React.useState("");
@@ -327,6 +327,7 @@ export function LineagePage({
     onBack={() => setImpactRoot(null)} onReload={() => void loadGraph(route)} />;
   const canAnalyze = bootstrap?.mode === "persistent" && modules.includes("dwm");
   const selectedLabel = selected && describeLineageNode(selected);
+  const retailLabels = listView ? retailTaskLabels(graph.nodes, i18n.resolvedLanguage ?? "zh-CN") : null;
   const inspectedEdge = graph.edges.find(edge => edge.id === inspectedEdgeId);
   const inspectEdge = (id: string) => {
     const edge = graph.edges.find(candidate => candidate.id === id);
@@ -406,10 +407,11 @@ export function LineagePage({
           {listView ? <ul className="lineage-node-list" aria-label={t("assetInGraph")}>
             {graph.nodes.map(node => {
               const label = describeLineageNode(node);
+              const display = retailLabels?.get(node.id);
               return <li key={node.id}><button type="button" aria-pressed={node.id === selected?.id} onClick={() => inspectNode(node.id)}>
                 <span>{t(lineageNodeKindKey(node.kind))}</span>
-                <strong>{label.subtitle || t("missing")}</strong>
-                <small>{label.title}</small>
+                <strong>{display || label.subtitle || t("missing")}</strong>
+                {!display && <small>{label.title}</small>}
               </button></li>;
             })}
           </ul> : <LineageCanvas mode={graph.view} truncated={graph.truncated} pending={loading || querying || error !== null} traceable={graph.view === "detail" || graph.businessFactStatus === "explicit"} verticalLayout={verticalLayout} graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId} direction={route.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest} onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}

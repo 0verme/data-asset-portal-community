@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.app import settings
+from backend.app.contracts.metadata_ingestion import MetadataSource, metadata_source_key
 from backend.app.db.facade import clear_engine_cache
 from backend.app.services.field_mapping_service import FieldMappingService
 from demo.seed_loader import community_seed_plan
@@ -173,7 +174,8 @@ os._exit(0)
         plan = community_seed_plan()
         with closing(sqlite3.connect(self.database)) as db:
             rows = {}
-            for table in ("p_asset_table", "p_asset_field", "p_indicator_item"):
+            for table in ("p_asset_table", "p_asset_field", "p_indicator_item", "p_manual_code_table",
+                          "p_manual_code_registration", "p_report_asset", "p_push_system", "p_push_job"):
                 columns = ", ".join(plan[table]["columns"])
                 rows[table] = db.execute(f"SELECT {columns} FROM {table} ORDER BY 1").fetchall()
                 self.assertEqual(rows[table], sorted(map(tuple, plan[table]["rows"])))
@@ -186,6 +188,20 @@ os._exit(0)
                 self.assertTrue(rows[table])
                 if expected is not None:
                     self.assertEqual(len(rows[table]), expected)
+            source_key = metadata_source_key(MetadataSource(
+                type="fixture", namespace="RETAIL_DEMO", name="retail-demo-warehouse",
+            ))
+            self.assertEqual(db.execute("""
+                SELECT m.table_code, a.qualified_name, a.source_key, r.governance_kind
+                FROM p_manual_code_table m LEFT JOIN p_manual_code_registration r USING (table_id)
+                LEFT JOIN p_asset_table a ON a.asset_id = r.asset_id ORDER BY m.table_code
+                """).fetchall(), [
+                    ("CHANNEL_TYPE", "dwd.DWD_REF_CHANNEL_TYPE", source_key, "BUSINESS_CODE"),
+                    ("DELIVERY_MODE", None, None, None),
+                    ("ORDER_STATUS", "dwd.DWD_REF_ORDER_STATUS", source_key, "BUSINESS_CODE"),
+                ])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (0,))
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             rag, = db.execute("SELECT ext_json FROM p_code_item WHERE category_code=?",
                               ("RAG_SEARCH_CONFIG",)).fetchone()
             self.assertEqual(json.loads(rag), self.override)

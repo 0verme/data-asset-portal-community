@@ -238,5 +238,21 @@
     "table": "DWS_SERVICE_REVIEW_DI",
     "name": "商品评价明细日增量表",
     "desc": "有效商品评价星级与情感标签日增量，支撑商品平均评分统计"
+  },
+  {
+    "id": 31,
+    "layer": "DWD",
+    "domain": "交易",
+    "table": "DWD_REF_ORDER_STATUS",
+    "name": "零售订单状态参考表",
+    "desc": "交易数仓组维护的订单生命周期状态结构，供统一订单明细中的订单状态释义使用。"
+  },
+  {
+    "id": 32,
+    "layer": "DWD",
+    "domain": "交易",
+    "table": "DWD_REF_CHANNEL_TYPE",
+    "name": "零售触点分类参考表",
+    "desc": "交易数仓组维护门店、直营网店等零售触点的内部分类。"
   }
 ]

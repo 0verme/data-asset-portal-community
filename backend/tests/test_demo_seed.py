@@ -45,8 +45,10 @@ COMMUNITY_CONFIG = ROOT / "configs" / "database.community.yaml"
 
 # Expected deterministic demo volumes (aligned with demo/validate_demo_data.py).
 EXPECTED_COUNTS = {
-    "p_asset_table": 30,
-    "p_asset_field": 265,
+    "p_asset_table": 32,
+    "p_asset_field": 269,
+    "p_manual_code_registration": 2,
+    "p_manual_code_table_standard": 0,
     "p_code_category": 11,
     "p_code_item": 49,
     "p_indicator_path_config": 62,
@@ -99,6 +101,8 @@ COUNT_QUERIES = {
     "p_push_change_log": "SELECT COUNT(*) FROM p_push_change_log",
     "p_report_asset": "SELECT COUNT(*) FROM p_report_asset",
     "p_manual_code_table": "SELECT COUNT(*) FROM p_manual_code_table",
+    "p_manual_code_registration": "SELECT COUNT(*) FROM p_manual_code_registration",
+    "p_manual_code_table_standard": "SELECT COUNT(*) FROM p_manual_code_table_standard",
     "p_lineage_snapshot": "SELECT COUNT(*) FROM p_lineage_snapshot",
     "p_lineage_node": "SELECT COUNT(*) FROM p_lineage_node",
     "p_lineage_edge": "SELECT COUNT(*) FROM p_lineage_edge",
@@ -225,6 +229,82 @@ class CommunityDemoSeedTests(unittest.TestCase):
             ).fetchall()
         finally:
             connection.close()
+
+    def test_lineage_only_upgrade_does_not_require_unrelated_reference_assets(self):
+        from demo.seed_governance import upgrade_lineage
+
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_manual_code_registration")
+            db.execute("DELETE FROM p_asset_field WHERE asset_id IN (31, 32)")
+            db.execute("DELETE FROM p_asset_table WHERE asset_id IN (31, 32)")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
+            upgrade_lineage(db)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_lineage_edge").fetchone(), (147,))
+
+    def test_reference_seed_preserves_existing_governance_edits(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE p_manual_code_registration SET purpose='Edited', row_version=2 WHERE table_id=1")
+            db.execute("UPDATE p_manual_code_registration SET asset_id=NULL, row_version=2 WHERE table_id=2")
+            db.execute("""
+                INSERT INTO p_manual_code_registration
+                SELECT 3, 32, governance_kind, purpose, maintenance_source_kind,
+                       maintenance_ref, maintainer_principal, 1
+                FROM p_manual_code_registration WHERE table_id=2
+            """)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT purpose, row_version FROM p_manual_code_registration WHERE table_id=1").fetchone(),
+                             ("Edited", 2))
+            self.assertEqual(db.execute("SELECT asset_id, row_version FROM p_manual_code_registration WHERE table_id=2").fetchone(),
+                             (None, 2))
+            self.assertEqual(db.execute("SELECT asset_id FROM p_manual_code_registration WHERE table_id=3").fetchone(), (32,))
+
+    def test_reference_seed_does_not_claim_non_demo_header(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id=2")
+            db.execute("UPDATE p_manual_code_table SET created_by='operator' WHERE table_id=2")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_manual_code_table"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertIsNone(db.execute("SELECT table_id FROM p_manual_code_registration WHERE table_id=2").fetchone())
+
+    def test_reference_seed_refuses_legacy_channel_values_and_another_claim(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id=2")
+            db.execute("INSERT INTO p_code_item (item_id, category_code, item_code, item_name) "
+                       "VALUES (99999, 'CHANNEL_TYPE', 'LOCAL', 'Operator value')")
+        with self.assertRaisesRegex(ValueError, "existing legacy reference values"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_code_item WHERE item_id=99999")
+            db.execute("""
+                INSERT INTO p_manual_code_registration
+                SELECT 3, 32, governance_kind, purpose, maintenance_source_kind,
+                       maintenance_ref, maintainer_principal, 1
+                FROM p_manual_code_registration WHERE table_id=1
+            """)
+        with self.assertRaisesRegex(ValueError, "already registered to another header"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT table_id FROM p_manual_code_registration WHERE asset_id=32").fetchone(),
+                             (3,))
+
+    def test_reference_seed_refuses_conflicting_catalog_identity(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_manual_code_registration")
+            db.execute("UPDATE p_asset_table SET source_key='another-source' WHERE asset_id=31")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_asset_table"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_registration").fetchone(), (0,))
+            self.assertEqual(db.execute("SELECT source_key FROM p_asset_table WHERE asset_id=31").fetchone(),
+                             ("another-source",))
 
     def test_seed_is_idempotent(self):
         self._seed()
@@ -1076,6 +1156,7 @@ class CommunityDemoSeedTests(unittest.TestCase):
             connection.close()
 
         readiness = {item["moduleId"]: item for item in portal_service.get_readiness()}
+        self.assertEqual((readiness["lineage"]["numerator"], readiness["lineage"]["denominator"]), (30, 32))
         for module_id in ("data-warehouse", "root", "indicator", "report", "apiAsset", "lineage"):
             self.assertGreaterEqual(
                 readiness[module_id]["percentage"],

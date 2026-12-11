@@ -597,6 +597,13 @@ def verify_demo_database(database: Path) -> dict[str, int]:
                 count = connection.execute(
                     f"SELECT COUNT(*) FROM {table} WHERE snapshot_id = ?", (snapshot_id,)
                 ).fetchone()[0]
+            elif table == "p_manual_code_registration":
+                # Existing registrations and unbinds are maintained by the user.
+                expected_ids = {row[0] for row in spec["rows"]}
+                registered_ids = {row[0] for row in connection.execute(
+                    "SELECT table_id FROM p_manual_code_registration"
+                )}
+                count = len(registered_ids & expected_ids)
             else:
                 count = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             # The migration-owned inactive configuration rows are intentionally

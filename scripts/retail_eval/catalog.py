@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from demo.seed_loader import DOMAIN_CODE_BY_NAME, community_seed_plan
 
-DATASET = Path(__file__).with_name("retail-v2.json")
+DATASET = Path(__file__).with_name("retail-v3.json")
 COLLECTION = {"table": "assets/tables", "report": "reports", "indicator": "indicators", "api": "api-assets"}
 MODULE = {"table": "data-warehouse", "field": "data-warehouse", "report": "report-assets",
           "indicator": "indicator-maintenance", "api": "api-assets"}
@@ -101,9 +101,9 @@ def detail_facts(kind, row):
     return [projection["table"], projection["field"]]
 
 
-def load_gold():
-    gold = json.loads(DATASET.read_text(encoding="utf-8"))
-    seed = seed_collections()
+def load_gold(dataset=DATASET, *, seed=None):
+    gold = json.loads(dataset.read_text(encoding="utf-8"))
+    seed = seed_collections() if seed is None else seed
     catalog = project_catalog(seed)
     facts = {}
     for ref in gold["assets"].values():
