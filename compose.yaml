@@ -10,7 +10,12 @@ services:
       - dap_db_password
     volumes:
       - postgres:/var/lib/postgresql/data
-      - ./deploy/compose/postgres-init.sh:/docker-entrypoint-initdb.d/10-dap.sh:ro
+      - type: bind
+        source: ./deploy/compose/postgres-init.sh
+        target: /docker-entrypoint-initdb.d/10-dap.sh
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [database]
     healthcheck:
       # Query as the app role over TCP, not the socket used during initdb.
