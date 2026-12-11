@@ -103,7 +103,7 @@ The launcher initializes an isolated local SQLite database, loads the retail cat
 | Static preview · `VITE_API_MODE=mock` | Bundled frontend data (no backend calls) | No calls | No calls |
 
 - **Self-Hosted Architecture & Databases** — Built with a React + TypeScript + Vite SPA frontend and a Python FastAPI backend behind Nginx and `systemd`. SQLite is intended for local development and lightweight demos; PostgreSQL and MySQL 8.0 are backed by live database instance regression tests in CI; GaussDB / DWS is supported at the dialect-compatibility and offline static-validation level (not verified against a live cluster instance in public CI). [Database support](./docs/database-support.md) · [Architecture](./docs/architecture.md)
-- **External Metadata & Lineage Ingestion** — Collectors and SQL parsers run outside DAP and publish structured assets, lineage snapshots, and governance packages via versioned HTTP contracts or CLI scripts (see [`examples/metadata_ingestion`](./examples/metadata_ingestion/README.md) for a minimal runnable example).
+- **Import PostgreSQL / MySQL metadata** — Configure [Lakehouse Toolkit](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_catalog.md), then run `check`, `preview`, and `sync`. The external collector reads only database catalogs and sends metadata through the versioned DAP API; no JSON scripting is needed. For prepared JSON and governance packages, see the [file import examples](./examples/metadata_ingestion/README.md).
 - **Static UI preview** — An isolated static demo build requires `DAP_STATIC_MOCK_BUILD=1`. [Build instructions](./docs/ai-ask-static-mock.md)
 
 ### Self-hosted AI settings

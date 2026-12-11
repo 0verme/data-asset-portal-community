@@ -4,6 +4,8 @@
 `lakehouse-toolkit`、ETL 平台或自定义程序得到整理好的资产 JSON；Demo 不连接任何源
 数据库，也不负责发现、筛选或解析资产。
 
+如果你手头是运行中的 PostgreSQL 或 MySQL，而不是现成 JSON，请走 [Lakehouse Toolkit 的数据库采集路径](https://github.com/0verme/lakehouse-toolkit/blob/main/docs/dev/dap_catalog.md)：填连接配置、依次执行 `check`、`preview`、`sync`，然后在门户搜索表名或字段注释。
+
 ```text
 External System
     ↓
