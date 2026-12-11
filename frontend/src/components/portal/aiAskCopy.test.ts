@@ -14,6 +14,9 @@ test("execution labels translate product messages while retaining original query
   assert.equal(executionStepLabel("retrieving", "自定义检索状态", en), "自定义检索状态");
   assert.equal(executionStepLabel("search-1", "检索完成：订单额 <literal>", en), "Search complete: 订单额 <literal>");
   assert.equal(executionStepLabel("search-1", "自定义诊断", en), "自定义诊断");
+  assert.equal(executionStepLabel("asset-report-R1", "已核实报表：销售汇总", en), "Verified Report: 销售汇总");
+  assert.match(executionStepLabel("asset-api-A1", "无法核实API目录详情。", en), /Could not verify catalog details \(API\)/);
+  assert.match(executionStepLabel("asset-indicator-I1", "读取并核实指标目录详情：会员复购率", en), /Reading and verifying catalog details.*会员复购率$/);
 });
 
 test("AI stream faults and duration format follow the display language, without rewriting provider text", () => {

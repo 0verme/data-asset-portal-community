@@ -288,6 +288,7 @@
     "program": "Program",
     "target_table": "Target table",
     "severity": "Severity",
+    "severityWithCode": "{{label}} ({{code}})",
     "confidence": "Confidence",
     "disposition": "Disposition",
     "snapshot": "Lineage batch",

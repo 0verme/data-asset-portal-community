@@ -221,7 +221,10 @@ function RagRecommendationsSection({
                   <span className="sp-rag-hit-table">{t("portalSearch.related.parent", { name: item.relatedTable.displayName || item.relatedTable.name })}</span>
                 ) : null}
                 {item.evidence.length ? (
-                  <span className="sp-rag-hit-evidence">{t("portalSearch.related.evidence", { evidence: item.evidence.join(t("askExecution.detail.separator")) })}</span>
+                  <span className="sp-rag-hit-evidence">{t("portalSearch.related.evidence", {
+                    evidence: item.evidence.map(value => value === "已通过当前共享目录校验"
+                      ? t("portalSearch.related.catalogVerified") : value).join(t("askExecution.detail.separator")),
+                  })}</span>
                 ) : null}
               </span>
               <span className="sp-hit-go" aria-hidden="true">

@@ -24,6 +24,10 @@ async function routePortal(page: Page) {
       case "/api/system/public-config": return json({ data: { site: { show_footer_external_links: true } } });
       case "/api/ai/status": return json({ enabled: true });
       case "/api/portal/stats": return json({ items: statItems });
+      case "/api/search": {
+        const params = new URL(route.request().url()).searchParams;
+        return json({ query: params.get("q"), scope: params.get("scope"), groups: [], total: 0, partial: false });
+      }
       case "/api/system/menus": return json({ items: [
         ["dwm", "数据仓库", "/data-warehouse"], ["report", "报表资产", "/report-assets"],
         ["indicator", "指标维护", "/indicator-maintenance"], ["apiAsset", "API资产", "/api-assets"],
@@ -329,6 +333,16 @@ test("all three default groups keep the desktop statistics panel in view", async
   await expect(page.getByRole("button", { name: custom.keyword, exact: true })).toBeVisible();
   expect(businessRequests).toEqual(before);
   expect(new URL(page.url()).pathname).toBe("/");
+
+  const ask = page.waitForRequest(request => new URL(request.url()).pathname === "/api/ai/ask/stream");
+  await page.getByRole("button", { name: "Which table and metric should I use to track daily sales?" }).click();
+  expect((await ask).postDataJSON()).toMatchObject({ query: starterGroups.ai_example[0] });
+  const develop = page.waitForRequest(request => new URL(request.url()).pathname === "/api/ai/ask/stream");
+  await page.getByRole("button", { name: "Design a member repeat purchase rate" }).click();
+  expect((await develop).postDataJSON()).toEqual({ query: starterGroups.indicator_development[1], intent: "indicator_development" });
+  const search = page.waitForRequest(request => new URL(request.url()).pathname === "/api/search");
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  expect(new URL((await search).url()).searchParams.get("q")).toBe(starterGroups.hot_keyword[0]);
 });
 
 

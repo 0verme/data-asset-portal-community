@@ -132,6 +132,8 @@ const stepTemplates: readonly [idPrefix: string, prefix: string, key: string][] 
   ["field-", "无法核实字段：", "fieldFailed"],
 ];
 
+const typedAssetNames = { report: "报表", indicator: "指标", api: "API" } as const;
+
 const fallbackStep = new Map<string, "metadataCount" | "planning" | "merge" | "verification" | "generating">([
   ["metadata-count", "metadataCount"], ["planning", "planning"], ["merge", "merge"],
   ["verification", "verification"], ["generating", "generating"],
@@ -153,6 +155,16 @@ export function executionStepLabel(id: string, message: string, t: TFunction<"co
   }
   const fixed = stepMessages.get(message);
   if (fixed) return t(`askExecution.messages.${fixed}`, { defaultValue: message });
+  const typedAsset = Object.entries(typedAssetNames).find(([type]) => id.startsWith(`asset-${type}-`));
+  if (typedAsset) {
+    const [type, sourceLabel] = typedAsset;
+    const assetType = t(`aiAsk.citations.types.${type}`, { defaultValue: sourceLabel });
+    const start = `读取并核实${sourceLabel}目录详情：`;
+    const done = `已核实${sourceLabel}：`;
+    if (message.startsWith(start)) return t("askExecution.messages.typedStart", { assetType, value: message.slice(start.length) });
+    if (message.startsWith(done)) return t("askExecution.messages.typedDone", { assetType, value: message.slice(done.length) });
+    if (message === `无法核实${sourceLabel}目录详情。`) return t("askExecution.messages.typedFailed", { assetType });
+  }
   const template = stepTemplates.find(([stepId, prefix]) => id.startsWith(stepId) && message.startsWith(prefix));
   if (template) return t(`askExecution.messages.${template[2]}`, { value: message.slice(template[1].length), defaultValue: message });
   const firstRound = id === "rag-round-1" && /^开始第 1 轮检索，执行 (\d+) 个候选查询。$/.exec(message);

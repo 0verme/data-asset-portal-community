@@ -296,7 +296,7 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
           assetType: "field", assetId: 99, fieldId: 77, name: "member_id", displayName: "会员编码",
           description: "真实目录文案不翻译", domain: "Membership", layer: "DWD",
           relatedTable: { assetId: 99, name: "members", displayName: "会员表", description: "会员目录", domain: "Membership", layer: "DWD" },
-          evidence: ["业务证据原文"],
+          evidence: ["已通过当前共享目录校验", "业务证据原文"],
         }] : [],
       } });
       case "/api/search": {
@@ -373,7 +373,7 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
       await expect(related).toContainText("1 result");
       await expect(related.getByRole("button")).toContainText("会员编码");
       await expect(related).toContainText("Parent table: 会员表");
-      await expect(related).toContainText("Matched on: 业务证据原文");
+      await expect(related).toContainText("Matched on: Verified against the current shared catalog, 业务证据原文");
     }
   }
   await expect(panel.getByRole("alert")).toContainText("Use Search to try again.");

@@ -95,7 +95,10 @@
       "assetDone": "Asset details read: {{value}}",
       "assetFailed": "Could not read asset details: {{value}}",
       "fieldDone": "Verified field: {{value}}",
-      "fieldFailed": "Could not verify field: {{value}}"
+      "fieldFailed": "Could not verify field: {{value}}",
+      "typedStart": "Reading and verifying catalog details ({{assetType}}): {{value}}",
+      "typedDone": "Verified {{assetType}}: {{value}}",
+      "typedFailed": "Could not verify catalog details ({{assetType}})."
     },
     "detail": {
       "stepFailed": "Step failed",
@@ -1189,7 +1192,8 @@
       "unavailable": "Related recommendations are temporarily unavailable. Keyword search still works.",
       "degraded": "Some recommendations are unavailable. The results below were verified against the catalog.",
       "parent": "Parent table: {{name}}",
-      "evidence": "Matched on: {{evidence}}"
+      "evidence": "Matched on: {{evidence}}",
+      "catalogVerified": "Verified against the current shared catalog"
     },
     "inputAriaLabel": "Search data assets or ask AI a question",
     "searchButton": "Search",

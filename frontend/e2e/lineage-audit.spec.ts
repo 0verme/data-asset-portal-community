@@ -56,7 +56,7 @@ test("Remote audit filters can be corrected after the API rejects a query", asyn
   await expect(severity).toBeEditable();
   await severity.fill("HIGH");
   await expect(rows).toHaveCount(3);
-  await expect(rows.first().locator("td").nth(2)).toHaveText("高");
+  await expect(rows.first().locator("td").nth(2)).toHaveText("高（HIGH）");
   await expect(panel.getByRole("alert")).toHaveCount(0);
   const confidence = panel.getByRole("combobox", { name: "置信度" });
   await confidence.click();
@@ -80,7 +80,7 @@ test("Remote audit filters can be corrected after the API rejects a query", asyn
   await page.locator('button[data-locale-target="en-US"]:visible').click();
   await expect(panel.getByRole("textbox", { name: "Severity" })).toHaveValue("HIGH");
   await expect(panel.getByRole("combobox", { name: "Confidence" })).toHaveText("High");
-  await expect(rows.first().locator("td").nth(2)).toHaveText("High");
+  await expect(rows.first().locator("td").nth(2)).toHaveText("High (HIGH)");
   await expect(rows.first().locator("td").nth(3)).toHaveText("High");
   await expect(witness.locator("code").last()).toHaveText(identity);
   await expect(page).toHaveURL(url);

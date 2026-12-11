@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useGovernanceQuery } from "../../api/governance.ts";
 import type { LineageSubgraph } from "../../api/lineage.ts";
 import { Button, Input, Select, TablePagination } from "../../ui/index.ts";
@@ -66,6 +67,12 @@ type Listing = {
   truncated: boolean;
 };
 
+// The severity textbox matches the exact policy token, including its casing.
+function severityLabel(value: string, t: TFunction<"lineage">): string {
+  const label = lineageLevelLabel(value, t);
+  return label === value ? value : t("audit.severityWithCode", { label, code: value });
+}
+
 function Witness({ item, programName, graph, onLocate }: Props & { item: Detail; programName: string }) {
   const { t } = useTranslation("lineage");
   const binding = [item.table_node, item.program_node].find(
@@ -106,7 +113,7 @@ function Witness({ item, programName, graph, onLocate }: Props & { item: Detail;
         <dd>{item.rule_version}</dd>
         <dt>{t("audit.policy")}</dt>
         <dd>
-          {item.policy_version} · {lineageLevelLabel(item.severity, t)}
+          {item.policy_version} · {severityLabel(item.severity, t)}
         </dd>
         <dt>{t("audit.confidence")}</dt>
         <dd>{lineageLevelLabel(item.confidence, t)}</dd>
@@ -284,7 +291,7 @@ function Results({
                         <span
                           className={r.severity === "HIGH" ? "tag tag-warn" : "tag"}
                         >
-                          {lineageLevelLabel(r.severity, t)}
+                          {severityLabel(r.severity, t)}
                         </span>
                       </td>
                       <td>{lineageLevelLabel(r.confidence, t)}</td>

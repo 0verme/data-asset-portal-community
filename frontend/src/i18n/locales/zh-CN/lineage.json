@@ -288,6 +288,7 @@
     "program": "关联程序",
     "target_table": "关联目标表",
     "severity": "风险等级",
+    "severityWithCode": "{{label}}（{{code}}）",
     "confidence": "置信度",
     "disposition": "处置状态",
     "snapshot": "血缘批次",

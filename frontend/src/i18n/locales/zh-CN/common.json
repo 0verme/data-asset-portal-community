@@ -75,7 +75,10 @@
       "devVerifyDone": "结果核验完成。",
       "searchStart": "检索：{{value}}", "searchDone": "检索完成：{{value}}", "searchFailed": "检索失败：{{value}}",
       "assetStart": "读取资产明细：{{value}}", "assetDone": "已读取资产明细：{{value}}", "assetFailed": "无法读取资产明细：{{value}}",
-      "fieldDone": "已核实字段：{{value}}", "fieldFailed": "无法核实字段：{{value}}"
+      "fieldDone": "已核实字段：{{value}}", "fieldFailed": "无法核实字段：{{value}}",
+      "typedStart": "读取并核实{{assetType}}目录详情：{{value}}",
+      "typedDone": "已核实{{assetType}}：{{value}}",
+      "typedFailed": "无法核实{{assetType}}目录详情。"
     },
     "detail": {
       "stepFailed": "执行步骤失败", "separator": "、",
@@ -1123,7 +1126,8 @@
       "unavailable": "相关资产推荐暂不可用，关键词搜索不受影响。",
       "degraded": "部分推荐暂不可用，以下结果已通过目录校验。",
       "parent": "所属表：{{name}}",
-      "evidence": "匹配依据：{{evidence}}"
+      "evidence": "匹配依据：{{evidence}}",
+      "catalogVerified": "已通过当前共享目录校验"
     },
     "inputAriaLabel": "搜索数据资产或向 AI 提问",
     "searchButton": "搜索",
