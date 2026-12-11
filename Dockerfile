@@ -19,7 +19,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt \
 COPY backend/ backend/
 COPY config/ config/
 COPY demo/lineage_showcase.py demo/lineage_showcase.py
-COPY deploy/compose/database.yaml /etc/dap/database.yaml
+COPY deploy/compose/postgres-profile.yaml /etc/dap/database.yaml
 COPY --chmod=755 deploy/compose/backend.sh /usr/local/bin/dap-backend
 COPY --from=frontend-build /app/frontend/dist/build-info.json backend/build-info.json
 USER dap
