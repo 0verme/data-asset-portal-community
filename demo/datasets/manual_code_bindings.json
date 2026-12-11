@@ -14,52 +14,59 @@
     "purpose": "统一订单与全渠道销售汇总（DWD_TRADE_ORDER.channel_code、DWS_TRADE_SALES_STAT_1D.channel_code）的渠道分类。"
   },
   {
-    "tableCode":"COUNTRY_CODE","qualifiedName":"dwd.DWD_REF_COUNTRY_CODE","kind":"STANDARD_REFERENCE",
-    "grain":"一行一个经营市场国家或地区","cycle":"市场主数据口径修订时维护",
-    "purpose":"登记零售市场 alpha-2、alpha-3 和 numeric-3 的字段结构。数字码如 004 按文本保留。",
-    "standard":{"id":88601,"authority":"ISO","standardCode":"ISO 3166-1:2020","scheme":"alpha-2 / alpha-3 / numeric-3","edition":"demo-retail-country-v1","evidenceRef":"https://www.iso.org/standard/72482.html — 仅参考标准版次和码制。此版次为合成结构样例，不是 ISO 码表快照。"}
+    "tableCode": "COUNTRY_CODE",
+    "qualifiedName": "dwd.DWD_REF_COUNTRY_CODE",
+    "grain": "一行一个经营市场国家或地区",
+    "cycle": "市场主数据口径修订时维护",
+    "purpose": "登记零售市场 alpha-2、alpha-3 和 numeric-3 的字段结构。数字码如 004 按文本保留。"
   },
   {
-    "tableCode":"CURRENCY_CODE","qualifiedName":"dwd.DWD_REF_CURRENCY_CODE","kind":"STANDARD_REFERENCE",
-    "grain":"一行一个交易记账币种","cycle":"支付币种口径修订时维护",
-    "purpose":"统一零售支付和退款的币种字段及金额小数位，不提供汇率换算。",
-    "standard":{"id":88602,"authority":"ISO / SIX","standardCode":"ISO 4217","scheme":"alphabetic / numeric / minor unit","edition":"demo-retail-currency-v1","evidenceRef":"https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html — 仅引用维护机构对码制的说明，不分发现行或历史清单。"}
+    "tableCode": "CURRENCY_CODE",
+    "qualifiedName": "dwd.DWD_REF_CURRENCY_CODE",
+    "grain": "一行一个交易记账币种",
+    "cycle": "支付币种口径修订时维护",
+    "purpose": "统一零售支付和退款的币种字段及金额小数位，不提供汇率换算。"
   },
   {
-    "tableCode":"GENDER_CODE","qualifiedName":"dwd.DWD_REF_GENDER_CODE","kind":"BUSINESS_CODE",
-    "grain":"一行一个会员自报选项","cycle":"会员自报口径变更时维护",
-    "purpose":"合成会员自报选项包括 WOMAN、MAN、OTHER、NOT_STATED、DECLINED 的口径说明；不做性别推断。",
-    "standard":{"id":88603,"authority":"演示零售会员增长数据组","standardCode":"DEMO-MEMBER-SELF-REPORT","scheme":"self-report tokens","edition":"demo-retail-v1","evidenceRef":"合成会员档案自报口径，仅说明用途和编码域，不采用或声称符合外部性别标准。"}
+    "tableCode": "GENDER_CODE",
+    "qualifiedName": "dwd.DWD_REF_GENDER_CODE",
+    "grain": "一行一个会员自报选项",
+    "cycle": "会员自报口径变更时维护",
+    "purpose": "合成会员自报选项包括 WOMAN、MAN、OTHER、NOT_STATED、DECLINED 的口径说明；不做性别推断。"
   },
   {
-    "tableCode":"LANGUAGE_CODE","qualifiedName":"dwd.DWD_REF_LANGUAGE_CODE","kind":"STANDARD_REFERENCE",
-    "grain":"一行一个服务语言","cycle":"客服覆盖语言变更时维护",
-    "purpose":"统一客服及会员通知的服务语言标识；两字母值如 zh、en 保留大小写。",
-    "standard":{"id":88604,"authority":"ISO","standardCode":"ISO 639:2023","scheme":"Set 1 (alpha-2)","edition":"demo-retail-language-v1","evidenceRef":"https://www.iso.org/iso-639-language-code — 仅引用两字母码集说明，不随演示分发语言清单。"}
+    "tableCode": "LANGUAGE_CODE",
+    "qualifiedName": "dwd.DWD_REF_LANGUAGE_CODE",
+    "grain": "一行一个服务语言",
+    "cycle": "客服覆盖语言变更时维护",
+    "purpose": "统一客服及会员通知的服务语言标识；两字母值如 zh、en 保留大小写。"
   },
   {
-    "tableCode":"ADMIN_DIVISION","qualifiedName":"dwd.DWD_REF_ADMIN_DIVISION","kind":"HIERARCHY",
-    "grain":"一行一个区县级经营单元","cycle":"门店地理归属修订时维护",
-    "purpose":"按省、市、区县汇总门店销售，展示三个层级的编码和名称字段。",
-    "standard":{"id":88605,"authority":"演示零售门店经营分析组","standardCode":"DEMO-STORE-REGION","scheme":"province / city / district","edition":"demo-retail-v1","evidenceRef":"门店经营口径的原创合成结构，不是现行行政区划名录，不包含层级行数据。"}
+    "tableCode": "ADMIN_DIVISION",
+    "qualifiedName": "dwd.DWD_REF_ADMIN_DIVISION",
+    "grain": "一行一个区县级经营单元",
+    "cycle": "门店地理归属修订时维护",
+    "purpose": "按省、市、区县汇总门店销售，展示三个层级的编码和名称字段。"
   },
   {
-    "tableCode":"INDUSTRY_CODE","qualifiedName":"dwd.DWD_REF_INDUSTRY_CODE","kind":"HIERARCHY",
-    "grain":"一行一个行业小类","cycle":"供应商行业归类规则修订时维护",
-    "purpose":"按供应商主营业务的大类、中类、小类组织采购分析。",
-    "standard":{"id":88606,"authority":"演示零售商品数据组","standardCode":"DEMO-SUPPLIER-INDUSTRY","scheme":"major / group / class","edition":"demo-retail-v1","evidenceRef":"仅参考 GB/T 4754-2017 的分类层次（含第 1 号修改单说明：https://www.stats.gov.cn/sj/tjbz/gjtjbz/202302/t20230213_1902779.html）；演示码制为内部合成口径，不分发标准分类。"}
+    "tableCode": "INDUSTRY_CODE",
+    "qualifiedName": "dwd.DWD_REF_INDUSTRY_CODE",
+    "grain": "一行一个行业小类",
+    "cycle": "供应商行业归类规则修订时维护",
+    "purpose": "按供应商主营业务的大类、中类、小类组织采购分析。"
   },
   {
-    "tableCode":"COUNTRY_CODE_MAP","qualifiedName":"dwd.DWD_REF_COUNTRY_CODE_MAP","kind":"MAPPING",
-    "grain":"同一演示版内一行对应一个源三字母码","cycle":"与国家及地区参考表演示版同步维护",
-    "purpose":"为工作日历的市场字段登记同版三字母码至两字母码的辅助查找；这里只保存说明。",
-    "standard":{"id":88607,"authority":"ISO","standardCode":"ISO 3166-1:2020","scheme":"alpha-3 to alpha-2","edition":"demo-retail-country-v1","evidenceRef":"https://www.iso.org/standard/72482.html — 与 COUNTRY_CODE 共用演示版次标签；不是 ISO 发布的对照行集。"},
-    "reference":{"id":"88600000-0000-4000-8000-000000000001","mappingFieldId":49,"field":"source_alpha3","join":"STORE_MARKET_CALENDAR.MARKET_ALPHA3 = DWD_REF_COUNTRY_CODE_MAP.source_alpha3","note":"在同一演示版次取 target_alpha2（例如 CHN → CN）；未命中交由上游复核。仅为加工说明，不在门户执行转换。"}
+    "tableCode": "COUNTRY_CODE_MAP",
+    "qualifiedName": "dwd.DWD_REF_COUNTRY_CODE_MAP",
+    "grain": "同一演示版内一行对应一个源三字母码",
+    "cycle": "与国家及地区参考表演示版同步维护",
+    "purpose": "为工作日历的市场字段登记同版三字母码至两字母码的辅助查找；这里只保存说明。"
   },
   {
-    "tableCode":"BUSINESS_CALENDAR","qualifiedName":"dwd.DWD_REF_BUSINESS_CALENDAR","kind":"OTHER_REFERENCE",
-    "grain":"一行一个经营市场的本地日历日期","cycle":"按经营年发布，节假日及补班口径调整时修订",
-    "purpose":"供门店营运排期和业绩可比工作日分析，按市场区分节假日和补班。",
-    "standard":{"id":88608,"authority":"演示零售门店经营分析组","standardCode":"DEMO-MARKET-CALENDAR","scheme":"market-alpha2 / local-date","edition":"demo-retail-v1","evidenceRef":"合成门店营运排班口径；日期不是政府假期发布或真实排班记录。"}
+    "tableCode": "BUSINESS_CALENDAR",
+    "qualifiedName": "dwd.DWD_REF_BUSINESS_CALENDAR",
+    "grain": "一行一个经营市场的本地日历日期",
+    "cycle": "按经营年发布，节假日及补班口径调整时修订",
+    "purpose": "供门店营运排期和业绩可比工作日分析，按市场区分节假日和补班。"
   }
 ]

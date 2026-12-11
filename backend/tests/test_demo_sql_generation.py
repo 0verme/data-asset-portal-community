@@ -91,13 +91,18 @@ class DemoSqlManifestCoverageTests(unittest.TestCase):
         old_columns = {
             "assets": {"id", "layer", "domain", "table", "name", "desc"},
             "push_systems": {"id", "code", "name", "department", "protocol", "status"},
+            "manual_code_bindings": {"tableCode", "qualifiedName", "grain", "cycle", "purpose"},
+            "mappings": {"id", "dataSourceId", "upstreamSystemId", "sourceTable", "sourceTableName",
+                         "targetLayer", "targetTable", "loadMode", "fields"},
         }
         with sqlite3.connect(":memory:") as db:
             db.execute("ATTACH ':memory:' AS public")
             for name, columns in old_columns.items():
                 rows = json.loads((DATASET_ROOT / f"{name}.json").read_text())
                 self.assertEqual(set().union(*(row.keys() for row in rows)), columns)
-                legacy = [row for row in rows if name != "assets" or row["id"] <= 30]
+                legacy = {
+                    "assets": rows[:32], "manual_code_bindings": rows[:2], "mappings": rows[:8],
+                }.get(name, rows)
                 for version in (legacy, rows):
                     db.executescript(build_dataset_sql(name, version).replace("TRUNCATE TABLE", "DELETE FROM"))
                     self.assertEqual(db.execute(f"SELECT count(*) FROM public.{name}").fetchone(), (len(version),))

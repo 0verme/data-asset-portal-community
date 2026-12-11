@@ -107,13 +107,29 @@ def demo_push_system_codes() -> tuple[str, ...]:
     return tuple(item["code"] for item in load_dataset("push_systems.json"))
 
 
+def normalized_seed_key(column, value):
+    # These catalog/field-mapping fixture identities use ASCII names. Match
+    # case-insensitively and trim padding, as the catalog/importer does.
+    if column in {"field_name", "source_table_name", "target_layer_code", "target_table_name",
+                  "load_mode", "source_field_name", "target_field_name"}:
+        return f"lower(trim({value}))"
+    return value
+
+
 def reference_seed_guards(plan):
     """Match only IDs/identities used by the synthetic registrations."""
     bindings = plan["p_manual_code_registration"]["rows"]
     header_ids = {row[0] for row in bindings}
     asset_ids = {row[1] for row in bindings}
-    reference_fields = {row[1] for row in plan["p_mapping_reference"]["rows"]}
-    mapping_tables = {row[1] for row in plan["p_field_mapping_field"]["rows"] if row[0] in reference_fields}
+    refs = plan["p_mapping_reference"]["rows"]
+    reference_fields = {row[1] for row in refs}
+    mapping_ids = {row[1] for row in plan["p_field_mapping_field"]["rows"] if row[0] in reference_fields}
+    mappings = [row for row in plan["p_field_mapping_table"]["rows"] if row[0] in mapping_ids]
+    source_ids = {row[1] for row in mappings}
+    upstream_ids = {row[2] for row in mappings}
+    # Once the reference exists, let the product retain its original snapshot
+    # and report REVIEW/UNAVAILABLE if the user edits the live mapping.
+    pending = tuple(row[0] for row in refs)
     for table, keys, extra, subset in (
         ("p_manual_code_table", (("table_id",), ("table_code",)), ("table_name", "table_style", "created_by"),
          lambda row: row[0] in header_ids),
@@ -123,9 +139,13 @@ def reference_seed_guards(plan):
          ("data_type", "pk_flag", "is_deleted"), lambda row: row[1] in asset_ids),
         ("p_field_mapping_table", (("table_pk",), ("upstream_system_id", "source_table_name", "target_layer_code",
                                                   "target_table_name", "load_mode")),
-         ("data_source_id", "is_deleted"), lambda row: row[0] in mapping_tables),
-        ("p_field_mapping_field", (("field_pk",), ("table_pk", "source_field_name")),
-         ("target_field_name", "mapping_rule", "is_deleted"), lambda row: row[1] in mapping_tables),
+         ("data_source_id", "is_deleted"), lambda row: row[0] in mapping_ids),
+        ("p_field_mapping_field", (("field_pk",), ("table_pk", "source_field_name", "target_field_name")),
+         ("mapping_rule", "is_deleted"), lambda row: row[1] in mapping_ids),
+        ("p_upstream_system", (("system_pk",), ("system_id",)),
+         ("data_source_id", "is_deleted"), lambda row: row[0] in upstream_ids),
+        ("p_data_source", (("source_id",), ("source_code",)),
+         ("is_deleted",), lambda row: row[0] in source_ids),
         ("p_manual_code_table_standard", (("standard_version_id",), ("table_id", "edition_key")),
          ("authority", "standard_code", "scheme", "edition", "evidence_ref"), lambda row: True),
         ("p_mapping_reference", (("reference_id",),),
@@ -136,9 +156,12 @@ def reference_seed_guards(plan):
         columns = [column for key in keys for column in key] + list(extra)
         # Directory and mapping rows default to active; refuse a soft-deleted identity.
         indices = [spec["columns"].index(column) if column != "is_deleted" else None for column in columns]
+        until_attached = pending if table in {
+            "p_field_mapping_table", "p_field_mapping_field", "p_upstream_system", "p_data_source",
+        } else ()
         yield table, {"columns": columns, "rows": [
             [row[i] if i is not None else "N" for i in indices] for row in spec["rows"] if subset(row)
-        ]}, keys
+        ]}, keys, until_attached
 
 
 def reference_seed_condition(table, row, plan, schema_prefix):
@@ -577,6 +600,7 @@ def community_seed_plan() -> dict[str, dict]:
         )
 
     headers = {item["tableCode"]: item for item in load_dataset("manual_code_tables.json")}
+    governance = {item["tableCode"]: item for item in load_dataset("manual_code_governance.json")}
     manual_code_table_rows = [
         (int(item["id"]), item["tableCode"], item["tableName"], item["style"], item["owner"],
          item["status"], item["remark"], "demo", item["updatedAt"], "demo", item["updatedAt"])
@@ -592,9 +616,10 @@ def community_seed_plan() -> dict[str, dict]:
     for qualified_name, item in reference_specs.items():
         asset = physical_assets[qualified_name]
         header = headers[item["tableCode"]]
+        enrichment = governance.get(item["tableCode"], {})
         table_id = int(header["id"])
         binding = Binding(
-            assetId=asset["id"], governanceKind=item.get("kind", "BUSINESS_CODE"),
+            assetId=asset["id"], governanceKind=enrichment.get("kind", "BUSINESS_CODE"),
             purpose=item["purpose"], maintenanceSourceKind="WAREHOUSE_MANAGED",
             maintenanceRef=qualified_name, maintainer=header["owner"],
             status=header["status"], reason="初始化零售演示目录登记",
@@ -604,9 +629,9 @@ def community_seed_plan() -> dict[str, dict]:
             binding.purpose, binding.maintenanceSourceKind, binding.maintenanceRef,
             binding.maintainer, 1,
         ))
-        if "standard" not in item:
+        if "standard" not in enrichment:
             continue
-        edition_data = dict(item["standard"])
+        edition_data = dict(enrichment["standard"])
         edition_id = edition_data.pop("id")
         edition = StandardEdition(**edition_data, reason=binding.reason)
         parts = [edition.authority, edition.standardCode, edition.scheme, edition.edition]
@@ -614,9 +639,9 @@ def community_seed_plan() -> dict[str, dict]:
         key = hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
         standard_rows.append((edition_id, table_id, *parts, key, edition.evidenceRef,
                               "active", header["updatedAt"]))
-        if "reference" not in item:
+        if "reference" not in enrichment:
             continue
-        ref = item["reference"]
+        ref = enrichment["reference"]
         field_pk, mapping_id, source, _, _, target, rule, _ = next(
             row for row in mapping_fields if row[0] == ref["mappingFieldId"]
         )

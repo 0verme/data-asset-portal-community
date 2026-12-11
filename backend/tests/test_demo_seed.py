@@ -293,6 +293,42 @@ class CommunityDemoSeedTests(unittest.TestCase):
         with sqlite3.connect(self.database) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (0,))
 
+    def test_reference_seed_preserves_revised_mapping_snapshot(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            original = db.execute("SELECT mapping_snapshot FROM p_mapping_reference").fetchone()
+            db.execute("UPDATE p_field_mapping_field SET mapping_rule='Revised' WHERE field_pk=49")
+            db.execute("""
+                INSERT INTO p_field_mapping_field (field_pk, table_pk, source_field_name, target_field_name)
+                VALUES (990, 9, 'MARKET_ALPHA3', 'another_target')
+            """)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT mapping_snapshot FROM p_mapping_reference").fetchall(), [original])
+            self.assertEqual(db.execute("SELECT mapping_rule FROM p_field_mapping_field WHERE field_pk=49").fetchone(),
+                             ("Revised",))
+            self.assertEqual(db.execute("SELECT target_field_name FROM p_field_mapping_field WHERE field_pk=990").fetchone(),
+                             ("another_target",))
+
+    def test_reference_seed_refuses_wrong_upstream_and_duplicate_mapping(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("UPDATE p_upstream_system SET data_source_id=2 WHERE system_pk=4")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_upstream_system"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE p_upstream_system SET data_source_id=4 WHERE system_pk=4")
+            db.execute("""
+                INSERT INTO p_field_mapping_table
+                  (table_pk, data_source_id, upstream_system_id, source_table_name, target_layer_code, target_table_name, load_mode)
+                VALUES (99, 4, 4, ' store_market_calendar ', 'dwd', 'dwd_ref_business_calendar', 'FULL')
+            """)
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_field_mapping_table"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (0,))
+
     def test_reference_seed_does_not_claim_non_demo_header(self):
         self._seed()
         with sqlite3.connect(self.database) as db:

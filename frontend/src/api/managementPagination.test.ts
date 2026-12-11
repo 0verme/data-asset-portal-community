@@ -12,6 +12,7 @@ import {
   updateManualCodeValue,
   updateManualCodeValueStatus,
 } from './manualCodeTables.ts';
+import { getPortalStats } from './portal.ts';
 import { getRootAbbreviations, getRootCategories, getRootPage, getRoots } from './root.ts';
 
 test('API asset page is ordered, filtered before mock slicing, and retains complete legacy list/detail', async () => {
@@ -57,6 +58,7 @@ test('root mock mode stays empty until confirmed database content is available',
 test('manual code-table management page keeps global status/style stats and legacy list complete', async () => {
   const all = await getManualCodeTables();
   assert.equal(all.length, 11);
+  assert.equal((await getPortalStats()).find((stat) => stat.label === '码值表')?.value, String(all.length));
   const pageSize = 1;
   const first = await getManualCodeTablePage({}, 1, pageSize);
   assert.equal(first.total, all.length);

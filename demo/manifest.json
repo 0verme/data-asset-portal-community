@@ -16,8 +16,9 @@
     "datasets/reports.json",
     "datasets/push_systems.json",
     "datasets/manual_code_bindings.json",
-    "datasets/manual_code_tables.json"
+    "datasets/manual_code_tables.json",
+    "datasets/manual_code_governance.json"
   ],
   "classification": "synthetic",
-  "contentSha256": "b0849c4e297fc4a9bae49fce2e0a8c51c91253aefe61b33eb1921bd9b30747f5"
+  "contentSha256": "526e95ec949e23ead541188600dfcf704399d1e0a5e1c7b636a21adf793b787e"
 }

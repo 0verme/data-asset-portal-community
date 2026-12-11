@@ -35,6 +35,7 @@ try:
         community_seed_plan,
         demo_push_system_codes,
         rbac_seed_plan,
+        normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
     )
@@ -45,6 +46,7 @@ except ImportError:  # imported as demo.seed_postgres from tests
         community_seed_plan,
         demo_push_system_codes,
         rbac_seed_plan,
+        normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
     )
@@ -62,7 +64,7 @@ def values(items):
     return ",\n".join("(" + ",".join(literal(value) for value in row) + ")" for row in items)
 
 
-def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=()):
+def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=(), *, pending_references=()):
     """Render an insert-only guard that aborts on conflicting seeded rows.
 
     Each SELECT returns the existing primary key plus valid canonical row
@@ -72,11 +74,18 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=()):
     qualified_table = f"{schema}.{table}"
     columns = spec["columns"]
     # Supply required columns for the deliberately conflicting INSERT, without
-    # treating a legitimate edition retirement or reference revocation as drift.
+    # treating metadata edits or legitimate retirement/revocation as drift.
     insert_only = {
         "p_manual_code_table_standard": {"status": "'active'", "created_at": "CURRENT_TIMESTAMP"},
         "p_mapping_reference": {"status": "'ACTIVE'"},
+        "p_data_source": {k: f"existing.{k}" for k in ("source_name", "source_type")},
+        "p_upstream_system": {k: f"existing.{k}" for k in ("system_name", "system_abbr", "db_type", "host_name")},
     }.get(table, {})
+    pending_condition = ""
+    if pending_references:
+        ids = ", ".join(map(literal, pending_references))
+        pending_condition = (f"(SELECT count(*) FROM {schema}.p_mapping_reference "
+                             f"WHERE reference_id IN ({ids})) < {len(pending_references)} AND ")
     branches = []
     for row in spec["rows"]:
         identity_conditions = []
@@ -85,8 +94,8 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=()):
             key_values = [row[columns.index(part)] for part in parts]
             if None not in key_values:
                 identity_conditions.append(" AND ".join(
-                    f"lower(trim(existing.field_name)) = lower(trim({literal(value)}))" if part == "field_name"
-                    else f"existing.{part} = {literal(value)}" for part, value in zip(parts, key_values)
+                    f"{normalized_seed_key(part, f'existing.{part}')} = {normalized_seed_key(part, literal(value))}"
+                    for part, value in zip(parts, key_values)
                 ))
         if not identity_conditions:
             continue
@@ -106,7 +115,7 @@ def conflict_guard_sql(schema, table, spec, primary_key, natural_keys=()):
         branches.append(
             f"SELECT {selected_values}\n"
             f"FROM {qualified_table} AS existing\n"
-            "WHERE ("
+            f"WHERE {pending_condition}("
             + " OR ".join(identity_conditions)
             + ") AND ("
             + " OR ".join(mismatch_conditions)
@@ -161,8 +170,8 @@ def main():
             ),
             end="",
         )
-    for table, spec, (primary_key, *natural_keys) in reference_seed_guards(seed_plan):
-        print(conflict_guard_sql(schema, table, spec, primary_key[0], natural_keys), end="")
+    for table, spec, (primary_key, *natural_keys), pending in reference_seed_guards(seed_plan):
+        print(conflict_guard_sql(schema, table, spec, primary_key[0], natural_keys, pending_references=pending), end="")
     header_codes = {row[0]: row[1] for row in seed_plan["p_manual_code_table"]["rows"]}
     for table_id, *_ in seed_plan["p_manual_code_registration"]["rows"]:
         code = header_codes[table_id]

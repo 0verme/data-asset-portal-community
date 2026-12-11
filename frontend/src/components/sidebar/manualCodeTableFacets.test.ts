@@ -21,10 +21,10 @@ test("manual code-table fixtures use supported style facet values", () => {
 
 test("facet counts apply search and peer filters while ignoring their own selection", () => {
   const all = getManualCodeTableFacetCounts(MANUAL_CODE_TABLES, STYLES, "", "", "");
-  assert.equal(all.styleTotal, 8);
-  assert.deepEqual(all.styles, { enum: 0, dim: 4, status: 3, map: 1, custom: 0 });
-  assert.equal(all.statusTotal, 8);
-  assert.deepEqual(all.statuses, { enabled: 7, disabled: 1 });
+  assert.equal(all.styleTotal, 11);
+  assert.deepEqual(all.styles, { enum: 5, dim: 2, status: 1, map: 2, custom: 1 });
+  assert.equal(all.statusTotal, 11);
+  assert.deepEqual(all.statuses, { enabled: 10, disabled: 1 });
 
   const disabledOnly = getManualCodeTableFacetCounts(
     MANUAL_CODE_TABLES,
@@ -34,27 +34,27 @@ test("facet counts apply search and peer filters while ignoring their own select
     "disabled",
   );
   assert.equal(disabledOnly.styleTotal, 1);
-  assert.deepEqual(disabledOnly.styles, { enum: 0, dim: 0, status: 1, map: 0, custom: 0 });
+  assert.deepEqual(disabledOnly.styles, { enum: 0, dim: 0, status: 0, map: 1, custom: 0 });
 
   const statusStyle = getManualCodeTableFacetCounts(
     MANUAL_CODE_TABLES,
     STYLES,
     "",
-    "status",
+    "map",
     "",
   );
-  assert.equal(statusStyle.statusTotal, 3);
-  assert.deepEqual(statusStyle.statuses, { enabled: 2, disabled: 1 });
+  assert.equal(statusStyle.statusTotal, 2);
+  assert.deepEqual(statusStyle.statuses, { enabled: 1, disabled: 1 });
 
   const searched = getManualCodeTableFacetCounts(
     MANUAL_CODE_TABLES,
     STYLES,
-    "legacy",
+    "DELIVERY_MODE",
     "",
     "",
   );
   assert.equal(searched.styleTotal, 1);
-  assert.equal(searched.styles["status"], 1);
+  assert.equal(searched.styles["map"], 1);
   assert.equal(searched.statusTotal, 1);
   assert.deepEqual(searched.statuses, { enabled: 0, disabled: 1 });
 });
