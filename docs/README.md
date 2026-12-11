@@ -45,6 +45,7 @@
 ## 开发者指南
 
 - [开发指南](../DEVELOPMENT.md) · [贡献规范](../CONTRIBUTING.md) · [首次贡献](first-contribution.md) · [候选任务](good-first-issues.md)
+- [如何评估 CI 等待时间](ci-performance.md)：分开比较全量验证、日常提交到绿灯和 runner 占用。
 - [运行时架构](architecture.md) · [表与数据归属](TABLE_OWNERSHIP.md) · [架构图维护](diagrams/README.md) · [运行时交互图](system-architecture.html)
 - [官网构建与验证](../website/README.md) · [静态 AI Mock](ai-ask-static-mock.md) · [零售问答评测复跑](ai-ask-retail-eval.md)
 
