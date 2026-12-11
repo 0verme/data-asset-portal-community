@@ -72,7 +72,19 @@ Screenshots use an isolated Remote instance. The AI examples use a local model s
 
 Open the **[Live Demo](https://data.overme.cn/)** to explore the omnichannel retail warehouse. Online Q&A and metric development depend on the site's settings, session permissions and available quota. The routine rebuild window is daily at `04:00` Beijing time (UTC+8), subject to the site’s maintenance schedule.
 
-### Run Locally in Minutes
+### Docker Compose (empty catalog)
+
+From the repository root (Docker Engine 28+, Docker Compose v2.24+, OpenSSL):
+
+```bash
+sh deploy/compose/init-secrets.sh     # First run only: generate local secrets
+docker compose up -d --wait
+docker compose exec backend dap-backend python -m backend.scripts.create_admin
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080), sign in with the account you just created, and open the table catalog. Uses persistent PostgreSQL; no RAG or default account. See [Compose operations, upgrades and rollback](./DEPLOYMENT.md#docker-compose).
+
+### Local SQLite Demo (without Docker)
 
 Prerequisites: **Python 3.11+**, **Node.js 22.13+**, and **npm 10+**. Clone the repository and run the launcher from the project root:
 

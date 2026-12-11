@@ -1,9 +1,10 @@
 # 部署说明 · Deployment
 
-本说明面向 Linux 内网单机部署，覆盖前端构建、Python 环境、数据库迁移、管理员初始化、FastAPI/Uvicorn、systemd、Nginx、HTTP Demo、HTTPS Production 和部署验收。
+本说明覆盖 Docker Compose 快速部署及 Linux 内网单机的非容器部署（FastAPI/Uvicorn、systemd、Nginx）。
 
 | 目标 | 建议入口 |
 | --- | --- |
+| 自建空目录（容器） | [Docker Compose](#docker-compose)：生产构建前端、FastAPI 和持久化 PostgreSQL，不需要 RAG。 |
 | 想先体验 | 运行 [`./scripts/demo.sh`](./scripts/demo.sh)，参见 [Community Demo 指南](docs/community-demo.md)。 |
 | 内网单机生产部署 | 从[第 1 节](#1-部署架构)起顺序阅读。 |
 | 升级 | 查看[第 12 节：升级](#12-升级)。 |
@@ -15,6 +16,50 @@
 > 文中的 `/opt/data-asset-portal`、`dataasset`、`data-asset.example` 和证书路径均为示例，请按实际服务器替换。不要把真实密码、`APP_SECRET_KEY`、证书或 TLS private key 提交到仓库。
 
 本文维护安装、升级和验证步骤。参阅[文档中心](./docs/README.md)、[配置指南](./docs/configuration.md)、[RBAC 权限指南](./docs/rbac/README.md)及 [API 契约](./docs/api-contract.md)。
+
+## Docker Compose
+
+在 Linux 或 macOS 使用 Docker Engine 28+、Docker Compose v2.24+ 和 OpenSSL。从包含 Compose 文件的固定 tag 或 commit 开始，在专用 checkout 根目录执行：
+
+```bash
+sh deploy/compose/init-secrets.sh
+docker compose up -d --wait
+docker compose exec backend dap-backend python -m backend.scripts.create_admin
+```
+
+打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)；用 CLI 中创建的管理员登录，打开「数据仓库」查看表目录。请选择密码管理器生成的强密码。首次联网下载镜像和依赖；后续 `docker compose up -d` 不需要重建镜像。无演示账号或业务种子；普通目录和关键词搜索不需要 RAG 或模型服务。
+
+- 仅首次生成 `.env`（权限 `0600`）；它承载三个独立随机密钥。保管并安全备份，不要提交、打印或重复生成。Compose 将密钥注入为容器文件；不要分享 `docker compose config --environment` 的输出。已有 `.env` 时请使用专用 checkout，不要覆盖它。管理员密码仅在交互提示处输入。
+- 仅 Web 发布到回环；如端口冲突，在 `.env` 中设 `DAP_HTTP_PORT=8081`。不要把本地 HTTP 配置暴露到网络。远程服务应通过同主机受控 HTTPS 网关转发至此端口，在 `.env` 设置 `DAP_APP_ENV=production` 以启用 Secure Cookie 和关闭交互式 OpenAPI 文档；仍禁止匿名目录访问。
+- `docker compose ps` 检查三个服务是否 healthy；`curl -fsS http://127.0.0.1:8080/healthz` 检查同源 API。迁移失败查看 `docker compose logs backend`；DB 未就绪查看 `docker compose logs db`。后端启动前自动执行现有 `schema_migrate apply` 和 `verify`；同一数据库只运行一套部署，不并发迁移。
+- `docker compose down` 停止但保留 PostgreSQL 和上传文件卷；**不要加 `-v`**。重新 `up` 应继续使用相同 Compose 项目名、同一组密钥和同一卷。
+
+### Compose 升级与回滚
+
+以下适用于同一主机、同一项目名、同一 PostgreSQL 主版本；PostgreSQL 主版本升级另行迁移。先读目标版本说明，在隔离环境演练。记录当前 checkout 的 `git rev-parse HEAD`、`docker compose images`、`/build-info.json` 和 `/api/version`，保留旧 checkout 和旧镜像（不要清理或覆盖旧标签）。Compose 构建从所选 checkout 校验三处 npm 版本快照，不读取 `releases/latest`；两端使用同一 stamp，构建上下文不包含 Git，因此 `buildSha` 为 `null`，用实际 checkout 和镜像 ID 记录身份。
+
+1. 在新 checkout 准备目标 tag/commit，安全复制原 `.env`（如 `cp -p .env ../dap-next/.env`）。用原项目名（见 `docker compose ls`）设置 `COMPOSE_PROJECT_NAME`。在新 checkout 的 `.env` 中只更新非密钥配置，将 `DAP_BACKEND_IMAGE` 和 `DAP_WEB_IMAGE` 设为此项目和目标 commit 专用的两个新镜像标签，运行 `docker compose build backend web`。构建失败不影响原服务。
+2. 阻止用户和自动化写入。在原 checkout 运行 `docker compose stop web backend`，确认写入停止。以相同项目名执行以下命令；备份路径须在源码之外的私有目录。任何命令失败都不要继续切换：
+
+   ```bash
+   umask 077
+   backup=$(mktemp -d "$HOME/dap-backup.XXXXXXXX")
+   docker compose exec -T db pg_dump -U postgres -Fc -d dap > "$backup/dap.dump"
+   docker compose exec -T db pg_restore -l < "$backup/dap.dump" >/dev/null
+   docker compose cp backend:/app/uploads "$backup/uploads"
+   docker compose exec -T db psql -X -U postgres -d dap -c 'SELECT * FROM dap.alembic_version;'
+   ```
+
+3. 在新 checkout 用原项目名运行 `docker compose up -d --no-build --wait`。核对实际镜像与记录、前后端版本及迁移日志；登录后只读核对目录和数据。确认后才解除写入冻结。
+4. 若切换失败，保持冻结并停止新 `web`、`backend`。库未变化时，在旧 checkout 用原配置和原镜像 `docker compose up -d --no-build --wait`。若库已变化，不要用旧代码处理新 ledger，也不要只换镜像。先保留失败态库，再从升级前快照恢复（下例假定 `dap_failed` 不存在；仍使用同一项目和 DB 服务）：
+
+   ```bash
+   docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres \
+     -c 'ALTER DATABASE dap RENAME TO dap_failed;' -c 'CREATE DATABASE dap OWNER dap;'
+   docker compose exec -T db pg_restore -U postgres -d dap --single-transaction < "$backup/dap.dump"
+   ```
+
+   恢复成功后核对 ledger，再从旧 checkout 启动旧镜像，检查上传文件、健康、版本、登录和目录。若已恢复写入或上传目录有变化，先保存失败态文件及数据库并核对差异；不要未经核对就覆盖升级后的数据。恢复或验证失败则继续冻结。
 
 ## 1. 部署架构
 
