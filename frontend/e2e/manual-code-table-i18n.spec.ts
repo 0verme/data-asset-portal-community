@@ -14,15 +14,15 @@ test("Mock: an entry draft and its validation survive a language change", async 
   await switchLocale("en-US", async () => {
     await expect(page.getByRole("button", { name: /^Dimension dictionary/, pressed: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Clear style filter: Dimension dictionary" })).toBeVisible();
-    await expect(page.getByRole("row").filter({ hasText: "DIM_MEMBER_LEVEL" })).toContainText("会员等级字典");
+    await expect(page.getByRole("row").filter({ hasText: "ADMIN_DIVISION" })).toContainText("行政区划");
   });
-  const table = page.getByRole("row").filter({ hasText: "DIM_MEMBER_LEVEL" });
+  const table = page.getByRole("row").filter({ hasText: "ADMIN_DIVISION" });
   await table.getByRole("button", { name: "Disable", exact: true }).click();
   const toggle = page.getByRole("alertdialog");
   await expect(toggle).toHaveAccessibleName("Disable");
   await switchLocale("zh-CN", async () => {
     await expect(toggle).toHaveAccessibleName("禁用");
-    await expect(toggle).toContainText("会员等级字典");
+    await expect(toggle).toContainText("行政区划");
   }, { modalOpen: true });
   await toggle.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("button", { name: /^维度字典/, pressed: true })).toBeVisible();

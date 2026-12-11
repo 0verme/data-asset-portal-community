@@ -44,7 +44,11 @@ erDiagram
 
 ## 合成订单状态对照示例
 
-Public Demo 的标准 Seed（含正式 SQLite reset）预登记两张合成目录参考资产：订单状态、渠道分类。登记仅覆盖结构、用途和维护责任，不提供物理行快照，也不宣称符合外部标准。停用的 `DELIVERY_MODE` 保留为历史未绑定例；两张新增参考表没有采集到的加工证据，不计入血缘覆盖分子。
+Public Demo 的标准 Seed（含正式 SQLite reset）保留订单状态和渠道分类的目录绑定，以及停用且未绑定的 `DELIVERY_MODE`。另登记国家及地区、币种、性别、语言、行政区划、行业分类、国家码制转换和工作日历。八张合成参考表有目录字段、维护责任与版次说明。版次中的 ISO 等编号是码制参考，`demo-retail-*` 是合成登记版次，不是权威清单或行快照。所有这些参考表均不计入已采集的血缘覆盖分子。
+
+在真实 Remote 中以管理员打开 `COUNTRY_CODE` 可核对 alpha-2、alpha-3 和 `CHAR(3)` numeric-3（如 `004`）。从 `COUNTRY_CODE_MAP` 的辅助引用可反查 `STORE_MARKET_CALENDAR.MARKET_ALPHA3 → DWD_REF_BUSINESS_CALENDAR.market_alpha2`，再跳到具体目录字段。`CHN → CN` 只出现在加工说明中，不是查询结果或采集事实。
+
+### 独立测试库的订单状态例
 
 下例使用合成数仓的 `DEMO.CHECKOUT_STATUS_MAP`。源系统为「合成订单源」，源字段为 `orders.status`，数仓目标为 `fact_orders.order_status`。对照表有 `source_status`、`target_status` 两个目录字段。版次 `fixture-2026-01` 仅用于演示。可在独立测试库运行下列回归，复验目录接入、静态候选、登记、映射和撤销。
 

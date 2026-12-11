@@ -25,7 +25,7 @@ class DemoSqlManifestCoverageTests(unittest.TestCase):
         cls.dataset_names = [entry.stem for entry in cls.dataset_entries]
 
     def test_manifest_entries_are_unique_valid_and_present(self):
-        self.assertEqual(5, self.manifest["version"])
+        self.assertEqual(6, self.manifest["version"])
         self.assertTrue(self.manifest["theme"].strip())
         self.assertTrue(self.dataset_entries)
         self.assertEqual(len(self.dataset_names), len(set(self.dataset_names)))
@@ -91,13 +91,18 @@ class DemoSqlManifestCoverageTests(unittest.TestCase):
         old_columns = {
             "assets": {"id", "layer", "domain", "table", "name", "desc"},
             "push_systems": {"id", "code", "name", "department", "protocol", "status"},
+            "manual_code_bindings": {"tableCode", "qualifiedName", "grain", "cycle", "purpose"},
+            "mappings": {"id", "dataSourceId", "upstreamSystemId", "sourceTable", "sourceTableName",
+                         "targetLayer", "targetTable", "loadMode", "fields"},
         }
         with sqlite3.connect(":memory:") as db:
             db.execute("ATTACH ':memory:' AS public")
             for name, columns in old_columns.items():
                 rows = json.loads((DATASET_ROOT / f"{name}.json").read_text())
                 self.assertEqual(set().union(*(row.keys() for row in rows)), columns)
-                legacy = [row for row in rows if name != "assets" or row["id"] <= 30]
+                legacy = {
+                    "assets": rows[:32], "manual_code_bindings": rows[:2], "mappings": rows[:8],
+                }.get(name, rows)
                 for version in (legacy, rows):
                     db.executescript(build_dataset_sql(name, version).replace("TRUNCATE TABLE", "DELETE FROM"))
                     self.assertEqual(db.execute(f"SELECT count(*) FROM public.{name}").fetchone(), (len(version),))

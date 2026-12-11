@@ -1,0 +1,107 @@
+[
+  {
+    "tableCode": "COUNTRY_CODE",
+    "kind": "STANDARD_REFERENCE",
+    "standard": {
+      "id": 88601,
+      "authority": "ISO",
+      "standardCode": "ISO 3166-1:2020",
+      "scheme": "alpha-2 / alpha-3 / numeric-3",
+      "edition": "demo-retail-country-v1",
+      "evidenceRef": "https://www.iso.org/standard/72482.html — 仅参考标准版次和码制。此版次为合成结构样例，不是 ISO 码表快照。"
+    }
+  },
+  {
+    "tableCode": "CURRENCY_CODE",
+    "kind": "STANDARD_REFERENCE",
+    "standard": {
+      "id": 88602,
+      "authority": "ISO / SIX",
+      "standardCode": "ISO 4217",
+      "scheme": "alphabetic / numeric / minor unit",
+      "edition": "demo-retail-currency-v1",
+      "evidenceRef": "https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html — 仅引用维护机构对码制的说明，不分发现行或历史清单。"
+    }
+  },
+  {
+    "tableCode": "GENDER_CODE",
+    "kind": "BUSINESS_CODE",
+    "standard": {
+      "id": 88603,
+      "authority": "演示零售会员增长数据组",
+      "standardCode": "DEMO-MEMBER-SELF-REPORT",
+      "scheme": "self-report tokens",
+      "edition": "demo-retail-v1",
+      "evidenceRef": "合成会员档案自报口径，仅说明用途和编码域，不采用或声称符合外部性别标准。"
+    }
+  },
+  {
+    "tableCode": "LANGUAGE_CODE",
+    "kind": "STANDARD_REFERENCE",
+    "standard": {
+      "id": 88604,
+      "authority": "ISO",
+      "standardCode": "ISO 639:2023",
+      "scheme": "Set 1 (alpha-2)",
+      "edition": "demo-retail-language-v1",
+      "evidenceRef": "https://www.iso.org/iso-639-language-code — 仅引用两字母码集说明，不随演示分发语言清单。"
+    }
+  },
+  {
+    "tableCode": "ADMIN_DIVISION",
+    "kind": "HIERARCHY",
+    "standard": {
+      "id": 88605,
+      "authority": "演示零售门店经营分析组",
+      "standardCode": "DEMO-STORE-REGION",
+      "scheme": "province / city / district",
+      "edition": "demo-retail-v1",
+      "evidenceRef": "门店经营口径的原创合成结构，不是现行行政区划名录，不包含层级行数据。"
+    }
+  },
+  {
+    "tableCode": "INDUSTRY_CODE",
+    "kind": "HIERARCHY",
+    "standard": {
+      "id": 88606,
+      "authority": "演示零售商品数据组",
+      "standardCode": "DEMO-SUPPLIER-INDUSTRY",
+      "scheme": "major / group / class",
+      "edition": "demo-retail-v1",
+      "evidenceRef": "仅参考 GB/T 4754-2017 的分类层次（含第 1 号修改单说明：https://www.stats.gov.cn/sj/tjbz/gjtjbz/202302/t20230213_1902779.html）；演示码制为内部合成口径，不分发标准分类。"
+    }
+  },
+  {
+    "tableCode": "COUNTRY_CODE_MAP",
+    "kind": "MAPPING",
+    "standard": {
+      "id": 88607,
+      "authority": "ISO",
+      "standardCode": "ISO 3166-1:2020",
+      "scheme": "alpha-3 to alpha-2",
+      "edition": "demo-retail-country-v1",
+      "evidenceRef": "https://www.iso.org/standard/72482.html — 与 COUNTRY_CODE 共用演示版次标签；不是 ISO 发布的对照行集。"
+    },
+    "reference": {
+      "id": "88600000-0000-4000-8000-000000000001",
+      "mappingFieldId": 49,
+      "mapping": {"sourceSystemId":4,"sourceTable":"STORE_MARKET_CALENDAR","sourceField":"MARKET_ALPHA3","targetLayer":"DWD","targetTable":"DWD_REF_BUSINESS_CALENDAR","targetField":"market_alpha2"},
+      "documentedOnly": true,
+      "field": "source_alpha3",
+      "join": "STORE_MARKET_CALENDAR.MARKET_ALPHA3 = DWD_REF_COUNTRY_CODE_MAP.source_alpha3",
+      "note": "在同一演示版次取 target_alpha2（例如 CHN → CN）；未命中交由上游复核。仅为加工说明，不在门户执行转换。"
+    }
+  },
+  {
+    "tableCode": "BUSINESS_CALENDAR",
+    "kind": "OTHER_REFERENCE",
+    "standard": {
+      "id": 88608,
+      "authority": "演示零售门店经营分析组",
+      "standardCode": "DEMO-MARKET-CALENDAR",
+      "scheme": "market-alpha2 / local-date",
+      "edition": "demo-retail-v1",
+      "evidenceRef": "合成门店营运排班口径；日期不是政府假期发布或真实排班记录。"
+    }
+  }
+]

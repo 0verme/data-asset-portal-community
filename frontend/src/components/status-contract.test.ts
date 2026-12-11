@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { MANUAL_CODE_TABLES } from "../data/manualCodeTables.ts";
 
 import {
   BINARY_STATUS_LABELS,
@@ -26,9 +27,6 @@ const moduleSidebarPath = fileURLToPath(
 );
 const manualApiPath = fileURLToPath(
   new URL("../api/manualCodeTables.ts", import.meta.url),
-);
-const manualDataPath = fileURLToPath(
-  new URL("../data/manualCodeTables.ts", import.meta.url),
 );
 
 const read = (path: string) => readFile(path, "utf8");
@@ -87,11 +85,10 @@ test("manual code-table status remains a filter separate from row mutations and 
 });
 
 test("manual code table surfaces only expose the binary status contract", async () => {
-  const [hook, page, api, data] = await Promise.all([
+  const [hook, page, api] = await Promise.all([
     read(manualHookPath),
     read(manualPagePath),
     read(manualApiPath),
-    read(manualDataPath),
   ]);
 
   assert.match(hook, /enabled:\s*\{\s*label:\s*["']启用["']/);
@@ -105,6 +102,5 @@ test("manual code table surfaces only expose the binary status contract", async 
   assert.match(page, /\{ label: t\("shared\.enabled", \{ ns: "common" \}\), value: "enabled" \}/);
   assert.match(page, /\{ label: t\("shared\.disabled", \{ ns: "common" \}\), value: "disabled" \}/);
   assert.doesNotMatch(api, /\b(active|draft|inactive)\b|停用|草稿/);
-  assert.doesNotMatch(data, /status:\s*"active"|status:\s*"draft"|停用|草稿/);
-  assert.match(data, /status: "enabled"/);
+  assert.deepEqual(new Set(MANUAL_CODE_TABLES.map((item) => item.status)), new Set(["enabled", "disabled"]));
 });

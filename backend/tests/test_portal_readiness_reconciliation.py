@@ -52,14 +52,14 @@ class PortalReadinessReconciliationTests(unittest.TestCase):
         readiness = {item["moduleId"]: item for item in portal_service.get_readiness()}
 
         # Demo seed has: 8 reports (7 enabled + 1 disabled), 10 APIs (9+1),
-        # 3 manual code tables (2+1), 6 push jobs/systems (5+1).
+        # 11 manual code tables (10+1), 6 push jobs/systems (5+1).
         self.assertEqual(7, readiness["report"]["denominator"])
         self.assertEqual(1, readiness["report"]["excludedDisabledCount"])
 
         self.assertEqual(9, readiness["apiAsset"]["denominator"])
         self.assertEqual(1, readiness["apiAsset"]["excludedDisabledCount"])
 
-        self.assertEqual(2, readiness["codeTable"]["denominator"])
+        self.assertEqual(10, readiness["codeTable"]["denominator"])
         self.assertEqual(1, readiness["codeTable"]["excludedDisabledCount"])
 
         self.assertEqual(5, readiness["push"]["denominator"])

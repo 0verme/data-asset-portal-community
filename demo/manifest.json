@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "theme": "完全虚构的全渠道零售数据治理",
   "datasets": [
     "datasets/systems.json",
@@ -15,8 +15,10 @@
     "datasets/indicator_paths.json",
     "datasets/reports.json",
     "datasets/push_systems.json",
-    "datasets/manual_code_bindings.json"
+    "datasets/manual_code_bindings.json",
+    "datasets/manual_code_tables.json",
+    "datasets/manual_code_governance.json"
   ],
   "classification": "synthetic",
-  "contentSha256": "67631ddc703b2f105c83ba92eb2317276d9fba3bb232892689b436bef2b02e1d"
+  "contentSha256": "25ab46cf5ba9f0ee7c806396fd8deaa4c4cabffb9f56330af015d38834bfd8b0"
 }

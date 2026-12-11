@@ -12,6 +12,7 @@ match the baseline SQL exactly (e.g. ``p_asset_domain`` keys on
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -106,11 +107,66 @@ def demo_push_system_codes() -> tuple[str, ...]:
     return tuple(item["code"] for item in load_dataset("push_systems.json"))
 
 
-def reference_seed_guards(plan):
+def normalized_seed_key(column, value, *, exported_sql=False):
+    # These catalog/field-mapping fixture identities use ASCII names. Match
+    # case-insensitively and trim padding, as the catalog/importer does.
+    if column in {"field_name", "source_table_name", "target_layer_code", "target_table_name",
+                  "load_mode", "source_field_name", "target_field_name"}:
+        if exported_sql:
+            return f"lower(btrim({value}, E' \\t\\n\\r\\v\\f'))"
+        return f"lower(trim({value}, char(32, 9, 10, 13, 11, 12)))"
+    return value
+
+
+REFERENCE_IDENTITY_COLUMNS = ("field_pk", "table_id", "asset_id", "field_id", "standard_version_id", "source_role")
+
+
+def reference_seed_history(plan, schema_prefix, reference_ids):
+    """Match the lookup identity, not the UUID assigned by the first author."""
+    rows = [row for row in plan["p_mapping_reference"]["rows"] if row[0] in reference_ids]
+    key = " AND ".join(f"{column} = ?" for column in REFERENCE_IDENTITY_COLUMNS)
+    keys = " OR ".join(f"({key})" for _ in rows)
+    params = tuple(value for row in rows for value in row[1:7])
+    return f"EXISTS (SELECT 1 FROM {schema_prefix}p_mapping_reference WHERE {keys})", params
+
+
+def reference_seed_inputs(plan):
+    """Protect reference-fixture inputs used by seeded or operator-authored history."""
+    assets = {row[1] for row in plan.get("p_manual_code_registration", {}).get("rows", ()) if len(row) > 2}
+    fields = plan.get("p_field_mapping_field", {}).get("rows", ())
+    linked_fields = {row[1] for row in plan.get("p_mapping_reference", {}).get("rows", ())}
+    mapping_ids = {row[1] for row in fields if row[0] in linked_fields}
+    inputs = {("p_asset_table", asset_id): ("asset_id", (asset_id,)) for asset_id in assets}
+    inputs.update({("p_asset_field", row[0]): ("asset_id", (row[1],))
+                   for row in plan.get("p_asset_field", {}).get("rows", ()) if row[1] in assets})
+    for table_id in mapping_ids:
+        field_ids = tuple(row[0] for row in fields if row[1] == table_id)
+        inputs[("p_field_mapping_table", table_id)] = ("field_pk", field_ids)
+        inputs.update({("p_field_mapping_field", pk): ("field_pk", field_ids) for pk in field_ids})
+    return inputs
+
+
+def endpoint_history(schema_prefix, endpoint):
+    column, params = endpoint
+    placeholders = ", ".join("?" for _ in params)
+    return f"EXISTS (SELECT 1 FROM {schema_prefix}p_mapping_reference WHERE {column} IN ({placeholders}))", params
+
+
+def reference_seed_guards(plan, schema_prefix=""):
     """Match only IDs/identities used by the synthetic registrations."""
     bindings = plan["p_manual_code_registration"]["rows"]
     header_ids = {row[0] for row in bindings}
     asset_ids = {row[1] for row in bindings}
+    refs = plan["p_mapping_reference"]["rows"]
+    reference_fields = {row[1] for row in refs}
+    mapping_ids = {row[1] for row in plan["p_field_mapping_field"]["rows"] if row[0] in reference_fields}
+    mappings = [row for row in plan["p_field_mapping_table"]["rows"] if row[0] in mapping_ids]
+    source_ids = {row[1] for row in mappings}
+    upstream_ids = {row[2] for row in mappings}
+    # Once the reference exists, let the product retain its original snapshot
+    # and report REVIEW/UNAVAILABLE if the user edits the live mapping.
+    pending = tuple(row[0] for row in refs)
+    inputs = reference_seed_inputs(plan)
     for table, keys, extra, subset in (
         ("p_manual_code_table", (("table_id",), ("table_code",)), ("table_name", "table_style", "created_by"),
          lambda row: row[0] in header_ids),
@@ -118,14 +174,112 @@ def reference_seed_guards(plan):
          ("table_name", "schema_name", "qualified_name", "is_deleted"), lambda row: row[0] in asset_ids),
         ("p_asset_field", (("field_id",), ("asset_id", "field_name")),
          ("data_type", "pk_flag", "is_deleted"), lambda row: row[1] in asset_ids),
+        ("p_field_mapping_table", (("table_pk",), ("upstream_system_id", "source_table_name", "target_layer_code",
+                                                  "target_table_name", "load_mode")),
+         ("data_source_id", "is_deleted"), lambda row: row[0] in mapping_ids),
+        ("p_field_mapping_field", (("field_pk",), ("table_pk", "source_field_name", "target_field_name")),
+         ("mapping_rule", "is_deleted"), lambda row: row[1] in mapping_ids),
+        ("p_upstream_system", (("system_pk",), ("system_id",)),
+         ("data_source_id", "is_deleted"), lambda row: row[0] in upstream_ids),
+        ("p_data_source", (("source_id",), ("source_code",)),
+         ("is_deleted",), lambda row: row[0] in source_ids),
+        ("p_manual_code_table_standard", (("standard_version_id",), ("table_id", "edition_key")),
+         ("authority", "standard_code", "scheme", "edition", "evidence_ref", "effective_from"), lambda row: True),
+        ("p_mapping_reference", (("reference_id",),),
+         ("field_pk", "table_id", "asset_id", "field_id", "standard_version_id", "source_role",
+          "join_condition", "processing_note", "mapping_snapshot"), lambda row: True),
     ):
         spec = plan[table]
         columns = [column for key in keys for column in key] + list(extra)
-        # Both directory tables default to active; refuse a soft-deleted identity.
+        # Directory and mapping rows default to active; refuse a soft-deleted identity.
         indices = [spec["columns"].index(column) if column != "is_deleted" else None for column in columns]
-        yield table, {"columns": columns, "rows": [
-            [row[i] if i is not None else "N" for i in indices] for row in spec["rows"] if subset(row)
-        ]}, keys
+        grouped = {}
+        for row in spec["rows"]:
+            if subset(row):
+                endpoint = inputs.get((table, row[0]))
+                history = (endpoint_history(schema_prefix, endpoint) if endpoint else
+                           reference_seed_history(plan, schema_prefix, pending)
+                           if table in {"p_upstream_system", "p_data_source"} else ("", ()))
+                grouped.setdefault(history, []).append([row[i] if i is not None else "N" for i in indices])
+        for (history, params), rows in grouped.items():
+            yield table, {"columns": columns, "rows": rows}, keys, history, params
+
+
+def reference_seed_condition(table, row, plan, schema_prefix, inputs):
+    """Guard new dependent rows against existing governance edits on seed replay.
+
+    Use parameters for values in SQLite and the SQL generator's normal literal
+    serializer for exported SQL. Existing editions/references stay insert-only.
+    """
+    def planned(table_name, pk):
+        spec = plan[table_name]
+        values = next(candidate for candidate in spec["rows"] if candidate[0] == pk)
+        return dict(zip(spec["columns"], values, strict=True))
+
+    def live(table_name, pk, *columns):
+        values = planned(table_name, pk)
+        columns = (plan[table_name]["columns"][0], *columns)
+        predicates = " AND ".join(f"{column} = ?" for column in columns)
+        return (f"EXISTS (SELECT 1 FROM {schema_prefix}{table_name} WHERE {predicates} AND is_deleted = 'N')",
+                tuple(values[column] for column in columns))
+
+    def live_asset(asset_id):
+        return live("p_asset_table", asset_id, "source_key", "asset_type", "external_id")
+
+    def unambiguous(table_name, pk, *columns):
+        pk_column = plan[table_name]["columns"][0]
+        values = planned(table_name, pk)
+        def key(column, value):
+            return normalized_seed_key(column, value, exported_sql=bool(schema_prefix))
+        predicates = " AND ".join(f"{key(column, column)} = {key(column, '?')}" for column in columns)
+        return (f"NOT EXISTS (SELECT 1 FROM {schema_prefix}{table_name} "
+                f"WHERE {pk_column} <> ? AND {predicates} AND is_deleted = 'N')",
+                (pk, *(values[column] for column in columns)))
+
+    if table == "p_manual_code_registration":
+        return live_asset(row[1]) if "columns" in plan["p_asset_table"] else ("", ())
+    if table not in {"p_manual_code_table_standard", "p_mapping_reference"}:
+        endpoint = inputs.get((table, row[0]))
+        if not endpoint:
+            return "", ()
+        condition, params = endpoint_history(schema_prefix, endpoint)
+        condition = f"NOT {condition}"
+        if table == "p_field_mapping_field":
+            parent, parent_params = live("p_field_mapping_table", row[1], "upstream_system_id", "source_table_name",
+                                         "target_layer_code", "target_table_name", "load_mode")
+            condition += f" AND {parent}"
+            params += parent_params
+        return condition, params
+    table_id = row[1] if table == "p_manual_code_table_standard" else row[2]
+    asset_id = next(r[1] for r in plan["p_manual_code_registration"]["rows"] if r[0] == table_id)
+    asset, asset_params = live_asset(asset_id)
+    condition = (f"{asset} AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_registration "
+                 "WHERE table_id = ? AND asset_id = ? AND row_version = 1)")
+    params = (*asset_params, table_id, asset_id)
+    if table == "p_mapping_reference":
+        condition += (f" AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_table_standard "
+                      "WHERE standard_version_id = ? AND table_id = ? AND status = 'active')"
+                      f" AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_table "
+                      "WHERE table_id = ? AND status_code = 'enabled')")
+        history, history_params = reference_seed_history(plan, schema_prefix, (row[0],))
+        condition += f" AND NOT {history}"
+        params += (row[5], table_id, table_id, *history_params)
+        field = planned("p_field_mapping_field", row[1])
+        mapping = planned("p_field_mapping_table", field["table_pk"])
+        for live_check, live_params in (
+            live("p_asset_field", row[4], "asset_id", "field_name", "data_type"),
+            live("p_field_mapping_field", row[1], "table_pk", "source_field_name", "target_field_name", "mapping_rule"),
+            live("p_field_mapping_table", field["table_pk"], "upstream_system_id", "data_source_id", "source_table_name",
+                 "target_layer_code", "target_table_name", "load_mode"),
+            live("p_upstream_system", mapping["upstream_system_id"], "system_id", "data_source_id"),
+            live("p_data_source", mapping["data_source_id"], "source_code"),
+            unambiguous("p_field_mapping_field", row[1], "table_pk", "source_field_name", "target_field_name"),
+            unambiguous("p_field_mapping_table", field["table_pk"], "upstream_system_id", "source_table_name",
+                        "target_layer_code", "target_table_name", "load_mode"),
+        ):
+            condition += f" AND {live_check}"
+            params += live_params
+    return condition, params
 
 
 def community_seed_plan() -> dict[str, dict]:
@@ -191,6 +345,9 @@ def community_seed_plan() -> dict[str, dict]:
 
     mapping_tables = []
     mapping_fields = []
+    mapping_endpoints = {}
+    from demo.retail_integrity import mapping_endpoint
+
     for mapping in load_dataset("mappings.json"):
         mapping_tables.append(
             (
@@ -201,6 +358,7 @@ def community_seed_plan() -> dict[str, dict]:
             )
         )
         for field in mapping["fields"]:
+            mapping_endpoints[field["id"]] = mapping_endpoint(mapping, field)
             mapping_fields.append(
                 (
                     field["id"], mapping["id"], field["source"], field["type"],
@@ -538,30 +696,69 @@ def community_seed_plan() -> dict[str, dict]:
             )
         )
 
+    headers = {item["tableCode"]: item for item in load_dataset("manual_code_tables.json")}
+    governance = {item["tableCode"]: item for item in load_dataset("manual_code_governance.json")}
     manual_code_table_rows = [
-        (1, "ORDER_STATUS", "订单状态", "status", "交易数仓组", "enabled", "全渠道零售订单生命周期状态。门户中的历史共享条目仍按原权限只读，与目录参考表结构分开。", "demo", "2026-11-18 10:00:00", "demo", "2026-11-18 10:00:00"),
-        (2, "CHANNEL_TYPE", "渠道类型", "enum", "交易数仓组", "enabled", "全渠道销售采用的内部渠道分类，用于统一订单和销售汇总的渠道口径。", "demo", "2026-11-19 11:30:00", "demo", "2026-11-19 11:30:00"),
-        (3, "DELIVERY_MODE", "履约方式", "map", "履约物流数据组", "disabled", "仓配直发、门店自提与同城即时配履约方式历史映射表（已归档停用）。", "demo", "2026-11-12 15:20:00", "demo", "2026-11-12 15:20:00"),
+        (int(item["id"]), item["tableCode"], item["tableName"], item["style"], item["owner"],
+         item["status"], item["remark"], "demo", item["updatedAt"], "demo", item["updatedAt"])
+        for item in headers.values()
     ]
 
-    # These are synthetic catalog registrations, not reference rows or lineage evidence.
-    # Use the same registration input contract as an explicit legacy claim.
-    from backend.app.contracts.manual_governance import Binding
+    # Catalog structure and a manual lookup description, not warehouse rows or lineage facts.
+    from backend.app.contracts.manual_governance import Binding, StandardEdition
 
     reference_rows = []
-    table_id_by_code = {row[1]: row[0] for row in manual_code_table_rows}
+    standard_rows = []
+    mapping_reference_rows = []
     for qualified_name, item in reference_specs.items():
         asset = physical_assets[qualified_name]
+        header = headers[item["tableCode"]]
+        enrichment = governance.get(item["tableCode"], {})
+        table_id = int(header["id"])
         binding = Binding(
-            assetId=asset["id"], governanceKind="BUSINESS_CODE",
+            assetId=asset["id"], governanceKind=enrichment.get("kind", "BUSINESS_CODE"),
             purpose=item["purpose"], maintenanceSourceKind="WAREHOUSE_MANAGED",
-            maintenanceRef=qualified_name, maintainer=DOMAIN_OWNER_BY_NAME[asset["domain"]],
-            reason="初始化零售演示目录登记",
+            maintenanceRef=qualified_name, maintainer=header["owner"],
+            status=header["status"], reason="初始化零售演示目录登记",
         )
         reference_rows.append((
-            table_id_by_code[item["tableCode"]], binding.assetId, binding.governanceKind,
+            table_id, binding.assetId, binding.governanceKind,
             binding.purpose, binding.maintenanceSourceKind, binding.maintenanceRef,
             binding.maintainer, 1,
+        ))
+        if "standard" not in enrichment:
+            continue
+        edition_data = dict(enrichment["standard"])
+        edition_id = edition_data.pop("id")
+        edition = StandardEdition(**edition_data, reason=binding.reason)
+        parts = [edition.authority, edition.standardCode, edition.scheme, edition.edition]
+        # Same edition identity as the governance service.
+        key = hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+        standard_rows.append((edition_id, table_id, *parts, key, edition.evidenceRef,
+                              edition.effectiveFrom.isoformat() if edition.effectiveFrom else None,
+                              "active", header["updatedAt"]))
+        if "reference" not in enrichment:
+            continue
+        ref = enrichment["reference"]
+        if mapping_endpoints.get(ref["mappingFieldId"]) != ref["mapping"]:
+            raise ValueError("Demo auxiliary reference does not match its mapping endpoints")
+        field_pk, mapping_id, source, _, _, target, rule, _ = next(
+            row for row in mapping_fields if row[0] == ref["mappingFieldId"]
+        )
+        _, _, upstream_id, source_table, _, layer, target_table, *_ = next(
+            row for row in mapping_tables if row[0] == mapping_id
+        )
+        # The existing mapping reference read model compares this snapshot to the live row.
+        snapshot = {"tablePk": mapping_id, "sourceSystemId": upstream_id,
+                    "sourceTable": source_table, "sourceField": source,
+                    "targetLayer": layer, "targetTable": target_table,
+                    "targetField": target, "rule": rule}
+        if (target_table, target) not in field_id_by_asset_and_name:
+            raise ValueError(f"Demo mapping target is missing from the catalog: {target_table}.{target}")
+        mapping_reference_rows.append((
+            ref["id"], field_pk, table_id, binding.assetId,
+            field_id_by_asset_and_name[(asset["table"], ref["field"])], edition_id,
+            "AUX_LOOKUP", ref["join"], ref["note"], json.dumps(snapshot, ensure_ascii=False), "ACTIVE",
         ))
 
     from demo.retail_lineage import SCOPE, lineage_seed_rows
@@ -812,6 +1009,16 @@ def community_seed_plan() -> dict[str, dict]:
             ("table_id", "asset_id", "governance_kind", "purpose", "maintenance_source_kind",
              "maintenance_ref", "maintainer_principal", "row_version"),
             reference_rows,
+        ),
+        "p_manual_code_table_standard": spec(
+            ("standard_version_id", "table_id", "authority", "standard_code", "scheme", "edition",
+             "edition_key", "evidence_ref", "effective_from", "status", "created_at"),
+            standard_rows,
+        ),
+        "p_mapping_reference": spec(
+            ("reference_id", "field_pk", "table_id", "asset_id", "field_id", "standard_version_id",
+             "source_role", "join_condition", "processing_note", "mapping_snapshot", "status"),
+            mapping_reference_rows,
         ),
         "p_lineage_snapshot": spec(
             ("snapshot_id", "generated_at", "generator_name", "generator_version", "import_batch_id",

@@ -3077,5 +3077,44 @@
       {"id":268,"name":"channel_code","cn":"零售触点编码","type":"VARCHAR(32)","pk":true,"nullable":false,"desc":"交易域标识门店、网店等零售触点的内部键"},
       {"id":269,"name":"channel_name","cn":"零售触点名称","type":"VARCHAR(64)","pk":false,"nullable":false,"desc":"零售触点分类的业务名称"}
     ]
-  }
+  },
+  {"table":"DWD_REF_COUNTRY_CODE","fields":[
+    {"id":270,"name":"alpha2","cn":"两字母国家及地区码","type":"CHAR(2)","pk":true,"desc":"大写 alpha-2；零售市场关联键。"},
+    {"id":271,"name":"alpha3","cn":"三字母国家及地区码","type":"CHAR(3)","desc":"大写 alpha-3。"},
+    {"id":272,"name":"numeric3","cn":"三位数字国家及地区码","type":"CHAR(3)","desc":"作为文本保留前导零，例如 004；不得转成整数。"},
+    {"id":273,"name":"country_name","cn":"国家及地区名称","type":"VARCHAR(100)","desc":"面向经营市场的显示名称。"}]},
+  {"table":"DWD_REF_CURRENCY_CODE","fields":[
+    {"id":274,"name":"currency_alpha3","cn":"三字母币种码","type":"CHAR(3)","pk":true,"desc":"零售交易币种的大写字母码。"},
+    {"id":275,"name":"currency_numeric3","cn":"三位数字币种码","type":"CHAR(3)","desc":"按文本保留三位长度及前导零。"},
+    {"id":276,"name":"currency_name","cn":"币种名称","type":"VARCHAR(64)","desc":"结算报表显示名称。"},
+    {"id":277,"name":"minor_unit_digits","cn":"金额小数位","type":"SMALLINT","desc":"主货币单位到最小记账单位的十进制位数。"}]},
+  {"table":"DWD_REF_GENDER_CODE","fields":[
+    {"id":278,"name":"gender_code","cn":"会员性别自报码","type":"VARCHAR(24)","pk":true,"desc":"仅为合成自报口径，区分其他、未填写与不愿透露。"},
+    {"id":279,"name":"display_label","cn":"自报选项名称","type":"VARCHAR(40)","desc":"原自报选项的显示文案，不做推断。"}]},
+  {"table":"DWD_REF_LANGUAGE_CODE","fields":[
+    {"id":280,"name":"language_alpha2","cn":"两字母语言码","type":"CHAR(2)","pk":true,"desc":"ISO 639 Set 1 形式，按原码保留大小写，例如 zh、en。"},
+    {"id":281,"name":"language_name","cn":"语言名称","type":"VARCHAR(64)","desc":"会员服务语言偏好的显示名称。"}]},
+  {"table":"DWD_REF_ADMIN_DIVISION","fields":[
+    {"id":282,"name":"province_code","cn":"省级编码","type":"VARCHAR(16)","desc":"演示省级聚合键。"},
+    {"id":283,"name":"province_name","cn":"省级名称","type":"VARCHAR(80)"},
+    {"id":284,"name":"city_code","cn":"市级编码","type":"VARCHAR(16)","desc":"演示市级聚合键。"},
+    {"id":285,"name":"city_name","cn":"市级名称","type":"VARCHAR(80)"},
+    {"id":286,"name":"district_code","cn":"区县编码","type":"VARCHAR(16)","pk":true,"desc":"演示域内唯一的区县级标识。"},
+    {"id":287,"name":"district_name","cn":"区县名称","type":"VARCHAR(80)"}]},
+  {"table":"DWD_REF_INDUSTRY_CODE","fields":[
+    {"id":288,"name":"major_code","cn":"行业大类编码","type":"VARCHAR(16)"},
+    {"id":289,"name":"major_name","cn":"行业大类名称","type":"VARCHAR(100)"},
+    {"id":290,"name":"group_code","cn":"行业中类编码","type":"VARCHAR(16)"},
+    {"id":291,"name":"group_name","cn":"行业中类名称","type":"VARCHAR(100)"},
+    {"id":292,"name":"class_code","cn":"行业小类编码","type":"VARCHAR(16)","pk":true,"desc":"演示域内唯一的行业小类标识。"},
+    {"id":293,"name":"class_name","cn":"行业小类名称","type":"VARCHAR(100)"}]},
+  {"table":"DWD_REF_COUNTRY_CODE_MAP","fields":[
+    {"id":294,"name":"source_alpha3","cn":"源三字母国家码","type":"CHAR(3)","pk":true,"desc":"按同一演示版次查找的源键。"},
+    {"id":295,"name":"target_alpha2","cn":"目标两字母国家码","type":"CHAR(2)","desc":"同版次的目标码，用于市场工作日历。"}]},
+  {"table":"DWD_REF_BUSINESS_CALENDAR","fields":[
+    {"id":296,"name":"market_alpha2","cn":"经营市场国家码","type":"CHAR(2)","pk":true,"desc":"市场日历的两字母国家码。"},
+    {"id":297,"name":"calendar_date","cn":"市场本地日期","type":"DATE","pk":true,"desc":"按市场本地日历记录的日期。"},
+    {"id":298,"name":"is_workday","cn":"是否工作日","type":"BOOLEAN","desc":"考虑节假日和补班后的工作日标记。"},
+    {"id":299,"name":"holiday_name","cn":"节假日名称","type":"VARCHAR(80)","nullable":true,"desc":"非节假日为空。"},
+    {"id":300,"name":"is_makeup_workday","cn":"是否补班","type":"BOOLEAN","desc":"市场运营排班采用的调休补班标记。"}]}
 ]

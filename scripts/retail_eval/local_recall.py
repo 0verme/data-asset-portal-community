@@ -13,7 +13,7 @@ from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
 from backend.app.services.search_provider import KeywordSearchProvider
-from .catalog import COLLECTION, DATASET, identity, load_gold
+from .catalog import COLLECTION, DATASET, GOLD_VERSIONS, identity, load_gold
 from .fixtures import sqlite_catalog
 from .scoring import count_match
 
@@ -173,7 +173,7 @@ def replay(snapshot=None, dataset=DATASET):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, help="copy an existing SQLite snapshot read-only (default: fresh seed)")
-    parser.add_argument("--gold-version", choices=("retail-v2", DATASET.stem), default=DATASET.stem)
+    parser.add_argument("--gold-version", choices=GOLD_VERSIONS, default=DATASET.stem)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.catalog is None and args.gold_version != DATASET.stem:

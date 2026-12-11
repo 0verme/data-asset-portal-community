@@ -498,7 +498,9 @@ def verify_demo_database(database: Path) -> dict[str, int]:
         RAG_CONFIG_ITEM_CODE,
         RAG_CONFIG_ITEM_NAME,
     )
-    from demo.seed_loader import ADMIN_USER, community_seed_plan
+    from demo.seed_loader import (
+        ADMIN_USER, community_seed_plan, reference_seed_condition, reference_seed_history, reference_seed_inputs,
+    )
 
     if not database.is_file():
         raise BootstrapError(f"Demo database was not created: {database}")
@@ -590,28 +592,46 @@ def verify_demo_database(database: Path) -> dict[str, int]:
         if active != [(snapshot_id,)]:
             raise BootstrapError("Expected exactly the current retail seed as ACTIVE lineage snapshot")
 
+        retained_inputs = reference_seed_inputs(plan)
+        reference_ids = set()
+        for row in plan.get("p_mapping_reference", {}).get("rows", ()):
+            history, params = reference_seed_history(plan, "", (row[0],))
+            if connection.execute(f"SELECT 1 WHERE {history}", params).fetchone():
+                reference_ids.add(row[0])
+        identity_columns = {
+            "p_manual_code_registration": "table_id",
+            "p_manual_code_table_standard": "standard_version_id",
+        }
+        for table, _ in retained_inputs:
+            identity_columns[table] = plan[table]["columns"][0]
+
+        def seed_eligible(table, row):
+            condition, params = reference_seed_condition(table, row, plan, "", retained_inputs)
+            return not condition or connection.execute(f"SELECT 1 WHERE {condition}", params).fetchone() is not None
+
         counts: dict[str, int] = {}
         for table, spec in plan.items():
+            # The migration-owned inactive configuration rows are intentionally
+            # outside the deterministic Community demo seed plan.
+            expected = len(spec["rows"]) + {"p_code_category": 2, "p_code_item": 2}.get(table, 0)
             if table in ("p_lineage_snapshot", "p_lineage_node", "p_lineage_edge"):
                 # Historical snapshots remain available after an in-place retail seed upgrade.
                 count = connection.execute(
                     f"SELECT COUNT(*) FROM {table} WHERE snapshot_id = ?", (snapshot_id,)
                 ).fetchone()[0]
-            elif table == "p_manual_code_registration":
-                # Existing registrations and unbinds are maintained by the user.
-                expected_ids = {row[0] for row in spec["rows"]}
-                registered_ids = {row[0] for row in connection.execute(
-                    "SELECT table_id FROM p_manual_code_registration"
-                )}
-                count = len(registered_ids & expected_ids)
+            elif table == "p_mapping_reference":
+                count = len(reference_ids)
+                expected = sum(row[0] in reference_ids or seed_eligible(table, row) for row in spec["rows"])
+            elif table in identity_columns:
+                # User-authored governance history is outside the seed plan.
+                # Existing references may point to intentionally removed inputs.
+                ids = {row[0] for row in connection.execute(f"SELECT {identity_columns[table]} FROM {table}")}
+                required_ids = {row[0] for row in spec["rows"]
+                                if row[0] in ids or seed_eligible(table, row)}
+                count = len(ids & required_ids)
+                expected = len(required_ids)
             else:
                 count = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            # The migration-owned inactive configuration rows are intentionally
-            # outside the deterministic Community demo seed plan.
-            expected = len(spec["rows"]) + {
-                "p_code_category": 2,
-                "p_code_item": 2,
-            }.get(table, 0)
             if count != expected:
                 raise BootstrapError(
                     f"Unexpected demo count for {table}: {count} (expected {expected})"

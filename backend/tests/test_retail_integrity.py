@@ -73,6 +73,16 @@ class RetailIntegrityTests(unittest.TestCase):
                 item["caliberSql"] = sql
                 self.assertIn(reason, "\n".join(validate_relations(self.data)))
 
+    def test_documented_only_mapping_must_match_its_declared_endpoints(self):
+        reference = next(item["reference"] for item in self.data["manual_code_governance.json"] if "reference" in item)
+        error = "STORE_MARKET_CALENDAR: upstream, data source or lineage mismatch"
+        reference["mappingFieldId"] = 50
+        self.assertIn(error, validate_relations(self.data))
+        reference["mappingFieldId"] = 49
+        mapping = next(m for m in self.data["mappings.json"] if m["sourceTable"] == "STORE_MARKET_CALENDAR")
+        mapping.update(upstreamSystemId=1, dataSourceId=1)
+        self.assertIn(error, validate_relations(self.data))
+
     def test_original_identities_and_gold_expectations(self):
         plans = self.data["fields.json"]
         old = sorted((f["id"], p["table"], f["name"]) for p in plans for f in p["fields"] if f["id"] <= 251)
@@ -82,10 +92,10 @@ class RetailIntegrityTests(unittest.TestCase):
         self.assertEqual("cff5ab95634cfbd03301cae314b3f4c52308438583ca15625fdc46c2d693430d",
                          hashlib.sha256(payload.encode()).hexdigest())
         gold, _, _ = load_gold()
-        previous = json.loads(Path(DATASET).with_name("retail-v2.json").read_text())
+        previous = json.loads(Path(DATASET).with_name("retail-v3.json").read_text())
         self.assertEqual(previous["assets"], gold["assets"])
-        self.assertEqual((32, 269), (gold["counts"]["table"], gold["counts"]["field"]))
-        revised_counts = {"table-count": 32, "domain-count": 7}
+        self.assertEqual((40, 300), (gold["counts"]["table"], gold["counts"]["field"]))
+        revised_counts = {"table-count": 40, "domain-count": 8}
         for case in previous["cases"]:
             if case["id"] in revised_counts:
                 case["count"]["value"] = revised_counts[case["id"]]

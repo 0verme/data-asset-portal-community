@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing, redirect_stderr, redirect_stdout
 from io import StringIO
 import tempfile
@@ -45,10 +47,13 @@ COMMUNITY_CONFIG = ROOT / "configs" / "database.community.yaml"
 
 # Expected deterministic demo volumes (aligned with demo/validate_demo_data.py).
 EXPECTED_COUNTS = {
-    "p_asset_table": 32,
-    "p_asset_field": 269,
-    "p_manual_code_registration": 2,
-    "p_manual_code_table_standard": 0,
+    "p_asset_table": 40,
+    "p_asset_field": 300,
+    "p_manual_code_registration": 10,
+    "p_manual_code_table_standard": 8,
+    "p_mapping_reference": 1,
+    "p_field_mapping_table": 9,
+    "p_field_mapping_field": 53,
     "p_code_category": 11,
     "p_code_item": 49,
     "p_indicator_path_config": 62,
@@ -70,7 +75,7 @@ EXPECTED_COUNTS = {
     "p_push_job_field": 18,
     "p_push_change_log": 6,
     "p_report_asset": 8,
-    "p_manual_code_table": 3,
+    "p_manual_code_table": 11,
     "p_lineage_snapshot": 1,
     "p_lineage_node": 97,
     "p_lineage_edge": 147,
@@ -103,6 +108,9 @@ COUNT_QUERIES = {
     "p_manual_code_table": "SELECT COUNT(*) FROM p_manual_code_table",
     "p_manual_code_registration": "SELECT COUNT(*) FROM p_manual_code_registration",
     "p_manual_code_table_standard": "SELECT COUNT(*) FROM p_manual_code_table_standard",
+    "p_mapping_reference": "SELECT COUNT(*) FROM p_mapping_reference",
+    "p_field_mapping_table": "SELECT COUNT(*) FROM p_field_mapping_table",
+    "p_field_mapping_field": "SELECT COUNT(*) FROM p_field_mapping_field",
     "p_lineage_snapshot": "SELECT COUNT(*) FROM p_lineage_snapshot",
     "p_lineage_node": "SELECT COUNT(*) FROM p_lineage_node",
     "p_lineage_edge": "SELECT COUNT(*) FROM p_lineage_edge",
@@ -236,8 +244,10 @@ class CommunityDemoSeedTests(unittest.TestCase):
         self._seed()
         with sqlite3.connect(self.database) as db:
             db.execute("DELETE FROM p_manual_code_registration")
-            db.execute("DELETE FROM p_asset_field WHERE asset_id IN (31, 32)")
-            db.execute("DELETE FROM p_asset_table WHERE asset_id IN (31, 32)")
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("DELETE FROM p_manual_code_table_standard")
+            db.execute("DELETE FROM p_asset_field WHERE asset_id > 30")
+            db.execute("DELETE FROM p_asset_table WHERE asset_id > 30")
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
             upgrade_lineage(db)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
@@ -261,6 +271,178 @@ class CommunityDemoSeedTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT asset_id, row_version FROM p_manual_code_registration WHERE table_id=2").fetchone(),
                              (None, 2))
             self.assertEqual(db.execute("SELECT asset_id FROM p_manual_code_registration WHERE table_id=3").fetchone(), (32,))
+
+    def test_reference_seed_preserves_retirement_and_revocation(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE p_manual_code_table_standard SET status='retired' WHERE table_id=10")
+            db.execute("UPDATE p_mapping_reference SET status='REVOKED' WHERE table_id=10")
+            db.execute("UPDATE p_manual_code_registration SET row_version=2 WHERE table_id=10")
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT status FROM p_manual_code_table_standard WHERE table_id=10").fetchall(),
+                             [("retired",)])
+            self.assertEqual(db.execute("SELECT status FROM p_mapping_reference WHERE table_id=10").fetchall(),
+                             [("REVOKED",)])
+
+    def test_reference_seed_refuses_mapping_identity_collision(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("UPDATE p_field_mapping_field SET target_field_name='another_field' WHERE field_pk=49")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_field_mapping_field"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (0,))
+
+    def test_reference_seed_preserves_revised_mapping_snapshot(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            original = db.execute("SELECT mapping_snapshot FROM p_mapping_reference").fetchone()
+            db.execute("UPDATE p_field_mapping_field SET mapping_rule='Revised' WHERE field_pk IN (49, 50)")
+            db.execute("""
+                INSERT INTO p_field_mapping_field (field_pk, table_pk, source_field_name, target_field_name)
+                VALUES (990, 9, 'MARKET_ALPHA3', 'another_target')
+            """)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT mapping_snapshot FROM p_mapping_reference").fetchall(), [original])
+            self.assertEqual(db.execute("SELECT mapping_rule FROM p_field_mapping_field WHERE field_pk IN (49, 50) ORDER BY field_pk").fetchall(),
+                             [("Revised",), ("Revised",)])
+            self.assertEqual(db.execute("SELECT target_field_name FROM p_field_mapping_field WHERE field_pk=990").fetchone(),
+                             ("another_target",))
+
+    def test_reference_seed_and_bootstrap_retain_user_history_and_removed_inputs(self):
+        from scripts.community_demo import verify_demo_database
+
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "schema_migrate.py"), "apply",
+                        "--profile", "community_sqlite", "--config", str(self.config_path)],
+                       check=True, capture_output=True, text=True)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone(), (1,))
+            db.execute("""
+                INSERT INTO p_manual_code_table_standard
+                SELECT 99001, table_id, authority, standard_code, scheme, 'Operator edition',
+                       'operator-edition', evidence_ref, effective_from, status, created_at
+                FROM p_manual_code_table_standard WHERE standard_version_id=88607
+            """)
+            db.execute("""
+                INSERT INTO p_mapping_reference
+                SELECT 'operator-reference', field_pk, table_id, asset_id, field_id, 99001,
+                       source_role, join_condition, processing_note, mapping_snapshot, 'REVOKED'
+                FROM p_mapping_reference WHERE standard_version_id=88607
+            """)
+            db.execute("""
+                INSERT INTO p_mapping_reference
+                SELECT 'other-asset-reference', field_pk, 4, 33, 270, 88601,
+                       source_role, join_condition, processing_note, mapping_snapshot, 'ACTIVE'
+                FROM p_mapping_reference WHERE standard_version_id=88607
+            """)
+            db.execute("DELETE FROM p_asset_field WHERE field_id=270")
+            db.execute("UPDATE p_mapping_reference SET reference_id='alternate-uuid' WHERE standard_version_id=88607")
+            db.execute("DELETE FROM p_field_mapping_table WHERE table_pk=9")
+            db.execute("UPDATE p_asset_table SET is_deleted='Y' WHERE asset_id=39")
+            db.execute("UPDATE p_asset_field SET is_deleted='Y' WHERE asset_id=39")
+        self._seed()
+        counts = verify_demo_database(self.database)
+        self.assertEqual(counts["p_manual_code_table_standard"], 8)
+        self.assertEqual(counts["p_mapping_reference"], 1)
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_manual_code_table_standard").fetchone(), (9,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (3,))
+            self.assertIsNone(db.execute("SELECT field_id FROM p_asset_field WHERE field_id=270").fetchone())
+            self.assertIsNone(db.execute("SELECT field_pk FROM p_field_mapping_field WHERE table_pk=9").fetchone())
+            self.assertIsNone(db.execute("SELECT table_pk FROM p_field_mapping_table WHERE table_pk=9").fetchone())
+            self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference WHERE standard_version_id=88607").fetchone(),
+                             ("alternate-uuid",))
+            self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_table WHERE asset_id=39").fetchone(), ("Y",))
+            self.assertEqual(db.execute("SELECT is_deleted FROM p_asset_field WHERE asset_id=39 ORDER BY field_id").fetchall(),
+                             [("Y",), ("Y",)])
+
+    def test_reference_history_does_not_bypass_checks_for_new_bindings(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                INSERT INTO p_mapping_reference
+                SELECT 'operator-history', field_pk, 4, 33, 270, 88601,
+                       source_role, join_condition, processing_note, mapping_snapshot, 'UNBOUND'
+                FROM p_mapping_reference WHERE standard_version_id=88607
+            """)
+            db.execute("DELETE FROM p_mapping_reference WHERE standard_version_id=88607")
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id=4")
+            db.execute("UPDATE p_asset_table SET source_key='different-instance' WHERE asset_id=33")
+            db.execute("UPDATE p_field_mapping_field SET source_field_name='DIFFERENT' WHERE field_pk=49")
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertIsNone(db.execute("SELECT asset_id FROM p_manual_code_registration WHERE table_id=4").fetchone())
+            self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference").fetchall(),
+                             [("operator-history",)])
+
+    def test_mapping_reference_seed_does_not_attach_to_ambiguous_mapping(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                INSERT INTO p_mapping_reference
+                SELECT 'operator-history', field_pk, 4, 33, 270, 88601,
+                       source_role, join_condition, processing_note, mapping_snapshot, 'ACTIVE'
+                FROM p_mapping_reference
+            """)
+            db.execute("DELETE FROM p_mapping_reference WHERE standard_version_id=88607")
+            db.execute("""
+                INSERT INTO p_field_mapping_field (field_pk, table_pk, source_field_name, target_field_name)
+                VALUES (999, 9, char(9) || 'MARKET_ALPHA3', 'market_alpha2')
+            """)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT reference_id FROM p_mapping_reference").fetchall(),
+                             [("operator-history",)])
+            db.execute("DELETE FROM p_mapping_reference")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_field_mapping_field"):
+            self._seed()
+
+    def test_bootstrap_skips_ineligible_governance_seed_rows(self):
+        from scripts.community_demo import verify_demo_database
+
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "schema_migrate.py"), "apply",
+                        "--profile", "community_sqlite", "--config", str(self.config_path)],
+                       check=True, capture_output=True, text=True)
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("UPDATE p_manual_code_table SET status_code='disabled' WHERE table_id=10")
+            db.execute("DELETE FROM p_manual_code_table_standard WHERE table_id=4")
+            db.execute("UPDATE p_manual_code_registration SET asset_id=NULL, row_version=2 WHERE table_id=4")
+        self._seed()
+        counts = verify_demo_database(self.database)
+        self.assertEqual((counts["p_manual_code_table_standard"], counts["p_mapping_reference"]), (7, 0))
+
+    def test_reference_seed_rejects_conflicting_edition_date(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE p_manual_code_table_standard SET effective_from='2026-01-01' WHERE standard_version_id=88607")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_manual_code_table_standard"):
+            self._seed()
+
+    def test_reference_seed_refuses_wrong_upstream_and_duplicate_mapping(self):
+        self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("UPDATE p_upstream_system SET data_source_id=2 WHERE system_pk=4")
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_upstream_system"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE p_upstream_system SET data_source_id=4 WHERE system_pk=4")
+            db.execute("""
+                INSERT INTO p_field_mapping_table
+                  (table_pk, data_source_id, upstream_system_id, source_table_name, target_layer_code, target_table_name, load_mode)
+                VALUES (99, 4, 4, ' store_market_calendar ', 'dwd', 'dwd_ref_business_calendar', 'FULL')
+            """)
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_field_mapping_table"):
+            self._seed()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM p_mapping_reference").fetchone(), (0,))
 
     def test_reference_seed_does_not_claim_non_demo_header(self):
         self._seed()
@@ -562,7 +744,7 @@ class CommunityDemoSeedTests(unittest.TestCase):
             ).fetchall()
         finally:
             connection.close()
-        self.assertEqual(8, len(rows))
+        self.assertEqual(9, len(rows))
         self.assertTrue(all(row[0] == row[1] for row in rows))
         self.assertEqual({"MEM", "PIM", "OMS", "POS", "IMS", "MKT", "FUL", "SVC"}, {row[2] for row in rows})
         self.assertTrue(any(row[2] == "p_upstream_system" and row[3] == "upstream_system_id" for row in foreign_keys))
@@ -708,6 +890,14 @@ class CommunityDemoSeedTests(unittest.TestCase):
                 ("ORDER_STATUS", "enabled"),
                 ("CHANNEL_TYPE", "enabled"),
                 ("DELIVERY_MODE", "disabled"),
+                ("COUNTRY_CODE", "enabled"),
+                ("CURRENCY_CODE", "enabled"),
+                ("GENDER_CODE", "enabled"),
+                ("LANGUAGE_CODE", "enabled"),
+                ("ADMIN_DIVISION", "enabled"),
+                ("INDUSTRY_CODE", "enabled"),
+                ("COUNTRY_CODE_MAP", "enabled"),
+                ("BUSINESS_CALENDAR", "enabled"),
             ],
             statuses,
         )
@@ -1156,8 +1346,9 @@ class CommunityDemoSeedTests(unittest.TestCase):
             connection.close()
 
         readiness = {item["moduleId"]: item for item in portal_service.get_readiness()}
-        self.assertEqual((readiness["lineage"]["numerator"], readiness["lineage"]["denominator"]), (30, 32))
-        for module_id in ("data-warehouse", "root", "indicator", "report", "apiAsset", "lineage"):
+        self.assertEqual((readiness["lineage"]["numerator"], readiness["lineage"]["denominator"]), (30, 40))
+        self.assertEqual(readiness["lineage"]["percentage"], 75.0)
+        for module_id in ("data-warehouse", "root", "indicator", "report", "apiAsset"):
             self.assertGreaterEqual(
                 readiness[module_id]["percentage"],
                 90.0,

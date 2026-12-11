@@ -30,7 +30,10 @@ try:
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        normalized_seed_key,
+        reference_seed_condition,
         reference_seed_guards,
+        reference_seed_inputs,
     )
 except ImportError:  # invoked directly from demo/
     from backend.app.authorization.persistence import seed_rbac  # noqa: E402
@@ -40,7 +43,10 @@ except ImportError:  # invoked directly from demo/
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        normalized_seed_key,
+        reference_seed_condition,
         reference_seed_guards,
+        reference_seed_inputs,
     )
 
 
@@ -93,10 +99,12 @@ def _assert_existing_indicator_seed_rows_compatible(connection, seed_plan):
 
 
 def _assert_reference_seed_compatible(connection, seed_plan):
-    for table, spec, keys in reference_seed_guards(seed_plan):
+    for table, spec, keys, history, params in reference_seed_guards(seed_plan):
+        if history and connection.execute(f"SELECT 1 WHERE {history}", params).fetchone():
+            continue
         columns = spec["columns"]
         def match(column):
-            return "lower(trim(field_name)) = lower(trim(?))" if column == "field_name" else f"{column} = ?"
+            return f"{normalized_seed_key(column, column)} = {normalized_seed_key(column, '?')}"
 
         condition = " OR ".join("(" + " AND ".join(match(c) for c in key) + ")" for key in keys)
         for row in spec["rows"]:
@@ -131,6 +139,7 @@ def prepare_snapshot(connection, seed_plan):
 
 
 def insert_rows(connection, seed_plan):
+    inputs = reference_seed_inputs(seed_plan)
     for table, spec in seed_plan.items():
         columns = ", ".join(spec["columns"])
         placeholders = ", ".join("?" for _ in spec["columns"])
@@ -138,7 +147,9 @@ def insert_rows(connection, seed_plan):
             f"INSERT OR IGNORE INTO {table} ({columns}) VALUES ({placeholders})"
         )
         for row in spec["rows"]:
-            connection.execute(statement, row)
+            condition, params = reference_seed_condition(table, row, seed_plan, "", inputs)
+            if not condition or connection.execute(f"SELECT 1 WHERE {condition}", params).fetchone():
+                connection.execute(statement, row)
 
 
 def seed_rows(connection, database, *, include_demo_admin=True):

@@ -7,7 +7,8 @@ from urllib.parse import quote
 
 from demo.seed_loader import DOMAIN_CODE_BY_NAME, community_seed_plan
 
-DATASET = Path(__file__).with_name("retail-v3.json")
+DATASET = Path(__file__).with_name("retail-v4.json")
+GOLD_VERSIONS = ("retail-v2", "retail-v3", DATASET.stem)
 COLLECTION = {"table": "assets/tables", "report": "reports", "indicator": "indicators", "api": "api-assets"}
 MODULE = {"table": "data-warehouse", "field": "data-warehouse", "report": "report-assets",
           "indicator": "indicator-maintenance", "api": "api-assets"}

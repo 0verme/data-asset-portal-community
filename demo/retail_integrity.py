@@ -5,6 +5,13 @@ import sqlite3
 from contextlib import closing
 
 
+def mapping_endpoint(mapping, field):
+    return {"sourceSystemId": mapping["upstreamSystemId"],
+            "sourceTable": mapping["sourceTable"], "sourceField": field["source"],
+            "targetLayer": mapping["targetLayer"], "targetTable": mapping["targetTable"],
+            "targetField": field["target"]}
+
+
 def _check_ids(rows, label, errors):
     seen = set()
     for row in rows:
@@ -169,11 +176,18 @@ def retail_integrity_errors(data):
     mappings = rows("mappings")
     _check_ids((f for m in mappings for f in m["fields"]), "mapping fields", errors)
     _unique([(m["upstreamSystemId"], m["sourceTable"]) for m in mappings], "mapping tables", errors)
+    reference_fields = {
+        item["reference"]["mappingFieldId"]: item["reference"]["mapping"]
+        for item in rows("manual_code_governance") if item.get("reference", {}).get("documentedOnly") is True
+    }
     for m in mappings:
         table = m["targetTable"]
         source = sources.get(m["dataSourceId"])
         # Community upstream PK and data source FK are both the source id.
-        if not source or m["upstreamSystemId"] != m["dataSourceId"] or (source, table, "business_fact_v1") not in edges:
+        # Only explicit auxiliary-reference examples can omit a collected edge.
+        documented = any(reference_fields.get(f["id"]) == mapping_endpoint(m, f) for f in m["fields"])
+        has_edge = (source, table, "business_fact_v1") in edges
+        if not source or m["upstreamSystemId"] != m["dataSourceId"] or not (documented or has_edge):
             errors.append(f"{m['sourceTable']}: upstream, data source or lineage mismatch")
         if tables.get(table, {}).get("layer") != m["targetLayer"]:
             errors.append(f"{table}: mapping target schema mismatch")
