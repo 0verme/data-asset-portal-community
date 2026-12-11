@@ -30,7 +30,7 @@ Receive → Validate → Normalize → Idempotency → Persist → Audit → Exp
 
 DAP 不提供数据库 connector、扫描 runtime、统一调度器、SQL/Python/Shell parser、血缘计算引擎或通用 plugin framework。内部 migration、seed、repair、maintenance 和 tests 仍可在明确内部边界内直接操作数据库。
 
-当前最小文件导入路径见 [Metadata API 最小资产导入 Demo](../examples/metadata_ingestion/README.md)。
+接入运行中的 PostgreSQL / MySQL，使用 [Lakehouse Toolkit 外部采集器](https://github.com/0verme/lakehouse-toolkit/blob/2d4e83a5cea7dbc947febd09acd940ad71dfa1d6/docs/dev/dap_catalog.md)，无需手工生成 JSON。已有文件时见 [Metadata API 最小资产导入 Demo](../examples/metadata_ingestion/README.md)。两条路径共用同一 API 和 `metadata:write` 权限。导入真实目录前，请核对 [PUBLIC_CATALOG_PROFILE](configuration.md) 是否符合名称、字段和注释的访问策略。
 
 ## Versioning
 
