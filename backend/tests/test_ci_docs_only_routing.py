@@ -602,7 +602,8 @@ class CiWorkflowContractTests(unittest.TestCase):
         # 1. All 7 GitHub Branch Protection required check names must remain present.
         for required_name in (
             "name: Repository Guard",
-            "name: Backend / Python ${{ matrix.python }}",
+            "name: Backend / Python 3.11",
+            "name: Backend / Python 3.13",
             "name: PostgreSQL Integration",
             "name: ${{ matrix.node == '22' && 'Frontend Core / Node 22' || 'Frontend / Node 24' }}",
             "name: Frontend / Node 22",
@@ -615,16 +616,16 @@ class CiWorkflowContractTests(unittest.TestCase):
             "if: github.event_name != 'pull_request' || needs.repository-guard.outputs.docs_only != 'true'"
         )
         self.assertEqual(4, text.count(expected_if))
-        # GitHub must instantiate the required matrix job names on Markdown-only PRs.
-        # Heavy steps still run on all non-PR events and on mixed PRs.
-        for start, end in (("  backend:", "  postgres:"), ("  frontend:", "  frontend-browser:")):
-            section = text.split(start, 1)[1].split(end, 1)[0]
-            self.assertNotIn(expected_if, section)
-            self.assertIn("if: env.DOCS_FAST_PATH == 'true'", section)
-            steps = re.split(r"^      - ", section, flags=re.MULTILINE)[2:]
-            self.assertTrue(steps)
-            for step in steps:
-                self.assertIn("if: env.DOCS_FAST_PATH != 'true'", step)
+        self.assertIn(expected_if.replace("if: ", "if: &backend-full "), text)
+        # Stable Python gates are instantiated by test_ci_backend_shards' DAG contract.
+        # Frontend core still instantiates its required matrix contexts on Markdown-only PRs.
+        section = text.split("  frontend:", 1)[1].split("  frontend-browser:", 1)[0]
+        self.assertNotIn(expected_if, section)
+        self.assertIn("if: env.DOCS_FAST_PATH == 'true'", section)
+        steps = re.split(r"^      - ", section, flags=re.MULTILINE)[2:]
+        self.assertTrue(steps)
+        for step in steps:
+            self.assertIn("if: env.DOCS_FAST_PATH != 'true'", step)
 
         # 3. Read-only permissions and full 40-hex commit SHA action pins must remain intact.
         self.assertIn("permissions:\n  contents: read", text)
