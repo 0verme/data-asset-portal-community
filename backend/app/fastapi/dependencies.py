@@ -143,14 +143,6 @@ def require_authenticated(
     return _require_authenticated(context, service, request=request)
 
 
-def require_maintainer(
-    context: RequestContext = Depends(get_request_context),
-    service: AuthorizationService = Depends(get_authorization_service),
-) -> RequestContext:
-    """Backward-compatible alias for the authentication-only dependency."""
-    return _require_authenticated(context, service)
-
-
 def require_admin(
     request: Request,
     context: RequestContext = Depends(get_request_context),

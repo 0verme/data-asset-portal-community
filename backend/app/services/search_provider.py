@@ -42,7 +42,7 @@ from ..security.public_field_policy import (
 )
 from ..settings import get_public_catalog_profile
 from .asset_field_match import asset_field_match_value
-from .providers import entity_module_codes, list_search_entities, module_scope_aliases
+from .providers import list_search_entities, module_scope_aliases
 from .search_synonyms import expand_search_query
 from .system_management_service import system_management_service
 
@@ -104,10 +104,6 @@ class KeywordSearchProvider(SearchProvider):
     @property
     def MODULE_SCOPE_ALIASES(self):
         return module_scope_aliases()
-
-    @property
-    def ENTITY_MODULE_CODES(self):
-        return entity_module_codes()
 
     def _profile(self):
         return self._db_profile or resolve_db_profile_name()
@@ -763,7 +759,3 @@ class KeywordSearchProvider(SearchProvider):
 
 keyword_search_provider = KeywordSearchProvider()
 search_provider: SearchProvider = keyword_search_provider
-
-# Module-level maps derived from the pluggable registry (import-time snapshot).
-MODULE_SCOPE_ALIASES = module_scope_aliases()
-ENTITY_MODULE_CODES = entity_module_codes()

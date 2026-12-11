@@ -44,9 +44,6 @@ from .write_target import (
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
-# Application profile types. Migration dialects map separately:
-# postgres -> postgresql, gaussdb -> dws.
-SUPPORTED_DB_TYPES = frozenset({"sqlite", "postgres", "gaussdb"})
 DEFAULT_DB_TYPE = "gaussdb"
 DEFAULT_DRIVER = DEFAULT_GAUSS_DRIVER
 DEFAULT_CONFIG_PATH = ROOT_DIR / "configs" / "database.yaml"

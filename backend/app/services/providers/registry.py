@@ -82,14 +82,6 @@ def list_portal_stats() -> list[dict[str, Any]]:
     return list(_portal_stats)
 
 
-def entity_module_codes() -> dict[str, str]:
-    """Map search entity type → module code."""
-    return {
-        str(item["type"]): str(item["module"])
-        for item in _search_entities
-    }
-
-
 def module_scope_aliases() -> dict[str, str]:
     """Map module code → primary search entity type (for scope=module query)."""
     aliases: dict[str, str] = {}

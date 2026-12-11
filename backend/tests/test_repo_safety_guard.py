@@ -16,7 +16,10 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -130,6 +133,54 @@ class ScanFileTests(unittest.TestCase):
             self.assertIn("BLOCKER", severities(findings))
         finally:
             tmp.unlink(missing_ok=True)
+
+
+class DemoFrontendScanTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.checkout = Path(tmp.name)
+        shutil.copytree(REPO_ROOT / "demo", self.checkout / "demo")
+        shutil.copytree(REPO_ROOT / "frontend/src", self.checkout / "frontend/src")
+
+    def run_validator(self):
+        return subprocess.run(
+            [sys.executable, "demo/validate_demo_data.py", "--dirs-only"],
+            cwd=self.checkout, capture_output=True, text=True, timeout=30,
+        )
+
+    def test_clean_frontend_passes(self):
+        result = self.run_validator()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_ts_and_tsx_are_scanned_by_both_safety_policies(self):
+        paths = (
+            "frontend/src/data/tables.ts",
+            "frontend/src/config/defaults.ts",
+            "frontend/src/components/IndicatorEditor.tsx",
+        )
+        for relative in paths:
+            with (self.checkout / relative).open("a", encoding="utf-8") as source:
+                source.write('\n// guard probe: 10.20.1.11 / 借据\n')
+        result = self.run_validator()
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        for relative in paths:
+            with self.subTest(path=relative):
+                self.assertIn(f"{relative}: forbidden term 借据", result.stdout)
+                self.assertIn(f"{relative}: suspected sensitive network content", result.stdout)
+
+    def test_missing_required_frontend_file_fails(self):
+        relative = "frontend/src/components/IndicatorEditor.tsx"
+        (self.checkout / relative).unlink()
+        result = self.run_validator()
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn(f"{relative}: required scan file missing or unreadable", result.stdout)
+
+    def test_missing_frontend_data_directory_fails(self):
+        shutil.rmtree(self.checkout / "frontend/src/data")
+        result = self.run_validator()
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("frontend/src/data: required TypeScript data files missing", result.stdout)
 
 
 if __name__ == "__main__":

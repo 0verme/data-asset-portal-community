@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.app.core.capabilities import resolve_capabilities, set_resolved_capabilities
+from backend.app.core.capabilities import resolve_capabilities
 from backend.app.db.facade import connect_with_profile
 from backend.app.migrations.schema import initialize, verify_database
 from fastapi.testclient import TestClient
@@ -44,7 +44,6 @@ class RepositoryOpenBoundaryTests(unittest.TestCase):
         )
         self.environment.start()
         self.addCleanup(self.environment.stop)
-        self.addCleanup(lambda: set_resolved_capabilities(None))
 
         connection = connect_with_profile("community_sqlite")
         try:

@@ -20,9 +20,7 @@
 - The current application identity has `user`, `name`, and `role`; it does not yet
   contain a permission set.
 - `require_authenticated` means **authenticated identity** without checking a
-  permission code. `require_maintainer` remains a compatibility alias; `admin`
-  and `maintainer` both pass it. `require_admin` is the current administrator
-  gate.
+  permission code. `require_admin` checks the current database role.
 - Current provider registrations are SQLite, PostgreSQL, MySQL/PyMySQL, and
   GaussDB/DWS. Community/local migration uses `backend/schema` plus Alembic and
   `backend/scripts/schema_migrate.py`; P1 must follow that current contract.
@@ -166,7 +164,7 @@ and the protected `admin-detail` boundaries are documented in
 | Identity | Current behavior at P0 | Contract decision |
 | --- | --- | --- |
 | guest | Public catalog reads and authentication lifecycle routes; protected reads/mutations reject the request. | Return the public projection for catalog reads; return `401` for protected business operations. |
-| `maintainer` | Passes `require_maintainer`; cannot pass `require_admin`. | Preserve business maintenance and operation-log access; do not grant system user/menu/param/role management. |
+| `maintainer` | Passes `require_authenticated`; cannot pass `require_admin`. | Preserve business maintenance and operation-log access; do not grant system user/menu/param/role management. |
 | `admin` | Passes both current gates. | Preserve all current access and explicitly map every registered permission. |
 | unknown role | Unknown or deleted roles resolve to no permissions. | Deny by default; protected APIs return `403` for a valid identity without the required permission. |
 | disabled/deleted user | Current authentication/authorization revalidates user and role state; disabled users cannot retain access through an old cookie. | Return `401` and revoke access. |
