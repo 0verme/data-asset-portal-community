@@ -765,12 +765,20 @@ jobs:
     runs-on: ubuntu-latest
     needs: [repository-guard]
     if: github.event_name != 'pull_request' || needs.repository-guard.outputs.docs_only != 'true'
-    # Tail suites in lanes b and c have reached the 20-minute job limit.
+    # Keep whole browser invocations together with their setup and evidence consumers.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        lane: [a, b, c]
+        lane: [a, b, c, d, e, f]
+    # Matrix jobs publish distinct, non-empty output keys. Never use one last-writer-wins key.
+    outputs:
+      a: ${{ steps.receipt.outputs.a }}
+      b: ${{ steps.receipt.outputs.b }}
+      c: ${{ steps.receipt.outputs.c }}
+      d: ${{ steps.receipt.outputs.d }}
+      e: ${{ steps.receipt.outputs.e }}
+      f: ${{ steps.receipt.outputs.f }}
     defaults:
       run:
         working-directory: frontend
@@ -824,14 +832,14 @@ jobs:
           if-no-files-found: ignore
 
       - name: DataOrb component and fallback (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'f'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/data-orb-playwright
           VITE_API_MODE: mock
         run: npm run test:browser -- e2e/data-orb.spec.ts --workers=1
 
       - name: Internationalization language switching and state preservation (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'b'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/i18n-language-switch-playwright
           VITE_API_MODE: mock
@@ -841,28 +849,28 @@ jobs:
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/i18n-shared-remote" VITE_API_MODE=remote npm run test:browser -- e2e/i18n-shared.spec.ts --grep "Remote:" --workers=2
 
       - name: Specialized catalog i18n and screenshots (Chromium and WebKit)
-        if: matrix.lane == 'c'
+        if: matrix.lane == 'e'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/specialized-i18n-visual
           VITE_API_MODE: mock
         run: npm run test:browser -- e2e/specialized-i18n-visual.spec.ts --workers=2
 
       - name: Specialized catalog locale state and diagnostics (Chromium and WebKit)
-        if: matrix.lane == 'c'
+        if: matrix.lane == 'b'
         run: |
           specs=(e2e/indicator-i18n.spec.ts e2e/report-i18n.spec.ts e2e/apiAsset-i18n.spec.ts)
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/specialized-i18n-mock" VITE_API_MODE=mock npm run test:browser -- "${specs[@]}" --grep "Mock:" --workers=2
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/specialized-i18n-remote" VITE_API_MODE=remote npm run test:browser -- "${specs[@]}" --grep "Remote:" --workers=2
 
       - name: Operations catalog language switching and screenshots (Chromium and WebKit)
-        if: matrix.lane == 'c'
+        if: matrix.lane == 'f'
         run: |
           specs=(e2e/manual-code-table-i18n.spec.ts e2e/manual-governance-i18n.spec.ts e2e/upstream-i18n.spec.ts e2e/push-i18n.spec.ts e2e/system-entry-i18n.spec.ts)
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/operations-i18n-mock" VITE_API_MODE=mock npm run test:browser -- "${specs[@]}" e2e/operations-i18n-visual.spec.ts --grep "Mock:" --workers=2
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/operations-i18n-remote" VITE_API_MODE=remote npm run test:browser -- "${specs[@]}" --grep "Remote:" --workers=2
 
       - name: Global UX regression in Mock and Remote (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'e'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/global-ux-playwright
         run: |
@@ -870,7 +878,7 @@ jobs:
           VITE_API_MODE=remote npm run test:browser -- e2e/global-ux.spec.ts --grep "Remote UX" --workers=2
 
       - name: Homepage and catalog navigation and footer (Chromium and WebKit)
-        if: matrix.lane == 'c'
+        if: matrix.lane == 'd'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/header-footer-playwright
           VITE_API_MODE: mock
@@ -884,7 +892,7 @@ jobs:
         run: npm run test:browser -- e2e/branding.spec.ts --workers=2
 
       - name: Independent AI and site branding management pages (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'c'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/system-ai-management-playwright
           VITE_API_MODE: remote
@@ -898,28 +906,28 @@ jobs:
         run: npm run test:browser -- e2e/branding-proxy.spec.ts --workers=2
 
       - name: Remote API, report-option authority, and data trust browser regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'c'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/api-asset-validation-playwright
           VITE_API_MODE: remote
         run: npm run test:browser -- --grep "API asset validation|Remote data trust|strict collection response|indicator path malformed envelope|source options failure|field-mapping column contract|field mapping preserves applied filters|registered reference retains|report-options-authority"
 
       - name: Indicator and report database pagination browser regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'f'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/catalog-pagination-playwright
           VITE_API_MODE: remote
         run: npm run test:browser -- e2e/catalog-pagination.spec.ts e2e/warehouse-detail-remote.spec.ts --workers=2
 
       - name: Report long-form save feedback regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'e'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/report-save-feedback-playwright
           VITE_API_MODE: remote
         run: npm run test:browser -- e2e/report-save-feedback.spec.ts --workers=2
 
       - name: Upstream and push remote pagination regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'f'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/system-list-pagination-playwright
           VITE_API_MODE: remote
@@ -933,35 +941,35 @@ jobs:
         run: npm run test:browser -- e2e/upstream-visual.spec.ts e2e/shared-shell-visual.spec.ts e2e/workspace-layout.spec.ts --project=chromium --workers=1
 
       - name: Data warehouse workspace accessibility and visual evidence (Chromium)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'b'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/data-warehouse-workspace-playwright
           VITE_API_MODE: mock
         run: npm run test:browser -- e2e/warehouse-accessibility.spec.ts e2e/warehouse-visual.spec.ts --project=chromium --workers=1
 
       - name: Mock field-mapping CSV and root/mapping locale regressions (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'd'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/field-mapping-mock-csv-playwright
           VITE_API_MODE: mock
         run: npm run test:browser -- --grep "field-mapping mock CSV contract|field mapping preserves applied filters|word root draft|word root import keeps"
 
       - name: Form error presenter browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'd'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/form-error-presenter-playwright
           VITE_API_MODE: mock
         run: npm run test:browser -- --grep "form error presenter"
 
       - name: Portal search result layout regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'a'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/portal-search-layout-playwright
           VITE_API_MODE: mock
         run: npm run test:browser -- e2e/portal-search.spec.ts --workers=2
 
       - name: Single-turn AI Q&A browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'a'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/ai-ask-playwright
           VITE_API_MODE: remote
@@ -975,48 +983,48 @@ jobs:
         run: npm run test:browser -- e2e/ai-ask-mock.spec.ts --workers=2
 
       - name: System management form feedback browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'd'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/system-form-feedback-playwright
           VITE_API_MODE: remote
         run: npm run test:browser -- e2e/admin-form-errors.spec.ts --workers=2
 
       - name: System administration locale interactions (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'e'
         run: |
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/system-admin-i18n-mock" VITE_API_MODE=mock npm run test:browser -- e2e/system-admin-i18n.spec.ts --grep 'Mock system directory' --workers=2
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/system-admin-i18n-remote" VITE_API_MODE=remote npm run test:browser -- e2e/system-admin-i18n.spec.ts --grep 'Remote system administration' --workers=2
 
       - name: Menu management operation column regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'c'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/menu-management-columns-playwright
           VITE_API_MODE: remote
         run: npm run test:browser -- e2e/menu-management-columns.spec.ts e2e/wide-table-scroll.spec.ts --workers=2
 
       - name: Manual code table form feedback browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'f'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/manual-code-table-form-feedback-playwright
           VITE_API_MODE: remote
         run: npm run test:browser -- e2e/manual-code-table-form-errors.spec.ts --workers=2
 
       - name: Root CSV/TSV import parser browser regression (Chromium and WebKit)
-        if: matrix.lane == 'a'
+        if: matrix.lane == 'c'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/root-csv-tsv-import-playwright
           VITE_API_MODE: remote
         run: npm run test:browser -- e2e/root-import-parser.spec.ts --workers=2
 
       - name: Overlay, Select spacing and pagination browser regression (Chromium and WebKit)
-        if: matrix.lane == 'b'
+        if: matrix.lane == 'f'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/overlay-feedback-playwright
           VITE_API_MODE: mock
         run: npm run test:browser -- e2e/kumo-overlays.spec.ts e2e/select-reset.spec.ts e2e/table-pagination.spec.ts --workers=2
 
       - name: Appearance preferences and theme browser regression (Chromium and WebKit)
-        if: matrix.lane == 'c'
+        if: matrix.lane == 'e'
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/appearance-playwright
           VITE_API_MODE: mock
@@ -1024,7 +1032,7 @@ jobs:
         run: npm run test:browser -- e2e/appearance.spec.ts e2e/appearance-settings.spec.ts --workers=2
 
       - name: Upload portal DataOrb screenshots
-        if: always() && matrix.lane == 'b'
+        if: always() && matrix.lane == 'a'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: portal-data-orb-screenshots
@@ -1033,7 +1041,7 @@ jobs:
             ${{ runner.temp }}/ai-ask-playwright/**/portal-orb-*.png
 
       - name: Upload AI answer restoration and field navigation screenshots
-        if: always() && matrix.lane == 'b'
+        if: always() && matrix.lane == 'a'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ai-ask-navigation-screenshots
@@ -1043,7 +1051,7 @@ jobs:
             ${{ runner.temp }}/ai-ask-playwright/**/field-*.png
 
       - name: Upload Appearance screenshots
-        if: always() && matrix.lane == 'c'
+        if: always() && matrix.lane == 'e'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appearance-screenshots
@@ -1060,7 +1068,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload specialized catalog i18n screenshots
-        if: always() && matrix.lane == 'c'
+        if: always() && matrix.lane == 'e'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: specialized-catalog-i18n-screenshots
@@ -1068,7 +1076,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload operations catalog i18n screenshots
-        if: always() && matrix.lane == 'c'
+        if: always() && matrix.lane == 'f'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: operations-catalog-i18n-screenshots
@@ -1076,7 +1084,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload system administration i18n screenshots
-        if: always() && matrix.lane == 'b'
+        if: always() && matrix.lane == 'e'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: system-admin-i18n-screenshots
@@ -1086,7 +1094,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload data warehouse workspace visual screenshots
-        if: always() && matrix.lane == 'a'
+        if: always() && matrix.lane == 'b'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: data-warehouse-workspace-screenshots
@@ -1094,12 +1102,21 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload failed Appearance traces
-        if: failure() && matrix.lane == 'c'
+        if: failure() && matrix.lane == 'e'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appearance-failure-traces-${{ github.run_attempt }}
           path: ${{ runner.temp }}/appearance-playwright/**/trace.zip
           if-no-files-found: ignore
+
+      - name: Report completed browser lane
+        id: receipt
+        env:
+          LANE: ${{ matrix.lane }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          test "$TOTAL" = 6
+          echo "$LANE=$LANE" >> "$GITHUB_OUTPUT"
 
   frontend-gate:
     # Keep the original required check context. It must fail if any
@@ -1127,6 +1144,12 @@ jobs:
           fi
           test "$CORE_RESULT" = success
           test "$BROWSER_RESULT" = success
+
+      - name: Require each distinct browser lane receipt
+        if: needs.frontend-browser.result == 'success'
+        env:
+          LANES: ${{ needs.frontend-browser.outputs.a }},${{ needs.frontend-browser.outputs.b }},${{ needs.frontend-browser.outputs.c }},${{ needs.frontend-browser.outputs.d }},${{ needs.frontend-browser.outputs.e }},${{ needs.frontend-browser.outputs.f }}
+        run: test "$LANES" = 'a,b,c,d,e,f'
 
   migration-community:
     name: Community Migration (SQLite)
