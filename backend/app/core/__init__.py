@@ -14,26 +14,7 @@
 
 """Repository module identity and capability compatibility exports."""
 
-from .capabilities import (
-    ModuleCapabilityError,
-    get_capabilities,
-    get_enabled_module_codes,
-    get_repository_module_codes,
-    is_module_enabled,
-    is_repository_module,
-    resolve_capabilities,
-)
-from .modules import MODULES, get_module_manifest, list_module_codes
+from .capabilities import resolve_capabilities
+from .modules import MODULES, list_module_codes
 
-__all__ = [
-    "MODULES",
-    "ModuleCapabilityError",
-    "get_capabilities",
-    "get_enabled_module_codes",
-    "get_repository_module_codes",
-    "get_module_manifest",
-    "is_module_enabled",
-    "is_repository_module",
-    "list_module_codes",
-    "resolve_capabilities",
-]
+__all__ = ["MODULES", "list_module_codes", "resolve_capabilities"]

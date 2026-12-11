@@ -16,7 +16,6 @@
 
 from . import builtins as _builtins  # noqa: F401 — side-effect registration
 from .registry import (
-    entity_module_codes,
     list_portal_stats,
     list_search_entities,
     module_scope_aliases,
@@ -25,7 +24,6 @@ from .registry import (
 )
 
 __all__ = [
-    "entity_module_codes",
     "list_portal_stats",
     "list_search_entities",
     "module_scope_aliases",

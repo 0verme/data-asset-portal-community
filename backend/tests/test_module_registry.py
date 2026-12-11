@@ -5,10 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.app.core.capabilities import (
-    ModuleCapabilityError,
     capabilities_public_payload,
-    is_module_enabled,
-    is_repository_module,
     resolve_capabilities,
 )
 from backend.app.core.modules import MODULES, list_module_codes, validate_manifest
@@ -27,7 +24,6 @@ class ModuleManifestTestCase(unittest.TestCase):
 
     def test_manifest_has_no_edition_metadata(self):
         self.assertTrue(all("edition" not in meta for meta in MODULES.values()))
-        self.assertTrue(all(meta["enabled_by_default"] for meta in MODULES.values()))
 
     def test_mapping_and_api_asset_are_independent(self):
         self.assertEqual([], MODULES["mapping"]["requires"])
@@ -58,22 +54,12 @@ class ModuleCapabilityResolveTestCase(unittest.TestCase):
         self.assertEqual(set(list_module_codes()), {item["code"] for item in payload["modules"]})
         self.assertTrue(all(item["enabled"] for item in payload["modules"]))
 
-    def test_module_identity_helper_is_not_a_runtime_enablement_gate(self):
-        self.assertTrue(is_repository_module("dwm"))
-        self.assertFalse(is_repository_module("not-a-repository-module"))
-        self.assertEqual(is_repository_module("dwm"), is_module_enabled("dwm"))
-
     def test_db_profile_environment_does_not_change_repository_module_set(self):
         with patch.dict(os.environ, {"ASSET_DB_PROFILE": "community_sqlite"}, clear=False):
             self.assertEqual(
                 set(list_module_codes()),
                 {item["code"] for item in resolve_capabilities()["modules"]},
             )
-
-    def test_legacy_module_capability_error_contract_is_retained(self):
-        error = ModuleCapabilityError("contract error", details=["detail"])
-        self.assertEqual("MODULE_CAPABILITY_ERROR", error.to_dict()["code"])
-        self.assertEqual(["detail"], error.to_dict()["details"])
 
 
 if __name__ == "__main__":

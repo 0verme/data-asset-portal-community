@@ -53,10 +53,9 @@ Depends(require_permission("indicator:write"))
 
 The adapter resolves `RequestContext.identity`, invokes the neutral core, and
 translates the decision to `AuthenticationRequiredError` (`401`) or
-`PermissionDeniedError` (`403`). `require_admin` and `require_maintainer` remain
-compatibility adapters for P3 route migration; they now revalidate current
-user/role state and no longer trust a stale session role for administrator
-checks.
+`PermissionDeniedError` (`403`). `require_authenticated` checks for a current,
+enabled identity without requiring a permission code. `require_admin` checks
+the current database role rather than trusting a stale session role.
 
 The official runtime passes `DatabaseAuthorizationRepository` from
 `backend.asgi:create_native_app`. There is no Flask adapter and no second

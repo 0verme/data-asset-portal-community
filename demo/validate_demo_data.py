@@ -25,16 +25,15 @@ from pathlib import Path
 
 try:
     from .retail_integrity import retail_integrity_errors
-    from .safety_scan import GUARD_DIRS, GUARD_FILES, scan_file
+    from .safety_scan import GUARD_DIRS, GUARD_FILES, classify, scan_file
     from .indicator_path_contract import indicator_path_contract_errors
 except ImportError:  # invoked as `python demo/validate_demo_data.py`
     from retail_integrity import retail_integrity_errors
-    from safety_scan import GUARD_DIRS, GUARD_FILES, scan_file
+    from safety_scan import GUARD_DIRS, GUARD_FILES, classify, scan_file
     from indicator_path_contract import indicator_path_contract_errors
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parent
-PRIVATE_IPV4 = None  # kept for compatibility; real checks live in safety_scan
 
 # Files that are themselves the scanner or internal audit archives: skipped by
 # the whole-repo guard (they contain detection patterns / audit notes, not
@@ -48,22 +47,21 @@ SKIP_GUARD_PATHS = {
 
 FORBIDDEN_TERMS = ("银行", "贷款", "存款", "监管", "支行", "反洗钱", "授信", "借据", ".intra", "SFTP")
 
-PUBLIC_FRONTEND_FILES = [
-    *(REPO_ROOT / "frontend" / "src" / "data").glob("*.js"),
-    REPO_ROOT / "frontend" / "src" / "api" / "lineage.js",
-    REPO_ROOT / "frontend" / "src" / "config" / "assets.js",
-    REPO_ROOT / "frontend" / "src" / "config" / "defaults.js",
-    REPO_ROOT / "frontend" / "src" / "config" / "portalSearch.js",
-    REPO_ROOT / "frontend" / "src" / "api" / "portal.js",
-    REPO_ROOT / "frontend" / "src" / "components" / "IndicatorEditor.jsx",
-    REPO_ROOT / "frontend" / "src" / "components" / "IndicatorPage.jsx",
-    REPO_ROOT / "frontend" / "src" / "components" / "upstream" / "UpstreamEditor.jsx",
-    REPO_ROOT / "frontend" / "src" / "components" / "push" / "SystemEditor.jsx",
-    REPO_ROOT / "frontend" / "src" / "components" / "push" / "pushConstants.js",
-    REPO_ROOT / "frontend" / "src" / "components" / "LineagePage.jsx",
-    REPO_ROOT / "frontend" / "src" / "components" / "app" / "ModuleSidebar.tsx",
-    REPO_ROOT / "frontend" / "src" / "components" / "fieldMapping" / "FieldMappingControls.jsx",
-]
+PUBLIC_FRONTEND_FILES = (
+    "api/lineage.ts",
+    "api/portal.ts",
+    "config/assets.ts",
+    "config/defaults.ts",
+    "config/portalSearch.ts",
+    "components/IndicatorEditor.tsx",
+    "components/IndicatorPage.tsx",
+    "components/upstream/UpstreamEditor.tsx",
+    "components/push/SystemEditor.tsx",
+    "components/push/pushConstants.ts",
+    "components/LineagePage.tsx",
+    "components/app/ModuleSidebar.tsx",
+    "components/fieldMapping/FieldMappingControls.tsx",
+)
 
 MINIMUM_COUNTS = {
     "systems.json": 8,
@@ -158,14 +156,32 @@ def validate_demo_surfaces():
         for finding in scan_file(path, REPO_ROOT):
             if finding["severity"] in {"BLOCKER", "SUSPICIOUS"}:
                 risks.append(f"{path.name}: suspected sensitive {finding['category']} content")
+    frontend_src = REPO_ROOT / "frontend" / "src"
+    # The demo term policy applies to shipped data, not test fixtures. The
+    # repository-wide scan still checks tracked test files under src/data.
+    frontend_data = sorted(
+        path for path in (frontend_src / "data").glob("*")
+        if path.is_file() and path.suffix in {".ts", ".tsx"}
+        and not path.stem.endswith((".test", ".spec"))
+    )
+    if not frontend_data:
+        risks.append("frontend/src/data: required TypeScript data files missing")
+    frontend_files = [*frontend_data, *(frontend_src / rel for rel in PUBLIC_FRONTEND_FILES)]
     seed_files = [ROOT / "seed_postgres.py", ROOT / "seed_sqlite.py"]
-    for path in [*dataset_files, *PUBLIC_FRONTEND_FILES, *seed_files]:
-        if not path.exists():
+    for path in [*dataset_files, *seed_files, *frontend_files]:
+        label = path.relative_to(REPO_ROOT).as_posix()
+        try:
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            risks.append(f"{label}: required scan file missing or unreadable")
             continue
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
         for term in FORBIDDEN_TERMS:
             if term.lower() in text.lower():
-                risks.append(f"{path.relative_to(REPO_ROOT).as_posix()}: forbidden term {term}")
+                risks.append(f"{label}: forbidden term {term}")
+        if path.is_relative_to(frontend_src):
+            for finding in classify(text, label):
+                if finding["severity"] in {"BLOCKER", "SUSPICIOUS"}:
+                    risks.append(f"{label}: suspected sensitive {finding['category']} content")
     return risks
 
 

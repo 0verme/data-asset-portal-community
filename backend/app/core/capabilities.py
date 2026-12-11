@@ -18,38 +18,15 @@ The repository module manifest is the source of truth for source-backed
 module identity. Database providers, external integrations, storage profiles,
 and instance menu state are reported by their own contracts and do not change
 whether a repository module exists. The capability terminology is retained for
-the existing API/import contract; it is not a generic readiness or entitlement
+the existing HTTP contract; it is not a generic readiness or entitlement
 gate.
 """
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Any
 
 from .modules import MODULES, list_module_codes, validate_manifest
-
-
-_resolved: dict[str, Any] | None = None
-
-
-class ModuleCapabilityError(ValueError):
-    """Compatibility exception retained for the historical capability name.
-
-    This type is not a deployment-readiness error and does not represent an
-    Edition, license, menu, permission, or runtime-profile decision.
-    """
-
-    def __init__(self, message: str, *, details: list[str] | None = None):
-        super().__init__(message)
-        self.details = details or []
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "code": "MODULE_CAPABILITY_ERROR",
-            "message": str(self),
-            "details": list(self.details),
-        }
 
 
 def resolve_capabilities() -> dict[str, Any]:
@@ -80,49 +57,6 @@ def resolve_capabilities() -> dict[str, Any]:
         "enabled_codes": enabled_codes,
         "by_code": {item["code"]: item for item in modules},
     }
-
-
-def set_resolved_capabilities(capabilities: dict[str, Any] | None) -> None:
-    """Set the process cache for compatibility with isolated test setup."""
-    global _resolved
-    _resolved = deepcopy(capabilities) if capabilities is not None else None
-
-
-def get_capabilities() -> dict[str, Any]:
-    """Return the cached repository-module capability contract."""
-    global _resolved
-    if _resolved is None:
-        _resolved = resolve_capabilities()
-    return deepcopy(_resolved)
-
-
-def get_repository_module_codes() -> set[str]:
-    """Return source-backed repository module codes as a set.
-
-    This derives from the static manifest rather than mutable runtime
-    configuration. Menu visibility, RBAC authorization, runtime profiles, and
-    external readiness are separate contracts.
-    """
-    return set(list_module_codes())
-
-
-def get_enabled_module_codes() -> set[str]:
-    """Compatibility alias for :func:`get_repository_module_codes`.
-
-    The old name is retained for import compatibility; ``enabled`` here does
-    not mean a mutable feature, menu, license, permission, or readiness gate.
-    """
-    return get_repository_module_codes()
-
-
-def is_repository_module(code: str) -> bool:
-    """Return whether ``code`` is present in the repository module manifest."""
-    return code in MODULES
-
-
-def is_module_enabled(code: str) -> bool:
-    """Compatibility alias for :func:`is_repository_module`."""
-    return is_repository_module(code)
 
 
 def capabilities_public_payload(_capabilities: dict[str, Any] | None = None) -> dict[str, Any]:

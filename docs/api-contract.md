@@ -137,7 +137,7 @@ VITE_API_MODE=remote
 - `modules[].reason` 是保留的兼容字段；当前模块 contract 对 source-backed modules 返回 `null`。数据库/驱动/存储/外部服务未就绪时，使用各业务 service 的诊断/error contract，不通过 capability payload 隐藏模块。
 - endpoint 不返回 Edition，也不根据 capability 状态取消 FastAPI router registration。模块清单沿用现有 capabilities 接口。
 
-前端 `frontend/src/capabilities/capabilities.ts` 继续请求该 endpoint，但返回对象的 `loadStatus` / `loadError` 只表示 HTTP loader 状态（请求成功或失败）。网络失败保留完整的 repository module registry；它不能被解释为模块不存在或假 404。`ModuleCapabilityError`、`resolve_capabilities()` 等 backend 名称同样是保留的 capability compatibility terminology，不代表 readiness 或 licensing gate。
+前端 `frontend/src/capabilities/capabilities.ts` 继续请求该 endpoint，但返回对象的 `loadStatus` / `loadError` 只表示 HTTP loader 状态（请求成功或失败）。网络失败保留完整的 repository module registry；它不能被解释为模块不存在或假 404。后端的 `resolve_capabilities()` 同样只描述仓库模块，不是就绪检查或授权门禁。
 
 ### 1.10 Authentication boundary
 

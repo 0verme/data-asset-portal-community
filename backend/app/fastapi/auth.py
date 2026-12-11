@@ -52,12 +52,6 @@ def _decode_session(request: Request) -> tuple[dict[str, Any] | None, bool]:
     return payload, payload is not None
 
 
-def get_native_session_payload(request: Request) -> dict[str, Any] | None:
-    """Decode a native cookie or a valid pre-#145 cookie during migration."""
-    payload, _legacy = _decode_session(request)
-    return payload
-
-
 def get_native_session_identity(request: Request):
     """Resolve a verified session payload into the neutral identity value."""
     payload, legacy = _decode_session(request)

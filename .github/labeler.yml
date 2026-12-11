@@ -9,7 +9,8 @@ area/frontend:
 area/database:
   - changed-files:
       - any-glob-to-any-file:
-          - "backend/migrations/**"
+          - "backend/alembic/**"
+          - "backend/**/migrations/**"
           - "backend/**/migration/**"
           - "backend/**/*schema*"
           - "backend/**/*.sql"

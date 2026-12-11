@@ -22,23 +22,15 @@ separate concerns handled by their respective services.
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Any
 
 
 # Codes used by frontend menus, ModuleContent, portal search scopes, and
 # backend portal/search providers. Keep them stable across the API boundary.
-#
-# `enabled_by_default` is retained manifest compatibility metadata. In this
-# repository it means that a source-backed module belongs to the open module
-# contract; it is not a mutable feature switch, license/Edition entitlement,
-# menu status, permission, runtime profile, or dependency-readiness result.
 MODULES: dict[str, dict[str, Any]] = {
     "portal": {
         "name": "门户首页",
         "frontend_path": "/",
-        "backend_blueprints": ["portal"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": False,
         "portal_stat_provider": False,
@@ -46,8 +38,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "dwm": {
         "name": "数据仓库",
         "frontend_path": "/data-warehouse",
-        "backend_blueprints": ["assets"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -55,8 +45,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "upstream": {
         "name": "上游卸数",
         "frontend_path": "/upstream",
-        "backend_blueprints": ["upstream"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -64,8 +52,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "mapping": {
         "name": "字段映射",
         "frontend_path": "/field-mapping",
-        "backend_blueprints": ["field_mapping"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -73,8 +59,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "lineage": {
         "name": "血缘分析",
         "frontend_path": "/lineage",
-        "backend_blueprints": ["lineage"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": False,
         "portal_stat_provider": False,
@@ -82,8 +66,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "root": {
         "name": "词根管理",
         "frontend_path": "/root-management",
-        "backend_blueprints": ["root"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -91,8 +73,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "indicator": {
         "name": "指标维护",
         "frontend_path": "/indicator-maintenance",
-        "backend_blueprints": ["indicator", "indicator_path"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -100,8 +80,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "report": {
         "name": "报表资产",
         "frontend_path": "/report-assets",
-        "backend_blueprints": ["report"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -109,8 +87,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "apiAsset": {
         "name": "API 资产",
         "frontend_path": "/api-assets",
-        "backend_blueprints": ["api_asset"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -118,8 +94,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "push": {
         "name": "下游推送",
         "frontend_path": "/push",
-        "backend_blueprints": ["push"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -127,8 +101,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "codeTable": {
         "name": "手工码表管理",
         "frontend_path": "/code-table-maintenance",
-        "backend_blueprints": ["manual_code_table"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": True,
         "portal_stat_provider": True,
@@ -136,8 +108,6 @@ MODULES: dict[str, dict[str, Any]] = {
     "system": {
         "name": "系统管理",
         "frontend_path": "/system-management",
-        "backend_blueprints": ["system_management", "operation_log"],
-        "enabled_by_default": True,
         "requires": [],
         "search_provider": False,
         "portal_stat_provider": False,
@@ -149,19 +119,9 @@ def list_module_codes() -> list[str]:
     return list(MODULES.keys())
 
 
-def get_module_manifest(code: str) -> dict[str, Any] | None:
-    entry = MODULES.get(code)
-    return deepcopy(entry) if entry is not None else None
-
-
-def iter_modules() -> list[tuple[str, dict[str, Any]]]:
-    return [(code, deepcopy(meta)) for code, meta in MODULES.items()]
-
-
 def validate_manifest() -> None:
     """Raise ValueError if the static manifest is internally inconsistent."""
     codes = set(MODULES)
-    seen_blueprint_names: set[str] = set()
     seen_paths: set[str] = set()
     for code, meta in MODULES.items():
         if not code or not str(code).strip():
@@ -176,10 +136,3 @@ def validate_manifest() -> None:
                 raise ValueError(f"module {code!r} requires unknown module {req!r}")
             if req == code:
                 raise ValueError(f"module {code!r} cannot require itself")
-        for bp in meta.get("backend_blueprints") or []:
-            name = str(bp).strip()
-            if not name:
-                raise ValueError(f"module {code!r} has empty blueprint name")
-            if name in seen_blueprint_names:
-                raise ValueError(f"duplicate blueprint registration: {name}")
-            seen_blueprint_names.add(name)

@@ -400,10 +400,6 @@ class OperationLogService:
             return False
         return True
 
-    def record_change_log(self, **kwargs) -> bool:
-        """Backward-compatible required-audit entry point for existing write paths."""
-        return self.record_required_audit(**kwargs)
-
     def _batch_audit_kwargs(self, *, batch_id, resource_type, operation, total_count, success_count, failed_count, skipped_count, created_count=0, updated_count=0, summary=None, actor=None, system_actor=None):
         data = {
             "module_name": resource_type, "operation_type": operation, "operation_object": batch_id,
