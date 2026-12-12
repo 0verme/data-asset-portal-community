@@ -18,6 +18,18 @@ python3 scripts/website/serve.py --port 8080
 
 本地入口 `http://127.0.0.1:8080/`。页头切换语言时保留同内容页及锚点；404 切换到另一语言的首页。主题偏好仅写入官网自己的 `dap-website-theme`，不与产品应用共享配置。
 
+### 首页的零售订单示例
+
+中英文首页主标题下的三个链接分别指向同页示例。每个示例下方的链接在新标签页打开在线演示中的对应资产。官网本身不发起模型调用，也不修改资产。
+
+| 首页入口 | 在演示中核对的内容 |
+| --- | --- |
+| [问字段](./index.html#ask-field) | 全渠道销售汇总日表的字段 180 `gross_sales_amount` 表示优惠前销售总额，字段 179 `sales_amount` 表示扣除优惠后的净销售额。 |
+| [建指标](./index.html#build-metric) | 查看平均客单价 ORD00004，用净销售额和有效订单数 ORD00003 核对口径。AI 生成的是待确认的候选公式。 |
+| [追血缘](./index.html#trace-lineage) | 从统一订单明细 `DWD_TRADE_ORDER` 向下游展开两层，在图中点「追踪路径」播放飞鸟动画。官网插图仅摘取订单分支，启用减少动态效果时保留静态示意。 |
+
+维护文案时核对 [指标定义](../demo/datasets/indicators.json)、[字段](../demo/datasets/fields.json)和[血缘关系](../demo/datasets/lineage.json)。问答和指标研发需要分别启用，受工作台权限限制。
+
 ### 演示语言入口
 
 [官网链接生成器](../scripts/website/demo-links.mjs)为所有演示入口增加 `lang=zh-CN` 或 `lang=en-US`，保留原有路径、搜索词和资产参数。工作台复用现有 i18next 初始化和语言切换：

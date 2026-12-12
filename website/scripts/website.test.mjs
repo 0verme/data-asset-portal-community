@@ -90,6 +90,11 @@ test('Every demo link carries the page locale without changing its destination o
   report: '/report-assets/RPT_RETAIL_DAILY',
   lineage: '/lineage',
  };
+ const homeDemoPaths = {
+  field: catalogDemoPaths.field,
+  metric: '/indicator-maintenance/ORD00004',
+  lineage: '/lineage?rootId=DWD_TRADE_ORDER&direction=downstream&depth=2',
+ };
  const pathWithoutLocale = href => {
   const url=new URL(href.replaceAll('&amp;','&'));
   url.searchParams.delete('lang');
@@ -99,7 +104,7 @@ test('Every demo link carries the page locale without changing its destination o
   const html=await read(`website/${prefix}${slug}index.html`);
   const hrefs=[...html.matchAll(/href="(https:\/\/data\.overme\.cn\/[^"\s]*)"/g)].map(([,href])=>new URL(href.replaceAll('&amp;','&')));
   const named=[...html.matchAll(/href="(https:\/\/data\.overme\.cn\/[^"\s]*)" data-demo="([^"]+)"/g)];
-  const expected=id==='data-catalog'?catalogDemoPaths:{};
+  const expected=id==='data-catalog'?catalogDemoPaths:id==='home'?homeDemoPaths:{};
   assert.equal(named.length,Object.keys(expected).length);
   assert.deepEqual(Object.fromEntries(named.map(([,href,key])=>[key,pathWithoutLocale(href)])),expected);
   const nav=html.match(/<a class="demo-nav" href="(https:\/\/data\.overme\.cn\/[^"\s]*)"/);
@@ -110,6 +115,31 @@ test('Every demo link carries the page locale without changing its destination o
    url.searchParams.delete('lang');
   }
   assert.deepEqual(new Set(hrefs.map(url=>url.pathname+url.search)),new Set(['/',...Object.values(expected)]));
+ }
+});
+test('Homepage examples connect each shortcut to its matching read-only demo and retail metadata',async()=>{
+ const metrics=await json('demo/datasets/indicators.json');
+ const average=metrics.find(m=>m.code==='ORD00004');
+ assert.equal(average.field,'paid_amount');
+ assert.match(average.caliber,/sales_amount.*ORD00003/);
+ assert.equal(metrics.find(m=>m.code==='ORD00003').field,'order_count');
+ const edges=await json('demo/datasets/lineage.json');
+ for(const [source,target] of [['DWD_TRADE_ORDER','DWM_TRADE_ORDER_DETAIL_DI'],['DWM_TRADE_ORDER_DETAIL_DI','DWS_TRADE_SALES_STAT_1D']]) {
+  assert.ok(edges.some(edge=>edge.source===source && edge.target===target));
+ }
+ const steps=[['ask-field','field'],['build-metric','metric'],['trace-lineage','lineage']];
+ for(const c of copies) {
+  const html=await read('website/'+registry.locales[c.lang].prefix+'index.html');
+  const nav=html.match(/<nav class="step-links"[^>]*>(.*?)<\/nav>/s)[1];
+  assert.deepEqual([...nav.matchAll(/href="#([^"]+)"/g)].map(m=>m[1]),steps.map(([id])=>id));
+  for(const [id,key] of steps) {
+   const article=html.split('id="'+id+'"')[1].split('</article>')[0];
+   assert.ok(nav.includes(c.walkthrough[key].name));
+   assert.ok(article.includes('data-demo="'+key+'"'));
+   assert.match(article,/target="_blank" rel="noopener noreferrer"/);
+   if(key==='field') assert.match(article,/>gross_sales_amount<.*>sales_amount</s);
+   if(key==='metric') assert.ok(article.includes(c.walkthrough.metric.orders) && article.includes('÷'));
+  }
  }
 });
 test('The retained catalog video pauses on collapse and never auto-resumes on expansion',async()=>{
