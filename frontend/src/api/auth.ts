@@ -64,10 +64,13 @@ export async function loginRemote({ username, password, remember }: LoginCredent
   return normalizeAuth(payload);
 }
 
-export async function getCurrentRemoteUser(): Promise<AuthSession> {
+export async function getCurrentRemoteUser(signal?: AbortSignal): Promise<AuthSession> {
   // 探测当前登录者：游客无会话时返回 401 属正常结果，
   // 不应触发全局 app:unauthorized（否则刷新就弹登录框）。
-  const payload = await requestRemote<RawAuthPayload>('/auth/me', { suppressUnauthorizedEvent: true });
+  const payload = await requestRemote<RawAuthPayload>('/auth/me', {
+    suppressUnauthorizedEvent: true,
+    ...(signal ? { signal, cache: 'no-store', timeout: 5_000 } : {}),
+  });
   return normalizeAuth(payload);
 }
 

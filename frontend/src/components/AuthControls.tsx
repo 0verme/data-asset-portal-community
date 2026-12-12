@@ -40,6 +40,7 @@ export interface AuthContextValue {
   canEdit: boolean;
   requireLogin: (action?: () => void, permission?: string) => boolean;
   logout: () => Promise<void>;
+  revalidateSession: (signal: AbortSignal, onChange: () => void) => Promise<void>;
 }
 
 export const AuthContext = React.createContext<AuthContextValue>({
@@ -48,6 +49,7 @@ export const AuthContext = React.createContext<AuthContextValue>({
   canEdit: false,
   requireLogin: () => false,
   logout: async () => {},
+  revalidateSession: async () => {},
 });
 
 export function useAuth(): AuthContextValue {

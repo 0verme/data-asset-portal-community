@@ -248,6 +248,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     runProtectedMutation,
     handleLoginSubmit,
     handleLogout,
+    revalidateSession,
   } = authSession;
   // Wait for both identity and public policy before issuing business-data requests.
   const { config: publicCatalogConfig, ready: publicCatalogConfigReady } = publicCatalog;
@@ -629,7 +630,8 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     canEdit,
     requireLogin,
     logout: handleLogout,
-  }), [auth, can, canEdit, requireLogin, handleLogout]);
+    revalidateSession,
+  }), [auth, can, canEdit, requireLogin, handleLogout, revalidateSession]);
 
   const moduleContext: AppModuleContext = {
     branding,

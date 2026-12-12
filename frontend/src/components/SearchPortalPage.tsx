@@ -19,6 +19,7 @@ import type { ApiHttpError } from "../api/http.ts";
 import { searchTypeLabel, keywordMatchLabel, keywordDataSourceFailure, type KeywordSearchFailure } from "./keywordSearchCopy.ts";
 import { Fragment, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
+import { useAuth } from "./AuthControls.tsx";
 import { Button, EmptyState, ErrorState, Input, LoadingState, SkeletonLine, Surface } from "../ui/index.ts";
 import { ActionErrorBanner } from "./common/ActionErrorBanner.tsx";
 import { getPortalStats, type PortalStatItem } from "../api/portal.ts";
@@ -44,7 +45,7 @@ import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
 import { useAppearance } from "../appearance/AppearanceProvider.tsx";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
-import { clearCompletedAsk, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
+import { clearCompletedAsk, hasCompletedAskFor, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
 import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import { portalRecommendationLabel, portalStatLabel } from "./portal/portalCopy.ts";
 import { askErrorText, countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
@@ -893,6 +894,12 @@ export function SearchPortalPage({
     }
   });
   const onLeave = useEffectEvent(discardDevelopment);
+  const { revalidateSession } = useAuth();
+  const checkAskOwner = useEffectEvent((signal: AbortSignal) => {
+    // Availability can remain true for guests after the signed-in owner loses access.
+    if (developmentRun.current || (!aiQuery && !hasCompletedAskFor(askHistoryOwner))) return;
+    return revalidateSession(signal, () => resetSearchState());
+  });
 
   useEffect(() => {
     if (!publicAccessReady) {
@@ -907,7 +914,8 @@ export function SearchPortalPage({
       controller?.abort();
       const request = new AbortController();
       controller = request;
-      void getAiAskAvailability(request.signal).then(status => {
+      void getAiAskAvailability(request.signal).then(async status => {
+        if (status.enabled && !request.signal.aborted) await checkAskOwner(request.signal);
         if (request.signal.aborted) return;
         onCapability(status);
       }).catch((error: unknown) => {
