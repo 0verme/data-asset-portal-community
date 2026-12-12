@@ -422,8 +422,12 @@ class AIAskExecutionService(AIAskService):
     ) -> list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]]:
         if not searches:
             return []
+        # External siblings share one upstream. A slow first query can otherwise
+        # exhaust its admission queue before the other queries get a turn.
+        # Keep one round deadline and retain Local/Hybrid parallelism.
+        parallelism = 1 if retrieval.mode == "external" else _MAX_PARALLEL_SEARCHES
         executor = ThreadPoolExecutor(
-            max_workers=min(_MAX_PARALLEL_SEARCHES, len(searches)),
+            max_workers=min(parallelism, len(searches)),
             thread_name_prefix="ai-ask-rag",
         )
         lock = threading.Lock()
@@ -496,6 +500,16 @@ class AIAskExecutionService(AIAskService):
                     )
             return callback
 
+        deadline = time.monotonic() + _QUERY_ROUND_TIMEOUT_SECONDS
+
+        def run_search(provider, query, *, cancel_event, **options):
+            # The worker can take another item before the waiter wakes up.
+            if cancel_event.is_set() or time.monotonic() >= deadline:
+                return RagRecommendationsResponse(
+                    query=query, status="unavailable", count=0, reasonCode="timeout",
+                )
+            return provider.recommend(query, cancel_event=cancel_event, **options)
+
         for query, branch, provider in searches:
             search_id = uuid.uuid4().hex[:16]
             child_signal = _ChildCancelSignal(cancel_signal)
@@ -522,7 +536,8 @@ class AIAskExecutionService(AIAskService):
                     # Keep the last query open across types for additional entities.
                     local_options["scope"] = local_scope
             future = executor.submit(
-                provider.recommend,
+                run_search,
+                provider,
                 query,
                 profile=retrieval.profile,
                 top_k=top_k,
@@ -534,7 +549,6 @@ class AIAskExecutionService(AIAskService):
             future_info[future] = (query, search_id)
 
         pending = set(future_info)
-        deadline = time.monotonic() + _QUERY_ROUND_TIMEOUT_SECONDS
         responses: dict[str, tuple[RagRecommendationsResponse, dict[str, Any] | None]] = {}
         try:
             while pending:
@@ -569,10 +583,13 @@ class AIAskExecutionService(AIAskService):
                             query=query, status="unavailable", count=0, reasonCode="service_unavailable",
                         )
                     responses[search_id] = (result, completed_searches.get(search_id))
+            # Cancel queued work before signalling the running search so that
+            # cooperative cleanup cannot start a queued sibling after timeout.
+            for future in pending:
+                future.cancel()
             for future in pending:
                 query, search_id = future_info[future]
                 child_signals[search_id].set()
-                future.cancel()
                 responses[search_id] = (RagRecommendationsResponse(
                     query=query, status="unavailable", count=0, reasonCode="timeout",
                 ), None)

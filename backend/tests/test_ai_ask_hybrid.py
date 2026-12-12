@@ -212,6 +212,78 @@ class HybridTests(unittest.TestCase):
         self.assertEqual(2, peak)
         self.assertEqual(1, self.config.call_count)
 
+    def test_external_siblings_share_a_single_search_slot_without_retries(self):
+        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        self.llm.plan["supplementalQuery"] = None
+        original = "本题原始查询"
+        sibling = threading.Event()
+        observed = []
+        overlaps = []
+
+        def search(query, **kwargs):
+            observed.append((query, kwargs["search_id"]))
+            if query == self.llm.plan["queries"][0]:
+                overlaps.append(sibling.wait(0.1))
+            else:
+                sibling.set()
+            return search_response(query)
+
+        self.external.recommend = search
+        result = self.ask(original)
+        self.assertEqual("insufficient_evidence", result.status)
+        self.assertEqual([False], overlaps)
+        self.assertEqual([*self.llm.plan["queries"], original], [query for query, _ in observed])
+        self.assertEqual(3, len({key for _, key in observed}))
+        self.assertFalse(self.local.calls)
+
+    def test_external_round_deadline_cancels_queued_searches_before_dispatch(self):
+        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        self.llm.plan["supplementalQuery"] = None
+        observed = []
+
+        def slow(query, *, cancel_event, execution_callback, **kwargs):
+            observed.append(query)
+            execution_callback("start", {"requestCount": 1})
+            while not cancel_event.is_set():
+                time.sleep(0.005)
+            return search_response(query, [TABLE_7])
+
+        self.external.recommend = slow
+        with patch("backend.app.services.ai_ask_execution_service._QUERY_ROUND_TIMEOUT_SECONDS", 0.1):
+            result = self.ask("本题原始查询")
+        self.assertEqual(self.llm.plan["queries"][:1], observed)
+        self.assertFalse(result.citations)
+        self.assertFalse(self.local.calls)
+
+    def test_external_cancel_while_the_first_query_returns_does_not_call_queued_siblings(self):
+        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        caller = threading.Event()
+        observed = []
+
+        def cancel(query, **kwargs):
+            observed.append(query)
+            # Let the round enqueue its remaining searches before cancelling.
+            time.sleep(0.02)
+            caller.set()
+            return search_response(query, [TABLE_7])
+
+        self.external.recommend = cancel
+        with self.assertRaises(AIAskCancelled):
+            self.ask("本题原始查询", cancel_event=caller)
+        self.assertEqual(self.llm.plan["queries"][:1], observed)
+        self.assertFalse(any(event == "answer" for event, _ in self.events))
+
+    def test_external_busy_is_not_retried_or_routed_to_local(self):
+        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        self.llm.plan.update(queries=[], supplementalQuery=None)
+        self.external.responses[QUESTION] = search_response(QUESTION, status="unavailable", reason="busy")
+        result = self.ask()
+        self.assertEqual("retrieval_unavailable", result.status)
+        self.assertEqual([QUESTION], [call[0] for call in self.external.calls])
+        self.assertFalse(self.local.calls)
+        self.assertFalse(result.citations)
+        self.assertIn("busy", str(self.events))
+
     def test_supplement_uses_only_remaining_calls(self):
         self.llm.plan = {"queryType": "natural_language", "keyConcepts": [], "queries": [],
                          "supplementalQuery": "补充查询"}

@@ -41,7 +41,7 @@ def diagnostic_request_id(value: str | None) -> str:
     return value if value and re.fullmatch(r"[0-9a-f]{32}", value) else uuid.uuid4().hex
 
 
-def _json_system_message(prompt: str, stage: JsonStage, indicator_roles=None) -> str:
+def _json_system_message(prompt: str, stage: JsonStage, indicator_roles=None, required_keys=None) -> str:
     if stage in {"development_plan", "development_compare"}:
         return f"{prompt}\nReturn one json object."
     shape = _JSON_EXAMPLES[stage]
@@ -52,6 +52,15 @@ def _json_system_message(prompt: str, stage: JsonStage, indicator_roles=None) ->
         shape = {"questionType": "general", "claims": [
             {"candidateKey": f"e{i + 1}", "relevance": "direct"} for i in range(len(indicator_roles))
         ]}
+    elif stage in {"selection", "repair"} and isinstance(required_keys, list) and 1 < len(required_keys) <= 20:
+        # Only locally generated keys may enter a system example. Required
+        # candidates can be non-contiguous in the bounded list.
+        keys = [f"e{i}" for i in range(1, 21) if f"e{i}" in required_keys]
+        if len(keys) == len(required_keys):
+            prompt += "\n每个 requiredKeys 键须各占一条 direct。仅选择当前问题已提供的证据键。"
+            shape = {"questionType": "general", "claims": [
+                {"candidateKey": key, "relevance": "direct"} for key in keys
+            ]}
     example = json.dumps(shape, ensure_ascii=False, separators=(",", ":"))
     return f"{prompt}\nReturn one json object. Output format example:\n{example}"
 
@@ -215,7 +224,7 @@ class OpenAICompatibleLLMProvider:
                 "model": settings.model,
                 "messages": [
                     {"role": "system", "content": _json_system_message(
-                        system_prompt, stage, user_payload.get("requiredIndicatorRoles"),
+                        system_prompt, stage, user_payload.get("requiredIndicatorRoles"), user_payload.get("requiredKeys"),
                     )},
                     {
                         "role": "user",
