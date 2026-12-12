@@ -181,6 +181,53 @@ POST /api/metadata/assets/ingestions?dryRun=false
 - `portal-only` 资产：全部非 system 列可编辑，`PUT /api/assets/{assetId}` 保持原语义（含 rename）。
 - 只回传当前值（normalize 后相等）不视为修改，不触发拒绝；字段级约束见 [Field identity 与增量 merge](#field-identity-与增量-merge)。
 
+### 空库首次人工编辑前配置分类
+
+全新门户可以直接接入、检索和查看表。首次人工保存表信息时，`domain` 必须是已有的**主题域名称**，`layer` 必须是已有的**分层代码**。字典为空或值不匹配时，`PUT /api/assets/{assetId}` 返回 `422`，即使只想补负责人也需要这两项。
+
+由站点运维确认分类后，在门户 PostgreSQL 库执行以下事务。把四个示例值换成本站批准的代码与名称，按实际配置替换 schema `dap`。示例采用大写字母开头的字母、数字或下划线代码。使用有权维护这两张表的账号，在已配置连接的环境中将脚本保存为 `classification.sql`，运行 `psql -X -v ON_ERROR_STOP=1 -f classification.sql`。
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE dap.p_asset_domain, dap.p_asset_layer IN SHARE ROW EXCLUSIVE MODE;
+DO $classification$
+DECLARE
+  dc text NOT NULL := 'TRADE';
+  dn text NOT NULL := '交易';
+  lc text NOT NULL := 'DWD';
+  ln text NOT NULL := '明细层';
+BEGIN
+  IF dc !~ '^[A-Z][A-Z0-9_]{0,63}$' OR lc !~ '^[A-Z][A-Z0-9_]{0,31}$'
+     OR length(dn) NOT BETWEEN 1 AND 256 OR length(ln) NOT BETWEEN 1 AND 128
+     OR dn ~ '^[[:space:]]|[[:space:]]$' OR ln ~ '^[[:space:]]|[[:space:]]$' THEN
+    RAISE EXCEPTION '分类代码或名称无效';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM dap.p_asset_domain
+    WHERE (upper(trim(domain_code)) = dc OR lower(trim(domain_name)) = lower(dn))
+      AND (domain_code, domain_name, is_active, is_deleted) <> (dc, dn, 'Y', 'N')
+  ) THEN
+    RAISE EXCEPTION '主题域代码、名称或状态冲突';
+  END IF;
+  INSERT INTO dap.p_asset_domain (domain_code, domain_name)
+    VALUES (dc, dn) ON CONFLICT (domain_code) DO NOTHING;
+  IF EXISTS (
+    SELECT 1 FROM dap.p_asset_layer
+    WHERE (upper(trim(layer_code)) = lc OR lower(trim(layer_name)) = lower(ln))
+      AND (layer_code, layer_name, is_active, is_deleted) <> (lc, ln, 'Y', 'N')
+  ) THEN
+    RAISE EXCEPTION '分层代码、名称或状态冲突';
+  END IF;
+  INSERT INTO dap.p_asset_layer (layer_code, layer_name)
+    VALUES (lc, ln) ON CONFLICT (layer_code) DO NOTHING;
+END;
+$classification$;
+COMMIT;
+```
+
+相同且启用的条目可重复执行，已有排序保持不变。同码异名、同名异码、停用或已删除的条目会触发整笔回滚，请核对字典后再试。脚本只补字典，不加载演示数据，也不给资产分配分类。刷新编辑页后，为每张表选择实际适用的主题域和分层再保存。
+
 ## Field identity 与增量 merge
 
 `p_asset_field.field_id` 是字段的 historical identity，也是 `p_indicator_item.result_field_id` 的稳定引用。Ingestion 与人工编辑都不再 `DELETE ALL + recreate`，而是按稳定键增量 merge。
