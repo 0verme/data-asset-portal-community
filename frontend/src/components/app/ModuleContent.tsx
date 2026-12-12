@@ -327,6 +327,23 @@ function EditorAccessState({ context }: { context: AppModuleContext }): React.Re
   );
 }
 
+function IncompleteFilter({ context }: ModuleRendererProps): React.ReactElement {
+  const { t } = useTranslation("common");
+  return (
+    <div className="readiness-filter">
+      <span>{context.auth.user ? t("readiness.active") : t("readiness.signIn")}</span>
+      {!context.auth.user && (
+        <button type="button" className="btn primary" onClick={() => context.requireLogin()}>
+          {t("access.loginToContinue")}
+        </button>
+      )}
+      <button type="button" className="btn" onClick={() => context.readinessFilter?.setIncomplete(false)}>
+        {t("readiness.clear")}
+      </button>
+    </div>
+  );
+}
+
 export interface ModuleContentProps {
   module: ModuleId;
   context: AppModuleContext;
@@ -345,8 +362,15 @@ export function ModuleContent({ module, context }: ModuleContentProps): React.Re
   if (module === "portal") {
     return renderer({ context });
   }
+  const filtered = context.readinessFilter?.incomplete;
+  if (filtered && !context.auth.user) return <IncompleteFilter context={context} />;
   const content = renderer({ context });
-  return <React.Suspense fallback={<ModuleLoadingState />}>{content}</React.Suspense>;
+  return (
+    <React.Suspense fallback={<ModuleLoadingState />}>
+      {filtered && <IncompleteFilter context={context} />}
+      {content}
+    </React.Suspense>
+  );
 }
 
 export { MODULE_RENDERERS };

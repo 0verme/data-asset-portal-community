@@ -7,7 +7,11 @@ import {
   type ReadinessModuleId,
 } from "./moduleReadiness.ts";
 
-export function ModuleReadiness({ result, title }: { result: ModuleReadinessResult; title?: string }) {
+export function ModuleReadiness({ result, title, filter }: {
+  result: ModuleReadinessResult;
+  title?: string;
+  filter?: { incomplete: boolean; setIncomplete: (value: boolean) => void } | null;
+}) {
   const { t, i18n } = useTranslation("common");
   const id = useId();
   if (result.status === "not_applicable") {
@@ -51,6 +55,13 @@ export function ModuleReadiness({ result, title }: { result: ModuleReadinessResu
       ) : null}
       {updated && Number.isFinite(updated.getTime()) && (
         <small>{t("readiness.updated")} <time dateTime={updated.toISOString()}>{updated.toLocaleString(i18n.language)}</time></small>
+      )}
+      {filter && percentage !== null && result.denominator !== null && result.numerator !== null && (
+        <button type="button" className="readiness-drilldown" onClick={() => filter.setIncomplete(!filter.incomplete)}>
+          {filter.incomplete ? t("readiness.clear") : t("readiness.show", {
+            total: result.denominator - result.numerator,
+          })}
+        </button>
       )}
     </section>
   );

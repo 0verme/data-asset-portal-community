@@ -20,6 +20,7 @@ from ...contracts import (
     validate_contract,
 )
 from ...services.api_asset_service import ApiAssetError
+from ..readiness import readiness_filter
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -57,6 +58,7 @@ def _register_api_asset_routes(app: FastAPI, service: Any) -> None:
         downstream_system_id: str | None = Query(
             default=None, alias="downstreamSystemId"
         ),
+        readiness: dict = Depends(readiness_filter("apiAsset", "api_asset:read")),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -64,7 +66,8 @@ def _register_api_asset_routes(app: FastAPI, service: Any) -> None:
         try:
             data = {
                 "items": current_service.get_assets(
-                    keyword, status, method, downstream_system_id
+                    keyword, status, method, downstream_system_id,
+                    **readiness,
                 )
             }
             profile = profile_for_request(context, authorization)
@@ -86,6 +89,7 @@ def _register_api_asset_routes(app: FastAPI, service: Any) -> None:
         ),
         page: str | None = Query(default=None),
         page_size: str | None = Query(default=None, alias="pageSize"),
+        readiness: dict = Depends(readiness_filter("apiAsset", "api_asset:read")),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -98,6 +102,7 @@ def _register_api_asset_routes(app: FastAPI, service: Any) -> None:
                 downstream_system_id=downstream_system_id,
                 page=page,
                 page_size=page_size,
+                **readiness,
             )
             profile = profile_for_request(context, authorization)
             data["items"] = [

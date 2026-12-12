@@ -112,6 +112,8 @@ export function useReportModule({
   setLoginOpen,
 }: UseReportModuleProps): UseReportModuleResult {
   const { t } = useTranslation("report");
+  const readiness = reportRoute.readiness;
+  const listRoute = readiness ? { ...DEFAULT_REPORT_ROUTE, readiness } : DEFAULT_REPORT_ROUTE;
   const [reports, setReports] = useState<MockReportItem[]>([]);
   const [reportLoading, setReportLoading] = useState(false);
   const [listFailure, setListFailure] = useState<{ error: unknown } | null>(null);
@@ -129,7 +131,7 @@ export function useReportModule({
   const [reportSort, setReportSort] = useState('code:asc');
   const [pageData, setPageData] = useState<ReportPageResult | null>(null);
   const listSequence = useRef(0);
-  const listKey = JSON.stringify([active, query, reportFilter, reportPage, reportPageSize, reportSort, canEdit]);
+  const listKey = JSON.stringify([active, reportRoute.readiness, query, reportFilter, reportPage, reportPageSize, reportSort, canEdit]);
   const latestListKey = useRef(listKey);
   latestListKey.current = listKey;
   const [detail, setDetail] = useState<{ key: string; item: MockReportItem | null; error?: unknown }>({ key: '', item: null });
@@ -148,6 +150,7 @@ export function useReportModule({
     setListFailure(null);
     try {
       const result = await getReportPage({
+        readiness: reportRoute.readiness,
         keyword: query, type: reportFilter.type === 'all' ? undefined : reportFilter.type || undefined,
         status: reportFilter.status === 'all' ? undefined : reportFilter.status || undefined,
         ownerDept: reportFilter.ownerDept === 'all' ? undefined : reportFilter.ownerDept || undefined,
@@ -168,7 +171,7 @@ export function useReportModule({
     } finally {
       if (sequence === listSequence.current && latestListKey.current === listKey) setReportLoading(false);
     }
-  }, [query, reportFilter, reportPage, reportPageSize, reportSort, listKey]);
+  }, [reportRoute.readiness, query, reportFilter, reportPage, reportPageSize, reportSort, listKey]);
   const reloadRef = useRef(loadReportData);
   reloadRef.current = loadReportData;
 
@@ -179,7 +182,7 @@ export function useReportModule({
 
   useEffect(() => {
     setReportPage(1);
-  }, [query, reportFilter, reportPageSize, reportSort]);
+  }, [reportRoute.readiness, query, reportFilter, reportPageSize, reportSort]);
 
   useEffect(() => {
     if (!active || !needsDetail || !reportRoute.code) return;
@@ -207,19 +210,19 @@ export function useReportModule({
   const reportBack = (): void => {
     setFieldIssues({});
     setReportSaveFieldErrorFocusRequest(null);
-    setReportRoute(DEFAULT_REPORT_ROUTE);
+    setReportRoute(listRoute);
     scrollMainToTop();
   };
 
   const reportCloseDetail = (): void => {
-    setReportRoute(DEFAULT_REPORT_ROUTE);
+    setReportRoute(listRoute);
   };
 
   const reportCreate = (): void => {
     requireLogin(() => {
       setFieldIssues({});
       setReportSaveFieldErrorFocusRequest(null);
-      setReportRoute({ page: 'new', code: null });
+      setReportRoute({ readiness, page: 'new', code: null });
       scrollMainToTop();
     }, 'report:write');
   };
@@ -228,13 +231,13 @@ export function useReportModule({
     requireLogin(() => {
       setFieldIssues({});
       setReportSaveFieldErrorFocusRequest(null);
-      setReportRoute({ page: 'edit', code: reportCode });
+      setReportRoute({ readiness, page: 'edit', code: reportCode });
       scrollMainToTop();
     }, 'report:write');
   };
 
   const reportViewDetail = (reportCode: string): void => {
-    setReportRoute({ page: 'view', code: reportCode });
+    setReportRoute({ readiness, page: 'view', code: reportCode });
   };
 
   const handleSaveReport = async (payload: MockReportItem): Promise<void> => {
@@ -259,7 +262,7 @@ export function useReportModule({
       toast.localized('success', () => i18n.t(isEditing ? 'report:feedback.updated' : 'report:feedback.created'));
       setFieldIssues({});
       setReportSaveFieldErrorFocusRequest(null);
-      setReportRoute(DEFAULT_REPORT_ROUTE);
+      setReportRoute(listRoute);
       scrollMainToTop();
     } catch (error: unknown) {
       if (isUnauthorizedError(error)) return;
@@ -289,7 +292,7 @@ export function useReportModule({
       await deleteReport(reportCode);
       await reloadRef.current();
       if (reportRoute.code === reportCode) {
-        setReportRoute(DEFAULT_REPORT_ROUTE);
+        setReportRoute(listRoute);
       }
       toast.localized('success', () => i18n.t('report:feedback.deleted'));
       scrollMainToTop();

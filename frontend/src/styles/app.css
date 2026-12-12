@@ -841,6 +841,17 @@
   .module-readiness p { margin: 3px 0; font-size: 14px; font-weight: 600; }
   .module-readiness small { display: block; font-size: 12px; color: var(--ink-2); }
   .module-readiness p small { display: inline; }
+  .readiness-drilldown {
+    margin-top: 6px; color: var(--accent); font-size: 13px; font-weight: 600;
+    min-height: 32px; text-align: start; text-decoration: underline; text-underline-offset: 3px;
+  }
+  .readiness-filter {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 14px; margin-bottom: 12px; border-radius: 10px;
+    color: var(--ink); background: var(--accent-soft); font-size: 14px;
+  }
+  .readiness-filter span { flex: 1 1 160px; }
+  .asset-remediate { min-height: 32px; margin-top: 5px; }
   .sidebar-progress-track {
     display: block;
     box-sizing: border-box;

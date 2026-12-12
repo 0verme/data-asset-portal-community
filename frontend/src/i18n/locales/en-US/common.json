@@ -311,6 +311,10 @@
     }
   },
   "readiness": {
+    "show": "View incomplete items ({{total}})",
+    "clear": "Clear readiness filter",
+    "active": "Showing incomplete items only",
+    "signIn": "Sign in to view incomplete items.",
     "title": "Module readiness",
     "updated": "Updated",
     "excludedDisabled": "Counts {{denominator}} enabled items; {{excluded}} disabled excluded",

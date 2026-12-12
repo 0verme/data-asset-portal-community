@@ -149,6 +149,7 @@ function normalizeIndicator(item: unknown): MockIndicatorItem {
 }
 
 export interface IndicatorQueryParams {
+  readiness?: 'incomplete' | undefined;
   keyword?: string | undefined;
   dimension?: string | undefined;
   dimensionUnassigned?: boolean | undefined;
@@ -163,6 +164,7 @@ export interface IndicatorQueryParams {
 function filterIndicators(items: readonly MockIndicatorItem[], params: IndicatorQueryParams = {}): MockIndicatorItem[] {
   const keyword = String(params.keyword || '').trim().toLowerCase();
   return items.filter((item) => {
+    if (params.readiness === 'incomplete' && (item.status !== 'enabled' || ready(item))) return false;
     if (params.dimensionUnassigned === true) {
       if (item.dimension !== '') return false;
     } else if (params.dimension && params.dimension !== 'all' && item.dimension !== params.dimension) {
@@ -396,14 +398,13 @@ export async function updateIndicatorStatus(indicatorId: string, status: string)
   return clone(next);
 }
 
+function ready(item: MockIndicatorItem): boolean {
+  return String(item.caliber || '').trim() !== '' &&
+    (item.sourceAssetId != null || String(item.resultTableName || '').trim() !== '' || (item.sources?.length ?? 0) > 0);
+}
+
 export function getMockIndicatorReadinessCounts(): { numerator: number; denominator: number } {
   const enabled = mockIndicators.map(normalizeIndicator).filter((item) => item.status === 'enabled');
-  const numerator = enabled.filter(
-    (item) =>
-      String(item.caliber || '').trim() !== '' &&
-      (item.sourceAssetId !== null ||
-        String(item.resultTableName || '').trim() !== '' ||
-        (item.sources?.length ?? 0) > 0),
-  ).length;
+  const numerator = enabled.filter(ready).length;
   return { numerator, denominator: enabled.length };
 }

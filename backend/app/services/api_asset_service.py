@@ -8,6 +8,7 @@ import re
 from sqlalchemy import and_, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
+from .readiness import incomplete
 from ..db.facade import database_transaction
 from ..db.service import CoreAccess
 from ..db.tables import (
@@ -384,13 +385,15 @@ class ApiAssetService(AuditActorMixin):
         ]
 
     @staticmethod
-    def _asset_list_filters(keyword=None, status=None, method=None, downstream_system_id=None):
+    def _asset_list_filters(keyword=None, status=None, method=None, downstream_system_id=None, readiness=None):
         if status and status not in BINARY_STATUS_VALUES:
             raise ApiAssetValidationError(
                 "API asset validation failed",
                 [{"field": "status", "message": "status is not allowed"}],
             )
         clauses = [api_asset.c.is_deleted == "N"]
+        if readiness == "incomplete":
+            clauses.append(incomplete("apiAsset"))
         if status:
             clauses.append(api_asset.c.status_code == status)
         if method:
@@ -442,8 +445,8 @@ class ApiAssetService(AuditActorMixin):
         }
         return facets
 
-    def get_assets(self, keyword=None, status=None, method=None, downstream_system_id=None):
-        clauses = self._asset_list_filters(keyword, status, method, downstream_system_id)
+    def get_assets(self, keyword=None, status=None, method=None, downstream_system_id=None, readiness=None):
+        clauses = self._asset_list_filters(keyword, status, method, downstream_system_id, readiness=readiness)
         statement = (
             select(
                 *self._asset_columns(),
@@ -462,9 +465,10 @@ class ApiAssetService(AuditActorMixin):
     def get_assets_page(
         self, keyword=None, status=None, method=None, downstream_system_id=None,
         page=None, page_size=None,
+        readiness=None,
     ):
         page, page_size = resolve_paging(page, page_size)
-        clauses = self._asset_list_filters(keyword, status, method, downstream_system_id)
+        clauses = self._asset_list_filters(keyword, status, method, downstream_system_id, readiness=readiness)
         with database_transaction():
             count_rows = self._rows(
                 select(func.count().label("total"))

@@ -23,6 +23,7 @@ from datetime import date
 from sqlalchemy import and_, case, exists, false, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
+from .readiness import incomplete
 from ..db.service import CoreAccess
 from ..db.tables import (
     asset_field,
@@ -539,8 +540,11 @@ class IndicatorService(AuditActorMixin):
     def _build_indicator_filters(
         self, keyword=None, dimension=None, status=None, *, dimension_unassigned=False,
         paged=False, profile=None,
+        readiness=None,
     ):
         clauses = [indicator_item.c.is_deleted == "N"]
+        if readiness == "incomplete":
+            clauses.append(incomplete("indicator"))
         if dimension_unassigned:
             # Empty/NULL dimension codes form a real sidebar bucket; model it
             # explicitly instead of overloading the omitted empty `dimension`.
@@ -807,10 +811,11 @@ class IndicatorService(AuditActorMixin):
             item.pop("_indicatorPk", None)
         return items
 
-    def _db_items(self, keyword=None, dimension=None, status=None, dimension_unassigned=False):
+    def _db_items(self, keyword=None, dimension=None, status=None, dimension_unassigned=False, readiness=None):
         statement = self._item_statement().where(
             *self._build_indicator_filters(
-                keyword, dimension, status, dimension_unassigned=dimension_unassigned
+                keyword, dimension, status, dimension_unassigned=dimension_unassigned,
+                readiness=readiness,
             )
         ).order_by(indicator_item.c.indicator_id)
         return self._resolve_item_sources([self._row_to_item(row) for row in self._fetch_rows(statement)])
@@ -884,11 +889,12 @@ class IndicatorService(AuditActorMixin):
 
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
-                           dimension_unassigned=False, *, exact_first=False):
+                           dimension_unassigned=False, *, exact_first=False, readiness=None):
         page, page_size = resolve_paging(page, page_size)
         filters = self._build_indicator_filters(
             keyword, dimension, status, dimension_unassigned=dimension_unassigned,
             paged=True, profile=profile,
+            readiness=readiness,
         )
         columns = {
             "id": indicator_item.c.indicator_id, "name": indicator_item.c.indicator_name,
@@ -931,10 +937,11 @@ class IndicatorService(AuditActorMixin):
             return {"items": items, "total": int(count[0]["total"]),
                     "page": page, "pageSize": page_size, "facets": facets, "stats": {"indicatorCount": total}}
 
-    def get_indicators(self, keyword=None, dimension=None, status=None, dimension_unassigned=False):
+    def get_indicators(self, keyword=None, dimension=None, status=None, dimension_unassigned=False, readiness=None):
         return self._db_items(
             keyword=keyword, dimension=dimension, status=status,
             dimension_unassigned=dimension_unassigned,
+            readiness=readiness,
         )
 
     def get_indicator_detail(self, indicator_id):

@@ -258,6 +258,10 @@
     }
   },
   "readiness": {
+    "show": "查看未达标项（{{total}}）",
+    "clear": "清除就绪度筛选",
+    "active": "仅显示未达标项",
+    "signIn": "登录后可查看未达标项。",
     "title": "模块就绪度",
     "updated": "更新时间",
     "excludedDisabled": "仅统计已启用 {{denominator}} 项，另有 {{excluded}} 项已禁用不计入",

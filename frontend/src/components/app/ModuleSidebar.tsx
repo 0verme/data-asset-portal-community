@@ -161,7 +161,10 @@ export function ModuleSidebar({ module, context }: ModuleSidebarProps): ReactEle
           {module === "upstream" ? (
             <UpstreamCoverageSummary upstream={context.upstream} statusOptions={context.statusOptions} />
           ) : (
-            <ModuleReadiness result={resolvedReadiness!} />
+            <ModuleReadiness
+              result={resolvedReadiness!}
+              filter={context.auth.user ? context.readinessFilter : null}
+            />
           )}
         </div>
       ) : null}

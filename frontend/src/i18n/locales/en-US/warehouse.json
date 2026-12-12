@@ -78,6 +78,7 @@
   },
   "backToList": "Back to data warehouse",
   "editTable": "Edit table",
+  "editNamedTable": "Edit table {{tableName}}",
   "copied": "Copied",
   "copyTableName": "Copy table name",
   "viewDdl": "View DDL",
@@ -103,8 +104,38 @@
   "fieldSearchEmpty": "No fields match “{{query}}”.",
   "noFields": "This table has no fields.",
   "risk": {
+    "checks": {
+      "MISSING_OWNER": {
+        "title": "Owner missing",
+        "message": "Specify the team or contact responsible for this table."
+      },
+      "MISSING_DESCRIPTION": {
+        "title": "Table description missing",
+        "message": "Describe the purpose and scope of this table."
+      },
+      "MISSING_LAYER": {
+        "title": "Warehouse layer missing",
+        "message": "Assign a warehouse layer to this imported table."
+      },
+      "MISSING_DOMAIN": {
+        "title": "Business domain missing",
+        "message": "Assign a business domain to this imported table."
+      },
+      "FIELD_DESCRIPTION_GAPS": {
+        "title": "Incomplete field descriptions",
+        "message": "Active fields missing a Chinese name or description: {{total}}. Check the field details."
+      },
+      "DELETED_FIELD_REFERENCE": {
+        "title": "Metrics reference deleted fields",
+        "message": "Deleted fields still referenced by enabled metrics: {{total}}. Check the source and output fields."
+      },
+      "AUDIT_OPEN": {
+        "title": "Open audit finding",
+        "message": "Review the unresolved finding in the current lineage audit."
+      }
+    },
     "title": "Asset risks",
-    "empty": "No asset risks found",
+    "empty": "No risk notices are available.",
     "asset": "Asset",
     "source": "Source",
     "resolve": "Review risk",

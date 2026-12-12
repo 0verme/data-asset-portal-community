@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getApiAssetPage, saveApiAsset } from "../../../api/apiAssets.ts";
+import { getAssetTablePage } from "../../../api/assets.ts";
+import { getIndicatorPage, updateIndicator } from "../../../api/indicator.ts";
+import { getReportPage, updateReport } from "../../../api/report.ts";
 import { getMockModuleReadiness } from "../../../api/moduleReadiness.ts";
 import { deleteRoot, saveRoot } from "../../../api/root.ts";
 import {
@@ -128,4 +132,45 @@ test("buildModuleReadinessResult and mock readiness compute live primary-table r
   } finally {
     await deleteRoot("readinessfixture");
   }
+});
+
+test("remediation pages match live mock readiness before pagination and exclude disabled items", async () => {
+  async function reconcile() {
+    for (const [moduleId, fetchPage] of [
+      ["data-warehouse", getAssetTablePage],
+      ["indicator", getIndicatorPage],
+      ["report", getReportPage],
+      ["apiAsset", getApiAssetPage],
+    ] as const) {
+      const live = getMockModuleReadiness(moduleId);
+      assert.ok(live.denominator !== null && live.numerator !== null);
+      const result = await fetchPage({ readiness: "incomplete", pageSize: 1 });
+      assert.equal(result.total, live.denominator - live.numerator, moduleId);
+      assert.equal(result.items.length, Math.min(result.total, 1));
+    }
+  }
+  await reconcile();
+  const query = { status: "enabled", pageSize: 1 };
+  const [indicator] = (await getIndicatorPage(query)).items;
+  const [report] = (await getReportPage(query)).items;
+  const [api] = (await getApiAssetPage(query)).items;
+  assert.ok(indicator && report && api);
+  try {
+    for (const status of ["enabled", "disabled"] as const) {
+      await updateIndicator(indicator.id, { ...indicator, caliber: "  ", status });
+      await updateReport(report.code, { ...report, relatedIndicators: [], relatedTables: [], status });
+      await saveApiAsset(api.code, { ...api, relations: [], status });
+      await reconcile();
+      const all = { readiness: "incomplete", pageSize: 1000 } as const;
+      const included = status === "enabled";
+      assert.equal((await getIndicatorPage(all)).items.some(item => item.id === indicator.id), included);
+      assert.equal((await getReportPage(all)).items.some(item => item.code === report.code), included);
+      assert.equal((await getApiAssetPage(all)).items.some(item => item.code === api.code), included);
+    }
+  } finally {
+    await updateIndicator(indicator.id, indicator);
+    await updateReport(report.code, report);
+    await saveApiAsset(api.code, api);
+  }
+  await reconcile();
 });

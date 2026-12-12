@@ -20,17 +20,14 @@ import logging
 import os
 import time
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, func, select
 
 from ..db.core import fetch_all_core
 from ..db.facade import database_transaction, fetch_all, resolve_db_profile_name
 from ..db.manual_governance import registration
 from ..db.tables import (
-    api_asset,
-    api_relation,
     asset_table,
     data_source,
-    indicator_item,
     lineage_node,
     lineage_snapshot,
     manual_code_table,
@@ -38,11 +35,11 @@ from ..db.tables import (
     mapping_table,
     push_job,
     push_system,
-    report_asset,
     root_item,
     upstream_system,
 )
 from .providers import list_portal_stats
+from .readiness import TABLES, readiness_counts
 from .system_management_service import system_management_service
 
 
@@ -242,29 +239,8 @@ class PortalService:
         return func.trim(func.coalesce(column, "")) != ""
 
     def _query_module_counts(self, module_id: str) -> tuple[int, int, int]:
-        if module_id == "data-warehouse":
-            statement = (
-                select(
-                    func.count().label("denominator"),
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                (
-                                    and_(
-                                        self._non_empty(asset_table.c.owner_name),
-                                        self._non_empty(asset_table.c.table_desc),
-                                    ),
-                                    1,
-                                ),
-                                else_=0,
-                            )
-                        ),
-                        0,
-                    ).label("numerator"),
-                )
-                .select_from(asset_table)
-                .where(asset_table.c.is_deleted == "N")
-            )
+        if module_id in TABLES:
+            statement = readiness_counts(module_id)
         elif module_id == "mapping":
             statement = (
                 select(
@@ -329,40 +305,6 @@ class PortalService:
                 .select_from(root_item)
                 .where(root_item.c.is_deleted == "N")
             )
-        elif module_id == "indicator":
-            statement = (
-                select(
-                    func.coalesce(
-                        func.sum(case((indicator_item.c.status_code == "enabled", 1), else_=0)),
-                        0,
-                    ).label("denominator"),
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                (
-                                    and_(
-                                        indicator_item.c.status_code == "enabled",
-                                        self._non_empty(indicator_item.c.caliber_desc),
-                                        or_(
-                                            indicator_item.c.source_asset_id.is_not(None),
-                                            self._non_empty(indicator_item.c.result_table_name),
-                                        ),
-                                    ),
-                                    1,
-                                ),
-                                else_=0,
-                            )
-                        ),
-                        0,
-                    ).label("numerator"),
-                    func.coalesce(
-                        func.sum(case((indicator_item.c.status_code != "enabled", 1), else_=0)),
-                        0,
-                    ).label("excluded_disabled"),
-                )
-                .select_from(indicator_item)
-                .where(indicator_item.c.is_deleted == "N")
-            )
         elif module_id == "codeTable":
             statement = (
                 select(
@@ -392,79 +334,6 @@ class PortalService:
                     ).label("excluded_disabled"),
                 )
                 .select_from(manual_code_table.outerjoin(registration, registration.c.table_id == manual_code_table.c.table_id))
-            )
-        elif module_id == "report":
-            statement = (
-                select(
-                    func.coalesce(
-                        func.sum(case((report_asset.c.status_code == "enabled", 1), else_=0)),
-                        0,
-                    ).label("denominator"),
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                (
-                                    and_(
-                                        report_asset.c.status_code == "enabled",
-                                        or_(
-                                            ~func.trim(func.coalesce(report_asset.c.related_tables_json, "")).in_(("", "[]")),
-                                            ~func.trim(func.coalesce(report_asset.c.related_indicators_json, "")).in_(("", "[]")),
-                                        ),
-                                    ),
-                                    1,
-                                ),
-                                else_=0,
-                            )
-                        ),
-                        0,
-                    ).label("numerator"),
-                    func.coalesce(
-                        func.sum(case((report_asset.c.status_code != "enabled", 1), else_=0)),
-                        0,
-                    ).label("excluded_disabled"),
-                )
-                .select_from(report_asset)
-                .where(report_asset.c.is_deleted == "N")
-            )
-        elif module_id == "apiAsset":
-            linked_apis = (
-                select(api_relation.c.api_code.label("api_code"))
-                .distinct()
-                .subquery("linked_apis")
-            )
-            statement = (
-                select(
-                    func.coalesce(
-                        func.sum(case((api_asset.c.status_code == "enabled", 1), else_=0)),
-                        0,
-                    ).label("denominator"),
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                (
-                                    and_(
-                                        api_asset.c.status_code == "enabled",
-                                        linked_apis.c.api_code.is_not(None),
-                                    ),
-                                    1,
-                                ),
-                                else_=0,
-                            )
-                        ),
-                        0,
-                    ).label("numerator"),
-                    func.coalesce(
-                        func.sum(case((api_asset.c.status_code != "enabled", 1), else_=0)),
-                        0,
-                    ).label("excluded_disabled"),
-                )
-                .select_from(
-                    api_asset.outerjoin(
-                        linked_apis,
-                        linked_apis.c.api_code == api_asset.c.api_code,
-                    )
-                )
-                .where(api_asset.c.is_deleted == "N")
             )
         elif module_id == "push":
             enabled_job_cond = and_(

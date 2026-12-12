@@ -25,6 +25,7 @@ from ...services.report_service import (
     ReportNotFoundError,
     ReportValidationError,
 )
+from ..readiness import readiness_filter
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -65,6 +66,7 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
         limit: str | None = Query(default=None),
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
+        readiness: dict = Depends(readiness_filter("report", "report:read")),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -77,10 +79,12 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
                     owner_dept=owner_dept, page=page,
                     page_size=page_size if page_size is not None else limit,
                     sort_key=sort_key, sort_direction=sort_direction, profile=profile,
+                    **readiness,
                 )
             else:
                 payload = {"items": current_service.get_reports(
                     keyword=keyword, report_type=report_type, domain=domain, status=status, owner_dept=owner_dept,
+                    **readiness,
                 )}
         except ReportDataSourceError as error:
             return error_response(error, 500)

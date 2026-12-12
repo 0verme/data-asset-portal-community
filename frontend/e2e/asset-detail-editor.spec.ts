@@ -223,8 +223,56 @@ test("admin can edit details and choose to keep or discard dirty changes", async
   await expect(page).toHaveURL(new RegExp(`${ASSET_PATH}/${EXISTING_ASSET}`));
 });
 
-test("admin detail stays usable across light/dark and desktop-to-phone viewports", async ({ page }, testInfo: TestInfo) => {
+test("incomplete tables stay in the remediation list through edit, cancel and save until corrected", async ({ page }) => {
   await openAssetDetail(page, "admin");
+  const main = page.locator("main");
+  const backToList = main.getByRole("button", { name: /^(返回数据仓库列表|数据仓库)$/ }).first();
+  const save = page.locator(".form-action-bar").getByRole("button", { name: "保存" });
+  const edit = main.locator(".asset-remediate").filter({ hasText: "编辑" }).and(
+    main.getByRole("button", { name: new RegExp(EXISTING_ASSET) }),
+  );
+  await page.getByRole("button", { name: "编辑表" }).click();
+  await page.getByLabel("负责人", { exact: true }).fill("  ");
+  await page.getByLabel("表说明", { exact: true }).fill("");
+  await save.click();
+  await expect(page.locator(".dh-en")).toHaveText(EXISTING_ASSET);
+  await backToList.click();
+  await page.locator(".readiness-drilldown").click();
+  await expect(page).toHaveURL(/readiness=incomplete/);
+  await edit.click();
+  await expect(page).not.toHaveURL(/readiness=/);
+  await expect(page.getByLabel("负责人", { exact: true })).toHaveValue("");
+  await backToList.click();
+  await expect(page).toHaveURL(/readiness=incomplete/);
+  await edit.click();
+  await page.locator(".form-action-bar").getByRole("button", { name: "取消" }).click();
+  await expect(page.locator(".dh-en")).toHaveText(EXISTING_ASSET);
+  await backToList.click();
+  await expect(page).toHaveURL(/readiness=incomplete/);
+  await edit.click();
+  await page.getByLabel("负责人", { exact: true }).fill("Demo owner");
+  await save.click();
+  await expect(page.locator(".dh-en")).toHaveText(EXISTING_ASSET);
+  await backToList.click();
+  await expect(page).toHaveURL(/readiness=incomplete/);
+  await edit.click();
+  await expect(page.getByLabel("表说明", { exact: true })).toHaveValue("");
+  await page.getByLabel("表说明", { exact: true }).fill("Synthetic order items");
+  await save.click();
+  await expect(page.locator(".dh-en")).toHaveText(EXISTING_ASSET);
+  await backToList.click();
+  await expect(page).toHaveURL(/readiness=incomplete/);
+  await expect(page.locator(".readiness-filter")).toBeVisible();
+  await expect(edit).toHaveCount(0);
+  await page.locator(".readiness-filter button").click();
+  await expect(page).not.toHaveURL(/readiness=/);
+});
+
+test("admin detail stays usable across light/dark and desktop-to-phone viewports", async ({ page }, testInfo: TestInfo) => {
+  // The active-tab color assertions below exercise the green preset, independent of site branding.
+  await page.addInitScript(() => localStorage.setItem("dap-accent", "green"));
+  await openAssetDetail(page, "admin");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "green");
   const mode = page.locator("html");
 
   for (const theme of ["light", "dark"] as const) {

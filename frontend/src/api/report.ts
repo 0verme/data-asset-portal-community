@@ -45,13 +45,13 @@ function writeStore(items: MockReportItem[]): void {
   mockReports = clone(items);
 }
 
+function ready(item: MockReportItem): boolean {
+  return (item.relatedTables?.length ?? 0) > 0 || (item.relatedIndicators?.length ?? 0) > 0;
+}
+
 export function getMockReportReadinessCounts(): { numerator: number; denominator: number } {
   const enabled = readStore().filter((item) => item.status === 'enabled');
-  const numerator = enabled.filter(
-    (item) =>
-      (Array.isArray(item.relatedTables) && item.relatedTables.length > 0) ||
-      (Array.isArray(item.relatedIndicators) && item.relatedIndicators.length > 0),
-  ).length;
+  const numerator = enabled.filter(ready).length;
   return { numerator, denominator: enabled.length };
 }
 
@@ -69,6 +69,7 @@ function reportAlreadyExistsError(code: string): Error {
 }
 
 export interface ReportQueryParams {
+  readiness?: 'incomplete' | undefined;
   type?: string | undefined;
   domain?: string | undefined;
   status?: string | undefined;
@@ -84,6 +85,7 @@ export interface ReportQueryParams {
 function filterReports(items: readonly MockReportItem[], params: ReportQueryParams = {}): MockReportItem[] {
   const keyword = String(params.keyword || '').trim().toLowerCase();
   return items.filter((item) => {
+    if (params.readiness === 'incomplete' && (item.status !== 'enabled' || ready(item))) return false;
     if (params.type && item.type !== params.type) return false;
     if (params.domain && item.domain !== params.domain) return false;
     if (params.status && item.status !== params.status) return false;

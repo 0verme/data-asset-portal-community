@@ -19,15 +19,18 @@ function clone<T>(value: T): T {
 
 let store: MockApiAsset[] = clone(API_ASSETS as MockApiAsset[]);
 
+function ready(item: MockApiAsset): boolean {
+  return Array.isArray(item.relations) && item.relations.length > 0;
+}
+
 export function getMockApiAssetReadinessCounts(): { numerator: number; denominator: number } {
   const enabled = store.filter((item) => item.status === 'enabled');
-  const numerator = enabled.filter(
-    (item) => Array.isArray(item.relations) && item.relations.length > 0,
-  ).length;
+  const numerator = enabled.filter(ready).length;
   return { numerator, denominator: enabled.length };
 }
 
 export interface ApiAssetQueryParams {
+  readiness?: 'incomplete' | undefined;
   keyword?: string | undefined;
   status?: string | undefined;
   method?: string | undefined;
@@ -112,7 +115,8 @@ export async function getApiAssetPage(params: ApiAssetQueryParams = {}): Promise
       params: { ...params, page: requestedPage, pageSize: requestedPageSize },
     }));
   }
-  const all = store.filter((item) => !params.status || item.status === params.status)
+  const all = store.filter((item) => params.readiness !== 'incomplete' || (item.status === 'enabled' && !ready(item)))
+    .filter((item) => !params.status || item.status === params.status)
     .filter((item) => !params.method || item.method === params.method)
     .filter((item) => !params.downstreamSystemId || String(item.downstreamSystemId) === String(params.downstreamSystemId))
     .filter((item) => {
@@ -167,6 +171,7 @@ export async function getApiAssets(params: ApiAssetQueryParams = {}): Promise<Mo
   return clone(
     store.filter(
       (x) =>
+        (params.readiness !== 'incomplete' || (x.status === 'enabled' && !ready(x))) &&
         (!params.status || x.status === params.status) &&
         (!params.method || x.method === params.method) &&
         (!params.downstreamSystemId || String(x.downstreamSystemId) === String(params.downstreamSystemId)) &&

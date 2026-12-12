@@ -43,9 +43,20 @@ interface TableLayoutProps {
   tables: readonly AssetTableItem[];
   query: string;
   onOpen: (table: AssetTableItem) => void;
+  onEdit?: ((table: AssetTableItem) => void) | undefined;
 }
 
-function ListLayout({ tables, query, onOpen }: TableLayoutProps) {
+function EditTable({ table, onEdit }: { table: AssetTableItem; onEdit: (item: AssetTableItem) => void }) {
+  const { t } = useTranslation("warehouse");
+  return (
+    <button type="button" className="btn asset-remediate" aria-label={t("editNamedTable", { tableName: table.name })}
+      onClick={(event) => { event.stopPropagation(); onEdit(table); }}>
+      {t("editTable")}
+    </button>
+  );
+}
+
+function ListLayout({ tables, query, onOpen, onEdit }: TableLayoutProps) {
   const { t } = useTranslation("warehouse");
   return (
     <div className="tbl-wrap">
@@ -81,6 +92,7 @@ function ListLayout({ tables, query, onOpen }: TableLayoutProps) {
                     <span className="go" aria-hidden="true"><Icon name="arrow" size={14} /></span>
                   </button>
                 </div>
+                {onEdit && <EditTable table={table} onEdit={onEdit} />}
                 {table._fieldMatch ? (
                   <div className="match-hint">
                     <Icon name="search" size={11} />{t("matchedField")} <mark>{table._fieldMatch}</mark>
@@ -117,13 +129,13 @@ function ListLayout({ tables, query, onOpen }: TableLayoutProps) {
   );
 }
 
-function CardLayout({ tables, query, onOpen }: TableLayoutProps) {
+function CardLayout({ tables, query, onOpen, onEdit }: TableLayoutProps) {
   const { t } = useTranslation("warehouse");
   return (
     <CardGridView
       items={tables}
       getKey={assetKey}
-      getAccessibleLabel={(table) => t("openTableDetails", { tableName: table.name })}
+      getAccessibleLabel={onEdit ? undefined : (table) => t("openTableDetails", { tableName: table.name })}
       onItemClick={(table) => onOpen(table)}
       renderBadges={(table) => (
         <>
@@ -131,7 +143,13 @@ function CardLayout({ tables, query, onOpen }: TableLayoutProps) {
           <LayerBadge layer={table.layer} />
         </>
       )}
-      renderTitle={(table) => <Highlight text={table.cn} q={query} />}
+      renderTitle={(table) => onEdit ? (
+        <button type="button" className="asset-detail-trigger" aria-label={t("openTableDetails", { tableName: table.name })}
+          onClick={(event) => { event.stopPropagation(); onOpen(table); }}>
+          <Highlight text={table.cn} q={query} />
+        </button>
+      ) : <Highlight text={table.cn} q={query} />}
+      renderFootActions={onEdit ? (table) => <EditTable table={table} onEdit={onEdit} /> : undefined}
       renderSubtitle={(table) => <Highlight text={table.name} q={query} />}
       renderDesc={(table) => <AssetBusinessMeaning table={table} />}
       renderFootLeft={(table) => (
@@ -153,7 +171,7 @@ function CardLayout({ tables, query, onOpen }: TableLayoutProps) {
   );
 }
 
-function GroupLayout({ tables, query, onOpen }: TableLayoutProps) {
+function GroupLayout({ tables, query, onOpen, onEdit }: TableLayoutProps) {
   const { t } = useTranslation("warehouse");
   const order = ["会员", "交易", "商品", "库存", "营销", "履约", "售后"];
   return (
@@ -186,6 +204,7 @@ function GroupLayout({ tables, query, onOpen }: TableLayoutProps) {
                 {t("viewDetails")}
                 <Icon name="arrow" size={13} />
               </button>
+              {onEdit && <EditTable table={table} onEdit={onEdit} />}
             </div>
             <span className="gc-owner">
               {count === null
@@ -203,12 +222,12 @@ export interface HomePageProps extends TableLayoutProps {
   layout: string;
 }
 
-export function HomePage({ tables, layout, query, onOpen }: HomePageProps) {
+export function HomePage({ tables, layout, query, onOpen, onEdit }: HomePageProps) {
   const { t } = useTranslation("warehouse");
   if (tables.length === 0) {
     return <EmptyState title={t("emptyTitle")} desc={query.trim() ? t("emptyDescription", { query }) : t("emptyFilters")} />;
   }
-  if (layout === "card") return <CardLayout tables={tables} query={query} onOpen={onOpen} />;
-  if (layout === "group") return <GroupLayout tables={tables} query={query} onOpen={onOpen} />;
-  return <ListLayout tables={tables} query={query} onOpen={onOpen} />;
+  if (layout === "card") return <CardLayout tables={tables} query={query} onOpen={onOpen} onEdit={onEdit} />;
+  if (layout === "group") return <GroupLayout tables={tables} query={query} onOpen={onOpen} onEdit={onEdit} />;
+  return <ListLayout tables={tables} query={query} onOpen={onOpen} onEdit={onEdit} />;
 }
