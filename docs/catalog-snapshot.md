@@ -12,9 +12,9 @@ Ingestion、增量 feed、RAG 服务或索引发布器。原有列表、详情�
 `/api/search`、RBAC、Public Data Guard 和游客政策保持原义。
 
 Community 门户默认关闭快照服务。门户上的历史 GET 匿名返回 401，已登录返回
-503/SNAPSHOT_DISABLED。搜索、目录、AI 和公开健康接口沿用原有装配。文件型 SQLite
-部署可另行启动 DAP 的专用 mTLS 监听进程，所有租约、签发和读取均归属于该进程。
-启动参数、证书准备和停止步骤见[部署说明](../DEPLOYMENT.md#可选的-sqlite-目录快照监听)。
+503/SNAPSHOT_DISABLED。搜索、目录、AI 和公开健康接口沿用原有装配。文件型 SQLite 和已登记的
+PostgreSQL 主库可另行启动 DAP 的专用 mTLS 监听进程，所有租约、签发和读取均归属于该进程。
+启动参数、证书准备和停止步骤见[部署说明](../DEPLOYMENT.md#可选的目录快照监听)。
 
 ## workload 身份与受信交付
 
@@ -50,7 +50,7 @@ manifest 的 JSON、`contractVersion=1.0`、`catalog-business-v1` 和哈希算�
 
 受信装配复用 `CatalogSnapshotService`、`SnapshotLease` 和原有读取路由。
 `create_fastapi_app(catalog_snapshot_service_instance=...)` 仍是显式注入 seam。
-生产专用入口直接装配权威 SQLite 授权与资产服务，监听上只注册签发与两个 GET。
+生产专用入口直接装配当前参数库的授权与资产服务，监听上只注册签发与两个 GET。
 
 - 使用当前状态 `AuthorizationService`；拒绝仅相信 Identity 的兼容 repository。
   生产组合层必须使用现有 `DatabaseAuthorizationRepository` 或等价的权威当前状态实现。
@@ -183,6 +183,21 @@ SQLite 使用现有 Provider/CoreAccess/连接：显式 `BEGIN`，第一条 cata
 WAL 测试在两条 SELECT 之间真实 commit 增删改，结果仍为同一旧 view；回滚日志测试
 证明 writer commit 等待读 view 释放，没有表/字段撕裂。代码不修改默认 journal/连接设置。
 
+PostgreSQL 的 v1 表字段捕获要求 `catalog_snapshot_pin`。服务端验证当前连接为直连
+单主配置、非恢复状态、UTF-8，核对后端 PID、数据库、schema、账号以及运维固定的实例
+指纹。指纹包含系统标识、启动时间、地址和端口、库和 schema 的 OID，以及表字段、
+分类与 RBAC 八张表的 OID 和物理文件编号。仅接受普通持久表，不支持继承子表、
+分区或行级安全策略。身份读取失败、实例重启、关系重建、切库、连入备库或身份不符时
+停止交付。代理与自动切换不在支持范围，须由部署侧保证网络路径可信且唯一。
+
+每次读取在同一连接的 `REPEATABLE READ, READ ONLY` 事务中完成。先对所需表取得
+`ACCESS SHARE` 锁，阻止读视图期间发生 TRUNCATE 或表重写，仍允许普通行更新。
+UTF-8 文本使用 `octet_length` 预检字节数，PostgreSQL 文本类型本身拒绝嵌入 NUL。
+`SET LOCAL statement_timeout` 取配置与事务剩余预算的较小值，结束时回滚释放连接。
+完成后仍核对总耗时，超时丢弃结果。每轮权限核验使用独立的新读视图并核对同一指纹。
+在专用隔离 PostgreSQL 配置下设置 `TEST_DATABASE_PROFILE` 和 `TEST_DATABASE_CONFIG_PATH`，
+运行 `python -m unittest backend.tests.test_postgres_catalog_capture`。测试创建并回收独立 schema。
+
 冻结授权清单后才签发 grant，HTTP 页仅从冻结内容取数据（仍会回查授权库），
 不跨 HTTP 请求持长事务。文档顺序为 `(assetId, table-before-field, fieldId)`，
 字段改名、分类变化或并发插入不能令冻结页漂移。
@@ -200,8 +215,8 @@ WAL 测试在两条 SELECT 之间真实 commit 增删改，结果仍为同一旧
 |---|---|---|
 | 文件型 SQLite | 支持 | 真实隔离 DB、WAL/rollback journal 并发、生命周期与安全回归 |
 | SQLite :memory: | 不支持 | 共享连接/内存模式未证明本 capture 隔离边界 |
-| PostgreSQL | 不支持；实际 capture NOT RUN | 尚无独立一致性实现/验证；原 CRUD/migration CI 不等于 snapshot 支持 |
-| MySQL | 不支持；实际 capture NOT RUN | 同上，不依赖默认事务隔离猜测 |
+| PostgreSQL | v1 表字段，显式登记的直连主库 | PostgreSQL 16 隔离测试覆盖并发提交、预算、权限失效与相同内容换表，指标快照仍关闭 |
+| MySQL | 不支持；实际 capture NOT RUN | 尚无独立一致性实现和验证 |
 | GaussDB / DWS | 不支持；实际 capture NOT RUN | 同上，无目标环境，不连接内网或生产 |
 
 进程内清单只是一份有界短期 export，不是第二套权威元数据存储。过期访问立即拒绝，

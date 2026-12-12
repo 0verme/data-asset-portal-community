@@ -17,7 +17,7 @@ from ..application import Identity
 from ..authorization.core import AuthorizationService
 from ..authorization.repository import DatabaseAuthorizationRepository
 from ..contracts.catalog_snapshot import PROJECTION_VERSION, SnapshotBinding
-from ..db.catalog_capture import CatalogCaptureLimit, CatalogCaptureTimeout, CatalogCaptureUnsupported
+from ..db.catalog_capture import CatalogCaptureLimit, CatalogCaptureTimeout, CatalogCaptureUnsupported, postgres_pin
 from ..db.facade import get_db_profile, resolve_db_profile_name
 from ..settings import get_hybrid_index_source, get_public_catalog_profile
 from .catalog_snapshot_service import CatalogSnapshotService, SnapshotError
@@ -114,7 +114,16 @@ def _database_identity(assets):
     # The file identity fences this in-flight question, never proves its content.
     profile = resolve_db_profile_name()
     db = get_db_profile(profile)
-    if assets._db.profile() != profile or db["type"] != "sqlite" or db["database"] == ":memory:":
+    if assets._db.profile() != profile:
+        raise RagHttpClientError("index_review_required")
+    if db["type"] == "postgres":
+        # Every authority and row read in current_projection verifies the live pin.
+        # In addition, an in-flight question may not switch to another approved pin.
+        try:
+            return profile, postgres_pin(db)
+        except CatalogCaptureUnsupported:
+            raise RagHttpClientError("index_review_required") from None
+    if db["type"] != "sqlite" or db["database"] == ":memory:":
         raise RagHttpClientError("index_review_required")
     path = Path(db["database"]).expanduser().resolve(strict=True)
     file = path.stat()

@@ -686,17 +686,28 @@ class AssetsService(AuditActorMixin):
         selects no connection, person, audit or administrative information.
         Length sentinels allow the exporter to reject, never truncate, text.
         """
-        from sqlalchemy import LargeBinary, cast
+        from sqlalchemy import LargeBinary, Text, cast, literal
 
         from ..db.catalog_capture import (
             CatalogCaptureInvalidText, CatalogCaptureLimit, catalog_read_transaction,
         )
 
+        profile = self._db.profile()
+        config = get_db_profile(profile)
+        postgres = config["type"] == "postgres"
+
         def bounded(column, label=None):
             return func.substr(column, 1, max_text_length + 1).label(label or column.name)
 
         def nul_marker(column, label):
+            if postgres:  # PostgreSQL UTF-8 text cannot contain U+0000.
+                return literal(0).label(f"_snapshot_nul_{label}")
             return func.coalesce(func.instr(column, func.char(0)), 0).label(f"_snapshot_nul_{label}")
+
+        def byte_length(column):
+            if postgres:
+                return func.octet_length(cast(column, Text))
+            return func.length(cast(column, LargeBinary))
 
         table_text = (
             ("table_name", asset_table.c.table_name),
@@ -715,7 +726,7 @@ class AssetsService(AuditActorMixin):
         marker_names = {
             f"_snapshot_nul_{label}" for label, _ in (*table_text, *field_text)
         }
-        with catalog_read_transaction(self._db.profile(), timeout_seconds=timeout_seconds):
+        with catalog_read_transaction(profile, timeout_seconds=timeout_seconds, config=config):
             table_query = (
                 select(
                     asset_table.c.asset_id,
@@ -749,8 +760,7 @@ class AssetsService(AuditActorMixin):
             for query in (table_query, field_query):
                 bounded_rows = query.subquery()
                 payload_columns = [column for column in bounded_rows.c if column.name not in marker_names]
-                row_bytes = sum(func.coalesce(func.length(cast(column, LargeBinary)), 0)
-                                for column in payload_columns)
+                row_bytes = sum(func.coalesce(byte_length(column), 0) for column in payload_columns)
                 nul_count = sum(
                     func.coalesce(func.sum(bounded_rows.c[name]), 0)
                     for name in marker_names if name in bounded_rows.c

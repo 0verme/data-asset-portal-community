@@ -20,6 +20,7 @@ from ..authorization.core import AuthorizationService
 from ..authorization.repository import DatabaseAuthorizationRepository
 from ..contracts.catalog_snapshot import SnapshotGrant
 from ..contracts.typed_indicator_snapshot import Grant, MAX_PAGE_SIZE, MEDIA_TYPE
+from ..db.catalog_capture import catalog_read_transaction
 from ..db.facade import get_db_profile, resolve_db_profile_name
 from ..services.assets_service import AssetsService
 from ..services.catalog_snapshot_service import CatalogSnapshotService, SnapshotError
@@ -92,9 +93,15 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
         raise ValueError("Invalid snapshot listener configuration")
     profile = resolve_db_profile_name()
     config = get_db_profile(profile)
-    if config["type"] != "sqlite" or config["database"] == ":memory:":
+    if config["type"] == "postgres" and typed_policy is None:
+        try:
+            with catalog_read_transaction(profile, timeout_seconds=10, config=config):
+                pass  # Require a trusted live instance before accepting any mTLS requests.
+        except Exception:
+            raise SnapshotError("CAPTURE_UNSUPPORTED") from None
+    elif config["type"] != "sqlite" or config["database"] == ":memory:":
         raise SnapshotError("CAPTURE_UNSUPPORTED")
-    if not Path(config["database"]).expanduser().is_file():
+    elif not Path(config["database"]).expanduser().is_file():
         raise ValueError("Snapshot listener requires an existing SQLite catalog")
     assets = AssetsService()
     authorization = AuthorizationService(DatabaseAuthorizationRepository(lambda: profile))

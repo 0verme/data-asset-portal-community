@@ -1,11 +1,10 @@
-"""Opt-in consistent catalog capture; never changes normal DB defaults.
-
-Only file-backed SQLite is proved here. Other providers MUST gain their own
-isolation evidence before this boundary can be enabled for them.
-"""
+"""Opt-in consistent catalog capture; never changes normal DB defaults."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from contextlib import contextmanager
 from math import ceil
 from time import monotonic
@@ -29,14 +28,112 @@ class CatalogCaptureInvalidText(RuntimeError):
     pass
 
 
-@contextmanager
-def catalog_read_transaction(profile: str, *, timeout_seconds: float):
-    deadline = monotonic() + timeout_seconds
-    config = get_db_profile(profile)
-    if config["type"] != "sqlite" or config["database"] == ":memory:":
+_TABLES = (
+    "p_admin_user", "p_asset_domain", "p_asset_field", "p_asset_layer", "p_asset_table",
+    "p_permission", "p_role", "p_role_permission",
+)
+
+
+def postgres_pin(config: dict) -> str:
+    """Require explicit operator approval. Never infer it from a live connection."""
+    value = config.get("catalog_snapshot_pin")
+    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
         raise CatalogCaptureUnsupported("CATALOG_CAPTURE_UNSUPPORTED")
+    return value
+
+
+def _postgres_identity(raw, config: dict) -> str:
+    # The server start time intentionally requires re-approval after restart.
+    # Include physical table identity, even when a restore preserves every row.
+    pid, recovery, database, schema, user, encoding, isolation, read_only, *instance = raw.execute("""
+        SELECT pg_backend_pid(), pg_is_in_recovery(), current_database(), current_schema(),
+               current_user, current_setting('server_encoding'),
+               current_setting('transaction_isolation'), current_setting('transaction_read_only'),
+               (pg_catalog.pg_control_system()).system_identifier,
+               extract(epoch FROM pg_postmaster_start_time())::text,
+               inet_server_addr()::text, inet_server_port(), d.oid, n.oid
+        FROM pg_catalog.pg_database d CROSS JOIN pg_catalog.pg_namespace n
+        WHERE d.datname = current_database() AND n.nspname = current_schema()
+    """).fetchone()
+    if (pid != raw.info.backend_pid or recovery is not False or encoding != "UTF8"
+            or isolation != "repeatable read" or read_only != "on"
+            or (raw.info.host, raw.info.port) != (config["host"], config["port"])
+            or (database, schema, user) != (config["database"], config["schema"], config["user"])
+            or not all(instance)):
+        raise CatalogCaptureUnsupported("CATALOG_CAPTURE_UNSAFE_CONNECTION")
+    relations = raw.execute("""
+        SELECT relname, oid, pg_catalog.pg_relation_filenode(oid)
+        FROM pg_catalog.pg_class
+        WHERE relnamespace = %s AND relname = ANY(%s) AND relkind = 'r'
+          AND relpersistence = 'p' AND NOT relhassubclass AND NOT relrowsecurity
+    """, (instance[-1], list(_TABLES))).fetchall()
+    if len(relations) != len(_TABLES) or not all(node for _, _, node in relations):
+        raise CatalogCaptureUnsupported("CATALOG_CAPTURE_UNSAFE_RELATIONS")
+    evidence = (config["host"], config["port"], database, schema, user, instance, sorted(relations))
+    return hashlib.sha256(json.dumps(evidence, separators=(",", ":")).encode()).hexdigest()
+
+
+@contextmanager
+def _postgres_view(profile, config, deadline):
+    host = config.get("host")
+    if (config["type"] != "postgres" or config.get("dsn") or not isinstance(host, str)
+            or not re.fullmatch(r"[a-zA-Z0-9._:-]+", host)):
+        raise CatalogCaptureUnsupported("CATALOG_CAPTURE_UNSUPPORTED")
+    from psycopg import sql
+
+    with database_transaction() as transaction:
+        connection = transaction.connection_for(profile, config=config)
+        raw = getattr(connection, "driver_connection", connection)
+        if raw.autocommit or raw.info.transaction_status != 0:  # psycopg TransactionStatus.IDLE
+            raise CatalogCaptureUnsupported("CATALOG_CAPTURE_UNSAFE_CONNECTION")
+        try:
+            raw.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            remaining = min(config["statement_timeout_ms"], ceil((deadline - monotonic()) * 1000))
+            if remaining <= 0:
+                raise CatalogCaptureTimeout("CATALOG_CAPTURE_TIMEOUT")
+            raw.execute(f"SET LOCAL statement_timeout = {remaining:d}")
+            # Guard against non-MVCC-safe TRUNCATE / table rewrites between
+            # identity checks and reads. Ordinary row writers remain concurrent.
+            tables = sql.SQL(", ").join(
+                sql.SQL("ONLY {}").format(sql.Identifier(config["schema"], name))
+                for name in _TABLES
+            )
+            raw.execute(sql.SQL("LOCK TABLE {} IN ACCESS SHARE MODE").format(tables))
+            identity = _postgres_identity(raw, config)
+            if monotonic() >= deadline:
+                raise CatalogCaptureTimeout("CATALOG_CAPTURE_TIMEOUT")
+            yield identity
+            if monotonic() >= deadline:
+                raise CatalogCaptureTimeout("CATALOG_CAPTURE_TIMEOUT")
+        except Exception as error:
+            if monotonic() >= deadline or getattr(error, "sqlstate", None) == "57014":
+                raise CatalogCaptureTimeout("CATALOG_CAPTURE_TIMEOUT") from None
+            raise
+        finally:
+            raw.rollback()  # Release the view and transaction-local settings before returning to pool.
+
+
+def inspect_postgres_pin(profile: str) -> str:
+    """Read operator enrollment evidence only. No metadata export or configuration change."""
+    with _postgres_view(profile, get_db_profile(profile), monotonic() + 10) as identity:
+        return identity
+
+
+@contextmanager
+def catalog_read_transaction(profile: str, *, timeout_seconds: float, config=None):
+    deadline = monotonic() + timeout_seconds
+    config = get_db_profile(profile) if config is None else config
     if not 0 < timeout_seconds <= 30:
         raise ValueError("capture timeout must be in (0, 30]")
+    if config["type"] == "postgres":
+        expected = postgres_pin(config)
+        with _postgres_view(profile, config, deadline) as identity:
+            if identity != expected:
+                raise CatalogCaptureUnsupported("CATALOG_CAPTURE_IDENTITY_CHANGED")
+            yield deadline
+        return
+    if config["type"] != "sqlite" or config["database"] == ":memory:":
+        raise CatalogCaptureUnsupported("CATALOG_CAPTURE_UNSUPPORTED")
 
     with database_transaction() as transaction:
         connection = transaction.connection_for(profile, config=config)
