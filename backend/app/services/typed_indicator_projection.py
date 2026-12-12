@@ -177,6 +177,9 @@ class IndicatorObservation:
     sources: tuple[tuple[int, int], ...]
     # DAP-only binding, never added to the external projection or search wire.
     source_tables: tuple[tuple[int, str], ...] = ()
+    # A single reviewed formula dependency that is also a live source field.
+    # This alone does not establish how the expression uses the field.
+    formula_source: tuple[int, int, str] | None = None
 
 
 def policy_binding(policy, subject):
@@ -303,7 +306,14 @@ class TypedIndicatorProjection:
         source_ids = {asset for asset, _ in sources}
         source_tables = tuple((t.assetId, t.name) for t in tables if t.assetId in source_ids
                               and _attribute_is_safe("name", t.name))
-        return IndicatorObservation(entity, tuple(sources), source_tables), None
+        formula_source = None
+        approval = grant.attributes.get("formula")
+        if approval and len(sources) == 1 and [dep.key() for dep in approval.dependencies] == sources:
+            (asset, field), = sources
+            name = refs[(asset, field)][1]
+            if field and name and _attribute_is_safe("name", name):
+                formula_source = asset, field, name
+        return IndicatorObservation(entity, tuple(sources), source_tables, formula_source), None
 
     def capture(self, policy, **options):
         observations, coverage = self.capture_with_sources(policy, **options)

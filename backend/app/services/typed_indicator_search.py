@@ -39,6 +39,7 @@ class VerifiedIndicator:
     same_name_ambiguous: bool
     requirements_match: bool
     source_tables: tuple[tuple[int, str], ...] = ()
+    formula_source: tuple[int, int, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -197,7 +198,7 @@ class TypedIndicatorSearch:
             for fact in candidates:
                 row = by_code.get(fact.entity.code)
                 if (row is None or row.entity != fact.entity or row.sources != fact.sources
-                        or row.source_tables != fact.source_tables):
+                        or row.source_tables != fact.source_tables or row.formula_source != fact.formula_source):
                     return False
             self._current_config(external_only)
             self._check_fence(cancel_event)
@@ -268,6 +269,7 @@ class TypedIndicatorSearch:
                 entity = item.entity
                 verified.append(VerifiedIndicator(
                     entity=entity, sources=item.sources, source_tables=item.source_tables,
+                    formula_source=item.formula_source,
                     same_name_ambiguous=names[entity.name.strip().casefold()] > 1,
                     requirements_match=(
                         (literal is None or matches == [item])

@@ -48,7 +48,7 @@ def _json_system_message(prompt: str, stage: JsonStage, indicator_roles=None, re
     if stage in {"selection", "repair"} and indicator_roles:
         # A single-claim example contradicts a required indicator + source.
         # Only illustrate cardinality. No catalog text enters the system prompt.
-        prompt += "\n本次指标与来源表分别对应独立的必选证据。每个 requiredIndicatorRoles 键须各占一条 direct。"
+        prompt += "\n本次指标及所需的表或字段分别对应独立的必选证据。每个 requiredIndicatorRoles 键须各占一条 direct。"
         shape = {"questionType": "general", "claims": [
             {"candidateKey": f"e{i + 1}", "relevance": "direct"} for i in range(len(indicator_roles))
         ]}
