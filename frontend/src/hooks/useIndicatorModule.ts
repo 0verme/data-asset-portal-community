@@ -103,6 +103,8 @@ export function useIndicatorModule({
   setLoginOpen,
 }: UseIndicatorModuleProps): UseIndicatorModuleResult {
   const { t } = useTranslation("indicator");
+  const readiness = indicatorRoute.readiness;
+  const listRoute = readiness ? { ...DEFAULT_INDICATOR_ROUTE, readiness } : DEFAULT_INDICATOR_ROUTE;
   const [indicators, setIndicators] = useState<MockIndicatorItem[]>([]);
   const [indicatorDimensionCatalog, setIndicatorDimensionCatalog] = useState<
     IndicatorDimensionCatalogEntry[]
@@ -202,30 +204,30 @@ export function useIndicatorModule({
   }, [active, needsDetail, indicatorRoute.id, detailKey]);
 
   const indicatorBack = (): void => {
-    setIndicatorRoute(DEFAULT_INDICATOR_ROUTE);
+    setIndicatorRoute(listRoute);
     scrollMainToTop();
   };
 
   const indicatorCloseDetail = (): void => {
-    setIndicatorRoute(DEFAULT_INDICATOR_ROUTE);
+    setIndicatorRoute(listRoute);
   };
 
   const indicatorCreate = (): void => {
     requireLogin(() => {
-      setIndicatorRoute({ page: 'new', id: null });
+      setIndicatorRoute({ readiness, page: 'new', id: null });
       scrollMainToTop();
     }, 'indicator:write');
   };
 
   const indicatorEdit = (indicatorId: string): void => {
     requireLogin(() => {
-      setIndicatorRoute({ page: 'edit', id: indicatorId });
+      setIndicatorRoute({ readiness, page: 'edit', id: indicatorId });
       scrollMainToTop();
     }, 'indicator:write');
   };
 
   const indicatorViewDetail = (indicatorId: string): void => {
-    setIndicatorRoute({ page: 'view', id: indicatorId });
+    setIndicatorRoute({ readiness, page: 'view', id: indicatorId });
   };
 
   const handleSaveIndicator = async (payload: MockIndicatorItem): Promise<void> => {
@@ -246,7 +248,7 @@ export function useIndicatorModule({
       }
       await reloadRef.current();
       setIndicatorSaveError('');
-      setIndicatorRoute(DEFAULT_INDICATOR_ROUTE);
+      setIndicatorRoute(listRoute);
       scrollMainToTop();
     } catch (error: unknown) {
       if (!isUnauthorizedError(error)) {
@@ -269,7 +271,7 @@ export function useIndicatorModule({
       await deleteIndicator(indicatorId);
       await reloadRef.current();
       if (indicatorRoute.id === indicatorId) {
-        setIndicatorRoute(DEFAULT_INDICATOR_ROUTE);
+        setIndicatorRoute(listRoute);
       }
       scrollMainToTop();
     } catch (error: unknown) {

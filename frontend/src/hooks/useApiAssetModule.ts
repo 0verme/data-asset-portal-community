@@ -114,6 +114,8 @@ export function useApiAssetModule({
   setLoginOpen,
 }: UseApiAssetModuleProps): UseApiAssetModuleResult {
   const { t } = useTranslation('apiAsset');
+  const readiness = route.readiness;
+  const listRoute = readiness ? { ...DEFAULT_API_ASSET_ROUTE, readiness } : DEFAULT_API_ASSET_ROUTE;
   const [items, setItems] = useState<MockApiAsset[]>([]);
   const [total, setTotal] = useState(0);
   const [globalTotal, setGlobalTotal] = useState(0);
@@ -239,7 +241,7 @@ export function useApiAssetModule({
       await saveApiAsset(route.page === 'edit' ? route.code : null, payload);
       await load();
       clearSaveErrors();
-      setRoute(DEFAULT_API_ASSET_ROUTE);
+      setRoute(listRoute);
       scrollMainToTop();
     } catch (e: unknown) {
       const failure = apiAssetSaveIssues(e, payload);
@@ -306,23 +308,23 @@ export function useApiAssetModule({
     pendingIds,
     create: () => guard(() => {
       clearSaveErrors();
-      setRoute({ page: 'new', code: null });
+      setRoute({ readiness, page: 'new', code: null });
     }),
     edit: (code: string) => guard(() => {
       clearSaveErrors();
-      setRoute({ page: 'edit', code });
+      setRoute({ readiness, page: 'edit', code });
     }),
-    view: (code: string) => setRoute({ page: 'view', code }),
+    view: (code: string) => setRoute({ readiness, page: 'view', code }),
     back: () => {
       clearSaveErrors();
-      setRoute(DEFAULT_API_ASSET_ROUTE);
+      setRoute(listRoute);
       scrollMainToTop();
     },
     save,
     remove: async (code: string) => {
       await deleteApiAsset(code);
       await load();
-      setRoute(DEFAULT_API_ASSET_ROUTE);
+      setRoute(listRoute);
     },
     toggle,
   };

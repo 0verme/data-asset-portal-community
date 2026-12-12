@@ -276,10 +276,10 @@ export function TableEditor({
           cn: form.cn.trim(),
           domain: form.domain,
           layer: form.layer,
-          owner: form.owner.trim() || "未指定",
+          owner: form.owner.trim(),
           grain: form.grain.trim() || "未填写",
           cycle: form.cycle.trim() || "未填写",
-          desc: form.desc.trim() || "暂无说明",
+          desc: form.desc.trim(),
           fields: form.fields.map(
             (field): AssetTableField => ({
               name: field.name.trim(),

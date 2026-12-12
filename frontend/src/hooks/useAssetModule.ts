@@ -312,12 +312,17 @@ export function useAssetModule({
     return () => { detailRequestRef.current += 1; };
   }, [active, route.page, route.assetId, route.table, loadDetailData]);
 
+  // Carry the originating queue through edit, save and detail. Only list URLs serialize it.
+  const navigateAsset = useCallback((next: AssetRoute) => {
+    setRoute(route.readiness ? { ...next, readiness: route.readiness } : next);
+  }, [route.readiness, setRoute]);
+
   const assetBack = useSmartBack<AssetNavigationSnapshot>({
     moduleKey: 'dwm',
     onRestore: restoreNavigationSnapshot,
     onFallback: () => {
-      setQuery('');
-      setRoute(getModuleListRoute('dwm') as AssetRoute);
+      if (!route.readiness) setQuery('');
+      navigateAsset(getModuleListRoute('dwm') as AssetRoute);
       scrollMainToTop();
     },
   });
@@ -327,41 +332,42 @@ export function useAssetModule({
     const assetId = typeof table === 'string' ? null : table.assetId ?? null;
     pushModuleNavigationState('dwm', buildNavigationSnapshot());
     setDetailTab(DEFAULT_DETAIL_TAB);
-    setRoute(getModuleDetailRoute('dwm', tableName, assetId) as AssetRoute);
+    navigateAsset(getModuleDetailRoute('dwm', tableName, assetId) as AssetRoute);
     scrollMainToTop();
   };
 
   const assetGoList = useCallback((): void => {
     clearModuleNavigationState('dwm');
-    setRoute(getModuleListRoute('dwm') as AssetRoute);
+    navigateAsset(getModuleListRoute('dwm') as AssetRoute);
     scrollMainToTop();
-  }, [setRoute]);
+  }, [navigateAsset]);
 
   const assetGoDetail = useCallback(
     (tableName: string, assetId?: number | null): void => {
       if (!tableName && !assetId) {
-        setRoute(getModuleListRoute('dwm') as AssetRoute);
+        navigateAsset(getModuleListRoute('dwm') as AssetRoute);
         scrollMainToTop();
         return;
       }
       setDetailTab(DEFAULT_DETAIL_TAB);
-      setRoute(getModuleDetailRoute('dwm', tableName, assetId ?? null) as AssetRoute);
+      navigateAsset(getModuleDetailRoute('dwm', tableName, assetId ?? null) as AssetRoute);
       scrollMainToTop();
     },
-    [setRoute],
+    [navigateAsset],
   );
 
   const assetCreate = (): void => {
     requireLogin(() => {
       pushModuleNavigationState('dwm', buildNavigationSnapshot());
-      setRoute(getModuleEditRoute('dwm') as AssetRoute);
+      navigateAsset(getModuleEditRoute('dwm') as AssetRoute);
       scrollMainToTop();
     }, 'asset:write');
   };
 
   const assetEdit = (tableName: string, assetId?: number | null): void => {
     requireLogin(() => {
-      setRoute(getModuleEditRoute('dwm', tableName, assetId ?? null) as AssetRoute);
+      if (route.page === 'home' && route.readiness) pushModuleNavigationState('dwm', buildNavigationSnapshot());
+      navigateAsset(getModuleEditRoute('dwm', tableName, assetId ?? null) as AssetRoute);
       scrollMainToTop();
     }, 'asset:write');
   };
@@ -375,7 +381,7 @@ export function useAssetModule({
         });
         facetCacheRef.current.clear();
         await loadHomeData();
-        setRoute(getModuleDetailRoute('dwm', saved.name, saved.assetId) as AssetRoute);
+        navigateAsset(getModuleDetailRoute('dwm', saved.name, saved.assetId) as AssetRoute);
         setDetailTab(DEFAULT_DETAIL_TAB);
         scrollMainToTop();
       },
@@ -391,8 +397,8 @@ export function useAssetModule({
         facetCacheRef.current.clear();
         await loadHomeData();
         clearModuleNavigationState('dwm');
-        setQuery('');
-        setRoute(getModuleListRoute('dwm') as AssetRoute);
+        if (!route.readiness) setQuery('');
+        navigateAsset(getModuleListRoute('dwm') as AssetRoute);
         scrollMainToTop();
       },
       i18n.t('deleteFailed', { ns: 'warehouse' }),
