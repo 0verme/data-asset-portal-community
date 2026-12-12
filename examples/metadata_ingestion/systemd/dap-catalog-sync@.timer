@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh one DAP catalog (%i) every hour after completion
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=1h
+Unit=dap-catalog-sync@%i.service
+
+[Install]
+WantedBy=timers.target

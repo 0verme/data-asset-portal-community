@@ -1,0 +1,18 @@
+[Unit]
+Description=Sync one approved database catalog to DAP (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=dap-sync
+WorkingDirectory=/opt/lakehouse-toolkit
+EnvironmentFile=/etc/dap-catalog/%i.env
+ExecStart=/opt/lakehouse-toolkit/.venv/bin/python -B -m tools.integrations.sync_dap_catalog --config /etc/dap-catalog/%i.yaml sync
+TimeoutStartSec=5min
+Restart=no
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
