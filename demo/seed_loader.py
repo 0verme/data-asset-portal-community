@@ -108,14 +108,31 @@ def demo_push_system_codes() -> tuple[str, ...]:
 
 
 def normalized_seed_key(column, value, *, exported_sql=False):
-    # These catalog/field-mapping fixture identities use ASCII names. Match
-    # case-insensitively and trim padding, as the catalog/importer does.
-    if column in {"field_name", "source_table_name", "target_layer_code", "target_table_name",
+    # Use normalization to detect collisions, never to accept a different identity.
+    if column in {"table_code", "category_code", "source_key", "asset_type", "external_id",
+                  "field_name", "source_table_name", "target_layer_code", "target_table_name",
                   "load_mode", "source_field_name", "target_field_name"}:
         if exported_sql:
-            return f"lower(btrim({value}, E' \\t\\n\\r\\v\\f'))"
+            return f"lower(btrim({value}, E' \\t\\n\\r\\013\\f'))"
         return f"lower(trim({value}, char(32, 9, 10, 13, 11, 12)))"
     return value
+
+
+# The first two unbound retail headers shipped with different descriptions.
+# Only these exact descriptions are interchangeable with today's seed text.
+LEGACY_HEADER_REMARKS = {
+    "ORDER_STATUS": "全渠道零售订单生命周期状态。历史共享条目保留为只读示例。",
+    "CHANNEL_TYPE": "全渠道销售与会员来源渠道标准枚举（线上/门店/小程序/直播）。",
+}
+
+
+def legacy_code_conflict(code, *, exported_sql=False):
+    """Only the exact shared ORDER_STATUS group is expected before registration."""
+    key = normalized_seed_key("category_code", "category_code", exported_sql=exported_sql)
+    condition = f"{key} = ?"
+    if code == "ORDER_STATUS":
+        return condition + " AND category_code <> ?", (code.lower(), code)
+    return condition, (code.lower(),)
 
 
 REFERENCE_IDENTITY_COLUMNS = ("field_pk", "table_id", "asset_id", "field_id", "standard_version_id", "source_role")
@@ -220,11 +237,20 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
         values = planned(table_name, pk)
         columns = (plan[table_name]["columns"][0], *columns)
         predicates = " AND ".join(f"{column} = ?" for column in columns)
+        if table_name == "p_asset_table":
+            predicates += " AND catalog_name IS NULL AND database_name IS NULL"
         return (f"EXISTS (SELECT 1 FROM {schema_prefix}{table_name} WHERE {predicates} AND is_deleted = 'N')",
                 tuple(values[column] for column in columns))
 
-    def live_asset(asset_id):
-        return live("p_asset_table", asset_id, "source_key", "asset_type", "external_id")
+    def unchanged_header(table_id):
+        header = planned("p_manual_code_table", table_id)
+        remarks = [header.pop("remark")]
+        if header["table_code"] in LEGACY_HEADER_REMARKS:
+            remarks.append(LEGACY_HEADER_REMARKS[header["table_code"]])
+        predicates = " AND ".join(f"{column} = ?" for column in header)
+        marks = ", ".join("?" for _ in remarks)
+        return (f"EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_table "
+                f"WHERE {predicates} AND remark IN ({marks}))", (*header.values(), *remarks))
 
     def unambiguous(table_name, pk, *columns):
         pk_column = plan[table_name]["columns"][0]
@@ -236,9 +262,7 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
                 f"WHERE {pk_column} <> ? AND {predicates} AND is_deleted = 'N')",
                 (pk, *(values[column] for column in columns)))
 
-    if table == "p_manual_code_registration":
-        return live_asset(row[1]) if "columns" in plan["p_asset_table"] else ("", ())
-    if table not in {"p_manual_code_table_standard", "p_mapping_reference"}:
+    if table not in {"p_manual_code_registration", "p_manual_code_table_standard", "p_mapping_reference"}:
         endpoint = inputs.get((table, row[0]))
         if not endpoint:
             return "", ()
@@ -250,12 +274,26 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
             condition += f" AND {parent}"
             params += parent_params
         return condition, params
-    table_id = row[1] if table == "p_manual_code_table_standard" else row[2]
-    asset_id = next(r[1] for r in plan["p_manual_code_registration"]["rows"] if r[0] == table_id)
-    asset, asset_params = live_asset(asset_id)
-    condition = (f"{asset} AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_registration "
-                 "WHERE table_id = ? AND asset_id = ? AND row_version = 1)")
-    params = (*asset_params, table_id, asset_id)
+    if "columns" not in plan["p_asset_table"]:
+        return "", ()
+    table_id = row[plan[table]["columns"].index("table_id")]
+    registration = planned("p_manual_code_registration", table_id)
+    asset_id = registration["asset_id"]
+    # Recheck physical identity here as preflight retains operator-authored
+    # history even when its original endpoint has changed or disappeared.
+    identity = ("source_key", "asset_type", "external_id")
+    asset, asset_params = live("p_asset_table", asset_id, *identity, "schema_name", "table_name", "qualified_name")
+    unique, unique_params = unambiguous("p_asset_table", asset_id, *identity)
+    header, header_params = unchanged_header(table_id)
+    condition = f"{header} AND {asset} AND {unique}"
+    params = (*header_params, *asset_params, *unique_params)
+    if table == "p_manual_code_registration":
+        return condition, params
+    # A manual claim may also have row_version=1. Do not add a seed edition
+    # or an auxiliary mapping to an operator's different registration.
+    predicates = " AND ".join(f"{column} = ?" for column in registration)
+    condition += f" AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_registration WHERE {predicates})"
+    params += tuple(registration.values())
     if table == "p_mapping_reference":
         condition += (f" AND EXISTS (SELECT 1 FROM {schema_prefix}p_manual_code_table_standard "
                       "WHERE standard_version_id = ? AND table_id = ? AND status = 'active')"

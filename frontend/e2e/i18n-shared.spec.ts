@@ -449,3 +449,93 @@ test("Remote: live switching never replays a completed search or AI request", as
   await expect(page.locator(".sp-result-summary")).toHaveText(`1 result for “${scenario.query}”`);
   expect(requests).toEqual(["GET /api/system/public-config?lang=en-US"]);
 });
+
+for (const mode of ["Mock", "Remote"] as const) {
+  test(`${mode}: login errors switch languages without resubmitting or clearing the form`, async ({ page }, info) => {
+    test.skip(remote !== (mode === "Remote"), "Requires the matching API mode.");
+    const requests = recordApi(page);
+    if (remote) {
+      await page.route(url => url.pathname.startsWith("/api/"), route => {
+        switch (new URL(route.request().url()).pathname) {
+          case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
+          case "/api/auth/login": return route.fulfill({ status: 401, json: {
+            error: { code: "INVALID_CREDENTIALS", message: "账号或密码不正确，请重试。" },
+          } });
+          case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+          case "/api/system/public-config": return route.fulfill({ json: { data: { site: {} } } });
+          case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu] } });
+          default: return route.fulfill({ json: { items: [] } });
+        }
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "登录", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: /管理员登录|Administrator sign in/ });
+    // Wait for LoginModal's initial focus before moving to the password field.
+    const username = dialog.getByPlaceholder("请输入管理员账号");
+    await expect(username).toBeFocused();
+    await username.fill("example");
+    await dialog.getByPlaceholder("请输入密码").fill("example");
+    await dialog.getByRole("button", { name: "登录", exact: true }).click();
+    await expect(dialog.locator(".login-err")).toHaveText("账号或密码不正确，请重试");
+    await dialog.screenshot({ path: info.outputPath("login-zh.png") });
+    // The modal covers the switcher. Use the same locale action as the header.
+    await page.evaluate(async () => {
+      const localePath = "/src/i18n/index.ts";
+      const { changeLanguage } = await import(localePath);
+      await changeLanguage("en-US");
+    });
+    await expect(dialog.locator(".login-err")).toHaveText("Incorrect username or password. Try again.");
+    await expect(dialog.getByPlaceholder("Enter the administrator username")).toHaveValue("example");
+    await expect(dialog.getByPlaceholder("Enter the password")).toHaveValue("example");
+    expect(requests.filter(value => value.startsWith("POST "))).toEqual(remote ? ["POST /api/auth/login"] : []);
+    await dialog.screenshot({ path: info.outputPath("login-en.png") });
+  });
+}
+
+test("Remote: reconciliation snapshot captions relabel without changing technical evidence", async ({ page }) => {
+  test.skip(!remote, "Uses intercepted Remote reconciliation evidence.");
+  const observed = "2026-12-01T00:00:00Z";
+  const requests = recordApi(page);
+  await page.route(url => url.pathname.startsWith("/api/"), route => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/auth/me": return route.fulfill({ json: { data: {
+        role: "admin", user: "reviewer", permissions: ["asset:read", "system:param:read"],
+      } } });
+      case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/system/public-config": return route.fulfill({ json: { data: { site: {} } } });
+      case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu, {
+        ...warehouseMenu, id: "10", code: "lineage", path: "/lineage", name: "血缘分析",
+      }] } });
+      case "/api/lineage/initial-view": return route.fulfill({ json: { data: {
+        bootstrap: { mode: "persistent", status: "no_active_snapshot" }, graph: null,
+      } } });
+      case "/api/lineage/reconciliation/current": return route.fulfill({ json: { data: {
+        state: "ready", batch: "public-comparison", summary: {}, coverage: "FULL", visibility: "complete",
+        snapshots: {
+          environment: "DEMO", generated_at: observed,
+          sql_source_profile: "SQL", sql_snapshot: { batch_id: "sql-42", observed_at: observed },
+          schedule_source_profile: "调度来源", schedule_snapshot: { batch_id: "batch-17", observed_at: observed },
+        },
+      } } });
+      case "/api/lineage/reconciliation/rows": return route.fulfill({ json: { data: { items: [], total: 0 } } });
+      default: return route.fulfill({ json: { items: [] } });
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/lineage");
+  await page.getByRole("button", { name: "依赖对账", exact: true }).click();
+  const snapshots = page.locator(".rec-snapshots");
+  await snapshots.locator("summary").click();
+  await expect(snapshots).toContainText("调度 · ACTIVE");
+  const schema = page.getByRole("textbox", { name: "Schema", exact: true });
+  await schema.fill("DWD");
+  await expect(page.locator(".rec-panel .impact-inventory [role=status]").first()).toContainText("当前条件下没有可见关系");
+  const before = requests.filter(value => value.includes("/lineage/reconciliation/"));
+  await toEnglish(page);
+  await expect(snapshots).toContainText("Schedule · ACTIVE");
+  await expect(snapshots).toContainText("调度来源 · batch-17");
+  await expect(schema).toHaveValue("DWD");
+  expect(requests.filter(value => value.includes("/lineage/reconciliation/"))).toEqual(before);
+});

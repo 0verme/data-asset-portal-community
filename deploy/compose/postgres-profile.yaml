@@ -1,0 +1,8 @@
+profiles:
+  compose:
+    type: postgres
+    host: db
+    port: 5432
+    database: dap
+    schema: dap
+    user: dap

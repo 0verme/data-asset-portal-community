@@ -131,7 +131,7 @@ function Results({
             <dd>{snapshots.environment}</dd>
             {(["sql", "schedule"] as const).map((side) => (
               <div key={side}>
-                <dt>{side === "sql" ? "SQL" : "Schedule"} · ACTIVE</dt>
+                <dt>{t(side === "sql" ? "rec.sqlSnapshot" : "rec.scheduleSnapshot")}</dt>
                 <dd>
                   {snapshots[`${side}_source_profile`]} · {snapshots[`${side}_snapshot`].batch_id} ·{" "}
                   <LineageSnapshotTime value={snapshots[`${side}_snapshot`].observed_at} />
@@ -208,9 +208,9 @@ function Results({
             />
           </label>
           <label>
-            Schema
+            {t("schemaLabel")}
             <Input
-              aria-label="Schema"
+              aria-label={t("schemaLabel")}
               value={schema}
               onChange={(e) => {
                 setSchema(e.target.value);

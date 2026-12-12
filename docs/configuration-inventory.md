@@ -2,21 +2,21 @@
 
 由 `config/configuration-inventory.json` 生成。修改登记后执行 `python3 scripts/configuration_inventory.py --write`，提交 JSON 与本文。
 
-共 240 项资产，183 个环境变量名称。已知有效环境名称 122 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
+共 247 项资产，190 个环境变量名称。已知有效环境名称 129 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
 
 | 类型 | 数量 |
 | --- | ---: |
 | YAML | 23 |
 | 后台字段 | 31 |
 | 平台绑定 | 2 |
-| 环境 | 183 |
+| 环境 | 190 |
 | 运维文件 | 1 |
 
 | 生命周期 | 全部资产 | 环境名称 |
 | --- | ---: | ---: |
 | BUILD_ONLY | 7 | 7 |
-| CONDITIONAL | 16 | 5 |
-| DEFAULTED | 71 | 28 |
+| CONDITIONAL | 19 | 8 |
+| DEFAULTED | 75 | 32 |
 | DEPRECATED_ACTIVE | 1 | 1 |
 | DEV_ONLY | 1 | 1 |
 | OPS_ONLY | 12 | 11 |
@@ -26,7 +26,7 @@
 | TEST_CI_ONLY | 32 | 32 |
 | UNKNOWN | 2 | 2 |
 
-普通后端必填 2 项。门户部署与构建按场景条件必填 8 项，含独立数据库密码、模型 Secret 及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
+普通后端必填 2 项。门户部署与构建按场景条件必填 11 项，含独立数据库密码、模型 Secret 及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
 
 ## 12 个部署场景
 
@@ -106,6 +106,18 @@
 - 七项历史 AI ENV 只允许一次性迁移命令读取。动态字符串拼接、第三方库、外部启动器、CI 注入值和环境字典遍历需代码审查。
 - 前端检查命名 env 属性及字面量下标；Shell/PowerShell 检查应用前缀变量展开。测试、Demo 环境清理、文档迁移引用和平台自动变量不作为正式消费者。
 - ASSET_AUTH_DB_PROFILE 只允许 facade 的旧名一致性检查；两项 UNKNOWN 只在既有日志 handler 内读取。
+
+## Docker Compose（7）
+
+| 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
+| --- | --- | --- | --- |
+| `DAP_APP_ENV` | DEFAULTED | development | 启用 HTTPS 安全会话时设为 production |
+| `DAP_BACKEND_IMAGE` | DEFAULTED | <Compose 项目名>-backend:local | 切换版本时指定候选后端镜像，保留旧标签 |
+| `DAP_DB_PASSWORD` | CONDITIONAL | 无 | Compose 应用数据库认证 |
+| `DAP_HTTP_PORT` | DEFAULTED | 8080 | 仅端口冲突时覆盖 |
+| `DAP_POSTGRES_PASSWORD` | CONDITIONAL | 无 | Compose PostgreSQL 初始化 |
+| `DAP_SESSION_KEY` | CONDITIONAL | 无 | Compose 会话签名 |
+| `DAP_WEB_IMAGE` | DEFAULTED | <Compose 项目名>-web:local | 切换版本时指定候选 Web 镜像，保留旧标签 |
 
 ## Python 静态代理（4）
 

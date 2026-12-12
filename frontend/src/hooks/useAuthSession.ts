@@ -26,6 +26,7 @@ import {
 } from '../auth.ts';
 import { getCurrentRemoteUser, type AuthSession } from '../api/auth.ts';
 import { getNavigationAuthKey } from '../routing/navigationMenus.ts';
+import { loginErrorMessage } from '../auth/loginError.ts';
 import { hasAnyPermission } from '../auth/permissions.ts';
 import { isUnauthorizedError } from '../api/http.ts';
 import { getErrorMessage } from '../utils/ui.ts';
@@ -49,7 +50,7 @@ export interface UseAuthSessionResult {
   setLoginOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
   authBusy: boolean;
   authError: string;
-  setAuthError: (value: string | ((prev: string) => string)) => void;
+  setAuthError: (value: string) => void;
   requireLogin: (action?: () => void, permission?: string) => boolean;
   runProtectedMutation: (
     task: () => Promise<unknown>,
@@ -68,7 +69,9 @@ export function useAuthSession(): UseAuthSessionResult {
   const [authReady, setAuthReady] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState('');
+  const [failure, setAuthError] = useState<string | { kind: 'expired' } | { kind: 'login'; error: unknown }>('');
+  const authError = typeof failure === 'string' ? failure
+    : failure.kind === 'expired' ? t('sessionExpired') : loginErrorMessage(failure.error, t);
 
   const revalidateSession = async (signal: AbortSignal, onChange: () => void) => {
     if (!isDbAuthMode() || !auth.user) return;
@@ -183,13 +186,13 @@ export function useAuthSession(): UseAuthSessionResult {
       clearAuthStorage();
       setAuth({ ...GUEST_AUTH });
       setAuthBusy(false);
-      setAuthError(t('sessionExpired'));
+      setAuthError({ kind: 'expired' });
       setLoginOpen(true);
     };
 
     window.addEventListener('app:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('app:unauthorized', handleUnauthorized);
-  }, [t]);
+  }, []);
 
   const handleLoginSubmit = async (credentials: LoginOptions): Promise<void> => {
     if (authBusy) return;
@@ -200,7 +203,7 @@ export function useAuthSession(): UseAuthSessionResult {
       setAuth(nextAuth);
       setLoginOpen(false);
     } catch (error: unknown) {
-      setAuthError(getErrorMessage(error, '登录失败，请稍后重试。'));
+      setAuthError({ kind: 'login', error });
     } finally {
       setAuthBusy(false);
     }
