@@ -271,6 +271,10 @@
     "targets": "Registered target candidates",
     "branch": "Branch {{n}}",
     "overview": "Development overview",
+    "reviewCoverage": "Further verification needed for {{incomplete}} of {{total}} target and operand checks across branches",
+    "coveredRoles": "Search coverage verified for all {{total}} target and operand checks",
+    "reuseReview": "Of {{assets}} distinct operand candidates, {{reviewable}} were suggested for reuse review in at least one branch. Check applicability for each role.",
+    "showEvidence": "Show evidence for this role",
     "count": {
       "variables": "Required operands",
       "assets": "Distinct registered candidates",

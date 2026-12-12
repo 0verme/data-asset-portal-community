@@ -218,6 +218,10 @@
     "targets": "目标指标登记候选",
     "branch": "方案 {{n}}",
     "overview": "研发概览",
+    "reviewCoverage": "按方案分别统计，{{total}} 项目标和操作数中有 {{incomplete}} 项需补充核验",
+    "coveredRoles": "已完成 {{total}} 项目标和操作数的检索核验",
+    "reuseReview": "{{assets}} 个独立登记候选中，{{reviewable}} 个在至少一个方案中建议评估复用。实际适用性需逐项确认。",
+    "showEvidence": "展开本项依据",
     "count": {
       "variables": "所需底层操作数",
       "assets": "独立登记候选",

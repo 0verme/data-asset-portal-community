@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { parseAiAskAvailability, parseAiAskResponse } from "./aiAsk.ts";
 import { createAiAskExecutionReader, parseExecutionEvent, parseAiAskExecutionEvent } from "./aiAskExecution.ts";
+import { coverageIssues, developmentOverview } from "../components/indicatorDevelopmentOverview.ts";
 import { developmentCounts, parseDevelopmentAnswer, type DevelopmentAnswer } from "./indicatorDevelopment.ts";
 
 const frozen = JSON.parse(readFileSync(new URL("../../e2e/fixtures/indicator-development/V03.json", import.meta.url), "utf8")) as DevelopmentAnswer;
@@ -21,6 +22,48 @@ test("PR2 V03 retains distinct denominators, candidate identity, evidence and br
   assert.throws(() => parseAiAskExecutionEvent(frame(frozen)));
   assert.throws(() => parseAiAskResponse(frozen));
   assert.throws(() => parseDevelopmentAnswer(frozen, "different request"));
+});
+
+test("development overview counts branch checks, not just unique variables or registrations", () => {
+  const result = parseDevelopmentAnswer(frozen, query).development;
+  const [first, second] = result.branches;
+  assert.ok(first && second);
+  const before = structuredClone(result);
+  const overview = developmentOverview(result);
+  assert.equal(overview.total, 6);
+  assert.equal(overview.incomplete, 6);
+  assert.equal(overview.reviewable, 0);
+  assert.deepEqual(overview.issues, ["insufficient_evidence"]);
+  assert.deepEqual(result, before);
+  for (const branch of [first, second]) {
+    const match = branch.operands["a"]!.match;
+    match.candidates[0]!.advice.kind = "evaluate_reuse";
+    Object.assign(match.search!, { detailsComplete: false, truncated: true, queryFailed: true });
+    assert.deepEqual(coverageIssues(match), [
+      "insufficient_evidence", "candidates_truncated", "retrieval_failed", "verification_incomplete",
+    ]);
+  }
+  first.target.candidates[0]!.advice.kind = "evaluate_reuse";
+  const shared = developmentOverview(result);
+  assert.equal(shared.reviewable, 1);
+  assert.equal(shared.incomplete, 6);
+  assert.equal(shared.issues.length, 4);
+  assert.equal(shared.branches[1]!.operands[0]!.repeated.size, 0);
+  const complete = { ...first.target, coverage: "complete" as const,
+    search: { ...first.target.search!, role: "complete" as const, directory: "complete" as const } };
+  assert.deepEqual(coverageIssues(complete), []);
+  assert.deepEqual(coverageIssues({ ...complete, search: null }), ["insufficient_evidence"]);
+});
+
+test("repeated negative advice folds by ID and kind without merging different requirements", () => {
+  const result = parseDevelopmentAnswer(frozen, query).development;
+  for (const b of result.branches) b.operands["a"]!.match.candidates[0]!.advice.kind = "avoid_direct_reuse";
+  result.branches[1]!.operands["a"]!.match.candidates[0]!.advice.requirement = "second scope";
+  result.branches[0]!.operands["b"]!.match.candidates[0]!.advice.kind = "avoid_direct_reuse";
+  const { branches } = developmentOverview(result);
+  assert.deepEqual(branches.map(b => b.operands.map(x => [...x.repeated])), [[[], []], [[0], []]]);
+  assert.equal(branches[1]!.operands[0]!.op.match.candidates[0]!.advice.requirement, "second scope");
+  assert.deepEqual(developmentCounts(result), { variables: 3, assets: 2, missing: 0, unknown: 0 });
 });
 
 test("development terminal accepts matching reasons and rejects mismatched status or reasons", () => {

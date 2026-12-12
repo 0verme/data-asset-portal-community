@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "../ui/index.ts";
 import { developmentCounts, type DevelopmentAnswer, type DevelopmentMatch, type IndicatorRegistration } from "../api/indicatorDevelopment.ts";
 import { INDICATOR_AGGREGATION_OPTIONS } from "../data/indicators.ts";
+import { coverageIssues, developmentOverview } from "./indicatorDevelopmentOverview.ts";
 import "../styles/indicatorDevelopment.css";
 
 function aggregationLabel(value: string | null, t: TFunction): string {
@@ -17,30 +18,41 @@ function AssetLink({ fact }: { fact: IndicatorRegistration }) {
   </a>;
 }
 
-function MatchDetails({ match }: { match: DevelopmentMatch }) {
+function MatchDetails({ match, repeated }: { match: DevelopmentMatch; repeated: ReadonlySet<number> }) {
   const { t } = useTranslation();
   const search = match.search;
+  const primary = coverageIssues(match)[0] ?? "complete";
   return <div className="sp-dev-match">
     <div className="sp-dev-status">
       <Badge tone={match.status === "REGISTERED" ? "info" : "neutral"}>{t(`development.match.${match.status}`)}</Badge>
       <span>{t(`development.explain.${match.status}`)}</span>
     </div>
-    {match.candidates.map(({ registration: fact, advice }, index) => <div className="sp-dev-candidate" key={index}>
-      <strong><AssetLink fact={fact} /></strong>
-      <dl className="sp-dev-facts">
-        <dt>{t("development.caliber")}</dt><dd>{fact.caliber || "—"}</dd>
-        <dt>{t("development.meaning")}</dt><dd>{fact.meaning || "—"}</dd>
-        <dt>{t("development.formula")}</dt><dd><code>{fact.caliberFormula || "—"}</code></dd>
-        <dt>{t("development.aggregation")}</dt><dd>{aggregationLabel(fact.aggregation, t)}</dd>
-      </dl>
-      <div className="sp-dev-advice">
-        <strong>{t("development.adviceTitle")} · {t(`development.advice.${advice.kind}`)}</strong>
-        {advice.requirement && <p>{t("development.requirement")} · {advice.requirement}</p>}
-        {advice.evidence && <p>{t("development.evidence")} · {advice.evidence.quote}</p>}
-      </div>
-    </div>)}
+    {match.candidates.map(({ registration: fact, advice }, index) => {
+      const card = <div className="sp-dev-candidate" key={index}>
+        <strong><AssetLink fact={fact} /></strong>
+        <dl className="sp-dev-facts">
+          <dt>{t("development.caliber")}</dt><dd>{fact.caliber || "—"}</dd>
+          <dt>{t("development.meaning")}</dt><dd>{fact.meaning || "—"}</dd>
+          <dt>{t("development.formula")}</dt><dd><code>{fact.caliberFormula || "—"}</code></dd>
+          <dt>{t("development.aggregation")}</dt><dd>{aggregationLabel(fact.aggregation, t)}</dd>
+        </dl>
+        <div className="sp-dev-advice">
+          <strong>{t("development.adviceTitle")} · {t(`development.advice.${advice.kind}`)}</strong>
+          {advice.requirement && <p>{t("development.requirement")} · {advice.requirement}</p>}
+          {advice.evidence && <p>{t("development.evidence")} · {advice.evidence.quote}</p>}
+        </div>
+      </div>;
+      if (!repeated.has(index)) return card;
+      return <details key={index} className="sp-dev-repeated">
+        <summary>
+          {fact.name} <code>{fact.citation.assetId}</code> · {t(`development.advice.${advice.kind}`)}
+          <span>{t("development.showEvidence")}</span>
+        </summary>
+        {card}
+      </details>;
+    })}
     <details className="sp-dev-search">
-      <summary>{t("development.coverageTitle")} · {t(`development.coverage.${match.coverage}`)}</summary>
+      <summary>{t("development.coverageTitle")} · {t(`development.coverage.${primary}`)}</summary>
       {search && <p>{t("development.visibleCatalog")} · {t(`development.coverage.${search.directory}`)}
         <br />{t("development.role")} · {t(`development.coverage.${search.role}`)}
         {search.truncated && <> · {t("development.coverage.candidates_truncated")}</>}
@@ -56,33 +68,39 @@ export function IndicatorDevelopmentResult({ answer }: { answer: DevelopmentAnsw
   const result = answer.development;
   const counts = developmentCounts(result);
   const branches = result.branches;
-  const targets = branches.map((b, i) => ({ b, i })).sort((a, b) =>
-    Number(b.b.target.candidates.length > 0) - Number(a.b.target.candidates.length > 0));
+  const overview = developmentOverview(result);
   return <article className="sp-development" aria-label={t("development.mode")}>
     <header>
       <Badge tone={answer.status === "partial_answer" ? "warning" : "info"}>{t(`development.${answer.status}`)}</Badge>
       <h2>{result.target}</h2><p>{result.query}</p>
       {answer.reasonCode === "llm_timeout" && <p role="status">{t("development.comparisonTimeout")}</p>}
     </header>
-    <section><h3>{t("development.targets")}</h3>
-      {targets.map(({ b, i }) => <div key={b.expression}>
-        {branches.length > 1 && <h4>{t("development.branch", { n: i + 1 })} · <code>{b.expression}</code></h4>}
-        <MatchDetails match={b.target} />
-      </div>)}
-    </section>
-    <section><h3>{t("development.overview")}</h3>
+    <section className="sp-dev-overview"><h3>{t("development.overview")}</h3>
+      <div className="sp-dev-coverage">
+        <strong>{overview.incomplete
+          ? t("development.reviewCoverage", { total: overview.total, incomplete: overview.incomplete })
+          : t("development.coveredRoles", { total: overview.total })}</strong>
+        {overview.issues.map(issue => <span key={issue}>{t(`development.coverage.${issue}`)}</span>)}
+      </div>
       <dl className="sp-dev-counts">{(["variables", "assets", "missing", "unknown"] as const).map(k =>
         <div key={k}><dt>{t(`development.count.${k}`)}</dt><dd>{counts[k]}</dd></div>)}</dl>
+      <p>{t("development.reuseReview", { assets: counts.assets, reviewable: overview.reviewable })}</p>
       <p className="sp-dev-note">{t("development.countDefinition")}</p>
+    </section>
+    <section><h3>{t("development.targets")}</h3>
+      {overview.targets.map(({ b, i, repeated }) => <div key={b.expression}>
+        {branches.length > 1 && <h4>{t("development.branch", { n: i + 1 })} · <code>{b.expression}</code></h4>}
+        <MatchDetails match={b.target} repeated={repeated} />
+      </div>)}
     </section>
     <section><h3>{t("development.branches")}</h3>
       {result.conditions.length > 0 && <p>{t("development.conditions")} · {result.conditions.join(" · ")}</p>}
-      {branches.map((b, i) => <section className="sp-dev-branch" key={b.expression}>
+      {overview.branches.map(({ b, i, operands }) => <section className="sp-dev-branch" key={b.expression}>
         <h4>{t("development.branch", { n: i + 1 })} <code>{b.expression}</code></h4>
-        {Object.entries(b.operands).map(([key, op]) => <div className="sp-dev-operand" key={key}>
+        {operands.map(({ key, op, repeated }) => <div className="sp-dev-operand" key={key}>
           <h5><code>{key}</code> {op.label}</h5>
           <p>{t("development.requirement")} · {op.requirement}</p>
-          <MatchDetails match={op.match} />
+          <MatchDetails match={op.match} repeated={repeated} />
           {op.formula_reference.length > 0 && <aside className="sp-dev-references">
             <strong>{t("development.references")}</strong>
             {op.formula_reference.map((ref, n) => <div key={n}>

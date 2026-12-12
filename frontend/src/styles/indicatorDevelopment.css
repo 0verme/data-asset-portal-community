@@ -34,3 +34,11 @@
   .sp-dev-facts dd { margin-bottom: 5px; }
   .sp-dev-branch, .sp-dev-candidate { padding: 10px; }
 }
+.sp-dev-coverage { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 10px; }
+.sp-dev-coverage span { font-size: .86rem; color: var(--ink-2); }
+.sp-dev-overview .sp-dev-counts + p { margin-top: 10px; }
+.sp-dev-repeated { min-width: 0; border: 1px solid var(--line); border-radius: 10px; }
+.sp-dev-repeated > summary { padding: 10px 12px; border-radius: inherit; cursor: pointer; }
+.sp-dev-repeated > summary span { margin-inline-start: 10px; color: var(--accent-strong); font-size: .9rem; }
+.sp-dev-repeated[open] > summary span { display: none; }
+.sp-dev-repeated > .sp-dev-candidate { border: none; border-top: 1px solid var(--line); border-radius: 0; }
