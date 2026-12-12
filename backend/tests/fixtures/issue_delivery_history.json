@@ -1,0 +1,83 @@
+{
+  "snapshots": {
+    "3bf5b76338a67564c70788f5df466902f9aeba3e": [
+      "62639cf96749eca922a717decf24b5582635efb6"
+    ],
+    "06613062b77966506015f5e7efa9e3be5098ba95": [
+      "62639cf96749eca922a717decf24b5582635efb6",
+      "d822f3b60f80f9a1d68c2f6dfed0820afb46e1f3"
+    ]
+  },
+  "pulls": {
+    "564": {
+      "merged_at": "2026-11-14T00:09:41Z",
+      "merge_commit_sha": "62639cf96749eca922a717decf24b5582635efb6",
+      "base_ref": "main",
+      "base_sha": "4d922a048ffe1ec12cd778b79554503628adb913",
+      "head_sha": "638bcfbb8ddc159967cff6ef6caeda3b6639c88e",
+      "head_tree": "71bf8eb80a642a767ddd2fc48687e94077784198",
+      "merge_tree": "71bf8eb80a642a767ddd2fc48687e94077784198"
+    },
+    "565": {
+      "merged_at": "2026-11-14T00:09:51Z",
+      "merge_commit_sha": "780aacf8c0150b13c9d204d3b1799433b5395cb4",
+      "base_ref": "feat/issue-562-i18n-phase0",
+      "base_sha": "638bcfbb8ddc159967cff6ef6caeda3b6639c88e",
+      "head_sha": "ebefb34185853117c93d5d9e96b17da9f5f13d49",
+      "head_tree": "c80959a2b423a81338e30d5291aa2b8ab3985beb",
+      "merge_tree": "c80959a2b423a81338e30d5291aa2b8ab3985beb"
+    },
+    "566": {
+      "merged_at": "2026-11-14T00:09:59Z",
+      "merge_commit_sha": "7f458cc1c849f707c51b6f85984fa738825292b4",
+      "base_ref": "feat/issue-562-i18n-phase1",
+      "base_sha": "ebefb34185853117c93d5d9e96b17da9f5f13d49",
+      "head_sha": "d932b2e37466e679cac7d55450c2b90d8dbedeb5",
+      "head_tree": "1e3e14b92e73e54504009a7b0d97157e5ed2cc03",
+      "merge_tree": "1e3e14b92e73e54504009a7b0d97157e5ed2cc03"
+    },
+    "567": {
+      "merged_at": "2026-11-14T00:10:07Z",
+      "merge_commit_sha": "e4371b21747490bead7eebb9297182e69da9e67c",
+      "base_ref": "feat/issue-562-i18n-phase2",
+      "base_sha": "d932b2e37466e679cac7d55450c2b90d8dbedeb5",
+      "head_sha": "29f0cdc3772689d009687924b429398b2248df50",
+      "head_tree": "d5f7eb624ffd5ebbfc68d31f4597293cb8ee4613",
+      "merge_tree": "d5f7eb624ffd5ebbfc68d31f4597293cb8ee4613"
+    },
+    "785": {
+      "merged_at": "2026-12-06T08:47:38Z",
+      "merge_commit_sha": "d822f3b60f80f9a1d68c2f6dfed0820afb46e1f3",
+      "base_ref": "main",
+      "base_sha": "4552314f929b234ddc72ab6064941988f8dc080f",
+      "head_sha": "3a113520e167dbcfa404675f49b74518d76ea8e1",
+      "delta": [
+        [
+          "100644",
+          "fde09214c0455d1a79d41d52f9def01710512991"
+        ],
+        [
+          "100644",
+          "142368bb9c16328138ac2b447d25f138a1508bb8"
+        ]
+      ]
+    },
+    "787": {
+      "merged_at": null,
+      "merge_commit_sha": "a490f45279ccb38758cec3019afc40dd0721a486",
+      "base_ref": "main",
+      "base_sha": "fabd324c6ec82f3d837aa5ad5eb3949278de6a60",
+      "head_sha": "0ba1aea0d67dd42c9bd88bc09633dc7395da994c",
+      "delta": [
+        [
+          "100644",
+          "fde09214c0455d1a79d41d52f9def01710512991"
+        ],
+        [
+          "100644",
+          "142368bb9c16328138ac2b447d25f138a1508bb8"
+        ]
+      ]
+    }
+  }
+}
