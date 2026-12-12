@@ -16,10 +16,8 @@ from ..contracts.typed_indicator_snapshot import Entity, data_revision, ref_key
 from ..db.facade import get_db_profile
 from .catalog_snapshot_service import SnapshotError
 from .rag_search_http_client import RagHttpClientError, RagSearchHttpClient
-from .typed_indicator_projection import TypedIndicatorProjection, policy_binding
+from .typed_indicator_projection import MAX_TYPED_METRICS, TypedIndicatorProjection, policy_binding, registration_read
 
-# The producer limits its reviewed policy to 64 metrics; fail closed on overflow.
-_MAX_METRICS = 64
 _MAX_BYTES = 32 * 1024 * 1024
 _CAPTURE_TIMEOUT = 10.0
 
@@ -140,6 +138,7 @@ class TypedIndicatorSearch:
             self._stale()
         return config
 
+    @registration_read()
     def _observe(self, identity, receipt, cancel_event):
         self._check_fence(cancel_event)
         self._checked_db_profile()
@@ -150,7 +149,7 @@ class TypedIndicatorSearch:
         if policy_binding(policy, subject) != (binding.scopeId, binding.policyRevision):
             self._stale()
         observations, coverage = projection.capture_with_sources(
-            policy, issuer=identity, subject=subject, max_documents=_MAX_METRICS,
+            policy, issuer=identity, subject=subject, max_documents=MAX_TYPED_METRICS,
             max_bytes=_MAX_BYTES, timeout=_CAPTURE_TIMEOUT, cancel_event=cancel_event,
         )
         if (subject != projection.subject(identity, _CAPTURE_TIMEOUT, cancel_event=cancel_event)

@@ -8,7 +8,7 @@ from ..contracts.typed_indicator_snapshot import (
 )
 from ..db.facade import get_db_profile
 from .catalog_snapshot_service import CatalogSnapshotService, SnapshotError
-from .typed_indicator_projection import policy_binding
+from .typed_indicator_projection import policy_binding, registration_read
 
 
 class TypedIndicatorSnapshotService(CatalogSnapshotService):
@@ -60,7 +60,7 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
     def _scope(self, profile):
         return profile
 
-    def _prepare_lease(self, issuer, identity, authorization, deadline):
+    def _prepare_lease(self, issuer, identity, authorization, deadline, *, freeze=True):
         scope_id, revision, (subject, rules, _) = authorization
         remaining = deadline - self._clock()
         if remaining <= 0:
@@ -90,7 +90,10 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
             for snapshot_id, other in list(self._snapshots.items()):
                 if any(other.binding[key] != value for key, value in binding.items()):
                     self.revoke(snapshot_id)
-        return binding, tuple(canonical_bytes(entity.wire()) for entity in entities), coverage
+        # The projection already enforced the byte budget and validated each
+        # document. A fresh comparison needs its binding, not a second copy.
+        documents = tuple(canonical_bytes(entity.wire()) for entity in entities) if freeze else ()
+        return binding, documents, coverage
 
     def _snapshot_id(self):
         return SNAPSHOT_PREFIX + super()._snapshot_id()
@@ -102,6 +105,7 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
             binding, snapshotId=snapshot_id, workloadId=workload_id, purpose="snapshot-read",
         )).wire()
 
+    @registration_read()
     def issue(self, **options):
         # An incomplete, zero-item projection has no legal page in the frozen
         # contract. Never turn it into the terminal page of an empty projection.
@@ -130,7 +134,7 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         try:
             authorization = self._current_authorization(snapshot.issuer, snapshot.identity)
             binding, _, _ = self._prepare_lease(
-                snapshot.issuer, snapshot.identity, authorization, self._clock() + self.capture_timeout,
+                snapshot.issuer, snapshot.identity, authorization, self._clock() + self.capture_timeout, freeze=False,
             )
         except SnapshotError:
             self._invalidate_generation(snapshot)
@@ -148,6 +152,7 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
     def _observation(snapshot):
         return dict(binding=snapshot.binding, observedAt=snapshot.captured_at, expiresAt=snapshot.expires_at)
 
+    @registration_read()
     def read_page(self, *, snapshot_id, cursor=None, page_size=None, **credentials):
         snapshot = self._lookup(snapshot_id, credentials)
         if not self._capture_lock.acquire(blocking=False):
@@ -170,6 +175,7 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         finally:
             self._capture_lock.release()
 
+    @registration_read()
     def confirm_manifest(self, *, snapshot_id, **credentials):
         snapshot = self._lookup(snapshot_id, credentials)
         if not self._capture_lock.acquire(blocking=False):

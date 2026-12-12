@@ -6,13 +6,17 @@ import hashlib
 import hmac
 import json
 import re
+from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from threading import Event
 from time import monotonic
 
 from pydantic import Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import column, select, table
 
 from ..authorization.core import AuthorizationService, AuthorizationSubject
 from ..authorization.repository import _enabled
@@ -26,7 +30,16 @@ from ..db.tables import admin_user, indicator_item, rbac_permission, rbac_role, 
 from ..security.machine_policy import MachineError, private_read
 from ..security.public_field_policy import redact_public_text
 from .catalog_snapshot_service import SnapshotError, _SUSPECT_TEXT
-from .open_metric_queries import read_definition, resolve_metric
+from .open_metric_queries import approved_attributes, attribute_columns, source_page, table_refs
+
+# Limits apply only to the opt-in typed policy. Account and the machine API
+# continue to enforce their own per-principal limits.
+MAX_TYPED_METRICS = 10_000
+MAX_TYPED_BYTES = 8 * 1024 * 1024
+MAX_TYPED_DEPENDENCIES = 16_384
+_BATCH_SIZE = 128
+_IDENTITIES = table("p_machine_metric_id", column("metric_id"), column("indicator_pk"))
+
 
 _FIELDS = {"code": "code", "name": "name", "meaning": "definition", "formula": "formula", "caliber": "businessScope"}
 _SQL = re.compile(
@@ -39,6 +52,12 @@ _SQL_TEXT = re.compile(
 )
 
 
+class _TypedGrants(Account):
+    """Inherit all duplicate, source, ownership and table checks except the metric count."""
+
+    metrics: list[MetricGrant] = Field(max_length=MAX_TYPED_METRICS)
+
+
 class ReviewedProjection(Wire):
     """Private operator registration, not a public request/response DTO."""
 
@@ -47,14 +66,16 @@ class ReviewedProjection(Wire):
     scopeKey: Digest = Field(repr=False)
     revision: int = Field(ge=1, le=9007199254740991)
     tables: list[TableGrant] = Field(max_length=128)
-    metrics: list[MetricGrant] = Field(max_length=64)
+    metrics: list[MetricGrant] = Field(max_length=MAX_TYPED_METRICS)
 
     @model_validator(mode="after")
     def reviewed_grants(self):
         # Reuse the authority's duplicate, dependency and aggregate grant bounds.
-        Account(subject=self.workloadId, role="typed-export", tables=self.tables, metrics=self.metrics, tokens=[])
+        _TypedGrants(subject=self.workloadId, role="typed-export", tables=self.tables, metrics=self.metrics, tokens=[])
         if any(grant.attributes.keys() - _FIELDS.keys() for grant in self.metrics):
             raise ValueError("unsupported typed export attribute")
+        if sum(len(a.dependencies) for g in self.metrics for a in g.attributes.values()) > MAX_TYPED_DEPENDENCIES:
+            raise ValueError("too many typed attribute dependencies")
         return self
 
 
@@ -65,6 +86,46 @@ def _unique_pairs(pairs):
             raise ValueError("duplicate key")
         result[key] = value
     return result
+
+
+def _decode_registration(raw):
+    document = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs)
+    content_hash(document)  # Reject non-scalar Unicode and non-finite numbers.
+    return ReviewedProjection.model_validate(document)
+
+
+class _RegistrationReader:
+    """Parse and serialize a matching private file only once within one operation."""
+
+    def __init__(self):
+        self.raw = self.rules = self.serialized = None
+
+    def read(self, raw):
+        if raw != self.raw:
+            rules = _decode_registration(raw)
+            self.raw, self.rules, self.serialized = raw, rules, None
+        return self.rules
+
+    def document(self, policy):
+        if policy is not self.rules:
+            return canonical_bytes(policy.model_dump(mode="json", exclude={"scopeKey"}))
+        if self.serialized is None:
+            self.serialized = canonical_bytes(policy.model_dump(mode="json", exclude={"scopeKey"}))
+        return self.serialized
+
+
+_reader = ContextVar("typed_registration_reader", default=None)
+
+
+@contextmanager
+def registration_read():
+    # Always reopen the file and compare ALL bytes. The decoded object is
+    # private to this operation. Do not cache subjects, HMACs or live rows.
+    token = _reader.set(_RegistrationReader())
+    try:
+        yield
+    finally:
+        _reader.reset(token)
 
 
 def _attribute_is_safe(key, value):
@@ -120,10 +181,15 @@ class IndicatorObservation:
 
 def policy_binding(policy, subject):
     scope = content_hash([PROJECTION_VERSION, policy.catalogId, policy.scopeKey])
-    revision = hmac.new(bytes.fromhex(policy.scopeKey), canonical_bytes([
-        PROJECTION_VERSION, subject, policy.model_dump(mode="json", exclude={"scopeKey"}),
-    ]), hashlib.sha256).hexdigest()
-    return scope, revision
+    # Feed the same canonical [version, current subject, registration] JSON
+    # to HMAC without rebuilding the large last element at every fence.
+    reader = _reader.get() or _RegistrationReader()
+    mac = hmac.new(bytes.fromhex(policy.scopeKey), digestmod=hashlib.sha256)
+    mac.update(canonical_bytes([PROJECTION_VERSION, subject])[:-1])
+    mac.update(b",")
+    mac.update(reader.document(policy))
+    mac.update(b"]")
+    return scope, mac.hexdigest()
 
 
 class TypedIndicatorProjection:
@@ -158,10 +224,9 @@ class TypedIndicatorProjection:
 
     def policy(self, workload_id):
         try:
-            raw = private_read(self.policy_file, 1024 * 1024)
-            document = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs)
-            content_hash(document)  # Reject non-scalar Unicode and non-finite numbers.
-            policy = ReviewedProjection.model_validate(document)
+            raw = private_read(self.policy_file, MAX_TYPED_BYTES)
+            reader = _reader.get()
+            policy = reader.read(raw) if reader else _decode_registration(raw)
         except FileNotFoundError:
             raise SnapshotError("SNAPSHOT_FORBIDDEN") from None
         except Exception:
@@ -176,30 +241,64 @@ class TypedIndicatorProjection:
         except MachineError:
             raise SnapshotError("SNAPSHOT_POLICY_CHANGED") from None
 
-    def _entity(self, read, grant, tables):
-        if self._retired(grant.metricId):
-            return None, "partial"
-        try:
-            pk = resolve_metric(read, grant.metricId)
-        except MachineError as error:
-            if error.status == 404:
-                return None, "unknown"
-            raise
-        status, = read(select(indicator_item.c.status_code).where(indicator_item.c.indicator_pk == pk))
-        if status["status_code"] != "enabled":
-            return None, "partial"
-        values, sources = read_definition(read, pk, grant, tables, (0, 0), len(grant.sources))
+    def _observations(self, read, policy):
+        # Only group UUIDs with exactly the same approved attributes. A union
+        # of columns across grants would read text outside the reviewed scope.
+        groups = defaultdict(list)
+        for grant in policy.metrics:
+            if self._retired(grant.metricId):
+                yield None, "partial"
+            else:
+                groups[tuple(sorted(grant.attributes))].append(grant)
+
+        # Formula and scope text often repeat across dimensions. Memoize only the
+        # pure text check for this read view, never a grant or live relation.
+        text_safe = lru_cache(maxsize=2048)(_attribute_is_safe)
+        refs = table_refs(policy.tables)
+        ledger, item = _IDENTITIES.c, indicator_item.c
+        for keys, grants in groups.items():
+            # Resolve only live identities, then select bounded text only for
+            # enabled rows. Both reads use the same fixed SQLite snapshot.
+            columns = attribute_columns(keys)
+            for offset in range(0, len(grants), _BATCH_SIZE):
+                batch = grants[offset:offset + _BATCH_SIZE]
+                identities = read(
+                    select(ledger.metric_id, item.indicator_pk, item.status_code)
+                    .select_from(_IDENTITIES.join(indicator_item, ledger.indicator_pk == item.indicator_pk))
+                    .where(ledger.metric_id.in_([g.metricId for g in batch]), item.is_deleted == "N")
+                )
+                by_id = {r["metric_id"]: r for r in identities}
+                enabled = [r["indicator_pk"] for r in identities if r["status_code"] == "enabled"]
+                values = {r["indicator_pk"]: r for r in read(
+                    select(item.indicator_pk, *columns).where(item.indicator_pk.in_(enabled))
+                )} if enabled else {}
+                for grant in batch:
+                    identity = by_id.get(grant.metricId)
+                    if identity is None:
+                        yield None, "unknown"
+                    elif identity["status_code"] != "enabled":
+                        yield None, "partial"
+                    else:
+                        row = values[identity["indicator_pk"]]
+                        yield self._entity(read, grant, policy.tables, refs, row, text_safe)
+
+    def _entity(self, read, grant, tables, refs, row, text_safe):
+        values = approved_attributes(read, row, grant, refs)
+        sources = source_page(read, row["indicator_pk"], grant, refs, (0, 0), len(grant.sources))
         if (not values["code"] or not values["name"]
-                or any(values[key] is None or not _attribute_is_safe(key, values[key]) for key in grant.attributes)
                 or set(sources) != {source.key() for source in grant.sources}):
             return None, "partial"
+        for key in grant.attributes:
+            safe = text_safe if key in ("formula", "caliber") else _attribute_is_safe
+            if values[key] is None or not safe(key, values[key]):
+                return None, "partial"
         projected = {
             "ref": Ref(catalogId=self.catalog_id, entityType="indicator", entityId=grant.metricId).wire(),
             "parentRef": None, "lifecycle": "active",
             **{wire: values[key] for key, wire in _FIELDS.items()},
         }
         entity = Entity.model_validate(dict(projected, sourceVersion=content_hash(projected)))
-        # read_definition checked the live table name, field and registered
+        # source_page checked the live table name, field and registered
         # relation for every reviewed source. No arbitrary lookup by metric code.
         source_ids = {asset for asset, _ in sources}
         source_tables = tuple((t.assetId, t.name) for t in tables if t.assetId in source_ids
@@ -219,8 +318,7 @@ class TypedIndicatorProjection:
                 if _authorized_subject(read, issuer) != subject:
                     raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)
-                for grant in policy.metrics:
-                    observation, gap = self._entity(read, grant, policy.tables)
+                for observation, gap in self._observations(read, policy):
                     if gap:
                         gaps.add(gap)
                         continue

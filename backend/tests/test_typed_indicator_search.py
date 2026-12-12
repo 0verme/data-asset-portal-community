@@ -15,7 +15,7 @@ from backend.app.application.identity import Identity
 from backend.app.contracts.catalog_snapshot import content_hash
 from backend.app.contracts.rag_search import RagSearchConfig
 from backend.app.contracts.typed_indicator_search import (
-    ERROR_STATUS, Publication, SearchError, SearchRequest, SearchResult, verifies_chunks,
+    ERROR_STATUS, Publication, SearchError, SearchRequest, SearchResult, chunk_parts, verifies_chunks,
 )
 from backend.app.contracts.typed_indicator_snapshot import Entity
 from backend.app.services.rag_search_http_client import RagHttpClientError, RagSearchHttpClient
@@ -204,6 +204,27 @@ class TypedDiscoveryTests(fixture.TypedSnapshotFixture):
 
     def discover(self, service, **kwargs):
         return service.discover(GOLDEN["request"]["query"], **dict(profile=PROFILE, identity=IDENTITY, **kwargs))
+
+    def test_search_checks_entire_large_partition_before_and_after_dispatch(self):
+        self.expand_metrics(65)
+        port, _ = self._start_listener(catalog=fixture.CATALOG, page_size=100,
+                                       extra=("--typed-indicator-policy", self.policy))
+        grant, pages, manifest = self.receive(port)
+        self.assertEqual(manifest["entityCount"], 65)
+        count = sum(len(chunk_parts(Entity.model_validate(e))) for p in pages for e in p["items"])
+        receipt = receipt_for(binding=grant["binding"], coverageByType=manifest["coverageByType"],
+                              entityCount=65, chunkCount=count)
+        self.assertEqual(self.discover(self.make_search(receipt)).status, "ok")
+
+        def change_last_row(result):
+            with fixture.writer(self.database) as db:
+                db.execute("UPDATE dwp.p_indicator_item SET status_code='disabled' WHERE indicator_pk=66")
+            return httpx.Response(200, json=result)
+
+        service = self.make_search(receipt, change_last_row)
+        self.assertFalse(self.discover(service).candidates)
+        self.assertFalse(self.discover(service).candidates)
+        self.assertEqual(len(self.calls), 2)
 
     def test_real_authority_returns_only_reviewed_facts_and_preserves_top_k_ambiguity(self):
         receipt = self.make_receipt()
