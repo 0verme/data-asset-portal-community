@@ -71,21 +71,28 @@ def resolve_metric(read, metric_id):
     return rows[0]["indicator_pk"]
 
 
-def read_definition(read, pk, grant, tables, after, limit):
+def table_refs(tables):
     refs = {(table.assetId, 0): (table.name, None) for table in tables}
     refs.update({
         (table.assetId, field.fieldId): (table.name, field.name)
         for table in tables for field in table.fields
     })
+    return refs
+
+
+def attribute_columns(keys):
     # Unapproved fields are never selected. Approved fields are bounded before
     # materialization and returned only if the exact reviewed value still agrees.
     columns = []
-    for key in grant.attributes:
+    for key in keys:
         name, bound = ATTRIBUTES[key]
         column = indicator_item.c[name]
         bounded = and_(func.length(cast(column, LargeBinary)) <= 4 * bound, func.length(column) <= bound)
         columns.append(case((bounded, column)).label(key))
-    values = read(select(*columns).where(indicator_item.c.indicator_pk == pk))[0] if columns else {}
+    return columns
+
+
+def approved_attributes(read, values, grant, refs):
     approved = {}
     for key, approval in grant.attributes.items():
         value = values[key]
@@ -101,8 +108,19 @@ def read_definition(read, pk, grant, tables, after, limit):
         if valid_dependencies.issuperset(dependencies):
             attributes[key] = value
 
+    return attributes
+
+
+def source_page(read, pk, grant, refs, after, limit):
     keys = [source.key() for source in grant.sources if source.key() in refs]
-    return attributes, select_refs(
+    return select_refs(
         read, keys, refs, SOURCE_PAGE, pk=pk,
         after_asset=after[0], after_field=after[1], limit=limit + 1,
     )
+
+
+def read_definition(read, pk, grant, tables, after, limit):
+    refs = table_refs(tables)
+    columns = attribute_columns(grant.attributes)
+    values = read(select(*columns).where(indicator_item.c.indicator_pk == pk))[0] if columns else {}
+    return approved_attributes(read, values, grant, refs), source_page(read, pk, grant, refs, after, limit)

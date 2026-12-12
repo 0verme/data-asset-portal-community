@@ -1,6 +1,7 @@
 """Frozen typed producer acceptance against a synthetic SQLite catalog and real mTLS."""
 
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -11,11 +12,18 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import UUID
 
-from backend.app.contracts.typed_indicator_snapshot import MEDIA_TYPE, Entity, data_revision
+from pydantic import ValidationError
+
+from backend.app.contracts.catalog_snapshot import canonical_bytes
+from backend.app.contracts.open_catalog import Account
+from backend.app.contracts.typed_indicator_snapshot import MEDIA_TYPE, PROJECTION_VERSION, Entity, data_revision
 from backend.app.db.facade import get_db_profile
 from backend.app.db.metric_identity import enroll
 from backend.app.services.catalog_snapshot_service import SnapshotError
-from backend.app.services.typed_indicator_projection import TypedIndicatorProjection
+from backend.app.services.typed_indicator_projection import (
+    MAX_TYPED_BYTES, MAX_TYPED_DEPENDENCIES, MAX_TYPED_METRICS, ReviewedProjection, TypedIndicatorProjection,
+    policy_binding, registration_read,
+)
 from backend.app.services.typed_indicator_snapshot_service import TypedIndicatorSnapshotService
 from backend.tests import test_snapshot_listener as v1
 from backend.tests.test_open_metric import INSERT, approval, writer
@@ -85,6 +93,17 @@ class TypedSnapshotFixture(v1.CatalogSnapshotFixture):
         }
         self.install_policy()
 
+    def expand_metrics(self, count):
+        """Keep item four as an unapproved twin in every batch."""
+        with writer(self.database) as db:
+            for n in range(5, count + 2):
+                db.execute(INSERT, (n, f"SYN-{n}"))
+                db.execute("UPDATE dwp.p_machine_metric_id SET metric_id=? WHERE indicator_pk=?", (metric_id(n), n))
+                self.registered["metrics"].append(dict(
+                    metricId=metric_id(n), attributes={"code": approval(f"SYN-{n}"), "name": approval("Fixture amount")},
+                ))
+        self.install_policy()
+
     def install_policy(self):
         tmp = self.policy.with_suffix(".new")
         tmp.write_bytes(dump(self.registered))
@@ -134,6 +153,97 @@ class TypedSnapshotFixture(v1.CatalogSnapshotFixture):
 
 
 class TypedSnapshots(TypedSnapshotFixture):
+    def test_large_registration_has_separate_bounds_and_inherits_ownership_checks(self):
+        self.expand_metrics(65)
+        rules = ReviewedProjection.model_validate(self.registered)
+        with self.assertRaises(ValidationError):
+            Account(subject="example", role="reader", tables=rules.tables, metrics=rules.metrics, tokens=[])
+        self.assertEqual(len(Account(subject="example", role="reader", tables=rules.tables,
+                                     metrics=rules.metrics[:64], tokens=[]).metrics), 64)
+        metrics = self.registered["metrics"]
+        for extra in (metrics[0], dict(metricId=metric_id(99), sources=[dict(assetId=9999)])):
+            with self.assertRaises(ValidationError):
+                ReviewedProjection.model_validate(dict(self.registered, metrics=metrics + [extra]))
+        with self.assertRaises(ValidationError):
+            ReviewedProjection.model_validate(dict(self.registered, metrics=[
+                dict(metricId=metric_id(i)) for i in range(MAX_TYPED_METRICS + 1)
+            ]))
+        dep = metrics[0]["sources"][0]
+        repeated = approval("approved", dep)
+        too_many = [dict(metricId=metric_id(i), attributes=dict.fromkeys(
+            ("code", "name", "meaning", "formula", "caliber"), repeated
+        )) for i in range(MAX_TYPED_DEPENDENCIES // 5 + 1)]
+        with self.assertRaisesRegex(ValidationError, "too many typed attribute dependencies"):
+            ReviewedProjection.model_validate(dict(self.registered, metrics=too_many))
+
+    def test_each_current_subject_and_registration_sign_the_full_canonical_payload(self):
+        projection = TypedIndicatorProjection(get_db_profile("snapshot_test"), catalog_id=CATALOG,
+                                              policy_file=self.policy)
+        with registration_read():
+            seen = set()
+            for revision in (1, 2):
+                self.registered["revision"] = revision
+                self.install_policy()
+                for permissions in (["read"], ["read", "write"]):
+                    subject = {"permissions": permissions, "user": "测试 ] , ["}
+                    policy = projection.policy("snapshot-owner")
+                    payload = canonical_bytes([
+                        PROJECTION_VERSION, subject, policy.model_dump(mode="json", exclude={"scopeKey"}),
+                    ])
+                    mac = hmac.new(bytes.fromhex(policy.scopeKey), payload, hashlib.sha256).hexdigest()
+                    self.assertEqual(policy_binding(policy, subject)[1], mac)
+                    seen.add(mac)
+            self.assertEqual(len(seen), 4)
+
+    def test_policy_is_reopened_and_revalidated_even_after_identical_bytes(self):
+        projection = TypedIndicatorProjection(get_db_profile("snapshot_test"), catalog_id=CATALOG,
+                                              policy_file=self.policy)
+        def read():
+            return projection.policy("snapshot-owner")
+        original = read()
+        original.metrics[0].attributes.clear()
+        self.assertIn("name", read().metrics[0].attributes)
+        with registration_read():
+            expected = read()
+            self.assertIs(expected, read())
+            with self.assertRaisesRegex(SnapshotError, "SNAPSHOT_FORBIDDEN"):
+                projection.policy("different-owner")
+            self.policy.chmod(0o644)
+            with self.assertRaisesRegex(SnapshotError, "SNAPSHOT_UNAVAILABLE"):
+                read()
+            self.install_policy()
+            self.assertEqual(read().revision, 1)
+            info = self.policy.stat()
+            self.registered["revision"] = 2
+            self.install_policy()
+            os.utime(self.policy, ns=(info.st_atime_ns, info.st_mtime_ns))
+            self.assertEqual(read().revision, 2)
+            self.policy.write_bytes(dump(self.registered) + b" " * MAX_TYPED_BYTES)
+            with self.assertRaisesRegex(SnapshotError, "SNAPSHOT_UNAVAILABLE"):
+                read()
+
+    def test_multiple_batches_and_mixed_approvals_recheck_late_rows_before_first_page(self):
+        self.expand_metrics(135)
+        # A formula in another grant must never make this row's unapproved formula eligible.
+        self.registered["metrics"].reverse()
+        self.install_policy()
+        port, _ = self._start_listener(catalog=CATALOG, page_size=100,
+                                       extra=("--typed-indicator-policy", self.policy))
+        _, pages, manifest = self.receive(port)
+        self.assertEqual([len(p["items"]) for p in pages], [100, 35])
+        self.assertEqual(manifest["coverageByType"], {"indicator": "complete"})
+        items = [entity for p in pages for entity in p["items"]]
+        self.assertEqual(items[0], ENTITY)
+        self.assertEqual([e["ref"]["entityId"] for e in items], [metric_id(i) for i in range(1,137) if i != 4])
+        self.assertTrue(all(e["formula"] is None for e in items[3:]))
+        _, path, headers = self.issue_typed(port)
+        with writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET indicator_name='changed' WHERE indicator_pk=136")
+        self.get(port, path, headers, 409, "SNAPSHOT_POLICY_CHANGED")
+        with writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET indicator_name='Fixture amount' WHERE indicator_pk=136")
+        self.get(port, path, headers, 410, "SNAPSHOT_EXPIRED")
+
     def test_real_projection_golden_and_hidden_twins_do_not_affect_binding(self):
         port = self.start()
         first, pages, manifest = self.receive(port)
@@ -233,6 +343,31 @@ class TypedSnapshots(TypedSnapshotFixture):
         self.install_policy()
         for _, path, headers in drafts:
             self.get(port, path, headers, 410, "SNAPSHOT_EXPIRED")
+
+    def test_completed_large_exports_still_share_the_retained_document_budget(self):
+        self.expand_metrics(65)
+        config = get_db_profile("snapshot_test")
+        service = TypedIndicatorSnapshotService(
+            self.assets, self.authorization, workload_id="snapshot-owner", config=config,
+            projection=TypedIndicatorProjection(config, catalog_id=CATALOG, policy_file=self.policy),
+            now=lambda: self.now, clock=lambda: self.clock,
+        )
+        options = dict(issuer=self.issuer, identity=self.issuer, workload_id="snapshot-owner", page_size=100)
+        first = service.issue(**options)
+        snapshot_id = first.binding["snapshotId"]
+        service.max_bytes = 2 * service._snapshots[snapshot_id].size_bytes
+        proof = dict(snapshot_id=snapshot_id, catalog_id=CATALOG, scope_id=first.binding["scopeId"],
+                     workload_id="snapshot-owner", proof=first.proof)
+        service.read_page(**proof)
+        service.confirm_manifest(**proof)
+        service.issue(**options)
+        with self.assertRaisesRegex(SnapshotError, "SNAPSHOT_LIMIT"):
+            service.issue(**options)
+        service.confirm_manifest(**proof)
+        self.clock += 301
+        with self.assertRaisesRegex(SnapshotError, "SNAPSHOT_EXPIRED"):
+            service.confirm_manifest(**proof)
+        service.issue(**options)
 
     def test_late_capture_fences_earlier_leases_before_timeout(self):
         config = get_db_profile("snapshot_test")
