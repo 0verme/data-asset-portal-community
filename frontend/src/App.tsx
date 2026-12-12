@@ -28,11 +28,11 @@ import { AppShell } from "./components/app/AppShell.tsx";
 import { ModuleContent } from "./components/app/ModuleContent.tsx";
 import { ModuleSidebar } from "./components/app/ModuleSidebar.tsx";
 import type { AppModuleContext } from "./components/app/appTypes.ts";
-import { ConfirmDialogHost, ModuleErrorBoundary } from "./components/common/index.ts";
+import { ModuleErrorBoundary } from "./components/common/index.ts";
 import { Icon } from "./components/ui.tsx";
 import { LanguageSwitcher } from "./i18n/LanguageSwitcher.tsx";
 import { resolveMenuDisplayName } from "./routing/menuLabels.ts";
-import { Button } from "./ui/index.ts";
+import { Button, ConfirmDialogHost } from "./ui/index.ts";
 import { DEFAULT_SYSTEM_ROUTE } from "./config/defaults.ts";
 import { WORKSPACE_LAYOUT } from "./config/workspaceLayout.ts";
 import { APP_RELEASE_METADATA } from "./config/releaseMetadata.ts";
@@ -48,7 +48,6 @@ import { usePushModule } from "./hooks/usePushModule.ts";
 import { useReportModule } from "./hooks/useReportModule.ts";
 import { useRootModule } from "./hooks/useRootModule.ts";
 import { useStatusOptions } from "./hooks/useStatusOptions.ts";
-import { useTheme } from "./hooks/useTheme.ts";
 import { useUpstreamModule } from "./hooks/useUpstreamModule.ts";
 import { loadCapabilities } from "./capabilities/capabilities.ts";
 import {
@@ -219,7 +218,8 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     setLineageFocusRequest(null);
   }, [module]);
 
-  const { theme, toggleTheme } = useTheme();
+  const { theme, setThemeMode } = useAppearance();
+  const toggleTheme = () => setThemeMode(theme === "dark" ? "light" : "dark");
   const themeToggleLabel = theme === "dark" ? tCommon("theme.switchToLight") : tCommon("theme.switchToDark");
   const { statusOptions: rawStatusOptions } = useStatusOptions();
   const statusOptions = useMemo<DictOption[]>(

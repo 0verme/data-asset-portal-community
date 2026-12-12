@@ -24,11 +24,9 @@ import {
     ErrorState,
     LoadingState,
 } from "../common/index.ts";
-import {
-    ReportDetailDrawer,
-    ReportEditor,
-    ReportList,
-} from "../ReportPages.tsx";
+import { ReportDetailDrawer } from "../report/ReportDetailDrawer.tsx";
+import { ReportEditor } from "../report/ReportEditor.tsx";
+import { ReportList } from "../report/ReportList.tsx";
 
 export interface ReportViewProps {
     report: UseReportModuleResult;

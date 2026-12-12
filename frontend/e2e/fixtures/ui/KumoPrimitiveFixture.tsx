@@ -17,7 +17,7 @@ import {
   Switch,
   Tabs,
   Textarea,
-} from "../ui/index.ts";
+} from "../../../src/ui/index.ts";
 import "./kumo-adapters.css";
 
 const schemas = [

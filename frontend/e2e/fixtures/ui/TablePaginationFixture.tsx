@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { TablePagination } from "./TablePagination.tsx";
+import { TablePagination } from "../../../src/ui/TablePagination.tsx";
 
 function readIntegerParam(params: URLSearchParams, key: string, fallback: number): number {
   const raw = params.get(key);

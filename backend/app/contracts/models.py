@@ -584,9 +584,5 @@ class UpstreamMessageResponse(MessageDataResponse[UpstreamSystemItem]):
     pass
 
 
-class UpstreamResponse(ContractModel):
-    """Backward-compatible envelope for existing upstream responses."""
-
-    message: str | None = None
-    data: Any = None
-    items: list[Any] | None = None
+class UpstreamDeleteResponse(ContractModel):
+    message: str

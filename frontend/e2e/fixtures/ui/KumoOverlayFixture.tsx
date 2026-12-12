@@ -16,10 +16,11 @@ import {
   Tooltip,
   confirmAction,
   toast,
-} from "../ui/index.ts";
+} from "../../../src/ui/index.ts";
 import "./kumo-overlays.css";
 
 export default function KumoOverlayFixture() {
+  const [hostMounted, setHostMounted] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [nestedOpen, setNestedOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -189,7 +190,8 @@ export default function KumoOverlayFixture() {
           onCancel={() => setConfirmOpen(false)}
         />
 
-        <ConfirmDialogHost />
+        <button hidden data-testid="unmount-confirm-host" onClick={() => setHostMounted(false)} />
+        {hostMounted && <ConfirmDialogHost />}
 
         <FormModal
           open={formOpen}

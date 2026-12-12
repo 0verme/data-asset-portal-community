@@ -31,7 +31,6 @@ const pushHookPath = fileURLToPath(
 const locationPath = fileURLToPath(
   new URL("../routing/location.ts", import.meta.url),
 );
-const pagePath = fileURLToPath(new URL("./PushPages.tsx", import.meta.url));
 const pushSidebarPath = fileURLToPath(
   new URL("./sidebar/PushSidebar.tsx", import.meta.url),
 );
@@ -270,20 +269,6 @@ test("push system ids allow a numeric prefix without relaxing other ids", async 
     source,
     /系统编号只允许字母、数字和下划线，且不能以数字开头。/,
   );
-});
-
-test("push compatibility entrypoint exports all five public components", async () => {
-  const source = await readFile(pagePath, "utf8");
-
-  for (const component of [
-    "PushSystemList",
-    "PushJobList",
-    "PushJobDetail",
-    "SystemEditor",
-    "JobEditor",
-  ]) {
-    assert.match(source, new RegExp(`export \\{ ${component} \\} from`));
-  }
 });
 
 test("push utilities preserve frequency formatting and validation", () => {

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 async function openAdapterFixture(page: import("@playwright/test").Page) {
-  await page.goto("/__kumo-adapters");
+  await page.goto("/e2e/fixtures/ui/index.html?case=adapters");
   await expect(page.getByRole("heading", { name: "Kumo Primitive Adapter Fixture" })).toBeVisible({ timeout: 15_000 });
 }
 

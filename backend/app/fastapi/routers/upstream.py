@@ -15,7 +15,7 @@ from ...contracts import (
     UpstreamDataResponse,
     UpstreamListResponse,
     UpstreamMessageResponse,
-    UpstreamResponse,
+    UpstreamDeleteResponse,
     UpstreamSystemRequest,
     validate_contract,
 )
@@ -229,7 +229,7 @@ def _register_upstream_routes(app: FastAPI, service: Any) -> None:
         ) as error:
             return _upstream_error_response(error)
         return JSONResponse(
-            content=validate_contract({"message": "上游系统删除成功"}, UpstreamResponse)
+            content=validate_contract({"message": "上游系统删除成功"}, UpstreamDeleteResponse)
         )
 
     app.include_router(router)

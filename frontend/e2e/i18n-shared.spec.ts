@@ -155,7 +155,7 @@ test("Remote: edit draft and shared confirmation keep original values across bot
   // change the locale via the same action used by the language switcher.
   const name = "财务表<保留原文>";
   await page.evaluate(async (assetName) => {
-    const servicePath = "/src/components/common/confirmService.tsx";
+    const servicePath = "/src/ui/index.ts";
     const { confirmDeleteAction } = await import(servicePath);
     void confirmDeleteAction({ name: assetName, confirmKeyword: assetName });
   }, name);

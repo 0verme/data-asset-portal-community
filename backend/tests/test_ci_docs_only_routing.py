@@ -96,6 +96,7 @@ class AllowedDocPathClassificationTests(unittest.TestCase):
             "backend/alembic/versions/0001_baseline.py",
             "backend/alembic/versions/README.md",
             "backend/app/migrations/schema.py",
+            "backend/app/migrations/README.md",
             "backend/tests/test_public_docs_consistency.py",
             "backend/tests/README.md",
             "scripts/release_check.py",

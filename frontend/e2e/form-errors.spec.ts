@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 async function openFixture(page: import("@playwright/test").Page) {
-  await page.goto("/__form-errors");
+  await page.goto("/e2e/fixtures/ui/index.html?case=errors");
   await expect(page.getByRole("heading", { name: "Form Error Presenter Fixture" })).toBeVisible({ timeout: 15_000 });
 }
 

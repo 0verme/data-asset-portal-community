@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const fixturePath = "/__kumo-spike";
+const fixturePath = "/e2e/fixtures/ui/index.html?case=vendor";
 const existingRoutes = [
   { name: "portal", path: "/", marker: "一个入口，搜索系统、字段、词根、指标、报表、API、资产、下游推送和码值表" },
   { name: "assets", path: "/data-warehouse", marker: "共 224 张表" },
@@ -128,7 +128,7 @@ test("Dialog opens, closes with Escape, and restores trigger focus", async ({ pa
 });
 
 test("Kumo Dialog keeps keyboard focus within the open modal", async ({ page, browserName }) => {
-  test.fail(browserName === "webkit" && process.platform !== "darwin", "Kumo 2.14.0 lets Tab escape from its Dialog focus guard in Desktop Safari; do not migrate DAP dialogs until focus trapping is fixed.");
+  test.fail(browserName === "webkit" && process.platform !== "darwin", "The unwrapped vendor dialog can lose keyboard containment on Linux WebKit. DAP Dialog has separate passing keyboard tests.");
   await openFixture(page);
   await page.getByTestId("open-kumo-dialog").click();
   const dialog = page.getByRole("dialog", { name: "字段映射确认" });
@@ -156,13 +156,13 @@ test("Kumo Select supports keyboard navigation after its popup settles", async (
 });
 
 test("Kumo Tooltip exposes an accessible role and trigger description", async ({ page }) => {
-  test.fail(true, "Kumo 2.14.0 popup currently has no role=tooltip and the focused trigger has no aria-describedby association.");
+  test.fail(true, "The unwrapped vendor popup lacks the accessible tooltip relationship. DAP Tooltip has its own positive test.");
   await openFixture(page);
   const trigger = page.getByRole("button", { name: "Tooltip 键盘触发器" });
   await trigger.focus();
   await expect(page.getByText("Tooltip 可通过键盘 Tab 聚焦触发器访问")).toBeVisible();
-  expect.soft(trigger).toHaveAttribute("aria-describedby", /\S+/);
-  expect.soft(page.locator('[role="tooltip"]')).toHaveCount(1);
+  await expect.soft(trigger).toHaveAttribute("aria-describedby", /\S+/);
+  await expect.soft(page.locator('[role="tooltip"]')).toHaveCount(1);
 });
 
 test("Kumo and DAP toast/modal portals render alongside each other", async ({ page }) => {

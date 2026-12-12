@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { DATA_MODE } from '../config/defaults.ts';
+import { API_MODE } from '../config/apiMode.ts';
 import {
   DEFAULT_PUBLIC_CATALOG_CONFIG,
   FAIL_CLOSED_PUBLIC_CATALOG_CONFIG,
@@ -15,10 +15,10 @@ export interface UsePublicCatalogConfigResult {
 
 export function usePublicCatalogConfig(): UsePublicCatalogConfigResult {
   const [config, setConfig] = useState<PublicCatalogConfig>(DEFAULT_PUBLIC_CATALOG_CONFIG);
-  const [ready, setReady] = useState(DATA_MODE !== 'remote');
+  const [ready, setReady] = useState(API_MODE !== 'remote');
 
   useEffect(() => {
-    if (DATA_MODE !== 'remote') return undefined;
+    if (API_MODE !== 'remote') return undefined;
     let active = true;
     getPublicCatalogConfig()
       .then((nextConfig) => {

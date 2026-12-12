@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 async function openFixture(page: import("@playwright/test").Page, controlled = false) {
-  await page.goto(`/__kumo-overlays${controlled ? "?controlled=1" : ""}`);
+  await page.goto(`/e2e/fixtures/ui/index.html?case=overlays${controlled ? "&controlled=1" : ""}`);
   await expect(page.getByRole("heading", { name: "Kumo Overlay Adapter Fixture" })).toBeVisible({ timeout: 15_000 });
 }
 
@@ -275,6 +275,59 @@ test("FormModal preserves Escape and busy state until the pending save completes
 
 });
 
+test("confirmation rejects overlap, survives failed actions and settles on host removal", async ({ page }) => {
+  await openFixture(page);
+  const trigger = page.getByTestId("open-service-confirm");
+  const result = page.getByTestId("service-confirm-result");
+  await trigger.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  const overlap = await page.evaluate(async () => {
+    const servicePath = "/src/ui/index.ts";
+    const { confirmAction } = await import(servicePath);
+    return confirmAction({ title: "Another action" });
+  });
+  expect(overlap).toBe(false);
+  await expect(dialog).toContainText("Promise-based confirmation");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(result).toHaveText("false");
+
+  await page.evaluate(async () => {
+    const servicePath = "/src/ui/index.ts";
+    const { confirmAction } = await import(servicePath);
+    let attempts = 0;
+    void confirmAction({
+      title: "Retry action", confirmText: "Retry",
+      onConfirm: async () => {
+        document.body.dataset.attempts = String(++attempts);
+        if (attempts === 1) throw new Error("Synthetic failure");
+      },
+    }).then((value: boolean) => { document.body.dataset.settled = String(value); });
+  });
+  const retry = dialog.getByRole("button", { name: "Retry", exact: true });
+  await retry.click();
+  await expect(page.locator("body")).toHaveAttribute("data-attempts", "1");
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(page.locator("body")).toHaveAttribute("data-settled", "true");
+  await expect(dialog).toBeHidden();
+
+  await page.evaluate(async () => {
+    const servicePath = "/src/ui/index.ts";
+    const { confirmAction } = await import(servicePath);
+    void confirmAction({ title: "Pending" }).then((value: boolean) => {
+      document.body.dataset.unmounted = String(value);
+    });
+  });
+  await expect(dialog).toContainText("Pending");
+  await page.getByTestId("unmount-confirm-host").evaluate((button: HTMLButtonElement) => button.click());
+  await expect(page.locator("body")).toHaveAttribute("data-unmounted", "false");
+  await expect(dialog).toBeHidden();
+  await trigger.click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test("overlay feedback preserves toast close, timeout and queue contracts", async ({ page }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -318,7 +371,7 @@ test("overlay feedback preserves toast close, timeout and queue contracts", asyn
 });
 
 test("toast service retains the window.alert fallback when no ToastHost is mounted", async ({ page }) => {
-  await page.goto("/__kumo-toast-fallback");
+  await page.goto("/e2e/fixtures/ui/index.html?case=fallback");
   await expect(page.getByRole("heading", { name: "Kumo Toast Fallback Fixture" })).toBeVisible({ timeout: 15_000 });
   const alert = page.waitForEvent("dialog");
   const click = page.getByRole("button", { name: "Show fallback toast" }).click();

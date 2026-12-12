@@ -3,7 +3,7 @@ import { appearanceKey, defaults, type AppearancePreferenceV1 } from "../src/app
 
 const key = appearanceKey("/", process.env["VITE_APPEARANCE_SCOPE"]);
 const configuredDefault = defaults(process.env["VITE_DEFAULT_ACCENT"]);
-const fixture = "/__appearance";
+const fixture = "/e2e/fixtures/ui/index.html?case=appearance";
 
 async function openControls(page: Page) {
   await page.goto(fixture);
@@ -277,7 +277,7 @@ test("open Kumo portals inherit updated accent and readable primary action color
   await expect(action).toHaveCSS("background-color", await page.locator("html").evaluate((element) => {
     return getComputedStyle(element).getPropertyValue("--accent-strong").replaceAll(",", ", ");
   }));
-  await page.screenshot({ path: testInfo.outputPath("appearance-dark-blue-dialog-1440.png") });
+  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("appearance-dark-blue-dialog-1440.png") });
   await dialog.getByRole("button", { name: "Dialog 内触发 Toast" }).press("Enter");
   const toast = page.getByText("对话框内 Toast", { exact: true });
   await expect(toast).toBeVisible();
@@ -315,7 +315,7 @@ for (const width of [390, 1440]) {
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme!);
       await expect(page.locator("html")).toHaveAttribute("data-accent", accent!);
       await expect(page.getByRole("button", { name: theme === "dark" ? "切换到浅色主题" : "切换到深色主题" })).toBeVisible();
-      await page.screenshot({ path: testInfo.outputPath(`appearance-${theme}-${accent}-${width}.png`) });
+      await page.screenshot({ animations: "disabled", path: testInfo.outputPath(`appearance-${theme}-${accent}-${width}.png`) });
     }
   });
 }

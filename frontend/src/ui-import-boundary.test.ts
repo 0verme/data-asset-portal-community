@@ -6,7 +6,6 @@ import test from "node:test";
 
 const sourceRoot = fileURLToPath(new URL("./", import.meta.url));
 const adapterRoot = join(sourceRoot, "ui");
-const spikeRoot = join(sourceRoot, "kumo-spike");
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -16,13 +15,12 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
-test("Kumo component deep imports stay within DAP adapters and the Phase 1 raw probe", () => {
+test("Kumo component deep imports stay within DAP adapters", () => {
   const violations = sourceFiles(sourceRoot).flatMap((filePath) => {
     const isAdapter = filePath === adapterRoot || filePath.startsWith(`${adapterRoot}${sep}`);
-    const isRawProbe = filePath === spikeRoot || filePath.startsWith(`${spikeRoot}${sep}`);
-    if (isAdapter || isRawProbe) return [];
+    if (isAdapter) return [];
     const source = readFileSync(filePath, "utf8");
-    return /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)["']@cloudflare\/kumo\/components\//.test(source)
+    return /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)["']@cloudflare\/kumo\/(?:components|primitives)\//.test(source)
       ? [relative(sourceRoot, filePath)]
       : [];
   });

@@ -19,10 +19,9 @@ import {
   RowActions,
   StatusBadge,
   WideTableScroll,
-  DeleteConfirmDialog,
 } from "./common/index.ts";
 import { Highlight, Icon } from "./ui.tsx";
-import { Button, IconButton, Input, Select, TablePagination, Textarea } from "../ui/index.ts";
+import { Button, ConfirmDialog, IconButton, Input, Select, TablePagination, Textarea } from "../ui/index.ts";
 import { FormErrorSummary, FormField } from "../ui/FormErrors.tsx";
 import { focusFirstFormError } from "../ui/formErrors.ts";
 
@@ -109,7 +108,7 @@ function CodeTableForm({ module }: CodeTableFormProps) {
           }]}
         />
       ) : null}
-      {formModal.initial && <DeleteConfirmDialog open={confirmingDelete} danger content={t("manualCodeTable.form.deleteImpact")}
+      {formModal.initial && <ConfirmDialog open={confirmingDelete} danger content={t("manualCodeTable.form.deleteImpact")}
         confirmKeyword={formModal.initial.tableCode} confirmKeywordLabel={t("manualCodeTable.form.deleteKeyword")}
         onCancel={() => setConfirmingDelete(false)} onConfirm={() => {
           setConfirmingDelete(false);
@@ -185,7 +184,7 @@ function CodeValueDetailModal({ item, module, canEdit }: CodeValueDetailModalPro
         key: "delete-code-value", label: t("manualCodeTable.entries.delete"), icon: "trash", danger: true,
         onClick: () => setConfirmingDelete(true),
       }]} /> : null}
-      {canEdit && <DeleteConfirmDialog open={confirmingDelete} danger content={t("manualCodeTable.entries.deleteImpact")}
+      {canEdit && <ConfirmDialog open={confirmingDelete} danger content={t("manualCodeTable.entries.deleteImpact")}
         confirmKeyword={item.code} confirmKeywordLabel={t("manualCodeTable.entries.deleteKeyword")}
         onCancel={() => setConfirmingDelete(false)} onConfirm={() => { setConfirmingDelete(false); module.removeCodeItem(item); }} />}
     </FormModal>

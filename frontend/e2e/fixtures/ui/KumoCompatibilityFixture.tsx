@@ -23,8 +23,8 @@ import { Table } from "@cloudflare/kumo/components/table";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { useKumoToastManager } from "@cloudflare/kumo/components/toast";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
-import { ConfirmDialog, ToastHost, toast } from "../components/common/index.ts";
-import { useTheme } from "../hooks/useTheme.ts";
+import { ConfirmDialog, ToastHost, toast } from "../../../src/ui/index.ts";
+import { useAppearance } from "../../../src/appearance/AppearanceProvider.tsx";
 import "./kumo-spike.css";
 
 type Theme = "light" | "dark";
@@ -272,7 +272,8 @@ function FixtureBody({ theme, onThemeChange }: { theme: Theme; onThemeChange: ()
 }
 
 export default function KumoCompatibilityFixture() {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, setThemeMode } = useAppearance();
+  const toggleTheme = () => setThemeMode(theme === "dark" ? "light" : "dark");
 
   return (
     <ToastHost>

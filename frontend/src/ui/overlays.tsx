@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   cloneElement,
@@ -191,8 +192,14 @@ export interface ConfirmDialogProps {
   onCancel?: (() => void) | undefined;
 }
 
-export type ConfirmOptions = Omit<ConfirmDialogProps, "open" | "busy">;
+type ConfirmCopy = Pick<ConfirmDialogProps,
+  "title" | "content" | "desc" | "details" | "confirmText" | "cancelText" | "confirmKeywordLabel" | "keywordPlaceholder"
+>;
 
+export interface ConfirmOptions extends Omit<ConfirmDialogProps, "open" | "busy"> {
+  renderCopy?: ((t: TFunction<"common">) => ConfirmCopy) | undefined;
+  preset?: "discard" | { toggleEnabled: boolean; name: string } | undefined;
+}
 
 export function ConfirmDialog({
   open,
@@ -298,6 +305,7 @@ export function ConfirmDialog({
 }
 
 export function ConfirmDialogHost() {
+  const { t } = useTranslation("common");
   const [state, setState] = useState<{ open: boolean; options: ConfirmOptions; busy: boolean }>({
     open: false,
     options: {},
@@ -341,21 +349,26 @@ export function ConfirmDialogHost() {
     settle(true);
   };
 
+  const options = { ...state.options, ...state.options.renderCopy?.(t) };
+  const discard = options.preset === "discard";
+  const toggle = typeof options.preset === "object" ? options.preset : undefined;
+  const action = toggle ? t(toggle.toggleEnabled ? "shared.disable" : "shared.enable") : undefined;
   return (
     <ConfirmDialog
       open={state.open}
-      title={state.options.title}
-      content={state.options.content}
-      desc={state.options.desc}
-      details={state.options.details}
-      confirmKeyword={state.options.confirmKeyword}
-      confirmKeywordLabel={state.options.confirmKeywordLabel}
-      keywordPlaceholder={state.options.keywordPlaceholder}
-      confirmText={state.options.confirmText}
-      cancelText={state.options.cancelText}
-      maskClosable={state.options.maskClosable !== false}
+      title={options.title ?? (discard ? t("shared.discardTitle") : action)}
+      content={options.content ?? (discard ? t("shared.discardBody") : toggle && action
+        ? t("shared.toggle", { action, name: toggle.name ? ` ${toggle.name}` : "" }) : undefined)}
+      desc={options.desc}
+      details={options.details}
+      confirmKeyword={options.confirmKeyword}
+      confirmKeywordLabel={options.confirmKeywordLabel}
+      keywordPlaceholder={options.keywordPlaceholder}
+      confirmText={options.confirmText ?? (discard ? t("shared.discard") : action)}
+      cancelText={options.cancelText ?? (discard ? t("shared.continueEditing") : toggle ? t("action.cancel") : undefined)}
+      maskClosable={options.maskClosable !== false}
       busy={state.busy}
-      danger={state.options.danger === true}
+      danger={options.danger === true}
       onConfirm={handleConfirm}
       onCancel={() => !state.busy && settle(false)}
     />

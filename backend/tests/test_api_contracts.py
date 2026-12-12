@@ -151,6 +151,21 @@ class ApiContractTests(unittest.TestCase):
         upstream_service.create_system.assert_called_once_with(payload)
         self.assertEqual("PostgreSQL", response.json()["data"]["dbType"])
 
+    def test_upstream_delete_returns_only_the_existing_message(self):
+        service = MagicMock()
+        authorization = MagicMock()
+        authorization.authenticate.return_value = MagicMock(authenticated=True, allowed=True, reason="authenticated")
+        authorization.authorize.return_value = MagicMock(allowed=True)
+        client = TestClient(create_fastapi_app(
+            identity_resolver=lambda _request: Identity("admin", "admin", "Admin"),
+            authorization_service_instance=authorization,
+            upstream_service_instance=service,
+        ))
+        response = client.delete("/api/upstreams/systems/up_inventory")
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual({"message": "上游系统删除成功"}, response.json())
+        service.delete_system.assert_called_once_with("up_inventory")
+
     def test_native_report_route_output_is_declared_contract(self):
         self.report_service.get_reports.return_value = [
             {"code": "R1", "name": "Report"}

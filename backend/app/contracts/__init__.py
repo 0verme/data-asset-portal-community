@@ -89,7 +89,7 @@ from .models import (
     UpstreamDataResponse,
     UpstreamListResponse,
     UpstreamMessageResponse,
-    UpstreamResponse,
+    UpstreamDeleteResponse,
     UpstreamSystemItem,
     UpstreamSystemRequest,
 )
@@ -154,7 +154,7 @@ __all__ = [
     "UpstreamDataResponse",
     "UpstreamListResponse",
     "UpstreamMessageResponse",
-    "UpstreamResponse",
+    "UpstreamDeleteResponse",
     "UpstreamSystemItem",
     "UpstreamSystemRequest",
     "ManualCodeTableItem",
