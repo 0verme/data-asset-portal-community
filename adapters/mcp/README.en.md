@@ -4,6 +4,8 @@
 
 **Dedicated Linux test instance, one trusted workload, stdio only.** Ordinary Core installations do not install or start the adapter. There is no MCP network listener, TCP fallback, catalog database access by the adapter, built-in model or second permission engine. Do not use a shared desktop, a multi-user gateway, production or the public demo for this walkthrough.
 
+The [metric evidence skill](skills/dap-metric-evidence/SKILL.md) uses the four read-only tools below. After provisioning this dedicated instance, copy the entire `skills/dap-metric-evidence/` folder to the trusted client’s skills directory. Try “Use $dap-metric-evidence to check the registered formula, source fields and table lineage” with the approved catalog ID and administrator-provided metric UUID. Search discovers tables only. Server-side permissions still apply.
+
 ## 1. Prepare the isolated instance and catalog
 
 - Use an operator-controlled instance and synthetic metadata. The trusted client and adapter share a dedicated non-root UID/GID with no supplementary groups or effective, permitted, inheritable or ambient capabilities. Use `NoNewPrivileges=yes` (or the supervisor equivalent) and a private network namespace with only `lo`. Give the listener a **different** service UID. The workload must not be able to access the database, private state, listener identity or supervisor, or modify the installation. The client is trusted with its bearer. These checks cannot attest a malicious hypervisor, privileged administrator or compromised approved process.
