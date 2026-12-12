@@ -236,6 +236,57 @@ class HybridTests(unittest.TestCase):
         self.assertEqual(3, len({key for _, key in observed}))
         self.assertFalse(self.local.calls)
 
+    def test_hybrid_local_search_can_advance_while_external_queries_share_one_slot(self):
+        original = "本题原始查询"
+        first_pair = threading.Barrier(2)
+        local_advanced = threading.Event()
+        second_remote = threading.Event()
+        local, remote, observations = [], [], []
+
+        def immediate(query, **kwargs):
+            local.append(query)
+            if query == original:
+                first_pair.wait(timeout=2)
+            else:
+                local_advanced.set()
+            return search_response(query)
+
+        def one_slot(query, **kwargs):
+            remote.append(query)
+            if query == original:
+                first_pair.wait(timeout=2)
+                observations.append((local_advanced.wait(2), second_remote.wait(0.1)))
+            else:
+                second_remote.set()
+            return search_response(query)
+
+        self.local.recommend, self.external.recommend = immediate, one_slot
+        with patch(GATE, return_value=VERIFIED):
+            result = self.ask(original)
+        self.assertEqual(observations, [(True, False)])
+        self.assertEqual(local, remote)
+        self.assertEqual(len(set(remote)), 2)
+        self.assertEqual(len(remote), 2)
+        self.assertEqual(result.status, "insufficient_evidence")
+
+    def test_hybrid_external_waiter_does_not_dispatch_after_the_shared_deadline(self):
+        seen = []
+
+        def stalled(query, *, cancel_event, **kwargs):
+            seen.append(query)
+            while not cancel_event.is_set():
+                time.sleep(0.005)
+            return search_response(query, [TABLE_7])
+
+        self.external.recommend = stalled
+        with patch(GATE, return_value=VERIFIED), patch(
+            "backend.app.services.ai_ask_execution_service._QUERY_ROUND_TIMEOUT_SECONDS", 0.1
+        ):
+            result = self.ask("本题原始查询")
+        self.assertEqual(seen, ["本题原始查询"])
+        self.assertEqual(len(self.local.calls), 2)
+        self.assertFalse(result.citations)
+
     def test_external_round_deadline_cancels_queued_searches_before_dispatch(self):
         self.config.return_value = dict(CONFIG, retrievalMode="external")
         self.llm.plan["supplementalQuery"] = None
@@ -244,8 +295,10 @@ class HybridTests(unittest.TestCase):
         def slow(query, *, cancel_event, execution_callback, **kwargs):
             observed.append(query)
             execution_callback("start", {"requestCount": 1})
+            execution_callback("catalog_start", {"databaseCallCount": 1})
             while not cancel_event.is_set():
                 time.sleep(0.005)
+            execution_callback("catalog_complete", {"verifiedAssetCount": 99})
             return search_response(query, [TABLE_7])
 
         self.external.recommend = slow
@@ -254,14 +307,49 @@ class HybridTests(unittest.TestCase):
         self.assertEqual(self.llm.plan["queries"][:1], observed)
         self.assertFalse(result.citations)
         self.assertFalse(self.local.calls)
+        catalog = [(event, p) for event, p in self.events if p["step_id"].startswith("catalog-")]
+        self.assertEqual([event for event, _ in catalog], ["step_start", "step_error"])
+        start, error = (p for _, p in catalog)
+        self.assertEqual(start["step_id"], error["step_id"])
+        self.assertEqual(error["data"]["errorCode"], "timeout")
+        self.assertEqual(error["data"]["phase"], "database")
+        for key in ("searchId", "round", "dapMode", "providerBranch"):
+            self.assertEqual(error["data"][key], start["data"][key])
+        self.assertNotIn("verifiedAssetCount", error["data"])
+        self.assertEqual(self.events[-1][0], "answer")
+
+    def test_unfinished_catalog_error_does_not_duplicate_an_existing_terminal_event(self):
+        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        for terminal in (None, "catalog_error", "catalog_complete"):
+            with self.subTest(terminal=terminal):
+                self.events.clear()
+
+                def fail(query, *, execution_callback, **kwargs):
+                    execution_callback("start", {"requestCount": 1})
+                    execution_callback("catalog_start", {"databaseCallCount": 1})
+                    if terminal:
+                        execution_callback(terminal, {"durationMs": 1})
+                    raise RuntimeError("synthetic provider diagnostic")
+
+                self.external.recommend = fail
+                result = self.ask()
+                self.assertFalse(result.citations)
+                catalog = [(event, p) for event, p in self.events if p["step_id"].startswith("catalog-")]
+                expected = "step_complete" if terminal == "catalog_complete" else "step_error"
+                self.assertEqual([event for event, _ in catalog], ["step_start", expected])
+                self.assertNotIn("synthetic provider diagnostic", str(self.events))
+                if terminal:
+                    self.assertEqual(catalog[-1][1]["data"]["durationMs"], 1)
 
     def test_external_cancel_while_the_first_query_returns_does_not_call_queued_siblings(self):
         self.config.return_value = dict(CONFIG, retrievalMode="external")
         caller = threading.Event()
         observed = []
 
-        def cancel(query, **kwargs):
+        def cancel(query, *, execution_callback, **kwargs):
             observed.append(query)
+            execution_callback("start", {"requestCount": 1})
+            execution_callback("catalog_start", {"databaseCallCount": 1})
             # Let the round enqueue its remaining searches before cancelling.
             time.sleep(0.02)
             caller.set()
@@ -272,6 +360,7 @@ class HybridTests(unittest.TestCase):
             self.ask("本题原始查询", cancel_event=caller)
         self.assertEqual(self.llm.plan["queries"][:1], observed)
         self.assertFalse(any(event == "answer" for event, _ in self.events))
+        self.assertEqual([event for event, p in self.events if p["step_id"].startswith("catalog-")], ["step_start"])
 
     def test_external_busy_is_not_retried_or_routed_to_local(self):
         self.config.return_value = dict(CONFIG, retrievalMode="external")
@@ -315,8 +404,10 @@ class HybridTests(unittest.TestCase):
 
         def slow(query, *, cancel_event, execution_callback, **kwargs):
             execution_callback("start", {"requestCount": 1})
+            execution_callback("catalog_start", {"databaseCallCount": 1})
             while not cancel_event.is_set():
                 time.sleep(0.005)
+            execution_callback("catalog_error", {"errorCode": "late-event"})
             execution_callback("complete", {"status": "available", "query": "late-event"})
             stopped.set()
             return search_response(query, [TABLE_7])
@@ -330,6 +421,10 @@ class HybridTests(unittest.TestCase):
         self.assertNotIn("late-event", str(self.events))
         self.assertIn("timeout", result.answer)
         self.assertEqual(["field"], [c.asset_type for c in result.citations])
+        catalog = [(event, p) for event, p in self.events if p["step_id"].startswith("catalog-")]
+        self.assertEqual([event for event, _ in catalog], ["step_start", "step_error"])
+        self.assertEqual(catalog[-1][1]["data"]["providerBranch"], "external")
+        self.assertEqual(catalog[-1][1]["data"]["errorCode"], "timeout")
 
     def test_cancellation_propagates_to_both_branches_and_next_request_is_independent(self):
         caller = threading.Event()

@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Any, Callable
 
@@ -424,7 +425,9 @@ class AIAskExecutionService(AIAskService):
             return []
         # External siblings share one upstream. A slow first query can otherwise
         # exhaust its admission queue before the other queries get a turn.
-        # Keep one round deadline and retain Local/Hybrid parallelism.
+        # Hybrid can run Local alongside External, but a quick Local result
+        # must not let another worker occupy a second slot on that upstream.
+        external_slot = threading.Lock()
         parallelism = 1 if retrieval.mode == "external" else _MAX_PARALLEL_SEARCHES
         executor = ThreadPoolExecutor(
             max_workers=min(parallelism, len(searches)),
@@ -432,6 +435,7 @@ class AIAskExecutionService(AIAskService):
         )
         lock = threading.Lock()
         started_searches: set[str] = set()
+        open_catalogs: set[str] = set()
         completed_searches: dict[str, dict[str, Any]] = {}
         child_signals: dict[str, _ChildCancelSignal] = {}
         future_info: dict[Future[Any], tuple[str, str]] = {}
@@ -458,6 +462,8 @@ class AIAskExecutionService(AIAskService):
                         data.setdefault("durationMs", (time.monotonic() - dispatched_at[search_id]) * 1000)
                         data.setdefault("deduplicatedCount", data.get("verifiedCount", 0))
                 if event == "catalog_start":
+                    with lock:
+                        open_catalogs.add(search_id)
                     events.start(
                         f"catalog-{search_id}",
                         "正在按资产与字段 ID 批量核验当前 DAP 目录。",
@@ -465,6 +471,8 @@ class AIAskExecutionService(AIAskService):
                     )
                     return
                 if event in {"catalog_complete", "catalog_error"}:
+                    with lock:
+                        open_catalogs.discard(search_id)
                     method = events.error if event == "catalog_error" else events.complete
                     method(
                         f"catalog-{search_id}",
@@ -502,13 +510,16 @@ class AIAskExecutionService(AIAskService):
 
         deadline = time.monotonic() + _QUERY_ROUND_TIMEOUT_SECONDS
 
-        def run_search(provider, query, *, cancel_event, **options):
-            # The worker can take another item before the waiter wakes up.
-            if cancel_event.is_set() or time.monotonic() >= deadline:
-                return RagRecommendationsResponse(
-                    query=query, status="unavailable", count=0, reasonCode="timeout",
-                )
-            return provider.recommend(query, cancel_event=cancel_event, **options)
+        def run_search(provider, query, branch, *, cancel_event, **options):
+            slot = external_slot if retrieval.mode == "hybrid" and branch == "external" else nullcontext()
+            with slot:
+                # Check after acquiring the slot, including for work dequeued
+                # before the round waiter noticed cancellation or timeout.
+                if cancel_event.is_set() or time.monotonic() >= deadline:
+                    return RagRecommendationsResponse(
+                        query=query, status="unavailable", count=0, reasonCode="timeout",
+                    )
+                return provider.recommend(query, cancel_event=cancel_event, **options)
 
         for query, branch, provider in searches:
             search_id = uuid.uuid4().hex[:16]
@@ -539,6 +550,7 @@ class AIAskExecutionService(AIAskService):
                 run_search,
                 provider,
                 query,
+                branch,
                 profile=retrieval.profile,
                 top_k=top_k,
                 cancel_event=child_signal,
@@ -603,6 +615,24 @@ class AIAskExecutionService(AIAskService):
             # driver ignores cancellation, so these threads cannot leak across
             # requests or accumulate without bound.
             executor.shutdown(wait=True, cancel_futures=True)
+            # A timeout suppresses late provider callbacks, including the end
+            # of a catalog read that already started. After joining the workers
+            # we know which reads never reported an outcome. Leave caller
+            # cancellation to the stream's cancellation path.
+            if cancel_signal._caller is None or not cancel_signal._caller.is_set():
+                for search_id in sorted(open_catalogs):
+                    result = responses.get(search_id)
+                    timed_out = cancel_signal._deadline.is_set() or (
+                        result is not None and result[0].reason_code == "timeout"
+                    )
+                    events.error(
+                        f"catalog-{search_id}",
+                        "DAP 目录候选核验超时。" if timed_out else "DAP 目录候选核验未能完成。",
+                        {
+                            **branch_data(search_id), "searchId": search_id, "round": round_number,
+                            "phase": "database", "errorCode": "timeout" if timed_out else "visibility_unavailable",
+                        },
+                    )
 
         ordered: list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]] = []
         for _future, (query, search_id) in future_info.items():
