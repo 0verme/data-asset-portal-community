@@ -142,7 +142,7 @@ export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions 
   return (
     <div className="indicator-detail-shell" role="presentation" onMouseDown={onClose}>
       <aside
-        className="indicator-detail-drawer"
+        className="indicator-detail-drawer metric-detail"
         role="dialog"
         aria-modal="true"
         aria-labelledby="indicator-detail-title"

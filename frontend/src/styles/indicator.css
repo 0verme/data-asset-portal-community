@@ -135,6 +135,15 @@
     border-bottom: 0.5px solid var(--line);
     background: var(--surface);
   }
+  .metric-detail .editor-title,
+  .metric-detail .form-card > h3 {
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .metric-detail .form-card > h3 svg {
+    flex: none;
+    color: var(--accent);
+  }
   .indicator-detail-body {
     flex: 1;
     overflow: auto;
