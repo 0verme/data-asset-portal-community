@@ -17,6 +17,7 @@ from backend.tests.test_ai_ask_execution_service import StubRagService
 from backend.tests.test_indicator_development_execution import STREAM, sse
 
 QUESTION = "SYN-A怎么算？口径是什么，从哪张表出？"
+INPUTS = "SYN-A的定义是什么？用哪张表哪几个字段？"
 
 
 class TypedAskTests(fixture.TypedSnapshotFixture):
@@ -113,6 +114,93 @@ class TypedAskTests(fixture.TypedSnapshotFixture):
         self.assertIn("参与计算的字段", result["answer"])
         self.assertIn(fixture.ENTITY["definition"], result["answer"])
         self.assertEqual([item["assetType"] for item in result["citations"]], ["indicator", "table"])
+
+    def approve_formula(self, formula="SUM(amount)", *, dependency=True):
+        with fixture.writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET caliber_formula=? WHERE indicator_pk=1", (formula,))
+        metric = self.registered["metrics"][0]
+        metric["attributes"]["formula"] = fixture.approval(formula, *(metric["sources"] if dependency else ()))
+        self.install_policy()
+        self.approve()
+
+    def test_exact_aggregate_requires_its_own_verified_input_citation(self):
+        self.approve_formula("sum( amount )")
+        table, = self.registered["tables"]
+        field, = table["fields"]
+        result = self.run_stream(INPUTS)
+        self.assertEqual(result["status"], "answered", result)
+        self.assertIn(f"参与计算的字段：{table['name']}.amount", result["answer"])
+        self.assertNotIn("结果字段", result["answer"])
+        self.assertEqual([(c["assetType"], c["assetId"], c.get("fieldId")) for c in result["citations"]],
+                         [("indicator", "SYN-A", None), ("table", table["assetId"], None),
+                          ("field", table["assetId"], field["fieldId"])])
+        self.assertEqual(self.calls[0][1]["requiredIndicatorRoles"], {"e1": "indicator", "e2": "table", "e3": "field"})
+        # The browser requires strings even without a separately approved description.
+        column = next(c for c in result["candidates"] if c["assetType"] == "field")
+        self.assertEqual((column["fieldName"], column["fieldDisplayName"], column["fieldDescription"]),
+                         ("amount", "amount", ""))
+        self.assertEqual(len(self.searches), 1)
+        self.assertFalse(self.external.calls or self.local.calls)
+        # The same approval does not establish a result field or justify
+        # showing a field locator in response to a source-only question.
+        for question in (QUESTION, "SYN-A的结果字段是什么？"):
+            with self.subTest(question=question):
+                answer = self.run_stream(question)
+                self.assertNotIn("field", [c["assetType"] for c in answer["citations"]])
+                if "结果字段" in question:
+                    self.assertEqual(answer["status"], "partial_answer")
+
+    def test_input_only_does_not_add_an_unrequested_table_claim(self):
+        self.approve_formula()
+        result = self.run_stream("SYN-A指标参与计算的字段是什么？")
+        self.assertEqual(result["status"], "answered", result)
+        self.assertEqual([c["assetType"] for c in result["citations"]], ["indicator", "field"])
+        self.assertNotIn("来源表：", result["answer"])
+
+    def test_input_without_reviewed_dependency_must_remain_a_gap(self):
+        self.approve_formula(dependency=False)
+        result = self.run_stream(INPUTS)
+        self.assertEqual(result["status"], "partial_answer", result)
+        self.assertIn("尚未核实：参与计算的字段", result["answer"])
+        self.assertEqual([c["assetType"] for c in result["citations"]], ["indicator", "table"])
+
+    def test_field_name_in_a_more_complex_or_different_formula_is_not_a_binding(self):
+        for formula in ("SUM(net_amount)", "SUM(AMOUNT)", "SUM(amount) + 1", "SUM(amount) / COUNT(x)",
+                        "SUM(t.amount)", "SUM('amount')", "SUM(amount) OVER ()", "COUNT(*)"):
+            with self.subTest(formula=formula):
+                self.approve_formula(formula)
+                result = self.run_stream(INPUTS)
+                self.assertEqual(result["status"], "partial_answer", result)
+                self.assertEqual([c["assetType"] for c in result["citations"]], ["indicator", "table"])
+
+    def test_missing_input_selection_is_rejected_after_one_repair(self):
+        self.approve_formula()
+
+        def omit_field(**options):
+            selection = json.loads(self.select(**options))
+            selection["claims"] = selection["claims"][:2]
+            return json.dumps(selection)
+
+        self.model.complete_json.side_effect = omit_field
+        result = self.run_stream(INPUTS, expected="failed")
+        self.assertEqual(result["reasonCode"], "invalid_citation")
+        self.assertEqual([stage for stage, _ in self.calls], ["selection", "repair"])
+        self.assertFalse(result["candidates"] or result["citations"])
+
+    def test_input_rename_during_selection_invalidates_the_whole_answer(self):
+        self.approve_formula()
+
+        def rename(**options):
+            selection = self.select(**options)
+            with fixture.writer(self.database) as db:
+                db.execute("UPDATE dwp.p_asset_field SET field_name='renamed' WHERE field_name='amount'")
+            return selection
+
+        self.model.complete_json.side_effect = rename
+        result = self.run_stream(INPUTS, expected="failed")
+        self.assertEqual(result["status"], "retrieval_unavailable")
+        self.assertFalse(result["candidates"] or result["citations"])
+        self.assertNotIn("renamed", json.dumps(self.frames))
 
     def test_empty_truncated_wrong_hit_and_unreturned_namesake_never_prove_absence(self):
         self.approve()

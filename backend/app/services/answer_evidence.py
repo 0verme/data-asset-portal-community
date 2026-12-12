@@ -46,6 +46,7 @@ class RegisteredEdges:
     report_indicators: set[tuple[str, str]] = field(default_factory=set)
     source_tables: set[tuple[str, int]] = field(default_factory=set)
     result_fields: set[tuple[str, int, int]] = field(default_factory=set)
+    formula_inputs: set[tuple[str, int, int]] = field(default_factory=set)
 
 
 @dataclass
@@ -286,6 +287,15 @@ def _indicator_scope(query, request, candidates, tables, edges, matches):
         allowed.append(field)
         qualifier_names.extend((field.name, field.display_name, field.table_name))
         facts.append(IndicatorFact("result_field", identity(field), f"{field.table_name}.{field.name}"))
+    if linked and "inputs" in obligations:
+        inputs = [c for c in fields if c.asset_id == linked.asset_id and c.table_name == linked.name
+                  and (metric.asset_id, c.asset_id, c.field_id) in edges.formula_inputs]
+        if len(inputs) == 1:
+            column, = inputs
+            if column not in allowed:
+                allowed.append(column)
+            qualifier_names.extend((column.name, column.table_name))
+            facts.append(IndicatorFact("inputs", identity(column), f"{column.table_name}.{column.name}"))
 
     if (request.has_unproven_limit(tuple(name for name in qualifier_names if name))
             or request.has_unproven_choice(registration.caliber, registration.definition)):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from ..application.identity import Identity
 from ..contracts.ai_ask import AiAskCandidate
 from ..contracts.catalog_candidate import IndicatorRegistration
@@ -9,6 +11,24 @@ from ..contracts.rag_search import RagRecommendation, RagRecommendationsResponse
 from ..db.facade import resolve_db_profile_name
 from .indicator_answer import indicator_target
 from .typed_indicator_search import EvidenceRequirements, TypedIndicatorSearch, VerifiedIndicator
+
+
+def _single_input(fact: VerifiedIndicator) -> tuple[int, str] | None:
+    """Only a complete, direct aggregate over the reviewed field. Never evaluate SQL."""
+    if not fact.formula_source or len(fact.source_tables) != 1:
+        return None
+    asset, field, name = fact.formula_source
+    if fact.sources != ((asset, field),) or asset != fact.source_tables[0][0]:
+        return None
+    match = re.fullmatch(
+        r"\s*(?:SUM|AVG|MIN|MAX|COUNT)\s*\(\s*([a-z_][a-z0-9_]*)\s*\)\s*",
+        fact.entity.formula or "", re.ASCII | re.IGNORECASE,
+    )
+    if not match or match[1] != name or name.casefold() in {
+        "null", "true", "false", "current_date", "current_time", "current_timestamp",
+    }:
+        return None
+    return field, name
 
 
 class TypedAskIndicator:
@@ -101,15 +121,24 @@ class TypedAskIndicator:
         )
         candidates = [metric]
         table_id = None
-        # A source relation is neither a result-field binding nor proof of
-        # which fields an expression uses. Keep ambiguous sources as gaps.
-        if ("source" in self.request.roles and len(fact.source_tables) == 1
-                and len({asset for asset, _ in fact.sources}) == 1):
+        # A field requested on its own still needs its verified parent. Do not
+        # surface a locator from a formula or a source relation on its own.
+        formula_input = _single_input(fact) if "inputs" in self.request.roles else None
+        if (("source" in self.request.roles or formula_input) and len(fact.source_tables) == 1
+                and {asset for asset, _ in fact.sources} == {fact.source_tables[0][0]}):
             (table_id, name), = fact.source_tables
             candidates.append(AiAskCandidate(
                 assetType="table", assetId=table_id, tableName=name, matchReason="已按登记关系核实来源表。",
             ))
             edges.source_tables.add((entity.code, table_id))
+            if formula_input:
+                field_id, field_name = formula_input
+                candidates.append(AiAskCandidate(
+                    assetType="field", assetId=table_id, tableName=name, fieldId=field_id, fieldName=field_name,
+                    fieldDisplayName=field_name, fieldDescription="",
+                    matchReason="已按登记公式、获准依赖和来源关系核实计算字段。",
+                ))
+                edges.formula_inputs.add((entity.code, table_id, field_id))
         metric._indicator_registration = IndicatorRegistration(
             definition=entity.definition or "", formula=entity.formula or "",
             caliber=entity.businessScope or "", source_table=table_id,
