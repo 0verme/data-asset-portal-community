@@ -121,6 +121,12 @@ def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> di
     formula_patterns = [r"[ \t]*".join(map(re.escape, formula)) for formula in formulas]
     selector = re.compile(r"^(" + "|".join(formula_patterns) + r")(?![A-Za-z0-9_().+*/-])\s*[：:]?\s*")
     current = "".join(expression.split())
+
+    def condition_tail(text: str) -> str:
+        # Only consume a separator right after a recognized subject. Keep
+        # question marks, negations and punctuation inside the condition.
+        return re.sub(r"^[:：]\s*", "", text.strip())
+
     # Keep question marks on their clause, including the tail after a named
     # operand. A question cannot establish a mandatory inclusion.
     for clause in re.split(r"[，,。；;！!\n]|(?<=[？?])", query):
@@ -134,7 +140,7 @@ def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> di
         if qualifier:
             key = roles.get(qualifier[1])
             if key:
-                conditions[key].append(clause[qualifier.end() :])
+                conditions[key].append(condition_tail(clause[qualifier.end() :]))
             continue
         # A name in the object of a condition does not identify its subject.
         predicate = re.search(r"不要|排除|不含|不计入|不算|必须(?:包含|纳入|计入)", clause)
@@ -147,7 +153,7 @@ def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> di
             tail = clause[mentions[0].end() :].strip() if mentions[0].start() == 0 else ""
             conditions[key].append(clause)
             if tail:
-                conditions[key].append(tail.removeprefix("的"))
+                conditions[key].append(condition_tail(tail.removeprefix("的")))
         else:
             for key, source in sources.items():
                 if clause in source or (not owners and len(plan.operands) == 1 and key != "target"):
