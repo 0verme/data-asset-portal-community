@@ -96,6 +96,25 @@ def bind_formula_reference(
     )
 
 
+def registered_denominator(parent: Registration, operand: Registration) -> FormulaReference | None:
+    """Locate a literal name-and-code binding, without inferring the numerator or reuse."""
+    parts = _binary_parts(parent.caliberFormula)
+    if not parts or parts[0] not in "/÷":
+        return None
+    label, code = re.escape(operand.name), re.escape(operand.citation.asset_id)
+    # One affirmative registered ratio. A substring, example, negation,
+    # question, alternative or mention on the other side cannot bind it.
+    match = re.fullmatch(
+        rf"按[^。；;！？!?\n]+(?:除以|÷)\s*({label}(?:（{code}）|\({code}\)))\s*(?:计算)?[。.]?",
+        parent.caliber.strip(),
+    )
+    if not match or re.search(r"不|并非|而非|或|还是|是否|能否|例如|示例|假设|待确认", parent.caliber):
+        return None
+    return bind_formula_reference(
+        parent, operand=operand.name, part="denominator", fragment=parts[2], quote=match[1],
+    )
+
+
 _ZERO = r"分母(?:为|等于)(?:0|零)时[，, ]*(?:返回|取)(?P<value>NULL|空值|0|零)"
 _CLAUSE_BOUNDARY = r"[。；;！？!?，,]"
 

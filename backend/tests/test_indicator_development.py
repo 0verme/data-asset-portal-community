@@ -455,6 +455,51 @@ class IndicatorDevelopmentTests(unittest.TestCase):
         self.assertEqual(first.zeroDenominator.userRequirement, "分母为零时, 返回0")
         self.assertEqual(second.zeroDenominator.status, "pending")
 
+    def test_denominator_requires_both_pools_and_a_unique_explicit_binding(self):
+        base = FIXTURE["boundary"][0]["registration"]
+        parent = {**base, "id": "R01", "name": "单笔均价", "caliber": "按实收额除以笔数（N01）计算。",
+                  "caliberFormula": "SUM(received) / NULLIF(COUNT(payment_id), 0)"}
+        count = {**base, "id": "N01", "name": "笔数", "caliber": "当日收款笔数。", "caliberFormula": "COUNT(payment_id)"}
+        rows = {"R01": parent, "N01": count, "N02": {**count, "id": "N02"}}
+        read = Mock(side_effect=rows.__getitem__)
+        query = "设计单笔均价，用实收额除以笔数。"
+
+        def denominator(*, target_pool=("R01",), candidates=("N01",), parents=("R01",),
+                        expressions=("a/b",), comparison=None, source="笔数"):
+            session = review(
+                query, {"a": "实收额", "b": {"label": "笔数", "sourceQuote": source}},
+                target="单笔均价", expressions=expressions, read=read,
+            )
+            scope = RoleLookup("candidates_truncated", candidates, parents, truncated=True)
+            lookup = session.lookup(operands={"b": scope}, target_pool=target_pool)
+            return session.publish(lookup, comparison or Comparison()).branches[0].operands["b"]
+
+        bound = denominator()
+        self.assertEqual(bound.match.coverage, "candidates_truncated")
+        self.assertEqual([r.evidence.quote for r in bound.formula_reference], ["笔数（N01）"])
+        # Already proposed and verified on this side: display only once.
+        proposal = Comparison(operands={"b": {"formula_reference": [{
+            "parent_id": "R01", "part": "denominator", "quote": "笔数",
+            "fragment": "NULLIF(COUNT(payment_id), 0)",
+        }]}})
+        self.assertEqual(len(denominator(comparison=proposal).formula_reference), 1)
+        for options in (
+            {"target_pool": ("UNRELATED",)}, {"parents": ()}, {"candidates": ()},
+            {"candidates": ("N01", "N02")}, {"candidates": ("N02",)}, {"source": "除以笔数"},
+            {"expressions": ("b/a",)}, {"expressions": ("a/(b+1)",)}, {"expressions": ("a*b",)},
+        ):
+            with self.subTest(options=options):
+                self.assertFalse(denominator(**options).formula_reference)
+        self.assertNotIn("UNRELATED", str(read.call_args_list))
+        for text in (
+            "按实收额除以笔数计算。", "按实收额除以订单笔数（N01）计算。",
+            "按笔数（N01）除以实收额计算。", "按实收额除以笔数（N01）计算？",
+            "按实收额除以笔数（N01）或者人数（N02）计算。", "不按实收额除以笔数（N01）计算。",
+        ):
+            with self.subTest(text=text):
+                rows["R01"] = {**parent, "caliber": text}
+                self.assertFalse(denominator().formula_reference)
+
     def test_scoped_exclusions_do_not_override_another_operand_or_the_target(self):
         base = FIXTURE["boundary"][0]["registration"]
         north = {**base, "id": "N01", "name": "北区订单数", "caliber": "北区订单数，覆盖北区，含补录"}
@@ -479,9 +524,28 @@ class IndicatorDevelopmentTests(unittest.TestCase):
             ("分子", "不含北区", "a", "b"),
             ("目标指标", "不含北区", "target", "target"),
             ("北区订单数", "不含补录", "a", "a"),
+            ("分母：", "不含北区", "b", "a"),
+            ("分母: ", "不含北区", "b", "a"),
+            ("a/b 分子 ： ", "排除北区", "a", None),
+            ("b/a 北区订单数:", "补录不计入", None, "a"),
+            ("北区订单数：", "不含补录", "a", "a"),
+            ("分母：", "不含北区？", None, None),
+            ("分母: ", "是否排除北区", None, None),
+            ("北区订单数：", "并非不含补录", None, None),
+            ("a/b 分母：", "必须纳入作废订单", "b", None),
+            ("北区订单数: ", "必须计入作废订单", "a", "a"),
+            ("分子 ：", "必须包含作废订单？", None, None),
             ("a/b 分母", "不含北区", "b", None),
+            ("a/b 分母", "必须排除北区", "b", None),
             ("b / a：分子", "不含北区", None, "b"),
             ("b/a 北区订单数", "不含补录", None, "a"),
+            ("a/b 分母", "不含北区？", None, None),
+            ("b/a 分子", "排除北区 ?", None, None),
+            ("北区订单数", "不计入补录？", None, None),
+            ("分母", "北区一概不算？", None, None),
+            ("分母", "是否排除北区", None, None),
+            ("分母", "并非不含北区", None, None),
+            ("a/b 分母不含北区？b/a 分母", "不含北区", None, "a"),
             ("分子", "必须包含作废订单", "a", "b"),
             ("分母", "必须计入作废订单", "b", "a"),
             ("a/b 分母", "必须纳入作废订单", "b", None),
