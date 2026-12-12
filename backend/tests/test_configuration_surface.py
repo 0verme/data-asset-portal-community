@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,41 @@ class ConfigurationSurfaceTests(unittest.TestCase):
                 inventory.validate(dict(data, assets=[dict(data["assets"][0], **change), *data["assets"][1:]]))
         with self.assertRaisesRegex(ValueError, "duplicate asset"):
             inventory.validate(dict(data, assets=[*data["assets"], data["assets"][0]]))
+
+    def test_compose_inputs_and_secret_wiring(self):
+        import yaml
+
+        source = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        compose = yaml.safe_load(source)
+        rows = json.loads((ROOT / "config/configuration-inventory.json").read_text(encoding="utf-8"))["assets"]
+        inputs = {row["name"]: row for row in rows if row["scope"] == "Docker Compose"}
+        secret_inputs = {
+            "postgres_password": "DAP_POSTGRES_PASSWORD",
+            "dap_db_password": "DAP_DB_PASSWORD",
+            "dap_session_key": "DAP_SESSION_KEY",
+        }
+        self.assertEqual(compose["secrets"], {key: {"environment": name} for key, name in secret_inputs.items()})
+        self.assertEqual({name for name, row in inputs.items() if row["secret"]}, set(secret_inputs.values()))
+        self.assertEqual(set(inputs), set(secret_inputs.values()) | set(re.findall(r"\$\{(DAP_\w+)", source)))
+        services = compose["services"]
+        self.assertCountEqual(services["db"]["secrets"], ["postgres_password", "dap_db_password"])
+        self.assertCountEqual(services["backend"]["secrets"], ["dap_db_password", "dap_session_key"])
+        self.assertNotIn("secrets", services["web"])
+        for service in services.values():
+            self.assertFalse(set(secret_inputs.values()) & service.get("environment", {}).keys())
+        self.assertNotIn("ports", services["db"])
+        self.assertNotIn("ports", services["backend"])
+        self.assertEqual(services["backend"]["environment"]["ASSET_TRUST_PROXY_HEADERS"], "true")
+        nginx = (ROOT / "deploy/compose/nginx.conf").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"proxy_set_header\s+X-Forwarded-For\s+([^;]+);", nginx), ["$remote_addr"])
+        self.assertNotIn("set_real_ip_from", nginx)
+        entrypoint = (ROOT / "deploy/compose/backend.sh").read_text(encoding="utf-8")
+        self.assertLess(entrypoint.index("schema_migrate apply"), entrypoint.index("schema_migrate verify"))
+        self.assertLess(entrypoint.index("schema_migrate verify"), entrypoint.index("exec python -m uvicorn"))
+        self.assertIn("--no-proxy-headers", entrypoint)
+        self.assertEqual(services["web"]["ports"], ["127.0.0.1:${DAP_HTTP_PORT:-8080}:8080"])
+        self.assertEqual(services["backend"]["environment"]["APP_ENV"], "${DAP_APP_ENV:-development}")
+        self.assertEqual(services["backend"]["environment"]["PUBLIC_CATALOG_PROFILE"], "disabled")
 
     def test_registered_operational_fields_match_the_demo_baseline(self):
         from backend.app.contracts.ai_llm_quota import AiAskLlmConfigUpdate

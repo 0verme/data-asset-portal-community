@@ -72,7 +72,19 @@ DAP 专注于**元数据目录、血缘关系治理与基于目录证据的智�
 
 直接访问 **[在线演示环境](https://data.overme.cn/)**浏览全渠道零售演示目录。在线问答和指标研发取决于站点开关、当前会话权限和剩余额度。演示数据重建的例行维护时间为每日北京时间 `04:00`，实际执行由站点运维安排。
 
-### 本地一键启动
+### Docker Compose（自建空目录）
+
+在仓库根目录运行（Docker Engine 28+、Docker Compose v2.24+、OpenSSL）：
+
+```bash
+sh deploy/compose/init-secrets.sh     # 仅首次：生成本地密钥
+docker compose up -d --wait
+docker compose exec backend dap-backend python -m backend.scripts.create_admin
+```
+
+打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)，用刚创建的管理员登录，再打开数据表目录。使用持久化 PostgreSQL，无需 RAG，无默认账号。见 [Compose 部署、升级与回滚](./DEPLOYMENT.md#docker-compose)。
+
+### 本地 SQLite 演示（非 Docker）
 
 环境要求：**Python 3.11+**、**Node.js 22.13+**、**npm 10+**。克隆仓库后在项目根目录运行启动脚本：
 

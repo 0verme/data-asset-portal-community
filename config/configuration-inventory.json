@@ -7821,6 +7821,216 @@
       "artifact_dependency": "External / Hybrid 依赖后端 Token 与外部检索服务",
       "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
       "value_type": "整数"
+    },
+    {
+      "name": "DAP_APP_ENV",
+      "kind": "环境",
+      "scope": "Docker Compose",
+      "lifecycle": "DEFAULTED",
+      "phase": "容器启动",
+      "default": "development",
+      "required_when": "启用 HTTPS 安全会话时设为 production",
+      "allowed_values": "development 或 production",
+      "blank_behavior": "使用默认值",
+      "invalid_behavior": "由应用解释，HTTPS 部署必须选 production",
+      "precedence": "Shell 环境 > Compose .env > Compose 默认值",
+      "effective_source": "Compose 项目配置",
+      "restart_required": "创建或重新创建容器",
+      "secret": false,
+      "admin_entry": "无",
+      "consumer_boundary": "Compose 部署",
+      "consumers": [
+        "compose.yaml"
+      ],
+      "references": [],
+      "documentation": [
+        "DEPLOYMENT.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py"
+      ],
+      "limitations": "仅 Compose 部署",
+      "requirement": "optional"
+    },
+    {
+      "name": "DAP_BACKEND_IMAGE",
+      "kind": "环境",
+      "scope": "Docker Compose",
+      "lifecycle": "DEFAULTED",
+      "phase": "构建与启动",
+      "default": "<Compose 项目名>-backend:local",
+      "required_when": "切换版本时指定候选后端镜像，保留旧标签",
+      "allowed_values": "本地镜像名及标签",
+      "blank_behavior": "使用默认值",
+      "invalid_behavior": "Docker 拒绝非法镜像名",
+      "precedence": "Shell 环境 > Compose .env > Compose 默认值",
+      "effective_source": "Compose 项目配置",
+      "restart_required": "创建或重新创建容器",
+      "secret": false,
+      "admin_entry": "无",
+      "consumer_boundary": "Compose 部署",
+      "consumers": [
+        "compose.yaml"
+      ],
+      "references": [],
+      "documentation": [
+        "DEPLOYMENT.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py"
+      ],
+      "limitations": "仅 Compose 部署",
+      "requirement": "optional"
+    },
+    {
+      "name": "DAP_DB_PASSWORD",
+      "kind": "环境",
+      "scope": "Docker Compose",
+      "lifecycle": "CONDITIONAL",
+      "phase": "容器启动",
+      "default": "无",
+      "required_when": "Compose 应用数据库认证",
+      "allowed_values": "随机生成的 64 位小写十六进制",
+      "blank_behavior": "无法启动",
+      "invalid_behavior": "数据库引导或后端启动拒绝",
+      "precedence": "Shell 环境 > Compose .env",
+      "effective_source": "Compose 运行时 Secret 文件，由 init-secrets.sh 在 .env 生成",
+      "restart_required": "创建或重新创建容器",
+      "secret": true,
+      "admin_entry": "无",
+      "consumer_boundary": "Compose 部署",
+      "consumers": [
+        "compose.yaml"
+      ],
+      "references": [],
+      "documentation": [
+        "DEPLOYMENT.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py"
+      ],
+      "limitations": "数据库密码由首次引导设置，更新 .env 不会轮换已有库的密码",
+      "requirement": "conditional"
+    },
+    {
+      "name": "DAP_HTTP_PORT",
+      "kind": "环境",
+      "scope": "Docker Compose",
+      "lifecycle": "DEFAULTED",
+      "phase": "容器启动",
+      "default": "8080",
+      "required_when": "仅端口冲突时覆盖",
+      "allowed_values": "可用的本机 TCP 端口",
+      "blank_behavior": "使用默认值",
+      "invalid_behavior": "Docker 拒绝非法端口或冲突绑定",
+      "precedence": "Shell 环境 > Compose .env > Compose 默认值",
+      "effective_source": "Compose 项目配置",
+      "restart_required": "创建或重新创建容器",
+      "secret": false,
+      "admin_entry": "无",
+      "consumer_boundary": "Compose 部署",
+      "consumers": [
+        "compose.yaml"
+      ],
+      "references": [],
+      "documentation": [
+        "DEPLOYMENT.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py"
+      ],
+      "limitations": "仅 Compose 部署",
+      "requirement": "optional"
+    },
+    {
+      "name": "DAP_POSTGRES_PASSWORD",
+      "kind": "环境",
+      "scope": "Docker Compose",
+      "lifecycle": "CONDITIONAL",
+      "phase": "容器启动",
+      "default": "无",
+      "required_when": "Compose PostgreSQL 初始化",
+      "allowed_values": "随机生成的 64 位小写十六进制",
+      "blank_behavior": "无法启动",
+      "invalid_behavior": "数据库引导拒绝",
+      "precedence": "Shell 环境 > Compose .env",
+      "effective_source": "Compose 运行时 Secret 文件，由 init-secrets.sh 在 .env 生成",
+      "restart_required": "创建或重新创建容器",
+      "secret": true,
+      "admin_entry": "无",
+      "consumer_boundary": "Compose 部署",
+      "consumers": [
+        "compose.yaml"
+      ],
+      "references": [],
+      "documentation": [
+        "DEPLOYMENT.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py"
+      ],
+      "limitations": "数据库密码由首次引导设置，更新 .env 不会轮换已有库的密码",
+      "requirement": "conditional"
+    },
+    {
+      "name": "DAP_SESSION_KEY",
+      "kind": "环境",
+      "scope": "Docker Compose",
+      "lifecycle": "CONDITIONAL",
+      "phase": "容器启动",
+      "default": "无",
+      "required_when": "Compose 会话签名",
+      "allowed_values": "随机生成的 64 位小写十六进制",
+      "blank_behavior": "无法启动",
+      "invalid_behavior": "后端启动拒绝",
+      "precedence": "Shell 环境 > Compose .env",
+      "effective_source": "Compose 运行时 Secret 文件，由 init-secrets.sh 在 .env 生成",
+      "restart_required": "创建或重新创建容器",
+      "secret": true,
+      "admin_entry": "无",
+      "consumer_boundary": "Compose 部署",
+      "consumers": [
+        "compose.yaml"
+      ],
+      "references": [],
+      "documentation": [
+        "DEPLOYMENT.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py"
+      ],
+      "limitations": "仅 Compose 部署",
+      "requirement": "conditional"
+    },
+    {
+      "name": "DAP_WEB_IMAGE",
+      "kind": "环境",
+      "scope": "Docker Compose",
+      "lifecycle": "DEFAULTED",
+      "phase": "构建与启动",
+      "default": "<Compose 项目名>-web:local",
+      "required_when": "切换版本时指定候选 Web 镜像，保留旧标签",
+      "allowed_values": "本地镜像名及标签",
+      "blank_behavior": "使用默认值",
+      "invalid_behavior": "Docker 拒绝非法镜像名",
+      "precedence": "Shell 环境 > Compose .env > Compose 默认值",
+      "effective_source": "Compose 项目配置",
+      "restart_required": "创建或重新创建容器",
+      "secret": false,
+      "admin_entry": "无",
+      "consumer_boundary": "Compose 部署",
+      "consumers": [
+        "compose.yaml"
+      ],
+      "references": [],
+      "documentation": [
+        "DEPLOYMENT.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py"
+      ],
+      "limitations": "仅 Compose 部署",
+      "requirement": "optional"
     }
   ],
   "scenarios": [
