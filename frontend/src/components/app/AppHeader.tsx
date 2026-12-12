@@ -303,6 +303,7 @@ export function AppHeader({
                   className={isHome ? "more-nav-menu portal-more-nav-menu" : "more-nav-menu"}
                   align="end"
                   side="bottom"
+                  positionMethod="fixed"
                 >
                   {moreNavMenus.map((item) => (
                     <DropdownMenu.Item
