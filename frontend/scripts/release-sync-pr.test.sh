@@ -29,7 +29,7 @@ git config user.name fixture
 git config user.email fixture@example.invalid
 mkdir -p frontend website/future/nested
 echo '{"version":"1.0.0"}' > frontend/package.json
-touch frontend/package-lock.json website/{index,404}.html website/future/nested/{index,404}.html
+touch frontend/release.json frontend/package-lock.json website/{index,404}.html website/future/nested/{index,404}.html
 git add . && git commit -qm baseline && git push -q origin main
 base=$(git rev-parse HEAD)
 ref=refs/heads/automation/release-version-sync
@@ -37,7 +37,7 @@ sync_fixture() {
   git checkout -q --detach "$base"
   # Change every relevant output, including a future nested page.
   echo "{\"version\":\"$1\"}" > frontend/package.json
-  for file in frontend/package-lock.json website/{index,404}.html website/future/nested/{index,404}.html; do
+  for file in frontend/release.json frontend/package-lock.json website/{index,404}.html website/future/nested/{index,404}.html; do
     echo "$1" > "$file"
   done
   bash "$script"
@@ -48,6 +48,7 @@ remote_head() { git --git-dir="$tmp/origin.git" rev-parse "$ref"; }
 if DENY_CREATE=1 sync_fixture 1.1.0 > "$tmp/denied.log" 2>&1; then exit 1; fi
 grep -q '^::error::Could not open the PR' "$tmp/denied.log"
 first=$(remote_head)
+[[ $(git --git-dir="$tmp/origin.git" show "$ref:frontend/release.json") == '1.1.0' ]]
 grep -q 'compare/main' "$GITHUB_STEP_SUMMARY"
 [[ -z $(cat "$PR_FIXTURE") ]]
 sync_fixture 1.1.0

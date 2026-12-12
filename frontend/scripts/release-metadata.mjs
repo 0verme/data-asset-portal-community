@@ -57,7 +57,7 @@ async function resolvePublishedReleaseEvent(env, repository, eventPayload) {
 
   const tag = parseStableReleaseTag(release.tag_name).tag;
   const refTag = env.GITHUB_REF?.startsWith("refs/tags/") ? env.GITHUB_REF.slice("refs/tags/".length) : null;
-  if (refTag && refTag !== tag) {
+  if (refTag !== tag) {
     throw new Error(`GitHub Release event tag ${tag} does not match checked-out ref ${refTag}`);
   }
   return releaseMetadataForTag(tag, repository, "release-event");
@@ -109,18 +109,31 @@ export async function resolveLatestStableRelease({
   return resolveLatestPublishedRelease(repository, env, fetchImpl);
 }
 
+export async function readPinnedRelease(frontendRoot = FRONTEND_ROOT) {
+  const pin = JSON.parse(await readFile(resolve(frontendRoot, "release.json"), "utf8"));
+  parseStableReleaseTag(pin.productVersion);
+  parseStableReleaseTag(pin.websiteVersion);
+  await assertPackageReleaseVersion(pin.productVersion, frontendRoot);
+  return pin;
+}
+
 export async function resolveReleaseMetadata({
   env = process.env,
-  fetchImpl = globalThis.fetch,
+  frontendRoot = FRONTEND_ROOT,
   eventPayload,
 } = {}) {
   const repository = resolveRepository(env.GITHUB_REPOSITORY);
-  if (env.GITHUB_EVENT_NAME === "release") {
-    return resolvePublishedReleaseEvent(env, repository, eventPayload);
+  const { productVersion } = await readPinnedRelease(frontendRoot);
+  const requested = env.DAP_RELEASE_TAG?.trim();
+  if (requested && parseStableReleaseTag(requested).tag !== productVersion) {
+    throw new Error("DAP_RELEASE_TAG does not match the checked-out version");
   }
-  const override = env.DAP_RELEASE_TAG?.trim();
-  if (override) return releaseMetadataForTag(override, repository, "override");
-  return resolveLatestStableRelease({ env, fetchImpl });
+  if (env.GITHUB_EVENT_NAME === "release") {
+    const event = await resolvePublishedReleaseEvent(env, repository, eventPayload);
+    if (event.version !== productVersion) throw new Error("Release event does not match the checked-out version");
+    return event;
+  }
+  return releaseMetadataForTag(productVersion, repository, "checkout");
 }
 
 export async function assertPackageReleaseVersion(tag, frontendRoot = FRONTEND_ROOT) {
@@ -145,7 +158,7 @@ export async function assertPackageReleaseVersion(tag, frontendRoot = FRONTEND_R
     .filter(([, current]) => current !== version)
     .map(([path, current]) => `${path}=${JSON.stringify(current)}`);
   if (mismatches.length) {
-    throw new Error(`Frontend package versions must match latest stable Release ${version}; found ${mismatches.join(", ")}`);
+    throw new Error(`Frontend package versions must match the pinned version ${version}; found ${mismatches.join(", ")}`);
   }
   return version;
 }

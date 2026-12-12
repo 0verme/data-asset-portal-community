@@ -74,6 +74,11 @@ jobs:
           fi
           python "$guard_path" --base "$ARCHITECTURE_BASE" --tree "$GITHUB_SHA"
 
+      - name: Require published release proof for a website version change
+        env:
+          RELEASE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python deploy/demo/delivery.py website "$RELEASE_BASE"
+
       - name: Set up Node for Repository Guard
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.0.0
         with:
@@ -818,8 +823,6 @@ jobs:
         working-directory: frontend
     env:
       DOCS_FAST_PATH: ${{ github.event_name == 'pull_request' && needs.repository-guard.outputs.docs_only == 'true' }}
-      # Read-only token for the public Releases API; avoids unauthenticated rate limits.
-      DAP_RELEASE_TOKEN: ${{ github.token }}
     steps:
       - name: Report verified Markdown-only fast path
         if: env.DOCS_FAST_PATH == 'true'
@@ -841,7 +844,7 @@ jobs:
         if: env.DOCS_FAST_PATH != 'true'
         run: npm ci
 
-      - name: Verify npm package versions match the latest stable Release
+      - name: Verify npm versions match the checkout and exercise release sync
         if: env.DOCS_FAST_PATH != 'true'
         run: |
           npm run release:check
@@ -893,6 +896,26 @@ jobs:
         if: env.DOCS_FAST_PATH != 'true'
         run: node scripts/verify-remote-ai-isolation.mjs
 
+      - name: Bind Remote artifacts to the checkout before the Mock build
+        if: env.DOCS_FAST_PATH != 'true' && matrix.node == '22'
+        working-directory: .
+        run: |
+          set -euo pipefail
+          node frontend/scripts/build-info.mjs > "$RUNNER_TEMP/backend-build-info.json"
+          digest=$(python3 deploy/demo/delivery.py bundle "$RUNNER_TEMP/candidate" "$GITHUB_SHA" \
+            --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --stamp "$RUNNER_TEMP/backend-build-info.json")
+          printf 'Candidate %s (%s/%s) SHA-256 `%s`\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve candidate for separate release admission
+        if: env.DOCS_FAST_PATH != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.node == '22'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Explicit static Demo build
         if: env.DOCS_FAST_PATH != 'true'
         env:
@@ -928,9 +951,6 @@ jobs:
     defaults:
       run:
         working-directory: frontend
-    env:
-      # The Vite dev server resolves the same immutable release metadata as production builds.
-      DAP_RELEASE_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Node

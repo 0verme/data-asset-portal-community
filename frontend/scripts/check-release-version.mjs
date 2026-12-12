@@ -1,8 +1,8 @@
-import { assertPackageReleaseVersion, releaseMetadataForTag, resolveReleaseMetadata } from "./release-metadata.mjs";
+import { readPinnedRelease } from "./release-metadata.mjs";
 
-const tagArgument = process.argv[2];
-const metadata = tagArgument
-  ? releaseMetadataForTag(tagArgument, process.env.GITHUB_REPOSITORY, "release-check")
-  : await resolveReleaseMetadata({ env: { ...process.env, DAP_RELEASE_TAG: "" } });
-const version = await assertPackageReleaseVersion(metadata.version);
-console.log(`Frontend package.json and package-lock.json match latest stable Release ${version}.`);
+const pin = await readPinnedRelease();
+const expected = process.argv[2];
+if (expected && (expected !== pin.productVersion || expected !== pin.websiteVersion)) {
+  throw new Error("Release sync did not produce the requested product and website versions");
+}
+console.log("Verified package.json and both root lock versions against", pin.productVersion);

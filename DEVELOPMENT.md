@@ -35,7 +35,7 @@ npm run build
 PowerShell 同样可直接执行 `npm run build`。
 本地演示继续使用 `VITE_API_MODE=mock` 的开发服务器，不生成 Mock 发布包。
 
-前端版本在 Vite 启动/构建时从 GitHub 最新稳定 Release 解析，API 不可用时会明确报错而不回退到固定版本。需要模拟版本时，可显式设置 `DAP_RELEASE_TAG=v0.2.6`；该覆盖仅用于本次本地验证，不会修改 npm 包版本。实际提交可在生产包的 `build-info.json` 及后端 `/api/version` 核对。完整规则见[产品版本与构建追溯](./docs/release-versioning.md)。
+Vite 启动和构建时读取 `frontend/release.json`，离线核对三处 npm 快照。可选的 `DAP_RELEASE_TAG` 仅用于核对固定值。实际提交可在生产包的 `build-info.json` 及后端 `/api/version` 核对。完整规则见[产品版本与构建追溯](./docs/release-versioning.md)。
 
 ### 后端
 

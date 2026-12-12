@@ -15,8 +15,8 @@
 | 生命周期 | 全部资产 | 环境名称 |
 | --- | ---: | ---: |
 | BUILD_ONLY | 7 | 7 |
-| CONDITIONAL | 19 | 8 |
-| DEFAULTED | 75 | 32 |
+| CONDITIONAL | 18 | 7 |
+| DEFAULTED | 76 | 33 |
 | DEPRECATED_ACTIVE | 1 | 1 |
 | DEV_ONLY | 1 | 1 |
 | OPS_ONLY | 12 | 11 |
@@ -26,7 +26,7 @@
 | TEST_CI_ONLY | 32 | 32 |
 | UNKNOWN | 2 | 2 |
 
-普通后端必填 2 项。门户部署与构建按场景条件必填 11 项，含独立数据库密码、模型 Secret 及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
+普通后端必填 2 项。门户部署与构建按场景条件必填 10 项，含独立数据库密码、模型 Secret 及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
 
 ## 12 个部署场景
 
@@ -39,12 +39,12 @@
 | SQLite 正式 Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 准备 primary SQLite YAML、迁移、创建管理员并配置 HTTPS。 |
 | PostgreSQL 正式 Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 准备 PG profile、schema 和认证；独立密码 Secret +1。 |
 | MySQL 正式 Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 准备 MySQL profile 和认证；独立密码 Secret +1。 |
-| GaussDB/DWS 内网正式部署 | 4 | 3 | DAP_RELEASE_TAG | APP_SECRET_KEY, ASSET_DB_PROFILE | 隔离构建依赖、已核验 Release 标签、可读厂商 JAR 和 JDBC profile；独立密码 Secret +1。预构建 dist 减去标签。 |
+| GaussDB/DWS 内网正式部署 | 4 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 隔离构建依赖、经核验的交付记录、可读厂商 JAR 和 JDBC profile。独立密码 Secret +1。 |
 | Local AI 问答 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用主开关并配置模型地址与模型名。旧部署在启动前按迁移手册导入历史 ENV。 |
 | External RAG 独立检索 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, RAG_SEARCH_SERVICE_TOKEN | 后台选择 external 并配置服务地址；外部问答生成另需模型 Secret 和后台模型配置。 |
 | Hybrid 问答，双路均可用 | 7 | 6 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY, RAG_SEARCH_SERVICE_TOKEN, DAP_SNAPSHOT_CATALOG_ID, DAP_SNAPSHOT_WORKLOAD_ID | 后台配置 hybrid 和模型；外部服务部署、匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。 |
 | 指标研发辅助（首页与 Ask AI 流式入口） | 5 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用 AI 及指标研发子开关并配置模型，使用者须有现有指标目录访问权限。 |
-| 无公网的门户源码构建 | 2 | 1 | DAP_RELEASE_TAG | — | 预置已核验的正式标签以及匹配本机的完整构建依赖。无 Git 的归档可另给完整 SHA 供诊断。 |
+| 无公网的门户源码构建 | 2 | 0 | — | — | 交付完整源码、固定版本和匹配本机的全部构建依赖。无 Git 的归档可另给完整 SHA 供诊断。 |
 | Python 静态代理 + SQLite Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 搭配已初始化的 SQLite 与管理员。代理使用默认路径、端口、后端上游；生产 HTTPS 由受信入口终止。 自定义 API 前缀需外层重写，上传品牌资源需单独路由到后端。 |
 
 | 场景 | 回归入口 | 验收边界 |
@@ -59,7 +59,7 @@
 | External RAG 独立检索 | [test_retrieval_provider.py](../backend/tests/test_retrieval_provider.py) | 合成 HTTP/检索响应和故障路径；现场检索服务、索引、证书 NOT VERIFIED。 |
 | Hybrid 问答，双路均可用 | [test_ai_ask_hybrid.py](../backend/tests/test_ai_ask_hybrid.py) | 合成双路、来源校验和降级；实际跨仓 BGE 权重、mTLS 与生产索引 NOT VERIFIED。 |
 | 指标研发辅助（首页与 Ask AI 流式入口） | [test_indicator_development_execution.py](../backend/tests/test_indicator_development_execution.py) | 验证登录及游客目录授权、公开投影、后台子开关与应急停用。 |
-| 无公网的门户源码构建 | [release-metadata.test.mjs](../frontend/scripts/release-metadata.test.mjs) | 阻断外联，用完整本机缓存重建归档及正式标签；企业镜像完整性由部署方验收。 |
+| 无公网的门户源码构建 | [release-metadata.test.mjs](../frontend/scripts/release-metadata.test.mjs) | 普通构建不查询 latest。正式推广另需验证发布与交付记录。企业镜像完整性由部署方验收。 |
 | Python 静态代理 + SQLite Remote | [test_serve_dist_linux.py](../frontend/tests/test_serve_dist_linux.py) | 回环代理、预构建 dist、SQLite 登录与 SSE；生产 TLS、外层重写和上传品牌链路 NOT VERIFIED。 |
 
 ## 后台运营配置归属与重置策略
@@ -133,8 +133,8 @@
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
 | `DAP_BUILD_SHA` | DEFAULTED | 本 checkout HEAD；无 Git 时 null | 可省略 |
-| `DAP_RELEASE_TAG` | CONDITIONAL | Release 事件或联网查询 latest | 非 Release 事件的离线门户源码构建 |
-| `DAP_RELEASE_TOKEN` | BUILD_ONLY | GITHUB_TOKEN 或匿名请求 | 可选，用于联网构建认证/限流 |
+| `DAP_RELEASE_TAG` | DEFAULTED | frontend/release.json 的 productVersion | 可省略 |
+| `DAP_RELEASE_TOKEN` | BUILD_ONLY | GITHUB_TOKEN 或匿名请求 | 可选，仅用于发布后对账 |
 
 ## 专项运维（12）
 

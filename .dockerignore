@@ -23,6 +23,7 @@
 !frontend/appearance-bootstrap.js
 !frontend/index.html
 !frontend/package*.json
+!frontend/release.json
 !frontend/tsconfig.app.json
 !frontend/vite.config.js
 !frontend/public/

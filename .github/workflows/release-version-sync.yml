@@ -37,7 +37,12 @@ jobs:
           DAP_RELEASE_TOKEN: ${{ github.token }}
         run: node frontend/scripts/sync-release-version.mjs
 
+      - name: Keep a pending candidate intact
+        if: steps.sync.outputs.should_sync == 'false'
+        run: echo 'The checked-out version is ahead of the published Release. No promotion or downgrade.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Render and verify the release snapshot
+        if: steps.sync.outputs.should_sync == 'true'
         env:
           RELEASE_TAG: ${{ steps.sync.outputs.latest_tag }}
         run: |
@@ -46,6 +51,7 @@ jobs:
           node website/build.mjs --check
 
       - name: Open or refresh the protected-branch synchronization PR
+        if: steps.sync.outputs.should_sync == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash frontend/scripts/release-sync-pr.sh

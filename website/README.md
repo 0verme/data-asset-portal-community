@@ -1,6 +1,6 @@
 # DAP 官网
 
-Cloudflare Pages直接发布已提交的 `website/`，构建命令留空，生产分支为 `main`，PR分支使用现有独立预览机制。不要在本地验收或PR阶段发布到生产域。
+Cloudflare Pages直接发布已提交的 `website/`，构建命令留空，生产分支为 `main`，PR分支使用现有独立预览机制。不要在本地验收或PR阶段发布到生产域。版本准备 PR 可运行 `node website/build.mjs --candidate-preview`，使用打印出的临时目录预览产品候选版本。正式快照仅在发布后经[版本校验和同步 PR](../docs/release-versioning.md#构建和发布)更新。
 
 中英文首页、数据资产目录、元数据接入指南、入门文档共用原有路由注册表、本地化JSON、Node静态生成与页面模板。正文在HTML中可索引；禁用JavaScript仍可阅读全部产品任务与文档。不调用产品API，不包含应用后台、RAG运行时或第三方页面框架。
 
@@ -67,7 +67,7 @@ Pages 按最近目录的 `404.html` 提供真正的 HTTP 404：`/en/` 下使用 
 
 [兼容夹具](../scripts/website/fixtures/seo-baseline.json)记录V2前六个正式页面的Title、Description、canonical、hreflang、OG/Twitter、结构化数据及锚点。HTTP门禁要求旧集合仍是新集合的子集，元数据不漂移。新增 `/docs/` 与 `/en/docs/`，不删除或重命名旧页面。历史首页片段转到对应V2章节，原就绪度统计不再作为首页营销数字展示。
 
-有意调整旧URL或SEO时，应单独说明影响、重定向与审核依据，再更新契约；不能为了使测试通过直接接受丢失。页脚稳定版本由既有Release工作流、`frontend/package.json`和 `{releaseTag}` 驱动；品牌母版继续从 `frontend/public/brand/` 按字节同步。
+有意调整旧URL或SEO时，应单独说明影响、重定向与审核依据，再更新契约；不能为了使测试通过直接接受丢失。页脚稳定版本由`frontend/release.json` 的 `websiteVersion` 和 `{releaseTag}` 驱动；品牌母版继续从 `frontend/public/brand/` 按字节同步。
 
 ## 案例与录制来源
 
