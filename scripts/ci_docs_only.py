@@ -686,6 +686,12 @@ def _cmd_check_docs(args: argparse.Namespace) -> int:
             print(f"FAIL: {err}")
         return 1
 
+    # Repository Guard has the stdlib and a shallow checkout. Replay frozen
+    # delivery facts and synthetic Git histories offline on both CI paths.
+    delivery = unittest.defaultTestLoader.loadTestsFromName("backend.tests.test_issue_delivery")
+    if not delivery.countTestCases() or not unittest.TextTestRunner(verbosity=1).run(delivery).wasSuccessful():
+        return 1
+
     if str(args.docs_only).strip().lower() == "true" or result.docs_only:
         test_names = [
             "backend.tests.test_repo_safety_guard",
