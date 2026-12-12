@@ -88,8 +88,10 @@ function ListLayout({ tables, query, onOpen }: TableLayoutProps) {
                 ) : null}
               </td>
               <td data-label={t("businessMeaning")}>
-                <span className="t-cn"><Highlight text={table.cn} q={query} /></span>
-                <AssetBusinessMeaning table={table} />
+                <div>
+                  <span className="t-cn"><Highlight text={table.cn} q={query} /></span>
+                  <AssetBusinessMeaning table={table} />
+                </div>
               </td>
               <td data-label={t("domain")}><DomainBadge domain={getWarehouseDomainLabel(table.domain, t)} /></td>
               <td data-label={t("layer")}><LayerBadge layer={table.layer} /></td>
