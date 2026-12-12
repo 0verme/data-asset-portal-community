@@ -4,6 +4,7 @@ import {
   DEFAULT_ASSET_ROUTE,
   DEFAULT_API_ASSET_FILTER,
   DEFAULT_API_ASSET_ROUTE,
+  DEFAULT_INDICATOR_FILTER,
   DEFAULT_INDICATOR_ROUTE,
   DEFAULT_MAPPING_ROUTE,
   DEFAULT_PUSH_FILTER,
@@ -109,6 +110,7 @@ export interface NavigationActions {
 }
 
 export interface UseNavigationControllerResult extends ExtendedNavigationState {
+  setListReadiness: (enabled: boolean) => void;
   setModule: (value: ModuleId | ((prev: ModuleId) => ModuleId)) => void;
   setQuery: (value: string | ((prev: string) => string)) => void;
   setRoute: (value: AssetRoute | ((prev: AssetRoute) => AssetRoute)) => void;
@@ -159,6 +161,26 @@ export function useNavigationController({
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const setListReadiness = useCallback((enabled: boolean) => {
+    setNavigationState(current => {
+      const readiness = enabled ? 'incomplete' : undefined;
+      const query = enabled ? '' : current.query;
+      if (current.module === 'indicator' && current.indicatorRoute.page === 'list') {
+        return { ...current, query, indicatorRoute: { ...current.indicatorRoute, readiness },
+          indicatorFilter: enabled ? DEFAULT_INDICATOR_FILTER : current.indicatorFilter };
+      }
+      if (current.module === 'report' && current.reportRoute.page === 'list') {
+        return { ...current, query, reportRoute: { ...current.reportRoute, readiness },
+          reportFilter: enabled ? DEFAULT_REPORT_FILTER : current.reportFilter };
+      }
+      if (current.module === 'apiAsset' && current.apiAssetRoute.page === 'list') {
+        return { ...current, query, apiAssetRoute: { ...current.apiAssetRoute, readiness },
+          apiAssetFilter: enabled ? DEFAULT_API_ASSET_FILTER : current.apiAssetFilter };
+      }
+      return current;
+    });
   }, []);
 
   const setNavigationField = useCallback(
@@ -272,6 +294,7 @@ export function useNavigationController({
 
   return {
     ...navigationState,
+    setListReadiness,
     setModule,
     setQuery,
     setRoute,

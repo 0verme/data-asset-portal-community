@@ -24,6 +24,7 @@ from typing import Any, cast
 from sqlalchemy import and_, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
+from .readiness import incomplete
 
 # pyright: reportMissingImports=false
 
@@ -533,8 +534,10 @@ class ReportService(AuditActorMixin):
         }
 
     def _build_report_filters(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None,
-                              *, paged=False, profile=None):
+                              *, paged=False, profile=None, readiness=None):
         clauses = [report_asset.c.is_deleted == "N"]
+        if readiness == "incomplete":
+            clauses.append(incomplete("report"))
         if report_type:
             clauses.append(report_asset.c.report_type == report_type)
         if domain:
@@ -789,17 +792,17 @@ class ReportService(AuditActorMixin):
         )
         return select(*columns)
 
-    def _db_reports(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None):
+    def _db_reports(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None, readiness=None):
         statement = self._report_statement().where(
-            *self._build_report_filters(keyword, report_type, domain, status, owner_dept)
+            *self._build_report_filters(keyword, report_type, domain, status, owner_dept, readiness=readiness)
         ).order_by(report_asset.c.report_code)
         return [self._row_to_item(row) for row in self._fetch_rows(statement)]
 
     def get_report_page(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None,
-                        page=None, page_size=None, sort_key=None, sort_direction=None, profile=None):
+                        page=None, page_size=None, sort_key=None, sort_direction=None, profile=None, readiness=None):
         page, page_size = resolve_paging(page, page_size)
         filters = self._build_report_filters(keyword, report_type, domain, status, owner_dept,
-                                             paged=True, profile=profile)
+                                             paged=True, profile=profile, readiness=readiness)
         columns = {
             "code": report_asset.c.report_code, "name": report_asset.c.report_name,
             "type": report_asset.c.report_type, "status": report_asset.c.status_code,
@@ -834,9 +837,9 @@ class ReportService(AuditActorMixin):
                     "page": page, "pageSize": page_size, "facets": facets,
                     "stats": {"reportCount": all_report_count}}
 
-    def get_reports(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None):
+    def get_reports(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None, readiness=None):
         return self._resolve_item_relations(
-            self._db_reports(keyword=keyword, report_type=report_type, domain=domain, status=status, owner_dept=owner_dept)
+            self._db_reports(keyword=keyword, report_type=report_type, domain=domain, status=status, owner_dept=owner_dept, readiness=readiness)
         )
 
     def get_report_detail(self, report_code):

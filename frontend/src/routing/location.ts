@@ -145,6 +145,7 @@ export function parseInitialLocation(): LocationSnapshot {
   const segments = pathname.split("/").filter(Boolean);
   const top = segments[0] || "";
 
+  const incomplete = searchParams.get("readiness") === "incomplete";
   const indicatorDimension = searchParams.get("dimension");
   const indicatorView = readOption(
     INDICATOR_VIEW_OPTIONS,
@@ -264,7 +265,8 @@ export function parseInitialLocation(): LocationSnapshot {
     if (segments[1]) {
       return { ...base, module: "indicator", indicatorRoute: { page: "view", id: decodeURIComponent(segments[1]) } };
     }
-    return { ...base, module: "indicator" };
+    return { ...base, module: "indicator", indicatorRoute: incomplete
+      ? { ...DEFAULT_INDICATOR_ROUTE, readiness: "incomplete" } : DEFAULT_INDICATOR_ROUTE };
   }
   if (top === "report-assets") {
     if (invalidDetailPath) return notFound;
@@ -277,14 +279,16 @@ export function parseInitialLocation(): LocationSnapshot {
     if (segments[1]) {
       return { ...base, module: "report", reportRoute: { page: "view", code: decodeURIComponent(segments[1]) } };
     }
-    return { ...base, module: "report" };
+    return { ...base, module: "report", reportRoute: incomplete
+      ? { ...DEFAULT_REPORT_ROUTE, readiness: "incomplete" } : DEFAULT_REPORT_ROUTE };
   }
   if (top === "api-assets") {
     if (invalidDetailPath) return notFound;
     if (segments[1] === "new") return { ...base, module: "apiAsset", apiAssetRoute: { page: "new", code: null } };
     if (segments[1] && segments[2] === "edit") return { ...base, module: "apiAsset", apiAssetRoute: { page: "edit", code: decodeURIComponent(segments[1]) } };
     if (segments[1]) return { ...base, module: "apiAsset", apiAssetRoute: { page: "view", code: decodeURIComponent(segments[1]) } };
-    return { ...base, module: "apiAsset" };
+    return { ...base, module: "apiAsset", apiAssetRoute: incomplete
+      ? { ...DEFAULT_API_ASSET_ROUTE, readiness: "incomplete" } : DEFAULT_API_ASSET_ROUTE };
   }
   if (top === "field-mapping" && segments.length > 1) return notFound;
   if (top === "field-mapping") {
@@ -332,7 +336,8 @@ export function parseInitialLocation(): LocationSnapshot {
           : { page: "detail", table: decodeURIComponent(segments[1]) },
       };
     }
-    return { ...base, module: "dwm" };
+    return { ...base, module: "dwm", assetRoute: incomplete
+      ? { ...DEFAULT_ASSET_ROUTE, readiness: "incomplete" } : DEFAULT_ASSET_ROUTE };
   }
   if (top === "upstream") {
     if (invalidDetailPath) return notFound;
@@ -535,6 +540,11 @@ export function buildNavigationLocation({
     routes.system || DEFAULT_SYSTEM_ROUTE,
   );
   const params = new URLSearchParams();
+  const filterRoute = module === "dwm" ? routes.asset : module === "indicator" ? routes.indicator
+    : module === "report" ? routes.report : module === "apiAsset" ? routes.apiAsset : null;
+  if (filterRoute?.readiness === "incomplete" && (filterRoute.page === "home" || filterRoute.page === "list")) {
+    params.set("readiness", "incomplete");
+  }
   const asset = urlState.asset || {};
   const indicator = urlState.indicator || {};
   const report = urlState.report || {};

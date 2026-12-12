@@ -32,6 +32,8 @@ from ..settings import get_page_size_limits
 from ..utils.data_types import DEFAULT_DATA_TYPE, normalize_data_type
 from ..utils.ddl_generator import generate_table_ddl, get_ddl_dialect_label, normalize_db_dialect
 from ..utils.service_perf import log_slow_service_call
+from .asset_health import asset_risks
+from .readiness import incomplete
 from .asset_field_match import (
     ASSET_FIELD_ACTIVE_VALUE,
     ASSET_FIELD_MATCH_COLUMNS,
@@ -393,9 +395,11 @@ class AssetsService(AuditActorMixin):
             )
         )
 
-    def _build_asset_filters(self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None):
+    def _build_asset_filters(self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None, readiness=None):
         code_to_name, name_to_code = self._load_domain_mappings()
         clauses = [asset_table.c.is_deleted == "N"]
+        if readiness == "incomplete":
+            clauses.append(incomplete("data-warehouse"))
         normalized_keyword = str(keyword or "").strip().lower()
         if normalized_keyword:
             field_match = exists(
@@ -441,6 +445,7 @@ class AssetsService(AuditActorMixin):
         page=None,
         page_size=None,
         order_by=None,
+        readiness=None,
     ):
         paginate = page is not None or page_size is not None
         page, page_size = self._resolve_paging(page=page, page_size=page_size)
@@ -451,6 +456,7 @@ class AssetsService(AuditActorMixin):
             layer=layer,
             domain=domain,
             owner=owner,
+            readiness=readiness,
         )
         normalized_keyword = str(keyword or "").strip().lower()
         field_match_sql = None
@@ -509,13 +515,14 @@ class AssetsService(AuditActorMixin):
             row["domain_name"] = code_to_name.get(row.get("domain_code"), row.get("domain_code") or "")
         return rows, page, page_size
 
-    def _count_asset_rows(self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None):
+    def _count_asset_rows(self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None, readiness=None):
         clauses, _ = self._build_asset_filters(
             keyword=keyword,
             schema_name=schema_name,
             layer=layer,
             domain=domain,
             owner=owner,
+            readiness=readiness,
         )
         statement = select(func.count().label("total_count")).select_from(
             asset_table.outerjoin(asset_domain, asset_domain.c.domain_code == asset_table.c.domain_code)
@@ -959,8 +966,9 @@ class AssetsService(AuditActorMixin):
             "fields": deepcopy(fields),
         }
 
-    def _with_empty_asset_risks(self, table):
-        return {**table, "assetRisks": []}
+    def _with_asset_risks(self, table, *, row=None, viewer=None):
+        risks = asset_risks(row, self._db, viewer) if row is not None else []
+        return {**table, "assetRisks": risks}
 
     def _build_metadata_ddl(self, table):
         dialect = self._resolve_ddl_dialect()
@@ -1500,6 +1508,7 @@ class AssetsService(AuditActorMixin):
         page=None,
         page_size=None,
         order_by=None,
+        readiness=None,
     ):
         with database_transaction():
             table_rows, _, _ = self._select_asset_rows(
@@ -1511,6 +1520,7 @@ class AssetsService(AuditActorMixin):
                 page=page,
                 page_size=page_size,
                 order_by=order_by,
+                readiness=readiness,
             )
             fields_by_asset = self._load_field_rows(
                 [row["asset_id"] for row in table_rows],
@@ -1530,6 +1540,7 @@ class AssetsService(AuditActorMixin):
         page=None,
         page_size=None,
         order_by=None,
+        readiness=None,
     ):
         with database_transaction():
             rows, normalized_page, normalized_page_size = self._select_asset_rows(
@@ -1541,6 +1552,7 @@ class AssetsService(AuditActorMixin):
                 page=page or 1,
                 page_size=page_size,
                 order_by=order_by,
+                readiness=readiness,
             )
             total = int(rows[0].get("total_count") or 0) if rows else 0
             if not rows and normalized_page > 1:
@@ -1550,6 +1562,7 @@ class AssetsService(AuditActorMixin):
                     layer=layer,
                     domain=domain,
                     owner=owner,
+                    readiness=readiness,
                 )
             return {
                 "items": [self._to_asset_table(row, []) for row in rows],
@@ -1558,15 +1571,19 @@ class AssetsService(AuditActorMixin):
                 "total": total,
             }
 
-    def get_asset_detail(self, table_name):
+    def get_asset_detail(self, table_name, *, viewer=None):
         """Compatibility read by table_name; ambiguous matches raise AssetAmbiguousError."""
         with database_transaction():
-            return self._with_empty_asset_risks(self._get_db_asset_detail(table_name))
+            row = self._get_db_asset_detail_row(table_name)
+            table = self._asset_detail_from_row(row)
+        return self._with_asset_risks(table, row=row, viewer=viewer)
 
-    def get_asset_detail_by_id(self, asset_id):
+    def get_asset_detail_by_id(self, asset_id, *, viewer=None):
         """Canonical read by asset_id."""
         with database_transaction():
-            return self._with_empty_asset_risks(self._get_db_asset_detail_by_id(asset_id))
+            row = self._get_db_asset_detail_row_by_id(asset_id)
+            table = self._asset_detail_from_row(row)
+        return self._with_asset_risks(table, row=row, viewer=viewer)
 
     def get_asset_fields(self, table_name):
         with database_transaction():
@@ -1642,7 +1659,7 @@ class AssetsService(AuditActorMixin):
             self._insert_change_log(asset_id, table["name"], "CREATE_TABLE", None, after_data),
         ]
         self._execute_statements(statements)
-        return self._with_empty_asset_risks(self._get_db_asset_detail_by_id(asset_id)), table, after_data
+        return self._with_asset_risks(self._get_db_asset_detail_by_id(asset_id)), table, after_data
 
     @actor_aware
     def update_asset_table(self, table_name, payload):
@@ -1749,7 +1766,7 @@ class AssetsService(AuditActorMixin):
         ]
         self._execute_statements(statements)
         return (
-            self._with_empty_asset_risks(self._get_db_asset_detail_by_id(asset_id)),
+            self._with_asset_risks(self._get_db_asset_detail_by_id(asset_id)),
             current,
             after_data,
             table["name"],

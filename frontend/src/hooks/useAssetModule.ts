@@ -59,6 +59,7 @@ export interface AssetNavigationSnapshot {
 }
 
 export interface UseAssetModuleProps {
+  viewerKey: string;
   active?: boolean | undefined;
   query: string;
   setQuery: (query: string) => void;
@@ -116,6 +117,7 @@ export interface UseAssetModuleResult {
   handleSaveTable: (table: AssetTableItem, oldName?: string) => Promise<void>;
   handleDeleteTable: (tableName: string) => Promise<void>;
   resetAssetNavigation: () => void;
+  setIncomplete: (enabled: boolean) => void;
   domainCounts: Record<string, number>;
   layerCounts: Record<string, number>;
   filteredTables: AssetTableItem[];
@@ -127,6 +129,7 @@ export interface UseAssetModuleResult {
 
 export function useAssetModule({
   active,
+  viewerKey,
   query,
   setQuery,
   route,
@@ -149,7 +152,8 @@ export function useAssetModule({
   const homeRequestRef = useRef(0);
   const facetCacheRef = useRef(new Map<string, Promise<[DomainCountItem[], LayerCountItem[]]>>());
 
-  const [detailAsset, setDetailAsset] = useState<AssetTableItem | null>(null);
+  const [detail, setDetail] = useState<{ viewer: string; item: AssetTableItem } | null>(null);
+  const detailAsset = detail?.viewer === viewerKey ? detail.item : null;
   const [detailFields, setDetailFields] = useState<AssetTableField[]>([]);
   const [detailDDL, setDetailDDL] = useState<DDLNormalizedResult>({
     ddl: '',
@@ -224,6 +228,7 @@ export function useAssetModule({
       const facetCached = facetCacheRef.current.get(facetKey);
       const [tablePage, [domainList, layerList]] = await Promise.all([
         getAssetTablePage({
+          readiness: route.readiness,
           page,
           pageSize,
           keyword: query.trim() || undefined,
@@ -247,7 +252,7 @@ export function useAssetModule({
     } finally {
       if (requestId === homeRequestRef.current) setHomeLoading(false);
     }
-  }, [domain, page, pageSize, query, selectedLayer]);
+  }, [domain, page, pageSize, query, selectedLayer, route.readiness]);
 
   const detailRequestRef = useRef(0);
   const loadDetailData = useCallback(async (identity: AssetIdentity): Promise<void> => {
@@ -257,12 +262,12 @@ export function useAssetModule({
     try {
       const [asset, ddlData] = await Promise.all([getAssetDetail(identity), getAssetDDL(identity)]);
       if (requestId !== detailRequestRef.current) return;
-      setDetailAsset(asset);
+      setDetail({ viewer: viewerKey, item: asset });
       setDetailFields(asset.fields || []);
       setDetailDDL(ddlData);
     } catch (error: unknown) {
       if (requestId !== detailRequestRef.current) return;
-      setDetailAsset(null);
+      setDetail(null);
       setDetailFields([]);
       setDetailDDL({
         ddl: '',
@@ -273,11 +278,11 @@ export function useAssetModule({
     } finally {
       if (requestId === detailRequestRef.current) setDetailLoading(false);
     }
-  }, []);
+  }, [viewerKey]);
 
   useEffect(() => {
     setPage(1);
-  }, [domain, query, selectedLayer]);
+  }, [domain, query, selectedLayer, route.readiness]);
 
   useLayoutEffect(() => {
     if (!active) return undefined;
@@ -294,7 +299,7 @@ export function useAssetModule({
     if (active && (route.page === 'detail' || route.page === 'edit') && (route.table || route.assetId)) {
       loadDetailData({ assetId: route.assetId, tableName: route.table });
     } else {
-      setDetailAsset(null);
+      setDetail(null);
       setDetailFields([]);
       setDetailDDL({
         ddl: '',
@@ -505,6 +510,17 @@ export function useAssetModule({
     handleSaveTable,
     handleDeleteTable,
     resetAssetNavigation,
+    setIncomplete(enabled) {
+      clearModuleNavigationState('dwm');
+      if (enabled) {
+        setQuery('');
+        setDomain(null);
+        setSelectedLayer(null);
+      }
+      setPage(1);
+      setRoute({ ...getModuleListRoute('dwm') as AssetRoute, readiness: enabled ? 'incomplete' : undefined });
+      scrollMainToTop();
+    },
     domainCounts,
     layerCounts,
     filteredTables,

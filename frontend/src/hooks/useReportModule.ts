@@ -129,7 +129,7 @@ export function useReportModule({
   const [reportSort, setReportSort] = useState('code:asc');
   const [pageData, setPageData] = useState<ReportPageResult | null>(null);
   const listSequence = useRef(0);
-  const listKey = JSON.stringify([active, query, reportFilter, reportPage, reportPageSize, reportSort, canEdit]);
+  const listKey = JSON.stringify([active, reportRoute.readiness, query, reportFilter, reportPage, reportPageSize, reportSort, canEdit]);
   const latestListKey = useRef(listKey);
   latestListKey.current = listKey;
   const [detail, setDetail] = useState<{ key: string; item: MockReportItem | null; error?: unknown }>({ key: '', item: null });
@@ -148,6 +148,7 @@ export function useReportModule({
     setListFailure(null);
     try {
       const result = await getReportPage({
+        readiness: reportRoute.readiness,
         keyword: query, type: reportFilter.type === 'all' ? undefined : reportFilter.type || undefined,
         status: reportFilter.status === 'all' ? undefined : reportFilter.status || undefined,
         ownerDept: reportFilter.ownerDept === 'all' ? undefined : reportFilter.ownerDept || undefined,
@@ -168,7 +169,7 @@ export function useReportModule({
     } finally {
       if (sequence === listSequence.current && latestListKey.current === listKey) setReportLoading(false);
     }
-  }, [query, reportFilter, reportPage, reportPageSize, reportSort, listKey]);
+  }, [reportRoute.readiness, query, reportFilter, reportPage, reportPageSize, reportSort, listKey]);
   const reloadRef = useRef(loadReportData);
   reloadRef.current = loadReportData;
 
@@ -179,7 +180,7 @@ export function useReportModule({
 
   useEffect(() => {
     setReportPage(1);
-  }, [query, reportFilter, reportPageSize, reportSort]);
+  }, [reportRoute.readiness, query, reportFilter, reportPageSize, reportSort]);
 
   useEffect(() => {
     if (!active || !needsDetail || !reportRoute.code) return;

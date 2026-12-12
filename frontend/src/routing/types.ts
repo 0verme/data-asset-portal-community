@@ -41,7 +41,11 @@ export interface Route {
   view?: string;
 }
 
-export interface AssetRoute extends Route {
+interface ReadinessRoute extends Route {
+  readiness?: "incomplete" | undefined;
+}
+
+export interface AssetRoute extends ReadinessRoute {
   page: string;
   table: string | null;
   /** Canonical asset identity carried in the URL as ``?assetId=``. */
@@ -56,17 +60,17 @@ export interface PushRoute extends Route {
   job: string | null;
 }
 
-export interface IndicatorRoute extends Route {
+export interface IndicatorRoute extends ReadinessRoute {
   page: string;
   id: string | null;
 }
 
-export interface ReportRoute extends Route {
+export interface ReportRoute extends ReadinessRoute {
   page: string;
   code: string | null;
 }
 
-export interface ApiAssetRoute extends Route {
+export interface ApiAssetRoute extends ReadinessRoute {
   page: string;
   code: string | null;
 }

@@ -169,6 +169,7 @@ export function AssetView({
           layout={layout}
           query={query}
           onOpen={assetOpen}
+          onEdit={canEdit && route.readiness === "incomplete" ? (table) => assetEdit(table.name, table.assetId) : undefined}
         />
         <TablePagination
           ariaLabel={t("tablePagination")}

@@ -26,6 +26,7 @@ from ...services.indicator_service import (
     IndicatorNotFoundError,
     IndicatorValidationError,
 )
+from ..readiness import readiness_filter
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -68,6 +69,7 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
         limit: str | None = Query(default=None),
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
+        readiness: dict = Depends(readiness_filter("indicator", "indicator:read")),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -80,11 +82,13 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
                     page_size=page_size if page_size is not None else limit,
                     sort_key=sort_key, sort_direction=sort_direction,
                     profile=profile_for_request(context, authorization),
+                    **readiness,
                 )
             else:
                 payload = {"items": current_service.get_indicators(
                     keyword=keyword, dimension=dimension,
                     dimension_unassigned=dimension_unassigned, status=status,
+                    **readiness,
                 )}
         except IndicatorDataSourceError as error:
             return _service_error_response(error, 500)

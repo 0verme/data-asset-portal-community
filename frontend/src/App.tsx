@@ -408,10 +408,16 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   };
   const writeRoute = writeRoutes[module];
   const editorAccessDenied = Boolean(writeRoute?.pages.includes(writeRoute.page) && !can(writeRoute.permission));
-  const activeCatalogModule = catalogDataAccessReady && !editorAccessDenied ? module : null;
+  const listRoute = module === "dwm" && route.page === "home" ? route
+    : module === "indicator" && indicatorRoute.page === "list" ? indicatorRoute
+    : module === "report" && reportRoute.page === "list" ? reportRoute
+    : module === "apiAsset" && apiAssetRoute.page === "list" ? apiAssetRoute : null;
+  const incomplete = listRoute?.readiness === "incomplete";
+  const activeCatalogModule = catalogDataAccessReady && !editorAccessDenied && (!incomplete || auth.user) ? module : null;
 
   const asset = useAssetModule({
     active: activeCatalogModule === "dwm",
+    viewerKey: navigationAuthKey,
     query,
     setQuery,
     route,
@@ -636,7 +642,16 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     revalidateSession,
   }), [auth, can, canEdit, requireLogin, handleLogout, revalidateSession]);
 
+  const setIncomplete = (enabled: boolean) => {
+    if (!listRoute) return;
+    if (module === "dwm") asset.setIncomplete(enabled);
+    else navigation.setListReadiness(enabled);
+    setSidebarOpen(false);
+    scrollMainToTop();
+  };
+
   const moduleContext: AppModuleContext = {
+    readinessFilter: listRoute ? { incomplete, setIncomplete } : null,
     branding,
     apiAsset,
     apiAssetFilter,

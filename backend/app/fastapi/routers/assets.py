@@ -28,6 +28,9 @@ from ...services.assets_service import (
     AssetNotFoundError,
     AssetValidationError,
 )
+from ...authorization.permissions import ADMIN_ROLE
+from ...services.reconciliation import Access
+from ..readiness import readiness_filter
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -36,6 +39,17 @@ from ..dependencies import (
 )
 from ..public_catalog import profile_for_request, project_public_catalog_value
 from ..errors import _service_error_response
+
+
+def _risk_viewer(context: RequestContext, authorization: Any) -> Access | None:
+    try:
+        auth = authorization.authenticate(context.identity)
+        if not (auth.allowed and auth.authenticated and auth.subject and auth.reason == "authenticated"):
+            return None
+        permissions = authorization.get_permissions(context.identity, authentication=auth)
+        return Access(frozenset(permissions), auth.subject.role_code == ADMIN_ROLE, "internal")
+    except Exception:
+        return None
 
 
 def _asset_payload(payload: AssetTableRequest | None) -> dict[str, Any] | None:
@@ -78,6 +92,8 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
 
     def project_for_request(value: Any, context: RequestContext, authorization: Any) -> Any:
         profile = profile_for_request(context, authorization)
+        if profile != "internal" and isinstance(value, dict) and "assetRisks" in value:
+            value = {**value, "assetRisks": []}
         projected = project_public_catalog_value(
             value, profile=profile
         )
@@ -94,6 +110,7 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
         page_size: str | None = Query(default=None, alias="pageSize"),
         order_by: str | None = Query(default=None, alias="orderBy"),
         summary: str | None = Query(default=None),
+        readiness: dict = Depends(readiness_filter("data-warehouse", "asset:read")),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -109,6 +126,7 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
                     page=page,
                     page_size=page_size,
                     order_by=order_by,
+                    **readiness,
                 )
             else:
                 payload = {
@@ -121,6 +139,7 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
                         page=page,
                         page_size=page_size,
                         order_by=order_by,
+                        **readiness,
                     )
                 }
         except AssetDataSourceError as error:
@@ -139,7 +158,7 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
-            data = current_service.get_asset_detail(table_name)
+            data = current_service.get_asset_detail(table_name, viewer=_risk_viewer(context, authorization))
         except AssetNotFoundError as error:
             return _service_error_response(error, 404)
         except AssetAmbiguousError as error:
@@ -328,7 +347,7 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
-            data = current_service.get_asset_detail_by_id(asset_id)
+            data = current_service.get_asset_detail_by_id(asset_id, viewer=_risk_viewer(context, authorization))
         except AssetNotFoundError as error:
             return _service_error_response(error, 404)
         except AssetDataSourceError as error:

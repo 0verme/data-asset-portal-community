@@ -120,7 +120,7 @@ export function useIndicatorModule({
   const [indicatorSort, setIndicatorSort] = useState('id:asc');
   const [pageData, setPageData] = useState<IndicatorPageResult | null>(null);
   const listSequence = useRef(0);
-  const listKey = JSON.stringify([active, query, indicatorFilter, indicatorPage, indicatorPageSize, indicatorSort, canEdit]);
+  const listKey = JSON.stringify([active, indicatorRoute.readiness, query, indicatorFilter, indicatorPage, indicatorPageSize, indicatorSort, canEdit]);
   const latestListKey = useRef(listKey);
   latestListKey.current = listKey;
   const [detail, setDetail] = useState<{ key: string; item: MockIndicatorItem | null; failure: IndicatorFailure | null }>({ key: '', item: null, failure: null });
@@ -139,6 +139,7 @@ export function useIndicatorModule({
     try {
       const [result, dimensionCatalog] = await Promise.all([
         getIndicatorPage({
+          readiness: indicatorRoute.readiness,
           keyword: query,
           dimension: indicatorFilter.dimension === 'all' || indicatorFilter.dimension === ''
             ? undefined
@@ -172,7 +173,7 @@ export function useIndicatorModule({
     } finally {
       if (sequence === listSequence.current && latestListKey.current === listKey) setIndicatorLoading(false);
     }
-  }, [query, indicatorFilter, indicatorPage, indicatorPageSize, indicatorSort, listKey]);
+  }, [indicatorRoute.readiness, query, indicatorFilter, indicatorPage, indicatorPageSize, indicatorSort, listKey]);
   const reloadRef = useRef(loadIndicatorData);
   reloadRef.current = loadIndicatorData;
 
@@ -183,7 +184,7 @@ export function useIndicatorModule({
 
   useEffect(() => {
     setIndicatorPage(1);
-  }, [query, indicatorFilter, indicatorPageSize, indicatorSort]);
+  }, [indicatorRoute.readiness, query, indicatorFilter, indicatorPageSize, indicatorSort]);
 
   useEffect(() => {
     if (!active || !needsDetail || !indicatorRoute.id) return;

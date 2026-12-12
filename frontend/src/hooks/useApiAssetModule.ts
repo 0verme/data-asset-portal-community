@@ -153,6 +153,7 @@ export function useApiAssetModule({
     try {
       const [result, nextSystems] = await Promise.all([
         getApiAssetPage({
+          readiness: route.readiness,
           keyword: query,
           status: filter.status || undefined,
           method: filter.method || undefined,
@@ -178,9 +179,9 @@ export function useApiAssetModule({
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [filter.downstreamSystemId, filter.method, filter.status, page, pageSize, query]);
+  }, [filter.downstreamSystemId, filter.method, filter.status, page, pageSize, query, route.readiness]);
 
-  const filterKey = JSON.stringify([query.trim(), filter.status || '', filter.method || '', filter.downstreamSystemId || '']);
+  const filterKey = JSON.stringify([route.readiness, query.trim(), filter.status || '', filter.method || '', filter.downstreamSystemId || '']);
   useLayoutEffect(() => {
     if (!active) return;
     if (previousFilterKey.current !== filterKey) {

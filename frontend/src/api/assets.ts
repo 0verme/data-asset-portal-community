@@ -219,6 +219,7 @@ function normalizeTableCollection(tables: unknown): AssetTableItem[] {
 }
 
 export interface AssetQueryParams {
+  readiness?: 'incomplete' | undefined;
   layer?: string | undefined;
   domain?: string | undefined;
   keyword?: string | undefined;
@@ -241,14 +242,17 @@ function getMockTables(params: AssetQueryParams = {}): AssetTableItem[] {
 }
 
 async function getMockAssetTables(params: AssetQueryParams = {}): Promise<AssetTableItem[]> {
-  return normalizeTableCollection(applyOverrides(clone(getMockTables(params))));
+  const rows = normalizeTableCollection(applyOverrides(clone(getMockTables(params))));
+  return params.readiness === 'incomplete' ? rows.filter((item) => !ready(item)) : rows;
+}
+
+function ready(item: AssetTableItem): boolean {
+  return Boolean(item.owner?.trim() && item.desc?.trim());
 }
 
 export function getMockAssetReadinessCounts(): { numerator: number; denominator: number } {
   const tables = normalizeTableCollection(applyOverrides(clone(getMockTables())));
-  const numerator = tables.filter(
-    (table) => String(table.owner || '').trim() !== '' && String(table.desc || '').trim() !== '',
-  ).length;
+  const numerator = tables.filter(ready).length;
   return { numerator, denominator: tables.length };
 }
 
@@ -260,7 +264,20 @@ async function getMockAssetDetail(identity: AssetIdentity | string): Promise<Ass
   if (!table) {
     throw new Error(`未找到数据表: ${assetId !== null ? `assetId=${assetId}` : tableName}`);
   }
-  return table;
+  // Synthetic tables have no audit, lifecycle or source ledger. Unknown facts stay absent.
+  const missing = [
+    ...(!table.owner?.trim() ? ['MISSING_OWNER'] : []),
+    ...(!table.desc?.trim() ? ['MISSING_DESCRIPTION'] : []),
+  ];
+  const count = table.fields.filter((field) => !field.cn?.trim()).length;
+  if (count) missing.push('FIELD_DESCRIPTION_GAPS');
+  return {
+    ...table,
+    assetRisks: missing.map((rule_code) => ({
+      rule_code, severity: 'warning', risk_source: 'portal', asset_name: table.name,
+      ...(rule_code === 'FIELD_DESCRIPTION_GAPS' ? { count } : {}),
+    })),
+  };
 }
 
 async function getMockAssetFields(identity: AssetIdentity | string): Promise<TableField[]> {

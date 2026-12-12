@@ -442,3 +442,27 @@ test("legacy paths resolve explicitly and unsupported paths do not become the po
     assert.equal(parseLocation(path).module, "notFound", path);
   }
 });
+
+test("incomplete readiness round-trips only on the four remediation lists", () => {
+  for (const [path, key, route] of [
+    ["/data-warehouse", "assetRoute", "asset"],
+    ["/indicator-maintenance", "indicatorRoute", "indicator"],
+    ["/report-assets", "reportRoute", "report"],
+    ["/api-assets", "apiAssetRoute", "apiAsset"],
+  ] as const) {
+    const url = path + "?readiness=incomplete";
+    const list = parseLocation(url);
+    assert.equal(list[key].readiness, "incomplete");
+    assert.equal(buildNavigationLocation({
+      module: list.module, routes: { [route]: list[key] },
+    }).url, url);
+    for (const ignored of [path + "?readiness=other", path + "/ITEM?readiness=incomplete",
+      path + "/ITEM/edit?readiness=incomplete", path]) {
+      assert.equal(parseLocation(ignored)[key].readiness, undefined, ignored);
+    }
+    const detail = parseLocation(path + "/ITEM");
+    assert.equal(buildNavigationLocation({
+      module: detail.module, routes: { [route]: { ...detail[key], readiness: "incomplete" } },
+    }).url, path + "/ITEM");
+  }
+});

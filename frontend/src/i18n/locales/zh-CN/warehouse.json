@@ -75,6 +75,7 @@
   },
   "backToList": "返回数据仓库列表",
   "editTable": "编辑表",
+  "editNamedTable": "编辑表 {{tableName}}",
   "copied": "已复制",
   "copyTableName": "复制表名",
   "viewDdl": "查看 DDL",
@@ -99,8 +100,38 @@
   "fieldSearchEmpty": "没有匹配“{{query}}”的字段。",
   "noFields": "当前表暂无字段。",
   "risk": {
+    "checks": {
+      "MISSING_OWNER": {
+        "title": "缺少负责人",
+        "message": "请在表信息中指定负责团队或联系人。"
+      },
+      "MISSING_DESCRIPTION": {
+        "title": "缺少表说明",
+        "message": "请补充表的业务用途和数据范围。"
+      },
+      "MISSING_LAYER": {
+        "title": "缺少分层",
+        "message": "请为这张已接入的表补充数仓分层。"
+      },
+      "MISSING_DOMAIN": {
+        "title": "缺少业务域",
+        "message": "请为这张已接入的表指定业务域。"
+      },
+      "FIELD_DESCRIPTION_GAPS": {
+        "title": "字段说明不完整",
+        "message": "有 {{total}} 个在用字段缺少中文名或说明。请核对字段信息。"
+      },
+      "DELETED_FIELD_REFERENCE": {
+        "title": "指标仍引用已删除的字段",
+        "message": "有 {{total}} 个已删除字段仍被启用的指标引用。请核对指标来源和出数字段。"
+      },
+      "AUDIT_OPEN": {
+        "title": "审计问题待核查",
+        "message": "当前审计快照中存在未处理的问题，请到血缘审计中核对。"
+      }
+    },
     "title": "资产风险",
-    "empty": "当前暂无资产风险",
+    "empty": "当前没有可显示的风险提示",
     "asset": "资产",
     "source": "来源",
     "resolve": "去处理",

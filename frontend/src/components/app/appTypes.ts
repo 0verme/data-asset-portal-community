@@ -34,6 +34,7 @@ import type {
 } from '../../routing/types.ts';
 
 export interface AppModuleContext {
+  readinessFilter: { incomplete: boolean; setIncomplete: (value: boolean) => void } | null;
   branding: PublicBrandingConfig;
   apiAsset: UseApiAssetModuleResult;
   apiAssetFilter: ApiAssetFilter;

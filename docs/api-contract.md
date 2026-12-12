@@ -157,6 +157,14 @@ Authentication and authorization are separate contracts:
 See [Public Catalog + Authenticated Management](./rbac/authenticated-read-model.md)
 for the complete route classification, redaction boundary and direct API matrix.
 
+### 就绪度下钻
+
+`GET /api/assets/tables`、`GET /api/indicators`、`GET /api/reports` 以及 `GET /api/api-assets` 与 `GET /api/api-assets/page` 接受可选查询参数 `readiness=incomplete`。省略时维持原有行为。该筛选只对已登录、菜单启用且具备模块读取权限的用户开放。匿名目录即使可读也不能用它推断具体记录的治理情况。编辑仍需原写权限。
+
+- 仅传此筛选时，列表总数等于同一时刻、同一身份的 `GET /api/portal/readiness` 对应模块的 `denominator - numerator`。其他列表筛选取交集，先筛选再分页，原有摘要、分面及返回结构不变。
+- 表检查负责人和表说明，指标检查口径和来源表或结果表，报表检查关联表或指标，API 检查关联记录。各模块排除已删除记录，后三者只计启用项。
+- 下钻会清空当前的其他筛选条件并回到第一页。刷新可还原筛选，清除后回到普通列表。表详情的可选风险项覆盖更多问题，其数量与列表未达标数不一一对应。
+
 ## 2. 数据仓库模块 `assets`
 
 Base Path: `/api/assets`
@@ -301,6 +309,8 @@ curl --get "http://127.0.0.1:15099/api/assets/tables/DWM_MEMBER_ACTIVITY_STAT_1D
   }
 }
 ```
+
+按表名与按 ID 读取详情时，`assetRisks` 可含当前用户可见的[表治理检查及审计摘要](./asset-risk-integration-design.md)。每项提供 `risk_id`、`rule_code`、`risk_source`、`severity`、`asset_name`，汇总项额外提供 `count`，公开审计项提供 `issue_type`。客户端按规则码本地化。空数组也可能表示未授权、未知或检查暂不可用，不能据此断言无风险。
 
 不存在的表返回统一错误格式（`404 Not Found`）：
 

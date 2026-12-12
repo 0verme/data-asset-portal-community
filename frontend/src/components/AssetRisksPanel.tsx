@@ -38,7 +38,14 @@ const SOURCE_META: Record<string, "risk.sources.portal" | "risk.sources.codeAudi
     external: "risk.sources.external",
 };
 
+const HEALTH_RULES = [
+    "MISSING_OWNER", "MISSING_DESCRIPTION", "MISSING_LAYER", "MISSING_DOMAIN",
+    "FIELD_DESCRIPTION_GAPS", "DELETED_FIELD_REFERENCE", "AUDIT_OPEN",
+] as const;
+
 interface AssetRisk {
+    count?: number;
+    issue_type?: string;
     severity?: string | undefined;
     risk_source?: string | undefined;
     asset_name?: string | undefined;
@@ -100,6 +107,9 @@ function AssetRiskCard({ risk }: { risk: AssetRisk }) {
     const source = sourceKey ? t(sourceKey) : getText(risk.risk_source);
     const assetName = getText(risk.asset_name || risk.asset_key);
     const actionUrl = getSafeActionUrl(risk.action_url);
+    const rule = HEALTH_RULES.find((key) => risk.rule_code === key && (
+        key === "AUDIT_OPEN" ? risk.risk_source === "code_audit" : risk.risk_source === "portal"
+    ));
 
     return (
         <div className="asset-risk-card">
@@ -119,9 +129,9 @@ function AssetRiskCard({ risk }: { risk: AssetRisk }) {
 
             <div className="asset-risk-title">
                 <span className="asset-risk-rule mono">
-                    {getText(risk.rule_code)}
+                    {getText(rule === "AUDIT_OPEN" ? risk.issue_type : risk.rule_code)}
                 </span>
-                <span>{getText(risk.rule_name, t("risk.unnamedRule"))}</span>
+                <span>{rule ? t(`risk.checks.${rule}.title`) : getText(risk.rule_name, t("risk.unnamedRule"))}</span>
             </div>
 
             <div className="asset-risk-meta">
@@ -130,7 +140,8 @@ function AssetRiskCard({ risk }: { risk: AssetRisk }) {
             </div>
 
             <div className="asset-risk-text">
-                {getText(risk.message, t("risk.noDescription"))}
+                {rule ? t(`risk.checks.${rule}.message`, { total: risk.count ?? 0 })
+                    : getText(risk.message, t("risk.noDescription"))}
             </div>
             {risk.suggestion ? (
                 <div className="asset-risk-suggestion">
