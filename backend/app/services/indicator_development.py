@@ -117,7 +117,9 @@ def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> di
     formula_patterns = [r"[ \t]*".join(map(re.escape, formula)) for formula in formulas]
     selector = re.compile(r"^(" + "|".join(formula_patterns) + r")(?![A-Za-z0-9_().+*/-])\s*[：:]?\s*")
     current = "".join(expression.split())
-    for clause in re.split(r"[，,。；;！？!?\n]", query):
+    # Keep question marks on their clause, including the tail after a named
+    # operand. A question cannot establish a mandatory inclusion.
+    for clause in re.split(r"[，,。；;！!\n]|(?<=[？?])", query):
         clause = clause.strip()
         branch = selector.match(clause)
         if branch:
@@ -176,6 +178,8 @@ def _inclusion_conflict(conditions: str, caliber: str) -> str | None:
         if match:
             exclusions.add(match[1])
     for clause in conditions.split("，"):
+        if clause.endswith(("？", "?")):
+            continue
         required = re.fullmatch(r"必须(?:包含|纳入|计入)\s*(.+)", clause.strip())
         if required and required[1] in exclusions:
             return required[0]

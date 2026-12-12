@@ -491,8 +491,13 @@ class IndicatorDevelopmentTests(unittest.TestCase):
             ("分母", "必须包含作废订单明细", None, None),
             ("分母", "必须包含订单", None, None),
             ("分母", "是否必须包含作废订单", None, None),
+            ("分母", "必须包含作废订单？", None, None),
+            ("分子", "必须计入作废订单 ?", None, None),
+            ("北区订单数", "必须纳入作废订单?", None, None),
+            ("a/b 目标", "必须包含作废订单？", None, None),
+            ("a/b 分母必须包含作废订单？b/a 分母", "必须包含作废订单", None, "a"),
         ]:
-            with self.subTest(scope=scope):
+            with self.subTest(scope=scope, condition=condition):
                 query = "跨区比率，北区订单数除以南区订单数，" + scope + condition
                 session = review(
                     query,
