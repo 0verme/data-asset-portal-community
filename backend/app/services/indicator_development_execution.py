@@ -297,6 +297,7 @@ class IndicatorDevelopmentExecution:
                 )
                 for expr in plan.expressions
             },
+            target_pool=target.ids,
         )
         result = review.publish(lookup, comparison, baseline=baseline, check_cancelled=check)
         check()

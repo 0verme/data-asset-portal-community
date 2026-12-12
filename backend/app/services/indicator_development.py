@@ -34,7 +34,9 @@ from ..contracts.indicator_development import (
 )
 from ..fastapi.public_catalog import project_public_catalog_value
 from ..settings import PublicCatalogProfile, get_public_catalog_profile
-from .indicator_development_formula import bind_formula_reference, is_derived_registration, zero_policy
+from .indicator_development_formula import (
+    bind_formula_reference, is_derived_registration, registered_denominator, zero_policy,
+)
 from .indicator_service import IndicatorDataSourceError, IndicatorNotFoundError, indicator_service
 
 
@@ -61,6 +63,8 @@ class DevelopmentLookup:
     operands: Mapping[str, RoleLookup] = field(default_factory=dict)
     # Each expression gets its own target search, including a complete negative.
     targets: Mapping[str, RoleLookup] = field(default_factory=dict)
+    # Used only to intersect already verified formula parents, never to expand reads.
+    target_pool: frozenset[str] = frozenset()
 
 
 class AdviceProposal(DevelopmentContract):
@@ -155,17 +159,23 @@ def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> di
 
 def _excluded_condition(query: str, caliber: str) -> str | None:
     # Generic, clause-local exclusion syntax. Return the actual condition to review.
-    prefix = r"(?:不要|排除|不含|不计入)([^，,。；;？！\s]+)"
-    suffix = r"(?:^|[，,。；;\s])([^，,。；;？！\s]+?)(?:一概|均|都)?(?:不算|不计入)"
-    for pattern in (prefix, suffix):
-        for match in re.finditer(pattern, query):
+    prefix = r"(?:我)?(?:要求|必须|需要|请)?(?:不要|排除|不含|不计入)\s*(\S+)"
+    suffix = r"(\S+?)(?:一概|均|都)?(?:不算|不计入)"
+    for clause in query.split("，"):
+        clause = clause.strip()
+        if clause.endswith(("？", "?")):
+            continue
+        for pattern in (prefix, suffix):
+            match = re.fullmatch(pattern, clause)
+            if not match:
+                continue
             value = match[1]
             literal = re.escape(value)
             already_excluded = re.search(
                 rf"(?:不要|排除|不含|不计入){literal}|{literal}(?:一概|均|都)?(?:不算|不计入)", caliber
             )
             if value in caliber and not already_excluded:
-                return match.group().strip("，,。；; ")
+                return match.group()
     return None
 
 
@@ -300,6 +310,22 @@ def comparison_evidence(rows, metadata):
     return {code: (row.model_dump(exclude={"verifiedAt"}), metadata[code]) for code, row in rows.items()}
 
 
+def _denominator_reference(lookup, rows, plan, key, match):
+    """Read only the intersection of the two role pools after the final recheck."""
+    concept = plan.operands[key]
+    if concept.sourceQuote != concept.label:
+        return None
+    scope = lookup.operands.get(key, RoleLookup())
+    parents = [
+        rows[code] for code in lookup.target_pool.intersection(scope.formula_parent_ids)
+        if code in rows and plan.target in (code, rows[code].name)
+    ]
+    exact = [c.registration for c in match.candidates if c.registration.name == concept.label]
+    if len(parents) == len(exact) == 1:
+        return registered_denominator(parents[0], exact[0])
+    return None
+
+
 IndicatorCatalogAccess = tuple[PublicCatalogProfile, AuthorizationSubject | None]
 
 
@@ -363,9 +389,13 @@ class DevelopmentReview:
         directory: Coverage = "catalog_incomplete",
         operands: Mapping[str, RoleLookup] | None = None,
         targets: Mapping[str, RoleLookup] | None = None,
+        *,
+        target_pool: tuple[str, ...] = (),
     ) -> DevelopmentLookup:
         """Seal retrieval outcomes for this request before passing evidence to comparison."""
-        return DevelopmentLookup(self._request_key, directory, dict(operands or {}), dict(targets or {}))
+        return DevelopmentLookup(
+            self._request_key, directory, dict(operands or {}), dict(targets or {}), frozenset(target_pool),
+        )
 
     def _current_access(self):
         return indicator_catalog_access(self.context, self.authorization)
@@ -456,6 +486,7 @@ class DevelopmentReview:
         branches = []
         for expr in self.plan.expressions:
             conditions = _branch_conditions(self.request.query, self.plan, expr)
+            roles = _ratio_roles(expr)
             operands = {}
             for key in expression_operands(expr):
                 concept = self.plan.operands[key]
@@ -467,6 +498,10 @@ class DevelopmentReview:
                     conditions[key],
                     operand=True,
                 )
+                if roles.get(key) == "分母":
+                    ref = _denominator_reference(lookup, rows, self.plan, key, match)
+                    if ref and not any(r.parent == ref.parent and r.part == ref.part for r in refs):
+                        refs.append(ref)
                 operands[key] = OperandResult(
                     label=concept.label,
                     requirement=concept.sourceQuote,
