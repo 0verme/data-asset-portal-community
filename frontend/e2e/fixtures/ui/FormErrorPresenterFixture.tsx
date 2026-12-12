@@ -9,7 +9,7 @@ import {
   Input,
   mergeFormFieldErrors,
   type FormFieldErrors,
-} from "../ui/index.ts";
+} from "../../../src/ui/index.ts";
 
 const FORM_ID = "feedback-contract-form";
 

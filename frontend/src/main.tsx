@@ -19,16 +19,7 @@ import { AppearanceProvider } from "./appearance/AppearanceProvider.tsx";
 import App from "./App.tsx";
 import { i18n, i18nReady } from "./i18n/index.ts";
 import { ToastHost } from "./ui/index.ts";
-import "@cloudflare/kumo/styles/standalone";
-import "./styles/app.css";
-import "./styles/push.css";
-import "./styles/report.css";
-import "./styles/upstream.css";
-import "./styles/warehouse.css";
-import "./styles/indicator.css";
-import "./styles/system.css";
-import "./styles/search.css";
-import "./styles/kumo-theme.css";
+import "./styles/global.ts";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
@@ -36,51 +27,17 @@ if (!rootElement) {
 }
 
 const root = ReactDOM.createRoot(rootElement);
-const fixturePath = import.meta.env.DEV ? window.location.pathname : "";
-const isKumoSpike = fixturePath === "/__kumo-spike";
-const isKumoAdapterFixture = fixturePath === "/__kumo-adapters";
-const isKumoOverlayFixture = fixturePath === "/__kumo-overlays";
-const isKumoToastFallbackFixture = fixturePath === "/__kumo-toast-fallback";
-const isFormErrorFixture = fixturePath === "/__form-errors";
-const isTablePaginationFixture = fixturePath === "/__table-pagination";
 
-if (fixturePath === "/__appearance") {
-  void import("./appearance/AppearanceFixture.tsx").then(({ default: Fixture }) => {
-    root.render(<React.StrictMode><Fixture /></React.StrictMode>);
-  });
-} else if (isKumoSpike || isKumoAdapterFixture || isKumoOverlayFixture || isKumoToastFallbackFixture || isFormErrorFixture || isTablePaginationFixture) {
-  const loadFixture = isKumoSpike
-    ? import("./kumo-spike/KumoCompatibilityFixture.tsx")
-    : isKumoAdapterFixture
-      ? import("./kumo-adapters/KumoPrimitiveFixture.tsx")
-      : isKumoOverlayFixture
-        ? import("./kumo-overlays/KumoOverlayFixture.tsx")
-        : isKumoToastFallbackFixture
-          ? import("./kumo-overlays/KumoToastFallbackFixture.tsx")
-          : isFormErrorFixture
-            ? import("./kumo-overlays/FormErrorPresenterFixture.tsx")
-            : import("./ui/TablePaginationFixture.tsx");
-  void loadFixture.then(({ default: Fixture }) => {
-    root.render(
-      <React.StrictMode>
+void i18nReady.then(() => {
+  root.render(
+    <React.StrictMode>
+      <I18nextProvider i18n={i18n}>
         <AppearanceProvider>
-          <Fixture />
+          <ToastHost>
+            <App />
+          </ToastHost>
         </AppearanceProvider>
-      </React.StrictMode>,
-    );
-  });
-} else {
-  void i18nReady.then(() => {
-    root.render(
-      <React.StrictMode>
-        <I18nextProvider i18n={i18n}>
-          <AppearanceProvider>
-            <ToastHost>
-              <App />
-            </ToastHost>
-          </AppearanceProvider>
-        </I18nextProvider>
-      </React.StrictMode>,
-    );
-  });
-}
+      </I18nextProvider>
+    </React.StrictMode>,
+  );
+});

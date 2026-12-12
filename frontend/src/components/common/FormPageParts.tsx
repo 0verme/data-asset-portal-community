@@ -2,8 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Fragment, type ReactNode } from "react";
 
 import { Icon } from "../ui.tsx";
-import { confirmAction } from "./confirmService.tsx";
-import type { ConfirmOptions } from "./ConfirmDialog.tsx";
+import { confirmAction, type ConfirmOptions } from "../../ui/index.ts";
 
 export interface BreadcrumbItem {
   label?: string;

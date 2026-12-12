@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { API_MODE } from "./apiMode.ts";
-
 export interface AssetRoute {
   page: string;
   table: string | null;
@@ -161,7 +159,6 @@ export const ASSET_VIEW_OPTIONS: ReadonlySet<string> = new Set([
   "card",
   "group",
 ]);
-export const DATA_MODE = API_MODE;
 
 export const DEFAULT_PUSH_PROTOCOL_OPTIONS = ["HTTP", "OSS"] as const;
 export const DEFAULT_PUSH_AUTH_OPTIONS = ["密钥认证", "账号密码"] as const;

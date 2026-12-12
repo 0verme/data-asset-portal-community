@@ -1,4 +1,4 @@
-import { DATA_MODE } from '../config/defaults.ts';
+import { API_MODE } from '../config/apiMode.ts';
 import { requestRemote } from './http.ts';
 
 export type PublicCatalogProfile = 'internal' | 'strict' | 'disabled';
@@ -37,7 +37,7 @@ export function parsePublicCatalogConfig(value: unknown): PublicCatalogConfig {
 }
 
 export async function getPublicCatalogConfig(): Promise<PublicCatalogConfig> {
-  if (DATA_MODE !== 'remote') return DEFAULT_PUBLIC_CATALOG_CONFIG;
+  if (API_MODE !== 'remote') return DEFAULT_PUBLIC_CATALOG_CONFIG;
   const payload = await requestRemote<unknown>('/public-catalog/config', {
     suppressUnauthorizedEvent: true,
   });

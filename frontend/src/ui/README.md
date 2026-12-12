@@ -4,14 +4,14 @@
 
 ## 1. 依赖与职责边界
 
-当前 [package.json](../../package.json) 和 [package-lock.json](../../package-lock.json) 均锁定 **@cloudflare/kumo 2.18.1**。本轮只校正文档，不升级依赖。
+当前 [package.json](../../package.json) 和 [package-lock.json](../../package-lock.json) 均锁定 **@cloudflare/kumo 2.18.1**。
 
 - **Kumo** 提供底层组件和交互原语。
 - **DAP UI Adapter** 位于 src/ui，管理 DAP 公共 API、语义、Token 桥接、ARIA 和少量跨页面兼容行为。
 - **DAP 业务共享组件** 位于 src/components/common 和 src/components/sidebar，组合页面头部、筛选组、状态映射、行操作、详情字段和业务反馈等模式。
 - **成熟业务组件** 位于各业务目录，拥有专用编辑、复杂表格或领域行为。
 
-生产业务代码通过 src/ui/index.ts 使用 Adapter。不得从 @cloudflare/kumo/components/* 或 @cloudflare/kumo/primitives/* 深层导入 Kumo。深层导入仅留在 src/ui Adapter 实现及仓库明确的兼容性探针、测试和 Fixture，例如 [KumoCompatibilityFixture](../kumo-spike/KumoCompatibilityFixture.tsx)。
+生产业务代码通过 src/ui/index.ts 使用 Adapter。不得从 @cloudflare/kumo/components/* 或 @cloudflare/kumo/primitives/* 深层导入 Kumo。生产代码的深层导入仅留在 src/ui。独立的[底层控件测试](../../e2e/fixtures/ui/KumoCompatibilityFixture.tsx)直接验证第三方行为，应用入口不加载测试页。
 
 全局主题入口为 [app.css](../styles/app.css) 与 [kumo-theme.css](../styles/kumo-theme.css)。kumo-theme.css 将 DAP 画布、文字、边框、品牌、字体映射到 Kumo Token。不要把 Kumo 内部变量当作业务页公共 Token。
 
@@ -72,12 +72,12 @@
 | Dialog | 受控 open / onOpenChange；需要 title；role 为 dialog 或 alertdialog；尺寸 sm / md / lg / xl；closeOnOutsideClick 默认开启。busy 时不允许关闭。Adapter 负责 DAP 浮层 Portal、模态语义、键盘焦点约束和焦点返回 |
 | FormModal（src/ui） | 基于 Dialog 的表单式外壳，有标题、可选副标题/图标、取消和提交回调；它本身不创建 form、不管理校验和字段值。异步提交期间禁用关闭；调用方负责显示错误 |
 | ConfirmDialog | 受控确认弹窗，可带详情、关键词和危险操作样式；异步确认失败时弹窗保持打开，由调用方展示错误 |
-| ConfirmDialogHost + confirmAction / confirmDelete / confirmDeleteAction | 通过 Promise 驱动确认流程。调用方需挂载 Adapter 的 Host；没有 Host 时 confirmAction 返回 false。现有业务 [common/confirmService.tsx](../components/common/confirmService.tsx) 是不同服务边界，其 Host 当前由 App.tsx 挂载；迁移既有页面前确认实际使用路径 |
+| ConfirmDialogHost + confirmAction / confirmDelete / confirmDeleteAction | [App](../App.tsx) 挂载唯一确认服务。没有 Host 或正在等待另一项确认时返回 false。使用 `renderCopy` 在语言切换后刷新文案，丢弃和启停操作可用 `preset`。确认失败后保持弹窗打开，取消或卸载时返回 false |
 | ToastHost + toast | 应用入口由 [main.tsx](../main.tsx) 挂载 ToastHost；页面只调用 toast.success/error/warning/info。没有 Host 时 Adapter 保留 window.alert 回退，因此常规页面应依赖应用 Host，不单独挂载 |
 
 Dialog 和 Tooltip 在 Adapter 内组合 Kumo 原语，以实现当前 DAP 的 Portal、焦点、role 和 aria-describedby 契约；这是 Adapter 内部实现边界，不允许业务页据此绕过 Adapter 深层导入。Tooltip 的 trigger 是 React 元素，调用 Tooltip 时传入 trigger 与 content，不以 Button 的 title 属性代替。
 
-业务共享目录也存在同名的 FormModal、ConfirmDialog 和 LoadingState / EmptyState / ErrorState。特别是 [common index](../components/common/index.ts) 的 FormModal 来自旧业务实现，保留字符串图标及原有 Props，内部委托 src/ui 的 FormModal。共用 Dialog 焦点边界，Select 与 Popover 在所属 Dialog 的 Portal 内渲染。新增代码明确从 src/ui/index.ts 或 common/index.ts 导入；已有模块先保持当前调用契约，再按 Issue 迁移。
+业务共享目录中，确认与提示调用同一套 UI 服务。仍有同名的 FormModal 和 LoadingState / EmptyState / ErrorState。特别是 [common index](../components/common/index.ts) 的 FormModal 来自旧业务实现，保留字符串图标及原有 Props，内部委托 src/ui 的 FormModal。共用 Dialog 焦点边界，Select 与 Popover 在所属 Dialog 的 Portal 内渲染。新增代码明确从 src/ui/index.ts 或 common/index.ts 导入；已有模块先保持当前调用契约，再按 Issue 迁移。
 
 ## 5. Select 样式边界和兼容性
 

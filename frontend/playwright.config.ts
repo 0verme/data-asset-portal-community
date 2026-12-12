@@ -49,7 +49,7 @@ export default defineConfig({
         NODE_ENV: "development",
         ...(liveLineage ? { VITE_API_MODE: "remote", VITE_BACKEND_URL: backendURL } : {}),
       },
-      url: `${baseURL}/__kumo-spike`,
+      url: `${baseURL}/`,
       // Never silently attach to another worktree's dev server on the default port.
       reuseExistingServer: false,
       timeout: 60_000,

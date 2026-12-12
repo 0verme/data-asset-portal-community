@@ -175,7 +175,7 @@ Kumo 桥接还定义 --dap-* 语义映射，并把它们映射到 Kumo 的颜色
 | FormSection | [FormSection](src/components/common/FormSection.tsx) | 仅负责表单区块标题和内容，不管理值、校验或提交状态 |
 | Modal / Dialog | [Dialog、FormModal、ConfirmDialog](src/ui/index.ts)；另有历史业务共享弹窗路径 | 新建通用交互优先评估 Adapter。表单错误和保存状态由调用页负责。common 中同名 FormModal 是不同实现/API，必须确认导入路径；现有业务弹窗可在迁移 Issue 中单独评估 |
 | Loading / Empty / Error | Adapter 有 LoadingState、EmptyState、ErrorState 和 Banner；[common/StateCards.tsx](src/components/common/StateCards.tsx) 也提供同名业务状态组件 | 两套 API 并存，先沿用页面已依赖的稳定组件；新增公共控件时明确导入来源，不声称已全站迁移 |
-| Toast | Adapter 导出 toast 与 ToastHost；[common/toastService.tsx](src/components/common/toastService.tsx) 是 Adapter 的兼容转出路径 | 应用入口已经挂载 ToastHost；页面调用 toast，不重复挂载 Host |
+| Toast | [UI Adapter](src/ui/index.ts) 统一导出 toast 与 ToastHost | 应用入口已经挂载 ToastHost；页面调用 toast，不重复挂载 Host |
 
 ### 5.3 工作台的一致表达
 
@@ -264,7 +264,7 @@ Form 编辑流程应让标题、字段分组、校验、未保存状态和保存
 
 ### 7.1 加载与 @layer
 
-全局 CSS 的入口顺序在 [main.tsx](src/main.tsx)：Kumo standalone、app.css、push/report/upstream/indicator/system/search 模块样式，最后是 kumo-theme.css。Kumo 主题桥接依赖在 Kumo 和 DAP 全局/模块样式之后加载，并负责 Token 映射。
+[应用入口](src/main.tsx) 和[独立浏览器测试入口](e2e/fixtures/ui/main.tsx) 共用[全局样式顺序](src/styles/global.ts)，先加载 Kumo standalone、app.css 和各模块样式，最后加载 kumo-theme.css。Kumo 主题桥接依赖在 Kumo 和 DAP 全局/模块样式之后加载，并负责 Token 映射。
 
 app.css 的盒模型和间距 Reset 有意将间距重置放在 @layer base 中，以保留 Kumo 控件的间距规则。新增或调整 CSS 时维持现有层级和入口顺序；不要增加未评估的全局 reset。Kumo Select 的原生 select 样式冲突已有局部处理：Adapter 会移除旧的 sel 类，样式中 .sel 继续服务原生控件。回归用例在 [select-reset.spec.ts](e2e/select-reset.spec.ts)。
 

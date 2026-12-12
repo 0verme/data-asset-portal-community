@@ -43,7 +43,7 @@ FORBIDDEN_PATH_PREFIXES = (
     "frontend/tests/",
     "frontend/e2e/",
     "backend/alembic/versions/",
-    "backend/migrations/",
+    "backend/app/migrations/",
     "backend/configs/",
     "demo/datasets/",
 )

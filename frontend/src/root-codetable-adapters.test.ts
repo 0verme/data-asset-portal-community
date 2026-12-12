@@ -29,7 +29,11 @@ test("root pages keep the documented native exceptions only", () => {
 });
 
 test("code-table page uses frozen DAP adapters without raw controls", () => {
-  assert.match(codeTablePage, /import \{ Button, IconButton, Input, Select, TablePagination, Textarea \} from "\.\.\/ui\/index\.ts"/);
+  const adapters = codeTablePage.match(/import \{([^}]+)\} from "\.\.\/ui\/index\.ts"/)?.[1]?.split(",").map(name => name.trim());
+  for (const expected of ["Button", "ConfirmDialog", "IconButton", "Input", "Select", "TablePagination", "Textarea"]) {
+    assert.ok(adapters?.includes(expected), expected);
+  }
+  assert.equal((codeTablePage.match(/<ConfirmDialog\b/g) ?? []).length, 2);
   assert.match(codeTablePage, /import \{ FormErrorSummary, FormField \} from "\.\.\/ui\/FormErrors\.tsx"/);
   assert.match(codeTablePage, /import \{ focusFirstFormError \} from "\.\.\/ui\/formErrors\.ts"/);
   assert.equal((codeTablePage.match(/<Input/g) ?? []).length, 6);

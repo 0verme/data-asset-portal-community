@@ -28,11 +28,9 @@ import {
   ErrorState,
   LoadingState,
 } from "../common/index.ts";
-import {
-  UpstreamDetail,
-  UpstreamEditor,
-  UpstreamList,
-} from "../UpstreamPages.tsx";
+import { UpstreamDetail } from "../upstream/UpstreamDetail.tsx";
+import { UpstreamEditor } from "../upstream/UpstreamEditor.tsx";
+import { UpstreamList } from "../upstream/UpstreamList.tsx";
 import { Icon } from "../ui.tsx";
 import { TablePagination } from "../../ui/index.ts";
 

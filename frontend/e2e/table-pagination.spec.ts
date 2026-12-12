@@ -4,7 +4,7 @@ import { appearanceKey, defaults } from "../src/appearance/preferences.ts";
 const fixturePager = (page: Page) => page.getByRole("navigation", { name: "分页组件测试" });
 
 async function openFixture(page: Page, query: string): Promise<void> {
-  await page.goto(`/__table-pagination${query}`);
+  await page.goto(`/e2e/fixtures/ui/index.html?case=pagination&${query.replace(/^\?/, "")}`);
   await expect(fixturePager(page)).toBeVisible();
 }
 

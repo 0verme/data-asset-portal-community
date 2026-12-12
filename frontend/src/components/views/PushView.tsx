@@ -25,13 +25,11 @@ import {
   LoadingState,
   ViewModeSwitcher,
 } from "../common/index.ts";
-import {
-  JobEditor,
-  PushJobDetail,
-  PushJobList,
-  PushSystemList,
-  SystemEditor,
-} from "../PushPages.tsx";
+import { JobEditor } from "../push/JobEditor.tsx";
+import { PushJobDetail } from "../push/PushJobDetail.tsx";
+import { PushJobList } from "../push/PushJobList.tsx";
+import { PushSystemList } from "../push/PushSystemList.tsx";
+import { SystemEditor } from "../push/SystemEditor.tsx";
 import { Icon } from "../ui.tsx";
 import { Button, Select, TablePagination } from "../../ui/index.ts";
 

@@ -26,7 +26,8 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
-    "src/**/*.d.ts"
+    "src/**/*.d.ts",
+    "e2e/fixtures/ui/**/*.tsx"
   ],
   "exclude": ["node_modules"]
 }

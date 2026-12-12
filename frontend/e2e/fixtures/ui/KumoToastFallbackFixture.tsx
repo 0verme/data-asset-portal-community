@@ -1,4 +1,4 @@
-import { Button, toast } from "../ui/index.ts";
+import { Button, toast } from "../../../src/ui/index.ts";
 
 export default function KumoToastFallbackFixture() {
   return (
