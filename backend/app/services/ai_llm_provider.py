@@ -41,10 +41,18 @@ def diagnostic_request_id(value: str | None) -> str:
     return value if value and re.fullmatch(r"[0-9a-f]{32}", value) else uuid.uuid4().hex
 
 
-def _json_system_message(prompt: str, stage: JsonStage) -> str:
+def _json_system_message(prompt: str, stage: JsonStage, indicator_roles=None) -> str:
     if stage in {"development_plan", "development_compare"}:
         return f"{prompt}\nReturn one json object."
-    example = json.dumps(_JSON_EXAMPLES[stage], ensure_ascii=False, separators=(",", ":"))
+    shape = _JSON_EXAMPLES[stage]
+    if stage in {"selection", "repair"} and indicator_roles:
+        # A single-claim example contradicts a required indicator + source.
+        # Only illustrate cardinality. No catalog text enters the system prompt.
+        prompt += "\n本次指标与来源表分别对应独立的必选证据。每个 requiredIndicatorRoles 键须各占一条 direct。"
+        shape = {"questionType": "general", "claims": [
+            {"candidateKey": f"e{i + 1}", "relevance": "direct"} for i in range(len(indicator_roles))
+        ]}
+    example = json.dumps(shape, ensure_ascii=False, separators=(",", ":"))
     return f"{prompt}\nReturn one json object. Output format example:\n{example}"
 
 
@@ -206,7 +214,9 @@ class OpenAICompatibleLLMProvider:
             body = {
                 "model": settings.model,
                 "messages": [
-                    {"role": "system", "content": _json_system_message(system_prompt, stage)},
+                    {"role": "system", "content": _json_system_message(
+                        system_prompt, stage, user_payload.get("requiredIndicatorRoles"),
+                    )},
                     {
                         "role": "user",
                         "content": json.dumps(

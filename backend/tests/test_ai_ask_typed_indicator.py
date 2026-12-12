@@ -1,0 +1,226 @@
+"""Ordinary Ask SSE, signed SQLite enrollment, real mTLS export, synthetic HTTP and model."""
+
+import json
+import os
+from unittest.mock import Mock, patch
+
+from fastapi.testclient import TestClient
+
+from backend.app.fastapi_app import create_fastapi_app
+from backend.app.services.ai_ask_service import AIAskService
+from backend.app.services.ai_llm_provider import _json_system_message
+from backend.app.services.rag_index_verification import current_catalog_access
+from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
+from backend.tests import test_indicator_development_typed as dev
+from backend.tests import test_typed_indicator_snapshot as fixture
+from backend.tests.test_ai_ask_execution_service import StubRagService
+from backend.tests.test_indicator_development_execution import STREAM, sse
+
+QUESTION = "SYN-A怎么算？口径是什么，从哪张表出？"
+
+
+class TypedAskTests(fixture.TypedSnapshotFixture):
+    bind_authority = dev.TypedDevelopmentTests.bind_authority
+    remote = dev.TypedDevelopmentTests.remote
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, {"APP_SECRET_KEY": "synthetic-ask-test"}))
+        self.identity = self.issuer
+        self.factory = Mock()
+        self.searches, self.calls = [], []
+        self.truncated, self.failures = set(), {}
+        self.config = dev.wire.CONFIG
+        self.local, self.external = StubRagService(), StubRagService()
+        retrieval = ModeAwareRetrievalProvider(
+            self.local, self.external, lambda: self.config, access_checker=current_catalog_access,
+        )
+        self.model = Mock()
+        self.model.complete_json.side_effect = self.select
+        self.ask = AIAskService(retrieval, self.model)
+        self.client = self.app(ask_typed_indicator_search_factory=self.factory)
+
+    def app(self, **options):
+        return self.enterContext(TestClient(create_fastapi_app(
+            ai_ask_service_instance=self.ask, identity_resolver=lambda _: self.identity,
+            authorization_service_instance=self.authorization, **options,
+        )))
+
+    def select(self, *, stage, user_payload, **kwargs):
+        self.calls.append((stage, user_payload))
+        if stage == "planning":
+            return json.dumps({"queryType": "natural_language", "queries": [], "keyConcepts": []})
+        return json.dumps({"questionType": "general", "claims": [
+            {"candidateKey": key, "relevance": "direct"} for key in user_payload["requiredKeys"]
+        ]})
+
+    def run_stream(self, question=QUESTION, expected="completed", client=None):
+        self.frames = sse((client or self.client).post(STREAM, json={"query": question}))
+        self.assertEqual([e for e, _ in self.frames][-2:], ["answer", "done"])
+        self.assertEqual(self.frames[-1][1]["data"]["status"], expected, self.frames[-2:])
+        self.assertEqual(sum(e == "answer" for e, _ in self.frames), 1)
+        starts = {f["step_id"] for e, f in self.frames if e == "step_start"}
+        ends = {f["step_id"] for e, f in self.frames if e in {"step_complete", "step_error"}}
+        self.assertLessEqual(starts, ends)
+        return self.frames[-2][1]["data"]["response"]
+
+    def approve(self, *, mtls=False):
+        if mtls:
+            self.bind_authority(*self.receive(self.start()))
+        else:
+            # Exercise export once over mTLS. For the authorization matrix use
+            # the same issuer and manifest directly without spawning a server.
+            config = fixture.get_db_profile(dev.wire.PROFILE)
+            projection = fixture.TypedIndicatorProjection(config, catalog_id=fixture.CATALOG, policy_file=self.policy)
+            service = fixture.TypedIndicatorSnapshotService(
+                self.assets, self.authorization, projection=projection, workload_id=self.issuer.user, config=config,
+            )
+            lease = service.issue(issuer=self.issuer, identity=self.issuer, workload_id=self.issuer.user)
+            credentials = self._credentials(lease)
+            page = service.read_page(**credentials)
+            self.bind_authority({"binding": lease.binding}, [page], service.confirm_manifest(**credentials))
+        self.hits["SYN-A"] = self.hits["合成轨道率"]
+
+    def test_code_disambiguates_and_only_approved_facts_and_sources_are_cited(self):
+        self.approve(mtls=True)
+        result = self.run_stream()
+        self.assertEqual(result["status"], "answered", result)
+        self.assertEqual(self.searches, [("SYN-A", "/api/v2/search", self.generation)])
+        table, = self.registered["tables"]
+        self.assertEqual([(c["assetType"], c["assetId"]) for c in result["citations"]],
+                         [("indicator", "SYN-A"), ("table", table["assetId"])])
+        for text in ("A / B", fixture.ENTITY["businessScope"], table["name"]):
+            self.assertIn(text, result["answer"])
+        self.assertTrue(all(c["retrievalSource"] == "external" for c in result["candidates"]))
+        self.assertEqual([stage for stage, _ in self.calls], ["selection"])
+        roles = self.calls[0][1]["requiredIndicatorRoles"]
+        self.assertEqual(roles, {"e1": "indicator", "e2": "table"})
+        for stage in ("selection", "repair"):
+            example = _json_system_message("instructions", stage, roles)
+            self.assertEqual(len(json.loads(example.splitlines()[-1])["claims"]), len(roles))
+            self.assertNotIn(table["name"], example)
+            self.assertNotIn("e2", _json_system_message("instructions", stage))
+        for excluded in ("private_table", "synthetic_hidden", "SYN-4", self.generation, fixture.metric_id(1)):
+            self.assertNotIn(excluded, json.dumps([self.frames, self.calls]))
+        self.assertFalse(self.external.calls or self.local.calls)
+
+    def test_named_question_with_source_field_still_lacks_proven_formula_inputs(self):
+        self.registered["metrics"] = self.registered["metrics"][:1]
+        self.install_policy()
+        self.approve()
+        result = self.run_stream("合成轨道率的定义是什么？用哪张表哪几个字段？")
+        self.assertEqual(result["status"], "partial_answer", result)
+        self.assertIn("参与计算的字段", result["answer"])
+        self.assertIn(fixture.ENTITY["definition"], result["answer"])
+        self.assertEqual([item["assetType"] for item in result["citations"]], ["indicator", "table"])
+
+    def test_empty_truncated_wrong_hit_and_unreturned_namesake_never_prove_absence(self):
+        self.approve()
+        self.hits["SYN-A"] = self.hits["SYN-2"]
+        self.truncated.add("合成轨道率")
+        for q in ("未登记量怎么算？", QUESTION, "合成轨道率怎么算？"):
+            result = self.run_stream(q)
+            self.assertEqual(result["status"], "insufficient_evidence", result)
+            self.assertEqual(result["retrievalStatus"], "degraded" if q.startswith("合成轨道率") else "available")
+            self.assertNotIn("不存在", result["answer"])
+            self.assertFalse(result["citations"] or result["candidates"])
+        self.assertFalse(self.calls or self.local.calls or self.external.calls)
+
+    def test_generation_conflict_incomplete_and_unsupported_are_not_empty_hits(self):
+        self.approve()
+        for status, code in [(503, "incomplete"), (422, "unsupported_type"), (409, "generation_conflict")]:
+            self.failures["SYN-A"] = status, code
+            result = self.run_stream(expected="failed")
+            self.assertEqual(result["reasonCode"], "retrieval_unavailable")
+            self.assertFalse(result["citations"])
+        self.assertFalse(self.calls or self.local.calls or self.external.calls)
+
+    def test_guest_other_user_local_hybrid_and_development_only_keep_ordinary_paths(self):
+        self.approve()
+        self.run_stream(client=self.app(typed_indicator_search_factory=self.factory))
+        self.run_stream("我想看每天的销售情况，应该用哪张表哪个指标？")
+        self.identity = None
+        self.run_stream()
+        self.factory.assert_not_called()
+        self._sql("UPDATE dwp.p_admin_user SET role='maintainer' WHERE username='snapshot-viewer'")
+        self.identity = self.viewer
+        self.run_stream()
+        self.factory.assert_called_once()
+        self.identity = self.issuer
+        for mode in ("local", "hybrid"):
+            self.config = self.config.model_copy(update={"retrieval_mode": mode})
+            self.run_stream()
+        self.factory.assert_called_once()
+        self.assertFalse(self.searches)
+        self.assertTrue(self.external.calls and self.local.calls)
+
+    def test_missing_source_selection_is_rejected_even_after_repair(self):
+        self.approve()
+
+        def incomplete(**options):
+            reply = json.loads(self.select(**options))
+            reply["claims"] = reply["claims"][:1]
+            return json.dumps(reply)
+
+        self.model.complete_json.side_effect = incomplete
+        result = self.run_stream(expected="failed")
+        self.assertEqual(result["reasonCode"], "invalid_citation")
+        self.assertEqual([stage for stage, _ in self.calls], ["selection", "repair"])
+        self.assertFalse(result["citations"] or result["candidates"])
+
+    def test_missing_approval_and_failed_factory_do_not_change_providers(self):
+        self.factory.return_value = None
+        self.run_stream(expected="failed")
+        self.factory.side_effect = RuntimeError("private setup diagnostic")
+        self.run_stream(expected="failed")
+        self.assertNotIn("private setup diagnostic", json.dumps(self.frames))
+        self.assertFalse(self.calls or self.local.calls or self.external.calls)
+
+    def test_revoked_export_permission_refuses_before_external_request(self):
+        self.approve()
+        self._sql("DELETE FROM dwp.p_role_permission WHERE permission_code='metadata:read'")
+        self.assertEqual(self.run_stream(expected="failed")["status"], "retrieval_unavailable")
+        self.assertFalse(self.searches or self.calls or self.external.calls or self.local.calls)
+
+    def test_revocation_during_generation_suppresses_candidates_and_citations(self):
+        self.approve()
+
+        def revoke(**options):
+            response = self.select(**options)
+            self._sql("DELETE FROM dwp.p_role_permission WHERE permission_code='metadata:read'")
+            return response
+
+        self.model.complete_json.side_effect = revoke
+        result = self.run_stream(expected="failed")
+        self.assertEqual(result["status"], "retrieval_unavailable")
+        self.assertNotIn(fixture.ENTITY["name"], json.dumps(self.frames, ensure_ascii=False))
+        self.assertFalse(result["citations"] or result["candidates"])
+
+    def test_configuration_switch_before_release_invalidates_typed_evidence(self):
+        self.approve()
+
+        def disable(**options):
+            response = self.select(**options)
+            self.config = self.config.model_copy(update={"retrieval_mode": "hybrid"})
+            return response
+
+        self.model.complete_json.side_effect = disable
+        with patch.object(self.authority, "_config_getter", lambda: self.config):
+            result = self.run_stream(expected="failed")
+        self.assertEqual(result["status"], "retrieval_unavailable")
+        self.assertFalse(result["citations"] or result["candidates"])
+
+    def test_unreturned_record_drift_before_invalid_selection_repair_stops_retry(self):
+        self.approve()
+
+        def drift(**options):
+            self.select(**options)
+            with fixture.writer(self.database) as db:
+                db.execute("UPDATE dwp.p_indicator_item SET caliber_formula='changed' WHERE indicator_pk=2")
+            return "{}"
+
+        self.model.complete_json.side_effect = drift
+        result = self.run_stream(expected="failed")
+        self.assertEqual(result["status"], "retrieval_unavailable")
+        self.assertEqual([stage for stage, _ in self.calls], ["selection"])
+        self.assertFalse(result["citations"] or result["candidates"])

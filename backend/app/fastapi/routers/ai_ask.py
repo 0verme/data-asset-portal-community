@@ -178,6 +178,7 @@ def _register_ai_ask_routes(
     isolate_execution: bool = False,
     indicator_catalog=None,
     typed_search_factory=None,
+    ask_typed_search_factory=None,
 ) -> None:
     router = APIRouter(
         prefix="/api/ai",
@@ -623,10 +624,10 @@ def _register_ai_ask_routes(
 
                 process_terminal = False
                 if isolate_execution:
+                    factory = typed_search_factory if development else ask_typed_search_factory
                     worker = AIAskProcessWorker(
                         mode="development" if development else "stream",
-                        **({"typed_search_factory": typed_search_factory}
-                           if development and typed_search_factory is not None else {}),
+                        **({"typed_search_factory": factory} if factory is not None else {}),
                         payload=payload.model_dump(by_alias=True),
                         profile=profile,
                         **subject_options,
