@@ -79,10 +79,7 @@ function normalizeView(value: string): LineageView {
   return value === "detail" ? "detail" : "table";
 }
 
-function normalizeDirection(value: string): LineageDirection {
-  if (value === "upstream" || value === "downstream") return value;
-  return "both";
-}
+const DIRECTIONS = ["upstream", "both", "downstream"] as const;
 
 export interface LineagePageProps {
   modules: string[];
@@ -349,25 +346,80 @@ export function LineagePage({
   return (
     <div className="lineage-page">
       {modes}
-      <div className="page-head">
-        <div>
-          <div className="page-title">{t("title")}</div>
-          <div className="page-sub">{t("snapshotDescription", { id: graph.snapshot.snapshotId })}</div>
+      <div className="lineage-toolbar">
+        <div className="page-head">
+          <div>
+            <div className="page-title">{t("title")}</div>
+            <div className="page-sub">{t("snapshotDescription", { id: graph.snapshot.snapshotId })}</div>
+          </div>
         </div>
-        <div className="lineage-actions">
-          <label>{t("view")}<Select<string> aria-label={t("viewLabel")} className="sel" disabled={loading || querying} items={[{ label: t("viewType.table"), value: "table" }, { label: t("viewType.detail"), value: "detail" }]} value={pendingFilters.view || null} onValueChange={(value) => setPendingFilters((current) => ({ ...current, view: normalizeView(value || "table") }))} /></label>
-          <label>{t("direction")}<Select<string> aria-label={t("directionLabel")} className="sel" disabled={loading || querying} items={[{ label: t("directionType.both"), value: "both" }, { label: t("directionType.upstream"), value: "upstream" }, { label: t("directionType.downstream"), value: "downstream" }]} value={pendingFilters.direction || null} onValueChange={(value) => setPendingFilters((current) => ({ ...current, direction: normalizeDirection(value || "both") }))} /></label>
-          <label>{t("depth")}<Select<string> aria-label={t("depthLabel")} className="sel" disabled={loading || querying} items={[1, 2, 3, 4, 5].map((value) => ({ label: t("depthValue", { count: value }), value: String(value) }))} value={String(pendingFilters.depth)} onValueChange={(value) => setPendingFilters((current) => ({ ...current, depth: Number(value || 1) }))} /></label>
-          <Button className="btn" variant="secondary" type="button" onClick={() => void loadGraph({ ...pendingFilters, rootId: route.rootId })} disabled={loading}><Icon name="refresh" size={15} />{loading ? t("loading") : t("refresh")}</Button>
+        <div className="lineage-options">
+          <div className="lineage-actions">
+            <label>
+              {t("view")}
+              <Select<string>
+                aria-label={t("viewLabel")}
+                disabled={loading || querying}
+                items={[{ label: t("viewType.table"), value: "table" }, { label: t("viewType.detail"), value: "detail" }]}
+                value={pendingFilters.view || null}
+                onValueChange={(value) => setPendingFilters((current) => ({ ...current, view: normalizeView(value || "table") }))}
+              />
+            </label>
+            <div className="lineage-direction" role="radiogroup" aria-label={t("directionLabel")}>
+              <span>{t("direction")}</span>
+              <div className="lineage-direction-choices">
+                {DIRECTIONS.map((direction) => (
+                  <label key={direction}>
+                    <input
+                      type="radio"
+                      name="lineage-direction"
+                      value={direction}
+                      checked={pendingFilters.direction === direction}
+                      disabled={loading || querying}
+                      onChange={() => setPendingFilters((current) => ({ ...current, direction }))}
+                    />
+                    <span>{t(`directionType.${direction}`)}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <label>
+              {t("depth")}
+              <Select<string>
+                aria-label={t("depthLabel")}
+                disabled={loading || querying}
+                items={[1, 2, 3, 4, 5].map((value) => ({ label: t("depthValue", { count: value }), value: String(value) }))}
+                value={String(pendingFilters.depth)}
+                onValueChange={(value) => setPendingFilters((current) => ({ ...current, depth: Number(value || 1) }))}
+              />
+            </label>
+            <Button className="btn" variant="secondary" type="button" onClick={() => void loadGraph({ ...pendingFilters, rootId: route.rootId })} disabled={loading}>
+              <Icon name="refresh" size={15} />{loading ? t("loading") : t("refresh")}
+            </Button>
+          </div>
+          <form className="lineage-query" onSubmit={(event) => void submitQuery(event)}>
+            <label htmlFor="lineage-node-name">{t("queryLabel")}</label>
+            <Input
+              id="lineage-node-name"
+              aria-label={t("queryInput")}
+              value={query}
+              onChange={(event) => { setQuery(event.target.value); setQueryError(""); setCandidates([]); }}
+              placeholder={t("queryPlaceholder")}
+              disabled={querying}
+              aria-describedby="lineage-query-status"
+            />
+            <Button className="btn primary" variant="primary" type="submit" disabled={querying}>
+              {querying ? t("searching") : t("search")}
+            </Button>
+            <Button className="btn" variant="secondary" type="button" onClick={() => { setQuery(""); setQueryError(""); setCandidates([]); }} disabled={!query || querying}>
+              {t("clear")}
+            </Button>
+            <span id="lineage-query-status" className="lineage-query-status" role={queryError ? "alert" : "status"} aria-live="polite">
+              {queryError}
+            </span>
+          </form>
         </div>
       </div>
-      <form className="lineage-query" onSubmit={(event) => void submitQuery(event)}>
-        <label htmlFor="lineage-node-name">{t("queryLabel")}</label>
-        <Input id="lineage-node-name" aria-label={t("queryInput")} value={query} onChange={(event) => { setQuery(event.target.value); setQueryError(""); setCandidates([]); }} placeholder={t("queryPlaceholder")} disabled={querying} aria-describedby="lineage-query-status" />
-        <Button className="btn primary" variant="primary" type="submit" disabled={querying}>{querying ? t("searching") : t("search")}</Button>
-        <Button className="btn" variant="secondary" type="button" onClick={() => { setQuery(""); setQueryError(""); setCandidates([]); }} disabled={!query || querying}>{t("clear")}</Button>
-        <span id="lineage-query-status" className="lineage-query-status" role={queryError ? "alert" : "status"} aria-live="polite">{queryError}</span>
-      </form>
       {candidates.length ? (
         <div className="lineage-candidates" role="list" aria-label={t("candidates")}>
           {candidates.map((candidate) => {

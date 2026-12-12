@@ -34,7 +34,9 @@ test("field mapping page uses adapters for actions and pagination", () => {
 
 test("lineage toolbar uses adapters around the shared canvas", () => {
   assert.match(lineage, /import \{ Button, Input, Select \} from "\.\.\/ui\/index\.ts"/);
-  assert.equal((lineage.match(/<Select<string>/g) ?? []).length, 3);
+  assert.equal((lineage.match(/<Select<string>/g) ?? []).length, 2, "view and depth retain DAP Select");
+  assert.match(lineage, /role="radiogroup" aria-label=\{t\("directionLabel"\)\}/);
+  assert.match(lineage, /<input\s+type="radio"\s+name="lineage-direction"/);
   assert.equal((lineage.match(/<Input/g) ?? []).length, 1);
   assert.equal((lineage.match(/<Button/g) ?? []).length, 12);
   assert.equal((lineage.match(/<button/g) ?? []).length, 2, "candidate and subgraph lists use native buttons");

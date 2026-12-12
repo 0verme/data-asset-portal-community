@@ -129,7 +129,8 @@ test("lineage filters wait for an explicit query", async () => {
     /const \[pendingFilters, setPendingFilters\] = React\.useState/,
   );
   assert.match(page, /value=\{pendingFilters\.view \|\| null\}/);
-  assert.match(page, /value=\{pendingFilters\.direction \|\| null\}/);
+  assert.match(page, /checked=\{pendingFilters\.direction === direction\}/);
+  assert.match(page, /onChange=\{\(\) => setPendingFilters\(\(current\) => \(\{ \.\.\.current, direction \}\)\)\}/);
   assert.match(page, /value=\{String\(pendingFilters\.depth\)\}/);
   assert.match(page, /setPendingFilters\(\(current\) =>/);
   assert.doesNotMatch(page, /const changeRoute =/);
