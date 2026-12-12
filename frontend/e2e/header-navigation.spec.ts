@@ -14,10 +14,13 @@ async function expectMaximalNavigation(page: Page) {
     const style = getComputedStyle(measure);
     const chrome = [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth]
       .reduce((sum, value) => sum + parseFloat(value), 0);
-    const next = items.slice(0, visible + 1).map((item) => item.getBoundingClientRect().width);
-    if (next.length < items.length) next.push(more.getBoundingClientRect().width);
-    const needed = chrome + next.reduce((sum, width) => sum + width, 0) + (next.length - 1) * parseFloat(style.columnGap);
-    return needed > slot.getBoundingClientRect().width + 0.5;
+    const needed = (count: number) => {
+      const widths = items.slice(0, count).map((item) => item.getBoundingClientRect().width);
+      if (count < items.length) widths.push(more.getBoundingClientRect().width);
+      return chrome + widths.reduce((sum, width) => sum + width, 0) + (widths.length - 1) * parseFloat(style.columnGap);
+    };
+    const available = slot.getBoundingClientRect().width + 0.5;
+    return needed(visible) <= available && needed(visible + 1) > available;
   })).toBe(true);
 }
 
@@ -61,6 +64,9 @@ test("primary navigation fits its available space and preserves browser history"
   }
 
   await page.setViewportSize({ width: 960, height: 900 });
+  // WebKit may still show the previous fit until the resize observer runs.
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(960);
+  await expectMaximalNavigation(page);
   await expect.poll(() => primaryButtons.count()).toBeGreaterThan(1);
   const unfocusedCount = await primaryButtons.count();
   const search = page.getByRole("textbox", { name: "全局搜索" });

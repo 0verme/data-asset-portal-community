@@ -11,7 +11,14 @@ async function expectCurrentWarehouseInEnglish(page: Page) {
   }
   await expect(more).toHaveClass(/active/);
   await more.click();
-  await expect(page.getByRole("menuitem", { name: "Data Warehouse" })).toHaveAttribute("aria-current", "page");
+  const current = page.getByRole("menuitem", { name: "Data Warehouse" });
+  await expect(current).toHaveAttribute("aria-current", "page");
+  // An absolutely positioned popup can briefly add a scrollbar, hiding
+  // the navigation at the 960px breakpoint as soon as the menu opens.
+  await expect(current).toBeInViewport();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem").first()).toBeFocused();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(more).toHaveAttribute("aria-expanded", "false");
 }
