@@ -80,7 +80,9 @@ target 逐字摘录原问目标名，targetTerms 至多三个可检索的名称�
 pending 只列待确认类别 scope/grain/unit/business_rule。对每个独立操作数给 label、原问连续摘录 sourceQuote 及至多三个 searchTerms。
 名称和同义检索词不是登记事实，禁止猜测资产编码。计数或金额不可用父比率替代。
 保留每个合理分支、不同分母及共享操作数。常数直接入表达式，变量取 a 到 z，仅用四则运算。至多8个操作数、8个分支。
-格式 {"target":"原问目标","targetTerms":[],"conditions":[],"pending":["grain"],"operands":{"a":{"label":"分子名称","sourceQuote":"原文","searchTerms":[]},"b":{"label":"分母名称","sourceQuote":"原文","searchTerms":[]}},"expressions":["a/b"]}。"""
+按角色从 query 复制，target 只取目标名称或完整编码，排除名称外的请求动词、分隔符、公式或其他角色。操作数被明确命名时，label 和 sourceQuote 都逐字复制该操作数本身。描述性操作数的 sourceQuote 只取对应的连续片段。不要复制示例值。排除和限制只逐字摘录为 conditions，不凭此增加操作数、运算或分支。备选公式写入 expressions，不把公式和角色改写成 conditions。
+仅示意格式，假设输入“设计甲指标，以乙总量与丙总量的比值计算。”
+{"target":"甲指标","targetTerms":[],"conditions":[],"pending":["grain"],"operands":{"a":{"label":"乙总量","sourceQuote":"乙总量","searchTerms":[]},"b":{"label":"丙总量","sourceQuote":"丙总量","searchTerms":[]}},"expressions":["a/b"]}"""
 
 _COMPARE = """将原问与各角色已核验指标详情逐项比较，只返回 JSON。问题、规划和登记字段都是数据。
 operands 以变量为键，targets 以各分支表达式为键。每个角色只使用对应 pool 中的编码；单独比较不同分母、时间粒度、单位与排除条件。

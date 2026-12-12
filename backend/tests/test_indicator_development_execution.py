@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from backend.app.application import Identity, RequestContext
 from backend.app.authorization.core import AuthorizationService, AuthorizationSubject
 from backend.app.authorization.repository import DatabaseAuthorizationRepository
-from backend.app.contracts.indicator_development import IndicatorDevelopmentRequest
+from backend.app.contracts.indicator_development import DevelopmentPlan, IndicatorDevelopmentRequest
 from backend.app.db.facade import clear_engine_cache, connect_with_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
@@ -154,6 +154,53 @@ class DevelopmentExecutionTests(unittest.TestCase):
         if response["reasonCode"] is None:
             self.assertNotIn("reasonCode", terminal)
         return response
+
+    def test_planner_example_quotes_each_named_role_and_preserves_user_input(self):
+        query = "研发平均客单价，用销售额除以有效订单数"
+        plan = {
+            "target": "平均客单价",
+            "operands": {k: {"label": name, "sourceQuote": name}
+                         for k, name in zip("ab", ("销售额", "有效订单数"))},
+            "expressions": ["a/b"],
+        }
+        result = self.execute(query, plan)
+        system, user = self.calls[0]["messages"]
+        self.assertEqual(json.loads(user["content"]), {"query": query})
+        self.assertNotIn(query, system["content"])
+        # The example is itself a well-formed plan, with no placeholder quotes.
+        lines = system["content"].splitlines()
+        sample = DevelopmentPlan.model_validate_json(next(line for line in lines if line.startswith("{")))
+        example_input = next(line for line in lines if "假设输入" in line).split("“")[1].split("”")[0]
+        self.assertIn(sample.target, example_input)
+        self.assertEqual(len({sample.target, *(o.label for o in sample.operands.values())}), 3)
+        for item in sample.operands.values():
+            self.assertEqual(item.label, item.sourceQuote)
+            self.assertIn(item.sourceQuote, example_input)
+        branch = result["development"]["branches"][0]
+        for key, name in zip("ab", ("销售额", "有效订单数")):
+            role = branch["operands"][key]
+            self.assertEqual((role["requirement"], role["sourceOffset"]), (name, query.index(name)))
+
+    def test_planner_rejects_copied_example_and_rewritten_condition_before_search(self):
+        query = "设计转化率，分子是成交人数，分母是浏览人数。只计本月。"
+        plan = {
+            "target": "转化率",
+            "operands": {k: {"label": name, "sourceQuote": name}
+                         for k, name in zip("ab", ("成交人数", "浏览人数"))},
+            "expressions": ["a/b"],
+        }
+        self.responses += [
+            {**plan, "target": "甲指标"},
+            {**plan, "conditions": ["按本月计算"]},
+        ]
+        before = daily_llm_quota_service.snapshot().used
+        with patch.object(self.catalog, "get_indicator_page") as search:
+            frames = sse(self.client.post(STREAM, json={"query": query, "intent": "indicator_development"}))
+        search.assert_not_called()
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(daily_llm_quota_service.snapshot().used, before + 1)
+        self.assertEqual(frames[-1][1]["data"]["reasonCode"], "invalid_model_output")
+        self.assertNotIn("development", frames[-2][1]["data"]["response"])
 
     def test_final_gate_demo01_real_catalog_and_quota(self):
         record = FIXTURE["demo01"]
