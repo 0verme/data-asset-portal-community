@@ -158,6 +158,68 @@ class BackendWorkflowTests(unittest.TestCase):
                     for key, field in (("RESULT", "result"), ("RECEIPT", "outputs.receipt")):
                         self.assertEqual(gate["env"][f"SHARD_{shard.upper()}_{key}"], f"${{{{ needs.{prefix}-{shard}.{field} }}}}")
 
+    def test_postgres_jobs_are_isolated_and_preserve_the_full_seed_contract(self):
+        gate = self.jobs["postgres"]
+        self.assertEqual([k for k, j in self.jobs.items() if j["name"] == "PostgreSQL Integration"], ["postgres"])
+        self.assertEqual(gate["needs"], ["repository-guard", "postgres-a", "postgres-b"])
+        self.assertEqual(gate["if"], "always()")
+        self.assertEqual(gate["env"]["PYTHON_VERSION"], "pg-3.13")
+        self.assertEqual(gate["steps"], self.jobs["backend-gate-313"]["steps"])
+        for key in ("EVENT_NAME", "DOCS_ONLY", "GUARD_RESULT"):
+            self.assertEqual(gate["env"][key], self.jobs["backend-gate-313"]["env"][key])
+        for shard in runner.SHARDS:
+            job = self.jobs[f"postgres-{shard}"]
+            self.assertEqual(job["needs"], ["repository-guard"])
+            self.assertEqual(job["if"], ROUTE_FULL)
+            self.assertEqual(job["services"]["postgres"]["image"], "postgres:16")
+            self.assertEqual(job["env"], {"TEST_DATABASE_PROFILE": "pg_ci",
+                                           "TEST_DATABASE_CONFIG_PATH": "/tmp/pg-ci-config.yaml", "SHARD": shard})
+            self.assertNotIn("continue-on-error", job)
+            self.assertEqual(job["outputs"], {"receipt": "${{ steps.receipt.outputs.receipt }}"})
+            for key, field in (("RESULT", "result"), ("RECEIPT", "outputs.receipt")):
+                self.assertEqual(gate["env"][f"SHARD_{shard.upper()}_{key}"],
+                                 f"${{{{ needs.postgres-{shard}.{field} }}}}")
+            steps = job["steps"]
+            for step in steps:
+                self.assertNotIn("continue-on-error", step)
+                self.assertNotIn("if", step)
+            self.assertEqual(steps[-1]["id"], "receipt")
+            self.assertIn("pg-3.13/%s/%s", steps[-1]["run"])
+            self.assertEqual(steps[-1]["env"]["PLAN"], "${{ steps.discovery.outputs.plan }}")
+            self.assertEqual(steps[-3]["id"], "discovery")
+            self.assertIn('python -m scripts.ci_backend_shard --shard "$SHARD"', steps[-3]["run"])
+            self.assertIn('test -s "$TEST_DATABASE_CONFIG_PATH"', steps[-3]["run"])
+            self.assertIn("assert_seed_rejected", steps[-2]["run"])
+            setup = "\n".join(step.get("run", "") for step in steps[:-3])
+            for command in ("schema_migrate.py apply", "schema_migrate.py verify", "schema_migrate.py head",
+                            "seed_postgres.py", "repeat apply was not a no-op", "missing canonical repository tables"):
+                self.assertIn(command, setup)
+        self.assertEqual(self.jobs["postgres-a"]["steps"], self.jobs["postgres-b"]["steps"])
+
+    def test_postgres_gate_requires_matching_integration_receipts(self):
+        gate = self.jobs["postgres"]
+        digest = "a" * 64
+        valid = dict(EVENT_NAME="push", DOCS_ONLY="false", GUARD_RESULT="success",
+                     PYTHON_VERSION=gate["env"]["PYTHON_VERSION"], SHARD_A_RESULT="success",
+                     SHARD_B_RESULT="success", SHARD_A_RECEIPT=f"pg-3.13/a/{digest}",
+                     SHARD_B_RECEIPT=f"pg-3.13/b/{digest}")
+        cases = [
+            ({}, True),
+            (dict(SHARD_A_RESULT="failure"), False),
+            (dict(SHARD_B_RESULT="cancelled"), False),
+            (dict(SHARD_A_RECEIPT=""), False),
+            (dict(SHARD_B_RECEIPT=valid["SHARD_A_RECEIPT"]), False),
+            (dict(SHARD_B_RECEIPT=f"3.13/b/{digest}"), False),
+            (dict(SHARD_B_RECEIPT=f"pg-3.13/b/{'b' * 64}"), False),
+            (dict(EVENT_NAME="pull_request", DOCS_ONLY="true", SHARD_A_RESULT="skipped",
+                  SHARD_B_RESULT="skipped", SHARD_A_RECEIPT="", SHARD_B_RECEIPT=""), True),
+        ]
+        for override, expected in cases:
+            with self.subTest(override=override):
+                result = subprocess.run(["bash", "-e", "-c", gate["steps"][0]["run"]],
+                                        env={**os.environ, **valid, **override}, capture_output=True)
+                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+
     def test_gate_blocks_failures_cancellation_missing_and_duplicate_shards(self):
         gate = self.jobs["backend-gate-311"]["steps"][0]["run"]
         digest = "c" * 64

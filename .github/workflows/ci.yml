@@ -439,13 +439,13 @@ jobs:
       SHARD_B_RECEIPT: ${{ needs.backend-313-b.outputs.receipt }}
     steps: *backend-gate-steps
 
-  postgres:
-    name: PostgreSQL Integration
+  postgres-a:
+    name: PostgreSQL shard / 3.13 (a)
     runs-on: ubuntu-latest
     needs: [repository-guard]
     if: github.event_name != 'pull_request' || needs.repository-guard.outputs.docs_only != 'true'
     timeout-minutes: 20
-    services:
+    services: &pg-services
       postgres:
         image: postgres:16
         env:
@@ -460,10 +460,12 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
+      SHARD: a
       # Ephemeral CI-only credentials; never real user/host.
       TEST_DATABASE_PROFILE: pg_ci
       TEST_DATABASE_CONFIG_PATH: /tmp/pg-ci-config.yaml
-    steps:
+    outputs: *backend-outputs
+    steps: &pg-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
@@ -596,8 +598,13 @@ jobs:
           conn.close()
           EOF
 
-      - name: Backend tests with PostgreSQL integration enabled (0 skipped)
-        run: python -m unittest discover -s backend/tests
+      - name: Backend tests with PostgreSQL integration enabled
+        id: discovery
+        run: |
+          set -euo pipefail
+          test "$TEST_DATABASE_PROFILE" = pg_ci
+          test -s "$TEST_DATABASE_CONFIG_PATH"
+          python -m scripts.ci_backend_shard --shard "$SHARD"
 
       - name: Community Demo seed is idempotent and rejects conflicting legacy rows
         run: |
@@ -669,6 +676,47 @@ jobs:
           print("repeat seed is stable; conflicting legacy rows abort without overwrites")
           conn.close()
           EOF
+
+      - name: Publish PostgreSQL receipt after migration and seed checks
+        id: receipt
+        env:
+          PLAN: ${{ steps.discovery.outputs.plan }}
+        run: |
+          set -euo pipefail
+          [[ "$PLAN" =~ ^[a-f0-9]{64}$ ]]
+          printf 'receipt=pg-3.13/%s/%s\n' "$SHARD" "$PLAN" >> "$GITHUB_OUTPUT"
+
+  postgres-b:
+    name: PostgreSQL shard / 3.13 (b)
+    runs-on: ubuntu-latest
+    needs: [repository-guard]
+    if: *backend-full
+    timeout-minutes: 20
+    services: *pg-services
+    env:
+      SHARD: b
+      TEST_DATABASE_PROFILE: pg_ci
+      TEST_DATABASE_CONFIG_PATH: /tmp/pg-ci-config.yaml
+    outputs: *backend-outputs
+    steps: *pg-steps
+
+  postgres:
+    name: PostgreSQL Integration
+    runs-on: ubuntu-latest
+    needs: [repository-guard, postgres-a, postgres-b]
+    if: always()
+    timeout-minutes: 2
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      DOCS_ONLY: ${{ needs.repository-guard.outputs.docs_only }}
+      GUARD_RESULT: ${{ needs.repository-guard.result }}
+      # The receipt namespace distinguishes PG from ordinary Python 3.13.
+      PYTHON_VERSION: pg-3.13
+      SHARD_A_RESULT: ${{ needs.postgres-a.result }}
+      SHARD_B_RESULT: ${{ needs.postgres-b.result }}
+      SHARD_A_RECEIPT: ${{ needs.postgres-a.outputs.receipt }}
+      SHARD_B_RECEIPT: ${{ needs.postgres-b.outputs.receipt }}
+    steps: *backend-gate-steps
 
   mysql:
     name: MySQL 8 Integration
