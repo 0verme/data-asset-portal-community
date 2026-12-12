@@ -1423,6 +1423,53 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
   }
 });
 
+test("indicator development retains role-specific details for repeated negative advice", async ({ page }) => {
+  const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
+  const { query, branches } = sample.development;
+  for (const branch of branches) {
+    const candidate = branch.operands.a.match.candidates[0];
+    candidate.advice.kind = "avoid_direct_reuse";
+    candidate.advice.evidence = { field: "caliber", quote: candidate.registration.caliber };
+  }
+  branches[1].operands.a.match.search.detailsComplete = false;
+  const quote = branches[1].operands.a.match.candidates[0].registration.caliber;
+  await mockPortalApis(page);
+  await page.route("**/api/ai/status", route => route.fulfill({
+    json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"e".repeat(64)}` },
+  }));
+  await page.route("**/api/ai/ask/stream", route => route.fulfill({
+    contentType: "text/event-stream",
+    body: executionEvent("step_start", "planning", "拆解指标与公式分支。", { intent: "indicator_development" })
+      + executionEvent("step_complete", "planning", "已完成指标拆解。", {})
+      + executionEvent("answer", "answer", "", { response: sample })
+      + executionEvent("done", "done", "", { status: "completed", reasonCode: "partial_results" }),
+  }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "自定义研发目标", exact: true }).click();
+  await page.locator(".sp-search-field input").fill(query);
+  await page.locator(".sp-ask-btn").click();
+  const overview = page.locator(".sp-dev-overview");
+  await expect(overview).toContainText("6 项需补充核验");
+  await expect(overview).toContainText("详情核验不完整");
+  await expect(overview).toContainText("0 个在至少一个方案中建议评估复用");
+  await expect(overview.locator("dd")).toHaveText(["3", "2", "0", "0"]);
+  const repeated = page.locator(".sp-dev-repeated");
+  await expect(repeated).toHaveCount(1);
+  await expect(repeated.locator("summary")).toContainText("避免直接复用");
+  await expect(repeated.locator(".sp-dev-facts")).toBeHidden();
+  await repeated.locator("summary").press("Enter");
+  await expect(repeated.locator(".sp-dev-advice")).toContainText(quote);
+  await expect(repeated.locator("a")).toHaveAttribute("href", "/indicator-maintenance/LIB301");
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await expect(overview).toContainText("Further verification needed for 6 of 6");
+  await expect(repeated.locator(".sp-dev-facts")).toBeVisible();
+  await repeated.locator("summary").press("Space");
+  await expect(repeated.locator(".sp-dev-facts")).toBeHidden();
+  await expectNoHorizontalOverflow(page);
+});
+
 test("indicator development selects one intent, renders each V03 branch and clears revoked evidence", async ({ page }) => {
   const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
   const { query } = sample.development;
