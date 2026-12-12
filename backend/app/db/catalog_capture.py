@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from math import ceil
 from time import monotonic
 
+from sqlalchemy import LargeBinary, Text, cast, func, literal
+
 from .facade import database_transaction, get_db_profile
 
 
@@ -32,6 +34,20 @@ _TABLES = (
     "p_admin_user", "p_asset_domain", "p_asset_field", "p_asset_layer", "p_asset_table",
     "p_permission", "p_role", "p_role_permission",
 )
+
+
+def catalog_nul_marker(config, column):
+    """SQLite substr() stops at NUL. PostgreSQL UTF-8 text rejects it at input."""
+    if config["type"] == "postgres":
+        return literal(0)
+    return func.coalesce(func.instr(column, func.char(0)), 0)
+
+
+def catalog_byte_length(config, column):
+    """Bound the bytes of each projected value, including textual numeric IDs."""
+    if config["type"] == "postgres":
+        return func.octet_length(cast(column, Text))
+    return func.length(cast(column, LargeBinary))
 
 
 def postgres_pin(config: dict) -> str:
@@ -117,6 +133,17 @@ def inspect_postgres_pin(profile: str) -> str:
     """Read operator enrollment evidence only. No metadata export or configuration change."""
     with _postgres_view(profile, get_db_profile(profile), monotonic() + 10) as identity:
         return identity
+
+
+@contextmanager
+def catalog_authorization_view(profile: str, *, timeout_seconds: float):
+    """Always resolve current authority separately from the data snapshot."""
+    config = get_db_profile(profile)
+    if config["type"] == "postgres":
+        with catalog_read_transaction(profile, timeout_seconds=timeout_seconds, config=config):
+            yield config
+    else:
+        yield config
 
 
 @contextmanager

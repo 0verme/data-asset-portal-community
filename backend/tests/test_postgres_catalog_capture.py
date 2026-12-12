@@ -149,6 +149,16 @@ class PostgresCatalogCaptureTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_listener_refuses_wrong_instance_and_typed_policy(self):
+        options = dict(catalog_id="demo", workload_id="builder", fingerprint=bytes(32),
+                       projection="workload", page_size=1, ttl_seconds=10)
+        create_snapshot_app(**options)
+        with self.assertRaisesRegex(SnapshotError, "CAPTURE_UNSUPPORTED"):
+            create_snapshot_app(**options, typed_policy="unused")
+        self._save(catalog_snapshot_pin="0" * 64)
+        with self.assertRaisesRegex(SnapshotError, "CAPTURE_UNSUPPORTED"):
+            create_snapshot_app(**options)
+
     def test_revocation_and_physical_replacement_invalidate_held_leases(self):
         credentials = self._lease()
         self.assertFalse(self.service.read_page(**credentials)["final"])

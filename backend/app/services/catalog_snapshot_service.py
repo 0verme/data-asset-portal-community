@@ -26,9 +26,8 @@ from ..contracts.catalog_snapshot import (
 )
 from ..db.catalog_capture import (
     CatalogCaptureInvalidText, CatalogCaptureLimit, CatalogCaptureTimeout, CatalogCaptureUnsupported,
-    catalog_read_transaction,
+    catalog_authorization_view,
 )
-from ..db.facade import get_db_profile
 from ..security import public_field_policy as policy
 from ..settings import get_public_catalog_export_enabled, get_public_catalog_profile
 
@@ -141,13 +140,8 @@ class CatalogSnapshotService:
     def _current_authorization(self, issuer, identity):
         try:
             profile = self.assets._db.profile()
-            config = get_db_profile(profile)
-            if config["type"] == "postgres":
-                # Each current-policy check gets a fresh, independently pinned read
-                # view. Never reuse the data snapshot to authorize a later page.
-                with catalog_read_transaction(profile, timeout_seconds=self.capture_timeout, config=config):
-                    return self._authorization_facts(issuer, identity, config)
-            return self._authorization_facts(issuer, identity, config)
+            with catalog_authorization_view(profile, timeout_seconds=self.capture_timeout) as config:
+                return self._authorization_facts(issuer, identity, config)
         except SnapshotError:
             raise
         except Exception:
