@@ -125,11 +125,13 @@ export function ReportList({ reports, total = reports.length, query, view, onCha
                 <td data-label={t("field.department")}>{item.ownerDept}</td>
                 <td data-label={t("field.status")}><StatusBadge status={item.status} /></td>
                 <td data-label={t("section.references")} className="mono indicator-date">
-                  <Trans t={t} i18nKey="references.tableCount" components={{ b: <span /> }}
-                    values={{ summary: relationCountLabel(t, item.relatedTableCount, item.relatedTableUnknownCount, item.relatedTablesStatus) }} />
-                  {" / "}
-                  <Trans t={t} i18nKey="references.indicatorCount" components={{ b: <span /> }}
-                    values={{ summary: relationCountLabel(t, item.relatedIndicatorCount, item.relatedIndicatorUnknownCount, item.relatedIndicatorsStatus) }} />
+                  <div>
+                    <Trans t={t} i18nKey="references.tableCount" components={{ b: <span /> }}
+                      values={{ summary: relationCountLabel(t, item.relatedTableCount, item.relatedTableUnknownCount, item.relatedTablesStatus) }} />
+                    {" / "}
+                    <Trans t={t} i18nKey="references.indicatorCount" components={{ b: <span /> }}
+                      values={{ summary: relationCountLabel(t, item.relatedIndicatorCount, item.relatedIndicatorUnknownCount, item.relatedIndicatorsStatus) }} />
+                  </div>
                 </td>
                 <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }}>
                   <RowActions onView={() => onView(item.code)} onEdit={canEdit ? () => onEdit(item.code) : undefined} />

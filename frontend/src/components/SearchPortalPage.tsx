@@ -135,6 +135,7 @@ function recommendationTarget(item: RagRecommendation): SearchResultItem {
 }
 
 interface RagRecommendationsSectionProps {
+  browseOnly: boolean;
   loading: boolean;
   failed: boolean;
   response: RagRecommendationsResponse | null;
@@ -144,6 +145,7 @@ interface RagRecommendationsSectionProps {
 }
 
 function RagRecommendationsSection({
+  browseOnly,
   loading,
   failed,
   response,
@@ -161,14 +163,14 @@ function RagRecommendationsSection({
   ) {
     return (
       <div className="sp-rag-unavailable" role="status">
-        {t("portalSearch.related.unavailable")}
+        {t(browseOnly ? "portalSearch.related.browseUnavailable" : "portalSearch.related.unavailable")}
       </div>
     );
   }
 
   if (loading && !response) {
     return (
-      <div className="sp-rag-loading" role="status" aria-label={t("portalSearch.related.loading")}>
+      <div className="sp-rag-loading" role="status" aria-label={t(browseOnly ? "portalSearch.related.browseLoading" : "portalSearch.related.loading")}>
         <span className="sp-rag-skeleton sp-rag-skeleton-title" />
         <span className="sp-rag-skeleton" />
         <span className="sp-rag-skeleton" />
@@ -185,11 +187,13 @@ function RagRecommendationsSection({
     return true;
   });
   if (!recommendations.length) return null;
+  // Catalog verification alone cannot establish a match for a zero-result query.
+  const heading = browseOnly ? t("portalSearch.related.browse") : t("portalSearch.related.title");
 
   return (
-    <section className="sp-rag-group" aria-label={t("portalSearch.related.title")}>
+    <section className="sp-rag-group" aria-label={heading}>
       <div className="sp-group-head">
-        <span className="sp-group-title">{t("portalSearch.related.title")}</span>
+        <span className="sp-group-title">{heading}</span>
         <span className="sp-group-count">{t("portalSearch.related.count", { count: recommendations.length })}</span>
       </div>
       {response.status === "degraded" ? (
@@ -220,7 +224,10 @@ function RagRecommendationsSection({
                 {item.relatedTable ? (
                   <span className="sp-rag-hit-table">{t("portalSearch.related.parent", { name: item.relatedTable.displayName || item.relatedTable.name })}</span>
                 ) : null}
-                {item.evidence.length ? (
+                {browseOnly ? (
+                  item.evidence.includes("已通过当前共享目录校验")
+                    ? <span className="sp-rag-hit-evidence">{t("portalSearch.related.catalogVerified")}</span> : null
+                ) : item.evidence.length ? (
                   <span className="sp-rag-hit-evidence">{t("portalSearch.related.evidence", {
                     evidence: item.evidence.map(value => value === "已通过当前共享目录校验"
                       ? t("portalSearch.related.catalogVerified") : value).join(t("askExecution.detail.separator")),
@@ -451,6 +458,8 @@ export function SearchPortalPage({
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
   const [aiAvailable, setAiEnabled] = useState<boolean | null>(null);
+  const [availabilityFailed, setAvailabilityFailed] = useState(false);
+  const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [developmentAllowed, setDevelopmentAllowed] = useState(false);
   const [developmentMode, setDevelopmentMode] = useState(false);
   const [developmentDenied, setDevelopmentDenied] = useState(false);
@@ -562,7 +571,10 @@ export function SearchPortalPage({
       const results = resultContainerRef.current;
       const scrollContainer = results?.closest<HTMLElement>(".main");
       if (results && scrollContainer) {
-        const top = results.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top + scrollContainer.scrollTop - 14;
+        // Keep the editable query in view when there is nothing to navigate to.
+        const anchor = results.querySelector(".sp-search-panel:not([hidden]) .sp-empty")
+          ? inputRef.current?.closest(".sp-search-wrap") ?? results : results;
+        const top = anchor.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top + scrollContainer.scrollTop - 14;
         scrollContainer.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
         return;
       }
@@ -865,6 +877,7 @@ export function SearchPortalPage({
     }
   };
   const onCapability = useEffectEvent((status?: AiAskAvailability) => {
+    setAvailabilityFailed(publicAccessReady && status === undefined);
     const enabled = status?.enabled === true;
     const allowed = status?.indicatorDevelopment === true;
     const scope = status?.indicatorDevelopmentScope;
@@ -907,8 +920,16 @@ export function SearchPortalPage({
       void getAiAskAvailability(request.signal).then(status => {
         if (request.signal.aborted) return;
         onCapability(status);
-      }).catch(() => {
-        if (!request.signal.aborted) onCapability();
+      }).catch((error: unknown) => {
+        if (request.signal.aborted) return;
+        const code = (error as ApiHttpError | null)?.status;
+        // Revocation is definitive. A transient check failure can be retried,
+        // but never keep a stale grant or silently submit the query again.
+        if (code === 401 || code === 403) {
+          onCapability({ enabled: false });
+          return;
+        }
+        onCapability();
       }).finally(() => {
         if (!request.signal.aborted) timer = window.setTimeout(refresh, 15000);
       });
@@ -935,7 +956,7 @@ export function SearchPortalPage({
       window.removeEventListener("pagehide", leave);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [publicAccessReady]);
+  }, [publicAccessReady, availabilityRetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1066,7 +1087,8 @@ export function SearchPortalPage({
     : searchError ? "portalSearch.results.status.failed"
     : searchedTerm ? "portalSearch.results.status.completed" : "portalSearch.results.status.idle");
   const aiProgressInterrupted = executionWasInterrupted(aiExecutionStatus, aiExecutionEvents, aiProtocolError);
-  const aiTabStatus = aiExecutionStatus === "running" ? t("askExecution.overall.running")
+  const aiTabStatus = aiExecutionStatus === "running"
+    ? t(developmentRun.current ? "portalSearch.developmentRunning" : "askExecution.overall.running")
     : aiExecutionStatus === "cancelled" ? t("askExecution.statuses.cancelled")
       : aiProgressInterrupted ? t("askExecution.overall.interrupted")
         : aiExecutionStatus === "failed" ? t("askExecution.overall.failed")
@@ -1206,6 +1228,15 @@ export function SearchPortalPage({
             ) : null}
           </div>
         </div>
+        {publicAccessReady && availabilityFailed ? (
+          <div className="sp-ask-empty-hint" role="status">
+            <span>{t("portalSearch.aiStatusFailed")}</span>
+            <Button type="button" variant="tertiary" onClick={() => {
+              setAvailabilityFailed(false);
+              setAvailabilityRetry(value => value + 1);
+            }}>{t("portalSearch.retryAiStatus")}</Button>
+          </div>
+        ) : null}
         {aiEnabled && emptyAskPromptVisible && !hasQueryText ? (
           <div
             id="sp-ask-empty-hint"
@@ -1294,7 +1325,7 @@ export function SearchPortalPage({
               className={`sp-result-tab${activeResultTab === "ai" ? " active" : ""}`}
               onClick={() => setActiveResultTab("ai")}
             >
-              <span>{t("aiAsk.tab")}</span><span className="sp-result-tab-status">{aiEnabled || aiQuery ? aiTabStatus : t("aiAsk.status.unavailable")}</span>
+              <span>{t(developmentRun.current ? "recommendations.indicator_development" : "aiAsk.tab")}</span><span className="sp-result-tab-status">{aiEnabled || aiQuery ? aiTabStatus : t("aiAsk.status.unavailable")}</span>
             </Button>
           </div>
           <div className="sp-result-panel sp-search-panel" role="tabpanel" id="sp-search-panel" aria-labelledby="sp-search-tab" hidden={activeResultTab !== "search"}>
@@ -1342,7 +1373,7 @@ export function SearchPortalPage({
                 </Button>
               ) : null}
               <Button
-                variant="primary"
+                variant={!result?.partial && aiEnabled ? "secondary" : "primary"}
                 className="sp-empty-action"
                 type="button"
                 aria-label={t("portalSearch.clearSearchButton")}
@@ -1433,6 +1464,7 @@ export function SearchPortalPage({
           )}
           {!searchLoading && !searchError ? (
             <RagRecommendationsSection
+              browseOnly={groups.length === 0 && !result?.partial}
               loading={recommendationsLoading}
               failed={recommendationsError}
               response={recommendations}

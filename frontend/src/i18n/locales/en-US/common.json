@@ -1186,6 +1186,9 @@
   "portalSearch": {
     "related": {
       "title": "Related Asset Recommendations",
+      "browse": "Browse other catalog assets",
+      "browseUnavailable": "Other catalog assets are temporarily unavailable.",
+      "browseLoading": "Loading other catalog assets",
       "loading": "Loading related asset recommendations",
       "count_one": "{{count}} result",
       "count_other": "{{count}} results",
@@ -1198,6 +1201,9 @@
     "inputAriaLabel": "Search data assets or ask AI a question",
     "searchButton": "Search",
     "askAiButton": "Ask AI",
+    "aiStatusFailed": "Could not check AI availability. You can still search the catalog.",
+    "retryAiStatus": "Check AI status again",
+    "developmentRunning": "Analyzing metrics",
     "startAskAiButton": "Start Ask AI",
     "askAiFindAssetButton": "Ask AI to find assets",
     "clearSearchButton": "Clear search",

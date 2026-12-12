@@ -403,6 +403,12 @@ def answer_scope(query, candidates, edges, *, is_list=False,
             if scoped:
                 eligible = [c for c in eligible if c.asset_id in scoped]
                 named = _named_targets(query, eligible)
+            elif not named and (match := _FIELD_SUBJECT.match(query.strip())):
+                # A short field label shared across parents is not a unique
+                # target, even when the selector would emit just one claim.
+                parents = {c.asset_id for c in eligible if _states(c, match["subject"])}
+                if len(parents) > 1:
+                    return AnswerScope("explanation", [], gap="所问字段对应多个父表，请补充表名或完整字段名。")
         mentions = Counter()
         for candidate in named:
             mentions.update({value.casefold() for value in (candidate.name, candidate.display_name)
@@ -549,6 +555,51 @@ def target_coverage_proven(query, scope, selected, verified, searches):
         r"(?:请)?(?:解释|说明)?(?:该|这个)?(?:字段|数据表|报表|接口)?的?(?:业务)?(?:含义|定义)(?:是什么)?[？?。]?", rest.strip()))
 
 
+_FIELD_SUBJECT = re.compile(
+    r"^(?:请问\s*)?[「“\x60]?(?P<subject>[\w-]{2,64}?)[」”\x60]?\s*字段(?:是|指|的|有|表示|代表|[?？]|$)"
+)
+_ATTRIBUTE = re.compile(
+    r"(?:采用|使用|用|依据|按照|取)(?:的是|的|了)?\s*(?:什么|哪一?种|哪一?个)\s*"
+    r"(?P<label>[\w-]{2,32}?)(?:呢|吗)?[?？。]?\s*$"
+)
+
+
+def _states(candidate, term):
+    # Do not use a parent description or a retrieval hint as the field label.
+    return any(_mentioned(text, term) for text in (
+        candidate.name, candidate.display_name, candidate.description,
+    ) if text)
+
+
+def _attribute_missing(query, selected, scope):
+    if scope.indicator_answer is not None or scope.intent not in {"general", "explanation", "location"}:
+        return False
+    match = _ATTRIBUTE.search(query)
+    if not match or any(re.fullmatch(pattern, match["label"], re.I) for pattern in _KIND.values()):
+        return False
+    label = match["label"]
+    # A trailing verb can describe how the requested field is used, rather
+    # than name an attribute of it. Keep the normal field locator contract.
+    if re.fullmatch(r"(?:字段|列)(?:来|进行)?(?:记录|存储|保存|表示|代表|标识|描述|承载|维护|登记)", label):
+        return False
+    direct = [item for item, role in selected if role == "direct"]
+    return not direct or any(not _describes_attribute(item, label) for item in direct)
+
+
+def _describes_attribute(item, label):
+    # A bare label identifies an asset but supplies no rule or value. Negative
+    # declarations in the same clause cannot attest the requested attribute.
+    missing = r"(?:未(?:登记|配置|提供|指定|定义|记录|确定)|无此|不(?:含|包含|适用|提供)|待(?:定|确认)|未知|缺失)"
+    for text in (item.display_name, item.description):
+        for clause in re.split(r"[。；;\n]", text or ""):
+            if not _mentioned(clause, label) or clause.strip() == label:
+                continue
+            if re.search(missing, clause):
+                continue
+            return True
+    return False
+
+
 def _description_gap(query, selected):
     if asks_for_formula(query):
         return "尚未核实所问的登记公式。"
@@ -646,6 +697,9 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
             if cancel_event is not None and cancel_event.is_set():
                 raise LLMProviderError("cancelled")
             answer, selected = _parse(raw, by_key, required, scope)
+            if selected and _attribute_missing(query, selected, scope):
+                scope.gap = "所选目录证据未说明问题中的具体属性，请补充适用的登记说明。"
+                return answer, [], None
             if selected or attempt:
                 if scope.indicator_answer is None:
                     scope.gap = scope.gap or _description_gap(query, selected)

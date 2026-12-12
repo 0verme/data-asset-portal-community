@@ -6,6 +6,8 @@
 
 如果你手头是运行中的 PostgreSQL 或 MySQL，而不是现成 JSON，请走 [Lakehouse Toolkit 的数据库采集路径](https://github.com/0verme/lakehouse-toolkit/blob/2d4e83a5cea7dbc947febd09acd940ad71dfa1d6/docs/dev/dap_catalog.md)：填连接配置、依次执行 `check`、`preview`、`sync`，然后在门户搜索表名或字段注释。
 
+首次导入验证通过后，可以按[定时同步示例](systemd/README.md)在采集机上重复运行，并核对源库变更、人工口径和索引状态。
+
 ```text
 External System
     ↓

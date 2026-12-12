@@ -30,6 +30,7 @@ try:
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        legacy_code_conflict,
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
@@ -43,6 +44,7 @@ except ImportError:  # invoked directly from demo/
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        legacy_code_conflict,
         normalized_seed_key,
         reference_seed_condition,
         reference_seed_guards,
@@ -120,12 +122,10 @@ def _assert_reference_seed_compatible(connection, seed_plan):
             continue  # Respect prior edits, including explicit unbinds.
         if connection.execute("SELECT 1 FROM p_manual_code_registration WHERE asset_id=?", (asset_id,)).fetchone():
             raise ValueError("Demo seed aborted: reference asset is already registered to another header")
-        # ORDER_STATUS is the seeded, already read-only shared parameter group.
-        code = header_codes[table_id]
-        if code != "ORDER_STATUS" and connection.execute(
-            "SELECT 1 FROM p_code_item WHERE category_code=? LIMIT 1", (code,)
-        ).fetchone():
-            raise ValueError("Demo seed aborted: existing legacy reference values require explicit claim")
+        conflict, params = legacy_code_conflict(header_codes[table_id])
+        for table in ("p_code_category", "p_code_item"):
+            if connection.execute(f"SELECT 1 FROM {table} WHERE {conflict} LIMIT 1", params).fetchone():
+                raise ValueError("Demo seed aborted: existing legacy reference values require explicit claim")
 
 
 def prepare_snapshot(connection, seed_plan):

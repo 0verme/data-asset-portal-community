@@ -392,7 +392,7 @@ export function LineagePage({
       <ActionErrorBanner title={t("errorTitle")} message={errorMessage} />
       {unverified ? <p className="lineage-notice" role="status">{t("businessFactsUnverified")}</p> : null}
       {graph.truncated ? <p className="lineage-notice" role="status">{t("truncated")}</p> : null}
-      {graph.diagnostics?.length ? <details className="lineage-diagnostics"><summary>{t("diagnostics", { count: graph.diagnostics.length })}</summary><ul>{graph.diagnostics.map((item, index) => { const diagnostic = diagnosticValue(item); return <li key={diagnosticKey(item, index)}><b>{diagnostic.code || "DIAGNOSTIC"}</b>{diagnostic.message || String(item)}</li>; })}</ul></details> : null}
+      {graph.diagnostics?.length ? <details className="lineage-diagnostics"><summary>{t("diagnostics", { count: graph.diagnostics.length })}</summary><ul>{graph.diagnostics.map((item, index) => { const diagnostic = diagnosticValue(item); return <li key={diagnosticKey(item, index)}><b>{diagnostic.code || t("diagnosticLabel")}</b>{diagnostic.message || String(item)}</li>; })}</ul></details> : null}
       <div className="lineage-layout" data-inspecting={detailOpen} ref={workspaceRef}>
         <section className="lineage-card" aria-busy={loading}>
           <div className="lineage-card-head"><span>{t("graphHeading", { source: sourceLabel, root: root ? describeLineageNode(root).title : graph.rootId, view: t(`viewType.${route.view}`) })}</span><span className="tag tag-info">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>

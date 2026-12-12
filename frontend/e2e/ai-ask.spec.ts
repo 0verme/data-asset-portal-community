@@ -245,7 +245,7 @@ async function mockPortalApis(page: Page, options: {
         description: "仅用于验证搜索与问答 Tab 互斥显示。",
         domain: "合成主题域",
         layer: "DWS",
-        evidence: ["合成测试依据"],
+        evidence: index === 0 ? ["已通过当前共享目录校验"] : index === 1 ? [] : ["合成测试依据"],
       }));
       return json({
         query,
@@ -364,7 +364,7 @@ async function mockPortalApis(page: Page, options: {
       if (query.includes("search-error")) {
         return json({ error: { code: "SEARCH_UNAVAILABLE", message: "传统搜索暂不可用" } }, 503);
       }
-      if (query.includes("未登记") || query.includes("no-match")) {
+      if (query.includes("未登记") || query.includes("no-match") || query === "zzz_nonexistent_asset_99999") {
         return json({ query, scope, groups: [], total: 0, partial: false, failedGroups: [] });
       }
       return json({
@@ -949,12 +949,22 @@ test("true zero-match offers AI with the existing query; no-evidence refusal is 
 
 test("zero matches with five recommendations switches to AI without stacking or late scrolling", async ({ page }, testInfo) => {
   const fixtures = await openAiPortal(page, { recommendationCount: 5, holdFirstAsk: true });
-  const query = "no-match recommendation query";
+  const query = "zzz_nonexistent_asset_99999";
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
   await input.fill(query);
   await page.getByRole("button", { name: "搜索" }).click();
   await expect(page.getByRole("heading", { name: "没有找到精确匹配的资产" })).toBeVisible();
-  await expect(page.locator(".sp-rag-hit")).toHaveCount(5);
+  const browse = page.getByRole("region", { name: "浏览其他目录资产" });
+  await expect(browse.locator(".sp-rag-hit")).toHaveCount(5);
+  await expect(browse).not.toContainText("匹配依据");
+  await expect(page.getByRole("region", { name: "相关资产推荐" })).toHaveCount(0);
+  await expect(browse.getByText("已通过当前共享目录校验", { exact: true })).toHaveCount(1);
+  await expect(browse.locator(".sp-rag-hit-evidence")).toHaveCount(1);
+  await expect.poll(() => input.evaluate(el => {
+    const main = el.closest(".main")!;
+    const delta = el.closest(".sp-search-wrap")!.getBoundingClientRect().top - main.getBoundingClientRect().top;
+    return Math.abs(delta - 14);
+  })).toBeLessThan(3);
 
   try {
     await page.getByRole("button", { name: "问 AI 找资产" }).click();
@@ -1110,6 +1120,54 @@ test("ambiguous authoritative count stays an explicit failure without a numeric 
   await expect(page.getByRole("region", { name: "确定性统计结果" })).toHaveCount(0);
   await expect(page.locator(".sp-ai-candidate")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: /AI 问答/ })).toContainText("执行失败");
+});
+
+test("failed AI status closes access, retries without replay and ignores stale results", async ({ page }) => {
+  const fixture = await mockPortalApis(page);
+  let mode: "ready" | "failed" | "delayed" | "revoked" = "ready";
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let delayed = 0;
+  await page.route("**/api/ai/status", async route => {
+    if (mode === "failed") return route.fulfill({ status: 503, json: {} });
+    if (mode === "revoked") return route.fulfill({ status: 403, json: {} });
+    if (mode === "delayed") {
+      delayed++;
+      await pending;
+    }
+    return route.fulfill({ json: { enabled: true } });
+  });
+  await page.goto("/");
+  const ask = page.getByRole("button", { name: "问 AI", exact: true });
+  const retry = page.getByRole("button", { name: "重新检查 AI 状态" });
+  const input = page.locator(".sp-search-field input");
+  const refresh = () => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  await expect(ask).toBeVisible();
+  await input.fill("销售额怎么算？口径是什么，从哪张表出？");
+  mode = "failed";
+  await refresh();
+  await expect(retry).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  await expect(input).toHaveValue("销售额怎么算？口径是什么，从哪张表出？");
+  mode = "ready";
+  await retry.click();
+  await expect(ask).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  mode = "delayed";
+  await refresh();
+  try {
+    await expect.poll(() => delayed).toBeGreaterThan(0);
+    mode = "revoked";
+    await refresh();
+    await expect(ask).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await input.press("Enter");
+  await expect(page.locator(".sp-result-summary")).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  expect(fixture.asked).toHaveLength(0);
 });
 
 test("AI disabled or failed status hides the action; ordinary search failure is not an empty state", async ({ page }) => {
@@ -1470,9 +1528,11 @@ test("switching recommendation groups isolates same-text requests and late answe
   const development = group("指标研发").getByRole("button", { name: question });
   await development.click();
   await expect(development).toBeDisabled();
+  await expect(page.getByRole("tab", { name: "指标研发 研发中" })).toBeVisible();
   await expect.poll(() => requests.length).toBe(1);
   try {
     await group("问 AI 示例").getByRole("button", { name: question }).click();
+    await expect(page.getByRole("tab", { name: /AI 问答/ })).toBeVisible();
     await expect(page.locator(".sp-ai-summary")).toBeVisible();
     await expect(page.locator(".sp-mode-toggle")).toHaveAttribute("aria-pressed", "false");
   } finally {

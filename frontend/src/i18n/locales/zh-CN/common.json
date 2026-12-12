@@ -1121,6 +1121,9 @@
   "portalSearch": {
     "related": {
       "title": "相关资产推荐",
+      "browse": "浏览其他目录资产",
+      "browseUnavailable": "暂时无法加载其他目录资产。",
+      "browseLoading": "正在加载其他目录资产",
       "loading": "正在加载相关资产推荐",
       "count_other": "{{count}} 条",
       "unavailable": "相关资产推荐暂不可用，关键词搜索不受影响。",
@@ -1132,6 +1135,9 @@
     "inputAriaLabel": "搜索数据资产或向 AI 提问",
     "searchButton": "搜索",
     "askAiButton": "问 AI",
+    "aiStatusFailed": "暂时无法确认 AI 服务状态，仍可搜索目录。",
+    "retryAiStatus": "重新检查 AI 状态",
+    "developmentRunning": "研发中",
     "startAskAiButton": "开始问 AI",
     "askAiFindAssetButton": "问 AI 找资产",
     "clearSearchButton": "清空搜索",

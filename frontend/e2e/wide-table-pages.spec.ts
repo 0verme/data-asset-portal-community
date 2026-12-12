@@ -23,6 +23,35 @@ const listRoutes = [
   ["操作日志", "/system-management/operation-logs"],
 ] as const;
 
+test("indicator and report actions are reachable before scrolling and leave the preceding column accessible", async ({ page, browserName }) => {
+  await setAdminSession(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const path of ["/indicator-maintenance?view=list", "/report-assets?view=list"]) {
+    await page.goto(path);
+    const viewport = page.locator(".wide-table-scroll").first();
+    const row = viewport.locator("tbody tr").first();
+    const actions = row.locator(".row-actions button");
+    await expect(actions.first()).toBeVisible();
+    expect(await viewport.evaluate(el => el.scrollLeft)).toBe(0);
+    await row.locator(".indicator-summary-btn").last().focus();
+    const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+    await page.keyboard.press(tab);
+    await expect(actions.first()).toBeFocused();
+    await expect(actions.last()).toBeInViewport({ ratio: 1 });
+    expect(await viewport.evaluate(el => el.scrollLeft)).toBe(0);
+    await viewport.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    const gap = await row.evaluate(element => {
+      const cells = element.querySelectorAll("td");
+      return cells[cells.length - 1]!.getBoundingClientRect().left
+        - cells[cells.length - 2]!.getBoundingClientRect().right;
+    });
+    expect(gap).toBeGreaterThanOrEqual(-1);
+    await expect(actions.last()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".indicator-detail-drawer")).toBeVisible();
+  }
+});
+
 async function verifyWideTable(page: Page, label: string): Promise<void> {
   const region = page.locator(".wide-table-scroll").first();
   await expect(region, `${label} should render its list table`).toBeVisible({ timeout: 20_000 });
@@ -76,6 +105,37 @@ async function verifyMobileCard(page: Page, label: string): Promise<void> {
   }
   await expect(page.locator(".wide-table-sticky-scrollbar")).toHaveCount(0);
 }
+
+test("mobile card labels leave the full value column to grouped content", async ({ page }) => {
+  await setAdminSession(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const groups = [
+    ["/data-warehouse?layout=list", ".asset-meaning-context"],
+    ["/indicator-maintenance?view=list", ".indicator-path"],
+    ["/report-assets?view=list", ".indicator-date span"],
+  ] as const;
+  for (const [route, selector] of groups) {
+    await page.goto(route);
+    const detail = page.locator(".mobile-card-table tbody").locator(selector).first();
+    await expect(detail).toBeVisible();
+    const metrics = await detail.evaluate(element => {
+      const cell = element.closest("td")!;
+      const bounds = cell.getBoundingClientRect();
+      const value = cell.firstElementChild!.getBoundingClientRect();
+      const content = element.getBoundingClientRect();
+      return {
+        labelWidth: value.left - bounds.left,
+        inset: content.left - value.left,
+        overflow: content.right - bounds.right,
+        width: cell.scrollWidth - cell.clientWidth,
+      };
+    });
+    expect(metrics.labelWidth, route).toBeGreaterThan(60);
+    expect(metrics.inset, route).toBeGreaterThanOrEqual(-1);
+    expect(metrics.overflow, route).toBeLessThanOrEqual(1);
+    expect(metrics.width, route).toBeLessThanOrEqual(1);
+  }
+});
 
 test("audited wide-table pages keep every column reachable without clipping outside the viewport", async ({ page }) => {
   test.setTimeout(180_000);

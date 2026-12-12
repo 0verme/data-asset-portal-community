@@ -253,6 +253,78 @@ class CommunityDemoSeedTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_asset_table").fetchone(), (30,))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM p_lineage_edge").fetchone(), (147,))
 
+    def test_seed_demo_claims_only_unchanged_legacy_headers_on_replay(self):
+        from demo.seed_governance import seed_demo
+        from scripts.community_demo import verify_demo_database
+
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "schema_migrate.py"), "apply",
+                        "--profile", "community_sqlite", "--config", str(self.config_path)],
+                       check=True, capture_output=True, text=True)
+        seed_demo(self.database.resolve())
+        with closing(sqlite3.connect(self.database)) as db, db:
+            # The pre-binding release used different remarks. Only the channel owner was edited.
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id IN (1, 2)")
+            db.execute("UPDATE p_manual_code_table SET remark=? WHERE table_id=1",
+                       ("全渠道零售订单生命周期状态。历史共享条目保留为只读示例。",))
+            db.execute("UPDATE p_manual_code_table SET remark=?, owner_name='Operator' WHERE table_id=2",
+                       ("全渠道销售与会员来源渠道标准枚举（线上/门店/小程序/直播）。",))
+            headers = db.execute("SELECT * FROM p_manual_code_table ORDER BY table_id").fetchall()
+        for _ in range(2):
+            seed_demo(self.database.resolve())
+            self.assertEqual(verify_demo_database(self.database)["p_manual_code_registration"], 9)
+            with closing(sqlite3.connect(self.database)) as db:
+                self.assertEqual(db.execute("SELECT * FROM p_manual_code_table ORDER BY table_id").fetchall(), headers)
+                self.assertEqual(db.execute("SELECT table_id, asset_id FROM p_manual_code_registration "
+                                            "WHERE table_id IN (1, 2)").fetchall(), [(1, 31)])
+
+    def test_reference_seed_preserves_edited_headers_and_manual_first_version(self):
+        self._seed()
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("DELETE FROM p_mapping_reference")
+            db.execute("DELETE FROM p_manual_code_table_standard")
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id <> 10")
+            db.execute("UPDATE p_manual_code_registration SET purpose='Operator' WHERE table_id=10")
+            db.execute("UPDATE p_manual_code_table SET owner_name=NULL WHERE table_id=1")
+            db.execute("UPDATE p_manual_code_table SET remark='Revised' WHERE table_id=2")
+            db.execute("UPDATE p_manual_code_table SET status_code='disabled' WHERE table_id=4")
+            db.execute("UPDATE p_manual_code_table SET updated_by='operator' WHERE table_id=5")
+            db.execute("UPDATE p_manual_code_table SET updated_at='2026-12-01 00:00:00' WHERE table_id=6")
+            db.execute("UPDATE p_manual_code_table SET created_at='2026-11-01 00:00:00' WHERE table_id=7")
+            db.execute("UPDATE p_asset_table SET database_name='another' WHERE asset_id=37")
+            db.execute("UPDATE p_asset_table SET catalog_name='another' WHERE asset_id=38")
+        for _ in range(2):
+            self._seed()
+            with closing(sqlite3.connect(self.database)) as db:
+                self.assertEqual(db.execute("SELECT table_id FROM p_manual_code_registration ORDER BY table_id").fetchall(),
+                                 [(10,), (11,)])
+                self.assertEqual(db.execute("SELECT table_id FROM p_manual_code_table_standard").fetchall(), [(11,)])
+                self.assertIsNone(db.execute("SELECT 1 FROM p_mapping_reference").fetchone())
+
+    def test_reference_seed_rejects_padded_or_case_folded_collisions(self):
+        from demo.seed_sqlite import seed_rows
+
+        self._seed()
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("DELETE FROM p_manual_code_registration WHERE table_id IN (1, 2)")
+            db.commit()
+            for statement, message in (
+                ("INSERT INTO p_manual_code_table(table_id, table_code, table_name, table_style) "
+                 "VALUES(99, ' channel_type ', 'Other', 'enum')", "p_manual_code_table"),
+                ("INSERT INTO p_code_item(item_id, category_code, item_code, item_name) "
+                 "VALUES(99999, char(9) || 'channel_type', 'OTHER', 'Other')", "existing legacy reference"),
+                ("INSERT INTO p_code_category(category_id, category_code, category_name) "
+                 "VALUES(99999, ' order_status ', 'Other')", "existing legacy reference"),
+                ("INSERT INTO p_asset_table(asset_id, table_name, source_key, asset_type, external_id) "
+                 "SELECT 99, table_name, source_key, 'TABLE', lower(external_id) || ' ' "
+                 "FROM p_asset_table WHERE asset_id=32", "p_asset_table"),
+            ):
+                with self.subTest(statement=statement):
+                    db.execute(statement)
+                    with self.assertRaisesRegex(ValueError, message):
+                        seed_rows(db, self.database)
+                    db.rollback()
+                    self.assertIsNone(db.execute("SELECT 1 FROM p_manual_code_registration WHERE table_id=2").fetchone())
+
     def test_reference_seed_preserves_existing_governance_edits(self):
         self._seed()
         with sqlite3.connect(self.database) as db:
@@ -1037,6 +1109,12 @@ class CommunityDemoSeedTests(unittest.TestCase):
                     with redirect_stdout(output):
                         render_demo_seed_sql()
                 sql = output.getvalue()
+                registration = sql.split(f"INSERT INTO {rendered_schema}.p_manual_code_registration (")[2].split(";")[0]
+                self.assertIn("owner_name = '交易数仓组'", registration)
+                self.assertIn("updated_by = 'demo'", registration)
+                self.assertIn("全渠道销售与会员来源渠道标准枚举（线上/门店/小程序/直播）。", registration)
+                self.assertIn("catalog_name IS NULL AND database_name IS NULL", registration)
+                self.assertIn("lower(btrim(category_code,", sql)
                 path_guard_start = sql.index(
                     f"INSERT INTO {rendered_schema}.p_indicator_path_config ("
                 )

@@ -221,7 +221,8 @@ test("AI is explicitly enabled, Enter remains traditional search, and model requ
   const source = await readFile(searchPagePath, "utf8");
 
   assert.match(source, /getAiAskAvailability\(request.signal\)/);
-  assert.match(source, /if \(!request.signal.aborted\) onCapability\(\)/);
+  assert.match(source, /if \(request\.signal\.aborted\) return;\s*onCapability\(status\)/);
+  assert.match(source, /if \(request\.signal\.aborted\) return;[\s\S]*?code === 401 \|\| code === 403[\s\S]*?onCapability\(\{ enabled: false \}\);[\s\S]*?onCapability\(\);/);
   assert.match(source, /if \(event\.key === "Enter" && !event\.nativeEvent\.isComposing && event\.keyCode !== 229\) doSearch\(\)/);
   assert.match(source, /onClick=\{\(\) => runAiAsk\(query\)\}/);
   assert.match(source, /askAiWithExecution\(\s*question/);

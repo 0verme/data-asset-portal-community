@@ -29,6 +29,10 @@ class IndexVerificationTests(CatalogSnapshotFixture):
             "DAP_SNAPSHOT_CATALOG_ID": "synthetic-catalog", "DAP_SNAPSHOT_WORKLOAD_ID": self.issuer.user,
         }))
         lease = self._lease(workload_id=self.issuer.user)
+        # Reuse the fixture clock for projection and SQLite budget checks.
+        # Host scheduling must not turn a generation or RBAC test into a timeout.
+        for module in ("services.catalog_snapshot_service", "db.catalog_capture"):
+            self.enterContext(patch(f"backend.app.{module}.monotonic", lambda: self.clock))
         self.binding = lease.binding
         self.status = {
             "contractVersion": "rag-index-status/v1", "indexGeneration": GEN, "errorCode": None,
@@ -223,6 +227,20 @@ class IndexVerificationTests(CatalogSnapshotFixture):
             self.assertNotIn(secret, json.dumps(data))
         guest = self.router.for_question("strict", None)
         self.assertEqual("scope_policy_mismatch", guest.external_block_reason)
+
+    def test_expired_capture_never_dispatches_external_search(self):
+        for module in ("services.catalog_snapshot_service", "db.catalog_capture"):
+            with self.subTest(clock=module):
+                self.requests.clear()
+                # The deadline is inclusive. Step only the selected clock,
+                # leaving the other layer inside its own budget.
+                start = self.clock
+                ticks = iter((start,))
+                with patch(f"backend.app.{module}.monotonic", lambda: next(ticks, start + 1.5)):
+                    plan = self.plan()
+                self.assertEqual("index_review_required", plan.external_block_reason)
+                self.assertEqual(["local"], list(dict(plan.branches)))
+                self.assertEqual(["GET"], [r.method for r in self.requests])
 
     def test_unsupported_deployment_and_bounded_capture(self):
         with patch("backend.app.services.rag_index_verification.get_db_profile",

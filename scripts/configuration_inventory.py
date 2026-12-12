@@ -14,7 +14,7 @@ REGISTRY = Path("config/configuration-inventory.json")
 DOCUMENT = Path("docs/configuration-inventory.md")
 KINDS = {"环境", "YAML", "平台绑定", "后台字段", "运维文件"}
 SCOPES = {"后端门户", "Python 静态代理", "Release", "专项运维", "前端", "历史接口",
-          "后台参数", "外部 RAG 服务", "数据库 YAML", "测试与CI", "运行平台"}
+          "后台参数", "外部 RAG 服务", "数据库 YAML", "测试与CI", "运行平台", "Docker Compose"}
 LIFECYCLES = set("REQUIRED CONDITIONAL DEFAULTED ADMIN_FALLBACK BUILD_ONLY DEV_ONLY "
                  "OPS_ONLY PLATFORM TEST_CI_ONLY DEPRECATED_ACTIVE REMOVED UNKNOWN".split())
 REQUIREMENTS = {"required", "conditional", "optional", "unknown", "retired"}
