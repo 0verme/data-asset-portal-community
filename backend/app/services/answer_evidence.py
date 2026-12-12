@@ -577,8 +577,12 @@ def _attribute_missing(query, selected, scope):
     match = _ATTRIBUTE.search(query)
     if not match or any(re.fullmatch(pattern, match["label"], re.I) for pattern in _KIND.values()):
         return False
-    direct = [item for item, role in selected if role == "direct"]
     label = match["label"]
+    # A trailing verb can describe how the requested field is used, rather
+    # than name an attribute of it. Keep the normal field locator contract.
+    if re.fullmatch(r"(?:字段|列)(?:来|进行)?(?:记录|存储|保存|表示|代表|标识|描述|承载|维护|登记)", label):
+        return False
+    direct = [item for item, role in selected if role == "direct"]
     return not direct or any(not _describes_attribute(item, label) for item in direct)
 
 

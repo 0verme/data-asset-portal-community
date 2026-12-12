@@ -978,10 +978,13 @@ class EvidenceTests(unittest.TestCase):
     def test_field_locator_is_not_a_missing_attribute(self):
         provider = Mock()
         provider.complete_json.return_value = output(claim())
-        scope = AnswerScope("explanation", [self.a])
-        _, selected, error = select_evidence(provider, "温度用哪个字段？", "all", scope)
-        self.assertIsNone(error)
-        self.assertEqual([(self.a, "direct")], selected)
+        target = self.a.model_copy(update={"description": "记录设备温度，单位为摄氏度"})
+        for query in ("温度用哪个字段？", "温度使用哪个字段记录？", "温度用什么字段存储？", "温度用哪一列来表示？"):
+            with self.subTest(query=query):
+                scope = answer_scope(query, [target], RegisteredEdges())
+                _, selected, error = select_evidence(provider, query, "all", scope)
+                self.assertIsNone(error)
+                self.assertEqual([(target, "direct")], selected)
 
     def test_missing_description_preserves_identity_and_marks_explanation_incomplete(self):
         scope = AnswerScope("explanation", [self.a], [self.a])
