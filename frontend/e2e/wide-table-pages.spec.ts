@@ -23,6 +23,35 @@ const listRoutes = [
   ["操作日志", "/system-management/operation-logs"],
 ] as const;
 
+test("indicator and report actions are reachable before scrolling and leave the preceding column accessible", async ({ page, browserName }) => {
+  await setAdminSession(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const path of ["/indicator-maintenance?view=list", "/report-assets?view=list"]) {
+    await page.goto(path);
+    const viewport = page.locator(".wide-table-scroll").first();
+    const row = viewport.locator("tbody tr").first();
+    const actions = row.locator(".row-actions button");
+    await expect(actions.first()).toBeVisible();
+    expect(await viewport.evaluate(el => el.scrollLeft)).toBe(0);
+    await row.locator(".indicator-summary-btn").last().focus();
+    const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+    await page.keyboard.press(tab);
+    await expect(actions.first()).toBeFocused();
+    await expect(actions.last()).toBeInViewport({ ratio: 1 });
+    expect(await viewport.evaluate(el => el.scrollLeft)).toBe(0);
+    await viewport.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    const gap = await row.evaluate(element => {
+      const cells = element.querySelectorAll("td");
+      return cells[cells.length - 1]!.getBoundingClientRect().left
+        - cells[cells.length - 2]!.getBoundingClientRect().right;
+    });
+    expect(gap).toBeGreaterThanOrEqual(-1);
+    await expect(actions.last()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".indicator-detail-drawer")).toBeVisible();
+  }
+});
+
 async function verifyWideTable(page: Page, label: string): Promise<void> {
   const region = page.locator(".wide-table-scroll").first();
   await expect(region, `${label} should render its list table`).toBeVisible({ timeout: 20_000 });

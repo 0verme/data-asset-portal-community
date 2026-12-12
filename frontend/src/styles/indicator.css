@@ -91,6 +91,22 @@
     table.dt.indicator-wide-table { min-width: 1380px; }
     table.dt.report-wide-table { min-width: 1240px; }
   }
+  /* Pin only the action edge on roomy screens. All data columns retain
+     their natural widths and remain reachable at the scroll end. */
+  @media (min-width: 1100px) {
+    :is(.indicator-wide-table, .report-wide-table) tr > :last-child {
+      position: sticky;
+      right: 0;
+      z-index: 1;
+      box-shadow: -1px 0 var(--line);
+    }
+    :is(.indicator-wide-table, .report-wide-table) td:last-child {
+      background: var(--surface);
+    }
+    :is(.indicator-wide-table, .report-wide-table) tr:hover td:last-child {
+      background: var(--surface-2);
+    }
+  }
 
   .indicator-detail-shell {
     position: fixed;
