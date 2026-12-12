@@ -25,7 +25,9 @@ from .indicator_development import (
     indicator_catalog_access,
 )
 from .indicator_development_search import IndicatorSearch
+from .indicator_development_typed import TypedDevelopmentSearch
 from .indicator_service import indicator_service
+from .typed_indicator_search import TypedIndicatorSearch
 
 _DEVELOPMENT = re.compile(
     r"(?:研发|开发|设计|构建|新建|做).{0,32}(?:指标|率|价|额|数|量|均值|比值|比例|占比)"
@@ -108,6 +110,7 @@ class IndicatorDevelopmentExecution:
     def __init__(
         self, provider, context, authorization, catalog=None, *,
         access: IndicatorCatalogAccess, ask_enabled: Callable[[], bool],
+        typed_search_factory: Callable[[], TypedIndicatorSearch] | None = None,
     ):
         self.provider = provider
         self.context = context
@@ -115,6 +118,7 @@ class IndicatorDevelopmentExecution:
         self.catalog = catalog or indicator_service
         self.access = access
         self.ask_enabled = ask_enabled
+        self.typed_search_factory = typed_search_factory
 
     @quota_scoped_ai_ask
     def ask(self, request, *, request_id, event_callback, cancel_event, **_):
@@ -165,11 +169,24 @@ class IndicatorDevelopmentExecution:
                 plan,
                 context=self.context,
                 authorization=self.authorization,
-                read_detail=self.catalog.get_indicator_detail,
+                read_detail=typed.read_detail if typed is not None else self.catalog.get_indicator_detail,
             )
 
         if not access_is_current():
             return _failure("ai_disabled", started)
+        typed = None
+        if self.typed_search_factory is not None:
+            # This opt-in route cannot silently switch to directory search if
+            # trusted composition or enrollment is unavailable.
+            if self.context.identity is None or self.access[1] is None:
+                return _failure("asset_verification_unavailable", started)
+            try:
+                authority = self.typed_search_factory()
+                if authority is None:
+                    return _failure("asset_verification_unavailable", started)
+                typed = TypedDevelopmentSearch(authority, self.context.identity, check, cancel_event)
+            except Exception:
+                return _failure("asset_verification_unavailable", started)
         events.start("planning", "拆解指标与公式分支。", {"intent": "indicator_development"})
         try:
             review = model("development_plan", _PLAN, {"query": request.query}, make_review)
@@ -184,7 +201,10 @@ class IndicatorDevelopmentExecution:
 
         events.start("retrieving", "检索目标及各操作数。", {"phase": "database"})
         profile, subject = self.access
-        search = IndicatorSearch(self.catalog, profile, check, public_only=subject is None)
+        if typed is not None:
+            search = typed
+        else:
+            search = IndicatorSearch(self.catalog, profile, check, public_only=subject is None)
         target = search.role(plan.target, plan.targetTerms)
         rows, metadata = review.read_evidence(set(target.ids), check_cancelled=check)
         operands = {key: search.role(item.label, item.searchTerms) for key, item in plan.operands.items()}
@@ -192,6 +212,10 @@ class IndicatorDevelopmentExecution:
         extra, extra_metadata = review.read_evidence(codes - set(target.ids), check_cancelled=check)
         rows.update(extra)
         metadata.update(extra_metadata)
+        pools = {"target": target, **operands}
+        if typed is not None and not typed.evidence_is_current():
+            events.error("retrieving", "指标登记证据无法核验。")
+            return _failure("asset_verification_unavailable", started)
         events.complete("retrieving", "已完成可见目录检索与详情回查。")
 
         baseline = comparison_evidence(rows, metadata)
@@ -204,14 +228,18 @@ class IndicatorDevelopmentExecution:
                 "targetPool": [c for c in target.ids if c in rows],
                 "operandPools": {k: [c for c in pool.ids if c in rows] for k, pool in operands.items()},
                 "coverage": {
-                    "directoryComplete": search.directory.complete,
+                    "directoryComplete": typed is None and search.directory.complete,
                     "roles": {
                         k: {
+                            **({"discovery": pool.status} if typed is not None else {}),
                             "truncated": pool.truncated,
                             "queryFailed": pool.failed,
-                            "detailsComplete": all(code in rows for code in pool.ids),
+                            "detailsComplete": (
+                                (typed is None or pool.status in {"ok", "truncated"})
+                                and all(code in rows for code in pool.ids)
+                            ),
                         }
-                        for k, pool in {"target": target, **operands}.items()
+                        for k, pool in pools.items()
                     },
                 },
                 "registrations": {
@@ -227,7 +255,9 @@ class IndicatorDevelopmentExecution:
 
             def evidence_unchanged():
                 current, current_meta = review.read_evidence(set(rows), check_cancelled=check)
-                return baseline == comparison_evidence(current, current_meta)
+                return baseline == comparison_evidence(current, current_meta) and (
+                    typed is None or typed.evidence_is_current()
+                )
 
             try:
                 comparison = model(
@@ -267,8 +297,14 @@ class IndicatorDevelopmentExecution:
         )
         result = review.publish(lookup, comparison, baseline=baseline, check_cancelled=check)
         check()
-        if not access_is_current():
+        if (typed is not None and not typed.evidence_is_current()) or not access_is_current():
+            events.error("verifying", "指标登记证据无法核验。")
             return _failure("asset_verification_unavailable", started)
+        if typed is not None and reason is None:
+            if any(pool.status == "unavailable" for pool in pools.values()):
+                reason = "retrieval_unavailable"
+            elif any(pool.status == "unsupported" for pool in pools.values()):
+                reason = "retrieval_disabled"
         events.complete("verifying", "结果核验完成。")
         partial = any(
             match.coverage != "complete"

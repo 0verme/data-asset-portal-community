@@ -177,6 +177,7 @@ def _register_ai_ask_routes(
     *,
     isolate_execution: bool = False,
     indicator_catalog=None,
+    typed_search_factory=None,
 ) -> None:
     router = APIRouter(
         prefix="/api/ai",
@@ -210,6 +211,8 @@ def _register_ai_ask_routes(
             # Configuration errors fail closed and never disclose deployment data.
             enabled = False
         access = development_access(context, authorization) if enabled else None
+        if typed_search_factory is not None and access is not None and access[1] is None:
+            access = None  # The approved typed projection requires a signed DAP subject.
         scope = None
         if access is not None:
             profile, subject = access
@@ -448,7 +451,7 @@ def _register_ai_ask_routes(
             access = await asyncio.to_thread(
                 development_access, context, authorization, ask_enabled=ai_ask_service.enabled,
             )
-            if access is None:
+            if access is None or (typed_search_factory is not None and access[1] is None):
                 raise HTTPException(403, detail="指标研发未启用或当前会话无权使用。")
         development = requested_development and development_intent(payload.query)
         if requested_development and not development:
@@ -459,6 +462,7 @@ def _register_ai_ask_routes(
             execution_service = IndicatorDevelopmentExecution(
                 ai_ask_service._llm_provider, context, authorization, indicator_catalog,
                 access=access, ask_enabled=ai_ask_service.enabled,
+                typed_search_factory=typed_search_factory,
             )
         subject_options = {"subject": subject} if development else subject_options_for(execution_service, subject)
         request_id = uuid.uuid4().hex
@@ -621,6 +625,8 @@ def _register_ai_ask_routes(
                 if isolate_execution:
                     worker = AIAskProcessWorker(
                         mode="development" if development else "stream",
+                        **({"typed_search_factory": typed_search_factory}
+                           if development and typed_search_factory is not None else {}),
                         payload=payload.model_dump(by_alias=True),
                         profile=profile,
                         **subject_options,

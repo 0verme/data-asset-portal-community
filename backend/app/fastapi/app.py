@@ -96,6 +96,7 @@ def create_fastapi_app(
     ai_ask_service_instance: Any | None = None,
     ai_ask_execution_service_instance: Any | None = None,
     indicator_service_instance: Any | None = None,
+    typed_indicator_search_factory=None,
     indicator_path_service_instance: Any | None = None,
     assets_service_instance: Any | None = None,
     catalog_snapshot_service_instance: Any | None = None,
@@ -210,6 +211,7 @@ def create_fastapi_app(
         ai_ask_execution,
         isolate_execution=isolate_ai_ask_execution,
         indicator_catalog=indicator,
+        typed_search_factory=typed_indicator_search_factory,
     )
     # Every router shipped in this repository is part of the default runtime.
     # External dependencies report their own diagnostic errors at request time;

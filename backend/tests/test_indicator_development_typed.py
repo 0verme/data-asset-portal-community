@@ -1,0 +1,245 @@
+"""Real DAP SQLite + mTLS export, a synthetic search peer and model, and the SSE route."""
+
+import json
+import os
+from threading import Event
+from unittest.mock import Mock, patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+from backend.app.application import RequestContext
+from backend.app.contracts.catalog_snapshot import content_hash
+from backend.app.contracts.indicator_development import IndicatorDevelopmentRequest
+from backend.app.contracts.typed_indicator_search import chunk_parts
+from backend.app.contracts.typed_indicator_snapshot import Entity
+from backend.app.fastapi_app import create_fastapi_app
+from backend.app.services.ai_ask_service import AIAskCancelled
+from backend.app.services.indicator_development_execution import IndicatorDevelopmentExecution, development_access
+from backend.app.services.rag_search_http_client import RagSearchHttpClient
+from backend.app.services.typed_indicator_search import TypedIndicatorSearch
+from backend.tests import test_typed_indicator_search as wire
+from backend.tests import test_typed_indicator_snapshot as fixture
+from backend.tests import test_indicator_development_execution as application
+from backend.tests.test_indicator_development_execution import STREAM, sse
+
+REQUEST = {"intent": "indicator_development", "query": "研发合成轨道率，用SYN-2除以SYN-3，也可以除以未知数量"}
+PLAN = {
+    "target": "合成轨道率", "targetTerms": ["untrusted rewrite"],
+    "expressions": ["a/b", "a/c"], "operands": {
+        key: {"label": label, "sourceQuote": label, "searchTerms": ["untrusted rewrite"]}
+        for key, label in zip("abc", ("SYN-2", "SYN-3", "未知数量"))
+    },
+}
+ADVICE = {"advice": {"SYN-A": {
+    "kind": "evaluate_reuse", "evidence": {"field": "meaning", "quote": fixture.ENTITY["definition"]},
+}}}
+
+
+def no_approved_authority():
+    # A top-level factory can cross the spawn boundary. It carries no secrets.
+    return None
+
+
+def hit(raw):
+    entity = Entity.model_validate(raw)
+    chunk_id = content_hash(["indicator-chunk/1", raw["ref"], "main", 0])
+    return {
+        "ref": raw["ref"], "parentRef": None, "sourceVersion": raw["sourceVersion"],
+        "matchedChunks": [{
+            "chunkId": chunk_id, "chunkType": "main", "ordinal": 0,
+            "contentHash": content_hash([chunk_id, entity.sourceVersion, chunk_parts(entity)["main", 0]]),
+        }],
+        "channels": ["vector"], "rank": 1, "score": 1.0,
+    }
+
+
+class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, {"APP_SECRET_KEY": "synthetic-development-test"}))
+        self.enterContext(patch(
+            "backend.app.services.indicator_development_execution.get_effective_ai_llm_config",
+            return_value=Mock(enabled=True, configured=True, indicator_development_enabled=True),
+        ))
+        self.searches = []
+        self.comparisons = []
+        self.failures = {}
+        self.truncated = set()
+        self.compare = lambda: {"targets": {"a/b": ADVICE}}
+        self.ask = Mock()
+        self.ask.enabled.return_value = True
+        self.ask._llm_provider.complete_json.side_effect = self.model
+        self.catalog = Mock()
+        self.identity = self.issuer
+        self.factory = Mock()
+        self.client = self.enterContext(TestClient(create_fastapi_app(
+            ai_ask_service_instance=self.ask, authorization_service_instance=self.authorization,
+            identity_resolver=lambda _: self.identity, indicator_service_instance=self.catalog,
+            typed_indicator_search_factory=self.factory,
+        )))
+
+    def model(self, *, stage, user_payload, **kwargs):
+        if stage == "development_plan":
+            return json.dumps(PLAN)
+        self.comparisons.append(user_payload)
+        return json.dumps(self.compare())
+
+    def enroll(self):
+        grant, pages, manifest = self.receive(self.start())
+        items = [item for page in pages for item in page["items"]]
+        self.hits = {query: hit(item) for query, item in zip(("合成轨道率", "SYN-2", "SYN-3"), items)}
+        receipt = wire.receipt_for(
+            binding=grant["binding"], entityCount=len(items), coverageByType=manifest["coverageByType"],
+            chunkCount=sum(len(chunk_parts(Entity.model_validate(item))) for item in items),
+        )
+        self.generation = receipt["indexGeneration"]
+        client = RagSearchHttpClient(client=httpx.Client(transport=httpx.MockTransport(self.remote)))
+        self.addCleanup(client.close)
+        self.authority = TypedIndicatorSearch(
+            profile=wire.PROFILE, catalog_id=fixture.CATALOG, workload_id=self.issuer.user, policy_file=self.policy,
+            publication=receipt, config_getter=lambda: wire.CONFIG,
+            token_getter=lambda: "synthetic-token", http_client=client,
+        )
+        self.factory.return_value = self.authority
+
+    def remote(self, request):
+        query = json.loads(request.content)["query"]
+        self.searches.append((query, request.url.path, request.headers["If-Index-Generation"]))
+        if query in self.failures:
+            status, code = self.failures[query]
+            return httpx.Response(status, json=dict(fixture.GOLDEN["error"], code=code))
+        return httpx.Response(200, json=dict(
+            fixture.GOLDEN["result"], indexGeneration=self.generation, truncated=query in self.truncated,
+            results=[self.hits[query]] if query in self.hits else [],
+        ))
+
+    def run_stream(self, expected="completed"):
+        frames = sse(self.client.post(STREAM, json=REQUEST))
+        self.assertEqual([event for event, _ in frames][-2:], ["answer", "done"])
+        self.assertEqual(frames[-1][1]["data"]["status"], expected, frames[-2:])
+        self.assertEqual(sum(event == "answer" for event, _ in frames), 1)
+        self.catalog.get_indicator_page.assert_not_called()
+        self.catalog.get_indicator_detail.assert_not_called()
+        return frames[-2][1]["data"]["response"]
+
+    def test_target_then_each_operand_once_preserves_independent_pools_and_authority(self):
+        self.enroll()
+        self.truncated.add("SYN-3")
+        result = self.run_stream()
+        self.factory.assert_called_once_with()
+        self.assertEqual(self.searches, [(q, "/api/v2/search", self.generation)
+                                         for q in ("合成轨道率", "SYN-2", "SYN-3", "未知数量")])
+        payload, = self.comparisons
+        self.assertEqual(payload["targetPool"], ["SYN-A"])
+        self.assertEqual(payload["operandPools"], {"a": ["SYN-2"], "b": ["SYN-3"], "c": []})
+        self.assertFalse(payload["coverage"]["directoryComplete"])
+        self.assertEqual(result["status"], "partial_answer")
+        first, second = result["development"]["branches"]
+        target, = first["target"]["candidates"]
+        self.assertEqual(target["registration"]["citation"]["assetId"], "SYN-A")
+        self.assertEqual(target["registration"]["caliberFormula"], "A / B")
+        self.assertEqual(target["advice"]["kind"], "confirm_conditions")
+        self.assertEqual(first["target"]["search"]["role"], "insufficient_evidence")  # same-name twin
+        self.assertEqual(first["operands"]["a"]["match"]["status"], "REGISTERED")
+        self.assertEqual(first["operands"]["b"]["match"]["coverage"], "candidates_truncated")
+        miss = second["operands"]["c"]["match"]
+        self.assertEqual((miss["status"], miss["suggestion"]), ("UNKNOWN", None))
+        for forbidden in ("synthetic_hidden", "private_table", "SYN-4", self.generation, fixture.metric_id(1)):
+            self.assertNotIn(forbidden, json.dumps([result, payload]))
+
+    def test_empty_partial_unsupported_and_unavailable_never_backfill_or_prove_absence(self):
+        self.enroll()
+        self.hits.clear()
+        self.failures = {"SYN-2": (503, "incomplete"), "SYN-3": (422, "unsupported_type"),
+                         "未知数量": (503, "unavailable")}
+        result = self.run_stream()
+        first, second = result["development"]["branches"]
+        self.assertEqual(first["target"]["status"], "UNKNOWN")
+        self.assertEqual(first["operands"]["a"]["match"]["coverage"], "catalog_incomplete")
+        self.assertTrue(first["operands"]["b"]["match"]["search"]["queryFailed"])
+        self.assertEqual(second["operands"]["c"]["match"]["coverage"], "retrieval_failed")
+        self.assertNotIn("NOT_FOUND", json.dumps(result))
+        self.assertFalse(self.comparisons)
+        self.assertEqual(result["reasonCode"], "retrieval_unavailable")
+        self.failures = {"SYN-2": (422, "unsupported_type")}
+        self.assertEqual(self.run_stream()["reasonCode"], "retrieval_disabled")
+
+    def test_comparison_cannot_expand_the_approved_pool_or_rebind_an_operand(self):
+        self.enroll()
+        self.compare = lambda: {"operands": {"c": ADVICE, "a": {"advice": {"SYN-4": ADVICE["advice"]["SYN-A"]}}}}
+        result = self.run_stream()
+        self.assertNotIn("SYN-4", json.dumps(result))
+        second = result["development"]["branches"][1]
+        self.assertEqual(second["operands"]["c"]["match"]["candidates"], [])
+        self.assertEqual(second["operands"]["c"]["match"]["status"], "UNKNOWN")
+
+    def test_revocation_during_comparison_blocks_release_and_fences_receipt(self):
+        self.enroll()
+
+        def revoke():
+            self._sql("DELETE FROM dwp.p_role_permission WHERE permission_code='metadata:read'")
+            return {"targets": {"a/b": ADVICE}}
+
+        self.compare = revoke
+        self.assertNotIn("development", self.run_stream("failed"))
+        self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer','metadata:read')")
+        self.assertEqual(self.run_stream()["reasonCode"], "retrieval_unavailable")
+        self.assertEqual(len(self.searches), 4)
+        self.assertEqual(len(self.comparisons), 1)
+
+    def test_formula_drift_before_invalid_model_retry_withholds_old_evidence(self):
+        self.enroll()
+
+        def drift():
+            with fixture.writer(self.database) as db:
+                db.execute("UPDATE dwp.p_indicator_item SET caliber_formula='changed' WHERE indicator_pk=2")
+            return {"unexpected": "invalid comparison"}
+
+        self.compare = drift
+        result = self.run_stream("failed")
+        self.assertNotIn("development", result)
+        self.assertEqual(result["reasonCode"], "asset_verification_unavailable")
+        self.assertEqual(len(self.comparisons), 1)
+
+    def test_cancellation_stops_further_roles(self):
+        self.enroll()
+        context = RequestContext(identity=self.issuer)
+        execution = IndicatorDevelopmentExecution(
+            self.ask._llm_provider, context, self.authorization, self.catalog,
+            access=development_access(context, self.authorization), ask_enabled=self.ask.enabled,
+            typed_search_factory=self.factory,
+        )
+        cancelled = Event()
+        discover = self.authority.discover
+
+        def stop(*args, **kwargs):
+            result = discover(*args, **kwargs)
+            cancelled.set()
+            return result
+
+        with patch.object(self.authority, "discover", side_effect=stop), self.assertRaises(AIAskCancelled):
+            execution.ask(IndicatorDevelopmentRequest.model_validate(REQUEST), request_id="test",
+                          event_callback=lambda *_: None, cancel_event=cancelled)
+        self.assertEqual(len(self.searches), 1)
+        self.assertFalse(self.comparisons)
+
+    def test_unapproved_factory_and_anonymous_sessions_do_not_use_the_directory(self):
+        self.factory.side_effect = RuntimeError("private setup error")
+        self.assertNotIn("private setup error", json.dumps(self.run_stream("failed")))
+        self.identity = None
+        self.assertNotIn("indicatorDevelopment", self.client.get("/api/ai/status").json())
+        self.assertEqual(self.client.post(STREAM, json=REQUEST).status_code, 403)
+        self.factory.assert_called_once_with()
+        self.ask._llm_provider.complete_json.assert_not_called()
+
+    def test_default_isolated_worker_keeps_the_opt_in_route_when_approval_is_missing(self):
+        application.DevelopmentExecutionTests.seed_settings_row(self)
+        with patch.dict(os.environ, {"AI_LLM_API_KEY": "synthetic"}), TestClient(create_fastapi_app(
+            authorization_service_instance=self.authorization, identity_resolver=lambda _: self.issuer,
+            typed_indicator_search_factory=no_approved_authority,
+        )) as client:
+            frames = sse(client.post(STREAM, json=REQUEST))
+        self.assertEqual([event for event, _ in frames], ["answer", "done"])
+        self.assertEqual(frames[-1][1]["data"]["status"], "failed")
+        self.assertEqual(frames[-2][1]["data"]["response"]["reasonCode"], "asset_verification_unavailable")
