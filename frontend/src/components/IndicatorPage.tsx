@@ -366,8 +366,10 @@ function IndicatorTable({ indicators, query, dimensionOptions, pendingIds = [], 
                 </td>
                 <td data-label={t("list.dimension")}><DimensionBadge dimension={item.dimension} dimensionOptions={dimensionOptions} /></td>
                 <td data-label={t("list.shortDefinitionPath")}>
-                  <div className="indicator-caliber"><Highlight text={displayValue(item.caliber)} q={query} /></div>
-                  <div className="indicator-path mono"><Highlight text={displayValue(item.path)} q={query} /></div>
+                  <div>
+                    <div className="indicator-caliber"><Highlight text={displayValue(item.caliber)} q={query} /></div>
+                    <div className="indicator-path mono"><Highlight text={displayValue(item.path)} q={query} /></div>
+                  </div>
                 </td>
                 <td data-label={t("fields.status")}><StatusBadge status={item.status} /></td>
                 <td data-label={t("fields.registrar")}>{item.registrar}</td>
