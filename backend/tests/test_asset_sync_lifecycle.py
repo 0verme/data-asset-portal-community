@@ -686,6 +686,34 @@ class AssetSyncLifecycleGoldenPathTests(AssetSyncLifecycleTestCase):
         # attempt is still recorded even when no business row changed.
         self.assertEqual(audit_before + 1, self._operation_log_count())
 
+    def test_recurring_sync_distinguishes_absent_tables_from_removed_fields(self):
+        self._ingest([
+            source_asset(description="订单表", fields=self._two_fields()),
+            source_asset(name="refunds", fields=[source_field("refund_id")]),
+        ])
+        orders = self._db_asset_id()
+        refunds = self._db_asset_id(table_name="refunds")
+        self.assertEqual(200, self._govern(orders).status_code)
+        before = self._snapshot(orders)
+        untouched = self._snapshot(refunds)
+        order_id = self._field_id(orders, "order_id")
+
+        # An invalid second table must not commit the first table's narrower field list.
+        narrowed = source_asset(fields=self._two_fields()[:1])
+        self._ingest([narrowed, source_asset(name="other", fields=[{"name": ""}])], expect=422)
+        self.assertEqual(before, self._snapshot(orders))
+        self.assertEqual(untouched, self._snapshot(refunds))
+
+        # A complete column list replaces only this table's active fields. A
+        # missing sibling table is not a deletion request, even across replays.
+        for status in ("update", "unchanged"):
+            summary = self._ingest([narrowed]).json()["summary"]
+            self.assertEqual(1, summary[status])
+            self.assertEqual(0, summary["deleteCandidate"])
+            self.assertEqual([order_id], [r["field_id"] for r in self._active_field_rows(orders)])
+            self.assertEqual("订单主表", self._asset_row(orders)["table_cn_name"])
+            self.assertEqual(untouched, self._snapshot(refunds))
+
     def test_asset_source_owned_scalar_presence_during_lifecycle(self):
         fields = self._two_fields()
         self._ingest(

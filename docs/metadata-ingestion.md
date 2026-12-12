@@ -32,6 +32,8 @@ DAP 不提供数据库 connector、扫描 runtime、统一调度器、SQL/Python
 
 接入运行中的 PostgreSQL / MySQL，使用 [Lakehouse Toolkit 外部采集器](https://github.com/0verme/lakehouse-toolkit/blob/2d4e83a5cea7dbc947febd09acd940ad71dfa1d6/docs/dev/dap_catalog.md)，无需手工生成 JSON。已有文件时见 [Metadata API 最小资产导入 Demo](../examples/metadata_ingestion/README.md)。两条路径共用同一 API 和 `metadata:write` 权限。导入真实目录前，请核对 [PUBLIC_CATALOG_PROFILE](configuration.md) 是否符合名称、字段和注释的访问策略。
 
+持续更新 PostgreSQL / MySQL 目录可参考[重复同步命令和 systemd 定时示例](../examples/metadata_ingestion/systemd/README.md)。每次明确采集范围，区分本批未出现的表与已提交完整字段清单中移除的字段。源端权限不足或结果不完整时，先停止提交。
+
 ## Versioning
 
 当前 API resource family 为 `/api/metadata`，当前 public contract 为 `contractVersion=1.0`。`contractVersion` 是 payload schema major/minor；API path family 是 HTTP resource version。新增 optional 字段保持 additive；服务忽略未知字段。breaking field rename/remove/type change 使用新的 contract major，并在未来使用新的 API path version，例如 `/api/v2/metadata`。服务不会自动执行 schema registry migration。
