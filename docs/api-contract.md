@@ -377,7 +377,7 @@ Base Path: `/api/search`
 
 普通回答的 `answered` 和 `partial_answer` 使用 DAP 核验后的候选与一一对应的引用。`resultsTruncated` 表示候选范围受限；`insufficient_evidence`、`retrieval_unavailable` 和 `generation_unavailable` 区分当前证据不足、未能检索和未能生成。目录统计见[统计结果语义](ai-metadata-count.md)，研发结果见[指标研发契约](ai-indicator-development.md#api-调用与-sse)。JSON 模型以 [Pydantic 契约](../backend/app/contracts/ai_ask.py)与运行时 OpenAPI 为准，执行流细节由 [SSE 回归样本](../backend/tests/fixtures/ai_ask_stream_contract.json)覆盖。SSE 传输阶段与完整结果，模型 token 留在服务端。
 
-经独立批准的 [External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
+经独立批准的 [External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。明确询问计算输入时，直接聚合的唯一依赖与来源字段经 DAP 一致核验后，可返回 `assetType=field`、父表 `assetId` 和 `fieldId`。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
 
 ### 首页推荐配置 / Homepage Recommendations
 
