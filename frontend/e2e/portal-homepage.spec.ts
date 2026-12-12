@@ -134,6 +134,13 @@ test("homepage distributes tall desktop space while preserving short viewport sc
   const baseline = (await panel.boundingBox())!;
   const baselineOrb = (await orb.boundingBox())!;
 
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(panel.locator(".sp-stat-card").last()).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel.locator(".sp-stat-card").nth(1)).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".sp-ask-pill")).toHaveCount(5);
+  await expect(orb).toBeVisible();
+
   for (const [width, height] of [[1920, 1440], [2560, 1440], [2560, 900], [1920, 1080]] as const) {
     await page.setViewportSize({ width, height });
     const stats = (await panel.boundingBox())!;
@@ -158,7 +165,10 @@ test("homepage distributes tall desktop space while preserving short viewport sc
     }
   }
 
-  for (const [width, height] of [[2560, 900], [390, 667]] as const) {
+  // At 900px the compact landing hero now leaves room for the footer.
+  await page.setViewportSize({ width: 2560, height: 900 });
+  await expect(footer).toBeInViewport();
+  for (const [width, height] of [[2560, 720], [390, 667]] as const) {
     await page.setViewportSize({ width, height });
     const main = page.locator(".portal-home-main");
     await main.evaluate((element) => { element.scrollTop = 0; });
