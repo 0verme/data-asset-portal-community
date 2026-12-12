@@ -253,7 +253,7 @@ python -m unittest discover -s backend/tests
 
 1. **Repository Guard** —— `python demo/validate_demo_data.py --strict`（BLOCKER / SUSPICIOUS 必须为 0；INFO 是通用行业词汇提示，不阻断）、二进制 / dump / 环境文件检查、workflow YAML 自检；
 2. **Backend / Python 3.11 + 3.13** —— `python -m unittest discover -s backend/tests` + baseline offline verify（sqlite / postgresql / mysql / dws）+ packaging contract tests；
-3. **PostgreSQL Integration（PG 16 service）** —— fresh migration → seed → integration tests（16 个不再 skip）→ repeat apply no-op → 当前 Community 表物理边界检查；
+3. **PostgreSQL Integration（PG 16 service）** 在两台独立 runner 上分别建库、迁移、校验版本、执行种子、重复迁移并核对表结构。两片各用 `python -m scripts.ci_backend_shard --shard a` 或 `--shard b` 执行完整发现清单中互补的一组模块。每片在测试后独立验证重复种子和冲突拒绝。汇总检查要求两片成功且发现清单摘要一致，普通 Python 的回执不能替代 PostgreSQL 回执；
 4. **MySQL 8 Integration** —— fresh baseline → verify → SQLAlchemy Core CRUD / pagination / uniqueness / Unicode / NULL / rollback → repeat apply no-op；
 5. **Frontend / Node 22 + 24** —— `npm ci` → `npm run lint` → `npm test` → `npm run build` → `npm audit --audit-level=high`；
 6. **Community Migration（SQLite）** —— fresh apply → verify → plan → seed → repeat apply no-op → 当前 Community 表物理边界检查。
