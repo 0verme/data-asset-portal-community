@@ -8,7 +8,7 @@ An open-source data asset portal for metadata discovery, lineage governance, AI 
 
 [简体中文](./README.md) · English
 
-[Live Demo](https://data.overme.cn/) · [Website](https://dap.overme.cn/en/) · [Documentation](./docs/README.en.md) · [Quick Start](#-live-demo--local-quick-start) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
+[Live Demo](https://data.overme.cn/) · [Product Overview](./docs/overview.en.md) · [Website](https://dap.overme.cn/en/) · [Documentation](./docs/README.en.md) · [Quick Start](#-live-demo--local-quick-start) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
 
 [![CI](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)

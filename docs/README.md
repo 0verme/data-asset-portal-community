@@ -6,6 +6,7 @@
 
 ## 产品入口
 
+- [产品概览](overview.md) · 从一份零售日报看 DAP 如何帮助团队核对指标口径、追踪变更影响，以及如何接入现有数仓。
 - [中文 README](../README.md) · [英文 README](../README.en.md) · [中英文官网](https://dap.overme.cn/) · [在线演示](https://data.overme.cn/)
 - [正式 Releases](https://github.com/0verme/data-asset-portal-community/releases) · [更新日志](../CHANGELOG.md) · [获取支持](../SUPPORT.md)
 

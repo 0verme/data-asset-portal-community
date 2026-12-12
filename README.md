@@ -8,7 +8,7 @@
 
 简体中文 · [English](./README.en.md)
 
-[在线演示](https://data.overme.cn/) · [产品官网](https://dap.overme.cn/) · [文档中心](./docs/README.md) · [快速开始](#-在线演示与本地快速启动) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
+[在线演示](https://data.overme.cn/) · [产品概览](./docs/overview.md) · [产品官网](https://dap.overme.cn/) · [文档中心](./docs/README.md) · [快速开始](#-在线演示与本地快速启动) · [Releases](https://github.com/0verme/data-asset-portal-community/releases)
 
 [![CI](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0verme/data-asset-portal-community/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
