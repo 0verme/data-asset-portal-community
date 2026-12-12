@@ -39,6 +39,7 @@ from .ai_ask_service import (
     _MAX_CANDIDATES,
     _ProgressReporter,
 )
+from .ai_ask_typed_indicator import TypedAskIndicator
 from .answer_evidence import (
     AnswerScope, CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, needs_registered_edges,
     qualified_lookup, select_evidence, target_coverage_proven, verified_parent_tables,
@@ -218,7 +219,8 @@ def done_status_for_result(result: AiAskResponse | DevelopmentAnswer) -> str:
 class AIAskExecutionService(AIAskService):
     """Bounded multi-query RAG pipeline that reports only real execution data."""
 
-    def __init__(self, base_service: AIAskService, assets_service: Any) -> None:
+    def __init__(self, base_service: AIAskService, assets_service: Any, *, typed_search_factory=None) -> None:
+        self._typed_search_factory = typed_search_factory
         super().__init__(
             base_service._rag_service,
             base_service._llm_provider,
@@ -1057,8 +1059,12 @@ class AIAskExecutionService(AIAskService):
 
         degradation_notes: list[str] = []
 
+        typed = None
+
         def access_revoked():
-            return retrieval is not None and retrieval.access_check is not None and not retrieval.access_check()
+            if retrieval is not None and retrieval.access_check is not None and not retrieval.access_check():
+                return True
+            return typed is not None and typed.fact is not None and not typed.current(cancel_signal)
 
         def emit_answer(response: AiAskResponse) -> AiAskResponse:
             if cancel_event is not None and cancel_event.is_set():
@@ -1185,19 +1191,29 @@ class AIAskExecutionService(AIAskService):
                     status="generation_unavailable", retrieval_status="not_run", generation_status="disabled",
                 ))
             trace_id = diagnostic_request_id(request_id)
-            plan = self._plan_queries(query, cancel_signal=cancel_signal, request_id=trace_id, local=retrieval.mode == "local")
+            located_field = field_question(query)
+            metric_request = indicator_question(query)
+            if not located_field:
+                try:
+                    typed = TypedAskIndicator.for_question(
+                        self._typed_search_factory, profile, subject, retrieval, query, metric_request,
+                    )
+                except Exception:
+                    events.error("planning", "无法建立授权指标检索。", {"errorCode": "index_review_required"})
+                    return emit_answer(unavailable("retrieval_unavailable"))
+            plan = typed.plan() if typed else self._plan_queries(
+                query, cancel_signal=cancel_signal, request_id=trace_id, local=retrieval.mode == "local",
+            )
             if hybrid:
                 # The planner normalizes the original query as its last entry.
                 original = plan["queries"][-1]
                 plan["queries"] = [original, *plan["queries"][:-1]]
             if access_revoked():
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
-            located_field = field_question(query)
-            metric_request = indicator_question(query)
             metric_subject = None
             if retrieval.mode in {"local", "hybrid"}:
                 metric_subject = metric_request.subject if metric_request else literal_indicator_probe(query)
-            elif metric_request and metric_request.explicit and retrieval.mode == "external":
+            elif not typed and metric_request and metric_request.explicit and retrieval.mode == "external":
                 events.complete("indicator-evidence", "External v1 支持表与字段候选，指标登记检索不受支持。",
                                 {"status": "unsupported"})
             if metric_subject:
@@ -1205,7 +1221,8 @@ class AIAskExecutionService(AIAskService):
                 remaining = [q for q in plan["queries"] if q.casefold() != metric_subject.casefold()]
                 plan["queries"] = [metric_subject, *remaining][:_MAX_INITIAL_QUERIES]
             initial_budget = _MAX_TOTAL_SEARCHES if hybrid else _MAX_INITIAL_QUERIES
-            searches = retrieval.searches(plan["queries"], initial_budget)
+            searches = ([(metric_request.subject, "external", typed)] if typed
+                        else retrieval.searches(plan["queries"], initial_budget))
             if located_field:
                 # Reuse the Local budget for the parent written in the original
                 # question and probe both interpretations of a bare trailing code.
@@ -1358,7 +1375,13 @@ class AIAskExecutionService(AIAskService):
                             degradation_notes.append(note)
             retrieval_degraded = bool(retrieval.external_block_reason) or retrieval_failed or any(response.status == "degraded" for _, response, _ in combined)
             if not merged:
-                if metric_subject and metric_request and metric_request.explicit:
+                if typed:
+                    state = "unavailable" if retrieval_failed else "degraded"
+                    if typed.status in {"unsupported", "partial"}:
+                        state = typed.status
+                    events.complete("indicator-evidence", "授权指标检索未得到可核实的唯一登记目标。",
+                                    {"status": state, "truncated": combined[0][1].results_truncated})
+                elif metric_subject and metric_request and metric_request.explicit:
                     unavailable_lookup = not indicator_matches or indicator_matches.unavailable
                     events.complete("indicator-evidence", "目录精确指标检索未得到可核实目标。",
                                     {"status": "unavailable" if unavailable_lookup else "degraded"})
@@ -1377,7 +1400,8 @@ class AIAskExecutionService(AIAskService):
                 )
                 return emit_answer(AiAskResponse(
                     status="insufficient_evidence",
-                    answer=INSUFFICIENT_EVIDENCE_ANSWER,
+                    answer=("当前授权范围内未核实唯一指标，请补充指标编码或确认名称。" if typed
+                            else INSUFFICIENT_EVIDENCE_ANSWER),
                     candidates=[],
                     citations=[],
                     retrievalStatus="degraded" if retrieval_degraded else "available",
@@ -1414,15 +1438,21 @@ class AIAskExecutionService(AIAskService):
                 {"maxTables": _MAX_DETAIL_TABLES, "candidateCount": len(merged), "phase": "database"},
             )
             edges = RegisteredEdges()
-            verified, verified_table_ids, verification_errors, verification_truncated = self._verify_candidates(
-                merged,
-                preserve_types=hybrid or bool(metric_subject),
-                edges=edges,
-                profile=profile,
-                events=events,
-                cancel_signal=cancel_signal,
-            )
+            if typed:
+                verified = typed.evidence(edges)
+                verified_table_ids = [c.asset_id for c in verified if c.asset_type == "table"]
+                verification_errors, verification_truncated = [], False
+            else:
+                verified, verified_table_ids, verification_errors, verification_truncated = self._verify_candidates(
+                    merged,
+                    preserve_types=hybrid or bool(metric_subject),
+                    edges=edges,
+                    profile=profile,
+                    events=events,
+                    cancel_signal=cancel_signal,
+                )
             if access_revoked():
+                events.error("verification", "当前授权或登记证据已失效。", {"errorCode": "visibility_unavailable"})
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             if not verified:
                 events.error(
@@ -1457,7 +1487,7 @@ class AIAskExecutionService(AIAskService):
                     "candidateCount": len(verified),
                     "errorCount": len(verification_errors),
                     "truncated": verification_truncated,
-                    "selectedAssetIds": verified_table_ids,
+                    "selectedAssetIds": [] if typed else verified_table_ids,
                     "source": "dap_authoritative_metadata",
                 },
             )
@@ -1507,16 +1537,19 @@ class AIAskExecutionService(AIAskService):
             events.start(
                 "generating",
                 "正在基于已核实的 DAP 资产证据生成完整回答。",
-                {"evidenceCount": len(verified), "assetIds": list(dict.fromkeys(
+                {"evidenceCount": len(verified), "assetIds": [] if typed else list(dict.fromkeys(
                     item.asset_id for item in verified if isinstance(item.asset_id, int)
                 ))},
             )
             # RAG evidence and scores are intentionally excluded from the model
             # payload; only refreshed, authorized DAP details are supplied.
             try:
+                if typed and access_revoked():
+                    raise CatalogAccessRevoked
                 generated, selected, selection_error = select_evidence(
                     self._llm_provider, query, request.scope, scope, cancel_event=cancel_signal,
-                    access_check=retrieval.access_check, request_id=trace_id,
+                    access_check=(lambda: not access_revoked()) if typed else retrieval.access_check, request_id=trace_id,
+                    typed_indicator=typed is not None,
                 )
                 if selection_error:
                     events.error("generating", "模型返回无法验证的结构化证据选择。", {"errorCode": selection_error})
@@ -1528,6 +1561,7 @@ class AIAskExecutionService(AIAskService):
                         generation_status="unavailable",
                     ))
             except CatalogAccessRevoked:
+                events.error("generating", "当前授权或登记证据已失效。", {"errorCode": "visibility_unavailable"})
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             except LLMProviderError as error:
                 if error.reason_code == "cancelled":
@@ -1571,6 +1605,7 @@ class AIAskExecutionService(AIAskService):
                 ))
 
             if access_revoked():
+                events.error("generating", "当前授权或登记证据已失效。", {"errorCode": "visibility_unavailable"})
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             if not selected:
                 events.complete("generating", "模型未选择可直接支持回答的资产证据。", {"selectedEvidenceCount": 0})
@@ -1641,7 +1676,7 @@ class AIAskExecutionService(AIAskService):
                 "generating",
                 "模型已基于已核实证据完成回答。",
                 {"answerComplete": not partial, "coverageReason": decision,
-                 "selectedEvidenceCount": len(selected), "citationIds": [
+                 "selectedEvidenceCount": len(selected), "citationIds": [] if typed else [
                     {"assetType": item.asset_type, "assetId": item.asset_id, "fieldId": item.field_id} for item, _ in selected
                 ]},
             )

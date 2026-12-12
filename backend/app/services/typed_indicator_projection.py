@@ -114,6 +114,8 @@ class IndicatorObservation:
     entity: Entity
     # Only current, reviewed source relations. Zero denotes a table-only source.
     sources: tuple[tuple[int, int], ...]
+    # DAP-only binding, never added to the external projection or search wire.
+    source_tables: tuple[tuple[int, str], ...] = ()
 
 
 def policy_binding(policy, subject):
@@ -197,7 +199,12 @@ class TypedIndicatorProjection:
             **{wire: values[key] for key, wire in _FIELDS.items()},
         }
         entity = Entity.model_validate(dict(projected, sourceVersion=content_hash(projected)))
-        return IndicatorObservation(entity, tuple(sources)), None
+        # read_definition checked the live table name, field and registered
+        # relation for every reviewed source. No arbitrary lookup by metric code.
+        source_ids = {asset for asset, _ in sources}
+        source_tables = tuple((t.assetId, t.name) for t in tables if t.assetId in source_ids
+                              and _attribute_is_safe("name", t.name))
+        return IndicatorObservation(entity, tuple(sources), source_tables), None
 
     def capture(self, policy, **options):
         observations, coverage = self.capture_with_sources(policy, **options)

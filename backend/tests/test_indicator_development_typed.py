@@ -86,7 +86,9 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
         return json.dumps(self.compare())
 
     def enroll(self):
-        grant, pages, manifest = self.receive(self.start())
+        self.bind_authority(*self.receive(self.start()))
+
+    def bind_authority(self, grant, pages, manifest):
         items = [item for page in pages for item in page["items"]]
         self.hits = {query: hit(item) for query, item in zip(("合成轨道率", "SYN-2", "SYN-3"), items)}
         receipt = wire.receipt_for(

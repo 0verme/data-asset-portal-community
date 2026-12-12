@@ -102,7 +102,9 @@ def _ai_ask_process_entry(
             from .ai_ask_execution_service import AIAskExecutionService
             from .assets_service import assets_service
 
-            execution_service = AIAskExecutionService(ai_ask_service, assets_service)
+            execution_service = AIAskExecutionService(
+                ai_ask_service, assets_service, typed_search_factory=typed_search_factory,
+            )
             response = execution_service.ask(
                 request,
                 profile=profile,

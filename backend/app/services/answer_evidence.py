@@ -668,7 +668,8 @@ class CatalogAccessRevoked(Exception):
     pass
 
 
-def select_evidence(provider, query, request_scope, scope, *, cancel_event=None, access_check=None, request_id=None):
+def select_evidence(provider, query, request_scope, scope, *, cancel_event=None, access_check=None, request_id=None,
+                    typed_indicator=False):
     by_key = {f"e{i}": c for i, c in enumerate(scope.allowed, start=1)}
     needed = {identity(c) for c in scope.required}
     required = {key for key, c in by_key.items() if identity(c) in needed}
@@ -682,6 +683,8 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
     trace_id = diagnostic_request_id(request_id)
     if scope.required_types:
         payload["requiredTypes"] = sorted(scope.required_types)
+    if typed_indicator and scope.indicator_answer is not None and len(required) > 1:
+        payload["requiredIndicatorRoles"] = {key: by_key[key].asset_type for key in sorted(required)}
     counts = dict(Counter(c.asset_type for c in by_key.values()))
     category = None
     for attempt in range(2):

@@ -367,6 +367,8 @@ Base Path: `/api/search`
 
 普通回答的 `answered` 和 `partial_answer` 使用 DAP 核验后的候选与一一对应的引用。`resultsTruncated` 表示候选范围受限；`insufficient_evidence`、`retrieval_unavailable` 和 `generation_unavailable` 区分当前证据不足、未能检索和未能生成。目录统计见[统计结果语义](ai-metadata-count.md)，研发结果见[指标研发契约](ai-indicator-development.md#api-调用与-sse)。JSON 模型以 [Pydantic 契约](../backend/app/contracts/ai_ask.py)与运行时 OpenAPI 为准，执行流细节由 [SSE 回归样本](../backend/tests/fixtures/ai_ask_stream_contract.json)覆盖。SSE 传输阶段与完整结果，模型 token 留在服务端。
 
+经独立批准的 [External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
+
 ### 首页推荐配置 / Homepage Recommendations
 
 `GET /api/search/hot-keywords` 按 `sort_order, id` 返回已启用的非空记录。旧客户端省略参数时继续获得原有两类内容；新版在支持研发时传入 `includeDevelopment=true`，服务端复核 Ask AI 就绪状态、指标研发开关及当前 `indicator:read`（含公开目录授权）后才返回研发示例。公共响应沿用 `{items: [{id, keyword, category, sortOrder}]}`。普通问答和研发目标各自用专属 category，传统搜索保留历史搜索分类，按当前可见模块过滤；三组各自按内容去重。

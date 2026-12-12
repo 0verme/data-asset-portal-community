@@ -10,7 +10,7 @@ from typing import Callable, Literal
 
 from ..application.identity import Identity
 from ..contracts.catalog_snapshot import content_hash
-from ..contracts.rag_search import RagSearchConfig
+from ..contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
 from ..contracts.typed_indicator_search import Publication, chunk_parts, verifies_chunks
 from ..contracts.typed_indicator_snapshot import Entity, data_revision, ref_key
 from ..db.facade import get_db_profile
@@ -31,6 +31,7 @@ class EvidenceRequirements:
     business_scope: str | None = None
     formula: str | None = None
     source: tuple[int, int] | None = None  # (table id, field id or 0 for table only)
+    literal_subject: str | None = None  # exact and unique across approved names and codes
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class VerifiedIndicator:
     sources: tuple[tuple[int, int], ...]
     same_name_ambiguous: bool
     requirements_match: bool
+    source_tables: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -126,9 +128,13 @@ class TypedIndicatorSearch:
         if revision != self._database_config:
             self._stale()
 
-    def _current_config(self):
+    def enrolled_for(self, identity: Identity | None) -> bool:
+        return identity is not None and identity.user == self._workload_id
+
+    def _current_config(self, external_only=False):
         config = RagSearchConfig.model_validate(self._config_getter())
-        if not config.enabled or config.retrieval_mode == "local":
+        if (not config.enabled or config.retrieval_mode == "local"
+                or external_only and resolve_retrieval_mode(config) != "external"):
             raise RagHttpClientError("disabled")
         if not self._approved_url or config.service_url.rstrip("/") != self._approved_url:
             self._stale()
@@ -165,7 +171,7 @@ class TypedIndicatorSearch:
 
     def revalidate(
         self, candidates: tuple[VerifiedIndicator, ...], *, identity: Identity | None,
-        profile: str, cancel_event: Event | None = None,
+        profile: str, cancel_event: Event | None = None, external_only: bool = False,
     ) -> bool:
         """Refresh the DAP authorization and exact facts after a slow model call.
 
@@ -180,7 +186,7 @@ class TypedIndicatorSearch:
             return False
         try:
             self._check_fence(cancel_event)
-            self._current_config()
+            self._current_config(external_only)
             if not self._token_getter():
                 return False
             current = self._observe(identity, receipt, cancel_event)
@@ -191,9 +197,10 @@ class TypedIndicatorSearch:
                 return False
             for fact in candidates:
                 row = by_code.get(fact.entity.code)
-                if row is None or row.entity != fact.entity or row.sources != fact.sources:
+                if (row is None or row.entity != fact.entity or row.sources != fact.sources
+                        or row.source_tables != fact.source_tables):
                     return False
-            self._current_config()
+            self._current_config(external_only)
             self._check_fence(cancel_event)
             return True
         except SnapshotError as error:
@@ -208,6 +215,7 @@ class TypedIndicatorSearch:
     def discover(
         self, query: str, *, identity: Identity | None, profile: str,
         requirements: EvidenceRequirements = EvidenceRequirements(), cancel_event: Event | None = None,
+        external_only: bool = False, on_dispatch: Callable[[], None] | None = None,
     ) -> IndicatorDiscovery:
         # This producer signs one exact DB subject, not a role equivalence class.
         # Anonymous callers and other users (even with the same role) cannot use
@@ -221,7 +229,7 @@ class TypedIndicatorSearch:
             return IndicatorDiscovery("unavailable", "busy")
         try:
             self._check_fence(cancel_event)
-            self._current_config()
+            self._current_config(external_only)
             token = self._token_getter()
             if not token:
                 return IndicatorDiscovery("unavailable", "service_auth_not_configured")
@@ -230,8 +238,10 @@ class TypedIndicatorSearch:
             before = self._observe(identity, receipt, cancel_event)
             if isinstance(before, IndicatorDiscovery):
                 return before
-            config = self._current_config()
+            config = self._current_config(external_only)
             self._check_fence(cancel_event)
+            if on_dispatch is not None:
+                on_dispatch()
             remote = self._http.search_indicators(
                 config, token=token, query=query, expected_generation=receipt.indexGeneration,
                 cancel_event=cancel_event,
@@ -246,6 +256,10 @@ class TypedIndicatorSearch:
                 return current
             by_ref = {ref_key(item.entity.ref): item for item in current}
             names = Counter(item.entity.name.strip().casefold() for item in current)
+            literal = requirements.literal_subject
+            matches = [item for item in current if literal is not None and literal.casefold() in {
+                item.entity.name.strip().casefold(), item.entity.code.strip().casefold(),
+            }]
             verified = []
             for hit in remote.results:
                 item = by_ref.get(ref_key(hit.ref))
@@ -254,15 +268,16 @@ class TypedIndicatorSearch:
                     raise RagHttpClientError("invalid_response")
                 entity = item.entity
                 verified.append(VerifiedIndicator(
-                    entity=entity, sources=item.sources,
+                    entity=entity, sources=item.sources, source_tables=item.source_tables,
                     same_name_ambiguous=names[entity.name.strip().casefold()] > 1,
                     requirements_match=(
-                        (requirements.business_scope is None or entity.businessScope == requirements.business_scope)
+                        (literal is None or matches == [item])
+                        and (requirements.business_scope is None or entity.businessScope == requirements.business_scope)
                         and (requirements.formula is None or entity.formula == requirements.formula)
                         and (requirements.source is None or requirements.source in item.sources)
                     ),
                 ))
-            self._current_config()
+            self._current_config(external_only)
             self._check_fence(cancel_event)
             return IndicatorDiscovery("truncated" if remote.truncated else "ok", candidates=tuple(verified))
         except RagHttpClientError as error:
