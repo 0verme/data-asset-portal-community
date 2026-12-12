@@ -1112,6 +1112,54 @@ test("ambiguous authoritative count stays an explicit failure without a numeric 
   await expect(page.getByRole("tab", { name: /AI 问答/ })).toContainText("执行失败");
 });
 
+test("failed AI status closes access, retries without replay and ignores stale results", async ({ page }) => {
+  const fixture = await mockPortalApis(page);
+  let mode: "ready" | "failed" | "delayed" | "revoked" = "ready";
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let delayed = 0;
+  await page.route("**/api/ai/status", async route => {
+    if (mode === "failed") return route.fulfill({ status: 503, json: {} });
+    if (mode === "revoked") return route.fulfill({ status: 403, json: {} });
+    if (mode === "delayed") {
+      delayed++;
+      await pending;
+    }
+    return route.fulfill({ json: { enabled: true } });
+  });
+  await page.goto("/");
+  const ask = page.getByRole("button", { name: "问 AI", exact: true });
+  const retry = page.getByRole("button", { name: "重新检查 AI 状态" });
+  const input = page.locator(".sp-search-field input");
+  const refresh = () => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  await expect(ask).toBeVisible();
+  await input.fill("销售额怎么算？口径是什么，从哪张表出？");
+  mode = "failed";
+  await refresh();
+  await expect(retry).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  await expect(input).toHaveValue("销售额怎么算？口径是什么，从哪张表出？");
+  mode = "ready";
+  await retry.click();
+  await expect(ask).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  mode = "delayed";
+  await refresh();
+  try {
+    await expect.poll(() => delayed).toBeGreaterThan(0);
+    mode = "revoked";
+    await refresh();
+    await expect(ask).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await input.press("Enter");
+  await expect(page.locator(".sp-result-summary")).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  expect(fixture.asked).toHaveLength(0);
+});
+
 test("AI disabled or failed status hides the action; ordinary search failure is not an empty state", async ({ page }) => {
   await openAiPortal(page, { aiEnabled: false });
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
@@ -1470,9 +1518,11 @@ test("switching recommendation groups isolates same-text requests and late answe
   const development = group("指标研发").getByRole("button", { name: question });
   await development.click();
   await expect(development).toBeDisabled();
+  await expect(page.getByRole("tab", { name: "指标研发 研发中" })).toBeVisible();
   await expect.poll(() => requests.length).toBe(1);
   try {
     await group("问 AI 示例").getByRole("button", { name: question }).click();
+    await expect(page.getByRole("tab", { name: /AI 问答/ })).toBeVisible();
     await expect(page.locator(".sp-ai-summary")).toBeVisible();
     await expect(page.locator(".sp-mode-toggle")).toHaveAttribute("aria-pressed", "false");
   } finally {
