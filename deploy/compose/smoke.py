@@ -49,13 +49,16 @@ def main():
                 raise RuntimeError("Mismatched build")
         headers = {"Content-Type": "application/json", "X-Forwarded-For": "192.0.2.99",
                    "X-Real-IP": "192.0.2.98"}
+        before = int(query("SELECT COALESCE(MAX(id), 0) FROM dap.p_operation_log"))
+        web_addresses = compose("exec", "-T", "web", "hostname", "-i", capture=True).stdout.split()
         login = json.dumps(dict(username="smokeadmin", password=password)).encode()
         with http.open(Request(base + "/api/auth/login", login, headers), timeout=10) as response:
             if response.status != 200 or not response.headers.get("Set-Cookie"):
                 raise RuntimeError("Login did not establish a session")
-        peer = query("SELECT ip_address FROM dap.p_operation_log WHERE operation_object="
-                     "'smokeadmin' ORDER BY id DESC LIMIT 1")
-        if not peer or peer in {"192.0.2.99", "192.0.2.98"}:
+        peer = query(f"SELECT ip_address FROM dap.p_operation_log WHERE id > {before} "
+                     "AND operation_object='smokeadmin' AND result_status='success' "
+                     "AND operation_type='登录' ORDER BY id DESC LIMIT 1")
+        if not peer or peer in web_addresses or peer in {"192.0.2.99", "192.0.2.98"}:
             raise RuntimeError("Missing or spoofed audit address")
 
     with tempfile.TemporaryDirectory() as tmp:
