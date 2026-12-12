@@ -270,6 +270,32 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual([b["zeroDenominator"]["status"] for b in branches], ["registered", "pending"])
         self.assertEqual(list(branches[1]["operands"]), ["a", "c"])
 
+    def test_two_denominators_only_the_explicitly_registered_side_gets_a_reference(self):
+        query = "研发平均客单价，分子为销售额，分母为有效订单数或活跃会员数。"
+        plan = {
+            "target": "平均客单价",
+            "operands": {k: {"label": name, "sourceQuote": name}
+                         for k, name in zip("abc", ("销售额", "有效订单数", "活跃会员数"))},
+            "expressions": ["a / b", "a / c"],
+        }
+        result = self.execute(query, plan)
+        self.assertEqual(len(self.calls), 2)
+        first, second = result["development"]["branches"]
+        self.assertEqual([b["target"]["status"] for b in (first, second)], ["UNKNOWN", "UNKNOWN"])
+        self.assertEqual([b["zeroDenominator"]["status"] for b in (first, second)], ["pending", "pending"])
+        for branch in (first, second):
+            self.assertFalse(branch["operands"]["a"]["formula_reference"])
+        self.assertFalse(second["operands"]["c"]["formula_reference"])
+        operand = first["operands"]["b"]
+        self.assertEqual(operand["match"]["status"], "REGISTERED")
+        ref, = operand["formula_reference"]
+        self.assertEqual(ref["parent"]["citation"]["assetId"], "ORD00004")
+        self.assertEqual(ref["part"], "denominator")
+        self.assertEqual(ref["fragment"], "NULLIF(COUNT(DISTINCT order_id), 0)")
+        self.assertEqual(ref["evidence"]["quote"], "有效订单数（ORD00003）")
+        self.assertTrue(ref["parent"]["caliber"].startswith(ref["evidence"]["quote"], ref["evidenceOffset"]))
+        self.assertTrue(ref["parent"]["caliberFormula"].startswith(ref["fragment"], ref["formulaOffset"]))
+
     def test_gate_and_intent(self):
         for q in [
             "我要开发全渠道有效订单率，哪些底层指标可以复用？",
