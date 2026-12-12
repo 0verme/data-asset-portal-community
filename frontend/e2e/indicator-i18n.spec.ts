@@ -29,12 +29,23 @@ test("Mock: switching language keeps indicator drafts and updates visible valida
 
 test("Remote: switching language keeps a failed indicator detail request and its diagnostic", async ({ page }) => {
   test.skip(!remote, "Exercises the remote HTTP contract.");
+  // Detail and list load independently. Keep the list pending until the
+  // diagnostic is visible, then observe the sidebar refresh it triggers.
+  let releaseList!: () => void;
+  const pendingList = new Promise<void>(resolve => { releaseList = resolve; });
+  let listReleased = false;
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
-    const path = new URL(route.request().url()).pathname;
+    const { pathname: path, searchParams } = new URL(route.request().url());
     if (path === "/api/indicators/TEST_42") {
       return route.fulfill({ contentType: "text/html", body: "<html></html>" });
     }
+    if (path === "/api/portal/readiness" && searchParams.get("module") === "indicator") {
+      return route.fulfill({ json: { data: { status: "unavailable",
+        definition: listReleased ? "After indicator list" : "Before indicator list" } } });
+    }
     if (path === "/api/indicators") {
+      await pendingList;
+      listReleased = true;
       return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20,
         facets: { dimension: {}, status: {} }, stats: { indicatorCount: 0 } } });
     }
@@ -48,9 +59,19 @@ test("Remote: switching language keeps a failed indicator detail request and its
     return route.fulfill({ json: { items: [] } });
   });
   const switchLocale = await observeLocaleSwitch(page, true);
-  await page.goto("/indicator-maintenance/TEST_42");
   const error = page.getByRole("alert").filter({ hasText: "HTML" });
-  await expect(error).toContainText("接口返回的是 HTML 页面而不是 JSON");
+  const readiness = page.locator('.module-readiness[data-module="indicator"]');
+  const filters = page.locator(".sidebar-filter-group").first();
+  try {
+    await page.goto("/indicator-maintenance/TEST_42");
+    await expect(error).toContainText("接口返回的是 HTML 页面而不是 JSON");
+    await expect(filters).toHaveAttribute("aria-busy", "true");
+    await expect(readiness).toContainText("Before indicator list");
+  } finally {
+    releaseList();
+  }
+  await expect(filters).not.toHaveAttribute("aria-busy", "true");
+  await expect(readiness).toContainText("After indicator list");
   await switchLocale("en-US", async () => {
     await expect(error).toContainText("The API returned HTML instead of JSON");
     await expect(error.getByRole("heading")).toHaveText("Unable to load indicator information");
