@@ -49,6 +49,7 @@ def _ai_ask_process_entry(
     request_id: str,
     database_timeout_seconds: int,
     subject: AuthorizationSubject | None = None,
+    typed_search_factory: Callable | None = None,
 ) -> None:
     """Import runtime services only inside the isolated process.
 
@@ -91,6 +92,7 @@ def _ai_ask_process_entry(
                 ai_ask_service._llm_provider, RequestContext(identity=identity),
                 AuthorizationService(DatabaseAuthorizationRepository()),
                 access=(profile, subject), ask_enabled=ai_ask_service.enabled,
+                typed_search_factory=typed_search_factory,
             )
             response = execution.ask(
                 IndicatorDevelopmentRequest.model_validate(payload), request_id=request_id,
@@ -174,6 +176,7 @@ class AIAskProcessWorker:
         timeout_seconds: int | None = None,
         database_timeout_seconds: int | None = None,
         process_target: Callable | None = None,
+        typed_search_factory: Callable | None = None,
     ) -> None:
         self._context = multiprocessing.get_context("spawn")
         self._output_queue = self._context.Queue(maxsize=_EVENT_QUEUE_SIZE)
@@ -198,7 +201,10 @@ class AIAskProcessWorker:
                 request_id,
                 self.database_timeout_seconds,
             ),
-            kwargs={"subject": subject} if subject is not None else {},
+            kwargs={
+                **({"subject": subject} if subject is not None else {}),
+                **({"typed_search_factory": typed_search_factory} if typed_search_factory is not None else {}),
+            },
             name="dap-ai-ask-worker",
         )
         # A crashed/restarted ASGI worker must not leave JDBC child processes orphaned.

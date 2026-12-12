@@ -163,6 +163,48 @@ class TypedIndicatorSearch:
         self._check_fence(cancel_event)
         return observations
 
+    def revalidate(
+        self, candidates: tuple[VerifiedIndicator, ...], *, identity: Identity | None,
+        profile: str, cancel_event: Event | None = None,
+    ) -> bool:
+        """Refresh the DAP authorization and exact facts after a slow model call.
+
+        Do not send another search or ask a peer to certify its own evidence.
+        A code used for a portal citation must still resolve to one approved
+        stable identity, including when other entities did not make Top-K.
+        """
+        receipt = self._publication
+        if (not candidates or profile != self._profile or identity is None
+                or identity.user != self._workload_id or receipt is None
+                or not self._capacity.acquire(blocking=False)):
+            return False
+        try:
+            self._check_fence(cancel_event)
+            self._current_config()
+            if not self._token_getter():
+                return False
+            current = self._observe(identity, receipt, cancel_event)
+            if isinstance(current, IndicatorDiscovery):
+                return False
+            by_code = {item.entity.code: item for item in current}
+            if len(by_code) != len(current):
+                return False
+            for fact in candidates:
+                row = by_code.get(fact.entity.code)
+                if row is None or row.entity != fact.entity or row.sources != fact.sources:
+                    return False
+            self._current_config()
+            self._check_fence(cancel_event)
+            return True
+        except SnapshotError as error:
+            if error.code in {"SNAPSHOT_AUTH_REQUIRED", "SNAPSHOT_FORBIDDEN", "SNAPSHOT_POLICY_CHANGED"}:
+                self._fenced.set()
+            return False
+        except Exception:
+            return False
+        finally:
+            self._capacity.release()
+
     def discover(
         self, query: str, *, identity: Identity | None, profile: str,
         requirements: EvidenceRequirements = EvidenceRequirements(), cancel_event: Event | None = None,

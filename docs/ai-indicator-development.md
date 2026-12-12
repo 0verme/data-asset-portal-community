@@ -61,9 +61,19 @@ Content-Type: application/json
 ## 两次模型调用之间的目录核验
 
 1. `development_plan` 仅接收原问。模型给出原文目标、检索名称、操作数及原文位置、并列公式和待确认的范围、粒度、单位或业务规则。后端限制每题 8 个操作数、8 个公式、每个角色 3 个附加检索词。公式只用有界四则运算。模型提供的资产编码不能直接生成引用。
-2. 服务读取当前可见的指标目录页，先查目标并回读详情，再按操作数检索。已登录请求的相同查询共享一次关键词分页读取。游客在最多 100 条的投影目录内匹配。目录超限时允许按完整名称或编码回查首屏外的候选，只使用投影后仍精确匹配的结果，并标记覆盖不完整。角色候选最多 8 条，先排精确名称和编码，再排可见关键词命中与相近名称。目录内还以登记含义和口径中的词排序，英文缩写保持完整，连续中文双字按目录中的出现频率加权。相近词只扩充待比较集合。Local 与 Remote 共用 DAP 的指标分页服务和投影，向量索引无需参与。
+2. 默认路径读取当前可见的指标目录页，先查目标并回读详情，再按操作数检索。已登录请求的相同查询共享一次关键词分页读取。游客在最多 100 条的投影目录内匹配。目录超限时允许按完整名称或编码回查首屏外的候选，只使用投影后仍精确匹配的结果，并标记覆盖不完整。角色候选最多 8 条，先排精确名称和编码，再排可见关键词命中与相近名称。目录内还以登记含义和口径中的词排序，英文缩写保持完整，连续中文双字按目录中的出现频率加权。相近词只扩充待比较集合。Local 与 Remote 共用 DAP 的指标分页服务和投影，向量索引无需参与。
 3. 第二次调用 `development_compare` 一次取得各角色可见候选范围、独立覆盖状态及去重的投影详情，包括登记含义、公式、聚合、认证和启停。已登录请求还可使用比较专用的投影 SQL 和来源元数据。游客比较仅使用投影后的登记字段。文本字段限长。模型只返回逐角色建议、登记摘录和公式引用提议。原始模型正文不会作为答案。无可读候选时跳过比较。
 4. 组装时复查目录稳定性，回读角色候选与父指标，检查身份、权限、口径、引用及零分母策略。详情在两次读取间改变或无法读取时撤下该项，保留其他已验证的候选。无法定位到同一侧的公式片段和口径摘录直接丢弃。
+
+## 可选的受信指标检索
+
+在隔离应用中，后端可向 `create_fastapi_app` 显式传入 `typed_indicator_search_factory`。省略该参数时沿用上述目录路径。普通问答、计数和原有开关保持原有行为。浏览器不能选择检索服务、工作负载、profile 或发布代次。
+
+工厂为无参数可调用对象，返回已获准的 [TypedIndicatorSearch](catalog-snapshot.md#dap-侧-typed-指标候选与权威回查)。默认隔离 Worker 通过 Python `spawn` 接收工厂，工厂须能跨进程传递。受信装配方负责在执行进程取得仍有效的审批与服务认证，并管理客户端生命周期。不能将原始凭据、连接或不再有效的静态收据作为进程参数。每题只取得一次服务实例。获批的 External 或 Hybrid 配置才可出站，配置禁用、服务无法核验或工厂未取得审批时，本轮不会转入目录检索。撤下该参数并重启可恢复原路径。
+
+- 当前发布审批绑定登录主体与应用数据库。游客不提供此研发入口。DAP 先核对目标，再对每个独立变量调用一次 `typed-indicator/1`，跨公式共享同一变量。每题至多 9 次检索，每个角色最多保留 8 个候选。模型改写词不增加调用次数。
+- 每个候选使用 DAP 已核验的稳定身份、版本和来源绑定。比较只使用已审阅的编码、名称、含义、公式和业务口径。不会补读未审批的 SQL 或来源信息。该投影不含认证状态和聚合方式，因此即使命中同名登记也须核对适用性。比较、格式修复和结果发布前均复核当前授权、完整投影和已用事实。中途撤权、公式变化、来源失效或同一编码无法唯一定位时撤下结果。
+- 完整索引不等于已穷尽当前目录。此路径的目录覆盖为 `catalog_incomplete`，有登记证据可显示 `REGISTERED`，无独立证据时为 `UNKNOWN`，不会建议新增。服务截断显示 `candidates_truncated`，投影不完整显示 `catalog_incomplete`。不支持该类型和服务不可用均记录角色检索失败，无其他生成错误时分别返回 `retrieval_disabled` 和 `retrieval_unavailable`。部分结果可保留其他角色仍有效的登记证据。
 
 ## 如何解释一次未命中
 
@@ -77,6 +87,7 @@ Content-Type: application/json
 
 ```sh
 python -m unittest backend.tests.test_indicator_development backend.tests.test_indicator_development_execution
+python -m unittest backend.tests.test_indicator_development_typed backend.tests.test_typed_indicator_search
 python -m unittest discover -s backend/tests -p 'test_ai_*.py'
 python -m unittest discover -s backend/tests
 (cd frontend && node --experimental-strip-types --test src/api/aiAsk*.test.ts src/mock/aiAsk.test.ts src/components/aiAsk*.test.ts)
