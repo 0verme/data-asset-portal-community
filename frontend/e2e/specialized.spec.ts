@@ -124,7 +124,9 @@ test("lineage chrome uses adapters and keeps the canvas mounted", async ({ page 
 
   await expect(page.locator(".page-title")).toContainText("血缘分析", { timeout: 20_000 });
   await expect(page.getByRole("combobox", { name: "血缘视图" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "血缘方向" })).toBeVisible();
+  const directions = page.getByRole("radiogroup", { name: "血缘方向" });
+  await expect(directions.getByRole("radio")).toHaveCount(3);
+  await expect(directions.getByRole("radio", { name: "上下游", exact: true })).toBeChecked();
   await expect(page.getByRole("combobox", { name: "血缘层级" })).toBeVisible();
   await expect(page.getByLabel("血缘节点名称")).toHaveClass(/dap-ui-input/);
   await expect(page.getByRole("button", { name: /刷新|加载中/ })).toHaveClass(/dap-ui-button/);
@@ -133,7 +135,6 @@ test("lineage chrome uses adapters and keeps the canvas mounted", async ({ page 
 
   const lineageSelects = [
     page.getByRole("combobox", { name: "血缘视图" }),
-    page.getByRole("combobox", { name: "血缘方向" }),
     page.getByRole("combobox", { name: "血缘层级" }),
   ];
   for (const select of lineageSelects) {
@@ -168,6 +169,41 @@ test("lineage chrome uses adapters and keeps the canvas mounted", async ({ page 
   await expect(page.getByRole("option")).toHaveCount(0);
   await expect(page.locator(".lineage-canvas, .lineage-viewer").first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("lineage-select-after.png"), fullPage: true });
+});
+
+test("mobile lineage direction stays pending until refresh and long errors stay readable", async ({ page }) => {
+  await setMockAuth(page, "admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/lineage?view=table&depth=2&direction=both");
+  const directions = page.getByRole("radiogroup", { name: "血缘方向" });
+  const both = directions.getByRole("radio", { name: "上下游", exact: true });
+  const downstream = directions.getByRole("radio", { name: "下游", exact: true });
+  await expect(both).toBeChecked();
+  await both.press("ArrowRight");
+  await expect(downstream).toBeFocused();
+  await expect(downstream).toBeChecked();
+  expect(new URL(page.url()).searchParams.get("direction")).toBe("both");
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("direction")).toBe("downstream");
+  await page.reload();
+  await expect(downstream).toBeChecked();
+
+  const missing = "NO_MATCH_".repeat(10);
+  const field = page.getByLabel("血缘节点名称");
+  await field.fill(missing);
+  await field.press("Enter");
+  const error = page.locator("#lineage-query-status");
+  await expect(error).toHaveRole("alert");
+  await expect(error).toContainText(missing);
+  await expect(field).toHaveAccessibleDescription(new RegExp(missing));
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.locator(".lineage-toolbar").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await error.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+  }
+  await page.getByRole("button", { name: "清空", exact: true }).click();
+  await expect(error).toBeEmpty();
+  await expect(downstream).toBeChecked();
 });
 
 test("lineage asset navigation filters, expands, selects, and follows graph state", async ({ page }, testInfo) => {
@@ -235,10 +271,9 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
   ).selectedNodeId)).toBe("table:pos:POS_RECEIPT");
   await expect(page.getByRole("button", { name: /POS_RECEIPT/ })).toHaveAttribute("aria-pressed", "true");
 
-  const direction = page.getByRole("combobox", { name: "血缘方向" });
-  await direction.focus();
-  await page.keyboard.press("ArrowDown");
-  await page.getByRole("option", { name: "仅上游" }).click();
+  const direction = page.getByRole("radiogroup", { name: "血缘方向" });
+  await direction.getByRole("radio", { name: "上下游", exact: true }).press("ArrowLeft");
+  await expect(direction.getByRole("radio", { name: "上游", exact: true })).toBeChecked();
   const depth = page.getByRole("combobox", { name: "血缘层级" });
   await depth.focus();
   await page.keyboard.press("ArrowDown");

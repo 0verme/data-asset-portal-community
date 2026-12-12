@@ -24,9 +24,9 @@
   "direction": "Direction",
   "directionLabel": "Lineage direction",
   "directionType": {
-    "both": "Both directions",
-    "upstream": "Upstream only",
-    "downstream": "Downstream only"
+    "both": "Both",
+    "upstream": "Upstream",
+    "downstream": "Downstream"
   },
   "depth": "Depth",
   "depthLabel": "Lineage depth",
