@@ -16,3 +16,9 @@ export const catalogDemoPaths = {
   report: '/report-assets/RPT_RETAIL_DAILY',
   lineage: '/lineage',
 };
+
+export const homeDemoPaths = {
+  field: catalogDemoPaths.field,
+  metric: '/indicator-maintenance/ORD00004',
+  lineage: '/lineage?rootId=DWD_TRADE_ORDER&direction=downstream&depth=2',
+};

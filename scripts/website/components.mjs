@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {documentationLinks} from './document-components.mjs';
+import {demoLink, homeDemoPaths} from './demo-links.mjs';
 const repo = 'https://github.com/0verme/data-asset-portal-community';
 const source = `${repo}/blob/main/`;
 const heroSVGs = await Promise.all(['desktop','mobile'].map(size=>readFile(new URL(`./hero-background/${size}.svg`,import.meta.url),'utf8')));
@@ -8,6 +9,9 @@ const esc = (s = '') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&l
 const lines = s => esc(s).replaceAll('\n', '<br>');
 const icon = (name, size = 20) => {
   const paths = {
+    ask: '<path d="M18 12v4a3 3 0 0 1-3 3H9l-5 3v-3a2 2 0 0 1-2-2V8a3 3 0 0 1 3-3h5M6 11h5m-5 4h3M17 1c0 4-2 6-6 6 4 0 6 2 6 6 0-4 2-6 6-6-4 0-6-2-6-6Z"/>',
+    formula: '<path d="M3 20h1a4 4 0 0 0 4-3l3-11a4 4 0 0 1 4-3h1M5 10h9m0 3 7 7m0-7-7 7"/>',
+    branch: '<rect x="2" y="9" width="6" height="6" rx="1.5"/><rect x="16" y="3" width="6" height="6" rx="1.5"/><rect x="16" y="15" width="6" height="6" rx="1.5"/><path d="M8 12h2c4 0 1-6 6-6m-6 6c4 0 1 6 6 6"/>',
     arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
     external: '<path d="M7 17 17 7M7 7h10v10"/>',
     menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -48,9 +52,68 @@ function gallery(c) {
  </div>`).join('');
  return `<div class="product-showcase"><div class="task-tabs" role="tablist" aria-label="${esc(c.galleryLabel)}">${tabs}</div><div class="workbench"><div class="workbench-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>DAP / ${esc(c.galleryLabel)}</span><span class="archive-dot">${esc(c.galleryBadge)}</span></div>${panels}</div></div>`;
 }
+
+const steps = [
+  {key: 'field', id: 'ask-field', symbol: 'ask'},
+  {key: 'metric', id: 'build-metric', symbol: 'formula'},
+  {key: 'lineage', id: 'trace-lineage', symbol: 'branch'},
+];
+
+function stepLinks(copy) {
+  const links = steps.map(({key, id, symbol}) =>
+    `<a href="#${id}">${icon(symbol, 21)}${esc(copy[key].name)}</a>`);
+  return `<nav class="step-links" aria-label="${esc(copy.label)}">${links.join(icon('arrow', 19))}</nav>`;
+}
+
+// A simplified two-hop branch of the demo graph. All links work without JavaScript.
+function orderBranch() {
+  const node = (x, y) => `<g transform="translate(${x} ${y})">
+    <rect width="45" height="30" rx="5" fill="var(--card)" stroke="currentColor"/>
+    <path d="M7 8h12m4 0h9" stroke-width="2.5"/>
+    <path d="M7 15h30M7 21h23" opacity=".48" stroke-width="1.5"/>
+  </g>`;
+  return `<svg class="order-branch" viewBox="0 0 260 84" aria-hidden="true" focusable="false" stroke="currentColor" fill="none" stroke-linecap="round">
+    <path d="M46 42H98M143 42C178 42 180 66 214 66" opacity=".48" stroke-width="1.5"/>
+    <path d="M143 42C178 42 180 18 214 18" stroke-width="1.5"/>
+    ${node(1,27)}${node(98,27)}${node(214,3)}${node(214,51)}
+    <g class="route-bird" fill="currentColor" stroke="none">
+      <path d="M-5 0Q-7-9 4-15L2-1" opacity=".45"/>
+      <path d="M-6 0L-23-4L-15 2L-22 8L-5 4Q6 9 12 0L16-1L12-3Q9-9 3-4Z"/>
+      <path class="route-wing" d="M-5 3Q-17-5-14-20L1-4L3 0Z"/>
+      <circle cx="9" cy="-3" r="1" fill="var(--card)"/>
+      <circle cx="18" cy="-1" r="3" fill="#edab46" stroke="var(--card)" stroke-width="1.5"/>
+    </g>
+  </svg>`;
+}
+
+function walkthrough(c, docs) {
+  const {field, metric, label, note, more} = c.walkthrough;
+  const examples = {
+    field: `<dl class="order-fields">
+      <div><dt>${esc(field.gross)}</dt><dd>gross_sales_amount</dd></div>
+      <div><dt>${esc(field.net)}</dt><dd>sales_amount</dd></div>
+    </dl>`,
+    metric: `<div class="order-formula"><strong>${esc(metric.average)}</strong> = <span>${esc(metric.net)}<span class="sr-only"> ÷ </span><span class="denominator">${esc(metric.orders)}</span></span></div>`,
+    lineage: orderBranch(),
+  };
+  return `<section class="walkthrough container" aria-label="${esc(label)}">
+    <div class="order-steps">${steps.map(({key, id}) => {
+      const step = c.walkthrough[key];
+      return `<article class="order-step" id="${id}" tabindex="-1" aria-labelledby="${id}-title">
+        <h2 id="${id}-title">${esc(step.title)}</h2>
+        <div class="order-example">${examples[key]}</div>
+        <p>${esc(step.body)}</p>
+        <a href="${esc(demoLink(c.lang, homeDemoPaths[key]))}" data-demo="${key}" class="text-link" target="_blank" rel="noopener noreferrer">${esc(step.link)}${icon('external', 16)}</a>
+      </article>`;
+    }).join('')}</div>
+    <p class="order-note">${esc(note)} <a href="${docs}#ai">${esc(more)}${icon('arrow', 15)}</a></p>
+  </section>`;
+}
+
 export function homePage(c, home, docs) {
  const arch=c.architecture;
- return `<main id="main"><section class="hero">${heroBackground}<div class="container hero-content"><a class="release-pill" href="${repo}" target="_blank" rel="noopener noreferrer"><span class="status-dot"></span>${esc(c.eyebrow)}${icon('external',14)}</a><h1>${esc(c.hero[0])}<br><span>${esc(c.hero[1])}</span></h1><p class="hero-description">${lines(c.heroBody)}</p><div class="cta-row">${a(c.demoUrl,c.demo,'button primary',true)}${a(docs,c.guide,'button secondary')}</div><p class="hero-foot">${icon('shield',15)}${esc(c.heroFoot)}</p></div></section>
+ return `<main id="main"><section class="hero">${heroBackground}<div class="container hero-content"><a class="release-pill" href="${repo}" target="_blank" rel="noopener noreferrer"><span class="status-dot"></span>${esc(c.eyebrow)}${icon('external',14)}</a><h1>${esc(c.hero[0])}<br><span>${esc(c.hero[1])}</span></h1>${stepLinks(c.walkthrough)}<p class="hero-description">${lines(c.heroBody)}</p><div class="cta-row">${a(c.demoUrl,c.demo,'button primary',true)}${a(docs,c.guide,'button secondary')}</div><p class="hero-foot">${icon('shield',15)}${esc(c.heroFoot)}</p></div></section>
+ ${walkthrough(c, docs)}
  <section id="product" class="product-section container">${sectionHead(c.productKicker,c.productTitle,c.productBody)}${gallery(c)}</section>
  <section id="assets" class="section rail"><div class="container">${sectionHead(c.assetsKicker,c.assetsTitle,c.assetsBody)}<div class="asset-cards">${c.assetCards.map(([title,body,ico],i)=>`<article class="asset-card"><div class="card-icon">${icon(ico,24)}</div><span class="card-index">0${i+1}</span><h3>${esc(title)}</h3><p>${esc(body)}</p>${a(`${docs}#${i===0?'find':'verify'}`,c.assetLink,'text-link')}</article>`).join('')}</div></div></section>
  <section id="rag" class="section"><div class="container"><div class="split-head">${sectionHead(c.ragKicker,c.ragTitle,c.ragBody)}<span class="badge">${esc(c.optional)}</span></div><div class="rag-layout"><div class="rag-flow"><h3>${esc(c.ragFlowTitle)}</h3>${c.ragFlow.map(([n,t,b])=>`<div class="flow-step"><span>${n}</span><div><h4>${esc(t)}</h4><p>${esc(b)}</p></div></div>`).join('')}${a(`${docs}#ai`,c.ragLink,'text-link')}</div><figure class="rag-evidence"><p class="eyebrow">${esc(c.ragArchive)}</p><blockquote>${esc(c.ragQuestion)}</blockquote><button class="image-open" data-image="/assets/media/ask-field.webp" data-alt="${esc(c.ragAlt)}" aria-label="${esc(c.viewFull)} — AI"><img src="/assets/media/ask-field-detail.png" width="720" height="338" alt="${esc(c.ragAlt)}" loading="lazy"><span class="expand-label">${icon('external',14)} ${esc(c.viewFull)}</span></button><p class="citation-summary">${icon('check',16)}${esc(c.ragAnswer)}</p><figcaption>${esc(c.ragCaption)}${evidence(c,'ask-field',c.askEvidence)}</figcaption></figure></div><h3 class="table-title">${esc(c.capTableTitle)}</h3>${table(c.capHeaders,c.capRows,c.capTableTitle,c.tableHint)}</div></section>

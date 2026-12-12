@@ -18,7 +18,35 @@
     "Data assets.",
     "Evidence included."
   ],
-  "heroBody": "Where is the table? What does this field mean?\nBring scattered metadata into one searchable, understandable, traceable place.",
+  "heroBody": "Ask AI for columns and formulas. Follow the bird to see where your data goes.",
+  "walkthrough": {
+    "label": "Explore DAP with retail orders",
+    "field": {
+      "name": "Ask about a column",
+      "title": "Which column holds gross sales?",
+      "body": "Ask AI in plain language. Follow the citation to see which column contains sales before discounts.",
+      "link": "Inspect gross sales",
+      "gross": "Gross sales",
+      "net": "Net sales"
+    },
+    "metric": {
+      "name": "Design a metric",
+      "title": "What’s the average order value?",
+      "body": "Have AI draft a formula. Compare it with an existing metric and check the time period and which orders count.",
+      "link": "Check the definition",
+      "average": "Avg. order value",
+      "net": "Net sales",
+      "orders": "Valid orders"
+    },
+    "lineage": {
+      "name": "Trace lineage",
+      "title": "Where does order data go?",
+      "body": "Click “Trace path” on the order lineage graph. Follow the bird to the daily sales summary across all channels.",
+      "link": "Open order lineage"
+    },
+    "note": "These examples use fictional retail data. Ask AI and Metric Development are enabled separately. You review the draft.",
+    "more": "AI setup"
+  },
   "heroFoot": "Manage metadata and relationships. Not business records.",
   "productKicker": "01 / INSIDE THE PRODUCT",
   "productTitle": "From a question to its source.",
