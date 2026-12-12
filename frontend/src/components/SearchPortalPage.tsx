@@ -135,6 +135,7 @@ function recommendationTarget(item: RagRecommendation): SearchResultItem {
 }
 
 interface RagRecommendationsSectionProps {
+  browseOnly: boolean;
   loading: boolean;
   failed: boolean;
   response: RagRecommendationsResponse | null;
@@ -144,6 +145,7 @@ interface RagRecommendationsSectionProps {
 }
 
 function RagRecommendationsSection({
+  browseOnly,
   loading,
   failed,
   response,
@@ -161,14 +163,14 @@ function RagRecommendationsSection({
   ) {
     return (
       <div className="sp-rag-unavailable" role="status">
-        {t("portalSearch.related.unavailable")}
+        {t(browseOnly ? "portalSearch.related.browseUnavailable" : "portalSearch.related.unavailable")}
       </div>
     );
   }
 
   if (loading && !response) {
     return (
-      <div className="sp-rag-loading" role="status" aria-label={t("portalSearch.related.loading")}>
+      <div className="sp-rag-loading" role="status" aria-label={t(browseOnly ? "portalSearch.related.browseLoading" : "portalSearch.related.loading")}>
         <span className="sp-rag-skeleton sp-rag-skeleton-title" />
         <span className="sp-rag-skeleton" />
         <span className="sp-rag-skeleton" />
@@ -185,11 +187,13 @@ function RagRecommendationsSection({
     return true;
   });
   if (!recommendations.length) return null;
+  // Catalog verification alone cannot establish a match for a zero-result query.
+  const heading = browseOnly ? t("portalSearch.related.browse") : t("portalSearch.related.title");
 
   return (
-    <section className="sp-rag-group" aria-label={t("portalSearch.related.title")}>
+    <section className="sp-rag-group" aria-label={heading}>
       <div className="sp-group-head">
-        <span className="sp-group-title">{t("portalSearch.related.title")}</span>
+        <span className="sp-group-title">{heading}</span>
         <span className="sp-group-count">{t("portalSearch.related.count", { count: recommendations.length })}</span>
       </div>
       {response.status === "degraded" ? (
@@ -220,7 +224,10 @@ function RagRecommendationsSection({
                 {item.relatedTable ? (
                   <span className="sp-rag-hit-table">{t("portalSearch.related.parent", { name: item.relatedTable.displayName || item.relatedTable.name })}</span>
                 ) : null}
-                {item.evidence.length ? (
+                {browseOnly ? (
+                  item.evidence.includes("已通过当前共享目录校验")
+                    ? <span className="sp-rag-hit-evidence">{t("portalSearch.related.catalogVerified")}</span> : null
+                ) : item.evidence.length ? (
                   <span className="sp-rag-hit-evidence">{t("portalSearch.related.evidence", {
                     evidence: item.evidence.map(value => value === "已通过当前共享目录校验"
                       ? t("portalSearch.related.catalogVerified") : value).join(t("askExecution.detail.separator")),
@@ -564,7 +571,10 @@ export function SearchPortalPage({
       const results = resultContainerRef.current;
       const scrollContainer = results?.closest<HTMLElement>(".main");
       if (results && scrollContainer) {
-        const top = results.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top + scrollContainer.scrollTop - 14;
+        // Keep the editable query in view when there is nothing to navigate to.
+        const anchor = results.querySelector(".sp-search-panel:not([hidden]) .sp-empty")
+          ? inputRef.current?.closest(".sp-search-wrap") ?? results : results;
+        const top = anchor.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top + scrollContainer.scrollTop - 14;
         scrollContainer.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
         return;
       }
@@ -1363,7 +1373,7 @@ export function SearchPortalPage({
                 </Button>
               ) : null}
               <Button
-                variant="primary"
+                variant={!result?.partial && aiEnabled ? "secondary" : "primary"}
                 className="sp-empty-action"
                 type="button"
                 aria-label={t("portalSearch.clearSearchButton")}
@@ -1454,6 +1464,7 @@ export function SearchPortalPage({
           )}
           {!searchLoading && !searchError ? (
             <RagRecommendationsSection
+              browseOnly={groups.length === 0 && !result?.partial}
               loading={recommendationsLoading}
               failed={recommendationsError}
               response={recommendations}

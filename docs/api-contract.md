@@ -396,6 +396,7 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 ### 可选 RAG 相关资产推荐
 
 - `GET /api/search/recommendations?q=...` 与 `/api/search` 共用 Public Catalog 路由门禁和本次请求的有效目录投影；匿名目录关闭时不得通过推荐接口绕过门禁。普通 `/api/search` 是主路径，RAG 请求独立执行并有超时，失败不改变关键词结果。
+- 关键词检索完整且无结果时，门户将独立返回的推荐列为“浏览其他目录资产”，仅说明目录校验状态。目录可见性不能证明资产与关键词相关。该展示不改变 API、检索顺序或普通搜索计数。
 - 此能力默认 `disabled`。关闭时不向 RAG Service 发 HTTP 请求；模拟模式不制造推荐结果。DAP 只作为 HTTP Client Adapter，不导入 `dap-rag-lab`，不加载 BGE/PyTorch、不读 LanceDB，也不执行 RAG CLI。
 - `GET /api/system/rag-search-config` 和 `PUT /api/system/rag-search-config` 分别要求 `system:param:read` 和 `system:param:write`；`GET /api/system/rag-search-config/diagnostics` 要求 `system:param:read`。管理读取返回 `enabled`、`retrievalMode`、`serviceUrl`、`strategy`、`topK`、`timeoutMs` 和 `tokenConfigured`。设置语义见[检索配置](configuration.md#ai-ask-retrieval-modes)。
 - DAP 通过服务端 Bearer 认证调用 HTTP Search Service v1 的 `POST /api/v1/search`，请求体为 `query` 与 `topK`。服务端检索模式由 RAG 服务决定。健康与就绪诊断读取 `/healthz`、`/readyz`。客户端丢弃远端错误正文，返回归一化的失败状态。

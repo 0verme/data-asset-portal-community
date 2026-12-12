@@ -1186,6 +1186,9 @@
   "portalSearch": {
     "related": {
       "title": "Related Asset Recommendations",
+      "browse": "Browse other catalog assets",
+      "browseUnavailable": "Other catalog assets are temporarily unavailable.",
+      "browseLoading": "Loading other catalog assets",
       "loading": "Loading related asset recommendations",
       "count_one": "{{count}} result",
       "count_other": "{{count}} results",
