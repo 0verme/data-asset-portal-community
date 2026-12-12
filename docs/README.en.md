@@ -2,7 +2,7 @@
 
 [简体中文索引](README.md) · English
 
-The guides below are primarily in Simplified Chinese. The English product README and website provide an English quick start and product overview.
+Start with the [product overview](overview.en.md) to explore a retail reporting example and see how DAP fits into an existing warehouse. Most technical guides below are in Simplified Chinese.
 
 | Topic | Where to start |
 | --- | --- |
