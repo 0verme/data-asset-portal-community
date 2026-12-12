@@ -193,6 +193,26 @@ class DeliveryTests(unittest.TestCase):
         self.move(self.save("reorganize"))
         self.assertEqual(self.verify()["items"][0]["status"], "reverted")
 
+    def test_reviewed_base_can_precede_actual_integration_on_first_parent_only(self):
+        self.command("switch", "-c", "advanced", self.base)
+        (self.root / "unrelated").write_text("independent main change", encoding="utf-8")
+        actual_parent = self.save()
+        self.command("merge", "--no-ff", "--no-edit", "topic")
+        merge = self.command("rev-parse", "HEAD")
+        self.pr["merge_commit_sha"] = merge
+        self.move(merge)
+        receipt = self.verify()
+        self.assertEqual(receipt["decision"], "GO")
+        self.assertEqual(receipt["items"][0]["integration_parent"], actual_parent)
+        self.assertEqual(receipt["items"][0]["paths"], ["app/a.bin"])
+        for invalid in (self.head, merge):
+            with self.subTest(base=invalid):
+                self.pr["base"]["sha"] = invalid
+                self.item.update(source=history.pin(self.pr), carrier=history.pin(self.pr))
+                denied = self.verify()
+                self.assertEqual(denied["decision"], "NO-GO")
+                self.assertIn("carrier base", denied["items"][0]["reason"])
+
     def test_unreachable_merge_or_wrong_origin_is_rejected(self):
         self.pr["merge_commit_sha"] = self.head
         self.assertEqual(self.verify()["decision"], "NO-GO")

@@ -146,7 +146,12 @@ def topology(item, source, carrier, main, first_parent, run=git):
     verify_pr(item["carrier"], carrier)
     merge = carrier_merge(carrier, first_parent)
     parents = run("show", "-s", "--format=%P", merge).split()
-    require(parents and parents[0] == carrier["base"]["sha"], "carrier integration parent mismatch")
+    # The API can retain the reviewed base even when main advanced during
+    # review (#869, #875). Only an earlier first-parent base is acceptable.
+    frozen = carrier["base"]["sha"]
+    require(parents and (parents[0] == frozen or (
+        frozen in first_parent and run("merge-base", "--all", frozen, parents[0]).split() == [frozen]
+    )), "carrier base is not on main at or before integration")
     proof = item["proof"]
     head = source["head"]["sha"]
     base = run("merge-base", "--all", source["base"]["sha"], head).split()
@@ -156,7 +161,8 @@ def topology(item, source, carrier, main, first_parent, run=git):
     scope = item["paths"]
     covered = {path for path in landed if any(path == s or path.startswith(s.rstrip("/") + "/") for s in scope)}
     result = {
-        "merge_sha": merge, "merged_at": carrier["merged_at"], "source_base": base[0],
+        "merge_sha": merge, "integration_parent": parents[0],
+        "merged_at": carrier["merged_at"], "source_base": base[0],
         "source_merged_at": source["merged_at"], "source_merge_sha": source["merge_commit_sha"],
     }
     if proof == "direct":
