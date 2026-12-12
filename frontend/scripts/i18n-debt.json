@@ -17,27 +17,14 @@
     "0/1/0/1/0/1/0/1:0/1 25a49e8142f9f4c12880 child: PK",
     "0/1/0/1/0/1/0/1:0/1 fc76205a1efcd68ec7d9 child: NOT NULL"
   ],
-  "components/LineagePage.tsx": [
-    "0/1/0/1:0/1 0bd21fb2610347a1adf8 child: DIAGNOSTIC"
-  ],
   "components/ManualGovernance.tsx": [
     "3/6 91c6d4c1096b72e0507a child: · v"
   ],
   "components/TableEditor.tsx": [
     "1/2/0/1/0/1/0/1/0/5/0/1/0/1 c46bc22ca47d7b952a4d placeholder: field_name"
   ],
-  "components/lineage/LineageInspector.tsx": [
-    "0/1/0/1/0/2:0/1 81d2c92ac80aabc1b361 child: Schema"
-  ],
   "components/lineage/ReconciliationPanel.tsx": [
-    "0/1/0/1:0/2 905e3f473c7a4f1fd8b9 child: Schedule",
-    "0/1/0/1:1/2 0ca89c4aa45328db24dc child: · ACTIVE",
-    "0/1/0/1/2/4:0/2 c61ad15dae62025c1b66 child: Schema",
-    "0/1/0/1/2/4/0/1 ed54725539f09a70f87a aria-label: Schema",
     "0/1:0/4 485bc978dd08b9adefc6 child: NO_INTERNAL_PROGRAM ·"
-  ],
-  "hooks/useAuthSession.ts": [
-    "- fe730d8b8ea3dbf139ce error fallback: 登录失败，请稍后重试。"
   ],
   "kumo-adapters/KumoPrimitiveFixture.tsx": [
     "0/1/0/1/0/2:0/1 304307b044389a21c12e child: Issue #353 · Phase 2 primitive adapter contract",
