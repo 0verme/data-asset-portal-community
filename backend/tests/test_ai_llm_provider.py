@@ -122,6 +122,35 @@ class OpenAICompatibleLLMProviderTests(unittest.TestCase):
         self.assertEqual(1, len(requests))
         self.assertNotIn("test-provider-key", output)
 
+    def test_multiple_required_keys_shape_both_selection_and_repair_without_catalog_text(self):
+        def handler(request):
+            system, user = json.loads(request.content)["messages"]
+            self.assertNotIn("untrusted", system["content"])
+            self.assertIn("untrusted", user["content"])
+            example = json.loads(system["content"].splitlines()[-1])
+            self.assertEqual([
+                {"candidateKey": "e1", "relevance": "direct"},
+                {"candidateKey": "e3", "relevance": "direct"},
+            ], example["claims"])
+            return success_response()
+
+        provider = self._provider(handler)
+        for stage in ("selection", "repair"):
+            provider.complete_json(
+                stage=stage,
+                system_prompt="strict test prompt",
+                user_payload={"requiredKeys": ["e1", "e3"], "candidates": [{"name": "untrusted"}]},
+            )
+
+    def test_required_key_example_does_not_copy_untrusted_or_unbounded_keys(self):
+        from backend.app.services.ai_llm_provider import _json_system_message
+
+        for keys in (["e1", "untrusted"], ["e1", "e1"], ["e1", "e21"], ["e1"] * 21):
+            self.assertEqual(
+                _json_system_message("prompt", "repair"),
+                _json_system_message("prompt", "repair", required_keys=keys),
+            )
+
     def test_thinking_is_disabled_only_when_configured(self):
         """DeepSeek 默认开启 Thinking；仅在显式配置时发送关闭指令。"""
         captured = []
