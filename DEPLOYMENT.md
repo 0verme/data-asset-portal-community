@@ -34,6 +34,19 @@ docker compose exec backend dap-backend python -m backend.scripts.create_admin
 - `docker compose ps` 检查三个服务是否 healthy；`curl -fsS http://127.0.0.1:8080/healthz` 检查同源 API。迁移失败查看 `docker compose logs backend`；DB 未就绪查看 `docker compose logs db`。后端启动前自动执行现有 `schema_migrate apply` 和 `verify`；同一数据库只运行一套部署，不并发迁移。
 - `docker compose down` 停止但保留 PostgreSQL 和上传文件卷；**不要加 `-v`**。重新 `up` 应继续使用相同 Compose 项目名、同一组密钥和同一卷。
 
+### 从空目录到首次同步
+
+1. 在外部采集机按 [Lakehouse Toolkit 指南](https://github.com/0verme/lakehouse-toolkit/blob/2d4e83a5cea7dbc947febd09acd940ad71dfa1d6/docs/dev/dap_catalog.md) 配置 PostgreSQL 或 MySQL 源库的只读账号和授权范围。为每个来源准备独立配置，使用有 `metadata:write` 的门户账号。在本机采集时，`dap.url` 填 Web 根地址（默认 `http://127.0.0.1:8080`，不带 `/api`）。异机采集用受控的 HTTPS 地址。
+2. 按[手工同步步骤](./examples/metadata_ingestion/systemd/README.md#先手工运行)依次运行 `check`、`preview`、`sync`。登录门户，按源表名搜索并打开详情，核对字段、类型与注释。源库无变化时再同步一次，确认没有新增或更新。
+3. 仅在首次人工编辑表信息前，按[分类配置](./docs/metadata-ingestion.md#空库首次人工编辑前配置分类)准备本站的 `classification.sql`。标准 Compose 可在仓库根目录用以下命令执行，无需发布数据库端口。
+
+   ```sh
+   docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/dap_db_password)" exec psql -X -w -h db -U dap -d dap -v ON_ERROR_STOP=1 -f -' < classification.sql
+   ```
+
+4. **可选 AI**。快速启动后端固定 `AI_LLM_FORCE_DISABLED=true`。需要问答时，由运维在隔离网络中配置同版本、同门户库、同权限和公开目录策略的 AI 服务，单独注入模型密钥并按[配置指南](./docs/configuration.md)启用。不要暴露内部端口或并发执行迁移。外部检索另需获准的独立服务、[目录快照监听](#可选的目录快照监听)和 [Hybrid 索引核验](#启用-hybrid-运行索引核验)。同一目录使用同一 catalog ID。单主 PostgreSQL 的 v1 快照只含表和字段，普通 Hybrid 问答中的指标由门户核实。标准指标研发使用门户指标目录与模型，未启用外部指标索引。
+5. 核对结果后再[配置定时同步](./examples/metadata_ingestion/systemd/README.md#交给-systemd)。定时器只更新目录。启用外部检索时，确认每轮同步完整后再取新快照、重建并核验索引。采集异常或权限变化时按[同步后核对](./examples/metadata_ingestion/systemd/README.md#同步后核对)处理。
+
 ### Compose 客户端地址与验证
 
 Web 容器用连接来源覆盖传入的 `X-Forwarded-For` 和 `X-Real-IP`。后端仅在隔离的 Compose 网络接收请求，登录限流和操作审计使用 Web 传递的地址。不要发布后端端口或将不受信的容器接入本项目网络。
@@ -241,7 +254,7 @@ manifest，不需要浏览器会话密钥或外部 RAG 服务。
 
 **PostgreSQL 准备。** 门户与监听进程必须直接连接同一受信单主实例。使用 UTF-8，
 在相同 Profile 明确配置 `host`、`port`、`database`、`schema`、`user`，密码继续从
-Secret 注入。定时采集示例中的 PostgreSQL / MySQL 是被采集的源库，示例的文件型 SQLite 门户可独立运行。
+Secret 注入。定时采集示例中的 PostgreSQL / MySQL 指被采集的源库。
 这里只配置存放门户目录的 PostgreSQL。不要使用 DSN、地址列表、代理、读写分离或故障转移入口。先完成迁移，
 在已核实目标主库的运行环境中用门户账号读取当前实例指纹。显式注入当前的
 `ASSET_DB_PROFILE`、`ASSET_DB_CONFIG_PATH` 和所需密码，使用相同网络路径，

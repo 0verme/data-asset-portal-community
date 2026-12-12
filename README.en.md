@@ -82,7 +82,7 @@ docker compose up -d --wait
 docker compose exec backend dap-backend python -m backend.scripts.create_admin
 ```
 
-Open [http://127.0.0.1:8080](http://127.0.0.1:8080), sign in with the account you just created, and open the table catalog. Uses persistent PostgreSQL; no RAG or default account. See [Compose operations, upgrades and rollback](./DEPLOYMENT.md#docker-compose).
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080), sign in with the account you just created, and open the table catalog. The catalog uses persistent PostgreSQL. RAG is optional and there is no default account. [Import your first table](./DEPLOYMENT.md#从空目录到首次同步) or see [operations, upgrades and rollback](./DEPLOYMENT.md#docker-compose).
 
 ### Local SQLite Demo (without Docker)
 
@@ -120,6 +120,8 @@ The launcher initializes an isolated local SQLite database, loads the retail cat
 - **Static UI preview** — An isolated static demo build requires `DAP_STATIC_MOCK_BUILD=1`. [Build instructions](./docs/ai-ask-static-mock.md)
 
 ### Self-hosted AI settings
+
+The quick-start Compose backend disables AI even when an administrator enables it in the UI. These settings apply to a [separately configured AI environment](./DEPLOYMENT.md#从空目录到首次同步).
 
 | Setting | Configured through | Default or source |
 | --- | --- | --- |
