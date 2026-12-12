@@ -181,6 +181,28 @@ class DevelopmentExecutionTests(unittest.TestCase):
             role = branch["operands"][key]
             self.assertEqual((role["requirement"], role["sourceOffset"]), (name, query.index(name)))
 
+    def test_plan_retry_preserves_the_example_and_requires_an_array_for_empty_conditions(self):
+        query = "研发全渠道有效订单率，分子为有效订单数，分母为提交订单总数。"
+        plan = {
+            "target": "全渠道有效订单率",
+            "conditions": [],
+            "operands": {k: {"label": name, "sourceQuote": name}
+                         for k, name in zip("ab", ("有效订单数", "提交订单总数"))},
+            "expressions": ["a/b"],
+        }
+        self.responses.append({**plan, "conditions": ""})
+        before = daily_llm_quota_service.snapshot().used
+        result = self.execute(query, plan)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(daily_llm_quota_service.snapshot().used, before + 1)
+        first, retry = [call["messages"] for call in self.calls[:2]]
+        self.assertEqual(first[1], retry[1])
+        self.assertTrue(retry[0]["content"].endswith(first[0]["content"]))
+        self.assertIn("conditions", retry[0]["content"].splitlines()[0])
+        self.assertIn("数组", retry[0]["content"].splitlines()[0])
+        self.assertNotIn(query, retry[0]["content"])
+        self.assertEqual(result["development"]["branches"][0]["expression"], "a/b")
+
     def test_planner_rejects_copied_example_and_rewritten_condition_before_search(self):
         query = "设计转化率，分子是成交人数，分母是浏览人数。只计本月。"
         plan = {
