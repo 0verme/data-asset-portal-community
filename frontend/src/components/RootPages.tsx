@@ -59,6 +59,8 @@ export interface RootLibraryProps {
   onPageSizeChange: (pageSize: number) => void;
   query: string;
   activeCategory: string | null;
+  countsOpen: boolean;
+  onCountsOpenChange: (open: boolean) => void;
   categories: readonly RootCategoryItem[];
   onSetCategory: (category: string | null) => void;
   onView: (abbr: string) => void;
@@ -79,6 +81,8 @@ export function RootLibrary({
   onPageSizeChange,
   query,
   activeCategory,
+  countsOpen,
+  onCountsOpenChange,
   categories,
   onSetCategory,
   onView,
@@ -105,21 +109,37 @@ export function RootLibrary({
         </div>
       </div>
 
-      <div className="stat-row">
-        <div className="stat-card">
-          <div className="sv">{globalTotal}</div>
-          <div className="sl">{t("library.total")}</div>
-        </div>
-        {categories.map((item) => (
-          <div
-            key={item.name}
-            className={`stat-card${activeCategory === item.name ? " active" : ""}`}
-            onClick={() => onSetCategory(activeCategory === item.name ? null : item.name)}
-          >
-            <div className="sv">{item.count}</div>
-            <div className="sl">{item.name}</div>
+      <div className="stats-disclosure root-counts">
+        <Button
+          type="button"
+          variant="secondary"
+          className="stats-toggle"
+          aria-expanded={countsOpen}
+          aria-controls="root-category-counts"
+          onClick={() => onCountsOpenChange(!countsOpen)}
+        >
+          {t("library.categoryCounts", { count: categories.length })}
+          <Icon name="chevron" size={14} />
+        </Button>
+        <div id="root-category-counts" className="stat-row" hidden={!countsOpen}>
+          <div className="stat-card">
+            <div className="sv">{globalTotal}</div>
+            <div className="sl">{t("library.total")}</div>
           </div>
-        ))}
+          {categories.map((item) => (
+            <Button
+              variant="tertiary"
+              key={item.name}
+              type="button"
+              className={`stat-card${activeCategory === item.name ? " active" : ""}`}
+              aria-pressed={activeCategory === item.name}
+              onClick={() => onSetCategory(activeCategory === item.name ? null : item.name)}
+            >
+              <span className="sv">{item.count}</span>
+              <span className="sl">{item.name}</span>
+            </Button>
+          ))}
+        </div>
       </div>
 
       {(activeCategory || query) ? (

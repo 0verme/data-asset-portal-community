@@ -508,8 +508,9 @@ test("stats failure and retry do not clear or refetch the active table list", as
   await page.getByRole("button", { name: "重试统计" }).click();
   await expect(statCard(page, "字段维度")).toHaveText("0");
   await expect(statCard(page, "入仓配置完整")).toHaveText("—");
-  await expect(page.locator(".fm-stat-card").filter({ hasText: "有效映射字段" })).toContainText("没有已登记字段，无法计算覆盖率");
-  await expect(page.locator(".fm-stat-card").filter({ hasText: "入仓配置完整" })).toContainText("没有可统计的表映射");
+  await page.locator(".fm-definitions summary").click();
+  await expect(page.locator(".fm-definitions dl > div").filter({ hasText: "有效映射字段" })).toContainText("没有已登记字段，无法计算覆盖率");
+  await expect(page.locator(".fm-definitions dl > div").filter({ hasText: "入仓配置完整" })).toContainText("没有可统计的表映射");
   await expect(page.getByRole("alert").filter({ hasText: "统计加载失败" })).toHaveCount(0);
   await expect(page.getByText("TABLE_READY", { exact: true })).toBeVisible();
   expect(requests.tables).toHaveLength(1);
@@ -775,9 +776,10 @@ test("field-mapping column contract aligns target values, distinguishes load mod
   });
   await page.goto("/field-mapping");
   await expect(statCard(page, "有效映射字段")).toHaveText("4 / 5");
-  await expect(page.locator(".fm-stat-card").filter({ hasText: "有效映射字段" })).toContainText("字段映射覆盖率 80%（字段粒度：已映射目标字段 / 已登记字段）");
+  await page.locator(".fm-definitions summary").click();
+  await expect(page.locator(".fm-definitions dl > div").filter({ hasText: "有效映射字段" })).toContainText("字段映射覆盖率 80%（字段粒度：已映射目标字段 / 已登记字段）");
   await expect(statCard(page, "入仓配置完整")).toHaveText("2 / 5");
-  await expect(page.locator(".fm-stat-card").filter({ hasText: "入仓配置完整" })).toContainText("表级入仓配置完整率 40%（表粒度：目标层/目标表/入仓方式均已配齐的表 / 全量源表）");
+  await expect(page.locator(".fm-definitions dl > div").filter({ hasText: "入仓配置完整" })).toContainText("表级入仓配置完整率 40%（表粒度：目标层/目标表/入仓方式均已配齐的表 / 全量源表）");
 
   const table = page.locator("#field-mapping-results-table");
   await expect(table.locator("tbody tr")).toHaveCount(1);

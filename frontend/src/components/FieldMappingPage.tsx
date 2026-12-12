@@ -324,7 +324,7 @@ export function FieldMappingPage({
   const initialFilters = isLinkedRoute(routeFilters)
     ? buildLinkedFilters(routeFilters, "")
     : DEFAULT_FILTERS;
-  const [filterOpen, setFilterOpen] = useState(true);
+  const [filterOpen, setFilterOpen] = useState(() => !window.matchMedia("(max-width: 767px)").matches);
   const [draftFilters, setDraftFilters] = useState<FieldMappingFilterState>(initialFilters);
   const [filters, setFilters] = useState<FieldMappingFilterState>(initialFilters);
   const [pageSize, setPageSize] = useState(FIELD_MAPPING_DEFAULT_PAGE_SIZE);
@@ -781,6 +781,7 @@ export function FieldMappingPage({
 
       <FieldMappingFilters
         open={filterOpen}
+        appliedFilters={filters}
         draftFilters={draftFilters}
         onToggle={() => setFilterOpen((current) => !current)}
         onChange={setDraftValue}

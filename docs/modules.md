@@ -57,6 +57,8 @@
 
 **页面**：字段维度视图、表维度视图、统计卡片。
 
+七项统计常驻页面顶部，展开「查看统计口径」可查字段映射覆盖率和入仓配置完整率的计算范围。手机上查询条件默认收起。展开后可编辑条件，点击「查询」应用。收起面板仍可看到已应用的条件，尚未应用的修改会单独提示，重新展开即可继续编辑。
+
 **数据表**：`p_data_source`、`p_upstream_system`、`p_field_mapping_table`、`p_field_mapping_field`；`p_field_mapping_table.upstream_system_id` 外键关联 `p_upstream_system.system_pk`，`p_data_source` 仅保留为兼容的公共数据源关系。旧 `p_field_mapping_change_log` DDL 仅作为 docs-only reference 保留，当前没有对应 runtime service，不参与 canonical availability contract。
 
 **说明**：展示源系统、源表及字段到目标表字段的映射关系，支持查询、统计和 CSV 导出；外部 Collector 可通过受保护的 `POST /api/field-mappings/import` 批量幂等写入，当前没有前端编辑入口。切换界面语言时，表头和筛选控件随之切换，筛选条件、物理表名、字段名和映射表达式保持原值；导出的 CSV 使用原有列契约。映射页面、侧栏和引用面板中的请求超时提示，以及接口返回 HTML 页面的提示，随界面语言即时更新；服务端错误保留原文。
@@ -76,6 +78,8 @@
 ## 5. 词根管理
 
 **页面**：词根列表、详情、新增词根、编辑词根、批量导入。
+
+展开「分类统计」可查看全部词根总数和各分类的数量。选择分类可筛选列表，再次选择可取消筛选。收起统计后仍可在列表上方查看和清除当前分类。
 
 **数据表**：`p_root_category`、`p_root_item`、`p_root_change_log`。
 

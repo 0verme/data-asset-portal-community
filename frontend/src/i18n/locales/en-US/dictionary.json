@@ -1,5 +1,6 @@
 {
   "library": {
+    "categoryCounts": "Category counts ({{count}})",
     "title": "Root Library",
     "bulkImport": "Bulk import",
     "add": "Add root",

@@ -12,6 +12,7 @@
     "clear": "Clear filters"
   },
   "stats": {
+    "definitions": "Metric definitions",
     "labels": {
       "sourceSystems": "Source systems",
       "tables": "Tables",
@@ -38,6 +39,8 @@
     "configCoverage": "Load configuration completeness: {{value}}% (tables with a target layer, target table, and load mode / all source tables)"
   },
   "filters": {
+    "applied": "Applied filters",
+    "pending": "You have unapplied changes",
     "title": "Filters",
     "collapse": "Collapse",
     "expand": "Expand",

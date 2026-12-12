@@ -8,6 +8,28 @@ async function setMockAuth(page: Page, mode: "guest" | "admin"): Promise<void> {
   }, mode);
 }
 
+test("category counts open on demand and support keyboard selection", async ({ page }) => {
+  await setMockAuth(page, "admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/root-management");
+  const counts = page.locator(".root-page .stats-disclosure");
+  const summary = counts.getByRole("button", { name: /分类统计/ });
+  await expect(summary).toContainText("分类统计");
+  await expect(counts.locator(".stat-row")).toBeHidden();
+  await summary.press("Enter");
+  await expect(counts.getByText("词根总数")).toBeVisible();
+  const category = counts.locator(".stat-row").getByRole("button").first();
+  await expect(category).toHaveAttribute("aria-pressed", "false");
+  await category.press("Space");
+  await expect(category).toHaveAttribute("aria-pressed", "true");
+  await summary.press("Space");
+  await expect(page.locator(".root-page .chip-active")).toBeVisible();
+  await summary.press("Enter");
+  await expect(category).toHaveAttribute("aria-pressed", "true");
+  await category.press("Enter");
+  await expect(category).toHaveAttribute("aria-pressed", "false");
+});
+
 test("guest root and code-table lists stay read-only", async ({ page }) => {
   await setMockAuth(page, "guest");
   await page.setViewportSize({ width: 1440, height: 900 });
