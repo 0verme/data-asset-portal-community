@@ -65,3 +65,31 @@ class BrowserLaneTests(unittest.TestCase):
         for receipts in ('a,b,c,d,e,f', 'a,b,c,,e,f', 'a,b,c,d,e,e', 'a,b,c,d,e,', ''):
             result = subprocess.run(['sh', '-e', '-c', self.check['run']], env={**os.environ, 'LANES': receipts})
             self.assertEqual(result.returncode == 0, receipts == 'a,b,c,d,e,f')
+
+    def test_each_lane_installs_its_headless_engines_together_and_propagates_failure(self):
+        install, = [s for s in self.job['steps'] if 'playwright install' in s.get('run', '')]
+        self.assertNotIn('if', install)
+        self.assertNotIn('continue-on-error', install)
+        self.assertEqual(install['env'], {'LANE': '${{ matrix.lane }}'})
+        lineage, = [s for s in self.job['steps'] if s.get('id') == 'lineage']
+        self.assertEqual(lineage['if'], "matrix.lane == 'b'")
+        with tempfile.TemporaryDirectory() as tmp:
+            npx = Path(tmp) / 'npx'
+            npx.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\nexit "$EXIT"\n')
+            npx.chmod(0o700)
+            for lane in [*LANES, 'unknown']:
+                for code in ('0', '17'):
+                    with self.subTest(lane=lane, code=code):
+                        result = subprocess.run(
+                            ['/bin/sh', '-e', '-c', install['run']],
+                            env={'LANE': lane, 'PATH': tmp, 'EXIT': code}, capture_output=True, text=True,
+                        )
+                        if lane not in LANES:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertEqual(result.stdout, '')
+                            continue
+                        self.assertEqual(result.returncode, int(code))
+                        engines = 'chromium webkit firefox' if lane == 'b' else 'chromium webkit'
+                        self.assertEqual(result.stdout.splitlines(), [
+                            f'--no-install playwright install --with-deps --only-shell {engines}',
+                        ])
