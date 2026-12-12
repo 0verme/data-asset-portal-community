@@ -1,31 +1,15 @@
 import { useTranslation } from "react-i18next";
-import type { ChangeEventHandler, ReactNode } from "react";
+import type { ChangeEventHandler } from "react";
 
 import type { FieldMappingStats } from "../../api/fieldMapping.ts";
 import { Icon } from "../ui.tsx";
 import { Button, Input, Tooltip } from "../../ui/index.ts";
-import type { FieldMappingFilters } from "./fieldMappingUtils.ts";
+import { areFieldMappingFiltersEqual, type FieldMappingFilters } from "./fieldMappingUtils.ts";
 import {
   fieldMappingStatDisplayValue,
   fieldMappingStatsHintKey,
   type FieldMappingStatsStatus,
 } from "./fieldMappingStatsState.ts";
-
-interface StatCardProps {
-  label: string;
-  value: ReactNode;
-  hint: ReactNode;
-}
-
-function StatCard({ label, value, hint }: StatCardProps) {
-  return (
-    <div className="fm-stat-card">
-      <div className="fm-stat-value">{value}</div>
-      <div className="fm-stat-label">{label}</div>
-      <div className="fm-stat-hint">{hint}</div>
-    </div>
-  );
-}
 
 export interface FieldMappingStatsProps {
   stats?: FieldMappingStats | null | undefined;
@@ -60,44 +44,42 @@ export function FieldMappingStats({
         ? t("stats.configUnknown")
         : t("stats.configCoverage", { value: stats.tableConfigCoverage });
 
+  const metrics = [
+    { key: "sourceSystems", value: value(stats?.sourceSystemCount), hint: t("stats.hints.sourceSystems") },
+    { key: "tables", value: value(stats?.sourceTableCount), hint: t("stats.hints.tables") },
+    { key: "fields", value: value(stats?.fieldCount), hint: t("stats.hints.fields") },
+    { key: "mapped", value: mappingCoverageValue, hint: mappingCoverageHint },
+    { key: "pending", value: value(stats?.unmappedFieldCount), hint: t("stats.hints.pending") },
+    { key: "configured", value: tableConfigValue, hint: tableConfigHint },
+    { key: "emptyComments", value: value(stats?.emptyCommentCount), hint: t("stats.hints.emptyComments") },
+  ] as const;
+
   return (
-    <div className="fm-stats">
-      <StatCard
-        label={t("stats.labels.sourceSystems")}
-        value={value(stats?.sourceSystemCount)}
-        hint={statusHint ?? t("stats.hints.sourceSystems")}
-      />
-      <StatCard
-        label={t("stats.labels.tables")}
-        value={value(stats?.sourceTableCount)}
-        hint={statusHint ?? t("stats.hints.tables")}
-      />
-      <StatCard
-        label={t("stats.labels.fields")}
-        value={value(stats?.fieldCount)}
-        hint={statusHint ?? t("stats.hints.fields")}
-      />
-      <StatCard
-        label={t("stats.labels.mapped")}
-        value={mappingCoverageValue}
-        hint={mappingCoverageHint}
-      />
-      <StatCard
-        label={t("stats.labels.pending")}
-        value={value(stats?.unmappedFieldCount)}
-        hint={statusHint ?? t("stats.hints.pending")}
-      />
-      <StatCard
-        label={t("stats.labels.configured")}
-        value={tableConfigValue}
-        hint={tableConfigHint}
-      />
-      <StatCard
-        label={t("stats.labels.emptyComments")}
-        value={value(stats?.emptyCommentCount)}
-        hint={statusHint ?? t("stats.hints.emptyComments")}
-      />
-    </div>
+    <>
+      <div className="fm-stats">
+        {metrics.map((metric) => (
+          <div key={metric.key} className="fm-stat-card">
+            <div className="fm-stat-value">{metric.value}</div>
+            <div className="fm-stat-label">{t(`stats.labels.${metric.key}`)}</div>
+          </div>
+        ))}
+      </div>
+      {statusHint ? (
+        <div className="fm-stat-status" role="status">{statusHint}</div>
+      ) : (
+        <details className="stats-disclosure fm-definitions">
+          <summary className="stats-toggle">{t("stats.definitions")}<Icon name="chevron" size={14} /></summary>
+          <dl>
+            {metrics.map((metric) => (
+              <div key={metric.key}>
+                <dt>{t(`stats.labels.${metric.key}`)}</dt>
+                <dd>{metric.hint}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -108,6 +90,7 @@ type FieldMappingChangeHandler = ChangeEventHandler<
 
 export interface FieldMappingFiltersProps {
   open: boolean;
+  appliedFilters: FieldMappingFilters;
   draftFilters: FieldMappingFilters;
   onToggle: () => void;
   onChange: (key: FieldMappingFilterField) => FieldMappingChangeHandler;
@@ -117,6 +100,7 @@ export interface FieldMappingFiltersProps {
 
 export function FieldMappingFilters({
   open,
+  appliedFilters,
   draftFilters,
   onToggle,
   onChange,
@@ -124,18 +108,41 @@ export function FieldMappingFilters({
   onApply,
 }: FieldMappingFiltersProps) {
   const { t } = useTranslation("fieldMapping");
+  const applied = [
+    [t("filters.sourceTable"), appliedFilters.srcTable],
+    [t("filters.sourceField"), appliedFilters.srcField],
+    [t("filters.targetTable"), appliedFilters.targetTable],
+    [t("filters.targetField"), appliedFilters.targetField],
+    [t("filters.emptyComment"), appliedFilters.emptyComment === "yes" ? t("filters.commentEmpty")
+      : appliedFilters.emptyComment === "no" ? t("filters.commentPresent") : ""],
+  ].filter(([, value]) => value);
+  const pending = !areFieldMappingFiltersEqual(appliedFilters, draftFilters);
+
   return (
-    <section className="fm-card">
+    <section className="fm-card" aria-label={t("filters.title")}>
       <div className="fm-card-head">
         <div className="fm-card-title">
           <Icon name="filter" size={15} color="var(--ink-2)" />
           {t("filters.title")}
         </div>
-        <button className="fm-toggle" type="button" onClick={onToggle}>
+        <button className="fm-toggle" type="button" aria-expanded={open} onClick={onToggle}>
           {open ? t("filters.collapse") : t("filters.expand")}
           <Icon name="chevron" size={14} />
         </button>
       </div>
+
+      {!open && (applied.length > 0 || pending) ? (
+        <div className="fm-filter-summary">
+          {applied.length > 0 && (
+            <dl aria-label={t("filters.applied")}>
+              {applied.map(([label, value]) => (
+                <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+              ))}
+            </dl>
+          )}
+          {pending && <span>{t("filters.pending")}</span>}
+        </div>
+      ) : null}
 
       {open ? (
         <>

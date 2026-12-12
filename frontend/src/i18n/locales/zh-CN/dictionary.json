@@ -1,5 +1,6 @@
 {
   "library": {
+    "categoryCounts": "分类统计（{{count}} 类）",
     "title": "词根库",
     "bulkImport": "批量导入",
     "add": "新增词根",

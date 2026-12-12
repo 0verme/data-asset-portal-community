@@ -8,6 +8,42 @@ async function setMockAuth(page: Page, mode: "guest" | "admin"): Promise<void> {
   }, mode);
 }
 
+test("mobile field mapping keeps applied conditions separate from the pending draft", async ({ page }) => {
+  await setMockAuth(page, "admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/field-mapping");
+  const toggle = page.locator(".fm-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".fm-stat-card")).toHaveCount(7);
+  const row = page.locator(".fm-table tbody tr").first();
+  await expect(row).toBeVisible();
+  expect(await row.evaluate((element) => element.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844);
+  const definitions = page.locator(".fm-definitions");
+  await definitions.locator("summary").press("Enter");
+  await expect(definitions.locator("dt")).toHaveCount(7);
+  await expect(definitions.locator("dd").first()).toBeVisible();
+  await definitions.locator("summary").press("Space");
+  await expect(definitions.locator("dd").first()).toBeHidden();
+
+  await toggle.press("Enter");
+  const table = page.getByLabel("源系统表名");
+  await table.fill("MEMBER_PROFILE");
+  await page.getByLabel("注释是否为空").selectOption("no");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await table.fill("PENDING_VALUE");
+  await toggle.press("Space");
+  const summary = page.locator(".fm-filter-summary");
+  await expect(summary).toContainText("MEMBER_PROFILE");
+  await expect(summary).toContainText("注释不为空");
+  await expect(summary).toContainText("有尚未应用的修改");
+  await expect(summary).not.toContainText("PENDING_VALUE");
+  await toggle.click();
+  await expect(table).toHaveValue("PENDING_VALUE");
+  await page.getByRole("button", { name: "重置" }).click();
+  await toggle.click();
+  await expect(summary).toHaveCount(0);
+});
+
 test("field mapping filters and pagination use adapter controls", async ({ page }, testInfo) => {
   await setMockAuth(page, "admin");
   await page.setViewportSize({ width: 1440, height: 900 });

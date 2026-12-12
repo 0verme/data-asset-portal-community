@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UseRootModuleResult } from "../../hooks/useRootModule.ts";
 import type { RootRoute } from "../../routing/types.ts";
@@ -42,6 +43,8 @@ export function RootView({
   canEdit = false,
 }: RootViewProps) {
   const { t } = useTranslation("dictionary");
+  // The library unmounts while a category or page is loading.
+  const [countsOpen, setCountsOpen] = useState(false);
   const {
     rootCategories = [],
     rootTotal,
@@ -105,6 +108,8 @@ export function RootView({
         onPageSizeChange={setRootPageSize}
         query={query}
         activeCategory={rootCategory}
+        countsOpen={countsOpen}
+        onCountsOpenChange={setCountsOpen}
         categories={rootCategories}
         onSetCategory={setRootCategory}
         canEdit={canEdit}

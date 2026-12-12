@@ -12,6 +12,7 @@
     "clear": "清除筛选"
   },
   "stats": {
+    "definitions": "查看统计口径",
     "labels": {
       "sourceSystems": "源系统",
       "tables": "表维度",
@@ -38,6 +39,8 @@
     "configCoverage": "表级入仓配置完整率 {{value}}%（表粒度：目标层/目标表/入仓方式均已配齐的表 / 全量源表）"
   },
   "filters": {
+    "applied": "已应用的查询条件",
+    "pending": "有尚未应用的修改",
     "title": "查询条件",
     "collapse": "收起",
     "expand": "展开",
