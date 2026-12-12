@@ -158,7 +158,10 @@ class IndicatorDevelopmentExecution:
                     error = exc
                 if error.reason_code != "invalid_model_output" or attempt:
                     raise error
-                prompt += "\n上次 JSON 未通过结构或原文核验。请重新按上述格式输出完整对象。"
+                if stage == "development_plan":
+                    prompt = "重试。所有列表字段（包括 conditions）即使为空也必须使用数组。请按下方示例的 JSON 类型输出。\n" + prompt
+                else:
+                    prompt += "\n上次 JSON 未通过结构或原文核验。请重新按上述格式输出完整对象。"
 
         def make_review(raw):
             plan = DevelopmentPlan.model_validate_json(raw)

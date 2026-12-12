@@ -117,7 +117,9 @@ def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> di
     formula_patterns = [r"[ \t]*".join(map(re.escape, formula)) for formula in formulas]
     selector = re.compile(r"^(" + "|".join(formula_patterns) + r")(?![A-Za-z0-9_().+*/-])\s*[：:]?\s*")
     current = "".join(expression.split())
-    for clause in re.split(r"[，,。；;！？!?\n]", query):
+    # Keep question marks on their clause, including the tail after a named
+    # operand. A question cannot establish a mandatory inclusion.
+    for clause in re.split(r"[，,。；;！!\n]|(?<=[？?])", query):
         clause = clause.strip()
         branch = selector.match(clause)
         if branch:
@@ -130,8 +132,8 @@ def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> di
             if key:
                 conditions[key].append(clause[qualifier.end() :])
             continue
-        # A name in the excluded object does not identify the subject.
-        predicate = re.search(r"不要|排除|不含|不计入|不算", clause)
+        # A name in the object of a condition does not identify its subject.
+        predicate = re.search(r"不要|排除|不含|不计入|不算|必须(?:包含|纳入|计入)", clause)
         mentions = list(names.finditer(clause, endpos=predicate.start() if predicate else len(clause)))
         owners = {key for mention in mentions for key in subjects[mention[0]]}
         if len(owners) == 1:
@@ -167,6 +169,23 @@ def _excluded_condition(query: str, caliber: str) -> str | None:
     return None
 
 
+def _inclusion_conflict(conditions: str, caliber: str) -> str | None:
+    # Only an explicit requirement and a complete exclusion of the same
+    # object prove a contradiction. A mention, question or substring cannot.
+    exclusions = set()
+    for clause in re.split(r"[，,。；;！？!?\n]", caliber):
+        match = re.fullmatch(r"(?:不含|不包含|不计入|排除)\s*(.+)", clause.strip())
+        if match:
+            exclusions.add(match[1])
+    for clause in conditions.split("，"):
+        if clause.endswith(("？", "?")):
+            continue
+        required = re.fullmatch(r"必须(?:包含|纳入|计入)\s*(.+)", clause.strip())
+        if required and required[1] in exclusions:
+            return required[0]
+    return None
+
+
 def _advice(
     row: Registration, proposal: AdviceProposal | None, query: str, requirement: str, conditions: str
 ) -> CandidateAdvice:
@@ -174,7 +193,7 @@ def _advice(
     if evidence and evidence.quote not in getattr(row, evidence.field):
         evidence = None
     kind = proposal.kind if proposal and evidence else "confirm_conditions"
-    conflict = _excluded_condition(conditions, row.caliber)
+    conflict = _excluded_condition(conditions, row.caliber) or _inclusion_conflict(conditions, row.caliber)
     if conflict:
         kind = "caliber_differs"
         evidence = Evidence(field="caliber", quote=row.caliber)

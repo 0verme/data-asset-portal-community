@@ -460,6 +460,8 @@ class IndicatorDevelopmentTests(unittest.TestCase):
         north = {**base, "id": "N01", "name": "北区订单数", "caliber": "北区订单数，覆盖北区，含补录"}
         south = {**base, "id": "S01", "name": "南区订单数", "caliber": "南区订单数，含北区补录"}
         target = {**base, "id": "T01", "name": "跨区比率", "caliber": "跨区比率，覆盖北区与南区，含补录"}
+        for row in (north, south, target):
+            row["caliber"] += "，不含作废订单。"
         rows = {r["id"]: r for r in (north, south, target)}
 
         def suggestion(row):
@@ -480,8 +482,22 @@ class IndicatorDevelopmentTests(unittest.TestCase):
             ("a/b 分母", "不含北区", "b", None),
             ("b / a：分子", "不含北区", None, "b"),
             ("b/a 北区订单数", "不含补录", None, "a"),
+            ("分子", "必须包含作废订单", "a", "b"),
+            ("分母", "必须计入作废订单", "b", "a"),
+            ("a/b 分母", "必须纳入作废订单", "b", None),
+            ("b / a：目标指标", "必须包含作废订单", None, "target"),
+            ("北区订单数", "必须包含作废订单", "a", "a"),
+            ("北区订单数", "并非必须包含作废订单", None, None),
+            ("分母", "必须包含作废订单明细", None, None),
+            ("分母", "必须包含订单", None, None),
+            ("分母", "是否必须包含作废订单", None, None),
+            ("分母", "必须包含作废订单？", None, None),
+            ("分子", "必须计入作废订单 ?", None, None),
+            ("北区订单数", "必须纳入作废订单?", None, None),
+            ("a/b 目标", "必须包含作废订单？", None, None),
+            ("a/b 分母必须包含作废订单？b/a 分母", "必须包含作废订单", None, "a"),
         ]:
-            with self.subTest(scope=scope):
+            with self.subTest(scope=scope, condition=condition):
                 query = "跨区比率，北区订单数除以南区订单数，" + scope + condition
                 session = review(
                     query,
@@ -510,6 +526,8 @@ class IndicatorDevelopmentTests(unittest.TestCase):
                         if key == expected:
                             self.assertEqual(candidate.advice.kind, "caliber_differs")
                             self.assertIn(condition, candidate.advice.requirement)
+                            self.assertEqual("caliber", candidate.advice.evidence.field)
+                            self.assertEqual(candidate.registration.caliber, candidate.advice.evidence.quote)
                         else:
                             self.assertEqual(candidate.advice.kind, "evaluate_reuse")
                             self.assertEqual(candidate.advice.requirement, candidate.registration.name)
