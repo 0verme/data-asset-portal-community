@@ -231,12 +231,32 @@ backend/.venv/bin/uvicorn \
   --port 15099
 ```
 
-### 可选的 SQLite 目录快照监听
+### 可选的目录快照监听
 
 常规门户沿用上面的启动命令。需要向外部构建工作负载交付目录时，在相同 DAP 版本、
-参数库及策略配置下，另启一个由 DAP 管理的进程。只支持已初始化的文件型 SQLite。
-内存 SQLite、PostgreSQL、MySQL、GaussDB/DWS 的快照装配会以 `CAPTURE_UNSUPPORTED`
-退出。快照进程只注册签发、分页及 manifest，不需要浏览器会话密钥或外部 RAG 服务。
+参数库及策略配置下，另启一个由 DAP 管理的进程。表字段快照支持已初始化的文件型 SQLite
+和下述显式登记的 PostgreSQL 主库。内存 SQLite、MySQL、GaussDB/DWS 和未登记的
+PostgreSQL 均拒绝装配。指标快照仍限文件型 SQLite。快照进程只注册签发、分页及
+manifest，不需要浏览器会话密钥或外部 RAG 服务。
+
+**PostgreSQL 准备。** 门户与监听进程必须直接连接同一受信单主实例。使用 UTF-8，
+在相同 Profile 明确配置 `host`、`port`、`database`、`schema`、`user`，密码继续从
+Secret 注入。定时采集示例中的 PostgreSQL / MySQL 是被采集的源库，示例的文件型 SQLite 门户可独立运行。
+这里只配置存放门户目录的 PostgreSQL。不要使用 DSN、地址列表、代理、读写分离或故障转移入口。先完成迁移，
+在已核实目标主库的运行环境中用门户账号读取当前实例指纹。显式注入当前的
+`ASSET_DB_PROFILE`、`ASSET_DB_CONFIG_PATH` 和所需密码，使用相同网络路径，
+在仓库根目录运行以下命令。
+
+```sh
+backend/.venv/bin/python -c 'from backend.app.db.catalog_capture import inspect_postgres_pin; from backend.app.db.facade import resolve_db_profile_name; print(inspect_postgres_pin(resolve_db_profile_name()))'
+```
+
+将核实过的 64 位十六进制输出作为带引号的 `catalog_snapshot_pin` 放入现有
+`profiles.<当前名称>` 下，用同一份私有配置启动门户与监听。指纹只用于检测实例变化，
+连接来源和传输可信性由部署方保证。普通门户无需此配置。检查失败时保持快照关闭，
+不要自动重写指纹或扩大数据库权限。主库重启、迁移或重建表后，先停止监听并排空在途问答，
+重新核实主库及权限，确认新指纹后再启动，重新验证索引。更换独立目录须换 catalog ID。
+具体限制见[数据库支持](./docs/catalog-snapshot.md#一致性资源与数据库支持)。
 
 1. 由运维 PKI 签发服务器证书（SAN 匹配固定 origin）和专用 workload 客户端证书。
    向 DAP 提供服务器证书链及受限访问的服务器私钥、客户端 CA 和登记的客户端叶证书
@@ -269,12 +289,12 @@ backend/.venv/bin/python -m backend.asgi \
 
 ### 启用 Hybrid 运行索引核验
 
-1. 门户、快照监听使用同一文件型 SQLite、公开目录策略和部署命名空间。在门户设置 `DAP_SNAPSHOT_CATALOG_ID`、`DAP_SNAPSHOT_WORKLOAD_ID`，分别与监听的 `--catalog-id`、`--workload-id` 一致。重置为另一独立目录时分配新的 catalog ID。替换数据库文件前排空并停止相关进程，再以一致的配置启动。
+1. 门户、快照监听使用同一文件型 SQLite 或已登记的 PostgreSQL 主库、相同的公开目录策略和部署命名空间。在门户设置 `DAP_SNAPSHOT_CATALOG_ID`、`DAP_SNAPSHOT_WORKLOAD_ID`，分别与监听的 `--catalog-id`、`--workload-id` 一致。重置为另一独立目录时分配新的 catalog ID。替换数据库文件前排空并停止相关进程，再以一致的配置启动。
 2. 使用支持 `index-manifest-v2` 的 RAG Lab 从 mTLS 监听取得授权快照，完成 init/rebuild、启动单 worker、publish 和 verify。首期接受 Lab 默认 BGE 小模型标识 `BAAI/bge-small-zh-v1.5`、512 维及 SHA-256 指纹。合成验证也支持 Lab 的 `hashing-feature-v1`。模型与向量的实际匹配由 Lab 重开并校验。发布、恢复、回滚命令见 [RAG Lab 运行手册](https://github.com/0verme/dap-rag-lab/blob/0e4ae7cf1b35dfacf4f38ef971ba9840b944e529/docs/catalog-publication.md)。
 3. 门户的 `RAG_SEARCH_SERVICE_TOKEN` 与 RAG 服务的 `DAP_RAG_SERVICE_TOKEN` 由部署 Secret 配对。在「系统管理 → AI 管理」保存外部服务根 URL、启用外部服务并显式选择 Hybrid。跨主机使用受信 HTTPS。管理页可检查进程健康、ready、当前管理主体的一致性、运行代次、模型及覆盖数。
 4. 门户对每题固定同一 `indexGeneration`。在 `rag-index-status/v1` 中要求 ready、published、consistent、完整覆盖（含真正的空集）。DAP 比较当前 catalog、workload、scope、projection、policyRevision、dataRevision、manifestHash 和分类型数量。使用 `If-Index-Generation` 搜索，并复核响应代次与当前目录。问答沿用现有调用预算、RRF、类型化身份与父表回查。
 
-**读取与并发边界。** 一次 capture 最多 2,048 个表和字段文档合计、4 MiB 投影数据、1.5 秒预算。每个执行进程最多并行两个核验 capture。计划、每个实际外部查询发出前及收到响应后各比较一次。当前查询预算最多四次物理检索且按 Local/External 配对，所以每题最多五次有界 capture。超限、过载、数据库不受支持或读取失败都会关闭外部分支。没有跨题或定时授权缓存。SQLite 事务提供一次一致读，capture 前后检查当前权限和数据库文件身份。即使重置文件保留了相同内容，在途问答也须放弃旧判断。比较的效力以当次读取为界，并发提交在后续核验生效，已经发出的网络请求无法撤回。授权范围变化也会在向模型提供证据和返回答案前检查。
+**读取与并发边界。** 一次 capture 最多 2,048 个表和字段文档合计、4 MiB 投影数据、1.5 秒预算。每个执行进程最多并行两个核验 capture。计划、每个实际外部查询发出前及收到响应后各比较一次。当前查询预算最多四次物理检索且按 Local/External 配对，所以每题最多五次有界 capture。超限、过载、数据库不受支持或读取失败都会关闭外部分支。没有跨题或定时授权缓存。每次 capture 使用一致读，前后检查当前权限和数据库身份。SQLite 文件被替换或 PostgreSQL 实例指纹变化时，即使内容相同也会中止在途问答的外部检索。比较的效力以当次读取为界，并发提交在后续核验生效，已经发出的网络请求无法撤回。授权范围变化也会在向模型提供证据和返回答案前检查。
 
 **排障。** 内容过期时从新快照 verify，必要时按 Lab 流程离线重建并重新发布。作用域或策略不匹配时核对两个部署标识、监听投影和当前账号授权。部分覆盖需要完整发布；同数量本身无法证明内容一致。来源未知时核对运行服务是否含 #22，以及服务实际加载的索引。代次冲突时本次丢弃相应结果，下一题重新取状态。管理页仅提供读取诊断。切回 Local 即可停止问答外部调用。
 

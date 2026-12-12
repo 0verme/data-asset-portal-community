@@ -26,8 +26,8 @@ from ..contracts.catalog_snapshot import (
 )
 from ..db.catalog_capture import (
     CatalogCaptureInvalidText, CatalogCaptureLimit, CatalogCaptureTimeout, CatalogCaptureUnsupported,
+    catalog_authorization_view,
 )
-from ..db.facade import get_db_profile
 from ..security import public_field_policy as policy
 from ..settings import get_public_catalog_export_enabled, get_public_catalog_profile
 
@@ -139,37 +139,42 @@ class CatalogSnapshotService:
 
     def _current_authorization(self, issuer, identity):
         try:
-            issuer_facts = self._subject(issuer, "metadata:read")
-            public_profile = get_public_catalog_profile()
-            export_enabled = get_public_catalog_export_enabled()
-            if identity is None:
-                if public_profile == "disabled" or not export_enabled:
-                    raise SnapshotError("SNAPSHOT_FORBIDDEN")
-                target_facts = {"anonymous": True}
-                profile = public_profile
-            else:
-                target_facts = self._subject(identity, "asset:read")
-                profile = "internal"
-            policy_revision = content_hash({
-                "projectionVersion": PROJECTION_VERSION,
-                "publicProfile": public_profile,
-                "anonymousExport": export_enabled,
-                "fieldPolicy": policy.PUBLIC_FIELD_POLICY,
-                "hiddenKeys": sorted(policy.PUBLIC_ALWAYS_HIDDEN_KEYS),
-                "connectionKeys": sorted(policy.PUBLIC_CONNECTION_METADATA_KEYS),
-                "personKeys": sorted(policy.PUBLIC_PERSON_IDENTITY_KEYS),
-            })
-            # Private fence only; never include DB configuration or identity in
-            # a document/public digest. A changed deployment cannot reuse leases.
-            fence = content_hash({
-                "issuer": issuer_facts, "target": target_facts,
-                "database": get_db_profile(self.assets._db.profile()),
-            })
-            return profile, policy_revision, fence
+            profile = self.assets._db.profile()
+            with catalog_authorization_view(profile, timeout_seconds=self.capture_timeout) as config:
+                return self._authorization_facts(issuer, identity, config)
         except SnapshotError:
             raise
         except Exception:
             raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+
+    def _authorization_facts(self, issuer, identity, config):
+        issuer_facts = self._subject(issuer, "metadata:read")
+        public_profile = get_public_catalog_profile()
+        export_enabled = get_public_catalog_export_enabled()
+        if identity is None:
+            if public_profile == "disabled" or not export_enabled:
+                raise SnapshotError("SNAPSHOT_FORBIDDEN")
+            target_facts = {"anonymous": True}
+            profile = public_profile
+        else:
+            target_facts = self._subject(identity, "asset:read")
+            profile = "internal"
+        policy_revision = content_hash({
+            "projectionVersion": PROJECTION_VERSION,
+            "publicProfile": public_profile,
+            "anonymousExport": export_enabled,
+            "fieldPolicy": policy.PUBLIC_FIELD_POLICY,
+            "hiddenKeys": sorted(policy.PUBLIC_ALWAYS_HIDDEN_KEYS),
+            "connectionKeys": sorted(policy.PUBLIC_CONNECTION_METADATA_KEYS),
+            "personKeys": sorted(policy.PUBLIC_PERSON_IDENTITY_KEYS),
+        })
+        # Private fence only; never include DB configuration or identity in
+        # a document/public digest. A changed deployment cannot reuse leases.
+        fence = content_hash({
+            "issuer": issuer_facts, "target": target_facts,
+            "database": config,
+        })
+        return profile, policy_revision, fence
 
     @staticmethod
     def _seal(raw, profile):
