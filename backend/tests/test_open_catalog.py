@@ -583,7 +583,7 @@ class MachineLimitsTests(unittest.TestCase):
 
         from fastapi.testclient import TestClient
 
-        from backend.app.fastapi.open_catalog import audit, create_open_catalog
+        from backend.app.fastapi.open_catalog import REQUEST_TIMEOUT, audit, create_open_catalog
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -603,9 +603,19 @@ class MachineLimitsTests(unittest.TestCase):
             (root / "audit.jsonl").touch(mode=0o600)
             authority.activate(raw)
             db = MachineCatalog(dict(type="sqlite", database=str(database)))
-            app = create_open_catalog(authority, db, None)
-            with TestClient(app, client=("127.0.0.1", 12345)) as client:
-                time.sleep(4.05)
+            # Advance only this test's quota, read and request budgets. The event loop,
+            # worker threads, real SQLite and audit sink keep their normal clocks.
+            self.assertEqual(REQUEST_TIMEOUT, 3)
+            now = [0.0]
+            clock = SimpleNamespace(time=time.time, monotonic=lambda: now[0])
+            with patch("backend.app.fastapi.open_catalog.Quota", return_value=Quota(clock.monotonic)):
+                app = create_open_catalog(authority, db, None)
+            now[0] = 4.0  # Two admissions, as in the real token bucket.
+            with (
+                patch("backend.app.fastapi.open_catalog.time", clock),
+                patch("backend.app.db.machine_catalog.time", clock),
+                TestClient(app, client=("127.0.0.1", 12345)) as client,
+            ):
 
                 def revoke(*args, **kwargs):
                     audit(*args, **kwargs)
@@ -626,21 +636,23 @@ class MachineLimitsTests(unittest.TestCase):
                 def stalled(*args, **kwargs):
                     if args[-2] == "release_check":
                         entered.set()
+                        now[0] += REQUEST_TIMEOUT  # Only expire once the durable audit is in flight.
                         release.wait(6)
 
                 with patch("backend.app.fastapi.open_catalog.audit", side_effect=stalled):
                     try:
                         start = time.monotonic()
                         response = client.get(path, headers=headers)
-                        self.assertTrue(entered.is_set())
+                        self.assertTrue(entered.is_set(), f"Stopped before release audit (HTTP {response.status_code})")
+                        self.assertEqual(response.status_code, 503)
                         self.assertEqual(response.json()["error"]["code"], "BUDGET_EXCEEDED")
                         self.assertLess(time.monotonic() - start, 4)
+                        # A stalled durable sink holds no SQLite snapshot or write lock.
+                        with closing(sqlite3.connect(database, timeout=0.05)) as conn:
+                            conn.execute("BEGIN EXCLUSIVE")
+                            conn.rollback()
                     finally:
                         release.set()
-                # A stalled durable sink holds no SQLite snapshot or write lock.
-                with closing(sqlite3.connect(database, timeout=0.05)) as conn:
-                    conn.execute("BEGIN EXCLUSIVE")
-                    conn.rollback()
 
 
 class AuditAdmissionTests(unittest.IsolatedAsyncioTestCase):

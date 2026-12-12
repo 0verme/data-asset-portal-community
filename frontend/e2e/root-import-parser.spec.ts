@@ -124,6 +124,9 @@ test("root CSV/TSV import previews and submits the same parsed records, excludin
   await page.getByRole("button", { name: "确认导入" }).click();
   const request = await requestPromise;
   expect(request.postDataJSON()).toEqual({ items: [submittedItem] });
+  // The request event can arrive before the route handler records the import.
+  const response = await request.response();
+  expect(response?.ok()).toBe(true);
   expect(imports).toEqual([[submittedItem]]);
   await expect(page.locator(".root-page .page-title")).toContainText("词根库");
 });
