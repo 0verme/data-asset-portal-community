@@ -451,6 +451,8 @@ export function SearchPortalPage({
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
   const [aiAvailable, setAiEnabled] = useState<boolean | null>(null);
+  const [availabilityFailed, setAvailabilityFailed] = useState(false);
+  const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [developmentAllowed, setDevelopmentAllowed] = useState(false);
   const [developmentMode, setDevelopmentMode] = useState(false);
   const [developmentDenied, setDevelopmentDenied] = useState(false);
@@ -865,6 +867,7 @@ export function SearchPortalPage({
     }
   };
   const onCapability = useEffectEvent((status?: AiAskAvailability) => {
+    setAvailabilityFailed(publicAccessReady && status === undefined);
     const enabled = status?.enabled === true;
     const allowed = status?.indicatorDevelopment === true;
     const scope = status?.indicatorDevelopmentScope;
@@ -907,8 +910,16 @@ export function SearchPortalPage({
       void getAiAskAvailability(request.signal).then(status => {
         if (request.signal.aborted) return;
         onCapability(status);
-      }).catch(() => {
-        if (!request.signal.aborted) onCapability();
+      }).catch((error: unknown) => {
+        if (request.signal.aborted) return;
+        const code = (error as ApiHttpError | null)?.status;
+        // Revocation is definitive. A transient check failure can be retried,
+        // but never keep a stale grant or silently submit the query again.
+        if (code === 401 || code === 403) {
+          onCapability({ enabled: false });
+          return;
+        }
+        onCapability();
       }).finally(() => {
         if (!request.signal.aborted) timer = window.setTimeout(refresh, 15000);
       });
@@ -935,7 +946,7 @@ export function SearchPortalPage({
       window.removeEventListener("pagehide", leave);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [publicAccessReady]);
+  }, [publicAccessReady, availabilityRetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1066,7 +1077,8 @@ export function SearchPortalPage({
     : searchError ? "portalSearch.results.status.failed"
     : searchedTerm ? "portalSearch.results.status.completed" : "portalSearch.results.status.idle");
   const aiProgressInterrupted = executionWasInterrupted(aiExecutionStatus, aiExecutionEvents, aiProtocolError);
-  const aiTabStatus = aiExecutionStatus === "running" ? t("askExecution.overall.running")
+  const aiTabStatus = aiExecutionStatus === "running"
+    ? t(developmentRun.current ? "portalSearch.developmentRunning" : "askExecution.overall.running")
     : aiExecutionStatus === "cancelled" ? t("askExecution.statuses.cancelled")
       : aiProgressInterrupted ? t("askExecution.overall.interrupted")
         : aiExecutionStatus === "failed" ? t("askExecution.overall.failed")
@@ -1206,6 +1218,15 @@ export function SearchPortalPage({
             ) : null}
           </div>
         </div>
+        {publicAccessReady && availabilityFailed ? (
+          <div className="sp-ask-empty-hint" role="status">
+            <span>{t("portalSearch.aiStatusFailed")}</span>
+            <Button type="button" variant="tertiary" onClick={() => {
+              setAvailabilityFailed(false);
+              setAvailabilityRetry(value => value + 1);
+            }}>{t("portalSearch.retryAiStatus")}</Button>
+          </div>
+        ) : null}
         {aiEnabled && emptyAskPromptVisible && !hasQueryText ? (
           <div
             id="sp-ask-empty-hint"
@@ -1294,7 +1315,7 @@ export function SearchPortalPage({
               className={`sp-result-tab${activeResultTab === "ai" ? " active" : ""}`}
               onClick={() => setActiveResultTab("ai")}
             >
-              <span>{t("aiAsk.tab")}</span><span className="sp-result-tab-status">{aiEnabled || aiQuery ? aiTabStatus : t("aiAsk.status.unavailable")}</span>
+              <span>{t(developmentRun.current ? "recommendations.indicator_development" : "aiAsk.tab")}</span><span className="sp-result-tab-status">{aiEnabled || aiQuery ? aiTabStatus : t("aiAsk.status.unavailable")}</span>
             </Button>
           </div>
           <div className="sp-result-panel sp-search-panel" role="tabpanel" id="sp-search-panel" aria-labelledby="sp-search-tab" hidden={activeResultTab !== "search"}>
