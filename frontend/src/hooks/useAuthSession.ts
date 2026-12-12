@@ -19,11 +19,13 @@ import {
   getInitialAuth,
   hasPermission,
   hydrateAuth,
+  isDbAuthMode,
   login,
   logout,
   type LoginOptions,
 } from '../auth.ts';
-import type { AuthSession } from '../api/auth.ts';
+import { getCurrentRemoteUser, type AuthSession } from '../api/auth.ts';
+import { getNavigationAuthKey } from '../routing/navigationMenus.ts';
 import { loginErrorMessage } from '../auth/loginError.ts';
 import { hasAnyPermission } from '../auth/permissions.ts';
 import { isUnauthorizedError } from '../api/http.ts';
@@ -57,6 +59,7 @@ export interface UseAuthSessionResult {
   ) => Promise<boolean>;
   handleLoginSubmit: (credentials: LoginOptions) => Promise<void>;
   handleLogout: () => Promise<void>;
+  revalidateSession: (signal: AbortSignal, onChange: () => void) => Promise<void>;
 }
 
 export function useAuthSession(): UseAuthSessionResult {
@@ -69,6 +72,21 @@ export function useAuthSession(): UseAuthSessionResult {
   const [failure, setAuthError] = useState<string | { kind: 'expired' } | { kind: 'login'; error: unknown }>('');
   const authError = typeof failure === 'string' ? failure
     : failure.kind === 'expired' ? t('sessionExpired') : loginErrorMessage(failure.error, t);
+
+  const revalidateSession = async (signal: AbortSignal, onChange: () => void) => {
+    if (!isDbAuthMode() || !auth.user) return;
+    let current: AuthSession;
+    try {
+      current = await getCurrentRemoteUser(signal);
+    } catch (error: unknown) {
+      if (!isUnauthorizedError(error)) throw error;
+      current = { ...GUEST_AUTH };
+    }
+    if (signal.aborted || getNavigationAuthKey(current) === getNavigationAuthKey(auth)) return;
+    // Drop the old history entry before AppSession remounts for the new owner.
+    onChange();
+    setAuth(previous => previous === auth ? current : previous);
+  };
 
   const can = useCallback((permission: string): boolean => hasPermission(auth, permission), [auth]);
   const canEdit = hasAnyPermission(auth, [
@@ -243,5 +261,6 @@ export function useAuthSession(): UseAuthSessionResult {
     runProtectedMutation,
     handleLoginSubmit,
     handleLogout,
+    revalidateSession,
   };
 }

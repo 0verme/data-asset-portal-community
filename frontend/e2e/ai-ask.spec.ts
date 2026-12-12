@@ -1545,6 +1545,106 @@ test("switching recommendation groups isolates same-text requests and late answe
   expect(new URL(page.url()).searchParams.get("q")).toBe(question);
 });
 
+for (const loss of ["permissions", "session", "account"] as const) {
+  test(`signed-in Ask history follows the current owner after a change to ${loss}`, async ({ page }) => {
+    const fixture = await mockPortalApis(page);
+    let changed = false;
+    const permissions = ["indicator:read", "metadata:read"];
+    await page.route("**/api/auth/me", route => {
+      if (changed && loss === "session") return route.fulfill({ status: 401, json: {} });
+      return route.fulfill({ json: { data: {
+        user: changed && loss === "account" ? "next-user" : "catalog-user", role: "maintainer",
+        permissions: changed && loss === "permissions" ? ["indicator:read"] : permissions,
+      } } });
+    });
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜索数据资产" });
+    const summary = page.locator(".sp-ai-summary");
+    const query = "合成登录后问题";
+    await input.fill(query);
+    await page.getByRole("button", { name: "问 AI", exact: true }).click();
+    await expect(summary).toContainText(query);
+    // Ordering alone does not invalidate an unchanged owner.
+    permissions.reverse();
+    await page.reload();
+    await expect(summary).toContainText(query);
+    expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(true);
+    changed = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(summary).toHaveCount(0);
+    await expect(input).toHaveValue("");
+    await expect(page.getByRole("region", { name: "已核实引用来源" })).toHaveCount(0);
+    expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(false);
+    expect(new URL(page.url()).searchParams.get("q")).toBeNull();
+    await expect(page.getByRole("button", { name: "问 AI", exact: true })).toBeVisible();
+    if (loss === "session") await expect(page.locator(".login-cta")).toBeVisible();
+    if (loss === "account") await expect(page.locator(".uc-name")).toHaveText("next-user");
+    expect(fixture.asked).toHaveLength(1);
+    expect(fixture.searches).toHaveLength(0);
+  });
+}
+
+test("a stale signed-in Ask owner check cannot clear a more recent confirmation", async ({ page }) => {
+  const fixture = await mockPortalApis(page);
+  let hold = false;
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const waiting = new Promise<void>(resolve => { started = resolve; });
+  await page.route("**/api/auth/me", async route => {
+    if (hold) {
+      hold = false;
+      started();
+      await gate;
+      return route.fulfill({ status: 401, json: {} }).catch(() => {});
+    }
+    return route.fulfill({ json: { data: { user: "catalog-user", role: "admin", permissions: ["asset:read"] } } });
+  });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "搜索数据资产" }).fill("合成登录后问题");
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await expect(page.locator(".sp-ai-summary")).toBeVisible();
+  try {
+    hold = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await waiting;
+    const current = page.waitForResponse(response => response.url().endsWith("/api/auth/me") && response.ok());
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await current;
+  } finally {
+    release();
+  }
+  await expect(page.locator(".uc-name")).toHaveText("catalog-user");
+  await expect(page.locator(".sp-ai-summary")).toBeVisible();
+  expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(true);
+  expect(fixture.asked).toHaveLength(1);
+});
+
+test("an expired signed-in Ask session cancels the previous owner's pending answer", async ({ page }) => {
+  const fixture = await mockPortalApis(page, { holdFirstAsk: true });
+  let expired = false;
+  await page.route("**/api/auth/me", route => expired
+    ? route.fulfill({ status: 401, json: {} })
+    : route.fulfill({ json: { data: { user: "catalog-user", role: "admin", permissions: ["asset:read"] } } }));
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  await input.fill("合成登录后问题");
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await expect.poll(() => fixture.asked.length).toBe(1);
+  try {
+    expired = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator(".login-cta")).toBeVisible();
+  } finally {
+    fixture.releaseFirstAsk();
+  }
+  await expect(input).toHaveValue("");
+  await expect(page.getByRole("button", { name: "问 AI", exact: true })).toBeVisible();
+  await expect(page.locator(".sp-ai-summary")).toHaveCount(0);
+  expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(false);
+  expect(fixture.asked).toHaveLength(1);
+});
+
 test("every default Ask AI example reaches a settled result and restores its history", async ({ page }) => {
   const defaults = JSON.parse(readFileSync(new URL("../../config/portal-recommendation-defaults.json", import.meta.url), "utf8")) as {
     ai_example: string[];

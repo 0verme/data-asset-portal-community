@@ -4,6 +4,10 @@ import { createAiAskExecutionReader, parseAiAskExecutionEvent, type AiAskExecuti
 // Each browser history entry owns its completed turn. URLs remain ordinary search deep links.
 const KEY = "dapCompletedAskV1";
 
+export function hasCompletedAskFor(owner: string): boolean {
+  return window.history.state?.[KEY]?.owner === owner;
+}
+
 export function clearCompletedAsk(): void {
   if (!window.history.state?.[KEY]) return;
   const state = { ...window.history.state };
