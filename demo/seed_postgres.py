@@ -34,6 +34,7 @@ try:
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        legacy_code_conflict,
         rbac_seed_plan,
         normalized_seed_key,
         reference_seed_condition,
@@ -46,6 +47,7 @@ except ImportError:  # imported as demo.seed_postgres from tests
         LEGACY_DEMO_PUSH_AUTH_TYPE,
         community_seed_plan,
         demo_push_system_codes,
+        legacy_code_conflict,
         rbac_seed_plan,
         normalized_seed_key,
         reference_seed_condition,
@@ -180,15 +182,18 @@ def main():
         print(conflict_guard_sql(schema, table, spec, primary_key[0], natural_keys, guard_filter=guard_filter), end="")
     header_codes = {row[0]: row[1] for row in seed_plan["p_manual_code_table"]["rows"]}
     for table_id, *_ in seed_plan["p_manual_code_registration"]["rows"]:
-        code = header_codes[table_id]
-        if code == "ORDER_STATUS":
-            continue  # Already shared/read-only.
-        # Duplicate the existing item PK to reject a claim even without a header.
-        print(f"""INSERT INTO {schema}.p_code_item (item_id, category_code, item_code, item_name)
-            SELECT i.item_id, i.category_code, i.item_code, i.item_name
-            FROM {schema}.p_code_item i
-            WHERE i.category_code = {literal(code)}
-              AND NOT EXISTS (SELECT 1 FROM {schema}.p_manual_code_registration r WHERE r.table_id = {literal(table_id)});""")
+        conflict, params = legacy_code_conflict(header_codes[table_id], exported_sql=True)
+        where = conflict.replace("?", "{}").format(*map(literal, params))
+        # Duplicate an existing PK to reject a claim even without a header.
+        for table, columns in (
+            ("p_code_category", "category_id, category_code, category_name"),
+            ("p_code_item", "item_id, category_code, item_code, item_name"),
+        ):
+            print(f"""INSERT INTO {schema}.{table} ({columns})
+                SELECT {columns}
+                FROM {schema}.{table}
+                WHERE {where}
+                  AND NOT EXISTS (SELECT 1 FROM {schema}.p_manual_code_registration r WHERE r.table_id = {literal(table_id)});""")
     print(
         "-- p_admin_user is not seeded here: create the first admin with"
     )

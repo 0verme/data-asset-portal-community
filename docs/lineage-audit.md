@@ -69,4 +69,6 @@ PYTHONPATH=.:../toolkit python -m demo.export_retail_audit /tmp/retail-audit.jso
 python -m unittest backend.tests.test_lineage_audit
 ```
 
+也可以在隔离 SQLite 上用 `demo/seed_sqlite.py --with-governance` 装载仓库已有的零售演示和 `retail-audit.json`，启动 FastAPI 和 Remote 门户。设置隔离管理员的 `DAP_TEST_USER` 和 `DAP_TEST_PASSWORD_FILE`，运行 `node frontend/scripts/verify-audit-remote.mjs <Remote门户地址> <仓外输出目录>`。脚本通过「搜索原始作业标识或目标表」或「Search original job identifier or target table」查询订单作业，核对清单上的业务名、标题提示中的原始标识及详情中的稳定事实身份。
+
 [隔离验收、四档截图及完整录屏](lineage-audit-acceptance.md)
