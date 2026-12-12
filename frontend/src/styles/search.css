@@ -34,6 +34,19 @@
   min-width: 0;
   text-align: center;
 }
+/* Keep the landing controls and asset counts close to the fold. */
+.search-portal:not(.has-search-results) .sp-hero {
+  --sp-orb-stage-height: 146px;
+  --sp-orb-stage-top: 14px;
+  --sp-orb-size: 212px;
+}
+@media (max-width: 767px) {
+  .search-portal:not(.has-search-results) .sp-hero {
+    --sp-orb-stage-height: 108px;
+    --sp-orb-stage-top: 8px;
+    --sp-orb-size: 158px;
+  }
+}
 .sp-orb-stage {
   position: relative;
   isolation: isolate;

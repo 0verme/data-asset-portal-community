@@ -93,6 +93,7 @@ test("q URL initializes the portal search and displays matching results", async 
   await openPortal(page, `/?q=${encodeURIComponent(ASSET_NAME)}`);
   const search = page.getByRole("textbox", { name: "搜索数据资产" });
   await expect(search).toHaveValue(ASSET_NAME);
+  await expect(page.locator(".has-search-results .sp-data-orb")).toHaveCSS("width", "112px");
   await expect(page.locator(".sp-hit-title").filter({ hasText: ASSET_NAME }).first()).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe(ASSET_NAME);
 });
@@ -328,13 +329,13 @@ test("home orb fits the hero and follows Appearance through live and static mode
   await page.getByRole("heading", { level: 1 }).click();
   await expect(orb).toHaveAttribute("data-status", "idle");
   await checkOrbLayout();
-  const desktopDiameter = (await orb.boundingBox())!.width * .6;
-  expect(desktopDiameter).toBeGreaterThanOrEqual(180);
-  expect(desktopDiameter).toBeLessThanOrEqual(220);
+  // The visible sphere occupies 60% of the canvas, including the static fallback.
+  expect((await orb.boundingBox())!.width * .6).toBeCloseTo(127.2, 0);
   await capture("light-desktop");
-  for (const width of [768, 390, 320]) {
+  for (const width of [768, 767, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await checkOrbLayout();
+    expect((await orb.boundingBox())!.width * .6).toBeCloseTo(width < 768 ? 94.8 : 127.2, 0);
     if (width <= 390) await capture(`light-mobile-${width}`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
