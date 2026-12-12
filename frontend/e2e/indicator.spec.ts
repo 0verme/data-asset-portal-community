@@ -21,6 +21,18 @@ test("guest indicator list stays read-only and opens the detail drawer", async (
   const drawer = page.locator(".indicator-detail-drawer");
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("heading", { name: "指标详情" })).toBeVisible();
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    const gaps = await drawer.locator(".indicator-detail-body h3").evaluateAll((headings) =>
+      headings.map((heading) => {
+        const title = document.createRange();
+        title.selectNodeContents(heading.lastChild!);
+        return Math.round(title.getBoundingClientRect().left - heading.querySelector("svg")!.getBoundingClientRect().right);
+      }),
+    );
+    expect(gaps.length).toBeGreaterThanOrEqual(3);
+    expect(gaps).toEqual(gaps.map(() => 8));
+  }
   const closeButton = drawer.getByRole("button", { name: "关闭指标详情" });
   await expect(closeButton).toHaveClass(/dap-ui-button/);
   await closeButton.click();
