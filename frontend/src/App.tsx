@@ -572,6 +572,9 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   const isMapping = module === "mapping";
   const isCodeTable = module === "codeTable";
   const hasSidebar = module !== "notFound";
+  const showFilterLabel = (activeCatalogModule === "dwm" && route.page === "home")
+    || (activeCatalogModule === "indicator" && indicatorRoute.page === "list")
+    || (activeCatalogModule === "report" && reportRoute.page === "list");
   const isPortal = isHome || !hasSidebar;
 
   const searchPlaceholder = isPush
@@ -767,6 +770,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
           isHome={isHome}
           isPortal={isPortal}
           hasSidebar={hasSidebar}
+          showFilterLabel={showFilterLabel}
           branding={branding}
           visibleNavMenus={visibleNavMenus}
           navMenuStatus={currentNavMenuStatus}

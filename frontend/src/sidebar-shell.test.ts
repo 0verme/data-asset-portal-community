@@ -10,7 +10,13 @@ test("sidebar shell trigger uses the frozen DAP IconButton adapter", () => {
   assert.match(appHeader, /import \{ Button, DropdownMenu, IconButton, Input \} from "\.\.\/\.\.\/ui\/index\.ts"/);
   assert.match(
     appHeader,
-    /<IconButton[\s\S]*?ref=\{hamburgerRef\}[\s\S]*?className="hamburger"[\s\S]*?variant="tertiary"[\s\S]*?size="sm"[\s\S]*?aria-controls="mobile-sidebar"[\s\S]*?aria-expanded=\{sidebarOpen\}[\s\S]*?aria-label=\{sidebarOpen \? tCommon\("navigation\.close"\) : tCommon\("navigation\.open"\)\}[\s\S]*?icon=\{<Icon name="menu" size=\{18\} \/>\}/,
+    /<IconButton[\s\S]*?ref=\{hamburgerRef\}[\s\S]*?className="hamburger"[\s\S]*?variant="tertiary"[\s\S]*?size="sm"[\s\S]*?aria-controls="mobile-sidebar"[\s\S]*?aria-expanded=\{sidebarOpen\}[\s\S]*?aria-label=\{showFilterLabel[\s\S]*?icon=\{showFilterLabel \?/,
+  );
+  assert.match(appHeader, /tCommon\(sidebarOpen \? "navigation\.closeWithFilters" : "navigation\.openWithFilters"\)/);
+  assert.match(appHeader, /tCommon\(sidebarOpen \? "navigation\.close" : "navigation\.open"\)/);
+  assert.match(
+    appHeader,
+    /<Icon name="menu" size=\{15\} \/>[\s\S]*?tCommon\("navigation\.filters"\)[\s\S]*?: <Icon name="menu" size=\{18\} \/>\}/,
   );
   assert.doesNotMatch(appHeader, /<button[\s\S]{0,80}?ref=\{hamburgerRef\}/);
   assert.doesNotMatch(app, /<button[\s\S]{0,80}?ref=\{hamburgerRef\}/);

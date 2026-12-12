@@ -41,6 +41,7 @@ export interface AppHeaderProps {
   isHome: boolean;
   isPortal: boolean;
   hasSidebar: boolean;
+  showFilterLabel: boolean;
   branding: AppModuleContext["branding"];
   visibleNavMenus: readonly MenuItem[];
   navMenuStatus: NavigationMenuStatus;
@@ -73,6 +74,7 @@ export function AppHeader({
   isHome,
   isPortal,
   hasSidebar,
+  showFilterLabel,
   branding,
   visibleNavMenus,
   navMenuStatus,
@@ -234,8 +236,15 @@ export function AppHeader({
             onClick={onToggleSidebar}
             aria-controls="mobile-sidebar"
             aria-expanded={sidebarOpen}
-            aria-label={sidebarOpen ? tCommon("navigation.close") : tCommon("navigation.open")}
-            icon={<Icon name="menu" size={18} />}
+            aria-label={showFilterLabel
+              ? tCommon(sidebarOpen ? "navigation.closeWithFilters" : "navigation.openWithFilters")
+              : tCommon(sidebarOpen ? "navigation.close" : "navigation.open")}
+            icon={showFilterLabel ? (
+              <span aria-hidden="true" className="hamburger-filter-label">
+                <Icon name="menu" size={15} />
+                {tCommon("navigation.filters")}
+              </span>
+            ) : <Icon name="menu" size={18} />}
           />
         ) : null}
 
