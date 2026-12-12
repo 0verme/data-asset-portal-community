@@ -82,7 +82,7 @@ docker compose up -d --wait
 docker compose exec backend dap-backend python -m backend.scripts.create_admin
 ```
 
-打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)，用刚创建的管理员登录，再打开数据表目录。使用持久化 PostgreSQL，无需 RAG，无默认账号。见 [Compose 部署、升级与回滚](./DEPLOYMENT.md#docker-compose)。
+打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)，用刚创建的管理员登录，再打开数据表目录。使用持久化 PostgreSQL，无需 RAG，无默认账号。接着[导入自己的第一张表](./DEPLOYMENT.md#从空目录到首次同步)。[部署、升级与回滚](./DEPLOYMENT.md#docker-compose)
 
 ### 本地 SQLite 演示（非 Docker）
 
@@ -120,6 +120,8 @@ cd data-asset-portal-community
 - **静态预览**：独立构建纯前端演示包还需设置 `DAP_STATIC_MOCK_BUILD=1`。[构建说明](./docs/ai-ask-static-mock.md)
 
 ### 自建 AI 配置
+
+快速启动的 Compose 后端强制关闭 AI，管理开关无法覆盖。以下设置适用于[单独配置的 AI 环境](./DEPLOYMENT.md#从空目录到首次同步)。
 
 | 设置 | 配置入口 | 默认值或来源 |
 | --- | --- | --- |
