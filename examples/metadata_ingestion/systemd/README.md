@@ -26,16 +26,18 @@
 ```sh
 sudo install -m 0644 dap-catalog-sync@.service dap-catalog-sync@.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl start dap-catalog-sync@sales.service
-sudo journalctl -u dap-catalog-sync@sales.service -n 20 --no-pager
+unit=dap-catalog-sync@sales
+sudo systemctl start "${unit}.service"
+sudo journalctl -u "${unit}.service" -n 20 --no-pager
 ```
 
 ```sh
-sudo systemctl enable --now dap-catalog-sync@sales.timer
-systemctl list-timers dap-catalog-sync@sales.timer
+unit=dap-catalog-sync@sales
+sudo systemctl enable --now "${unit}.timer"
+systemctl list-timers "${unit}.timer"
 ```
 
-首次在启用约 5 分钟后运行，以后每次结束约 1 小时再运行。同一实例由 systemd 串行执行。不要给同一来源设置多个写入实例，也不要在运行期间另开命令行同步。第二个来源使用独立的实例名、配置和凭据，保持 `source.type/name/namespace/instance` 稳定。暂停后续任务用 `sudo systemctl disable --now dap-catalog-sync@sales.timer`，已启动的服务需单独核对状态。
+首次在启用约 5 分钟后运行，以后每次结束约 1 小时再运行。同一实例由 systemd 串行执行。不要给同一来源设置多个写入实例，也不要在运行期间另开命令行同步。第二个来源使用独立的实例名、配置和凭据，保持 `source.type/name/namespace/instance` 稳定。在同一终端暂停后续任务用 `sudo systemctl disable --now "${unit}.timer"`，已启动的服务需单独核对状态。
 
 ## 同步后核对
 
