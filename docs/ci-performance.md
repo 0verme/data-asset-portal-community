@@ -19,6 +19,12 @@
 3. 先做下界检查：**假定浏览器耗时和排队都是零，哪条必要链路仍最慢？** 若 Guard 加后端或数据库测试的 P95 已超过目标，增加浏览器 Lane 不能解决这个目标。此时分别计量 Python 用例、fixture 和数据库初始化，再评估隔离分片；没有逐例时长时不能声称两片各占一半。
 4. 对比同一批提交在空闲和繁忙时段的表现；估算多个 PR 同发时每小时实际完成数、总 runner minutes 和单片失败后的重跑范围。Job 的前驱尚未结束时，不把那段时间计作 runner 排队。区分实测、历史回放和依赖配额、冷启动等假设的结果。
 
+## 如何核对浏览器安装
+
+六组作业分别从 `frontend/package-lock.json` 安装 Playwright。所有组都用默认的 Chromium Headless Shell 和 WebKit，持久化血缘所在的 b 组还使用 Firefox。每组通过一次 `install --with-deps --only-shell` 安装所需浏览器及系统依赖。没有跨作业复用浏览器目录。
+
+调整安装前，在 `frontend/` 运行 `npx --no-install playwright install --dry-run --only-shell chromium webkit firefox`，核对各引擎、FFmpeg 的版本与下载来源。用相同的测试参数和环境执行 `--list` 对账，再用空浏览器目录实跑，检查截图、失败 trace 和六组回执。若引入有界面运行、自定义 Chromium 通道或依赖完整 Chromium 可执行文件的检查，先恢复对应作业的完整安装。
+
 ## 如何验证按变更选择测试
 
 按每次提交对应的 base、head 和实际被测合并树回放，不能拿 PR 最终的文件列表解释以前的运行。把变更文件映射到其消费者，再映射到测试和环境；共享样式、运行时注册、生成物、数据库方言和权限路径都可能没有显式导入边。静态图里没有连线，不足以证明可以省略检查。

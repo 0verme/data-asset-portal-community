@@ -961,12 +961,18 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: npm ci (clean install from lockfile)
         run: npm ci
-      - name: Install Playwright browsers for API asset validation
-        run: npx playwright install --with-deps chromium webkit
-
-      - name: Install Firefox for the Remote lineage suite
-        if: matrix.lane == 'b'
-        run: npx playwright install --with-deps firefox
+      - name: Install Playwright browsers and system dependencies
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          # All Chromium projects use Playwright's default headless shell.
+          # Resolve the complete lane in one dependency installation.
+          case "$LANE" in
+            b) set -- chromium webkit firefox ;;
+            a|c|d|e|f) set -- chromium webkit ;;
+            *) exit 1 ;;
+          esac
+          npx --no-install playwright install --with-deps --only-shell "$@"
 
       - name: Set up Python for the disposable lineage database
         if: matrix.lane == 'b'
