@@ -3,34 +3,36 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { assertPackageReleaseVersion, resolveReleaseMetadata } from "./release-metadata.mjs";
+import { resolveReleaseMetadata } from "./release-metadata.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 export function resolveBuildSha(env, root = repoRoot) {
-  let sha = env.DAP_BUILD_SHA?.trim();
-  if (!sha && existsSync(resolve(root, ".git"))) {
-    try {
-      sha = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
-        cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2000,
-      }).trim();
-    } catch {
-      // Source archives and build environments without Git may lack a revision.
-    }
+  const supplied = env.DAP_BUILD_SHA?.trim();
+  const valid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+  if (supplied && !valid.test(supplied)) throw new Error("Expected DAP_BUILD_SHA to be a full lowercase Git commit SHA");
+  if (!existsSync(resolve(root, ".git"))) {
+    if (env.GITHUB_EVENT_NAME === "release") throw new Error("Release build requires a Git checkout");
+    return supplied || null; // Unverified archive metadata is diagnostic only.
   }
-  if (!sha) return null;
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha)) {
-    throw new Error("Expected DAP_BUILD_SHA to be a full lowercase Git commit SHA");
+  const git = (ref) => execFileSync("git", ["rev-parse", "--verify", ref], {
+    cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2000,
+  }).trim();
+  const sha = git("HEAD^{commit}");
+  if (!valid.test(sha) || (supplied && supplied !== sha) || (env.GITHUB_SHA && env.GITHUB_SHA !== sha)) {
+    throw new Error("Build SHA does not match checked-out HEAD");
+  }
+  if (env.GITHUB_EVENT_NAME === "release" && git(env.GITHUB_REF + "^{commit}") !== sha) {
+    throw new Error("Release tag does not point to checked-out HEAD");
   }
   return sha;
 }
 
-export async function resolveBuildInfo(env = process.env) {
-  const release = await resolveReleaseMetadata({ env });
-  if (release.source === "github-api") await assertPackageReleaseVersion(release.version);
+export async function resolveBuildInfo(env = process.env, root = repoRoot) {
+  const release = await resolveReleaseMetadata({ env, frontendRoot: resolve(root, "frontend") });
   return {
     release,
-    buildInfo: { productVersion: release.version, buildSha: resolveBuildSha(env) },
+    buildInfo: { productVersion: release.version, buildSha: resolveBuildSha(env, root) },
   };
 }
 

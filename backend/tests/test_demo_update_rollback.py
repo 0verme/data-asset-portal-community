@@ -62,6 +62,9 @@ class DemoCheckpointTests(unittest.TestCase):
         self.action('freeze')
         self.sql('CREATE TABLE partially_migrated(value); UPDATE usage SET used=99; DELETE FROM ops')
         self.action('restore')
+        with closing(sqlite3.connect((self.state / 'failed.sqlite').as_uri() + '?mode=ro', uri=True)) as failed:
+            self.assertEqual(failed.execute('SELECT used FROM usage').fetchone(), (99,))
+            self.assertEqual(failed.execute('PRAGMA integrity_check').fetchone(), ('ok',))
         self.assertEqual(self.rows('SELECT version_num FROM alembic_version'), [('old',)])
         self.assertEqual(self.rows('SELECT used FROM usage'), [(17,)])
         self.assertEqual(self.rows('SELECT * FROM ops ORDER BY name'), [('brand', 'fixture'), ('role', 'maintainer')])
@@ -71,6 +74,14 @@ class DemoCheckpointTests(unittest.TestCase):
         self.assertEqual(self.db.stat().st_mode & 0o777, 0o640)
         self.action('clear')
         self.assertFalse(self.marker.exists())
+
+    def test_restore_without_owned_write_gate_preserves_current_db(self):
+        self.action('capture')
+        self.action('freeze')
+        self.sql('UPDATE usage SET used=99')
+        self.marker.write_text("another-update")
+        self.assertIn('write gate', self.action('restore', 1))
+        self.assertEqual(self.rows('SELECT used FROM usage'), [(99,)])
 
     def test_corrupt_snapshot_refuses_to_replace_current_db(self):
         self.action('capture')
@@ -140,6 +151,10 @@ class DemoUpdateShellTests(unittest.TestCase):
         hooks = Path(__file__).parent / 'fixtures/demo_update_hooks.sh'
         for scenario, evidence in (
             ('success', ('STATUS: PASS', 'result=0 state=active ledger=new')),
+            ('untrusted', ('UNCHANGED: stage=candidate', 'result=16 state=active ledger=old')),
+            ('build', ('UNCHANGED: stage=isolated-runtime', 'result=17 state=active ledger=old')),
+            ('migrate', ('ROLLBACK_SUCCEEDED: deployment_rc=18', 'result=18 state=active ledger=old')),
+            ('identity', ('ROLLBACK_SUCCEEDED: deployment_rc=1', 'result=1 state=active ledger=old')),
             ('publish', ('ROLLBACK_SUCCEEDED: deployment_rc=19', 'result=19 state=active ledger=old')),
             ('corrupt', ('ROLLBACK_FAILED: deployment_rc=19', 'result=3 state=inactive ledger=new')),
             ('uncertain', ('COMMIT_UNCERTAIN:', 'result=3 state=active ledger=new')),

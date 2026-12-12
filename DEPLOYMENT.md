@@ -457,7 +457,7 @@ CLI 会提示用户名、显示名、密码和密码确认；密码不会作为�
 cd /opt/data-asset-portal/frontend
 npm ci
 
-# 离线或重建已发布标签时，先 export DAP_RELEASE_TAG 为已核实的正式标签。
+# 固定版本和三处 npm 快照须一致。可选 DAP_RELEASE_TAG 只能传入相同版本。
 # 源码归档或自建镜像的构建上下文缺少 .git 时，可同时 export DAP_BUILD_SHA 为完整提交。
 npm run build
 
@@ -467,7 +467,7 @@ cat dist/build-info.json
 
 三个 Viewer 依赖统一使用 npm 官方 1.4.0 发布产物，项目锁文件记录下载地址和 SHA-512。内网可通过 npm 镜像代理公共 Registry，配置默认源及 `@lineage-viewer` 的源，让无 scope 核心与两个封装均可获取。认证信息由构建环境注入。镜像须保留原 tarball 字节。
 
-离线交付时，在相同操作系统、CPU 架构和 Node/npm 环境运行 `npm ci --include=dev --cache /path/to/dap-cache`。随源码交付完整缓存、锁文件和经核验的 DAP Release 标签。在离线机运行 `npm ci --offline --include=dev --cache /path/to/dap-cache`，设置该 `DAP_RELEASE_TAG` 后执行 `npm run build`。构建模式默认为 Remote。[版本与离线构建约定](docs/release-versioning.md)
+离线交付时，在相同操作系统、CPU 架构和 Node/npm 环境运行 `npm ci --include=dev --cache /path/to/dap-cache`。随源码交付完整缓存、锁文件、frontend/release.json 和经核验的交付记录。在离线机运行 `npm ci --offline --include=dev --cache /path/to/dap-cache`，再执行 `npm run build`。构建模式默认为 Remote。[版本与离线构建约定](docs/release-versioning.md)
 
 最终产物包括
 

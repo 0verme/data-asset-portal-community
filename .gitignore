@@ -10,6 +10,7 @@ frontend/dist
 # 缓存
 .vite
 backend/.venv/
+backend/.demo-venv.*/
 __pycache__/
 *.py[cod]
 .pytest_cache/

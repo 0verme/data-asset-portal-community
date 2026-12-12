@@ -1,4 +1,5 @@
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { cp, mkdtemp, readdir, readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseStableReleaseTag } from "../frontend/scripts/release-metadata.mjs";
@@ -9,8 +10,9 @@ import { catalogDemoPaths, demoLink } from "../scripts/website/demo-links.mjs";
 
 // Preserve the existing snapshot/release contracts; browsing never requests product APIs.
 validateSnapshot(JSON.parse(await readFile(snapshotFile, "utf8")));
-const { version } = JSON.parse(await readFile(new URL("../frontend/package.json", import.meta.url), "utf8"));
-const { tag: releaseTag } = parseStableReleaseTag("v" + version);
+const preview = process.argv.includes("--candidate-preview");
+const { websiteVersion, productVersion } = JSON.parse(await readFile(new URL("../frontend/release.json", import.meta.url), "utf8"));
+const { tag: releaseTag } = parseStableReleaseTag(preview ? productVersion : websiteVersion);
 const websiteDir = path.dirname(fileURLToPath(import.meta.url));
 const localesDir = path.join(websiteDir, "locales");
 const sourceDir = path.resolve(websiteDir, "../scripts/website");
@@ -18,7 +20,7 @@ const template = name => readFile(path.join(sourceDir, "templates", name + ".htm
 const readJSON = async file => JSON.parse(await readFile(file, "utf8"));
 const { origin, locales, pages } = await readJSON(path.join(sourceDir, "routes.json"));
 const checkOnly = process.argv.slice(2).includes("--check");
-const unknownArgs = process.argv.slice(2).filter(arg => arg !== "--check");
+const unknownArgs = process.argv.slice(2).filter(arg => !["--check", "--candidate-preview"].includes(arg));
 if (unknownArgs.length) throw new Error(`Unknown option: ${unknownArgs.join(" ")}`);
 
 function escapeAttribute(value) {
@@ -141,8 +143,18 @@ outputs.set("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmln
 outputs.set("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`);
 outputs.set("_redirects", [...routes].filter(Boolean).map(route => "/" + route.slice(0, -1) + " /" + route + " 301\n").join(""));
 for (const file of ["logo.svg", "favicon.ico", "logo-512.png"]) outputs.set("assets/brand/" + file, await readFile(new URL("../frontend/public/brand/" + file, import.meta.url)));
+if (checkOnly && preview) throw new Error("Candidate preview is separate from tracked website verification");
+const destination = preview ? await mkdtemp(path.join(tmpdir(), "dap-preview-")) : websiteDir;
+if (preview) {
+  for (const entry of await readdir(websiteDir)) {
+    if (["assets", "evidence", "_headers"].includes(entry) || /\.(css|js)$/.test(entry)) {
+      await cp(path.join(websiteDir, entry), path.join(destination, entry), { recursive: true });
+    }
+  }
+  console.log("Local candidate preview:", destination);
+}
 for (const [file, generated] of outputs) {
-  const output = path.join(websiteDir, file);
+  const output = path.join(destination, file);
   if (checkOnly) {
     const current = await readFile(output).catch(error => { if (error.code !== "ENOENT") throw error; return null; });
     if (!current?.equals(Buffer.from(generated))) { console.error("Out of date: website/" + file + ". Run: node website/build.mjs"); process.exitCode = 1; }

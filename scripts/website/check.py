@@ -24,7 +24,7 @@ GROUPS = {
     for page in REGISTRY["pages"]
 }
 ROUTES = {path: lang for group in GROUPS.values() for lang, path in group.items()}
-BUILD_TAG = "v" + json.loads((WEBSITE.parent / "frontend/package.json").read_text())["version"]
+BUILD_TAG = json.loads((WEBSITE.parent / "frontend/release.json").read_text())["websiteVersion"]
 SITEMAP = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 MIME = {
     ".css": {"text/css"}, ".js": {"text/javascript", "application/javascript"},

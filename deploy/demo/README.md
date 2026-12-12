@@ -86,11 +86,63 @@ these checks on the host.
    probe_json "$HEALTH_PUBLIC" || return 1
    ```
 
+## Release admission
+
+Ordinary builds read the [checkout pin](../../docs/release-versioning.md). A
+successful PR build is sufficient for preview. For a Demo promotion use the
+Remote candidate from the protected **main push** CI run. Before the 30-day
+artifact expiry archive its files, the independent digest from the run
+summary, run ID/attempt, exact prepared tag commit and the relevant reviews.
+A successful CI job before the workflow finishes cannot authorize deployment.
+
+On a trusted connected release workstation verify the approved full build SHA,
+the digest from the selected successful main run and the prepared tag commit
+independently of the download. Use a full Git clone with both commits and a
+reviewed offline wheelhouse for the target Linux/Python architecture, including
+transitive dependencies. In the following example `$bundle` is the unpacked
+candidate directory. Run the trusted copy of the tool from the repository root.
+
+```bash
+python3 "$tools/delivery.py" admit "$bundle" "$sha" \
+  --digest "$ci_digest" --tag-commit "$prepared_commit" \
+  --wheels "$wheelhouse" --record "$approvals/$sha.json"
+```
+
+This checks the public stable release, tag target, exact-main results, recorded
+CI run/attempt, Git history, npm versions, locks, migration head and artifact
+digests. Release lookup failure stops admission. Later same-version builds may
+descend from the tag. The generated record is an operator approval, with the
+CI manifest embedded. It has **no standalone signature**. Transfer it over a
+separately controlled channel. Protect its directory, helper and all parent
+directories against modification by the download, checkout and service users.
+Never derive the trusted digest from the downloaded candidate or accept a
+record alongside an untrusted upload.
+
+Install the following outside the checkout under the existing private
+`OPS_DIR`, for both the known good and proposed identities.
+
+- `approvals/<full SHA>.json` holds the independently installed, read-only
+  approval. The deploy process must not be able to grant its own approvals.
+- `deliveries/<full SHA>/` contains `candidate.json`, `backend/build-info.json`
+  and the entire Remote `dist/`. Keep the current verified release directory
+  too. The offline recovery check can verify that directory directly.
+- `wheels/<full SHA>/` contains the approved wheels. Provision Python 3.11+
+  with venv and pip support before rehearsal.
+
+Offline verification recomputes the source and artifact digests against that
+record. An existing deployment without verifiable provenance needs a separately
+reviewed bootstrap. The updater stops before touching it. Do not synthesize a
+record for an old tag, override a snapshot mismatch or substitute a newer
+build for a missing historical artifact. Reuse the original verified files or
+reproduce the recorded digest with the original checkout and toolchain in an
+isolated directory first. Leave scheduling and host promotion unchanged until
+the bootstrap and isolated rehearsal are approved.
+
 ## SQLite checkpoint for the host update
 
 Keep the 05:00 entry point, lock acquisition, branch/clean/fast-forward
 preflight, and `NO_UPDATE` exit unchanged. Install the reviewed
-`update-rollback.sh`, `update-sqlite.py`, and `sqlite_maintenance.py` together
+`update-rollback.sh`, `update-sqlite.py`, `delivery.py` and `sqlite_maintenance.py` together
 in a private, versioned directory **outside** the mutable checkout. An
 operator installs them from the reviewed commit under the existing lock;
 the rollback helper must remain available even if Git returns to a revision
@@ -121,8 +173,10 @@ source "$DEMO_HELPERS/update-rollback.sh" || exit $?
 demo_jobs_unblocked || exit $?
 ```
 
-Keep the existing `build_frontend`, `sync_backend_deps`, `run_migration`,
-`restart_and_verify` and `publish_frontend_release` hooks. They must return
+Keep the `run_migration` and `restart_and_verify` hooks. Remove dependencies
+on a mutable checkout dist, a live npm build and network package installation
+from these hooks. The helper stages and publishes verified assets itself.
+The hooks must return
 nonzero immediately when a required operation fails (including an actual
 failed restart). The helper uses the existing `REPO`, `PY`, `LOCK_FILE`,
 `SERVICE`, `DB_PROFILE`, `OPS_DIR`, `HEALTH_LOCAL`, `PUBLIC_BASE`,
@@ -131,6 +185,16 @@ inherited descriptor 9. Confirm disk space for a SQLite snapshot and a venv
 copy, check `bash -n`, and rehearse the assembled wrapper on an isolated
 service/DB before switching the existing launcher atomically. No dotenv,
 Nginx, systemd or cron command changes are needed for this integration.
+
+Before any stop, the updater validates the old checkout, active frontend
+hashes and three served versions. It verifies the candidate from Git objects,
+stages a separate source tree, checks both stamps, builds an isolated runtime
+from local wheels and checks the schema head. It then rechecks the active
+identity, config and schema under the same lock. A failed preflight reports
+`UNCHANGED`, returns nonzero and leaves the live service, checkout, venv,
+static pointer and DB alone. At cutover, install the verified wheel set in a
+fresh final venv and compare its packages with the rehearsal. Keep enough
+space for the private staging tree, both runtimes and both DB snapshots.
 
 Normal update stops the sole application DB writer before taking a verified
 standalone SQLite snapshot. The candidate runs with a `.deploying` marker
@@ -143,7 +207,8 @@ reapplies the captured operational baseline; its fingerprint, the dotenv
 and the effective DB profile fingerprint must still match.
 
 After any migration attempt, even one that did not advance the ledger,
-rollback verifies the saved snapshot and restores it atomically **before**
+rollback verifies the owned write gate and saved snapshot, preserves a
+standalone copy of the failed state, then restores atomically **before**
 starting old code. If data or schema changed after the candidate started,
 rollback refuses to overwrite it and retains both states for reconciliation.
 The original venv and verified frontend release are reused without a build
@@ -152,6 +217,9 @@ that predates the HTTP fence, finish and validate the local data, runtime and
 asset restore before removing the marker and starting it. If its network
 checks fail, stop it and preserve the now-authoritative live DB; never replay
 the pre-update snapshot after starting an unfenced service.
+After a verified rollback, retain the pre-update and failed-state DB copies
+in the logged private `incident.update.*` directory for reconciliation. Apply
+the host's restricted retention policy and never upload these files to CI.
 `ROLLBACK_SUCCEEDED` keeps the original
 nonzero deployment exit; `ROLLBACK_FAILED` retains the checkpoint and
 returns 3. If marker removal is not durably confirmed, report

@@ -158,7 +158,18 @@ def checkpoint(action, target, state):
             or sidecars(snapshot) or digest(snapshot) != proof['sha256']
             or verified_ledger(snapshot) != proof['ledger']):
         raise Refused('rollback snapshot failed identity, digest or ledger verification')
+    if not marker.is_file() or marker.is_symlink() or marker.read_text() != state.name:
+        raise Refused('cannot restore without the owned write gate')
+    # Keep both sides for private reconciliation even when the service recovers.
+    failed = state / 'failed.sqlite'
+    if os.path.lexists(failed):
+        raise Refused('existing failed-state snapshot requires operator review')
     with ExitStack() as stack:
+        copy, fd = temporary_file(stack, state, '.failed-')
+        sqlite_backup(target, copy)
+        os.fsync(fd)
+        copy.replace(failed)
+        fsync_directory(state)
         restored_identity = restore_sqlite(
             stack, target, snapshot, target_identity=identity,
             snapshot_identity=tuple(proof['snapshot_identity']), original_info=info,

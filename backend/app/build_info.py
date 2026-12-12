@@ -27,28 +27,44 @@ def _checkout_sha(root: Path) -> str | None:
         return None
     try:
         return subprocess.check_output(
-            ["git", "rev-parse", "--verify", "HEAD"],
+            ["git", "rev-parse", "--verify", "HEAD^{commit}"],
             cwd=root, text=True, stderr=subprocess.DEVNULL, timeout=2,
         ).strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Cannot verify checkout HEAD") from exc
+
+
+def _source_tag(root: Path, checkout: bool) -> str | None:
+    frontend = root / "frontend"
+    pin = frontend / "release.json"
+    package = frontend / "package.json"
+    if not checkout and not pin.exists() and not package.exists():
+        return None  # backend-only image or unstamped partial deployment
+    try:
+        tag = json.loads(pin.read_text(encoding="utf-8"))["productVersion"]
+        manifest = json.loads(package.read_text(encoding="utf-8"))
+        lock = json.loads((frontend / "package-lock.json").read_text(encoding="utf-8"))
+        versions = (manifest["version"], lock["version"], lock["packages"][""]["version"])
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Missing or malformed frontend version metadata") from exc
+    if not all(isinstance(value, str) and f"v{value}" == tag for value in versions):
+        raise ValueError("Product version does not match npm snapshots")
+    return tag
 
 
 def load_product_version(root: Path = ROOT) -> ProductVersion:
+    head = _checkout_sha(root)
+    source = _source_tag(root, head is not None)
     stamp = root / "backend/build-info.json"
     if stamp.is_file():
-        # Image builders copy this file from the build of the same revision.
+        # The immutable image stamp wins over runtime environment variables.
         info = json.loads(stamp.read_text(encoding="utf-8"))
         if not isinstance(info, dict) or info.get("productVersion") is None or "buildSha" not in info:
             raise ValueError("backend/build-info.json must contain productVersion and buildSha")
         tag, sha = info["productVersion"], info["buildSha"]
     else:
-        tag = os.environ.get("DAP_RELEASE_TAG", "").strip() or None
-        package = root / "frontend/package.json"
-        if tag is None and package.is_file():
-            # The existing post-publication sync owns this source snapshot.
-            version = json.loads(package.read_text(encoding="utf-8"))["version"]
-            tag = f"v{version}"
-        sha = os.environ.get("DAP_BUILD_SHA", "").strip() or _checkout_sha(root)
-
+        tag = os.environ.get("DAP_RELEASE_TAG", "").strip() or source
+        sha = os.environ.get("DAP_BUILD_SHA", "").strip() or head
+    if (source and source != tag) or (head and head != sha):
+        raise ValueError("Backend version does not match the checkout")
     return ProductVersion(productVersion=tag, buildSha=sha)
