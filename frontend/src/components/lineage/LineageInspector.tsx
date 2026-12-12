@@ -96,7 +96,7 @@ export function LineageInspector({ graph, selected, related, children, modules, 
         <h2>{label.subtitle || t("missing")}</h2>
         <dl><dt>{t("assetType")}</dt><dd>{t(lineageNodeKindKey(selected.kind))}</dd>
           <dt>{t("physical")}</dt><dd className="mono">{label.title}</dd>
-          {selected.kind === "table" && <><dt>Schema</dt><dd>{resolveLineageNodeSchema(selected) || t("missing")}</dd>
+          {selected.kind === "table" && <><dt>{t("schemaLabel")}</dt><dd>{resolveLineageNodeSchema(selected) || t("missing")}</dd>
             <dt>{t("layer")}</dt><dd>{typeof layer === "string" && layer.trim() || t("missing")}</dd></>}
         </dl>
         <CatalogLink key={JSON.stringify([graph.snapshot.snapshotId, selected.id, selected.name, selected.schema, selected.attributes?.["assetId"]])} node={selected} modules={modules} />
