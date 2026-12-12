@@ -936,6 +936,53 @@ class EvidenceTests(unittest.TestCase):
                     self.assertEqual([(self.a, "direct")] if recovered else [], selected)
                     self.assertEqual(recovered, error is None)
 
+    def test_short_field_subject_requires_a_parent_when_names_overlap(self):
+        first = self.a.model_copy(update={"display_name": "入口温度"})
+        second = self.homonym.model_copy(update={"display_name": "出口温度"})
+        for nodes in ([first, second], [second, first]):
+            scope = answer_scope("温度字段是指哪个温度？", nodes, RegisteredEdges())
+            self.assertFalse(scope.allowed)
+            self.assertIn("父表", scope.gap)
+            self.assertEqual([first], answer_scope("入口温度字段是什么意思？", nodes, RegisteredEdges()).allowed)
+            self.assertEqual([second], answer_scope("DEVICE_RAW 的温度字段是什么意思？", nodes, RegisteredEdges()).allowed)
+        self.assertEqual([first], answer_scope("温度字段的含义？", [first], RegisteredEdges()).allowed)
+
+    def test_direct_claim_must_address_the_requested_attribute(self):
+        query = "标定设备采用哪种参考标准？"
+        other = self.a.model_copy(update={
+            "display_name": "设备代码", "table_description": "参考标准", "match_reason": "参考标准",
+        })
+        proof = self.b.model_copy(update={"description": "参考标准由实验室登记"})
+        for claims, accepted in (([claim()], False), ([claim("e2", "related")], False),
+                                 ([claim(), claim("e2")], False), ([claim("e2")], True)):
+            scope = answer_scope(query, [other, proof], RegisteredEdges())
+            provider = Mock()
+            provider.complete_json.return_value = output(*claims)
+            _, selected, error = select_evidence(provider, query, "all", scope)
+            self.assertIsNone(error)
+            self.assertEqual([(proof, "direct")] if accepted else [], selected)
+            self.assertEqual(not accepted, bool(scope.gap))
+            provider.complete_json.assert_called_once()
+
+    def test_unknown_or_unregistered_attribute_is_not_an_answer(self):
+        provider = Mock()
+        provider.complete_json.return_value = output(claim())
+        for statement in ("参考标准", "目录未登记参考标准", "参考标准待确认", "不包含参考标准"):
+            target = self.a.model_copy(update={"description": statement})
+            scope = AnswerScope("general", [target])
+            _, selected, error = select_evidence(provider, "标定时用什么参考标准？", "all", scope)
+            self.assertIsNone(error)
+            self.assertFalse(selected, statement)
+            self.assertTrue(scope.gap)
+
+    def test_field_locator_is_not_a_missing_attribute(self):
+        provider = Mock()
+        provider.complete_json.return_value = output(claim())
+        scope = AnswerScope("explanation", [self.a])
+        _, selected, error = select_evidence(provider, "温度用哪个字段？", "all", scope)
+        self.assertIsNone(error)
+        self.assertEqual([(self.a, "direct")], selected)
+
     def test_missing_description_preserves_identity_and_marks_explanation_incomplete(self):
         scope = AnswerScope("explanation", [self.a], [self.a])
         provider = Mock()
