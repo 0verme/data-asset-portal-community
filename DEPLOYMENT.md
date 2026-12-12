@@ -34,6 +34,21 @@ docker compose exec backend dap-backend python -m backend.scripts.create_admin
 - `docker compose ps` 检查三个服务是否 healthy；`curl -fsS http://127.0.0.1:8080/healthz` 检查同源 API。迁移失败查看 `docker compose logs backend`；DB 未就绪查看 `docker compose logs db`。后端启动前自动执行现有 `schema_migrate apply` 和 `verify`；同一数据库只运行一套部署，不并发迁移。
 - `docker compose down` 停止但保留 PostgreSQL 和上传文件卷；**不要加 `-v`**。重新 `up` 应继续使用相同 Compose 项目名、同一组密钥和同一卷。
 
+### Compose 客户端地址与验证
+
+Web 容器用连接来源覆盖传入的 `X-Forwarded-For` 和 `X-Real-IP`。后端仅在隔离的 Compose 网络接收请求，登录限流和操作审计使用 Web 传递的地址。不要发布后端端口或将不受信的容器接入本项目网络。
+
+前置 HTTPS 网关必须覆盖客户端传来的地址头（例如在直接对外的 Nginx 使用 `proxy_set_header X-Real-IP $remote_addr;`）。仅当 Web 能独立识别这个网关的连接地址时，才在 Web 容器的 `/etc/nginx/conf.d/gateway.conf` 只读挂载以下配置，将示例地址替换为实际网关单个地址：
+
+```text
+set_real_ip_from 192.0.2.10;
+real_ip_header X-Real-IP;
+```
+
+重建 Web 容器后，用两个不同的客户端验证登录审计中的来源并测试伪造请求头。若 Docker 转发把网关和其他客户端合并到同一来源，请先将网关接入专用隔离网络并限制入口，再启用上述配置。不要信任整段网段。缺少网关配置时记录的是直接连接方，多个用户可能共享限流。
+
+可在独立测试机从源码根目录运行 `python3 deploy/compose/smoke.py`（Python 3.11+）。脚本使用随机项目名、临时凭据和回环端口，验证首次启动、审计、重建后持久性及错误密钥拒绝。结束时删除本次测试专用的容器、卷和构建镜像，不使用已有部署的环境文件。
+
 ### Compose 升级与回滚
 
 以下适用于同一主机、同一项目名、同一 PostgreSQL 主版本；PostgreSQL 主版本升级另行迁移。先读目标版本说明，在隔离环境演练。记录当前 checkout 的 `git rev-parse HEAD`、`docker compose images`、`/build-info.json` 和 `/api/version`，保留旧 checkout 和旧镜像（不要清理或覆盖旧标签）。Compose 是本地源码构建：两端的 `productVersion` 表示 checkout 内三处一致的 npm 版本快照，不证明该提交已发布或等于 checkout 的 Git 标签；版本同步合并前，两者可能不同。构建不访问 `releases/latest`，也不接受环境覆盖版本。上下文不包含 Git，`buildSha` 为 `null`；请以实际 checkout SHA 和镜像 ID 核对升级及恢复目标。正式发行构建另见[版本说明](docs/release-versioning.md#构建和发布)。
