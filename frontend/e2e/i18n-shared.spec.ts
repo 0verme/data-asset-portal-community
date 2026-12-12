@@ -21,7 +21,7 @@ function recordApi(page: Page) {
 async function toEnglish(page: Page) {
   const switcher = page.locator('button[data-locale-target="en-US"]:visible');
   if (await switcher.count() === 0) {
-    await page.getByRole("button", { name: "打开导航", exact: true }).click();
+    await page.getByRole("button", { name: /^打开导航(?:与筛选)?$/ }).click();
   }
   await switcher.click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
