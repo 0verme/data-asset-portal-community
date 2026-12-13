@@ -260,6 +260,30 @@ class EvidenceTests(unittest.TestCase):
                                 [self.b, dry, peer], RegisteredEdges())
         self.assertCountEqual([self.b, dry], explicit.required)
 
+    def test_derived_parents_share_the_selection_budget_with_fields(self):
+        columns = [AiAskCandidate(assetType="field", assetId=i + 1, fieldId=100 + i,
+                                  tableName=f"T_{i}", fieldName=f"f_{i}", matchReason="授权观测目录")
+                   for i in range(11)]
+        names = [name for c in columns for name in (f"{c.table_name}.{c.name}", c.table_name)]
+        for size in (19, 20, 21, 22):
+            for listing in (False, True):
+                with self.subTest(size=size, listing=listing):
+                    query = ("列出" if listing else "介绍") + " 和 ".join(names[:size])
+                    scope = answer_scope(query, columns, RegisteredEdges(), is_list=listing)
+                    provider = Mock()
+                    provider.complete_json.return_value = output(*(claim(f"e{i+1}") for i in range(min(size, 20))))
+                    _, selected, error = select_evidence(provider, query, "all", scope)
+                    self.assertIsNone(error)
+                    if size > 20 and not listing:
+                        self.assertFalse(scope.allowed or scope.required or selected)
+                        self.assertIn("上限", scope.gap)
+                        provider.complete_json.assert_not_called()
+                    else:
+                        provider.complete_json.assert_called_once()
+                        self.assertEqual(min(size, 20), len(scope.allowed))
+                        self.assertEqual([] if listing else scope.allowed, scope.required)
+                        self.assertEqual(scope.allowed, [c for c, _ in selected])
+
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
         scope = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",

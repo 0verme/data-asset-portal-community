@@ -19,6 +19,8 @@ from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQu
 from .local_query_plan import IDENTIFIER_ONLY
 
 LOGGER = logging.getLogger(__name__)
+# AiGeneratedAnswer.claims and the corresponding response citations/candidates.
+_MAX_CLAIMS = 20
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_$-]*")
 _SUBJECT_BREAK = r"[,，、]|以及|和|与"
 _QUALIFIED = re.compile(r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])")
@@ -221,7 +223,12 @@ def _coded_scope(query, candidates, tables, *, is_list, qualified_fields=()):
                 return AnswerScope(intent, [], gap="同名目标匹配多项，请补充所属目录或父表。")
         bound.update(identity(c) for c in selected)
     targets = [c for key, c in nodes.items() if key in bound]
-    return AnswerScope(intent, targets, [] if is_list else targets)
+    # Derived parents can take the evidence set beyond the retrieval count.
+    if is_list:
+        return AnswerScope(intent, targets[:_MAX_CLAIMS])
+    if len(targets) > _MAX_CLAIMS:
+        return AnswerScope(intent, [], gap="所问目标超过单次引用上限，请拆分问题后重查。")
+    return AnswerScope(intent, targets, targets)
 
 
 def _comparison_scope(query, candidates, edges):
@@ -336,7 +343,7 @@ def _indicator_scope(query, request, candidates, tables, edges, matches):
                if len(locations) > 1 else "")
         if request.roles & {"inputs", "result_field"}:
             locations += [c for c in matching if c.asset_id in parents]
-        locations = locations[:20]
+        locations = locations[:_MAX_CLAIMS]
         return AnswerScope(
             "explanation", locations, locations,
             gap=gap + "当前仅能确认目录位置，未核实该指标的业务口径或计算公式。",
@@ -477,7 +484,8 @@ def answer_scope(query, candidates, edges, *, is_list=False,
             fields = named_fields
             tables = [t for t in tables if any(c.asset_id == t.asset_id for c in fields)]
         # Keep room for both independently requested roles under the selection cap.
-        allowed = [*tables[:19], *fields[:20 - min(len(tables), 19)]]
+        selected_tables = tables[:_MAX_CLAIMS - 1]
+        allowed = [*selected_tables, *fields[:_MAX_CLAIMS - len(selected_tables)]]
         if not _explicit_codes(query) <= {c.name.casefold() for c in allowed}:
             return AnswerScope("explanation", [], gap="未能核实所问的表或字段标识。")
         present = frozenset(c.asset_type for c in allowed)
