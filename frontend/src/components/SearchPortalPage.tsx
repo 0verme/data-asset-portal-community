@@ -337,9 +337,12 @@ function AiAskSection({
     : [];
   const title = developmentRun ? t("development.mode") : t("aiAsk.title");
   const answerLabel = response?.status === "partial_answer" ? t("aiAsk.partialAnswer") : t("aiAsk.answerLabel");
-  const answerNote = response?.status === "partial_answer"
-    ? t(response.resultsTruncated ? "aiAsk.notes.partialTruncated" : "aiAsk.notes.partialRelated")
-    : "";
+  let answerNote = "";
+  if (response?.status === "partial_answer" && sourceCandidates.length > 0) {
+    if (response.resultsTruncated) answerNote = t("aiAsk.notes.partialTruncated");
+    else if (sourceCandidates.some(item => item.relevance === "direct")) answerNote = t("aiAsk.notes.partialDirect");
+    else answerNote = t("aiAsk.notes.partialRelated");
+  }
   const retrievalNote = response?.status === "answered" && response.resultsTruncated
     ? t("aiAsk.notes.truncated")
     : response?.retrievalStatus === "degraded" ? t("aiAsk.notes.degraded") : "";

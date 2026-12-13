@@ -644,6 +644,37 @@ test("list answer is explicitly partial and keeps verified table/field reference
   await expect(page.getByRole("button", { name: `查看字段详情：${longField}` })).toBeVisible();
 });
 
+for (const evidence of ["direct", "mixed", "related"] as const) {
+  test(`partial answer describes ${evidence} citations across locales and reload`, async ({ page }) => {
+    await openAiPortal(page, { typedAssetModules: true });
+    const query = "能否确认计算口径和来源？";
+    const related = { ...typedAnswer("indicator").candidates[0]!, relevance: "related" };
+    const candidates = evidence === "mixed" ? [related, candidate()] : [evidence === "direct" ? candidate() : related];
+    const response = {
+      ...answer(query), status: "partial_answer", reasonCode: "partial_results", answer: "尚未核实计算口径。",
+      candidates,
+      citations: candidates.map(({ assetId, assetType, fieldId, source }) => ({ assetId, assetType, fieldId, source })),
+    };
+    let posts = 0;
+    await page.route("**/api/ai/ask/stream", route => {
+      posts += 1;
+      return route.fulfill(sseResponse(response, query));
+    });
+    await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
+    await page.getByRole("button", { name: "问 AI", exact: true }).click();
+    const note = page.locator(".sp-ai-answer-note");
+    await expect(page.getByLabel("AI 部分回答")).toContainText(response.answer);
+    await expect(page.locator(".sp-ai-candidate")).toHaveCount(response.citations.length);
+    await expect(note).toContainText(evidence === "related" ? "仅找到相关线索" : "下方引用只支持部分内容");
+    await page.getByRole("button", { name: "切换到英文" }).click();
+    const english = evidence === "related" ? "The available leads" : "The citations below support part of the answer";
+    await expect(note).toContainText(english);
+    await page.reload();
+    await expect(note).toContainText(english);
+    expect(posts).toBe(1);
+  });
+}
+
 // Identities verified against demo/seed_loader.py on the retail seed. HTTP/SSE fixtures only.
 const salesTable = {
   assetId: 22, name: "DWS_TRADE_SALES_STAT_1D", cn: "全渠道销售汇总日表",
