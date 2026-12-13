@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from ..authorization.core import AuthorizationSubject
 from ..contracts.ai_llm_quota import AI_LLM_QUOTA_FAILURE_MESSAGES
 from ..contracts.ai_ask import (
+    AI_ASK_ANSWER_LIMIT,
     AiAskCandidate,
     AiAskCitation,
     AiAskProgressStep,
@@ -463,6 +464,14 @@ class AIAskService:
                 metadata_count=metadata_count,
             )
             if completed:
+                # Publish a count only after its evidence and the entire response validate.
+                count = response.metadata_count
+                if count is not None:
+                    progress.check_cancelled()
+                    if count.metric == "report_count":
+                        progress.complete("counting", reportCount=count.value)
+                    else:
+                        progress.complete("counting", tableCount=count.value)
                 progress.start("completed")
                 progress.complete("completed")
             return response
@@ -881,8 +890,10 @@ class AIAskService:
         if filters:
             lines.append(f"统计口径：{'；'.join(filters)}。")
         lines.append("数据来源：DAP 数据资产目录。")
-        lines.append(f"查看筛选后的完整资产清单：{source_link}")
-        return "\n".join(lines)
+        text = "\n".join(lines)
+        linked = f"{text}\n查看筛选后的完整资产清单：{source_link}"
+        # The browser counts UTF-16 units. The full URL is always in metadataCount.sourceLink.
+        return linked if len(linked.encode("utf-16-le")) // 2 <= AI_ASK_ANSWER_LIMIT else text
 
     @staticmethod
     def _render_report_count_answer(value, source_link):
@@ -929,7 +940,6 @@ class AIAskService:
             if counting_started:
                 progress.fail("counting", "unavailable")
             return self._metadata_count_unavailable(respond=respond)
-        progress.complete("counting", tableCount=value)
 
         def evidence_filter(dimension):
             if dimension is None:
@@ -972,6 +982,7 @@ class AIAskService:
         except AIAskCancelled:
             raise
         except Exception:
+            progress.fail("counting", "invalid_response")
             return self._metadata_count_unavailable(respond=respond)
 
     def _answer_report_count(self, query, *, profile, started, progress, respond):
@@ -995,7 +1006,6 @@ class AIAskService:
         except Exception:
             progress.fail("counting", "unavailable")
             return self._metadata_count_unavailable(respond=respond)
-        progress.complete("counting", reportCount=value)
 
         try:
             metadata_count = AiMetadataCount(
@@ -1020,6 +1030,7 @@ class AIAskService:
         except AIAskCancelled:
             raise
         except Exception:
+            progress.fail("counting", "invalid_response")
             return self._metadata_count_unavailable(respond=respond)
 
 

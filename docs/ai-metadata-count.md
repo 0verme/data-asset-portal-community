@@ -65,11 +65,11 @@
 
 `sourceLink` 使用相对路径 `/data-warehouse`，只带与统计范围一致的 `domain` / `layer` 参数。主题域名称经过脱敏或链接过长时，系统会尝试改用域代码。资产清单优先按名称解析筛选条件。如果该代码也是另一个主题域的名称，链接就会打开错误的清单。此时问答返回 `metadata_count_unavailable`，不执行计数，也不展示数字或链接。AI 文本与结构化 filters 均由后端确定性构造，LLM 不可改写值和条件。
 
-`POST /api/ai/ask/progress` 沿用既有 SSE envelope，统计意图在 `analyzing` event 上附加可选 `intent=metadata_count`；普通资产问答不增加字段。刷新当前 running event 后，UI 可据此显示“正在查询目录统计”；count 路径不发出旧 `counting` 候选步骤（该步骤只描述 RAG candidate 数量），不把权威统计误显示为 Top-K 命中数量。计数证据仅在最终 `result.metadataCount` 返回。
+`POST /api/ai/ask/progress` 沿用既有 SSE 格式。`analyzing` 通过 `intent` 区分表数（`metadata_count`）、报表数（`report_count`）和普通资产问答。表数和报表数在计数证据及完整响应通过校验后才发送 `counting.completed`，分别携带 `tableCount` 或 `reportCount`。如果计数后的响应校验失败，`counting` 标记为 `failed`，不发送数值。普通问答的 `counting` 仍描述检索候选数量，不能用作目录总数。
 
-## 与 #520 前端的对接边界
+## 前端展示
 
-`frontend/src/api/aiAsk.ts` 已为三个统计状态、`metadataCount` 与可选 progress `intent` 增加严格解析，并要求 sourceLink 保持站内数据资产页；不修改 `SearchPortalPage.tsx`、搜索首页布局、组件 CSS 或 #520 双 Tab 行为。当前通用答案区域可显示确定性 `answer`；若 #520 要增加统计结果专属展示，应在 AI 结果渲染层读取 `metadataCount.value/filters/sourceLink`，不得从 answer 文本或 `candidates.length` 反解析数字。该 API Adapter 的后续交叠需在 #520 分支独立协调。
+前端从最终响应的 `metadataCount` 读取总数、筛选条件和站内清单链接。表数回答保留完整口径与数据来源。如果重复附上网址会使 `answer` 超过浏览器的 2,000 个 UTF-16 代码单元上限，正文省略网址行，`metadataCount.sourceLink` 仍指向完整的筛选清单。不得从正文或 `candidates.length` 反推总数。
 
 ## 验证边界
 
