@@ -106,6 +106,18 @@ class _Match:
     inferred: bool
 
 
+def asks_for_field_count(query: str) -> bool:
+    """Narrow the existing count exclusion for evidence checks.
+
+    Both “有几个字段” and “有哪几个字段” must bypass table/report counts.
+    Only the former asks for a total.
+    """
+    return any(
+        not query[:match.start()].rstrip().endswith("哪")
+        for match in _FIELD_COUNT_PATTERN.finditer(query)
+    )
+
+
 def is_metadata_count_query(query: str) -> bool:
     """Return whether *query* explicitly asks for a data-table count."""
     normalized = " ".join(str(query or "").split()).casefold()
@@ -363,6 +375,7 @@ def resolve_metadata_count_intent(
 __all__ = [
     "CountDimension",
     "MetadataCountIntent",
+    "asks_for_field_count",
     "classify_count_query",
     "is_metadata_count_query",
     "is_report_count_query",

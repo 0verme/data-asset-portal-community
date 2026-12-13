@@ -52,6 +52,20 @@ class EvidenceTests(unittest.TestCase):
         self.nodes = [self.r, self.m, self.t, self.a, self.b, self.homonym]
         self.query = f"从 {self.report} 的 {self.metric} 追溯来源表和结果字段。"
 
+    def test_field_quantity_is_distinct_from_a_registered_label_or_field_list(self):
+        column = self.a.model_copy(update={"display_name": "字段总数", "field_display_name": "字段总数"})
+        for query in ("字段总数", "字段总数的含义", "SENSOR_LOG 中哪个字段表示字段总数？",
+                      "SENSOR_LOG 有哪几个字段？", "SENSOR_LOG 包含哪几列？"):
+            with self.subTest(query=query):
+                scope = answer_scope(query, [self.t, column], RegisteredEdges())
+                self.assertTrue(scope.allowed)
+        for query in ("SENSOR_LOG 的字段总数是多少？", "SENSOR_LOG.dry_temp 所在表有几列？",
+                      "SENSOR_LOG 有哪几个字段，一共有几列？"):
+            with self.subTest(query=query):
+                scope = answer_scope(query, [self.t, column], RegisteredEdges())
+                self.assertFalse(scope.allowed)
+                self.assertIn("字段总数", scope.gap)
+
     def test_projected_registration_result_and_parent_are_all_required(self):
         report = {"code": self.report, "relatedIndicators": [{"indicatorId": self.metric, "availability": "available"}]}
         source = {"availability": "available", "assetId": self.parent, "fieldId": self.left}

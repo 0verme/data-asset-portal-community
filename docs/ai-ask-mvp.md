@@ -195,6 +195,8 @@ Tab 支持 `ArrowLeft` / `ArrowRight` / `Home` / `End` 键盘导航；两个面�
 
 单轮问答现在可在 RAG/LLM 之外识别受控的表数意图，使用同一资产列表过滤与精确 COUNT，并通过 `metadataCount` 证据契约返回结果；SSE 进度附带 `intent=metadata_count` 与普通问答区分，不复用 RAG 候选计数步骤。审计口径、歧义/失败状态、筛选链接和与 #520 的前端集成边界见 [`ai-metadata-count.md`](ai-metadata-count.md)。统计结果不属于 RAG citation，不标记模型生成成功。
 
+普通问答识别到单独询问字段总数时，检索和目录核验可能已经执行。单个字段和父表说明均不能证明总数，证据不足时返回 `insufficient_evidence`，跳过生成（`generationStatus=not_run`），不返回统计值或引用。询问已登记的同名字段及其含义时仍按资产证据核验。
+
 ## Issue #549：全站每日 AI 问答次数额度
 
 该阶段引入共享计数表和额度参数。当前额度、计数口径与失败返回维护在 [API 契约](api-contract.md#全站每日-ai-问答次数额度issue-549-后续语义修正)。旧计数升级见[配置指南](configuration.md#upgrade-from-legacy-ai-environment-settings)。
