@@ -9,6 +9,8 @@ from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_vali
 from .models import ContractModel
 from .catalog_candidate import CatalogAssetType, IndicatorRegistration, RetrievalSource
 
+AI_ASK_ANSWER_LIMIT = 2000
+
 AiAskStatus = Literal[
     "answered",
     "partial_answer",
@@ -239,7 +241,7 @@ class AiAskCandidate(_AiAskContract):
 
 class AiAskResponse(_AiAskContract):
     status: AiAskStatus
-    answer: str = Field(max_length=2000)
+    answer: str = Field(max_length=AI_ASK_ANSWER_LIMIT)
     citations: list[AiAskCitation] = Field(default_factory=list, max_length=20)
     candidates: list[AiAskCandidate] = Field(default_factory=list, max_length=20)
     metadata_count: AiMetadataCount | None = Field(default=None, alias="metadataCount")

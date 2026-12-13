@@ -4,6 +4,8 @@ import json
 import threading
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.parse import urlencode
 
 from backend.app.contracts.ai_ask import AiAskRequest
 from backend.app.contracts.rag_search import (
@@ -229,6 +231,54 @@ class AiAskServiceTests(unittest.TestCase):
                 }, assets.count_calls[0])
                 self.assertEqual([], rag.calls)
                 self.assertEqual([], llm.calls)
+
+    def test_long_count_links_preserve_the_scope_and_fit_the_browser_answer_limit(self):
+        # The second full answer fits in 1,999 code points but needs 2,001 UTF-16 units.
+        for name in ("备件" * 100, "𠮷祥物流" + "甲" * 168 + "p" * 5):
+            with self.subTest(domain_length=len(name)):
+                assets = StubAssetCountService(
+                    value=0, catalog={"domains": [{"code": "PARTS", "name": name}], "layers": []},
+                )
+                service, rag, llm = self._service(assets=assets)
+                steps = []
+                result = service.ask(
+                    AiAskRequest(query=f"{name}主题域有几张表？"),
+                    profile="strict",
+                    progress_callback=steps.append,
+                )
+                self.assertEqual("metadata_count_answered", result.status)
+                self.assertEqual(0, result.metadata_count.value)
+                self.assertEqual(name, result.metadata_count.filters.domain.display_name)
+                self.assertEqual("/data-warehouse?" + urlencode({"domain": name}), result.metadata_count.source_link)
+                self.assertLessEqual(len(result.answer.encode("utf-16-le")) // 2, 2000)
+                self.assertIn("0 张数据表", result.answer)
+                self.assertIn(f"主题域={name}", result.answer)
+                self.assertIn("数据来源：DAP 数据资产目录", result.answer)
+                self.assertEqual([0], [s.table_count for s in steps if s.table_count is not None])
+                self.assertEqual(1, len(assets.count_calls))
+                self.assertFalse(rag.calls or llm.calls)
+
+    def test_invalid_count_response_never_announces_a_completed_count(self):
+        for query, renderer in (
+            ("共有多少张数据表？", "_render_metadata_count_answer"),
+            ("报表资产总数是多少？", "_render_report_count_answer"),
+        ):
+            with self.subTest(query=query):
+                service, rag, llm = self._service(
+                    assets=StubAssetCountService(), reports=StubReportCountService(value=0),
+                )
+                steps = []
+                # A successful database query alone does not validate the final answer.
+                with patch.object(service, renderer, return_value="长" * 2001):
+                    result = service.ask(AiAskRequest(query=query), profile="strict", progress_callback=steps.append)
+                self.assertEqual("metadata_count_unavailable", result.status)
+                self.assertIsNone(result.metadata_count)
+                self.assertNotRegex(result.answer, r"\d|/data-warehouse|/report-assets")
+                self.assertEqual(["pending", "running", "failed"], [s.status for s in steps if s.step_id == "counting"])
+                self.assertEqual("invalid_response", steps[-1].error_code)
+                self.assertTrue(all(s.table_count is None and s.report_count is None for s in steps))
+                self.assertNotIn("completed", [s.step_id for s in steps])
+                self.assertFalse(rag.calls or llm.calls)
 
     def test_report_count_has_its_own_metric_and_never_calls_rag_or_llm(self):
         report_service = StubReportCountService(value=0)
