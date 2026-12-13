@@ -24,21 +24,24 @@ export function makeMenus(): MenuFixture[] {
   return items;
 }
 
-export async function installMenuFixtures(page: Page): Promise<{ requests: Array<{ path: string; page: string; pageSize: string; keyword: string }>; menus: MenuFixture[] }> {
+export async function installMenuFixtures(page: Page, permissions?: string[]): Promise<{ requests: Array<{ path: string; page: string; pageSize: string; keyword: string }>; menus: MenuFixture[] }> {
   const menus = makeMenus();
   const requests: Array<{ path: string; page: string; pageSize: string; keyword: string }> = [];
-  await page.addInitScript(() => {
-    localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "menu-table-admin", name: "Menu Table Admin" }));
+  const auth = permissions
+    ? { role: "custom", user: "menu-reviewer", name: "Menu Reviewer" }
+    : { role: "admin", user: "menu-table-admin", name: "Menu Table Admin" };
+  await page.addInitScript(user => {
+    localStorage.setItem("dap_auth", JSON.stringify(user));
     localStorage.setItem("dap-theme", "light");
-  });
+  }, auth);
   await page.route(/^https?:\/\/[^/]+\/api(?:\/|$)/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.replace(/^\/api/, "");
     if (path === "/auth/me") {
       await route.fulfill({ json: { data: {
-        role: "admin", user: "menu-table-admin", name: "Menu Table Admin",
-        permissions: ['asset:write', 'system:menu:read', 'system:menu:write'],
+        ...auth,
+        permissions: permissions ?? ["asset:write", "system:menu:read", "system:menu:write"],
       } } });
       return;
     }

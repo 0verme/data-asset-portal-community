@@ -9,6 +9,62 @@ async function setViewportAndGoto(page: Page, width: number, height: number): Pr
   await expect(rows).toHaveCount(20, { timeout: 20_000 });
 }
 
+test.describe("menu permissions", () => {
+  test("empty read-only menu does not invite the reader to create a menu", async ({ page }) => {
+    const { menus } = await installMenuFixtures(page, ["system:menu:read"]);
+    menus.length = 0;
+    await page.goto("/system-management/menus");
+    await expect(page.getByText("暂无菜单", { exact: true })).toBeVisible();
+    await expect(page.getByText("可以新增一条菜单。")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "新增菜单" })).toHaveCount(0);
+  });
+
+  test("asset editors with menu read access can page but have no menu write controls", async ({ page }) => {
+    await installMenuFixtures(page, ["asset:write", "system:menu:read"]);
+    await setViewportAndGoto(page, 1440, 900);
+    const table = page.locator("table.menu-management-table");
+    const rows = table.locator("tbody tr");
+    await expect(page.getByRole("button", { name: "新增菜单" })).toHaveCount(0);
+    await expect(table.getByRole("button")).toHaveCount(0);
+    await expect(table.getByRole("columnheader")).toHaveCount(7);
+    await expect(rows.first().locator("td").first()).toHaveText("10");
+    await expect(rows.first()).toContainText("Fixture Menu 01");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("navigation", { name: "菜单管理分页" }).getByRole("button", { name: "下一页" }).press("Enter");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first()).toContainText("Synthetic menu 21");
+    await expect(table.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "新增菜单" })).toHaveCount(0);
+  });
+
+  test("menu writers can maintain menus without asset write access", async ({ page }) => {
+    await installMenuFixtures(page, ["system:menu:read", "system:menu:write"]);
+    await setViewportAndGoto(page, 1440, 900);
+    const dialog = page.getByRole("dialog");
+    for (const source of [".head-actions", "aside.sidebar"]) {
+      await page.locator(source).getByRole("button", { name: "新增菜单" }).press("Enter");
+      await expect(dialog.getByLabel("菜单名称")).toHaveValue("");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+
+    const row = page.locator("table.menu-management-table tbody tr").first();
+    await row.getByRole("button", { name: "编辑" }).press("Enter");
+    await expect(dialog.getByLabel("菜单名称")).toHaveValue("Fixture Menu 01");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    const moved = page.waitForRequest(r => r.method() === "PATCH" && r.url().endsWith("/system/menus/1/move"));
+    await row.getByRole("button", { name: "下移" }).press("Enter");
+    expect((await moved).postDataJSON()).toEqual({ direction: "down" });
+
+    await row.getByRole("button", { name: "禁用" }).press("Enter");
+    const changed = page.waitForRequest(r => r.method() === "PATCH" && r.url().endsWith("/system/menus/1/status"));
+    await page.getByRole("alertdialog").getByRole("button", { name: "禁用", exact: true }).press("Enter");
+    expect((await changed).postDataJSON()).toEqual({ status: "disabled" });
+    await expect(page.locator("[autocomplete=username]")).toHaveCount(0);
+  });
+});
+
 test.describe("menu operation column stays aligned with table rows", () => {
   test("wide desktop fits all menu columns when the main pane scrolls vertically", async ({ page }) => {
     await installMenuFixtures(page);
