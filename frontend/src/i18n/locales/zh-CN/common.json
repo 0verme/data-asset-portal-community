@@ -22,6 +22,7 @@
       "multipleAnswers": "AI 问答进度流返回了多个答案。", "terminalMismatch": "AI 问答答案与执行终态不一致。",
       "stepsAfterAnswer": "AI 问答返回答案后仍收到执行步骤。", "missingDone": "AI 问答进度流未正常结束。",
       "missingAnswer": "AI 问答进度流缺少完整答案。", "developmentMismatch": "指标研发结果与请求契约不一致。",
+      "invalidAnswer": "无法核对本次回答和引用，未展示结果。",
       "invalidEvent": "AI 问答进度流包含无效或不受支持的事件。"
     },
     "messages": {

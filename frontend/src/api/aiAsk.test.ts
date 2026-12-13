@@ -151,6 +151,34 @@ test("AI ask response preserves DAP stable IDs and validates citations against c
   );
 });
 
+test("a numeric citation must keep the exact parent and field IDs in the browser", () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  const fieldAnswer = (assetId: number, fieldId: number) => ({
+    ...validResponse,
+    candidates: [{ ...validCandidate, assetId, fieldId }],
+    citations: [{ assetId, fieldId, source: "dap_catalog" }],
+  });
+  const edge = parseAiAskResponse(fieldAnswer(max, max));
+  assert.equal(edge.citations[0]?.assetId, max);
+  assert.equal(edge.citations[0]?.fieldId, max);
+  // After JSON parsing, adjacent IDs above the safe range can look identical.
+  assert.throws(() => parseAiAskResponse(fieldAnswer(max + 1, 99)), /Invalid AI ask candidate/);
+  assert.throws(() => parseAiAskResponse(fieldAnswer(42, max + 1)), /Invalid AI ask candidate/);
+});
+
+test("cited answers require both a body and a retrieval result, including partial answers", () => {
+  for (const status of ["answered", "partial_answer"]) {
+    const response = { ...validResponse, status };
+    for (const retrievalStatus of ["available", "degraded"]) {
+      assert.equal(parseAiAskResponse({ ...response, retrievalStatus }).status, status);
+    }
+    for (const retrievalStatus of ["not_run", "unavailable"]) {
+      assert.throws(() => parseAiAskResponse({ ...response, retrievalStatus }));
+    }
+    assert.throws(() => parseAiAskResponse({ ...response, answer: " \n " }));
+  }
+});
+
 test("AI ask parser rejects independent statistical results without authoritative metadataCount", () => {
   assert.throws(() => parseAiAskResponse({
     status: "statistical_answer",

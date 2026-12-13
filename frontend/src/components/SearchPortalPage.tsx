@@ -360,7 +360,7 @@ function AiAskSection({
         {!loading && failureMessage ? (
           <div className="sp-ai-state sp-ai-error" role={executionStatus === "cancelled" ? "status" : "alert"}>
             <span title={error && "contract" in error ? error.contract : undefined}>
-              {error && executionStatus !== "cancelled" ? t("aiAsk.errors.request", { error: errorText }) : failureMessage}
+              {error && !protocolError && executionStatus !== "cancelled" ? t("aiAsk.errors.request", { error: errorText }) : failureMessage}
             </span>
             {executionStatus !== "cancelled" && (
               <Button variant="tertiary" type="button" className="sp-ai-retry" onClick={onRetry}>
