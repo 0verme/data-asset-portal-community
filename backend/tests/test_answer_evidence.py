@@ -201,6 +201,31 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual({identity(self.a), identity(wet), ("table", self.other, None)},
                          {identity(c) for c in scope.required})
 
+    def test_parent_constraints_are_local_to_each_named_target(self):
+        raw = AiAskCandidate(assetType="table", assetId=self.other, tableName="DEVICE_RAW",
+                             tableDisplayName="原始记录", matchReason="授权观测目录")
+        wet = self.b.model_copy(update={"display_name": "湿度与温度"})
+        for other_fields in ([], [self.homonym]):
+            nodes = [self.t, self.a, wet, raw, *other_fields]
+            for query, listing, expected in (
+                ("解释 SENSOR_LOG.dry_temp 和 DEVICE_RAW 中的 wet_temp", False, []),
+                ("列出 SENSOR_LOG.wet_temp 以及 DEVICE_RAW 中的 wet_temp", True, []),
+                ("介绍 DEVICE_RAW 中的湿度与温度", False, []),
+                ("列出 SENSOR_LOG 中的字段和 DEVICE_RAW 的资料", True, [self.a, wet, raw]),
+                ("列出原始记录的资料与 SENSOR_LOG 中的字段", True, [self.a, wet, raw]),
+                ("List fields in SENSOR_LOG and details for DEVICE_RAW", True, [self.a, wet, raw]),
+                ("介绍 SENSOR_LOG.dry_temp 和 DEVICE_RAW 以及湿度与温度", False, [self.a, raw, wet]),
+            ):
+                with self.subTest(query=query, peer=bool(other_fields)):
+                    scope = answer_scope(query, nodes, RegisteredEdges(), is_list=listing)
+                    self.assertCountEqual(expected, scope.allowed)
+                    self.assertCountEqual([] if listing else expected, scope.required)
+                    self.assertEqual(not expected, bool(scope.gap))
+        titled = raw.model_copy(update={"display_name": "字段记录与备注"})
+        scope = answer_scope("列出 SENSOR_LOG 中的字段和字段记录与备注", [self.a, wet, titled],
+                             RegisteredEdges(), is_list=True)
+        self.assertCountEqual([self.a, wet, titled], scope.allowed)
+
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
         scope = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",
