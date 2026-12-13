@@ -60,8 +60,16 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(query=query):
                 scope = answer_scope(query, [self.t, column], RegisteredEdges())
                 self.assertTrue(scope.allowed)
+        for query in ("字段总数是什么意思？", "解释 SENSOR_LOG 的字段总数", "字段总数在哪个表中？"):
+            with self.subTest(query=query):
+                scope = answer_scope(query, [self.t, column], RegisteredEdges())
+                self.assertIn(column, scope.allowed)
+                self.assertFalse(scope.gap)
         for query in ("SENSOR_LOG 的字段总数是多少？", "SENSOR_LOG 的字段总数", "SENSOR_LOG.dry_temp 所在表有几列？",
                       "请确认 SENSOR_LOG 的字段总数。", "请告诉我 SENSOR_LOG 的字段总数。",
+                      "按原有口径确认 SENSOR_LOG 的字段总数。", "按定义确认 SENSOR_LOG 的字段总数。",
+                      "字段总数在哪里？请确认 SENSOR_LOG 的字段总数。",
+                      "请解释 SENSOR_LOG 的字段总数是多少？", "字段总数是什么意思，整表有几个字段？",
                       "SENSOR_LOG 的字段总数（含隐藏字段）", "字段总数在哪张表，该表有几列？",
                       "字段总数所在的表有几列？", "SENSOR_LOG 有哪几个字段，一共有几列？"):
             with self.subTest(query=query):

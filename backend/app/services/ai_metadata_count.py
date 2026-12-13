@@ -106,6 +106,11 @@ class _Match:
     inferred: bool
 
 
+def has_count_cue(query: str) -> bool:
+    """Check for a quantity request outside a verified asset name."""
+    return bool(_COUNT_CUE_PATTERN.search(query))
+
+
 def has_field_count_cue(query: str) -> bool:
     """Narrow the existing count exclusion for evidence checks.
 
@@ -318,17 +323,6 @@ def _has_unknown_scope(remainder: str, *, allow_vague_modifier: bool = False) ->
     return bool(normalized)
 
 
-def needs_field_total(without_labels: str) -> bool:
-    """A count-named asset alone cannot discharge a request for a total."""
-    if _COUNT_CUE_PATTERN.search(without_labels):
-        return True
-    # Only a location or definition request can disambiguate a masked name.
-    # Unknown qualifiers and polite requests do not establish either intent.
-    request = without_labels.rstrip(" ?？。").removesuffix("是什么").rstrip()
-    location = "在哪" in request and request.endswith(("里", "表"))
-    return not (location or request.endswith(("含义", "定义")))
-
-
 def resolve_report_count_intent(query: str) -> bool:
     """Return whether a report count is explicitly unfiltered and supported.
 
@@ -387,10 +381,10 @@ __all__ = [
     "CountDimension",
     "MetadataCountIntent",
     "classify_count_query",
+    "has_count_cue",
     "has_field_count_cue",
     "is_metadata_count_query",
     "is_report_count_query",
-    "needs_field_total",
     "resolve_metadata_count_intent",
     "resolve_report_count_intent",
 ]

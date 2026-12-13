@@ -14,7 +14,7 @@ from ..contracts.ai_ask import AiAskCandidate, AiGeneratedAnswer
 from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegistration
 from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
-from .ai_metadata_count import has_field_count_cue, needs_field_total
+from .ai_metadata_count import has_count_cue, has_field_count_cue
 from .field_question import FieldQuestion, field_question
 from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_choice_resolves, registered_indicator_question
 from .local_query_plan import IDENTIFIER_ONLY
@@ -411,6 +411,31 @@ def needs_registered_edges(query):
     )
 
 
+def _asks_for_meaning(query):
+    return bool(re.search(r"含义|意思|meaning|definition", query, re.I))
+
+
+def _needs_field_total(query, candidates, tables):
+    if not has_field_count_cue(query):
+        return False
+    # A name can itself look like a total. Remove at most one whole name:
+    # a second quantity request must survive, even if it repeats the label.
+    parents = [name for t in tables for name in (t.name, t.display_name)]
+    for name in {n for c in candidates for n in (c.name, c.display_name) if n}:
+        if not has_field_count_cue(name) or not (match := _name_pattern(name).search(query)):
+            continue
+        left, right = query[:match.start()], query[match.end():]
+        if has_count_cue(left) or has_count_cue(right):
+            continue
+        # Require an explicit lookup or explanation. A qualifier before
+        # the name doesn't establish that its definition is being requested.
+        tail = _without_names(right, parents)
+        rest = _without_names(left, parents) + " " + tail
+        if "在哪" in rest or "解释" in rest or "定义" in tail or _asks_for_meaning(tail):
+            return False
+    return True
+
+
 def answer_scope(query, candidates, edges, *, is_list=False,
                  indicator_matches: ExactIndicatorMatches | None = None):
     if located := field_question(query):
@@ -449,13 +474,8 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         # Candidate-only interpretation cannot prove complete directory coverage.
         return _indicator_scope(query, request, candidates, tables, edges,
                                 indicator_matches if from_directory else None)
-    if not is_list and has_field_count_cue(query):
-        # A registered name can itself contain a field-count phrase. Only
-        # mask whole phrases so a label like “数量” cannot hide a real request.
-        labels = (name for c in candidates for name in (c.name, c.display_name)
-                  if name and has_field_count_cue(name))
-        if needs_field_total(_without_names(query, labels)):
-            return AnswerScope("explanation", [], gap="检索结果无法确认字段总数。请在目标资产详情中核对。")
+    if not is_list and _needs_field_total(query, candidates, tables):
+        return AnswerScope("explanation", [], gap="检索结果无法确认字段总数。请在目标资产详情中核对。")
     if _TRACE.search(query):
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if _COMPARISON.search(query):
@@ -716,7 +736,7 @@ def _describes_attribute(item, label):
 def _description_gap(query, selected):
     if asks_for_formula(query):
         return "尚未核实所问的登记公式。"
-    if not re.search(r"含义|意思|口径|区别|差异|meaning|definition|difference", query, re.I):
+    if not _asks_for_meaning(query) and not re.search(r"口径|区别|差异|difference", query, re.I):
         return ""
     for candidate, role in selected:
         if role != "direct":
