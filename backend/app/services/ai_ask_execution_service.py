@@ -16,7 +16,6 @@ import threading
 import time
 import uuid
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Any, Callable
 
@@ -423,16 +422,14 @@ class AIAskExecutionService(AIAskService):
     ) -> list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]]:
         if not searches:
             return []
-        # External siblings share one upstream. A slow first query can otherwise
-        # exhaust its admission queue before the other queries get a turn.
-        # Hybrid can run Local alongside External, but a quick Local result
-        # must not let another worker occupy a second slot on that upstream.
-        external_slot = threading.Lock()
-        parallelism = 1 if retrieval.mode == "external" else _MAX_PARALLEL_SEARCHES
-        executor = ThreadPoolExecutor(
-            max_workers=min(parallelism, len(searches)),
-            thread_name_prefix="ai-ask-rag",
-        )
+        # A lock limits concurrency but lets a later External request win
+        # the race to dispatch. Give each active Hybrid branch one ordered
+        # worker. Local alone retains the existing parallel search budget.
+        branches = {branch for _, branch, _ in searches}
+        ordered = retrieval.mode in {"external", "hybrid"} and "external" in branches
+        workers = 1 if ordered else min(_MAX_PARALLEL_SEARCHES, len(searches))
+        executors = {branch: ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ai-ask-rag")
+                     for branch in branches}
         lock = threading.Lock()
         started_searches: set[str] = set()
         open_catalogs: set[str] = set()
@@ -510,16 +507,14 @@ class AIAskExecutionService(AIAskService):
 
         deadline = time.monotonic() + _QUERY_ROUND_TIMEOUT_SECONDS
 
-        def run_search(provider, query, branch, *, cancel_event, **options):
-            slot = external_slot if retrieval.mode == "hybrid" and branch == "external" else nullcontext()
-            with slot:
-                # Check after acquiring the slot, including for work dequeued
-                # before the round waiter noticed cancellation or timeout.
-                if cancel_event.is_set() or time.monotonic() >= deadline:
-                    return RagRecommendationsResponse(
-                        query=query, status="unavailable", count=0, reasonCode="timeout",
-                    )
-                return provider.recommend(query, cancel_event=cancel_event, **options)
+        def run_search(provider, query, *, cancel_event, **options):
+            # Queued requests share the round deadline, including when the
+            # worker dequeues one before the waiter notices cancellation.
+            if cancel_event.is_set() or time.monotonic() >= deadline:
+                return RagRecommendationsResponse(
+                    query=query, status="unavailable", count=0, reasonCode="timeout",
+                )
+            return provider.recommend(query, cancel_event=cancel_event, **options)
 
         for query, branch, provider in searches:
             search_id = uuid.uuid4().hex[:16]
@@ -546,11 +541,10 @@ class AIAskExecutionService(AIAskService):
                 elif retrieval.mode == "local" and query != searches[-1][0] and not IDENTIFIER_ONLY.fullmatch(query):
                     # Keep the last query open across types for additional entities.
                     local_options["scope"] = local_scope
-            future = executor.submit(
+            future = executors[branch].submit(
                 run_search,
                 provider,
                 query,
-                branch,
                 profile=retrieval.profile,
                 top_k=top_k,
                 cancel_event=child_signal,
@@ -614,7 +608,8 @@ class AIAskExecutionService(AIAskService):
             # the enclosing AI worker process is also hard-terminated if a JDBC
             # driver ignores cancellation, so these threads cannot leak across
             # requests or accumulate without bound.
-            executor.shutdown(wait=True, cancel_futures=True)
+            for executor in executors.values():
+                executor.shutdown(wait=True, cancel_futures=True)
             # A timeout suppresses late provider callbacks, including the end
             # of a catalog read that already started. After joining the workers
             # we know which reads never reported an outcome. Leave caller
@@ -1539,8 +1534,9 @@ class AIAskExecutionService(AIAskService):
                 },
             )
 
+            list_query = self._is_asset_list_query(query, verified=verified)
             scope = answer_scope(
-                query, verified, edges, is_list=self._is_asset_list_query(query),
+                query, verified, edges, is_list=list_query,
                 indicator_matches=indicator_matches,
             )
             if scope.allowed and located_field and located_field.needs_complete_parent_probe:
@@ -1677,7 +1673,7 @@ class AIAskExecutionService(AIAskService):
                 fieldId=candidate.field_id,
                 source="dap_catalog",
             ) for candidate, _relation in selected]
-            list_query = self._is_asset_list_query(query) or (scope.indicator_answer is None and generated.question_type == "asset_list")
+            list_query = list_query or (scope.indicator_answer is None and generated.question_type == "asset_list")
             has_direct = any(relation == "direct" for _, relation in selected)
             results_truncated = bool(list_query or retrieval_degraded or verification_partial or search_truncated or merge_truncated)
             branch_failure = bool(retrieval.external_block_reason) or any(

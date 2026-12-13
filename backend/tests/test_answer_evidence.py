@@ -108,6 +108,182 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual([column], scope.required)
             self.assertFalse(scope.gap)
 
+    def test_unverified_identifiers_never_fall_back_to_related_catalog_entries(self):
+        decoy = self.r.model_copy(update={"description": "归档 OBS_404", "match_reason": "OBS_404"})
+        for query, listing in (
+            ("obs_404 的校准周期是什么？", False),
+            ("列出 OBS_404 的观测资料", True),
+            ("请介绍 OBS_404 和 SENSOR_LOG", False),
+            ("OBS_404 报表记录哪些内容？", False),
+            ("解释 SENSOR_LOG 报表的含义", False),
+            ("解释 SENSOR_LOG.dry_temp 和 OBS_404", False),
+            ("DEVICE_RAW 的 wet_temp 字段是什么意思？", False),
+            ("请介绍 DEVICE_RAW 数据表和 wet_temp 字段", False),
+            ("列出 DEVICE_RAW.wet_temp 的资料", True),
+        ):
+            with self.subTest(query=query):
+                scope = answer_scope(query, [decoy, self.t, self.a, self.b, self.homonym],
+                                     RegisteredEdges(), is_list=listing)
+                self.assertFalse(scope.allowed)
+                self.assertTrue(scope.gap)
+
+    def test_named_evidence_respects_type_parent_and_literal_display_name(self):
+        api = AiAskCandidate(assetType="api", assetId="READ_37", name="READ_37",
+                             displayName="读取观测值（v2）", matchReason="授权观测目录")
+        nodes = [api, self.r, self.a, self.b, self.homonym]
+        for query, expected in (
+            (f"{self.report.lower()} 的校准周期是什么？", self.r),
+            ("读取观测值（v2）接口有什么用途？", api),
+            ("介绍 read_37", api),
+            ("解释 SENSOR_LOG 中的 dry_temp", self.a),
+            ("介绍 SENSOR_LOG", self.t),
+        ):
+            with self.subTest(query=query):
+                scope = answer_scope(query, nodes, RegisteredEdges())
+                self.assertEqual([identity(expected)], list(map(identity, scope.required)))
+                self.assertEqual(scope.required, scope.allowed)
+                self.assertFalse(scope.gap)
+        scope = answer_scope("列出 SENSOR_LOG 中的字段", nodes, RegisteredEdges(), is_list=True)
+        self.assertEqual([self.a, self.b], scope.allowed)
+        self.assertFalse(scope.required)
+        self.assertEqual("list", scope.intent)
+        missing = answer_scope("列出 SENSOR_LOG 中的字段", [self.t, self.homonym], RegisteredEdges(), is_list=True)
+        self.assertFalse(missing.allowed)
+        qualified = answer_scope("列出 SENSOR_LOG.dry_temp 的资料", nodes, RegisteredEdges(), is_list=True)
+        self.assertEqual([self.a], qualified.allowed)
+        self.assertEqual("list", qualified.intent)
+
+    def test_coded_and_display_named_targets_survive_together(self):
+        raw = AiAskCandidate(assetType="table", assetId=self.other, tableName="DEVICE_RAW",
+                             tableDisplayName="原始设备记录", matchReason="授权观测目录")
+        wet = self.b.model_copy(update={"display_name": "湿球温度"})
+        for subjects, targets in (("SENSOR_LOG 和原始设备记录", [self.t, raw]),
+                                  ("湿球温度以及 DEVICE_RAW 的资料", [wet, raw]),
+                                  ("DEVICE_RAW 和 wet_temp 的资料", [wet, raw]),
+                                  ("SENSOR_LOG 和湿球温度", [self.t, wet]),
+                                  ("SENSOR_LOG.dry_temp 和 SENSOR_LOG", [self.a, self.t]),
+                                  ("SENSOR_LOG 中的 dry_temp 和湿球温度", [self.a, wet]),
+                                  ("SENSOR_LOG.dry_temp 和湿球温度的资料", [self.a, wet]),
+                                  (f"SENSOR_LOG.dry_temp 和 {self.report}", [self.a, self.r])):
+            for listing in (False, True):
+                with self.subTest(subjects=subjects, listing=listing):
+                    query = ("请列出" if listing else "请介绍") + subjects
+                    nodes = [*targets, self.homonym, self.m]
+                    scope = answer_scope(query, nodes, RegisteredEdges(), is_list=listing)
+                    self.assertEqual(targets, scope.allowed)
+                    self.assertEqual([] if listing else targets, scope.required)
+                    self.assertFalse(scope.gap)
+                    self.assertFalse(answer_scope(query + " 和 OBS_404", nodes, RegisteredEdges(),
+                                                  is_list=listing).allowed)
+
+    def test_field_lists_scope_each_parent_independently_of_other_named_assets(self):
+        wet = self.b.model_copy(update={"display_name": "湿球温度"})
+        nodes = [self.t, self.a, wet, self.r, self.m, self.homonym]
+        for query, expected in (
+            (f"列出 SENSOR_LOG 中的字段和 {self.report} 报表", [self.a, wet, self.r]),
+            ("列出 DEVICE_RAW.dry_temp 和 SENSOR_LOG 中的字段", [self.a, wet, self.homonym]),
+            ("列出 SENSOR_LOG.dry_temp 和 DEVICE_RAW.dry_temp", [self.a, self.homonym]),
+            ("列出 SENSOR_LOG.dry_temp 和 SENSOR_LOG 中的所有字段", [self.a, wet]),
+            ("所有字段包括 SENSOR_LOG 中的 dry_temp", [self.a, wet]),
+            ("列出 SENSOR_LOG.dry_temp、湿球温度以及 DEVICE_RAW 中的字段", [self.a, wet, self.homonym]),
+            ("列出湿球温度和 DEVICE_RAW 中的字段", [wet, self.homonym]),
+            (f"列出 DEVICE_RAW.wet_temp 和 {self.report}", []),
+        ):
+            with self.subTest(query=query):
+                scope = answer_scope(query, nodes, RegisteredEdges(), is_list=True)
+                self.assertCountEqual(expected, scope.allowed)
+                self.assertFalse(scope.required)
+                self.assertEqual(not expected, bool(scope.gap))
+
+        # The full path and independent field must also survive outside list mode.
+        question = "请介绍 SENSOR_LOG.dry_temp、湿球温度以及 DEVICE_RAW"
+        scope = answer_scope(question, nodes, RegisteredEdges())
+        self.assertEqual({identity(self.a), identity(wet), ("table", self.other, None)},
+                         {identity(c) for c in scope.required})
+
+    def test_parent_constraints_are_local_to_each_named_target(self):
+        raw = AiAskCandidate(assetType="table", assetId=self.other, tableName="DEVICE_RAW",
+                             tableDisplayName="原始记录", matchReason="授权观测目录")
+        wet = self.b.model_copy(update={"display_name": "湿度与温度"})
+        for other_fields in ([], [self.homonym]):
+            nodes = [self.t, self.a, wet, raw, *other_fields]
+            for query, listing, expected in (
+                ("解释 SENSOR_LOG.dry_temp 和 DEVICE_RAW 中的 wet_temp", False, []),
+                ("列出 SENSOR_LOG.wet_temp 以及 DEVICE_RAW 中的 wet_temp", True, []),
+                ("介绍 DEVICE_RAW 中的湿度与温度", False, []),
+                ("列出 SENSOR_LOG 中的字段和 DEVICE_RAW 的资料", True, [self.a, wet, raw]),
+                ("列出原始记录的资料与 SENSOR_LOG 中的字段", True, [self.a, wet, raw]),
+                ("List fields in SENSOR_LOG and details for DEVICE_RAW", True, [self.a, wet, raw]),
+                ("介绍 SENSOR_LOG.dry_temp 和 DEVICE_RAW 以及湿度与温度", False, [self.a, raw, wet]),
+            ):
+                with self.subTest(query=query, peer=bool(other_fields)):
+                    scope = answer_scope(query, nodes, RegisteredEdges(), is_list=listing)
+                    self.assertCountEqual(expected, scope.allowed)
+                    self.assertCountEqual([] if listing else expected, scope.required)
+                    self.assertEqual(not expected, bool(scope.gap))
+        titled = raw.model_copy(update={"display_name": "字段记录与备注"})
+        scope = answer_scope("列出 SENSOR_LOG 中的字段和字段记录与备注", [self.a, wet, titled],
+                             RegisteredEdges(), is_list=True)
+        self.assertCountEqual([self.a, wet, titled], scope.allowed)
+
+    def test_consecutive_table_names_share_a_field_list(self):
+        raw = AiAskCandidate(assetType="table", assetId=self.other, tableName="DEVICE_RAW",
+                             tableDisplayName="原始记录", matchReason="授权观测目录")
+        nodes = [self.t, raw, self.a, self.b, self.homonym]
+        for query in ("列出 SENSOR_LOG 和 DEVICE_RAW 的所有字段", "列出原始记录、SENSOR_LOG 的字段",
+                      "List fields in DEVICE_RAW and SENSOR_LOG"):
+            with self.subTest(query=query):
+                scope = answer_scope(query, nodes, RegisteredEdges(), is_list=True)
+                self.assertCountEqual([self.a, self.b, self.homonym], scope.allowed)
+                self.assertFalse(scope.required)
+                self.assertFalse(scope.gap)
+                self.assertFalse(answer_scope(query, nodes[:-1], RegisteredEdges(), is_list=True).allowed)
+        # An independent field immediately before a named table is not another table.
+        scope = answer_scope("列出 wet_temp 和 DEVICE_RAW 的字段", nodes, RegisteredEdges(), is_list=True)
+        self.assertCountEqual([self.b, self.homonym], scope.allowed)
+
+    def test_coded_question_does_not_require_unresolved_display_name_homonyms(self):
+        first = self.t.model_copy(update={"display_name": "观测记录"})
+        second = first.model_copy(update={"asset_id": self.other, "name": "SECOND_LOG",
+                                          "table_name": "SECOND_LOG"})
+        dry = self.a.model_copy(update={"display_name": "干球温度"})
+        peer = self.homonym.model_copy(update={"display_name": "干球温度"})
+        for query, nodes in (
+            (f"介绍 {self.report} 和观测记录", [self.r, first, second]),
+            ("介绍 SENSOR_LOG.wet_temp 和干球温度", [self.b, dry, peer]),
+        ):
+            with self.subTest(query=query):
+                scope = answer_scope(query, nodes, RegisteredEdges())
+                self.assertFalse(scope.allowed)
+                self.assertIn("同名", scope.gap)
+        explicit = answer_scope("介绍 SENSOR_LOG.wet_temp 和 SENSOR_LOG 中的干球温度",
+                                [self.b, dry, peer], RegisteredEdges())
+        self.assertCountEqual([self.b, dry], explicit.required)
+
+    def test_derived_parents_share_the_selection_budget_with_fields(self):
+        columns = [AiAskCandidate(assetType="field", assetId=i + 1, fieldId=100 + i,
+                                  tableName=f"T_{i}", fieldName=f"f_{i}", matchReason="授权观测目录")
+                   for i in range(11)]
+        names = [name for c in columns for name in (f"{c.table_name}.{c.name}", c.table_name)]
+        for size in (19, 20, 21, 22):
+            for listing in (False, True):
+                with self.subTest(size=size, listing=listing):
+                    query = ("列出" if listing else "介绍") + " 和 ".join(names[:size])
+                    scope = answer_scope(query, columns, RegisteredEdges(), is_list=listing)
+                    provider = Mock()
+                    provider.complete_json.return_value = output(*(claim(f"e{i+1}") for i in range(min(size, 20))))
+                    _, selected, error = select_evidence(provider, query, "all", scope)
+                    self.assertIsNone(error)
+                    if size > 20 and not listing:
+                        self.assertFalse(scope.allowed or scope.required or selected)
+                        self.assertIn("上限", scope.gap)
+                        provider.complete_json.assert_not_called()
+                    else:
+                        provider.complete_json.assert_called_once()
+                        self.assertEqual(min(size, 20), len(scope.allowed))
+                        self.assertEqual([] if listing else scope.allowed, scope.required)
+                        self.assertEqual(scope.allowed, [c for c, _ in selected])
+
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
         scope = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",

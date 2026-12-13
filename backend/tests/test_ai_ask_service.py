@@ -344,6 +344,33 @@ class AiAskServiceTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertFalse(AIAskService._is_asset_list_query(query))
 
+    def test_verified_identifiers_do_not_turn_a_bounded_list_into_a_full_answer(self):
+        query = "列出 ACCOUNT_BALANCE.BALANCE_AMT 以及 ACCOUNT_BALANCE 中的字段"
+        self.assertFalse(AIAskService._is_asset_list_query(query))
+        service, rag, provider = self._service()
+        response = service.ask(AiAskRequest(query=query), profile="strict")
+        self.assertEqual([(query, "strict", 10)], rag.calls)
+        self.assertEqual("partial_answer", response.status)
+        self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
+        self.assertEqual(1, len(provider.calls))
+        selection = provider.calls[0][1]
+        self.assertEqual(("list", query, []), (selection["intent"], selection["query"], selection["requiredKeys"]))
+        self.assertEqual(["field"], [c["assetType"] for c in selection["candidates"]])
+
+    def test_unverified_asset_code_skips_selection_even_after_successful_retrieval(self):
+        for query in ("请介绍 MONTHLY_LEDGER_7 的余额", "请列出 MONTHLY_LEDGER_7 的字段"):
+            with self.subTest(query=query):
+                service, rag, provider = self._service()
+                events = []
+                response = service.ask(AiAskRequest(query=query), profile="strict", progress_callback=events.append)
+                self.assertEqual(1, len(rag.calls))
+                self.assertEqual("available", response.retrieval_status)
+                self.assertEqual("insufficient_evidence", response.status)
+                self.assertEqual("not_run", response.generation_status)
+                self.assertFalse(response.citations or response.candidates)
+                self.assertFalse(provider.calls)
+                self.assertFalse(any(e.step_id == "generating" for e in events))
+
     def test_progress_reports_real_steps_and_authoritative_table_field_counts(self):
         service, _rag, llm = self._service()
         events = []

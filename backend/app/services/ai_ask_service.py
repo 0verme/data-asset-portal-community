@@ -33,6 +33,7 @@ from .ai_metadata_count import (
 from .ai_llm_daily_quota import quota_scoped_ai_ask
 from .answer_evidence import (
     CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, qualified_lookup, select_evidence,
+    without_verified_codes,
 )
 from .indicator_answer import literal_indicator_probe
 from .local_query_plan import IDENTIFIER_ONLY
@@ -174,9 +175,12 @@ class AIAskService:
             return False
 
     @staticmethod
-    def _is_asset_list_query(query: str) -> bool:
-        normalized = " ".join(str(query or "").split())
-        return any(pattern.search(normalized) for pattern in _LIST_QUERY_PATTERNS)
+    def _is_asset_list_query(query: str, *, verified=()) -> bool:
+        def matches(text):
+            normalized = " ".join(str(text or "").split())
+            return any(pattern.search(normalized) for pattern in _LIST_QUERY_PATTERNS)
+
+        return matches(query) or (bool(verified) and matches(without_verified_codes(query, verified)))
 
     @staticmethod
     def _candidate(item: Any) -> AiAskCandidate:
@@ -657,6 +661,9 @@ class AIAskService:
                               if candidate.asset_type != "indicator" or candidate.asset_id != code]
                 if detail is not None and detail.asset_id == code:
                     candidates.append(self._candidate(detail))
+            # Only selection and rendering can use the verified names. The
+            # retrieval query and its candidate budget are already fixed.
+            is_list_query = self._is_asset_list_query(query, verified=candidates)
             scope = answer_scope(query, candidates, RegisteredEdges(), is_list=is_list_query, indicator_matches=lookup)
         except Exception:
             progress.fail("organizing", "invalid_response")

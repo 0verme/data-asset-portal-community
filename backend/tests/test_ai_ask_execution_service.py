@@ -405,25 +405,50 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual("AUTHORITATIVE_FIELD_11", response.candidates[0].field_name)
 
     def test_invalid_or_unavailable_planning_explicitly_falls_back_to_raw_question(self):
-        service, rag, llm, _assets = self._service(
+        for code in ("AUTHORITATIVE_FIELD_11", "INDEX_FIELD_11", "FIELD_CODE"):
+            with self.subTest(code=code):
+                query = f"混合中文 {code} 问题"
+                service, rag, llm, assets = self._service(
+                    planning_error=LLMProviderError("llm_timeout"),
+                    responses={query: search_response(query, [FIELD_7])},
+                )
+                events = []
+                response = service.ask(
+                    AiAskRequest(query=query), profile="strict", request_id="fallback",
+                    event_callback=lambda event, data: events.append((event, data)),
+                )
+                self.assertEqual([query], [call[0] for call in rag.calls])
+                self.assertEqual([([7], {7: {11}})], assets.batch_calls)
+                planning = next(data["data"] for event, data in events
+                                if event == "step_complete" and data["step_id"] == "planning")
+                self.assertEqual("raw_query_fallback", planning["planningMode"])
+                self.assertEqual("llm_timeout", planning["fallbackReason"])
+                if code == "AUTHORITATIVE_FIELD_11":
+                    self.assertEqual("answered", response.status)
+                    self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
+                    self.assertEqual(2, len(llm.calls))
+                else:
+                    self.assertEqual("insufficient_evidence", response.status)
+                    self.assertEqual("not_run", response.generation_status)
+                    self.assertFalse(response.citations or response.candidates)
+                    self.assertEqual(1, len(llm.calls))
+                    self.assertFalse(any(data.get("step_id") == "generating" for _, data in events))
+
+    def test_long_verified_code_keeps_field_list_bounded_without_expanding_search(self):
+        query = "列出 AUTHORITATIVE_TABLE_7 中的字段和 AUTHORITATIVE_TABLE_8 的资料"
+        service, rag, llm, assets = self._service(
             planning_error=LLMProviderError("llm_timeout"),
-            responses={"混合中文 FIELD_CODE 问题": search_response("混合中文 FIELD_CODE 问题", [FIELD_7])},
+            responses={query: search_response(query, [FIELD_7, TABLE_8])},
         )
-        events = []
-
-        response = service.ask(
-            AiAskRequest(query="混合中文 FIELD_CODE 问题"),
-            profile="strict",
-            request_id="fallback",
-            event_callback=lambda event, data: events.append((event, data)),
-        )
-
-        self.assertEqual("answered", response.status)
-        self.assertEqual(["混合中文 FIELD_CODE 问题"], [call[0] for call in rag.calls])
-        planning = next(data for event, data in events if event == "step_complete" and data["step_id"] == "planning")
-        self.assertEqual("raw_query_fallback", planning["data"]["planningMode"])
-        self.assertEqual("llm_timeout", planning["data"]["fallbackReason"])
+        response = service.ask(AiAskRequest(query=query), profile="strict", request_id="bounded-list")
+        self.assertEqual([query], [call[0] for call in rag.calls])
+        self.assertEqual(1, len(assets.batch_calls))
+        self.assertEqual("partial_answer", response.status)
         self.assertEqual(2, len(llm.calls))
+        selection = llm.calls[-1][1]
+        self.assertEqual(("list", query, []), (selection["intent"], selection["query"], selection["requiredKeys"]))
+        self.assertCountEqual(["AUTHORITATIVE_FIELD_11", "AUTHORITATIVE_TABLE_8"],
+                              [c["name"] for c in selection["candidates"]])
 
     def test_quota_failure_codes_survive_the_execution_stream_contract(self):
         for reason in ("llm_daily_quota_exceeded", "llm_quota_unavailable"):
