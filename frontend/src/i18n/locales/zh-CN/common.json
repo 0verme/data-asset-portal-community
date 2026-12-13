@@ -207,7 +207,8 @@
       "catalog_incomplete": "目录覆盖不完整",
       "candidates_truncated": "候选已截断",
       "retrieval_failed": "检索失败",
-      "verification_incomplete": "详情核验不完整",
+      "verification_incomplete": "部分证据尚未核实",
+      "details_incomplete": "详情核验不完整",
       "insufficient_evidence": "比对证据不足"
     },
     "visibleCatalog": "可见指标目录",
@@ -225,10 +226,10 @@
     "count": {
       "variables": "所需底层操作数",
       "assets": "独立登记候选",
-      "missing": "未发现匹配项",
-      "unknown": "无法核验项"
+      "missing": "未匹配的操作数",
+      "unknown": "登记未知的操作数"
     },
-    "countDefinition": "操作数按公式变量去重，候选按底层指标编码去重。未匹配和无法核验按各方案的操作数出现次数统计。",
+    "countDefinition": "底层操作数按公式变量去重，登记候选按指标编码去重。后两项只统计登记匹配情况，同一操作数在不同方案中分别计数。",
     "branches": "公式与底层指标",
     "conditions": "需求条件",
     "references": "父指标计算逻辑参考",

@@ -1431,6 +1431,10 @@ test("indicator development retains role-specific details for repeated negative 
     candidate.advice.kind = "avoid_direct_reuse";
     candidate.advice.evidence = { field: "caliber", quote: candidate.registration.caliber };
   }
+  const first = branches[0].operands.a.match;
+  first.coverage = "verification_incomplete";
+  first.search.role = "candidates_truncated";
+  first.search.truncated = true;
   branches[1].operands.a.match.search.detailsComplete = false;
   const quote = branches[1].operands.a.match.candidates[0].registration.caliber;
   await mockPortalApis(page);
@@ -1451,7 +1455,15 @@ test("indicator development retains role-specific details for repeated negative 
   await page.locator(".sp-ask-btn").click();
   const overview = page.locator(".sp-dev-overview");
   await expect(overview).toContainText("6 项需补充核验");
+  await expect(overview).toContainText("部分证据尚未核实");
   await expect(overview).toContainText("详情核验不完整");
+  await expect(overview.locator("dt").last()).toHaveText("登记未知的操作数");
+  const firstSearch = page.locator(".sp-dev-operand .sp-dev-search").first();
+  await expect(firstSearch.locator("summary")).toContainText("部分证据尚未核实");
+  await firstSearch.locator("summary").click();
+  await expect(firstSearch).not.toContainText("详情核验不完整");
+  await expect(firstSearch.locator("p")).toContainText("候选已截断");
+  await expect(firstSearch.locator("p")).not.toContainText("候选已截断 · 候选已截断");
   await expect(overview).toContainText("0 个在至少一个方案中建议评估复用");
   await expect(overview.locator("dd")).toHaveText(["3", "2", "0", "0"]);
   const repeated = page.locator(".sp-dev-repeated");
@@ -1464,6 +1476,9 @@ test("indicator development retains role-specific details for repeated negative 
   await expectNoHorizontalOverflow(page);
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(overview).toContainText("Further verification needed for 6 of 6");
+  await expect(firstSearch.locator("summary")).toContainText("Some evidence remains unverified");
+  await expect(overview).toContainText("Registration details not fully verified");
+  await expect(overview.locator("dt").last()).toHaveText("Operands with unknown registration");
   await expect(repeated.locator(".sp-dev-facts")).toBeVisible();
   await repeated.locator("summary").press("Space");
   await expect(repeated.locator(".sp-dev-facts")).toBeHidden();

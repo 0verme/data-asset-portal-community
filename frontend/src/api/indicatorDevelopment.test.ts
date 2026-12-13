@@ -40,7 +40,7 @@ test("development overview counts branch checks, not just unique variables or re
     match.candidates[0]!.advice.kind = "evaluate_reuse";
     Object.assign(match.search!, { detailsComplete: false, truncated: true, queryFailed: true });
     assert.deepEqual(coverageIssues(match), [
-      "insufficient_evidence", "candidates_truncated", "retrieval_failed", "verification_incomplete",
+      "insufficient_evidence", "candidates_truncated", "retrieval_failed", "details_incomplete",
     ]);
   }
   first.target.candidates[0]!.advice.kind = "evaluate_reuse";
@@ -64,6 +64,30 @@ test("repeated negative advice folds by ID and kind without merging different re
   assert.deepEqual(branches.map(b => b.operands.map(x => [...x.repeated])), [[[], []], [[0], []]]);
   assert.equal(branches[1]!.operands[0]!.op.match.candidates[0]!.advice.requirement, "second scope");
   assert.deepEqual(developmentCounts(result), { variables: 3, assets: 2, missing: 0, unknown: 0 });
+});
+
+test("unverified evidence does not imply that registration details are missing", () => {
+  const result = parseDevelopmentAnswer(frozen, query).development;
+  const match = result.branches[0]!.operands["a"]!.match;
+  match.coverage = "verification_incomplete";
+  const search = match.search!;
+  search.role = "candidates_truncated";
+  search.truncated = true;
+  assert.equal(search.detailsComplete, true);
+  assert.deepEqual(coverageIssues(match), ["verification_incomplete", "candidates_truncated"]);
+  assert.deepEqual(coverageIssues(match, "role"), ["candidates_truncated"]);
+  assert.deepEqual(coverageIssues({ ...match, search: null }), ["verification_incomplete", "insufficient_evidence"]);
+  search.detailsComplete = false;
+  assert.deepEqual(coverageIssues(match), ["details_incomplete", "candidates_truncated"]);
+  assert.deepEqual(coverageIssues(match, "role"), ["candidates_truncated", "details_incomplete"]);
+  const overview = developmentOverview(result);
+  assert.equal(overview.total, 6);
+  assert.equal(overview.incomplete, 6);
+  assert.equal(overview.issues.filter(issue => issue === "details_incomplete").length, 1);
+  search.role = "complete";
+  search.truncated = false;
+  search.queryFailed = true;
+  assert.deepEqual(coverageIssues(match, "role"), ["retrieval_failed", "details_incomplete"]);
 });
 
 test("development terminal accepts matching reasons and rejects mismatched status or reasons", () => {
