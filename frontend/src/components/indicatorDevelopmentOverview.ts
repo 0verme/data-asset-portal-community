@@ -1,17 +1,20 @@
 import type { DevelopmentAnswer, DevelopmentMatch } from "../api/indicatorDevelopment.ts";
 
-type Issue = Exclude<DevelopmentMatch["coverage"], "complete">;
+type Issue = Exclude<DevelopmentMatch["coverage"], "complete"> | "details_incomplete";
 
-export function coverageIssues(match: DevelopmentMatch): Issue[] {
+export function coverageIssues(match: DevelopmentMatch, scope: "overall" | "role" = "overall"): Issue[] {
   const issues = new Set<Issue>();
   const { search } = match;
-  for (const state of [match.coverage, search?.directory, search?.role]) {
-    if (state && state !== "complete") issues.add(state);
+  const states = scope === "role" ? [search?.role] : [match.coverage, search?.directory, search?.role];
+  for (const state of states) {
+    if (!state || state === "complete") continue;
+    // An unverified comparison or formula can still have complete registration details.
+    issues.add(state === "verification_incomplete" && search?.detailsComplete === false ? "details_incomplete" : state);
   }
   if (!search) issues.add("insufficient_evidence");
   if (search?.truncated) issues.add("candidates_truncated");
   if (search?.queryFailed) issues.add("retrieval_failed");
-  if (search && !search.detailsComplete) issues.add("verification_incomplete");
+  if (search && !search.detailsComplete) issues.add("details_incomplete");
   return [...issues];
 }
 

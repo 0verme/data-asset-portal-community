@@ -260,7 +260,8 @@
       "catalog_incomplete": "Catalog coverage incomplete",
       "candidates_truncated": "Candidate list truncated",
       "retrieval_failed": "Retrieval failed",
-      "verification_incomplete": "Verification incomplete",
+      "verification_incomplete": "Some evidence remains unverified",
+      "details_incomplete": "Registration details not fully verified",
       "insufficient_evidence": "Insufficient comparison evidence"
     },
     "visibleCatalog": "Visible indicator catalog",
@@ -278,10 +279,10 @@
     "count": {
       "variables": "Required operands",
       "assets": "Distinct registered candidates",
-      "missing": "Unmatched occurrences",
-      "unknown": "Unverified occurrences"
+      "missing": "Unmatched operands",
+      "unknown": "Operands with unknown registration"
     },
-    "countDefinition": "Operands count distinct variables and candidates count distinct underlying asset IDs. Unmatched and unverified counts include each occurrence across branches.",
+    "countDefinition": "Operands count distinct variables and candidates count distinct metric codes. The last two counts cover registration matches only and count each operand once per branch.",
     "branches": "Formulas and underlying indicators",
     "conditions": "Request conditions",
     "references": "Parent formula references",

@@ -22,6 +22,7 @@ function MatchDetails({ match, repeated }: { match: DevelopmentMatch; repeated: 
   const { t } = useTranslation();
   const search = match.search;
   const primary = coverageIssues(match)[0] ?? "complete";
+  const roleIssues = coverageIssues(match, "role");
   return <div className="sp-dev-match">
     <div className="sp-dev-status">
       <Badge tone={match.status === "REGISTERED" ? "info" : "neutral"}>{t(`development.match.${match.status}`)}</Badge>
@@ -54,10 +55,9 @@ function MatchDetails({ match, repeated }: { match: DevelopmentMatch; repeated: 
     <details className="sp-dev-search">
       <summary>{t("development.coverageTitle")} · {t(`development.coverage.${primary}`)}</summary>
       {search && <p>{t("development.visibleCatalog")} · {t(`development.coverage.${search.directory}`)}
-        <br />{t("development.role")} · {t(`development.coverage.${search.role}`)}
-        {search.truncated && <> · {t("development.coverage.candidates_truncated")}</>}
-        {search.queryFailed && <> · {t("development.coverage.retrieval_failed")}</>}
-        {!search.detailsComplete && <> · {t("development.coverage.verification_incomplete")}</>}
+        <br />{t("development.role")} · {roleIssues.length
+          ? roleIssues.map(issue => t(`development.coverage.${issue}`)).join(" · ")
+          : t("development.coverage.complete")}
       </p>}
     </details>
   </div>;
