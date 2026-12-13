@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { installMenuFixtures } from "./menu-table-fixtures";
 
 async function setViewportAndGoto(page: Page, width: number, height: number): Promise<void> {
@@ -62,6 +62,84 @@ test.describe("menu permissions", () => {
     await page.getByRole("alertdialog").getByRole("button", { name: "禁用", exact: true }).press("Enter");
     expect((await changed).postDataJSON()).toEqual({ status: "disabled" });
     await expect(page.locator("[autocomplete=username]")).toHaveCount(0);
+  });
+});
+
+test.describe("menu deletion", () => {
+  async function openFirstMenu(page: Page) {
+    const { menus } = await installMenuFixtures(page, ["system:menu:read", "system:menu:write"]);
+    const requests: Route[] = [];
+    await page.route("**/api/system/menus/1", route => { requests.push(route); });
+    await setViewportAndGoto(page, 1440, 900);
+    const rows = page.locator("table.menu-management-table tbody tr");
+    await rows.first().getByRole("button", { name: "编辑" }).press("Enter");
+    const editor = page.getByRole("dialog");
+    const remove = editor.getByRole("button", { name: "删除菜单", exact: true });
+    const prompt = page.getByRole("alertdialog");
+    const confirm = prompt.getByRole("button", { name: "确认删除", exact: true });
+    async function submitDeletion() {
+      await remove.press("Enter");
+      await expect(confirm).toBeDisabled();
+      await prompt.locator("input").fill("fixture-menu-01");
+      await confirm.press("Enter");
+      await expect(prompt).toHaveCount(0);
+      await expect.poll(() => requests.map(r => r.request().method())).toEqual(["DELETE"]);
+      return requests[0]!;
+    }
+    return { menus, rows, editor, remove, prompt, requests, submitDeletion };
+  }
+
+  test("confirmed deletion closes the editor and refreshes the current page", async ({ page }) => {
+    const { menus, rows, editor, submitDeletion } = await openFirstMenu(page);
+    const request = await submitDeletion();
+    menus.shift();
+    await request.fulfill({ json: { message: "ok" } });
+    await expect(rows.last()).toContainText("Fixture Menu 21");
+    await expect(rows.first()).toContainText("Fixture Menu 02");
+    await expect(editor).toHaveCount(0);
+  });
+
+  test("cancelled and rejected deletion keep the menu draft", async ({ page }) => {
+    const { editor, remove, prompt, requests, submitDeletion } = await openFirstMenu(page);
+    const name = editor.getByLabel("菜单名称");
+    await name.fill("Unsaved draft");
+    await remove.press("Enter");
+    await prompt.getByRole("button", { name: "取消" }).press("Enter");
+    await expect(prompt).toHaveCount(0);
+    expect(requests).toHaveLength(0);
+    await expect(name).toHaveValue("Unsaved draft");
+    const request = await submitDeletion();
+    await request.fulfill({ status: 403, json: { error: { message: "删除菜单失败。" } } });
+    await expect(page.getByRole("region", { name: "Notifications" })).toContainText("删除菜单失败");
+    await expect(name).toHaveValue("Unsaved draft");
+  });
+
+  test("late deletion response leaves a different menu draft intact", async ({ page }) => {
+    const { menus, rows, editor, submitDeletion } = await openFirstMenu(page);
+    const request = await submitDeletion();
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+    await rows.nth(1).getByRole("button", { name: "编辑" }).press("Enter");
+    const name = editor.getByLabel("菜单名称");
+    await expect(name).toHaveValue("Fixture Menu 02");
+    await name.fill("Second draft");
+    menus.shift();
+    await request.fulfill({ json: { message: "ok" } });
+    await expect(rows.last()).toContainText("Fixture Menu 21");
+    await expect(name).toHaveValue("Second draft");
+  });
+
+  test("a failed list refresh cannot reopen the deleted menu", async ({ page }) => {
+    const { rows, editor, submitDeletion } = await openFirstMenu(page);
+    const request = await submitDeletion();
+    await page.route("**/api/system/menus/page?*", route =>
+      route.fulfill({ status: 503, json: { error: { message: "Menu list unavailable" } } }));
+    await request.fulfill({ json: { message: "ok" } });
+    await Promise.all([
+      expect(page.getByRole("region", { name: "Notifications" })).toContainText("菜单已删除，但列表刷新失败"),
+      expect(editor).toHaveCount(0),
+      expect(rows.filter({ hasText: "Fixture Menu 01" })).toHaveCount(0),
+    ]);
   });
 });
 
