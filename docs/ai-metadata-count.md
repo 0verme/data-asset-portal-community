@@ -63,7 +63,7 @@
 - `metadata_count_unavailable`：目录/数据库读取失败、统计证据非法或无法安全生成响应链接；不含 `0` 或任何数字。
 - 原有 `answered`、`partial_answer`、`insufficient_evidence`、`retrieval_unavailable`、`generation_unavailable` 的语义和引用校验不变。非 count 响应不允许携带 `metadataCount`。
 
-`sourceLink` 是相对 DAP 路由 `/data-warehouse`，只带与当前统计完全相同的 `domain` / `layer` 参数，不生成 host 或假路径；域名称若被当前公开投影规则脱敏，则使用相同列表 Service 支持的稳定域代码。AI 文本与结构化 filters 均由后端确定性构造，LLM 不可改写值和条件。
+`sourceLink` 使用相对路径 `/data-warehouse`，只带与统计范围一致的 `domain` / `layer` 参数。主题域名称经过脱敏或链接过长时，系统会尝试改用域代码。资产清单优先按名称解析筛选条件。如果该代码也是另一个主题域的名称，链接就会打开错误的清单。此时问答返回 `metadata_count_unavailable`，不执行计数，也不展示数字或链接。AI 文本与结构化 filters 均由后端确定性构造，LLM 不可改写值和条件。
 
 `POST /api/ai/ask/progress` 沿用既有 SSE envelope，统计意图在 `analyzing` event 上附加可选 `intent=metadata_count`；普通资产问答不增加字段。刷新当前 running event 后，UI 可据此显示“正在查询目录统计”；count 路径不发出旧 `counting` 候选步骤（该步骤只描述 RAG candidate 数量），不把权威统计误显示为 Top-K 命中数量。计数证据仅在最终 `result.metadataCount` 返回。
 

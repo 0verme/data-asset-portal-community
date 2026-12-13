@@ -830,15 +830,13 @@ class AIAskService:
         )
 
     @staticmethod
-    def _count_source_link(domain, layer, profile):
+    def _count_source_link(domain, layer, profile, catalog) -> str | None:
         filters = {}
         if domain is not None:
             visible_name = " ".join(
                 redact_public_text(domain.display_name, profile=profile).split()
             )
-            # The page's domain parameter accepts the canonical display name;
-            # if profile redaction changes it, the stable catalog code is the
-            # equivalent supported filter and avoids disclosing the raw label.
+            # Never put the original label in a link if the projection changed it.
             filters["domain"] = (
                 visible_name if visible_name == domain.display_name else domain.code
             )
@@ -848,6 +846,12 @@ class AIAskService:
         if len(f"/data-warehouse{suffix}") > 2048 and domain is not None:
             filters["domain"] = domain.code
             suffix = f"?{urlencode(filters)}"
+        # The list resolves names before codes. A fallback code can therefore
+        # select a different domain even though the question was unambiguous.
+        if domain is not None and filters["domain"] == domain.code and any(
+            row["name"] == domain.code and row["code"] != domain.code for row in catalog["domains"]
+        ):
+            return None
         return f"/data-warehouse{suffix}"
 
     @staticmethod
@@ -899,6 +903,9 @@ class AIAskService:
             intent = resolve_metadata_count_intent(query, catalog)
             if intent is None:
                 return self._metadata_count_ambiguous(respond=respond)
+            source_link = self._count_source_link(intent.domain, intent.layer, profile, catalog)
+            if source_link is None:
+                return self._metadata_count_unavailable(respond=respond)
             progress.check_cancelled()
             progress.start("counting")
             counting_started = True
@@ -938,7 +945,6 @@ class AIAskService:
             )
 
         try:
-            source_link = self._count_source_link(intent.domain, intent.layer, profile)
             metadata_count = AiMetadataCount(
                 metric="table_count",
                 value=value,
