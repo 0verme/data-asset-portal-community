@@ -69,7 +69,9 @@
 
 ## 前端展示
 
-前端从最终响应的 `metadataCount` 读取总数、筛选条件和站内清单链接。表数回答保留完整口径与数据来源。如果重复附上网址会使 `answer` 超过浏览器的 2,000 个 UTF-16 代码单元上限，正文省略网址行，`metadataCount.sourceLink` 仍指向完整的筛选清单。不得从正文或 `candidates.length` 反推总数。
+前端从最终响应的 `metadataCount` 读取总数、筛选条件和站内清单链接。筛选代码和显示名称按服务端契约分别限制为 64 和 256 个 Unicode 码点，扩展汉字按一个码点计。不得从正文或 `candidates.length` 反推总数。
+
+表数回答保留完整口径与数据来源。如果重复附上网址会使 `answer` 超过浏览器的 2,000 个 UTF-16 代码单元上限，正文省略网址行，`metadataCount.sourceLink` 仍指向完整的筛选清单。
 
 ## 验证边界
 

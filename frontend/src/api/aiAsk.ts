@@ -218,6 +218,12 @@ function parseStatisticalResult(value: unknown): AiAskStatisticalResult | null {
   };
 }
 
+function isCountFilterText(value: unknown, limit: number): value is string {
+  // Pydantic counts Unicode code points. Bound the UTF-16 input before expanding it.
+  return isText(value) && value.length <= 2 * limit && value.trim().length > 0
+    && Array.from(value).length <= limit;
+}
+
 function parseMetadataCountFilter(value: unknown): AiMetadataCountFilter | null {
   if (value === undefined || value === null) return null;
   if (!isRecord(value)) throw new Error("Invalid AI metadata count filter.");
@@ -226,8 +232,8 @@ function parseMetadataCountFilter(value: unknown): AiMetadataCountFilter | null 
   const matchedAs = value["matchedAs"];
   const inferred = value["inferred"];
   if (
-    !isText(code) || !code.trim() || code.length > 64
-    || !isText(displayName) || !displayName.trim() || displayName.length > 256
+    !isCountFilterText(code, 64)
+    || !isCountFilterText(displayName, 256)
     || (matchedAs !== "catalog_value" && matchedAs !== "catalog_alias")
     || typeof inferred !== "boolean"
   ) {

@@ -272,6 +272,26 @@ test("AI ask parser adapts the authoritative metadata count contract and keeps i
   }), /statisticalResult is a presentation adapter/);
 });
 
+test("count filters preserve the server's Unicode code point limits", () => {
+  const { metadataCount } = validMetadataCountResponse;
+  const parse = (code: string, displayName: string) => parseAiAskResponse({
+    ...validMetadataCountResponse,
+    metadataCount: {
+      ...metadataCount,
+      filters: { ...metadataCount.filters, domain: { ...metadataCount.filters.domain, code, displayName } },
+    },
+  });
+  const code = "X".repeat(63) + "𠮷";
+  const name = "𠮷" + "甲".repeat(169) + "p".repeat(86);
+  const result = parse(code, name);
+  assert.equal(result.metadataCount?.filters.domain?.code, code);
+  assert.equal(result.statisticalResult?.filters[0]?.value, name);
+  assert.throws(() => parse(code + "X", name), /Invalid AI metadata count filter/);
+  assert.throws(() => parse(code, name + "甲"), /Invalid AI metadata count filter/);
+  assert.throws(() => parse(" ", name), /Invalid AI metadata count filter/);
+  assert.throws(() => parse(code, " "), /Invalid AI metadata count filter/);
+});
+
 test("unresolved metadata count statuses remain failures without numeric evidence", () => {
   for (const status of ["ambiguous_scope", "metadata_count_unavailable"] as const) {
     const parsed = parseAiAskResponse({
