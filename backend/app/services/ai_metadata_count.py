@@ -106,7 +106,7 @@ class _Match:
     inferred: bool
 
 
-def asks_for_field_count(query: str) -> bool:
+def has_field_count_cue(query: str) -> bool:
     """Narrow the existing count exclusion for evidence checks.
 
     Both “有几个字段” and “有哪几个字段” must bypass table/report counts.
@@ -318,6 +318,14 @@ def _has_unknown_scope(remainder: str, *, allow_vague_modifier: bool = False) ->
     return bool(normalized)
 
 
+def needs_field_total(without_labels: str, *, without_parents: str) -> bool:
+    """After masking a count-named asset, require a distinct non-count request.
+
+    A parent qualifier alone does not turn a field total into a lookup.
+    """
+    return bool(_COUNT_CUE_PATTERN.search(without_labels)) or not _has_unknown_scope(without_parents)
+
+
 def resolve_report_count_intent(query: str) -> bool:
     """Return whether a report count is explicitly unfiltered and supported.
 
@@ -375,10 +383,11 @@ def resolve_metadata_count_intent(
 __all__ = [
     "CountDimension",
     "MetadataCountIntent",
-    "asks_for_field_count",
     "classify_count_query",
+    "has_field_count_cue",
     "is_metadata_count_query",
     "is_report_count_query",
+    "needs_field_total",
     "resolve_metadata_count_intent",
     "resolve_report_count_intent",
 ]

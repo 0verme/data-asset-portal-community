@@ -14,7 +14,7 @@ from ..contracts.ai_ask import AiAskCandidate, AiGeneratedAnswer
 from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegistration
 from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
-from .ai_metadata_count import asks_for_field_count
+from .ai_metadata_count import has_field_count_cue, needs_field_total
 from .field_question import FieldQuestion, field_question
 from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_choice_resolves, registered_indicator_question
 from .local_query_plan import IDENTIFIER_ONLY
@@ -449,10 +449,15 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         # Candidate-only interpretation cannot prove complete directory coverage.
         return _indicator_scope(query, request, candidates, tables, edges,
                                 indicator_matches if from_directory else None)
-    # Verified hits cannot establish a field total. Explicit lists already
-    # return bounded partial results, and a registered name can mention a count.
-    if not is_list and asks_for_field_count(query) and not any(_named_definition(query, c) for c in candidates):
-        return AnswerScope("explanation", [], gap="检索结果无法确认字段总数。请在目标资产详情中核对。")
+    if not is_list and has_field_count_cue(query):
+        # A registered name can itself contain a field-count phrase. Only
+        # mask whole phrases so a label like “数量” cannot hide a real request.
+        labels = (name for c in candidates for name in (c.name, c.display_name)
+                  if name and has_field_count_cue(name))
+        remainder = _without_names(query, labels)
+        parents = (name for t in tables for name in (t.name, t.display_name))
+        if needs_field_total(remainder, without_parents=_without_names(remainder, parents)):
+            return AnswerScope("explanation", [], gap="检索结果无法确认字段总数。请在目标资产详情中核对。")
     if _TRACE.search(query):
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if _COMPARISON.search(query):
@@ -660,12 +665,8 @@ def target_coverage_proven(query, scope, selected, verified, searches):
         return _indicator_definition(query, target, searches)
     # Simple named definitions must have an actual description. Leave
     # compound or unsupported questions partial when coverage is bounded.
-    return bool(target.description and _named_definition(query, target))
-
-
-def _named_definition(query, target):
     rest = _without_names(query, (target.name, target.display_name))
-    return bool(re.fullmatch(
+    return bool(target.description and re.fullmatch(
         r"(?:请)?(?:解释|说明)?(?:该|这个)?(?:字段|数据表|报表|接口)?的?(?:业务)?(?:含义|定义)(?:是什么)?[？?。]?", rest.strip()))
 
 
