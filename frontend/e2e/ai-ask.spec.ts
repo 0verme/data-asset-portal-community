@@ -1189,6 +1189,7 @@ test("invalid model output has a specific execution-step explanation", async ({ 
   await page.locator(".sp-ai-execution > summary").click();
   await page.locator(".sp-ai-execution-details > summary").click();
   await expect(page.getByText("模型返回内容无效，无法解析结构化回答")).toBeVisible();
+  await expect(page.locator(".sp-ai-error")).not.toContainText("指标拆解");
 });
 
 test("a partial answer frame without stream completion keeps the interruption in the header", async ({ page }) => {
@@ -1423,6 +1424,47 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
   }
 });
 
+test("indicator development distinguishes an invalid breakdown from an unavailable service", async ({ page }) => {
+  await mockPortalApis(page);
+  await page.route("**/api/ai/status", route => route.fulfill({
+    json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"d".repeat(64)}` },
+  }));
+  const queries: string[] = [];
+  await page.route("**/api/ai/ask/stream", route => {
+    const request = route.request().postDataJSON();
+    expect(request.intent).toBe("indicator_development");
+    queries.push(request.query);
+    const reasonCode = queries.length === 1 ? "invalid_model_output" : "llm_unavailable";
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: executionEvent("step_start", "planning", "拆解指标与公式分支。", { intent: request.intent })
+        + executionEvent("step_error", "planning", "指标拆解未完成。", {})
+        + executionEvent("answer", "answer", "", { response: {
+          status: "generation_unavailable", answer: "本次指标研发请求未能完成。", citations: [], candidates: [],
+          retrievalStatus: "not_run", generationStatus: "unavailable", resultsTruncated: false, reasonCode, elapsedMs: 4,
+        } })
+        + executionEvent("done", "done", "", { status: "failed", stepCount: 1, reasonCode }),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "自定义研发目标", exact: true }).click();
+  const input = page.locator(".sp-search-field input");
+  const alert = page.locator(".sp-ai-error[role=alert]");
+  await input.fill("设计人均订单数");
+  await page.locator(".sp-ask-btn").click();
+  await expect(alert).toContainText("指标拆解未通过核验");
+  await expect(alert).not.toContainText("模型暂不可用");
+  await expect(page.locator(".sp-development")).toHaveCount(0);
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await expect(alert).toContainText("Clarify the metric");
+  expect(queries).toEqual(["设计人均订单数"]);
+  await input.fill("设计人均订单数，用订单数除以人数");
+  await page.locator(".sp-ask-btn").click();
+  await expect(alert).toContainText("The model service is unavailable");
+  await expect(alert).not.toContainText("Clarify the metric");
+  expect(queries).toEqual(["设计人均订单数", "设计人均订单数，用订单数除以人数"]);
+});
+
 test("indicator development retains role-specific details for repeated negative advice", async ({ page }) => {
   const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
   const { query, branches } = sample.development;
@@ -1491,6 +1533,8 @@ test("indicator development selects one intent, renders each V03 branch and clea
   const fact = sample.development.branches[0].operands.a.match.candidates[0].registration;
   fact.name += "加长的指标名称".repeat(20);
   fact.caliberFormula += " /*" + "aggregate_".repeat(45) + "*/";
+  // The same registration can have a verified excerpt in only one branch.
+  sample.development.branches[1].operands.a.match.candidates[0].advice.evidence = null;
   sample.development.branches[1].operands.a.match.candidates[0].registration.aggregation = null;
   sample.development.branches[1].operands.c.match.candidates[0].registration.aggregation = "LEGACY_UNKNOWN";
   let grant = true;
@@ -1523,6 +1567,14 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await expect(result.locator(".sp-dev-branch")).toHaveCount(2);
   await expect(result.locator(".sp-dev-counts dd")).toHaveText(["3", "2", "0", "0"]);
   await expect(result.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB303");
+  const firstRole = result.locator(".sp-dev-branch").first().locator(".sp-dev-operand").first();
+  const secondRole = result.locator(".sp-dev-branch").last().locator(".sp-dev-operand").first();
+  await expect(firstRole.locator(".sp-dev-advice")).toContainText("登记依据");
+  await expect(secondRole.locator(".sp-dev-status")).toContainText("有登记候选");
+  await expect(secondRole.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB301");
+  await expect(secondRole.locator(".sp-dev-advice strong")).toHaveText("建议依据不足，请人工核对适用条件。");
+  await expect(secondRole.locator(".sp-dev-advice")).toContainText("需求原文");
+  await expect(secondRole.locator(".sp-dev-advice")).not.toContainText("登记依据");
   await expect(result).toContainText("业务口径有差异");
   await expect(result).toContainText("需求未明确，待确认");
   const facts = result.locator(".sp-dev-facts");
@@ -1541,6 +1593,8 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(result).toHaveAccessibleName("Metric Development");
+  await expect(secondRole.locator(".sp-dev-status")).toContainText("Registered candidate");
+  await expect(secondRole.locator(".sp-dev-advice strong")).toContainText("Check suitability manually");
   await expect(progress.getByText("Metric decomposition complete.", { exact: true })).toBeVisible();
   await expect(facts.locator("dd:last-child")).toHaveText(["No aggregation", "Sum", "Distinct count", "—", "—"]);
   await expect(result.getByText("Certification and status", { exact: true })).toHaveCount(0);

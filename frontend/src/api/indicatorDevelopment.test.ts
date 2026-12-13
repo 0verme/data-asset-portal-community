@@ -90,6 +90,19 @@ test("unverified evidence does not imply that registration details are missing",
   assert.deepEqual(coverageIssues(match, "role"), ["retrieval_failed", "details_incomplete"]);
 });
 
+test("only manual confirmation can retain a candidate without advice evidence", () => {
+  const sample = structuredClone(frozen);
+  const advice = sample.development.branches[0]!.operands["a"]!.match.candidates[0]!.advice;
+  advice.evidence = null;
+  const { development } = parseDevelopmentAnswer(sample, query);
+  assert.equal(development.branches[0]!.operands["a"]!.match.status, "REGISTERED");
+  assert.equal(developmentOverview(development).reviewable, 0);
+  for (const kind of ["evaluate_reuse", "caliber_differs", "avoid_direct_reuse"] as const) {
+    advice.kind = kind;
+    assert.throws(() => parseDevelopmentAnswer(sample, query));
+  }
+});
+
 test("development terminal accepts matching reasons and rejects mismatched status or reasons", () => {
   const done = (status: string, reasonCode?: string) => parseExecutionEvent({
     event: "done",

@@ -38,7 +38,9 @@ function MatchDetails({ match, repeated }: { match: DevelopmentMatch; repeated: 
           <dt>{t("development.aggregation")}</dt><dd>{aggregationLabel(fact.aggregation, t)}</dd>
         </dl>
         <div className="sp-dev-advice">
-          <strong>{t("development.adviceTitle")} · {t(`development.advice.${advice.kind}`)}</strong>
+          <strong>{advice.evidence
+            ? <>{t("development.adviceTitle")} · {t(`development.advice.${advice.kind}`)}</>
+            : t("development.manualReview")}</strong>
           {advice.requirement && <p>{t("development.requirement")} · {advice.requirement}</p>}
           {advice.evidence && <p>{t("development.evidence")} · {advice.evidence.quote}</p>}
         </div>

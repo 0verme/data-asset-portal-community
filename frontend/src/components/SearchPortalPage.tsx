@@ -332,10 +332,16 @@ function AiAskSection({
       : !response?.metadataCount && (response?.status === "ambiguous_scope" || response?.status === "metadata_count_unavailable")
         ? countFailureCopy(response, t)
         : "";
-  const developmentFailure = developmentRun && response?.status === "generation_unavailable"
-    ? response.reasonCode === "llm_timeout" ? t("development.timeout")
-      : response.reasonCode === "llm_unavailable" ? t("development.unavailable") : ""
-    : "";
+  let developmentFailure = "";
+  if (developmentRun && response?.status === "generation_unavailable") {
+    if (response.reasonCode === "llm_timeout") developmentFailure = t("development.timeout");
+    else if (response.reasonCode === "llm_unavailable") developmentFailure = t("development.unavailable");
+    else if (response.reasonCode === "invalid_model_output" && response.retrievalStatus === "not_run"
+      && executionEvents.some(e => e.event === "step_start" && e.stepId === "planning"
+        && e.data?.["intent"] === "indicator_development")) {
+      developmentFailure = t("development.invalidPlan");
+    }
+  }
   const errorText = error ? askErrorText(error, t) : "";
   const failureMessage = errorText || developmentFailure || responseFailure;
   const sourceCandidates = response
