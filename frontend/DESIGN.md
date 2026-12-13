@@ -99,6 +99,7 @@ Kumo 桥接还定义 --dap-* 语义映射，并把它们映射到 Kumo 的颜色
 - **品牌区（`.topbar-brand` / `.brand`）**：桌面端 Logo（`.brand-mark`）为 `35px × 35px`、`border-radius: 10px`，品牌名（`.brand-name`）为 `17px`、`font-weight: 600`、`letter-spacing: -0.02em`（`<= 860px` 收敛为 `14px`），英文副标题（`small`）为 `11px`，随品牌槽的实际空间显示或收起；移动端 Logo 为 `32px × 32px`、`border-radius: var(--radius-sm)`，品牌名为 `13px` 并由 `mobile-brand` 容器查询在极窄可用宽度下自动收起。
 - **主导航胶囊（`.mainnav`）**：`min-height: 44px`、`padding: 4px 8px`、`border-radius: 999px`、`1px solid var(--line)`、半透明 Surface 背景与 `--shadow-sm` 阴影，内部主导航按钮高 `34px`、`border-radius: 999px`、`12px` 字号；Hover 加深文字为 `--ink`，当前主导航项或含当前页的“更多”按钮采用标准分段胶囊选中态（`--accent-soft` 浅色胶囊背景、`--accent` 主题文字色与 `600` 字重，无底边内阴影）；保留 Adapter 的键盘可见焦点和禁用语义（如菜单加载提示）。
 - **共同操作区（`.topbar-actions`）**：桌面端间距 `gap: 9px`，语言切换器 `12px` 字号，主题切换（`.theme-toggle`）、风格设置（`.appearance-trigger`）、登录按钮（`.login-cta`）、用户胶囊（`.user-chip`）及退出按钮（`.logout-btn`）统一使用 `height: 39px`、`border-radius: 999px` 与半透明 Surface 背景（图标按钮宽 `39px`）；移动端（`< 769px`）所有顶栏可点击控件（含 Hamburger、移动搜索开关、语言、主题、风格设置、登录/退出）统一为 `44px × 44px` 触控尺寸。
+- **访客登录**在手机顶栏只显示登录图标，保留与当前语言一致的按钮名称，点击或按 Enter 均可打开登录框。宽度达到 769px 后，图标与登录文字同时显示。
 
 #### 允许的页面功能差异
 

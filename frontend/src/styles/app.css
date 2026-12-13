@@ -3269,7 +3269,7 @@
     .topbar :is(.language-switcher, .login-cta) {
       justify-content: center;
     }
-    .topbar .login-cta span { display: none; }
+    .topbar .login-cta-label { display: none; }
 
     .authbar { gap: 0; }
     .authbar:has(.logout-btn) .user-chip { display: none; }

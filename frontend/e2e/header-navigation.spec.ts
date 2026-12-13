@@ -213,6 +213,21 @@ test("guest AuthBar DAP Button preserves login modal behavior", async ({ page })
   await expect(loginDialog.getByRole("heading", { name: "管理员登录" })).toBeVisible();
   await loginDialog.getByRole("button", { name: "暂不登录" }).click();
   await expect(loginDialog).toHaveCount(0);
+
+  // The touch target can be visible while both the icon and caption are hidden.
+  for (const width of [769, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(login.locator("svg")).toBeInViewport({ ratio: 1 });
+    await expect(login).toHaveText(width >= 769 ? "登录" : "", { useInnerText: true });
+    if (width < 769) {
+      await expect(login).toHaveCSS("width", "44px");
+      await expect(login).toHaveCSS("height", "44px");
+    }
+  }
+  await page.goto("/");
+  await expect(login.locator("svg")).toBeInViewport({ ratio: 1 });
+  await login.press("Enter");
+  await expect(loginDialog.getByRole("heading", { name: "管理员登录" })).toBeVisible();
 });
 
 test("authenticated AuthBar DAP IconButton preserves logout behavior", async ({ page }) => {
