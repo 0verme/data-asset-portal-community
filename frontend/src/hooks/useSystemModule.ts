@@ -255,10 +255,10 @@ export function useSystemModule({
   }, []);
 
   const guarded = React.useCallback(
-    (action: () => void | Promise<void>) => {
+    (action: () => void | Promise<void>, permission?: string) => {
       requireLogin(() => {
         void action();
-      });
+      }, permission);
     },
     [requireLogin],
   );
@@ -447,6 +447,14 @@ export function useSystemModule({
     });
   }, [currentPage, itemPage, itemPageSize, loadItems, query, selectedCategoryCode]);
 
+  const openNewMenu = React.useCallback(() => {
+    guarded(() => {
+      setMenuErrors([]);
+      setMenuForm(DEFAULT_MENU_FORM);
+      setMenuModal({ open: true, mode: 'new', initial: null, busy: false });
+    }, 'system:menu:write');
+  }, [guarded]);
+
   React.useEffect(() => {
     if (!actionIntent) return;
     if (actionIntent === 'new-user') {
@@ -467,15 +475,9 @@ export function useSystemModule({
         setParamModal({ open: true, mode: 'new', initial: null, busy: false });
       });
     }
-    if (actionIntent === 'new-menu') {
-      guarded(() => {
-        setMenuErrors([]);
-        setMenuForm(DEFAULT_MENU_FORM);
-        setMenuModal({ open: true, mode: 'new', initial: null, busy: false });
-      });
-    }
+    if (actionIntent === 'new-menu' && currentPage === 'menus') openNewMenu();
     onActionHandled?.();
-  }, [actionIntent, categories, guarded, onActionHandled, selectedCategoryCode]);
+  }, [actionIntent, categories, currentPage, guarded, onActionHandled, openNewMenu, selectedCategoryCode]);
 
   const openNewUser = (): void =>
     guarded(() => {
@@ -519,13 +521,6 @@ export function useSystemModule({
       setParamModal({ open: true, mode: 'edit', initial: item, busy: false });
     });
 
-  const openNewMenu = (): void =>
-    guarded(() => {
-      setMenuErrors([]);
-      setMenuForm(DEFAULT_MENU_FORM);
-      setMenuModal({ open: true, mode: 'new', initial: null, busy: false });
-    });
-
   const openEditMenu = (menu: MenuItem): void =>
     guarded(() => {
       setMenuErrors([]);
@@ -541,7 +536,7 @@ export function useSystemModule({
         desc: menu.desc || '',
       });
       setMenuModal({ open: true, mode: 'edit', initial: menu, busy: false });
-    });
+    }, 'system:menu:write');
 
   const validateUserForm = (): boolean => {
     const errors: SystemFormIssue[] = [];
@@ -693,7 +688,7 @@ export function useSystemModule({
       } catch (nextError: unknown) {
         toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.menuStatus')));
       }
-    });
+    }, 'system:menu:write');
 
   const handleMoveMenu = (menu: MenuItem, direction: 'up' | 'down'): void =>
     guarded(async () => {
@@ -703,7 +698,7 @@ export function useSystemModule({
       } catch (nextError: unknown) {
         toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.menuOrder')));
       }
-    });
+    }, 'system:menu:write');
 
   // 二次确认由列表 RowActions（confirmDelete）负责，此处直接执行删除。
   const handleDeleteMenu = (menu: MenuItem): void =>
@@ -714,7 +709,7 @@ export function useSystemModule({
       } catch (nextError: unknown) {
         toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.menuDelete')));
       }
-    });
+    }, 'system:menu:write');
 
   const handleResetPassword = (user: MockSystemUser): void =>
     guarded(async () => {

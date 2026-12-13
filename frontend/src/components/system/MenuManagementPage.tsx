@@ -63,20 +63,22 @@ export function MenuManagementPage({
           <div className="page-sub">
             <Trans t={t} i18nKey="adminDirectory.menu.total" count={total} components={{ b: <b /> }} />
             {query ? t("adminDirectory.matching", { query }) : null}
-            {t("adminDirectory.menu.summaryHint")}
+            {canEdit ? t("adminDirectory.menu.summaryHint") : null}
           </div>
         </div>
-        <div className="head-actions">
-          <Button className="btn primary" variant="primary" type="button" onClick={onNew}>
-            <Icon name="plus" size={15} />{t("adminDirectory.menu.new")}
-          </Button>
-        </div>
+        {canEdit ? (
+          <div className="head-actions">
+            <Button className="btn primary" variant="primary" type="button" onClick={onNew}>
+              <Icon name="plus" size={15} />{t("adminDirectory.menu.new")}
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {!filteredMenus.length ? (
         <EmptyState
           title={t("adminDirectory.menu.empty")}
-          desc={query ? t("adminDirectory.menu.emptySearch") : t("adminDirectory.menu.emptyHint")}
+          desc={query ? t("adminDirectory.menu.emptySearch") : canEdit ? t("adminDirectory.menu.emptyHint") : null}
           actionText={canEdit && !query ? t("adminDirectory.menu.new") : ""}
           onAction={canEdit && !query ? onNew : undefined}
         />
@@ -93,7 +95,9 @@ export function MenuManagementPage({
                   <th style={{ width: 100 }}>{t("adminDirectory.menu.visibility")}</th>
                   <th style={{ width: 96 }}>{t("adminDirectory.status")}</th>
                   <th>{t("adminDirectory.description")}</th>
-                  <th className="menu-actions-head" style={{ width: 240, textAlign: "right" }}>{t("adminDirectory.actions")}</th>
+                  {canEdit ? (
+                    <th className="menu-actions-head" style={{ width: 240, textAlign: "right" }}>{t("adminDirectory.actions")}</th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -102,24 +106,28 @@ export function MenuManagementPage({
                     <td data-label={t("adminDirectory.menu.order")}>
                       <div className="system-cell-inline">
                         <span className="mono">{item.order}</span>
-                        <IconButton
-                          aria-label={t("adminDirectory.menu.up")}
-                          disabled={!!query || (page === 1 && index === 0)}
-                          icon={<Icon name="up" size={14} />}
-                          onClick={() => onMove(item, "up")}
-                          size="sm"
-                          type="button"
-                          variant="secondary"
-                        />
-                        <IconButton
-                          aria-label={t("adminDirectory.menu.down")}
-                          disabled={!!query || (page === Math.max(1, Math.ceil(total / pageSize)) && index === filteredMenus.length - 1)}
-                          icon={<Icon name="down" size={14} />}
-                          onClick={() => onMove(item, "down")}
-                          size="sm"
-                          type="button"
-                          variant="secondary"
-                        />
+                        {canEdit ? (
+                          <>
+                            <IconButton
+                              aria-label={t("adminDirectory.menu.up")}
+                              disabled={!!query || (page === 1 && index === 0)}
+                              icon={<Icon name="up" size={14} />}
+                              onClick={() => onMove(item, "up")}
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                            />
+                            <IconButton
+                              aria-label={t("adminDirectory.menu.down")}
+                              disabled={!!query || (page === Math.max(1, Math.ceil(total / pageSize)) && index === filteredMenus.length - 1)}
+                              icon={<Icon name="down" size={14} />}
+                              onClick={() => onMove(item, "down")}
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                            />
+                          </>
+                        ) : null}
                       </div>
                     </td>
                     <td data-label="" className="menu-name-cell">
@@ -133,16 +141,18 @@ export function MenuManagementPage({
                     <td data-label={t("adminDirectory.menu.visibility")}>{item.adminOnly ? t("adminDirectory.menu.adminOnly") : t("adminDirectory.menu.allUsers")}</td>
                     <td data-label={t("adminDirectory.status")}><StatusBadge status={item.status} /></td>
                     <td data-label={t("adminDirectory.description")}><span className="system-line-clamp"><Highlight text={item.desc || "-"} q={query} /></span></td>
-                    <td data-label="" className="mobile-card-actions menu-actions-cell" style={{ textAlign: "right" }}>
-                      <RowActions
-                        onEdit={() => onEdit(item)}
-                        toggle={{
-                          enabled: item.status === "enabled",
-                          label: item.name,
-                          onToggle: () => onChangeStatus(item, item.status === "enabled" ? "disabled" : "enabled"),
-                        }}
-                      />
-                    </td>
+                    {canEdit ? (
+                      <td data-label="" className="mobile-card-actions menu-actions-cell" style={{ textAlign: "right" }}>
+                        <RowActions
+                          onEdit={() => onEdit(item)}
+                          toggle={{
+                            enabled: item.status === "enabled",
+                            label: item.name,
+                            onToggle: () => onChangeStatus(item, item.status === "enabled" ? "disabled" : "enabled"),
+                          }}
+                        />
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

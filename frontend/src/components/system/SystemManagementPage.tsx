@@ -194,7 +194,7 @@ export function SystemManagementPage({
       </FormModal>
 
       <FormModal
-        open={menuModal.open}
+        open={route.page === "menus" && canEdit && menuModal.open}
         title={t(menuModal.mode === "edit" ? "systemFeedback.dialog.editMenu" : "systemManagement.newMenu")}
         subtitle={menuModal.mode === "edit" ? t("systemFeedback.dialog.editing", { name: menuModal.initial?.name || "-" }) : t("systemFeedback.dialog.newMenu")}
         icon="layers"
