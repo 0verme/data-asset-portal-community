@@ -31,6 +31,7 @@
       "missingDone": "The progress stream closed without a completion event.",
       "missingAnswer": "The progress stream did not return a complete answer.",
       "developmentMismatch": "The metric development result did not match the request contract.",
+      "invalidAnswer": "Could not verify the answer and its citations. No result was shown.",
       "invalidEvent": "The stream contained an invalid or unsupported progress event."
     },
     "messages": {

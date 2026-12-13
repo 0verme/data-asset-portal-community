@@ -147,7 +147,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isStableId(value: unknown): value is number {
-  return Number.isInteger(value) && Number(value) > 0;
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 export function containsControlCharacters(value: string): boolean {
@@ -508,6 +508,9 @@ export function parseAiAskResponse(value: unknown): AiAskResponse {
     throw new Error("Non-count AI responses must not contain metadata count evidence.");
   }
   if (status === "answered" || status === "partial_answer") {
+    if (!answer.trim() || (retrievalStatus !== "available" && retrievalStatus !== "degraded")) {
+      throw new Error("Invalid cited AI answer.");
+    }
     if (!citations.length || generationStatus !== "completed") {
       throw new Error("Answered AI response must contain verified citations.");
     }

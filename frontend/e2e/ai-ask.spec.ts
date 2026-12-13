@@ -1276,6 +1276,39 @@ test("failed retrieval without a reported candidate count does not claim active 
   await expect(stages).not.toContainText(/Searching for assets|Found 0 candidates/);
 });
 
+for (const fault of ["unsafe field ID", "skipped retrieval", "empty answer"]) {
+  test(`invalid cited result stays out of the page and history: ${fault}`, async ({ page }) => {
+    await openAiPortal(page);
+    const query = "列出销售资产";
+    const response = answer(query);
+    if (fault === "unsafe field ID") {
+      response.candidates[0]!.fieldId = Number.MAX_SAFE_INTEGER + 1;
+      response.citations[0]!.fieldId = Number.MAX_SAFE_INTEGER + 1;
+    } else if (fault === "skipped retrieval") response.retrievalStatus = "not_run";
+    else response.answer = "  ";
+    let requests = 0;
+    await page.route("**/api/ai/ask/stream", (route) => {
+      requests++;
+      return route.fulfill({
+        contentType: "text/event-stream",
+        body: executionEvent("answer", "answer", "", { response })
+          + executionEvent("done", "done", "", { status: "completed" }),
+      });
+    });
+    await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
+    await page.getByRole("button", { name: "问 AI", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "AI 问答 进度中断" })).toBeVisible();
+    const message = page.locator(".sp-ai-error[role=alert] span[title]");
+    await expect(message).toHaveText("无法核对本次回答和引用，未展示结果。");
+    await expect(message).toHaveAttribute("title", /Invalid AI ask candidate|Invalid cited AI answer/);
+    await expect(page.locator(".sp-ai-summary, .sp-ai-candidate")).toHaveCount(0);
+    expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
+    await page.getByRole("button", { name: "切换到英文" }).click();
+    await expect(message).toHaveText("Could not verify the answer and its citations. No result was shown.");
+    expect(requests).toBe(1);
+  });
+}
+
 test("a partial answer frame without stream completion keeps the interruption in the header", async ({ page }) => {
   await openAiPortal(page);
   const query = "列出销售资产";
@@ -1287,6 +1320,7 @@ test("a partial answer frame without stream completion keeps the interruption in
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
   const result = page.getByRole("region", { name: "AI 问答结果" });
   await expect(result.getByRole("alert")).toContainText("问答进度事件解析失败");
+  await expect(result.getByRole("alert")).not.toContainText("AI 问答请求失败");
   await expect(result.locator(".sp-ai-answer-status")).toHaveText("进度中断");
   await expect(result.locator(".sp-ai-summary")).toHaveCount(0);
   await result.locator(".sp-ai-execution > summary").click();

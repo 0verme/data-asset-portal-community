@@ -18,6 +18,9 @@ const contractReasons = new Map<string, string>([
   ["AI 问答进度流未正常结束。", "missingDone"],
   ["AI 问答进度流缺少完整答案。", "missingAnswer"],
   ["指标研发结果与请求契约不一致。", "developmentMismatch"],
+  ["Invalid AI ask candidate.", "invalidAnswer"],
+  ["Invalid AI ask citation.", "invalidAnswer"],
+  ["Invalid cited AI answer.", "invalidAnswer"],
   ...[
     "AI 问答进度事件包含不支持的数据。", "AI 问答进度事件包含不支持的阶段标识。", "AI 问答阶段耗时事件格式无效。",
     "AI 问答证据引用事件格式无效。", "AI 问答进度流包含未知事件。", "AI 问答进度事件格式无效。",
@@ -32,7 +35,7 @@ export function askErrorText(error: AskDisplayError, t: TFunction<"common">): st
   if ("contract" in error) {
     const key = contractReasons.get(error.contract);
     const message = key ? t(`askExecution.contract.${key}`, { defaultValue: error.contract }) : error.contract;
-    return t("aiAsk.errors.contract", { message });
+    return key === "invalidAnswer" ? message : t("aiAsk.errors.contract", { message });
   }
   if ("timeout" in error) {
     const duration = t(`remoteDiagnostic.${error.unit}`, { value: error.timeout });
