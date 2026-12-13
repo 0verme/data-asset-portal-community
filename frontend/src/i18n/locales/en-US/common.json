@@ -220,6 +220,7 @@
   "development": {
     "timeout": "The model timed out. Submit the complete request to try again.",
     "unavailable": "The model service is unavailable. The analysis could not be completed.",
+    "invalidPlan": "The metric breakdown could not be verified. Clarify the metric and how to calculate it, then ask again.",
     "singleTurn": "Single turn",
     "cancelled": "Cancelled",
     "progress": "Development progress",
@@ -232,7 +233,7 @@
     "mode": "Metric Development",
     "example": "Which underlying indicators can I reuse for the omnichannel valid order rate?",
     "match": {
-      "REGISTERED": "Registered",
+      "REGISTERED": "Registered candidate",
       "NOT_FOUND": "No match found",
       "UNKNOWN": "Unverified"
     },
@@ -245,7 +246,8 @@
     "meaning": "Registered meaning",
     "formula": "Registered formula",
     "aggregation": "Aggregation",
-    "adviceTitle": "AI development advice",
+    "adviceTitle": "Development advice",
+    "manualReview": "Check suitability manually. There is no verified evidence for a recommendation.",
     "advice": {
       "evaluate_reuse": "Evaluate reuse",
       "confirm_conditions": "Confirm applicability",
