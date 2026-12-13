@@ -636,6 +636,7 @@ export function SearchPortalPage({
   const resetSearchState = (nextScope = scope): void => {
     initialSearchBootstrapPendingRef.current = false;
     initialSearchLocationRef.current = "";
+    submittedQuestion.current = "";
     clearCompletedAsk();
     stopTyping();
     const preservedScope = validScopeKeys.has(nextScope)
@@ -696,6 +697,7 @@ export function SearchPortalPage({
     }
     stopTyping();
     initialSearchBootstrapPendingRef.current = false;
+    submittedQuestion.current = "";
     clearCompletedAsk();
     setDevelopmentMode(false);
     const seq = ++requestSeq.current;
@@ -903,10 +905,17 @@ export function SearchPortalPage({
     }
   });
   const onLeave = useEffectEvent(discardDevelopment);
-  const { revalidateSession } = useAuth();
+  const { auth, revalidateSession } = useAuth();
+  // A failed availability check can hide the Ask panel while its question is still in the URL.
+  // Only submitting a keyword search hands the URL back to search.
+  const hasAskEntry = () => Boolean(submittedQuestion.current || hasCompletedAskFor(askHistoryOwner));
+  const onAskAccessLost = useEffectEvent(() => {
+    if (!auth.user || developmentRun.current) return;
+    if (hasAskEntry()) resetSearchState();
+  });
   const checkAskOwner = useEffectEvent((signal: AbortSignal) => {
     // Availability can remain true for guests after the signed-in owner loses access.
-    if (developmentRun.current || (!aiQuery && !hasCompletedAskFor(askHistoryOwner))) return;
+    if (developmentRun.current || (!aiQuery && !hasAskEntry())) return;
     return revalidateSession(signal, () => resetSearchState());
   });
 
@@ -933,6 +942,7 @@ export function SearchPortalPage({
         // Revocation is definitive. A transient check failure can be retried,
         // but never keep a stale grant or silently submit the query again.
         if (code === 401 || code === 403) {
+          onAskAccessLost();
           onCapability({ enabled: false });
           return;
         }
@@ -951,6 +961,7 @@ export function SearchPortalPage({
       else refresh();
     }
     refresh();
+    window.addEventListener("app:signed-out", onAskAccessLost);
     window.addEventListener("pageshow", refresh);
     window.addEventListener("focus", refresh);
     window.addEventListener("pagehide", leave);
@@ -958,6 +969,7 @@ export function SearchPortalPage({
     return () => {
       window.clearTimeout(timer);
       controller?.abort();
+      window.removeEventListener("app:signed-out", onAskAccessLost);
       window.removeEventListener("pageshow", refresh);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pagehide", leave);

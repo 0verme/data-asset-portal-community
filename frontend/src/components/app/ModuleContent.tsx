@@ -6,6 +6,7 @@ import type { NavigationActions } from "../../hooks/useNavigationController.ts";
 import type { PortalTarget } from "../../routing/portalNavigation.ts";
 import type { ModuleId } from "../../routing/types.ts";
 import { SearchPortalPage } from "../SearchPortalPage.tsx";
+import { clearCompletedAsk } from "../portal/aiAskHistory.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
 import type { AppModuleContext } from "./appTypes.ts";
 
@@ -350,6 +351,12 @@ export interface ModuleContentProps {
 }
 
 export function ModuleContent({ module, context }: ModuleContentProps): React.ReactElement {
+  // On reload or Back, the sign-in prompt can replace the portal entirely.
+  // Drop the inaccessible answer but keep the ordinary search deep link.
+  React.useEffect(() => {
+    if (module === "portal" && context.businessAccessReady && context.catalogAccessDisabled) clearCompletedAsk();
+  }, [module, context.businessAccessReady, context.catalogAccessDisabled]);
+
   const renderer = MODULE_RENDERERS[module] || MODULE_RENDERERS.dwm;
   if (module === "notFound") return renderer({ context });
   if (context.businessAccessReady === false) {
