@@ -59,6 +59,17 @@ test("execution parser validates event envelope and preserves only DAP-authorize
   assert.throws(() => parseAiAskExecutionEvent({ event: "answer", data: "{" }), /事件格式无效/);
 });
 
+test("search progress accepts 300 Unicode code points and rejects a longer message", () => {
+  const frame = event("step_start", { query: "𠮷安门店" });
+  const withMessage = (message: string) => ({
+    ...frame,
+    data: JSON.stringify({ ...JSON.parse(frame.data), message }),
+  });
+  const message = "检索：𠮷" + "门".repeat(296);
+  assert.equal(parseAiAskExecutionEvent(withMessage(message)).message, message);
+  assert.throws(() => parseAiAskExecutionEvent(withMessage(message + "店")), /事件格式无效/);
+});
+
 test("metadata-count execution events accept exact zero and reject malformed count evidence", () => {
   const parsed = parseAiAskExecutionEvent(event(
     "step_complete",

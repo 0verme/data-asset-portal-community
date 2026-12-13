@@ -1,7 +1,7 @@
 import { API_MODE } from "../config/apiMode.ts";
 import { AI_ASK_REQUEST_TIMEOUT } from "../config/request.ts";
 import { requestRemoteEventStream, type RemoteServerSentEvent } from "./http.ts";
-import { containsControlCharacters, parseAiAskResponse, type AiAskResponse } from "./aiAsk.ts";
+import { containsControlCharacters, isAskTextWithinLimit, parseAiAskResponse, type AiAskResponse } from "./aiAsk.ts";
 
 import { parseDevelopmentAnswer, type DevelopmentAnswer } from "./indicatorDevelopment.ts";
 
@@ -246,7 +246,7 @@ export function parseExecutionEvent(event: RemoteServerSentEvent, developmentQue
     typeof requestId !== "string" || !/^[a-f0-9-]{8,64}$/i.test(requestId)
     || typeof stepId !== "string" || !/^[a-z0-9-]{1,80}$/i.test(stepId)
     || typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))
-    || typeof message !== "string" || message.length > 300
+    || !isAskTextWithinLimit(message, 300)
     || (rawData !== undefined && !isRecord(rawData))
   ) {
     contractError("AI 问答进度事件格式无效。");
@@ -358,7 +358,7 @@ export async function askAiWithExecution(
   intent?: "indicator_development",
 ): Promise<AiAskExecutionResult> {
   const normalizedQuery = String(query ?? "").trim();
-  if (!normalizedQuery || normalizedQuery.length > 500) {
+  if (!normalizedQuery || !isAskTextWithinLimit(normalizedQuery, 500)) {
     throw new Error("问题长度必须为 1–500 个字符。");
   }
   if (typeof import.meta.env !== "undefined" && import.meta.env.VITE_API_MODE === "mock") {

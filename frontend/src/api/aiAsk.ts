@@ -218,10 +218,19 @@ function parseStatisticalResult(value: unknown): AiAskStatisticalResult | null {
   };
 }
 
+// Python counts Unicode code points. String iteration keeps surrogate pairs together.
+export function askTextLength(value: string): number {
+  let length = 0;
+  for (const _ of value) length++;
+  return length;
+}
+
+export function isAskTextWithinLimit(value: unknown, limit: number): value is string {
+  return isText(value) && value.length <= 2 * limit && askTextLength(value) <= limit;
+}
+
 function isCountFilterText(value: unknown, limit: number): value is string {
-  // Pydantic counts Unicode code points. Bound the UTF-16 input before expanding it.
-  return isText(value) && value.length <= 2 * limit && value.trim().length > 0
-    && Array.from(value).length <= limit;
+  return isAskTextWithinLimit(value, limit) && value.trim().length > 0;
 }
 
 function parseMetadataCountFilter(value: unknown): AiMetadataCountFilter | null {

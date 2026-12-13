@@ -1,3 +1,4 @@
+import { askTextLength } from "../api/aiAsk.ts";
 import { COVERAGE_REASONS, type AiAskExecutionEvent, type AiAskExecutionStatus } from "../api/aiAskExecution.ts";
 
 const MAX_EVENTS = 200;
@@ -121,7 +122,7 @@ export function formatSafeAiAskDiagnostics(
   const diagnostics = {
     format: "dap-ai-ask-diagnostics-v1",
     status: status && VALID_STATUSES.has(status) ? status : null,
-    queryLength: query.length,
+    queryLength: askTextLength(query),
     ...(requestId ? { requestId } : {}),
     eventCount: events.length,
     omittedEvents: Math.max(0, events.length - safeEvents.length),
