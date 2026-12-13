@@ -17,15 +17,13 @@ function description(stage: AiAskStageSummary, t: TFunction): string {
     return concept ? t("askExecution.outcomes.concept", { concept }) : "";
   }
   if (stage.id === "retrieval") {
-    return stage.candidateCount === null
-      ? t("askExecution.outcomes.retrieval")
-      : t("askExecution.outcomes.candidates", { count: stage.candidateCount });
+    return stage.candidateCount === null ? "" : t("askExecution.outcomes.candidates", { count: stage.candidateCount });
   }
   if (stage.id === "verification") {
     const parts: string[] = [];
-    if (stage.verifiedTableCount !== null) parts.push(t("askExecution.outcomes.tables", { count: stage.verifiedTableCount }));
-    if (stage.verifiedFieldCount !== null) parts.push(t("askExecution.outcomes.fields", { count: stage.verifiedFieldCount }));
-    return parts.join(" · ");
+    if (stage.verifiedTableCount !== null) parts.push(t("aiAsk.progress.tableCount", { count: stage.verifiedTableCount }));
+    if (stage.verifiedFieldCount !== null) parts.push(t("aiAsk.progress.fieldCount", { count: stage.verifiedFieldCount }));
+    return parts.length ? t("aiAsk.progress.verified", { details: parts.join(" · ") }) : "";
   }
   return stage.status === "completed" ? t("askExecution.outcomes.generated") : "";
 }

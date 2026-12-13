@@ -48,7 +48,7 @@ import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
 import { clearCompletedAsk, hasCompletedAskFor, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
 import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import { portalRecommendationLabel, portalStatLabel } from "./portal/portalCopy.ts";
-import { askErrorText, countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
+import { askErrorText, askUnavailableText, countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
 import {
   getRagRecommendations,
   unifiedSearch,
@@ -314,24 +314,12 @@ function AiAskSection({
 }: AiAskSectionProps) {
   const { t } = useTranslation();
   if (!query) return null;
-  const responseFailure = !response?.metadataCount && response?.status === "retrieval_unavailable"
-    ? response.reasonCode === "retrieval_timeout"
-      ? t("aiAsk.errors.retrievalTimeout")
-      : response.reasonCode === "llm_timeout" ? t("aiAsk.errors.totalTimeout") : t("aiAsk.errors.retrievalUnavailable")
-    : !response?.metadataCount && response?.status === "generation_unavailable"
-      ? response.reasonCode === "llm_daily_quota_exceeded"
-        ? t("aiAsk.errors.dailyQuotaExceeded")
-        : response.reasonCode === "llm_quota_unavailable"
-          ? t("aiAsk.errors.quotaUnavailable")
-          : response.reasonCode === "llm_timeout"
-            ? t("aiAsk.errors.generationTimeout")
-            : response.reasonCode === "ai_disabled" ? t("aiAsk.errors.disabled")
-              : response.reasonCode === "llm_busy" ? t("aiAsk.errors.modelBusy")
-                : response.reasonCode === "llm_not_configured" ? t("aiAsk.errors.modelNotConfigured")
-                  : t("aiAsk.errors.generationUnavailable")
-      : !response?.metadataCount && (response?.status === "ambiguous_scope" || response?.status === "metadata_count_unavailable")
-        ? countFailureCopy(response, t)
-        : "";
+  const responseFailure = !response?.metadataCount
+    && (response?.status === "retrieval_unavailable" || response?.status === "generation_unavailable")
+    ? askUnavailableText(response.status, response.reasonCode, t)
+    : !response?.metadataCount && (response?.status === "ambiguous_scope" || response?.status === "metadata_count_unavailable")
+      ? countFailureCopy(response, t)
+      : "";
   let developmentFailure = "";
   if (developmentRun && response?.status === "generation_unavailable") {
     if (response.reasonCode === "llm_timeout") developmentFailure = t("development.timeout");

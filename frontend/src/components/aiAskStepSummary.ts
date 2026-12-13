@@ -34,8 +34,6 @@ export const AI_ASK_EXECUTION_COPY = {
   },
   summary: {
     identifyConcept: (concept: string) => `识别概念「${concept}」`,
-    multiRouteRetrieval: "多路检索",
-    foundCandidates: (count: number) => `多路检索，找到 ${count} 个候选`,
     verifiedTables: (count: number) => `已核实 ${count} 张表`,
     verifiedFields: (count: number) => `${count} 个字段`,
     answerGenerated: "回答已生成",
