@@ -283,10 +283,10 @@ function parseMetadataCount(value: unknown): AiMetadataCount {
 function metadataCountToStatisticalResult(count: AiMetadataCount): AiAskStatisticalResult {
   const filters: AiAskStatisticalFilter[] = [];
   if (count.filters.domain) {
-    filters.push({ dimension: "domain", value: count.filters.domain.displayName, displayName: "主题域" });
+    filters.push({ dimension: "domain", value: count.filters.domain.displayName });
   }
   if (count.filters.layer) {
-    filters.push({ dimension: "layer", value: count.filters.layer.displayName, displayName: "数据分层" });
+    filters.push({ dimension: "layer", value: count.filters.layer.displayName });
   }
   return {
     metric: count.metric,

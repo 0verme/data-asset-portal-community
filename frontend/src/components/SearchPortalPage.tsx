@@ -253,14 +253,17 @@ function safeCatalogLink(value: string | null | undefined): string | null {
 }
 
 function AiAskStatisticalCard({ result }: { result: AiAskStatisticalResult }) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(["common", "warehouse"]);
   const link = safeCatalogLink(result.sourceLink);
   const isReportCount = result.metric === "report_count";
   const assetType = t(isReportCount ? "aiAsk.statistic.reportAsset" : "aiAsk.citations.types.table");
   const sourceLabel = t(isReportCount ? "aiAsk.statistic.reportCatalog" : "aiAsk.statistic.tableCatalog");
-  const filterSummary = result.filters.map((filter) =>
-    `${filter.displayName || filter.dimension}=${filter.value}`,
-  ).join(t("aiAsk.statistic.filterSeparator"));
+  const filterSummary = result.filters.map(({ dimension, displayName, value }) => {
+    const label = dimension === "domain" ? t("warehouse:filterDomains")
+      : dimension === "layer" ? t("warehouse:filterLayers")
+      : displayName || dimension;
+    return `${label}=${value}`;
+  }).join(t("aiAsk.statistic.filterSeparator"));
   return (
     <section className="sp-ai-statistic" aria-label={t("aiAsk.statistic.title")}>
       <div className="sp-ai-statistic-head">

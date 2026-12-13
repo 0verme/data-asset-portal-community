@@ -1108,7 +1108,7 @@ test("a new AI question supersedes a slow old response without relabeling", asyn
 });
 
 test("future deterministic catalog counts render as structured evidence without RAG citations", async ({ page }) => {
-  await openAiPortal(page);
+  const fixtures = await openAiPortal(page);
   await page.getByRole("textbox", { name: "搜索数据资产" }).fill("deterministic-count question");
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
   const statistic = page.getByRole("region", { name: "确定性统计结果" });
@@ -1121,6 +1121,17 @@ test("future deterministic catalog counts render as structured evidence without 
   await progress.locator(":scope > summary").click();
   await expect(progress).toContainText("DAP 权威目录精确 COUNT：118 张数据表");
   await expect(page.getByRole("tab", { name: /AI 问答/ })).toContainText("已完成");
+
+  const source = await statistic.getByRole("link").getAttribute("href");
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  const english = page.getByRole("region", { name: "Exact catalog count" });
+  const scope = "Count scope: Subject area=合成主题域; Data layer=数据集市层";
+  await expect(english).toContainText(scope);
+  await page.reload();
+  await expect(english).toContainText(scope);
+  await expect(english).toContainText("118 tables");
+  expect(await english.getByRole("link", { name: "View filtered assets" }).getAttribute("href")).toBe(source);
+  expect(fixtures.asked.map((item) => item.query)).toEqual(["deterministic-count question"]);
 });
 
 test("report count displays its asset type, exact total, source, report-list link, and SSE progress", async ({ page }) => {

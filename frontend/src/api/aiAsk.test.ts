@@ -248,10 +248,11 @@ test("AI ask parser adapts the authoritative metadata count contract and keeps i
   assert.equal(parsed.metadataCount?.value, 73);
   assert.equal(parsed.metadataCount?.filters.domain?.matchedAs, "catalog_value");
   assert.equal(parsed.metadataCount?.filters.layer?.inferred, true);
+  assert.deepEqual(parsed.metadataCount, validMetadataCountResponse.metadataCount);
   assert.equal(parsed.statisticalResult?.value, 73);
   assert.deepEqual(parsed.statisticalResult?.filters, [
-    { dimension: "domain", value: "合成主题域", displayName: "主题域" },
-    { dimension: "layer", value: "数据集市层", displayName: "数据分层" },
+    { dimension: "domain", value: "合成主题域" },
+    { dimension: "layer", value: "数据集市层" },
   ]);
   assert.equal(parsed.retrievalStatus, "not_run");
   assert.equal(parsed.generationStatus, "not_run");
