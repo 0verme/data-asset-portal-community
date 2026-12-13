@@ -103,7 +103,7 @@ export interface DomainBadgeProps {
 }
 
 export function DomainBadge({ domain }: DomainBadgeProps) {
-  return <span className="tag tag-neutral">{domain}</span>;
+  return <span className="tag tag-neutral badge-domain">{domain}</span>;
 }
 
 export interface LayerBadgeProps {

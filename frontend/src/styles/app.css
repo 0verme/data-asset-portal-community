@@ -1061,10 +1061,16 @@
   .filter-bar .fb-label { font-size: 12.5px; color: var(--ink-3); }
 
   /* ===== Badges ===== */
+  .tag.badge-domain { white-space: normal; overflow-wrap: anywhere; }
+  @media (width >= 769px) {
+    /* 宽表按名称自然宽度排版，长名称在列内换行。 */
+    .asset-wide-table .badge-domain { width: max-content; max-width: 20rem; }
+  }
   .badge-layer { display: inline-flex; align-items: center; font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.4px; padding: 2px 7px; border-radius: 5px; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
 
   /* ===== 数据资产页作用域覆盖（不影响其他页） ===== */
   .asset-page .seg button.active { color: var(--ink); }
+  .asset-page .group-head .gcount { flex-shrink: 0; }
   .asset-page .t-num { font-variant-numeric: tabular-nums; }
   .asset-page table.dt thead th {
     font-size: 13px;
