@@ -401,6 +401,47 @@ class AssetCountCatalogIntegrationTests(CountCatalogTestCase):
                         self.assertEqual(401, client.post(route, json={"query": REPORT_TOTAL_QUERIES[0]}).status_code)
         self.assertEqual(([], []), (llm.mock_calls, rag.mock_calls))
 
+    def test_count_source_link_preserves_the_resolved_domain_or_withholds_the_total(self):
+        rag, llm = Mock(), Mock()
+        service = AIAskService(rag, llm, self.service)
+        for name, uses_code in (
+            ("合成履约", False),
+            ("合成履约 path=archive", True),
+            ("合成履约" + "甲" * 230, True),
+        ):
+            for other_name in ("其他合成域", "SYN521"):
+                with self.subTest(name=name[:12], other_name=other_name):
+                    with closing(sqlite3.connect(self.database)) as db, db:
+                        db.executemany(
+                            "UPDATE p_asset_domain SET domain_name=? WHERE domain_code=?",
+                            [(name, "SYN521"), (other_name, "OTHER521")],
+                        )
+                    with patch.object(
+                        self.service, "count_asset_tables", wraps=self.service.count_asset_tables
+                    ) as count_tables:
+                        response = service.ask(
+                            AiAskRequest(query=f"{name}主题域 DM 层有几张表？"), profile="strict"
+                        )
+                    self.assertEqual(
+                        ("not_run", "not_run"), (response.retrieval_status, response.generation_status)
+                    )
+                    if uses_code and other_name == "SYN521":
+                        self.assertEqual("metadata_count_unavailable", response.status)
+                        count_tables.assert_not_called()
+                        self.assertIsNone(response.metadata_count)
+                        self.assertNotRegex(response.answer, r"\d|/data-warehouse")
+                        continue
+                    self.assertEqual("metadata_count_answered", response.status)
+                    count_tables.assert_called_once()
+                    count = response.metadata_count
+                    self.assertEqual(73, count.value)
+                    filters = dict(parse_qsl(urlsplit(count.source_link).query))
+                    self.assertEqual({"domain": "SYN521" if uses_code else name, "layer": "DM"}, filters)
+                    page = self.service.get_asset_table_page(**filters, page=1, page_size=1)
+                    self.assertEqual(count.value, page["total"])
+                    self.assertNotIn("archive", response.answer)
+        self.assertEqual(([], []), (llm.mock_calls, rag.mock_calls))
+
     def test_count_matches_asset_page_and_is_independent_of_page_size(self):
         count = self.service.count_asset_tables(
             domain_code="SYN521",
