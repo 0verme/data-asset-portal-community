@@ -147,9 +147,28 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([self.a, self.b], scope.allowed)
         self.assertFalse(scope.required)
         self.assertEqual("list", scope.intent)
+        missing = answer_scope("列出 SENSOR_LOG 中的字段", [self.t, self.homonym], RegisteredEdges(), is_list=True)
+        self.assertFalse(missing.allowed)
         qualified = answer_scope("列出 SENSOR_LOG.dry_temp 的资料", nodes, RegisteredEdges(), is_list=True)
         self.assertEqual([self.a], qualified.allowed)
         self.assertEqual("list", qualified.intent)
+
+    def test_coded_and_display_named_targets_survive_together(self):
+        raw = AiAskCandidate(assetType="table", assetId=self.other, tableName="DEVICE_RAW",
+                             tableDisplayName="原始设备记录", matchReason="授权观测目录")
+        wet = self.b.model_copy(update={"display_name": "湿球温度"})
+        for subjects, targets in (("SENSOR_LOG 和原始设备记录", [self.t, raw]),
+                                  ("SENSOR_LOG 中的 dry_temp 和湿球温度", [self.a, wet])):
+            for listing in (False, True):
+                with self.subTest(subjects=subjects, listing=listing):
+                    query = ("请列出" if listing else "请介绍") + subjects
+                    nodes = [self.r, *targets, self.homonym]
+                    scope = answer_scope(query, nodes, RegisteredEdges(), is_list=listing)
+                    self.assertEqual(targets, scope.allowed)
+                    self.assertEqual([] if listing else targets, scope.required)
+                    self.assertFalse(scope.gap)
+                    self.assertFalse(answer_scope(query + " 和 OBS_404", nodes, RegisteredEdges(),
+                                                  is_list=listing).allowed)
 
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})

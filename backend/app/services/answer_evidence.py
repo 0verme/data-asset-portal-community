@@ -148,16 +148,17 @@ def _missing_codes(query, targets):
 
 def _coded_scope(query, candidates, tables, *, is_list):
     # Bind to the projected objects, never to codes in descriptions or search hints.
-    parents = _named_targets(query, tables)
+    parents = [c for c in tables if _named(query, c)]
     ids = {c.asset_id for c in parents}
     eligible = [c for c in candidates if c.asset_type != "table"
                 and (c.asset_type != "field" or not ids or c.asset_id in ids)]
-    targets = _named_targets(query, eligible)
-    if is_list and ids and not targets:
+    targets = [c for c in eligible if _named(query, c)]
+    if is_list and ids and not targets and re.search(_KIND["field"], query, re.I):
         targets = [c for c in eligible if c.asset_type == "field"]
-    # A verified field carries its own parent. Do not require a second claim for it.
-    covered = {c.asset_id for c in targets if c.asset_type == "field"}
-    targets.extend(c for c in parents if c.asset_id not in covered)
+    else:
+        # A verified field carries its own parent. Do not require a second claim for it.
+        covered = {c.asset_id for c in targets if c.asset_type == "field"}
+        targets.extend(c for c in parents if c.asset_id not in covered)
     intent = "list" if is_list else "location"
     if _missing_codes(query, targets):
         return AnswerScope(intent, [], gap="未能核实所问的资产标识。")
