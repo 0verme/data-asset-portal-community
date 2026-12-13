@@ -173,11 +173,16 @@ class EvidenceTests(unittest.TestCase):
                                                   is_list=listing).allowed)
 
     def test_field_lists_scope_each_parent_independently_of_other_named_assets(self):
-        nodes = [self.t, self.a, self.b, self.r, self.m, self.homonym]
+        wet = self.b.model_copy(update={"display_name": "湿球温度"})
+        nodes = [self.t, self.a, wet, self.r, self.m, self.homonym]
         for query, expected in (
-            (f"列出 SENSOR_LOG 中的字段和 {self.report} 报表", [self.a, self.b, self.r]),
-            ("列出 DEVICE_RAW.dry_temp 和 SENSOR_LOG 中的字段", [self.a, self.b, self.homonym]),
+            (f"列出 SENSOR_LOG 中的字段和 {self.report} 报表", [self.a, wet, self.r]),
+            ("列出 DEVICE_RAW.dry_temp 和 SENSOR_LOG 中的字段", [self.a, wet, self.homonym]),
             ("列出 SENSOR_LOG.dry_temp 和 DEVICE_RAW.dry_temp", [self.a, self.homonym]),
+            ("列出 SENSOR_LOG.dry_temp 和 SENSOR_LOG 中的所有字段", [self.a, wet]),
+            ("所有字段包括 SENSOR_LOG 中的 dry_temp", [self.a, wet]),
+            ("列出 SENSOR_LOG.dry_temp、湿球温度以及 DEVICE_RAW 中的字段", [self.a, wet, self.homonym]),
+            ("列出湿球温度和 DEVICE_RAW 中的字段", [wet, self.homonym]),
             (f"列出 DEVICE_RAW.wet_temp 和 {self.report}", []),
         ):
             with self.subTest(query=query):
@@ -185,6 +190,12 @@ class EvidenceTests(unittest.TestCase):
                 self.assertCountEqual(expected, scope.allowed)
                 self.assertFalse(scope.required)
                 self.assertEqual(not expected, bool(scope.gap))
+
+        # The full path and independent field must also survive outside list mode.
+        question = "请介绍 SENSOR_LOG.dry_temp、湿球温度以及 DEVICE_RAW"
+        scope = answer_scope(question, nodes, RegisteredEdges())
+        self.assertEqual({identity(self.a), identity(wet), ("table", self.other, None)},
+                         {identity(c) for c in scope.required})
 
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})

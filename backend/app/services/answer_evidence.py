@@ -152,20 +152,29 @@ def _coded_scope(query, candidates, tables, *, is_list, qualified_fields=()):
     remaining = _QUALIFIED.sub(" ", query) if qualified_fields else query
     parents = {c.asset_id: c for c in tables if _named(remaining, c)}
     bound = {identity(c) for c in qualified_fields}
+    field_names = remaining
+    if is_list and parents and re.search(_KIND["field"], remaining, re.I):
+        # A field list adds every verified child in the requested groups. It
+        # does not scope the independent names left over from those groups.
+        grouped = [c for c in candidates if c.asset_type == "field" and c.asset_id in parents]
+        bound.update(identity(c) for c in grouped)
+        field_names = _without_names(remaining, (v for c in grouped for v in (c.name, c.display_name)))
+        parents = {}
+
+    owners = parents.keys() | {c.asset_id for c in qualified_fields}
     targets = []
     for c in candidates:
         if identity(c) in bound:
             targets.append(c)
-        elif c.asset_type != "table" and _named(remaining, c):
-            if c.asset_type != "field" or not parents or c.asset_id in parents:
+        elif c.asset_type == "field":
+            if (not parents or c.asset_id in owners) and _named(field_names, c):
                 targets.append(c)
+        elif c.asset_type != "table" and _named(remaining, c):
+            targets.append(c)
 
-    # Resolve each named parent independently of other requested asset types.
-    uncovered = parents.keys() - {c.asset_id for c in targets if c.asset_type == "field"}
-    if is_list and re.search(_KIND["field"], remaining, re.I):
-        targets.extend(c for c in candidates if c.asset_type == "field" and c.asset_id in uncovered)
-    else:
-        targets.extend(c for key, c in parents.items() if key in uncovered)
+    # A field already carries its own parent in the authorized projection.
+    covered = {c.asset_id for c in targets if c.asset_type == "field"}
+    targets.extend(c for key, c in parents.items() if key not in covered)
     intent = "list" if is_list else "location"
     if _missing_codes(query, targets):
         return AnswerScope(intent, [], gap="未能核实所问的资产标识。")
