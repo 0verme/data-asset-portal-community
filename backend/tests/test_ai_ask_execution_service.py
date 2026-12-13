@@ -434,6 +434,22 @@ class AIAskExecutionServiceTests(unittest.TestCase):
                     self.assertEqual(1, len(llm.calls))
                     self.assertFalse(any(data.get("step_id") == "generating" for _, data in events))
 
+    def test_long_verified_code_keeps_field_list_bounded_without_expanding_search(self):
+        query = "列出 AUTHORITATIVE_TABLE_7 中的字段和 AUTHORITATIVE_TABLE_8 的资料"
+        service, rag, llm, assets = self._service(
+            planning_error=LLMProviderError("llm_timeout"),
+            responses={query: search_response(query, [FIELD_7, TABLE_8])},
+        )
+        response = service.ask(AiAskRequest(query=query), profile="strict", request_id="bounded-list")
+        self.assertEqual([query], [call[0] for call in rag.calls])
+        self.assertEqual(1, len(assets.batch_calls))
+        self.assertEqual("partial_answer", response.status)
+        self.assertEqual(2, len(llm.calls))
+        selection = llm.calls[-1][1]
+        self.assertEqual(("list", query, []), (selection["intent"], selection["query"], selection["requiredKeys"]))
+        self.assertCountEqual(["AUTHORITATIVE_FIELD_11", "AUTHORITATIVE_TABLE_8"],
+                              [c["name"] for c in selection["candidates"]])
+
     def test_quota_failure_codes_survive_the_execution_stream_contract(self):
         for reason in ("llm_daily_quota_exceeded", "llm_quota_unavailable"):
             with self.subTest(reason=reason):

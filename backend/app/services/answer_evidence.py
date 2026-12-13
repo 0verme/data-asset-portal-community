@@ -147,13 +147,32 @@ def _missing_codes(query, targets):
     return bool(_explicit_codes(_without_names(query, names)))
 
 
-def _coded_groups(text, nodes):
+def without_verified_codes(query, candidates):
+    """Ignore the length of verified identifiers only for the list intent check."""
+    codes = (name for c in candidates for name in (c.name, c.table_name)
+             if name and _TOKEN.fullmatch(name) and _explicit_codes(name))
+    return _without_names(query, codes)
+
+
+def _coded_groups(text, nodes, is_list):
     # Split only outside catalog names. Preserve offsets, including when a
     # display name contains punctuation or a conjunction.
     names = (name for c in nodes for name in (c.name, c.display_name))
     masked = _without_names(text, names, keep_offsets=True)
+    # Adjacent table names can share one field list. Text between a name and
+    # the separator (or a non-table target) ends that enumeration.
+    starts, ends = set(), set()
+    if is_list and re.search(_KIND["field"], masked, re.I):
+        for table in (c for c in nodes if c.asset_type == "table"):
+            for name in filter(None, (table.name, table.display_name)):
+                for match in _name_pattern(name).finditer(text):
+                    starts.add(match.start())
+                    ends.add(match.end())
     start = 0
     for separator in re.finditer(_SUBJECT_BREAK + r"|\band\b", masked, re.I):
+        if (len(text[:separator.start()].rstrip()) in ends
+                and len(text) - len(text[separator.end():].lstrip()) in starts):
+            continue
         yield text[start:separator.start()], masked[start:separator.start()]
         start = separator.end()
     yield text[start:], masked[start:]
@@ -192,10 +211,14 @@ def _coded_scope(query, candidates, tables, *, is_list, qualified_fields=()):
     remaining = _QUALIFIED.sub(" ", query) if qualified_fields else query
     bound = {identity(c) for c in qualified_fields}
     nodes = {identity(c): c for c in [*candidates, *tables]}
-    for group, rest in _coded_groups(remaining, nodes.values()):
+    for group, rest in _coded_groups(remaining, nodes.values(), is_list):
         selected = _group_targets(group, candidates, tables, is_list and re.search(_KIND["field"], rest, re.I))
         if selected is None:
-            return AnswerScope(intent, [], gap="未能核实所问的资产标识或字段所属表。")
+            return AnswerScope(intent, [], gap="未能核实所问的资产标识。")
+        if not is_list:
+            labels = Counter(c.display_name.casefold() for c in selected if _mentioned(group, c.display_name))
+            if any(n > 1 for n in labels.values()):
+                return AnswerScope(intent, [], gap="同名目标匹配多项，请补充所属目录或父表。")
         bound.update(identity(c) for c in selected)
     targets = [c for key, c in nodes.items() if key in bound]
     return AnswerScope(intent, targets, [] if is_list else targets)

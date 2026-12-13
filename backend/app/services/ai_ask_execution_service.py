@@ -1539,8 +1539,9 @@ class AIAskExecutionService(AIAskService):
                 },
             )
 
+            list_query = self._is_asset_list_query(query, verified=verified)
             scope = answer_scope(
-                query, verified, edges, is_list=self._is_asset_list_query(query),
+                query, verified, edges, is_list=list_query,
                 indicator_matches=indicator_matches,
             )
             if scope.allowed and located_field and located_field.needs_complete_parent_probe:
@@ -1677,7 +1678,7 @@ class AIAskExecutionService(AIAskService):
                 fieldId=candidate.field_id,
                 source="dap_catalog",
             ) for candidate, _relation in selected]
-            list_query = self._is_asset_list_query(query) or (scope.indicator_answer is None and generated.question_type == "asset_list")
+            list_query = list_query or (scope.indicator_answer is None and generated.question_type == "asset_list")
             has_direct = any(relation == "direct" for _, relation in selected)
             results_truncated = bool(list_query or retrieval_degraded or verification_partial or search_truncated or merge_truncated)
             branch_failure = bool(retrieval.external_block_reason) or any(

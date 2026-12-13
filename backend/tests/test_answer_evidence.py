@@ -226,6 +226,40 @@ class EvidenceTests(unittest.TestCase):
                              RegisteredEdges(), is_list=True)
         self.assertCountEqual([self.a, wet, titled], scope.allowed)
 
+    def test_consecutive_table_names_share_a_field_list(self):
+        raw = AiAskCandidate(assetType="table", assetId=self.other, tableName="DEVICE_RAW",
+                             tableDisplayName="原始记录", matchReason="授权观测目录")
+        nodes = [self.t, raw, self.a, self.b, self.homonym]
+        for query in ("列出 SENSOR_LOG 和 DEVICE_RAW 的所有字段", "列出原始记录、SENSOR_LOG 的字段",
+                      "List fields in DEVICE_RAW and SENSOR_LOG"):
+            with self.subTest(query=query):
+                scope = answer_scope(query, nodes, RegisteredEdges(), is_list=True)
+                self.assertCountEqual([self.a, self.b, self.homonym], scope.allowed)
+                self.assertFalse(scope.required)
+                self.assertFalse(scope.gap)
+                self.assertFalse(answer_scope(query, nodes[:-1], RegisteredEdges(), is_list=True).allowed)
+        # An independent field immediately before a named table is not another table.
+        scope = answer_scope("列出 wet_temp 和 DEVICE_RAW 的字段", nodes, RegisteredEdges(), is_list=True)
+        self.assertCountEqual([self.b, self.homonym], scope.allowed)
+
+    def test_coded_question_does_not_require_unresolved_display_name_homonyms(self):
+        first = self.t.model_copy(update={"display_name": "观测记录"})
+        second = first.model_copy(update={"asset_id": self.other, "name": "SECOND_LOG",
+                                          "table_name": "SECOND_LOG"})
+        dry = self.a.model_copy(update={"display_name": "干球温度"})
+        peer = self.homonym.model_copy(update={"display_name": "干球温度"})
+        for query, nodes in (
+            (f"介绍 {self.report} 和观测记录", [self.r, first, second]),
+            ("介绍 SENSOR_LOG.wet_temp 和干球温度", [self.b, dry, peer]),
+        ):
+            with self.subTest(query=query):
+                scope = answer_scope(query, nodes, RegisteredEdges())
+                self.assertFalse(scope.allowed)
+                self.assertIn("同名", scope.gap)
+        explicit = answer_scope("介绍 SENSOR_LOG.wet_temp 和 SENSOR_LOG 中的干球温度",
+                                [self.b, dry, peer], RegisteredEdges())
+        self.assertCountEqual([self.b, dry], explicit.required)
+
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
         scope = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",
