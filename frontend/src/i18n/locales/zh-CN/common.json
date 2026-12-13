@@ -137,17 +137,14 @@
     "overall": {
       "running": "问答中",
       "executing": "执行中",
-      "stepsComplete": "已完成 {{count}} 步",
+      "stepsComplete_other": "已完成 {{count}} 步",
       "interrupted": "进度中断",
       "failed": "执行失败",
       "idle": "未提问"
     },
     "outcomes": {
       "concept": "识别概念「{{concept}}」",
-      "retrieval": "多路检索",
-      "candidates": "多路检索，找到 {{count}} 个候选",
-      "tables": "已核实 {{count}} 张表",
-      "fields": "{{count}} 个字段",
+      "candidates_other": "找到 {{count}} 个候选",
       "generated": "回答已生成",
       "evidenceMissing": "已核实的证据不足，未进入生成阶段。",
       "noAnswer": "生成阶段已执行，但未取得足以回答的证据。",

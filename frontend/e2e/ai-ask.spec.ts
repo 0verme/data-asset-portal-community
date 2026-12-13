@@ -1028,6 +1028,13 @@ test("execution stays expanded while running and auto-collapses with a detailed-
   await fullSteps.locator(":scope > summary").click();
   await expect(fullSteps).toHaveAttribute("open", "");
   await expect(progress).toContainText("RRF");
+  const summaries = progress.locator(".sp-ai-stage-description");
+  await expect(summaries).toContainText(["找到 1 个候选", "已核实 1 张表 · 1 个字段"]);
+  await expect(progress.locator(".sp-ai-stage-list")).not.toContainText("多路检索");
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await expect(summaries).toHaveText([
+    "Identified “合成账户余额”", "Found 1 candidate", "Verified 1 table · 1 field", "Answer generated",
+  ]);
 });
 
 test("a running progress expansion never prevents automatic collapse after completion", async ({ page }) => {
@@ -1217,6 +1224,26 @@ for (const [reasonCode, zh, en] of [
     expect(calls).toBe(1);
   });
 }
+
+test("failed retrieval without a reported candidate count does not claim active or multi-route search", async ({ page }) => {
+  await openAiPortal(page);
+  await page.route("**/api/ai/ask/stream", route => route.fulfill(sseResponse({
+    status: "retrieval_unavailable", answer: "检索未完成。", citations: [], candidates: [],
+    retrievalStatus: "unavailable", generationStatus: "not_run", resultsTruncated: false,
+    reasonCode: "retrieval_unavailable", elapsedMs: 3,
+  }, "查询字段的含义")));
+  await page.getByRole("textbox", { name: "搜索数据资产" }).fill("查询字段的含义");
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await expect(page.locator(".sp-ai-error")).toContainText("资产检索暂不可用");
+  await page.locator(".sp-ai-execution > summary").click();
+  const stage = page.locator(".sp-ai-stage").filter({ hasText: "检索资产" });
+  await expect(stage).toContainText("未完成");
+  await expect(stage.locator(".sp-ai-stage-description")).toHaveCount(0);
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  const stages = page.locator(".sp-ai-stage-list");
+  await expect(stages.locator(".sp-ai-stage-status")).toHaveText(["Completed", "Incomplete", "Skipped", "Skipped"]);
+  await expect(stages).not.toContainText(/Searching for assets|Found 0 candidates/);
+});
 
 test("a partial answer frame without stream completion keeps the interruption in the header", async ({ page }) => {
   await openAiPortal(page);
