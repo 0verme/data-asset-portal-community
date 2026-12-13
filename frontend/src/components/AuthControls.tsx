@@ -261,7 +261,7 @@ export function AuthBar({ auth, authReady = true, onLogin, onLogout }: AuthBarPr
           aria-label={t("login")}
         >
           <Icon name="login" size={15} />
-          <span>{t("login")}</span>
+          <span className="login-cta-label">{t("login")}</span>
         </Button>
       </div>
     );
