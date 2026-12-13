@@ -769,6 +769,7 @@
       "menuStatus": "Could not update the menu status.",
       "menuOrder": "Could not reorder the menu.",
       "menuDelete": "Could not delete the menu.",
+      "menuDeletedRefreshFailed": "Menu deleted. The list could not be refreshed. Please reload the page.",
       "passwordResetDone": "The password has been reset to the current username.",
       "passwordReset": "Could not reset the password.",
       "userStatus": "Could not update the user status.",

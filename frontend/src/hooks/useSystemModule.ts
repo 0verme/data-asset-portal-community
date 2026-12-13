@@ -700,14 +700,23 @@ export function useSystemModule({
       }
     }, 'system:menu:write');
 
-  // 二次确认由列表 RowActions（confirmDelete）负责，此处直接执行删除。
+  // MenuForm 已核对菜单编码。删除返回时，用户可能已切换到另一份草稿。
   const handleDeleteMenu = (menu: MenuItem): void =>
     guarded(async () => {
       try {
         await deleteMenu(menu.id);
-        await reloadMenusForCurrentView();
       } catch (nextError: unknown) {
         toast.error(getErrorMessage(nextError, i18n.t('systemFeedback.actions.menuDelete')));
+        return;
+      }
+      setMenuModal((current) => current.mode === 'edit' && current.initial?.id === menu.id
+        ? { open: false, mode: 'new', initial: null, busy: false }
+        : current);
+      setMenus((current) => current.filter((item) => item.id !== menu.id));
+      try {
+        await reloadMenusForCurrentView();
+      } catch {
+        toast.error(i18n.t('systemFeedback.actions.menuDeletedRefreshFailed'));
       }
     }, 'system:menu:write');
 

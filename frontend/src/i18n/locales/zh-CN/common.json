@@ -707,6 +707,7 @@
       "menuStatus": "更新菜单状态失败。",
       "menuOrder": "调整菜单排序失败。",
       "menuDelete": "删除菜单失败。",
+      "menuDeletedRefreshFailed": "菜单已删除，但列表刷新失败。请重新加载页面。",
       "passwordResetDone": "密码已重置为当前用户名",
       "passwordReset": "重置密码失败。",
       "userStatus": "更新用户状态失败。",
