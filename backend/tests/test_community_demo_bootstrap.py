@@ -220,14 +220,20 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
     def test_redirected_database_path_is_rejected(self):
         outside_database = self.root / "user.sqlite"
         outside_database.write_text("user data", encoding="utf-8")
+        self.paths.database.parent.mkdir(parents=True)
         try:
             self.paths.database.symlink_to(outside_database)
         except (OSError, NotImplementedError) as error:
-            self.skipTest(f"symlinks unavailable on this platform: {error}")
+            # Windows may require a privilege to create symlinks (ERROR_PRIVILEGE_NOT_HELD).
+            if isinstance(error, NotImplementedError) or getattr(error, "winerror", None) == 1314:
+                self.skipTest(f"symlinks unavailable on this platform: {error}")
+            raise
 
         with self.assertRaises(BootstrapError):
             prepare_demo_runtime(self.paths)
         self.assertEqual("user data", outside_database.read_text(encoding="utf-8"))
+        self.assertFalse(self.paths.database_config.exists())
+        self.assertFalse(self.paths.secret.exists())
 
     def test_existing_user_config_is_not_touched(self):
         user_config = self.root / "backend" / ".env.local"
