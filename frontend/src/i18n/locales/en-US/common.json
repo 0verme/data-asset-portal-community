@@ -271,6 +271,7 @@
     "answered": "Analysis complete",
     "partial_answer": "Partial result",
     "comparisonTimeout": "The comparison timed out. Verified results follow.",
+    "comparisonIncomplete": "The model could not finish comparing definitions. Check the registered facts to decide whether each metric applies.",
     "targets": "Registered target candidates",
     "branch": "Branch {{n}}",
     "overview": "Development overview",

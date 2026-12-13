@@ -369,7 +369,9 @@ function AiAskSection({
             )}
           </div>
         ) : null}
-        {!loading && !failureMessage && developmentAnswer && <IndicatorDevelopmentResult answer={developmentAnswer} />}
+        {!loading && !failureMessage && developmentAnswer && (
+          <IndicatorDevelopmentResult answer={developmentAnswer} events={executionEvents} />
+        )}
         {!loading && !failureMessage && response && (
           <>
             {response.statisticalResult && <AiAskStatisticalCard result={response.statisticalResult} />}
