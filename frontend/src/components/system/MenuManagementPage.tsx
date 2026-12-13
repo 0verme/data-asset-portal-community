@@ -92,7 +92,7 @@ export function MenuManagementPage({
                   <th style={{ width: 200 }}>{t("adminDirectory.menu.path")}</th>
                   <th style={{ width: 100 }}>{t("adminDirectory.menu.visibility")}</th>
                   <th style={{ width: 96 }}>{t("adminDirectory.status")}</th>
-                  <th style={{ width: 324 }}>{t("adminDirectory.description")}</th>
+                  <th>{t("adminDirectory.description")}</th>
                   <th className="menu-actions-head" style={{ width: 240, textAlign: "right" }}>{t("adminDirectory.actions")}</th>
                 </tr>
               </thead>

@@ -10,12 +10,31 @@ async function setViewportAndGoto(page: Page, width: number, height: number): Pr
 }
 
 test.describe("menu operation column stays aligned with table rows", () => {
+  test("wide desktop fits all menu columns when the main pane scrolls vertically", async ({ page }) => {
+    await installMenuFixtures(page);
+    await setViewportAndGoto(page, 1920, 1080);
+    const region = page.getByRole("region", { name: "菜单管理表格" });
+    const firstRow = region.locator("tbody tr").first();
+    const edit = firstRow.getByRole("button", { name: "编辑" });
+    await expect(region.getByRole("columnheader")).toHaveCount(8);
+    expect(await page.locator("main").evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+
+    // Also exercise a slightly narrower pane on platforms with overlay scrollbars.
+    for (const width of [1920, 1700]) {
+      await page.setViewportSize({ width, height: 1080 });
+      expect(await region.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      await expect(page.getByRole("scrollbar", { name: "菜单管理表格横向滚动" })).toHaveCount(0);
+      await expect(firstRow.locator('td[data-label="说明"]')).toBeInViewport({ ratio: 1 });
+      await expect(edit).toBeInViewport({ ratio: 1 });
+    }
+    await edit.press("Enter");
+    await expect(page.getByText("编辑菜单", { exact: true })).toBeVisible();
+  });
+
   test("desktop rows of different heights keep the operation cell aligned", async ({ page }) => {
     await installMenuFixtures(page);
     await setViewportAndGoto(page, 1440, 1000);
 
-    const table = page.locator("table.menu-management-table");
-    const rows = table.locator("tbody tr");
     const metrics = await page.evaluate(() => {
       const t = document.querySelector("table.menu-management-table");
       return Array.from(t!.querySelectorAll("tbody tr")).map((row) => {
@@ -48,7 +67,6 @@ test.describe("menu operation column stays aligned with table rows", () => {
     await setViewportAndGoto(page, 1440, 1000);
 
     const scrollRegion = page.getByRole("region", { name: "菜单管理表格" });
-    const table = page.locator("table.menu-management-table");
     const maxScroll = await scrollRegion.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(maxScroll).toBeGreaterThan(0);
 
