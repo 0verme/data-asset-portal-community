@@ -454,9 +454,7 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         # mask whole phrases so a label like “数量” cannot hide a real request.
         labels = (name for c in candidates for name in (c.name, c.display_name)
                   if name and has_field_count_cue(name))
-        remainder = _without_names(query, labels)
-        parents = (name for t in tables for name in (t.name, t.display_name))
-        if needs_field_total(remainder, without_parents=_without_names(remainder, parents)):
+        if needs_field_total(_without_names(query, labels)):
             return AnswerScope("explanation", [], gap="检索结果无法确认字段总数。请在目标资产详情中核对。")
     if _TRACE.search(query):
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)

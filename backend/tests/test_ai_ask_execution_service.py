@@ -405,13 +405,19 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual("AUTHORITATIVE_FIELD_11", response.candidates[0].field_name)
 
     def test_verified_subset_cannot_answer_a_field_total(self):
-        for query, hits in (
-            ("AUTHORITATIVE_TABLE_7 表有多少个字段？", [TABLE_7, FIELD_7]),
-            ("AUTHORITATIVE_TABLE_7 有几列？", [TABLE_7]),
-            ("请确认 AUTHORITATIVE_TABLE_7 的字段总数。", [FIELD_7]),
+        for query, hits, label in (
+            ("AUTHORITATIVE_TABLE_7 表有多少个字段？", [TABLE_7, FIELD_7], None),
+            ("AUTHORITATIVE_TABLE_7 有几列？", [TABLE_7], None),
+            ("请确认 AUTHORITATIVE_TABLE_7 的字段总数。", [FIELD_7], None),
+            ("请确认 AUTHORITATIVE_TABLE_7 的字段总数。", [FIELD_7], "字段总数"),
+            ("请告诉我 AUTHORITATIVE_TABLE_7 的列数量。", [TABLE_7, FIELD_7], "列数量"),
         ):
-            with self.subTest(query=query):
+            with self.subTest(query=query, label=label):
+                assets = StubAssetsService()
+                if label:
+                    assets.details[7]["fields"][0]["cn"] = label
                 service, rag, llm, assets = self._service(
+                    assets=assets,
                     plan={"queryType": "exact_identifier", "keyConcepts": [], "queries": [query]},
                     responses={query: search_response(query, hits)},
                 )

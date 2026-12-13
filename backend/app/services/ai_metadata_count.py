@@ -318,12 +318,15 @@ def _has_unknown_scope(remainder: str, *, allow_vague_modifier: bool = False) ->
     return bool(normalized)
 
 
-def needs_field_total(without_labels: str, *, without_parents: str) -> bool:
-    """After masking a count-named asset, require a distinct non-count request.
-
-    A parent qualifier alone does not turn a field total into a lookup.
-    """
-    return bool(_COUNT_CUE_PATTERN.search(without_labels)) or not _has_unknown_scope(without_parents)
+def needs_field_total(without_labels: str) -> bool:
+    """A count-named asset alone cannot discharge a request for a total."""
+    if _COUNT_CUE_PATTERN.search(without_labels):
+        return True
+    # Only a location or definition request can disambiguate a masked name.
+    # Unknown qualifiers and polite requests do not establish either intent.
+    request = without_labels.rstrip(" ?？。").removesuffix("是什么").rstrip()
+    location = "在哪" in request and request.endswith(("里", "表"))
+    return not (location or request.endswith(("含义", "定义")))
 
 
 def resolve_report_count_intent(query: str) -> bool:

@@ -55,11 +55,14 @@ class EvidenceTests(unittest.TestCase):
     def test_field_quantity_is_distinct_from_a_registered_label_or_field_list(self):
         column = self.a.model_copy(update={"display_name": "字段总数", "field_display_name": "字段总数"})
         for query in ("字段总数", "字段总数的含义", "字段总数在哪里？", "SENSOR_LOG 中哪个字段表示字段总数？",
+                      "请说明 SENSOR_LOG 的字段总数的业务定义。", "请确认字段总数在哪张表？",
                       "SENSOR_LOG 有哪几个字段？", "SENSOR_LOG 包含哪几列？"):
             with self.subTest(query=query):
                 scope = answer_scope(query, [self.t, column], RegisteredEdges())
                 self.assertTrue(scope.allowed)
         for query in ("SENSOR_LOG 的字段总数是多少？", "SENSOR_LOG 的字段总数", "SENSOR_LOG.dry_temp 所在表有几列？",
+                      "请确认 SENSOR_LOG 的字段总数。", "请告诉我 SENSOR_LOG 的字段总数。",
+                      "SENSOR_LOG 的字段总数（含隐藏字段）", "字段总数在哪张表，该表有几列？",
                       "字段总数所在的表有几列？", "SENSOR_LOG 有哪几个字段，一共有几列？"):
             with self.subTest(query=query):
                 scope = answer_scope(query, [self.t, column], RegisteredEdges())
