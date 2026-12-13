@@ -181,7 +181,7 @@ function GroupLayout({ tables, query, onOpen, onEdit }: TableLayoutProps) {
       onItemClick={(table) => onOpen(table)}
       groupBy={(table) => table.domain}
       groupOrder={order}
-      renderGroupLabel={(domain) => <span className="tag tag-neutral">{getWarehouseDomainLabel(domain, t)}</span>}
+      renderGroupLabel={(domain) => <DomainBadge domain={getWarehouseDomainLabel(domain, t)} />}
       renderGroupCount={(count) => t("groupTableCount", { count })}
       renderCardName={(table) => <Highlight text={table.name} q={query} />}
       renderCardBody={(table) => {

@@ -93,3 +93,53 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await expect(page).toHaveURL(ddlUrl);
   expect(saveAttempts).toBe(2);
 });
+
+test("long domain names leave the layer and group count readable on mobile", async ({ page }) => {
+  test.skip(process.env["VITE_API_MODE"] !== "remote", "Uses intercepted HTTP responses.");
+  const domain = "CrossBorderRetailOrderFulfillmentAndPartnerInvoiceReconciliation";
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const table = {
+    assetId: 42, name: "order_items", schema: "commerce", cn: "Order items",
+    domain, layer: "DWD", owner: "Warehouse team", fieldCount: 0, fields: [],
+  };
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
+      case "/api/system/public-config": return route.fulfill({ json: { data: { site: { display_name: "DAP" } } } });
+      case "/api/public-catalog/config": return route.fulfill({ json: { profile: "strict", exportEnabled: false } });
+      case "/api/assets/tables": return route.fulfill({ json: { items: [table], total: 1 } });
+      case "/api/assets/domains": return route.fulfill({ json: { items: [{ name: domain, count: 1 }] } });
+      case "/api/assets/layers": return route.fulfill({ json: { items: [{ code: "DWD", cn: "Detail", count: 1 }] } });
+      case "/api/assets/42": return route.fulfill({ json: { data: table } });
+      case "/api/assets/42/ddl": return route.fulfill({ json: { ddl: "" } });
+      default: return route.fulfill({ json: { items: [] } });
+    }
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [path, selector, neighbor] of [
+    ["?layout=list", ".mobile-card-table tbody tr", ".badge-layer"],
+    ["?layout=card", ".tcard", ".badge-layer"],
+    ["?layout=group", ".group-head", ".gcount"],
+    ["/order_items?assetId=42", ".detail-head", ".badge-layer"],
+  ] as const) {
+    await page.goto(`/data-warehouse${path}`);
+    const frame = page.locator(selector);
+    const label = frame.getByText(domain, { exact: true });
+    await expect(label).toBeVisible();
+    await expect(frame.locator(neighbor)).toBeVisible();
+    const { overflow, lines } = await label.evaluate((element, { selector, neighbor }) => {
+      const box = element.closest(selector)!;
+      const sibling = box.querySelector(neighbor)!;
+      const text = document.createRange();
+      text.selectNodeContents(sibling);
+      const overflow = Math.max(
+        element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight,
+        box.scrollWidth - box.clientWidth, box.getBoundingClientRect().right - window.innerWidth,
+        sibling.getBoundingClientRect().right - box.getBoundingClientRect().right,
+      );
+      return { overflow, lines: text.getClientRects().length };
+    }, { selector, neighbor });
+    expect.soft(overflow, path).toBeLessThanOrEqual(1);
+    expect.soft(lines, path).toBe(1);
+  }
+});
