@@ -1096,7 +1096,8 @@
   table.dt.governance-table { min-width: 900px; }
   table.dt.manual-code-wide-table { min-width: 1320px; }
   table.dt.api-assets-wide-table { min-width: 1260px; }
-  table.dt.menu-management-table { table-layout: fixed; min-width: 1400px; }
+  /* 固定列共 1076px，说明列至少 300px，其余空间随主区滚动条伸缩。 */
+  table.dt.menu-management-table { table-layout: fixed; min-width: 1376px; }
   .operation-log-wide-table { min-width: 1780px; }
   table.dt thead th {
     text-align: left; font-size: 11.5px; font-weight: 600; letter-spacing: 0.4px; color: var(--ink-3); text-transform: uppercase;
