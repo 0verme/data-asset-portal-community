@@ -1098,6 +1098,7 @@
     },
     "notes": {
       "partialTruncated": "This retrieval was limited and may be incomplete. Review the verified citations below.",
+      "partialDirect": "The citations below support part of the answer. Other details still need confirmation.",
       "partialRelated": "The available leads are insufficient to directly confirm an answer.",
       "truncated": "The candidate scope was limited. Catalog evidence for this answer was verified.",
       "degraded": "Some retrieval paths were degraded. The citations below passed the current DAP catalog checks."
