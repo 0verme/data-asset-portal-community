@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { LineageEdgeClickEventDetail, LineageViewerElement, ViewportTransform } from "lineage-viewer";
 import type { LineageInitialViewResult } from "../src/api/lineage";
+import type { ImpactResult } from "../src/api/lineageImpact";
 
 test.skip(process.env["DAP_LINEAGE_REMOTE_E2E"] !== "1", "Requires the disposable DAP SQLite server");
 const root = "table:DEMO:DEMO.A";
@@ -128,10 +129,52 @@ test("Remote SVG clicks identify parallel facts, preserve zoom on inspect and ig
   expect(await log()).toEqual(events);
 });
 
+const highFanOut = "/lineage?view=table&depth=5&direction=downstream&rootId=table:DEMO:DEMO.B";
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+  test(`downstream impact pages remain visible and navigable at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+    await page.goto(highFanOut);
+    const pending = page.waitForResponse(r => new URL(r.url()).pathname === "/api/lineage/impact");
+    await page.getByRole("button", { name: "Downstream impact", exact: true }).click();
+    const response = await pending;
+    expect(response.ok()).toBe(true);
+    const data: ImpactResult = (await response.json()).data;
+    expect(data.items.length).toBeGreaterThan(20);
+    const titles = new Map(data.assets.map(asset => [asset.id, asset.title]));
+    const inventory = page.locator(".impact-inventory");
+    const pager = inventory.getByRole("navigation");
+    const next = pager.getByRole("button", { name: "Next", exact: true });
+    const previous = pager.getByRole("button", { name: "Previous", exact: true });
+    const verifyPage = async (index: number) => {
+      const ids = data.items.slice((index - 1) * 10, index * 10);
+      await expect(pager.locator(".dap-table-pagination__page-index"))
+        .toHaveText(`${index} / ${Math.ceil(data.items.length / 10)}`);
+      await expect(inventory.locator(".impact-list li b")).toHaveText(ids.map(id => titles.get(id)!));
+      await pager.scrollIntoViewIfNeeded();
+      await expect(previous).toBeInViewport({ ratio: 1 });
+      await expect(next).toBeInViewport({ ratio: 1 });
+      expect(await inventory.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    };
+    await verifyPage(1);
+    await expect(previous).toBeDisabled();
+    await next.press("Enter");
+    await verifyPage(2);
+    await next.click();
+    await verifyPage(3);
+    await previous.click();
+    await verifyPage(2);
+    await previous.press("Enter");
+    await verifyPage(1);
+    await expect(previous).toBeDisabled();
+  });
+}
+
 test("the Remote workbench renders only its bounded result for a high fan-out root", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
   const pending = page.waitForResponse(r => r.url().includes("/api/lineage/initial-view?"));
-  await page.goto("/lineage?view=table&depth=5&direction=downstream&rootId=table:DEMO:DEMO.B");
+  await page.goto(highFanOut);
   const response = await pending;
   expect(new URL(response.url()).searchParams.get("maxNodes")).toBe("100");
   const { graph, bootstrap } = (await response.json()).data as LineageInitialViewResult;

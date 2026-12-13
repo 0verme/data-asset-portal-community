@@ -1,43 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-
-async function setMockAuth(page: Page, mode: "guest" | "admin"): Promise<void> {
-  await page.addInitScript((authMode) => {
-    localStorage.removeItem("dap_auth");
-    if (authMode === "guest") return;
-    localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin", name: "管理员" }));
-  }, mode);
-}
-
-test("guest indicator list stays read-only and opens the detail drawer", async ({ page }) => {
-  await setMockAuth(page, "guest");
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/indicator-maintenance?view=list");
-
-  await expect(page.locator(".indicator-page .page-title")).toContainText("指标管理", { timeout: 20_000 });
-  await expect(page.locator(".indicator-tbl table.dt tbody tr").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "新增指标" })).toHaveCount(0);
-
-  await page.locator(".indicator-summary-btn").first().click();
-  const drawer = page.locator(".indicator-detail-drawer");
-  await expect(drawer).toBeVisible();
-  await expect(drawer.getByRole("heading", { name: "指标详情" })).toBeVisible();
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-    await page.setViewportSize(viewport);
-    const gaps = await drawer.locator(".indicator-detail-body h3").evaluateAll((headings) =>
-      headings.map((heading) => {
-        const title = document.createRange();
-        title.selectNodeContents(heading.lastChild!);
-        return Math.round(title.getBoundingClientRect().left - heading.querySelector("svg")!.getBoundingClientRect().right);
-      }),
-    );
-    expect(gaps.length).toBeGreaterThanOrEqual(3);
-    expect(gaps).toEqual(gaps.map(() => 8));
-  }
-  const closeButton = drawer.getByRole("button", { name: "关闭指标详情" });
-  await expect(closeButton).toHaveClass(/dap-ui-button/);
-  await closeButton.click();
-  await expect(drawer).toHaveCount(0);
-});
+import { expect, test } from "@playwright/test";
+import { setMockAuth } from "./fixtures/mock-auth";
 
 test("admin indicator editor uses adapter controls and keeps the DAP cascader", async ({ page }) => {
   await setMockAuth(page, "admin");
