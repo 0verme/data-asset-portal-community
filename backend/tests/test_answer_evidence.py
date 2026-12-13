@@ -158,6 +158,10 @@ class EvidenceTests(unittest.TestCase):
                              tableDisplayName="原始设备记录", matchReason="授权观测目录")
         wet = self.b.model_copy(update={"display_name": "湿球温度"})
         for subjects, targets in (("SENSOR_LOG 和原始设备记录", [self.t, raw]),
+                                  ("湿球温度以及 DEVICE_RAW 的资料", [wet, raw]),
+                                  ("DEVICE_RAW 和 wet_temp 的资料", [wet, raw]),
+                                  ("SENSOR_LOG 和湿球温度", [self.t, wet]),
+                                  ("SENSOR_LOG.dry_temp 和 SENSOR_LOG", [self.a, self.t]),
                                   ("SENSOR_LOG 中的 dry_temp 和湿球温度", [self.a, wet]),
                                   ("SENSOR_LOG.dry_temp 和湿球温度的资料", [self.a, wet]),
                                   (f"SENSOR_LOG.dry_temp 和 {self.report}", [self.a, self.r])):

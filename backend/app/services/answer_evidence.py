@@ -152,29 +152,32 @@ def _coded_scope(query, candidates, tables, *, is_list, qualified_fields=()):
     remaining = _QUALIFIED.sub(" ", query) if qualified_fields else query
     parents = {c.asset_id: c for c in tables if _named(remaining, c)}
     bound = {identity(c) for c in qualified_fields}
-    field_names = remaining
-    if is_list and parents and re.search(_KIND["field"], remaining, re.I):
-        # A field list adds every verified child in the requested groups. It
-        # does not scope the independent names left over from those groups.
-        grouped = [c for c in candidates if c.asset_type == "field" and c.asset_id in parents]
-        bound.update(identity(c) for c in grouped)
-        field_names = _without_names(remaining, (v for c in grouped for v in (c.name, c.display_name)))
-        parents = {}
-
-    owners = parents.keys() | {c.asset_id for c in qualified_fields}
-    targets = []
+    field_list = is_list and re.search(_KIND["field"], remaining, re.I)
+    fields_by_name = {}
     for c in candidates:
-        if identity(c) in bound:
-            targets.append(c)
-        elif c.asset_type == "field":
-            if (not parents or c.asset_id in owners) and _named(field_names, c):
-                targets.append(c)
-        elif c.asset_type != "table" and _named(remaining, c):
-            targets.append(c)
+        if c.asset_type == "field":
+            if field_list and c.asset_id in parents:
+                bound.add(identity(c))
+            for name in (c.name, c.display_name):
+                if _mentioned(remaining, name):
+                    fields_by_name.setdefault(name.casefold(), []).append(c)
+        elif c.asset_type == "table":
+            if not field_list and c.asset_id in parents:
+                bound.add(identity(c))
+        elif _named(remaining, c):
+            bound.add(identity(c))
 
-    # A field already carries its own parent in the authorized projection.
-    covered = {c.asset_id for c in targets if c.asset_type == "field"}
-    targets.extend(c for key, c in parents.items() if key not in covered)
+    # A named table disambiguates a field only if it has that name. Other
+    # fields can be independent targets and keep their own verified parents.
+    covered = set()
+    for matches in fields_by_name.values():
+        scoped = [c for c in matches if c.asset_id in parents]
+        covered.update(c.asset_id for c in scoped)
+        bound.update(identity(c) for c in scoped or matches)
+    targets = [c for c in candidates if identity(c) in bound]
+    if not field_list:
+        # A derived parent is needed only if no direct table or scoped field represents it.
+        targets.extend(c for key, c in parents.items() if key not in covered and identity(c) not in bound)
     intent = "list" if is_list else "location"
     if _missing_codes(query, targets):
         return AnswerScope(intent, [], gap="未能核实所问的资产标识。")
