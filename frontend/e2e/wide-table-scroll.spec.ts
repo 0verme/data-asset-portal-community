@@ -1,12 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { installMenuFixtures } from "./menu-table-fixtures";
-
-async function setAdminSession(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "table-admin", name: "表格回归管理员" }));
-    localStorage.setItem("dap-theme", "light");
-  });
-}
 
 test("menu wide table keeps a working sticky scrollbar at desktop and tablet widths", async ({ page }, testInfo) => {
   await installMenuFixtures(page);

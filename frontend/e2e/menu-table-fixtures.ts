@@ -79,7 +79,6 @@ export async function installMenuFixtures(page: Page): Promise<{ requests: Array
       return;
     }
     if (/^\/system\/menus\/[^/]+\/move$/.test(path) && request.method() === "PATCH") {
-      const id = path.split("/")[3];
       await route.fulfill({ json: { items: menus } });
       return;
     }

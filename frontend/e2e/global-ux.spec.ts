@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { setMockAuth, setTableAdmin } from "./fixtures/mock-auth";
 
 test.describe("Remote UX states", () => {
   for (const outcome of ["zero", "empty", "failure", "forbidden", "invalid"] as const) {
@@ -262,6 +263,219 @@ test.describe("Mock UX navigation and layout", () => {
         await page.screenshot({ path: testInfo.outputPath(`system-${width}.png`), animations: "disabled" });
       }
     }
+  });
+});
+
+test.describe("Mock UX catalog layout", () => {
+  test("indicator and report actions are reachable before scrolling and leave the preceding column accessible", async ({ page, browserName }) => {
+    await setTableAdmin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const path of ["/indicator-maintenance?view=list", "/report-assets?view=list"]) {
+      await page.goto(path);
+      const viewport = page.locator(".wide-table-scroll").first();
+      const row = viewport.locator("tbody tr").first();
+      const actions = row.locator(".row-actions button");
+      await expect(actions.first()).toBeVisible();
+      expect(await viewport.evaluate(el => el.scrollLeft)).toBe(0);
+      await row.locator(".indicator-summary-btn").last().focus();
+      const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+      await page.keyboard.press(tab);
+      await expect(actions.first()).toBeFocused();
+      await expect(actions.last()).toBeInViewport({ ratio: 1 });
+      expect(await viewport.evaluate(el => el.scrollLeft)).toBe(0);
+      await viewport.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+      const gap = await row.evaluate(element => {
+        const cells = element.querySelectorAll("td");
+        return cells[cells.length - 1]!.getBoundingClientRect().left
+          - cells[cells.length - 2]!.getBoundingClientRect().right;
+      });
+      expect(gap).toBeGreaterThanOrEqual(-1);
+      await expect(actions.last()).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Enter");
+      await expect(page.locator(".indicator-detail-drawer")).toBeVisible();
+    }
+  });
+
+  test("mobile card labels leave the full value column to grouped content", async ({ page }) => {
+    await setTableAdmin(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const groups = [
+      ["/data-warehouse?layout=list", ".asset-meaning-context"],
+      ["/indicator-maintenance?view=list", ".indicator-path"],
+      ["/report-assets?view=list", ".indicator-date span"],
+    ] as const;
+    for (const [route, selector] of groups) {
+      await page.goto(route);
+      const detail = page.locator(".mobile-card-table tbody").locator(selector).first();
+      await expect(detail).toBeVisible();
+      const metrics = await detail.evaluate(element => {
+        const cell = element.closest("td")!;
+        const bounds = cell.getBoundingClientRect();
+        const value = cell.firstElementChild!.getBoundingClientRect();
+        const content = element.getBoundingClientRect();
+        return {
+          labelWidth: value.left - bounds.left,
+          inset: content.left - value.left,
+          overflow: content.right - bounds.right,
+          width: cell.scrollWidth - cell.clientWidth,
+        };
+      });
+      expect(metrics.labelWidth, route).toBeGreaterThan(60);
+      expect(metrics.inset, route).toBeGreaterThanOrEqual(-1);
+      expect(metrics.overflow, route).toBeLessThanOrEqual(1);
+      expect(metrics.width, route).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("catalog drawers advertise filters without adding a second mobile trigger", async ({ page }) => {
+    await setMockAuth(page, "admin");
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const route of ["/data-warehouse?layout=list", "/indicator-maintenance?view=list", "/report-assets?view=list"]) {
+      await page.goto(route);
+      const trigger = page.getByRole("button", { name: "打开导航与筛选", exact: true });
+      await expect(trigger).toHaveText("筛选");
+      await expect(trigger).toBeInViewport({ ratio: 1 });
+      await trigger.press("Enter");
+      const drawer = page.getByRole("dialog", { name: "模块导航与筛选" });
+      await expect(drawer.locator(".side-item").first()).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    }
+    await page.evaluate(() => localStorage.setItem("dap-language", "en-US"));
+    await page.reload();
+    const english = page.getByRole("button", { name: "Open navigation and filters" });
+    await expect(english).toHaveText("Filters");
+    for (const width of [390, 769, 959]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(english).toBeInViewport({ ratio: 1 });
+      expect(await english.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(english).toBeHidden();
+  });
+
+  test("guest indicator list stays read-only and opens the detail drawer", async ({ page }) => {
+    await setMockAuth(page, "guest");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/indicator-maintenance?view=list");
+
+    await expect(page.locator(".indicator-page .page-title")).toContainText("指标管理", { timeout: 20_000 });
+    await expect(page.locator(".indicator-tbl table.dt tbody tr").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "新增指标" })).toHaveCount(0);
+
+    await page.locator(".indicator-summary-btn").first().click();
+    const drawer = page.locator(".indicator-detail-drawer");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("heading", { name: "指标详情" })).toBeVisible();
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      const gaps = await drawer.locator(".indicator-detail-body h3").evaluateAll((headings) =>
+        headings.map((heading) => {
+          const title = document.createRange();
+          title.selectNodeContents(heading.lastChild!);
+          return Math.round(title.getBoundingClientRect().left - heading.querySelector("svg")!.getBoundingClientRect().right);
+        }),
+      );
+      expect(gaps.length).toBeGreaterThanOrEqual(3);
+      expect(gaps).toEqual(gaps.map(() => 8));
+    }
+    const closeButton = drawer.getByRole("button", { name: "关闭指标详情" });
+    await expect(closeButton).toHaveClass(/dap-ui-button/);
+    await closeButton.click();
+    await expect(drawer).toHaveCount(0);
+  });
+
+  test("mobile field mapping keeps applied conditions separate from the pending draft", async ({ page }) => {
+    await setMockAuth(page, "admin");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/field-mapping");
+    const toggle = page.locator(".fm-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".fm-stat-card")).toHaveCount(7);
+    const row = page.locator(".fm-table tbody tr").first();
+    await expect(row).toBeVisible();
+    expect(await row.evaluate((element) => element.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844);
+    const definitions = page.locator(".fm-definitions");
+    await definitions.locator("summary").press("Enter");
+    await expect(definitions.locator("dt")).toHaveCount(7);
+    await expect(definitions.locator("dd").first()).toBeVisible();
+    await definitions.locator("summary").press("Space");
+    await expect(definitions.locator("dd").first()).toBeHidden();
+
+    await toggle.press("Enter");
+    const table = page.getByLabel("源系统表名");
+    await table.fill("MEMBER_PROFILE");
+    await page.getByLabel("注释是否为空").selectOption("no");
+    await page.getByRole("button", { name: "查询", exact: true }).click();
+    await table.fill("PENDING_VALUE");
+    await toggle.press("Space");
+    const summary = page.locator(".fm-filter-summary");
+    await expect(summary).toContainText("MEMBER_PROFILE");
+    await expect(summary).toContainText("注释不为空");
+    await expect(summary).toContainText("有尚未应用的修改");
+    await expect(summary).not.toContainText("PENDING_VALUE");
+    await toggle.click();
+    await expect(table).toHaveValue("PENDING_VALUE");
+    await page.getByRole("button", { name: "重置" }).click();
+    await toggle.click();
+    await expect(summary).toHaveCount(0);
+  });
+
+  test("category counts open on demand and support keyboard selection", async ({ page }) => {
+    await setMockAuth(page, "admin");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/root-management");
+    const counts = page.locator(".root-page .stats-disclosure");
+    const summary = counts.getByRole("button", { name: /分类统计/ });
+    await expect(summary).toContainText("分类统计");
+    await expect(counts.locator(".stat-row")).toBeHidden();
+    await summary.press("Enter");
+    await expect(counts.getByText("词根总数")).toBeVisible();
+    const category = counts.locator(".stat-row").getByRole("button").first();
+    await expect(category).toHaveAttribute("aria-pressed", "false");
+    await category.press("Space");
+    await expect(category).toHaveAttribute("aria-pressed", "true");
+    await summary.press("Space");
+    await expect(page.locator(".root-page .chip-active")).toBeVisible();
+    await summary.press("Enter");
+    await expect(category).toHaveAttribute("aria-pressed", "true");
+    await category.press("Enter");
+    await expect(category).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("mobile lineage direction stays pending until refresh and long errors stay readable", async ({ page }) => {
+    await setMockAuth(page, "admin");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/lineage?view=table&depth=2&direction=both");
+    const directions = page.getByRole("radiogroup", { name: "血缘方向" });
+    const both = directions.getByRole("radio", { name: "上下游", exact: true });
+    const downstream = directions.getByRole("radio", { name: "下游", exact: true });
+    await expect(both).toBeChecked();
+    await both.press("ArrowRight");
+    await expect(downstream).toBeFocused();
+    await expect(downstream).toBeChecked();
+    expect(new URL(page.url()).searchParams.get("direction")).toBe("both");
+    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("direction")).toBe("downstream");
+    await page.reload();
+    await expect(downstream).toBeChecked();
+
+    const missing = "NO_MATCH_".repeat(10);
+    const field = page.getByLabel("血缘节点名称");
+    await field.fill(missing);
+    await field.press("Enter");
+    const error = page.locator("#lineage-query-status");
+    await expect(error).toHaveRole("alert");
+    await expect(error).toContainText(missing);
+    await expect(field).toHaveAccessibleDescription(new RegExp(missing));
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.locator(".lineage-toolbar").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await error.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+    }
+    await page.getByRole("button", { name: "清空", exact: true }).click();
+    await expect(error).toBeEmpty();
+    await expect(downstream).toBeChecked();
   });
 });
 

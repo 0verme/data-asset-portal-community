@@ -1,17 +1,9 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { setMockAuth } from "./fixtures/mock-auth";
 
 const ASSET_PATH = "/data-warehouse";
 const VIEWPORTS = [1920, 1440, 1280, 1024, 768, 390] as const;
 type AuthMode = "guest" | "admin";
-
-async function setMockAuth(page: Page, mode: AuthMode) {
-  await page.addInitScript((authMode) => {
-    localStorage.removeItem("dap_auth");
-    if (authMode === "admin") {
-      localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin", name: "管理员" }));
-    }
-  }, mode);
-}
 
 async function openAssetList(page: Page, auth: AuthMode) {
   await setMockAuth(page, auth);
@@ -248,33 +240,6 @@ test("guest can open asset details without write actions", async ({ page }) => {
   await expect(page.getByText("订单商品明细中间表", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "新增表" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "编辑表" })).toHaveCount(0);
-});
-
-test("catalog drawers advertise filters without adding a second mobile trigger", async ({ page }) => {
-  await setMockAuth(page, "admin");
-  await page.setViewportSize({ width: 390, height: 844 });
-  for (const route of ["/data-warehouse?layout=list", "/indicator-maintenance?view=list", "/report-assets?view=list"]) {
-    await page.goto(route);
-    const trigger = page.getByRole("button", { name: "打开导航与筛选", exact: true });
-    await expect(trigger).toHaveText("筛选");
-    await expect(trigger).toBeInViewport({ ratio: 1 });
-    await trigger.press("Enter");
-    const drawer = page.getByRole("dialog", { name: "模块导航与筛选" });
-    await expect(drawer.locator(".side-item").first()).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(trigger).toBeFocused();
-  }
-  await page.evaluate(() => localStorage.setItem("dap-language", "en-US"));
-  await page.reload();
-  const english = page.getByRole("button", { name: "Open navigation and filters" });
-  await expect(english).toHaveText("Filters");
-  for (const width of [390, 769, 959]) {
-    await page.setViewportSize({ width, height: 844 });
-    await expect(english).toBeInViewport({ ratio: 1 });
-    expect(await english.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(english).toBeHidden();
 });
 
 test("warehouse facets share one desktop surface and remain reachable in the drawer", async ({ page }) => {
