@@ -146,19 +146,26 @@ def _missing_codes(query, targets):
     return bool(_explicit_codes(_without_names(query, names)))
 
 
-def _coded_scope(query, candidates, tables, *, is_list):
-    # Bind to the projected objects, never to codes in descriptions or search hints.
-    parents = [c for c in tables if _named(query, c)]
-    ids = {c.asset_id for c in parents}
-    eligible = [c for c in candidates if c.asset_type != "table"
-                and (c.asset_type != "field" or not ids or c.asset_id in ids)]
-    targets = [c for c in eligible if _named(query, c)]
-    if is_list and ids and not targets and re.search(_KIND["field"], query, re.I):
-        targets = [c for c in eligible if c.asset_type == "field"]
+def _coded_scope(query, candidates, tables, *, is_list, qualified_fields=()):
+    # A qualified field binds its own pair. Do not match its components again
+    # as independent names, or apply its parent to other named objects.
+    remaining = _QUALIFIED.sub(" ", query) if qualified_fields else query
+    parents = {c.asset_id: c for c in tables if _named(remaining, c)}
+    bound = {identity(c) for c in qualified_fields}
+    targets = []
+    for c in candidates:
+        if identity(c) in bound:
+            targets.append(c)
+        elif c.asset_type != "table" and _named(remaining, c):
+            if c.asset_type != "field" or not parents or c.asset_id in parents:
+                targets.append(c)
+
+    # Resolve each named parent independently of other requested asset types.
+    uncovered = parents.keys() - {c.asset_id for c in targets if c.asset_type == "field"}
+    if is_list and re.search(_KIND["field"], remaining, re.I):
+        targets.extend(c for c in candidates if c.asset_type == "field" and c.asset_id in uncovered)
     else:
-        # A verified field carries its own parent. Do not require a second claim for it.
-        covered = {c.asset_id for c in targets if c.asset_type == "field"}
-        targets.extend(c for c in parents if c.asset_id not in covered)
+        targets.extend(c for key, c in parents.items() if key in uncovered)
     intent = "list" if is_list else "location"
     if _missing_codes(query, targets):
         return AnswerScope(intent, [], gap="未能核实所问的资产标识。")
@@ -391,9 +398,9 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         fields = [c for c in candidates if c.asset_type == "field"
                   and (c.table_name.casefold(), c.name.casefold()) in qualified]
         found = {(c.table_name.casefold(), c.name.casefold()) for c in fields}
-        if found != qualified or _missing_codes(query, fields):
+        if found != qualified:
             return AnswerScope("location", [], gap="未能在指定父表下核实所问字段。")
-        return AnswerScope("list", fields) if is_list else AnswerScope("location", fields, fields)
+        return _coded_scope(query, candidates, tables, is_list=is_list, qualified_fields=fields)
     if is_list:
         if _explicit_codes(query):
             return _coded_scope(query, candidates, tables, is_list=True)

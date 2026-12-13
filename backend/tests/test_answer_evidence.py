@@ -158,17 +158,33 @@ class EvidenceTests(unittest.TestCase):
                              tableDisplayName="原始设备记录", matchReason="授权观测目录")
         wet = self.b.model_copy(update={"display_name": "湿球温度"})
         for subjects, targets in (("SENSOR_LOG 和原始设备记录", [self.t, raw]),
-                                  ("SENSOR_LOG 中的 dry_temp 和湿球温度", [self.a, wet])):
+                                  ("SENSOR_LOG 中的 dry_temp 和湿球温度", [self.a, wet]),
+                                  ("SENSOR_LOG.dry_temp 和湿球温度的资料", [self.a, wet]),
+                                  (f"SENSOR_LOG.dry_temp 和 {self.report}", [self.a, self.r])):
             for listing in (False, True):
                 with self.subTest(subjects=subjects, listing=listing):
                     query = ("请列出" if listing else "请介绍") + subjects
-                    nodes = [self.r, *targets, self.homonym]
+                    nodes = [*targets, self.homonym, self.m]
                     scope = answer_scope(query, nodes, RegisteredEdges(), is_list=listing)
                     self.assertEqual(targets, scope.allowed)
                     self.assertEqual([] if listing else targets, scope.required)
                     self.assertFalse(scope.gap)
                     self.assertFalse(answer_scope(query + " 和 OBS_404", nodes, RegisteredEdges(),
                                                   is_list=listing).allowed)
+
+    def test_field_lists_scope_each_parent_independently_of_other_named_assets(self):
+        nodes = [self.t, self.a, self.b, self.r, self.m, self.homonym]
+        for query, expected in (
+            (f"列出 SENSOR_LOG 中的字段和 {self.report} 报表", [self.a, self.b, self.r]),
+            ("列出 DEVICE_RAW.dry_temp 和 SENSOR_LOG 中的字段", [self.a, self.b, self.homonym]),
+            ("列出 SENSOR_LOG.dry_temp 和 DEVICE_RAW.dry_temp", [self.a, self.homonym]),
+            (f"列出 DEVICE_RAW.wet_temp 和 {self.report}", []),
+        ):
+            with self.subTest(query=query):
+                scope = answer_scope(query, nodes, RegisteredEdges(), is_list=True)
+                self.assertCountEqual(expected, scope.allowed)
+                self.assertFalse(scope.required)
+                self.assertEqual(not expected, bool(scope.gap))
 
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
