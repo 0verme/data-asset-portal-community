@@ -344,6 +344,20 @@ class AiAskServiceTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertFalse(AIAskService._is_asset_list_query(query))
 
+    def test_unverified_asset_code_skips_selection_even_after_successful_retrieval(self):
+        for query in ("请介绍 MONTHLY_LEDGER_7 的余额", "请列出 MONTHLY_LEDGER_7 的字段"):
+            with self.subTest(query=query):
+                service, rag, provider = self._service()
+                events = []
+                response = service.ask(AiAskRequest(query=query), profile="strict", progress_callback=events.append)
+                self.assertEqual(1, len(rag.calls))
+                self.assertEqual("available", response.retrieval_status)
+                self.assertEqual("insufficient_evidence", response.status)
+                self.assertEqual("not_run", response.generation_status)
+                self.assertFalse(response.citations or response.candidates)
+                self.assertFalse(provider.calls)
+                self.assertFalse(any(e.step_id == "generating" for e in events))
+
     def test_progress_reports_real_steps_and_authoritative_table_field_counts(self):
         service, _rag, llm = self._service()
         events = []

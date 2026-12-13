@@ -139,6 +139,31 @@ def _explicit_codes(query):
             if "_" in token or any(ch.isdigit() for ch in token)}
 
 
+def _missing_codes(query, targets):
+    if not _explicit_codes(query):
+        return False
+    names = (name for c in targets for name in (c.name, c.display_name, c.table_name, c.table_display_name))
+    return bool(_explicit_codes(_without_names(query, names)))
+
+
+def _coded_scope(query, candidates, tables, *, is_list):
+    # Bind to the projected objects, never to codes in descriptions or search hints.
+    parents = _named_targets(query, tables)
+    ids = {c.asset_id for c in parents}
+    eligible = [c for c in candidates if c.asset_type != "table"
+                and (c.asset_type != "field" or not ids or c.asset_id in ids)]
+    targets = _named_targets(query, eligible)
+    if is_list and ids and not targets:
+        targets = [c for c in eligible if c.asset_type == "field"]
+    # A verified field carries its own parent. Do not require a second claim for it.
+    covered = {c.asset_id for c in targets if c.asset_type == "field"}
+    targets.extend(c for c in parents if c.asset_id not in covered)
+    intent = "list" if is_list else "location"
+    if _missing_codes(query, targets):
+        return AnswerScope(intent, [], gap="未能核实所问的资产标识。")
+    return AnswerScope(intent, targets, [] if is_list else targets)
+
+
 def _comparison_scope(query, candidates, edges):
     fields = [c for c in candidates if c.asset_type == "field" and _named(query, c)]
     metrics = [c for c in candidates if c.asset_type == "indicator" and
@@ -360,18 +385,20 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if _COMPARISON.search(query):
         return _comparison_scope(query, candidates, edges)
-    if is_list:
-        return AnswerScope("list", candidates)
     qualified = set(_QUALIFIED.findall(query.casefold()))
     if qualified:
         fields = [c for c in candidates if c.asset_type == "field"
                   and (c.table_name.casefold(), c.name.casefold()) in qualified]
         found = {(c.table_name.casefold(), c.name.casefold()) for c in fields}
-        return AnswerScope("location", fields, fields,
-                           gap="" if found == qualified else "未能在指定父表下核实所问字段。")
+        if found != qualified or _missing_codes(query, fields):
+            return AnswerScope("location", [], gap="未能在指定父表下核实所问字段。")
+        return AnswerScope("list", fields) if is_list else AnswerScope("location", fields, fields)
+    if is_list:
+        if _explicit_codes(query):
+            return _coded_scope(query, candidates, tables, is_list=True)
+        return AnswerScope("list", candidates)
     if _TOKEN.fullmatch(literal) and _explicit_codes(literal):
         return AnswerScope("location", [], gap="当前可见目录未找到与该标识符精确匹配的资产。")
-    named = [c for c in candidates if _named(query, c)]
     kinds = [kind for kind, pattern in _KIND.items() if re.search(pattern, query, re.I)]
     if "field" in kinds and "table" in kinds and re.search(r"哪一列|字段在哪张表|指出父表", query):
         kinds = ["field"]
@@ -379,9 +406,6 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         return _trace_scope(query, [*tables, *(c for c in candidates if c.asset_type != "table")], edges)
     if set(kinds) == {"table", "field"}:
         fields = [c for c in candidates if c.asset_type == "field"]
-        known_codes = {c.name.casefold() for c in [*tables, *fields]}
-        if not _explicit_codes(query) <= known_codes:
-            return AnswerScope("explanation", [], gap="未能核实所问的表或字段标识。")
         named_tables = _named_targets(query, tables)
         if named_tables:
             tables = named_tables
@@ -394,6 +418,8 @@ def answer_scope(query, candidates, edges, *, is_list=False,
             tables = [t for t in tables if any(c.asset_id == t.asset_id for c in fields)]
         # Keep room for both independently requested roles under the selection cap.
         allowed = [*tables[:19], *fields[:20 - min(len(tables), 19)]]
+        if not _explicit_codes(query) <= {c.name.casefold() for c in allowed}:
+            return AnswerScope("explanation", [], gap="未能核实所问的表或字段标识。")
         present = frozenset(c.asset_type for c in allowed)
         return AnswerScope("explanation", allowed, required_types=present,
                            gap="" if present == set(kinds) else "当前缺少所问表或字段的权威证据。")
@@ -406,10 +432,6 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         if kind == "field":
             scoped = {c.asset_id for c in candidates if c.table_name and (
                 _mentioned(query, c.table_name) or _mentioned(query, c.table_display_name))}
-            scoped_names = (name for c in [*eligible, *tables]
-                            for name in (c.name, c.display_name, c.table_name, c.table_display_name))
-            if _explicit_codes(_without_names(query, scoped_names)):
-                return AnswerScope("explanation", [], gap="未能核实所问的表或字段标识。")
             if scoped:
                 eligible = [c for c in eligible if c.asset_id in scoped]
                 named = _named_targets(query, eligible)
@@ -419,6 +441,8 @@ def answer_scope(query, candidates, edges, *, is_list=False,
                 parents = {c.asset_id for c in eligible if _states(c, match["subject"])}
                 if len(parents) > 1:
                     return AnswerScope("explanation", [], gap="所问字段对应多个父表，请补充表名或完整字段名。")
+        if _missing_codes(query, named or eligible):
+            return AnswerScope("explanation", [], gap="未能核实所问的资产标识。")
         mentions = Counter()
         for candidate in named:
             mentions.update({value.casefold() for value in (candidate.name, candidate.display_name)
@@ -426,6 +450,9 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         ambiguous = any(count > 1 for count in mentions.values())
         return AnswerScope("explanation", named or eligible, named, single=len(named) <= 1,
                            gap="同名目标匹配多项，请补充所属目录或父表。" if ambiguous else "")
+    if _explicit_codes(query):
+        return _coded_scope(query, candidates, tables, is_list=False)
+    named = [c for c in candidates if _named(query, c)]
     if named:
         return AnswerScope("location", named, named)
     return AnswerScope("general", candidates)

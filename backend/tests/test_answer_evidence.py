@@ -108,6 +108,49 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual([column], scope.required)
             self.assertFalse(scope.gap)
 
+    def test_unverified_identifiers_never_fall_back_to_related_catalog_entries(self):
+        decoy = self.r.model_copy(update={"description": "归档 OBS_404", "match_reason": "OBS_404"})
+        for query, listing in (
+            ("obs_404 的校准周期是什么？", False),
+            ("列出 OBS_404 的观测资料", True),
+            ("请介绍 OBS_404 和 SENSOR_LOG", False),
+            ("OBS_404 报表记录哪些内容？", False),
+            ("解释 SENSOR_LOG 报表的含义", False),
+            ("解释 SENSOR_LOG.dry_temp 和 OBS_404", False),
+            ("DEVICE_RAW 的 wet_temp 字段是什么意思？", False),
+            ("请介绍 DEVICE_RAW 数据表和 wet_temp 字段", False),
+            ("列出 DEVICE_RAW.wet_temp 的资料", True),
+        ):
+            with self.subTest(query=query):
+                scope = answer_scope(query, [decoy, self.t, self.a, self.b, self.homonym],
+                                     RegisteredEdges(), is_list=listing)
+                self.assertFalse(scope.allowed)
+                self.assertTrue(scope.gap)
+
+    def test_named_evidence_respects_type_parent_and_literal_display_name(self):
+        api = AiAskCandidate(assetType="api", assetId="READ_37", name="READ_37",
+                             displayName="读取观测值（v2）", matchReason="授权观测目录")
+        nodes = [api, self.r, self.a, self.b, self.homonym]
+        for query, expected in (
+            (f"{self.report.lower()} 的校准周期是什么？", self.r),
+            ("读取观测值（v2）接口有什么用途？", api),
+            ("介绍 read_37", api),
+            ("解释 SENSOR_LOG 中的 dry_temp", self.a),
+            ("介绍 SENSOR_LOG", self.t),
+        ):
+            with self.subTest(query=query):
+                scope = answer_scope(query, nodes, RegisteredEdges())
+                self.assertEqual([identity(expected)], list(map(identity, scope.required)))
+                self.assertEqual(scope.required, scope.allowed)
+                self.assertFalse(scope.gap)
+        scope = answer_scope("列出 SENSOR_LOG 中的字段", nodes, RegisteredEdges(), is_list=True)
+        self.assertEqual([self.a, self.b], scope.allowed)
+        self.assertFalse(scope.required)
+        self.assertEqual("list", scope.intent)
+        qualified = answer_scope("列出 SENSOR_LOG.dry_temp 的资料", nodes, RegisteredEdges(), is_list=True)
+        self.assertEqual([self.a], qualified.allowed)
+        self.assertEqual("list", qualified.intent)
+
     def test_qualified_comparison_keeps_each_requested_parent(self):
         sibling = self.b.model_copy(update={"asset_id": self.other, "field_id": self.left+2, "table_name": "DEVICE_RAW"})
         scope = answer_scope("比较 SENSOR_LOG.dry_temp 与 DEVICE_RAW.wet_temp",
