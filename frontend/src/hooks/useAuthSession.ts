@@ -181,10 +181,16 @@ export function useAuthSession(): UseAuthSessionResult {
     };
   }, []);
 
+  const endSession = useCallback(() => {
+    // Let the signed-in page finish its cleanup before the guest view reads the URL.
+    window.dispatchEvent(new Event('app:signed-out'));
+    clearAuthStorage();
+    setAuth({ ...GUEST_AUTH });
+  }, []);
+
   useEffect(() => {
     const handleUnauthorized = (): void => {
-      clearAuthStorage();
-      setAuth({ ...GUEST_AUTH });
+      endSession();
       setAuthBusy(false);
       setAuthError({ kind: 'expired' });
       setLoginOpen(true);
@@ -192,7 +198,7 @@ export function useAuthSession(): UseAuthSessionResult {
 
     window.addEventListener('app:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('app:unauthorized', handleUnauthorized);
-  }, []);
+  }, [endSession]);
 
   const handleLoginSubmit = async (credentials: LoginOptions): Promise<void> => {
     if (authBusy) return;
@@ -229,8 +235,7 @@ export function useAuthSession(): UseAuthSessionResult {
           return;
         }
       }
-      clearAuthStorage();
-      setAuth({ ...GUEST_AUTH });
+      endSession();
       setAuthError('');
       setLoginOpen(false);
     } finally {

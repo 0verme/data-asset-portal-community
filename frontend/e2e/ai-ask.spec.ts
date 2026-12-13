@@ -1929,6 +1929,129 @@ test("an expired signed-in Ask session cancels the previous owner's pending answ
   expect(fixture.asked).toHaveLength(1);
 });
 
+async function startSignedInAsk(page: Page, profile: "disabled" | "strict", pending = false) {
+  const fixture = await mockPortalApis(page, { holdFirstAsk: pending });
+  let signedIn = true;
+  await page.route("**/api/public-catalog/config", route => route.fulfill({ json: { profile, exportEnabled: false } }));
+  await page.route("**/api/auth/me", route => signedIn
+    ? route.fulfill({ json: { user: "catalog-user", role: "admin", permissions: ["asset:read"] } })
+    : route.fulfill({ status: 401, json: {} }));
+  await page.route("**/api/auth/logout", route => {
+    signedIn = false;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/");
+  const query = "登录后的普通问答";
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  await input.fill(query);
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  const logout = page.getByRole("button", { name: "退出登录", exact: true });
+  const dialog = page.getByRole("alertdialog");
+  return { fixture, query, input, logout, dialog };
+}
+
+for (const profile of ["disabled", "strict"] as const) {
+  test(`signing out clears the current Ask without handing its query to search (${profile})`, async ({ page }) => {
+    const pending = profile === "strict";
+    const { fixture, query, logout, dialog } = await startSignedInAsk(page, profile, pending);
+    try {
+      await expect.poll(() => fixture.asked.length).toBe(1);
+      if (pending) {
+        // Just viewing the other tab did not submit a keyword search.
+        await page.locator('[data-result-tab="search"]').click();
+      } else {
+        await expect(page.locator(".sp-ai-summary")).toBeVisible();
+        await logout.click();
+        await dialog.getByRole("button", { name: "取消" }).click();
+        expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(true);
+        await expect(page.locator(".sp-ai-summary")).toBeVisible();
+      }
+      expect(new URL(page.url()).searchParams.get("q")).toBe(query);
+      await logout.click();
+      await dialog.getByRole("button", { name: "退出登录" }).click();
+      await expect(page.locator(".login-cta")).toBeVisible();
+    } finally {
+      fixture.releaseFirstAsk();
+    }
+    expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(false);
+    expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+    await expect(page.locator(".sp-ai-summary")).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator(".login-cta")).toBeVisible();
+    expect(fixture.asked).toHaveLength(1);
+    expect(fixture.searches).toHaveLength(0);
+  });
+}
+
+test("signing out clears a pending Ask hidden by a temporary status failure", async ({ page }) => {
+  const { fixture, query, logout, dialog } = await startSignedInAsk(page, "strict", true);
+  try {
+    await expect.poll(() => fixture.asked.length).toBe(1);
+    await page.route("**/api/ai/status", route => route.fulfill({ status: 503, json: {} }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByRole("button", { name: "重新检查 AI 状态" })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("q")).toBe(query);
+    await logout.click();
+    await dialog.getByRole("button", { name: "退出登录" }).click();
+    await expect(page.locator(".login-cta")).toBeVisible();
+  } finally {
+    fixture.releaseFirstAsk();
+  }
+  expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+  await expect(page.getByRole("button", { name: "重新检查 AI 状态" })).toBeVisible();
+  expect(fixture.searches).toHaveLength(0);
+  expect(fixture.asked).toHaveLength(1);
+});
+
+test("signing out keeps a keyword search explicitly submitted after asking the same question", async ({ page }) => {
+  const { fixture, query, input, logout, dialog } = await startSignedInAsk(page, "strict");
+  await expect(page.locator(".sp-ai-summary")).toBeVisible();
+  await input.press("Enter");
+  await expect.poll(() => fixture.searches.length).toBe(1);
+  await logout.click();
+  await dialog.getByRole("button", { name: "退出登录" }).click();
+  await expect(page.locator(".login-cta")).toBeVisible();
+  await expect.poll(() => fixture.searches.map(item => item.query)).toEqual([query, query]);
+  await expect(input).toHaveValue(query);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
+  expect(fixture.asked).toHaveLength(1);
+});
+
+test("a restored Ask entry behind the sign-in prompt drops the answer but keeps the search link", async ({ page }) => {
+  const { fixture, query } = await startSignedInAsk(page, "disabled");
+  await expect(page.locator(".sp-ai-summary")).toBeVisible();
+  await page.route("**/api/auth/me", route => route.fulfill({ status: 401, json: {} }));
+  await page.reload();
+  await expect(page.locator(".login-cta")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(false);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
+  await expect(page.locator(".sp-ai-summary")).toHaveCount(0);
+  expect(fixture.asked).toHaveLength(1);
+  expect(fixture.searches).toHaveLength(0);
+});
+
+for (const status of [401, 403]) {
+  test(`signed-in Ask clears history on a definitive ${status} but not a transient status error`, async ({ page }) => {
+    const { fixture, query, input } = await startSignedInAsk(page, "disabled");
+    await expect(page.locator(".sp-ai-summary")).toBeVisible();
+    let code = 503;
+    await page.route("**/api/ai/status", route => route.fulfill({ status: code, json: {} }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const retry = page.getByRole("button", { name: "重新检查 AI 状态" });
+    await expect(retry).toBeVisible();
+    expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(true);
+    await expect(input).toHaveValue(query);
+    code = status;
+    await retry.click();
+    await expect.poll(() => page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(false);
+    expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+    await expect(input).toHaveValue("");
+    await expect(page.locator(".sp-ai-summary")).toHaveCount(0);
+    expect(fixture.asked).toHaveLength(1);
+    expect(fixture.searches).toHaveLength(0);
+  });
+}
+
 test("every default Ask AI example reaches a settled result and restores its history", async ({ page }) => {
   const defaults = JSON.parse(readFileSync(new URL("../../config/portal-recommendation-defaults.json", import.meta.url), "utf8")) as {
     ai_example: string[];
