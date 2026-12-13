@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
 
 import httpx
@@ -268,6 +269,45 @@ class HybridTests(unittest.TestCase):
         self.assertEqual(len(set(remote)), 2)
         self.assertEqual(len(remote), 2)
         self.assertEqual(result.status, "insufficient_evidence")
+
+    def test_hybrid_sibling_cannot_overtake_a_dequeued_original_before_dispatch(self):
+        original = "本题原始查询"
+        external = self.external
+        local_advanced = threading.Event()
+        sibling_dispatched = threading.Event()
+        observations, seen = [], []
+
+        class DelayedOriginal(ThreadPoolExecutor):
+            def submit(self, fn, *args, **kwargs):
+                if args[:2] != (external, original):
+                    return super().submit(fn, *args, **kwargs)
+
+                def delayed():
+                    # Preempt after dequeue, before the provider or its slot is entered.
+                    observations.append((local_advanced.wait(2), sibling_dispatched.wait(0.1)))
+                    return fn(*args, **kwargs)
+
+                return super().submit(delayed)
+
+        def local(query, **kwargs):
+            if query != original:
+                local_advanced.set()
+            return search_response(query)
+
+        def remote(query, **kwargs):
+            seen.append(query)
+            if query != original:
+                sibling_dispatched.set()
+            return search_response(query)
+
+        self.local.recommend, external.recommend = local, remote
+        with patch(GATE, return_value=VERIFIED), patch(
+            "backend.app.services.ai_ask_execution_service.ThreadPoolExecutor", DelayedOriginal
+        ):
+            result = self.ask(original)
+        self.assertEqual([(True, False)], observations)
+        self.assertEqual([original, self.llm.plan["queries"][0]], seen)
+        self.assertEqual("insufficient_evidence", result.status)
 
     def test_hybrid_external_waiter_does_not_dispatch_after_the_shared_deadline(self):
         seen = []
