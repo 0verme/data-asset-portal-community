@@ -1583,6 +1583,56 @@ test("indicator development distinguishes an invalid breakdown from an unavailab
   expect(queries).toEqual(["设计人均订单数", "设计人均订单数，用订单数除以人数"]);
 });
 
+for (const failed of [true, false]) {
+  test(`indicator development retains verified registrations when comparison ${failed ? "fails" : "completes"}`, async ({ page }) => {
+    const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
+    const reasonCode = failed ? "invalid_model_output" : "partial_results";
+    const candidate = sample.development.branches[0].operands.a.match.candidates[0];
+    candidate.advice.evidence = null;
+    await mockPortalApis(page);
+    await page.route("**/api/ai/status", route => route.fulfill({
+      json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"c".repeat(64)}` },
+    }));
+    let requests = 0;
+    await page.route("**/api/ai/ask/stream", route => {
+      requests++;
+      return route.fulfill({
+        contentType: "text/event-stream",
+        body: executionEvent("step_start", "planning", "拆解指标与公式分支。", { intent: "indicator_development" })
+          + executionEvent("step_complete", "planning", "已完成指标拆解。", {})
+          + executionEvent("step_complete", "retrieving", "已完成可见目录检索与详情回查。", {})
+          + executionEvent("step_start", "generating", "对照权威登记生成研发建议。", {})
+          + executionEvent(failed ? "step_error" : "step_complete", "generating",
+            failed ? "建议生成未完成，继续核验已有证据。" : "已完成登记口径比较。", {})
+          + executionEvent("step_complete", "verifying", "结果核验完成。", {})
+          + executionEvent("answer", "answer", "", { response: { ...sample, reasonCode } })
+          + executionEvent("done", "done", "", { status: "completed", reasonCode }),
+      });
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "自定义研发目标", exact: true }).click();
+    await page.locator(".sp-search-field input").fill(sample.development.query);
+    await page.locator(".sp-ask-btn").click();
+    const result = page.locator(".sp-development");
+    const notice = result.locator("header [role=status]");
+    await expect(result).toContainText("部分结果");
+    await expect(result.locator(".sp-dev-operand a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB301");
+    await expect(result).toContainText("请人工核对适用条件");
+    await expect(page.locator(".sp-ai-error")).toHaveCount(0);
+    if (failed) await expect(notice).toContainText("模型未能完成口径比较");
+    else await expect(notice).toHaveCount(0);
+    const summary = page.locator(".sp-ai-execution-summary");
+    await expect(summary).toContainText(failed ? "已完成 3 步" : "已完成 4 步");
+    await summary.click();
+    await expect(page.locator(".sp-ai-stage-list li").nth(2)).toContainText(failed ? "未完成" : "已完成");
+    await page.getByRole("button", { name: "切换到英文" }).click();
+    await expect(result).toHaveAccessibleName("Metric Development");
+    if (failed) await expect(notice).toContainText("could not finish comparing definitions");
+    else await expect(notice).toHaveCount(0);
+    expect(requests).toBe(1);
+  });
+}
+
 test("indicator development retains role-specific details for repeated negative advice", async ({ page }) => {
   const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
   const { query, branches } = sample.development;

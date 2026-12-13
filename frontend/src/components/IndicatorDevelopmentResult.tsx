@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../ui/index.ts";
+import type { AiAskExecutionEvent } from "../api/aiAskExecution.ts";
 import { developmentCounts, type DevelopmentAnswer, type DevelopmentMatch, type IndicatorRegistration } from "../api/indicatorDevelopment.ts";
 import { INDICATOR_AGGREGATION_OPTIONS } from "../data/indicators.ts";
 import { coverageIssues, developmentOverview } from "./indicatorDevelopmentOverview.ts";
@@ -65,9 +66,12 @@ function MatchDetails({ match, repeated }: { match: DevelopmentMatch; repeated: 
   </div>;
 }
 
-export function IndicatorDevelopmentResult({ answer }: { answer: DevelopmentAnswer }) {
+export function IndicatorDevelopmentResult({ answer, events }: { answer: DevelopmentAnswer; events: AiAskExecutionEvent[] }) {
   const { t } = useTranslation();
   const result = answer.development;
+  const comparison = events.filter(e => e.stepId === "generating" && e.event.startsWith("step_")).at(-1);
+  const comparisonNotice = answer.reasonCode === "llm_timeout" ? t("development.comparisonTimeout")
+    : answer.status === "partial_answer" && comparison?.event === "step_error" ? t("development.comparisonIncomplete") : "";
   const counts = developmentCounts(result);
   const branches = result.branches;
   const overview = developmentOverview(result);
@@ -75,7 +79,7 @@ export function IndicatorDevelopmentResult({ answer }: { answer: DevelopmentAnsw
     <header>
       <Badge tone={answer.status === "partial_answer" ? "warning" : "info"}>{t(`development.${answer.status}`)}</Badge>
       <h2>{result.target}</h2><p>{result.query}</p>
-      {answer.reasonCode === "llm_timeout" && <p role="status">{t("development.comparisonTimeout")}</p>}
+      {comparisonNotice && <p role="status">{comparisonNotice}</p>}
     </header>
     <section className="sp-dev-overview"><h3>{t("development.overview")}</h3>
       <div className="sp-dev-coverage">

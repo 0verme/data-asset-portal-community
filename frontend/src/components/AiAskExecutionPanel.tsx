@@ -106,7 +106,7 @@ export function AiAskExecutionPanel({ developmentRun, events, status, loading, r
             <span>{developmentRun ? t("development.progress") : t("aiAsk.progress.title")}</span>
             {!running && (
               <span className="sp-ai-execution-collapsed-summary">
-                {status === "completed" && !expanded ? collapsedSummary : overallLabel}
+                {status === "completed" && !expanded && !developmentSteps ? collapsedSummary : overallLabel}
               </span>
             )}
           </span>
