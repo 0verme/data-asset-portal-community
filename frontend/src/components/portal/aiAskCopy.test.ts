@@ -2,11 +2,34 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AiAskExecutionContractError } from "../../api/aiAskExecution.ts";
 import { i18n, i18nReady } from "../../i18n/index.ts";
-import { askErrorText, describeAskError, executionStepLabel } from "./aiAskCopy.ts";
+import { askErrorText, askUnavailableText, describeAskError, executionStepLabel } from "./aiAskCopy.ts";
 
 await i18nReady;
 const en = i18n.getFixedT("en-US", "common");
 const zh = i18n.getFixedT("zh-CN", "common");
+
+test("terminal failures distinguish stage-specific errors and keep unknown reasons private", () => {
+  for (const t of [zh, en]) {
+    const retrieval = (reason?: string) => askUnavailableText("retrieval_unavailable", reason, t);
+    const generation = (reason: string | null) => askUnavailableText("generation_unavailable", reason, t);
+    assert.equal(retrieval("asset_verification_unavailable"), t("askExecution.reasons.asset_verification_unavailable"));
+    assert.equal(retrieval("retrieval_timeout"), t("aiAsk.errors.retrievalTimeout"));
+    assert.equal(retrieval("llm_timeout"), t("aiAsk.errors.totalTimeout"));
+    assert.equal(retrieval("invalid_citation"), t("aiAsk.errors.retrievalUnavailable"));
+    assert.equal(retrieval(), t("aiAsk.errors.retrievalUnavailable"));
+    assert.equal(generation("invalid_citation"), t("askExecution.reasons.invalid_citation"));
+    assert.equal(generation("invalid_model_output"), t("askExecution.reasons.invalid_model_output"));
+    assert.equal(generation("llm_timeout"), t("aiAsk.errors.generationTimeout"));
+    assert.equal(generation("llm_daily_quota_exceeded"), t("aiAsk.errors.dailyQuotaExceeded"));
+    assert.equal(generation("llm_quota_unavailable"), t("aiAsk.errors.quotaUnavailable"));
+    assert.equal(generation("llm_busy"), t("aiAsk.errors.modelBusy"));
+    assert.equal(generation("llm_not_configured"), t("aiAsk.errors.modelNotConfigured"));
+    assert.equal(generation("ai_disabled"), t("aiAsk.errors.disabled"));
+    for (const reason of ["llm_unavailable", "private_diagnostic", null]) {
+      assert.equal(generation(reason), t("aiAsk.errors.generationUnavailable"));
+    }
+  }
+});
 
 test("execution labels translate product messages while retaining original query and unknown diagnostics", () => {
   assert.equal(executionStepLabel("catalog-1", "DAP 目录候选核验完成。", en), "DAP catalog candidate verification complete.");

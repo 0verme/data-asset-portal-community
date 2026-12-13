@@ -111,8 +111,8 @@
     "reasons": {
       "timeout": "请求超时", "unavailable": "服务不可用", "service_unavailable": "检索服务不可用", "invalid_request": "请求无效",
       "invalid_response": "服务返回数据无效", "invalid_plan": "查询规划无效，已回退到原问题",
-      "invalid_model_output": "模型返回内容无效，无法解析结构化回答", "invalid_citation": "模型引用的资产身份未通过 DAP 目录校验",
-      "visibility_unavailable": "目录权限或可见性校验失败", "asset_verification_unavailable": "无法读取权威资产明细",
+      "invalid_model_output": "模型返回内容无效，无法解析结构化回答", "invalid_citation": "模型选取的证据未通过引用校验",
+      "visibility_unavailable": "目录权限或可见性校验失败", "asset_verification_unavailable": "未能核实 DAP 权威资产明细",
       "field_not_found": "字段未能按稳定 ID 核实", "not_found": "资产不存在", "service_auth_not_configured": "检索服务未完成服务端配置",
       "service_unauthorized": "检索服务鉴权失败", "busy": "检索服务繁忙", "disabled": "检索服务未启用",
       "llm_timeout": "模型请求超时", "llm_busy": "模型服务繁忙", "llm_unavailable": "模型服务不可用", "llm_not_configured": "模型服务未完成配置",

@@ -337,15 +337,6 @@ async function mockPortalApis(page: Page, options: {
           reasonCode: "insufficient_evidence", elapsedMs: 3,
         }, payload.query));
       }
-      if (payload.query.includes("invalid-model-output")) {
-        return route.fulfill(sseResponse({
-          status: "generation_unavailable",
-          answer: "AI 问答暂不可用，请稍后重试。",
-          citations: [], candidates: [],
-          retrievalStatus: "available", generationStatus: "unavailable", resultsTruncated: false,
-          reasonCode: "invalid_model_output", elapsedMs: 400,
-        }, payload.query));
-      }
       if (payload.query.includes("timeout")) {
         return route.fulfill(sseResponse({
           status: "generation_unavailable",
@@ -1181,16 +1172,51 @@ test("AI disabled or failed status hides the action; ordinary search failure is 
   await expect(page.getByRole("heading", { name: "没有找到精确匹配的资产" })).toHaveCount(0);
 });
 
-test("invalid model output has a specific execution-step explanation", async ({ page }) => {
-  await openAiPortal(page);
-  const input = page.getByRole("textbox", { name: "搜索数据资产" });
-  await input.fill("invalid-model-output question");
-  await page.getByRole("button", { name: "问 AI", exact: true }).click();
-  await page.locator(".sp-ai-execution > summary").click();
-  await page.locator(".sp-ai-execution-details > summary").click();
-  await expect(page.getByText("模型返回内容无效，无法解析结构化回答")).toBeVisible();
-  await expect(page.locator(".sp-ai-error")).not.toContainText("指标拆解");
-});
+for (const [reasonCode, zh, en] of [
+  ["invalid_model_output", "模型返回内容无效，无法解析结构化回答", "The model returned an invalid structured answer"],
+  ["invalid_citation", "模型选取的证据未通过引用校验", "The evidence selected by the model failed citation checks"],
+  ["asset_verification_unavailable", "未能核实 DAP 权威资产明细", "DAP could not verify the asset details"],
+] as const) {
+  test(`Ask result and failed step agree on ${reasonCode} across languages`, async ({ page }) => {
+    await openAiPortal(page);
+    const verification = reasonCode === "asset_verification_unavailable";
+    const step = verification ? "verification" : "generating";
+    let calls = 0;
+    await page.route("**/api/ai/ask/stream", route => {
+      calls++;
+      return route.fulfill({
+        contentType: "text/event-stream",
+        body: executionEvent("step_start", step, "", {})
+          + executionEvent("step_error", step, "", { errorCode: reasonCode })
+          + executionEvent("answer", "answer", "", { response: {
+            status: verification ? "retrieval_unavailable" : "generation_unavailable",
+            answer: "AI 问答暂不可用，请稍后重试。", citations: [], candidates: [],
+            retrievalStatus: verification ? "unavailable" : "available",
+            generationStatus: verification ? "not_run" : "unavailable",
+            resultsTruncated: false, reasonCode, elapsedMs: 400,
+          } })
+          + executionEvent("done", "done", "", { status: "failed", stepCount: 1, reasonCode }),
+      });
+    });
+    await page.getByRole("textbox", { name: "搜索数据资产" }).fill("查询字段的含义");
+    await page.getByRole("button", { name: "问 AI", exact: true }).click();
+    const alert = page.locator(".sp-ai-error[role=alert]");
+    await expect(alert).toContainText(zh);
+    await expect(alert).not.toContainText(/暂不可用|指标拆解/);
+    await expect(page.locator(".sp-ai-summary, .sp-ai-candidates")).toHaveCount(0);
+    await expect(page.locator(".sp-ai-answer-status")).toHaveText("执行失败");
+    await page.locator(".sp-ai-execution > summary").click();
+    await expect(page.locator(".sp-ai-stage-status").last()).toHaveText(verification ? "已跳过" : "未完成");
+    await page.locator(".sp-ai-execution-details > summary").click();
+    const detail = page.locator(".sp-ai-execution-error");
+    await expect(detail).toBeVisible();
+    await expect(detail).toHaveText(zh);
+    await page.getByRole("button", { name: "切换到英文" }).click();
+    await expect(alert).toContainText(en);
+    await expect(detail).toHaveText(en);
+    expect(calls).toBe(1);
+  });
+}
 
 test("a partial answer frame without stream completion keeps the interruption in the header", async ({ page }) => {
   await openAiPortal(page);

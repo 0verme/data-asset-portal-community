@@ -41,6 +41,32 @@ export function askErrorText(error: AskDisplayError, t: TFunction<"common">): st
   return t(error.key, error.values ?? {});
 }
 
+export function askUnavailableText(
+  status: "retrieval_unavailable" | "generation_unavailable",
+  reasonCode: AiAskResponse["reasonCode"],
+  t: TFunction<"common">,
+): string {
+  if (status === "retrieval_unavailable") {
+    switch (reasonCode) {
+      case "asset_verification_unavailable": return t("askExecution.reasons.asset_verification_unavailable");
+      case "retrieval_timeout": return t("aiAsk.errors.retrievalTimeout");
+      case "llm_timeout": return t("aiAsk.errors.totalTimeout");
+      default: return t("aiAsk.errors.retrievalUnavailable");
+    }
+  }
+  switch (reasonCode) {
+    case "invalid_citation": return t("askExecution.reasons.invalid_citation");
+    case "invalid_model_output": return t("askExecution.reasons.invalid_model_output");
+    case "llm_daily_quota_exceeded": return t("aiAsk.errors.dailyQuotaExceeded");
+    case "llm_quota_unavailable": return t("aiAsk.errors.quotaUnavailable");
+    case "llm_timeout": return t("aiAsk.errors.generationTimeout");
+    case "ai_disabled": return t("aiAsk.errors.disabled");
+    case "llm_busy": return t("aiAsk.errors.modelBusy");
+    case "llm_not_configured": return t("aiAsk.errors.modelNotConfigured");
+    default: return t("aiAsk.errors.generationUnavailable");
+  }
+}
+
 const fixedErrors = new Map<string, AskErrorKey>([
   ["问题长度必须为 1–500 个字符。", "aiAsk.errors.questionLength"],
   ["服务器未返回 AI 问答进度流。", "aiAsk.errors.streamMissing"],
