@@ -106,6 +106,23 @@ class _Match:
     inferred: bool
 
 
+def has_count_cue(query: str) -> bool:
+    """Check for a quantity request outside a verified asset name."""
+    return bool(_COUNT_CUE_PATTERN.search(query))
+
+
+def has_field_count_cue(query: str) -> bool:
+    """Narrow the existing count exclusion for evidence checks.
+
+    Both “有几个字段” and “有哪几个字段” must bypass table/report counts.
+    Only the former asks for a total.
+    """
+    return any(
+        not query[:match.start()].rstrip().endswith("哪")
+        for match in _FIELD_COUNT_PATTERN.finditer(query)
+    )
+
+
 def is_metadata_count_query(query: str) -> bool:
     """Return whether *query* explicitly asks for a data-table count."""
     normalized = " ".join(str(query or "").split()).casefold()
@@ -364,6 +381,8 @@ __all__ = [
     "CountDimension",
     "MetadataCountIntent",
     "classify_count_query",
+    "has_count_cue",
+    "has_field_count_cue",
     "is_metadata_count_query",
     "is_report_count_query",
     "resolve_metadata_count_intent",

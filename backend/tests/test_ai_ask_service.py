@@ -357,6 +357,26 @@ class AiAskServiceTests(unittest.TestCase):
         self.assertEqual(("list", query, []), (selection["intent"], selection["query"], selection["requiredKeys"]))
         self.assertEqual(["field"], [c["assetType"] for c in selection["candidates"]])
 
+    def test_field_total_is_not_a_direct_citation_or_a_table_count(self):
+        assets = StubAssetCountService()
+        service, rag, provider = self._service(assets=assets)
+        response = service.ask(AiAskRequest(query="ACCOUNT_BALANCE 的字段个数是多少？"), profile="strict")
+        self.assertEqual("insufficient_evidence", response.status)
+        self.assertEqual("not_run", response.generation_status)
+        self.assertIn("字段总数", response.answer)
+        self.assertFalse(response.citations or response.candidates or response.metadata_count)
+        self.assertEqual(1, len(rag.calls))
+        self.assertFalse(provider.calls or assets.count_calls)
+
+    def test_explicit_list_with_field_total_still_returns_a_bounded_list(self):
+        service, _, _ = self._service()
+        request = AiAskRequest(query="请列出 ACCOUNT_BALANCE 的字段和字段总数。")
+        response = service.ask(request, profile="strict")
+        self.assertEqual("partial_answer", response.status)
+        self.assertIn("不代表完整清单", response.answer)
+        self.assertIsNone(response.metadata_count)
+        self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
+
     def test_unverified_asset_code_skips_selection_even_after_successful_retrieval(self):
         for query in ("请介绍 MONTHLY_LEDGER_7 的余额", "请列出 MONTHLY_LEDGER_7 的字段"):
             with self.subTest(query=query):

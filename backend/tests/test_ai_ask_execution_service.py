@@ -404,6 +404,59 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual(1, len(llm.calls))
         self.assertEqual("AUTHORITATIVE_FIELD_11", response.candidates[0].field_name)
 
+    def test_verified_subset_cannot_answer_a_field_total(self):
+        for query, hits, label in (
+            ("AUTHORITATIVE_TABLE_7 表有多少个字段？", [TABLE_7, FIELD_7], None),
+            ("AUTHORITATIVE_TABLE_7 有几列？", [TABLE_7], None),
+            ("请确认 AUTHORITATIVE_TABLE_7 的字段总数。", [FIELD_7], None),
+            ("请确认 AUTHORITATIVE_TABLE_7 的字段总数。", [FIELD_7], "字段总数"),
+            ("请告诉我 AUTHORITATIVE_TABLE_7 的列数量。", [TABLE_7, FIELD_7], "列数量"),
+        ):
+            with self.subTest(query=query, label=label):
+                assets = StubAssetsService()
+                if label:
+                    assets.details[7]["fields"][0]["cn"] = label
+                service, rag, llm, assets = self._service(
+                    assets=assets,
+                    plan={"queryType": "exact_identifier", "keyConcepts": [], "queries": [query]},
+                    responses={query: search_response(query, hits)},
+                )
+                events = []
+                response = service.ask(
+                    AiAskRequest(query=query), profile="strict", request_id="field-total",
+                    event_callback=lambda event, data: events.append((event, data)),
+                )
+                self.assertEqual("insufficient_evidence", response.status)
+                self.assertEqual("insufficient_evidence", response.reason_code)
+                self.assertEqual("not_run", response.generation_status)
+                self.assertIn("字段总数", response.answer)
+                self.assertFalse(response.citations or response.candidates or response.metadata_count)
+                self.assertEqual([query], [call[0] for call in rag.calls])
+                self.assertEqual(1, len(assets.batch_calls))
+                self.assertFalse(assets.count_calls)
+                self.assertEqual(1, len(llm.calls))  # planning only
+                self.assertFalse(any(data["step_id"] == "generating" for _, data in events))
+
+    def test_registered_field_named_like_a_count_can_be_located_with_its_parent(self):
+        query = "字段总数在哪张表？"
+        assets = StubAssetsService()
+        assets.details[7]["fields"][0]["cn"] = "字段总数"
+        service, _, _, _ = self._service(
+            assets=assets,
+            plan={"queryType": "exact_identifier", "keyConcepts": [], "queries": [query]},
+            responses={query: search_response(query, [FIELD_7])},
+            answer={"questionType": "asset_location", "claims": [
+                {"candidateKey": "e1", "relevance": "direct"},
+                {"candidateKey": "e2", "relevance": "direct"},
+            ]},
+        )
+        response = service.ask(AiAskRequest(query=query), profile="strict", request_id="field-name")
+        self.assertEqual("answered", response.status)
+        self.assertCountEqual([(7, None), (7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
+        self.assertIn("AUTHORITATIVE_TABLE_7", response.answer)
+        self.assertIn("字段总数", response.answer)
+        self.assertIsNone(response.metadata_count)
+
     def test_invalid_or_unavailable_planning_explicitly_falls_back_to_raw_question(self):
         for code in ("AUTHORITATIVE_FIELD_11", "INDEX_FIELD_11", "FIELD_CODE"):
             with self.subTest(code=code):
