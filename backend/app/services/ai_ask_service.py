@@ -243,79 +243,76 @@ class AIAskService:
         raise ValueError("unsupported candidate identity")
 
     @staticmethod
-    def _clean_metadata_text(value: str | None, *, limit: int = 260) -> str:
-        text = " ".join(str(value or "").split())
-        if len(text) > limit:
-            return text[: limit - 1] + "…"
-        return text
-
-    @classmethod
     def _render_grouped_claims(
-        cls,
-        selected: list[tuple[AiAskCandidate, str]],
-        relevance: str,
+        selected: list[AiAskCandidate],
         *,
         include_descriptions: bool,
-    ) -> list[str]:
-        typed = [
-            candidate for candidate, relation in selected
-            if relation == relevance and candidate.asset_type not in {"table", "field"}
-        ]
+    ) -> tuple[list[str], bool]:
+        descriptions_complete = True
+
+        def text(value: str | None, limit: int, *, description: bool = False) -> str:
+            nonlocal descriptions_complete
+            normalized = " ".join((value or "").split())
+            if len(normalized) <= limit:
+                return normalized
+            if description:
+                descriptions_complete = False
+            return normalized[:limit - 1] + "…"
+
         lines: list[str] = []
         type_labels = {"report": "报表", "indicator": "指标", "api": "API"}
-        for candidate in typed:
-            display = cls._clean_metadata_text(candidate.display_name or candidate.name, limit=256)
-            stable_id = cls._clean_metadata_text(str(candidate.asset_id), limit=128)
+        for candidate in selected:
+            if candidate.asset_type in {"table", "field"}:
+                continue
+            display = text(candidate.display_name or candidate.name, 256)
+            stable_id = text(str(candidate.asset_id), 128)
             label = display if display == stable_id else f"{display}（{stable_id}）"
             line = f"- {type_labels[candidate.asset_type]}：{label}"
             if candidate.domain:
-                line += f"；主题域/所属范围：{cls._clean_metadata_text(candidate.domain, limit=256)}"
+                line += f"；主题域/所属范围：{text(candidate.domain, 256)}"
             if candidate.description:
-                line += f"；目录信息：{cls._clean_metadata_text(candidate.description, limit=700)}"
+                line += f"；目录信息：{text(candidate.description, 700, description=True)}"
             lines.append(line)
 
         groups: OrderedDict[int, dict[str, Any]] = OrderedDict()
-        for candidate, relation in selected:
-            if relation != relevance or candidate.asset_type not in {"table", "field"}:
+        for candidate in selected:
+            if candidate.asset_type not in {"table", "field"}:
                 continue
             group = groups.setdefault(
                 candidate.asset_id,
                 {
                     "table_name": candidate.table_name,
                     "table_display_name": candidate.table_display_name,
-                    "table_description": candidate.table_description,
                     "fields": [],
-                    "has_table": False,
                 },
             )
             if candidate.asset_type == "table":
-                group["has_table"] = True
+                group["table_description"] = candidate.table_description
                 continue
             group["fields"].append(candidate)
 
         for group in groups.values():
-            table_name = cls._clean_metadata_text(group["table_name"], limit=256)
-            table_display = cls._clean_metadata_text(group["table_display_name"], limit=256)
+            table_name = text(group["table_name"], 256)
+            table_display = text(group["table_display_name"], 256)
             label = table_name if table_display == table_name else f"{table_display}（{table_name}）"
-            if group["has_table"] or group["fields"]:
-                lines.append(f"- 数据表：{label}")
-            if include_descriptions and group["has_table"]:
-                description = cls._clean_metadata_text(group["table_description"], limit=400)
+            lines.append(f"- 数据表：{label}")
+            if include_descriptions and "table_description" in group:
+                description = text(group["table_description"], 400, description=True)
                 if description:
                     lines.append(f"  表描述：{description}")
             for candidate in group["fields"]:
-                field_name = cls._clean_metadata_text(candidate.field_name, limit=256)
-                field_display = cls._clean_metadata_text(candidate.field_display_name, limit=256)
+                field_name = text(candidate.field_name, 256)
+                field_display = text(candidate.field_display_name, 256)
                 field_label = field_name if field_display == field_name else f"{field_display}（{field_name}）"
                 line = f"  字段：{field_label}"
                 if include_descriptions:
-                    description = cls._clean_metadata_text(candidate.field_description, limit=400)
+                    description = text(candidate.field_description, 400, description=True)
                     if description:
                         line += f"；目录描述：{description}"
                     elif not candidate.field_description:
                         line += "；目录未登记字段描述，不能据此进一步确认业务含义"
                 lines.append(line)
-        return lines
+        return lines, descriptions_complete
 
     @classmethod
     def _render_answer(
@@ -331,8 +328,8 @@ class AIAskService:
         if scope and scope.indicator_answer:
             selected_ids = {(c.asset_type, c.asset_id, c.field_id) for c, role in selected if role == "direct"}
             return scope.indicator_answer.render(selected_ids, scope.gap, answer_limit)
-        direct = [item for item in selected if item[1] == "direct"]
-        related = [item for item in selected if item[1] == "related"]
+        direct = [candidate for candidate, role in selected if role == "direct"]
+        related = [candidate for candidate, role in selected if role == "related"]
         list_answer = is_list_query or question_type == "asset_list"
 
         has_field_evidence = any(candidate.asset_type == "field" for candidate, _ in selected)
@@ -348,19 +345,18 @@ class AIAskService:
         lines = [opening]
         if scope and scope.relation:
             lines.append(scope.relation)
-        if direct:
-            lines.extend(cls._render_grouped_claims(
-                direct,
-                "direct",
-                include_descriptions=question_type == "field_explanation" or bool(scope and scope.intent in {"location", "explanation", "comparison", "trace"}),
-            ))
+        direct_lines, descriptions_complete = cls._render_grouped_claims(
+            direct,
+            include_descriptions=question_type == "field_explanation" or bool(
+                scope and scope.intent in {"location", "explanation", "comparison", "trace"}
+            ),
+        )
+        lines.extend(direct_lines)
+        direct_end = len(lines)
         if related:
             lines.append("以下为相关线索，不作为直接结论：")
-            lines.extend(cls._render_grouped_claims(
-                related,
-                "related",
-                include_descriptions=False,
-            ))
+            related_lines, _ = cls._render_grouped_claims(related, include_descriptions=False)
+            lines.extend(related_lines)
 
         notes: list[str] = [scope.gap] if scope and scope.gap else []
         if list_answer:
@@ -380,7 +376,12 @@ class AIAskService:
             rendered.append(line)
         if summary_truncated:
             notes.append("摘要受长度限制；其余已校验引用请查看下方资产卡片。")
-        return "\n".join([*rendered, *notes])[:answer_limit], True
+        answer = "\n".join([*rendered, *notes])[:answer_limit]
+        if scope and scope.intent in {"explanation", "comparison"}:
+            # Repeated descriptions cannot prove that every direct claim made it into the summary.
+            direct_fit = len(rendered) >= direct_end and len("\n".join(lines[:direct_end])) <= answer_limit
+            return answer, descriptions_complete and direct_fit
+        return answer, True
 
     @staticmethod
     def _provider_reason(error: LLMProviderError) -> str:
