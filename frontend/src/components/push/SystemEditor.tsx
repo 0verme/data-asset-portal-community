@@ -106,10 +106,12 @@ export function SystemEditor({
 
   React.useEffect(() => {
     const nextForm = createForm(initial, defaults);
+    const nextSnapshot = JSON.stringify(nextForm);
+    if (nextSnapshot === initialSnapshotRef.current) return;
     setForm(nextForm);
     setTouched(false);
     setSaving(false);
-    initialSnapshotRef.current = JSON.stringify(nextForm);
+    initialSnapshotRef.current = nextSnapshot;
   }, [initial, defaultProtocol, defaultAuth, defaultStatus]);
 
   const errors = touched ? validateSystem(form, existingIds, oldId, t) : [];
