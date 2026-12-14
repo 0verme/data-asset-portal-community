@@ -28,6 +28,12 @@ export function selectVerifiedCitedCandidates(
   );
 }
 
+function sourceTitle(item: AiAskCandidate): string {
+  if (item.assetType === "field") return item.fieldDisplayName || item.fieldName || "";
+  if (item.assetType === "table") return item.tableDisplayName || item.tableName || "";
+  return item.displayName;
+}
+
 export function askCandidateTarget(item: AiAskCandidate): SearchResultItem {
   const isField = item.assetType === "field";
   const isTableOrField = item.assetType === "table" || isField;
@@ -40,9 +46,7 @@ export function askCandidateTarget(item: AiAskCandidate): SearchResultItem {
         : isField ? "字段" : "数据表";
   return {
     id: citationIdentity(item.assetType, item.assetId, item.fieldId),
-    title: isTableOrField
-      ? isField ? item.fieldDisplayName || item.fieldName || "" : item.tableDisplayName || item.tableName || ""
-      : item.displayName,
+    title: sourceTitle(item),
     subtitle: isTableOrField
       ? isField ? item.fieldDescription || "" : item.tableDescription || ""
       : item.description,
@@ -55,4 +59,26 @@ export function askCandidateTarget(item: AiAskCandidate): SearchResultItem {
     ...(isField && item.fieldId != null ? { fieldId: item.fieldId } : {}),
     matchedFields: [{ label: "匹配依据", value: item.matchReason }],
   };
+}
+
+/** Disambiguate only the citations shown together. Never change the navigation target. */
+export function askCitationLabels(items: readonly AiAskCandidate[]) {
+  const rows = items.map((item) => {
+    const name = (item.assetType === "field" ? item.fieldName : item.tableName) || item.name;
+    const title = sourceTitle(item).trim() || name;
+    const code = item.assetType === "field" ? `${item.tableName}.${name}`
+      : item.assetType === "table" ? name : String(item.assetId);
+    return { item, name, title, code };
+  });
+
+  return rows.map(({ item, name, title, code }) => {
+    const peers = rows.filter(row => row.item !== item && row.title === title);
+    const sameType = peers.filter(row => row.item.assetType === item.assetType);
+    let qualifier = sameType.length ? code : "";
+    if (sameType.some(row => row.code === code)) {
+      const id = item.fieldId == null ? item.assetId : `${item.assetId}/${item.fieldId}`;
+      qualifier = `${code} · #${id}`;
+    }
+    return { item, name, title, repeatedTitle: peers.length > 0, qualifier };
+  });
 }

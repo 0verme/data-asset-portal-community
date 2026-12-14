@@ -634,12 +634,13 @@
   width: 100%; min-width: 0; min-height: 36px; height: auto; padding: 6px 4px 6px 0;
   text-align: start; white-space: normal;
 }
-.sp-ai-candidate > svg { flex: none; color: var(--ink-2); }
+.sp-ai-candidate svg { flex: none; color: var(--ink-2); }
 .sp-ai-candidate-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .sp-ai-candidate-title { min-width: 0; color: var(--ink); font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
-.sp-ai-candidate-type, .sp-ai-candidate-relevance {
+.sp-ai-candidate-type, .sp-ai-candidate-relevance, .sp-ai-candidate-qualifier {
   max-inline-size: 100%; color: var(--ink-2); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
 }
+.sp-ai-candidate-qualifier { min-width: 0; font-family: var(--mono); font-weight: 550; }
 .sp-ai-candidate-relevance { padding: 1px 6px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .sp-ai-candidate-relevance.related { border: 1px solid var(--line); padding-block: 0; background: var(--surface); }
 .sp-ai-citation-toggle {
@@ -730,6 +731,7 @@
   .sp-panel-action { align-self: flex-start; }
   .sp-ai-group { padding: 16px; }
   .sp-ai-candidate, .sp-ai-citation-toggle { min-height: 44px; }
+  .sp-ai-candidate { gap: 4px; }
 }
 
 @media (max-width: 360px) {

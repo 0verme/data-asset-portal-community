@@ -2258,3 +2258,70 @@ test("registered indicator facts render literally and restore with their citatio
   await expect(summary.locator("code")).toHaveText([identity, definition, formula, caliber]);
   expect(requests).toBe(1);
 });
+
+test("same-name field citations distinguish the parent before navigation and on history replay", async ({ page }) => {
+  await openAiPortal(page);
+  const fields = [candidate(), {
+    ...candidate(), assetId: ASSET_ID + 1, fieldId: FIELD_ID + 1, tableName: longName + "_OTHER",
+  }];
+  const query = "请对比两个目录中的余额字段";
+  const response = {
+    ...answer(query), candidates: fields,
+    citations: fields.map(({ assetId, fieldId, assetType, source }) => ({ assetId, fieldId, assetType, source })),
+  };
+  let posts = 0;
+  await page.route("**/api/ai/ask/stream", (route) => {
+    posts++;
+    return route.fulfill(sseResponse(response, query));
+  });
+  await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+
+  const sources = page.getByRole("region", { name: "已核实引用来源" });
+  await expect(sources).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 844 });
+  const entries = sources.getByRole("listitem");
+  for (const [index, field] of fields.entries()) {
+    const row = entries.nth(index);
+    const name = field.tableName + "." + field.fieldName;
+    const view = row.getByRole("button", { name: /查看字段详情/ });
+    const toggle = row.getByRole("button", { name: /引用详情/ });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(view).toContainText(name);
+    await expect(view.locator("svg")).toHaveCSS("width", "14px");
+    await expect(view).toHaveAccessibleName("查看字段详情：" + name + " · " + field.fieldDisplayName);
+    await expect(toggle).toHaveAccessibleName("引用详情：" + field.fieldDisplayName + " · 字段 · " + name);
+  }
+  await expectNoHorizontalOverflow(page);
+  const first = entries.first().getByRole("button", { name: /查看字段详情/ });
+  await first.press("Enter");
+  await expect(page.locator("#asset-field-" + FIELD_ID)).toBeFocused();
+  await page.goBack();
+  await expect(first).toContainText(longName + "." + longField);
+  expect(posts).toBe(1);
+});
+
+test("same-name metric and field citations identify the type on separate disclosure buttons", async ({ page }) => {
+  await openAiPortal(page, { typedAssetModules: true });
+  const field = candidate();
+  const metric = typedAnswer("indicator");
+  const query = "Show the metric and its result field";
+  const response = {
+    ...answer(query),
+    candidates: [field, { ...metric.candidates[0]!, displayName: field.fieldDisplayName }],
+    citations: [...answer(query).citations, ...metric.citations],
+  };
+  await page.route("**/api/ai/ask/stream", (route) => route.fulfill(sseResponse(response, query)));
+  await page.getByRole("button", { name: "切换到英文" }).click();
+  await page.getByRole("textbox", { name: "Search data assets or ask AI a question" }).fill(query);
+  await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+  const sources = page.getByRole("region", { name: "Verified citations" });
+  for (const type of ["Field", "Metric"]) {
+    const toggle = sources.getByRole("button", { name: "Citation details for " + field.fieldDisplayName + " · " + type });
+    await expect(toggle).toBeVisible();
+    await toggle.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(sources.getByRole("button", { expanded: true })).toHaveCount(1);
+    await toggle.press("Enter");
+  }
+});
