@@ -1030,7 +1030,6 @@ class AIAskExecutionService(AIAskService):
                 candidate = self._candidate(refreshed)
                 candidate._registered_caliber = refreshed._registered_caliber
                 candidate._indicator_registration = refreshed._indicator_registration
-                candidate._detail_clipped = refreshed._detail_clipped
             except AIAskCancelled:
                 raise
             except _DeadlineExceeded:
@@ -1681,9 +1680,6 @@ class AIAskExecutionService(AIAskService):
                 (result.status == "degraded" and not (result.results_truncated and result.reason_code == "results_truncated"))
                 for _, result, _ in combined
             )
-            needs_description = scope.intent in {"explanation", "comparison"}
-            if needs_description and any(c._detail_clipped for c, role in selected if role == "direct"):
-                scope.gap = scope.gap or "所问的权威详情超过单项证据上限。"
             if list_query:
                 decision = "bounded_list"
             elif branch_failure:
