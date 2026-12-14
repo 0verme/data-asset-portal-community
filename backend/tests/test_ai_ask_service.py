@@ -613,6 +613,29 @@ class AiAskServiceTests(unittest.TestCase):
         self.assertIn("合成法人单位标识", response.answer)
         self.assertIn("ACCOUNT_BALANCE", response.answer)
 
+    def test_explanation_checks_the_rendered_description_without_truncating_citations(self):
+        for item, query in (
+            (FIELD, "请解释 ACCOUNT_BALANCE 的 BALANCE_AMT 字段。"),
+            (TABLE, "请解释 ACCOUNT_BALANCE 数据表。"),
+        ):
+            for size, expected in ((400, "answered"), (401, "partial_answer")):
+                with self.subTest(kind=item.asset_type, size=size):
+                    description = "甲" * (size - 2) + "\n  乙"
+                    retrieval = RagRecommendationsResponse(
+                        query=query, status="available", count=1,
+                        recommendations=[item.model_copy(update={"description": description})],
+                    )
+                    service, rag, llm = self._service(retrieval=retrieval)
+                    response = service.ask(AiAskRequest(query=query), profile="strict")
+
+                    self.assertEqual(expected, response.status)
+                    self.assertEqual("partial_results" if size > 400 else None, response.reason_code)
+                    self.assertEqual("乙" if size == 400 else "…", response.answer[-1])
+                    self.assertEqual(description, response.candidates[0].description)
+                    self.assertEqual([(7, item.field_id)], [(c.asset_id, c.field_id) for c in response.citations])
+                    self.assertFalse(response.results_truncated)
+                    self.assertEqual((1, 1), (len(rag.calls), len(llm.calls)))
+
     def test_empty_retrieval_refuses_without_calling_model(self):
         retrieval = RagRecommendationsResponse(
             query="未登记业务字段在哪里？",

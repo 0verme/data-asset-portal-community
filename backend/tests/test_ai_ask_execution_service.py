@@ -582,6 +582,45 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual([(7, 11)], [(item.asset_id, item.field_id) for item in response.citations])
         self.assertTrue(response.results_truncated)
 
+    def test_comparison_with_repeated_descriptions_requires_every_direct_line(self):
+        assets = StubAssetsService()
+        template = assets.details[7]["fields"][0]
+        names = ["ACTUAL_AMT", "PLANNED_AMT", "SETTLED_AMT", "ADJUSTED_AMT"]
+        assets.details[7]["fields"] = [
+            {**template, "fieldId": i, "name": name, "description": "甲" * 400}
+            for i, name in enumerate(names, 11)
+        ]
+        items = [FIELD_7.model_copy(update={"field_id": i, "name": name}) for i, name in enumerate(names, 11)]
+        query = "比较 " + " 和 ".join(names) + " 字段的区别"
+        for failed, expected_reason in ((False, "target_evidence_gap"), (True, "retrieval_failure")):
+            with self.subTest(failed_search=failed):
+                responses = {query: search_response(query, items)}
+                if failed:
+                    responses["字段含义"] = search_response("字段含义", status="unavailable", reason="timeout")
+                service, _, _, _ = self._service(
+                    assets=assets,
+                    responses=responses,
+                    answer={"questionType": "general", "claims": [
+                        {"candidateKey": f"e{i}", "relevance": "direct"} for i in range(1, 5)
+                    ]},
+                )
+                events = []
+                response = service.ask(
+                    AiAskRequest(query=query, topK=10), profile="strict", request_id="comparison",
+                    event_callback=lambda event, data: events.append((event, data)),
+                )
+
+                self.assertEqual({11, 12, 13, 14}, {c.field_id for c in response.citations})
+                self.assertIn("摘要受长度限制", response.answer)
+                self.assertEqual("partial_answer", response.status)
+                self.assertEqual(failed, response.results_truncated)
+                completion = next(
+                    data["data"] for event, data in events
+                    if event == "step_complete" and data["step_id"] == "generating"
+                )
+                self.assertFalse(completion["answerComplete"])
+                self.assertEqual(expected_reason, completion["coverageReason"])
+
     def test_related_only_selection_is_partial_without_claiming_results_were_truncated(self):
         plan = {
             "queryType": "natural_language",

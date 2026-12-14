@@ -1708,12 +1708,8 @@ class AIAskExecutionService(AIAskService):
                 retrieval_degraded=partial and (retrieval_degraded or verification_partial or merge_truncated),
                 answer_limit=1999 - len(" ".join(degradation_notes)) if degradation_notes else 2000,
             )
-            if not covers_requested_facts:
-                partial, decision = True, "target_evidence_gap"
-            if not partial and needs_description and any(
-                c.description and " ".join(c.description.split()) not in answer
-                for c, role in selected if role == "direct"
-            ):
+            # A shortened description must not hide a prior retrieval or verification failure.
+            if not covers_requested_facts and (not partial or scope.indicator_answer is not None):
                 partial, decision = True, "target_evidence_gap"
             events.complete(
                 "generating",
