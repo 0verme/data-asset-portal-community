@@ -371,7 +371,7 @@ Base Path: `/api/search`
 
 普通问答请求使用 [AiAskRequest](../backend/app/contracts/ai_ask.py)。`query` 最多 500 字符且去除首尾空白后不能为空，`scope` 为 `all`，`topK` 默认 10、范围 1–10。研发分支仅由执行流接收显式 intent。三个入口沿用当前请求的公开目录或登录授权。
 
-门户提交普通问答和指标研发问题时先去除首尾空白，再按 Unicode 码点检查 500 字上限。例如“𠮷安”计为两个字符。执行流的 `message` 最多 300 个码点。复制排查信息时，`queryLength` 使用相同的计数方式，不包含问题原文。
+门户提交普通问答和指标研发问题时先去除首尾空白，再按 Unicode 码点检查 500 字上限。例如“𠮷安”计为两个字符。普通问答的回答正文 `AiAskResponse.answer` 最多 2,000 个码点，首次展示和历史恢复使用相同的上限。执行流的 `message` 最多 300 个码点。复制排查信息时，`queryLength` 使用相同的计数方式，不包含问题原文。
 
 普通 JSON 入口返回 `AiAskResponse`。兼容进度流发送 `progress` 与最终 `result`。当前 UI 的执行流发送实际阶段 `step_start`、`step_complete` 或 `step_error`，通过至多一个 `answer` 发送完整的结果对象（含可用的失败结果），并以 `done` 结束。执行流事件携带 `request_id`，等待期间可发送 SSE 注释 `: keep-alive`。
 
