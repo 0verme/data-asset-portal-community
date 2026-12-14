@@ -552,10 +552,11 @@ test("a long Unicode answer keeps its citation after refresh without another ask
   await openAiPortal(page);
   const query = "请解释门店字段";
   const text = "𠮷安门店。".repeat(400);
+  const field = { ...candidate(), matchEvidence: ["𠮷安门店".repeat(64)] };
   let requests = 0;
   await page.route("**/api/ai/ask/stream", (route) => {
     requests++;
-    return route.fulfill(sseResponse({ ...answer(query), answer: text }, query));
+    return route.fulfill(sseResponse({ ...answer(query), answer: text, candidates: [field] }, query));
   });
   await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
   await page.getByRole("button", { name: "问 AI", exact: true }).click();

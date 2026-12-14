@@ -166,6 +166,18 @@ test("a numeric citation must keep the exact parent and field IDs in the browser
   assert.throws(() => parseAiAskResponse(fieldAnswer(42, max + 1)), /Invalid AI ask candidate/);
 });
 
+test("each Ask match evidence term is limited to 256 Unicode code points", () => {
+  const response = (term: unknown) => ({
+    ...validResponse,
+    candidates: [{ ...validCandidate, matchEvidence: ["余额", term] }],
+  });
+  for (const term of ["表".repeat(256), "𠮷安".repeat(128), "𠮷".repeat(256)]) {
+    assert.deepEqual(parseAiAskResponse(response(term)).candidates[0]?.matchEvidence, ["余额", term]);
+    assert.throws(() => parseAiAskResponse(response(term + "表")), /Invalid AI ask candidate/);
+  }
+  assert.throws(() => parseAiAskResponse(response(123)), /Invalid AI ask candidate/);
+});
+
 test("Ask answers accept 2000 Unicode code points and reject 2001", () => {
   for (const answer of ["表".repeat(2000), "𠮷安门店。".repeat(400), "𠮷".repeat(2000)]) {
     const response = { ...validResponse, answer };

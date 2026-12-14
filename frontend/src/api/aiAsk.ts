@@ -330,7 +330,7 @@ function parseCandidate(value: unknown): AiAskCandidate {
     || (rawMatchEvidence !== undefined && (
       !Array.isArray(rawMatchEvidence)
       || rawMatchEvidence.length > 8
-      || rawMatchEvidence.some((item) => !isText(item) || item.length > 256)
+      || rawMatchEvidence.some((item) => !isAskTextWithinLimit(item, 256))
     ))
     || (relevance !== "direct" && relevance !== "related")
     || !isText(value["matchReason"])
