@@ -1423,9 +1423,10 @@
   @media (min-width: 1101px) {
     .lineage-layout[data-inspecting="true"] { grid-template-columns: minmax(0, 1fr) clamp(18rem, 24%, 26rem); }
   }
+  .lineage-card > .lineage-card-head, .lineage-panel-actions { flex-wrap: wrap; }
   .lineage-panel-actions { display: flex; gap: 6px; }
-  .lineage-panel-actions, .lineage-page .tag-info { flex-shrink: 0; }
-  .lineage-card-head > span:first-child { margin-right: auto; }
+  .lineage-page .tag-info { flex-shrink: 0; }
+  .lineage-card-head > span:first-child { flex: 1 1 20rem; }
   .lineage-layout:fullscreen { background: var(--bg); padding: 12px; overflow: auto; }
   .lineage-layout:fullscreen .lineage-card { display: flex; flex-direction: column; height: calc(100dvh - 24px); }
   .lineage-layout:fullscreen .lineage-canvas-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; }
