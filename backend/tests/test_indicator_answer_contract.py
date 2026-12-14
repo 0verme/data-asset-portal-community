@@ -170,6 +170,22 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.assertIn("统计口径：按交易日汇总 gross_sales_amount。", limited)
         self.assertIn("尚未核实：登记定义。", limited)
 
+    def test_marker_in_indicator_name_cannot_extend_into_other_facts(self):
+        self.change_catalog(
+            "UPDATE p_indicator_item SET indicator_name='优惠后销售额`估算', "
+            "meaning_desc='汇总不含税&优惠金额。', caliber_formula='SUM(``gross_sales_amount``)', "
+            "caliber_desc='按月汇总，限定[普通](含补单)。' WHERE indicator_id='ORD00001'"
+        )
+        answer, refs, _, _ = self.stream("ORD00001 的登记定义、计算公式、统计口径和来源表是什么？")
+        self.assertEqual(("answered", {METRIC, TABLE}), (answer["status"], refs))
+        self.assertEqual([
+            "指标：`` 优惠后销售额`估算（ORD00001） ``",
+            "登记定义：` 汇总不含税&优惠金额。 `",
+            "登记公式：` SUM(``gross_sales_amount``) `",
+            "统计口径：` 按月汇总，限定[普通](含补单)。 `",
+            "来源表：DWS_TRADE_SALES_STAT_1D",
+        ], answer["answer"].splitlines())
+
     def test_formula_remains_known_when_result_field_or_source_is_deleted(self):
         self.change_catalog("UPDATE p_asset_field SET is_deleted='Y' WHERE field_id=180")
         answer, refs, _, _ = self.stream(RESULT)

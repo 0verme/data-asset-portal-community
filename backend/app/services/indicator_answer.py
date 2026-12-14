@@ -468,11 +468,9 @@ class IndicatorAnswer:
             if fact.identity not in selected:
                 continue
             value = fact.value
-            # Registered prose can contain arithmetic or qualifiers that Markdown
-            # would consume as emphasis, links or other inline formatting.
-            if fact.role == "formula" or (
-                fact.role in {"definition", "caliber"} and _INLINE_MARKUP.search(value)
-            ):
+            # An unmatched marker in one fact (even the name) can consume
+            # the delimiters of a later fact in the same Markdown paragraph.
+            if fact.role == "formula" or _INLINE_MARKUP.search(value):
                 runs = set(re.findall(r"`+", value))
                 if re.search(r"\s{2,}|[\t\r\n]", value):
                     # A preformatted block also preserves significant whitespace
