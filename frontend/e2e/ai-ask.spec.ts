@@ -528,6 +528,26 @@ test("a restored signed-in session cannot replace an editable draft during hydra
   expect(fixtures.asked).toHaveLength(1);
 });
 
+test("Ask accepts 500 Unicode code points and rejects 501 before sending", async ({ page }) => {
+  const fixtures = await openAiPortal(page);
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  const ask = page.getByRole("button", { name: "问 AI", exact: true });
+  const question = "deterministic-count ".padEnd(499, "表") + "𠮷";
+
+  await input.fill(question + "店");
+  await ask.click();
+  await expect(page.getByRole("alert")).toContainText("1–500");
+  expect(fixtures.asked).toHaveLength(0);
+
+  await input.fill(`  ${question}  `);
+  await ask.click();
+  const card = page.getByRole("region", { name: "确定性统计结果" });
+  await expect(card).toContainText("118 张表");
+  await page.reload();
+  await expect(card).toContainText("118 张表");
+  expect(fixtures.asked).toEqual([{ query: question, scope: "all", topK: 10 }]);
+});
+
 test("count directory back and refresh restore the completed card without another ask", async ({ page }, testInfo) => {
   const fixtures = await openAiPortal(page);
   const query = "deterministic-count question";

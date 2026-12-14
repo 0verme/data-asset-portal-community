@@ -54,6 +54,12 @@ test("copies only sanitized diagnostic fields and excludes prompts, names, and c
   }
 });
 
+test("copied question length counts Unicode code points without including the question", () => {
+  const copied = formatSafeAiAskDiagnostics([], "failed", "𠮷安门店");
+  assert.equal(JSON.parse(copied).queryLength, 4);
+  assert.ok(!copied.includes("𠮷安门店"));
+});
+
 test("redacts dynamic identifiers and bounds diagnostic event volume", () => {
   const events = Array.from({ length: 205 }, (_, index) => event({
     event: "step_complete",
