@@ -50,7 +50,8 @@ export function AiAskExecutionPanel({ developmentRun, events, status, loading, r
         id: event.stepId,
         status: nextStatus,
         message: event.message,
-        data: { ...(prior?.data || {}), ...data },
+        // A verification start counts planned candidates. Never carry that number into the result.
+        data: event.stepId === "verification" ? data : { ...prior?.data, ...data },
         timestamp: event.timestamp,
       });
     }
@@ -67,6 +68,7 @@ export function AiAskExecutionPanel({ developmentRun, events, status, loading, r
   const developmentSteps = developmentRun && steps.some(step => step.data?.["intent"] === "indicator_development");
   const stages = groupSteps(steps, status, response);
   const collapsedSummary = formatCompletedSummary(stages, response?.citations.length ?? 0, {
+    verifiedAssets: (count) => t("aiAsk.progress.assetCount", { count }),
     verifiedTables: (count) => t("aiAsk.progress.tableCount", { count }),
     verifiedFields: (count) => t("aiAsk.progress.fieldCount", { count }),
     completedVerified: (parts) => t("aiAsk.progress.verified", { details: parts.join(" · ") }),

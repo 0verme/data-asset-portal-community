@@ -95,6 +95,37 @@ test("uses only completed authoritative asset and field details for streaming co
   assert.equal(groupedStage("verification", grouped).status, "failed");
 });
 
+test("streaming typed details are never counted as table reads", () => {
+  const details = ["asset-report-0", "asset-indicator-1", "asset-api-2"].map(id => ({
+    id, status: "completed", data: { source: "dap_authoritative_metadata" },
+  }));
+  assert.equal(stage("verification", details).verifiedTableCount, null);
+  const table = { id: "asset-20", status: "completed", data: { source: "dap_authoritative_metadata" } };
+  assert.equal(stage("verification", [...details, table, table]).verifiedTableCount, 1);
+});
+
+test("only a completed authoritative verification can report assets beyond table and field counts", () => {
+  const data = {
+    source: "dap_authoritative_metadata", candidateCount: 3, verifiedTableCount: 0, verifiedFieldCount: 0,
+  };
+  const complete = { id: "verification", status: "completed", data };
+  const steps = groupSteps([{ id: "merge", status: "completed", data: { deduplicatedCount: 9 } }, complete]);
+  assert.equal(formatCompletedSummary(steps, 1), "已核实 3 项资产 · 来源可追溯");
+  assert.equal(formatCompletedSummary(steps, 0), "已核实 3 项资产");
+  for (const step of [
+    { ...complete, id: "catalog-1" }, { ...complete, status: "running" }, { ...complete, status: "failed" },
+    { ...complete, data: { ...data, source: "index" } }, { ...complete, data: { ...data, indexEvidenceOnly: true } },
+    { ...complete, data: { ...data, verifiedFieldCount: undefined } },
+    ...[null, undefined, -1, 0, "3", 0.5, Number.MAX_SAFE_INTEGER + 1].map(candidateCount => ({
+      ...complete, data: { ...data, candidateCount },
+    })),
+  ]) {
+    assert.doesNotMatch(formatCompletedSummary(groupSteps([step]), 1), /项资产/);
+  }
+  const mixed = { ...complete, data: { ...data, verifiedTableCount: 1, verifiedFieldCount: 2 } };
+  assert.equal(formatCompletedSummary(groupSteps([mixed]), 1), "已核实 1 张表 · 2 个字段 · 来源可追溯");
+});
+
 test("special, unknown, malformed, or empty steps never throw or affect the four stages", () => {
   for (const raw of [undefined, null, [], "not-an-array", [null, {}, { id: 1, status: "completed" }]]) {
     const grouped = groupSteps(raw as readonly unknown[] | null | undefined);
