@@ -230,6 +230,31 @@ test("guest AuthBar DAP Button preserves login modal behavior", async ({ page })
   await expect(loginDialog.getByRole("heading", { name: "管理员登录" })).toBeVisible();
 });
 
+test("sign-in dialog keeps keyboard focus after moving to the next input", async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/data-warehouse");
+  const login = page.getByRole("button", { name: "登录", exact: true });
+  await expect(login).toBeVisible();
+
+  // Keep the first Tab ahead of any delayed focus, even on a slow worker.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await login.press("Enter");
+  const dialog = page.getByRole("dialog");
+  const account = dialog.locator('input[autocomplete="username"]');
+  const password = dialog.locator('input[autocomplete="current-password"]');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.clock.runFor(250);
+  await expect(password).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(account).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await login.press("Enter");
+  await expect(account).toBeFocused();
+});
+
 test("authenticated AuthBar DAP IconButton preserves logout behavior", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin", name: "管理员" }));
