@@ -89,6 +89,8 @@
   "fieldComment": "中文注释",
   "fieldType": "数据类型",
   "nullable": "可空",
+  "notNullable": "非空",
+  "primaryKeyTag": "主键",
   "partition": "分区",
   "enumDescription": "枚举 / 取值说明",
   "createTableStatement": "建表语句",
