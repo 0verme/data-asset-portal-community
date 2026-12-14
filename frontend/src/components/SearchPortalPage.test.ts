@@ -238,7 +238,8 @@ test("AI is explicitly enabled, Enter remains traditional search, and model requ
   assert.match(source, /!response\?\.metadataCount && \(response\?\.status === "ambiguous_scope"/);
   assert.match(source, /onRetry=\{\(\) => runAiAsk\(aiQuery\)\}/);
   assert.match(source, /onCancel=\{cancelAiAsk\}/);
-  assert.match(source, /onNavigate\?\.\(target, query\)/);
+  assert.match(source, /handleNavigate\(item, searchedTerm\)/);
+  assert.match(source, /onNavigate\?\.\(target, ""\)/);
   assert.match(source, /module: "dwm"[\s\S]*?assetId: item\.assetId/);
 });
 

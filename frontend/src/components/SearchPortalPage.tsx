@@ -385,7 +385,7 @@ function AiAskSection({
               <p className="sp-ai-answer-note">{[answerNote, retrievalNote].filter(Boolean).join(" ")}</p>
             )}
             {sourceCandidates.length > 0 && (
-              <AiAskCitationList items={sourceCandidates} onNavigate={(target) => onNavigate?.(target, query)} />
+              <AiAskCitationList items={sourceCandidates} onNavigate={(target) => onNavigate?.(target, "")} />
             )}
           </>
         )}
