@@ -131,6 +131,23 @@ test("Remote SVG clicks identify parallel facts, preserve zoom on inspect and ig
 
 const highFanOut = "/lineage?view=table&depth=5&direction=downstream&rootId=table:DEMO:DEMO.B";
 
+test.describe("Lineage views on a touch screen", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("tapping the button labels switches from the asset list to the graph and back", async ({ page }) => {
+    await page.goto(location);
+    const list = page.locator(".lineage-node-list");
+    const graph = page.locator("lineage-viewer");
+    await expect(list).toContainText("DEMO.A");
+    await page.getByRole("button", { name: "查看图谱", exact: true }).tap();
+    await expect(graph).toBeVisible();
+    await expect(list).toHaveCount(0);
+    await page.getByRole("button", { name: "资产清单", exact: true }).tap();
+    await expect(list).toContainText("DEMO.A");
+    await expect(graph).toHaveCount(0);
+  });
+});
+
 for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
   test(`downstream impact pages remain visible and navigable at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);

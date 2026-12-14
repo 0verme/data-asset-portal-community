@@ -58,6 +58,8 @@
 
 组件上声明的 className、ref、ARIA 或 data 属性仅在其 TypeScript Props 支持且底层 Kumo 控件接受时可用。不要假定每个 Adapter 都有 DOM ref；以导出类型为准。
 
+`Button` 的文字与留白属于同一个点按区域。将操作、禁用状态和提示绑定到按钮本身，内部文字和图标仅用于展示。升级 Kumo 后，用触屏点按血缘页「查看图谱」和「资产清单」的文字，确认两个方向都能切换。
+
 ### 受控与非受控
 
 - Input / Textarea 遵循原生 input/change 语义。受控时使用 value 和 onChange；非受控时使用 defaultValue。readOnly 与 disabled 不可互换。
