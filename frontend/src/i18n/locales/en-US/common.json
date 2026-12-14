@@ -1251,6 +1251,7 @@
       "partialEmptyTitle": "No matches in the available categories",
       "partialEmptyDescription": "Some categories could not be searched, so the results are incomplete.",
       "emptyTitle": "No exact asset matches found",
+      "scopedAskHint": "Ask AI uses your original question and can search beyond this category.",
       "emptyDescription": "No assets, systems, fields, word roots, metrics, reports, APIs, code tables, or downstream jobs matched “{{query}}”.",
       "denied": "You do not have permission to search",
       "signIn": "Sign in to search",

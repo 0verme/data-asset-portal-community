@@ -1096,6 +1096,9 @@ export function SearchPortalPage({
 
   const hasResult = result !== null && !searchLoading && !searchError;
   const groups = hasResult && result ? result.groups : [];
+  // A scoped search keeps its group even when nothing matched.
+  const noMatches = result?.total === 0;
+  const canAskFromEmpty = noMatches && !result.partial && aiEnabled && query === searchedTerm;
   const hasSubmittedQuery = Boolean(searchedTerm || aiQuery);
   const orbStatus = resolveDataOrbStatus({
     aiActive: activeResultTab === "ai" && Boolean(publicAccessReady && aiEnabled && aiQuery),
@@ -1372,17 +1375,25 @@ export function SearchPortalPage({
                 : t(`portalSearch.results.errorDescriptions.${searchError.kind}`))}
               className="sp-result-error"
             />
-          ) : groups.length === 0 ? (
+          ) : noMatches ? (
             <div className="sp-empty">
               <div className="sp-empty-ic">
                 <Icon name="inbox" size={26} />
               </div>
               <EmptyState
                 title={t(result?.partial ? "portalSearch.results.partialEmptyTitle" : "portalSearch.results.emptyTitle")}
-                desc={result?.partial ? t("portalSearch.results.partialEmptyDescription") : t("portalSearch.results.emptyDescription", { query: searchedTerm })}
+                desc={result.partial ? t("portalSearch.results.partialEmptyDescription")
+                  : result.scope === DEFAULT_PORTAL_SCOPE ? t("portalSearch.results.emptyDescription", { query: searchedTerm })
+                    : canAskFromEmpty ? t("portalSearch.results.scopedAskHint") : undefined}
                 className="sp-empty-adapter"
               />
-              {!result?.partial && aiEnabled ? (
+              {groups.map((group) => (
+                <div key={group.type}>
+                  <span className="sp-group-title">{searchTypeLabel(group.label, t)}</span>{" "}
+                  <span className="sp-group-count">{t("portalSearch.results.count", { count: group.count })}</span>
+                </div>
+              ))}
+              {canAskFromEmpty ? (
                 <Button
                   variant="primary"
                   className="sp-empty-ai-action"
@@ -1395,7 +1406,7 @@ export function SearchPortalPage({
                 </Button>
               ) : null}
               <Button
-                variant={!result?.partial && aiEnabled ? "secondary" : "primary"}
+                variant={canAskFromEmpty ? "secondary" : "primary"}
                 className="sp-empty-action"
                 type="button"
                 aria-label={t("portalSearch.clearSearchButton")}
@@ -1486,7 +1497,7 @@ export function SearchPortalPage({
           )}
           {!searchLoading && !searchError ? (
             <RagRecommendationsSection
-              browseOnly={groups.length === 0 && !result?.partial}
+              browseOnly={noMatches && !result?.partial}
               loading={recommendationsLoading}
               failed={recommendationsError}
               response={recommendations}

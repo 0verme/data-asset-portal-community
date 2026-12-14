@@ -353,6 +353,14 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
   await input.press("Enter");
   await expect(panel.locator(".sp-group-count")).toHaveText("0 results");
   await expect(panel.locator(".sp-hit")).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "No exact asset matches found" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Clear search" })).toBeVisible();
+  await expect(panel).not.toContainText("Ask AI");
+  await input.fill("partial-empty");
+  await input.press("Enter");
+  await expect(panel.getByText("No matches in the available categories")).toBeVisible();
+  await expect(panel.getByText("No exact asset matches found")).toHaveCount(0);
+  await expect(panel.getByRole("region", { name: "Related Asset Recommendations" })).toBeVisible();
   await page.getByRole("group", { name: "Search scope" }).getByRole("button", { name: "All", exact: true }).click();
   for (const [term, copy] of [
     ["absent", "No exact asset matches found"],

@@ -18,9 +18,10 @@ test("empty search results expose a clear action that preserves scope and focus"
     readFile(searchStylesPath, "utf8"),
   ]);
 
-  assert.match(source, /groups\.length === 0 \?/);
+  assert.match(source, /const noMatches = result\?\.total === 0;/);
+  assert.match(source, /browseOnly=\{noMatches && !result\?\.partial\}/);
   assert.match(source, /<EmptyState[\s\S]*?title=\{t\(result\?\.partial \? "portalSearch\.results\.partialEmptyTitle" : "portalSearch\.results\.emptyTitle"\)\}/);
-  assert.match(source, /!result\?\.partial && aiEnabled/);
+  assert.match(source, /!result\.partial && aiEnabled && query === searchedTerm/);
   assert.match(source, /aria-label=\{t\("portalSearch\.askAiFindAssetButton"\)\}/);
   assert.match(source, /onClick=\{\(\) => runAiAsk\(searchedTerm\)\}/);
   assert.match(source, /className="sp-empty-action"/);
@@ -74,7 +75,7 @@ test("empty recovery remains separate from loading, error, and result branches",
   const source = await readFile(searchPagePath, "utf8");
   const loadingIndex = source.indexOf("searchLoading ?");
   const errorIndex = source.indexOf("searchError ?");
-  const emptyIndex = source.indexOf("groups.length === 0 ?");
+  const emptyIndex = source.indexOf('className="sp-empty"');
   const resultIndex = source.indexOf("sp-result-summary");
 
   assert.ok(loadingIndex >= 0, "loading state should remain explicit");
