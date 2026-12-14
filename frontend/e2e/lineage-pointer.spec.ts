@@ -134,6 +134,26 @@ const highFanOut = "/lineage?view=table&depth=5&direction=downstream&rootId=tabl
 test.describe("Lineage views on a touch screen", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
+  for (const width of [390, 481]) {
+    test(`lineage actions remain fully visible at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+      await page.goto(location);
+      await expect(page.locator(".lineage-node-list")).toContainText("DEMO.A");
+      await page.evaluate(() => document.fonts.ready);
+      const header = page.locator(".lineage-card .lineage-card-head");
+      // Scrolling each button into view would mask clipping inside the card.
+      await header.scrollIntoViewIfNeeded();
+      const labels = ["Downstream impact", "Show graph", "Node details"];
+      if (await page.evaluate(() => document.fullscreenEnabled)) labels.push("Full screen");
+      for (const name of labels) {
+        await expect(header.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+      }
+      await header.getByRole("button", { name: "Node details", exact: true }).tap();
+      await expect(page.locator("#lineage-inspector")).toBeVisible();
+    });
+  }
+
   test("tapping the button labels switches from the asset list to the graph and back", async ({ page }) => {
     await page.goto(location);
     const list = page.locator(".lineage-node-list");
