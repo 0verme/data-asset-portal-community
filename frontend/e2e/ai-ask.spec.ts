@@ -377,6 +377,12 @@ async function mockPortalApis(page: Page, options: {
         return json({ error: { code: "SEARCH_UNAVAILABLE", message: "传统搜索暂不可用" } }, 503);
       }
       if (query.includes("未登记") || query.includes("no-match") || query === "zzz_nonexistent_asset_99999") {
+        if (scope === "asset") {
+          return json({
+            query, scope, total: 0, estimatedTotal: 0, hasMore: false,
+            groups: [{ type: "asset", label: "资产", module: "dwm", count: 0, hasMore: false, items: [] }],
+          });
+        }
         return json({ query, scope, groups: [], total: 0, partial: false, failedGroups: [] });
       }
       return json({
@@ -1113,7 +1119,12 @@ test("true zero-match offers AI with the existing query; no-evidence refusal is 
   await input.fill(query);
   await page.getByRole("button", { name: "搜索" }).click();
   await expect(page.getByRole("heading", { name: "没有找到精确匹配的资产" })).toBeVisible();
-  await page.getByRole("button", { name: "问 AI 找资产" }).click();
+  const ask = page.getByRole("button", { name: "问 AI 找资产" });
+  await expect(ask).toBeVisible();
+  await input.fill("下一条问题");
+  await expect(ask).toHaveCount(0);
+  await input.fill(query);
+  await ask.click();
   await expect(page.getByText("当前元数据不足以确认。", { exact: true })).toBeVisible();
   const progress = page.locator(".sp-ai-execution");
   await progress.locator(":scope > summary").click();
@@ -1121,6 +1132,47 @@ test("true zero-match offers AI with the existing query; no-evidence refusal is 
   await expect(progress).not.toContainText("模型已基于");
   expect(fixtures.asked[0]?.query).toBe(query);
   await expect(input).toHaveValue(query);
+});
+
+test("scoped zero matches keep the category and only ask on explicit activation", async ({ page }) => {
+  const fixtures = await openAiPortal(page, { recommendationCount: 5 });
+  const query = "未登记的字段 & 口径在哪里？";
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  const asset = page.getByRole("group", { name: "搜索范围" }).getByRole("button", { name: "资产", exact: true });
+  await asset.click();
+  await input.fill(query);
+  await input.press("Enter");
+  const panel = page.locator("#sp-search-panel");
+  await expect(panel.getByRole("heading", { name: "没有找到精确匹配的资产" })).toBeVisible();
+  await expect(panel.locator(".sp-empty")).toContainText("资产 0 条");
+  await expect(panel.locator(".sp-empty")).toContainText("检索范围不限于当前分类");
+  const browse = panel.getByRole("region", { name: "浏览其他目录资产" });
+  await expect(browse.locator(".sp-rag-hit")).toHaveCount(5);
+  await expect(browse).not.toContainText("匹配依据");
+  await expect(browse.locator(".sp-rag-hit-evidence")).toHaveText(["已通过当前共享目录校验"]);
+  expect(fixtures.searches).toEqual([{ query, scope: "asset" }]);
+  expect(fixtures.asked).toEqual([]);
+
+  const ask = panel.getByRole("button", { name: "问 AI 找资产" });
+  await expect(ask).toBeVisible();
+  await input.fill("");
+  await expect(ask).toHaveCount(0);
+  await expect(panel).not.toContainText("检索范围不限于当前分类");
+  await input.fill(query);
+  await ask.press("Enter");
+  await expect(page.getByText("当前元数据不足以确认。", { exact: true })).toBeVisible();
+  expect(fixtures.asked).toEqual([{ query, scope: "all", topK: 10 }]);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
+  expect(new URL(page.url()).searchParams.get("scope")).toBe("asset");
+  await page.getByRole("tab", { name: /搜索结果/ }).click();
+  await panel.getByRole("button", { name: "清空搜索" }).click();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(asset).toHaveAttribute("aria-pressed", "true");
+  expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+  expect(new URL(page.url()).searchParams.get("scope")).toBe("asset");
+  expect(fixtures.searches).toHaveLength(1);
+  expect(fixtures.asked).toHaveLength(1);
 });
 
 test("zero matches with five recommendations switches to AI without stacking or late scrolling", async ({ page }, testInfo) => {

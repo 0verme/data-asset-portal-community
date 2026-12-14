@@ -1182,6 +1182,7 @@
       "partialEmptyTitle": "已查询模块暂无匹配",
       "partialEmptyDescription": "部分模块加载失败，当前无法确认完整搜索结果。",
       "emptyTitle": "没有找到精确匹配的资产",
+      "scopedAskHint": "问 AI 会沿用原问题，检索范围不限于当前分类。",
       "emptyDescription": "没有与 “{{query}}” 相关的资产、系统、字段、词根、指标、报表、API、码值表或下游推送。",
       "denied": "没有搜索权限",
       "signIn": "登录后搜索",
