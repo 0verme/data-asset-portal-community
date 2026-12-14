@@ -1080,7 +1080,8 @@ export function SearchPortalPage({
   const pickScope = (nextScope: string): void => {
     setScope(nextScope);
     const activeQuery = String(query || searchedTerm || "").trim();
-    if (activeQuery) {
+    // Scope applies to the next keyword search. Keep development input off the search URL.
+    if (activeQuery && !developmentMode) {
       runSearch(activeQuery, nextScope);
       return;
     }
