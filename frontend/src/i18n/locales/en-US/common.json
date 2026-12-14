@@ -306,7 +306,8 @@
     "zero": {
       "pending": "Unspecified. Confirm the desired behavior.",
       "registered": "The target has a registered policy. Confirm its applicability.",
-      "conflict": "The request conflicts with the registered policy.",
+      "conflict": "At least one registered rule conflicts with the request. Check the target metric’s definition and formula.",
+      "registrationConflict": "Registered rules conflict with each other. Check the target metric’s definition and formula.",
       "user_specified": "Specified in the request."
     },
     "nonePending": "The analysis lists no additional open rules.",
