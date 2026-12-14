@@ -396,6 +396,7 @@ async function mockPortalApis(page: Page, options: {
         failedGroups: [],
       });
     }
+    if (path === "/api/assets/tables") return json({ items: [], total: 0 });
     if (/^\/api\/assets\/\d+\/ddl$/.test(path)) return json({ ddl: "CREATE TABLE example (id BIGINT);" });
     if (path === "/api/assets/42") {
       return json({ data: { assetId: ASSET_ID, name: longName, cn: "合成账户余额表", fields: [{ fieldId: FIELD_ID, name: longField, cn: "账户余额金额字段", type: "NUMERIC" }] } });
@@ -511,6 +512,46 @@ test("Enter and Search stay deterministic; explicit AI preserves query and opens
   await expect(page.locator(`#asset-field-${FIELD_ID}`)).toBeFocused();
 });
 
+test("only an explicit search carries the portal text into the warehouse filter", async ({ page }) => {
+  const fixtures = await openAiPortal(page);
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  const keyword = "账户余额";
+  const table = { assetId: ASSET_ID, name: longName, cn: "合成账户余额表", fieldCount: 1 };
+  const filters: (string | null)[] = [];
+  await page.route("**/api/assets/tables?*", (route) => {
+    filters.push(new URL(route.request().url()).searchParams.get("keyword"));
+    return route.fulfill({ json: { items: [table], total: 1 } });
+  });
+
+  await input.fill(keyword);
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await page.getByRole("button", { name: `查看字段详情：${longField}` }).click();
+  await expect(page.locator(`#asset-field-${FIELD_ID}`)).toBeFocused();
+  await page.getByRole("button", { name: "返回数据仓库列表" }).click();
+  await expect(page.locator(".asset-page")).toContainText(table.cn);
+  expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+  expect(new Set(filters)).toEqual(new Set([null]));
+
+  await page.goBack();
+  await expect(page.locator(`#asset-field-${FIELD_ID}`)).toBeFocused();
+  await page.goBack();
+  await expect(page.getByLabel("AI 回答摘要")).toContainText(keyword);
+  await expect(input).toHaveValue(keyword);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(keyword);
+  expect(fixtures.asked).toHaveLength(1);
+
+  await input.press("Enter");
+  await page.locator(".sp-hit").click();
+  await expect(page.locator(".dh-en")).toHaveText(table.name);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(keyword);
+  await page.reload();
+  await page.getByRole("button", { name: "返回数据仓库列表" }).click();
+  await expect(page.locator(".asset-page")).toContainText(table.cn);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(keyword);
+  expect(filters.at(-1)).toBe(keyword);
+  expect(fixtures.asked).toHaveLength(1);
+});
+
 test("late navigation menus preserve the new draft and the exact submitted payload", async ({ page }) => {
   const fixtures = await openAiPortal(page, { holdMenus: true }, "/?q=previous");
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
@@ -601,6 +642,7 @@ test("count directory back and refresh restore the completed card without anothe
   await ask.click();
   await card.getByRole("link").click();
   await expect(page).toHaveURL(/data-warehouse.*layer=DM/);
+  await expect(page.getByRole("heading", { name: "数据资产", exact: true })).toBeVisible();
   await page.goBack();
   await expect(card).toContainText("118 张表");
   await page.reload();
@@ -782,6 +824,7 @@ for (const field of [...salesTable.fields, null]) {
     await page.getByRole("button", { name: `查看${field ? "字段" : "数据表"}详情：${name} · ${field?.cn ?? salesTable.cn}`, exact: true }).click();
     await expect(page.locator(".dh-en")).toHaveText(salesTable.name);
     const link = new URL(page.url());
+    expect(link.searchParams.has("q")).toBe(false);
     expect(link.searchParams.get("assetId")).toBe("22");
     expect(link.searchParams.get("fieldId")).toBe(field ? String(field.fieldId) : null);
     const current = page.locator('table.fields tr[aria-current="true"]');
@@ -884,6 +927,7 @@ for (const { assetType, label, path } of [
     await expect(summary).toContainText("已核实 1 项资产 · 来源可追溯");
     await source.click();
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/${path}/${code}`);
+    expect(new URL(page.url()).searchParams.has("q")).toBe(false);
     await page.goBack();
     await expect(source).toBeVisible();
     await expect(summary).toContainText("已核实 1 项资产 · 来源可追溯");
@@ -1701,6 +1745,7 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
     await page.getByRole("button", { name: "数据仓库", exact: true }).click();
     await expect(orb).toHaveCount(0);
     await expect.poll(() => unmounted.destroyed).toBe(true);
+    await expect(page.getByRole("heading", { name: "数据资产", exact: true })).toBeVisible();
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
