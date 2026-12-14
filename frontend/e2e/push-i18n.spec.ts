@@ -31,6 +31,32 @@ test("Mock: push system validation, connection and latest output time survive a 
   await expect(page.getByLabel("Port", { exact: true })).toHaveValue("22");
 });
 
+test("Mock: push system keeps the first character entered as the editor opens", async ({ page }) => {
+  test.skip(remote, "Uses the Mock push catalog.");
+  await page.addInitScript(() => {
+    localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin" }));
+    // Deliver the first input on insertion, before a locator's polling delay can hide a reset.
+    const observer = new MutationObserver(() => {
+      const name = document.querySelector<HTMLInputElement>('.push-system-editor input[aria-label="系统名称"]');
+      if (!name) return;
+      observer.disconnect();
+      name.setRangeText("B", 0, 0, "end");
+      name.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "B" }));
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  const switchLocale = await observeLocaleSwitch(page, false);
+  await page.goto("/push/new");
+  await page.getByLabel("系统编号", { exact: true }).fill("SYS_FIRST");
+  const name = page.getByLabel("系统名称", { exact: true });
+  await expect(name).toHaveValue("B");
+  await name.press("ArrowRight");
+  await page.keyboard.insertText("2B");
+  await switchLocale("en-US", async () => {
+    await expect(page.getByLabel("System name", { exact: true })).toHaveValue("B2B");
+  });
+});
+
 async function installRemotePushFixture(page: Page) {
   const publicJob = {
     id: "JOB_KEEP", cn: "业务作业", sourceFileName: "source.dat", targetFileName: "renamed.dat",

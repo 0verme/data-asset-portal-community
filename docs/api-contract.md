@@ -1258,7 +1258,7 @@ Base Path: `/api/operation-logs`
 
 - 系统参数字典的管理契约是 `/api/system/param-dicts*`，由系统管理权限保护，数据表为 `p_code_category` / `p_code_item`。
 - 报表类型是 `p_report_asset.report_type` 的领域值；报表页面从当前 `/api/reports` 列表建立 facet/编辑选项。
-- 上游和推送编辑候选项从各自已注册的 `GET /api/upstreams/systems`、`GET /api/push/systems` 数据及集中本地默认选项建立。
+- Remote 编辑器通过 `GET /api/upstreams/options`（`upstream:write`）和 `GET /api/push/options`（`push:write`）分别读取上游和推送的[参数字典选项](./parameter-dictionary.md)。Mock 编辑器使用本地演示选项。
 - `enabled` / `disabled` 的公共展示使用共享二态状态契约“启用 / 禁用”。
 
 Common Code service 仍可作为后端领域校验的内部数据访问实现，但这不代表恢复了一个公共 HTTP endpoint，也不构成第二套前端 API 契约。
