@@ -123,10 +123,13 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
       {branches.map((b, i) => {
         const zero = b.zeroDenominator;
         if (zero.status === "not_applicable") return null;
+        const policy = zero.status === "conflict" && !zero.userRequirement
+          ? t("development.zero.registrationConflict") : t(`development.zero.${zero.status}`);
         return <div key={b.expression}>
           <strong>{t("development.branch", { n: i + 1 })} · {t("development.zeroTitle")}</strong>
-          <p>{t(`development.zero.${zero.status}`)} {zero.userRequirement}</p>
-          {zero.registeredEvidence && <p>{zero.parent?.assetId} · {zero.registeredEvidence.quote}</p>}
+          <p>{policy}</p>
+          {zero.userRequirement && <p>{t("development.requirement")} · {zero.userRequirement}</p>}
+          {zero.registeredEvidence && <p>{t("development.evidence")} · {zero.parent?.assetId} · {zero.registeredEvidence.quote}</p>}
         </div>;
       })}
       {!result.pending.length && branches.every(b => b.zeroDenominator.status === "not_applicable")

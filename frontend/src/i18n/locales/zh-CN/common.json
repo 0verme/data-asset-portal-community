@@ -251,7 +251,8 @@
     "zero": {
       "pending": "需求未明确，待确认。",
       "registered": "目标登记已有策略，请核对本次需求。",
-      "conflict": "需求与目标登记存在冲突。",
+      "conflict": "至少一项登记规则与需求冲突，请核对目标指标的口径和公式。",
+      "registrationConflict": "登记规则相互冲突，请核对目标指标的口径和公式。",
       "user_specified": "需求已指定。"
     },
     "nonePending": "本次分析未列出额外待确认规则。",

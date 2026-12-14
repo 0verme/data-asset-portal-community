@@ -1686,6 +1686,50 @@ for (const failed of [true, false]) {
   });
 }
 
+for (const requested of [false, true]) {
+  test(`indicator development attributes a zero-denominator conflict ${requested ? "with a request" : "within the registration"}`, async ({ page }) => {
+    const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
+    const { target, zeroDenominator: zero } = sample.development.branches[0];
+    const rule = "分母为零时，返回0";
+    zero.status = "conflict";
+    if (requested) {
+      sample.development.query += `a/b ${rule}。`;
+      zero.userRequirement = rule;
+    } else {
+      // The registered definition says zero, but its NULLIF formula returns null.
+      target.candidates[0].registration.caliber += `${rule}。`;
+      zero.registeredEvidence = { field: "caliber", quote: rule };
+    }
+    await mockPortalApis(page);
+    await page.route("**/api/ai/status", route => route.fulfill({
+      json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"e".repeat(64)}` },
+    }));
+    await page.route("**/api/ai/ask/stream", route => route.fulfill({
+      contentType: "text/event-stream",
+      body: executionEvent("step_start", "planning", "拆解指标与公式分支。", { intent: "indicator_development" })
+        + executionEvent("answer", "answer", "", { response: sample })
+        + executionEvent("done", "done", "", { status: "completed", reasonCode: sample.reasonCode }),
+    }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "自定义研发目标", exact: true }).click();
+    await page.locator(".sp-search-field input").fill(sample.development.query);
+    await page.locator(".sp-ask-btn").click();
+    const rules = page.locator(".sp-development section").filter({ hasText: "业务规则与待确认事项" });
+    await expect(rules).toContainText(requested ? "至少一项登记规则与需求冲突" : "登记规则相互冲突");
+    if (requested) await expect(rules).toContainText(`需求原文 · ${rule}`);
+    else await expect(rules).not.toContainText("需求原文");
+    await expect(rules).toContainText(`登记依据 · LIB303 · ${zero.registeredEvidence.quote}`);
+    await expect(rules).toContainText("需求未明确，待确认");
+    await page.getByRole("button", { name: "切换到英文" }).click();
+    const translated = page.locator(".sp-development section").filter({ hasText: "Business rules and open questions" });
+    await expect(translated).toContainText(requested ? "conflicts with the request" : "Registered rules conflict with each other");
+    await expect(translated).toContainText(`Registration evidence · LIB303 · ${zero.registeredEvidence.quote}`);
+    if (requested) await expect(translated).toContainText(`Requested definition · ${rule}`);
+    else await expect(translated).not.toContainText("Requested definition");
+    await expect(translated).toContainText("Unspecified. Confirm the desired behavior.");
+  });
+}
+
 test("indicator development retains role-specific details for repeated negative advice", async ({ page }) => {
   const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
   const { query, branches } = sample.development;
