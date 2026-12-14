@@ -142,13 +142,49 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.assertNotIn("target_amount", answer["answer"])
 
     def test_missing_formula_does_not_invalidate_the_independent_source_obligation(self):
-        self.change_catalog("UPDATE p_indicator_item SET caliber_formula='' WHERE indicator_id='ORD00001'")
+        self.change_catalog("UPDATE p_indicator_item SET caliber_formula='', caliber_desc='按单价*数量*折扣率汇总。' "
+                            "WHERE indicator_id='ORD00001'")
         answer, refs, _, _ = self.stream(HOME)
         self.assertEqual(("partial_answer", {METRIC, TABLE}), (answer["status"], refs))
+        self.assertIn("统计口径：` 按单价*数量*折扣率汇总。 `", answer["answer"])
         self.assertIn("尚未核实：登记公式", answer["answer"])
         self.assertNotIn(FORMULA_VALUE, answer["answer"])
         answer, refs, _, _ = self.stream(SOURCE)
         self.assertEqual(("answered", {METRIC, TABLE}), (answer["status"], refs))
+        self.assertNotIn("折扣率", answer["answer"])
+
+    def test_registered_text_is_literal_and_counts_towards_the_answer_limit(self):
+        definition = "状态为 `PAID` 或 ```SETTLED``` 的[普通订单](含补单)。" * 8
+        evidence = IndicatorAnswer(
+            frozenset({"identity", "definition", "caliber"}),
+            (IndicatorFact("identity", METRIC, "合成指标"), IndicatorFact("definition", METRIC, definition),
+             IndicatorFact("caliber", METRIC, "按交易日汇总 gross_sales_amount。")),
+        )
+        answer, complete = evidence.render({METRIC}, "", 2000)
+        self.assertTrue(complete)
+        self.assertIn(f"登记定义：`` {definition} ``", answer)
+        self.assertIn("统计口径：按交易日汇总 gross_sales_amount。", answer)
+        limited, complete = evidence.render({METRIC}, "", 250)
+        self.assertFalse(complete)
+        self.assertNotIn("PAID", limited)
+        self.assertIn("统计口径：按交易日汇总 gross_sales_amount。", limited)
+        self.assertIn("尚未核实：登记定义。", limited)
+
+    def test_marker_in_indicator_name_cannot_extend_into_other_facts(self):
+        self.change_catalog(
+            "UPDATE p_indicator_item SET indicator_name='优惠后销售额`估算', "
+            "meaning_desc='汇总不含税&优惠金额。', caliber_formula='SUM(``gross_sales_amount``)', "
+            "caliber_desc='按月汇总，限定[普通](含补单)。' WHERE indicator_id='ORD00001'"
+        )
+        answer, refs, _, _ = self.stream("ORD00001 的登记定义、计算公式、统计口径和来源表是什么？")
+        self.assertEqual(("answered", {METRIC, TABLE}), (answer["status"], refs))
+        self.assertEqual([
+            "指标：`` 优惠后销售额`估算（ORD00001） ``",
+            "登记定义：` 汇总不含税&优惠金额。 `",
+            "登记公式：` SUM(``gross_sales_amount``) `",
+            "统计口径：` 按月汇总，限定[普通](含补单)。 `",
+            "来源表：DWS_TRADE_SALES_STAT_1D",
+        ], answer["answer"].splitlines())
 
     def test_formula_remains_known_when_result_field_or_source_is_deleted(self):
         self.change_catalog("UPDATE p_asset_field SET is_deleted='Y' WHERE field_id=180")

@@ -452,6 +452,10 @@ class IndicatorFact:
     value: str
 
 
+# Underscores inside identifiers do not delimit Markdown emphasis.
+_INLINE_MARKUP = re.compile(r"[\\`*~\[<&\t\r\n]|(?<!\w)_|_(?!\w)")
+
+
 @dataclass(frozen=True)
 class IndicatorAnswer:
     required: frozenset[Role]
@@ -464,15 +468,21 @@ class IndicatorAnswer:
             if fact.identity not in selected:
                 continue
             value = fact.value
-            if fact.role == "formula":
-                delimiter = 1 + max((len(run) for run in re.findall(r"`+", value)), default=0)
+            # An unmatched marker in one fact (even the name) can consume
+            # the delimiters of a later fact in the same Markdown paragraph.
+            if fact.role == "formula" or _INLINE_MARKUP.search(value):
+                runs = set(re.findall(r"`+", value))
                 if re.search(r"\s{2,}|[\t\r\n]", value):
                     # A preformatted block also preserves significant whitespace
                     # inside a registered string literal in Chromium.
-                    fence = "`" * max(3, delimiter)
+                    fence = "`" * max(3, 1 + max(map(len, runs), default=0))
                     line = f"{LABEL[fact.role]}：\n{fence}\n{value}\n{fence}"
                 else:
-                    fence = "`" * delimiter
+                    # Only an equal-length run closes an inline span. Use the
+                    # shortest available one to leave room for the other facts.
+                    fence = "`"
+                    while fence in runs:
+                        fence += "`"
                     line = f"{LABEL[fact.role]}：{fence} {value} {fence}"
             else:
                 line = f"{LABEL[fact.role]}：{value}"

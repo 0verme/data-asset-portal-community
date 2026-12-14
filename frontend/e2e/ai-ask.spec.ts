@@ -2208,12 +2208,23 @@ test("an answer without done is an interrupted stream and remains unpublished", 
   await expect(page.getByLabel("已核实引用来源")).toHaveCount(0);
 });
 
-test("a registered indicator formula renders literally and restores with its citation", async ({ page }) => {
-  const query = "合成运行率的计算公式是什么？";
+test("registered indicator facts render literally and restore with their citation", async ({ page }) => {
+  const query = "SYNTH_INDICATOR_001 的登记定义、计算公式和统计口径是什么？";
+  const name = "合成运行率`估算";
+  const identity = name + "（SYNTH_INDICATOR_001）";
+  const definition = "状态为 `ACTIVE` 或 ```STANDBY``` 的[设备](含备用设备)的运行率。";
   const formula = "SUM(active_units * rate) / NULLIF(COUNT(*), 0)";
+  const caliber = "按台数*时长*权重汇总。";
+  const indicator = typedAnswer("indicator");
   const response = {
-    ...typedAnswer("indicator"),
-    answer: "指标：合成运行率（SYNTH_INDICATOR_001）\n登记公式：` " + formula + " `",
+    ...indicator,
+    candidates: indicator.candidates.map(candidate => ({ ...candidate, displayName: name })),
+    answer: [
+      "指标：`` " + identity + " ``",
+      "登记定义：`` " + definition + " ``",
+      "登记公式：` " + formula + " `",
+      "统计口径：` " + caliber + " `",
+    ].join("\n"),
   };
   await openAiPortal(page, { typedAssetModules: true });
   let requests = 0;
@@ -2225,10 +2236,10 @@ test("a registered indicator formula renders literally and restores with its cit
   await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
   const summary = page.getByLabel("AI 回答摘要");
-  await expect(summary.locator("code")).toHaveText(formula);
+  await expect(summary.locator("code")).toHaveText([identity, definition, formula, caliber]);
   await page.getByRole("button", { name: /^查看指标详情：SYNTH_INDICATOR_001/ }).click();
   await expect(page).toHaveURL(/\/indicator-maintenance\/SYNTH_INDICATOR_001/);
   await page.goBack();
-  await expect(summary.locator("code")).toHaveText(formula);
+  await expect(summary.locator("code")).toHaveText([identity, definition, formula, caliber]);
   expect(requests).toBe(1);
 });
