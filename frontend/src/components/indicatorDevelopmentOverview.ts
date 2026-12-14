@@ -52,5 +52,11 @@ export function developmentOverview(result: DevelopmentAnswer["development"]) {
     b, i,
     operands: Object.entries(b.operands).map(([key, op]) => ({ key, op, repeated: inspect(op.match, true) })),
   }));
-  return { targets, branches, total, incomplete, issues: [...issues], reviewable: reviewable.size };
+  // A shorter excerpt can omit a negation. Keep its full context when the
+  // original question identifies one occurrence. Repeated text may refer to different roles.
+  const conditions = result.conditions.filter((text, index, all) => {
+    if (result.query.indexOf(text) !== result.query.lastIndexOf(text)) return true;
+    return all.indexOf(text) === index && !all.some(other => other !== text && other.includes(text));
+  });
+  return { targets, branches, conditions, total, incomplete, issues: [...issues], reviewable: reviewable.size };
 }

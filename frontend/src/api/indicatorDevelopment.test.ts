@@ -24,6 +24,26 @@ test("PR2 V03 retains distinct denominators, candidate identity, evidence and br
   assert.throws(() => parseDevelopmentAnswer(frozen, "different request"));
 });
 
+test("request conditions keep the full context of an unambiguous excerpt", () => {
+  const sample = structuredClone(frozen);
+  sample.development.query += "按日统计，分母不含作废订单。";
+  sample.development.conditions = ["按日统计", "作废订单", "含作废订单", "分母不含作废订单", "按日统计"];
+  const result = parseDevelopmentAnswer(sample, sample.development.query).development;
+  const before = structuredClone(result);
+  assert.deepEqual(developmentOverview(result).conditions, ["按日统计", "分母不含作废订单"]);
+  assert.deepEqual(result, before);
+  sample.development.conditions.push("仅限线上");
+  assert.throws(() => parseDevelopmentAnswer(sample, sample.development.query));
+});
+
+test("conditions with distinct occurrences or only partial overlap remain separate", () => {
+  const sample = structuredClone(frozen);
+  sample.development.query += "分子含作废订单。分母不含作废订单。按🏬门店统计。";
+  sample.development.conditions = ["含作废订单", "分母不含作废订单", "按🏬门店", "门店统计"];
+  const result = parseDevelopmentAnswer(sample, sample.development.query).development;
+  assert.deepEqual(developmentOverview(result).conditions, result.conditions);
+});
+
 test("development overview counts branch checks, not just unique variables or registrations", () => {
   const result = parseDevelopmentAnswer(frozen, query).development;
   const [first, second] = result.branches;

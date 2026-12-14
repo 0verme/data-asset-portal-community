@@ -165,7 +165,7 @@
   "development": {
     "timeout": "模型请求超时，请重新提交完整需求。",
     "unavailable": "模型服务暂不可用，本次研发分析未完成。",
-    "invalidPlan": "指标拆解未通过核验。请写清目标指标和计算方式后重新提问。",
+    "invalidPlan": "指标拆解未通过核验。重新提问时，可先写指标全名，再说明计算方式和适用范围。",
     "singleTurn": "单轮问答",
     "cancelled": "已取消",
     "progress": "研发执行过程",
