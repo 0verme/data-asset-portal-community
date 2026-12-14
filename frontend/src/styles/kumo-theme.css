@@ -80,6 +80,12 @@
   flex-shrink: 0;
 }
 
+/* Kumo wraps button labels in display: contents. Firefox can drop a tap
+ * on that boxless span, so let the button surface receive it. */
+.dap-ui-button span.contents {
+  pointer-events: none;
+}
+
 /* Kumo 2.18 primary buttons hard-code white text and lighten their gradient.
  * Use the DAP palette endpoints and foreground for brand actions. */
 :root [style*="--kumo-button-emphasis-gradient-end: var(--color-kumo-brand)"] {
