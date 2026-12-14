@@ -284,7 +284,7 @@ function AiAskStatisticalCard({ result }: { result: AiAskStatisticalResult }) {
 
 interface AiAskSectionProps {
   query: string;
-  showQuestion: boolean;
+  inputValue: string;
   stateLabel: string;
   loading: boolean;
   error: AskDisplayError | "";
@@ -302,7 +302,7 @@ interface AiAskSectionProps {
 
 function AiAskSection({
   query,
-  showQuestion,
+  inputValue,
   stateLabel,
   loading,
   error,
@@ -358,14 +358,14 @@ function AiAskSection({
         )}
         <span className="sp-ai-answer-status" aria-live="polite" aria-atomic="true">{stateLabel}</span>
       </header>
-      {showQuestion && <p className="sp-ai-question">{t("aiAsk.question", { query })}</p>}
+      {!developmentRun && inputValue.trim() !== query && <p className="sp-ai-question">{t("aiAsk.question", { query })}</p>}
       <div className="sp-ai-answer-content">
         {!loading && failureMessage ? (
           <div className="sp-ai-state sp-ai-error" role={executionStatus === "cancelled" ? "status" : "alert"}>
             <span title={error && "contract" in error ? error.contract : undefined}>
               {error && !protocolError && executionStatus !== "cancelled" ? t("aiAsk.errors.request", { error: errorText }) : failureMessage}
             </span>
-            {executionStatus !== "cancelled" && (
+            {executionStatus !== "cancelled" && inputValue === query && (
               <Button variant="tertiary" type="button" className="sp-ai-retry" onClick={onRetry}>
                 {t("aiAsk.retry")}
               </Button>
@@ -1509,7 +1509,7 @@ export function SearchPortalPage({
             {aiQuery ? (
               <AiAskSection
                 query={aiQuery}
-                showQuestion={!developmentRun.current && query.trim() !== aiQuery}
+                inputValue={query}
                 stateLabel={aiAnswerStatus}
                 loading={aiLoading}
                 error={aiError}

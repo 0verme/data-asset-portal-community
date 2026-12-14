@@ -1400,8 +1400,13 @@ test("model timeout is distinguished and transient ask errors can be retried", a
   await expect(timeoutAlert).not.toContainText("llm_timeout");
 
   await input.fill("retry candidate");
+  await expect(timeoutAlert.getByRole("button", { name: "重试" })).toHaveCount(0);
+  expect(fixtures.asked).toHaveLength(1);
   await page.getByRole("button", { name: "问 AI", exact: true }).click();
   await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
+  await input.clear();
+  await expect(page.locator(".sp-ai-retry")).toHaveCount(0);
+  await input.fill("retry candidate");
   await page.getByRole("button", { name: "重试" }).click();
   await expect(page.getByLabel("AI 回答摘要")).toBeVisible();
   expect(fixtures.asked).toHaveLength(3);
@@ -1624,15 +1629,22 @@ test("indicator development distinguishes an invalid breakdown from an unavailab
   await input.fill("设计人均订单数");
   await page.locator(".sp-ask-btn").click();
   await expect(alert).toContainText("指标拆解未通过核验");
+  await expect(alert).toContainText("先写指标全名，再说明计算方式和适用范围");
   await expect(alert).not.toContainText("模型暂不可用");
   await expect(page.locator(".sp-development")).toHaveCount(0);
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(alert).toContainText("Clarify the metric");
+  await expect(alert).toContainText("Start with its full name");
   expect(queries).toEqual(["设计人均订单数"]);
+  await expect(alert.getByRole("button", { name: "Retry" })).toBeVisible();
   await input.fill("设计人均订单数，用订单数除以人数");
+  await expect(alert.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(input).toHaveValue("设计人均订单数，用订单数除以人数");
+  expect(queries).toEqual(["设计人均订单数"]);
   await page.locator(".sp-ask-btn").click();
   await expect(alert).toContainText("The model service is unavailable");
   await expect(alert).not.toContainText("Clarify the metric");
+  await expect(alert).not.toContainText("Start with its full name");
   expect(queries).toEqual(["设计人均订单数", "设计人均订单数，用订单数除以人数"]);
 });
 
@@ -1795,6 +1807,7 @@ test("indicator development retains role-specific details for repeated negative 
 test("indicator development selects one intent, renders each V03 branch and clears revoked evidence", async ({ page }) => {
   const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
   const { query } = sample.development;
+  sample.development.conditions = ["分别说明", "两种口径请分别说明"];
   const fact = sample.development.branches[0].operands.a.match.candidates[0].registration;
   fact.name += "加长的指标名称".repeat(20);
   fact.caliberFormula += " /*" + "aggregate_".repeat(45) + "*/";
@@ -1831,6 +1844,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
   const result = page.locator(".sp-development");
   await expect(result.locator(".sp-dev-branch")).toHaveCount(2);
   await expect(result.locator(".sp-dev-counts dd")).toHaveText(["3", "2", "0", "0"]);
+  await expect(result.getByText("需求条件 · 两种口径请分别说明", { exact: true })).toBeVisible();
   await expect(result.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB303");
   const firstRole = result.locator(".sp-dev-branch").first().locator(".sp-dev-operand").first();
   const secondRole = result.locator(".sp-dev-branch").last().locator(".sp-dev-operand").first();
@@ -1858,6 +1872,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(result).toHaveAccessibleName("Metric Development");
+  await expect(result.getByText("Request conditions · 两种口径请分别说明", { exact: true })).toBeVisible();
   await expect(secondRole.locator(".sp-dev-status")).toContainText("Registered candidate");
   await expect(secondRole.locator(".sp-dev-advice strong")).toContainText("Check suitability manually");
   await expect(progress.getByText("Metric decomposition complete.", { exact: true })).toBeVisible();

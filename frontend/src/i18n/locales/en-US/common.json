@@ -220,7 +220,7 @@
   "development": {
     "timeout": "The model timed out. Submit the complete request to try again.",
     "unavailable": "The model service is unavailable. The analysis could not be completed.",
-    "invalidPlan": "The metric breakdown could not be verified. Clarify the metric and how to calculate it, then ask again.",
+    "invalidPlan": "The metric breakdown could not be verified. Clarify the metric when you ask again. Start with its full name, then describe the calculation and scope.",
     "singleTurn": "Single turn",
     "cancelled": "Cancelled",
     "progress": "Development progress",

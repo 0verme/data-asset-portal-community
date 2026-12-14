@@ -100,7 +100,7 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
       </div>)}
     </section>
     <section><h3>{t("development.branches")}</h3>
-      {result.conditions.length > 0 && <p>{t("development.conditions")} · {result.conditions.join(" · ")}</p>}
+      {overview.conditions.length > 0 && <p>{t("development.conditions")} · {overview.conditions.join(" · ")}</p>}
       {overview.branches.map(({ b, i, operands }) => <section className="sp-dev-branch" key={b.expression}>
         <h4>{t("development.branch", { n: i + 1 })} <code>{b.expression}</code></h4>
         {operands.map(({ key, op, repeated }) => <div className="sp-dev-operand" key={key}>
