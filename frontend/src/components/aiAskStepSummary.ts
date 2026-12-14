@@ -20,6 +20,7 @@ export interface AiAskStageSummary {
   outcome?: "evidenceMissing" | "noAnswer" | "metadataCount";
   concepts: string[];
   candidateCount: number | null;
+  verifiedAssetCount: number | null;
   verifiedTableCount: number | null;
   verifiedFieldCount: number | null;
 }
@@ -34,6 +35,7 @@ export const AI_ASK_EXECUTION_COPY = {
   },
   summary: {
     identifyConcept: (concept: string) => `识别概念「${concept}」`,
+    verifiedAssets: (count: number) => `${count} 项资产`,
     verifiedTables: (count: number) => `已核实 ${count} 张表`,
     verifiedFields: (count: number) => `${count} 个字段`,
     answerGenerated: "回答已生成",
@@ -84,6 +86,9 @@ function readConcepts(steps: readonly AiAskRawStep[]): string[] {
   return [...concepts];
 }
 
+const TABLE_DETAIL = /^asset-\d+$/;
+const FIELD_DETAIL = /^field-\d+-\d+$/;
+
 function stageForStep(id: string): AiAskStageId | null {
   if (id === "planning" || id === "analyzing") return "understanding";
   if (id === "external-gate" || id === "merge" || id === "retrieving" || /^rag-round-\d+$/.test(id) || id.startsWith("search-")) {
@@ -92,8 +97,8 @@ function stageForStep(id: string): AiAskStageId | null {
   if (
     id === "verification" || id === "metadata-count" || id === "counting" || id === "organizing"
     || id.startsWith("catalog-")
-    || /^asset-(?:\d+|(?:indicator|report|api)-\d+)$/.test(id)
-    || /^field-\d+-\d+$/.test(id)
+    || TABLE_DETAIL.test(id) || FIELD_DETAIL.test(id)
+    || /^asset-(?:indicator|report|api)-\d+$/.test(id)
   ) {
     return "verification";
   }
@@ -148,32 +153,47 @@ function statusForStage(
   return "completed";
 }
 
+// Only the verification completion reports the number of authoritative candidates.
+// It need not match the hit count, the parent-table count or the final citations.
+export function verifiedAssetTotal(step?: AiAskRawStep): number | null {
+  const data = step?.data;
+  if (step?.id !== "verification" || step.status !== "completed"
+    || data?.["source"] !== "dap_authoritative_metadata" || data["indexEvidenceOnly"] === true
+    || data["verifiedTableCount"] !== 0 || data["verifiedFieldCount"] !== 0) return null;
+  const count = readCount(data, "candidateCount");
+  return count !== null && count > 0 ? count : null;
+}
+
 function verifiedCounts(steps: readonly AiAskRawStep[]): {
+  assetCount: number | null;
   tableCount: number | null;
   fieldCount: number | null;
 } {
   const verification = [...steps].reverse().find((step) => step.id === "verification");
+  const assetCount = verifiedAssetTotal(verification);
+  if (assetCount !== null) return { assetCount, tableCount: null, fieldCount: null };
   const summaryData = verification?.data;
   const summarizedTableCount = summaryData ? readCount(summaryData, "verifiedTableCount") : null;
   const summarizedFieldCount = summaryData ? readCount(summaryData, "verifiedFieldCount") : null;
 
-  const verifiedAssetIds = new Set(
+  const verifiedTableIds = new Set(
     steps
-      .filter((step) => step.id.startsWith("asset-")
+      .filter((step) => TABLE_DETAIL.test(step.id)
         && step.status === "completed"
         && step.data?.["source"] === "dap_authoritative_metadata")
       .map((step) => step.id),
   );
   const verifiedFieldIds = new Set(
     steps
-      .filter((step) => step.id.startsWith("field-")
+      .filter((step) => FIELD_DETAIL.test(step.id)
         && step.status === "completed"
         && step.data?.["source"] === "dap_authoritative_metadata")
       .map((step) => step.id),
   );
 
   return {
-    tableCount: summarizedTableCount ?? (verifiedAssetIds.size ? verifiedAssetIds.size : null),
+    assetCount: null,
+    tableCount: summarizedTableCount ?? (verifiedTableIds.size ? verifiedTableIds.size : null),
     fieldCount: summarizedFieldCount ?? (verifiedFieldIds.size ? verifiedFieldIds.size : null),
   };
 }
@@ -199,6 +219,7 @@ export function formatCompletedSummary(
   stages: readonly AiAskStageSummary[],
   citationCount: number,
   copy: {
+    verifiedAssets: (count: number) => string;
     verifiedTables: (count: number) => string;
     verifiedFields: (count: number) => string;
     completedVerified: (parts: string[]) => string;
@@ -211,10 +232,13 @@ export function formatCompletedSummary(
 ): string {
   const verification = stages.find((stage) => stage.id === "verification");
   const verifiedParts: string[] = [];
-  if (verification?.verifiedTableCount !== null && verification?.verifiedTableCount !== undefined) {
+  if (verification && verification.verifiedAssetCount !== null) {
+    verifiedParts.push(copy.verifiedAssets(verification.verifiedAssetCount));
+  }
+  if (verification && verification.verifiedTableCount !== null) {
     verifiedParts.push(copy.verifiedTables(verification.verifiedTableCount));
   }
-  if (verification?.verifiedFieldCount !== null && verification?.verifiedFieldCount !== undefined) {
+  if (verification && verification.verifiedFieldCount !== null) {
     verifiedParts.push(copy.verifiedFields(verification.verifiedFieldCount));
   }
   const summary = verifiedParts.length
@@ -270,6 +294,7 @@ export function groupSteps(
       status,
       concepts: id === "understanding" ? readConcepts(stageSteps) : [],
       candidateCount: id === "retrieval" ? candidateCount(stageSteps) : null,
+      verifiedAssetCount: id === "verification" ? verified.assetCount : null,
       verifiedTableCount: id === "verification" ? verified.tableCount : null,
       verifiedFieldCount: id === "verification" ? verified.fieldCount : null,
     };

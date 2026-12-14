@@ -11,7 +11,7 @@ function candidate() {
   return {
     assetId: ASSET_ID,
     fieldId: FIELD_ID,
-    assetType: "field",
+    assetType: "field" as const,
     tableName: longName,
     tableDisplayName: "合成账户余额表（响应式长名称）",
     tableDescription: "使用完全合成的元数据验证长描述不会造成横向溢出。".repeat(5),
@@ -51,7 +51,7 @@ function typedAnswer(assetType: "report" | "indicator" | "api") {
     answer: `已核实合成${label}引用。`,
     citations: [{ assetId, assetType, fieldId: null, source: "dap_catalog" }],
     candidates: [{
-      assetId, assetType, name: assetId, displayName: `合成${label}资产`,
+      assetId, assetType, fieldId: null, name: assetId, displayName: `合成${label}资产`,
       description: "仅用于验证类型化引用导航。", domain: "合成主题域", layer: "",
       source: "dap_catalog", matchReason: "合成权威目录 fixture。", relevance: "direct",
     }],
@@ -73,7 +73,15 @@ function executionEvent(event: string, stepId: string, message: string, data: Re
   })}\n\n`;
 }
 
-function sseResponse(response: ReturnType<typeof answer> | ReturnType<typeof typedAnswer> | Record<string, unknown>, query: string) {
+type FixtureCandidate = ReturnType<typeof candidate> | ReturnType<typeof typedAnswer>["candidates"][number];
+
+function sseResponse<T extends {
+  status: string;
+  generationStatus: string;
+  reasonCode?: string | null;
+  candidates: FixtureCandidate[];
+  metadataCount?: { metric: "table_count" | "report_count"; value: number };
+}>(response: T, query: string) {
   const events: string[] = [];
   const emit = (event: string, stepId: string, message: string, data: Record<string, unknown> = {}) => {
     events.push(executionEvent(event, stepId, message, data));
@@ -82,20 +90,19 @@ function sseResponse(response: ReturnType<typeof answer> | ReturnType<typeof typ
     emit("step_start", stepId, message, data);
     emit("step_complete", stepId, message, data);
   };
-  const hasCandidates = Array.isArray(response.candidates) && response.candidates.length > 0;
+  // These fixtures use one search with exactly the supplied candidates. Real searches can verify more than they cite.
+  const { candidates } = response;
+  const count = candidates.length;
   const isMetadataCountStatus = [
     "metadata_count_answered", "ambiguous_scope", "metadata_count_unavailable",
-  ].includes(String(response.status));
+  ].includes(response.status);
   if (isMetadataCountStatus) {
-    const evidence = typeof response.metadataCount === "object" && response.metadataCount !== null
-      ? response.metadataCount as { value?: unknown }
-      : null;
-    const count = Number.isSafeInteger(evidence?.value) ? Number(evidence?.value) : undefined;
-    if (response.status === "metadata_count_answered" && count !== undefined) {
-      if ((evidence as { metric?: unknown } | null)?.metric === "report_count") {
-        stage("metadata-count", "DAP 报表资产目录精确 COUNT 已完成。", { intent: "report_count", reportCount: count });
+    const evidence = response.metadataCount;
+    if (response.status === "metadata_count_answered" && evidence && Number.isSafeInteger(evidence.value)) {
+      if (evidence.metric === "report_count") {
+        stage("metadata-count", "DAP 报表资产目录精确 COUNT 已完成。", { intent: "report_count", reportCount: evidence.value });
       } else {
-        stage("metadata-count", "DAP 数据表目录精确 COUNT 已完成。", { intent: "metadata_count", tableCount: count });
+        stage("metadata-count", "DAP 数据表目录精确 COUNT 已完成。", { intent: "metadata_count", tableCount: evidence.value });
       }
     } else {
       emit("step_start", "metadata-count", "正在按当前 DAP 目录确认统计口径。", { intent: "metadata_count" });
@@ -105,10 +112,11 @@ function sseResponse(response: ReturnType<typeof answer> | ReturnType<typeof typ
       });
     }
   } else {
+    const first = candidates[0];
     stage("planning", "已完成问题分析与查询规划。", {
       originalQuery: query,
       queryType: "natural_language",
-      keyConcepts: ["合成账户余额"],
+      keyConcepts: first ? [first.assetType === "field" ? "合成账户余额" : first.displayName] : [],
       queries: [query],
       planningMode: "structured_llm",
       fallbackReason: null,
@@ -122,54 +130,67 @@ function sseResponse(response: ReturnType<typeof answer> | ReturnType<typeof typ
         errorCode: response.reasonCode === "retrieval_timeout" ? "timeout" : "unavailable",
       });
     } else {
-      stage("rag-round-1", "首轮检索结束。", {
-        round: 1, queryCount: 1, requestCount: 1, resultCount: hasCandidates ? 1 : 0,
-      });
+      emit("step_start", "rag-round-1", "开始第 1 轮检索。", { round: 1, queryCount: 1 });
       const searchId = "0123456789abcdef";
-      const hit = hasCandidates ? {
-        rank: 1,
-        assetId: ASSET_ID,
-        fieldId: FIELD_ID,
-        entityType: "field",
-        name: longField,
-        retrievalChannels: ["vector", "bm25"],
-        matchedTerms: ["合成余额字段", "真实命中词"],
-      } : null;
+      const typed = candidates.filter(item => item.assetType !== "field");
+      // Local returns typed hits. Do not invent them for External's restricted indicator branch.
+      const local = typed.length > 0;
+      const requestCount = local ? 0 : 1;
+      const channels = local ? ["local_keyword"] : ["vector", "bm25"];
+      const hits = candidates.map((item, index) => ({
+        rank: index + 1,
+        assetId: item.assetId,
+        fieldId: item.fieldId,
+        entityType: item.assetType,
+        name: item.assetType === "field" ? item.fieldName : item.name,
+        retrievalChannels: channels,
+        matchedTerms: item.assetType === "field" ? [item.fieldDisplayName] : [],
+      }));
       emit("step_start", `search-${searchId}`, `检索：${query}`, {
-        searchId, query, round: 1, status: "running", requestCount: 1,
-        retrievalMode: "auto", startedAt: "2026-01-01T00:00:00.000Z",
+        searchId, query, round: 1, status: "running", requestCount,
+        retrievalMode: local ? "local" : "auto", startedAt: "2026-01-01T00:00:00.000Z",
       });
       emit("step_complete", `search-${searchId}`, `检索完成：${query}`, {
-        searchId, query, round: 1, requestCount: 1, resultCount: hasCandidates ? 1 : 0,
-        verifiedCount: hasCandidates ? 1 : 0, effectiveMode: "hybrid", requestedMode: "auto",
-        channelsUsed: hasCandidates ? ["vector", "bm25"] : [], hits: hit ? [hit] : [], status: "available",
+        searchId, query, round: 1, requestCount, resultCount: count, verifiedCount: count,
+        effectiveMode: local ? "local" : "hybrid", requestedMode: local ? "local" : "auto",
+        channelsUsed: count ? channels : [], hits, status: "available",
       });
+      emit("step_complete", "rag-round-1", "首轮检索结束。", { round: 1, queryCount: 1, requestCount, resultCount: count });
+      const fields = candidates.filter(item => item.assetType === "field");
+      const selectedAssetIds = [...new Set(fields.map(field => field.assetId))];
       stage("merge", "已按跨查询排名融合合并并去重候选。", {
-        requestCount: 1, retrievalRounds: 1, resultCount: hasCandidates ? 1 : 0,
-        deduplicatedCount: hasCandidates ? 1 : 0, selectedAssetIds: hasCandidates ? [ASSET_ID] : [],
+        requestCount, retrievalRounds: 1, resultCount: count,
+        deduplicatedCount: count, selectedAssetIds,
         fusionMethod: "reciprocal_rank_fusion",
       });
-      if (hasCandidates) {
-        stage("verification", "权威资产明细核实完成。", {
-          verifiedTableCount: 1, verifiedFieldCount: 1, candidateCount: 1,
-          source: "dap_authoritative_metadata",
-        });
-        stage("asset-42", `已读取资产明细：${longName}`, {
-          assetId: ASSET_ID, tableName: longName, fieldCount: 1, source: "dap_authoritative_metadata",
-        });
-        stage("field-42-99", `已核实字段：${longField}`, {
-          assetId: ASSET_ID, fieldId: FIELD_ID, fieldName: longField,
-          tableName: longName, source: "dap_authoritative_metadata",
+      if (count) {
+        const source = "dap_authoritative_metadata";
+        emit("step_start", "verification", "正在核实资产明细。", { candidateCount: count, phase: "database" });
+        for (const assetId of selectedAssetIds) {
+          const siblings = fields.filter(field => field.assetId === assetId);
+          const { tableName } = siblings[0]!;
+          stage(`asset-${assetId}`, `已读取资产明细：${tableName}`, { assetId, tableName, fieldCount: siblings.length, source });
+        }
+        for (const { assetId, fieldId, fieldName, tableName } of fields) {
+          stage(`field-${assetId}-${fieldId}`, `已核实字段：${fieldName}`, { assetId, fieldId, fieldName, tableName, source });
+        }
+        const labels = { report: "报表", indicator: "指标", api: "API" };
+        for (const [index, item] of typed.entries()) {
+          stage(`asset-${item.assetType}-${index}`, `已核实${labels[item.assetType]}：${item.displayName}`, { source });
+        }
+        emit("step_complete", "verification", "权威资产明细核实完成。", {
+          verifiedTableCount: selectedAssetIds.length, verifiedFieldCount: fields.length, candidateCount: count,
+          selectedAssetIds, source,
         });
       }
       if (response.generationStatus !== "not_run") {
         if (response.status === "generation_unavailable") {
-          emit("step_start", "generating", "正在生成回答。", { evidenceCount: hasCandidates ? 1 : 0 });
+          emit("step_start", "generating", "正在生成回答。", { evidenceCount: count });
           emit("step_error", "generating", "模型生成回答失败。", {
             errorCode: response.reasonCode || "unavailable",
           });
         } else {
-          stage("generating", "模型已基于已核实证据完成回答。", { evidenceCount: hasCandidates ? 1 : 0 });
+          stage("generating", "模型已基于已核实证据完成回答。", { evidenceCount: count });
         }
       }
     }
@@ -273,7 +294,7 @@ async function mockPortalApis(page: Page, options: {
             source: "dap_catalog", complete: true, catalogProfile: "strict",
             sourceLink: "/report-assets",
           },
-        }));
+        }, payload.query));
       }
       if (payload.query.includes("deterministic-count")) {
         return route.fulfill(sseResponse({
@@ -291,7 +312,7 @@ async function mockPortalApis(page: Page, options: {
             source: "dap_catalog", complete: true, catalogProfile: "strict",
             sourceLink: "/data-warehouse?domain=%E5%90%88%E6%88%90%E4%B8%BB%E9%A2%98%E5%9F%9F&layer=DM",
           },
-        }));
+        }, payload.query));
       }
       const typedAssetType = payload.query.match(/^typed-citation:(report|indicator|api)$/)?.[1];
       if (typedAssetType === "report" || typedAssetType === "indicator" || typedAssetType === "api") {
@@ -303,7 +324,7 @@ async function mockPortalApis(page: Page, options: {
           answer: "无法从当前 DAP 目录唯一确认统计范围，请明确主题域或数据分层后重试。",
           citations: [], candidates: [], retrievalStatus: "not_run", generationStatus: "not_run",
           resultsTruncated: false, reasonCode: "ambiguous_scope", elapsedMs: 3,
-        }));
+        }, payload.query));
       }
       if (options.holdFirstAsk) {
         await askResponseGate;
@@ -425,7 +446,7 @@ test("Enter and Search stay deterministic; explicit AI preserves query and opens
   await input.fill(query);
   await input.press("Enter");
   await expect(page.locator(".sp-hit").first()).toBeVisible();
-  expect(fixtures.asked).toEqual([], "Enter must not call the AI endpoint");
+  expect(fixtures.asked, "Enter must not call the AI endpoint").toEqual([]);
   await expectFooterBelowResults();
   if (process.env["DAP_PORTAL_CAPTURE"] === "1") {
     await page.setViewportSize({ width: 1440, height: 960 });
@@ -470,8 +491,8 @@ test("Enter and Search stay deterministic; explicit AI preserves query and opens
   await expect(page.locator(".sp-hit").first()).toBeVisible();
   await page.getByRole("tab", { name: /AI 问答/ }).click();
   await expect(page.getByLabel("AI 回答摘要")).toContainText(query);
-  expect(fixtures.asked).toHaveLength(1, "Tab switching must not repeat the model request");
-  expect(fixtures.searches).toHaveLength(1, "Tab switching must not repeat traditional search");
+  expect(fixtures.asked, "Tab switching must not repeat the model request").toHaveLength(1);
+  expect(fixtures.searches, "Tab switching must not repeat traditional search").toHaveLength(1);
   expect(fixtures.asked[0]).toEqual({ query, scope: "all", topK: 10 });
   await expect(input).toHaveValue(query);
   await page.setViewportSize({ width: 1440, height: 960 });
@@ -858,13 +879,60 @@ for (const { assetType, label, path } of [
     await expect(sources).toContainText(`合成${label}资产`);
     const source = page.getByRole("button", { name: `查看${label}详情：${code}` });
     await expect(source).toBeVisible();
+    const progress = page.locator(".sp-ai-execution");
+    const summary = progress.locator(":scope > summary");
+    await expect(summary).toContainText("已核实 1 项资产 · 来源可追溯");
     await source.click();
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/${path}/${code}`);
     await page.goBack();
     await expect(source).toBeVisible();
+    await expect(summary).toContainText("已核实 1 项资产 · 来源可追溯");
+    await summary.click();
+    const verification = progress.locator(".sp-ai-stage-description").nth(2);
+    await expect(verification).toHaveText("已核实 1 项资产");
+    const details = progress.locator(".sp-ai-execution-details");
+    await details.locator(":scope > summary").click();
+    await expect(details).toContainText("已核实 1 项资产");
+    await expect(details).not.toContainText(longField);
+    await details.locator(".sp-ai-execution-nested > summary").click();
+    const hit = details.locator(".sp-ai-execution-nested li > span");
+    await expect(hit).toHaveText(`${label}：${code}（资产 ID ${code}）`);
+    await page.getByRole("button", { name: "切换到英文" }).click();
+    const type = { report: "Report", indicator: "Metric", api: "API" }[assetType];
+    await expect(hit).toHaveText(`${type}: ${code} (asset ID ${code})`);
+    await expect(verification).toHaveText("Verified 1 asset");
+    await summary.click();
+    await expect(summary).toContainText("Verified 1 asset · Traceable sources");
     expect(fixtures.asked).toHaveLength(1);
   });
 }
+
+test("unknown hit types stay generic and a planned count cannot become a verified total", async ({ page }) => {
+  await openAiPortal(page, { typedAssetModules: true });
+  const response = typedAnswer("report");
+  const body = [
+    executionEvent("step_complete", "search-0123456789abcdef", "", {
+      hits: [{ entityType: "unknown", name: "Other", assetId: "OTHER" }],
+    }),
+    executionEvent("step_start", "verification", "", { candidateCount: 9 }),
+    executionEvent("step_complete", "verification", "", {
+      source: "dap_authoritative_metadata", verifiedTableCount: 0, verifiedFieldCount: 0,
+    }),
+    executionEvent("answer", "answer", "", { response }),
+    executionEvent("done", "done", "", { status: "completed", stepCount: 2 }),
+  ].join("");
+  await page.route("**/api/ai/ask/stream", route => route.fulfill({ contentType: "text/event-stream", body }));
+  await page.getByRole("textbox", { name: "搜索数据资产" }).fill("查询报表");
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  await expect(page.getByLabel("AI 回答摘要")).toContainText(response.answer);
+  const progress = page.locator(".sp-ai-execution");
+  await expect(progress.locator(":scope > summary")).not.toContainText("项资产");
+  await progress.locator(":scope > summary").click();
+  await progress.locator(".sp-ai-execution-details > summary").click();
+  await progress.locator(".sp-ai-execution-nested > summary").click();
+  await expect(progress.locator(".sp-ai-execution-nested li > span")).toHaveText("资产：Other（资产 ID OTHER）");
+  await expect(progress).not.toContainText("项资产");
+});
 
 test("answer Markdown and compact evidence keep their reading order on desktop, tablet and mobile", async ({ page }, testInfo) => {
   await openAiPortal(page);
@@ -1309,6 +1377,45 @@ for (const [reasonCode, zh, en] of [
   });
 }
 
+for (const failed of [false, true]) {
+  test(`typed search details distinguish ${failed ? "visibility failure" : "limited results"} across languages`, async ({ page }) => {
+    await openAiPortal(page, { typedAssetModules: true });
+    const response = failed ? {
+      status: "retrieval_unavailable", answer: "资产检索暂不可用。", citations: [], candidates: [],
+      retrievalStatus: "unavailable", generationStatus: "not_run", reasonCode: "visibility_unavailable",
+      resultsTruncated: false, elapsedMs: 10,
+    } : { ...typedAnswer("indicator"), retrievalStatus: "degraded", resultsTruncated: true };
+    const body = [
+      executionEvent(failed ? "step_error" : "step_complete", "search-0123456789abcdef", "", {
+        providerBranch: "external", requestCount: 1, hits: [],
+        status: failed ? "unavailable" : "degraded", errorCode: failed ? "visibility_unavailable" : "results_truncated",
+        resultCount: failed ? 0 : 1, verifiedCount: failed ? 0 : 1,
+      }),
+      ...(failed ? [] : [
+        executionEvent("step_complete", "merge", "", { deduplicatedCount: 1, selectedAssetIds: [] }),
+        executionEvent("step_complete", "verification", "", {
+          source: "dap_authoritative_metadata", candidateCount: 1, verifiedTableCount: 0, verifiedFieldCount: 0,
+        }),
+        executionEvent("step_complete", "generating", "", { selectedEvidenceCount: 1, citationIds: [] }),
+      ]),
+      executionEvent("answer", "answer", "", { response }),
+      executionEvent("done", "done", "", { status: failed ? "failed" : "completed", stepCount: failed ? 1 : 4 }),
+    ].join("");
+    await page.route("**/api/ai/ask/stream", route => route.fulfill({ contentType: "text/event-stream", body }));
+    await page.getByRole("textbox", { name: "搜索数据资产" }).fill("这个指标的定义是什么？");
+    await page.getByRole("button", { name: "问 AI", exact: true }).click();
+    await expect(page.locator(failed ? ".sp-ai-error" : ".sp-ai-summary")).toBeVisible();
+    await page.locator(".sp-ai-execution > summary").click();
+    await page.locator(".sp-ai-execution-details > summary").click();
+    const details = page.locator(".sp-ai-execution-details");
+    await expect(details.locator(".sp-ai-execution-nested")).toHaveCount(0);
+    await expect(details.locator(".sp-ai-execution-error")).toHaveCount(failed ? 1 : 0);
+    await expect(details).toContainText(failed ? "目录权限或可见性校验失败" : "本次检索只返回了部分候选。");
+    await page.getByRole("button", { name: "切换到英文" }).click();
+    await expect(details).toContainText(failed ? "Catalog permission or visibility verification failed" : "The search returned only some of the candidates.");
+  });
+}
+
 test("failed retrieval without a reported candidate count does not claim active or multi-route search", async ({ page }) => {
   await openAiPortal(page);
   await page.route("**/api/ai/ask/stream", route => route.fulfill(sseResponse({
@@ -1396,7 +1503,7 @@ test("model timeout is distinguished and transient ask errors can be retried", a
     const progress = document.querySelector(".sp-ai-execution");
     return Boolean(alert && progress && (alert.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING));
   });
-  expect(failurePrecedesProgress).toBe(true, "AI failures should be announced before execution details");
+  expect(failurePrecedesProgress, "AI failures should be announced before execution details").toBe(true);
   await expect(timeoutAlert).not.toContainText("llm_timeout");
 
   await input.fill("retry candidate");
@@ -2279,6 +2386,8 @@ test("same-name field citations distinguish the parent before navigation and on 
 
   const sources = page.getByRole("region", { name: "已核实引用来源" });
   await expect(sources).toBeVisible();
+  const progress = page.locator(".sp-ai-execution > summary");
+  await expect(progress).toContainText("已核实 2 张表 · 2 个字段");
   await page.setViewportSize({ width: 320, height: 844 });
   const entries = sources.getByRole("listitem");
   for (const [index, field] of fields.entries()) {
@@ -2298,6 +2407,7 @@ test("same-name field citations distinguish the parent before navigation and on 
   await expect(page.locator("#asset-field-" + FIELD_ID)).toBeFocused();
   await page.goBack();
   await expect(first).toContainText(longName + "." + longField);
+  await expect(progress).toContainText("已核实 2 张表 · 2 个字段");
   expect(posts).toBe(1);
 });
 

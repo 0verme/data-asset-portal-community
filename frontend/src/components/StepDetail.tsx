@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { VITE_API_MODE } from "../config/apiMode.ts";
 import { executionStepLabel } from "./portal/aiAskCopy.ts";
-import { displayStepStatus, type AiAskRawStep } from "./aiAskStepSummary.ts";
+import { displayStepStatus, verifiedAssetTotal, type AiAskRawStep } from "./aiAskStepSummary.ts";
 import {
   httpRequestCountLabel,
   searchRequestNote,
@@ -81,6 +81,7 @@ function StepDetails({ step }: { step: AiAskRawStep }) {
   }
   if (step.id.startsWith("search-")) {
     const query = typeof data["query"] === "string" ? data["query"] : "";
+    const limited = step.status === "completed" && data["status"] === "degraded" && errorCode === "results_truncated";
     return (
       <div className="sp-ai-execution-detail">
         {typeof data["dapMode"] === "string" && typeof data["providerBranch"] === "string" ? (
@@ -96,7 +97,10 @@ function StepDetails({ step }: { step: AiAskRawStep }) {
             <summary>{t("askExecution.detail.hits", { count: hits.length })}</summary>
             <ul>
               {hits.map((hit, index) => {
-                const entity = t(hit["entityType"] === "field" ? "aiAsk.citations.types.field" : "aiAsk.citations.types.table");
+                const type = hit["entityType"];
+                const entity = type === "table" || type === "field" || type === "report" || type === "indicator" || type === "api"
+                  ? t(`aiAsk.citations.types.${type}`)
+                  : t("askExecution.detail.assetFallback");
                 const name = typeof hit["name"] === "string" ? hit["name"] : t("askExecution.detail.assetFallback");
                 const assetId = hit["assetId"];
                 const fieldId = hit["fieldId"];
@@ -113,7 +117,7 @@ function StepDetails({ step }: { step: AiAskRawStep }) {
             </ul>
           </details>
         ) : null}
-        {error}
+        {limited ? <p className="sp-ai-execution-note">{t("askExecution.detail.limitedSearch")}</p> : error}
       </div>
     );
   }
@@ -131,11 +135,16 @@ function StepDetails({ step }: { step: AiAskRawStep }) {
     const table = typeof data["tableName"] === "string" ? data["tableName"] : null;
     const field = typeof data["fieldName"] === "string" ? data["fieldName"] : null;
     const source = data["source"] === "dap_authoritative_metadata";
+    const assetCount = verifiedAssetTotal(step);
     return (
       <div className="sp-ai-execution-detail">
         {table ? <p>{t("askExecution.detail.asset", { table })}</p> : null}
         {field ? <p>{t("askExecution.detail.field", { field })}</p> : null}
-        {numberValue(data["verifiedTableCount"]) !== null ? <p>{t("askExecution.detail.verified", { tables: String(data["verifiedTableCount"]), fields: String(data["verifiedFieldCount"] ?? 0) })}</p> : null}
+        {assetCount !== null ? (
+          <p>{t("aiAsk.progress.verified", { details: t("aiAsk.progress.assetCount", { count: assetCount }) })}</p>
+        ) : numberValue(data["verifiedTableCount"]) !== null ? (
+          <p>{t("askExecution.detail.verified", { tables: String(data["verifiedTableCount"]), fields: String(data["verifiedFieldCount"] ?? 0) })}</p>
+        ) : null}
         {numberValue(data["fieldCount"]) !== null && step.id.startsWith("asset-") ? <p>{t("askExecution.detail.fieldsUsed", { count: data["fieldCount"] })}</p> : null}
         {source ? <p>{t("askExecution.detail.authoritative")}</p> : null}
         {data["indexEvidenceOnly"] === true ? <p className="sp-ai-execution-note">{t("askExecution.detail.indexOnly")}</p> : null}

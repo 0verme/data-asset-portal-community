@@ -21,6 +21,7 @@ function description(stage: AiAskStageSummary, t: TFunction): string {
   }
   if (stage.id === "verification") {
     const parts: string[] = [];
+    if (stage.verifiedAssetCount !== null) parts.push(t("aiAsk.progress.assetCount", { count: stage.verifiedAssetCount }));
     if (stage.verifiedTableCount !== null) parts.push(t("aiAsk.progress.tableCount", { count: stage.verifiedTableCount }));
     if (stage.verifiedFieldCount !== null) parts.push(t("aiAsk.progress.fieldCount", { count: stage.verifiedFieldCount }));
     return parts.length ? t("aiAsk.progress.verified", { details: parts.join(" · ") }) : "";
