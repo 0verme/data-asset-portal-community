@@ -582,6 +582,32 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual([(7, 11)], [(item.asset_id, item.field_id) for item in response.citations])
         self.assertTrue(response.results_truncated)
 
+    def test_qualified_field_explanation_checks_the_authoritative_description(self):
+        query = "请解释 AUTHORITATIVE_TABLE_7.AUTHORITATIVE_FIELD_11 的含义。"
+        assets = StubAssetsService()
+        assets.details[7]["fields"][0]["description"] = "甲" * 400 + "乙"
+        service, _, llm, _ = self._service(
+            assets=assets,
+            responses={query: search_response(query, [FIELD_7])},
+            answer={"questionType": "asset_location", "claims": [{"candidateKey": "e1", "relevance": "direct"}]},
+        )
+        events = []
+        response = service.ask(
+            AiAskRequest(query=query), profile="strict", request_id="qualified",
+            event_callback=lambda event, data: events.append((event, data)),
+        )
+
+        self.assertEqual("location", llm.calls[-1][1]["intent"])
+        self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
+        self.assertTrue(response.candidates[0].field_description.endswith("乙"))
+        self.assertNotIn("乙", response.answer)
+        self.assertEqual("partial_answer", response.status)
+        self.assertFalse(response.results_truncated)
+        completion = next(data["data"] for event, data in events
+                          if event == "step_complete" and data["step_id"] == "generating")
+        self.assertFalse(completion["answerComplete"])
+        self.assertEqual("target_evidence_gap", completion["coverageReason"])
+
     def test_comparison_with_repeated_descriptions_requires_every_direct_line(self):
         assets = StubAssetsService()
         template = assets.details[7]["fields"][0]

@@ -617,9 +617,13 @@ class AiAskServiceTests(unittest.TestCase):
         for item, query in (
             (FIELD, "请解释 ACCOUNT_BALANCE 的 BALANCE_AMT 字段。"),
             (TABLE, "请解释 ACCOUNT_BALANCE 数据表。"),
+            (FIELD, "ACCOUNT_BALANCE.BALANCE_AMT 的含义是什么？"),
+            (FIELD, "请解释 ACCOUNT_BALANCE.BALANCE_AMT 字段。"),
+            (FIELD, "What is the definition of ACCOUNT_BALANCE.BALANCE_AMT?"),
+            (TABLE, "ACCOUNT_BALANCE 的口径是什么？"),
         ):
             for size, expected in ((400, "answered"), (401, "partial_answer")):
-                with self.subTest(kind=item.asset_type, size=size):
+                with self.subTest(query=query, size=size):
                     description = "甲" * (size - 2) + "\n  乙"
                     retrieval = RagRecommendationsResponse(
                         query=query, status="available", count=1,
@@ -635,6 +639,49 @@ class AiAskServiceTests(unittest.TestCase):
                     self.assertEqual([(7, item.field_id)], [(c.asset_id, c.field_id) for c in response.citations])
                     self.assertFalse(response.results_truncated)
                     self.assertEqual((1, 1), (len(rag.calls), len(llm.calls)))
+
+    def test_locating_a_field_does_not_require_the_incidental_description(self):
+        item = FIELD.model_copy(update={"name": "MEANING_ID", "description": "甲" * 401})
+        for query in ("MEANING_ID", "ACCOUNT_BALANCE.MEANING_ID", "ACCOUNT_BALANCE.MEANING_ID 在哪里？"):
+            with self.subTest(query=query):
+                service, _, _ = self._service(retrieval=RagRecommendationsResponse(
+                    query=query, status="available", count=1, recommendations=[item],
+                ))
+                response = service.ask(AiAskRequest(query=query), profile="strict")
+                self.assertEqual("answered", response.status)
+                self.assertIn("…", response.answer)
+                self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
+
+    def test_qualified_name_does_not_consume_a_separate_request_for_its_meaning(self):
+        for query, description in (
+            ("ACCOUNT_BALANCE.meaning 的含义是什么？", "甲" * 401),
+            ("What is the meaning of ACCOUNT_BALANCE.meaning?", "甲" * 401),
+            ("请解释 ACCOUNT_BALANCE.BALANCE_AMT 字段。", ""),
+        ):
+            with self.subTest(query=query):
+                item = FIELD.model_copy(update={"description": description})
+                if description:
+                    item = item.model_copy(update={"name": "meaning", "display_name": "含义"})
+                service, _, _ = self._service(retrieval=RagRecommendationsResponse(
+                    query=query, status="available", count=1, recommendations=[item],
+                ))
+                response = service.ask(AiAskRequest(query=query), profile="strict")
+                self.assertEqual("partial_answer", response.status)
+                self.assertFalse(response.results_truncated)
+
+    def test_report_description_already_clipped_before_rendering(self):
+        item = RagRecommendation(assetId="R_1", assetType="report", name="R_1", description="用途：" + "甲" * 500)
+        item._detail_clipped = True
+        for query, expected in (("R_1 的含义是什么？", "partial_answer"), ("R_1", "answered")):
+            with self.subTest(query=query):
+                service, _, _ = self._service(retrieval=RagRecommendationsResponse(
+                    query=query, status="available", count=1, recommendations=[item],
+                ))
+                response = service.ask(AiAskRequest(query=query), profile="strict")
+                self.assertEqual(expected, response.status)
+                self.assertIn(item.description, response.answer)
+                self.assertFalse(response.results_truncated)
+                self.assertEqual(["R_1"], [c.asset_id for c in response.citations])
 
     def test_empty_retrieval_refuses_without_calling_model(self):
         retrieval = RagRecommendationsResponse(

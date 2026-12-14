@@ -64,6 +64,11 @@ class AnswerScope:
     required_types: frozenset[str] = frozenset()
     indicator_answer: IndicatorAnswer | None = None
     exact_indicator_verified: bool = False
+    description_requested: bool = False
+
+    @property
+    def needs_description(self) -> bool:
+        return self.intent in {"explanation", "comparison"} or self.description_requested
 
 
 def _name_pattern(value):
@@ -229,7 +234,7 @@ def _coded_scope(query, candidates, tables, *, is_list, qualified_fields=()):
         return AnswerScope(intent, targets[:_MAX_CLAIMS])
     if len(targets) > _MAX_CLAIMS:
         return AnswerScope(intent, [], gap="所问目标超过单次引用上限，请拆分问题后重查。")
-    return AnswerScope(intent, targets, targets)
+    return _location_scope(remaining, targets, qualified_fields)
 
 
 def _comparison_scope(query, candidates, edges):
@@ -415,6 +420,20 @@ def _asks_for_meaning(query):
     return bool(re.search(r"含义|意思|meaning|definition", query, re.I))
 
 
+def _asks_for_description(query):
+    return _asks_for_meaning(query) or bool(re.search(r"口径|区别|差异|difference", query, re.I))
+
+
+def _location_scope(query, targets, qualified_fields=()):
+    # Qualified pairs were already removed. Don't erase a separate question
+    # about their meaning when a field itself is called "meaning".
+    names = (name for c in targets if c not in qualified_fields
+             for name in (c.name, c.display_name, c.table_name, c.table_display_name))
+    rest = _without_names(query, names)
+    requested = "解释" in rest or "定义" in rest or _asks_for_description(rest)
+    return AnswerScope("location", targets, targets, description_requested=requested)
+
+
 def _needs_field_total(query, candidates, tables):
     if not has_field_count_cue(query):
         return False
@@ -550,7 +569,7 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         return _coded_scope(query, candidates, tables, is_list=False)
     named = [c for c in candidates if _named(query, c)]
     if named:
-        return AnswerScope("location", named, named)
+        return _location_scope(query, named)
     return AnswerScope("general", candidates)
 
 
@@ -733,10 +752,10 @@ def _describes_attribute(item, label):
     return False
 
 
-def _description_gap(query, selected):
+def _description_gap(query, selected, scope):
     if asks_for_formula(query):
         return "尚未核实所问的登记公式。"
-    if not _asks_for_meaning(query) and not re.search(r"口径|区别|差异|difference", query, re.I):
+    if not scope.description_requested and not _asks_for_description(query):
         return ""
     for candidate, role in selected:
         if role != "direct":
@@ -838,7 +857,9 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
                 return answer, [], None
             if selected or attempt:
                 if scope.indicator_answer is None:
-                    scope.gap = scope.gap or _description_gap(query, selected)
+                    scope.gap = scope.gap or _description_gap(query, selected, scope)
+                if scope.needs_description and any(c._detail_clipped for c, role in selected if role == "direct"):
+                    scope.gap = scope.gap or "所问的权威详情超过单项证据上限。"
                 if attempt:
                     LOGGER.info("AI selection request=%s repair=%s previous=%s candidates=%s",
                                 trace_id, "accepted" if selected else "empty", category, counts)

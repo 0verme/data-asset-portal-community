@@ -227,7 +227,7 @@ class AIAskService:
                 matchReason="检索候选表和稳定 ID 已由当前 DAP 目录校验。",
             )
         if item.asset_type in {"report", "indicator", "api"} and item.field_id is None:
-            return AiAskCandidate(
+            candidate = AiAskCandidate(
                 assetId=item.asset_id,
                 assetType=item.asset_type,
                 name=item.name,
@@ -240,6 +240,8 @@ class AIAskService:
                 matchEvidence=item.match_evidence,
                 matchReason=f"检索候选{item.asset_type}及其类型化稳定 ID 已由当前 DAP 目录核实。",
             )
+            candidate._detail_clipped = item._detail_clipped
+            return candidate
         raise ValueError("unsupported candidate identity")
 
     @staticmethod
@@ -377,7 +379,7 @@ class AIAskService:
         if summary_truncated:
             notes.append("摘要受长度限制；其余已校验引用请查看下方资产卡片。")
         answer = "\n".join([*rendered, *notes])[:answer_limit]
-        if scope and scope.intent in {"explanation", "comparison"}:
+        if scope and scope.needs_description:
             # Repeated descriptions cannot prove that every direct claim made it into the summary.
             direct_fit = len(rendered) >= direct_end and len("\n".join(lines[:direct_end])) <= answer_limit
             return answer, descriptions_complete and direct_fit
