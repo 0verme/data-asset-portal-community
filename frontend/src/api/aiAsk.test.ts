@@ -166,6 +166,14 @@ test("a numeric citation must keep the exact parent and field IDs in the browser
   assert.throws(() => parseAiAskResponse(fieldAnswer(42, max + 1)), /Invalid AI ask candidate/);
 });
 
+test("Ask answers accept 2000 Unicode code points and reject 2001", () => {
+  for (const answer of ["表".repeat(2000), "𠮷安门店。".repeat(400), "𠮷".repeat(2000)]) {
+    const response = { ...validResponse, answer };
+    assert.equal(parseAiAskResponse(response).answer, answer);
+    assert.throws(() => parseAiAskResponse({ ...response, answer: answer + "表" }), /Invalid AI ask response/);
+  }
+});
+
 test("cited answers require both a body and a retrieval result, including partial answers", () => {
   for (const status of ["answered", "partial_answer"]) {
     const response = { ...validResponse, status };

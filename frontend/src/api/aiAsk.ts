@@ -455,8 +455,7 @@ export function parseAiAskResponse(value: unknown): AiAskResponse {
     || typeof generationStatus !== "string"
     || !GENERATION_STATUSES.has(generationStatus)
     || typeof resultsTruncated !== "boolean"
-    || !isText(answer)
-    || answer.length > 2000
+    || !isAskTextWithinLimit(answer, 2000)
     || !Array.isArray(rawCandidates)
     || rawCandidates.length > 20
     || !Array.isArray(rawCitations)

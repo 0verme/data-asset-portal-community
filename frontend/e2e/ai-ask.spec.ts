@@ -548,6 +548,27 @@ test("Ask accepts 500 Unicode code points and rejects 501 before sending", async
   expect(fixtures.asked).toEqual([{ query: question, scope: "all", topK: 10 }]);
 });
 
+test("a long Unicode answer keeps its citation after refresh without another ask", async ({ page }) => {
+  await openAiPortal(page);
+  const query = "请解释门店字段";
+  const text = "𠮷安门店。".repeat(400);
+  let requests = 0;
+  await page.route("**/api/ai/ask/stream", (route) => {
+    requests++;
+    return route.fulfill(sseResponse({ ...answer(query), answer: text }, query));
+  });
+  await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  const summary = page.getByLabel("AI 回答摘要");
+  const citation = page.locator(".sp-ai-citation-toggle");
+  await expect(summary).toHaveText(text);
+  await expect(citation).toBeVisible();
+  await page.reload();
+  await expect(summary).toHaveText(text);
+  await expect(citation).toBeVisible();
+  expect(requests).toBe(1);
+});
+
 test("count directory back and refresh restore the completed card without another ask", async ({ page }, testInfo) => {
   const fixtures = await openAiPortal(page);
   const query = "deterministic-count question";
