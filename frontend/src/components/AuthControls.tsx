@@ -25,6 +25,7 @@ import {
 import { Icon, initial } from "./ui.tsx";
 import { BrandLogo } from "./BrandLogo.tsx";
 import { Button, IconButton } from "../ui/index.ts";
+import { cycleModalTab, useModalOpener } from "../ui/modalFocus.ts";
 
 function getSafeDisplayName(auth: AuthSession): string {
   const user = String(auth.user || "").trim();
@@ -79,15 +80,24 @@ export function LoginModal({
   const [password, setPassword] = React.useState("");
   const [remember, setRemember] = React.useState(true);
   const [showPassword, setShowPassword] = React.useState(false);
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  const openerRef = useModalOpener(open, dialogRef);
+  const dismiss = React.useCallback(() => {
+    if (busy) return;
+    onClose();
+    if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true });
+  }, [busy, onClose, openerRef]);
 
   React.useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") dismiss();
+      if (event.key === "Tab" && dialogRef.current) cycleModalTab(event, dialogRef.current);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose, open]);
+  }, [dismiss, open]);
 
   React.useEffect(() => {
     if (!open) {
@@ -111,9 +121,17 @@ export function LoginModal({
   };
 
   return (
-    <div className="login-mask" onMouseDown={() => !busy && onClose()}>
+    <div className="login-mask" onMouseDown={(event) => {
+      event.preventDefault();
+      dismiss();
+    }}>
       <div
+        ref={dialogRef}
         className="login-card"
+        onFocus={(event) => {
+          const card = event.currentTarget;
+          if (card.scrollHeight > card.clientHeight) event.target.scrollIntoView({ block: "nearest" });
+        }}
         onMouseDown={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -121,7 +139,7 @@ export function LoginModal({
       >
         <button
           className="login-x"
-          onClick={onClose}
+          onClick={dismiss}
           title={t("close")}
           disabled={busy}
         >
@@ -214,7 +232,7 @@ export function LoginModal({
           )}
           {busy ? t("loginBusy") : t("login")}
         </button>
-        <button className="login-guest" onClick={onClose} disabled={busy}>
+        <button className="login-guest" onClick={dismiss} disabled={busy}>
           {t("skipLogin")}
           <Icon name="arrow" size={14} />
         </button>

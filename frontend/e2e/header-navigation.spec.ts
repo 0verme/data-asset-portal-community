@@ -255,6 +255,45 @@ test("sign-in dialog keeps keyboard focus after moving to the next input", async
   await expect(account).toBeFocused();
 });
 
+for (const [width, height] of [[390, 844], [320, 318]] as const) {
+  test(`sign-in dialog keeps actions visible through Tab and returns on Escape at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/data-warehouse");
+    const login = page.getByRole("button", { name: "登录", exact: true });
+    await login.press("Enter");
+    const dialog = page.getByRole("dialog");
+    const close = dialog.getByRole("button", { name: "关闭", exact: true });
+    const skip = dialog.getByRole("button", { name: "暂不登录", exact: true });
+    await expect(dialog.locator('input[autocomplete="username"]')).toBeFocused();
+    await close.press("Shift+Tab");
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(login).toBeFocused();
+  });
+}
+
+test("sign-in dialog returns to the page action after dismissal", async ({ page }) => {
+  await page.goto("/data-warehouse?readiness=incomplete");
+  const opener = page.getByRole("button", { name: "登录后继续", exact: true });
+  const dialog = page.getByRole("dialog");
+  await opener.click();
+  await dialog.getByRole("button", { name: "暂不登录", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await opener.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(8, 8);
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await expect(page).toHaveURL(/\/data-warehouse\?readiness=incomplete$/);
+});
+
 test("authenticated AuthBar DAP IconButton preserves logout behavior", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin", name: "管理员" }));

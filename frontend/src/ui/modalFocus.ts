@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, type RefObject } from "react";
+
 export const FOCUSABLE_SELECTOR = [
   "a[href]",
   "area[href]",
@@ -9,6 +11,34 @@ export const FOCUSABLE_SELECTOR = [
   "[contenteditable=true]",
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
+
+export function useModalOpener(open: boolean, popupRef: RefObject<HTMLElement | null>) {
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (open) {
+      const active = document.activeElement;
+      if (!returnFocusRef.current && active instanceof HTMLElement && active !== document.body && !popupRef.current?.contains(active)) {
+        returnFocusRef.current = active;
+      }
+      return undefined;
+    }
+    // Pointer activation on WebKit can open a dialog without focusing its button.
+    const rememberOpener = (event: Event) => {
+      if (!(event.target instanceof Element)) return;
+      const target = event.target.closest<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (target && !popupRef.current?.contains(target)) returnFocusRef.current = target;
+    };
+    document.addEventListener("pointerdown", rememberOpener, true);
+    document.addEventListener("focusin", rememberOpener, true);
+    return () => {
+      document.removeEventListener("pointerdown", rememberOpener, true);
+      document.removeEventListener("focusin", rememberOpener, true);
+    };
+  }, [open, popupRef]);
+
+  return returnFocusRef;
+}
 
 export function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((element) => {
