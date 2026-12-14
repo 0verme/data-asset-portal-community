@@ -2107,6 +2107,48 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await expect(customGoal).toHaveCount(0);
 });
 
+test("search scope changes keep development drafts and in-flight requests on the page", async ({ page }) => {
+  const fixture = await mockPortalApis(page, { holdFirstAsk: true, typedAssetModules: true });
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
+  const recommendations: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/search/recommendations") recommendations.push(url.search);
+  });
+  await page.goto("/");
+  const input = page.locator(".sp-search-field input");
+  const mode = page.getByRole("button", { name: "自定义研发目标", exact: true });
+  const assets = page.locator(".sp-scope-chip").filter({ hasText: /^资产$/ });
+  const query = "按月统计在售商品的动销率";
+  await mode.click();
+  await input.fill(query);
+  await assets.click();
+  await expect(assets).toHaveAttribute("aria-pressed", "true");
+  expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+  await expect(input).toHaveValue(query);
+  await expect(mode).toHaveAttribute("aria-pressed", "true");
+  try {
+    await page.locator(".sp-ask-btn").click();
+    await expect.poll(() => fixture.asked).toEqual([{ query, intent: "indicator_development" }]);
+    await page.locator(".sp-scope-chip").filter({ hasText: /^全部$/ }).click();
+    await expect(page.locator(".sp-ai-execution-cancel")).toBeVisible();
+  } finally {
+    fixture.releaseFirstAsk();
+  }
+  await expect(page.locator(".sp-ai-summary")).toBeVisible();
+  await assets.click();
+  await expect(page.locator(".sp-ai-summary")).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+  expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
+  expect(fixture.searches).toEqual([]);
+  expect(recommendations).toEqual([]);
+
+  await input.press("Enter");
+  await expect.poll(() => fixture.searches).toEqual([{ query, scope: "asset" }]);
+  await expect(mode).toHaveAttribute("aria-pressed", "false");
+  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
+});
+
 test("switching recommendation groups isolates same-text requests and late answers", async ({ page }) => {
   const question = "同一推荐内容";
   const fixture = await mockPortalApis(page);
