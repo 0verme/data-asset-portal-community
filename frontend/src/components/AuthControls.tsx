@@ -79,13 +79,6 @@ export function LoginModal({
   const [password, setPassword] = React.useState("");
   const [remember, setRemember] = React.useState(true);
   const [showPassword, setShowPassword] = React.useState(false);
-  const userRef = React.useRef<HTMLInputElement | null>(null);
-
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const timer = window.setTimeout(() => userRef.current?.focus(), 60);
-    return () => window.clearTimeout(timer);
-  }, [open]);
 
   React.useEffect(() => {
     if (!open) return undefined;
@@ -150,7 +143,7 @@ export function LoginModal({
           <span className="lf-input">
             <Icon name="user" size={16} />
             <input
-              ref={userRef}
+              autoFocus
               value={user}
               onChange={(event) => setUser(event.target.value)}
               onKeyDown={onKeyDown}
