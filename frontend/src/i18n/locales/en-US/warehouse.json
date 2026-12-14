@@ -92,6 +92,8 @@
   "fieldComment": "Comment",
   "fieldType": "Data type",
   "nullable": "Nullable",
+  "notNullable": "NOT NULL",
+  "primaryKeyTag": "PK",
   "partition": "Partition",
   "enumDescription": "Enum / value notes",
   "createTableStatement": "Create statement",

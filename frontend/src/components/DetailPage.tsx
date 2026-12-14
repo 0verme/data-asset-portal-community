@@ -207,7 +207,7 @@ function FieldsView({ fields, targetField }: FieldsViewProps) {
           {normalizedQuery ? ` · ${t("fieldMatchCount", { count: rows.length })}` : ""}
         </span>
       </div>
-      <div className="field-table-scroll">
+      <div className="field-table-scroll" role="region" aria-label={t("fieldsTab")} tabIndex={0}>
         <table className="fields">
           <thead>
             <tr>
@@ -233,14 +233,14 @@ function FieldsView({ fields, targetField }: FieldsViewProps) {
                   <Highlight text={field.name} q={fieldQuery} />
                   {(field.pk || field.part) ? (
                     <span className="keys">
-                      {field.pk ? <span className="key-tag key-pk">PK</span> : null}
+                      {field.pk ? <span className="key-tag key-pk">{t("primaryKeyTag")}</span> : null}
                       {field.part ? <span className="key-tag key-part">{t("partition")}</span> : null}
                     </span>
                   ) : null}
                 </td>
                 <td className="c-cn"><Highlight text={field.cn} q={fieldQuery} /></td>
                 <td className="c-type">{field.type}</td>
-                <td className="c-null">{field.nullable ? <span className="null-yes">{t("nullable")}</span> : <span className="null-no">NOT NULL</span>}</td>
+                <td className="c-null">{field.nullable ? <span className="null-yes">{t("nullable")}</span> : <span className="null-no">{t("notNullable")}</span>}</td>
                 <td className="c-enum"><EnumCell field={field} /></td>
               </tr>
             )) : (

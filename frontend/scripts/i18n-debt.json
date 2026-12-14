@@ -5,10 +5,6 @@
   "appearance/AppearanceSettings.tsx": [
     "0/1/0/1/0/1/0/1 57a4c3a46ec73f278bdc placeholder: #RRGGBB"
   ],
-  "components/DetailPage.tsx": [
-    "0/1/0/1/0/1/0/1:0/1 25a49e8142f9f4c12880 child: PK",
-    "0/1/0/1/0/1/0/1:0/1 fc76205a1efcd68ec7d9 child: NOT NULL"
-  ],
   "components/ManualGovernance.tsx": [
     "3/6 91c6d4c1096b72e0507a child: · v"
   ],

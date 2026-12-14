@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("a field deep link, populated risk and edit round trip retain the asset identity", async ({ page }, info) => {
+test("a field deep link, populated risk and edit round trip retain the asset identity", async ({ page, browserName }, info) => {
   test.skip(process.env["VITE_API_MODE"] !== "remote", "Uses intercepted HTTP responses.");
   const table = {
     assetId: 42, name: "order_items", schema: "commerce", cn: "Order items",
@@ -64,11 +64,30 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await expect(page.getByRole("region", { name: "资产风险" })).toContainText("Missing retention policy");
   await expect(field).toHaveAttribute("aria-current", "true");
   await expect(field).toContainText("Order identifier");
+  await expect(field).toContainText("主键");
+  await expect(field).toContainText("非空");
+  await expect(page.getByRole("region", { name: "字段信息" })).toBeVisible();
   await expect(page).toHaveURL(detailUrl);
   await page.locator('button[data-locale-target="en-US"]:visible').click();
   await expect(risk).toContainText("Warning");
   expect(requests.slice(switchRequestIndex).filter(request => request !== "GET /api/system/public-config")).toEqual([]);
-  await page.getByRole("textbox", { name: "Filter fields in this table" }).fill("absent_field");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filter = page.getByRole("textbox", { name: "Filter fields in this table" });
+  const fields = page.locator(".field-table-scroll");
+  await filter.focus();
+  await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+  await expect(fields).toBeFocused();
+  await expect(fields).toHaveRole("region");
+  await expect(fields).toHaveAccessibleName("Fields");
+  await expect(field).toContainText("PK");
+  await expect(field).toContainText("NOT NULL");
+  // Give WebKit a nonzero key hold while focus is scrolling into view.
+  await page.keyboard.press("ArrowRight", { delay: 100 });
+  await expect.poll(() => fields.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect(field).toHaveAttribute("aria-current", "true");
+  await expect(page).toHaveURL(detailUrl);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await filter.fill("absent_field");
   await expect(page.locator(".asset-field-empty-row")).toHaveText("No fields match “absent_field”.");
   await page.getByRole("button", { name: "Edit table" }).click();
   await expect(page.locator(".editor-sub")).toHaveText("Current table: commerce.order_items");
