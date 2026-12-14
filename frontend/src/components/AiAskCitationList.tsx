@@ -1,32 +1,35 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AiAskCandidate } from "../api/aiAsk.ts";
+import type { SearchResultItem } from "../api/search.ts";
 import { Button } from "../ui/index.ts";
 import { Icon } from "./ui.tsx";
-import { askCandidateTarget } from "./aiAskSources.ts";
+import { askCandidateTarget, askCitationLabels } from "./aiAskSources.ts";
 
 interface CitationRowProps {
-  item: AiAskCandidate;
-  target: ReturnType<typeof askCandidateTarget>;
-  onNavigate: (target: ReturnType<typeof askCandidateTarget>) => void;
+  row: ReturnType<typeof askCitationLabels>[number];
+  target: SearchResultItem;
+  onNavigate: (target: SearchResultItem) => void;
 }
 
-function CitationRow({ item, target, onNavigate }: CitationRowProps) {
+function CitationRow({ row, target, onNavigate }: CitationRowProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
+  const { item, title, name, repeatedTitle, qualifier } = row;
   const isField = item.assetType === "field";
-  const name = isField ? item.fieldName || item.name : item.tableName || item.name;
-  const title = target.title || name;
+  const fieldStart = isField && item.tableName ? item.tableName.length + 1 : 0;
   const type = t(`aiAsk.citations.types.${item.assetType}`);
-  const viewLabel = t("aiAsk.citations.viewAsset", { type, name });
+  const viewName = qualifier || name;
+  const viewLabel = t("aiAsk.citations.viewAsset", { type, name: viewName });
+  const detailsTitle = repeatedTitle ? [title, type, qualifier].filter(Boolean).join(" · ") : title;
   return (
     <li className="sp-ai-citation">
       <Button
         variant="tertiary"
         type="button"
         className="sp-ai-candidate"
-        aria-label={title === name ? viewLabel : `${viewLabel} · ${title}`}
+        aria-label={title === viewName ? viewLabel : `${viewLabel} · ${title}`}
         onClick={() => onNavigate(target)}
       >
         <span className="sp-ai-candidate-heading">
@@ -35,6 +38,11 @@ function CitationRow({ item, target, onNavigate }: CitationRowProps) {
           <span className={`sp-ai-candidate-relevance ${item.relevance}`}>
             {t(`aiAsk.citations.${item.relevance}`)}
           </span>
+          {qualifier && (
+            <code className="sp-ai-candidate-qualifier">
+              {qualifier.slice(0, fieldStart)}<wbr />{qualifier.slice(fieldStart)}
+            </code>
+          )}
         </span>
         <Icon name="arrow" size={14} />
       </Button>
@@ -42,7 +50,7 @@ function CitationRow({ item, target, onNavigate }: CitationRowProps) {
         variant="tertiary"
         type="button"
         className="sp-ai-citation-toggle"
-        aria-label={t("aiAsk.citations.detailsFor", { title })}
+        aria-label={t("aiAsk.citations.detailsFor", { title: detailsTitle })}
         aria-expanded={expanded}
         aria-controls={detailsId}
         onClick={() => setExpanded((open) => !open)}
@@ -74,9 +82,10 @@ export function AiAskCitationList({ items, onNavigate }: {
         <span>{t("aiAsk.citations.count", { count: items.length })}</span>
       </div>
       <ul className="sp-ai-list" role="list">
-        {items.map((item) => {
+        {askCitationLabels(items).map((row) => {
+          const { item } = row;
           const target = askCandidateTarget(item);
-          return <CitationRow key={target.id} item={item} target={target} onNavigate={onNavigate} />;
+          return <CitationRow key={target.id} row={row} target={target} onNavigate={onNavigate} />;
         })}
       </ul>
     </section>

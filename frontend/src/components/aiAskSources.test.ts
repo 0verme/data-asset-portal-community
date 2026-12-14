@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { AiAskCandidate, AiAskCitation } from "../api/aiAsk.ts";
-import { askCandidateTarget, selectVerifiedCitedCandidates } from "./aiAskSources.ts";
+import { askCandidateTarget, askCitationLabels, selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 
 function candidate(assetId: number, fieldId: number | null = null): AiAskCandidate {
   return {
@@ -82,4 +82,39 @@ test("source navigation keeps sibling field IDs and leaves table citations unqua
   assert.equal(second?.fieldId, 100);
   assert.notEqual(first?.id, second?.id);
   assert.equal(parent?.fieldId, undefined);
+});
+
+test("same display title only qualifies cited peers of the same type, independent of order", () => {
+  const first = { ...candidate(12, 3), fieldDisplayName: "数量", fieldName: "qty" };
+  const second = { ...first, assetId: 22, tableName: "table_22", fieldId: 4, relevance: "related" as const };
+  const parent = { ...candidate(12), tableDisplayName: "数量" };
+  const cited = selectVerifiedCitedCandidates([first, second, parent], [citation(12, 3), citation(12)]);
+  assert.deepEqual(askCitationLabels(cited).map(row => row.qualifier), ["", ""]);
+  const all = [second, first, parent];
+  const rows = askCitationLabels(all);
+  assert.deepEqual(rows.map(row => askCandidateTarget(row.item)), all.map(askCandidateTarget));
+  assert.deepEqual(rows.map(row => row.qualifier), ["table_22.qty", "table_12.qty", ""]);
+  assert.ok(rows.every(row => row.repeatedTitle));
+  assert.deepEqual(askCitationLabels([...all].reverse()), [...rows].reverse());
+});
+
+test("citations distinguish sibling fields and use stable IDs when their qualified names also match", () => {
+  const field = { ...candidate(10, 1), fieldDisplayName: "编号" };
+  const sibling = { ...candidate(10, 2), fieldDisplayName: "编号" };
+  const other = { ...field, assetId: 15, fieldId: 8 };
+  const rows = askCitationLabels([field, sibling, other]);
+  assert.deepEqual(rows.map(row => row.qualifier), [
+    "table_10.field_1 · #10/1", "table_10.field_2", "table_10.field_1 · #15/8",
+  ]);
+});
+
+test("same-name typed sources use catalog codes without changing unique labels", () => {
+  const metric: AiAskCandidate = { ...candidate(12), assetType: "indicator", assetId: "C1",
+    name: "short", displayName: "人数", tableName: null };
+  const next = { ...metric, assetId: "C2" };
+  const unique = candidate(3);
+  const rows = askCitationLabels([metric, next, unique]);
+  assert.deepEqual(rows.map(row => row.qualifier), ["C1", "C2", ""]);
+  assert.equal(rows[2]?.repeatedTitle, false);
+  assert.equal(rows[2]?.item, unique);
 });
