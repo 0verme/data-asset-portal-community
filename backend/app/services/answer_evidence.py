@@ -138,6 +138,10 @@ def _trace_covers_quoted_targets(query, path):
         dot = skip_space(end if quoted else parent)
         if (quoted or parent > start) and query.startswith(".", dot) and (column := skip_space(dot + 1)) < len(query):
             if column in titles:
+                # A period after a complete target can start a new sentence.
+                # In field position a possible parent still needs its column.
+                if dot == end and column > dot + 1 and (kind == "table" or parent == start):
+                    return end if not quoted or matches(kind, title) else None
                 stop, name = titles[column]
                 bound = kind == "field" and parent > start and len(name) in ends("field", name)
                 return stop if bound else None
