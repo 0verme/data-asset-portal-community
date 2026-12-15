@@ -264,6 +264,11 @@ class EvidenceTests(unittest.TestCase):
                 ' source table and result field sensor_log.干球温度 and "pressure"',
                 ' source table and result field "dry_temp" and "pressure"',
                 " the station's source table and result field 'pressure'",
+                " source table and result field'气压'",
+                " source table and result field'Air pressure'",
+                " source table'旧记录' and result field'dry_temp'",
+                " source table's result field'pressure'",
+                " the station's result field'dry_temp' and 'pressure'",
             ):
                 with self.subTest(request=request, size=len(candidates)):
                     scope = answer_scope(prefix + request, candidates, edges)
@@ -287,6 +292,9 @@ class EvidenceTests(unittest.TestCase):
             '来源表和结果字段「干球温度」、设备观测记录.DRY_TEMP 与「干球温度」',
             "来源表和结果字段「干球温度」和「dry_temp」",
             ' source table "sensor_log" and result field "dry_temp".',
+            " source table's result field'dry_temp'",
+            " source table'设备观测记录' and result field'干球温度'",
+            " the station's source table and result field's details. Use 'brief' format.",
             '来源表和结果字段「干球温度」.',
             '来源表和结果字段「干球温度」. "Brief" is the preferred style.',
             '来源表和结果字段「干球温度」与「dry_temp」. “简短”是期望的格式。',

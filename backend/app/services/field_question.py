@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
 from .indicator_development_search import recall_tokens
@@ -46,15 +46,18 @@ def _quote_end(text: str, start: int) -> int | None:
     return None
 
 
-def quoted_titles(text: str) -> Iterator[tuple[int, int, str]]:
+def quoted_titles(text: str, *, attached: Collection[int] = ()) -> Iterator[tuple[int, int, str]]:
     """Yield whole title spans, keeping nested punctuation inside the title."""
     start = 0
     while start < len(text):
-        # An apostrophe within a word is not the start of a title.
+        # Keep word apostrophes, including possessives, distinct from
+        # single-quoted names attached directly to an explicit label.
         if (text[start] == "'" and start and text[start - 1].isascii() and text[start - 1].isalnum()
                 and text[start + 1:start + 2].isalnum()):
-            start += 1
-            continue
+            possessive = text[start + 1].casefold() == "s" and text[start + 2:start + 3].isspace()
+            if start not in attached or possessive:
+                start += 1
+                continue
         end = _quote_end(text, start)
         if end is None:
             start += 1

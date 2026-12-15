@@ -101,7 +101,12 @@ def _named_targets(query, candidates):
 def _trace_covers_quoted_targets(query, path):
     # Only explicit literals add obligations. Unquoted names let us follow
     # lists like table.column, "field" without guessing new catalog targets.
-    titles = {start: (end, name) for start, end, name in quoted_titles(query)}
+    def role_markers(text):
+        roles = (("field", _KIND["field"]), ("table", "来源表|" + _KIND["table"]))
+        return [(word.end(), kind) for kind, pattern in roles for word in re.finditer(pattern, text, re.I)]
+
+    attached = {end for end, _ in role_markers(query)} if "'" in query else set()
+    titles = {start: (end, name) for start, end, name in quoted_titles(query, attached=attached)}
     if not titles:
         return True
     names = {c.asset_type: [_name_pattern(n) for n in (c.name, c.display_name) if n] for c in path}
@@ -174,9 +179,7 @@ def _trace_covers_quoted_targets(query, path):
     for i, (end, _) in titles.items():
         masked[i:end] = " " * (end - i)
     outside = "".join(masked)
-    roles = (("field", _KIND["field"]), ("table", "来源表|" + _KIND["table"]))
-    markers = [(word.end(), kind) for kind, pattern in roles
-               for word in re.finditer(pattern, outside, re.I)]
+    markers = role_markers(outside)
     # A standalone table."column" starts at the full table name, even
     # when that name contains a role. Never start inside a longer name.
     for table in names.get("table", ()):
