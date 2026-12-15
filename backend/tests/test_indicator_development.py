@@ -290,12 +290,16 @@ class IndicatorDevelopmentTests(unittest.TestCase):
         branch = session.publish(session.lookup("complete"), Comparison()).branches[0]
         self.assertEqual((branch.target.status, branch.operands["a"].match.status), ("UNKNOWN", "UNKNOWN"))
 
-    def test_another_operands_code_cannot_establish_a_match_or_absence(self):
+    def payment_count_proposal(self):
         count = {**FIXTURE["boundary"][0]["registration"], "id": "N01", "name": "笔数",
-                 "caliber": "N01 按支付编号去重。", "caliberFormula": "COUNT(payment_id)"}
+                 "caliber": "N01 按支付编号去重，不含作废订单。", "caliberFormula": "COUNT(payment_id)"}
         proposal = {"advice": {"N01": {
             "kind": "evaluate_reuse", "evidence": {"field": "caliber", "quote": count["caliber"]},
         }}}
+        return count, proposal
+
+    def test_another_operands_code_cannot_establish_a_match_or_absence(self):
+        count, proposal = self.payment_count_proposal()
         for excerpt in ("M01", "金额", "编号：M01", "N01-VOID", "金额（编码 N01.2）"):
             session = review(
                 f"单笔均价，{excerpt} 除以 N01",
@@ -316,6 +320,48 @@ class IndicatorDevelopmentTests(unittest.TestCase):
                     self.assertEqual(first.match.search.role, scope.coverage)
                     self.assertEqual(second.match.status, "REGISTERED")
                     self.assertEqual(second.match.candidates[0].registration.citation.asset_id, "N01")
+
+    def test_misplaced_code_cannot_hide_the_actual_operands_condition(self):
+        count, proposal = self.payment_count_proposal()
+        for subject, expected in (("N01", "caliber_differs"), ("M01", "evaluate_reuse")):
+            with self.subTest(subject=subject):
+                session = review(
+                    f"单笔均价，M01 除以 N01。{subject}必须包含作废订单。",
+                    {"a": {"label": "N01", "sourceQuote": "M01"}, "b": "N01"},
+                    target="单笔均价", expressions=("a/b",), read={"N01": count}.__getitem__,
+                )
+                scope = RoleLookup("complete", ("N01",))
+                lookup = session.lookup("complete", {"a": scope, "b": scope})
+                branch, = session.publish(lookup, Comparison(operands={"b": proposal})).branches
+                candidate, = branch.operands["b"].match.candidates
+                self.assertEqual(candidate.advice.kind, expected)
+                self.assertEqual(branch.operands["a"].match.status, "UNKNOWN")
+
+    def test_code_like_name_and_sentence_period_preserve_only_the_requested_identity(self):
+        base = {**FIXTURE["boundary"][0]["registration"], "caliberFormula": "COUNT(visitor_id)"}
+        rows = {
+            "M01": {**base, "id": "M01", "name": "UV_7D"},
+            "UV_7D": {**base, "id": "UV_7D", "name": "其他登记"},
+            "N01": {**base, "id": "N01", "name": "当天人数"},
+        }
+        for label, source, expected in (
+            ("UV_7D", "UV_7D（编码 M01）", "M01"),
+            ("UV_7D", "UV_7D（编码 N01）", None),
+            ("N01", "编码 N01.", "N01"),
+            ("N01", "N01.", "N01"),
+            ("N01", "编码 N01.2.", None),
+        ):
+            with self.subTest(source=source):
+                session = review(
+                    f"对照{label}，核对{source}", {"a": {"label": label, "sourceQuote": source}},
+                    target="对照", read=rows.__getitem__,
+                )
+                lookup = session.lookup("complete", {"a": RoleLookup("complete", tuple(rows))})
+                leaf = session.publish(lookup, Comparison()).branches[0].operands["a"]
+                self.assertEqual(leaf.match.status, "REGISTERED" if expected else "UNKNOWN")
+                self.assertEqual([c.registration.citation.asset_id for c in leaf.match.candidates],
+                                 [expected] if expected else [])
+                self.assertEqual(leaf.label, label if expected else source)
 
     def test_out_of_role_and_fabricated_ids_never_cause_reads_or_echo(self):
         row = FIXTURE["boundary"][0]["registration"]
