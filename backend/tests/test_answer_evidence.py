@@ -173,6 +173,154 @@ class EvidenceTests(unittest.TestCase):
         edges.result_fields.add((self.metric, self.other, other.field_id))
         self.assertFalse(answer_scope(query, candidates, edges).allowed)
 
+    def test_qualified_trace_preserves_the_registered_table_boundary(self):
+        edges = RegisteredEdges(
+            report_indicators={(self.report, self.metric)},
+            source_tables={(self.metric, self.parent)},
+            result_fields={(self.metric, self.parent, self.left)},
+        )
+        field = self.a.model_copy(update={"table_display_name": "站点.观测", "display_name": "干球温度"})
+        prefix = f"从 {self.report} 的 {self.metric} 追溯来源表和结果字段"
+        for target in ("「站点.观测.干球温度」", "「站点.观测」.「干球温度」"):
+            self.assertTrue(answer_scope(prefix + target, [self.r, self.m, field], edges).relation)
+        split = answer_scope(prefix + "「站点」.「观测.干球温度」", [self.r, self.m, field], edges)
+        self.assertFalse(split.allowed)
+
+        for table_name in ("字段映射表", "本地字段记录", "Field mappings", "Result column map"):
+            column = field.model_copy(update={"table_display_name": table_name})
+            candidates = [self.r, self.m, column]
+            qualified = f'从 {self.report} 的 {self.metric} 追溯 {table_name}.'
+            self.assertTrue(answer_scope(qualified + '"干球温度"', candidates, edges).relation)
+            self.assertFalse(answer_scope(qualified + '"气压"', candidates, edges).allowed)
+            for target in (f'{table_name}."干球温度"', f'「dry_temp」与{table_name} . 「干球温度」'):
+                with self.subTest(target=target):
+                    self.assertTrue(answer_scope(prefix + " " + target, candidates, edges).relation)
+                    for suffix in (" 与「气压」", "，来源表「旧站点」", "，结果字段「湿度」"):
+                        self.assertFalse(answer_scope(prefix + " " + target + suffix, candidates, edges).allowed)
+            self.assertFalse(answer_scope(prefix + f' {table_name}."气压"', candidates, edges).allowed)
+
+        longer = field.model_copy(update={"table_display_name": "字段映射表"})
+        for verb in ("追溯", "追溯到", "溯源", "请帮忙追溯", "请协助溯源"):
+            direct = f'从 {self.report} 的 {self.metric} {verb}字段映射表.'
+            with self.subTest(verb=verb):
+                self.assertTrue(answer_scope(direct + '"干球温度"', [self.r, self.m, longer], edges).relation)
+                self.assertFalse(answer_scope(direct + '"气压"', [self.r, self.m, longer], edges).allowed)
+        for prefix_part in ("旧.", "旧-", "旧$", "旧_", "旧", "X"):
+            query = f'从 {self.report} 的 {self.metric} 追溯 {prefix_part}字段映射表."干球温度"'
+            with self.subTest(parent=prefix_part):
+                self.assertFalse(answer_scope(query, [self.r, self.m, longer], edges).allowed)
+
+        shared = [self.r, self.m, field.model_copy(update={"table_display_name": "干球温度"})]
+        for suffix in ('"Brief" is preferred.', '「简短」是期望的格式。', '「dry_temp」'):
+            with self.subTest(sentence=suffix):
+                self.assertTrue(answer_scope(prefix + '「干球温度」. ' + suffix, shared, edges).relation)
+        for sep in (".", ". ", " . "):
+            with self.subTest(separator=sep):
+                self.assertFalse(answer_scope(prefix + '「干球温度」' + sep + '「气压」。', shared, edges).allowed)
+
+        # A display name equal to a role must not hide an actual role.
+        same = field.model_copy(update={"table_display_name": "结果字段"})
+        query = f"从 {self.report} 的 {self.metric} 追溯来源表「SENSOR_LOG」和结果字段「气压」"
+        self.assertFalse(answer_scope(query, [self.r, self.m, same], edges).allowed)
+
+    def test_trace_checks_complete_quoted_titles_against_the_requested_role(self):
+        edges = RegisteredEdges(
+            report_indicators={(self.report, self.metric)},
+            source_tables={(self.metric, self.parent)},
+            result_fields={(self.metric, self.parent, self.left)},
+        )
+        result = self.a.model_copy(update={"display_name": "干球温度", "table_display_name": "设备观测记录"})
+        prefix = f"从 {self.report} 的 {self.metric} 追溯"
+        # The unrelated field need not be returned or even exist for its
+        # requested title to be unsupported by the registered result.
+        for candidates in ([self.r, self.m, result], [self.r, self.m, result, self.b]):
+            for request in (
+                "来源表「历史样本」和结果字段",
+                "来源表和结果字段「未校准干球温度」",
+                "来源表和结果字段「设备观测记录」",
+                "来源表『干球温度』和结果字段『设备观测记录』",
+                "来源表和结果字段：‘干球’",
+                "来源表和结果字段 dry_temp 与「气压」",
+                "来源表和结果字段「干球温度」、「气压」",
+                ' source table and result field "source table"',
+                "来源表和结果字段`OTHER.dry_temp`",
+                '来源表和结果字段 SENSOR_LOG."历史温度"',
+                '来源表和结果字段 SENSOR_LOG . "气压"',
+                '来源表和结果字段 历史样本."干球温度"',
+                '来源表和结果字段 设备观测记录."气压"',
+                '来源表和结果字段 "设备观测记录".干球温度差',
+                "来源表和结果字段「设备观测记录」.dry_temp日均值",
+                "来源表和结果字段「设备观测记录」.dry_temp_2的登记关系",
+                "来源表和结果字段「设备观测记录」.dry_temp的登记关系，来源表「旧记录」",
+                "来源表和结果字段「设备观测记录」.dry_temp和「气压」",
+                '来源表"SENSOR_LOG"."气压"和结果字段',
+                '来源表和结果字段 "SENSOR_LOG"."历史温度"',
+                '来源表和结果字段 「历史样本」.「干球温度」',
+                '来源表和结果字段 「历史样本」. 「干球温度」',
+                '来源表和结果字段 「设备观测记录」. 「气压」',
+                '来源表和结果字段 「干球温度」.「气压」',
+                '来源表和结果字段 「气压」. "Brief" is the preferred style.',
+                '来源表和结果字段 「设备观测记录」.「气压」',
+                '来源表和结果字段 SENSOR_LOG.dry_temp 与「气压」',
+                '来源表和结果字段 SENSOR_LOG.干球温度 与「气压」',
+                '来源表和结果字段 设备观测记录.DRY_TEMP、dry_temp 与「气压」',
+                '来源表和结果字段「干球温度」、sensor_log.干球温度 与「气压」',
+                ' source table and result field sensor_log.干球温度 and "pressure"',
+                ' source table and result field "dry_temp" and "pressure"',
+                " the station's source table and result field 'pressure'",
+                " source table and result field'气压'",
+                " source table and result field'Air pressure'",
+                " source table'旧记录' and result field'dry_temp'",
+                " source table's result field'pressure'",
+                " the station's result field'dry_temp' and 'pressure'",
+            ):
+                with self.subTest(request=request, size=len(candidates)):
+                    scope = answer_scope(prefix + request, candidates, edges)
+                    self.assertEqual(scope.intent, "trace")
+                    self.assertTrue(scope.gap)
+                    self.assertFalse(scope.allowed or scope.required or scope.relation)
+
+        for request in (
+            "来源表「 设备观测记录 」和结果字段“干球温度”",
+            "来源表和结果字段`sensor_log.DRY_TEMP`",
+            '来源表和结果字段 "SENSOR_LOG"."dry_temp"',
+            "来源表和结果字段 `SENSOR_LOG`.dry_temp",
+            '来源表和结果字段 SENSOR_LOG."dry_temp"',
+            '来源表和结果字段 SENSOR_LOG."干球温度"',
+            '来源表和结果字段 「设备观测记录」.「干球温度」',
+            '来源表和结果字段 "设备观测记录".DRY_TEMP',
+            '来源表和结果字段 "设备观测记录".干球温度',
+            "来源表和结果字段「设备观测记录」.dry_temp的登记关系",
+            "来源表和结果字段「设备观测记录」.干球温度的登记关系",
+            "来源表和结果字段「SENSOR_LOG」.DRY_TEMP在报表中的来源",
+            '来源表和结果字段 「设备观测记录」 . 「干球温度」',
+            '来源表和结果字段 「sensor_log.干球温度」',
+            '来源表和结果字段 SENSOR_LOG.干球温度 与「dry_temp」',
+            '来源表和结果字段「干球温度」、设备观测记录.DRY_TEMP 与「干球温度」',
+            "来源表和结果字段「干球温度」和「dry_temp」",
+            ' source table "sensor_log" and result field "dry_temp".',
+            " source table's result field'dry_temp'",
+            " source table'设备观测记录' and result field'干球温度'",
+            " the station's source table and result field's details. Use 'brief' format.",
+            '来源表和结果字段「干球温度」.',
+            '来源表和结果字段「干球温度」. "Brief" is the preferred style.',
+            '来源表和结果字段「干球温度」与「dry_temp」. “简短”是期望的格式。',
+            '来源表和结果字段「设备观测记录.干球温度」. "Brief" is preferred.',
+            '来源表和结果字段「设备观测记录」. 「干球温度」',
+            '结果字段和来源表「设备观测记录」. "Brief" is preferred.',
+            '结果字段和来源表设备观测记录. "Brief" is preferred.',
+            ' source table and result field "dry_temp". "Brief" is preferred.',
+            ' result field and source table SENSOR_LOG. "Brief" is preferred.',
+            "来源表和结果字段。请用‘简洁’格式回答。",
+            ' source table and result field. "Brief" is the preferred style.',
+        ):
+            with self.subTest(request=request):
+                scope = answer_scope(prefix + request, [self.r, self.m, result], edges)
+                self.assertEqual([identity(c) for c in (self.r, self.m, self.t, self.a)],
+                                 [identity(c) for c in scope.required])
+                self.assertTrue(scope.relation)
+                self.assertFalse(scope.gap)
+
     def test_comparison_targets_and_unqualified_homonyms(self):
         query = "在 SENSOR_LOG 中对比 dry_temp 和 wet_temp 字段"
         edges = RegisteredEdges()

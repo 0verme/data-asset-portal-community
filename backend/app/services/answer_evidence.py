@@ -15,7 +15,7 @@ from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegist
 from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .ai_metadata_count import has_count_cue, has_field_count_cue
-from .field_question import FieldQuestion, field_question, is_quoted_title
+from .field_question import FieldQuestion, field_question, is_quoted_title, quoted_titles
 from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_choice_resolves, registered_indicator_question
 from .local_query_plan import IDENTIFIER_ONLY
 
@@ -24,6 +24,7 @@ LOGGER = logging.getLogger(__name__)
 _MAX_CLAIMS = 20
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_$-]*")
 _SUBJECT_BREAK = r"[,，、]|以及|和|与"
+_SUBJECT_SEPARATOR = _SUBJECT_BREAK + r"|\band\b"
 _QUALIFIED = re.compile(r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])")
 _COMPARISON = re.compile(r"比较|对比|区别|差异|\b(?:compare|differences?)\b", re.I)
 _TRACE = re.compile(
@@ -97,6 +98,131 @@ def _named_targets(query, candidates):
     return codes or [c for c in candidates if _named(query, c)]
 
 
+def _trace_covers_quoted_targets(query, path):
+    # Only explicit literals add obligations. Unquoted names let us follow
+    # lists like table.column, "field" without guessing new catalog targets.
+    def role_markers(text):
+        roles = (("field", _KIND["field"]), ("table", "来源表|" + _KIND["table"]))
+        return [(word.end(), kind) for kind, pattern in roles for word in re.finditer(pattern, text, re.I)]
+
+    attached = {end for end, _ in role_markers(query)} if "'" in query else set()
+    titles = {start: (end, name) for start, end, name in quoted_titles(query, attached=attached)}
+    if not titles:
+        return True
+    names = {c.asset_type: [_name_pattern(n) for n in (c.name, c.display_name) if n] for c in path}
+
+    def ends(kind, text):
+        return (m.end() for pattern in names.get(kind, ()) if (m := pattern.match(text)))
+
+    def matches(kind, value):
+        if len(value) in ends(kind, value):
+            return True
+        # A single quoted title can contain dots inside either component.
+        return kind == "field" and any(
+            value.startswith(".", t) and len(value) - t - 1 in ends("field", value[t + 1:])
+            for t in ends("table", value)
+        )
+
+    def skip_space(i):
+        while i < len(query) and query[i].isspace():
+            i += 1
+        return i
+
+    def bare_end(kind, start):
+        return max((start + n for n in ends(kind, query[start:])), default=start)
+
+    def target(kind, start):
+        """Return the next offset, start for unrelated prose, or None for a conflict."""
+        quoted = start in titles
+        if quoted:
+            end, title = titles[start]
+            parent = end if len(title) in ends("table", title) else start
+        else:
+            parent = bare_end("table", start)
+            end = bare_end(kind, start)
+        dot = skip_space(end if quoted else parent)
+        if (quoted or parent > start) and query.startswith(".", dot) and (column := skip_space(dot + 1)) < len(query):
+            if column in titles:
+                stop, name = titles[column]
+                if kind == "field" and parent > start and len(name) in ends("field", name):
+                    return stop
+                # A period can end a complete item. If the field is also
+                # a table name, a second title alone is still ambiguous.
+                if dot != end or column == dot + 1 or (quoted and not matches(kind, title)):
+                    return None
+                if kind == "field" and parent > start:
+                    tail = query[stop:].lstrip()
+                    if not tail[:1].isalnum() or re.match(_SUBJECT_SEPARATOR, tail, re.I):
+                        return None
+                return end
+            if kind == "field" and parent > start:
+                stop = bare_end("field", column)
+                # A trace connector can directly follow a verified name.
+                if stop > column and (stop == len(query) or not query[stop].isalnum()
+                                      or re.match(_SUBJECT_SEPARATOR, query[stop:], re.I)
+                                      or re.match(_role_phrase_pattern("trace"), query[stop:], re.I)):
+                    return stop
+                return None if quoted else start
+            if quoted and column == dot + 1:
+                return None
+        if quoted:
+            return end if not title or matches(kind, title) else None
+        if end == start and kind == "field":
+            first = next((i for i in titles if i > start), len(query))
+            before = query[start:first].rstrip()
+            if (first in titles and len(before) > 1 and before.endswith(".")
+                    and not re.search(_SUBJECT_SEPARATOR, before, re.I)):
+                return None
+        return end
+
+    # Ignore role words inside literal names. Reuse the same registration
+    # checks for the first item and every subsequent member of a list.
+    masked = list(query)
+    for i, (end, _) in titles.items():
+        masked[i:end] = " " * (end - i)
+    outside = "".join(masked)
+    markers = role_markers(outside)
+    # A standalone table."column" starts at the full table name, even
+    # when that name contains a role. Never start inside a longer name.
+    for table in names.get("table", ()):
+        for match in table.finditer(outside):
+            start, dot = match.start(), skip_space(match.end())
+            if not query.startswith(".", dot) or skip_space(dot + 1) not in titles:
+                continue
+            if start and query[start - 1] in "._$-":
+                continue
+            # A trace cue can abut a Chinese name. Check only the text
+            # connecting the last cue to the name, not earlier instructions.
+            if start and query[start - 1].isalnum():
+                cues = list(_TRACE.finditer(outside, 0, start))
+                if not cues or not _only_requested_roles(query[cues[-1].start():start], path, "trace"):
+                    continue
+            markers.append((start, "field"))
+
+    # Read in question order. An inner role in an already verified name
+    # cannot introduce another target. A trailing role can still label one.
+    consumed = 0
+    # An explicit role takes precedence over a standalone name at the same offset.
+    for stop, kind in sorted(markers, key=lambda marker: marker[0]):
+        if stop < consumed:
+            continue
+        start = skip_space(stop)
+        if query.startswith((":", "："), start):
+            start = skip_space(start + 1)
+        while start < len(query):
+            end = target(kind, start)
+            if end is None:
+                return False
+            if end == start:
+                break
+            consumed = end
+            join = skip_space(end)
+            if not (link := re.match(_SUBJECT_SEPARATOR, query[join:], re.I)):
+                break
+            start = skip_space(join + link.end())
+    return True
+
+
 def _trace_covers_names(query, candidates, path):
     def mentions(items):
         return {match.span() for c in items for name in (c.name, c.display_name) if name
@@ -141,7 +267,8 @@ def _trace_scope(query, candidates, edges):
                         paths.append([*prefix, table, column])
     explicit = _explicit_codes(query)
     paths = [p for p in paths if explicit <= {c.name.casefold() for c in p}]
-    if len(paths) != 1 or not _trace_covers_names(query, candidates, paths[0]):
+    if (len(paths) != 1 or not _trace_covers_names(query, candidates, paths[0])
+            or not _trace_covers_quoted_targets(query, paths[0])):
         return AnswerScope("trace", [], gap="当前可见目录未能唯一核实所问的登记关系，请核对目标和来源绑定。")
     nodes = paths[0]
     by_type = {c.asset_type: c for c in nodes}
@@ -191,7 +318,7 @@ def _coded_groups(text, nodes, is_list):
                     starts.add(match.start())
                     ends.add(match.end())
     start = 0
-    for separator in re.finditer(_SUBJECT_BREAK + r"|\band\b", masked, re.I):
+    for separator in re.finditer(_SUBJECT_SEPARATOR, masked, re.I):
         if (len(text[:separator.start()].rstrip()) in ends
                 and len(text) - len(text[separator.end():].lstrip()) in starts):
             continue
