@@ -10,8 +10,10 @@ from difflib import SequenceMatcher
 from ..contracts.indicator_development import Coverage, Registration
 from ..fastapi.public_catalog import project_public_catalog_value
 from .indicator_answer import indicator_probe_terms
-from .indicator_development import RoleLookup, RoleProposal, quotes_registration_pair, requests_registration
-from .indicator_development_formula import bind_formula_reference, is_derived_registration
+from .indicator_development import (
+    RoleLookup, RoleProposal, bind_proposed_reference, quotes_registration_pair, requests_registration,
+)
+from .indicator_development_formula import is_derived_registration
 from .indicator_service import IndicatorDataSourceError
 
 _DIRECTORY_LIMIT = 100
@@ -126,9 +128,7 @@ class Pool:
                 # A near composite with no proven operand binding may itself be an alternative.
                 if not any(
                     ref.parent_id == code
-                    and bind_formula_reference(
-                        row, operand=self.label, part=ref.part, fragment=ref.fragment, quote=ref.quote
-                    )
+                    and bind_proposed_reference(row, ref, label=self.label, source=source)
                     for ref in proposal.formula_reference
                 ):
                     uncertain = True

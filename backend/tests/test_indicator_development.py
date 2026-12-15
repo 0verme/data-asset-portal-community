@@ -229,6 +229,35 @@ class IndicatorDevelopmentTests(unittest.TestCase):
                     ref, = leaf.formula_reference
                     self.assertEqual((ref.evidence.quote, ref.evidenceOffset), (quote, parent["caliber"].index(quote)))
 
+    def test_parent_evidence_respects_the_code_in_the_source_even_with_a_short_label(self):
+        row = FIXTURE["boundary"][0]["registration"]
+        source = "笔数（编码 N01）"
+        for requirement, left, right, quote, expected in (
+            (source, "金额（N010）", "笔数（N01）", "笔数（N01）", True),
+            (source, "金额", "笔数（编号 N01）", "笔数（编号 N01）", True),
+            (source, "金额", "笔数（N01）", "笔数", False),
+            (source, "金额", "笔数（N01-OLD）", "笔数（N01-OLD）", False),
+            (source, "金额", "笔数（_N01）", "笔数（_N01）", False),
+            (source, "金额（N01）", "笔数（N01）", "笔数（N01）", False),
+            (source, "金额", "笔数（N02）及备用量（N01）", "笔数（N02）及备用量（N01）", False),
+            ("笔数（编码 N01 或编号 N02）", "金额", "笔数（N01）", "笔数（N01）", False),
+            ("本月笔数", "金额", "笔数（N02）", "笔数", True),
+        ):
+            with self.subTest(requirement=requirement, left=left, right=right, quote=quote):
+                parent = {**row, "id": "R01", "name": "均价", "caliber": f"按{left}除以{right}计算。",
+                          "caliberFormula": "SUM(paid) / COUNT(id)"}
+                session = review(
+                    f"均价，金额除以{requirement}。",
+                    {"a": "金额", "b": {"label": "笔数", "sourceQuote": requirement}},
+                    target="均价", expressions=["a/b"], read={"R01": parent}.__getitem__,
+                )
+                lookup = session.lookup(operands={"b": RoleLookup("complete", (), ("R01",))})
+                proposal = Comparison(operands={"b": {"formula_reference": [{
+                    "parent_id": "R01", "part": "denominator", "fragment": "COUNT(id)", "quote": quote,
+                }]}})
+                leaf = session.publish(lookup, proposal).branches[0].operands["b"]
+                self.assertEqual([r.evidence.quote for r in leaf.formula_reference], [quote] if expected else [])
+
     def test_final_gate_wrong_side_rejected_and_same_side_bound_with_offsets(self):
         case = FIXTURE["boundary"][3]
         row = case["registration"]

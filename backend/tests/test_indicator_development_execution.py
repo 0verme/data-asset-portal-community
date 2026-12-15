@@ -836,25 +836,34 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(numerator["formula_reference"], [])
         self.assertEqual(b["operands"]["b"]["match"]["candidates"][0]["advice"]["kind"], "confirm_conditions")
 
-    def test_partial_formula_code_cannot_establish_coverage_or_hide_a_valid_reference(self):
+    def test_wrong_formula_code_cannot_establish_coverage_or_hide_a_valid_reference(self):
         base = FIXTURE["boundary"][0]["registration"]
         self.add_rows([
             {**base, "id": code, "name": name, "caliber": f"按实收额除以笔数（{denominator}）计算。",
              "caliberFormula": "SUM(received) / COUNT(id)", "aggregation": "RATIO"}
             for code, name, denominator in (("R01", "单笔均价", "N010"), ("R02", "新单均价", "N01"))
         ])
-        for label, expected in (("N01", ["R02"]), ("N0", [])):
-            with self.subTest(label=label):
+        full = ("笔数（N010）", "笔数（N01）")
+        for label, source, quotes, expected in (
+            ("N01", "N01", ("N01", "N01"), ["R02"]),
+            ("N0", "N0", ("N0", "N0"), []),
+            ("笔数", "笔数（编码 N01）", full, ["R02"]),
+            ("笔数", "笔数（编号：N010）", full, ["R01"]),
+            ("笔数", "笔数（代码 N02）", full, []),
+            ("笔数", "笔数（编码 N01）", ("笔数", "笔数"), []),
+        ):
+            with self.subTest(source=source, quotes=quotes):
                 plan = {
                     "target": "单笔均价",
-                    "operands": {k: {"label": v, "sourceQuote": v} for k, v in zip("ab", ("实收额", label))},
+                    "operands": {"a": {"label": "实收额", "sourceQuote": "实收额"},
+                                 "b": {"label": label, "sourceQuote": source}},
                     "expressions": ["a/b"],
                 }
                 comparison = {"operands": {"b": {"formula_reference": [
-                    {"parent_id": code, "part": "denominator", "quote": label, "fragment": "COUNT(id)"}
-                    for code in ("R01", "R02")
+                    {"parent_id": code, "part": "denominator", "quote": quote, "fragment": "COUNT(id)"}
+                    for code, quote in zip(("R01", "R02"), quotes)
                 ]}}}
-                result = self.execute(f"研发单笔均价，实收额除以{label}。", plan, comparison)
+                result = self.execute(f"研发单笔均价，实收额除以{source}。", plan, comparison)
                 payload = json.loads(self.calls[-1]["messages"][-1]["content"])
                 self.assertCountEqual(payload["operandPools"]["b"], ["R01", "R02"])
                 leaf = result["development"]["branches"][0]["operands"]["b"]

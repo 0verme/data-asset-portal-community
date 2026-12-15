@@ -273,6 +273,21 @@ def _operand_codes(source: str) -> set[str]:
     return {code.rstrip(".") for code in _requested_codes(source)}
 
 
+def bind_proposed_reference(
+    parent: Registration, ref: ReferenceProposal, *, label: str, source: str | None,
+) -> FormulaReference | None:
+    """Use the same operand identity for search coverage and publication."""
+    if not source or label not in source:
+        return None
+    codes = _operand_codes(source)
+    if len(codes) > 1:
+        return None
+    return bind_formula_reference(
+        parent, operand=label, code=next(iter(codes), None),
+        part=ref.part, fragment=ref.fragment, quote=ref.quote,
+    )
+
+
 def _bound_label(
     label: str, source: str, scope: RoleLookup, rows: dict[str, Registration],
 ) -> str | None:
@@ -346,14 +361,8 @@ def _resolve_role(
         if ref.parent_id not in parents:
             coverage = "verification_incomplete"
             continue
-        if operand and label in requirement and ref.parent_id in rows:
-            bound = bind_formula_reference(
-                rows[ref.parent_id],
-                operand=label,
-                part=ref.part,
-                fragment=ref.fragment,
-                quote=ref.quote,
-            )
+        if operand and ref.parent_id in rows:
+            bound = bind_proposed_reference(rows[ref.parent_id], ref, label=label, source=requirement)
             if bound and bound not in refs:
                 refs.append(bound)
     status = "REGISTERED" if candidates else ("NOT_FOUND" if coverage == "complete" else "UNKNOWN")
