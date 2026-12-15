@@ -103,7 +103,9 @@ def _ratio_roles(expression: str) -> dict[str, str]:
     return roles
 
 
-def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> dict[str, str]:
+def _branch_conditions(
+    query: str, plan: DevelopmentPlan, expression: str, labels: Mapping[str, str | None],
+) -> dict[str, str]:
     """Distribute original clauses to their branch and subject before comparing registrations."""
     sources = {key: operand.sourceQuote for key, operand in plan.operands.items()}
     sources["target"] = plan.target
@@ -113,8 +115,8 @@ def _branch_conditions(query: str, plan: DevelopmentPlan, expression: str) -> di
     subjects: dict[str, set[str]] = {}
     for key, source in sources.items():
         subjects.setdefault(source, set()).add(key)
-        if key != "target":
-            subjects.setdefault(plan.operands[key].label, set()).add(key)
+        if label := labels.get(key):
+            subjects.setdefault(label, set()).add(key)
     # Longest first distinguishes a specific name from another name contained in it.
     names = re.compile("|".join(re.escape(name) for name in sorted(subjects, key=len, reverse=True)))
     formulas = sorted({"".join(expr.split()) for expr in plan.expressions}, key=len, reverse=True)
@@ -240,9 +242,44 @@ def _only_formula_source(row: Registration, parents: set[str], label: str, requi
     return derived and not requests_registration(row, label, requirement)
 
 
+def _identifier_tokens(text: str) -> set[str]:
+    # Substrings of identifiers are not user-provided codes (e.g. CODE12 in CODE12-INVALID).
+    return set(re.findall(r"[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*", text))
+
+
+def _requested_codes(text: str) -> set[str]:
+    literal_id = r"[A-Za-z][A-Za-z0-9_.-]*"
+    if re.fullmatch(literal_id, text) and re.search(r"[0-9_]", text):
+        return {text}
+    return set(re.findall(r"(?:编码|编号|代码)\s*[:：]?\s*(" + literal_id + r")", text))
+
+
+def _operand_codes(source: str) -> set[str]:
+    # A sentence-final period is not part of an operand code. Keep internal dots and suffixes.
+    return {code.rstrip(".") for code in _requested_codes(source)}
+
+
+def _bound_label(
+    label: str, source: str, scope: RoleLookup, rows: dict[str, Registration],
+) -> str | None:
+    # A code elsewhere in the question cannot name this operand or claim its conditions.
+    codes = _requested_codes(label)
+    if not codes or label == source:
+        return label
+    requested = _operand_codes(source)
+    if codes.issubset(requested or _identifier_tokens(source)):
+        return label
+    # A name like UV_7D can itself look like a code. Only a verified registration
+    # from this operand's pool can bind that name to a different explicit code.
+    for code in requested.intersection(scope.candidate_ids):
+        if code in rows and rows[code].name == label:
+            return label
+    return None
+
+
 def _resolve_role(
     *,
-    label: str,
+    label: str | None,
     requirement: str,
     query: str,
     conditions: str,
@@ -251,19 +288,29 @@ def _resolve_role(
     proposed: RoleProposal,
     rows: dict[str, Registration],
     operand: bool,
-):
+) -> tuple[AssetMatch, list[FormulaReference]]:
     coverage = lookup.coverage if lookup.coverage != "complete" else directory
     ids = set(lookup.candidate_ids)
     parents = set(lookup.formula_parent_ids)
     if (ids | parents) - rows.keys() or proposed.advice.keys() - ids:
         coverage = "verification_incomplete"
+    search = SearchEvidence(
+        directory=directory, role=lookup.coverage,
+        truncated=lookup.truncated or lookup.coverage == "candidates_truncated",
+        queryFailed=lookup.query_failed or lookup.coverage == "retrieval_failed",
+        detailsComplete=lookup.details_complete and not ((ids | parents) - rows.keys())
+        and directory != "verification_incomplete",
+    )
+    # Even a complete lookup under the wrong code cannot establish absence.
+    if label is None:
+        if coverage == "complete":
+            coverage = "insufficient_evidence"
+        return AssetMatch(status="UNKNOWN", coverage=coverage, search=search, candidates=[]), []
+
     candidates = []
-    literal_id = r"[A-Za-z][A-Za-z0-9_.-]*"
-    requested_codes = set()
-    for text in (label, requirement):
-        if re.fullmatch(literal_id, text) and re.search(r"[0-9_]", text):
-            requested_codes.add(text)
-        requested_codes.update(re.findall(r"(?:编码|编号|代码)\s*[:：]?\s*(" + literal_id + r")", text))
+    requested_codes = _requested_codes(label)
+    if operand:
+        requested_codes = _operand_codes(requirement) or requested_codes
     for code in dict.fromkeys(lookup.candidate_ids):
         row = rows.get(code)
         if row and requested_codes and code not in requested_codes:
@@ -299,13 +346,7 @@ def _resolve_role(
     return AssetMatch(
         status=status,
         coverage=coverage,
-        search=SearchEvidence(
-            directory=directory, role=lookup.coverage,
-            truncated=lookup.truncated or lookup.coverage == "candidates_truncated",
-            queryFailed=lookup.query_failed or lookup.coverage == "retrieval_failed",
-            detailsComplete=lookup.details_complete and not ((ids | parents) - rows.keys())
-            and directory != "verification_incomplete",
-        ),
+        search=search,
         candidates=candidates,
         suggestion="evaluate_new" if status == "NOT_FOUND" else None,
     ), refs
@@ -371,14 +412,12 @@ class DevelopmentReview:
             item.sourceQuote not in request.query for item in plan.operands.values()
         ):
             raise ValueError("development plan needs a source excerpt for each role")
-        # Substrings of identifiers are not user-provided codes (e.g. CODE12 in CODE12-INVALID).
-        token_pattern = r"[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*"
-        query_tokens = set(re.findall(token_pattern, request.query))
+        query_tokens = _identifier_tokens(request.query)
         labels = [plan.target, *(item.label for item in plan.operands.values()),
                   *(item.sourceQuote for item in plan.operands.values())]
         for label in labels:
             if any(token not in query_tokens and (token.isupper() or re.search(r"[0-9_]", token))
-                   for token in re.findall(token_pattern, label)):
+                   for token in _identifier_tokens(label)):
                 raise ValueError("unbound identifier in development plan")
         if any(condition not in request.query for condition in plan.conditions):
             raise ValueError("conditions must quote the original request")
@@ -489,27 +528,32 @@ class DevelopmentReview:
                 operand=operand,
             )
 
+        labels = {
+            k: _bound_label(item.label, item.sourceQuote, lookup.operands.get(k, RoleLookup()), rows)
+            for k, item in self.plan.operands.items()
+        }
         branches = []
         for expr in self.plan.expressions:
-            conditions = _branch_conditions(self.request.query, self.plan, expr)
+            conditions = _branch_conditions(self.request.query, self.plan, expr, labels)
             roles = _ratio_roles(expr)
             operands = {}
             for key in expression_operands(expr):
                 concept = self.plan.operands[key]
+                label = labels[key]
                 match, refs = resolve(
-                    concept.label,
+                    label,
                     concept.sourceQuote,
                     lookup.operands.get(key),
                     comparison.operands.get(key),
                     conditions[key],
                     operand=True,
                 )
-                if roles.get(key) == "分母":
+                if label and roles.get(key) == "分母":
                     ref = _denominator_reference(lookup, rows, self.plan, key, match)
                     if ref and not any(r.parent == ref.parent and r.part == ref.part for r in refs):
                         refs.append(ref)
                 operands[key] = OperandResult(
-                    label=concept.label,
+                    label=label or concept.sourceQuote,
                     requirement=concept.sourceQuote,
                     sourceOffset=self.request.query.index(concept.sourceQuote),
                     match=match,
