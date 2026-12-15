@@ -881,6 +881,8 @@ async function expectVisibleRowAction(action: Locator) {
 }
 
 test("field-mapping column contract lets the keyboard sort and reset table rows", async ({ page, browserName }) => {
+  // At the bottom of a short workspace, the focused button can still be partially clipped.
+  await page.setViewportSize({ width: 1440, height: 580 });
   const items = [tableRow("TABLE_B"), tableRow("TABLE_A"), tableRow("TABLE_C")];
   const requests = await installApiFixtures(page, {
     onTables: (route) => route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 50 } }),
@@ -893,6 +895,7 @@ test("field-mapping column contract lets the keyboard sort and reset table rows"
   await page.getByRole("button", { name: /字段维度/ }).focus();
   await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
   await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport({ ratio: 1 });
   for (const [direction, action, first] of [
     ["ascending", "升序", "TABLE_A"],
     ["descending", "降序", "TABLE_C"],
