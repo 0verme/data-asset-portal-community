@@ -157,8 +157,10 @@ def _trace_covers_quoted_targets(query, path):
                 return end
             if kind == "field" and parent > start:
                 stop = bare_end("field", column)
+                # A trace connector can directly follow a verified name.
                 if stop > column and (stop == len(query) or not query[stop].isalnum()
-                                      or re.match(_SUBJECT_SEPARATOR, query[stop:], re.I)):
+                                      or re.match(_SUBJECT_SEPARATOR, query[stop:], re.I)
+                                      or re.match(_role_phrase_pattern("trace"), query[stop:], re.I)):
                     return stop
                 return None if quoted else start
             if quoted and column == dot + 1:
