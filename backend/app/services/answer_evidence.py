@@ -138,13 +138,18 @@ def _trace_covers_quoted_targets(query, path):
         dot = skip_space(end if quoted else parent)
         if (quoted or parent > start) and query.startswith(".", dot) and (column := skip_space(dot + 1)) < len(query):
             if column in titles:
-                # A period after a complete target can start a new sentence.
-                # In field position a possible parent still needs its column.
-                if dot == end and column > dot + 1 and (kind == "table" or parent == start):
-                    return end if not quoted or matches(kind, title) else None
                 stop, name = titles[column]
-                bound = kind == "field" and parent > start and len(name) in ends("field", name)
-                return stop if bound else None
+                if kind == "field" and parent > start and len(name) in ends("field", name):
+                    return stop
+                # A period can end a complete item. If the field is also
+                # a table name, a second title alone is still ambiguous.
+                if dot != end or column == dot + 1 or (quoted and not matches(kind, title)):
+                    return None
+                if kind == "field" and parent > start:
+                    tail = query[stop:].lstrip()
+                    if not tail[:1].isalnum() or re.match(_SUBJECT_SEPARATOR, tail, re.I):
+                        return None
+                return end
             if kind == "field" and parent > start:
                 stop = bare_end("field", column)
                 if stop > column and (stop == len(query) or not query[stop].isalnum()
@@ -177,15 +182,23 @@ def _trace_covers_quoted_targets(query, path):
     for table in names.get("table", ()):
         for match in table.finditer(outside):
             start, dot = match.start(), skip_space(match.end())
-            if start and (query[start - 1].isalnum() or query[start - 1] in "._$-"):
+            if not query.startswith(".", dot) or skip_space(dot + 1) not in titles:
                 continue
-            if query.startswith(".", dot) and skip_space(dot + 1) in titles:
-                markers.append((start, "field"))
+            if start and query[start - 1] in "._$-":
+                continue
+            # A trace cue can abut a Chinese name. Check only the text
+            # connecting the last cue to the name, not earlier instructions.
+            if start and query[start - 1].isalnum():
+                cues = list(_TRACE.finditer(outside, 0, start))
+                if not cues or not _only_requested_roles(query[cues[-1].start():start], path, "trace"):
+                    continue
+            markers.append((start, "field"))
 
     # Read in question order. An inner role in an already verified name
     # cannot introduce another target. A trailing role can still label one.
     consumed = 0
-    for stop, kind in sorted(markers):
+    # An explicit role takes precedence over a standalone name at the same offset.
+    for stop, kind in sorted(markers, key=lambda marker: marker[0]):
         if stop < consumed:
             continue
         start = skip_space(stop)

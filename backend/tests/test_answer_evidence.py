@@ -200,10 +200,23 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(answer_scope(prefix + f' {table_name}."气压"', candidates, edges).allowed)
 
         longer = field.model_copy(update={"table_display_name": "字段映射表"})
-        for prefix_part in ("旧.", "旧-", "旧$", "旧_"):
+        for verb in ("追溯", "追溯到", "溯源", "请帮忙追溯", "请协助溯源"):
+            direct = f'从 {self.report} 的 {self.metric} {verb}字段映射表.'
+            with self.subTest(verb=verb):
+                self.assertTrue(answer_scope(direct + '"干球温度"', [self.r, self.m, longer], edges).relation)
+                self.assertFalse(answer_scope(direct + '"气压"', [self.r, self.m, longer], edges).allowed)
+        for prefix_part in ("旧.", "旧-", "旧$", "旧_", "旧", "X"):
             query = f'从 {self.report} 的 {self.metric} 追溯 {prefix_part}字段映射表."干球温度"'
             with self.subTest(parent=prefix_part):
                 self.assertFalse(answer_scope(query, [self.r, self.m, longer], edges).allowed)
+
+        shared = [self.r, self.m, field.model_copy(update={"table_display_name": "干球温度"})]
+        for suffix in ('"Brief" is preferred.', '「简短」是期望的格式。', '「dry_temp」'):
+            with self.subTest(sentence=suffix):
+                self.assertTrue(answer_scope(prefix + '「干球温度」. ' + suffix, shared, edges).relation)
+        for sep in (".", ". ", " . "):
+            with self.subTest(separator=sep):
+                self.assertFalse(answer_scope(prefix + '「干球温度」' + sep + '「气压」。', shared, edges).allowed)
 
         # A display name equal to a role must not hide an actual role.
         same = field.model_copy(update={"table_display_name": "结果字段"})
@@ -280,6 +293,7 @@ class EvidenceTests(unittest.TestCase):
             '来源表和结果字段「设备观测记录.干球温度」. "Brief" is preferred.',
             '来源表和结果字段「设备观测记录」. 「干球温度」',
             '结果字段和来源表「设备观测记录」. "Brief" is preferred.',
+            '结果字段和来源表设备观测记录. "Brief" is preferred.',
             ' source table and result field "dry_temp". "Brief" is preferred.',
             ' result field and source table SENSOR_LOG. "Brief" is preferred.',
             "来源表和结果字段。请用‘简洁’格式回答。",
