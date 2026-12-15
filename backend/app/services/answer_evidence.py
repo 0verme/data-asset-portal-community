@@ -15,7 +15,7 @@ from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegist
 from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .ai_metadata_count import has_count_cue, has_field_count_cue
-from .field_question import FieldQuestion, field_question
+from .field_question import FieldQuestion, field_question, is_quoted_title
 from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_choice_resolves, registered_indicator_question
 from .local_query_plan import IDENTIFIER_ONLY
 
@@ -97,6 +97,20 @@ def _named_targets(query, candidates):
     return codes or [c for c in candidates if _named(query, c)]
 
 
+def _trace_covers_names(query, candidates, path):
+    def mentions(items):
+        return {match.span() for c in items for name in (c.name, c.display_name) if name
+                for match in _name_pattern(name).finditer(query)}
+
+    # A short title inside a path name or role word adds no separate
+    # obligation. Each longer name must be covered in its entirety.
+    covered = mentions(path)
+    covered.update(m.span() for m in re.finditer(_role_word_pattern("trace"), query, re.I)
+                   if not is_quoted_title(query, *m.span()))
+    return all(any(start <= left and right <= end for start, end in covered)
+               for left, right in mentions(candidates) - covered)
+
+
 def _trace_scope(query, candidates, edges):
     reports = [c for c in candidates if c.asset_type == "report"]
     metrics = [c for c in candidates if c.asset_type == "indicator"]
@@ -127,7 +141,7 @@ def _trace_scope(query, candidates, edges):
                         paths.append([*prefix, table, column])
     explicit = _explicit_codes(query)
     paths = [p for p in paths if explicit <= {c.name.casefold() for c in p}]
-    if len(paths) != 1:
+    if len(paths) != 1 or not _trace_covers_names(query, candidates, paths[0]):
         return AnswerScope("trace", [], gap="当前可见目录未能唯一核实所问的登记关系，请核对目标和来源绑定。")
     nodes = paths[0]
     by_type = {c.asset_type: c for c in nodes}
@@ -648,16 +662,20 @@ def _indicator_definition(query, target, searches):
     return bool(re.search(r"(?:包含|包括|计入|不含|排除|剔除)(?:已)?" + population, caliber.replace("的", "")))
 
 
+def _role_word_pattern(intent):
+    common = r"请|从|在|中|的|到|和|与|分别|说明|引用|这两个|字段|数据表|指标|报表|[，,、。.?？\s]"
+    words = (r"对比|比较|区别|差异|含义|业务|有什么|是什么|\b(?:compare|and|with|fields?|in|tables?|differences?)\b"
+             if intent == "comparison" else
+             r"追溯|溯源|血缘|登记|来源表|结果字段|对应|来源|\b(?:trace|lineage|from|to|source|result|field|table|and)\b")
+    return f"(?:{common}|{words})"
+
+
 def _only_requested_roles(query, nodes, intent):
     # A registered path or a pair of verified operands cannot discharge an
     # additional unknown operand or an unrelated question in the same text.
     names = (name for c in nodes for name in (c.name, c.display_name, c.table_name, c.table_display_name))
     rest = _without_names(query, names).casefold()
-    common = r"请|从|在|中|的|到|和|与|分别|说明|引用|这两个|字段|数据表|指标|报表|[，,、。.?？\s]"
-    words = (r"对比|比较|区别|差异|含义|业务|有什么|是什么|\b(?:compare|and|with|fields?|in|tables?|differences?)\b"
-             if intent == "comparison" else
-             r"追溯|溯源|血缘|登记|来源表|结果字段|对应|来源|\b(?:trace|lineage|from|to|source|result|field|table|and)\b")
-    return re.fullmatch(f"(?:{common}|{words})+", rest) is not None
+    return re.fullmatch(_role_word_pattern(intent) + "+", rest) is not None
 
 
 def target_coverage_proven(query, scope, selected, verified, searches):

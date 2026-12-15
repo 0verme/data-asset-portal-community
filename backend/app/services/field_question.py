@@ -24,6 +24,11 @@ _TABLE_SUFFIX = re.compile(r"\s*(?:数据)?表$")
 _TITLE_QUOTES = dict(zip("「『“‘\"'\x60", "」』”’\"'\x60"))
 
 
+def is_quoted_title(text: str, start: int, end: int) -> bool:
+    opener = text[:start].rstrip()[-1:]
+    return _TITLE_QUOTES.get(opener) == text[end:].lstrip()[:1]
+
+
 def _unquote(text: str) -> tuple[str, bool]:
     opener = text[:1]
     closer = _TITLE_QUOTES.get(opener)

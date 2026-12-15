@@ -114,6 +114,54 @@ class EvidenceTests(unittest.TestCase):
                     self.assertTrue(scope.gap)
                     self.assertEqual([], scope.allowed)
 
+    def test_registered_path_must_cover_named_table_and_field(self):
+        edges = RegisteredEdges(
+            report_indicators={(self.report, self.metric)},
+            source_tables={(self.metric, self.parent)},
+            result_fields={(self.metric, self.parent, self.left)},
+        )
+        result = self.a.model_copy(update={"display_name": "干球温度", "table_display_name": "设备观测记录"})
+        peer = self.b.model_copy(update={"display_name": "未标定温度"})
+        other = self.homonym.model_copy(update={"table_display_name": "原始记录"})
+        # Both parents come from verified fields. The metric's name is only
+        # a suffix of the conflicting field name.
+        candidates = [self.r, self.m, result, peer, other]
+        prefix = f"从 {self.report} 的 {self.metric} 追溯"
+        for target in ("来源表「原始记录」和结果字段", "来源表和结果字段未标定温度",
+                       "来源表和结果字段 dry_temp 及未标定温度", "来源表 SENSOR_LOG 和原始记录"):
+            with self.subTest(target=target):
+                scope = answer_scope(prefix + target, candidates, edges)
+                self.assertEqual("trace", scope.intent)
+                self.assertTrue(scope.gap)
+                self.assertFalse(scope.allowed or scope.required or scope.relation)
+
+        # The request for a source table or result field does not name
+        # every column whose title is part of those role words.
+        for label in ("来源", "来源表", "表", "字段", "结果"):
+            column = peer.model_copy(update={"display_name": label})
+            for query in (self.query, "请问" + self.query, prefix + "来源表「设备观测记录」和结果字段"):
+                with self.subTest(label=label, query=query):
+                    scope = answer_scope(query, [self.r, self.m, result, column], edges)
+                    self.assertIn(result, scope.required)
+                    self.assertNotIn(column, scope.allowed)
+            with self.subTest(quoted=label):
+                named = prefix + f"来源表和结果字段「 {label} 」"
+                self.assertFalse(answer_scope(named, [self.r, self.m, result, column], edges).allowed)
+
+        # A shorter title inside the requested parent is not a second target.
+        short = other.model_copy(update={"table_display_name": "观测记录"})
+        query = prefix + "来源表「设备观测记录」和结果字段干球温度"
+        scope = answer_scope(query, [*candidates[:-1], short], edges)
+        self.assertEqual([identity(c) for c in (self.r, self.m, self.t, self.a)],
+                         [identity(c) for c in scope.required])
+        self.assertFalse(scope.gap)
+        self.assertIn("SENSOR_LOG.dry_temp", scope.relation)
+
+        # A title cannot promote one of several registered paths.
+        edges.source_tables.add((self.metric, self.other))
+        edges.result_fields.add((self.metric, self.other, other.field_id))
+        self.assertFalse(answer_scope(query, candidates, edges).allowed)
+
     def test_comparison_targets_and_unqualified_homonyms(self):
         query = "在 SENSOR_LOG 中对比 dry_temp 和 wet_temp 字段"
         edges = RegisteredEdges()
