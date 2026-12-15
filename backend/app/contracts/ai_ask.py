@@ -190,6 +190,7 @@ class AiAskCandidate(_AiAskContract):
     _registered_caliber: str = PrivateAttr(default="")
     _indicator_registration: IndicatorRegistration | None = PrivateAttr(default=None)
     _detail_clipped: bool = PrivateAttr(default=False)
+    _parent_detail_clipped: bool = PrivateAttr(default=False)
 
     asset_id: CandidateAssetId = Field(alias="assetId")
     field_id: StableFieldId | None = Field(default=None, alias="fieldId")

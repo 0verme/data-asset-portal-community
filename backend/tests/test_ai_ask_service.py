@@ -677,6 +677,46 @@ class AiAskServiceTests(unittest.TestCase):
                     self.assertFalse(response.results_truncated)
                     self.assertEqual((1, 1), (len(rag.calls), len(llm.calls)))
 
+    def test_attribute_requires_a_statement_from_the_selected_asset(self):
+        for item, subject in ((FIELD, "ACCOUNT_BALANCE.BALANCE_AMT"), (TABLE, "ACCOUNT_BALANCE")):
+            query = f"{subject} 采用哪种折算规则？"
+            for name, description in (
+                (item.display_name, "月末折算规则：\n待确认。"),
+                (item.display_name, "月末折算规则：待\n确认。"),
+                (item.display_name, "尚未登记\r\n月末折算规则。"),
+                ("月末折算规则", "折算规则待确认。"),
+                ("月末折算规则", "按日更新。"),
+                (item.display_name, "折算规则\n账户标识"),
+                (item.display_name, "折算规则："),
+                (item.display_name, "金额（元）。月末折算规则:\r\n　"),
+                (item.display_name, "月末折算规则：\n　；其他属性已登记。"),
+            ):
+                with self.subTest(query=query, name=name, description=description):
+                    candidate = item.model_copy(update={"display_name": name, "description": description})
+                    service, rag, llm = self._service(retrieval=RagRecommendationsResponse(
+                        query=query, status="available", count=1, recommendations=[candidate],
+                    ))
+                    response = service.ask(AiAskRequest(query=query), profile="strict")
+                    self.assertEqual("insufficient_evidence", response.status)
+                    self.assertFalse(response.citations or response.candidates)
+                    self.assertEqual((1, 1), (len(rag.calls), len(llm.calls)))
+
+    def test_attribute_value_must_reach_the_summary_even_for_a_location_claim(self):
+        for query in ("月末采用哪种折算规则？", "ACCOUNT_BALANCE.BALANCE_AMT 采用哪种折算规则？"):
+            for size, status in ((400, "answered"), (401, "partial_answer")):
+                with self.subTest(query=query, size=size):
+                    description = "备注待确认；折算规则：\n按月末汇率".rjust(size, "甲")
+                    service, _, _ = self._service(retrieval=RagRecommendationsResponse(
+                        query=query, status="available", count=1,
+                        recommendations=[FIELD.model_copy(update={"description": description})],
+                    ))
+                    response = service.ask(AiAskRequest(query=query), profile="strict")
+                    self.assertEqual(status, response.status)
+                    self.assertEqual(size == 400, "按月末汇率" in response.answer)
+                    self.assertEqual(description, response.candidates[0].description)
+                    self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
+                    self.assertFalse(response.results_truncated)
+
     def test_locating_a_field_does_not_require_the_incidental_description(self):
         item = FIELD.model_copy(update={"name": "MEANING_ID", "description": "甲" * 401})
         for query in ("MEANING_ID", "ACCOUNT_BALANCE.MEANING_ID", "ACCOUNT_BALANCE.MEANING_ID 在哪里？"):

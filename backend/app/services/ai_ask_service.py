@@ -351,7 +351,7 @@ class AIAskService:
         direct_lines, descriptions_complete = cls._render_grouped_claims(
             direct,
             include_descriptions=question_type == "field_explanation" or bool(
-                scope and scope.intent in {"location", "explanation", "comparison", "trace"}
+                scope and (scope.needs_description or scope.intent in {"location", "trace"})
             ),
         )
         lines.extend(direct_lines)

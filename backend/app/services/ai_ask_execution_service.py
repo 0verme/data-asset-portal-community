@@ -216,6 +216,12 @@ def done_status_for_result(result: AiAskResponse | DevelopmentAnswer) -> str:
     return "completed" if result.status in DONE_SUCCESS_ASK_STATUSES else "failed"
 
 
+def _bounded_description(value: Any) -> tuple[str, bool]:
+    text = value if isinstance(value, str) else ""
+    excerpt = text[:2000]
+    return excerpt, excerpt != text
+
+
 class AIAskExecutionService(AIAskService):
     """Bounded multi-query RAG pipeline that reports only real execution data."""
 
@@ -924,8 +930,7 @@ class AIAskExecutionService(AIAskService):
             recommendation = item["recommendation"]
             table_name = detail["name"]
             table_display = detail.get("cn") if isinstance(detail.get("cn"), str) else table_name
-            table_description = detail.get("desc") if isinstance(detail.get("desc"), str) else ""
-            table_description = table_description[:2000]
+            table_description, table_clipped = _bounded_description(detail.get("desc"))
             if recommendation.asset_type == "table":
                 candidate = AiAskCandidate(
                     assetId=asset_id,
@@ -940,6 +945,7 @@ class AIAskExecutionService(AIAskService):
                     matchEvidence=recommendation.match_evidence,
                     matchReason="表详情已按稳定 assetId 通过 DAP 权威目录读取。",
                 )
+                candidate._detail_clipped = table_clipped
                 verified.append(candidate)
                 continue
             if field_id is None or recommendation.asset_id != asset_id:
@@ -964,8 +970,8 @@ class AIAskExecutionService(AIAskService):
                 errors.append({"assetId": asset_id, "fieldId": field_id, "errorCode": "invalid_detail"})
                 continue
             field_display = field.get("cn") if isinstance(field.get("cn"), str) else field_name
-            field_description = field.get("description") if isinstance(field.get("description"), str) else ""
-            verified.append(AiAskCandidate(
+            field_description, field_clipped = _bounded_description(field.get("description"))
+            candidate = AiAskCandidate(
                 assetId=asset_id,
                 fieldId=field_id,
                 assetType="field",
@@ -974,14 +980,17 @@ class AIAskExecutionService(AIAskService):
                 tableDescription=table_description,
                 fieldName=field_name[:256],
                 fieldDisplayName=(field_display or field_name)[:256],
-                fieldDescription=field_description[:2000],
+                fieldDescription=field_description,
                 domain=(detail.get("domain") or "")[:256],
                 layer=(detail.get("layer") or "")[:32],
                 source="dap_catalog",
                 retrievalSource=recommendation.retrieval_source,
                 matchEvidence=recommendation.match_evidence,
                 matchReason="字段详情已按稳定 assetId + fieldId 核实，并确认所属表身份。",
-            ))
+            )
+            candidate._detail_clipped = field_clipped
+            candidate._parent_detail_clipped = table_clipped
+            verified.append(candidate)
             events.complete(
                 f"field-{asset_id}-{field_id}",
                 f"已核实字段：{field_name}",
