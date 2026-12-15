@@ -125,11 +125,11 @@ class LocalSearchProviderTests(unittest.TestCase):
             ],
         }
         details = {
-            "report": {"code": shared_code, "name": "权威报表", "type": "财务", "purpose": "余额核对", "domain": "资金域"},
+            "report": {"code": shared_code, "name": "权威报表", "type": "财务", "purpose": "核对 A  01", "domain": "资金域"},
             "indicator": {"id": shared_code, "name": "权威指标", "meaning": "余额口径", "dimension": "财务", "caliber": "月末"},
             "api": {
                 "code": shared_code, "name": "权威接口", "method": "GET", "path": "/v1/balance",
-                "version": "v1", "description": "查询余额", "system": {"name": "资金系统"},
+                "version": "v1", "description": "查询 A  01 的余额", "system": {"name": "资金系统"},
                 "params": [{"name": "accountId", "description": "账户编码", "example": "must-not-leak"}],
                 "responseFields": [{"name": "balance", "dataType": "decimal"}],
             },
@@ -155,7 +155,10 @@ class LocalSearchProviderTests(unittest.TestCase):
             (item.asset_type, item.asset_id) for item in result.recommendations
         })
         self.assertEqual({"权威报表", "权威指标", "权威接口"}, {item.display_name for item in result.recommendations})
+        report = next(item for item in result.recommendations if item.asset_type == "report")
+        self.assertIn("用途：核对 A  01", report.description)
         api = next(item for item in result.recommendations if item.asset_type == "api")
+        self.assertIn("说明：查询 A  01 的余额", api.description)
         self.assertIn("GET", api.description)
         self.assertIn("/v1/balance", api.description)
         self.assertNotIn("must-not-leak", api.description)

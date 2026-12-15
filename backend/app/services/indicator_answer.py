@@ -487,17 +487,14 @@ class IndicatorAnswer:
             value = fact.value
             # An unmatched marker in one fact (even the name) can consume
             # the delimiters of a later fact in the same Markdown paragraph.
-            if fact.role == "formula" or _INLINE_MARKUP.search(value):
-                if re.search(r"\s{2,}|[\t\r\n]", value):
-                    # A preformatted block also preserves significant whitespace
-                    # inside a registered string literal in Chromium.
-                    runs = set(re.findall(r"`+", value))
-                    fence = "`" * max(3, 1 + max(map(len, runs), default=0))
-                    line = f"{LABEL[fact.role]}：\n{fence}\n{value}\n{fence}"
-                else:
-                    line = f"{LABEL[fact.role]}：{_code_span(value)}"
+            if (re.search(r"\s{2,}|[\t\r\n]", value)
+                    and (fact.role == "formula" or _INLINE_MARKUP.search(value))):
+                runs = set(re.findall(r"`+", value))
+                fence = "`" * max(3, 1 + max(map(len, runs), default=0))
+                line = f"{LABEL[fact.role]}：\n{fence}\n{value}\n{fence}"
             else:
-                line = f"{LABEL[fact.role]}：{value}"
+                text = _code_span(value) if fact.role == "formula" else inline_catalog_text(value)
+                line = f"{LABEL[fact.role]}：{text}"
             if len("\n".join([*lines, line])) + len(gap) + 96 <= budget:
                 lines.append(line)
                 covered.add(fact.role)
