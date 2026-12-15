@@ -687,6 +687,9 @@ class AiAskServiceTests(unittest.TestCase):
                 ("月末折算规则", "折算规则待确认。"),
                 ("月末折算规则", "按日更新。"),
                 (item.display_name, "折算规则\n账户标识"),
+                (item.display_name, "折算规则："),
+                (item.display_name, "金额（元）。月末折算规则:\r\n　"),
+                (item.display_name, "月末折算规则：\n　；其他属性已登记。"),
             ):
                 with self.subTest(query=query, name=name, description=description):
                     candidate = item.model_copy(update={"display_name": name, "description": description})

@@ -752,7 +752,8 @@ def _describes_attribute(item, label):
     for clause in re.split(r"[。；;]", item.description or ""):
         # A line break cannot detach a pending qualifier or turn a bare label
         # into a statement by joining it to the next line.
-        if re.search(missing, "".join(clause.split())):
+        compact = "".join(clause.split())
+        if compact.endswith((":", "：")) or re.search(missing, compact):
             continue
         if any(_mentioned(line, label) and line.strip() != label for line in clause.splitlines()):
             return True
