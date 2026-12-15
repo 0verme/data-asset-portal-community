@@ -836,6 +836,34 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(numerator["formula_reference"], [])
         self.assertEqual(b["operands"]["b"]["match"]["candidates"][0]["advice"]["kind"], "confirm_conditions")
 
+    def test_partial_formula_code_cannot_establish_coverage_or_hide_a_valid_reference(self):
+        base = FIXTURE["boundary"][0]["registration"]
+        self.add_rows([
+            {**base, "id": code, "name": name, "caliber": f"按实收额除以笔数（{denominator}）计算。",
+             "caliberFormula": "SUM(received) / COUNT(id)", "aggregation": "RATIO"}
+            for code, name, denominator in (("R01", "单笔均价", "N010"), ("R02", "新单均价", "N01"))
+        ])
+        for label, expected in (("N01", ["R02"]), ("N0", [])):
+            with self.subTest(label=label):
+                plan = {
+                    "target": "单笔均价",
+                    "operands": {k: {"label": v, "sourceQuote": v} for k, v in zip("ab", ("实收额", label))},
+                    "expressions": ["a/b"],
+                }
+                comparison = {"operands": {"b": {"formula_reference": [
+                    {"parent_id": code, "part": "denominator", "quote": label, "fragment": "COUNT(id)"}
+                    for code in ("R01", "R02")
+                ]}}}
+                result = self.execute(f"研发单笔均价，实收额除以{label}。", plan, comparison)
+                payload = json.loads(self.calls[-1]["messages"][-1]["content"])
+                self.assertCountEqual(payload["operandPools"]["b"], ["R01", "R02"])
+                leaf = result["development"]["branches"][0]["operands"]["b"]
+                self.assertEqual([r["parent"]["citation"]["assetId"] for r in leaf["formula_reference"]], expected)
+                self.assertEqual(leaf["match"]["status"], "UNKNOWN")
+                self.assertEqual(leaf["match"]["coverage"], "insufficient_evidence")
+                self.assertIsNone(leaf["match"]["suggestion"])
+                self.assertFalse(leaf["match"]["candidates"])
+
     def test_literal_code_cannot_be_shortened_to_a_nearby_registration(self):
         q = "研发复合指标，核验编码 ORD00001-INVALID 与有效订单数之比。"
         plan = {
