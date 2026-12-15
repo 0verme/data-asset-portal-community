@@ -92,7 +92,7 @@ def _quoted_operand(side: str, quote: str, operand: str) -> bool:
 
 
 def bind_formula_reference(
-    parent: Registration, *, operand: str, part: FormulaPart, fragment: str, quote: str
+    parent: Registration, *, operand: str, part: FormulaPart, fragment: str, quote: str, code: str | None = None,
 ) -> FormulaReference | None:
     parts = _binary_parts(parent.caliberFormula)
     if not parts or not quote or not operand:
@@ -115,8 +115,16 @@ def bind_formula_reference(
         if len(sides) != 2:
             continue
         side, other = sides[index], sides[1 - index]
-        if operand not in other and _quoted_operand(side, quote, operand):
-            bindings.append(clause.start() + clause.group().index(quote))
+        if operand in other or not _quoted_operand(side, quote, operand):
+            continue
+        if code and code != operand:
+            # A short label cannot use a code elsewhere on the side, or an
+            # excerpt mixing identifiers, to substantiate the requested pair.
+            if code in identifier_tokens(other) or not _quoted_operand(side, quote, code):
+                continue
+            if identifier_tokens(quote) - identifier_tokens(operand) - {code}:
+                continue
+        bindings.append(clause.start() + clause.group().index(quote))
     if relations != 1 or len(bindings) != 1 or parent.caliber.count(quote) != 1:
         return None
     return FormulaReference(
