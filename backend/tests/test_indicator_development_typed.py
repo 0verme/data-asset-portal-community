@@ -150,6 +150,34 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
         for forbidden in ("synthetic_hidden", "private_table", "SYN-4", self.generation, fixture.metric_id(1)):
             self.assertNotIn(forbidden, json.dumps([result, payload]))
 
+    def test_qualified_operand_names_bind_only_inside_their_verified_role(self):
+        self.enroll()
+        name = fixture.ENTITY["name"]
+        labels = {"a": f"{name}（代码：SYN-2）", "b": f"{name}(编码 SYN-3)", "c": f"{name}（编号 SYN-3）"}
+        # All three registrations have the same name and ratio formula. The third
+        # role cannot borrow SYN-3 from the second or use its own SYN-2 namesake.
+        self.hits[labels["a"]] = self.hits[labels["c"]] = self.hits["SYN-2"]
+        self.hits[labels["b"]] = self.hits["SYN-3"]
+        self.truncated.add(labels["b"])
+        query = f"研发合成轨道率，用{labels['a']}除以{labels['b']}，也可以除以{labels['c']}"
+        operands = {k: {"label": s, "sourceQuote": s} for k, s in labels.items()}
+        with patch.dict(REQUEST, query=query), patch.dict(PLAN, operands=operands):
+            result = self.run_stream()
+        self.assertEqual([q for q, _, _ in self.searches], ["合成轨道率", *labels.values()])
+        payload, = self.comparisons
+        self.assertEqual(payload["operandPools"], {"a": ["SYN-2"], "b": ["SYN-3"], "c": ["SYN-2"]})
+        first, second = result["development"]["branches"]
+        for branch, key, code in ((first, "a", "SYN-2"), (second, "a", "SYN-2"), (first, "b", "SYN-3")):
+            leaf = branch["operands"][key]
+            self.assertEqual(leaf["formula_reference"], [])
+            self.assertEqual(leaf["match"]["status"], "REGISTERED")
+            row, = leaf["match"]["candidates"]
+            self.assertEqual(row["registration"]["citation"]["assetId"], code)
+            self.assertEqual(row["advice"]["kind"], "confirm_conditions")
+        self.assertTrue(first["operands"]["b"]["match"]["search"]["truncated"])
+        other = second["operands"]["c"]["match"]
+        self.assertEqual((other["status"], other["candidates"], other["suggestion"]), ("UNKNOWN", [], None))
+
     def test_verified_code_for_another_operand_cannot_replace_the_quoted_code(self):
         # Project SYN-3 as an independent operand without the fixture's shared ratio formula.
         del self.registered["metrics"][2]["attributes"]["formula"]
