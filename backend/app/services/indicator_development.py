@@ -244,10 +244,14 @@ def quotes_registration_pair(row: Registration, label: str, source: str | None) 
     return bool(match and match[1] == row.citation.asset_id and not _EXPLICIT_CODE.search(row.name))
 
 
+def _names_registration(row: Registration, label: str, requirement: str) -> bool:
+    return label in (row.name, row.citation.asset_id) or quotes_registration_pair(row, label, requirement)
+
+
 def requests_registration(row: Registration, label: str, requirement: str) -> bool:
     if label not in requirement:
         return False
-    if label in (row.name, row.citation.asset_id) or quotes_registration_pair(row, label, requirement):
+    if _names_registration(row, label, requirement):
         return True
     # An explicit time-qualified ratio can be an operand in its own right.
     return label.endswith(row.name) and bool(re.fullmatch(r"(?:当|本|该|每|上)[日周月季年]", label.removesuffix(row.name)))
@@ -382,10 +386,17 @@ def _denominator_reference(lookup, rows, plan, key, match):
         rows[code] for code in lookup.target_pool.intersection(scope.formula_parent_ids)
         if code in rows and plan.target in (code, rows[code].name)
     ]
-    exact = [c.registration for c in match.candidates if c.registration.name == concept.label]
-    if len(parents) == len(exact) == 1:
-        return registered_denominator(parents[0], exact[0])
-    return None
+    exact = [
+        c.registration for c in match.candidates
+        if _names_registration(c.registration, concept.label, concept.sourceQuote)
+    ]
+    if len(parents) != 1 or len(exact) != 1:
+        return None
+    ref = registered_denominator(parents[0], exact[0])
+    # A different name on the numerator side must not conceal the same code.
+    if ref and exact[0].citation.asset_id in _identifier_tokens(ref.parent.caliber[:ref.evidenceOffset]):
+        return None
+    return ref
 
 
 IndicatorCatalogAccess = tuple[PublicCatalogProfile, AuthorizationSubject | None]

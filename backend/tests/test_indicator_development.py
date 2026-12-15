@@ -567,11 +567,39 @@ class IndicatorDevelopmentTests(unittest.TestCase):
         for text in (
             "按实收额除以笔数计算。", "按实收额除以订单笔数（N01）计算。",
             "按笔数（N01）除以实收额计算。", "按实收额除以笔数（N01）计算？",
+            "按实收额（N01）除以笔数（N01）计算。",
             "按实收额除以笔数（N01）或者人数（N02）计算。", "不按实收额除以笔数（N01）计算。",
         ):
             with self.subTest(text=text):
                 rows["R01"] = {**parent, "caliber": text}
                 self.assertFalse(denominator().formula_reference)
+
+    def test_denominator_identity_must_be_explicit_in_both_question_and_registration(self):
+        base = FIXTURE["boundary"][0]["registration"]
+        rows = {
+            "R01": {**base, "id": "R01", "name": "均价", "caliber": "按实收额（N010）除以笔数（N01）计算。",
+                    "caliberFormula": "SUM(received) / COUNT(payment_id)"},
+            "N01": {**base, "id": "N01", "name": "笔数", "caliberFormula": "COUNT(payment_id)"},
+        }
+        for label, source, expected in (
+            ("N01", "N01", True),
+            ("笔数(编号:N01)", "笔数(编号:N01)", True),
+            ("N01", "本月N01", False),
+            ("本月笔数", "本月笔数", False),
+            ("笔数（编码 N02）", "笔数（编码 N02）", False),
+            ("金额（编码 N01）", "金额（编码 N01）", False),
+        ):
+            with self.subTest(label=label, source=source):
+                session = review(
+                    f"均价，实收额除以{source}。", {"a": "实收额", "b": {"label": label, "sourceQuote": source}},
+                    target="均价", expressions=["a/b", "b/a", "a/(b+1)"], read=rows.__getitem__,
+                )
+                scope = RoleLookup("candidates_truncated", ("N01",), ("R01",), truncated=True)
+                lookup = session.lookup(operands={"b": scope}, target_pool=("R01",))
+                result = session.publish(lookup, Comparison())
+                self.assertEqual(
+                    [bool(b.operands["b"].formula_reference) for b in result.branches], [expected, False, False]
+                )
 
     def test_scoped_exclusions_do_not_override_another_operand_or_the_target(self):
         base = FIXTURE["boundary"][0]["registration"]
