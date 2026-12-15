@@ -98,57 +98,88 @@ def _named_targets(query, candidates):
     return codes or [c for c in candidates if _named(query, c)]
 
 
-def _trace_literals(query):
-    """Keep table.field together even when only one component is quoted."""
-    titles = {start: (end, name) for start, end, name in quoted_titles(query)}
-    previous = 0
-    for start, (end, name) in titles.items():
-        if start < previous:
-            continue
-        prefix = query[previous:start]
-        qualifier = None
-        if parent := re.search(rf"({_TOKEN.pattern})\.$", prefix):
-            prefix, qualifier = prefix[:parent.start()], parent[1]
-        elif query.startswith(".", end):
-            if end + 1 in titles:
-                qualifier = name
-                end, name = titles[end + 1]
-            elif token := _TOKEN.match(query, end + 1):
-                end, qualifier, name = token.end(), name, token[0]
-        yield prefix.strip(), qualifier, name
-        previous = end
-
-
 def _trace_covers_quoted_targets(query, path):
-    # A literal attached to a role needs evidence even if retrieval missed it.
-    names = {c.asset_type: (c.name, c.display_name) for c in path}
+    # Only explicit literals add obligations. Unquoted names let us follow
+    # lists like table.column, "field" without guessing new catalog targets.
+    titles = {start: (end, name) for start, end, name in quoted_titles(query)}
+    if not titles:
+        return True
+    names = {c.asset_type: [_name_pattern(n) for n in (c.name, c.display_name) if n] for c in path}
+
+    def ends(kind, text):
+        return (m.end() for pattern in names.get(kind, ()) if (m := pattern.match(text)))
 
     def matches(kind, value):
-        return any(n and _name_pattern(n).fullmatch(value) for n in names.get(kind, ()))
+        if len(value) in ends(kind, value):
+            return True
+        # A single quoted title can contain dots inside either component.
+        return kind == "field" and any(
+            value.startswith(".", t) and len(value) - t - 1 in ends("field", value[t + 1:])
+            for t in ends("table", value)
+        )
 
-    roles = {"field": _KIND["field"], "table": "来源表|" + _KIND["table"]}
-    role = None
-    for prefix, qualifier, title in _trace_literals(query):
-        if not re.fullmatch(_SUBJECT_SEPARATOR, prefix, re.I):
-            # The first name in a list can also be an unquoted path identifier.
-            if separator := re.search(rf"(?:{_SUBJECT_SEPARATOR})$", prefix, re.I):
-                aliases = [name for group in names.values() for name in group]
-                aliases.extend(f"{c.table_name}.{c.name}" for c in path if c.asset_type == "field" and c.table_name)
-                prefix = _without_names(prefix[:separator.start()], aliases)
-            prefix = prefix.rstrip(":：").rstrip()
-            role = next((k for k, marker in roles.items() if re.search(rf"(?:{marker})$", prefix, re.I)), None)
-        if not role:
-            continue
-        if qualifier is None:
-            if not title or matches(role, title):
-                continue
-            # A single quoted name may contain dots inside either registered
-            # component. Separately quoted components have a fixed boundary.
-            parts = ((title[:i], title[i + 1:]) for i, char in enumerate(title) if char == ".")
+    def skip_space(i):
+        while i < len(query) and query[i].isspace():
+            i += 1
+        return i
+
+    def bare_end(kind, start):
+        return max((start + n for n in ends(kind, query[start:])), default=start)
+
+    def target(kind, start):
+        """Return the next offset, start for unrelated prose, or None for a conflict."""
+        quoted = start in titles
+        if quoted:
+            end, title = titles[start]
+            parent = end if len(title) in ends("table", title) else start
         else:
-            parts = [(qualifier, title)]
-        if role != "field" or not any(matches("table", t) and matches("field", f) for t, f in parts):
-            return False
+            parent = bare_end("table", start)
+            end = bare_end(kind, start)
+        dot = skip_space(end if quoted else parent)
+        if (quoted or parent > start) and query.startswith(".", dot) and (column := skip_space(dot + 1)) < len(query):
+            if column in titles:
+                stop, name = titles[column]
+                bound = kind == "field" and parent > start and len(name) in ends("field", name)
+                return stop if bound else None
+            if kind == "field" and parent > start:
+                stop = bare_end("field", column)
+                if stop > column and (stop == len(query) or not query[stop].isalnum()
+                                      or re.match(_SUBJECT_SEPARATOR, query[stop:], re.I)):
+                    return stop
+                return None if quoted else start
+            if quoted and column == dot + 1:
+                return None
+        if quoted:
+            return end if not title or matches(kind, title) else None
+        if end == start and kind == "field":
+            first = next((i for i in titles if i > start), len(query))
+            before = query[start:first].rstrip()
+            if (first in titles and len(before) > 1 and before.endswith(".")
+                    and not re.search(_SUBJECT_SEPARATOR, before, re.I)):
+                return None
+        return end
+
+    # Ignore role words inside literal names. Reuse the same registration
+    # checks for the first item and every subsequent member of a list.
+    masked = list(query)
+    for i, (end, _) in titles.items():
+        masked[i:end] = " " * (end - i)
+    outside = "".join(masked)
+    for kind, marker in (("field", _KIND["field"]), ("table", "来源表|" + _KIND["table"])):
+        for word in re.finditer(marker, outside, re.I):
+            start = skip_space(word.end())
+            if query.startswith((":", "："), start):
+                start = skip_space(start + 1)
+            while start < len(query):
+                end = target(kind, start)
+                if end is None:
+                    return False
+                if end == start:
+                    break
+                join = skip_space(end)
+                if not (link := re.match(_SUBJECT_SEPARATOR, query[join:], re.I)):
+                    break
+                start = skip_space(join + link.end())
     return True
 
 

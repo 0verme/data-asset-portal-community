@@ -142,10 +142,12 @@ class CoverageTests(unittest.TestCase):
                 result = self.ask(prefix + target)
                 self.assertEqual("answered", result.status)
                 self.assertEqual([(1, 301)], [(c.asset_id, c.field_id) for c in result.citations if c.asset_type == "field"])
-        wrong = self.ask(prefix + '「历史汇总表」.「干球温度」')
-        self.assertEqual("insufficient_evidence", wrong.status)
-        self.assertEqual("not_run", wrong.generation_status)
-        self.assertFalse(wrong.citations or wrong.candidates)
+        for target in ('「历史汇总表」.「干球温度」', 'SENSOR_1.干球温度 与「气压」'):
+            with self.subTest(target=target):
+                wrong = self.ask(prefix + target)
+                self.assertEqual("insufficient_evidence", wrong.status)
+                self.assertEqual("not_run", wrong.generation_status)
+                self.assertFalse(wrong.citations or wrong.candidates)
 
     def test_ambiguous_lookup_budgeted_target_and_enumeration(self):
         self.assets.details[2]["cn"] = "校准汇总表"
