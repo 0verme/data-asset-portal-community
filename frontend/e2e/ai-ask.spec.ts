@@ -2014,6 +2014,8 @@ test("indicator development selects one intent, renders each V03 branch and clea
   sample.development.conditions = ["分别说明", "两种口径请分别说明"];
   const fact = sample.development.branches[0].operands.a.match.candidates[0].registration;
   fact.name += "加长的指标名称".repeat(20);
+  fact.caliber += "\n计入柜台「A  01」。\n排除柜台「A 01」。";
+  fact.meaning += "\n首借  和再次借出分别计数。";
   fact.caliberFormula += " /*" + "aggregate_".repeat(45) + "*/";
   // The same registration can have a verified excerpt in only one branch.
   sample.development.branches[1].operands.a.match.candidates[0].advice.evidence = null;
@@ -2052,6 +2054,9 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await expect(result.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB303");
   const firstRole = result.locator(".sp-dev-branch").first().locator(".sp-dev-operand").first();
   const secondRole = result.locator(".sp-dev-branch").last().locator(".sp-dev-operand").first();
+  // toHaveText normalizes whitespace and would hide two different counter codes.
+  const registrationText = async () => (await firstRole.locator(".sp-dev-facts dd").allInnerTexts()).slice(0, 2);
+  expect(await registrationText()).toEqual([fact.caliber, fact.meaning]);
   await expect(firstRole.locator(".sp-dev-advice")).toContainText("登记依据");
   await expect(secondRole.locator(".sp-dev-status")).toContainText("有登记候选");
   await expect(secondRole.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB301");
@@ -2077,6 +2082,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(result).toHaveAccessibleName("Metric Development");
   await expect(result.getByText("Request conditions · 两种口径请分别说明", { exact: true })).toBeVisible();
+  expect(await registrationText()).toEqual([fact.caliber, fact.meaning]);
   await expect(secondRole.locator(".sp-dev-status")).toContainText("Registered candidate");
   await expect(secondRole.locator(".sp-dev-advice strong")).toContainText("Check suitability manually");
   await expect(progress.getByText("Metric decomposition complete.", { exact: true })).toBeVisible();
