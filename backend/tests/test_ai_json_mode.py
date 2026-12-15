@@ -77,6 +77,57 @@ class JsonModeTests(unittest.TestCase):
                         self.assertEqual((["planning"] if suffix else []) + ["selection", "repair"], calls)
         self.assertEqual(3, quota.reservations)
 
+    def test_missing_role_repair_counts_only_required_keys_and_still_checks_identity(self):
+        from backend.app.contracts.ai_ask import AiAskCandidate
+        from backend.app.services.ai_llm_daily_quota import daily_llm_quota_question_scope
+        from backend.app.services.answer_evidence import AnswerScope, select_evidence
+
+        table = AiAskCandidate(assetId=7, assetType="table", tableName="PRIVATE_TABLE", matchReason="fixture")
+        other = table.model_copy(update={"asset_id": 9, "table_name": "OTHER_TABLE"})
+        field = AiAskCandidate(assetId=7, fieldId=3, assetType="field", fieldName="sample",
+                               tableName="PRIVATE_TABLE", matchReason="fixture")
+        candidates = [table, other, field]
+        missing = "missing_required_role"
+        for required, first, second, reason, count, error in (
+            ([table, field], ["e3"], ["e1", "e3"], missing, 2, None),
+            ([table, field], ["e3"], ["e2", "e3"], missing, 2, "invalid_citation"),
+            (candidates, ["e1", "e3"], ["e1", "e2", "e3"], missing, 3, None),
+            ([table, field], ["unknown"], ["e1", "e3"], "unknown_candidate_key", None, None),
+            ([table], ["e3"], ["e1"], missing, None, None),
+        ):
+            with self.subTest(first=first, second=second):
+                messages = []
+
+                def upstream(request):
+                    messages.append(json.loads(request.content)["messages"])
+                    keys = first if len(messages) == 1 else second
+                    return success_response(json.dumps({"questionType": "general", "claims": [
+                        {"candidateKey": key, "relevance": "direct"} for key in keys
+                    ]}))
+
+                quota = _FakeQuotaService()
+                provider = OpenAICompatibleLLMProvider(client=httpx.Client(transport=httpx.MockTransport(upstream)),
+                                                       config_getter=llm_config, quota_service=quota)
+                self.addCleanup(provider.close)
+                with daily_llm_quota_question_scope():
+                    _, selected, actual_error = select_evidence(
+                        provider, "private question", "all", AnswerScope("trace", candidates, required),
+                    )
+                self.assertEqual((len(messages), quota.reservations), (2, 1))
+                initial, repair = messages
+                self.assertNotIn("至少需要", initial[0]["content"])
+                system = repair[0]["content"]
+                for text in ("private question", "PRIVATE_TABLE", "unknown"):
+                    self.assertNotIn(text, system)
+                if count:
+                    self.assertIn(f"至少需要 {count} 条", system)
+                else:
+                    self.assertNotIn("至少需要", system)
+                self.assertEqual({**json.loads(initial[1]["content"]), "selectionError": reason},
+                                 json.loads(repair[1]["content"]))
+                self.assertEqual(error, actual_error)
+                self.assertEqual([] if error else [(row, "direct") for row in required], selected)
+
     def test_response_diagnostics_and_bounded_repair(self):
         from backend.app.contracts.ai_ask import AiAskCandidate
         from backend.app.services.ai_llm_daily_quota import daily_llm_quota_question_scope
