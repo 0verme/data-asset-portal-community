@@ -228,10 +228,26 @@ def _advice(
     return CandidateAdvice(kind=kind, evidence=evidence, requirement=conflict or requirement)
 
 
+_LITERAL_ID = r"[A-Za-z][A-Za-z0-9_.-]*"
+_EXPLICIT_CODE = re.compile(r"(?:编码|编号|代码)\s*[:：]?\s*(" + _LITERAL_ID + r")")
+
+
+def quotes_registration_pair(row: Registration, label: str, source: str | None) -> bool:
+    """The complete operand must quote the registered name and its own explicit code."""
+    if label != source or not label.startswith(row.name):
+        return False
+    suffix = label[len(row.name):].strip()
+    if (suffix[:1], suffix[-1:]) not in {("（", "）"), ("(", ")")}:
+        return False
+    match = _EXPLICIT_CODE.fullmatch(suffix[1:-1].strip())
+    # Keep a second explicit identifier inside a compound name ambiguous.
+    return bool(match and match[1] == row.citation.asset_id and not _EXPLICIT_CODE.search(row.name))
+
+
 def requests_registration(row: Registration, label: str, requirement: str) -> bool:
     if label not in requirement:
         return False
-    if label in (row.name, row.citation.asset_id):
+    if label in (row.name, row.citation.asset_id) or quotes_registration_pair(row, label, requirement):
         return True
     # An explicit time-qualified ratio can be an operand in its own right.
     return label.endswith(row.name) and bool(re.fullmatch(r"(?:当|本|该|每|上)[日周月季年]", label.removesuffix(row.name)))
@@ -248,10 +264,9 @@ def _identifier_tokens(text: str) -> set[str]:
 
 
 def _requested_codes(text: str) -> set[str]:
-    literal_id = r"[A-Za-z][A-Za-z0-9_.-]*"
-    if re.fullmatch(literal_id, text) and re.search(r"[0-9_]", text):
+    if re.fullmatch(_LITERAL_ID, text) and re.search(r"[0-9_]", text):
         return {text}
-    return set(re.findall(r"(?:编码|编号|代码)\s*[:：]?\s*(" + literal_id + r")", text))
+    return set(_EXPLICIT_CODE.findall(text))
 
 
 def _operand_codes(source: str) -> set[str]:

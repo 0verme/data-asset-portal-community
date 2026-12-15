@@ -10,7 +10,7 @@ from difflib import SequenceMatcher
 from ..contracts.indicator_development import Coverage, Registration
 from ..fastapi.public_catalog import project_public_catalog_value
 from .indicator_answer import indicator_probe_terms
-from .indicator_development import RoleLookup, RoleProposal, requests_registration
+from .indicator_development import RoleLookup, RoleProposal, quotes_registration_pair, requests_registration
 from .indicator_development_formula import bind_formula_reference, is_derived_registration
 from .indicator_service import IndicatorDataSourceError
 
@@ -114,7 +114,9 @@ class Pool:
             row = rows.get(code)
             if row is None:
                 continue
-            exact = self.label.casefold() in {row.name.casefold(), code.casefold()}
+            exact = self.label.casefold() in {row.name.casefold(), code.casefold()} or (
+                operand and quotes_registration_pair(row, self.label, source)
+            )
             if (
                 operand
                 and is_derived_registration(row)

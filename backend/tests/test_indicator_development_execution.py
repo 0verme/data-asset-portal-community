@@ -842,6 +842,61 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertFalse(b["operands"]["a"]["match"]["candidates"])
         self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")
 
+    def test_named_operand_codes_keep_registrations_without_accepting_comparison_keys(self):
+        labels = {"a": "销售额（编码 ORD00001）", "b": "有效订单数 (编号: ORD00003)"}
+        query = f"平均客单价，用{labels['a']}除以{labels['b']}。"
+        plan = {
+            "target": "平均客单价", "expressions": ["a/b"],
+            "operands": {k: {"label": name, "sourceQuote": name} for k, name in labels.items()},
+        }
+        # Even a real quote under a name or placeholder is not advice for the registered code.
+        comparison = {"operands": {
+            k: {"advice": {key: {
+                "kind": "evaluate_reuse",
+                "evidence": {"field": "caliber", "quote": self.catalog.get_indicator_detail(code)["caliber"]},
+            }}}
+            for k, key, code in (("a", labels["a"], "ORD00001"), ("b", "目录编码", "ORD00003"))
+        }}
+        result = self.execute(query, plan, comparison)
+        self.assertEqual((len(self.calls), result["status"]), (2, "partial_answer"))
+        pools = json.loads(self.calls[-1]["messages"][-1]["content"])["operandPools"]
+        for key, code in (("a", "ORD00001"), ("b", "ORD00003")):
+            with self.subTest(key=key):
+                self.assertIn(code, pools[key])
+                leaf = result["development"]["branches"][0]["operands"][key]
+                self.assertEqual(leaf["requirement"], labels[key])
+                self.assertEqual(leaf["formula_reference"], [])
+                match = leaf["match"]
+                self.assertEqual((match["status"], match["coverage"]), ("REGISTERED", "verification_incomplete"))
+                candidate, = match["candidates"]
+                self.assertEqual(candidate["registration"]["citation"]["assetId"], code)
+                self.assertEqual(candidate["advice"]["kind"], "confirm_conditions")
+                self.assertIsNone(candidate["advice"]["evidence"])
+
+    def test_partial_or_unquoted_identity_cannot_supply_a_registration(self):
+        for label, source in (
+            ("净销售额（编码 ORD00001）", "净销售额（编码 ORD00001）"),
+            ("销售额（编码 ORD00001.2）", "销售额（编码 ORD00001.2）"),
+            ("销售额（编码 ORD00001 或 编码 ORD00003）", "销售额（编码 ORD00001 或 编码 ORD00003）"),
+            ("销售额（编码 ORD00001)", "销售额（编码 ORD00001)"),
+            ("销售额（编码 ORD00001）除外", "销售额（编码 ORD00001）除外"),
+            ("销售额（编码 ORD00001）", "优惠前金额"),
+        ):
+            with self.subTest(label=label, source=source):
+                query = f"平均客单价，用{source}除以有效订单数。对照 ORD00001。"
+                plan = {
+                    "target": "平均客单价", "expressions": ["a/b"],
+                    "operands": {
+                        "a": {"label": label, "sourceQuote": source, "searchTerms": ["销售额"]},
+                        "b": {"label": "有效订单数", "sourceQuote": "有效订单数"},
+                    },
+                }
+                branch = self.execute(query, plan)["development"]["branches"][0]
+                payload = json.loads(self.calls[-1]["messages"][-1]["content"])
+                self.assertIn("ORD00001", payload["operandPools"]["a"])
+                match = branch["operands"]["a"]["match"]
+                self.assertEqual((match["status"], match["candidates"], match["suggestion"]), ("UNKNOWN", [], None))
+
     def test_operand_code_needs_its_own_excerpt_on_every_branch(self):
         query = "研发平均客单价，分子用编码 ORD00001，分母分别用有效订单数（ORD00003）或 MEM00002。"
         plan = {
