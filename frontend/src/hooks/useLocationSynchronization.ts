@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import {
   buildNavigationLocation,
@@ -132,7 +132,9 @@ export function useLocationSynchronization({
   const historyReadyRef = useRef(false);
   const lastPopstateRevisionRef = useRef(navigation.locationRevision);
 
-  useEffect(() => {
+  // Commit the URL with the rendered route. A passive effect can run after
+  // Back changes the address and overwrite the destination before popstate.
+  useLayoutEffect(() => {
     if (typeof window === 'undefined') return;
 
     const isPopstate = lastPopstateRevisionRef.current !== navigation.locationRevision;

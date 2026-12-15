@@ -1,6 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import { setMockAuth, setTableAdmin } from "./fixtures/mock-auth";
 
+// Traverse as soon as the graph is rendered, before a delayed URL write can run.
+async function goBackOnFirstGraph(page: Page) {
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector(".lineage-card-head")) return;
+      observer.disconnect();
+      history.back();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+}
+
 test.describe("Remote UX states", () => {
   for (const outcome of ["zero", "empty", "failure", "forbidden", "invalid"] as const) {
     test(`asset statistics distinguish loading and ${outcome}`, async ({ page }) => {
@@ -196,6 +208,28 @@ test.describe("Remote UX states", () => {
 });
 
 test.describe("Mock UX navigation and layout", () => {
+  test("immediate back from lineage restores the portal search and keeps forward history", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const query = "DWS_TRADE_SALES_STAT_1D";
+    const search = `/?q=${query}&scope=asset`;
+    const input = page.locator(".sp-search-field input");
+    await goBackOnFirstGraph(page);
+    await page.goto(search);
+    await expect(input).toHaveValue(query);
+    await Promise.all([
+      page.waitForURL(/\/lineage(?:\?|$)/),
+      page.getByRole("navigation").getByRole("button", { name: "血缘分析" }).click(),
+    ]);
+    await expect(page).toHaveURL(search);
+    await expect(input).toHaveValue(query);
+    await page.goForward();
+    await expect(page.locator(".lineage-card-head").first()).toContainText(query);
+    await expect(page).toHaveURL(`/lineage?rootId=table%3Adws%3A${query}&direction=both&depth=2`);
+    await page.goBack();
+    await expect(page).toHaveURL(search);
+    await expect(input).toHaveValue(query);
+  });
+
   test("unknown URL survives back and forward and legacy push goes to its list", async ({ page }) => {
     await page.goto("/no-such-page?from=bookmark");
     await expect(page.getByRole("heading", { name: /404/ })).toBeVisible();
@@ -615,7 +649,7 @@ test.describe("Remote UX lineage", () => {
     });
   }
 
-  test("restoring the displayed root supersedes a pending navigation", async ({ page }) => {
+  async function routeSelectedRoot(page: Page) {
     await routeLineage(page, (url) => {
       expect(url.searchParams.get("maxNodes")).toBe("100");
       const id = url.searchParams.get("rootId") || rootId;
@@ -628,6 +662,32 @@ test.describe("Remote UX lineage", () => {
         },
       } } };
     });
+  }
+
+  test("immediate back restores the previous lineage root without replacing it", async ({ page }) => {
+    await routeSelectedRoot(page);
+    const previous = "/lineage?rootId=other&direction=upstream&depth=1";
+    const current = `/lineage?rootId=${encodeURIComponent(rootId)}&direction=both&depth=2`;
+    await page.addInitScript((url) => {
+      const original = location.href;
+      history.replaceState({}, "", url);
+      history.pushState({}, "", original);
+    }, previous);
+    await goBackOnFirstGraph(page);
+    await page.goto(current);
+    const heading = page.locator(".lineage-card-head").first();
+    await expect(heading).toContainText("other");
+    await expect(page).toHaveURL(previous);
+    await page.goForward();
+    await expect(heading).toContainText(rootId);
+    await expect(page).toHaveURL(current);
+    await page.goBack();
+    await expect(heading).toContainText("other");
+    await expect(page).toHaveURL(previous);
+  });
+
+  test("restoring the displayed root supersedes a pending navigation", async ({ page }) => {
+    await routeSelectedRoot(page);
     await page.goto("/lineage?rootId=" + encodeURIComponent(rootId));
     await expect(page.locator(".lineage-card-head").first()).toContainText(rootId);
     const original = page.url();
