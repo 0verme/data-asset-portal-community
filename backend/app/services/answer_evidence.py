@@ -15,7 +15,7 @@ from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegist
 from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .ai_metadata_count import has_count_cue, has_field_count_cue
-from .field_question import FieldQuestion, field_question, is_quoted_title
+from .field_question import FieldQuestion, field_question, is_quoted_title, quoted_titles
 from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_choice_resolves, registered_indicator_question
 from .local_query_plan import IDENTIFIER_ONLY
 
@@ -24,6 +24,7 @@ LOGGER = logging.getLogger(__name__)
 _MAX_CLAIMS = 20
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_$-]*")
 _SUBJECT_BREAK = r"[,，、]|以及|和|与"
+_SUBJECT_SEPARATOR = _SUBJECT_BREAK + r"|\band\b"
 _QUALIFIED = re.compile(r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])")
 _COMPARISON = re.compile(r"比较|对比|区别|差异|\b(?:compare|differences?)\b", re.I)
 _TRACE = re.compile(
@@ -97,6 +98,48 @@ def _named_targets(query, candidates):
     return codes or [c for c in candidates if _named(query, c)]
 
 
+def _trace_literals(query):
+    """Keep table.field together even when only one component is quoted."""
+    titles = {start: (end, name) for start, end, name in quoted_titles(query)}
+    previous = 0
+    for start, (end, name) in titles.items():
+        if start < previous:
+            continue
+        prefix = query[previous:start]
+        if parent := re.search(rf"{_TOKEN.pattern}\.$", prefix):
+            prefix, name = prefix[:parent.start()], parent[0] + name
+        elif query.startswith(".", end):
+            if end + 1 in titles:
+                end, column = titles[end + 1]
+                name += "." + column
+            elif token := _TOKEN.match(query, end + 1):
+                end, name = token.end(), name + "." + token[0]
+        yield prefix.strip(), name
+        previous = end
+
+
+def _trace_covers_quoted_targets(query, path):
+    # A literal attached to a role needs evidence even if retrieval missed it.
+    names = {}
+    for node in path:
+        names[node.asset_type] = (node.name, node.display_name)
+        if node.asset_type == "field" and node.table_name:
+            names["field"] += (f"{node.table_name}.{node.name}",)
+    roles = {"field": _KIND["field"], "table": "来源表|" + _KIND["table"]}
+    role = None
+    for prefix, title in _trace_literals(query):
+        if not re.fullmatch(_SUBJECT_SEPARATOR, prefix, re.I):
+            # The first name in a list can also be an unquoted path identifier.
+            if separator := re.search(rf"(?:{_SUBJECT_SEPARATOR})$", prefix, re.I):
+                aliases = (name for group in names.values() for name in group)
+                prefix = _without_names(prefix[:separator.start()], aliases)
+            prefix = prefix.rstrip(":：").rstrip()
+            role = next((k for k, marker in roles.items() if re.search(rf"(?:{marker})$", prefix, re.I)), None)
+        if role and title and not any(n and _name_pattern(n).fullmatch(title) for n in names.get(role, ())):
+            return False
+    return True
+
+
 def _trace_covers_names(query, candidates, path):
     def mentions(items):
         return {match.span() for c in items for name in (c.name, c.display_name) if name
@@ -141,7 +184,8 @@ def _trace_scope(query, candidates, edges):
                         paths.append([*prefix, table, column])
     explicit = _explicit_codes(query)
     paths = [p for p in paths if explicit <= {c.name.casefold() for c in p}]
-    if len(paths) != 1 or not _trace_covers_names(query, candidates, paths[0]):
+    if (len(paths) != 1 or not _trace_covers_names(query, candidates, paths[0])
+            or not _trace_covers_quoted_targets(query, paths[0])):
         return AnswerScope("trace", [], gap="当前可见目录未能唯一核实所问的登记关系，请核对目标和来源绑定。")
     nodes = paths[0]
     by_type = {c.asset_type: c for c in nodes}
@@ -191,7 +235,7 @@ def _coded_groups(text, nodes, is_list):
                     starts.add(match.start())
                     ends.add(match.end())
     start = 0
-    for separator in re.finditer(_SUBJECT_BREAK + r"|\band\b", masked, re.I):
+    for separator in re.finditer(_SUBJECT_SEPARATOR, masked, re.I):
         if (len(text[:separator.start()].rstrip()) in ends
                 and len(text) - len(text[separator.end():].lstrip()) in starts):
             continue

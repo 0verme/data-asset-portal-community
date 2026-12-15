@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from .indicator_development_search import recall_tokens
@@ -29,19 +30,42 @@ def is_quoted_title(text: str, start: int, end: int) -> bool:
     return _TITLE_QUOTES.get(opener) == text[end:].lstrip()[:1]
 
 
-def _unquote(text: str) -> tuple[str, bool]:
-    opener = text[:1]
+def _quote_end(text: str, start: int) -> int | None:
+    opener = text[start:start + 1]
     closer = _TITLE_QUOTES.get(opener)
     if closer is None:
-        return text, False
+        return None
     depth = 1
-    for position, char in enumerate(text[1:], start=1):
-        if char == closer:
+    for position in range(start + 1, len(text)):
+        if text[position] == closer:
             depth -= 1
             if depth == 0:
-                return (text[1:-1].strip(), True) if position == len(text) - 1 else (text, False)
-        elif char == opener:
+                return position + 1
+        elif text[position] == opener:
             depth += 1
+    return None
+
+
+def quoted_titles(text: str) -> Iterator[tuple[int, int, str]]:
+    """Yield whole title spans, keeping nested punctuation inside the title."""
+    start = 0
+    while start < len(text):
+        # An apostrophe within a word is not the start of a title.
+        if (text[start] == "'" and start and text[start - 1].isascii() and text[start - 1].isalnum()
+                and text[start + 1:start + 2].isalnum()):
+            start += 1
+            continue
+        end = _quote_end(text, start)
+        if end is None:
+            start += 1
+        else:
+            yield start, end, text[start + 1:end - 1].strip()
+            start = end
+
+
+def _unquote(text: str) -> tuple[str, bool]:
+    if _quote_end(text, 0) == len(text):
+        return text[1:-1].strip(), True
     return text, False
 
 

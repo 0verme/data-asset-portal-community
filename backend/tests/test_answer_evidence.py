@@ -173,6 +173,55 @@ class EvidenceTests(unittest.TestCase):
         edges.result_fields.add((self.metric, self.other, other.field_id))
         self.assertFalse(answer_scope(query, candidates, edges).allowed)
 
+    def test_trace_checks_complete_quoted_titles_against_the_requested_role(self):
+        edges = RegisteredEdges(
+            report_indicators={(self.report, self.metric)},
+            source_tables={(self.metric, self.parent)},
+            result_fields={(self.metric, self.parent, self.left)},
+        )
+        result = self.a.model_copy(update={"display_name": "干球温度", "table_display_name": "设备观测记录"})
+        prefix = f"从 {self.report} 的 {self.metric} 追溯"
+        # The unrelated field need not be returned or even exist for its
+        # requested title to be unsupported by the registered result.
+        for candidates in ([self.r, self.m, result], [self.r, self.m, result, self.b]):
+            for request in (
+                "来源表「历史样本」和结果字段",
+                "来源表和结果字段「未校准干球温度」",
+                "来源表和结果字段「设备观测记录」",
+                "来源表『干球温度』和结果字段『设备观测记录』",
+                "来源表和结果字段：‘干球’",
+                "来源表和结果字段 dry_temp 与「气压」",
+                "来源表和结果字段「干球温度」、「气压」",
+                ' source table and result field "source table"',
+                "来源表和结果字段`OTHER.dry_temp`",
+                '来源表和结果字段 SENSOR_LOG."历史温度"',
+                '来源表和结果字段 "SENSOR_LOG"."历史温度"',
+                ' source table and result field "dry_temp" and "pressure"',
+                " the station's source table and result field 'pressure'",
+            ):
+                with self.subTest(request=request, size=len(candidates)):
+                    scope = answer_scope(prefix + request, candidates, edges)
+                    self.assertEqual(scope.intent, "trace")
+                    self.assertTrue(scope.gap)
+                    self.assertFalse(scope.allowed or scope.required or scope.relation)
+
+        for request in (
+            "来源表「 设备观测记录 」和结果字段“干球温度”",
+            "来源表和结果字段`sensor_log.DRY_TEMP`",
+            '来源表和结果字段 "SENSOR_LOG"."dry_temp"',
+            "来源表和结果字段 `SENSOR_LOG`.dry_temp",
+            '来源表和结果字段 SENSOR_LOG."dry_temp"',
+            "来源表和结果字段「干球温度」和「dry_temp」",
+            ' source table "sensor_log" and result field "dry_temp"',
+            "来源表和结果字段。请用‘简洁’格式回答。",
+        ):
+            with self.subTest(request=request):
+                scope = answer_scope(prefix + request, [self.r, self.m, result], edges)
+                self.assertEqual([identity(c) for c in (self.r, self.m, self.t, self.a)],
+                                 [identity(c) for c in scope.required])
+                self.assertTrue(scope.relation)
+                self.assertFalse(scope.gap)
+
     def test_comparison_targets_and_unqualified_homonyms(self):
         query = "在 SENSOR_LOG 中对比 dry_temp 和 wet_temp 字段"
         edges = RegisteredEdges()

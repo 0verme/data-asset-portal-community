@@ -118,6 +118,21 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual("insufficient_evidence", broken.status)
         self.assertFalse(broken.citations)
 
+    def test_trace_without_the_quoted_result_skips_selection_even_when_the_path_is_unique(self):
+        self.items = [self.items[0], self.fields[0], *self.typed]
+        question = f"从 {self.report} 的 {self.metric} 追溯来源表和结果字段"
+        missing = self.ask(question + "「峰值温度」。")
+        self.assertEqual("insufficient_evidence", missing.status)
+        self.assertEqual("not_run", missing.generation_status)
+        self.assertNotIn("generating", self.steps)
+        self.assertFalse(missing.candidates or missing.citations)
+        self.assertNotIn("dry_temp", missing.answer)
+
+        supported = self.ask(question + "「dry_temp」。")
+        self.assertEqual("answered", supported.status)
+        self.assertEqual("target_verified", self.steps["generating"]["coverageReason"])
+        self.assertEqual([301], [c.field_id for c in supported.citations if c.asset_type == "field"])
+
     def test_ambiguous_lookup_budgeted_target_and_enumeration(self):
         self.assets.details[2]["cn"] = "校准汇总表"
         ambiguous = self.ask("校准汇总表的数据表含义是什么？")
