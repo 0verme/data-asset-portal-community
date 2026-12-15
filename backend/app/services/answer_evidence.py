@@ -748,7 +748,12 @@ def _describes_attribute(item, label):
     # A bare label identifies an asset but supplies no rule or value. Negative
     # declarations in the same clause cannot attest the requested attribute.
     missing = r"(?:未(?:登记|配置|提供|指定|定义|记录|确定)|无此|不(?:含|包含|适用|提供)|待(?:定|确认)|未知|缺失)"
-    for text in (item.display_name, item.description):
+    description = item.description
+    if item.retrieval_source == "local" and item.asset_type in {"report", "indicator", "api"}:
+        # Keep a qualifier on the next line with its attribute. A clipped
+        # description may have lost the qualifier altogether.
+        description = "" if item._detail_clipped else " ".join(description.split())
+    for text in (item.display_name, description):
         for clause in re.split(r"[。；;\n]", text or ""):
             if not _mentioned(clause, label) or clause.strip() == label:
                 continue

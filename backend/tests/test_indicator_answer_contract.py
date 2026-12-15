@@ -319,6 +319,25 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.assertEqual(("partial_answer", {METRIC}), (answer["status"], refs))
         self.assertIn("尚未核实：所问业务限定条件的适用性", answer["answer"])
 
+    def test_typed_attribute_requires_the_complete_statement(self):
+        query = "ORD00001 采用哪种参考标准？"
+        self.selector.plans[query] = {
+            "queryType": "complex", "keyConcepts": ["ORD00001"], "queries": ["ORD00001"], "supplementalQuery": None,
+        }
+        for expression in ("'参考标准' || char(10) || '待确认'", "'参考标准' || printf('%494s', ' ') || '待确认'"):
+            with self.subTest(statement=expression):
+                self.change_catalog(f"UPDATE p_indicator_item SET meaning_desc={expression} WHERE indicator_id='ORD00001'")
+                answer, refs, _, _ = self.stream(query)
+                self.assertIn("参考标准", self.selector.chosen[0]["description"])
+                self.assertEqual(("insufficient_evidence", set()), (answer["status"], refs))
+        self.change_catalog(
+            "UPDATE p_indicator_item SET meaning_desc='参考标准' || char(10) || '为 G  01' WHERE indicator_id='ORD00001'"
+        )
+        answer, refs, _, _ = self.stream(query)
+        self.assertEqual(("answered", {METRIC}), (answer["status"], refs))
+        self.assertIn("参考标准 为 G  01", answer["answer"])
+        self.assertIn("参考标准\n为 G  01", answer["candidates"][0]["description"])
+
     def test_rendered_roles_not_selection_count_determine_completeness(self):
         evidence = IndicatorAnswer(
             frozenset({"identity", "formula"}),
