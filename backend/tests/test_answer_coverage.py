@@ -133,6 +133,20 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual("target_verified", self.steps["generating"]["coverageReason"])
         self.assertEqual([301], [c.field_id for c in supported.citations if c.asset_type == "field"])
 
+    def test_trace_accepts_qualified_display_names_only_on_the_bound_table(self):
+        self.assets.details[1]["fields"][0]["cn"] = "干球温度"
+        self.items = [self.items[0], self.fields[0], *self.typed]
+        prefix = f"从 {self.report} 的 {self.metric} 追溯来源表和结果字段 "
+        for target in ('SENSOR_1."干球温度"', '「校准汇总表」.「干球温度」'):
+            with self.subTest(target=target):
+                result = self.ask(prefix + target)
+                self.assertEqual("answered", result.status)
+                self.assertEqual([(1, 301)], [(c.asset_id, c.field_id) for c in result.citations if c.asset_type == "field"])
+        wrong = self.ask(prefix + '「历史汇总表」.「干球温度」')
+        self.assertEqual("insufficient_evidence", wrong.status)
+        self.assertEqual("not_run", wrong.generation_status)
+        self.assertFalse(wrong.citations or wrong.candidates)
+
     def test_ambiguous_lookup_budgeted_target_and_enumeration(self):
         self.assets.details[2]["cn"] = "校准汇总表"
         ambiguous = self.ask("校准汇总表的数据表含义是什么？")

@@ -173,6 +173,19 @@ class EvidenceTests(unittest.TestCase):
         edges.result_fields.add((self.metric, self.other, other.field_id))
         self.assertFalse(answer_scope(query, candidates, edges).allowed)
 
+    def test_qualified_trace_preserves_the_registered_table_boundary(self):
+        edges = RegisteredEdges(
+            report_indicators={(self.report, self.metric)},
+            source_tables={(self.metric, self.parent)},
+            result_fields={(self.metric, self.parent, self.left)},
+        )
+        field = self.a.model_copy(update={"table_display_name": "站点.观测", "display_name": "干球温度"})
+        prefix = f"从 {self.report} 的 {self.metric} 追溯来源表和结果字段"
+        for target in ("「站点.观测.干球温度」", "「站点.观测」.「干球温度」"):
+            self.assertTrue(answer_scope(prefix + target, [self.r, self.m, field], edges).relation)
+        split = answer_scope(prefix + "「站点」.「观测.干球温度」", [self.r, self.m, field], edges)
+        self.assertFalse(split.allowed)
+
     def test_trace_checks_complete_quoted_titles_against_the_requested_role(self):
         edges = RegisteredEdges(
             report_indicators={(self.report, self.metric)},
@@ -196,6 +209,9 @@ class EvidenceTests(unittest.TestCase):
                 "来源表和结果字段`OTHER.dry_temp`",
                 '来源表和结果字段 SENSOR_LOG."历史温度"',
                 '来源表和结果字段 "SENSOR_LOG"."历史温度"',
+                '来源表和结果字段 「历史样本」.「干球温度」',
+                '来源表和结果字段 「设备观测记录」.「气压」',
+                '来源表和结果字段 SENSOR_LOG.dry_temp 与「气压」',
                 ' source table and result field "dry_temp" and "pressure"',
                 " the station's source table and result field 'pressure'",
             ):
@@ -211,6 +227,10 @@ class EvidenceTests(unittest.TestCase):
             '来源表和结果字段 "SENSOR_LOG"."dry_temp"',
             "来源表和结果字段 `SENSOR_LOG`.dry_temp",
             '来源表和结果字段 SENSOR_LOG."dry_temp"',
+            '来源表和结果字段 SENSOR_LOG."干球温度"',
+            '来源表和结果字段 「设备观测记录」.「干球温度」',
+            '来源表和结果字段 "设备观测记录".DRY_TEMP',
+            '来源表和结果字段 「sensor_log.干球温度」',
             "来源表和结果字段「干球温度」和「dry_temp」",
             ' source table "sensor_log" and result field "dry_temp"',
             "来源表和结果字段。请用‘简洁’格式回答。",

@@ -106,36 +106,48 @@ def _trace_literals(query):
         if start < previous:
             continue
         prefix = query[previous:start]
-        if parent := re.search(rf"{_TOKEN.pattern}\.$", prefix):
-            prefix, name = prefix[:parent.start()], parent[0] + name
+        qualifier = None
+        if parent := re.search(rf"({_TOKEN.pattern})\.$", prefix):
+            prefix, qualifier = prefix[:parent.start()], parent[1]
         elif query.startswith(".", end):
             if end + 1 in titles:
-                end, column = titles[end + 1]
-                name += "." + column
+                qualifier = name
+                end, name = titles[end + 1]
             elif token := _TOKEN.match(query, end + 1):
-                end, name = token.end(), name + "." + token[0]
-        yield prefix.strip(), name
+                end, qualifier, name = token.end(), name, token[0]
+        yield prefix.strip(), qualifier, name
         previous = end
 
 
 def _trace_covers_quoted_targets(query, path):
     # A literal attached to a role needs evidence even if retrieval missed it.
-    names = {}
-    for node in path:
-        names[node.asset_type] = (node.name, node.display_name)
-        if node.asset_type == "field" and node.table_name:
-            names["field"] += (f"{node.table_name}.{node.name}",)
+    names = {c.asset_type: (c.name, c.display_name) for c in path}
+
+    def matches(kind, value):
+        return any(n and _name_pattern(n).fullmatch(value) for n in names.get(kind, ()))
+
     roles = {"field": _KIND["field"], "table": "来源表|" + _KIND["table"]}
     role = None
-    for prefix, title in _trace_literals(query):
+    for prefix, qualifier, title in _trace_literals(query):
         if not re.fullmatch(_SUBJECT_SEPARATOR, prefix, re.I):
             # The first name in a list can also be an unquoted path identifier.
             if separator := re.search(rf"(?:{_SUBJECT_SEPARATOR})$", prefix, re.I):
-                aliases = (name for group in names.values() for name in group)
+                aliases = [name for group in names.values() for name in group]
+                aliases.extend(f"{c.table_name}.{c.name}" for c in path if c.asset_type == "field" and c.table_name)
                 prefix = _without_names(prefix[:separator.start()], aliases)
             prefix = prefix.rstrip(":：").rstrip()
             role = next((k for k, marker in roles.items() if re.search(rf"(?:{marker})$", prefix, re.I)), None)
-        if role and title and not any(n and _name_pattern(n).fullmatch(title) for n in names.get(role, ())):
+        if not role:
+            continue
+        if qualifier is None:
+            if not title or matches(role, title):
+                continue
+            # A single quoted name may contain dots inside either registered
+            # component. Separately quoted components have a fixed boundary.
+            parts = ((title[:i], title[i + 1:]) for i, char in enumerate(title) if char == ".")
+        else:
+            parts = [(qualifier, title)]
+        if role != "field" or not any(matches("table", t) and matches("field", f) for t, f in parts):
             return False
     return True
 
