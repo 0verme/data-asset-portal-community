@@ -276,12 +276,48 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.assertEqual(("answered", {METRIC}), (answer["status"], refs))
         self.assertIn("\n```\n" + value + "\n```", answer["answer"])
         self.assertNotIn("'a b'", answer["answer"])
+        self.assertIn(value, answer["candidates"][0]["description"])
+        self.assertIn(value, self.selector.chosen[0]["description"])
         self.change_catalog("UPDATE p_indicator_item SET caliber_formula=caliber_formula || printf('%600s', ' ') "
                             "WHERE indicator_id='ORD00001'")
         answer, _, _, _ = self.stream(FORMULA)
         self.assertEqual("partial_answer", answer["status"])
         self.assertIn("尚未核实：登记公式", answer["answer"])
         self.assertNotIn(value, answer["answer"])
+
+    def test_registered_codes_match_the_definition_caliber_and_citation(self):
+        self.change_catalog(
+            "UPDATE p_indicator_item SET meaning_desc='渠道 A  01 的销售额。', "
+            "caliber_desc='计入 A  01，排除 A 01。' WHERE indicator_id='ORD00001'"
+        )
+        answer, refs, _, _ = self.stream("销售额的登记定义和统计口径是什么？")
+        self.assertEqual(("answered", {METRIC}), (answer["status"], refs))
+        for value in ("渠道 A  01 的销售额。", "计入 A  01，排除 A 01。"):
+            self.assertIn(f"` {value} `", answer["answer"])
+            self.assertIn(value, answer["candidates"][0]["description"])
+            self.assertIn(value, self.selector.chosen[0]["description"])
+
+    def test_definition_limit_counts_registered_spaces(self):
+        self.change_catalog(
+            "UPDATE p_indicator_item SET meaning_desc='A  01' || printf('%0495d', 1) WHERE indicator_id='ORD00001'"
+        )
+        query = "销售额的业务含义是什么？"
+        answer, _, _, _ = self.stream(query)
+        self.assertEqual("answered", answer["status"])
+        self.change_catalog("UPDATE p_indicator_item SET meaning_desc=meaning_desc || '元' WHERE indicator_id='ORD00001'")
+        answer, refs, _, _ = self.stream(query)
+        self.assertEqual(("partial_answer", {METRIC}), (answer["status"], refs))
+        self.assertIn("尚未核实：登记定义", answer["answer"])
+        self.assertFalse(answer["resultsTruncated"])
+
+    def test_spacing_cannot_hide_a_pending_basis(self):
+        self.change_catalog(
+            "UPDATE p_indicator_item SET meaning_desc='订单数和用户数分别统计。', "
+            "caliber_desc='按订单数统计。最终口径' || printf('%40s', ' ') || '待确认。' WHERE indicator_id='ORD00001'"
+        )
+        answer, refs, _, _ = self.stream("销售额按订单数还是用户数统计？")
+        self.assertEqual(("partial_answer", {METRIC}), (answer["status"], refs))
+        self.assertIn("尚未核实：所问业务限定条件的适用性", answer["answer"])
 
     def test_rendered_roles_not_selection_count_determine_completeness(self):
         evidence = IndicatorAnswer(

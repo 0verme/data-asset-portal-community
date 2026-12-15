@@ -395,8 +395,14 @@ def _indicator_scope(query, request, candidates, tables, edges, matches):
             qualifier_names.extend((column.name, column.table_name))
             facts.append(IndicatorFact("inputs", identity(column), f"{column.table_name}.{column.name}"))
 
+    caliber, definition = registration.caliber, registration.definition
+    if request.caliber_choice and metric.retrieval_source == "local":
+        # Keep the existing Local comparison inputs. Padding must not push
+        # a pending qualifier outside the bounded check. Display the originals.
+        caliber = " ".join(caliber.split())
+        definition = " ".join(definition.split())
     if (request.has_unproven_limit(tuple(name for name in qualifier_names if name))
-            or request.has_unproven_choice(registration.caliber, registration.definition)):
+            or request.has_unproven_choice(caliber, definition)):
         obligations.add("applicability")
     obligation_set = frozenset(obligations)
     missing = obligation_set - {fact.role for fact in facts}

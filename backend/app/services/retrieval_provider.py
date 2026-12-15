@@ -53,6 +53,11 @@ def _safe_text(value: Any, limit: int = 2000) -> str:
     return " ".join(value.split())[:limit]
 
 
+def _detail_text(value: Any) -> str:
+    # Blanks carry no fact. Interior spaces can distinguish two registered codes.
+    return value if isinstance(value, str) and value.strip() else ""
+
+
 def _timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -162,7 +167,7 @@ class LocalSearchProvider:
         values = []
         clipped = False
         for label, raw_value in parts:
-            text = _safe_text(raw_value, 501)
+            text = _detail_text(raw_value)
             clipped |= len(text) > 500
             if text:
                 values.append(f"{label}：{text[:500]}")
@@ -276,13 +281,11 @@ class LocalSearchProvider:
 
         if asset_type == "indicator":
             def complete_text(key):
-                text = _safe_text(detail.get(key), 501)
+                text = _detail_text(detail.get(key))
                 return text if len(text) <= 500 else ""
 
-            formula = detail.get("caliberFormula")
             candidate._indicator_registration = IndicatorRegistration(
-                definition=complete_text("meaning"),
-                formula=formula if isinstance(formula, str) and formula.strip() and len(formula) <= 500 else "",
+                definition=complete_text("meaning"), formula=complete_text("caliberFormula"),
                 caliber=complete_text("caliber"), source_table=result[0], result_field=result[1],
             )
         if asset_type == "indicator" and not clipped and all(
