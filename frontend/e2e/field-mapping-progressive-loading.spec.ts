@@ -880,6 +880,114 @@ async function expectVisibleRowAction(action: Locator) {
   })).toBe(true);
 }
 
+test("field-mapping column contract lets the keyboard sort and reset table rows", async ({ page, browserName }) => {
+  // At the bottom of a short workspace, the focused button can still be partially clipped.
+  await page.setViewportSize({ width: 1440, height: 580 });
+  const items = [tableRow("TABLE_B"), tableRow("TABLE_A"), tableRow("TABLE_C")];
+  const requests = await installApiFixtures(page, {
+    onTables: (route) => route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 50 } }),
+  });
+  await page.goto("/field-mapping?tab=table");
+  const table = page.locator("#field-mapping-results-table");
+  const names = table.locator("tbody tr td:nth-child(2)");
+  const trigger = page.getByRole("button", { name: /^排序/ });
+  await expect(names).toHaveText(["TABLE_B", "TABLE_A", "TABLE_C"]);
+  await page.getByRole("button", { name: /字段维度/ }).focus();
+  await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  for (const [direction, action, first] of [
+    ["ascending", "升序", "TABLE_A"],
+    ["descending", "降序", "TABLE_C"],
+    ["", "取消排序", "TABLE_B"],
+  ] as const) {
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem")).toHaveCount(7);
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: new RegExp(`源系统表.*仅本页.*${action}`) })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(trigger).toBeFocused();
+    await expect(names.first()).toHaveText(first);
+    await expect(table.locator("th[aria-sort]")).toHaveCount(direction ? 1 : 0);
+    if (direction) {
+      await expect(table.getByRole("columnheader", { name: /源系统表/ })).toHaveAttribute("aria-sort", direction);
+      await expect(trigger).toHaveAccessibleName(new RegExp(`源系统表.*仅本页.*${action}`));
+    }
+  }
+  expect(requests.tables).toHaveLength(1);
+  expect(requests.fields).toHaveLength(0);
+});
+
+test("field-mapping column contract keeps keyboard sort in sync with field headers and page requests", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests = await installApiFixtures(page, {
+    onFields: (route, url) => route.fulfill({
+      json: { items: [fieldRow], total: 51, page: Number(url.searchParams.get("page")), pageSize: 50 },
+    }),
+  });
+  await page.goto("/field-mapping?tab=field");
+  const table = page.locator("#field-mapping-results-table");
+  const trigger = page.getByRole("button", { name: /^排序/ });
+  await page.getByRole("button", { name: "下一页" }).click();
+  await expect.poll(() => requests.fields.at(-1)?.searchParams.get("page")).toBe("2");
+  await trigger.press("Space");
+  await expect(page.getByRole("menuitem")).toHaveCount(10);
+  await expect(page.getByRole("menuitem", { name: /仅本页/ })).toHaveText([/目标层/, /入仓方式/]);
+  await expect(page.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("menuitem", { name: /映射规则.*升序/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  expect(requests.fields.at(-1)?.searchParams.get("page")).toBe("2");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("menuitem").last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  const header = table.getByRole("columnheader", { name: /映射规则/ });
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await expect(trigger).toBeFocused();
+  const params = requests.fields.at(-1)?.searchParams;
+  expect(params?.get("page")).toBe("1");
+  expect(params?.get("sortKey")).toBe("mappingRule");
+  expect(params?.get("sortDirection")).toBe("asc");
+  await header.click();
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+  await expect(trigger).toHaveAccessibleName(/映射规则.*降序/);
+  await page.getByRole("button", { name: /表维度/ }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(trigger).toHaveAccessibleName("排序");
+  await expect(table.locator("th[aria-sort]")).toHaveCount(0);
+});
+
+test("field-mapping column contract keeps the sort menu above fixed cells on short screens", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const items = Array.from({ length: 12 }, (_, index) => ({ ...fieldRow, srcField: `FIELD_${index}` }));
+  await installApiFixtures(page, {
+    onFields: (route) => route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 50 } }),
+  });
+  await page.goto("/field-mapping?tab=field");
+  await expect(page.locator(".fm-table-wrap tbody tr")).toHaveCount(items.length);
+  const trigger = page.getByRole("button", { name: "排序" });
+  await trigger.focus();
+  await trigger.evaluate((button) => {
+    button.closest<HTMLElement>(".main")!.scrollTop += button.getBoundingClientRect().top - 140;
+  });
+  await page.keyboard.press("Enter");
+  const options = page.getByRole("menuitem");
+  await expect(options).toHaveCount(10);
+  for (const [index, option] of (await options.all()).entries()) {
+    if (index > 0) await page.keyboard.press("ArrowDown");
+    await expect(option).toBeFocused();
+    await expect.poll(() => option.evaluate((item) => {
+      const rect = item.getBoundingClientRect();
+      return [rect.left + 5, rect.right - 5].every((x) =>
+        [rect.top + 5, rect.bottom - 5].every((y) => item.contains(document.elementFromPoint(x, y))));
+    })).toBe(true);
+  }
+});
+
 test("field-mapping column contract keeps the keyboard action beside the pinned columns", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 960, height: 340 });
   await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));

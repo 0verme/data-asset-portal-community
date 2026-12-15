@@ -63,6 +63,10 @@
 
 七项统计常驻页面顶部，展开「查看统计口径」可查字段映射覆盖率和入仓配置完整率的计算范围。手机上查询条件默认收起。展开后可编辑条件，点击「查询」应用。收起面板仍可看到已应用的条件，尚未应用的修改会单独提示，重新展开即可继续编辑。
 
+点击列名可以排序。也可以按 `Tab` 移到结果区的「排序」，按 `Enter` 展开菜单，用方向键选择列，再按 `Enter` 确认。重复选择同一列会依次升序、降序、恢复默认顺序。按 `Esc` 关闭菜单，保留原顺序。
+
+更改排序会回到第一页。菜单中标有「仅本页」的列只对每页内的记录排序，包括表维度的所有排序列，以及 Remote 模式下字段维度的「目标层」和「入仓方式」。字段维度的其他列先[排序再分页](./api-contract.md#33-查询参数)。
+
 在表维度和字段维度中，按 `Tab` 或 `Shift+Tab` 移到「查看字段映射」或有权访问的「辅助引用」时，表格会按需滚动，避免固定列或表头遮住按钮。按 `Enter` 打开当前行的映射或引用。
 
 **数据表**：`p_data_source`、`p_upstream_system`、`p_field_mapping_table`、`p_field_mapping_field`；`p_field_mapping_table.upstream_system_id` 外键关联 `p_upstream_system.system_pk`，`p_data_source` 仅保留为兼容的公共数据源关系。旧 `p_field_mapping_change_log` DDL 仅作为 docs-only reference 保留，当前没有对应 runtime service，不参与 canonical availability contract。

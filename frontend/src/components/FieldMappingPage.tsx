@@ -66,7 +66,7 @@ import {
 import type { FieldMappingStatsStatus } from "./fieldMapping/fieldMappingStatsState.ts";
 import { Icon } from "./ui.tsx";
 import { nextTableSort } from "../utils/tableSort.ts";
-import { Button, TablePagination } from "../ui/index.ts";
+import { Button, DropdownMenu, TablePagination } from "../ui/index.ts";
 
 type MappingTab = "table" | "field";
 
@@ -133,6 +133,9 @@ function MappingTableHeader({
   onSort,
 }: MappingTableHeaderProps) {
   const { t } = useTranslation("fieldMapping");
+  const ariaSort = (key: MappingColumnKey) => sort.key === key
+    ? sort.direction === "asc" ? "ascending" : "descending"
+    : undefined;
   const fieldGroups = fieldColumns.reduce<Array<{ group: FieldColumn["group"]; columns: FieldColumn[] }>>((groups, column) => {
     const currentGroup = groups.at(-1);
     if (currentGroup?.group === column.group) {
@@ -163,6 +166,7 @@ function MappingTableHeader({
         {tab === "field" ? fieldColumns.filter(isFieldBusinessColumn).map((column) => (
           <th
             key={column.key}
+            aria-sort={ariaSort(column.key)}
             onClick={column.sortable === false ? undefined : () => onSort(column.key)}
           >
             <span>{t(`columns.${column.key}`)}{column.sortable === false ? "" : sortMarker(sort, column.key)}</span>
@@ -170,6 +174,7 @@ function MappingTableHeader({
         )) : orderedTableColumns.map((column) => (
           <th
             key={column.key}
+            aria-sort={ariaSort(column.key)}
             className={column.align === "right" ? "is-right" : ""}
             onClick={column.sortable === false ? undefined : () => onSort(column.key)}
           >
@@ -562,6 +567,17 @@ export function FieldMappingPage({
   ];
   const orderedTableColumns = orderedTableColumnKeys.map((key) => tableColumns.find((column) => column.key === key))
     .filter((column): column is TableColumn => Boolean(column));
+  const sortableColumns = (tab === "field" ? FIELD_COLUMNS.filter(isFieldBusinessColumn) : orderedTableColumns)
+    .filter((column) => column.sortable !== false);
+  const sortedColumn = sortableColumns.find((column) => column.key === sort.key);
+  const sortLabel = (key: Exclude<MappingColumnKey, "__arrow">, state: FieldMappingSortState) => {
+    // The remote field list does not order these two columns before pagination.
+    const pageOnly = tab === "table" || (API_MODE === "remote" && (key === "targetLayer" || key === "loadMode"));
+    const column = t(`columns.${key}`);
+    return t(`sort.${state.key ? state.direction : "clear"}`, {
+      column: pageOnly ? t("sort.pageColumn", { column }) : column,
+    });
+  };
 
   const setDraftValue = (key: keyof FieldMappingFilterState) => (
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
@@ -811,6 +827,24 @@ export function FieldMappingPage({
             <span>
               <Trans t={t} i18nKey="results.count" values={{ count: totalRows }} components={{ total: <b /> }} />
             </span>
+            <DropdownMenu>
+              <DropdownMenu.Trigger
+                render={<Button type="button" className="btn" />}
+                aria-label={sortedColumn ? `${t("sort.label")} ${sortLabel(sortedColumn.key, sort)}` : t("sort.label")}
+              >
+                {t("sort.label")}
+                <span className="fm-sort-indicator" aria-hidden="true">
+                  {sortedColumn ? sortMarker(sort, sortedColumn.key) : "↕"}
+                </span>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content className="fm-sort-menu" align="end" positionMethod="fixed">
+                {sortableColumns.map(({ key }) => (
+                  <DropdownMenu.Item key={key} onClick={() => toggleSort(key)}>
+                    {sortLabel(key, nextTableSort(sort, key))}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
+            </DropdownMenu>
             {canExport ? <Button className="btn" variant="secondary" type="button" onClick={exportCurrentTab}>
               <Icon name="download" size={15} />
               {t("results.export")}
