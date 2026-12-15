@@ -288,6 +288,9 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertFalse(second["operands"]["c"]["formula_reference"])
         operand = first["operands"]["b"]
         self.assertEqual(operand["match"]["status"], "REGISTERED")
+        self.assert_order_count_reference(operand)
+
+    def assert_order_count_reference(self, operand):
         ref, = operand["formula_reference"]
         self.assertEqual(ref["parent"]["citation"]["assetId"], "ORD00004")
         self.assertEqual(ref["part"], "denominator")
@@ -295,6 +298,29 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(ref["evidence"]["quote"], "有效订单数（ORD00003）")
         self.assertTrue(ref["parent"]["caliber"].startswith(ref["evidence"]["quote"], ref["evidenceOffset"]))
         self.assertTrue(ref["parent"]["caliberFormula"].startswith(ref["fragment"], ref["formulaOffset"]))
+
+    def test_denominator_code_locates_the_registered_formula_without_recommending_reuse(self):
+        for label in ("ORD00003", "有效订单数（编码 ORD00003）"):
+            with self.subTest(denominator=label):
+                query = f"研发平均客单价，销售额除以{label}，也可以除以活跃会员数。"
+                plan = {
+                    "target": "平均客单价",
+                    "operands": {k: {"label": v, "sourceQuote": v}
+                                 for k, v in zip("abc", ("销售额", label, "活跃会员数"))},
+                    "expressions": ["a/b", "a/c"],
+                }
+                first, second = self.execute(query, plan)["development"]["branches"]
+                leaf = first["operands"]["b"]
+                candidate, = leaf["match"]["candidates"]
+                self.assertEqual(candidate["registration"]["citation"]["assetId"], "ORD00003")
+                self.assertEqual(candidate["advice"]["kind"], "confirm_conditions")
+                self.assertIsNone(candidate["advice"]["evidence"])
+                self.assert_order_count_reference(leaf)
+                self.assertFalse(second["operands"]["c"]["formula_reference"])
+                for branch in (first, second):
+                    self.assertFalse(branch["operands"]["a"]["formula_reference"])
+                    self.assertEqual(branch["target"]["status"], "UNKNOWN")
+                    self.assertEqual(branch["zeroDenominator"]["status"], "pending")
 
     def test_gate_and_intent(self):
         for q in [
@@ -865,7 +891,11 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 self.assertIn(code, pools[key])
                 leaf = result["development"]["branches"][0]["operands"][key]
                 self.assertEqual(leaf["requirement"], labels[key])
-                self.assertEqual(leaf["formula_reference"], [])
+                if key == "b":
+                    # The registered denominator can be verified independently of the invalid advice key.
+                    self.assert_order_count_reference(leaf)
+                else:
+                    self.assertEqual(leaf["formula_reference"], [])
                 match = leaf["match"]
                 self.assertEqual((match["status"], match["coverage"]), ("REGISTERED", "verification_incomplete"))
                 candidate, = match["candidates"]
