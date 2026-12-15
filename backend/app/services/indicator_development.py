@@ -35,7 +35,7 @@ from ..contracts.indicator_development import (
 from ..fastapi.public_catalog import project_public_catalog_value
 from ..settings import PublicCatalogProfile, get_public_catalog_profile
 from .indicator_development_formula import (
-    bind_formula_reference, is_derived_registration, registered_denominator, zero_policy,
+    bind_formula_reference, identifier_tokens, is_derived_registration, registered_denominator, zero_policy,
 )
 from .indicator_service import IndicatorDataSourceError, IndicatorNotFoundError, indicator_service
 
@@ -262,11 +262,6 @@ def _only_formula_source(row: Registration, parents: set[str], label: str, requi
     return derived and not requests_registration(row, label, requirement)
 
 
-def _identifier_tokens(text: str) -> set[str]:
-    # Substrings of identifiers are not user-provided codes (e.g. CODE12 in CODE12-INVALID).
-    return set(re.findall(r"[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*", text))
-
-
 def _requested_codes(text: str) -> set[str]:
     if re.fullmatch(_LITERAL_ID, text) and re.search(r"[0-9_]", text):
         return {text}
@@ -286,7 +281,7 @@ def _bound_label(
     if not codes or label == source:
         return label
     requested = _operand_codes(source)
-    if codes.issubset(requested or _identifier_tokens(source)):
+    if codes.issubset(requested or identifier_tokens(source)):
         return label
     # A name like UV_7D can itself look like a code. Only a verified registration
     # from this operand's pool can bind that name to a different explicit code.
@@ -394,7 +389,7 @@ def _denominator_reference(lookup, rows, plan, key, match):
         return None
     ref = registered_denominator(parents[0], exact[0])
     # A different name on the numerator side must not conceal the same code.
-    if ref and exact[0].citation.asset_id in _identifier_tokens(ref.parent.caliber[:ref.evidenceOffset]):
+    if ref and exact[0].citation.asset_id in identifier_tokens(ref.parent.caliber[:ref.evidenceOffset]):
         return None
     return ref
 
@@ -438,12 +433,12 @@ class DevelopmentReview:
             item.sourceQuote not in request.query for item in plan.operands.values()
         ):
             raise ValueError("development plan needs a source excerpt for each role")
-        query_tokens = _identifier_tokens(request.query)
+        query_tokens = identifier_tokens(request.query)
         labels = [plan.target, *(item.label for item in plan.operands.values()),
                   *(item.sourceQuote for item in plan.operands.values())]
         for label in labels:
             if any(token not in query_tokens and (token.isupper() or re.search(r"[0-9_]", token))
-                   for token in _identifier_tokens(label)):
+                   for token in identifier_tokens(label)):
                 raise ValueError("unbound identifier in development plan")
         if any(condition not in request.query for condition in plan.conditions):
             raise ValueError("conditions must quote the original request")

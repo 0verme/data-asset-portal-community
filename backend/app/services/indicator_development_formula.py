@@ -56,6 +56,41 @@ _TEXT_OPERATORS = {
 }
 
 
+_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*")
+
+
+def identifier_tokens(text: str) -> set[str]:
+    return set(_IDENTIFIER.findall(text))
+
+
+def _quoted_operand(side: str, quote: str, operand: str) -> bool:
+    start = side.find(quote)
+    if start < 0:
+        return False
+    # Neither the excerpt nor the operand within it may split a registered
+    # identifier. Check offsets in the original text, before slicing the quote.
+    end = start + len(quote)
+    position = side.find(operand, start, end)
+    if position < 0:
+        return False
+    inside = set()
+    for token in _IDENTIFIER.finditer(side):
+        if token.start() >= end:
+            break
+        if token.end() <= start:
+            continue
+        inside.update(range(max(start, token.start() + 1), min(end + 1, token.end())))
+        if token.start() and side[token.start() - 1] in "0123456789_":
+            inside.add(token.start())
+    if start in inside or end in inside:
+        return False
+    while position >= 0:
+        if position not in inside and position + len(operand) not in inside:
+            return True
+        position = side.find(operand, position + 1, end)
+    return False
+
+
 def bind_formula_reference(
     parent: Registration, *, operand: str, part: FormulaPart, fragment: str, quote: str
 ) -> FormulaReference | None:
@@ -80,7 +115,7 @@ def bind_formula_reference(
         if len(sides) != 2:
             continue
         side, other = sides[index], sides[1 - index]
-        if operand in side and operand not in other and operand in quote and quote in side:
+        if operand not in other and _quoted_operand(side, quote, operand):
             bindings.append(clause.start() + clause.group().index(quote))
     if relations != 1 or len(bindings) != 1 or parent.caliber.count(quote) != 1:
         return None

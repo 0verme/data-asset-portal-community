@@ -190,6 +190,45 @@ class IndicatorDevelopmentTests(unittest.TestCase):
                     self.assertIn("北区", candidate.advice.requirement)
                     self.assertEqual(candidate.advice.evidence.quote, row["caliber"])
 
+    def test_formula_reference_binds_the_whole_identifier_inside_the_quote(self):
+        row = FIXTURE["boundary"][0]["registration"]
+        for code, text, quote, expected in (
+            ("N01", "笔数（N01）", "N01", True),
+            ("N01", "笔数（N01）", "笔数（N01）", True),
+            ("N01", "笔数（N010）", "N01", False),
+            ("N01", "笔数（SN01）", "SN01", False),
+            ("N01", "笔数（_N01）", "N01", False),
+            ("N01", "笔数（9N01）", "N01", False),
+            ("N01", "笔数（N01-OLD）", "N01", False),
+            ("N01", "笔数（K.N01）", "N01", False),
+            ("N01", "笔数（N01_B）", "笔数（N01_B）", False),
+            ("N01", "笔数（N01）和备用笔数（N010）", "备用笔数（N010）", False),
+            ("编码 N01", "笔数（编码 N01）", "编码 N01", True),
+            ("编码 N01", "笔数（编码 N010）", "编码 N01", False),
+            ("N01笔数", "SN01笔数", "N01笔数", False),
+            ("N01", "N010和N01", "N010和N01", True),
+            ("UV 和 UV", "SUV 和 UV 和 UV", "SUV 和 UV 和 UV", True),
+            ("笔数", "笔数（N010）", "笔数（N01", False),
+            ("笔数", "SN01笔数", "N01笔数", False),
+            ("笔数", "笔数（N010）", "笔数", True),
+            ("UV", "累计UV", "UV", True),
+            ("UV", "累计UV_7D", "UV", False),
+        ):
+            with self.subTest(code=code, text=text, quote=quote):
+                parent = {**row, "id": "R01", "name": "均价", "caliber": f"按实收额除以{text}计算。",
+                          "caliberFormula": "SUM(paid) / COUNT(id)"}
+                session = review(f"均价，实收额除以{code}。", {"a": "实收额", "b": code},
+                                 target="均价", expressions=["a/b"], read={"R01": parent}.__getitem__)
+                lookup = session.lookup(operands={"b": RoleLookup("complete", (), ("R01",))})
+                proposal = Comparison(operands={"b": {"formula_reference": [{
+                    "parent_id": "R01", "part": "denominator", "fragment": "COUNT(id)", "quote": quote,
+                }]}})
+                leaf = session.publish(lookup, proposal).branches[0].operands["b"]
+                self.assertEqual(len(leaf.formula_reference), int(expected))
+                if expected:
+                    ref, = leaf.formula_reference
+                    self.assertEqual((ref.evidence.quote, ref.evidenceOffset), (quote, parent["caliber"].index(quote)))
+
     def test_final_gate_wrong_side_rejected_and_same_side_bound_with_offsets(self):
         case = FIXTURE["boundary"][3]
         row = case["registration"]
