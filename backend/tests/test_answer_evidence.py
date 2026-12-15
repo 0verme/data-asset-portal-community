@@ -148,6 +148,17 @@ class EvidenceTests(unittest.TestCase):
                 named = prefix + f"来源表和结果字段「 {label} 」"
                 self.assertFalse(answer_scope(named, [self.r, self.m, result, column], edges).allowed)
 
+        # A role can span several words. Quotes still name the whole title.
+        for label, roles in (("source table", "source table and result field"),
+                             ("Result Field", "source table and result field"),
+                             ("来源表和结果字段", "来源表和结果字段")):
+            with self.subTest(phrase=label):
+                column = peer.model_copy(update={"display_name": label})
+                nodes = [self.r, self.m, result, column]
+                query = f"{prefix} {roles}"
+                self.assertIn(result, answer_scope(query, nodes, edges).required)
+                self.assertFalse(answer_scope(f'{query} "{label}"', nodes, edges).allowed)
+
         # A shorter title inside the requested parent is not a second target.
         short = other.model_copy(update={"table_display_name": "观测记录"})
         query = prefix + "来源表「设备观测记录」和结果字段干球温度"

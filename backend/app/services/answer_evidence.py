@@ -102,10 +102,10 @@ def _trace_covers_names(query, candidates, path):
         return {match.span() for c in items for name in (c.name, c.display_name) if name
                 for match in _name_pattern(name).finditer(query)}
 
-    # A short title inside a path name or role word adds no separate
+    # A short title inside a path name or unquoted role phrase adds no separate
     # obligation. Each longer name must be covered in its entirety.
     covered = mentions(path)
-    covered.update(m.span() for m in re.finditer(_role_word_pattern("trace"), query, re.I)
+    covered.update(m.span() for m in re.finditer(_role_phrase_pattern("trace"), query, re.I)
                    if not is_quoted_title(query, *m.span()))
     return all(any(start <= left and right <= end for start, end in covered)
                for left, right in mentions(candidates) - covered)
@@ -662,12 +662,12 @@ def _indicator_definition(query, target, searches):
     return bool(re.search(r"(?:包含|包括|计入|不含|排除|剔除)(?:已)?" + population, caliber.replace("的", "")))
 
 
-def _role_word_pattern(intent):
+def _role_phrase_pattern(intent):
     common = r"请|从|在|中|的|到|和|与|分别|说明|引用|这两个|字段|数据表|指标|报表|[，,、。.?？\s]"
     words = (r"对比|比较|区别|差异|含义|业务|有什么|是什么|\b(?:compare|and|with|fields?|in|tables?|differences?)\b"
              if intent == "comparison" else
              r"追溯|溯源|血缘|登记|来源表|结果字段|对应|来源|\b(?:trace|lineage|from|to|source|result|field|table|and)\b")
-    return f"(?:{common}|{words})"
+    return f"(?:{common}|{words})+"
 
 
 def _only_requested_roles(query, nodes, intent):
@@ -675,7 +675,7 @@ def _only_requested_roles(query, nodes, intent):
     # additional unknown operand or an unrelated question in the same text.
     names = (name for c in nodes for name in (c.name, c.display_name, c.table_name, c.table_display_name))
     rest = _without_names(query, names).casefold()
-    return re.fullmatch(_role_word_pattern(intent) + "+", rest) is not None
+    return re.fullmatch(_role_phrase_pattern(intent), rest) is not None
 
 
 def target_coverage_proven(query, scope, selected, verified, searches):
