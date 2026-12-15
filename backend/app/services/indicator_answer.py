@@ -456,6 +456,23 @@ class IndicatorFact:
 _INLINE_MARKUP = re.compile(r"[\\`*~\[<&\t\r\n]|(?<!\w)_|_(?!\w)")
 
 
+def _code_span(value: str) -> str:
+    # Only an equal-length run closes an inline span. Use the shortest
+    # available one to leave room for the other facts.
+    runs = set(re.findall(r"`+", value))
+    fence = "`"
+    while fence in runs:
+        fence += "`"
+    return f"{fence} {value} {fence}"
+
+
+def inline_catalog_text(value: str) -> str:
+    """Keep a single-line catalog value literal inside a Markdown list item."""
+    if "  " in value or _INLINE_MARKUP.search(value):
+        return _code_span(value)
+    return value
+
+
 @dataclass(frozen=True)
 class IndicatorAnswer:
     required: frozenset[Role]
@@ -471,19 +488,14 @@ class IndicatorAnswer:
             # An unmatched marker in one fact (even the name) can consume
             # the delimiters of a later fact in the same Markdown paragraph.
             if fact.role == "formula" or _INLINE_MARKUP.search(value):
-                runs = set(re.findall(r"`+", value))
                 if re.search(r"\s{2,}|[\t\r\n]", value):
                     # A preformatted block also preserves significant whitespace
                     # inside a registered string literal in Chromium.
+                    runs = set(re.findall(r"`+", value))
                     fence = "`" * max(3, 1 + max(map(len, runs), default=0))
                     line = f"{LABEL[fact.role]}：\n{fence}\n{value}\n{fence}"
                 else:
-                    # Only an equal-length run closes an inline span. Use the
-                    # shortest available one to leave room for the other facts.
-                    fence = "`"
-                    while fence in runs:
-                        fence += "`"
-                    line = f"{LABEL[fact.role]}：{fence} {value} {fence}"
+                    line = f"{LABEL[fact.role]}：{_code_span(value)}"
             else:
                 line = f"{LABEL[fact.role]}：{value}"
             if len("\n".join([*lines, line])) + len(gap) + 96 <= budget:

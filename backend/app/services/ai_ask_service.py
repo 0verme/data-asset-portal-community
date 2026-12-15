@@ -36,7 +36,7 @@ from .answer_evidence import (
     CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, qualified_lookup, select_evidence,
     without_verified_codes,
 )
-from .indicator_answer import literal_indicator_probe
+from .indicator_answer import inline_catalog_text, literal_indicator_probe
 from .local_query_plan import IDENTIFIER_ONLY
 from .ai_llm_provider import LLMProviderError, OpenAICompatibleLLMProvider
 from .assets_service import AssetFilterCatalogChangedError
@@ -254,12 +254,13 @@ class AIAskService:
 
         def text(value: str | None, limit: int, *, description: bool = False) -> str:
             nonlocal descriptions_complete
-            normalized = " ".join((value or "").split())
-            if len(normalized) <= limit:
-                return normalized
-            if description:
-                descriptions_complete = False
-            return normalized[:limit - 1] + "…"
+            # Fold line breaks for the summary, but keep spaces within a code or rule.
+            normalized = " ".join(line.strip() for line in (value or "").splitlines() if line.strip())
+            if len(normalized) > limit:
+                if description:
+                    descriptions_complete = False
+                normalized = normalized[:limit - 1] + "…"
+            return inline_catalog_text(normalized)
 
         lines: list[str] = []
         type_labels = {"report": "报表", "indicator": "指标", "api": "API"}

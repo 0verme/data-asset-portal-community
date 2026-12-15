@@ -2475,6 +2475,31 @@ test("an answer without done is an interrupted stream and remains unpublished", 
   await expect(page.getByLabel("已核实引用来源")).toHaveCount(0);
 });
 
+test("field rules and distinct codes stay readable in the answer and expanded citation", async ({ page }) => {
+  const query = "余额金额字段的含义是什么？";
+  const name = "余额  A01";
+  const rule = "只计[普通账户](含补录)，按数量*单价*系数，区分 A  01 和 A 01。";
+  const response = {
+    ...answer(query),
+    answer: "- 数据表：账户余额表（ACC）\n  字段：` " + name + " `（AMT）；目录描述：` " + rule + " `",
+    candidates: [{
+      ...candidate(), tableName: "ACC", tableDisplayName: "账户余额表",
+      fieldName: "AMT", fieldDisplayName: name, fieldDescription: rule,
+    }],
+  };
+  await openAiPortal(page);
+  await page.route("**/api/ai/ask/stream", route => route.fulfill(sseResponse(response, query)));
+  await page.getByRole("textbox", { name: "搜索数据资产" }).fill(query);
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  const summary = page.getByLabel("AI 回答摘要");
+  await expect(summary.locator("code")).toHaveCount(2);
+  expect(await summary.innerText()).toContain(name);
+  expect(await summary.innerText()).toContain(rule);
+  expect(await page.locator(".sp-ai-candidate-title").innerText()).toBe(name);
+  await page.getByRole("button", { name: "引用详情：" + name }).click();
+  expect(await page.locator(".sp-ai-citation-details").innerText()).toContain(rule);
+});
+
 test("registered indicator facts render literally and restore with their citation", async ({ page }) => {
   const query = "SYNTH_INDICATOR_001 的登记定义、计算公式和统计口径是什么？";
   const name = "合成运行率`估算";

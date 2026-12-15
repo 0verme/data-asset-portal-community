@@ -613,6 +613,43 @@ class AiAskServiceTests(unittest.TestCase):
         self.assertIn("合成法人单位标识", response.answer)
         self.assertIn("ACCOUNT_BALANCE", response.answer)
 
+    def test_catalog_summary_keeps_literal_names_rules_and_codes(self):
+        description = "只计[普通账户](含补录)，按数量*单价*系数，区分 A  01 和 A 01。"
+        for item, query in (
+            (FIELD, "ACCOUNT_BALANCE.BALANCE_AMT 的含义是什么？"),
+            (TABLE, "请解释 ACCOUNT_BALANCE 数据表。"),
+            (RagRecommendation(assetId="R_1", assetType="report", name="R_1"), "R_1 的含义是什么？"),
+        ):
+            with self.subTest(query=query):
+                value = item.model_copy(update={"display_name": "余额`估算", "description": description})
+                service, _, _ = self._service(retrieval=RagRecommendationsResponse(
+                    query=query, status="available", count=1, recommendations=[value],
+                ))
+                response = service.ask(AiAskRequest(query=query), profile="strict")
+
+                self.assertEqual("answered", response.status)
+                self.assertIn("`` 余额`估算 ``", response.answer)
+                self.assertIn(f"` {description} `", response.answer)
+                self.assertEqual(description, response.candidates[0].description)
+                self.assertEqual([(item.asset_id, item.field_id)], [(c.asset_id, c.field_id) for c in response.citations])
+
+    def test_catalog_summary_counts_significant_spaces_before_adding_delimiters(self):
+        query = "ACCOUNT_BALANCE.BALANCE_AMT 的含义是什么？"
+        for size, expected in ((400, "answered"), (401, "partial_answer")):
+            with self.subTest(size=size):
+                description = "编码 A  01。".ljust(size - 1, "甲") + "乙"
+                service, _, _ = self._service(retrieval=RagRecommendationsResponse(
+                    query=query, status="available", count=1,
+                    recommendations=[FIELD.model_copy(update={"description": description})],
+                ))
+                response = service.ask(AiAskRequest(query=query), profile="strict")
+
+                self.assertEqual(expected, response.status)
+                shown = description if size == 400 else description[:399] + "…"
+                self.assertIn(f"` {shown} `", response.answer)
+                self.assertEqual(description, response.candidates[0].field_description)
+                self.assertFalse(response.results_truncated)
+
     def test_explanation_checks_the_rendered_description_without_truncating_citations(self):
         for item, query in (
             (FIELD, "请解释 ACCOUNT_BALANCE 的 BALANCE_AMT 字段。"),
