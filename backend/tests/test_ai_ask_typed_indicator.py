@@ -254,6 +254,9 @@ class TypedAskTests(fixture.TypedSnapshotFixture):
         result = self.run_stream(expected="failed")
         self.assertEqual(result["reasonCode"], "invalid_citation")
         self.assertEqual([stage for stage, _ in self.calls], ["selection", "repair"])
+        repair = self.model.complete_json.call_args.kwargs
+        self.assertEqual(repair["user_payload"]["requiredIndicatorRoles"], {"e1": "indicator", "e2": "table"})
+        self.assertNotIn("至少需要", repair["system_prompt"])
         self.assertFalse(result["citations"] or result["candidates"])
 
     def test_missing_approval_and_failed_factory_do_not_change_providers(self):

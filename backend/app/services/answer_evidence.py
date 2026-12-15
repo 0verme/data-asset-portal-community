@@ -999,9 +999,16 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
             raise CatalogAccessRevoked
         options = {"cancel_event": cancel_event} if cancel_event is not None else {}
         stage = "repair" if attempt else "selection"
+        prompt = _REPAIR if attempt else _SYSTEM_PROMPT
+        # Typed indicator roles already have a dedicated instruction and example.
+        if category == "missing_required_role" and len(required) > 1 and "requiredIndicatorRoles" not in payload:
+            prompt += (
+                f"\n本次至少需要 {len(required)} 条独立的 direct 引用。"
+                "请逐个核对 requiredKeys，重新返回完整的 claims，每个必选键单独一条。"
+            )
         try:
-            raw = provider.complete_json(system_prompt=_REPAIR if attempt else _SYSTEM_PROMPT,
-                                         user_payload=payload, stage=stage, request_id=trace_id, **options)
+            raw = provider.complete_json(system_prompt=prompt, user_payload=payload, stage=stage,
+                                         request_id=trace_id, **options)
             if cancel_event is not None and cancel_event.is_set():
                 raise LLMProviderError("cancelled")
             answer, selected = _parse(raw, by_key, required, scope)
