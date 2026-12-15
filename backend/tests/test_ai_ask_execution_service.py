@@ -608,6 +608,40 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertFalse(completion["answerComplete"])
         self.assertEqual("target_evidence_gap", completion["coverageReason"])
 
+    def test_attribute_cannot_rely_on_a_clipped_field_or_parent_detail(self):
+        for hit, subject in (
+            (TABLE_7, "AUTHORITATIVE_TABLE_7"),
+            (FIELD_7, "AUTHORITATIVE_TABLE_7"),
+            (FIELD_7, "AUTHORITATIVE_TABLE_7.AUTHORITATIVE_FIELD_11"),
+        ):
+            query = f"{subject} 采用哪种参考标准？"
+            for size, status in ((400, "answered"), (401, "partial_answer"), (2000, "partial_answer"),
+                                 (2001, "insufficient_evidence")):
+                with self.subTest(hit=hit.name, subject=subject, size=size):
+                    assets = StubAssetsService()
+                    message = "参考标准：待确认" if size > 2000 else "参考标准为 G  01。"
+                    description = message.rjust(size, "甲")
+                    detail = assets.details[7]
+                    field = "." in subject
+                    # Clipping the other object cannot invalidate the requested fact.
+                    other = "参考标准为另一个值。".ljust(2001, "乙")
+                    detail["desc"] = other if field else description
+                    detail["fields"][0]["description"] = description if field else other
+                    service, _, llm, _ = self._service(assets=assets, responses={query: search_response(query, [hit])})
+                    events = []
+                    response = service.ask(AiAskRequest(query=query), profile="strict", request_id="attribute",
+                                           event_callback=lambda event, data: events.append((event, data)))
+                    self.assertEqual(description[:2000], llm.calls[-1][1]["candidates"][0]["description"])
+                    self.assertEqual(status, response.status)
+                    self.assertFalse(response.results_truncated)
+                    self.assertEqual([] if size > 2000 else [(7, 11 if field else None)],
+                                     [(c.asset_id, c.field_id) for c in response.citations])
+                    completion = next(data["data"] for event, data in events
+                                      if event == "step_complete" and data["step_id"] == "generating")
+                    self.assertEqual(status == "answered", bool(completion.get("answerComplete")))
+                    if status == "partial_answer":
+                        self.assertEqual("target_evidence_gap", completion["coverageReason"])
+
     def test_comparison_with_repeated_descriptions_requires_every_direct_line(self):
         assets = StubAssetsService()
         template = assets.details[7]["fields"][0]

@@ -288,6 +288,7 @@ def verified_parent_tables(candidates):
                 domain=c.domain, layer=c.layer, source=c.source, retrievalSource=c.retrieval_source,
                 matchReason="父表信息来自当前已核实字段的目录详情。",
             )
+            tables[c.asset_id]._detail_clipped = c._parent_detail_clipped
     return list(tables.values())
 
 
@@ -729,36 +730,31 @@ def _states(candidate, term):
     ) if text)
 
 
-def _attribute_missing(query, selected, scope):
+def _requested_attribute(query, scope):
     if scope.indicator_answer is not None or scope.intent not in {"general", "explanation", "location"}:
-        return False
+        return None
     match = _ATTRIBUTE.search(query)
     if not match or any(re.fullmatch(pattern, match["label"], re.I) for pattern in _KIND.values()):
-        return False
+        return None
     label = match["label"]
     # A trailing verb can describe how the requested field is used, rather
     # than name an attribute of it. Keep the normal field locator contract.
     if re.fullmatch(r"(?:字段|列)(?:来|进行)?(?:记录|存储|保存|表示|代表|标识|描述|承载|维护|登记)", label):
-        return False
-    direct = [item for item, role in selected if role == "direct"]
-    return not direct or any(not _describes_attribute(item, label) for item in direct)
+        return None
+    return label
 
 
 def _describes_attribute(item, label):
-    # A bare label identifies an asset but supplies no rule or value. Negative
-    # declarations in the same clause cannot attest the requested attribute.
+    # An asset name is not a rule. A clipped statement may have lost its qualifier.
+    if item._detail_clipped:
+        return False
     missing = r"(?:未(?:登记|配置|提供|指定|定义|记录|确定)|无此|不(?:含|包含|适用|提供)|待(?:定|确认)|未知|缺失)"
-    description = item.description
-    if item.retrieval_source == "local" and item.asset_type in {"report", "indicator", "api"}:
-        # Keep a qualifier on the next line with its attribute. A clipped
-        # description may have lost the qualifier altogether.
-        description = "" if item._detail_clipped else " ".join(description.split())
-    for text in (item.display_name, description):
-        for clause in re.split(r"[。；;\n]", text or ""):
-            if not _mentioned(clause, label) or clause.strip() == label:
-                continue
-            if re.search(missing, clause):
-                continue
+    for clause in re.split(r"[。；;]", item.description or ""):
+        # A line break cannot detach a pending qualifier or turn a bare label
+        # into a statement by joining it to the next line.
+        if re.search(missing, "".join(clause.split())):
+            continue
+        if any(_mentioned(line, label) and line.strip() != label for line in clause.splitlines()):
             return True
     return False
 
@@ -863,9 +859,12 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
             if cancel_event is not None and cancel_event.is_set():
                 raise LLMProviderError("cancelled")
             answer, selected = _parse(raw, by_key, required, scope)
-            if selected and _attribute_missing(query, selected, scope):
-                scope.gap = "所选目录证据未说明问题中的具体属性，请补充适用的登记说明。"
-                return answer, [], None
+            if selected and (label := _requested_attribute(query, scope)):
+                scope.description_requested = True
+                direct = [item for item, role in selected if role == "direct"]
+                if not direct or any(not _describes_attribute(item, label) for item in direct):
+                    scope.gap = "所选目录证据未说明问题中的具体属性，请补充适用的登记说明。"
+                    return answer, [], None
             if selected or attempt:
                 if scope.indicator_answer is None:
                     scope.gap = scope.gap or _description_gap(query, selected, scope)
