@@ -77,6 +77,13 @@ function sameSnapshot(left: TableSnapshot, right: TableSnapshot): boolean {
     && left.columnWidths.every((width, index) => width === right.columnWidths[index]);
 }
 
+function revealOffset(start: number, end: number, min: number, max: number): number {
+  const focusGap = 4;
+  if (start < min + focusGap) return start - min - focusGap;
+  if (end > max - focusGap) return end - max + focusGap;
+  return 0;
+}
+
 function readColumnWidths(table: HTMLTableElement): number[] {
   const head = table.tHead;
   if (!head?.rows.length) return [];
@@ -100,6 +107,7 @@ export function FieldMappingWideTable({ children, renderStickyHeader }: FieldMap
   const scrollbarTrackRef = useRef<HTMLDivElement>(null);
   const scrollbarThumbRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  const pendingActionRef = useRef<HTMLButtonElement | null>(null);
   const pointerDragRef = useRef<PointerDrag | null>(null);
   const [snapshot, setSnapshot] = useState<TableSnapshot>(EMPTY_SNAPSHOT);
 
@@ -151,6 +159,25 @@ export function FieldMappingWideTable({ children, renderStickyHeader }: FieldMap
         scheduleMeasure();
         return;
       }
+      // Focus can make both the fixed header and the scrollbar appear. Use their
+      // new bounds once, after the gutter settles, so manual scrolling stays free.
+      const action = pendingActionRef.current;
+      pendingActionRef.current = null;
+      if (action?.matches(":focus-visible") && table.contains(action)) {
+        const bounds = action.getBoundingClientRect();
+        const secondCell = action.closest("tr")?.cells[1];
+        const left = secondCell && getComputedStyle(secondCell).position === "sticky"
+          ? secondCell.getBoundingClientRect().right
+          : wrapperRect.left;
+        const headerHeight = reserveScrollbarGap && next.layout.showStickyHeader ? headerRect?.height ?? 0 : 0;
+        const dx = revealOffset(bounds.left, bounds.right, left, wrapperRect.left + wrapper.clientWidth);
+        const dy = revealOffset(bounds.top, bounds.bottom, mainBounds.top + headerHeight, mainBounds.bottom);
+        if (dx) {
+          wrapper.scrollLeft += dx;
+          next.scrollLeft = wrapper.scrollLeft;
+        }
+        if (dy) main.scrollTop += dy;
+      }
       setSnapshot((current) => (sameSnapshot(current, next) ? current : next));
       syncHorizontalScroll(wrapper, stickyHeaderRef.current ?? wrapper);
     };
@@ -172,7 +199,13 @@ export function FieldMappingWideTable({ children, renderStickyHeader }: FieldMap
       scheduleMeasure();
     };
 
+    const onFocus = (event: FocusEvent): void => {
+      if (!(event.target instanceof HTMLButtonElement) || !event.target.matches(":focus-visible")) return;
+      pendingActionRef.current = event.target;
+      scheduleMeasure();
+    };
     const mainScroll = (): void => scheduleMeasure();
+    wrapper.addEventListener("focusin", onFocus);
     wrapper.addEventListener("scroll", syncFromTable, { passive: true });
     main.addEventListener("scroll", mainScroll, { passive: true });
     window.addEventListener("resize", scheduleMeasure);
@@ -191,6 +224,7 @@ export function FieldMappingWideTable({ children, renderStickyHeader }: FieldMap
 
     measure();
     return () => {
+      wrapper.removeEventListener("focusin", onFocus);
       wrapper.removeEventListener("scroll", syncFromTable);
       main.removeEventListener("scroll", mainScroll);
       window.removeEventListener("resize", scheduleMeasure);

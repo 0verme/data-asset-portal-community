@@ -868,6 +868,59 @@ test("field-mapping column contract aligns target values, distinguishes load mod
   expect(requests.tables.length).toBeGreaterThan(1);
 });
 
+async function expectVisibleRowAction(action: Locator) {
+  await expect(action).toBeFocused();
+  await expect.poll(() => action.evaluate((button) => {
+    const cell = button.closest("td")!.getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    // A focused button can still be behind the pinned columns or fixed header.
+    return rect.left >= cell.left && rect.right <= cell.right
+      && [rect.left + 4, rect.right - 4].every((x) =>
+        [rect.top + 4, rect.bottom - 4].every((y) => button.contains(document.elementFromPoint(x, y))));
+  })).toBe(true);
+}
+
+test("field-mapping column contract keeps the keyboard action beside the pinned columns", async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 960, height: 340 });
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const items = Array.from({ length: 12 }, (_, index) => tableRow("TABLE_" + index));
+  await installApiFixtures(page, {
+    onTables: (route) => route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 50 } }),
+  });
+  await page.goto("/field-mapping?tab=table");
+  const action = page.locator(".fm-table-wrap tbody button").first();
+  await expect(action).toBeVisible();
+  await page.locator(".fm-result-head button").last().focus();
+  await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+  await expect(page.locator(".fm-sticky-horizontal-scrollbar")).toBeVisible();
+  await expectVisibleRowAction(action);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL((url) => url.searchParams.get("tablePk") === "pk-TABLE_0");
+});
+
+test("field-mapping column contract keeps the keyboard action below the fixed header on reverse Tab", async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 1440, height: 680 });
+  const items = Array.from({ length: 20 }, (_, index) => ({
+    ...fieldRow, fieldPk: index + 1, srcField: "FIELD_" + index,
+  }));
+  await installApiFixtures(page, {
+    permissions: ["field_mapping:read", "code_table:read", "asset:read", "system:menu:read"],
+    onFields: (route) => route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 50 } }),
+  });
+  await page.goto("/field-mapping?tab=field");
+  const actions = page.locator(".fm-table-wrap tbody button");
+  await expect(actions).toHaveCount(items.length);
+  await actions.nth(8).focus();
+  const previous = actions.nth(7);
+  await previous.evaluate((button) => {
+    const main = button.closest<HTMLElement>(".main")!;
+    main.scrollTop += button.getBoundingClientRect().top - main.getBoundingClientRect().top - 4;
+  });
+  await expect(page.locator(".fm-sticky-table-head")).toBeVisible();
+  await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Shift+Tab" : "Shift+Tab");
+  await expectVisibleRowAction(previous);
+});
+
 test("field-mapping column contract preserves wide scrolling and the fixed header", async ({ page }) => {
   const rows = Array.from({ length: 60 }, (_, index) => ({
     ...fieldRow,

@@ -2953,6 +2953,19 @@
     white-space: nowrap;
   }
 
+  .fm-table tbody .dap-ui-button {
+    max-width: 100%;
+    height: auto;
+    min-height: 36px;
+    padding: 3px 8px;
+    line-height: 1.35;
+    white-space: normal;
+  }
+
+  .fm-table tbody .dap-ui-button svg {
+    flex-shrink: 0;
+  }
+
   .fm-table tbody td.fm-cell-ellipsis-cell {
     max-width: 0;
     overflow: hidden;
