@@ -186,6 +186,30 @@ class EvidenceTests(unittest.TestCase):
         split = answer_scope(prefix + "「站点」.「观测.干球温度」", [self.r, self.m, field], edges)
         self.assertFalse(split.allowed)
 
+        for table_name in ("字段映射表", "本地字段记录", "Field mappings", "Result column map"):
+            column = field.model_copy(update={"table_display_name": table_name})
+            candidates = [self.r, self.m, column]
+            qualified = f'从 {self.report} 的 {self.metric} 追溯 {table_name}.'
+            self.assertTrue(answer_scope(qualified + '"干球温度"', candidates, edges).relation)
+            self.assertFalse(answer_scope(qualified + '"气压"', candidates, edges).allowed)
+            for target in (f'{table_name}."干球温度"', f'「dry_temp」与{table_name} . 「干球温度」'):
+                with self.subTest(target=target):
+                    self.assertTrue(answer_scope(prefix + " " + target, candidates, edges).relation)
+                    for suffix in (" 与「气压」", "，来源表「旧站点」", "，结果字段「湿度」"):
+                        self.assertFalse(answer_scope(prefix + " " + target + suffix, candidates, edges).allowed)
+            self.assertFalse(answer_scope(prefix + f' {table_name}."气压"', candidates, edges).allowed)
+
+        longer = field.model_copy(update={"table_display_name": "字段映射表"})
+        for prefix_part in ("旧.", "旧-", "旧$", "旧_"):
+            query = f'从 {self.report} 的 {self.metric} 追溯 {prefix_part}字段映射表."干球温度"'
+            with self.subTest(parent=prefix_part):
+                self.assertFalse(answer_scope(query, [self.r, self.m, longer], edges).allowed)
+
+        # A display name equal to a role must not hide an actual role.
+        same = field.model_copy(update={"table_display_name": "结果字段"})
+        query = f"从 {self.report} 的 {self.metric} 追溯来源表「SENSOR_LOG」和结果字段「气压」"
+        self.assertFalse(answer_scope(query, [self.r, self.m, same], edges).allowed)
+
     def test_trace_checks_complete_quoted_titles_against_the_requested_role(self):
         edges = RegisteredEdges(
             report_indicators={(self.report, self.metric)},

@@ -169,21 +169,39 @@ def _trace_covers_quoted_targets(query, path):
     for i, (end, _) in titles.items():
         masked[i:end] = " " * (end - i)
     outside = "".join(masked)
-    for kind, marker in (("field", _KIND["field"]), ("table", "来源表|" + _KIND["table"])):
-        for word in re.finditer(marker, outside, re.I):
-            start = skip_space(word.end())
-            if query.startswith((":", "："), start):
-                start = skip_space(start + 1)
-            while start < len(query):
-                end = target(kind, start)
-                if end is None:
-                    return False
-                if end == start:
-                    break
-                join = skip_space(end)
-                if not (link := re.match(_SUBJECT_SEPARATOR, query[join:], re.I)):
-                    break
-                start = skip_space(join + link.end())
+    roles = (("field", _KIND["field"]), ("table", "来源表|" + _KIND["table"]))
+    markers = [(word.end(), kind) for kind, pattern in roles
+               for word in re.finditer(pattern, outside, re.I)]
+    # A standalone table."column" starts at the full table name, even
+    # when that name contains a role. Never start inside a longer name.
+    for table in names.get("table", ()):
+        for match in table.finditer(outside):
+            start, dot = match.start(), skip_space(match.end())
+            if start and (query[start - 1].isalnum() or query[start - 1] in "._$-"):
+                continue
+            if query.startswith(".", dot) and skip_space(dot + 1) in titles:
+                markers.append((start, "field"))
+
+    # Read in question order. An inner role in an already verified name
+    # cannot introduce another target. A trailing role can still label one.
+    consumed = 0
+    for stop, kind in sorted(markers):
+        if stop < consumed:
+            continue
+        start = skip_space(stop)
+        if query.startswith((":", "："), start):
+            start = skip_space(start + 1)
+        while start < len(query):
+            end = target(kind, start)
+            if end is None:
+                return False
+            if end == start:
+                break
+            consumed = end
+            join = skip_space(end)
+            if not (link := re.match(_SUBJECT_SEPARATOR, query[join:], re.I)):
+                break
+            start = skip_space(join + link.end())
     return True
 
 
