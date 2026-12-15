@@ -842,6 +842,29 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertFalse(b["operands"]["a"]["match"]["candidates"])
         self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")
 
+    def test_operand_code_needs_its_own_excerpt_on_every_branch(self):
+        query = "研发平均客单价，分子用编码 ORD00001，分母分别用有效订单数（ORD00003）或 MEM00002。"
+        plan = {
+            "target": "平均客单价",
+            "operands": {
+                "a": {"label": "ORD00003", "sourceQuote": "编码 ORD00001"},
+                "b": {"label": "ORD00003", "sourceQuote": "有效订单数（ORD00003）"},
+                "c": {"label": "MEM00002", "sourceQuote": "MEM00002"},
+            },
+            "expressions": ["a/b", "a/c"],
+        }
+        result = self.execute(query, plan)
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(result["status"], "partial_answer")
+        first, second = result["development"]["branches"]
+        for branch, key, code in ((first, "b", "ORD00003"), (second, "c", "MEM00002")):
+            numerator = branch["operands"]["a"]
+            self.assertEqual(numerator["match"]["status"], "UNKNOWN")
+            self.assertEqual(numerator["label"], "编码 ORD00001")
+            self.assertEqual(numerator["formula_reference"], [])
+            other, = branch["operands"][key]["match"]["candidates"]
+            self.assertEqual(other["registration"]["citation"]["assetId"], code)
+
     def test_natural_measure_alias_and_explicit_ratio_operand(self):
         q = "开发支付产出指数，日优惠前GMV除以全渠道有效订单数，再乘当日商品动销率。"
         labels = dict(a="日优惠前GMV", b="全渠道有效订单数", c="当日商品动销率")

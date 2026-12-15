@@ -150,6 +150,22 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
         for forbidden in ("synthetic_hidden", "private_table", "SYN-4", self.generation, fixture.metric_id(1)):
             self.assertNotIn(forbidden, json.dumps([result, payload]))
 
+    def test_verified_code_for_another_operand_cannot_replace_the_quoted_code(self):
+        # Project SYN-3 as an independent operand without the fixture's shared ratio formula.
+        del self.registered["metrics"][2]["attributes"]["formula"]
+        self.install_policy()
+        self.enroll()
+        with patch.dict(PLAN["operands"]["a"], label="SYN-3"):
+            result = self.run_stream()
+        self.assertEqual([q for q, _, _ in self.searches], ["合成轨道率", "SYN-3", "SYN-3", "未知数量"])
+        first, second = result["development"]["branches"]
+        for branch in (first, second):
+            leaf = branch["operands"]["a"]
+            self.assertEqual((leaf["label"], leaf["match"]["status"]), ("SYN-2", "UNKNOWN"))
+            self.assertEqual(leaf["match"]["candidates"], [])
+        other, = first["operands"]["b"]["match"]["candidates"]
+        self.assertEqual(other["registration"]["citation"]["assetId"], "SYN-3")
+
     def test_empty_partial_unsupported_and_unavailable_never_backfill_or_prove_absence(self):
         self.enroll()
         self.hits.clear()

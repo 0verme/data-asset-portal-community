@@ -290,6 +290,33 @@ class IndicatorDevelopmentTests(unittest.TestCase):
         branch = session.publish(session.lookup("complete"), Comparison()).branches[0]
         self.assertEqual((branch.target.status, branch.operands["a"].match.status), ("UNKNOWN", "UNKNOWN"))
 
+    def test_another_operands_code_cannot_establish_a_match_or_absence(self):
+        count = {**FIXTURE["boundary"][0]["registration"], "id": "N01", "name": "笔数",
+                 "caliber": "N01 按支付编号去重。", "caliberFormula": "COUNT(payment_id)"}
+        proposal = {"advice": {"N01": {
+            "kind": "evaluate_reuse", "evidence": {"field": "caliber", "quote": count["caliber"]},
+        }}}
+        for excerpt in ("M01", "金额", "编号：M01", "N01-VOID", "金额（编码 N01.2）"):
+            session = review(
+                f"单笔均价，{excerpt} 除以 N01",
+                {"a": {"label": "N01", "sourceQuote": excerpt}, "b": "N01"},
+                target="单笔均价", expressions=("a/b",), read={"N01": count}.__getitem__,
+            )
+            valid = RoleLookup("complete", ("N01",))
+            for scope in (valid, EMPTY, RoleLookup("candidates_truncated", ("N01",), truncated=True)):
+                with self.subTest(excerpt=excerpt, scope=scope):
+                    lookup = session.lookup("complete", {"a": scope, "b": valid})
+                    advice = {"a": proposal} if scope.candidate_ids else {}
+                    branch, = session.publish(lookup, Comparison(operands=advice)).branches
+                    first, second = branch.operands["a"], branch.operands["b"]
+                    self.assertEqual((first.match.status, first.match.candidates), ("UNKNOWN", []))
+                    self.assertIsNone(first.match.suggestion)
+                    self.assertEqual((first.label, first.requirement), (excerpt, excerpt))
+                    self.assertEqual(first.match.search.truncated, scope.truncated)
+                    self.assertEqual(first.match.search.role, scope.coverage)
+                    self.assertEqual(second.match.status, "REGISTERED")
+                    self.assertEqual(second.match.candidates[0].registration.citation.asset_id, "N01")
+
     def test_out_of_role_and_fabricated_ids_never_cause_reads_or_echo(self):
         row = FIXTURE["boundary"][0]["registration"]
         read = Mock(return_value=row)
