@@ -255,6 +255,32 @@ test("sign-in dialog keeps keyboard focus after moving to the next input", async
   await expect(account).toBeFocused();
 });
 
+test("remember choice shows keyboard focus and follows Space in both states", async ({ page, browserName }) => {
+  // Forced colors can paint a check mark even when its text color is transparent.
+  if (browserName === "chromium") await page.emulateMedia({ forcedColors: "active" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/data-warehouse");
+  await page.getByRole("button", { name: "登录", exact: true }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  const remember = dialog.getByRole("checkbox", { name: "记住登录" });
+  const box = dialog.locator(".rm-box");
+  const check = box.locator("svg");
+  const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+
+  await dialog.getByRole("button", { name: "显示密码" }).press(tab);
+  await expect(remember).toBeFocused();
+  await expect(remember).toBeChecked();
+  await expect(check).toBeVisible();
+  await expect.soft(box).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Space");
+  await expect(remember).not.toBeChecked();
+  await expect(check).toBeHidden();
+  await expect(box).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press(tab);
+  await expect(dialog.getByRole("button", { name: "登录", exact: true })).toBeFocused();
+  await expect(box).toHaveCSS("outline-style", "none");
+});
+
 for (const [width, height] of [[390, 844], [320, 318]] as const) {
   test(`sign-in dialog keeps actions visible through Tab and returns on Escape at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
