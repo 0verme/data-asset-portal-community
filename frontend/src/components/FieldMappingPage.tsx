@@ -570,8 +570,14 @@ export function FieldMappingPage({
   const sortableColumns = (tab === "field" ? FIELD_COLUMNS.filter(isFieldBusinessColumn) : orderedTableColumns)
     .filter((column) => column.sortable !== false);
   const sortedColumn = sortableColumns.find((column) => column.key === sort.key);
-  const sortLabel = (key: Exclude<MappingColumnKey, "__arrow">, state: FieldMappingSortState) =>
-    t(`sort.${state.key ? state.direction : "clear"}`, { column: t(`columns.${key}`) });
+  const sortLabel = (key: Exclude<MappingColumnKey, "__arrow">, state: FieldMappingSortState) => {
+    // The remote field list does not order these two columns before pagination.
+    const pageOnly = tab === "table" || (API_MODE === "remote" && (key === "targetLayer" || key === "loadMode"));
+    const column = t(`columns.${key}`);
+    return t(`sort.${state.key ? state.direction : "clear"}`, {
+      column: pageOnly ? t("sort.pageColumn", { column }) : column,
+    });
+  };
 
   const setDraftValue = (key: keyof FieldMappingFilterState) => (
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,

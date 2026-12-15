@@ -902,14 +902,14 @@ test("field-mapping column contract lets the keyboard sort and reset table rows"
     await expect(page.getByRole("menuitem")).toHaveCount(7);
     await expect(page.getByRole("menuitem").first()).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: new RegExp(`源系统表.*${action}`) })).toBeFocused();
+    await expect(page.getByRole("menuitem", { name: new RegExp(`源系统表.*仅本页.*${action}`) })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(trigger).toBeFocused();
     await expect(names.first()).toHaveText(first);
     await expect(table.locator("th[aria-sort]")).toHaveCount(direction ? 1 : 0);
     if (direction) {
       await expect(table.getByRole("columnheader", { name: /源系统表/ })).toHaveAttribute("aria-sort", direction);
-      await expect(trigger).toHaveAccessibleName(new RegExp(`源系统表.*${action}`));
+      await expect(trigger).toHaveAccessibleName(new RegExp(`源系统表.*仅本页.*${action}`));
     }
   }
   expect(requests.tables).toHaveLength(1);
@@ -930,6 +930,7 @@ test("field-mapping column contract keeps keyboard sort in sync with field heade
   await expect.poll(() => requests.fields.at(-1)?.searchParams.get("page")).toBe("2");
   await trigger.press("Space");
   await expect(page.getByRole("menuitem")).toHaveCount(10);
+  await expect(page.getByRole("menuitem", { name: /仅本页/ })).toHaveText([/目标层/, /入仓方式/]);
   await expect(page.getByRole("menuitem").first()).toBeFocused();
   await page.keyboard.press("End");
   await expect(page.getByRole("menuitem", { name: /映射规则.*升序/ })).toBeFocused();

@@ -2771,7 +2771,7 @@
   }
 
   .fm-sort-indicator { width: 1em; text-align: center; }
-  .fm-sort-menu { min-width: 0; scroll-padding-block: 6px; }
+  .fm-sort-menu { min-width: 0; max-width: calc(100vw - 24px); scroll-padding-block: 6px; }
 
   /* The shared overlay root must clear the pinned cells and scrollbar while sorting. */
   #dap-ui-overlay-root:has(.fm-sort-menu) { z-index: 40; }

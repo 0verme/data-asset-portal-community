@@ -67,6 +67,7 @@
   },
   "sort": {
     "label": "Sort",
+    "pageColumn": "{{column}} (this page)",
     "asc": "{{column}} · Ascending",
     "desc": "{{column}} · Descending",
     "clear": "{{column}} · Clear sort"

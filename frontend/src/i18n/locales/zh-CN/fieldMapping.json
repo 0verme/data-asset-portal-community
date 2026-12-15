@@ -67,6 +67,7 @@
   },
   "sort": {
     "label": "排序",
+    "pageColumn": "{{column}}（仅本页）",
     "asc": "{{column}} · 升序",
     "desc": "{{column}} · 降序",
     "clear": "{{column}} · 取消排序"
