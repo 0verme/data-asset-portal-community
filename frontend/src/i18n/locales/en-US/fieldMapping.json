@@ -65,6 +65,12 @@
     "table": "Tables",
     "field": "Fields"
   },
+  "sort": {
+    "label": "Sort",
+    "asc": "{{column}} · Ascending",
+    "desc": "{{column}} · Descending",
+    "clear": "{{column}} · Clear sort"
+  },
   "groups": {
     "source": "Source system",
     "target": "Target"

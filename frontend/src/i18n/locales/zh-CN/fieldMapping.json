@@ -65,6 +65,12 @@
     "table": "表维度",
     "field": "字段维度"
   },
+  "sort": {
+    "label": "排序",
+    "asc": "{{column}} · 升序",
+    "desc": "{{column}} · 降序",
+    "clear": "{{column}} · 取消排序"
+  },
   "groups": {
     "source": "源系统侧 / SOURCE",
     "target": "目标侧 / TARGET"
