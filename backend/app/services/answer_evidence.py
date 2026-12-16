@@ -660,7 +660,7 @@ def answer_scope(query, candidates, edges, *, is_list=False,
             return _coded_scope(query, candidates, tables, is_list=True)
         return AnswerScope("list", candidates)
     if _TOKEN.fullmatch(literal) and _explicit_codes(literal):
-        return AnswerScope("location", [], gap="当前可见目录未找到与该标识符精确匹配的资产。")
+        return AnswerScope("location", [], gap="本次核实的候选中未找到精确匹配的资产。可在资产目录中按标识符搜索。")
     kinds = [kind for kind, pattern in _KIND.items() if re.search(pattern, query, re.I)]
     if "field" in kinds and "table" in kinds and re.search(r"哪一列|字段在哪张表|指出父表", query):
         kinds = ["field"]
