@@ -776,12 +776,23 @@ for (const evidence of ["direct", "mixed", "related"] as const) {
     const note = page.locator(".sp-ai-answer-note");
     await expect(page.getByLabel("AI 部分回答")).toContainText(response.answer);
     await expect(page.locator(".sp-ai-candidate")).toHaveCount(response.citations.length);
+    const checkDescriptions = async (directLabel: string, relatedLabel: string) => {
+      for (const [index, item] of candidates.entries()) {
+        const row = page.locator(".sp-ai-citation").nth(index);
+        const label = item.relevance === "direct" ? directLabel : relatedLabel;
+        await expect(row.locator(".sp-ai-candidate")).toHaveAccessibleDescription(label);
+        await expect(row.locator(".sp-ai-citation-toggle")).toHaveAccessibleDescription(label);
+      }
+    };
+    await checkDescriptions("直接相关", "相关线索 · 非直接结论");
     await expect(note).toContainText(evidence === "related" ? "仅找到相关线索" : "下方引用只支持部分内容");
     await page.getByRole("button", { name: "切换到英文" }).click();
     const english = evidence === "related" ? "The available leads" : "The citations below support part of the answer";
     await expect(note).toContainText(english);
+    await checkDescriptions("Direct evidence", "Related lead · Indirect");
     await page.reload();
     await expect(note).toContainText(english);
+    await checkDescriptions("Direct evidence", "Related lead · Indirect");
     expect(posts).toBe(1);
   });
 }
