@@ -335,7 +335,69 @@ test.describe("Mock UX catalog layout", () => {
       await expect(actions.last()).toBeInViewport({ ratio: 1 });
       await page.keyboard.press("Enter");
       await expect(page.locator(".indicator-detail-drawer")).toBeVisible();
+      const drawer = page.getByRole("dialog");
+      const close = drawer.locator(".indicator-detail-head button");
+      await expect(close).toBeFocused();
+      await page.keyboard.press(`Shift+${tab}`);
+      await expect(drawer.locator(".indicator-detail-foot button").last()).toBeFocused();
+      await page.keyboard.press(tab);
+      await expect(close).toBeFocused();
+      await page.keyboard.press(tab);
+      const body = drawer.locator(".indicator-detail-body");
+      await expect(body).toBeFocused();
+      await page.keyboard.press("PageDown");
+      await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(drawer).toHaveCount(0);
+      await expect(actions.first()).toBeFocused();
+      await expect(actions.first()).toBeInViewport();
     }
+  });
+
+  test("mobile report detail yields to deletion confirmation and returns to the summary", async ({ page }) => {
+    await setTableAdmin(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/report-assets?view=list");
+    const summary = page.locator(".indicator-summary-btn").nth(1);
+    await summary.click();
+    const drawer = page.getByRole("dialog");
+    const remove = drawer.getByRole("button", { name: "删除", exact: true });
+    await expect(drawer.locator(".indicator-detail-head button")).toBeFocused();
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    const confirm = page.getByRole("alertdialog");
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole("textbox")).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    await drawer.locator(".indicator-detail-head button").focus();
+    await remove.click();
+    await expect(confirm.getByRole("textbox")).toHaveValue("");
+    await confirm.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(summary).toBeFocused();
+  });
+
+  test("guest report drawer scrolls the last reference into view on reverse Tab", async ({ page }) => {
+    await setMockAuth(page, "guest");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/report-assets/RPT_AFTERSALE");
+    const drawer = page.getByRole("dialog");
+    const close = drawer.getByRole("button", { name: "关闭", exact: true });
+    await expect(close).toBeFocused();
+    await expect(drawer.getByRole("button")).toHaveCount(1);
+    await page.keyboard.press("Shift+Tab");
+    const last = drawer.getByRole("link").last();
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
   });
 
   test("mobile card labels leave the full value column to grouped content", async ({ page }) => {
@@ -423,8 +485,10 @@ test.describe("Mock UX catalog layout", () => {
     }
     const closeButton = drawer.getByRole("button", { name: "关闭指标详情" });
     await expect(closeButton).toHaveClass(/dap-ui-button/);
+    await expect(closeButton).toBeFocused();
     await closeButton.click();
     await expect(drawer).toHaveCount(0);
+    await expect(page.locator(".indicator-summary-btn").first()).toBeFocused();
   });
 
   test("mobile field mapping keeps applied conditions separate from the pending draft", async ({ page }) => {

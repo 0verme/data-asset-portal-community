@@ -6,6 +6,7 @@ import { formatDate, formatDateTime } from "../../utils/date.ts";
 import { RowActions, StatusBadge } from "../common/index.ts";
 import { Icon } from "../ui.tsx";
 import { Button } from "../../ui/index.ts";
+import { useDetailDrawer } from "../common/useDetailDrawer.ts";
 
 interface MetaItemProps {
   label: string;
@@ -87,6 +88,7 @@ export interface ReportDetailDrawerProps {
 
 export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, canEdit = false }: ReportDetailDrawerProps) {
   const { t } = useTranslation("report");
+  const drawer = useDetailDrawer(open && !!report, onClose);
   const available = (active: number, unknown: number) => unknown
     ? t("references.availableWithUnknown", { active, unknown })
     : t("references.available", { active });
@@ -99,8 +101,12 @@ export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, ca
   const indicatorSummary = indicatorStatus === "unconfigured" ? t("references.unconfigured") : available(report.relatedIndicatorCount || 0, indicatorUnknownCount);
 
   return (
-    <div className="indicator-detail-shell" role="presentation" onMouseDown={onClose}>
+    <div className="indicator-detail-shell" role="presentation" onMouseDown={(event) => {
+      event.preventDefault();
+      onClose();
+    }}>
       <aside
+        {...drawer}
         className="indicator-detail-drawer"
         role="dialog"
         aria-modal="true"
@@ -120,7 +126,7 @@ export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, ca
           </Button>
         </div>
 
-        <div className="indicator-detail-body">
+        <div className="indicator-detail-body" tabIndex={0} role="region" aria-labelledby="report-detail-title">
           <div className="form-card">
             <h3><Icon name="info" size={14} />{t("section.basic")}</h3>
             <div className="indicator-detail-grid">
@@ -228,7 +234,11 @@ export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, ca
 
         {canEdit ? <div className="indicator-detail-foot">
           <RowActions onEdit={() => onEdit(report.code)} />
-          <Button className="btn ghost-danger" variant="danger" type="button" onClick={() => void onDelete(report.code)}>
+          <Button className="btn ghost-danger" variant="danger" type="button" onClick={(event) => {
+            // WebKit can activate the button without focusing the confirmation opener.
+            event.currentTarget.focus({ preventScroll: true });
+            void onDelete(report.code);
+          }}>
             <Icon name="trash" size={14} />{t("detail.delete")}
           </Button>
         </div> : null}
