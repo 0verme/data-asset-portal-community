@@ -258,6 +258,22 @@ class IndicatorDevelopmentTests(unittest.TestCase):
                 leaf = session.publish(lookup, proposal).branches[0].operands["b"]
                 self.assertEqual([r.evidence.quote for r in leaf.formula_reference], [quote] if expected else [])
 
+    def test_code_label_does_not_let_an_excerpt_drop_the_explicit_operand_name(self):
+        source = "结算笔数 (代码：N01)"
+        parent = {**FIXTURE["boundary"][0]["registration"], "id": "R01", "name": "均价",
+                  "caliber": "按金额除以结算笔数（N01）计算。", "caliberFormula": "SUM(paid) / COUNT(id)"}
+        session = review(
+            f"均价，金额除以{source}。", {"a": "金额", "b": {"label": "N01", "sourceQuote": source}},
+            target="均价", expressions=["a/b"], read={"R01": parent}.__getitem__,
+        )
+        lookup = session.lookup(operands={"b": RoleLookup("complete", (), ("R01",))})
+        proposal = Comparison(operands={"b": {"formula_reference": [
+            {"parent_id": "R01", "part": "denominator", "fragment": "COUNT(id)", "quote": quote}
+            for quote in ("N01", "笔数（N01）", "结算笔数（N01）")
+        ]}})
+        leaf = session.publish(lookup, proposal).branches[0].operands["b"]
+        self.assertEqual([r.evidence.quote for r in leaf.formula_reference], ["结算笔数（N01）"])
+
     def test_final_gate_wrong_side_rejected_and_same_side_bound_with_offsets(self):
         case = FIXTURE["boundary"][3]
         row = case["registration"]
