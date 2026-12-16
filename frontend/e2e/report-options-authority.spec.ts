@@ -191,6 +191,35 @@ test("Remote zero-report first creation uses server candidates, then list and ed
   expect(optionsRequests).toBeGreaterThanOrEqual(2);
 });
 
+test("Remote short report editor keeps the save error visible after keyboard submission", async ({ page, browserName }) => {
+  const report = {
+    code: "RPT_CLIMATE_001", name: "Climate summary", type: "CLIMATE_SUMMARY", domain: "climate",
+    ownerName: "Editor", ownerDept: "North region", statPeriod: "P7", statCaliber: "source_event",
+    status: "enabled", relatedTables: [], relatedIndicators: [],
+  };
+  await installBaseRemoteApi(page, (route) => fulfillJson(route, { options: reportOptions }), undefined, () => report);
+  await page.route("**/api/reports/RPT_CLIMATE_001", (route) => route.request().method() === "PUT"
+    ? fulfillJson(route, { error: { code: "SERVICE_UNAVAILABLE" } }, 503)
+    : route.fallback());
+
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto("/report-assets/RPT_CLIMATE_001/edit");
+  const name = page.getByLabel("报表名称");
+  await name.fill("Edited summary");
+  await page.locator(".report-picker-search input").last().focus();
+  const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tab);
+  await page.keyboard.press(tab);
+  const save = page.getByRole("button", { name: "保存修改", exact: true });
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Enter");
+  const error = page.getByRole("region", { name: "Notifications" }).getByText("服务暂时不可用，请稍后重试。");
+  const surface = error.locator("xpath=ancestor::*[@data-kumo-part='surface'][1]");
+  await expect(surface).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(name).toHaveValue("Edited summary");
+});
+
 test("Remote report list finishing first cannot overwrite authoritative candidates", async ({ page }) => {
   const completed = new Set<string>();
   await installBaseRemoteApi(
