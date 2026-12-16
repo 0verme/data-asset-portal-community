@@ -404,6 +404,25 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual(1, len(llm.calls))
         self.assertEqual("AUTHORITATIVE_FIELD_11", response.candidates[0].field_name)
 
+    def test_identifier_miss_is_scoped_to_verified_candidates(self):
+        # Table 8 is in the catalog, but neither query retrieves it.
+        answers = set()
+        for query in ("AUTHORITATIVE_TABLE_8", "MISSING_TABLE_9"):
+            with self.subTest(query=query):
+                service, rag, llm, assets = self._service(responses={query: search_response(query, [FIELD_7])})
+                response = service.ask(AiAskRequest(query=query), profile="strict", request_id="identifier-miss")
+
+                self.assertEqual("insufficient_evidence", response.status)
+                self.assertEqual("not_run", response.generation_status)
+                self.assertEqual([], response.citations)
+                self.assertEqual([], response.candidates)
+                self.assertEqual([query], [call[0] for call in rag.calls])
+                self.assertEqual([([7], {7: {11}})], assets.batch_calls)
+                self.assertEqual([], llm.calls)
+                answers.add(response.answer)
+                self.assertIn("本次核实的候选", response.answer)
+        self.assertEqual(1, len(answers))
+
     def test_verified_subset_cannot_answer_a_field_total(self):
         for query, hits, label in (
             ("AUTHORITATIVE_TABLE_7 表有多少个字段？", [TABLE_7, FIELD_7], None),
