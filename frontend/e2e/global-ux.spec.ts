@@ -309,6 +309,49 @@ test.describe("Mock UX navigation and layout", () => {
 });
 
 test.describe("Mock UX catalog layout", () => {
+  for (const [editor, route, save, first, fourth] of [
+    ["report", "/report-assets/new", "创建报表", "报表编码", "报表类型"],
+    ["indicator", "/indicator-maintenance/new", "创建指标", "指标 ID", "登记日期"],
+  ] as const) {
+    test(`${editor} editor keeps keyboard focus above the action bar`, async ({ page, browserName }) => {
+      await setTableAdmin(page);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(route);
+      const submit = page.getByRole("button", { name: save, exact: true });
+      await submit.click();
+      await expect(page.getByLabel(first, { exact: true })).toBeFocused();
+      const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+      for (let i = 0; i < 3; i++) await page.keyboard.press(tab);
+
+      const target = page.getByLabel(fourth, { exact: true });
+      await expect(target).toBeFocused();
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => target.evaluate((field) => {
+        const bar = document.querySelector(".form-action-bar");
+        return bar && field.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top;
+      })).toBe(true);
+    });
+  }
+
+  test("short report editor keeps the first error visible and the save action reachable", async ({ page }) => {
+    await setTableAdmin(page);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.goto("/report-assets/new");
+    const submit = page.getByRole("button", { name: "创建报表" });
+    await submit.click();
+    const code = page.getByLabel("报表编码");
+    await expect(code).toBeFocused();
+    await expect(code).toHaveAttribute("aria-invalid", "true");
+    await expect.poll(() => code.evaluate((field) => {
+      const rect = field.getBoundingClientRect();
+      return field.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 2));
+    })).toBe(true);
+    await submit.scrollIntoViewIfNeeded();
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    await submit.click();
+    await expect(code).toBeFocused();
+  });
+
   test("indicator and report actions are reachable before scrolling and leave the preceding column accessible", async ({ page, browserName }) => {
     await setTableAdmin(page);
     await page.setViewportSize({ width: 1440, height: 900 });

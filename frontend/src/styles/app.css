@@ -2152,6 +2152,23 @@
     box-shadow: var(--shadow-md);
   }
 
+  /* Leave room for the sticky actions and for fields where Tab scrolls
+     only the caret at the top of a multiline control into view. */
+  .main:has(:is(#report-editor-form, #indicator-editor-form) > .form-card:focus-within) {
+    scroll-padding-block: 1.5rem min(55%, 16rem);
+  }
+
+  @media (max-height: 460px) {
+    :is(#report-editor-form, #indicator-editor-form) > .form-action-bar {
+      position: static;
+    }
+
+    /* Tabbing to Save must leave room above for a two-line error toast. */
+    :is(#report-editor-form, #indicator-editor-form) .fab-actions button {
+      scroll-margin-block: 9rem 1.5rem;
+    }
+  }
+
   .fab-note {
     font-size: 12.5px;
     color: var(--ink-3);
