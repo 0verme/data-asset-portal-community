@@ -35,7 +35,8 @@ from ..contracts.indicator_development import (
 from ..fastapi.public_catalog import project_public_catalog_value
 from ..settings import PublicCatalogProfile, get_public_catalog_profile
 from .indicator_development_formula import (
-    bind_formula_reference, identifier_tokens, is_derived_registration, registered_denominator, zero_policy,
+    bind_formula_reference, contains_intact_excerpt, identifier_tokens, is_derived_registration,
+    registered_denominator, zero_policy,
 )
 from .indicator_service import IndicatorDataSourceError, IndicatorNotFoundError, indicator_service
 
@@ -70,6 +71,9 @@ class DevelopmentLookup:
 class AdviceProposal(DevelopmentContract):
     kind: AdviceKind
     evidence: Evidence
+
+    def supported_by(self, row: Registration) -> bool:
+        return contains_intact_excerpt(getattr(row, self.evidence.field), self.evidence.quote)
 
 
 class ReferenceProposal(DevelopmentContract):
@@ -207,9 +211,7 @@ def _inclusion_conflict(conditions: str, caliber: str) -> str | None:
 def _advice(
     row: Registration, proposal: AdviceProposal | None, query: str, requirement: str, conditions: str
 ) -> CandidateAdvice:
-    evidence = proposal.evidence if proposal else None
-    if evidence and evidence.quote not in getattr(row, evidence.field):
-        evidence = None
+    evidence = proposal.evidence if proposal and proposal.supported_by(row) else None
     kind = proposal.kind if proposal and evidence else "confirm_conditions"
     conflict = _excluded_condition(conditions, row.caliber) or _inclusion_conflict(conditions, row.caliber)
     if conflict:
@@ -222,7 +224,7 @@ def _advice(
             row.status != "enabled"
             or row.semanticState != "certified"
             or not row.caliber
-            or (query != row.name and requirement not in evidence.quote)
+            or (query != row.name and not contains_intact_excerpt(evidence.quote, requirement))
         ):
             kind = "confirm_conditions"
     return CandidateAdvice(kind=kind, evidence=evidence, requirement=conflict or requirement)

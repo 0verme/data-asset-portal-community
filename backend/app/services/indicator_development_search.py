@@ -134,7 +134,7 @@ class Pool:
                     uncertain = True
                 continue
             advice = proposal.advice.get(code)
-            grounded = advice and advice.evidence.quote in getattr(row, advice.evidence.field)
+            grounded = advice and advice.supported_by(row)
             if (exact and (operand or single_target)) or grounded:
                 candidates.append(code)
             else:

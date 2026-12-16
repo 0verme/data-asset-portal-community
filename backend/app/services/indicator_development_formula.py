@@ -91,6 +91,12 @@ def _quoted_operand(side: str, quote: str, operand: str) -> bool:
     return False
 
 
+def contains_intact_excerpt(text: str, excerpt: str) -> bool:
+    """An intact occurrence anywhere in the field suffices for registration advice."""
+    # Search the full field so an earlier partial match cannot mask a later intact one.
+    return bool(excerpt) and (text == excerpt or _quoted_operand(text, text, excerpt))
+
+
 def bind_formula_reference(
     parent: Registration, *, operand: str, part: FormulaPart, fragment: str, quote: str, code: str | None = None,
 ) -> FormulaReference | None:

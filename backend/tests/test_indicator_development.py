@@ -382,6 +382,26 @@ class IndicatorDevelopmentTests(unittest.TestCase):
         }}}
         return count, proposal
 
+    def test_reuse_advice_requires_an_intact_code_in_the_registered_excerpt(self):
+        for caliber, quote, expected, keep in (
+            ("与 N010 分开统计。", "N01", "confirm_conditions", False),
+            ("与 N010 分开统计。", "与 N010 分开统计。", "confirm_conditions", True),
+            ("与 N010 分开统计。N01 按支付编号去重。", "N01", "evaluate_reuse", True),
+        ):
+            with self.subTest(caliber=caliber, quote=quote):
+                row, proposal = self.payment_count_proposal()
+                row["caliber"] = caliber
+                proposal["advice"]["N01"]["evidence"]["quote"] = quote
+                session = review("单笔均价，实收额除以 N01", {"a": "实收额", "b": "N01"},
+                                 target="单笔均价", expressions=("a/b",), read={"N01": row}.__getitem__)
+                lookup = session.lookup("complete", {"b": RoleLookup("complete", ("N01",))})
+                branch, = session.publish(lookup, Comparison(operands={"b": proposal})).branches
+                candidate, = branch.operands["b"].match.candidates
+                self.assertEqual(candidate.registration.citation.asset_id, "N01")
+                self.assertEqual(candidate.advice.kind, expected)
+                evidence = candidate.advice.evidence
+                self.assertEqual(evidence.quote if evidence else None, quote if keep else None)
+
     def test_another_operands_code_cannot_establish_a_match_or_absence(self):
         count, proposal = self.payment_count_proposal()
         for excerpt in ("M01", "金额", "编号：M01", "N01-VOID", "金额（编码 N01.2）"):
