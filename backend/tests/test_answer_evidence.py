@@ -432,6 +432,47 @@ class EvidenceTests(unittest.TestCase):
                     self.assertFalse(answer_scope(query + " 和 OBS_404", nodes, RegisteredEdges(),
                                                   is_list=listing).allowed)
 
+    def test_quoted_column_respects_the_named_table_and_rejects_ambiguity(self):
+        query = "请解释 SENSOR_LOG 数据表和 dry_temp、字段「湿球温度」的含义"
+        wet = self.b.model_copy(update={"display_name": "湿球温度"})
+        other = self.homonym.model_copy(update={"display_name": "湿球温度"})
+        short = self.a.model_copy(update={
+            "field_id": self.left + 2, "name": "temp", "field_name": "temp", "display_name": "温度",
+        })
+        nodes = [self.t, self.a, other, short, wet]
+        scope = answer_scope(query, nodes, RegisteredEdges())
+        self.assertEqual([self.t, self.a, wet], scope.allowed)
+        self.assertFalse(scope.gap)
+        repeated = answer_scope(query + "（wet_temp）", nodes, RegisteredEdges())
+        self.assertEqual(scope.allowed, repeated.allowed)
+        meaning = self.b.model_copy(update={"display_name": "含义"})
+        code = answer_scope("请解释 SENSOR_LOG 数据表和字段「dry_temp」的含义",
+                            [self.t, self.a, meaning], RegisteredEdges())
+        self.assertEqual([self.t, self.a], code.allowed)
+        parent = self.t.model_copy(update={"display_name": "观测值", "table_display_name": "观测值"})
+        shared = self.b.model_copy(update={"display_name": "观测值"})
+        table = answer_scope("请解释数据表「观测值」和字段 dry_temp 的含义",
+                             [parent, self.a, shared], RegisteredEdges())
+        self.assertEqual([parent, self.a], table.allowed)
+        duplicate = short.model_copy(update={"display_name": "湿球温度"})
+        ambiguous = answer_scope(query, [*nodes, duplicate], RegisteredEdges())
+        self.assertFalse(ambiguous.allowed)
+        self.assertIn("同名", ambiguous.gap)
+
+    def test_physical_code_qualifies_its_own_quoted_column_title(self):
+        dry, wet = [c.model_copy(update={"display_name": "温度"}) for c in (self.a, self.b)]
+
+        def explain(fields):
+            return answer_scope(f"请解释数据表 SENSOR_LOG 及其字段 {fields} 的含义",
+                                [self.t, dry, wet], RegisteredEdges())
+
+        self.assertEqual([self.t, dry], explain("dry_temp（「温度」）").allowed)
+        self.assertEqual([self.t, wet], explain("「温度」(wet_temp)").allowed)
+        self.assertFalse(explain("dry_temp 和「温度」").allowed)
+        self.assertFalse(answer_scope("请解释数据表 SENSOR_LOG 及其字段 dry_temp（「湿球温度」）",
+                                      [self.t, dry, wet.model_copy(update={"display_name": "湿球温度"})],
+                                      RegisteredEdges()).allowed)
+
     def test_field_lists_scope_each_parent_independently_of_other_named_assets(self):
         wet = self.b.model_copy(update={"display_name": "湿球温度"})
         nodes = [self.t, self.a, wet, self.r, self.m, self.homonym]
