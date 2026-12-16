@@ -268,6 +268,34 @@ for (const outcome of ["success", "failure"]) {
   });
 }
 
+test("Remote report editor explains missing options only after historical values arrive", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await installBaseRemoteApi(
+    page,
+    (route) => fulfillJson(route, { options: { ...reportOptions, statCalibers: [], departments: [] } }),
+    undefined,
+    () => ({ code: "RPT_PREVIOUS", statCaliber: "legacy_caliber" }),
+    undefined,
+    () => pending,
+  );
+
+  await page.goto("/report-assets/new");
+  await expect(page.getByText("正在加载服务端报表候选…")).toHaveCount(0);
+  const missing = page.getByRole("status").filter({ hasText: "尚未配置" });
+  try {
+    await chooseOption(page, "报表类型", "CLIMATE_SUMMARY");
+    await expect(page.getByText("正在加载可关联资产…").first()).toBeVisible();
+    await expect(missing).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.locator('#report-stat-caliber-options option[value="legacy_caliber"]')).toHaveCount(1);
+  await expect(missing).toHaveCount(1);
+  await expect(missing).toContainText("尚未配置归属部门");
+  await expect(page.getByRole("combobox", { name: "报表类型" })).toContainText("CLIMATE_SUMMARY");
+});
+
 test("Remote report list finishing first cannot overwrite authoritative candidates", async ({ page }) => {
   const completed = new Set<string>();
   await installBaseRemoteApi(

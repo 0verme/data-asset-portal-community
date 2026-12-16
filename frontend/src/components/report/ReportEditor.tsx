@@ -239,6 +239,8 @@ export function ReportEditor({
   const [reportOptionsLoading, setReportOptionsLoading] = React.useState(isRemoteMode);
   const [reportOptionsErrorCause, setReportOptionsError] = React.useState<{ error: unknown } | null>(null);
   const reportOptionsError = reportOptionsErrorCause && reportLoadMessage(reportOptionsErrorCause.error, "options", t);
+  // Use dictionary entries immediately. Only declare an empty list once historical values have settled too.
+  const showEmptyOptions = isRemoteMode && !reportOptionsLoading && !reportOptionsError && !refLoading;
   const {
     reportTypes: reportTypeOptions,
     periods: periodOptions,
@@ -521,7 +523,7 @@ export function ReportEditor({
                 value={form.type || ""}
                 onValueChange={(value) => setValue("type", value || "")}
               />
-              {isRemoteMode && !reportOptionsLoading && !reportOptionsError && reportTypeOptions.length === 0 ? (
+              {showEmptyOptions && reportTypeOptions.length === 0 ? (
                 <div className="match-hint" role="status">{t("options.typesMissing")}</div>
               ) : null}
             </>
@@ -557,7 +559,7 @@ export function ReportEditor({
                 value={form.ownerDept || ""}
                 onValueChange={(value) => setValue("ownerDept", value || "")}
               />
-              {isRemoteMode && !reportOptionsLoading && !reportOptionsError && departmentOptions.length === 0 ? (
+              {showEmptyOptions && departmentOptions.length === 0 ? (
                 <div className="match-hint" role="status">{t("options.departmentsMissing")}</div>
               ) : null}
             </>
@@ -594,7 +596,7 @@ export function ReportEditor({
                 value={form.statPeriod || ""}
                 onValueChange={(value) => setValue("statPeriod", value || "")}
               />
-              {isRemoteMode && !reportOptionsLoading && !reportOptionsError && periodOptions.length === 0 ? (
+              {showEmptyOptions && periodOptions.length === 0 ? (
                 <div className="match-hint" role="status">{t("options.periodsMissing")}</div>
               ) : null}
             </>
@@ -602,7 +604,7 @@ export function ReportEditor({
           <FormField className="fl full" formId={REPORT_FORM_ID} name="statCaliber" label={t("field.caliber")} error={errors["statCaliber"]}>
             <>
               <DictInput value={form.statCaliber} onChange={(value) => setValue("statCaliber", value)} options={statCaliberOptions} listId="report-stat-caliber-options" invalid={Boolean(errors["statCaliber"])} aria-invalid={Boolean(errors["statCaliber"])} placeholder={t("editor.chooseCaliber")} />
-              {isRemoteMode && !reportOptionsLoading && !reportOptionsError && statCaliberOptions.length === 0 ? (
+              {showEmptyOptions && statCaliberOptions.length === 0 ? (
                 <div className="match-hint" role="status">{t("options.calibersMissing")}</div>
               ) : null}
             </>
@@ -610,7 +612,7 @@ export function ReportEditor({
           <details className="fl full">
             <summary>{t("section.settings")}</summary>
             <div className="form-grid" style={{ marginTop: 12 }}>
-              <div className="fl"><label>{t("editor.delayOptional")}</label><DictInput value={form.dataDelay} onChange={(value) => setValue("dataDelay", value)} options={dataDelayOptions} listId="report-data-delay-options" placeholder={t("editor.chooseDelay")} />{isRemoteMode && !reportOptionsLoading && !reportOptionsError && dataDelayOptions.length === 0 ? <div className="match-hint" role="status">{t("options.delaysMissing")}</div> : null}</div>
+              <div className="fl"><label>{t("editor.delayOptional")}</label><DictInput value={form.dataDelay} onChange={(value) => setValue("dataDelay", value)} options={dataDelayOptions} listId="report-data-delay-options" placeholder={t("editor.chooseDelay")} />{showEmptyOptions && dataDelayOptions.length === 0 ? <div className="match-hint" role="status">{t("options.delaysMissing")}</div> : null}</div>
               <div className="fl full"><label>{t("editor.scopeOptional")}</label><Input aria-label={t("editor.scopeOptional")} className="inp" value={form.businessScopeTags} onChange={(event) => setValue("businessScopeTags", event.target.value)} placeholder={t("editor.scopeExample")} /></div>
             </div>
           </details>
