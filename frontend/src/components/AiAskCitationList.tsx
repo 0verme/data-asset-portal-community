@@ -16,6 +16,7 @@ function CitationRow({ row, target, onNavigate }: CitationRowProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
+  const relevanceId = useId();
   const { item, title, name, repeatedTitle, qualifier } = row;
   const isField = item.assetType === "field";
   const fieldStart = isField && item.tableName ? item.tableName.length + 1 : 0;
@@ -30,12 +31,13 @@ function CitationRow({ row, target, onNavigate }: CitationRowProps) {
         type="button"
         className="sp-ai-candidate"
         aria-label={title === viewName ? viewLabel : `${viewLabel} · ${title}`}
+        aria-describedby={relevanceId}
         onClick={() => onNavigate(target)}
       >
         <span className="sp-ai-candidate-heading">
           <span className="sp-ai-candidate-title">{title}</span>
           <span className="sp-ai-candidate-type">{type}</span>
-          <span className={`sp-ai-candidate-relevance ${item.relevance}`}>
+          <span id={relevanceId} className={`sp-ai-candidate-relevance ${item.relevance}`}>
             {t(`aiAsk.citations.${item.relevance}`)}
           </span>
           {qualifier && (
@@ -51,6 +53,7 @@ function CitationRow({ row, target, onNavigate }: CitationRowProps) {
         type="button"
         className="sp-ai-citation-toggle"
         aria-label={t("aiAsk.citations.detailsFor", { title: detailsTitle })}
+        aria-describedby={relevanceId}
         aria-expanded={expanded}
         aria-controls={detailsId}
         onClick={() => setExpanded((open) => !open)}
