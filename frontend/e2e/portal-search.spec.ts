@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { defaultPublicBranding } from "./fixtures/public-branding";
 
 const ASSET_NAME = "dwm_trade_order_item_di";
 const RUN_REMOTE_ACCESS_PROBE = process.env["DAP_PORTAL_REMOTE_E2E"] === "1";
@@ -43,6 +44,7 @@ test("disabled public catalog blocks anonymous portal search and data requests",
     const path = new URL(route.request().url()).pathname;
     if (!path.startsWith("/api/")) return route.continue();
     apiRequests.push(path);
+    if (path === "/api/system/public-config") return route.fulfill({ json: defaultPublicBranding });
     if (path === "/api/auth/me") {
       return route.fulfill({
         status: 401,
@@ -72,10 +74,13 @@ test("disabled public catalog blocks anonymous portal search and data requests",
   await expect(page.getByText("匿名目录访问已关闭")).toBeVisible();
   await expect(page.getByRole("button", { name: "登录后继续" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "搜索数据资产" })).toHaveCount(0);
+  await expect(page.getByRole("contentinfo").getByRole("link")).toHaveCount(2);
   expect(apiRequests).toContain("/api/auth/me");
   expect(apiRequests).toContain("/api/public-catalog/config");
+  expect(apiRequests).toContain("/api/system/public-config");
   expect(apiRequests).not.toContain("/api/portal/stats");
   expect(apiRequests).not.toContain("/api/search/hot-keywords");
+  expect(apiRequests).not.toContain("/api/search/recommendations");
   expect(apiRequests).not.toContain("/api/search");
 });
 
