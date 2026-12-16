@@ -729,6 +729,28 @@ class AiAskServiceTests(unittest.TestCase):
                 self.assertIn("…", response.answer)
                 self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
 
+    def test_location_prioritizes_every_requested_field_over_incidental_descriptions(self):
+        names = ["ACTUAL_AMT", "PLANNED_AMT", "SETTLED_AMT", "ADJUSTED_AMT", "DISCOUNT_AMT"]
+        query = "请定位" + "、".join("ACCOUNT_BALANCE." + name for name in names)
+        items = [
+            FIELD.model_copy(update={"field_id": i, "name": name, "description": "甲" * 400})
+            for i, name in enumerate(names, 11)
+        ]
+        service, _, _ = self._service(
+            retrieval=RagRecommendationsResponse(query=query, status="available", count=len(items), recommendations=items),
+            llm=StubLLMProvider(json.dumps({"questionType": "asset_location", "claims": [
+                {"candidateKey": f"e{i}", "relevance": "direct"} for i in range(1, len(items) + 1)
+            ]})),
+        )
+        response = service.ask(AiAskRequest(query=query, topK=10), profile="strict")
+        self.assertEqual("answered", response.status)
+        self.assertFalse(response.results_truncated)
+        self.assertIn("ACCOUNT_BALANCE", response.answer)
+        for name in names:
+            self.assertIn(name, response.answer)
+        self.assertEqual([item.field_id for item in items], [c.field_id for c in response.citations])
+        self.assertEqual([item.description for item in items], [c.field_description for c in response.candidates])
+
     def test_qualified_name_does_not_consume_a_separate_request_for_its_meaning(self):
         for query, description in (
             ("ACCOUNT_BALANCE.meaning 的含义是什么？", "甲" * 401),
