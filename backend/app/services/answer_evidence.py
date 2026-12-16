@@ -104,6 +104,31 @@ def _named_targets(query, candidates):
     return codes or [c for c in candidates if _named(query, c)]
 
 
+def _named_table_fields(query, fields, named_tables):
+    """Keep explicit titles alongside codes within the authorized parent scope."""
+    named = _named_targets(query, fields)
+    parents = {name.casefold() for t in named_tables for name in (t.name, t.display_name) if name}
+    bound = set()
+    for start, end, title in quoted_titles(query):
+        key = title.casefold()
+        if not key or key in parents:
+            continue
+        matches = {identity(c) for c in fields
+                   if any(name and name.casefold() == key for name in (c.name, c.display_name))}
+        if len(matches) > 1:
+            return None
+        if matches:
+            bound.update(matches)
+            # A shorter name inside this title is not a second field. Preserve later offsets.
+            query = query[:start] + " " * (end - start) + query[end:]
+    if not bound:
+        return named
+    # Rechecking only the original targets prevents a quoted code from
+    # turning ordinary words in the remaining question into new field names.
+    bound.update(identity(c) for c in named if _named(query, c))
+    return [c for c in fields if identity(c) in bound]
+
+
 def _trace_covers_quoted_targets(query, path):
     # Only explicit literals add obligations. Unquoted names let us follow
     # lists like table.column, "field" without guessing new catalog targets.
@@ -682,7 +707,9 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         if named_tables:
             tables = named_tables
             fields = [c for c in fields if any(t.asset_id == c.asset_id for t in tables)]
-        named_fields = _named_targets(query, fields)
+        named_fields = _named_table_fields(query, fields, named_tables)
+        if named_fields is None:
+            return AnswerScope("explanation", [], gap="同名字段匹配多项，请补充所属表和字段编码。")
         if len({c.asset_id for c in named_fields}) > 1:
             return AnswerScope("explanation", [], gap="同名字段匹配多个父表，请指定所属表。")
         if named_fields:
