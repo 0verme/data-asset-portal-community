@@ -23,7 +23,12 @@
 .sp-dev-facts dd, .sp-dev-counts dd { margin: 0; }
 .sp-dev-facts dd { white-space: pre-wrap; }
 .sp-dev-advice, .sp-dev-references { padding: 8px 12px; background: var(--accent-soft); border-radius: 8px; }
-.sp-dev-search > summary { cursor: pointer; }
+.sp-dev-search > summary, .sp-dev-comparison > summary { cursor: pointer; }
+.sp-dev-comparison > summary { padding-block: 6px; color: var(--accent-strong); font-weight: 600; }
+.sp-dev-comparison dl { display: grid; gap: 8px; margin: 4px 0 0; }
+.sp-dev-comparison dl > div { min-width: 0; padding: 8px 12px; background: var(--surface-2); border-radius: 8px; }
+.sp-dev-comparison dd { margin: 4px 0 0; white-space: pre-wrap; }
+.sp-dev-comparison dd span { color: var(--ink-2); }
 .sp-dev-counts { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin: 0; gap: 8px; }
 .sp-dev-counts > div { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; }
 .sp-dev-counts dd { font-size: 1.2rem; font-weight: 600; }

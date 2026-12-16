@@ -275,6 +275,7 @@
     "comparisonIncomplete": "The model could not finish comparing definitions. Check the registered facts to decide whether each metric applies.",
     "targets": "Registered target candidates",
     "branch": "Branch {{n}}",
+    "compareFormulas": "Check the formulas and variables proposed by AI",
     "overview": "Development overview",
     "reviewCoverage": "Further verification needed for {{incomplete}} of {{total}} target and operand checks across branches",
     "coveredRoles": "Search coverage verified for all {{total}} target and operand checks",
