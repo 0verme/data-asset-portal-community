@@ -239,6 +239,8 @@ export function ReportEditor({
   const [reportOptionsLoading, setReportOptionsLoading] = React.useState(isRemoteMode);
   const [reportOptionsErrorCause, setReportOptionsError] = React.useState<{ error: unknown } | null>(null);
   const reportOptionsError = reportOptionsErrorCause && reportLoadMessage(reportOptionsErrorCause.error, "options", t);
+  // Use dictionary entries immediately. Only declare an empty list once historical values have settled too.
+  const showEmptyOptions = isRemoteMode && !reportOptionsLoading && !reportOptionsError && !refLoading;
   const {
     reportTypes: reportTypeOptions,
     periods: periodOptions,
@@ -249,6 +251,16 @@ export function ReportEditor({
   const initialSnapshotRef = React.useRef(JSON.stringify(form));
   const isDirty = initialSnapshotRef.current !== JSON.stringify(form);
 
+  // Loading and error messages outside the lists can also move a button mid-click.
+  const actionAnchor = React.useRef<{ button: HTMLElement; main: HTMLElement; top: number } | null>(null);
+  React.useLayoutEffect(() => {
+    const anchor = actionAnchor.current;
+    actionAnchor.current = null;
+    if (!anchor) return;
+    const shift = anchor.button.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(shift) >= 1) anchor.main.scrollTop += shift;
+  }, [refLoading, reportOptionsLoading]);
+
   React.useEffect(() => {
     const nextForm = createFormState(initial);
     setForm(nextForm);
@@ -258,6 +270,17 @@ export function ReportEditor({
 
   React.useEffect(() => {
     let cancelled = false;
+
+    const rememberAction = () => {
+      const button = formRef.current?.querySelector<HTMLElement>(".fab-actions button:is(:active, :focus-visible)");
+      const main = button?.closest("main");
+      if (!button || !main) return;
+      const bounds = button.getBoundingClientRect();
+      const viewport = main.getBoundingClientRect();
+      if (bounds.top >= viewport.top && bounds.bottom <= viewport.bottom) {
+        actionAnchor.current = { button, main, top: bounds.top };
+      }
+    };
 
     setRefLoading(true);
     setRefError(null);
@@ -285,7 +308,10 @@ export function ReportEditor({
     }).catch((error: unknown) => {
       if (!cancelled) setRefError({ error });
     }).finally(() => {
-      if (!cancelled) setRefLoading(false);
+      if (!cancelled) {
+        rememberAction();
+        setRefLoading(false);
+      }
     });
 
     if (isRemoteMode) {
@@ -299,7 +325,10 @@ export function ReportEditor({
           setReportOptionsError({ error });
         }
       }).finally(() => {
-        if (!cancelled) setReportOptionsLoading(false);
+        if (!cancelled) {
+          rememberAction();
+          setReportOptionsLoading(false);
+        }
       });
     } else {
       setRemoteReportOptions(undefined);
@@ -494,7 +523,7 @@ export function ReportEditor({
                 value={form.type || ""}
                 onValueChange={(value) => setValue("type", value || "")}
               />
-              {isRemoteMode && !reportOptionsLoading && !reportOptionsError && reportTypeOptions.length === 0 ? (
+              {showEmptyOptions && reportTypeOptions.length === 0 ? (
                 <div className="match-hint" role="status">{t("options.typesMissing")}</div>
               ) : null}
             </>
@@ -530,7 +559,7 @@ export function ReportEditor({
                 value={form.ownerDept || ""}
                 onValueChange={(value) => setValue("ownerDept", value || "")}
               />
-              {isRemoteMode && !reportOptionsLoading && !reportOptionsError && departmentOptions.length === 0 ? (
+              {showEmptyOptions && departmentOptions.length === 0 ? (
                 <div className="match-hint" role="status">{t("options.departmentsMissing")}</div>
               ) : null}
             </>
@@ -567,7 +596,7 @@ export function ReportEditor({
                 value={form.statPeriod || ""}
                 onValueChange={(value) => setValue("statPeriod", value || "")}
               />
-              {isRemoteMode && !reportOptionsLoading && !reportOptionsError && periodOptions.length === 0 ? (
+              {showEmptyOptions && periodOptions.length === 0 ? (
                 <div className="match-hint" role="status">{t("options.periodsMissing")}</div>
               ) : null}
             </>
@@ -575,7 +604,7 @@ export function ReportEditor({
           <FormField className="fl full" formId={REPORT_FORM_ID} name="statCaliber" label={t("field.caliber")} error={errors["statCaliber"]}>
             <>
               <DictInput value={form.statCaliber} onChange={(value) => setValue("statCaliber", value)} options={statCaliberOptions} listId="report-stat-caliber-options" invalid={Boolean(errors["statCaliber"])} aria-invalid={Boolean(errors["statCaliber"])} placeholder={t("editor.chooseCaliber")} />
-              {isRemoteMode && !reportOptionsLoading && !reportOptionsError && statCaliberOptions.length === 0 ? (
+              {showEmptyOptions && statCaliberOptions.length === 0 ? (
                 <div className="match-hint" role="status">{t("options.calibersMissing")}</div>
               ) : null}
             </>
@@ -583,7 +612,7 @@ export function ReportEditor({
           <details className="fl full">
             <summary>{t("section.settings")}</summary>
             <div className="form-grid" style={{ marginTop: 12 }}>
-              <div className="fl"><label>{t("editor.delayOptional")}</label><DictInput value={form.dataDelay} onChange={(value) => setValue("dataDelay", value)} options={dataDelayOptions} listId="report-data-delay-options" placeholder={t("editor.chooseDelay")} />{isRemoteMode && !reportOptionsLoading && !reportOptionsError && dataDelayOptions.length === 0 ? <div className="match-hint" role="status">{t("options.delaysMissing")}</div> : null}</div>
+              <div className="fl"><label>{t("editor.delayOptional")}</label><DictInput value={form.dataDelay} onChange={(value) => setValue("dataDelay", value)} options={dataDelayOptions} listId="report-data-delay-options" placeholder={t("editor.chooseDelay")} />{showEmptyOptions && dataDelayOptions.length === 0 ? <div className="match-hint" role="status">{t("options.delaysMissing")}</div> : null}</div>
               <div className="fl full"><label>{t("editor.scopeOptional")}</label><Input aria-label={t("editor.scopeOptional")} className="inp" value={form.businessScopeTags} onChange={(event) => setValue("businessScopeTags", event.target.value)} placeholder={t("editor.scopeExample")} /></div>
             </div>
           </details>
@@ -628,8 +657,7 @@ export function ReportEditor({
             <button className="btn" type="button" onClick={() => setReferenceRetryRevision((revision) => revision + 1)}>{t("references.retry")}</button>
           </div>
         ) : null}
-        {refLoading ? <div className="match-hint">{t("references.loading")}</div> : null}
-        <div className="report-picker-grid">
+        <div className="report-picker-grid" aria-busy={refLoading}>
           <AssetReferencePicker
             title={t("references.tables")}
             searchValue={tableSearch}
@@ -641,7 +669,7 @@ export function ReportEditor({
             subtitleBuilder={(item) => [item.qualifiedName || item.schemaName, item.layer, item.domain, item.tableCn].filter(Boolean).join(" / ")}
             onAdd={addRelatedTable}
             onRemove={removeRelatedTable}
-            emptyText={t("references.noTables")}
+            emptyText={refLoading ? t("references.loading") : t("references.noTables")}
           />
           <AssetReferencePicker
             title={t("references.indicators")}
@@ -654,7 +682,7 @@ export function ReportEditor({
             subtitleBuilder={(item) => [item.indicatorName, item.path].filter(Boolean).join(" / ")}
             onAdd={addRelatedIndicator}
             onRemove={removeRelatedIndicator}
-            emptyText={t("references.noIndicators")}
+            emptyText={refLoading ? t("references.loading") : t("references.noIndicators")}
           />
         </div>
       </div>
