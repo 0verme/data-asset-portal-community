@@ -227,6 +227,44 @@ test("Remote short report editor keeps the save error visible after keyboard sub
   await expect(name).toHaveValue("Edited summary");
 });
 
+for (const [width, height] of [[568, 320], [320, 461]] as const) {
+  test(`Remote report editor keeps the save error clear of the header at ${width}×${height}`, async ({ page }) => {
+    const submissions = await installEditableReport(page);
+    await page.setViewportSize({ width, height });
+    await page.goto("/report-assets/RPT_CLIMATE_001/edit");
+    const name = page.getByLabel("报表名称");
+    await name.fill("Edited summary");
+    await expect(page.locator(".report-picker-grid")).toHaveAttribute("aria-busy", "false");
+    const save = page.getByRole("button", { name: "保存修改", exact: true });
+    await save.evaluate((button) => {
+      const main = button.closest("main")!;
+      main.scrollTop = main.scrollHeight;
+      main.scrollTop += button.getBoundingClientRect().top - main.getBoundingClientRect().top - 4;
+    });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await save.click();
+
+    const notifications = page.getByRole("region", { name: "Notifications" });
+    await expect(notifications.getByText("服务暂时不可用，请稍后重试。")).toBeVisible();
+    const surface = notifications.locator('[data-kumo-part="surface"]');
+    // A toast can intersect the viewport but still be hidden behind the header.
+    const bounds = await surface.evaluate((element) => {
+      const message = element.getBoundingClientRect();
+      const bar = document.querySelector(".form-action-bar")!.getBoundingClientRect();
+      const roomAbove = bar.top - document.querySelector("main")!.getBoundingClientRect().top;
+      return { roomAbove, height: message.height, gap: message.top - bar.bottom, bottom: message.bottom };
+    });
+    expect(bounds.roomAbove).toBeLessThan(bounds.height);
+    expect(bounds.gap).toBeGreaterThanOrEqual(8);
+    expect(bounds.gap).toBeLessThanOrEqual(24);
+    expect(bounds.bottom).toBeLessThanOrEqual(height);
+    await notifications.locator('[data-kumo-part="close"]').click();
+    await expect(surface).toBeHidden();
+    await expect(name).toHaveValue("Edited summary");
+    expect(submissions).toEqual([expect.objectContaining({ name: "Edited summary" })]);
+  });
+}
+
 for (const outcome of ["success", "failure"]) {
   test(`Remote short report editor keeps Save under the pointer on reference load ${outcome}`, async ({ page }) => {
     const submissions = await installEditableReport(page);
