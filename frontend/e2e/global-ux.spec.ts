@@ -382,6 +382,32 @@ test.describe("Mock UX catalog layout", () => {
     await expect(summary).toBeFocused();
   });
 
+  test("Escape before confirmation autofocus leaves the report drawer open", async ({ page }) => {
+    await page.clock.install();
+    await setTableAdmin(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/report-assets?view=list");
+    const summary = page.locator(".indicator-summary-btn").nth(1);
+    await summary.click();
+    const drawer = page.getByRole("dialog");
+    const remove = drawer.getByRole("button", { name: "删除", exact: true });
+    await expect(drawer.locator(".indicator-detail-head button")).toBeFocused();
+    await remove.focus();
+    // Keep focus on the trigger until the next animation frame.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await page.keyboard.press("Enter");
+    const confirm = page.getByRole("alertdialog");
+    await expect(confirm).toBeVisible();
+    await expect(page.locator(".indicator-detail-foot button").last()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.clock.resume();
+    await expect(confirm).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(summary).toBeFocused();
+  });
+
   test("guest report drawer scrolls the last reference into view on reverse Tab", async ({ page }) => {
     await setMockAuth(page, "guest");
     await page.setViewportSize({ width: 390, height: 844 });

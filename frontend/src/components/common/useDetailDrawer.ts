@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { cycleModalTab, getFocusableElements, useModalOpener } from "../../ui/modalFocus.ts";
 
+const HIDDEN_LAYER = '[aria-hidden="true"], [inert]';
+
 export function useDetailDrawer(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLElement>(null);
   const opener = useModalOpener(open, ref);
@@ -20,7 +22,7 @@ export function useDetailDrawer(open: boolean, onClose: () => void) {
     const keepFocus = (event: FocusEvent) => {
       const target = event.target;
       // A separate confirmation dialog owns focus while it is open.
-      if (!(target instanceof Element)) return;
+      if (!(target instanceof Element) || drawer.closest(HIDDEN_LAYER)) return;
       if (drawer.contains(target)) {
         target.scrollIntoView({ block: "nearest", inline: "nearest" });
       } else if (!target.closest('[aria-modal="true"]')) {
@@ -32,7 +34,8 @@ export function useDetailDrawer(open: boolean, onClose: () => void) {
   }, [open, opener]);
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.defaultPrevented) return;
+    // The trigger can still have focus until the confirmation's first frame.
+    if (event.defaultPrevented || event.currentTarget.closest(HIDDEN_LAYER)) return;
     if (event.key === "Tab") cycleModalTab(event, event.currentTarget);
     if (event.key === "Escape") {
       event.preventDefault();
