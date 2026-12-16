@@ -16,7 +16,11 @@ from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .ai_metadata_count import has_count_cue, has_field_count_cue
 from .field_question import FieldQuestion, field_question, is_quoted_title, quoted_titles
-from .indicator_answer import LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question, indicator_target, literal_indicator_probe, registered_choice_resolves, registered_indicator_question
+from .indicator_answer import (
+    LABEL, IndicatorAnswer, IndicatorFact, IndicatorQuestion, asks_for_formula, indicator_question,
+    indicator_target, inline_catalog_text, literal_indicator_probe, registered_choice_resolves,
+    registered_indicator_question,
+)
 from .local_query_plan import IDENTIFIER_ONLY
 
 LOGGER = logging.getLogger(__name__)
@@ -272,14 +276,18 @@ def _trace_scope(query, candidates, edges):
         return AnswerScope("trace", [], gap="当前可见目录未能唯一核实所问的登记关系，请核对目标和来源绑定。")
     nodes = paths[0]
     by_type = {c.asset_type: c for c in nodes}
-    metric = by_type["indicator"]
+    metric_name = inline_catalog_text(by_type["indicator"].name)
     clauses = []
     if wants_report:
-        clauses.append(f"报表 {by_type['report'].name} 登记使用指标 {metric.name}。")
+        report_name = inline_catalog_text(by_type["report"].name)
+        clauses.append(f"报表 {report_name} 登记使用指标 {metric_name}。")
     if wants_table:
-        table = by_type["table"]
-        ending = f"，绑定的结果字段为 {table.name}.{by_type['field'].name}" if wants_field else ""
-        clauses.append(f"指标 {metric.name} 的登记来源表为 {table.name}{ending}。")
+        table_name = by_type["table"].name
+        ending = ""
+        if wants_field:
+            qualified = f"{table_name}.{by_type['field'].name}"
+            ending = f"，绑定的结果字段为 {inline_catalog_text(qualified)}"
+        clauses.append(f"指标 {metric_name} 的登记来源表为 {inline_catalog_text(table_name)}{ending}。")
     label = "".join(clauses)
     return AnswerScope("trace", nodes, nodes, relation=label)
 
