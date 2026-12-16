@@ -219,6 +219,7 @@
     "comparisonTimeout": "模型比较超时，以下为已核验结果。",
     "comparisonIncomplete": "模型未能完成口径比较。请根据登记事实人工核对适用条件。",
     "targets": "目标指标登记候选",
+    "leaveNotice": "在本页打开指标详情或切到后台会清除本次需求和结果，返回后无法恢复。",
     "branch": "方案 {{n}}",
     "compareFormulas": "核对 AI 拆解的公式和变量",
     "overview": "研发概览",

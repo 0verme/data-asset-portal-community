@@ -14,7 +14,7 @@ function aggregationLabel(value: string | null, t: TFunction): string {
 }
 
 function AssetLink({ fact }: { fact: IndicatorRegistration }) {
-  return <a href={`/indicator-maintenance/${encodeURIComponent(fact.citation.assetId)}`}>
+  return <a href={`/indicator-maintenance/${encodeURIComponent(fact.citation.assetId)}`} aria-describedby="sp-dev-leave-notice">
     {fact.name} <code>{fact.citation.assetId}</code>
   </a>;
 }
@@ -106,6 +106,7 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
       <p className="sp-dev-note">{t("development.countDefinition")}</p>
     </section>
     <section><h3>{t("development.targets")}</h3>
+      <p className="sp-dev-note" id="sp-dev-leave-notice">{t("development.leaveNotice")}</p>
       {overview.targets.map(({ b, i, repeated }) => <div key={b.expression}>
         {branches.length > 1 && <h4>{t("development.branch", { n: i + 1 })} · <code>{b.expression}</code></h4>}
         <MatchDetails match={b.target} repeated={repeated} />

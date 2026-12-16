@@ -274,6 +274,7 @@
     "comparisonTimeout": "The comparison timed out. Verified results follow.",
     "comparisonIncomplete": "The model could not finish comparing definitions. Check the registered facts to decide whether each metric applies.",
     "targets": "Registered target candidates",
+    "leaveNotice": "Opening metric details in this tab or switching tabs clears your request and results. Returning won’t restore them.",
     "branch": "Branch {{n}}",
     "compareFormulas": "Check the formulas and variables proposed by AI",
     "overview": "Development overview",
