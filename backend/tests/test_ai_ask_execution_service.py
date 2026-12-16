@@ -661,6 +661,37 @@ class AIAskExecutionServiceTests(unittest.TestCase):
                     if status == "partial_answer":
                         self.assertEqual("target_evidence_gap", completion["coverageReason"])
 
+    def test_location_is_partial_when_field_names_alone_exceed_the_summary(self):
+        assets = StubAssetsService()
+        template = assets.details[7]["fields"][0]
+        names = [f"MEASURE_{i}" for i in range(7)]
+        assets.details[7]["fields"] = [
+            {**template, "fieldId": i, "name": name, "cn": name.ljust(249, "甲")}
+            for i, name in enumerate(names, 11)
+        ]
+        items = [FIELD_7.model_copy(update={"field_id": i, "name": name}) for i, name in enumerate(names, 11)]
+        query = "请定位" + "、".join("AUTHORITATIVE_TABLE_7." + name for name in names)
+        service, _, _, _ = self._service(
+            assets=assets, responses={query: search_response(query, items)},
+            answer={"questionType": "asset_location", "claims": [
+                {"candidateKey": f"e{i}", "relevance": "direct"} for i in range(1, len(items) + 1)
+            ]},
+        )
+        events = []
+        response = service.ask(
+            AiAskRequest(query=query, topK=10), profile="strict", request_id="location",
+            event_callback=lambda event, data: events.append((event, data)),
+        )
+        self.assertEqual([item.field_id for item in items], [c.field_id for c in response.citations])
+        self.assertFalse(response.results_truncated)
+        self.assertIn("摘要受长度限制", response.answer)
+        self.assertEqual("partial_answer", response.status)
+        self.assertEqual("partial_results", response.reason_code)
+        completion = next(data["data"] for event, data in events
+                          if event == "step_complete" and data["step_id"] == "generating")
+        self.assertFalse(completion["answerComplete"])
+        self.assertEqual("target_evidence_gap", completion["coverageReason"])
+
     def test_comparison_with_repeated_descriptions_requires_every_direct_line(self):
         assets = StubAssetsService()
         template = assets.details[7]["fields"][0]

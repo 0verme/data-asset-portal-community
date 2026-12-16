@@ -345,6 +345,15 @@ class AIAskService:
         else:
             opening = "目前仅找到相关目录线索，尚不足以直接确认："
 
+        notes: list[str] = [scope.gap] if scope and scope.gap else []
+        if list_answer:
+            notes.append("以上仅为本次有界检索确认的部分资产，不代表完整清单。")
+        if retrieval_degraded:
+            notes.append("检索存在部分降级，结果可能不完整。")
+        if not direct:
+            notes.append("相关线索不能直接证明问题所问的资产或业务含义。")
+
+        summary_limit = _MAX_ANSWER_LENGTH - 100 - sum(len(note) + 1 for note in notes)
         lines = [opening]
         if scope and scope.relation:
             lines.append(scope.relation)
@@ -354,6 +363,10 @@ class AIAskService:
                 scope and (scope.needs_description or scope.intent in {"location", "trace"})
             ),
         )
+        location_only = scope and scope.intent == "location" and not scope.needs_description
+        if location_only and len("\n".join([*lines, *direct_lines])) > min(summary_limit, answer_limit):
+            # Keep requested identities ahead of optional table and field descriptions.
+            direct_lines, _ = cls._render_grouped_claims(direct, include_descriptions=False)
         lines.extend(direct_lines)
         direct_end = len(lines)
         if related:
@@ -361,29 +374,20 @@ class AIAskService:
             related_lines, _ = cls._render_grouped_claims(related, include_descriptions=False)
             lines.extend(related_lines)
 
-        notes: list[str] = [scope.gap] if scope and scope.gap else []
-        if list_answer:
-            notes.append("以上仅为本次有界检索确认的部分资产，不代表完整清单。")
-        if retrieval_degraded:
-            notes.append("检索存在部分降级，结果可能不完整。")
-        if not direct:
-            notes.append("相关线索不能直接证明问题所问的资产或业务含义。")
-
         rendered: list[str] = []
         summary_truncated = False
         for line in lines:
-            suffix = "\n" + "\n".join(notes) if notes else ""
-            if len("\n".join([*rendered, line])) + len(suffix) > _MAX_ANSWER_LENGTH - 100:
+            if len("\n".join([*rendered, line])) > summary_limit:
                 summary_truncated = True
                 break
             rendered.append(line)
         if summary_truncated:
             notes.append("摘要受长度限制；其余已校验引用请查看下方资产卡片。")
         answer = "\n".join([*rendered, *notes])[:answer_limit]
-        if scope and scope.needs_description:
+        if scope and (scope.needs_description or location_only):
             # Repeated descriptions cannot prove that every direct claim made it into the summary.
             direct_fit = len(rendered) >= direct_end and len("\n".join(lines[:direct_end])) <= answer_limit
-            return answer, descriptions_complete and direct_fit
+            return answer, direct_fit and (location_only or descriptions_complete)
         return answer, True
 
     @staticmethod
