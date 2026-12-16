@@ -3,6 +3,35 @@ import { cycleModalTab, getFocusableElements, useModalOpener } from "../../ui/mo
 
 const HIDDEN_LAYER = '[aria-hidden="true"], [inert]';
 
+// A detail error unmounts the list. Keep only the identity of the initiating
+// button until we return, never the row or its detail data.
+export function useDetailErrorReturn(
+  page: string,
+  detailKey: string | null,
+  error: string,
+  onView: (key: string) => void,
+) {
+  const origin = useRef<{ key: string; buttonId: string; failed: boolean } | null>(null);
+
+  useLayoutEffect(() => {
+    const entry = origin.current;
+    if (!entry) return;
+    if (page === "view" && detailKey === entry.key) {
+      if (error) entry.failed = true;
+      return;
+    }
+    origin.current = null;
+    if (page === "list" && entry.failed && document.activeElement === document.body) {
+      document.getElementById(entry.buttonId)?.focus();
+    }
+  }, [page, detailKey, error]);
+
+  return (key: string, buttonId?: string) => {
+    origin.current = buttonId ? { key, buttonId, failed: false } : null;
+    onView(key);
+  };
+}
+
 export function useDetailDrawer(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLElement>(null);
   const opener = useModalOpener(open, ref);

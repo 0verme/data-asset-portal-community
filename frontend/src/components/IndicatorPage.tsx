@@ -328,7 +328,7 @@ interface IndicatorTableProps {
   dimensionOptions: readonly IndicatorDimensionOption[];
   pendingIds?: readonly string[] | undefined;
   canEdit: boolean;
-  onView: (indicatorId: string) => void;
+  onView: (indicatorId: string, buttonId?: string) => void;
   onEdit: (indicatorId: string) => void;
   onToggleStatus: (indicator: MockIndicatorItem) => void | Promise<unknown>;
 }
@@ -365,7 +365,8 @@ function IndicatorTable({ indicators, query, dimensionOptions, pendingIds = [], 
                   </div>
                 </td>
                 <td data-label={t("fields.meaning")}>
-                  <button className="indicator-summary-btn" type="button" onClick={() => onView(item.id)}>
+                  <button id={`indicator-name-${encodeURIComponent(item.id)}`} className="indicator-summary-btn" type="button"
+                    onClick={(event) => onView(item.id, event.currentTarget.id)}>
                     <span className="indicator-name"><Highlight text={item.name} q={query} /></span>
                     <span className="indicator-meaning"><Highlight text={item.meaning} q={query} /></span>
                   </button>
@@ -383,7 +384,8 @@ function IndicatorTable({ indicators, query, dimensionOptions, pendingIds = [], 
                 <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }}>
                   <RowActions
                     disabled={pending}
-                    onView={() => onView(item.id)}
+                    viewButtonId={`indicator-view-${encodeURIComponent(item.id)}`}
+                    onView={(event) => onView(item.id, event.currentTarget.id)}
                     onEdit={canEdit ? () => onEdit(item.id) : undefined}
                     toggle={canEdit ? {
                       enabled: item.status === "enabled",
@@ -483,7 +485,7 @@ export interface IndicatorPageProps {
   detailIndicator: MockIndicatorItem | null;
   onChangeView: (view: ViewMode) => void;
   onNew: () => void;
-  onView: (indicatorId: string) => void;
+  onView: (indicatorId: string, buttonId?: string) => void;
   onCloseDetail: () => void;
   onEdit: (indicatorId: string) => void;
   onToggleStatus: (indicator: MockIndicatorItem) => void | Promise<unknown>;

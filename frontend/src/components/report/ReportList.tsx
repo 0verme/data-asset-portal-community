@@ -15,7 +15,7 @@ function relationCountLabel(t: TFunction<"report">, active: number, unknown: num
 interface ReportCardLayoutProps {
   reports: readonly EnrichedReportItem[];
   query: string;
-  onView: (code: string) => void;
+  onView: (code: string, buttonId?: string) => void;
   onEdit: (code: string) => void;
   canEdit: boolean;
 }
@@ -43,7 +43,13 @@ function ReportCardLayout({ reports, query, onView, onEdit, canEdit }: ReportCar
           values={{ summary: relationCountLabel(t, item.relatedIndicatorCount, item.relatedIndicatorUnknownCount, item.relatedIndicatorsStatus) }} />
       </span>
     </>}
-    renderFootActions={(item) => <RowActions onView={() => onView(item.code)} onEdit={canEdit ? () => onEdit(item.code) : undefined} />}
+    renderFootActions={(item) => (
+      <RowActions
+        viewButtonId={`report-card-view-${encodeURIComponent(item.code)}`}
+        onView={(event) => onView(item.code, event.currentTarget.id)}
+        onEdit={canEdit ? () => onEdit(item.code) : undefined}
+      />
+    )}
   />;
 }
 
@@ -73,7 +79,7 @@ export interface ReportListProps {
   query: string;
   view: ViewMode;
   onChangeView: (view: ViewMode) => void;
-  onView: (code: string) => void;
+  onView: (code: string, buttonId?: string) => void;
   onEdit: (code: string) => void;
   onNew: () => void;
   canEdit?: boolean | undefined;
@@ -111,12 +117,14 @@ export function ReportList({ reports, total = reports.length, query, view, onCha
             {reports.map((item) => (
               <tr key={item.code}>
                 <td data-label="">
-                  <button className="indicator-summary-btn" type="button" onClick={() => onView(item.code)}>
+                  <button id={`report-code-${encodeURIComponent(item.code)}`} className="indicator-summary-btn" type="button"
+                    onClick={(event) => onView(item.code, event.currentTarget.id)}>
                     <span className="indicator-id mono"><Highlight text={item.code} q={query} /></span>
                   </button>
                 </td>
                 <td data-label={t("list.mobileNamePurpose")}>
-                  <button className="indicator-summary-btn" type="button" onClick={() => onView(item.code)}>
+                  <button id={`report-name-${encodeURIComponent(item.code)}`} className="indicator-summary-btn" type="button"
+                    onClick={(event) => onView(item.code, event.currentTarget.id)}>
                     <span className="indicator-name"><Highlight text={item.name} q={query} /></span>
                     <span className="indicator-meaning"><Highlight text={item.purpose || t("list.noPurpose")} q={query} /></span>
                   </button>
@@ -134,7 +142,11 @@ export function ReportList({ reports, total = reports.length, query, view, onCha
                   </div>
                 </td>
                 <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }}>
-                  <RowActions onView={() => onView(item.code)} onEdit={canEdit ? () => onEdit(item.code) : undefined} />
+                  <RowActions
+                    viewButtonId={`report-view-${encodeURIComponent(item.code)}`}
+                    onView={(event) => onView(item.code, event.currentTarget.id)}
+                    onEdit={canEdit ? () => onEdit(item.code) : undefined}
+                  />
                 </td>
               </tr>
             ))}

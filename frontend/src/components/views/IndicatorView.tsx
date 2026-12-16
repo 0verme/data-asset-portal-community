@@ -10,6 +10,7 @@ import {
   ErrorState,
   LoadingState,
 } from "../common/index.ts";
+import { useDetailErrorReturn } from "../common/useDetailDrawer.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
 import { IndicatorEditor } from "../IndicatorEditor.tsx";
 import { IndicatorPage } from "../IndicatorPage.tsx";
@@ -68,6 +69,9 @@ export function IndicatorView({
     canEdit,
   } = indicator;
 
+  const openDetail = useDetailErrorReturn(
+    indicatorRoute.page, indicatorRoute.id, indicatorDetailError, indicatorViewDetail,
+  );
   const loading = indicatorDetailLoading || (indicatorRoute.page === 'list' && indicatorLoading) ? (
     <LoadingState
       title={indicatorDetailLoading ? t("view.loadingDetail") : t("view.loadingList")}
@@ -162,7 +166,7 @@ export function IndicatorView({
       detailIndicator={currentIndicatorDetail}
       onChangeView={setIndicatorView}
       onNew={indicatorCreate}
-      onView={indicatorViewDetail}
+      onView={openDetail}
       onCloseDetail={indicatorCloseDetail}
       onEdit={indicatorEdit}
       onToggleStatus={handleToggleIndicatorStatus}

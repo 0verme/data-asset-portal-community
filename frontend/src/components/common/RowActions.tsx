@@ -20,6 +20,7 @@ export interface RowToggleAction {
 }
 
 export interface RowActionsProps {
+  viewButtonId?: string | undefined;
   onView?: MouseEventHandler<HTMLButtonElement> | undefined;
   onEdit?: MouseEventHandler<HTMLButtonElement> | undefined;
   extraActions?: readonly RowAction[] | undefined;
@@ -28,6 +29,7 @@ export interface RowActionsProps {
 }
 
 export function RowActions({
+  viewButtonId,
   onView,
   onEdit,
   extraActions = [],
@@ -58,7 +60,7 @@ export function RowActions({
   return (
     <div className="row-actions">
       {onView ? (
-        <button className="btn" type="button" disabled={disabled} onClick={onView}>
+        <button id={viewButtonId} className="btn" type="button" disabled={disabled} onClick={onView}>
           <Icon name="eye" size={14} />{t("shared.view")}
         </button>
       ) : null}
