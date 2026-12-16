@@ -661,6 +661,41 @@ class AIAskExecutionServiceTests(unittest.TestCase):
                     if status == "partial_answer":
                         self.assertEqual("target_evidence_gap", completion["coverageReason"])
 
+    def test_mixed_explanation_is_partial_when_a_named_field_is_omitted(self):
+        query = "请解释数据表 ACCOUNT_BALANCE 及其字段 NET_AMT 和 TAX_AMT 的含义。"
+        assets = StubAssetsService()
+        detail = assets.details[7]
+        detail["name"] = "ACCOUNT_BALANCE"
+        detail["fields"] = [
+            {**detail["fields"][0], "fieldId": i, "name": name}
+            for i, name in enumerate(("NET_AMT", "TAX_AMT"), 11)
+        ]
+        hits = [FIELD_7, FIELD_7.model_copy(update={"field_id": 12, "name": "INDEX_FIELD_12"})]
+        service, _, llm, _ = self._service(
+            assets=assets, responses={query: search_response(query, hits)},
+            answer={"questionType": "field_explanation", "claims": [
+                {"candidateKey": key, "relevance": "direct"} for key in ("e1", "e2")
+            ]},
+        )
+        events = []
+        response = service.ask(
+            AiAskRequest(query=query), profile="strict", request_id="mixed",
+            event_callback=lambda event, data: events.append((event, data)),
+        )
+        self.assertEqual(["ACCOUNT_BALANCE", "NET_AMT", "TAX_AMT"],
+                         [c["name"] for c in llm.calls[-1][1]["candidates"]])
+        self.assertEqual(2, len(llm.calls))
+        self.assertEqual([(7, None), (7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
+        self.assertIn("NET_AMT", response.answer)
+        self.assertNotIn("TAX_AMT", response.answer)
+        self.assertFalse(response.results_truncated)
+        self.assertEqual("partial_answer", response.status)
+        self.assertIn("未覆盖", response.answer)
+        completion = next(data["data"] for event, data in events
+                          if event == "step_complete" and data["step_id"] == "generating")
+        self.assertFalse(completion["answerComplete"])
+        self.assertEqual("target_evidence_gap", completion["coverageReason"])
+
     def test_location_is_partial_when_field_names_alone_exceed_the_summary(self):
         assets = StubAssetsService()
         template = assets.details[7]["fields"][0]

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pydantic import ValidationError
 
 from ..contracts.ai_ask import AiAskCandidate, AiGeneratedAnswer
-from ..contracts.catalog_candidate import ExactIndicatorMatches, IndicatorRegistration
+from ..contracts.catalog_candidate import CandidateIdentity, ExactIndicatorMatches, IndicatorRegistration
 from ..contracts.catalog_candidate import candidate_identity as identity
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .ai_metadata_count import has_count_cue, has_field_count_cue
@@ -70,6 +70,8 @@ class AnswerScope:
     indicator_answer: IndicatorAnswer | None = None
     exact_indicator_verified: bool = False
     description_requested: bool = False
+    # Missing these targets leaves a usable partial answer, unlike a missing required key.
+    completion_targets: frozenset[CandidateIdentity] = frozenset()
 
     @property
     def needs_description(self) -> bool:
@@ -693,6 +695,7 @@ def answer_scope(query, candidates, edges, *, is_list=False,
             return AnswerScope("explanation", [], gap="未能核实所问的表或字段标识。")
         present = frozenset(c.asset_type for c in allowed)
         return AnswerScope("explanation", allowed, required_types=present,
+                           completion_targets=frozenset(identity(c) for c in (*named_tables, *named_fields)),
                            gap="" if present == set(kinds) else "当前缺少所问表或字段的权威证据。")
     if len(kinds) == 1:
         kind = kinds[0]
@@ -916,6 +919,10 @@ def _describes_attribute(item, label):
 def _description_gap(query, selected, scope):
     if asks_for_formula(query):
         return "尚未核实所问的登记公式。"
+    if scope.completion_targets:
+        direct = {identity(c) for c, role in selected if role == "direct"}
+        if not scope.completion_targets <= direct:
+            return "本次直接引用未覆盖所有点名的表和字段。"
     if not scope.description_requested and not _asks_for_description(query):
         return ""
     for candidate, role in selected:

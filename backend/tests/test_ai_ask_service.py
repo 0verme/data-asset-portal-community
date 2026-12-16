@@ -920,6 +920,26 @@ class AiAskServiceTests(unittest.TestCase):
                 self.assertEqual(reason, generating_failure.error_code)
                 self.assertEqual([], response.citations)
 
+    def test_mixed_explanation_needs_direct_evidence_for_each_named_field(self):
+        query = "请解释数据表 ACCOUNT_BALANCE 以及余额金额和冻结金额字段的含义。"
+        held = FIELD.model_copy(update={"field_id": 12, "name": "HELD_AMT", "display_name": "冻结金额"})
+        retrieval = RagRecommendationsResponse(
+            query=query, status="available", recommendations=[FIELD, held], count=2,
+        )
+        for role, status in (("related", "partial_answer"), ("direct", "answered")):
+            with self.subTest(role=role):
+                output = json.dumps({"questionType": "field_explanation", "claims": [
+                    {"candidateKey": "e1", "relevance": "direct"},
+                    {"candidateKey": "e2", "relevance": "direct"},
+                    {"candidateKey": "e3", "relevance": role},
+                ]})
+                service, _, llm = self._service(retrieval=retrieval, llm=StubLLMProvider(output))
+                response = service.ask(AiAskRequest(query=query), profile="strict")
+                self.assertEqual(1, len(llm.calls))
+                self.assertEqual(["direct", "direct", role], [c.relevance for c in response.candidates])
+                self.assertEqual(status, response.status)
+                self.assertFalse(response.results_truncated)
+
     def test_explicit_parent_and_field_can_be_selected_by_separate_keys(self):
         field_only_retrieval = RagRecommendationsResponse(
             query="平均客单价的定义是什么？用哪张表哪几个字段？",
