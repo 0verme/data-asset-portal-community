@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
+import { Activity, useState } from "react";
 import type { UseReportModuleResult } from "../../hooks/useReportModule.ts";
 import type { ReportRoute } from "../../routing/types.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
@@ -69,14 +69,13 @@ export function ReportView({
         currentReportDetail,
     } = report;
 
-    if (reportDetailLoading || (reportRoute.page === 'list' && reportLoading)) {
-        return (
-            <LoadingState
-                title={reportDetailLoading ? t("view.loadingDetail") : t("view.loadingList")}
-                desc={t("view.loadingDescription")}
-            />
-        );
-    }
+    const loading = reportDetailLoading || (reportRoute.page === 'list' && reportLoading) ? (
+        <LoadingState
+            title={reportDetailLoading ? t("view.loadingDetail") : t("view.loadingList")}
+            desc={t("view.loadingDescription")}
+        />
+    ) : null;
+    if (loading && reportRoute.page === "edit") return loading;
 
     if (reportDetailError || (reportRoute.page === 'list' && reportError)) {
         return (
@@ -153,7 +152,7 @@ export function ReportView({
         );
     }
 
-    return (
+    const list = (
         <>
             <ReportList
                 reports={filteredReports}
@@ -202,6 +201,12 @@ export function ReportView({
                 onDelete={setDeleteCode}
             />
             {deleteDialog}
+        </>
+    );
+    return (
+        <>
+            {loading}
+            <Activity mode={loading ? "hidden" : "visible"}>{list}</Activity>
         </>
     );
 }

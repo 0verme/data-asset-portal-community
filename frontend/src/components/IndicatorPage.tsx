@@ -12,6 +12,7 @@ import { ActionErrorBanner, CardGridView, EmptyState, GroupView, RowActions, Sta
 import type { ViewMode } from "./common/ViewModeSwitcher.tsx";
 import { Highlight, Icon, initial } from "./ui.tsx";
 import { Button } from "../ui/index.ts";
+import { useDetailDrawer } from "./common/useDetailDrawer.ts";
 
 function isPresent(value: unknown): boolean {
   return value !== undefined && value !== null && String(value).trim() !== "";
@@ -126,6 +127,7 @@ export interface MetricDetailDrawerProps {
 
 export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions }: MetricDetailDrawerProps) {
   const { t } = useTranslation("indicator");
+  const drawer = useDetailDrawer(open && !!indicator, onClose);
   if (!open || !indicator) return null;
   const additionalFields = getAdditionalFields(indicator, t);
   const sourceStatus = indicator.sourceRelationsStatus || (indicator.sources?.length ? "configured" : "unconfigured");
@@ -140,8 +142,12 @@ export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions 
   };
 
   return (
-    <div className="indicator-detail-shell" role="presentation" onMouseDown={onClose}>
+    <div className="indicator-detail-shell" role="presentation" onMouseDown={(event) => {
+      event.preventDefault();
+      onClose();
+    }}>
       <aside
+        {...drawer}
         className="indicator-detail-drawer metric-detail"
         role="dialog"
         aria-modal="true"
@@ -161,7 +167,7 @@ export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions 
           </Button>
         </div>
 
-        <div className="indicator-detail-body">
+        <div className="indicator-detail-body" tabIndex={0} role="region" aria-labelledby="indicator-detail-title">
           <div className="form-card">
             <h3><Icon name="hash" size={14} />{t("section.basic")}</h3>
             <div className="indicator-detail-grid">

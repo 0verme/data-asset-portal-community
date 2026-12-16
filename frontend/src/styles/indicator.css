@@ -147,6 +147,7 @@
   .indicator-detail-body {
     flex: 1;
     overflow: auto;
+    scroll-padding-block: 8px;
     padding: 20px 24px 8px;
   }
   .indicator-detail-foot {

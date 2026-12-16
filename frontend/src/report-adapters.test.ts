@@ -12,7 +12,9 @@ test("report list and detail drawer use the frozen DAP Button adapter", () => {
   assert.match(list, /<Button className="btn primary" variant="primary" type="button" onClick=\{onNew\}>/);
   assert.match(drawer, /import \{ Button \} from "\.\.\/\.\.\/ui\/index\.ts"/);
   assert.match(drawer, /<Button className="btn" variant="secondary" type="button" onClick=\{onClose\}>/);
-  assert.match(drawer, /<Button className="btn ghost-danger" variant="danger" type="button" onClick=\{\(\) => void onDelete\(report\.code\)\}>/);
+  const deleteClick = drawer.match(/<Button className="btn ghost-danger" variant="danger" type="button" onClick=\{\(event\) => \{([\s\S]*?)\}\}>/)?.[1];
+  assert.ok(deleteClick);
+  assert.match(deleteClick, /event\.currentTarget\.focus\(\{ preventScroll: true \}\);\s*void onDelete\(report\.code\);/);
 });
 
 test("report editor fields use frozen DAP adapters without raw controls", () => {

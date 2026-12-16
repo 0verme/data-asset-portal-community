@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { Activity, useState, type Dispatch, type SetStateAction } from "react";
 
 import type { UseIndicatorModuleResult } from "../../hooks/useIndicatorModule.ts";
 import type { IndicatorFilter, IndicatorRoute } from "../../routing/types.ts";
@@ -68,14 +68,13 @@ export function IndicatorView({
     canEdit,
   } = indicator;
 
-  if (indicatorDetailLoading || (indicatorRoute.page === 'list' && indicatorLoading)) {
-    return (
-      <LoadingState
-        title={indicatorDetailLoading ? t("view.loadingDetail") : t("view.loadingList")}
-        desc={t("view.preparing")}
-      />
-    );
-  }
+  const loading = indicatorDetailLoading || (indicatorRoute.page === 'list' && indicatorLoading) ? (
+    <LoadingState
+      title={indicatorDetailLoading ? t("view.loadingDetail") : t("view.loadingList")}
+      desc={t("view.preparing")}
+    />
+  ) : null;
+  if (loading && indicatorRoute.page === "edit") return loading;
   if (indicatorDetailError || (indicatorRoute.page === 'list' && indicatorError)) {
     return (
       <ErrorState
@@ -146,7 +145,7 @@ export function IndicatorView({
       </>
     );
   }
-  return (
+  const list = (
     <>
     <IndicatorPage
       indicators={filteredIndicators}
@@ -205,6 +204,13 @@ export function IndicatorView({
         ariaLabel={t("list.pagination")}
       />
     </div>
+    </>
+  );
+  // Keep the actual opener while the detail request replaces the visible list.
+  return (
+    <>
+      {loading}
+      <Activity mode={loading ? "hidden" : "visible"}>{list}</Activity>
     </>
   );
 }
