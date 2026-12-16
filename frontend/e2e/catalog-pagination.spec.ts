@@ -358,6 +358,57 @@ test('indicator remote paging retries a failed page request and does not leave a
   expect(fixture.requests.length).toBeGreaterThan(0);
 });
 
+test('report detail error returns focus to the same row action after a manual retry', async ({ page }) => {
+  test.skip(!remote, 'Exercises the remote detail request.');
+  await setupRemoteFixture(page);
+  let requests = 0;
+  await page.route('**/api/reports/PAG_RPT_02', (route) => {
+    requests += 1;
+    if (requests === 1) return route.fulfill({ status: 503, json: { error: { message: 'Service unavailable' } } });
+    return route.fallback();
+  });
+  await page.goto('/report-assets?view=list');
+  const row = page.locator('table.dt tbody tr').filter({ hasText: 'PAG_RPT_02' });
+  const opener = row.locator('.row-actions').getByRole('button', { name: '查看', exact: true });
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const retry = page.getByRole('button', { name: '重新加载' });
+  await expect(retry).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(requests).toBe(1);
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  const drawer = page.getByRole('dialog', { name: '报表详情' });
+  await expect(drawer).toContainText('PAG_RPT_02');
+  await expect(drawer.locator('.indicator-detail-head button')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+  expect(requests).toBe(2);
+});
+
+test('indicator detail error returns focus to the same summary after going back from a denial', async ({ page }) => {
+  test.skip(!remote, 'Exercises the remote detail request.');
+  await setupRemoteFixture(page);
+  let requests = 0;
+  await page.route('**/api/indicators/PAG_IND_03', (route) => {
+    requests += 1;
+    return route.fulfill({ status: 403, json: { error: { message: 'Access denied' } } });
+  });
+  await page.goto('/indicator-maintenance?view=list');
+  const row = page.locator('table.dt tbody tr').filter({ hasText: 'PAG_IND_03' });
+  const opener = row.locator('.indicator-summary-btn');
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: '重新加载' })).toBeVisible();
+  await expect(page).toHaveURL(/\/indicator-maintenance\/PAG_IND_03/);
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goBack();
+  await expect(opener).toBeFocused();
+  expect(requests).toBe(1);
+});
+
 test('report remote pagination clamps to the new last page after deleting its last row', async ({ page }) => {
   test.skip(!remote, 'Exercises the HTTP API mode; fixtures only isolate the remote contract.');
   const fixture = await setupRemoteFixture(page, { reportCount: 21 });

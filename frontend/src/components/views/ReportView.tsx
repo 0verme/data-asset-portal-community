@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { Activity, useState } from "react";
 import type { UseReportModuleResult } from "../../hooks/useReportModule.ts";
 import type { ReportRoute } from "../../routing/types.ts";
+import { useDetailErrorReturn } from "../common/useDetailDrawer.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
 import { Select, TablePagination } from "../../ui/index.ts";
 import {
@@ -69,6 +70,9 @@ export function ReportView({
         currentReportDetail,
     } = report;
 
+    const openDetail = useDetailErrorReturn(
+        reportRoute.page, reportRoute.code, reportDetailError, reportViewDetail,
+    );
     const loading = reportDetailLoading || (reportRoute.page === 'list' && reportLoading) ? (
         <LoadingState
             title={reportDetailLoading ? t("view.loadingDetail") : t("view.loadingList")}
@@ -160,7 +164,7 @@ export function ReportView({
                 query={query}
                 view={view}
                 onChangeView={onChangeView}
-                onView={reportViewDetail}
+                onView={openDetail}
                 onEdit={reportEdit}
                 onNew={reportCreate}
                 canEdit={canEdit}
