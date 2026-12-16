@@ -249,6 +249,16 @@ export function ReportEditor({
   const initialSnapshotRef = React.useRef(JSON.stringify(form));
   const isDirty = initialSnapshotRef.current !== JSON.stringify(form);
 
+  // Loading and error messages outside the lists can also move a button mid-click.
+  const actionAnchor = React.useRef<{ button: HTMLElement; main: HTMLElement; top: number } | null>(null);
+  React.useLayoutEffect(() => {
+    const anchor = actionAnchor.current;
+    actionAnchor.current = null;
+    if (!anchor) return;
+    const shift = anchor.button.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(shift) >= 1) anchor.main.scrollTop += shift;
+  }, [refLoading, reportOptionsLoading]);
+
   React.useEffect(() => {
     const nextForm = createFormState(initial);
     setForm(nextForm);
@@ -258,6 +268,17 @@ export function ReportEditor({
 
   React.useEffect(() => {
     let cancelled = false;
+
+    const rememberAction = () => {
+      const button = formRef.current?.querySelector<HTMLElement>(".fab-actions button:is(:active, :focus-visible)");
+      const main = button?.closest("main");
+      if (!button || !main) return;
+      const bounds = button.getBoundingClientRect();
+      const viewport = main.getBoundingClientRect();
+      if (bounds.top >= viewport.top && bounds.bottom <= viewport.bottom) {
+        actionAnchor.current = { button, main, top: bounds.top };
+      }
+    };
 
     setRefLoading(true);
     setRefError(null);
@@ -285,7 +306,10 @@ export function ReportEditor({
     }).catch((error: unknown) => {
       if (!cancelled) setRefError({ error });
     }).finally(() => {
-      if (!cancelled) setRefLoading(false);
+      if (!cancelled) {
+        rememberAction();
+        setRefLoading(false);
+      }
     });
 
     if (isRemoteMode) {
@@ -299,7 +323,10 @@ export function ReportEditor({
           setReportOptionsError({ error });
         }
       }).finally(() => {
-        if (!cancelled) setReportOptionsLoading(false);
+        if (!cancelled) {
+          rememberAction();
+          setReportOptionsLoading(false);
+        }
       });
     } else {
       setRemoteReportOptions(undefined);
@@ -628,8 +655,7 @@ export function ReportEditor({
             <button className="btn" type="button" onClick={() => setReferenceRetryRevision((revision) => revision + 1)}>{t("references.retry")}</button>
           </div>
         ) : null}
-        {refLoading ? <div className="match-hint">{t("references.loading")}</div> : null}
-        <div className="report-picker-grid">
+        <div className="report-picker-grid" aria-busy={refLoading}>
           <AssetReferencePicker
             title={t("references.tables")}
             searchValue={tableSearch}
@@ -641,7 +667,7 @@ export function ReportEditor({
             subtitleBuilder={(item) => [item.qualifiedName || item.schemaName, item.layer, item.domain, item.tableCn].filter(Boolean).join(" / ")}
             onAdd={addRelatedTable}
             onRemove={removeRelatedTable}
-            emptyText={t("references.noTables")}
+            emptyText={refLoading ? t("references.loading") : t("references.noTables")}
           />
           <AssetReferencePicker
             title={t("references.indicators")}
@@ -654,7 +680,7 @@ export function ReportEditor({
             subtitleBuilder={(item) => [item.indicatorName, item.path].filter(Boolean).join(" / ")}
             onAdd={addRelatedIndicator}
             onRemove={removeRelatedIndicator}
-            emptyText={t("references.noIndicators")}
+            emptyText={refLoading ? t("references.loading") : t("references.noIndicators")}
           />
         </div>
       </div>

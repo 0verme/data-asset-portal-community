@@ -191,17 +191,24 @@ test("Remote zero-report first creation uses server candidates, then list and ed
   expect(optionsRequests).toBeGreaterThanOrEqual(2);
 });
 
-test("Remote short report editor keeps the save error visible after keyboard submission", async ({ page, browserName }) => {
+async function installEditableReport(page: Page) {
   const report = {
     code: "RPT_CLIMATE_001", name: "Climate summary", type: "CLIMATE_SUMMARY", domain: "climate",
     ownerName: "Editor", ownerDept: "North region", statPeriod: "P7", statCaliber: "source_event",
     status: "enabled", relatedTables: [], relatedIndicators: [],
   };
   await installBaseRemoteApi(page, (route) => fulfillJson(route, { options: reportOptions }), undefined, () => report);
-  await page.route("**/api/reports/RPT_CLIMATE_001", (route) => route.request().method() === "PUT"
-    ? fulfillJson(route, { error: { code: "SERVICE_UNAVAILABLE" } }, 503)
-    : route.fallback());
+  const submissions: SavedReport[] = [];
+  await page.route("**/api/reports/RPT_CLIMATE_001", (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    submissions.push(route.request().postDataJSON() as SavedReport);
+    return fulfillJson(route, { error: { code: "SERVICE_UNAVAILABLE" } }, 503);
+  });
+  return submissions;
+}
 
+test("Remote short report editor keeps the save error visible after keyboard submission", async ({ page, browserName }) => {
+  await installEditableReport(page);
   await page.setViewportSize({ width: 568, height: 320 });
   await page.goto("/report-assets/RPT_CLIMATE_001/edit");
   const name = page.getByLabel("报表名称");
@@ -219,6 +226,47 @@ test("Remote short report editor keeps the save error visible after keyboard sub
   await expect(save).toBeInViewport({ ratio: 1 });
   await expect(name).toHaveValue("Edited summary");
 });
+
+for (const outcome of ["success", "failure"]) {
+  test(`Remote short report editor keeps Save under the pointer on reference load ${outcome}`, async ({ page }) => {
+    const submissions = await installEditableReport(page);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/indicators*", async (route) => {
+      await pending;
+      if (outcome === "failure") return fulfillJson(route, { error: { code: "SERVICE_UNAVAILABLE" } }, 503);
+      const items = Array.from({ length: 8 }, (_, i) => ({ id: `CLIMATE_${i}`, name: `Climate ${i}` }));
+      await fulfillJson(route, { items });
+    });
+
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.goto("/report-assets/RPT_CLIMATE_001/edit");
+    await page.getByLabel("报表名称").fill("Edited summary");
+    await expect(page.getByText("正在加载服务端报表候选…")).toHaveCount(0);
+    await expect(page.getByText("正在加载可关联资产…").first()).toBeVisible();
+    const save = page.getByRole("button", { name: "保存修改", exact: true });
+    await save.evaluate((button) => button.scrollIntoView({ block: "center" }));
+    await expect(save).toBeInViewport({ ratio: 1 });
+    const box = await save.boundingBox();
+    if (!box) throw new Error("Missing save button");
+    // Locator.click() would follow a moving target. Keep the original pointer coordinates.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    release();
+    if (outcome === "failure") {
+      await expect(page.getByRole("button", { name: "重试加载关联数据" })).toBeVisible();
+    } else {
+      await expect(page.locator(".report-picker-item")).toHaveCount(8);
+    }
+    const moved = await save.boundingBox();
+    await page.mouse.up();
+    if (!moved) throw new Error("Save disappeared during reference load");
+    expect(Math.abs(moved.y - box.y)).toBeLessThan(1);
+    await expect.poll(() => submissions).toEqual([
+      expect.objectContaining({ name: "Edited summary", relatedTables: [], relatedIndicators: [] }),
+    ]);
+  });
+}
 
 test("Remote report list finishing first cannot overwrite authoritative candidates", async ({ page }) => {
   const completed = new Set<string>();

@@ -116,6 +116,11 @@
     overflow: auto;
   }
 
+  /* Reserve the same space for loading, empty and populated lists. */
+  #report-editor-form .report-picker-list {
+    height: 50vh;
+  }
+
   .report-picker-item {
     display: flex;
     flex-direction: column;
