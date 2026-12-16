@@ -2394,6 +2394,54 @@ test("a restored Ask entry behind the sign-in prompt drops the answer but keeps 
   expect(fixture.searches).toHaveLength(0);
 });
 
+for (const owner of ["unchanged", "expired"] as const) {
+  test(`Ask history waits through a failed status check on Back with the owner ${owner}`, async ({ page }) => {
+    const { fixture, query, input } = await startSignedInAsk(page, "strict");
+    const summary = page.locator(".sp-ai-summary");
+    const field = page.getByRole("button", { name: `查看字段详情：${longField}` });
+    await expect(summary).toContainText(query);
+    await field.click();
+    await expect(page.locator(`#asset-field-${FIELD_ID}`)).toBeFocused();
+
+    const recommendations: string[] = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/search/recommendations") recommendations.push(url.search);
+    });
+    let unavailable = true;
+    await page.route("**/api/ai/status", route => unavailable
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { enabled: true } }));
+    await page.goBack();
+    const retry = page.getByRole("button", { name: "重新检查 AI 状态" });
+    await expect(retry).toBeVisible();
+    await expect(summary).toHaveCount(0);
+    await expect(field).toHaveCount(0);
+    await expect(input).toHaveValue(query);
+    expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(true);
+
+    if (owner === "expired") {
+      await page.route("**/api/auth/me", route => route.fulfill({ status: 401, json: {} }));
+    }
+    unavailable = false;
+    await retry.click();
+    if (owner === "unchanged") {
+      await expect(summary).toContainText(query);
+      await expect(field).toBeVisible();
+      await expect(page.locator("#sp-ai-tab")).toContainText("已完成");
+    } else {
+      await expect(page.locator(".login-cta")).toBeVisible();
+      await expect(summary).toHaveCount(0);
+      await expect(input).toHaveValue("");
+      expect(await page.evaluate(() => !!history.state?.dapCompletedAskV1)).toBe(false);
+      expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+    }
+    expect(fixture.asked).toHaveLength(1);
+    expect(fixture.searches).toHaveLength(0);
+    expect(recommendations).toHaveLength(0);
+  });
+}
+
 for (const status of [401, 403]) {
   test(`signed-in Ask clears history on a definitive ${status} but not a transient status error`, async ({ page }) => {
     const { fixture, query, input } = await startSignedInAsk(page, "disabled");

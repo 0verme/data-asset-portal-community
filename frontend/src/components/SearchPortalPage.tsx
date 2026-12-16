@@ -883,7 +883,8 @@ export function SearchPortalPage({
   };
   const onCapability = useEffectEvent((status?: AiAskAvailability) => {
     setAvailabilityFailed(publicAccessReady && status === undefined);
-    const enabled = status?.enabled === true;
+    // Keep history restoration pending until availability is known. False would submit the saved question as a search.
+    const enabled = status?.enabled ?? null;
     const allowed = status?.indicatorDevelopment === true;
     const scope = status?.indicatorDevelopmentScope;
     setAiEnabled(enabled);
@@ -925,7 +926,6 @@ export function SearchPortalPage({
   useEffect(() => {
     if (!publicAccessReady) {
       onCapability();
-      setAiEnabled(null);
       return;
     }
     let controller: AbortController | undefined;
