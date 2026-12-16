@@ -836,6 +836,26 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(numerator["formula_reference"], [])
         self.assertEqual(b["operands"]["b"]["match"]["candidates"][0]["advice"]["kind"], "confirm_conditions")
 
+    def test_split_identifier_cannot_establish_an_indirect_match(self):
+        self.add_rows([{
+            **FIXTURE["boundary"][0]["registration"], "id": "N01", "name": "笔数",
+            "caliber": "按支付编号去重，与 N010 分开统计。", "caliberFormula": "COUNT(payment_id)",
+        }])
+        plan = {
+            "target": "单笔均价", "expressions": ["a/b"],
+            "operands": {k: {"label": name, "sourceQuote": name} for k, name in (("a", "实收额"), ("b", "支付笔数"))},
+        }
+        comparison = {"operands": {"b": {"advice": {"N01": {
+            "kind": "evaluate_reuse", "evidence": {"field": "caliber", "quote": "N01"},
+        }}}}}
+        result = self.execute("研发单笔均价，实收额除以支付笔数。", plan, comparison)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("N01", json.loads(self.calls[-1]["messages"][-1]["content"])["operandPools"]["b"])
+        match = result["development"]["branches"][0]["operands"]["b"]["match"]
+        self.assertEqual(match["status"], "UNKNOWN")
+        self.assertFalse(match["candidates"])
+        self.assertIsNone(match["suggestion"])
+
     def test_wrong_formula_code_cannot_establish_coverage_or_hide_a_valid_reference(self):
         base = FIXTURE["boundary"][0]["registration"]
         self.add_rows([
