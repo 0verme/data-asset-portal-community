@@ -2076,6 +2076,9 @@ test("indicator development selects one intent, renders each V03 branch and clea
   ]);
   await expectNoHorizontalOverflow(page);
   await expect(result.getByText("需求条件 · 两种口径请分别说明", { exact: true })).toBeVisible();
+  const leaveNotice = "在本页打开指标详情或切到后台会清除本次需求和结果，返回后无法恢复。";
+  await expect(result.getByText(leaveNotice, { exact: true })).toBeVisible();
+  await expect(result.getByRole("link").first()).toHaveAccessibleDescription(leaveNotice);
   await expect(result.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB303");
   const firstRole = result.locator(".sp-dev-branch").first().locator(".sp-dev-operand").first();
   const secondRole = result.locator(".sp-dev-branch").last().locator(".sp-dev-operand").first();
@@ -2085,6 +2088,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await expect(firstRole.locator(".sp-dev-advice")).toContainText("登记依据");
   await expect(secondRole.locator(".sp-dev-status")).toContainText("有登记候选");
   await expect(secondRole.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB301");
+  await expect(secondRole.getByRole("link").first()).toHaveAccessibleDescription(leaveNotice);
   await expect(secondRole.locator(".sp-dev-advice strong")).toHaveText("建议依据不足，请人工核对适用条件。");
   await expect(secondRole.locator(".sp-dev-advice")).toContainText("需求原文");
   await expect(secondRole.locator(".sp-dev-advice")).not.toContainText("登记依据");
@@ -2106,6 +2110,9 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(result).toHaveAccessibleName("Metric Development");
+  await expect(result.getByRole("link").first()).toHaveAccessibleDescription(
+    "Opening metric details in this tab or switching tabs clears your request and results. Returning won’t restore them.",
+  );
   await expect(toggle).toHaveText("Check the formulas and variables proposed by AI");
   await expect(comparison.locator("dt")).toHaveText(["Branch 1 · a/b", "Branch 2 · a/c"]);
   await expect(comparison.locator("dd").last()).toContainText("Requested definition · 还是总馆当周去重读者数");
