@@ -74,9 +74,10 @@ export function ToastHost({ children }: ToastHostProps) {
     let observedActionBar: HTMLElement | null = null;
     let observedToast: HTMLElement | null = null;
     let resizeObserver: ResizeObserver | null = null;
+    const notificationSelector = '[role="region"][aria-label="Notifications"]';
 
     const syncActionBarOffset = (): void => {
-      const region = overlayRoot.querySelector<HTMLElement>('[role="region"][aria-label="Notifications"]');
+      const region = overlayRoot.querySelector<HTMLElement>(notificationSelector);
       if (!region) return;
 
       const actionBar = Array.from(document.querySelectorAll<HTMLElement>(".form-action-bar")).find((candidate) => {
@@ -123,7 +124,14 @@ export function ToastHost({ children }: ToastHostProps) {
     };
 
     resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleSync);
-    const mutationObserver = new MutationObserver(scheduleSync);
+    const mutationObserver = new MutationObserver((records) => {
+      // A new toast can begin fading in before the next animation frame.
+      const inserted = records.some(({ target, addedNodes }) =>
+        addedNodes.length > 0 && target instanceof HTMLElement && target.matches(notificationSelector)
+        && overlayRoot.contains(target));
+      if (inserted) syncActionBarOffset();
+      else scheduleSync();
+    });
     mutationObserver.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", scheduleSync);
     window.addEventListener("scroll", scheduleSync, true);
@@ -140,7 +148,7 @@ export function ToastHost({ children }: ToastHostProps) {
       window.removeEventListener("scroll", scheduleSync, true);
       visualViewport?.removeEventListener("resize", scheduleSync);
       visualViewport?.removeEventListener("scroll", scheduleSync);
-      const region = overlayRoot.querySelector<HTMLElement>('[role="region"][aria-label="Notifications"]');
+      const region = overlayRoot.querySelector<HTMLElement>(notificationSelector);
       region?.removeAttribute("data-dap-toast-near-action-bar");
       region?.style.removeProperty("--dap-toast-action-bar-bottom");
       mountedToastHosts = Math.max(0, mountedToastHosts - 1);
