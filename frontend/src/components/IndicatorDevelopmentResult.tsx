@@ -80,6 +80,18 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
       <Badge tone={answer.status === "partial_answer" ? "warning" : "info"}>{t(`development.${answer.status}`)}</Badge>
       <h2>{result.target}</h2><p>{result.query}</p>
       {comparisonNotice && <p role="status">{comparisonNotice}</p>}
+      {branches.length > 1 && <details className="sp-dev-comparison">
+        <summary>{t("development.compareFormulas")}</summary>
+        <dl>
+          {overview.branches.map(({ b, i, operands }) => <div key={b.expression}>
+            <dt><strong>{t("development.branch", { n: i + 1 })}</strong> · <code>{b.expression}</code></dt>
+            {operands.map(({ key, op }) => <dd key={key}>
+              <code>{key}</code> = <bdi>{op.label}</bdi>
+              {op.requirement !== op.label && <span> · {t("development.requirement")} · <bdi>{op.requirement}</bdi></span>}
+            </dd>)}
+          </div>)}
+        </dl>
+      </details>}
     </header>
     <section className="sp-dev-overview"><h3>{t("development.overview")}</h3>
       <div className="sp-dev-coverage">

@@ -2061,6 +2061,20 @@ test("indicator development selects one intent, renders each V03 branch and clea
   const result = page.locator(".sp-development");
   await expect(result.locator(".sp-dev-branch")).toHaveCount(2);
   await expect(result.locator(".sp-dev-counts dd")).toHaveText(["3", "2", "0", "0"]);
+  const comparison = result.locator("header details");
+  const toggle = comparison.locator("summary");
+  await expect(toggle).toHaveText("核对 AI 拆解的公式和变量");
+  await expect(comparison.locator("dl")).toBeHidden();
+  await toggle.press("Enter");
+  await expect(comparison.locator("dl")).toBeVisible();
+  await expect(comparison.locator("dt")).toHaveText(["方案 1 · a/b", "方案 2 · a/c"]);
+  await expect(comparison.locator("dd")).toHaveText([
+    "a = 借阅册次 · 需求原文 · 读者人均借阅册次",
+    "b = 总馆当天借阅读者数 · 需求原文 · 分母选总馆当天借阅读者数",
+    "a = 借阅册次 · 需求原文 · 读者人均借阅册次",
+    "c = 总馆当周去重读者数 · 需求原文 · 还是总馆当周去重读者数",
+  ]);
+  await expectNoHorizontalOverflow(page);
   await expect(result.getByText("需求条件 · 两种口径请分别说明", { exact: true })).toBeVisible();
   await expect(result.locator("a").first()).toHaveAttribute("href", "/indicator-maintenance/LIB303");
   const firstRole = result.locator(".sp-dev-branch").first().locator(".sp-dev-operand").first();
@@ -2092,6 +2106,9 @@ test("indicator development selects one intent, renders each V03 branch and clea
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "切换到英文" }).click();
   await expect(result).toHaveAccessibleName("Metric Development");
+  await expect(toggle).toHaveText("Check the formulas and variables proposed by AI");
+  await expect(comparison.locator("dt")).toHaveText(["Branch 1 · a/b", "Branch 2 · a/c"]);
+  await expect(comparison.locator("dd").last()).toContainText("Requested definition · 还是总馆当周去重读者数");
   await expect(result.getByText("Request conditions · 两种口径请分别说明", { exact: true })).toBeVisible();
   expect(await registrationText()).toEqual([fact.caliber, fact.meaning]);
   await expect(secondRole.locator(".sp-dev-status")).toContainText("Registered candidate");
