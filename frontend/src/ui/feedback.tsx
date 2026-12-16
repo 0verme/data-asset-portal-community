@@ -72,6 +72,7 @@ export function ToastHost({ children }: ToastHostProps) {
 
     let frame: number | null = null;
     let observedActionBar: HTMLElement | null = null;
+    let observedToast: HTMLElement | null = null;
     let resizeObserver: ResizeObserver | null = null;
 
     const syncActionBarOffset = (): void => {
@@ -83,21 +84,34 @@ export function ToastHost({ children }: ToastHostProps) {
         return rect.width > 0 && rect.height > 0;
       }) ?? null;
 
-      if (resizeObserver && actionBar !== observedActionBar) {
-        if (observedActionBar) resizeObserver.unobserve(observedActionBar);
+      const surface = actionBar && region.querySelector<HTMLElement>('[data-kumo-part="surface"]');
+      if (resizeObserver && (actionBar !== observedActionBar || surface !== observedToast)) {
+        resizeObserver.disconnect();
         observedActionBar = actionBar;
+        observedToast = surface;
         if (actionBar) resizeObserver.observe(actionBar);
+        if (surface) resizeObserver.observe(surface);
       }
 
-      region.toggleAttribute("data-dap-toast-above-action-bar", actionBar !== null);
+      region.toggleAttribute("data-dap-toast-near-action-bar", actionBar !== null);
       if (!actionBar) {
         region.style.removeProperty("--dap-toast-action-bar-bottom");
         return;
       }
 
-      // The bar's viewport position already includes any bottom inset.
-      const bottom = window.innerHeight - actionBar.getBoundingClientRect().top + 16;
-      region.style.setProperty("--dap-toast-action-bar-bottom", `${bottom}px`);
+      // A scrolled form can leave less than one message above the bar.
+      // The header covers the area above main even when it is inside the viewport.
+      const bar = actionBar.getBoundingClientRect();
+      const topLimit = Math.max(0, actionBar.closest("main")?.getBoundingClientRect().top ?? 0);
+      const bottomLimit = window.innerHeight - 12;
+      const height = surface?.offsetHeight ?? 0;
+      const gap = 16;
+      const above = bar.top - topLimit;
+      const below = bottomLimit - bar.bottom;
+      const placeBelow = above < height + gap && below > above;
+      const preferred = placeBelow ? bar.bottom + gap + height : bar.top - gap;
+      const toastBottom = Math.min(bottomLimit, Math.max(topLimit + height, preferred));
+      region.style.setProperty("--dap-toast-action-bar-bottom", `${window.innerHeight - toastBottom}px`);
     };
 
     const scheduleSync = (): void => {
@@ -127,7 +141,7 @@ export function ToastHost({ children }: ToastHostProps) {
       visualViewport?.removeEventListener("resize", scheduleSync);
       visualViewport?.removeEventListener("scroll", scheduleSync);
       const region = overlayRoot.querySelector<HTMLElement>('[role="region"][aria-label="Notifications"]');
-      region?.removeAttribute("data-dap-toast-above-action-bar");
+      region?.removeAttribute("data-dap-toast-near-action-bar");
       region?.style.removeProperty("--dap-toast-action-bar-bottom");
       mountedToastHosts = Math.max(0, mountedToastHosts - 1);
       if (mountedToastHosts === 0) toastManager.close();
