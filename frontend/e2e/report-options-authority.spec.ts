@@ -242,11 +242,31 @@ for (const [width, height] of [[568, 320], [320, 461]] as const) {
       main.scrollTop += button.getBoundingClientRect().top - main.getBoundingClientRect().top - 4;
     });
     await expect(save).toBeInViewport({ ratio: 1 });
+    const notifications = page.getByRole("region", { name: "Notifications" });
+    // Capture the placement before the next frame can correct a stale offset.
+    const placement = await notifications.evaluateHandle((region) => {
+      const first = { gap: null as number | null };
+      const observer = new MutationObserver(() => {
+        const surface = region.querySelector('[data-kumo-part="surface"]');
+        if (!surface) return;
+        observer.disconnect();
+        queueMicrotask(() => {
+          const bar = document.querySelector(".form-action-bar")!;
+          first.gap = surface.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+        });
+      });
+      observer.observe(region, { childList: true, subtree: true });
+      return first;
+    });
     await save.click();
 
-    const notifications = page.getByRole("region", { name: "Notifications" });
     await expect(notifications.getByText("服务暂时不可用，请稍后重试。")).toBeVisible();
+    const firstGap = await placement.evaluate((first) => first.gap);
+    await placement.dispose();
+    expect(firstGap).toBeGreaterThanOrEqual(8);
+    expect(firstGap).toBeLessThanOrEqual(24);
     const surface = notifications.locator('[data-kumo-part="surface"]');
+    await expect(surface.locator("..")).toHaveCSS("opacity", "1");
     // A toast can intersect the viewport but still be hidden behind the header.
     const bounds = await surface.evaluate((element) => {
       const message = element.getBoundingClientRect();
