@@ -2179,6 +2179,14 @@ test("search scope changes keep development drafts and in-flight requests on the
   await expect(page.locator(".sp-ai-summary")).toBeVisible();
   await assets.click();
   await expect(page.locator(".sp-ai-summary")).toBeVisible();
+  const original = page.locator(".sp-ai-question");
+  await expect(original).toHaveCount(0);
+  await input.fill("下一题");
+  await expect(original).toHaveText(`问答问题：${query}`);
+  await expect(input).toHaveValue("下一题");
+  await input.fill(query);
+  await expect(original).toHaveCount(0);
+  expect(fixture.asked).toEqual([{ query, intent: "indicator_development" }]);
   expect(new URL(page.url()).searchParams.has("q")).toBe(false);
   expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
   expect(fixture.searches).toEqual([]);

@@ -335,6 +335,7 @@ function AiAskSection({
   }
   const errorText = error ? askErrorText(error, t) : "";
   const failureMessage = errorText || developmentFailure || responseFailure;
+  const showAskResponse = !loading && !failureMessage && response !== null;
   const sourceCandidates = response
     ? selectVerifiedCitedCandidates(response.candidates, response.citations)
     : [];
@@ -358,7 +359,7 @@ function AiAskSection({
         )}
         <span className="sp-ai-answer-status" aria-live="polite" aria-atomic="true">{stateLabel}</span>
       </header>
-      {!developmentRun && inputValue.trim() !== query && <p className="sp-ai-question">{t("aiAsk.question", { query })}</p>}
+      {(!developmentRun || showAskResponse) && inputValue.trim() !== query && <p className="sp-ai-question">{t("aiAsk.question", { query })}</p>}
       <div className="sp-ai-answer-content">
         {!loading && failureMessage ? (
           <div className="sp-ai-state sp-ai-error" role={executionStatus === "cancelled" ? "status" : "alert"}>
@@ -375,7 +376,7 @@ function AiAskSection({
         {!loading && !failureMessage && developmentAnswer && (
           <IndicatorDevelopmentResult answer={developmentAnswer} events={executionEvents} />
         )}
-        {!loading && !failureMessage && response && (
+        {showAskResponse && (
           <>
             {response.statisticalResult && <AiAskStatisticalCard result={response.statisticalResult} />}
             {!response.metadataCount && response.answer.trim() && (
