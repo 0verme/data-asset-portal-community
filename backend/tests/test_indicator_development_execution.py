@@ -873,6 +873,34 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 self.assertIsNone(leaf["match"]["suggestion"])
                 self.assertFalse(leaf["match"]["candidates"])
 
+    def test_code_label_cannot_use_a_different_operand_name_to_prove_formula_coverage(self):
+        base = FIXTURE["boundary"][0]["registration"]
+        parents = (("R01", "结算均价", "箱数（N01）"), ("R02", "单笔均价", "笔数（N01）"))
+        self.add_rows([
+            {**base, "id": code, "name": name, "caliber": f"按实收额除以{quote}计算。",
+             "caliberFormula": "SUM(received) / COUNT(id)", "aggregation": "RATIO"}
+            for code, name, quote in parents
+        ])
+        source = "笔数（编码 N01）"
+        plan = {
+            "target": "单笔均价", "expressions": ["a/b"],
+            "operands": {"a": {"label": "实收额", "sourceQuote": "实收额"},
+                         "b": {"label": "N01", "sourceQuote": source}},
+        }
+        comparison = {"operands": {"b": {"formula_reference": [
+            {"parent_id": code, "part": "denominator", "quote": quote, "fragment": "COUNT(id)"}
+            for code, _, quote in parents
+        ]}}}
+        result = self.execute(f"研发单笔均价，实收额除以{source}。", plan, comparison)
+        self.assertEqual(len(self.calls), 2)
+        pool = json.loads(self.calls[-1]["messages"][-1]["content"])["operandPools"]["b"]
+        self.assertCountEqual(pool, ["R01", "R02"])
+        leaf = result["development"]["branches"][0]["operands"]["b"]
+        self.assertEqual([r["parent"]["citation"]["assetId"] for r in leaf["formula_reference"]], ["R02"])
+        match = leaf["match"]
+        self.assertEqual((match["status"], match["coverage"], match["suggestion"]),
+                         ("UNKNOWN", "insufficient_evidence", None))
+
     def test_literal_code_cannot_be_shortened_to_a_nearby_registration(self):
         q = "研发复合指标，核验编码 ORD00001-INVALID 与有效订单数之比。"
         plan = {

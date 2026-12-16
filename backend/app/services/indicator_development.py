@@ -232,16 +232,24 @@ _LITERAL_ID = r"[A-Za-z][A-Za-z0-9_.-]*"
 _EXPLICIT_CODE = re.compile(r"(?:编码|编号|代码)\s*[:：]?\s*(" + _LITERAL_ID + r")")
 
 
+def _registration_pair(source: str) -> tuple[str, str] | None:
+    """Read the name and explicit code from a single qualified operand."""
+    opening = {"）": "（", ")": "("}.get(source[-1:])
+    if not opening:
+        return None
+    name, _, marker = source[:-1].rpartition(opening)
+    match = _EXPLICIT_CODE.fullmatch(marker.strip())
+    # Keep a second explicit identifier inside a compound name ambiguous.
+    if not name or not match or _EXPLICIT_CODE.search(name):
+        return None
+    return name.rstrip(), match[1]
+
+
 def quotes_registration_pair(row: Registration, label: str, source: str | None) -> bool:
     """The complete operand must quote the registered name and its own explicit code."""
-    if label != source or not label.startswith(row.name):
-        return False
-    suffix = label[len(row.name):].strip()
-    if (suffix[:1], suffix[-1:]) not in {("（", "）"), ("(", ")")}:
-        return False
-    match = _EXPLICIT_CODE.fullmatch(suffix[1:-1].strip())
-    # Keep a second explicit identifier inside a compound name ambiguous.
-    return bool(match and match[1] == row.citation.asset_id and not _EXPLICIT_CODE.search(row.name))
+    return label == source and label.startswith(row.name) and _registration_pair(label) == (
+        row.name.rstrip(), row.citation.asset_id
+    )
 
 
 def _names_registration(row: Registration, label: str, requirement: str) -> bool:
@@ -282,8 +290,12 @@ def bind_proposed_reference(
     codes = _operand_codes(source)
     if len(codes) > 1:
         return None
+    code = next(iter(codes), None)
+    if label == code and (pair := _registration_pair(source)):
+        # A code-only search label must not erase the name supplied alongside it.
+        label = pair[0]
     return bind_formula_reference(
-        parent, operand=label, code=next(iter(codes), None),
+        parent, operand=label, code=code,
         part=ref.part, fragment=ref.fragment, quote=ref.quote,
     )
 
