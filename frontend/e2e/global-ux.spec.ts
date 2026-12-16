@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { setMockAuth, setTableAdmin } from "./fixtures/mock-auth";
+import { defaultPublicBranding } from "./fixtures/public-branding";
 
 // Traverse as soon as the graph is rendered, before a delayed URL write can run.
 async function goBackOnFirstGraph(page: Page) {
@@ -23,6 +24,7 @@ test.describe("Remote UX states", () => {
       await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
         switch (new URL(route.request().url()).pathname) {
           case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
+          case "/api/system/public-config": return route.fulfill({ json: defaultPublicBranding });
           case "/api/public-catalog/config":
             return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
           case statsPath:
@@ -66,6 +68,8 @@ test.describe("Remote UX states", () => {
           return route.fulfill({ json: { user: "qa-logger", role: "reader", permissions: ["operation_log:read"] } });
         case "/api/operation-logs":
           return route.fulfill({ status: 401, json: { message: "Session expired" } });
+        case "/api/system/public-config":
+          return route.fulfill({ json: defaultPublicBranding });
         case "/api/public-catalog/config":
           return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
         default:
@@ -132,6 +136,8 @@ test.describe("Remote UX states", () => {
           return route.fulfill({ status: 204 });
         case "/api/public-catalog/config":
           return route.fulfill({ json: { profile: "strict", exportEnabled: false } });
+        case "/api/system/public-config":
+          return route.fulfill({ json: defaultPublicBranding });
         case "/api/upstreams/systems":
           if (!signedIn) guestCatalogRequests += 1;
           return route.fulfill({ json: {
@@ -172,6 +178,8 @@ test.describe("Remote UX states", () => {
           logoutRequests += 1;
           signedIn = false;
           return route.fulfill({ status: 204 });
+        case "/api/system/public-config":
+          return route.fulfill({ json: defaultPublicBranding });
         case "/api/public-catalog/config":
           return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
         default: return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20 } });
@@ -532,6 +540,8 @@ test.describe("Remote UX lineage", () => {
           return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
         case "/api/lineage/initial-view":
           return route.fulfill(result(url));
+        case "/api/system/public-config":
+          return route.fulfill({ json: defaultPublicBranding });
         default:
           return route.fulfill({ json: { items: [] } });
       }
@@ -635,6 +645,7 @@ test.describe("Remote UX lineage", () => {
       await page.locator(".lineage-tech summary").click();
       await expect(page.locator(".lineage-detail")).toContainText("2026-07-20 10:00:00 +08:00");
       if (count === 100) await expect(page.locator(".lineage-notice")).toContainText("Results were truncated");
+      await expect(page.getByRole("contentinfo").getByRole("link")).toHaveCount(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       expect(await page.locator(".lineage-detail-content").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
