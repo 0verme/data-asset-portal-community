@@ -104,28 +104,45 @@ def _named_targets(query, candidates):
     return codes or [c for c in candidates if _named(query, c)]
 
 
+def _pairs_with_title(query, title_span, code):
+    """A code and a parenthetical title must be adjacent, in either order."""
+    for match in _name_pattern(code).finditer(query):
+        start, end = match.span()
+        if is_quoted_title(query, start, end):
+            start = len(query[:start].rstrip()) - 1
+            end = len(query) - len(query[end:].lstrip()) + 1
+        (_, left), (right, last) = sorted((title_span, (start, end)))
+        close = {"(": ")", "（": "）"}.get(query[left:right].strip())
+        if close and query[last:].lstrip().startswith(close):
+            return True
+    return False
+
+
 def _named_table_fields(query, fields, named_tables):
     """Keep explicit titles alongside codes within the authorized parent scope."""
     named = _named_targets(query, fields)
     parents = {name.casefold() for t in named_tables for name in (t.name, t.display_name) if name}
-    bound = set()
+    rest, bound = query, set()
     for start, end, title in quoted_titles(query):
         key = title.casefold()
         if not key or key in parents:
             continue
         matches = {identity(c) for c in fields
                    if any(name and name.casefold() == key for name in (c.name, c.display_name))}
-        if len(matches) > 1:
-            return None
         if matches:
+            paired = {identity(c) for c in named if _pairs_with_title(query, (start, end), c.name)}
+            if paired:
+                matches &= paired
+            if len(matches) != 1:
+                return None
             bound.update(matches)
             # A shorter name inside this title is not a second field. Preserve later offsets.
-            query = query[:start] + " " * (end - start) + query[end:]
+            rest = rest[:start] + " " * (end - start) + rest[end:]
     if not bound:
         return named
     # Rechecking only the original targets prevents a quoted code from
     # turning ordinary words in the remaining question into new field names.
-    bound.update(identity(c) for c in named if _named(query, c))
+    bound.update(identity(c) for c in named if _named(rest, c))
     return [c for c in fields if identity(c) in bound]
 
 
@@ -709,7 +726,7 @@ def answer_scope(query, candidates, edges, *, is_list=False,
             fields = [c for c in fields if any(t.asset_id == c.asset_id for t in tables)]
         named_fields = _named_table_fields(query, fields, named_tables)
         if named_fields is None:
-            return AnswerScope("explanation", [], gap="同名字段匹配多项，请补充所属表和字段编码。")
+            return AnswerScope("explanation", [], gap="字段同名或名称与编码不一致，请核对所属表和字段编码。")
         if len({c.asset_id for c in named_fields}) > 1:
             return AnswerScope("explanation", [], gap="同名字段匹配多个父表，请指定所属表。")
         if named_fields:
