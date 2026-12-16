@@ -173,6 +173,27 @@ class EvidenceTests(unittest.TestCase):
         edges.result_fields.add((self.metric, self.other, other.field_id))
         self.assertFalse(answer_scope(query, candidates, edges).allowed)
 
+    def test_trace_displays_registered_identifiers_literally(self):
+        report, metric = f"_{self.report}_", f"_{self.metric}_"
+        r = self.r.model_copy(update={"name": report, "asset_id": report})
+        m = self.m.model_copy(update={"name": metric, "asset_id": metric})
+        field = self.a.model_copy(update={
+            "table_name": "_SENSOR_LOG_", "field_name": "__temperature__", "name": "__temperature__",
+        })
+        other = self.b.model_copy(update={
+            "table_name": field.table_name, "field_name": "temperature", "name": "temperature",
+        })
+        edges = RegisteredEdges(
+            report_indicators={(report, metric)}, source_tables={(metric, self.parent)},
+            result_fields={(metric, self.parent, self.left)},
+        )
+        query = f"从 {report} 的 {metric} 追溯来源表和结果字段。"
+        scope = answer_scope(query, [r, m, field, other], edges)
+        self.assertEqual([identity(c) for c in scope.required], [identity(c) for c in (r, m, self.t, field)])
+        self.assertIn(f"报表 ` {report} ` 登记使用指标 ` {metric} `", scope.relation)
+        self.assertIn(f"指标 ` {metric} ` 的登记来源表为 ` _SENSOR_LOG_ `", scope.relation)
+        self.assertIn("绑定的结果字段为 ` _SENSOR_LOG_.__temperature__ `", scope.relation)
+
     def test_qualified_trace_preserves_the_registered_table_boundary(self):
         edges = RegisteredEdges(
             report_indicators={(self.report, self.metric)},
