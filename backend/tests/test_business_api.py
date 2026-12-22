@@ -28,7 +28,8 @@ class ApiFixture(TypedSnapshotFixture):
         super().setUp()
         self.root = (self.database.parent / "business").resolve()
         self.directory = self.root / "api"
-        self.directory.mkdir(mode=0o700, parents=True)
+        self.root.mkdir(mode=0o700)
+        self.directory.mkdir(mode=0o700)
         self.cfg = get_db_profile(PROFILE)
         with writer(self.database) as db:
             db.execute(SYSTEM, (1, "SYS_ORBIT", "private system"))
