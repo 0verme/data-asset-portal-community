@@ -13,7 +13,7 @@ import re
 import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
-from functools import cached_property, wraps
+from functools import wraps
 from threading import Lock, RLock
 from time import monotonic
 
@@ -64,21 +64,27 @@ class SnapshotError(RuntimeError):
 
 
 class WorkloadAuthority:
-    """One listener, one authenticated workload, independent content policies."""
+    """A listener shares observations only for its one registered account."""
 
     def __init__(self):
-        self._lock = Lock()
+        self.capture_lock = Lock()
         self._last = None
-        self.epoch = 0
+        self._stores = []
+
+    def register(self, retire):
+        self._stores.append(retire)
+
+    def retire(self, predicate):
+        for retire in self._stores:
+            retire(predicate)
 
     def observe(self, subject):
-        # Only actual RBAC observations change the epoch. Never use a client
-        # proof error, an export profile or an attribute approval as a signal.
+        # Called under the common capture lock only for authoritative RBAC
+        # observations. A bad proof or a policy file is never a shared signal.
         digest = content_hash(subject) if subject is not None else None
-        with self._lock:
-            if self._last != digest:
-                self._last = digest
-                self.epoch += 1
+        if digest != self._last:
+            self._last = digest
+            self.retire(lambda _: True)
 
 
 @dataclass(frozen=True)
@@ -103,18 +109,13 @@ class _FrozenSnapshot:
     cursors: tuple[str, ...] = field(repr=False)
     page_size: int
     size_bytes: int
-    workload_epoch: int
+    catalog_ids: frozenset[tuple[int, int | None]] = field(repr=False)
     coverage: str | None = None
     delivered_pages: list[int] = field(default_factory=lambda: [0], repr=False)
 
-    @cached_property
-    def catalog_ids(self):
-        refs = (json.loads(item)["ref"] for item in self.documents)
-        return frozenset((ref["assetId"], ref.get("fieldId")) for ref in refs)
-
 
 def _exclusive_capture(operation):
-    """Keep every v1 observation, including initial authorization, in one slot."""
+    """Keep every observation, including initial authorization, in one slot."""
     @wraps(operation)
     def run(self, *args, **kwargs):
         if not self._capture_lock.acquire(blocking=False):
@@ -160,8 +161,27 @@ class CatalogSnapshotService:
         self._cursor_key = secrets.token_bytes(32)
         self._snapshots = {}
         self._store_lock = RLock()
-        self._capture_lock = Lock()
         self._workload_authority = workload_authority
+        self._capture_lock = workload_authority.capture_lock if workload_authority else Lock()
+        if workload_authority:
+            workload_authority.register(self._retire)
+
+    def _retire(self, predicate):
+        with self._store_lock:
+            for key, held in list(self._snapshots.items()):
+                if predicate(held.catalog_ids):
+                    self.revoke(key)
+
+    def _retire_catalog(self, predicate):
+        if self._workload_authority:
+            self._workload_authority.retire(predicate)
+        else:
+            self._retire(predicate)
+
+    @staticmethod
+    def _lease_ids(documents, fence):
+        refs = (json.loads(item)["ref"] for item in documents)
+        return frozenset((ref["assetId"], ref.get("fieldId")) for ref in refs)
 
     def _subject(self, identity, permission):
         decision = self.authorization.authenticate(identity)
@@ -176,6 +196,17 @@ class CatalogSnapshotService:
             "subject": asdict(decision.subject),
             "permissions": self.authorization.get_permissions(identity, authentication=decision),
         }
+
+    def _workload_subject(self, identity, permission):
+        try:
+            subject = self._subject(identity, permission)
+        except SnapshotError:
+            if self._workload_authority:
+                self._workload_authority.observe(None)
+            raise
+        if self._workload_authority:
+            self._workload_authority.observe(subject)
+        return subject
 
     def _current_authorization(self, issuer, identity):
         try:
@@ -210,14 +241,7 @@ class CatalogSnapshotService:
                     self.revoke(key)
 
     def _authorization_facts(self, issuer, identity, config):
-        try:
-            issuer_facts = self._subject(issuer, "metadata:read")
-        except SnapshotError:
-            if self._workload_authority:
-                self._workload_authority.observe(None)
-            raise
-        if self._workload_authority:
-            self._workload_authority.observe(issuer_facts)
+        issuer_facts = self._workload_subject(issuer, "metadata:read")
         public_profile = get_public_catalog_profile()
         export_enabled = get_public_catalog_export_enabled()
         if identity is None:
@@ -225,9 +249,8 @@ class CatalogSnapshotService:
                 raise SnapshotError("SNAPSHOT_FORBIDDEN")
             profile = public_profile
         else:
-            target_facts = self._subject(identity, "asset:read")
-            if self._workload_authority and identity.user == issuer.user:
-                self._workload_authority.observe(target_facts)
+            resolve = self._workload_subject if identity.user == issuer.user else self._subject
+            target_facts = resolve(identity, "asset:read")
             profile = "internal"
         policy_revision = content_hash({
             "projectionVersion": PROJECTION_VERSION,
@@ -355,9 +378,7 @@ class CatalogSnapshotService:
         )).wire()
 
     def _expired(self, snapshot):
-        return (self._now() >= snapshot.expires_at or self._clock() >= snapshot.deadline
-                or (self._workload_authority is not None
-                    and snapshot.workload_epoch != self._workload_authority.epoch))
+        return self._now() >= snapshot.expires_at or self._clock() >= snapshot.deadline
 
     def _prune(self):
         for key, snapshot in list(self._snapshots.items()):
@@ -374,10 +395,7 @@ class CatalogSnapshotService:
         # idle. Additions and ordinary text edits do not invalidate that grant.
         active = {(row["asset_id"], None) for row in tables}
         active.update((row["asset_id"], row["field_id"]) for row in fields)
-        with self._store_lock:
-            for key, held in list(self._snapshots.items()):
-                if not held.catalog_ids <= active:
-                    self.revoke(key)
+        self._retire_catalog(lambda ids: not ids <= active)
         documents = self._project(tables, fields, profile)
         binding = {
             "catalogId": self.catalog_id, "projectionVersion": PROJECTION_VERSION,
@@ -418,7 +436,6 @@ class CatalogSnapshotService:
                 self._prune()
                 if len(self._snapshots) >= self.max_snapshots:
                     raise SnapshotError("SNAPSHOT_BUSY")
-            workload_epoch = self._workload_authority.epoch if self._workload_authority else 0
             captured_at = self._now()
             deadline = self._clock() + ttl_seconds
             binding, documents, coverage = self._prepare_lease(
@@ -437,7 +454,7 @@ class CatalogSnapshotService:
             snapshot = _FrozenSnapshot(
                 binding, captured_at, captured_at + timedelta(seconds=ttl_seconds), deadline,
                 issuer, identity, fence, hashlib.sha256(proof.encode()).digest(), documents,
-                cursors, page_size, size_bytes, workload_epoch, coverage,
+                cursors, page_size, size_bytes, self._lease_ids(documents, fence), coverage,
             )
             with self._store_lock:
                 self._prune()
@@ -516,10 +533,7 @@ class CatalogSnapshotService:
             self.revoke(snapshot.binding["snapshotId"])
             raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
         if missing:
-            with self._store_lock:
-                for key, held in list(self._snapshots.items()):
-                    if not held.catalog_ids.isdisjoint(missing):
-                        self.revoke(key)
+            self._retire_catalog(lambda ids: not ids.isdisjoint(missing))
             raise SnapshotError("SNAPSHOT_EXPIRED")
         self._check(snapshot, **credentials)
 

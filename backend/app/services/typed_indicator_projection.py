@@ -24,6 +24,7 @@ from ..contracts.catalog_snapshot import canonical_bytes, content_hash
 from ..contracts.open_catalog import Account, Label, MetricGrant, TableGrant, Wire
 from ..contracts.open_catalog_types import Digest
 from ..contracts.typed_indicator_snapshot import Entity, PROJECTION_VERSION, Ref, ref_key
+from ..db.catalog_capture import missing_catalog_identities
 from ..db.machine_catalog import MachineCatalog, MetricCatalogInvalid
 from ..db.metric_identity import is_retired
 from ..db.tables import admin_user, indicator_item, rbac_permission, rbac_role, rbac_role_permission
@@ -157,6 +158,16 @@ class _ViewAuthorizationRepository:
                 rbac_permission, rbac_permission.c.permission_code == mapping.permission_code,
             )).where(mapping.role_code == role_code)
         )]
+
+
+def source_identities(grants):
+    ids = set()
+    for grant in grants:
+        dependencies = (dep for approval in grant.attributes.values() for dep in approval.dependencies)
+        for source in (*grant.sources, *dependencies):
+            ids.add((source.assetId, None))
+            ids.add((source.assetId, source.fieldId))
+    return frozenset(ids)
 
 
 def _authorized_subject(read, identity, workload_authority=None):
@@ -342,6 +353,12 @@ class TypedIndicatorProjection:
                     if len(observations) >= max_documents or bytes_used > max_bytes:
                         raise SnapshotError("SNAPSHOT_LIMIT")
                     observations.append(observation)
+                if gaps and self._workload_authority:
+                    # A partial result alone may be a changed approval or name.
+                    # Only a missing identity in this same view affects v1.
+                    missing = missing_catalog_identities(read, source_identities(policy.metrics))
+                    if missing:
+                        self._workload_authority.retire(lambda ids: not ids.isdisjoint(missing))
                 # Retirement files fence even a concurrent rollback. Check again
                 # after using the fixed SQL view, without consulting hidden rows.
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)
