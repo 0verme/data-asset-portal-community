@@ -177,9 +177,8 @@ def _check_header_groups(read, items):
     codes = [item.code for item in items]
     if not codes:
         return
-    blanks = " \t\n\r\v\f"
-    category = func.upper(func.trim(code_category.c.category_code, blanks))
-    header = func.upper(func.trim(manual_code_table.c.table_code, blanks))
+    category = func.dap_group_code(code_category.c.category_code)
+    header = func.dap_group_code(manual_code_table.c.table_code)
     if (read(select(literal(1)).where(category.in_(codes)).limit(1))
             or read(select(literal(1)).where(header.in_(codes)).group_by(header).having(func.count() > 1).limit(1))):
         raise Denied("stale")

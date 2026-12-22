@@ -136,6 +136,31 @@ class CodeTableProjectionTests(CodeTableFixture):
         with self.assertRaises(Denied):
             self.current()
 
+    def test_legacy_group_ownership_uses_the_registration_normalization(self):
+        for value in ("\u3000ct_phase\u3000", "\u00a0ct_phase\u00a0", "ct_pha\u017fe"):
+            self.assertEqual(value.strip().upper(), "CT_PHASE")
+            for kind in ("header", "category"):
+                with self.subTest(value=value, kind=kind):
+                    self.approve(1)
+                    self.assertEqual(len(self.current().items), 1)
+                    with writer(self.database) as db:
+                        if kind == "header":
+                            db.execute(HEADER, (8, value, "历史表头"))
+                        else:
+                            db.execute(
+                                "INSERT INTO p_code_category(category_id,category_code,category_name) VALUES(8,?,?)",
+                                (value, "历史分类"),
+                            )
+                    try:
+                        with self.assertRaises(Denied):
+                            self.current()
+                    finally:
+                        with writer(self.database) as db:
+                            db.execute("DELETE FROM p_manual_code_table WHERE table_id=8")
+                            db.execute("DELETE FROM p_code_category WHERE category_id=8")
+                    with self.assertRaises(Denied):
+                        self.current()
+
     def test_disable_between_grant_and_confirmation_denies_the_batch(self):
         port = self.business_port()
         status, batch, instance = self.request(port, "POST", PATH)
