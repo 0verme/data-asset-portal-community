@@ -1090,6 +1090,32 @@ class DevelopmentExecutionTests(unittest.TestCase):
                         self.assertIsNone(match["suggestion"])
                     self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")
 
+    def test_planner_must_not_clip_a_user_qualified_registration_to_just_one_key(self):
+        pair = "净销售额（编码 ORD00001）"
+        for identity in (self.identity, None):
+            self.identity = identity
+            for short, candidate in (("ORD00001", "ORD00001"), ("净销售额", "ORD00004")):
+                with self.subTest(guest=identity is None, excerpt=short):
+                    row = self.catalog.get_indicator_detail(candidate)
+                    proposal = {"advice": {candidate: {
+                        "kind": "confirm_conditions", "evidence": {"field": "caliber", "quote": row["caliber"]},
+                    }}}
+                    plan = {
+                        "target": short, "expressions": ["a/b"],
+                        "operands": {
+                            "a": {"label": short, "sourceQuote": short},
+                            "b": {"label": "有效订单数", "sourceQuote": "有效订单数"},
+                        },
+                    }
+                    comparison = {"targets": {"a/b": proposal}, "operands": {"a": proposal}}
+                    result = self.execute(f"研发{pair}，用{pair}除以有效订单数。", plan, comparison)
+                    b = result["development"]["branches"][0]
+                    for match in (b["target"], b["operands"]["a"]["match"]):
+                        self.assertEqual((match["status"], match["candidates"], match["suggestion"]),
+                                         ("UNKNOWN", [], None))
+                    self.assertFalse(b["operands"]["a"]["formula_reference"])
+                    self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")
+
     def test_partial_or_unquoted_identity_cannot_supply_a_registration(self):
         cases = (
             ("净销售额（编码 ORD00001）", "净销售额（编码 ORD00001）"),
