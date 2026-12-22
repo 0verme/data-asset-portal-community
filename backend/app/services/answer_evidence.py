@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -29,7 +30,12 @@ IDENTIFIER_ONLY = re.compile(r"[`\"']?[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_$-]*")
 _SUBJECT_BREAK = r"[,，、]|以及|和|与"
 _SUBJECT_SEPARATOR = _SUBJECT_BREAK + r"|\band\b"
-_QUALIFIED = re.compile(r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])")
+# Both notations bind two technical identifiers. A matching column on
+# another parent is insufficient even if the requested parent was not retrieved.
+_QUALIFIED = re.compile(
+    r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)"
+    r"(?:\.|\s*(?:数据)?表的\s*)([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])"
+)
 _COMPARISON = re.compile(r"比较|对比|区别|差异|\b(?:compare|differences?)\b", re.I)
 _TRACE = re.compile(
     r"追溯|溯源|血缘|\blineage\b|指标.*(?:来源|来自|汇总哪)|(?:报表|[日周月季年]报).*?(?:关联|使用|对应|包含|登记).*?指标"
@@ -341,11 +347,11 @@ def is_asset_kind(term: str) -> bool:
     return any(re.fullmatch(pattern, term, re.I) for pattern in _KIND.values())
 
 
-def literal_keys(query: str) -> tuple[str, ...]:
+def literal_keys(query: str, concepts: Collection[str] = ()) -> tuple[str, ...]:
     """Read explicit technical keys in user order without splitting identifiers."""
     return tuple(dict.fromkeys(
         value for value in _TOKEN.findall(query)
-        if "_" in value or any(ch.isdigit() for ch in value)
+        if "_" in value or any(ch.isdigit() for ch in value) or (value in concepts and not is_asset_kind(value))
     ))
 
 
@@ -478,6 +484,9 @@ def _comparison_scope(query, candidates, edges):
 
 
 def qualified_lookup(query):
+    # Only the standalone dotted name is a directory lookup shorthand.
+    if "." not in query:
+        return None
     match = _QUALIFIED.fullmatch(query.strip("`'\" ").casefold())
     return match.groups() if match else None
 

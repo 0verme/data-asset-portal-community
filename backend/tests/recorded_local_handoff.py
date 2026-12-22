@@ -10,24 +10,27 @@ from scripts.retail_eval.answer_replay import BASELINE
 
 
 @contextmanager
-def recorded_local_inputs():
+def recorded_local_inputs(lookups_by_question=None):
     """Use the historical literals and scopes, never recorded hits or answers.
 
     These sequential offline cases wait for all search workers before moving
     to the next question. Unknown questions keep the current lookup behavior.
     """
-    records = {row["question"]: row for row in json.loads(BASELINE.read_text()).values()}
+    if lookups_by_question is None:
+        lookups_by_question = {}
+        for row in json.loads(BASELINE.read_text()).values():
+            by_query = {call["query"]: call["scope"] for call in row["calls"]}
+            lookups_by_question[row["question"]] = [(q, by_query[q]) for q in row["plan"]]
     current = execution._local_lookups
     search = LocalSearchProvider.recommend
     scopes = {}
 
     def lookups(question, *args):
         scopes.clear()
-        if question not in records:
+        if question not in lookups_by_question:
             return current(question, *args)
-        row = records[question]
-        scopes.update((call["query"], call["scope"]) for call in row["calls"])
-        return list(row["plan"])
+        scopes.update(lookups_by_question[question])
+        return list(scopes)
 
     def scoped(provider, query, **options):
         if query in scopes:

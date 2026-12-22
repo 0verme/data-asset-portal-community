@@ -16,6 +16,12 @@ class LocalQueryPlanTests(unittest.TestCase):
         self.assertEqual(["balance_due"], _local_lookups("`balance_due`", [], None))
         self.assertEqual(["ASSET-001"], _local_lookups("查询 ASSET-001 API 接口路径", [], None))
 
+    def test_explicit_plain_identifiers_are_not_collapsed_to_the_first_one(self):
+        q = "sensors 表的 reading 字段是什么意思？"
+        self.assertEqual(["sensors", "reading"], _local_lookups(q, ["sensors", "reading"], None))
+        self.assertEqual(["sensors"], _local_lookups(q, ["sensors", "read"], None))
+        self.assertEqual(["sensors"], _local_lookups(q, ["sensors", "measure"], None))
+
     def test_only_verbatim_concepts_in_planner_order(self):
         q = "哪个指标记录温室湿度和温室温度？"
         self.assertEqual(["温室湿度"], _local_lookups(q, ["指标", "温室产量", "温室湿度", "温室温度"], None))

@@ -81,6 +81,8 @@ python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
 
 `backend.tests.recorded_local_handoff` 只在独立测试中提供历史查询词和模块范围，再用实际目录核验候选、选证和引用。这个对照回答的是给定原输入能否保持证据义务，不计入新 Local 的召回率。新路径另有不提供历史关键词的端到端离线断言。两组离线检查都不代表真实模型联调。
 
+R4 另保留两道原始问题及三种传输的回放。销售表问题在当前 Local 下拒答，GMV 仅引用原指标并说明缺少适用性。在固定旧查询范围的对照中，多条件核验使表 22 成为唯一可选表，旧临时键 `e3` 失效。重复该键须失败，单独的修正回放选取本次候选 `e1` 后才核对原表与正文。
+
 常规报告的 `businessQuestionCoverage@K` 以全部业务正例为分母，每题合并各次搜索的前 K 个权威命中，全部必需身份命中计一次。历史 `recall@K` 继续按含有效 hits 的搜索统计。原始 SQL 命中、融合、权威回查的逐层数据来自离线执行器插桩，浏览器落点需要实际点击核对。
 
 [冻结评分、独立语义评分和浏览器实测](evidence/704-answer-selection/README.md)

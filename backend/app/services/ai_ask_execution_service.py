@@ -77,7 +77,7 @@ def _local_lookups(query: str, concepts: list[str], located: FieldQuestion | Non
         return list(dict.fromkeys((*located.parent_probes, located.field)))[:_MAX_INITIAL_QUERIES]
     if IDENTIFIER_ONLY.fullmatch(query.strip()):
         return [query.strip().strip("`'\"")]
-    if keys := literal_keys(query):
+    if keys := literal_keys(query, concepts):
         return list(keys[:_MAX_INITIAL_QUERIES])
     # Two endpoints of a registered relation may be named independently.
     limit = 2 if needs_registered_edges(query) else 1
