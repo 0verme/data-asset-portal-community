@@ -251,7 +251,13 @@ class CatalogSnapshotTests(CatalogSnapshotFixture):
         self.assertEqual(pages[0], self.service.read_page(**self._credentials(lease)))
         self.assertEqual(64, len(pages[0]["nextCursor"]))
         self.assertNotIn("offset", pages[0]["nextCursor"])
-        with patch.object(self.assets, "_fetch_rows", side_effect=AssertionError("no metadata reread")):
+        fetch = self.assets._fetch_rows
+
+        def identities_only(statement):
+            self.assertIn(tuple(statement.selected_columns.keys()), (("asset_id",), ("asset_id", "field_id")))
+            return fetch(statement)
+
+        with patch.object(self.assets, "_fetch_rows", side_effect=identities_only):
             self.assertEqual(3, len(self._documents(lease)))
 
     def test_duplicate_missing_interrupted_and_corrupt_pages_cannot_finish(self):
@@ -354,6 +360,8 @@ class CatalogSnapshotTests(CatalogSnapshotFixture):
             self.assertEqual(200, response.status_code, response.text)
         with patch.dict(os.environ, {"PUBLIC_CATALOG_EXPORT_ENABLED": "false"}):
             self._error("SNAPSHOT_FORBIDDEN", lambda: self._lease(identity=None))
+        self._error("SNAPSHOT_EXPIRED", lambda: self._pages(strict))
+        strict = self._lease(identity=None)
         client = self._client()
         for query in ("profile=internal", "allowedIds=1", "cursor=x", "pageSize=0", "pageSize=201", "pageSize=1&pageSize=2"):
             response = client.get(self._path(strict) + "?" + query, headers=self._headers(strict))
@@ -388,6 +396,69 @@ class CatalogSnapshotTests(CatalogSnapshotFixture):
         )
         self.assertEqual(503, disabled_authenticated.status_code)
         self.assertEqual("SNAPSHOT_DISABLED", disabled_authenticated.json()["error"]["code"])
+
+    def test_deleted_identity_invalidates_page_manifest_and_sibling_leases(self):
+        for table, where in (("p_asset_field", "field_name='amount'"), ("p_asset_table", "1=1")):
+            with self.subTest(table=table):
+                first = self._lease()
+                sibling = self._lease(identity=None)
+                cursor = self.service.read_page(**self._credentials(first))["nextCursor"]
+                self._sql(f"UPDATE dwp.{table} SET is_deleted='Y' WHERE {where}")
+                # The removed field was on an earlier page.
+                self._error("SNAPSHOT_EXPIRED", lambda: self.service.read_page(
+                    **self._credentials(first), cursor=cursor,
+                ))
+                self._sql(f"UPDATE dwp.{table} SET is_deleted='N' WHERE {where}")
+                for lease in (first, sibling):
+                    self._error("SNAPSHOT_EXPIRED", lambda: self.service.confirm_manifest(
+                        **self._credentials(lease),
+                    ))
+                self.assertEqual(3, len(self._documents(self._lease())))
+
+    def test_confirmation_checks_parent_assignment_and_observed_removal_does_not_revive(self):
+        lease = self._lease()
+        self._pages(lease)
+        self._sql(
+            "INSERT INTO dwp.p_asset_table (asset_id,table_name,schema_name,is_deleted) "
+            "VALUES (901,'other','synthetic','N')"
+        )
+        parent = self._sql("SELECT asset_id FROM dwp.p_asset_field WHERE field_name='amount'")[0][0]
+        self._sql("UPDATE dwp.p_asset_field SET asset_id=901 WHERE field_name='amount'")
+        self._error("SNAPSHOT_EXPIRED", lambda: self.service.confirm_manifest(**self._credentials(lease)))
+        self._sql("UPDATE dwp.p_asset_field SET asset_id=? WHERE field_name='amount'", (parent,))
+        self._error("SNAPSHOT_EXPIRED", lambda: self._pages(lease))
+        other = self._lease()
+        self._sql("UPDATE dwp.p_asset_field SET is_deleted='Y'")
+        self.assertEqual(2, len(self._documents(self._lease())))
+        self._sql("UPDATE dwp.p_asset_field SET is_deleted='N'")
+        self._error("SNAPSHOT_EXPIRED", lambda: self._pages(other))
+
+    def test_only_identity_loss_invalidates_frozen_content(self):
+        original = self._lease()
+        self._pages(original)
+        self._sql("UPDATE dwp.p_asset_table SET table_desc='changed'")
+        self._ingest([source_asset(fields=[
+            source_field("amount", ordinal=1), source_field("identifier", ordinal=2),
+            source_field("additional", ordinal=3),
+        ])])
+        self.assertEqual(4, len(self._documents(self._lease())))
+        with patch.object(self.assets, "capture_catalog_rows", side_effect=AssertionError("full re-read")):
+            self.assertEqual(3, len(self._documents(original)))
+        self._sql("DELETE FROM dwp.p_asset_field WHERE field_name='identifier'")
+        self._error("SNAPSHOT_EXPIRED", lambda: self.service.confirm_manifest(**self._credentials(original)))
+
+    def test_identity_check_failure_does_not_release_content(self):
+        lease = self._lease()
+        with patch.object(self.assets, "missing_catalog_identities", side_effect=RuntimeError("private")):
+            self._error("SNAPSHOT_UNAVAILABLE", lambda: self._pages(lease))
+        self._error("SNAPSHOT_EXPIRED", lambda: self._pages(lease))
+
+    def test_authority_observation_fences_other_grants_before_restore(self):
+        first, second = self._lease(), self._lease()
+        self._sql("UPDATE dwp.p_admin_user SET status='disabled' WHERE username='snapshot-owner'")
+        self._error("SNAPSHOT_AUTH_REQUIRED", lambda: self._pages(first))
+        self._sql("UPDATE dwp.p_admin_user SET status='enabled'")
+        self._error("SNAPSHOT_EXPIRED", lambda: self._pages(second))
 
     def test_final_online_confirmation_cannot_use_revoked_authority(self):
         lease = self._lease()
@@ -788,7 +859,10 @@ class CatalogSnapshotTests(CatalogSnapshotFixture):
         self.assertFalse(worker.is_alive())
         self.assertEqual([], errors)
         self.assertTrue(committed.is_set())
-        self.assertEqual(initial, self._documents(during))
+        frozen = self.service._snapshots[during.binding["snapshotId"]]
+        self.assertEqual(initial, tuple(json.loads(item) for item in frozen.documents))
+        self._error("SNAPSHOT_EXPIRED", lambda: self._documents(during))
+        self._error("SNAPSHOT_EXPIRED", lambda: self._documents(before))
         self.assertEqual(before.binding["dataRevision"], during.binding["dataRevision"])
         after = self._lease()
         changed = self._documents(after)

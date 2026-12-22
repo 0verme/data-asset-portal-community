@@ -216,7 +216,8 @@ Base Path: `/api/assets`
 - `GET /api/assets/snapshots/{catalogId}/{scopeId}/{snapshotId}/manifest`
 
 该资源仅接受独立短期 grant + HTTPS，不复用浏览器 Cookie，不改变下面的列表/详情契约。
-授权、SQLite 一致 capture、版本/分页/完整性、支持矩阵与回滚见
+v1 分页和清单确认发现原表、字段或父表归属失效时返回 `410/SNAPSHOT_EXPIRED`，须丢弃原批。
+授权、文件型 SQLite 与 PostgreSQL 的捕获条件、版本、分页、完整性和回滚见
 [授权元数据快照契约](./catalog-snapshot.md)。
 
 Canonical（以 `assetId` 定位资产）：

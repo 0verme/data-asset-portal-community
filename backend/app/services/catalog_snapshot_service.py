@@ -13,6 +13,7 @@ import re
 import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import cached_property
 from threading import Lock, RLock
 from time import monotonic
 
@@ -87,6 +88,11 @@ class _FrozenSnapshot:
     coverage: str | None = None
     delivered_pages: list[int] = field(default_factory=lambda: [0], repr=False)
 
+    @cached_property
+    def catalog_ids(self):
+        refs = (json.loads(item)["ref"] for item in self.documents)
+        return frozenset((ref["assetId"], ref.get("fieldId")) for ref in refs)
+
 
 class CatalogSnapshotService:
     """Explicit opt-in composition seam; ordinary application startup is unchanged.
@@ -141,11 +147,26 @@ class CatalogSnapshotService:
         try:
             profile = self.assets._db.profile()
             with catalog_authorization_view(profile, timeout_seconds=self.capture_timeout) as config:
-                return self._authorization_facts(issuer, identity, config)
+                facts = self._authorization_facts(issuer, identity, config)
         except SnapshotError:
+            self._observe_authorization(issuer, identity, None)
             raise
         except Exception:
+            self._observe_authorization(issuer, identity, None)
             raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+        self._observe_authorization(issuer, identity, facts)
+        return facts
+
+    def _observe_authorization(self, issuer, identity, facts):
+        # A failed grant request or a check on one lease must also retire its
+        # siblings. Credentials supplied by the caller are checked before this.
+        with self._store_lock:
+            for key, held in list(self._snapshots.items()):
+                if held.issuer.user != issuer.user or held.identity != identity:
+                    continue
+                if (facts is None or facts[1] != held.binding["policyRevision"]
+                        or facts[2] != held.authorization_fence):
+                    self.revoke(key)
 
     def _authorization_facts(self, issuer, identity, config):
         issuer_facts = self._subject(issuer, "metadata:read")
@@ -296,6 +317,14 @@ class CatalogSnapshotService:
             max_documents=self.max_documents, max_text_length=MAX_TEXT_LENGTH,
             max_bytes=self.max_bytes, timeout_seconds=self.capture_timeout,
         )
+        # This complete read observes removals even when an older grant is
+        # idle. Additions and ordinary text edits do not invalidate that grant.
+        active = {(row["asset_id"], None) for row in tables}
+        active.update((row["asset_id"], row["field_id"]) for row in fields)
+        with self._store_lock:
+            for key, held in list(self._snapshots.items()):
+                if not held.catalog_ids <= active:
+                    self.revoke(key)
         documents = self._project(tables, fields, profile)
         binding = {
             "catalogId": self.catalog_id, "projectionVersion": PROJECTION_VERSION,
@@ -425,6 +454,29 @@ class CatalogSnapshotService:
         self._check(snapshot, **credentials)
         return snapshot
 
+    def _check_delivery(self, snapshot, credentials):
+        # Serialize observations with issuance. Never hold a database view
+        # across requests, and never rescan or reproject business text here.
+        if not self._capture_lock.acquire(blocking=False):
+            raise SnapshotError("SNAPSHOT_BUSY")
+        try:
+            try:
+                missing = self.assets.missing_catalog_identities(
+                    snapshot.catalog_ids, timeout_seconds=self.capture_timeout,
+                )
+            except Exception:
+                self.revoke(snapshot.binding["snapshotId"])
+                raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+            if missing:
+                with self._store_lock:
+                    for key, held in list(self._snapshots.items()):
+                        if not held.catalog_ids.isdisjoint(missing):
+                            self.revoke(key)
+                raise SnapshotError("SNAPSHOT_EXPIRED")
+            self._check(snapshot, **credentials)
+        finally:
+            self._capture_lock.release()
+
     @staticmethod
     def _manifest(snapshot):
         return {
@@ -455,11 +507,11 @@ class CatalogSnapshotService:
         if final:
             result.update(manifestHash=snapshot.binding["dataRevision"], documentCount=len(snapshot.documents))
         payload = SnapshotPage.model_validate(result).wire()
-        self._check(snapshot, **credentials)
+        self._check_delivery(snapshot, credentials)
         return payload
 
     def confirm_manifest(self, *, snapshot_id, **credentials) -> dict:
         snapshot = self._lookup(snapshot_id, credentials)
         payload = SnapshotManifest.model_validate(self._manifest(snapshot)).wire()
-        self._check(snapshot, **credentials)
+        self._check_delivery(snapshot, credentials)
         return payload

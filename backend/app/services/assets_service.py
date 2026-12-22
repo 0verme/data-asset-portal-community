@@ -686,6 +686,30 @@ class AssetsService(AuditActorMixin):
             )
         return grouped
 
+    def missing_catalog_identities(self, identities, *, timeout_seconds):
+        """Check only held primary keys and field ownership in a single short read."""
+        from ..db.catalog_capture import catalog_read_transaction
+
+        missing = set(identities)
+        tables = [asset for asset, field in identities if field is None]
+        fields = [field for _, field in identities if field is not None]
+        # Bound bind counts below the SQLite host parameter limit. Every field
+        # in a validated projection also has its own parent table in the set.
+        with catalog_read_transaction(self._db.profile(), timeout_seconds=timeout_seconds):
+            for offset in range(0, len(tables), 500):
+                rows = self._fetch_rows(select(asset_table.c.asset_id).where(
+                    asset_table.c.is_deleted == "N",
+                    asset_table.c.asset_id.in_(tables[offset:offset + 500]),
+                ))
+                missing.difference_update((row["asset_id"], None) for row in rows)
+            for offset in range(0, len(fields), 500):
+                rows = self._fetch_rows(select(asset_field.c.asset_id, asset_field.c.field_id).where(
+                    asset_field.c.is_deleted == "N",
+                    asset_field.c.field_id.in_(fields[offset:offset + 500]),
+                ))
+                missing.difference_update((row["asset_id"], row["field_id"]) for row in rows)
+        return missing
+
     def capture_catalog_rows(self, *, max_documents, max_text_length, max_bytes, timeout_seconds):
         """Read the authoritative active catalog once, under a proved read view.
 
