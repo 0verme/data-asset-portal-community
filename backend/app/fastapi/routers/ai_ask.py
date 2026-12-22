@@ -923,11 +923,11 @@ def _register_ai_ask_routes(
     @router.post("/ask", response_model=AiAskResponse)
     def ask_ai(
         payload: AiAskRequest,
-        response: Response,
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
+        response: Response = None,
     ):
-        if business_kind(payload.query):
+        if response is not None and business_kind(payload.query):
             response.headers["Cache-Control"] = "private, no-store"
         profile, subject = catalog_access_for_request(context, authorization)
         subject_options = subject_options_for(ai_ask_service, subject)
