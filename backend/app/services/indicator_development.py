@@ -353,11 +353,17 @@ def _resolve_role(
         return AssetMatch(status="UNKNOWN", coverage=coverage, search=search, candidates=[]), []
 
     candidates = []
+    # Both parts of a user-supplied registration must agree. A grounded
+    # quote or a shorter planner label cannot override a conflicting name.
+    pair = registration_pair(requirement)
     requested_codes = _requested_codes(label)
     if operand:
         requested_codes = _operand_codes(requirement) or requested_codes
     for code in dict.fromkeys(lookup.candidate_ids):
         row = rows.get(code)
+        if row and pair and pair != (row.name.rstrip(), row.citation.asset_id):
+            coverage = "insufficient_evidence"
+            continue
         if row and requested_codes and code not in requested_codes:
             coverage = "insufficient_evidence"
             continue

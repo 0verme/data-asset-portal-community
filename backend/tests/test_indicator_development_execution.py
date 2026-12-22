@@ -1060,6 +1060,36 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 self.assertEqual(candidate["advice"]["kind"], "confirm_conditions")
                 self.assertIsNone(candidate["advice"]["evidence"])
 
+    def test_real_advice_or_code_only_label_cannot_override_a_qualified_name(self):
+        code = "ORD00001"
+        row = self.catalog.get_indicator_detail(code)
+        proposed = {"advice": {code: {
+            "kind": "evaluate_reuse", "evidence": {"field": "caliber", "quote": row["caliber"]},
+        }}}
+        pair = "净销售额（编码 ORD00001）"
+        for identity in (self.identity, None):
+            self.identity = identity
+            for label in (pair, code):
+                with self.subTest(guest=identity is None, label=label):
+                    plan = {
+                        "target": pair, "expressions": ["a/b"],
+                        "operands": {
+                            "a": {"label": label, "sourceQuote": pair},
+                            "b": {"label": "有效订单数", "sourceQuote": "有效订单数"},
+                        },
+                    }
+                    comparison = {"operands": {"a": proposed}, "targets": {"a/b": proposed}}
+                    result = self.execute(f"研发{pair}，用{pair}除以有效订单数。", plan, comparison)
+                    payload = json.loads(self.calls[-1]["messages"][-1]["content"])
+                    self.assertIn(code, payload["targetPool"])
+                    self.assertIn(code, payload["operandPools"]["a"])
+                    b = result["development"]["branches"][0]
+                    for match in (b["target"], b["operands"]["a"]["match"]):
+                        self.assertEqual((match["status"], match["candidates"]), ("UNKNOWN", []))
+                        self.assertNotEqual(match["coverage"], "complete")
+                        self.assertIsNone(match["suggestion"])
+                    self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")
+
     def test_partial_or_unquoted_identity_cannot_supply_a_registration(self):
         cases = (
             ("净销售额（编码 ORD00001）", "净销售额（编码 ORD00001）"),
