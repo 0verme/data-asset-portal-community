@@ -39,11 +39,13 @@ export function askCandidateTarget(item: AiAskCandidate): SearchResultItem {
   const isTableOrField = item.assetType === "table" || isField;
   const module = item.assetType === "report" ? "report"
     : item.assetType === "indicator" ? "indicator"
-      : item.assetType === "api" ? "apiAsset" : "dwm";
+      : item.assetType === "api" ? "apiAsset"
+        : item.assetType === "root" ? "root" : "dwm";
   const category = item.assetType === "report" ? "报表"
     : item.assetType === "indicator" ? "指标"
       : item.assetType === "api" ? "API"
-        : isField ? "字段" : "数据表";
+        : item.assetType === "root" ? "词根"
+          : isField ? "字段" : "数据表";
   return {
     id: citationIdentity(item.assetType, item.assetId, item.fieldId),
     title: sourceTitle(item),

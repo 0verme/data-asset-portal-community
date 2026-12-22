@@ -2345,7 +2345,7 @@
       "lifecycle": "CONDITIONAL",
       "phase": "启动及请求期",
       "default": "无",
-      "required_when": "External 已获准的报表或 API 问答与引用",
+      "required_when": "External 已获准的报表、API 或词根问答与引用",
       "allowed_values": "本机私有审批目录的规范绝对路径",
       "blank_behavior": "未配置业务检索，不替换为其他类型",
       "invalid_behavior": "拒绝业务检索与引用回查",
@@ -2366,7 +2366,8 @@
       ],
       "tests": [
         "backend/tests/test_business_search.py",
-        "backend/tests/test_business_api.py"
+        "backend/tests/test_business_api.py",
+        "backend/tests/test_business_root.py"
       ],
       "limitations": "仅文件型 SQLite 和已登记主体。每类独立审批范围、属性和回执。",
       "requirement": "conditional"

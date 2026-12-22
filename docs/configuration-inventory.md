@@ -293,7 +293,7 @@
 | `ASSET_SCHEMA_PREFIX` | DEFAULTED | 空字符串 | 可省略 |
 | `ASSET_TRUST_PROXY_HEADERS` | DEFAULTED | false | 可省略 |
 | `AUTH_SESSION_DAYS` | DEFAULTED | 14 | 可省略 |
-| `DAP_BUSINESS_SEARCH_DIR` | CONDITIONAL | 无 | External 已获准的报表或 API 问答与引用 |
+| `DAP_BUSINESS_SEARCH_DIR` | CONDITIONAL | 无 | External 已获准的报表、API 或词根问答与引用 |
 | `DAP_SNAPSHOT_CATALOG_ID` | CONDITIONAL | 无 | Hybrid 使用通过来源验证的外部分支 |
 | `DAP_SNAPSHOT_WORKLOAD_ID` | CONDITIONAL | 无 | Hybrid 使用通过来源验证的外部分支 |
 | `METADATA_MAX_BODY_MB` | DEFAULTED | 96 | 可省略 |

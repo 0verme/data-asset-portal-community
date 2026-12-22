@@ -6,6 +6,7 @@ from ..security.machine_policy import MachineError
 _TABLES = {
     "report": ("p_report_asset", "report_pk", "report_code"),
     "api": ("p_api_asset", "api_pk", "api_code"),
+    "root": ("p_root_item", "root_id", "root_abbr"),
     "system": ("p_system", "system_id", "system_code"),
 }
 

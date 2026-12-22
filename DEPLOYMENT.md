@@ -887,3 +887,9 @@ try_files $uri $uri/ /index.html;
 按相同前提停写备份，在文件型 SQLite 配置上执行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type api`。该命令在同一事务中登记 API 和所属业务系统的稳定身份。未登记的普通门户不需要执行。依据[逐值审批](docs/configuration.md#业务投影审批)核准双方身份，在另一独立端口与专用证书的监听进程显式设置 `--business-directory "$BUSINESS_DIRECTORY" --business-type api`。只给出目录时保留报表类型。单一监听器不能交付其他类型。
 
 验收先确认父系统启用、跨类型请求被拒和原实例在线确认成功，再核准独立索引及问答回执。若需回退，先封禁 API 分区并停用其凭据和回执，再停监听器。报表与表字段仍使用各自原入口。保留两套身份账本、触发器与停用记录，维护进程须能使用已登记的 SQLite 写入适配器。
+
+### 词根分区
+
+按[隔离业务投影](#隔离业务投影)的前提停写备份后，在同一文件型 SQLite 实例执行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type root`。核对[词根审批](docs/configuration.md#业务投影审批)后，使用独立的端口、证书和工作负载配置启动监听器，指定 `--business-directory "$BUSINESS_DIRECTORY" --business-type root`。仅此实例交付词根。
+
+用经批准的缩写和中文含义测试。未批准释义时不应得到释义引用。撤回前先停用词根检索分区，再撤下监听器和问答回执。回退前保留身份及退役记录，其他类型的凭据不可替代词根审批。

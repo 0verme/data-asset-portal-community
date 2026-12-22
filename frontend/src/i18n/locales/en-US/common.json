@@ -1153,7 +1153,8 @@
         "field": "Field",
         "indicator": "Metric",
         "report": "Report",
-        "api": "API"
+        "api": "API",
+        "root": "Word root"
       },
       "direct": "Direct evidence",
       "related": "Related lead · Indirect",
