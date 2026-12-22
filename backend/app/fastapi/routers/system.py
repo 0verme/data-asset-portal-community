@@ -14,8 +14,7 @@ from fastapi.responses import JSONResponse
 from ...application import RequestContext
 from ...contracts import SystemResponse, validate_contract
 from ...contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
-from ...services.rag_index_verification import current_catalog_access
-from ...services.retrieval_provider import hybrid_index_decision
+from ...services.retrieval_provider import external_index_decision
 from ...services.system_management_service import (
     MenuAlreadyExistsError,
     MenuNotFoundError,
@@ -757,12 +756,10 @@ def _register_system_management_routes(
         # Health describes the independent RAG service. Eligibility is an Ask
         # routing decision; only per-question search events attest actual calls.
         reason = None
-        local_allowed = mode in {"local", "hybrid"}
-        if mode in {"hybrid", "external"}:
+        if mode == "external":
             profile, subject = catalog_access_for_request(context, authorization)
-            decision = hybrid_index_decision(rag_search_service, parsed, profile, subject)
-            if mode == "hybrid":
-                local_allowed = current_catalog_access(profile, subject)
+            decision = external_index_decision(rag_search_service, parsed, profile, subject)
+            if parsed.require_index_proof:
                 reason = decision.reason
             index = {**decision.details, "reason": decision.reason}
             history_key = (context.identity.user, parsed.service_url, index.get("indexGeneration"))
@@ -772,8 +769,8 @@ def _register_system_management_routes(
                 elif last_index_check and history_key == last_index_check[0]:
                     index["verifiedAt"] = last_index_check[1]
             diagnostics["indexConsistency"] = index
-        branches = ["local"] if local_allowed else []
-        if mode != "local" and not reason and parsed.enabled and (mode == "hybrid" or diagnostics.get("ready")):
+        branches = ["local"] if mode == "local" else []
+        if mode == "external" and not reason and parsed.enabled and diagnostics.get("ready"):
             branches.append("external")
         diagnostics = {**diagnostics, "dapMode": mode, "externalStrategy": parsed.strategy,
                        "eligibleBranches": branches, "externalBlockReason": reason}

@@ -19,7 +19,7 @@ from ..authorization.repository import DatabaseAuthorizationRepository
 from ..contracts.catalog_snapshot import PROJECTION_VERSION, SnapshotBinding
 from ..db.catalog_capture import CatalogCaptureLimit, CatalogCaptureTimeout, CatalogCaptureUnsupported, postgres_pin
 from ..db.facade import get_db_profile, resolve_db_profile_name
-from ..settings import get_hybrid_index_source, get_public_catalog_profile
+from ..settings import get_index_source, get_public_catalog_profile
 from .catalog_snapshot_service import CatalogSnapshotService, SnapshotError
 from .rag_search_http_client import RagHttpClientError
 
@@ -184,7 +184,7 @@ def verify_index(assets, load_status, profile, subject) -> IndexDecision:
             "indexedFields": coverage.indexed.field, "sourceFields": coverage.source.field,
             "modelBackend": index.embedding.backend, "modelDimension": index.embedding.dimension,
         }
-        catalog_id, workload_id = get_hybrid_index_source()
+        catalog_id, workload_id = get_index_source()
         if not catalog_id or not workload_id:
             return IndexDecision("index_source_unverified", details)
         database = _database_identity(assets)
@@ -227,7 +227,7 @@ def verify_index(assets, load_status, profile, subject) -> IndexDecision:
         identity = Identity(role="", user=subject.username) if subject else None
 
         def recheck():
-            if get_hybrid_index_source() != (catalog_id, workload_id):
+            if get_index_source() != (catalog_id, workload_id):
                 raise RagHttpClientError("scope_policy_mismatch")
             if _database_identity(assets) != database:
                 raise RagHttpClientError("index_review_required")

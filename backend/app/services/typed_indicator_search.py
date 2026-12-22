@@ -154,10 +154,9 @@ class TypedIndicatorSearch:
             return IndicatorDiscovery("unavailable", error.reason_code)
         return None
 
-    def _current_config(self, external_only=False):
+    def _current_config(self):
         config = RagSearchConfig.model_validate(self._config_getter())
-        if (not config.enabled or config.retrieval_mode == "local"
-                or external_only and resolve_retrieval_mode(config) != "external"):
+        if not config.enabled or resolve_retrieval_mode(config) != "external":
             raise RagHttpClientError("disabled")
         if not self._approved_url or config.service_url.rstrip("/") != self._approved_url:
             self._stale()
@@ -195,7 +194,7 @@ class TypedIndicatorSearch:
 
     def revalidate(
         self, candidates: tuple[VerifiedIndicator, ...], *, identity: Identity | None,
-        profile: str, cancel_event: Event | None = None, external_only: bool = False,
+        profile: str, cancel_event: Event | None = None,
     ) -> bool:
         """Refresh the DAP authorization and exact facts after a slow model call.
 
@@ -210,7 +209,7 @@ class TypedIndicatorSearch:
             return False
         try:
             self._check_fence(cancel_event)
-            self._current_config(external_only)
+            self._current_config()
             if not self._token_getter():
                 return False
             current = self._observe(identity, receipt, cancel_event)
@@ -224,7 +223,7 @@ class TypedIndicatorSearch:
                 if (row is None or row.entity != fact.entity or row.sources != fact.sources
                         or row.source_tables != fact.source_tables or row.formula_source != fact.formula_source):
                     return False
-            self._current_config(external_only)
+            self._current_config()
             self._check_fence(cancel_event)
             return True
         except SnapshotError as error:
@@ -243,7 +242,7 @@ class TypedIndicatorSearch:
     def discover(
         self, query: str, *, identity: Identity | None, profile: str,
         requirements: EvidenceRequirements = EvidenceRequirements(), cancel_event: Event | None = None,
-        external_only: bool = False, on_dispatch: Callable[[], None] | None = None,
+        on_dispatch: Callable[[], None] | None = None,
     ) -> IndicatorDiscovery:
         # This producer signs one exact DB subject, not a role equivalence class.
         # Anonymous callers and other users (even with the same role) cannot use
@@ -257,7 +256,7 @@ class TypedIndicatorSearch:
             return IndicatorDiscovery("unavailable", "busy")
         try:
             self._check_fence(cancel_event)
-            self._current_config(external_only)
+            self._current_config()
             token = self._token_getter()
             if not token:
                 return IndicatorDiscovery("unavailable", "service_auth_not_configured")
@@ -266,7 +265,7 @@ class TypedIndicatorSearch:
             before = self._observe(identity, receipt, cancel_event)
             if isinstance(before, IndicatorDiscovery):
                 return before
-            config = self._current_config(external_only)
+            config = self._current_config()
             self._check_fence(cancel_event)
             if on_dispatch is not None:
                 on_dispatch()
@@ -306,7 +305,7 @@ class TypedIndicatorSearch:
                         and (requirements.source is None or requirements.source in item.sources)
                     ),
                 ))
-            self._current_config(external_only)
+            self._current_config()
             self._check_fence(cancel_event)
             return IndicatorDiscovery("truncated" if remote.truncated else "ok", candidates=tuple(verified))
         except RagHttpClientError as error:

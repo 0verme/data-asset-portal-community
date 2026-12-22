@@ -1306,7 +1306,9 @@ class SystemManagementService(AuditActorMixin):
         payload = {
             **config,
             "retrievalMode": retrieval_mode,
-            "serviceUrl": config.get("serviceUrl", "") if retrieval_mode in {"external", "hybrid"} else "",
+            "serviceUrl": config.get("serviceUrl", "") if retrieval_mode == "external" else "",
+            "legacyHybrid": config.get("retrievalMode") == "hybrid",
+            "requireIndexProof": config.get("retrievalMode") == "hybrid" or config.get("requireIndexProof", False),
             "tokenConfigured": bool(get_rag_search_service_token()),
         }
         return RagSearchConfigView.model_validate(payload).model_dump(by_alias=True)
@@ -1332,11 +1334,13 @@ class SystemManagementService(AuditActorMixin):
         )
         explicit_mode = "retrieval_mode" in supplied_fields
         stored_mode = config.retrieval_mode if explicit_mode else before.get("retrievalMode")
-        effective_mode = (
-            stored_mode
-            if stored_mode in {"local", "external", "hybrid"}
-            else ("external" if effective_enabled else "local")
-        )
+        # A partial update from an older client must keep the exact retired
+        # mode. Dropping it would infer an unverified External route.
+        legacy = before.get("retrievalMode") == "hybrid"
+        pinned = legacy or before.get("requireIndexProof", False)
+        if pinned and "require_index_proof" in supplied_fields and not config.require_index_proof:
+            raise SystemValidationError("不能通过管理接口取消已有的运行索引核验要求。")
+        effective_mode = stored_mode or ("external" if effective_enabled else "local")
         effective_service_url = (
             config.service_url if "service_url" in supplied_fields
             else str(before.get("serviceUrl") or "")
@@ -1399,6 +1403,8 @@ class SystemManagementService(AuditActorMixin):
             after["retrievalMode"] = stored_mode
         else:
             after.pop("retrievalMode", None)
+        if before.get("requireIndexProof") or (legacy and explicit_mode):
+            after["requireIndexProof"] = True
         try:
             RagSearchConfig.model_validate(after)
         except ValidationError:
@@ -1427,12 +1433,14 @@ class SystemManagementService(AuditActorMixin):
             ])
             audit.before = {
                 **{key: before[key] for key in safe_fields},
-                "retrievalMode": resolve_retrieval_mode(before),
+                "retrievalMode": before.get("retrievalMode") or resolve_retrieval_mode(before),
+                "requireIndexProof": pinned,
                 "serviceUrlConfigured": bool(before.get("serviceUrl")),
             }
             audit.after = {
                 **{key: after[key] for key in safe_fields},
                 "retrievalMode": effective_mode,
+                "requireIndexProof": effective_mode == "hybrid" or after.get("requireIndexProof", False),
                 "serviceUrlConfigured": bool(after.get("serviceUrl")),
             }
         common_code_service.invalidate(["RAG_SEARCH_CONFIG"])

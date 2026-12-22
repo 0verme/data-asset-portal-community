@@ -123,24 +123,43 @@ class RagSearchConfigStorageTests(unittest.TestCase):
         self.assertEqual("external", public["retrievalMode"])
         self.assertTrue(public["tokenConfigured"])
 
-    def test_hybrid_opt_in_and_old_client_patch_preserve_independent_settings(self):
+    def test_stored_hybrid_is_read_only_until_an_explicit_migration(self):
         service = SystemManagementService()
-        before = self._inactive_update()
-        saved = {**before, "retrievalMode": "hybrid"}
+        saved = {**self._inactive_update(), "retrievalMode": "hybrid", "strategy": "hybrid"}
+        migrated = {**saved, "retrievalMode": "local", "requireIndexProof": True}
         row = {"item_id": 7, "item_active": "N", "category_active": "N"}
         for current, patch_data, expected in [
-            (before, {"retrievalMode": "hybrid"}, saved),
             (saved, {"topK": 3}, {**saved, "topK": 3}),
+            (saved, {"retrievalMode": "local"}, migrated),
+            (saved, {"retrievalMode": "external"}, {**migrated, "retrievalMode": "external"}),
+            (migrated, {"retrievalMode": "external"}, {**migrated, "retrievalMode": "external"}),
         ]:
-            service.get_rag_search_config = MagicMock(side_effect=[current, expected])
-            service._core_fetch = MagicMock(return_value=[row])
-            service._core_execute = MagicMock()
-            with patch("backend.app.services.system_management_service.operation_log_service.audit"):
-                public = service.update_rag_search_config(patch_data)
-            params = service._core_execute.call_args.args[0][0].compile().params
-            self.assertEqual(expected, json.loads(params["ext_json"]))
-            self.assertEqual("hybrid", public["retrievalMode"])
-            self.assertFalse(public["enabled"])
+            with self.subTest(patch=patch_data, case=current["retrievalMode"]):
+                service.get_rag_search_config = MagicMock(side_effect=[current, expected])
+                service._core_fetch = MagicMock(return_value=[row])
+                service._core_execute = MagicMock()
+                with patch("backend.app.services.system_management_service.operation_log_service.audit"):
+                    public = service.update_rag_search_config(patch_data)
+                params = service._core_execute.call_args.args[0][0].compile().params
+                self.assertEqual(expected, json.loads(params["ext_json"]))
+                self.assertEqual(patch_data.get("retrievalMode", "local"), public["retrievalMode"])
+                self.assertEqual("retrievalMode" not in patch_data, public.get("legacyHybrid", False))
+                self.assertTrue(public["requireIndexProof"])
+                self.assertEqual("hybrid", public["strategy"])
+                self.assertFalse(public["enabled"])
+
+    def test_admin_cannot_reenable_hybrid_or_drop_migrated_proof(self):
+        service = SystemManagementService()
+        service._core_execute = MagicMock()
+        for mode in ("local", "external", "hybrid"):
+            service.get_rag_search_config = MagicMock(return_value={
+                **self._inactive_update(), "retrievalMode": mode, "requireIndexProof": True,
+            })
+            for payload in ({"retrievalMode": "hybrid"}, {"retrieval_mode": "hybrid"},
+                            {"requireIndexProof": False}, {"require_index_proof": False}):
+                with self.subTest(mode=mode, payload=payload), self.assertRaises(SystemValidationError):
+                    service.update_rag_search_config(payload)
+        service._core_execute.assert_not_called()
 
     def test_explicit_local_mode_can_run_without_external_url_or_token(self):
         service = SystemManagementService()

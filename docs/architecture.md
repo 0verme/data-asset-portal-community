@@ -32,13 +32,13 @@ GitHub 不直接运行仓库中的 HTML；下载交互完整版后用浏览器�
 
 组件卡片和源码证据位于交互版。README 的紧凑 SVG 是同一拓扑的静态排版，保留 9 个组件和一条主路径。
 
-### AI 问答的 Hybrid 执行路径
+### AI 问答的单路检索
 
-三种问答传输在 Hybrid 模式下共用 `AIAskExecutionService`。入口以一次认证决定固定授权主体和目录 profile，worker 在规划前读取一次模式和服务配置。精确表数与报表数先分流到目录 COUNT，其余问题沿用问答准入、进程隔离、总时限与每题模型额度。
+JSON、进度流及执行流都通过 `ModeAwareRetrievalProvider` 确定本题唯一的检索服务。入口以一次认证决定固定授权主体和目录 profile，worker 在规划前读取一次模式和服务配置。精确表数与报表数先分流到目录 COUNT，其余问题沿用问答准入、进程隔离、总时限与每题模型额度。
 
-外部分支只执行一次原问题。Local 只接受原文字面键，至多三个目录查询。两路可并发执行，使用同一轮时限，不补搜。检索服务决定各自返回顺序。DAP 按派发顺序接收列表，以 `(assetType, assetId, fieldId)` 去重，同一身份只取首次命中。后续重复命中不会提升排名。最多保留 20 项，Hybrid 或明确点名指标的查询需要截断时先预留各类型首项，按原序填充并输出。最终核验重读当前 DAP 目录，检查字段所属表及类型化详情，引用统一为 `dap_catalog`。
+外部分支只执行一次原问题。Local 只接受原文字面键，至多三个目录查询。多个 Local 字面键共享本轮时限，最多两个并发任务，不补搜。检索服务决定各自返回顺序。DAP 按派发顺序接收列表，以 `(assetType, assetId, fieldId)` 去重，同一身份只取首次命中。后续重复命中不会提升排名。最多保留 20 项，明确点名指标的查询需要截断时先预留各类型首项，按原序填充并输出。最终核验重读当前 DAP 目录，检查字段所属表及类型化详情，引用统一为 `dap_catalog`。
 
-来源证明在派发外部查询前判定。具备已验证运行索引的 Hybrid 部署可以执行两路；基础 Community HTTP v1 服务缺少来源与代次绑定时只执行 Local。单路故障且尚有证据时返回部分回答和安全原因，已执行的健康检索无结果时返回 `insufficient_evidence`，所有可执行分支均不可用时返回 `retrieval_unavailable`。每题持有独立的取消信号，各分支结束清理后释放准入资源。启用条件与验证范围见[检索配置](./configuration.md#ai-ask-retrieval-modes)及[部署验证](../DEPLOYMENT.md#启用-hybrid-运行索引核验)。
+旧 Hybrid 配置只使用 Local，管理员迁移后继续要求来源与代次证明。External 需要证明但核验未通过时不会发出搜索。健康空结果返回 `insufficient_evidence`，检索不可用返回 `retrieval_unavailable`。问答不会把故障交给另一种模式补查。每题独立取消，清理完成后释放准入资源。远端的混合检索策略、普通门户的关键词搜索和相关推荐保持独立。参见[检索配置](./configuration.md#ai-ask-retrieval-modes)及[部署验证](../DEPLOYMENT.md#external-运行索引核验与旧配置迁移)。
 
 ## 运行时
 

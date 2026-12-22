@@ -3,6 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 type PermissionMode = "admin" | "readonly" | "none";
 type FixtureOptions = {
   publishedIndex?: boolean;
+  legacyHybrid?: boolean;
+  oldServer?: boolean;
   brandingReadGate?: () => Promise<void>;
   brandingReadStatus?: (attempt: number) => number;
   brandingWriteStatus?: () => number;
@@ -82,8 +84,12 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
     },
   });
   let savedRag = options.publishedIndex ? {
-    ...ragConfig, enabled: true, retrievalMode: "hybrid", serviceUrl: "http://127.0.0.1:8081", tokenConfigured: true,
-  } : { ...ragConfig };
+    ...ragConfig, enabled: true, retrievalMode: "external", serviceUrl: "http://127.0.0.1:8081", tokenConfigured: true,
+    requireIndexProof: true, legacyHybrid: false,
+  } : {
+    ...ragConfig, retrievalMode: options.oldServer ? "hybrid" : "local", legacyHybrid: !!options.legacyHybrid,
+    requireIndexProof: !!options.legacyHybrid, strategy: options.legacyHybrid ? "hybrid" : "auto",
+  };
   let checks = 0;
   let savedQuota = { ...quota };
 
@@ -146,15 +152,15 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       return route.fulfill({ json: { data: savedRag } });
     }
     if (path === "/system/rag-search-config" && method === "PUT") {
-      savedRag = { ...savedRag, ...body };
+      savedRag = { ...savedRag, ...body, legacyHybrid: false };
       return route.fulfill({ json: { data: savedRag } });
     }
     if (path === "/system/rag-search-config/diagnostics") {
       if (options.publishedIndex) {
         const reason = checks++ === 0 ? null : "index_content_stale";
         return route.fulfill({ json: { data: {
-          status: "ready", health: "ok", ready: true, tokenConfigured: true, dapMode: "hybrid",
-          eligibleBranches: reason ? ["local"] : ["local", "external"], externalStrategy: "auto",
+          status: "ready", health: "ok", ready: true, tokenConfigured: true, dapMode: "external",
+          eligibleBranches: reason ? [] : ["external"], externalStrategy: "auto",
           externalBlockReason: reason, indexConsistency: {
             reason, indexGeneration: "gen-3319d1c40fa3ca8c1ea84d69", sourceRevision: "a39de28c".repeat(8),
             indexedTables: 1, sourceTables: 1, indexedFields: 2, sourceFields: 2,
@@ -292,22 +298,39 @@ test("the LLM panel saves the child switch and preserves it when Ask AI is turne
   await expect(child).toBeChecked();
 });
 
-test("admin explicitly saves Hybrid and sees the effective Local branch", async ({ page }, testInfo) => {
-  const requests = await installFixtures(page, "admin");
+test("admin migrates a retired Hybrid row while keeping the remote strategy and proof", async ({ page }, testInfo) => {
+  const requests = await installFixtures(page, "admin", "zh-CN", { legacyHybrid: true });
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto("/system-management/ai");
   const panel = page.locator(".rag-config-panel").filter({ hasText: "AI 检索与 RAG 配置" });
-  await panel.getByRole("combobox", { name: "AI 问答检索模式" }).click();
-  await page.getByRole("option", { name: "混合检索（Hybrid）" }).click();
-  await panel.getByRole("button", { name: "保存配置" }).click();
-  await expect(panel).toContainText("已保存的 DAP 模式 hybrid · 可执行分支 local · 外部策略配置 auto");
-  expect(requests.find(({ path, method }) => path === "/system/rag-search-config" && method === "PUT")?.body)
-    .toMatchObject({ retrievalMode: "hybrid", enabled: false });
-  await page.reload();
-  await expect(panel).toContainText("外部索引来源尚未核实");
+  await expect(panel).toContainText("检测到旧 Hybrid 配置");
+  await expect(panel).toContainText("已保存的 DAP 模式 local · 可执行分支 local · 外部策略配置 hybrid");
   const screenshot = testInfo.outputPath("hybrid-settings.png");
   await panel.screenshot({ path: screenshot });
   await testInfo.attach("hybrid-settings", { path: screenshot, contentType: "image/png" });
+  await panel.getByRole("combobox", { name: "AI 问答检索模式" }).click();
+  await expect(page.getByRole("option", { name: "混合检索（Hybrid）" })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "外部 RAG Search Service" })).toBeVisible();
+  await page.getByRole("option", { name: "内置本地检索（DAP 目录）" }).click();
+  await panel.getByRole("button", { name: "保存配置" }).click();
+  await expect(panel).not.toContainText("检测到旧 Hybrid 配置");
+  const body = requests.find(({ path, method }) => path === "/system/rag-search-config" && method === "PUT")?.body;
+  expect(body).toMatchObject({ retrievalMode: "local", strategy: "hybrid", enabled: false });
+  expect(body).not.toHaveProperty("requireIndexProof");
+  expect(body).not.toHaveProperty("legacyHybrid");
+  await page.reload();
+  await expect(panel).toContainText("需要核验索引来源并锁定运行代次");
+  await expect(panel).not.toContainText("检测到旧 Hybrid 配置");
+});
+
+test("a new admin client keeps an older Hybrid server read-only", async ({ page }) => {
+  const requests = await installFixtures(page, "admin", "en-US", { oldServer: true });
+  await page.goto("/system-management/ai");
+  const panel = page.locator(".rag-config-panel").filter({ hasText: "AI retrieval and RAG settings" });
+  await expect(panel.getByRole("alert")).toContainText("This older server still runs Hybrid");
+  await expect(panel.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  await expect(panel.getByRole("checkbox")).toBeDisabled();
+  expect(requests.some(({ path, method }) => path === "/system/rag-search-config" && method === "PUT")).toBe(false);
 });
 
 test("published index shows coverage and a stale recheck closes External", async ({ page }, testInfo) => {
@@ -315,7 +338,7 @@ test("published index shows coverage and a stale recheck closes External", async
   await page.setViewportSize({ width: 1440, height: 1600 });
   await page.goto("/system-management/ai");
   const panel = page.locator(".rag-config-panel").filter({ has: page.locator(".rag-index-status") });
-  await expect(panel).toContainText("local + external");
+  await expect(panel).toContainText("已保存的 DAP 模式 external · 可执行分支 external");
   await expect(panel).toContainText("索引一致性 · 一致");
   await expect(panel).toContainText("表 1 / 1 · 字段 2 / 2");
   await expect(panel).toContainText("BAAI/bge-small-zh-v1.5");
@@ -323,7 +346,7 @@ test("published index shows coverage and a stale recheck closes External", async
   await panel.screenshot({ path: testInfo.outputPath("verified-index.png") });
   await panel.getByRole("button", { name: "检查 RAG Service" }).click();
   await expect(panel).toContainText("内容过期");
-  await expect(panel).not.toContainText("local + external");
+  await expect(panel).toContainText("已保存的 DAP 模式 external · 可执行分支 —");
   await expect(panel).toContainText("从新快照重建");
 });
 

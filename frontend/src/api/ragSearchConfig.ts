@@ -5,7 +5,10 @@ import { requestRemote } from "./http.ts";
 
 export interface RagSearchConfig {
   /** AI Ask retrieval backend; independent of optional search-page recommendations. */
+  // Only old servers can return the retired mode. Never write it back.
   retrievalMode: "local" | "external" | "hybrid";
+  legacyHybrid?: boolean;
+  requireIndexProof?: boolean;
   enabled: boolean;
   serviceUrl: string;
   strategy: "auto" | "keyword" | "vector" | "hybrid";
@@ -72,7 +75,7 @@ export async function getRagSearchConfig(): Promise<RagSearchConfig> {
 }
 
 export async function updateRagSearchConfig(
-  config: RagSearchConfig,
+  config: RagSearchConfig & { retrievalMode: "local" | "external" },
 ): Promise<RagSearchConfig> {
   if (!supportsRagSearchConfig()) {
     throw new Error("模拟模式不支持持久化 RAG 配置。");

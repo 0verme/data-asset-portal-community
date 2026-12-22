@@ -80,6 +80,19 @@ assert 'token' not in config and 'serviceToken' not in config
 """)
         self.assertEqual(runtime.returncode, 0, runtime.stderr)
 
+    def test_retired_hybrid_restore_is_idempotent_and_keeps_independent_strategy(self):
+        saved = {"enabled": True, "serviceUrl": "http://localhost:18081", "strategy": "hybrid",
+                 "retrievalMode": "hybrid", "topK": 5, "timeoutMs": 2000}
+        for _ in range(2):
+            result = self.restore(saved)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Retired Hybrid", result.stderr)
+            self.assertEqual({**saved, "retrievalMode": "local", "requireIndexProof": True}, self.stored()[1])
+        before = self.stored()
+        for invalid in ({**saved, "serviceUrl": "http://unsafe.invalid"}, {"requireIndexProof": False}):
+            self.assertEqual(1, self.restore(invalid).returncode)
+            self.assertEqual(before, self.stored())
+
     def test_partial_override_preserves_explicit_mode_and_rejects_invalid_input(self):
         result = self.restore({"enabled": True, "retrievalMode": "local", "topK": 9})
         self.assertEqual(result.returncode, 0, result.stderr)

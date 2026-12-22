@@ -262,6 +262,7 @@ class TypedDiscoveryTests(fixture.TypedSnapshotFixture):
             (receipt_for(binding=receipt["binding"], chunkCount=receipt["chunkCount"] + 1), CONFIG, "unavailable"),
             (receipt_for(coverageByType={"indicator": "partial"}, binding=receipt["binding"]), CONFIG, "partial"),
             (receipt, CONFIG.model_copy(update={"retrieval_mode": "local"}), "unsupported"),
+            (receipt, CONFIG.model_copy(update={"retrieval_mode": "hybrid"}), "unsupported"),
         ):
             outcome = self.discover(self.make_search(receipt, config=config))
             self.assertEqual((outcome.status, outcome.candidates), (status, ()))

@@ -55,7 +55,7 @@ class IndexVerificationTests(CatalogSnapshotFixture):
         self.during_search = lambda: None
         self.http = RagSearchHttpClient(client=httpx.Client(transport=httpx.MockTransport(self.handle)))
         self.addCleanup(self.http.close)
-        self.config = {"enabled": True, "retrievalMode": "hybrid", "serviceUrl": "https://rag.invalid"}
+        self.config = {"enabled": True, "retrievalMode": "external", "requireIndexProof": True, "serviceUrl": "https://rag.invalid"}
         self.remote = RagSearchService(self.assets, lambda: self.config, lambda: "fixture-only", http_client=self.http)
         self.subject = self.authorization.current_subject(self.viewer)
         self.router = ModeAwareRetrievalProvider(Mock(), self.remote, lambda: self.config, current_catalog_access)
@@ -79,7 +79,7 @@ class IndexVerificationTests(CatalogSnapshotFixture):
         return self.router.for_question("internal", self.subject)
 
     def search(self, plan):
-        return dict(plan.branches)["external"].recommend("orders", profile=plan.profile)
+        return plan.provider.recommend("orders", profile=plan.profile)
 
     def test_snapshot_renewal_and_generation_pin(self):
         self.status["comparedBinding"] = self._lease(workload_id=self.issuer.user).binding
@@ -92,9 +92,10 @@ class IndexVerificationTests(CatalogSnapshotFixture):
 
     def test_local_zero_http_and_legacy_external_direct_post(self):
         self.config["retrievalMode"] = "local"
-        self.assertEqual(["local"], list(dict(self.plan().branches)))
+        self.assertEqual("local", self.plan().mode)
         self.remote.diagnostics(self.config)
         self.assertEqual([], self.requests)
+        del self.config["requireIndexProof"]
         del self.config["retrievalMode"]
         self.assertEqual("available", self.search(self.plan()).status)
         self.assertEqual(["POST"], [r.method for r in self.requests])
@@ -131,7 +132,8 @@ class IndexVerificationTests(CatalogSnapshotFixture):
                 node[keys[-1]] = value
                 plan = self.plan()
                 self.assertEqual(expected, plan.external_block_reason)
-                self.assertEqual(["local"], list(dict(plan.branches)))
+                self.assertIsNone(plan.provider)
+                self.assertEqual([], plan.searches("orders", ["orders"]))
         self.assertFalse(any(r.method == "POST" for r in self.requests))
 
     def test_old_service_timeout_and_unavailable(self):
@@ -220,7 +222,7 @@ class IndexVerificationTests(CatalogSnapshotFixture):
                 self.assertFalse(self.requests)
         self.assertEqual("no-store", response.headers["cache-control"])
         data = response.json()["data"]
-        self.assertEqual(["local", "external"], data["eligibleBranches"])
+        self.assertEqual(["external"], data["eligibleBranches"])
         self.assertEqual(GEN, data["indexConsistency"]["indexGeneration"])
         self.assertIsNotNone(data["indexConsistency"]["verifiedAt"])
         for secret in [self.issuer.user, "raw-private-diagnostic", "fixture-only", "rag.invalid", "synthetic-catalog"]:
@@ -239,7 +241,8 @@ class IndexVerificationTests(CatalogSnapshotFixture):
                 with patch(f"backend.app.{module}.monotonic", lambda: next(ticks, start + 1.5)):
                     plan = self.plan()
                 self.assertEqual("index_review_required", plan.external_block_reason)
-                self.assertEqual(["local"], list(dict(plan.branches)))
+                self.assertIsNone(plan.provider)
+                self.assertEqual([], plan.searches("orders", ["orders"]))
                 self.assertEqual(["GET"], [r.method for r in self.requests])
 
     def test_unsupported_deployment_and_bounded_capture(self):

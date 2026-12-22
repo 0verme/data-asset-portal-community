@@ -901,8 +901,7 @@
       "retrievalMode": "AI question retrieval mode",
       "retrievalModes": {
         "local": "Built-in local retrieval (DAP catalog)",
-        "external": "External RAG Search Service",
-        "hybrid": "Hybrid retrieval"
+        "external": "External RAG Search Service"
       },
       "enabled": "Enable external RAG Search Service",
       "enabledDescription": "Controls external service calls and provides the service for optional related asset recommendations on the search page.",
@@ -937,13 +936,15 @@
       "footnote": "The management page or a manual check requests /healthz and /readyz; ordinary search does not run diagnostics. External service errors, a missing token, or catalog validation failures fail closed without affecting deterministic keyword search. DAP does not load the index or call the RAG CLI; the RAG server controls its retrieval algorithm.",
       "retrievalModeDescription": {
         "local": "Search tables, fields, indicators, reports and APIs in the current DAP catalog.",
-        "external": "Find tables and fields through the external service. Service failures are reported.",
-        "hybrid": "Search the original question first, with up to four calls and two concurrent branches. External table and field recall requires verified index provenance and authorization."
+        "external": "Find tables and fields through the external service. Service failures are reported."
       },
       "routing": "Saved DAP mode {{mode}} · Eligible branches {{branches}} · Configured external strategy {{strategy}}",
       "branchDetail": "DAP mode {{mode}} · Retrieval branch {{branch}}",
       "effectiveStrategy": "External retrieval strategy",
-      "sourceUnverified": "External index provenance is unverified. Hybrid questions use authorized Local retrieval only."
+      "oldServer": "This older server still runs Hybrid. Upgrade the server before migrating the retrieval settings.",
+      "legacyHybrid": "A saved Hybrid setting was found. Questions currently use Local. Saving confirms the selected mode. Enabled search-page recommendations can still contact the external service.",
+      "proofRequired": "External table and field searches require a verified index source and a pinned generation. Failed verification stops the search with no Local fallback.",
+      "sourceUnverified": "The external index source is unverified. No external search was sent."
     }
   },
   "language": {

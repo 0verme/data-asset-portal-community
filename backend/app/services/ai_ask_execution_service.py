@@ -356,13 +356,9 @@ class AIAskExecutionService(AIAskService):
     ) -> list[tuple[str, RagRecommendationsResponse, dict[str, Any] | None]]:
         if not searches:
             return []
-        # The single remote request and Local literals share a deadline.
-        # Keep at most two concurrent workers, including both Hybrid branches.
-        branches = {branch for _, branch, _ in searches}
-        ordered = retrieval.mode in {"external", "hybrid"} and "external" in branches
-        workers = 1 if ordered else min(_MAX_PARALLEL_SEARCHES, len(searches))
-        executors = {branch: ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ai-ask-rag")
-                     for branch in branches}
+        # Only explicit Local lookups may be plural. All share one deadline.
+        executor = ThreadPoolExecutor(max_workers=min(_MAX_PARALLEL_SEARCHES, len(searches)),
+                                      thread_name_prefix="ai-ask-rag")
         lock = threading.Lock()
         started_searches: set[str] = set()
         open_catalogs: set[str] = set()
@@ -383,7 +379,7 @@ class AIAskExecutionService(AIAskService):
                 if child_signals[search_id].is_set():
                     return
                 data = {**data, **branch_data(search_id), "searchId": search_id}
-                if retrieval.mode == "hybrid" and event in {"start", "complete"}:
+                if retrieval.require_index_proof and event in {"start", "complete"}:
                     # Do not forward remote free text, evidence terms or arbitrary channel labels.
                     data["hits"] = []
                     data.pop("channelsUsed", None)
@@ -458,8 +454,7 @@ class AIAskExecutionService(AIAskService):
             callback = report_for(search_id)
             local_options = {}
             if branch == "local" and isinstance(provider, LocalSearchProvider):
-                if retrieval.mode == "local" or metric_subject or indicator_query:
-                    local_options["include_sources"] = include_sources
+                local_options["include_sources"] = include_sources
                 if indicator_query is not None:
                     local_options["indicator_query"] = indicator_query
                     indicator_query = None
@@ -471,7 +466,7 @@ class AIAskExecutionService(AIAskService):
                     # The shared search checks visibility of both the metric and its source catalog.
                     local_options["scope"] = "all"
                     local_options["probe_indicator"] = True
-            future = executors[branch].submit(
+            future = executor.submit(
                 run_search,
                 provider,
                 query,
@@ -538,8 +533,7 @@ class AIAskExecutionService(AIAskService):
             # the enclosing AI worker process is also hard-terminated if a JDBC
             # driver ignores cancellation, so these threads cannot leak across
             # requests or accumulate without bound.
-            for executor in executors.values():
-                executor.shutdown(wait=True, cancel_futures=True)
+            executor.shutdown(wait=True, cancel_futures=True)
             # A timeout suppresses late provider callbacks, including the end
             # of a catalog read that already started. After joining the workers
             # we know which reads never reported an outcome. Leave caller
@@ -945,8 +939,6 @@ class AIAskExecutionService(AIAskService):
         deadline_timer.start()
         query = request.query.strip()
 
-        degradation_notes: list[str] = []
-
         typed = None
 
         def access_revoked():
@@ -959,9 +951,6 @@ class AIAskExecutionService(AIAskService):
                 raise AIAskCancelled("request_cancelled")
             if (response.candidates or response.citations) and access_revoked():
                 response = unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。")
-            if degradation_notes:
-                notes = " ".join(degradation_notes)
-                response = response.model_copy(update={"answer": response.answer[:1999 - len(notes)] + "\n" + notes})
             if progress is not None:
                 progress.finish(response)
             events.emit(
@@ -1069,9 +1058,14 @@ class AIAskExecutionService(AIAskService):
                     status="generation_unavailable", retrieval_status="not_run", generation_status="unavailable",
                 ))
             retrieval = retrieval or self._question_retrieval(profile, subject, cancel_signal)
-            hybrid = retrieval.mode == "hybrid"
-            if hybrid and (profile == "disabled" or access_revoked()):
+            if profile == "disabled" or access_revoked():
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
+            if retrieval.external_block_reason:
+                events.error("external-gate", "外部检索未发出。", {
+                    "dapMode": "external", "providerBranch": "external", "requestCount": 0, "physicalSearchCount": 0,
+                    "errorCode": retrieval.external_block_reason,
+                })
+                return emit_answer(unavailable("retrieval_unavailable"))
             if not self.enabled(retrieval):
                 events.error("planning", "问答服务未启用，未调用检索或模型。", {"errorCode": "ai_disabled"})
                 return emit_answer(unavailable(
@@ -1097,7 +1091,7 @@ class AIAskExecutionService(AIAskService):
             if typed:
                 plan = typed.plan()
                 searches = [(metric_request.subject, "external", typed)]
-            elif retrieval.mode in {"local", "hybrid"}:
+            elif retrieval.mode == "local":
                 plan = self._plan_queries(query, cancel_signal=cancel_signal, request_id=trace_id)
                 terms = _local_lookups(query, plan["keyConcepts"], located_field)
                 metric_subject = metric_request.subject if metric_request else literal_indicator_probe(query)
@@ -1141,12 +1135,6 @@ class AIAskExecutionService(AIAskService):
 
             if progress is not None:
                 progress.start("retrieving")
-            if retrieval.external_block_reason:
-                degradation_notes.append(f"Hybrid 仅执行 Local 检索，外部分支受限（{retrieval.external_block_reason}）。")
-                events.error("external-gate", "外部检索未发出。", {
-                    "dapMode": "hybrid", "providerBranch": "external", "requestCount": 0, "physicalSearchCount": 0,
-                    "errorCode": retrieval.external_block_reason,
-                })
             query_count = len(scheduled_queries)
             events.start(
                 "rag-round-1",
@@ -1163,12 +1151,12 @@ class AIAskExecutionService(AIAskService):
                 round_number=1,
                 include_sources=follow_sources,
                 metric_subject=metric_subject,
-                indicator_query=query if retrieval.mode in {"local", "hybrid"} and not (
+                indicator_query=query if retrieval.mode == "local" and not (
                     located_field or qualified_lookup(query) or IDENTIFIER_ONLY.fullmatch(query)
                 ) else None,
                 located_field=located_field,
             )
-            merged = self._candidate_batch(combined, preserve_types=hybrid or bool(metric_subject))
+            merged = self._candidate_batch(combined, preserve_types=bool(metric_subject))
             request_count = sum(int((report or {}).get("requestCount", 0)) for _, _, report in combined)
             events.complete(
                 "rag-round-1", "检索结束。",
@@ -1180,14 +1168,7 @@ class AIAskExecutionService(AIAskService):
             retrieval_failed = any(response.status in {"unavailable", "disabled"} for _, response, _ in combined)
             if progress is not None:
                 progress.complete("retrieving")
-            if hybrid:
-                for _, result, report in combined:
-                    if result.status in {"unavailable", "disabled", "degraded"}:
-                        label = (report or {}).get("providerBranch", "")
-                        note = f"{label.capitalize()} 检索受限（{result.reason_code or 'service_unavailable'}）。"
-                        if note not in degradation_notes:
-                            degradation_notes.append(note)
-            retrieval_degraded = bool(retrieval.external_block_reason) or retrieval_failed or any(response.status == "degraded" for _, response, _ in combined)
+            retrieval_degraded = retrieval_failed or any(response.status == "degraded" for _, response, _ in combined)
             if not merged:
                 if typed:
                     report_discovery(events, typed.state)
@@ -1195,8 +1176,7 @@ class AIAskExecutionService(AIAskService):
                     unavailable_lookup = not indicator_matches or indicator_matches.unavailable
                     events.complete("indicator-evidence", "目录精确指标检索未得到可核实目标。",
                                     {"status": "unavailable" if unavailable_lookup else "degraded"})
-                healthy = any(result.status in {"available", "degraded"} for _, result, _ in combined)
-                if retrieval_failed and (not hybrid or not healthy):
+                if retrieval_failed:
                     events.error(
                         "merge",
                         "检索未获得可核实候选，且至少一个实际检索请求失败或未发出。",
@@ -1257,7 +1237,7 @@ class AIAskExecutionService(AIAskService):
             else:
                 verified, verified_table_ids, verification_errors, verification_truncated = self._verify_candidates(
                     merged,
-                    preserve_types=hybrid or bool(metric_subject),
+                    preserve_types=bool(metric_subject),
                     edges=edges,
                     profile=profile,
                     events=events,
@@ -1278,12 +1258,6 @@ class AIAskExecutionService(AIAskService):
                         "indexEvidenceOnly": bool(merged),
                     },
                 )
-                if hybrid and all(error["errorCode"] in {"field_not_found", "not_found", "invalid_detail"} for error in verification_errors):
-                    return emit_answer(AiAskResponse(
-                        status="insufficient_evidence", answer=INSUFFICIENT_EVIDENCE_ANSWER, candidates=[], citations=[],
-                        retrievalStatus="degraded", generationStatus="not_run", reasonCode="insufficient_evidence",
-                        elapsedMs=(time.monotonic() - started) * 1000,
-                    ))
                 return emit_answer(unavailable(
                     "asset_verification_unavailable",
                     "检索发现索引候选，但未能读取 DAP 权威资产明细，因此无法据此回答。",
@@ -1446,7 +1420,7 @@ class AIAskExecutionService(AIAskService):
             list_query = list_query or (scope.indicator_answer is None and generated.question_type == "asset_list")
             has_direct = any(relation == "direct" for _, relation in selected)
             results_truncated = bool(list_query or retrieval_degraded or verification_partial or search_truncated or merge_truncated)
-            branch_failure = bool(retrieval.external_block_reason) or any(
+            branch_failure = any(
                 result.status not in {"available", "degraded"} or
                 (result.status == "degraded" and not (result.results_truncated and result.reason_code == "results_truncated"))
                 for _, result, _ in combined
@@ -1473,7 +1447,6 @@ class AIAskExecutionService(AIAskService):
                 is_list_query=list_query,
                 scope=scope,
                 retrieval_degraded=partial and (retrieval_degraded or verification_partial or merge_truncated),
-                answer_limit=1999 - len(" ".join(degradation_notes)) if degradation_notes else 2000,
             )
             # A shortened description must not hide a prior retrieval or verification failure.
             if not covers_requested_facts and (not partial or scope.indicator_answer is not None):

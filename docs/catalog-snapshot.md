@@ -367,5 +367,5 @@ git diff --check
 更新登记的证书和信任配置，再重新启动。应用无数据库迁移。消费方丢弃未完成的 staging。
 
 真实验证范围为临时 CA、独立 DAP 进程、回环 mTLS、隔离文件 SQLite，以及 v1 接收器。
-隔离 SQLite、临时 PKI、真实 RAG 服务和离线 BGE 的联调步骤见[Hybrid 部署](../DEPLOYMENT.md#启用-hybrid-运行索引核验)。
+隔离 SQLite、临时 PKI、真实 RAG 服务和离线 BGE 的联调步骤见[External 运行索引核验](../DEPLOYMENT.md#external-运行索引核验与旧配置迁移)。
 门户按当前请求主体使用同一个 capture 和摘要算法，独立读取运行索引状态。快照监听负责签发和读取，归属各自进程的 lease 只用于构建工作负载。

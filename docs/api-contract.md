@@ -383,7 +383,7 @@ Local 执行流的 `planning.queries` 展示实际安排的查询，包含用户
 
 有候选的普通问答在 `merge` 中报告 `fusionMethod: "stable_deduplication"`，表示按目录身份保留首次出现顺序。历史记录中的 `reciprocal_rank_fusion` 表示当时使用了排名融合。客户端遇到缺失或未知值时只展示已报告的计数，不推断排序方式。
 
-普通表字段 External 执行流直接查询原文，`planningMode` 可为 `original_query` 或 `exact_identifier`。每题只有一轮，对外至多一次检索。Hybrid 仍根据来源与代次证明决定能否发出这一次请求。历史客户端可以回放旧版多轮事件。仓库分别保留[当前服务样本](../backend/tests/fixtures/ai_ask_stream_contract.json)和[旧版多轮样本](../backend/tests/fixtures/ai_ask_stream_legacy.json)。
+普通表字段 External 执行流直接查询原文，`planningMode` 可为 `original_query` 或 `exact_identifier`。每题只有一轮，对外至多一次检索。要求运行索引核验时，证明缺失会报告 `external-gate`、零搜索请求和 `retrieval_unavailable`。旧多轮及 `dapMode: "hybrid"` 记录仍可回放。远端 `requestedMode`、`effectiveMode` 与 `strategy` 仍可为 `hybrid`。仓库分别保留[当前服务样本](../backend/tests/fixtures/ai_ask_stream_contract.json)和[旧版多轮样本](../backend/tests/fixtures/ai_ask_stream_legacy.json)。
 
 经独立批准的 [External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。明确询问计算输入时，直接聚合的唯一依赖与来源字段经 DAP 一致核验后，可返回 `assetType=field`、父表 `assetId` 和 `fieldId`。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
 
@@ -423,6 +423,8 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 - 关键词检索完整且无结果时，门户将独立返回的推荐列为“浏览其他目录资产”，仅说明目录校验状态。目录可见性不能证明资产与关键词相关。该展示不改变 API、检索顺序或普通搜索计数。
 - 此能力默认 `disabled`。关闭时不向 RAG Service 发 HTTP 请求；模拟模式不制造推荐结果。DAP 只作为 HTTP Client Adapter，不导入 `dap-rag-lab`，不加载 BGE/PyTorch、不读 LanceDB，也不执行 RAG CLI。
 - `GET /api/system/rag-search-config` 和 `PUT /api/system/rag-search-config` 分别要求 `system:param:read` 和 `system:param:write`；`GET /api/system/rag-search-config/diagnostics` 要求 `system:param:read`。管理读取返回 `enabled`、`retrievalMode`、`serviceUrl`、`strategy`、`topK`、`timeoutMs` 和 `tokenConfigured`。设置语义见[检索配置](configuration.md#ai-ask-retrieval-modes)。
+- 读取旧 Hybrid 行时，管理 GET 返回实际的 `retrievalMode: "local"`、`legacyHybrid: true`、`requireIndexProof: true` 和空的 `serviceUrl`。后两项核验及迁移提示字段为可选字段，只有为真时返回。客户端不得回传 `legacyHybrid`、`tokenConfigured`。完整备份须单独保存原配置。
+- 管理 PUT 仅写入 `local` 或 `external`，省略时保留存储值。显式 `hybrid`、`null`、取消已有核验要求或非法值返回 422。可显式要求 `requireIndexProof: true`。从旧 Hybrid 改存任一模式会自动保留此要求，后续更新不可移除。该字段不改变检索服务的请求体。诊断的 `eligibleBranches` 最多一项，检查未通过可为空。管理诊断仅代表当前管理主体，实际派发以单题事件为准。
 - DAP 通过服务端 Bearer 认证调用 HTTP Search Service v1 的 `POST /api/v1/search`，请求体为 `query` 与 `topK`。服务端检索模式由 RAG 服务决定。健康与就绪诊断读取 `/healthz`、`/readyz`。客户端丢弃远端错误正文，返回归一化的失败状态。
 - DAP 不信任远端名称、描述、URL、检索证据或分数。每个远端 `assetId` / `fieldId` 均按当前请求的公共目录重新回查，核验实体类型与父子关系，只从 DAP 权威公开投影生成展示字段；未知或陈旧 ID 会被拒绝。目录不可用时 fail closed。公开响应不含远端分数、索引代次或 LLM 文本。
 - DAP 推荐响应包含 `query`、`status`（`disabled` / `available` / `degraded` / `unavailable`）、`recommendations`、`count`、`elapsedMs` 和安全原因码 `reasonCode`。`available` 且 `count=0` 表示检索成功但没有命中；它与 `disabled`、`unavailable` 有明确区别。字段项返回 DAP 规范 `assetId`、`fieldId` 与同一 `assetId` 的 `relatedTable`；UI 以 canonical ID 打开既有资产详情。
