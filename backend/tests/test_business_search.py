@@ -104,6 +104,32 @@ class BusinessSearchTests(BusinessFixture):
         plan.branches[0][1].recommend.assert_not_called()
         return result
 
+    def test_report_in_a_field_name_does_not_change_the_requested_type(self):
+        from backend.tests.test_ai_ask_execution_service import (
+            FIELD_7, StubAssetsService, StubLLMProvider, StubRagService, search_response,
+        )
+
+        for query, name, intent in (
+            ("在 AUTHORITATIVE_TABLE_7 中，哪个字段表示报表编码？", "报表编码", "field_explanation"),
+            ("报表编号字段在哪个表？", "报表编号", "asset_location"),
+        ):
+            with self.subTest(query=query):
+                assets = StubAssetsService()
+                assets.details[7]["fields"][0]["cn"] = name
+                provider = StubRagService({query: search_response(query, [FIELD_7])})
+                model = StubLLMProvider(
+                    plan={"queryType": "exact_identifier", "keyConcepts": [], "queries": [query]},
+                    answer={"questionType": intent, "claims": [{"candidateKey": "e1", "relevance": "direct"}]},
+                )
+                executor = AIAskExecutionService(AIAskService(provider, model), assets)
+                plan = QuestionRetrieval("external", "internal", OWNER, (("external", provider),))
+                result = executor.ask(AiAskRequest(query=query), profile="internal", subject=OWNER,
+                                      request_id="test", retrieval=plan)
+                self.assertEqual(result.status, "answered", result.answer)
+                self.assertEqual([(c.asset_id, c.field_id) for c in result.citations], [(7, 11)])
+                self.assertEqual([call[0] for call in provider.calls], [query])
+        self.assertFalse(self.transport)
+
     def test_verified_ask_and_scoped_link(self):
         answer = self.ask()
         self.assertEqual(answer.status, "answered", self.steps)
@@ -143,6 +169,27 @@ class BusinessSearchTests(BusinessFixture):
         self.assertEqual(self.ask().status, "retrieval_unavailable")
         self.assertFalse(self.transport)
         self.model.complete_json.assert_not_called()
+
+    def test_current_receipt_can_prove_unchanged_facts_after_rotation(self):
+        locator = self.ask().citations[0].asset_id
+        first = self.generation
+        self.release(ttl=270)
+        self.assertNotEqual(self.generation, first)
+        self.assertEqual(business_search.resolve_evidence("report", locator, "internal", OWNER).asset_id, locator)
+
+    def test_unavailable_and_missing_evidence_return_distinct_codes_without_caching(self):
+        from backend.tests.test_ai_ask_api import AiAskApiTests
+
+        api = AiAskApiTests()
+        self.addCleanup(api.doCleanups)
+        api.setUp()
+        client, _ = api._client(identity=self.issuer, authorization=self.authorization)
+        self.addCleanup(client.close)
+        for reason, status in (("unavailable", 503), ("stale", 404), ("unauthorized", 404)):
+            with patch("backend.app.fastapi.routers.ai_ask.resolve_evidence", side_effect=Denied(reason)):
+                response = client.get("/api/ai/business-evidence/report/unavailable")
+                self.assertEqual(response.status_code, status)
+                self.assertIn("no-store", response.headers["Cache-Control"])
 
     def test_withdrawn_approval_does_not_revive(self):
         self.assertEqual(self.ask().status, "answered")

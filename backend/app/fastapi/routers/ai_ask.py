@@ -21,6 +21,7 @@ from ...application import SESSION_COOKIE_NAME, RequestContext
 from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
 from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_access, development_intent
 from ...contracts.ai_ask import AiAskAvailability, AiAskCandidate, AiAskRequest, AiAskResponse
+from ...services.ai_ask_business import business_kind
 from ...services.business_search import Denied, resolve_evidence
 from ...services.ai_ask_admission import AIAskAdmissionLease, ai_ask_admission
 from ...services.ai_ask_service import AIAskCancelled, AIAskService
@@ -42,6 +43,7 @@ from ...settings import get_session_secret
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
+    require_authenticated,
     require_public_catalog_access,
 )
 from ..public_catalog import catalog_access_for_request
@@ -186,6 +188,11 @@ def _register_ai_ask_routes(
         tags=["ai-ask-native"],
         dependencies=[Depends(require_public_catalog_access)],
     )
+
+    def stream_cache_policy(payload, development=False):
+        if development or business_kind(payload.query):
+            return "private, no-store, no-transform"
+        return "no-cache, no-transform"
 
     def subject_options_for(service, subject):
         if subject is None:
@@ -429,7 +436,7 @@ def _register_ai_ask_routes(
             event_stream(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "no-cache, no-transform",
+                "Cache-Control": stream_cache_policy(payload),
                 "X-Accel-Buffering": "no",
             },
         )
@@ -886,7 +893,7 @@ def _register_ai_ask_routes(
             event_stream(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "private, no-store, no-transform" if requested_development else "no-cache, no-transform",
+                "Cache-Control": stream_cache_policy(payload, requested_development),
                 "X-Accel-Buffering": "no",
             },
         )
@@ -894,7 +901,7 @@ def _register_ai_ask_routes(
     @router.get("/business-evidence/{kind}/{locator}", response_model=AiAskCandidate)
     def business_evidence(
         kind: str, locator: str, response: Response,
-        context: RequestContext = Depends(get_request_context),
+        context: RequestContext = Depends(require_authenticated),
         authorization: Any = Depends(get_authorization_service),
     ):
         headers = {"Cache-Control": "private, no-store"}
@@ -904,19 +911,24 @@ def _register_ai_ask_routes(
                 raise Denied("unauthorized")
             profile, subject = catalog_access_for_request(context, authorization)
             return resolve_evidence(kind, locator, profile, subject)
-        except Denied:
-            return JSONResponse({"error": {"code": "NOT_FOUND", "message": "引用不可用"}},
-                                status_code=404, headers=headers)
+        except Denied as exc:
+            if exc.reason != "unavailable":
+                return JSONResponse({"error": {"code": "NOT_FOUND", "message": "引用不可用"}},
+                                    status_code=404, headers=headers)
         except Exception:
-            return JSONResponse({"error": {"code": "HTTP_503", "message": "引用暂不可用"}},
-                                status_code=503, headers=headers)
+            LOGGER.warning("Business evidence unavailable without catalog details")
+        return JSONResponse({"error": {"code": "HTTP_503", "message": "引用暂不可用"}},
+                            status_code=503, headers=headers)
 
     @router.post("/ask", response_model=AiAskResponse)
     def ask_ai(
         payload: AiAskRequest,
+        response: Response,
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        if business_kind(payload.query):
+            response.headers["Cache-Control"] = "private, no-store"
         profile, subject = catalog_access_for_request(context, authorization)
         subject_options = subject_options_for(ai_ask_service, subject)
         lease = ai_ask_admission.acquire()

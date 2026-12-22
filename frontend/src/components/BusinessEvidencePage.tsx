@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { getBusinessEvidence, type AiAskCandidate } from "../api/aiAsk.ts";
 import { Button, ErrorState, LoadingState, Surface } from "../ui/index.ts";
@@ -21,15 +22,18 @@ export function BusinessEvidencePage({ reference }: { reference: string }) {
         () => { if (!controller.signal.aborted) setItem(null); },
       );
     }
+    function onPageHide() {
+      flushSync(discard);
+    }
     function restore(event: PageTransitionEvent) {
       if (event.persisted) refresh();
     }
     refresh();
-    window.addEventListener("pagehide", discard);
+    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", restore);
     return () => {
       pending?.abort();
-      window.removeEventListener("pagehide", discard);
+      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", restore);
     };
   }, [reference]);
