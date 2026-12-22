@@ -104,6 +104,32 @@ class BusinessSearchTests(BusinessFixture):
         plan.branches[0][1].recommend.assert_not_called()
         return result
 
+    def test_report_in_a_field_name_does_not_change_the_requested_type(self):
+        from backend.tests.test_ai_ask_execution_service import (
+            FIELD_7, StubAssetsService, StubLLMProvider, StubRagService, search_response,
+        )
+
+        for query, name, intent in (
+            ("在 AUTHORITATIVE_TABLE_7 中，哪个字段表示报表编码？", "报表编码", "field_explanation"),
+            ("报表编号字段在哪个表？", "报表编号", "asset_location"),
+        ):
+            with self.subTest(query=query):
+                assets = StubAssetsService()
+                assets.details[7]["fields"][0]["cn"] = name
+                provider = StubRagService({query: search_response(query, [FIELD_7])})
+                model = StubLLMProvider(
+                    plan={"queryType": "exact_identifier", "keyConcepts": [], "queries": [query]},
+                    answer={"questionType": intent, "claims": [{"candidateKey": "e1", "relevance": "direct"}]},
+                )
+                executor = AIAskExecutionService(AIAskService(provider, model), assets)
+                plan = QuestionRetrieval("external", "internal", OWNER, (("external", provider),))
+                result = executor.ask(AiAskRequest(query=query), profile="internal", subject=OWNER,
+                                      request_id="test", retrieval=plan)
+                self.assertEqual(result.status, "answered", result.answer)
+                self.assertEqual([(c.asset_id, c.field_id) for c in result.citations], [(7, 11)])
+                self.assertEqual([call[0] for call in provider.calls], [query])
+        self.assertFalse(self.transport)
+
     def test_verified_ask_and_scoped_link(self):
         answer = self.ask()
         self.assertEqual(answer.status, "answered", self.steps)

@@ -27,9 +27,14 @@ _MESSAGES = {
 
 
 def business_kind(query):
-    """Determine the requested type only. The full original question goes to External."""
-    kinds = [kind for kind, (label, _) in _LABELS.items() if label in query]
-    return kinds[0] if len(kinds) == 1 else None
+    """Only an explicit type prefix selects a partition. Field names may contain the same word."""
+    text = query.strip().removeprefix("请问").strip()
+    for kind, (label, _) in _LABELS.items():
+        if text.startswith(label) and len(text) > len(label):
+            boundary = text[len(label)]
+            if boundary.isspace() or boundary in '《“"`':
+                return kind
+    return None
 
 
 def _target(kind, query, evidence, returned):
@@ -39,13 +44,8 @@ def _target(kind, query, evidence, returned):
     # answer relationship, parameter or source questions from a summary.
     text = query.strip().rstrip("。?？").strip()
     text = text.removeprefix("请问").strip()
-    marker = re.escape(label)
-    # Only consume a type marker once. A second occurrence may be part of a name.
-    if text.startswith(label):
-        name = rf"{marker}\s*(.+?)"
-    else:
-        name = rf"(.+?)\s*{marker}"
-    match = re.fullmatch(rf"{name}\s*(?:的?\s*({attribute}|编码|名称))?(?:是什么)?", text)
+    name = text.removeprefix(label).strip()
+    match = re.fullmatch(rf"(.+?)\s*(?:的?\s*({attribute}|编码|名称))?(?:是什么)?", name)
     if not match:
         return None, None
     literal, role = match.groups()
