@@ -230,7 +230,10 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
         self.compare = revoke
         self.assertNotIn("development", self.run_stream("failed"))
         self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer','metadata:read')")
-        self.assertEqual(self.run_stream()["reasonCode"], "retrieval_unavailable")
+        retired = self.run_stream("failed")
+        self.assertEqual(retired["reasonCode"], "retrieval_unavailable")
+        self.assertNotIn("development", retired)
+        self.assertFalse(retired["citations"] or retired["candidates"])
         self.assertEqual(len(self.searches), 4)
         self.assertEqual(len(self.comparisons), 1)
 

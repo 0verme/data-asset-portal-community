@@ -61,7 +61,7 @@ class TypedIndicatorSearch:
     def __init__(
         self, *, profile: str, catalog_id: str, workload_id: str, policy_file: Path,
         publication: dict | None, config_getter: Callable[[], RagSearchConfig], token_getter: Callable[[], str],
-        http_client: RagSearchHttpClient,
+        http_client: RagSearchHttpClient, fence=None,
     ):
         self._profile = profile
         self._workload_id = workload_id  # From the local producer enrollment, never from HTTP.
@@ -73,7 +73,7 @@ class TypedIndicatorSearch:
         self._setup_failure = IndicatorDiscovery("unavailable", "missing")
         # An observed stale receipt is never retried by this instance, even
         # if the catalog rolls back. Reapproval requires trusted recomposition.
-        self._fenced = Event()
+        self._fenced = fence if fence is not None else Event()
         if publication is None:
             return
         try:
@@ -129,6 +129,30 @@ class TypedIndicatorSearch:
 
     def enrolled_for(self, identity: Identity | None) -> bool:
         return identity is not None and identity.user == self._workload_id
+
+    @registration_read()
+    def check_enrollment(self, identity):
+        """Check the signed subject and both local approvals before any planning or dispatch."""
+        if not self.enrolled_for(identity):
+            return IndicatorDiscovery("unavailable", "forbidden")
+        if self._publication is None:
+            return self._setup_failure
+        try:
+            self._check_fence(None)
+            self._checked_db_profile()
+            subject = self._projection.subject(identity, _CAPTURE_TIMEOUT)
+            binding = self._publication.binding
+            if policy_binding(self._reviewed_policy(), subject) != (binding.scopeId, binding.policyRevision):
+                self._stale()
+            self._check_fence(None)
+        except SnapshotError as error:
+            if error.code in {"SNAPSHOT_AUTH_REQUIRED", "SNAPSHOT_FORBIDDEN", "SNAPSHOT_POLICY_CHANGED"}:
+                self._fenced.set()
+                return IndicatorDiscovery("unavailable", "forbidden")
+            return IndicatorDiscovery("unavailable", "unverified")
+        except RagHttpClientError as error:
+            return IndicatorDiscovery("unavailable", error.reason_code)
+        return None
 
     def _current_config(self, external_only=False):
         config = RagSearchConfig.model_validate(self._config_getter())

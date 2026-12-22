@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 from ..db.facade import resolve_db_profile_name
 from .indicator_development_search import Pool, _ROLE_LIMIT
+from .indicator_retrieval import discovery_state
 from .typed_indicator_search import IndicatorDiscovery, TypedIndicatorSearch, VerifiedIndicator
 
 
@@ -13,6 +14,7 @@ from .typed_indicator_search import IndicatorDiscovery, TypedIndicatorSearch, Ve
 class TypedPool(Pool):
     status: str
     uncertain: bool
+    state: str
 
     def resolve(self, *args, **kwargs):
         lookup = super().resolve(*args, **kwargs)
@@ -61,7 +63,7 @@ class TypedDevelopmentSearch:
             tuple(ids), (label,), label,
             discovery.status == "truncated" or len(discovery.candidates) > _ROLE_LIMIT,
             discovery.status in {"unsupported", "unavailable"},
-            discovery.status, uncertain,
+            discovery.status, uncertain, discovery_state(discovery),
         )
 
     def read_detail(self, code):

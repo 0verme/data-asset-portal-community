@@ -8,6 +8,8 @@
 
 ## External 普通问答的指标检索（#771、#776 P4）
 
+原生入口通过[受信指标检索](configuration.md#受信指标检索)取得 `ask` 用途。明确点名的公式或口径问题（如“销售额怎么算？”、“有效订单数口径是什么？”）按该用途核验。External 缺配置、用途未获批或主体不符时返回拒绝原因，不将原问改发其他服务。以下工厂说明适用于自行组装应用的兼容入口。
+
 此路径仅供已独立审批的后端应用装配。向 `create_fastapi_app` 传入 `ask_typed_indicator_search_factory`，在每次适用的请求内创建一个 [TypedIndicatorSearch](../backend/app/services/typed_indicator_search.py)。隔离 Worker 需要可由 spawn 加载的顶层工厂。应用负责在执行进程读取当前审批和认证并管理客户端生命周期。不要向子进程传递连接或明文凭据。撤下参数并重启即可回到原路径。研发入口的 [单独工厂](ai-indicator-development.md) 不会开启普通问答。两者均不引入浏览器参数或持久化开关。
 
 - 首页 `POST /api/ai/ask/stream` 在 External 模式下只为明确点名指标且已登录的登记主体启用。需当前 SQLite 目录、稳定身份账本、独立审核的投影、发布回执、代次、认证和权限全部有效。匿名、失效身份、同角色其他账户、未提供工厂或未匹配登记主体仍走原有问答。Local、Hybrid、COUNT、JSON 和旧进度接口保持原路径。

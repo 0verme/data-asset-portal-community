@@ -40,6 +40,32 @@ def _binary_parts(formula: str):
     return formula[op], left, right
 
 
+def verify_target_operator(target: AssetMatch, expression: str, operands) -> None:
+    """Veto a conflicting operator only for two unambiguously bound registration codes."""
+    parts = _binary_parts(expression)
+    if not parts:
+        return
+    requested, left, right = parts
+    codes = []
+    for key in (left, right):
+        if key not in operands:
+            return
+        operand = operands[key]
+        rows = [candidate.registration for candidate in operand.match.candidates
+                if operand.requirement in {candidate.registration.name, candidate.registration.citation.asset_id}]
+        if len(rows) != 1:
+            return
+        codes.append(rows[0].citation.asset_id)
+    for candidate in target.candidates:
+        formula = candidate.registration.caliberFormula
+        stored = _binary_parts(formula)
+        if (stored and list(stored[1:]) == codes and stored[0].replace("÷", "/") != requested
+                and candidate.advice.kind != "caliber_differs"):
+            candidate.advice = candidate.advice.model_copy(update={
+                "kind": "avoid_direct_reuse", "evidence": Evidence(field="caliberFormula", quote=formula),
+            })
+
+
 def is_derived_registration(row: Registration) -> bool:
     return row.aggregation in {"AVG", "RATIO"} or any(c in row.caliberFormula for c in "/÷") or bool(
         _binary_parts(row.caliberFormula)

@@ -26,6 +26,9 @@ from .indicator_development import (
 )
 from .indicator_development_search import IndicatorSearch
 from .indicator_development_typed import TypedDevelopmentSearch
+from .indicator_retrieval import (
+    IndicatorChannel, IndicatorUnavailable, indicator_authority, report_discovery, signed_channel,
+)
 from .indicator_service import indicator_service
 from .typed_indicator_search import TypedIndicatorSearch
 
@@ -56,7 +59,11 @@ def development_intent(query):
     ordinary = re.search(r"^(?:请)?(?:查找|查询|解释|定位)|(?:是什么|是什么意思|如何定义)[？?]?$", query)
     if ordinary and not re.search(r"拆解|拆分|底层指标|基础指标|原子指标|复用分析|两种公式", query):
         return False
-    return bool(_DEVELOPMENT.search(query))
+    # The caller has already selected development. A complete equation can
+    # express that request without an additional imperative verb.
+    return bool(_DEVELOPMENT.search(query) or re.fullmatch(
+        r"[^=。？?]{1,128}?(?:等于|=)[^。？?]{1,128}?(?:除以|乘以|减去|加上|[÷×+*/])[^。？?]{1,128}。?", query,
+    ))
 
 
 def development_access(
@@ -129,7 +136,13 @@ class IndicatorDevelopmentExecution:
             if cancel_event is not None and cancel_event.is_set():
                 raise AIAskCancelled()
 
+        use_external = signed_channel(self.typed_search_factory)
+
         def access_is_current():
+            if isinstance(self.typed_search_factory, IndicatorChannel) and (
+                use_external != self.typed_search_factory.external()
+            ):
+                return False
             return development_access(
                 self.context, self.authorization, ask_enabled=self.ask_enabled,
             ) == self.access
@@ -178,16 +191,23 @@ class IndicatorDevelopmentExecution:
         if not access_is_current():
             return _failure("ai_disabled", started)
         typed = None
-        if self.typed_search_factory is not None:
+        if use_external:
             # This opt-in route cannot silently switch to directory search if
             # trusted composition or enrollment is unavailable.
             if self.context.identity is None or self.access[1] is None:
                 return _failure("asset_verification_unavailable", started)
             try:
-                authority = self.typed_search_factory()
-                if authority is None:
-                    return _failure("asset_verification_unavailable", started)
+                authority = indicator_authority(self.typed_search_factory, *self.access)
                 typed = TypedDevelopmentSearch(authority, self.context.identity, check, cancel_event)
+            except IndicatorUnavailable as error:
+                if not isinstance(self.typed_search_factory, IndicatorChannel):
+                    return _failure("asset_verification_unavailable", started)
+                report_discovery(events, error.state)
+                return AiAskResponse(
+                    status="retrieval_unavailable", answer=str(error), retrievalStatus="unavailable",
+                    generationStatus="not_run", reasonCode="retrieval_unavailable",
+                    elapsedMs=(time.monotonic() - started) * 1000,
+                )
             except Exception:
                 return _failure("asset_verification_unavailable", started)
         events.start("planning", "拆解指标与公式分支。", {"intent": "indicator_development"})
@@ -216,6 +236,20 @@ class IndicatorDevelopmentExecution:
         rows.update(extra)
         metadata.update(extra_metadata)
         pools = {"target": target, **operands}
+        if typed is not None:
+            states = {pool.state for pool in pools.values()}
+            state = next(key for key in (
+                "stale", "unauthorized", "not_configured", "unsupported", "unavailable",
+                "partial", "empty", "insufficient_evidence", "available",
+            ) if key in states)
+            report_discovery(events, state)
+            if all(pool.failed for pool in pools.values()):
+                events.error("retrieving", "本轮没有可用的指标检索结果。")
+                return AiAskResponse(
+                    status="retrieval_unavailable", answer=str(IndicatorUnavailable(state)),
+                    retrievalStatus="unavailable", generationStatus="not_run",
+                    reasonCode="retrieval_unavailable", elapsedMs=(time.monotonic() - started) * 1000,
+                )
         if typed is not None and not typed.evidence_is_current():
             events.error("retrieving", "指标登记证据无法核验。")
             return _failure("asset_verification_unavailable", started)
