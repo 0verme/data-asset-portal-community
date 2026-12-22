@@ -40,6 +40,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
     tokenConfigured: false,
   });
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [failure, setError] = useState<RagErrorKey | Error | null>(null);
@@ -60,19 +61,24 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    Promise.all([getRagSearchConfig(), getRagSearchDiagnostics()])
-      .then(([nextConfig, nextDiagnostics]) => {
+    setLoaded(false);
+    Promise.allSettled([getRagSearchConfig(), getRagSearchDiagnostics()])
+      .then(([settings, health]) => {
         if (!active) return;
-        setConfig(nextConfig);
-        setDiagnostics(nextDiagnostics);
+        setLoading(false);
+        if (settings.status === "rejected") {
+          setError("aiManagement.rag.readFailed");
+          return;
+        }
+        setConfig(settings.value);
+        setLoaded(true);
+        if (health.status === "rejected") {
+          setDiagnostics({ status: "unavailable" });
+          setError("aiManagement.rag.checkFailed");
+          return;
+        }
+        setDiagnostics(health.value);
         setError(null);
-      })
-      .catch((reason: unknown) => {
-        if (!active) return;
-        setError(reason instanceof Error ? reason : "aiManagement.rag.readFailed");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -85,7 +91,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
   };
 
   const save = async (): Promise<void> => {
-    if (!canEdit || !supported || loading || saving || config.retrievalMode === "hybrid") return;
+    if (!canEdit || !supported || !loaded || saving || config.retrievalMode === "hybrid") return;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -148,7 +154,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
                 { label: t("aiManagement.rag.retrievalModes.external"), value: "external" },
               ]}
               value={config.retrievalMode}
-              disabled={!canEdit || !supported || loading || saving || oldServer}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onValueChange={(value) => {
                 if (value === "local" || value === "external") update("retrievalMode", value);
               }}
@@ -162,7 +168,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
             <input
               type="checkbox"
               checked={config.enabled}
-              disabled={!canEdit || !supported || loading || saving || oldServer}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onChange={(event) => update("enabled", event.target.checked)}
             />
             <span>{t("aiManagement.rag.enabled")}</span>
@@ -187,7 +193,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
               max={20}
               step={1}
               value={config.topK}
-              disabled={!canEdit || !supported || loading || saving || oldServer}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onChange={(event) => update("topK", Number(event.target.value))}
             />
             <small>{t("aiManagement.rag.topKDescription")}</small>
@@ -202,7 +208,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
               max={10000}
               step={1}
               value={config.timeoutMs}
-              disabled={!canEdit || !supported || loading || saving || oldServer}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onChange={(event) => update("timeoutMs", Number(event.target.value))}
             />
             <small>{t("aiManagement.rag.timeoutDescription")}</small>
@@ -215,7 +221,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
               type="url"
               value={config.serviceUrl}
               placeholder={t("aiManagement.rag.serviceUrlPlaceholder")}
-              disabled={!canEdit || !supported || loading || saving || oldServer}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onChange={(event) => update("serviceUrl", event.target.value)}
               autoComplete="off"
               spellCheck={false}
@@ -267,7 +273,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
           <Button
             variant="secondary"
             type="button"
-            disabled={!supported || loading || checking}
+            disabled={!supported || !loaded || checking}
             onClick={() => void check()}
           >
             {checking ? t("aiManagement.rag.checking") : t("aiManagement.rag.check")}
@@ -275,7 +281,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
           <Button
             variant="primary"
             type="button"
-            disabled={!canEdit || !supported || loading || saving || oldServer}
+            disabled={!canEdit || !supported || !loaded || saving || oldServer}
             onClick={() => void save()}
           >
             {saving ? t("aiManagement.rag.saving") : t("aiManagement.rag.save")}

@@ -5,6 +5,7 @@ type FixtureOptions = {
   publishedIndex?: boolean;
   legacyHybrid?: boolean;
   oldServer?: boolean;
+  ragReadFailure?: "diagnostics" | "config" | "malformed";
   brandingReadGate?: () => Promise<void>;
   brandingReadStatus?: (attempt: number) => number;
   brandingWriteStatus?: () => number;
@@ -149,6 +150,8 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       return route.fulfill({ json: { data: savedQuota } });
     }
     if (path === "/system/rag-search-config" && method === "GET") {
+      if (options.ragReadFailure === "config") return route.fulfill({ status: 503, json: {} });
+      if (options.ragReadFailure === "malformed") return route.fulfill({ json: { data: {} } });
       return route.fulfill({ json: { data: savedRag } });
     }
     if (path === "/system/rag-search-config" && method === "PUT") {
@@ -156,6 +159,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       return route.fulfill({ json: { data: savedRag } });
     }
     if (path === "/system/rag-search-config/diagnostics") {
+      if (options.ragReadFailure === "diagnostics") return route.fulfill({ status: 503, json: {} });
       if (options.publishedIndex) {
         const reason = checks++ === 0 ? null : "index_content_stale";
         return route.fulfill({ json: { data: {
@@ -332,6 +336,19 @@ test("a new admin client keeps an older Hybrid server read-only", async ({ page 
   await expect(panel.getByRole("checkbox")).toBeDisabled();
   expect(requests.some(({ path, method }) => path === "/system/rag-search-config" && method === "PUT")).toBe(false);
 });
+
+for (const ragReadFailure of ["diagnostics", "config", "malformed"] as const) {
+  test(`a failed ${ragReadFailure} read cannot overwrite an older Hybrid config`, async ({ page }) => {
+    const requests = await installFixtures(page, "admin", "en-US", { oldServer: true, ragReadFailure });
+    await page.goto("/system-management/ai");
+    const panel = page.locator(".rag-config-panel").filter({ hasText: "AI retrieval and RAG settings" });
+    await expect(panel.getByRole("alert").first()).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    await expect(panel.getByRole("checkbox")).toBeDisabled();
+    if (ragReadFailure === "diagnostics") await expect(panel).toContainText("This older server still runs Hybrid");
+    expect(requests.some(({ path, method }) => path === "/system/rag-search-config" && method === "PUT")).toBe(false);
+  });
+}
 
 test("published index shows coverage and a stale recheck closes External", async ({ page }, testInfo) => {
   await installFixtures(page, "admin", "zh-CN", { publishedIndex: true });

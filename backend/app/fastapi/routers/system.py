@@ -21,6 +21,7 @@ from ...services.system_management_service import (
     ParamCategoryNotFoundError,
     ParamDictAlreadyExistsError,
     ParamDictNotFoundError,
+    RagConfigConflictError,
     SystemDataSourceError,
     SystemManagementError,
     SystemRoleAlreadyExistsError,
@@ -71,6 +72,7 @@ def _system_error_status(error: SystemManagementError) -> int:
         (
             MenuAlreadyExistsError,
             ParamDictAlreadyExistsError,
+            RagConfigConflictError,
             SystemRoleAlreadyExistsError,
             SystemRoleAssignedError,
             SystemRoleProtectedError,

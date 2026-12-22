@@ -44,7 +44,7 @@ docker compose exec backend dap-backend python -m backend.scripts.create_admin
    docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/dap_db_password)" exec psql -X -w -h db -U dap -d dap -v ON_ERROR_STOP=1 -f -' < classification.sql
    ```
 
-4. **可选 AI**。快速启动后端固定 `AI_LLM_FORCE_DISABLED=true`。需要问答时，由运维在隔离网络中配置同版本、同门户库、同权限和公开目录策略的 AI 服务，单独注入模型密钥并按[配置指南](./docs/configuration.md)启用。不要暴露内部端口或并发执行迁移。外部检索另需获准的独立服务、[目录快照监听](#可选的目录快照监听)和 [运行索引核验](#external-运行索引核验与旧配置迁移)。同一目录使用同一 catalog ID。单主 PostgreSQL 的 v1 快照只含表和字段，普通 Hybrid 问答中的指标由门户核实。标准指标研发使用门户指标目录与模型，未启用外部指标索引。
+4. **可选 AI**。快速启动后端固定 `AI_LLM_FORCE_DISABLED=true`。需要问答时，由运维在隔离网络中配置同版本、同门户库、同权限和公开目录策略的 AI 服务，单独注入模型密钥并按[配置指南](./docs/configuration.md)启用。不要暴露内部端口或并发执行迁移。外部检索另需获准的独立服务、[目录快照监听](#可选的目录快照监听)和 [运行索引核验](#external-运行索引核验与旧配置迁移)。同一目录使用同一 catalog ID。单主 PostgreSQL 的 v1 快照只含表和字段，暂不支持外部指标索引。Local 使用门户目录核实指标。文件型 SQLite 的 External 指标检索须分别完成普通问答和研发用途的审批。
 5. 核对结果后再[配置定时同步](./examples/metadata_ingestion/systemd/README.md#交给-systemd)。定时器只更新目录。启用外部检索时，确认每轮同步完整后再取新快照、重建并核验索引。采集异常或权限变化时按[同步后核对](./examples/metadata_ingestion/systemd/README.md#同步后核对)处理。
 
 ### Compose 客户端地址与验证

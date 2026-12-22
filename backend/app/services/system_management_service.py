@@ -101,6 +101,10 @@ class SystemValidationError(SystemManagementError):
     code = "SYSTEM_VALIDATION_FAILED"
 
 
+class RagConfigConflictError(SystemManagementError):
+    code = "RAG_CONFIG_CONFLICT"
+
+
 class SystemDataSourceError(SystemManagementError):
     code = "SYSTEM_DATA_SOURCE_ERROR"
 
@@ -1265,8 +1269,13 @@ class SystemManagementService(AuditActorMixin):
         return self.get_ai_llm_daily_quota(transaction=transaction)
 
     def get_rag_search_config(self):
+        return self._rag_search_config_row()[0]
+
+    def _rag_search_config_row(self):
+        """Read the validated configuration and its exact stored representation together."""
         rows = self._core_fetch(
             select(
+                code_item.c.item_id,
                 code_item.c.ext_json,
                 code_item.c.is_active.label("item_active"),
                 code_category.c.is_active.label("category_active"),
@@ -1283,7 +1292,7 @@ class SystemManagementService(AuditActorMixin):
             )
         )
         if not rows:
-            return DEFAULT_RAG_SEARCH_CONFIG.model_dump(by_alias=True)
+            return DEFAULT_RAG_SEARCH_CONFIG.model_dump(by_alias=True), None, None
         if len(rows) != 1:
             raise SystemDataSourceError("RAG configuration storage is ambiguous")
         row = rows[0]
@@ -1291,11 +1300,11 @@ class SystemManagementService(AuditActorMixin):
             str(row.get("item_active") or "N").upper() != "N"
             or str(row.get("category_active") or "N").upper() != "N"
         ):
-            return DEFAULT_RAG_SEARCH_CONFIG.model_dump(by_alias=True)
+            return DEFAULT_RAG_SEARCH_CONFIG.model_dump(by_alias=True), None, None
         try:
             raw = row.get("ext_json")
             payload = raw if isinstance(raw, dict) else json.loads(str(raw or "{}"))
-            return RagSearchConfig.model_validate(payload).model_dump(by_alias=True)
+            return RagSearchConfig.model_validate(payload).model_dump(by_alias=True), row.get("item_id"), raw
         except (TypeError, ValueError):
             raise SystemDataSourceError("Stored RAG configuration is invalid") from None
 
@@ -1327,7 +1336,9 @@ class SystemManagementService(AuditActorMixin):
                 for issue in errors
             ]
             raise SystemValidationError("RAG configuration validation failed", details or None) from None
-        before = self.get_rag_search_config()
+        before, item_id, raw = self._rag_search_config_row()
+        if item_id is None:
+            raise SystemDataSourceError("RAG configuration storage is unavailable")
         supplied_fields = config.model_fields_set
         effective_enabled = (
             config.enabled if "enabled" in supplied_fields else bool(before.get("enabled"))
@@ -1359,30 +1370,6 @@ class SystemManagementService(AuditActorMixin):
                     "启用 External 检索前必须在后端部署 Secret 中配置 RAG_SEARCH_SERVICE_TOKEN"
                 )
 
-        rows = self._core_fetch(
-            select(
-                code_item.c.item_id,
-                code_item.c.is_active.label("item_active"),
-                code_category.c.is_active.label("category_active"),
-            )
-            .select_from(
-                code_item.join(
-                    code_category,
-                    code_category.c.category_code == code_item.c.category_code,
-                )
-            )
-            .where(
-                code_item.c.category_code == "RAG_SEARCH_CONFIG",
-                code_item.c.item_code == "DEFAULT",
-            )
-        )
-        if (
-            len(rows) != 1
-            or str(rows[0].get("item_active") or "N").upper() != "N"
-            or str(rows[0].get("category_active") or "N").upper() != "N"
-        ):
-            raise SystemDataSourceError("RAG configuration storage is unavailable")
-        item_id = int(rows[0]["item_id"])
         after = config.model_dump(by_alias=True)
         aliases = {
             "enabled": "enabled",
@@ -1417,13 +1404,20 @@ class SystemManagementService(AuditActorMixin):
             operation_desc="更新 RAG 相关资产推荐配置",
             transaction=transaction,
         ) as audit:
-            self._core_execute([
+            # Never replace a newer proof requirement with stale settings,
+            # including during a partial update from an older client.
+            changed = self._core_execute([
                 update(code_item)
                 .where(
                     code_item.c.item_id == item_id,
                     code_item.c.category_code == "RAG_SEARCH_CONFIG",
                     code_item.c.item_code == "DEFAULT",
                     code_item.c.is_active == "N",
+                    code_item.c.ext_json == raw,
+                    select(code_category.c.category_id).where(
+                        code_category.c.category_code == "RAG_SEARCH_CONFIG",
+                        code_category.c.is_active == "N",
+                    ).exists(),
                 )
                 .values(
                     ext_json=json.dumps(after, ensure_ascii=False, separators=(",", ":")),
@@ -1431,6 +1425,8 @@ class SystemManagementService(AuditActorMixin):
                     updated_at=func.current_timestamp(),
                 )
             ])
+            if changed != 1:
+                raise RagConfigConflictError("检索配置已变化，请刷新页面后重新确认。")
             audit.before = {
                 **{key: before[key] for key in safe_fields},
                 "retrievalMode": before.get("retrievalMode") or resolve_retrieval_mode(before),

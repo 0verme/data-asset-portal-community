@@ -1,22 +1,23 @@
 /// <reference types="vite/client" />
 
+import { z } from "zod";
+
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from "./http.ts";
 
-export interface RagSearchConfig {
-  /** AI Ask retrieval backend; independent of optional search-page recommendations. */
-  // Only old servers can return the retired mode. Never write it back.
-  retrievalMode: "local" | "external" | "hybrid";
-  legacyHybrid?: boolean;
-  requireIndexProof?: boolean;
-  enabled: boolean;
-  serviceUrl: string;
-  strategy: "auto" | "keyword" | "vector" | "hybrid";
-  topK: number;
-  timeoutMs: number;
-  /** Presence only; the token itself remains in backend deployment Secret storage. */
-  tokenConfigured: boolean;
-}
+const settings = z.object({
+  // Only older servers can return the retired mode. Never write it back.
+  retrievalMode: z.enum(["local", "external", "hybrid"]),
+  legacyHybrid: z.boolean().optional(),
+  requireIndexProof: z.boolean().optional(),
+  enabled: z.boolean(),
+  serviceUrl: z.string(),
+  strategy: z.enum(["auto", "keyword", "vector", "hybrid"]),
+  topK: z.number().int().min(1).max(20),
+  timeoutMs: z.number().int().min(250).max(10000),
+  tokenConfigured: z.boolean(),
+});
+export type RagSearchConfig = z.infer<typeof settings>;
 
 export interface IndexConsistency {
   reason: string | null;
@@ -69,9 +70,15 @@ function unwrap<T>(payload: unknown): T {
   return data as T;
 }
 
+function readSettings(response: unknown): RagSearchConfig {
+  const parsed = settings.safeParse(unwrap(response));
+  if (!parsed.success) throw new Error("RAG 配置接口返回格式无效。");
+  return parsed.data;
+}
+
 export async function getRagSearchConfig(): Promise<RagSearchConfig> {
   if (!supportsRagSearchConfig()) return { ...DEFAULT_RAG_SEARCH_CONFIG };
-  return unwrap<RagSearchConfig>(await requestRemote("/system/rag-search-config"));
+  return readSettings(await requestRemote("/system/rag-search-config"));
 }
 
 export async function updateRagSearchConfig(
@@ -80,7 +87,7 @@ export async function updateRagSearchConfig(
   if (!supportsRagSearchConfig()) {
     throw new Error("模拟模式不支持持久化 RAG 配置。");
   }
-  return unwrap<RagSearchConfig>(
+  return readSettings(
     await requestRemote("/system/rag-search-config", {
       method: "PUT",
       body: {

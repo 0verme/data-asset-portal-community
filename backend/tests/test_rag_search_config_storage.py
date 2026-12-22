@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from backend.app.services.system_management_service import (
+    RagConfigConflictError,
     SystemDataSourceError,
     SystemManagementService,
     SystemValidationError,
@@ -29,7 +30,7 @@ class RagSearchConfigStorageTests(unittest.TestCase):
             "item_active": "N",
             "category_active": "Y",
         }])
-        service._core_execute = MagicMock()
+        service._core_execute = MagicMock(return_value=1)
 
         with self.assertRaises(SystemDataSourceError):
             service.update_rag_search_config(self._inactive_update())
@@ -43,7 +44,7 @@ class RagSearchConfigStorageTests(unittest.TestCase):
             "item_active": "Y",
             "category_active": "N",
         }])
-        service._core_execute = MagicMock()
+        service._core_execute = MagicMock(return_value=1)
 
         with self.assertRaises(SystemDataSourceError):
             service.update_rag_search_config(self._inactive_update())
@@ -53,7 +54,7 @@ class RagSearchConfigStorageTests(unittest.TestCase):
     def test_browser_supplied_token_is_rejected_before_any_database_write(self):
         service = SystemManagementService()
         service._core_fetch = MagicMock()
-        service._core_execute = MagicMock()
+        service._core_execute = MagicMock(return_value=1)
 
         with self.assertRaises(SystemValidationError):
             service.update_rag_search_config({
@@ -88,18 +89,17 @@ class RagSearchConfigStorageTests(unittest.TestCase):
         updated_config = {**legacy_config, "strategy": "hybrid"}
         service._core_fetch = MagicMock(side_effect=[
             [{
-                "ext_json": json.dumps(legacy_config),
+                "item_id": 7, "ext_json": json.dumps(legacy_config),
                 "item_active": "N",
                 "category_active": "N",
             }],
-            [{"item_id": 7, "item_active": "N", "category_active": "N"}],
             [{
                 "ext_json": json.dumps(updated_config),
                 "item_active": "N",
                 "category_active": "N",
             }],
         ])
-        service._core_execute = MagicMock()
+        service._core_execute = MagicMock(return_value=1)
         from backend.app.services import system_management_service as module
 
         with patch.object(module.operation_log_service, "audit") as audit:
@@ -135,9 +135,11 @@ class RagSearchConfigStorageTests(unittest.TestCase):
             (migrated, {"retrievalMode": "external"}, {**migrated, "retrievalMode": "external"}),
         ]:
             with self.subTest(patch=patch_data, case=current["retrievalMode"]):
-                service.get_rag_search_config = MagicMock(side_effect=[current, expected])
-                service._core_fetch = MagicMock(return_value=[row])
-                service._core_execute = MagicMock()
+                service._core_fetch = MagicMock(side_effect=[
+                    [{**row, "ext_json": json.dumps(current)}],
+                    [{**row, "ext_json": json.dumps(expected)}],
+                ])
+                service._core_execute = MagicMock(return_value=1)
                 with patch("backend.app.services.system_management_service.operation_log_service.audit"):
                     public = service.update_rag_search_config(patch_data)
                 params = service._core_execute.call_args.args[0][0].compile().params
@@ -150,16 +152,32 @@ class RagSearchConfigStorageTests(unittest.TestCase):
 
     def test_admin_cannot_reenable_hybrid_or_drop_migrated_proof(self):
         service = SystemManagementService()
-        service._core_execute = MagicMock()
+        service._core_execute = MagicMock(return_value=1)
         for mode in ("local", "external", "hybrid"):
-            service.get_rag_search_config = MagicMock(return_value={
-                **self._inactive_update(), "retrievalMode": mode, "requireIndexProof": True,
-            })
+            service._core_fetch = MagicMock(return_value=[{
+                "item_id": 7, "item_active": "N", "category_active": "N",
+                "ext_json": json.dumps({**self._inactive_update(), "retrievalMode": mode, "requireIndexProof": True}),
+            }])
             for payload in ({"retrievalMode": "hybrid"}, {"retrieval_mode": "hybrid"},
                             {"requireIndexProof": False}, {"require_index_proof": False}):
                 with self.subTest(mode=mode, payload=payload), self.assertRaises(SystemValidationError):
                     service.update_rag_search_config(payload)
         service._core_execute.assert_not_called()
+
+    def test_partial_update_requires_the_same_raw_row_or_reports_conflict(self):
+        raw = json.dumps({**self._inactive_update(), "retrievalMode": "hybrid"}, indent=2)
+        service = SystemManagementService()
+        service._core_fetch = MagicMock(return_value=[{
+            "item_id": 7, "item_active": "N", "category_active": "N", "ext_json": raw,
+        }])
+        service._core_execute = MagicMock(return_value=0)
+        with patch("backend.app.services.system_management_service.operation_log_service.audit"):
+            with self.assertRaises(RagConfigConflictError):
+                service.update_rag_search_config({"topK": 7})
+        statement = service._core_execute.call_args.args[0][0]
+        self.assertIn(raw, statement.whereclause.compile().params.values())
+        service._core_fetch.assert_called_once()
+        service._core_execute.assert_called_once()
 
     def test_explicit_local_mode_can_run_without_external_url_or_token(self):
         service = SystemManagementService()
@@ -181,18 +199,17 @@ class RagSearchConfigStorageTests(unittest.TestCase):
         local_config.update({key: value for key, value in legacy_config.items() if key != "enabled"})
         service._core_fetch = MagicMock(side_effect=[
             [{
-                "ext_json": json.dumps(legacy_config),
+                "item_id": 8, "ext_json": json.dumps(legacy_config),
                 "item_active": "N",
                 "category_active": "N",
             }],
-            [{"item_id": 8, "item_active": "N", "category_active": "N"}],
             [{
                 "ext_json": json.dumps(local_config),
                 "item_active": "N",
                 "category_active": "N",
             }],
         ])
-        service._core_execute = MagicMock()
+        service._core_execute = MagicMock(return_value=1)
         from backend.app.services import system_management_service as module
 
         with patch.object(module.operation_log_service, "audit") as audit:
