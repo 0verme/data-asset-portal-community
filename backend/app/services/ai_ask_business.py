@@ -45,10 +45,14 @@ def _target(kind, query, evidence, returned):
     text = query.strip().rstrip("。?？").strip()
     text = text.removeprefix("请问").strip()
     name = text.removeprefix(label).strip()
-    match = re.fullmatch(rf"(.+?)\s*(?:的?\s*({attribute}|编码|名称))?(?:是什么)?", name)
+    # Root uses its registration labels only when checking a returned fact.
+    columns = "缩写|中文含义|" if kind == "root" else ""
+    match = re.fullmatch(rf"(.+?)\s*(?:的?\s*({columns}{attribute}|编码|名称))?(?:是什么)?", name)
     if not match:
         return None, None
     literal, role = match.groups()
+    if kind == "root":
+        role = {"缩写": "编码", "中文含义": "名称"}.get(role, role)
     literal = literal.strip()
     if (literal[:1], literal[-1:]) in {("《", "》"), ("“", "”"), ('"', '"'), ("`", "`")}:
         literal = literal[1:-1]
@@ -118,7 +122,8 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
         label, attribute = _LABELS[kind]
         title = inline_catalog_text(item.display_name)
         code = inline_catalog_text(item.name)
-        answer = f"{label}「{title}」的登记编码为 {code}。"
+        code_label = "缩写" if kind == "root" else "编码"
+        answer = f"{label}「{title}」的登记{code_label}为 {code}。"
         if item.description and role not in {"编码", "名称"}:
             answer += f"\n\n登记{attribute}为{inline_catalog_text(item.description)}"
         events.complete("business-evidence", _MESSAGES["available"], {"status": "available"})

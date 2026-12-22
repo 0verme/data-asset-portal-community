@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from pydantic import ValidationError
 
@@ -10,6 +11,7 @@ from backend.app.contracts.catalog_snapshot import content_hash
 from backend.app.contracts.typed_business import Entity, SearchResult
 from backend.app.db.business_identity import enroll_business
 from backend.app.db.facade import get_db_profile
+from backend.app.services.ai_ask_business import _target
 from backend.app.services.business_projection import Denied, capture
 from backend.tests.test_business_projection import PROFILE, writer
 from backend.tests.test_typed_indicator_snapshot import CATALOG, TypedSnapshotFixture
@@ -119,6 +121,16 @@ class RootProjectionTests(RootFixture):
         self.assertEqual(self.request(port, "POST", PATH + "/confirm", headers=headers)[0], 403)
         self._sql("INSERT INTO dwp.p_role_permission VALUES('maintainer','metadata:read')")
         self.assertEqual(self.request(port, "POST", PATH)[0], 409)
+
+    def test_registered_root_field_labels_only_select_an_already_returned_item(self):
+        evidence = SimpleNamespace(facts=self.current())
+        item, = evidence.facts.items
+        for question, role in (("词根 月球 的缩写是什么？", "编码"), ("词根 luna 的中文含义是什么？", "名称")):
+            with self.subTest(question=question):
+                self.assertEqual(_target("root", question, evidence, [item]), (item, role))
+                self.assertEqual(_target("root", question, evidence, []), (None, None))
+        self.assertEqual(_target("root", "词根 luna 的英文全称是什么？", evidence, [item]), (None, None))
+        self.assertEqual(_target("report", "报表 月球 的缩写是什么？", evidence, [item]), (None, None))
 
     def test_only_external_bound_ask_root_identity(self):
         locator = "b1." + self.root_grant(1)["entityId"] + "." + "a" * 64
