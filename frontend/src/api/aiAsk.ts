@@ -610,3 +610,24 @@ export async function getAiAskAvailability(signal?: AbortSignal): Promise<AiAskA
   });
   return parseAiAskAvailability(response);
 }
+
+const BUSINESS_REF = /^(report)\.(b1\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.[a-f0-9]{64})$/;
+
+export function businessEvidenceLink(item: Pick<AiAskCandidate, "assetType" | "assetId">): string | null {
+  const ref = `${item.assetType}.${item.assetId}`;
+  return BUSINESS_REF.test(ref) ? `/?evidence=${encodeURIComponent(ref)}` : null;
+}
+
+export async function getBusinessEvidence(ref: string, signal?: AbortSignal): Promise<AiAskCandidate> {
+  const match = BUSINESS_REF.exec(ref);
+  if (!match || API_MODE !== "remote") throw new Error("Unavailable business reference");
+  const [, kind, locator] = match;
+  const data = await requestRemote<unknown>(`/ai/business-evidence/${kind}/${locator}`, {
+    signal, cache: "no-store", timeout: 5_000, suppressUnauthorizedEvent: true,
+  });
+  const item = parseCandidate(data);
+  if (item.assetType !== kind || item.assetId !== locator || item.retrievalSource !== "external") {
+    throw new Error("Unverified business reference");
+  }
+  return item;
+}

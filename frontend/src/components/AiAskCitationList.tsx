@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AiAskCandidate } from "../api/aiAsk.ts";
+import { businessEvidenceLink, type AiAskCandidate } from "../api/aiAsk.ts";
 import type { SearchResultItem } from "../api/search.ts";
 import { Button } from "../ui/index.ts";
 import { Icon } from "./ui.tsx";
@@ -32,7 +32,11 @@ function CitationRow({ row, target, onNavigate }: CitationRowProps) {
         className="sp-ai-candidate"
         aria-label={title === viewName ? viewLabel : `${viewLabel} · ${title}`}
         aria-describedby={relevanceId}
-        onClick={() => onNavigate(target)}
+        onClick={() => {
+          const link = businessEvidenceLink(item);
+          if (link) window.location.assign(link);
+          else onNavigate(target);
+        }}
       >
         <span className="sp-ai-candidate-heading">
           <span className="sp-ai-candidate-title">{title}</span>

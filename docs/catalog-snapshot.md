@@ -379,3 +379,5 @@ git diff --check
 `POST /api/v2/knowledge/report` 使用空体获取完整批次，201 含 `projection`。构建完成后在同一实例携带最初的 `X-DAP-Snapshot-Instance` 和 `X-DAP-Grant` 发送空体 `POST /api/v2/knowledge/report/confirm`，200 返回 `confirmation`。拒绝参数、Cookie、Origin 和 Bearer。单次确认，不可重放。错误时检查 HTTP 状态并放弃该次发布。实例或代次不一致、过期以及失效返回 409，授权不足返回 403，容量不足返回 429，无法核实返回 503。禁止日志记录证书私钥、授权材料或批次正文。
 
 [登记与审批](configuration.md#业务投影审批) · [部署和停用](../DEPLOYMENT.md#隔离业务投影)
+
+当 `DAP_BUSINESS_SEARCH_DIR` 指向相同审批根目录时，问答端按[独立回执](configuration.md#业务问答审批)绑定类型、服务和当前索引。获准登录主体仍须具备目录和对应资产读权限。请求前、候选返回后、选证发布前及每次[引用跳转](api-contract.md#单轮-ai-问答)复核受限登记集。每次检查是短时读取，期间不持有数据库事务。普通元数据变化可重新查询。撤回授权应先停用消费端，不能依赖用户再次打开引用触发停用。

@@ -1,0 +1,210 @@
+"""Application admission, returned proof binding and literal materialization over SQLite."""
+
+from __future__ import annotations
+
+import json
+import os
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock, patch
+
+import httpx
+
+from backend.app.authorization.core import AuthorizationSubject
+from backend.app.contracts.ai_ask import AiAskRequest
+from backend.app.contracts.catalog_snapshot import canonical_bytes, content_hash
+from backend.app.contracts.rag_search import RagSearchConfig
+from backend.app.contracts.typed_business import PROTOCOL, TEMPLATE
+from backend.app.services import business_search
+from backend.app.services.ai_ask_execution_service import AIAskExecutionService
+from backend.app.services.ai_ask_service import AIAskService
+from backend.app.services.business_projection import Denied
+from backend.app.services.rag_search_http_client import RagSearchHttpClient
+from backend.app.services.retrieval_provider import QuestionRetrieval
+from backend.tests.test_business_projection import BusinessFixture, INSERT, PROFILE, writer
+
+OWNER = AuthorizationSubject("snapshot-owner", "maintainer")
+QUESTION = "报表 月面观测日报 的用途是什么？"
+SERVICE = RagSearchConfig(enabled=True, retrievalMode="external", serviceUrl="http://127.0.0.1:15400")
+SELECTION = '{"questionType":"general","claims":[{"candidateKey":"e1","relevance":"direct"}]}'
+
+
+class BusinessSearchTests(BusinessFixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, {"DAP_BUSINESS_SEARCH_DIR": str(self.root)}))
+        self.enterContext(patch.object(business_search, "_config", return_value=SERVICE))
+        self.enterContext(patch.object(business_search, "RagSearchHttpClient", side_effect=self.client))
+        self.token = "test-business-" + "b" * 32
+        token = self.directory / "service.token"
+        token.write_text(self.token)
+        token.chmod(0o600)
+        self.release()
+        self.transport = []
+        self.change = None
+        self.model = Mock()
+        self.model.complete_json.return_value = SELECTION
+        self.execution = AIAskExecutionService(AIAskService(Mock(), self.model), self.assets)
+        self.steps = []
+
+    def release(self, *, ttl=180):
+        issued = datetime.now(UTC).replace(microsecond=0)
+        self.facts = self.current()
+        binding = dict(
+            self.facts.binding, grantId="a" * 32, issuedAt=issued.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            expiresAt=(issued + timedelta(seconds=ttl)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+        publication = dict(
+            kind="publication", protocol=PROTOCOL, binding=binding, templateVersion=TEMPLATE,
+            modelRevision="1" * 64, artifactDigest="2" * 64, entityCount=len(self.facts.items),
+            coverageByType=self.facts.coverage,
+            chunkCount=sum(1 + int(i.summary is not None) for i in self.facts.items),
+        )
+        self.generation = content_hash(publication)
+        self.approval = self.directory / "approval.json"
+        self.approval.write_text(json.dumps(dict(
+            profile=PROFILE, serviceUrl=SERVICE.service_url,
+            publication=dict(publication, indexGeneration=self.generation),
+        )))
+        self.approval.chmod(0o600)
+
+    def client(self):
+        def handle(request):
+            self.assertEqual(request.url.path, "/api/v2/search")
+            self.assertEqual(request.headers["Authorization"], "Bearer " + self.token)
+            self.assertEqual(request.headers["If-Index-Generation"], self.generation)
+            body = json.loads(request.content)
+            self.transport.append(body)
+            self.assertEqual(set(body), {"kind", "protocol", "entityTypes", "query", "topK"})
+            self.assertEqual(body["entityTypes"], ["report"])
+            source = next(i for i in self.facts.items if i.code == "RPT_MOON")
+            ref = source.ref.wire()
+            cid = content_hash([TEMPLATE, ref, "main", 0])
+            text = canonical_bytes(dict(name=source.name, code=source.code)).decode()
+            proof = dict(chunkId=cid, ordinal=0, chunkType="main",
+                         contentHash=content_hash([cid, source.sourceVersion, text]))
+            hit = dict(ref=ref, parentRef=None, rank=1, sourceVersion=source.sourceVersion,
+                       score=0.1, channels=["exact"], matchedChunks=[proof])
+            result = dict(kind="result", protocol=PROTOCOL, indexGeneration=self.generation,
+                          coverageByType=self.facts.coverage, results=[hit], truncated=False)
+            headers = {"Index-Generation": self.generation, "Cache-Control": "no-store"}
+            if self.change:
+                self.change(result, headers)
+            return httpx.Response(200, json=result, headers=headers)
+
+        return RagSearchHttpClient(client=httpx.Client(transport=httpx.MockTransport(handle)))
+
+    def ask(self, query=QUESTION, subject=OWNER):
+        self.steps = []
+        plan = QuestionRetrieval("external", "internal", subject, (("external", Mock()),))
+        result = self.execution.ask(
+            AiAskRequest(query=query, topK=1), profile="internal", subject=subject, request_id="test",
+            retrieval=plan, event_callback=lambda event, data: self.steps.append(data),
+        )
+        plan.branches[0][1].recommend.assert_not_called()
+        return result
+
+    def test_verified_ask_and_scoped_link(self):
+        answer = self.ask()
+        self.assertEqual(answer.status, "answered", self.steps)
+        self.assertEqual(answer.candidates[0].retrieval_source, "external")
+        locator = answer.citations[0].asset_id
+        self.assertTrue(locator.startswith("b1."))
+        self.assertEqual(self.transport[0]["query"], QUESTION)
+        self.assertEqual(self.transport[0]["topK"], 1)
+        self.assertEqual(business_search.resolve_evidence("report", locator, "internal", OWNER),
+                         answer.candidates[0])
+        for kind, key, user in (("api", locator, OWNER), ("report", locator + "0", OWNER),
+                                 ("report", locator, None)):
+            with self.assertRaises(Denied):
+                business_search.resolve_evidence(kind, key, "internal", user)
+        payload = self.model.complete_json.call_args.kwargs["user_payload"]
+        for text in ("private", "assetId", self.token, locator, self.facts.items[0].ref.entityId):
+            self.assertNotIn(text, str(payload))
+        self.assertNotIn("private", str(answer))
+
+    def test_old_link_cannot_resolve_reused_code(self):
+        old = self.ask().citations[0].asset_id
+        with writer(self.database) as db:
+            db.execute("DELETE FROM p_report_asset WHERE report_pk=1")
+            db.execute(INSERT, (1, "RPT_MOON", "月面观测日报", "新说明"))
+        self.policy_data.update(revision=2, grants=[self.report_grant(1)])
+        self.save_policy()
+        self.release()
+        with self.assertRaises(Denied):
+            business_search.resolve_evidence("report", old, "internal", OWNER)
+        self.assertNotEqual(old, self.ask().citations[0].asset_id)
+
+    def test_unauthorized_wrong_profile_and_expiry_before_dispatch(self):
+        self._sql("UPDATE dwp.p_admin_user SET role='maintainer' WHERE username='snapshot-viewer'")
+        for user in (None, AuthorizationSubject("snapshot-viewer", "maintainer")):
+            self.assertFalse(self.ask(subject=user).citations)
+        self.release(ttl=0)
+        self.assertEqual(self.ask().status, "retrieval_unavailable")
+        self.assertFalse(self.transport)
+        self.model.complete_json.assert_not_called()
+
+    def test_withdrawn_approval_does_not_revive(self):
+        self.assertEqual(self.ask().status, "answered")
+        data = self.approval.read_bytes()
+        self.approval.unlink()
+        self.assertEqual(self.ask().status, "retrieval_unavailable")
+        self.approval.write_bytes(data)
+        self.approval.chmod(0o600)
+        self.assertEqual(self.ask().status, "retrieval_unavailable")
+        self.assertEqual(len(self.transport), 1)
+
+    def test_evidence_failure_rejects_whole_response(self):
+        for change in (
+            lambda result, headers: headers.clear(),
+            lambda result, headers: headers.update({"Index-Generation": "b" * 64}),
+            lambda result, _: result.update(indexGeneration="b" * 64),
+            lambda result, _: result["results"][0].update(sourceVersion="d" * 64),
+            lambda result, _: result["results"][0]["ref"].update(catalogId="different"),
+            lambda result, _: result["results"][0]["matchedChunks"][0].update(chunkType="summary"),
+            lambda result, _: result["results"].append(deepcopy(result["results"][0])),
+        ):
+            self.change = change
+            self.assertEqual(self.ask().status, "retrieval_unavailable")
+        self.model.complete_json.assert_not_called()
+
+    def test_empty_unknown_and_unapproved_attribute_are_not_answers(self):
+        self.change = lambda result, _: result.update(results=[])
+        self.assertEqual(self.ask().status, "insufficient_evidence")
+        self.assertTrue(any(s.get("data", {}).get("status") == "empty" for s in self.steps))
+        self.change = None
+        for question in ("报表 未登记 的用途是什么？", "报表 月面观测日报 的过滤条件是什么？"):
+            self.assertEqual(self.ask(question).status, "insufficient_evidence")
+        self.model.complete_json.assert_not_called()
+
+    def test_namesake_outside_top_k_blocks_ambiguous_citation(self):
+        with writer(self.database) as db:
+            db.execute(INSERT, (3, "RPT_TWIN", "月面观测日报", "另一项登记"))
+        self.policy_data.update(revision=2, grants=[self.report_grant(1), self.report_grant(3)])
+        self.save_policy()
+        self.release()
+        self.assertEqual(self.ask().status, "insufficient_evidence")
+        self.model.complete_json.assert_not_called()
+        self.assertEqual(self.ask("报表 RPT_MOON 的用途是什么？").status, "answered")
+
+    def test_inflight_withdrawal_suppresses_model_and_output(self):
+        self.change = lambda *_: self.approval.unlink()
+        self.assertEqual(self.ask().status, "retrieval_unavailable")
+        self.model.complete_json.assert_not_called()
+
+    def test_selection_does_not_confer_authority(self):
+        def revoke(**kwargs):
+            self.approval.unlink()
+            return SELECTION
+
+        self.model.complete_json.side_effect = revoke
+        result = self.ask()
+        self.assertFalse(result.citations or result.candidates)
+        self.assertNotIn("月面", result.answer)
+        self.assertEqual(self.model.complete_json.call_count, 1)
+
+    def test_invalid_model_key_never_becomes_a_citation(self):
+        self.model.complete_json.return_value = SELECTION.replace("e1", "e2")
+        answer = self.ask()
+        self.assertFalse(answer.candidates or answer.citations)
+        self.assertEqual(answer.reason_code, "invalid_citation")

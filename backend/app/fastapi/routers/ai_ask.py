@@ -15,12 +15,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ...application import SESSION_COOKIE_NAME, RequestContext
 from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
 from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_access, development_intent
-from ...contracts.ai_ask import AiAskAvailability, AiAskRequest, AiAskResponse
+from ...contracts.ai_ask import AiAskAvailability, AiAskCandidate, AiAskRequest, AiAskResponse
+from ...services.business_search import Denied, resolve_evidence
 from ...services.ai_ask_admission import AIAskAdmissionLease, ai_ask_admission
 from ...services.ai_ask_service import AIAskCancelled, AIAskService
 from ...services.ai_ask_execution_service import (
@@ -889,6 +890,26 @@ def _register_ai_ask_routes(
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @router.get("/business-evidence/{kind}/{locator}", response_model=AiAskCandidate)
+    def business_evidence(
+        kind: str, locator: str, response: Response,
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        headers = {"Cache-Control": "private, no-store"}
+        response.headers.update(headers)
+        try:
+            if not ai_ask_service.enabled() or len(locator) > 128:
+                raise Denied("unauthorized")
+            profile, subject = catalog_access_for_request(context, authorization)
+            return resolve_evidence(kind, locator, profile, subject)
+        except Denied:
+            return JSONResponse({"error": {"code": "NOT_FOUND", "message": "引用不可用"}},
+                                status_code=404, headers=headers)
+        except Exception:
+            return JSONResponse({"error": {"code": "HTTP_503", "message": "引用暂不可用"}},
+                                status_code=503, headers=headers)
 
     @router.post("/ask", response_model=AiAskResponse)
     def ask_ai(

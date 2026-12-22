@@ -5,6 +5,7 @@ import type { SearchResultGroup, SearchResultItem } from "../../api/search.ts";
 import type { NavigationActions } from "../../hooks/useNavigationController.ts";
 import type { PortalTarget } from "../../routing/portalNavigation.ts";
 import type { ModuleId } from "../../routing/types.ts";
+import { BusinessEvidencePage } from "../BusinessEvidencePage.tsx";
 import { SearchPortalPage } from "../SearchPortalPage.tsx";
 import { clearCompletedAsk } from "../portal/aiAskHistory.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
@@ -367,6 +368,10 @@ export function ModuleContent({ module, context }: ModuleContentProps): React.Re
     return <DisabledAnonymousCatalogState context={context} />;
   }
   if (module === "portal") {
+    const ref = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("evidence");
+    if (ref !== null) {
+      return <BusinessEvidencePage key={`${context.askHistoryOwner}:${ref}`} reference={ref} />;
+    }
     return renderer({ context });
   }
   const filtered = context.readinessFilter?.incomplete;

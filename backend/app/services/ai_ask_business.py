@@ -1,0 +1,139 @@
+"""Use a single External candidate set to answer a named business registration question."""
+
+from __future__ import annotations
+
+import re
+
+from ..contracts.ai_ask import AiAskCitation
+from .ai_llm_provider import LLMProviderError
+from .answer_evidence import AnswerScope, CatalogAccessRevoked, select_evidence
+from .business_projection import Denied
+from .business_search import authorized, discover
+from .indicator_answer import inline_catalog_text
+
+_LABELS = {"report": ("报表", "用途")}
+_MESSAGES = {
+    "unauthorized": "当前主体未获准使用该业务资产分区。",
+    "not_configured": "尚未配置该类型的独立授权与发布回执。",
+    "unsupported_type": "当前数据源或外部服务不支持该类型。",
+    "stale": "该业务索引或审批已失效，需要核验并重新发布。",
+    "timeout": "外部候选检索超时，请稍后重试。",
+    "unverified": "返回的候选与当前登记证据不一致，无法引用。",
+    "unavailable": "业务检索服务暂不可用，请稍后重试。",
+    "empty": "本次检索成功，但无返回候选，无法判断资产是否存在。",
+    "insufficient_evidence": "无法确认唯一的登记或获准属性。请提供完整名称或编码，并单独询问一项登记。",
+    "available": "已核对授权范围、候选身份、来源版本和匹配证据。",
+}
+
+
+def business_kind(query):
+    """Determine the requested type only. The full original question goes to External."""
+    kinds = [kind for kind, (label, _) in _LABELS.items() if label in query]
+    return kinds[0] if len(kinds) == 1 else None
+
+
+def _target(kind, query, evidence, returned):
+    """Check an explicit identity against the entire authorized set, including outside Top K."""
+    label, attribute = _LABELS[kind]
+    # These are the only facts the approved projection can establish. Never
+    # answer relationship, parameter or source questions from a summary.
+    text = query.strip().rstrip("。?？").strip()
+    text = text.removeprefix("请问").strip()
+    marker = re.escape(label)
+    # Only consume a type marker once. A second occurrence may be part of a name.
+    if text.startswith(label):
+        name = rf"{marker}\s*(.+?)"
+    else:
+        name = rf"(.+?)\s*{marker}"
+    match = re.fullmatch(rf"{name}\s*(?:的?\s*({attribute}|编码|名称))?(?:是什么)?", text)
+    if not match:
+        return None, None
+    literal, role = match.groups()
+    literal = literal.strip()
+    if (literal[:1], literal[-1:]) in {("《", "》"), ("“", "”"), ('"', '"'), ("`", "`")}:
+        literal = literal[1:-1]
+    matches = [item for item in evidence.facts.items
+               if literal == item.name or (literal.isascii() and literal.casefold() == item.code.casefold())]
+    if len(matches) != 1 or matches[0] not in returned:
+        return None, None
+    item = matches[0]
+    if role == attribute and not item.summary:
+        return None, None
+    return item, role
+
+
+def business_answer(service, kind, request, retrieval, subject, profile, events, progress,
+                    cancel_event, started, request_id):
+    def respond(**kwargs):
+        return service._response(started=started, **kwargs)
+
+    def insufficient(state, *, reason="insufficient_evidence", generation="not_run"):
+        events.complete("business-evidence", _MESSAGES[state], {"status": state})
+        return respond(status="insufficient_evidence", answer=_MESSAGES[state], reason_code=reason,
+                       generation_status=generation, retrieval_status="available")
+
+    query = request.query.strip()
+    events.complete("planning", "按指定的业务资产类型查询，保留原问题。")
+    events.start("business-evidence", "正在核对业务资产分区和当前权限。")
+    if progress:
+        progress.start("retrieving")
+    try:
+        if (retrieval.profile != profile or retrieval.subject != subject
+                or retrieval.external_block_reason or retrieval.mode != "external"):
+            raise Denied("unauthorized")
+        evidence = authorized(kind, profile, subject, cancel_event)
+
+        def recheck():
+            if retrieval.access_check and not retrieval.access_check():
+                raise Denied("unauthorized")
+            authorized(kind, profile, subject, cancel_event, previous=evidence)
+            return True
+
+        items, truncated = discover(kind, query, request.top_k, evidence, cancel_event, recheck)
+        recheck()
+        if progress:
+            progress.complete("retrieving")
+        if not items:
+            return insufficient("insufficient_evidence" if truncated else "empty")
+        target, role = _target(kind, query, evidence, items)
+        if target is None:
+            return insufficient("insufficient_evidence")
+        candidates = [evidence.candidate(item) for item in items]
+        scope = AnswerScope("general", candidates, single=True, required_types=frozenset({kind}))
+        if progress:
+            progress.start("generating")
+        _, selected, failure = select_evidence(
+            service._llm_provider, query, request.scope, scope, cancel_event=cancel_event,
+            access_check=recheck, request_id=request_id,
+        )
+        recheck()
+        if (failure or len(selected) != 1 or selected[0][1] != "direct" or scope.gap
+                or selected[0][0] != evidence.candidate(target)):
+            return insufficient("insufficient_evidence", reason=failure or "insufficient_evidence",
+                                generation="completed")
+        item = selected[0][0].model_copy(update={"relevance": "direct"})
+        citation = AiAskCitation(assetType=kind, assetId=item.asset_id)
+        label, attribute = _LABELS[kind]
+        title = inline_catalog_text(item.display_name)
+        code = inline_catalog_text(item.name)
+        answer = f"{label}「{title}」的登记编码为 {code}。"
+        if item.description and role not in {"编码", "名称"}:
+            answer += f"\n\n登记{attribute}为{inline_catalog_text(item.description)}"
+        events.complete("business-evidence", _MESSAGES["available"], {"status": "available"})
+        if progress:
+            progress.complete("generating")
+        return respond(status="answered", answer=answer, reason_code=None, generation_status="completed",
+                       retrieval_status="available", candidates=[item], citations=[citation],
+                       results_truncated=truncated)
+    except LLMProviderError as exc:
+        events.error("business-evidence", "模型未能完成选证，未发布引用。", {"errorCode": "unavailable"})
+        return respond(status="generation_unavailable", answer="模型未能完成选证，未发布引用。",
+                       reason_code=service._provider_reason(exc), generation_status="unavailable",
+                       retrieval_status="available")
+    except (Denied, CatalogAccessRevoked) as exc:
+        state = getattr(exc, "reason", "unauthorized")
+        message = _MESSAGES.get(state, _MESSAGES["unavailable"])
+        events.error("business-evidence", message, {"status": state})
+        return respond(status="retrieval_unavailable", answer=message,
+                       reason_code="retrieval_timeout" if state == "timeout" else "retrieval_unavailable",
+                       generation_status="not_run", retrieval_status="unavailable")
