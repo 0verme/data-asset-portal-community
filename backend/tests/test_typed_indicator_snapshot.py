@@ -311,6 +311,22 @@ class TypedSnapshots(TypedSnapshotFixture):
         self.get(port, a + "/manifest", auth_a, 410, "SNAPSHOT_EXPIRED")
         self.get(port, b, auth_b, 410, "SNAPSHOT_EXPIRED")
 
+    def test_shared_workload_revocation_crosses_representations_but_registration_does_not(self):
+        port = self.start()
+        for first, other in ((self.issue, self.issue_typed), (self.issue_typed, self.issue)):
+            with self.subTest(first=first.__name__):
+                _, path, auth = first(port)
+                _, sibling, sibling_auth = other(port)
+                self._sql("DELETE FROM dwp.p_role_permission WHERE permission_code='metadata:read'")
+                self.assertEqual(403, self.request(port, "GET", path, headers=auth)[0])
+                self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer','metadata:read')")
+                self.assertEqual(410, self.request(port, "GET", sibling, headers=sibling_auth)[0])
+        _, path, auth = self.issue(port)
+        _, typed, typed_auth = self.issue_typed(port)
+        self.policy.unlink()
+        self.assertEqual(403, self.request(port, "GET", typed, headers=typed_auth)[0])
+        self.assertEqual(200, self.request(port, "GET", path, headers=auth)[0])
+
     def test_observing_revocation_on_new_grant_fences_outstanding_proofs(self):
         port = self.start()
         _, first, first_auth = self.issue_typed(port)

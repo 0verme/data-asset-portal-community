@@ -159,15 +159,20 @@ class _ViewAuthorizationRepository:
         )]
 
 
-def _authorized_subject(read, identity):
+def _authorized_subject(read, identity, workload_authority=None):
     service = AuthorizationService(_ViewAuthorizationRepository(read))
     decision = service.authenticate(identity)
     if not decision.authenticated:
+        if workload_authority:
+            workload_authority.observe(None)
         raise SnapshotError("SNAPSHOT_AUTH_REQUIRED")
     permissions = service.get_permissions(identity, authentication=decision)
+    subject = {"subject": asdict(decision.subject), "permissions": permissions}
+    if workload_authority:
+        workload_authority.observe(subject)
     if not decision.allowed or not {"metadata:read", "indicator:read", "asset:read"}.issubset(permissions):
         raise SnapshotError("SNAPSHOT_FORBIDDEN")
-    return {"subject": asdict(decision.subject), "permissions": permissions}
+    return subject
 
 
 @dataclass(frozen=True)
@@ -196,7 +201,8 @@ def policy_binding(policy, subject):
 
 
 class TypedIndicatorProjection:
-    def __init__(self, config, *, catalog_id, policy_file):
+    def __init__(self, config, *, catalog_id, policy_file, workload_authority=None):
+        self._workload_authority = workload_authority
         self.database = MachineCatalog(config)
         self.configured_path = Path(config["database"]).expanduser()
         self.configured_identity_dir = Path(config["metric_identity_dir"]).expanduser()
@@ -223,7 +229,7 @@ class TypedIndicatorProjection:
     def subject(self, identity, timeout, *, cancel_event=None):
         self._verify_location()
         with self.database.view(monotonic() + timeout, cancel_event or Event()) as read:
-            return _authorized_subject(read, identity)
+            return _authorized_subject(read, identity, self._workload_authority)
 
     def policy(self, workload_id):
         try:
@@ -325,7 +331,7 @@ class TypedIndicatorProjection:
         try:
             self._verify_location()
             with self.database.view(deadline, cancel_event or Event()) as read:
-                if _authorized_subject(read, issuer) != subject:
+                if _authorized_subject(read, issuer, self._workload_authority) != subject:
                     raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)
                 for observation, gap in self._observations(read, policy):
