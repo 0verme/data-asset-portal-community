@@ -132,6 +132,47 @@ class RootProjectionTests(RootFixture):
         self.assertEqual(_target("root", "词根 luna 的英文全称是什么？", evidence, [item]), (None, None))
         self.assertEqual(_target("report", "报表 月球 的缩写是什么？", evidence, [item]), (None, None))
 
+    def test_registered_chinese_name_needs_no_optional_definition(self):
+        from unittest.mock import Mock, patch
+
+        from backend.app.contracts.ai_ask import AiAskRequest
+        from backend.app.services.ai_ask_execution_service import AIAskExecutionService
+        from backend.app.services.ai_ask_service import AIAskService
+        from backend.app.services.answer_evidence import AnswerScope, _description_gap
+        from backend.app.services.business_search import Evidence
+        from backend.app.services.retrieval_provider import QuestionRetrieval
+        from backend.tests.test_business_search import OWNER, SELECTION, SERVICE
+
+        self.policy_data["grants"][0]["summaryHash"] = None
+        self.save_policy()
+        facts = self.current()
+        item, = facts.items
+        evidence = Evidence(self.directory, "test", Mock(), SERVICE, facts, "test")
+        llm = Mock()
+        llm.complete_json.return_value = SELECTION
+        service = AIAskExecutionService(AIAskService(Mock(), llm), Mock())
+        plan = QuestionRetrieval("external", "internal", OWNER, (("external", Mock()),))
+
+        def ask(query):
+            return service.ask(AiAskRequest(query=query), profile="internal", subject=OWNER,
+                               retrieval=plan, request_id="test")
+
+        original = "词根 luna 的中文含义是什么？"
+        with patch("backend.app.services.ai_ask_business.authorized", return_value=evidence), patch(
+            "backend.app.services.ai_ask_business.discover", return_value=([item], False)
+        ) as discover:
+            response = ask(original)
+            self.assertEqual(response.status, "answered")
+            self.assertEqual(len(response.citations), 1)
+            self.assertIn("月球", response.answer)
+            self.assertFalse(response.candidates[0].description)
+            self.assertEqual(discover.call_count, 1)
+            self.assertEqual(llm.complete_json.call_args.kwargs["user_payload"]["query"], original)
+            self.assertFalse(ask("词根 luna 的释义是什么？").citations)
+            self.assertEqual(llm.complete_json.call_count, 1)
+        generic = AnswerScope("general", [evidence.candidate(item)])
+        self.assertTrue(_description_gap(original, [(generic.allowed[0], "direct")], generic))
+
     def test_only_external_bound_ask_root_identity(self):
         locator = "b1." + self.root_grant(1)["entityId"] + "." + "a" * 64
         fields = dict(name="luna", displayName="月球", matchReason="登记一致")
