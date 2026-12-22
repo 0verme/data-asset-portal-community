@@ -22,13 +22,16 @@
       "properties": {"catalogId": {"$ref": "#/$defs/label"}, "entityType": {"const": "system"}, "entityId": {"$ref": "#/$defs/uuid"}}
     },
     "parentRule": {
-      "if": {"properties": {"ref": {"properties": {"entityType": {"const": "api"}}}}},
-      "then": {"properties": {"parentRef": {"$ref": "#/$defs/system"}}},
-      "else": {"properties": {"parentRef": {"type": "null"}}}
+      "anyOf": [
+        {"properties": {"ref": {"properties": {"entityType": {"const": "api"}}}, "parentRef": {"$ref": "#/$defs/system"}}},
+        {"properties": {"ref": {"properties": {"entityType": {"const": "report"}}}, "parentRef": {"type": "null"}}}
+      ]
     },
     "coverage": {
-      "type": "object", "minProperties": 1, "maxProperties": 1,
-      "propertyNames": {"$ref": "#/$defs/type"}, "additionalProperties": {"enum": ["complete", "empty"]}
+      "anyOf": [
+        {"type": "object", "additionalProperties": false, "required": ["report"], "properties": {"report": {"enum": ["complete", "empty"]}}},
+        {"type": "object", "additionalProperties": false, "required": ["api"], "properties": {"api": {"enum": ["complete", "empty"]}}}
+      ]
     },
     "binding": {
       "type": "object", "additionalProperties": false,
@@ -40,7 +43,7 @@
       }
     },
     "entity": {
-      "allOf": [{"$ref": "#/$defs/parentRule"}],
+      "$ref": "#/$defs/parentRule",
       "type": "object", "additionalProperties": false, "required": ["ref", "parentRef", "code", "name", "summary", "sourceVersion"],
       "properties": {
         "ref": {"$ref": "#/$defs/ref"}, "parentRef": {}, "sourceVersion": {"$ref": "#/$defs/hash"},
@@ -90,7 +93,7 @@
       }
     },
     "hit": {
-      "allOf": [{"$ref": "#/$defs/parentRule"}],
+      "$ref": "#/$defs/parentRule",
       "type": "object", "additionalProperties": false,
       "required": ["ref", "parentRef", "sourceVersion", "matchedChunks", "rank", "score", "channels"],
       "properties": {
