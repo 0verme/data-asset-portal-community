@@ -454,11 +454,16 @@ class CatalogSnapshotTests(CatalogSnapshotFixture):
         self._error("SNAPSHOT_EXPIRED", lambda: self._pages(lease))
 
     def test_authority_observation_fences_other_grants_before_restore(self):
-        first, second = self._lease(), self._lease()
-        self._sql("UPDATE dwp.p_admin_user SET status='disabled' WHERE username='snapshot-owner'")
-        self._error("SNAPSHOT_AUTH_REQUIRED", lambda: self._pages(first))
-        self._sql("UPDATE dwp.p_admin_user SET status='enabled'")
-        self._error("SNAPSHOT_EXPIRED", lambda: self._pages(second))
+        for user, target in (
+            ("snapshot-owner", None),
+            ("snapshot-viewer", Identity("viewer", "snapshot-viewer", "Display name")),
+        ):
+            with self.subTest(user=user):
+                first, second = self._lease(), self._lease(identity=target)
+                self._sql("UPDATE dwp.p_admin_user SET status='disabled' WHERE username=?", (user,))
+                self._error("SNAPSHOT_AUTH_REQUIRED", lambda: self._pages(first))
+                self._sql("UPDATE dwp.p_admin_user SET status='enabled'")
+                self._error("SNAPSHOT_EXPIRED", lambda: self._pages(second))
 
     def test_final_online_confirmation_cannot_use_revoked_authority(self):
         lease = self._lease()
@@ -734,6 +739,7 @@ class CatalogSnapshotTests(CatalogSnapshotFixture):
                 self.assertEqual({}, self.service._snapshots)
 
     def test_concurrent_issuance_is_bounded_without_blocking_or_partial_lease(self):
+        previous = self._lease()
         started = threading.Event()
         release = threading.Event()
         capture = self.assets.capture_catalog_rows
@@ -757,6 +763,15 @@ class CatalogSnapshotTests(CatalogSnapshotFixture):
             try:
                 self.assertTrue(started.wait(10))
                 self._error("SNAPSHOT_BUSY", self._lease)
+                with patch.object(self.service, "_current_authorization") as observe:
+                    self._error("SNAPSHOT_BUSY", lambda: self._pages(previous))
+                    self._error("SNAPSHOT_BUSY", lambda: self.service.confirm_manifest(
+                        **self._credentials(previous),
+                    ))
+                    self._error("SNAPSHOT_BUSY", lambda: self.service.current_projection(
+                        issuer=self.issuer, identity=self.viewer, profile="internal",
+                    ))
+                    observe.assert_not_called()
             finally:
                 release.set()
                 worker.join(15)
