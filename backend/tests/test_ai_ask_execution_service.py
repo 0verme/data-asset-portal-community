@@ -238,7 +238,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         assets_service = assets or StubAssetsService()
         return AIAskExecutionService(base, assets_service), rag, provider, assets_service
 
-    def test_natural_language_plan_runs_multiple_real_queries_fuses_duplicates_and_reads_by_id(self):
+    def test_one_original_search_deduplicates_and_reads_by_id(self):
         plan = {
             "queryType": "natural_language",
             "keyConcepts": ["合成概念", "合成字段"],
@@ -248,7 +248,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         responses = {
             "合成概念字段": search_response("合成概念字段", [FIELD_7]),
             "字段含义": search_response("字段含义", [FIELD_7, TABLE_8]),
-            "这个合成字段在哪个表？": search_response("这个合成字段在哪个表？", [TABLE_7]),
+            "这个合成字段在哪个表？": search_response("这个合成字段在哪个表？", [FIELD_7, FIELD_7, TABLE_8, TABLE_7]),
         }
         service, rag, llm, assets = self._service(plan=plan, responses=responses)
         events = []
@@ -265,18 +265,18 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertIn("AUTHORITATIVE_TABLE_7", response.answer)
         self.assertIn("AUTHORITATIVE_FIELD_11", response.answer)
         self.assertNotIn("INDEX_FIELD_11", response.answer)
-        self.assertEqual(3, len(rag.calls))
-        self.assertEqual(3, len({call[3] for call in rag.calls}))
+        self.assertEqual(["这个合成字段在哪个表？"], [c[0] for c in rag.calls])
+        self.assertEqual(1, len({call[3] for call in rag.calls}))
         self.assertEqual([([7, 8], {7: {11}})], assets.batch_calls)
-        self.assertEqual(2, len(llm.calls))  # one structured plan + one answer selection
+        self.assertEqual(1, len(llm.calls))  # answer selection only
         answer_payload = llm.calls[-1][1]
         self.assertEqual("AUTHORITATIVE_FIELD_11", answer_payload["candidates"][0]["fieldName"])
         self.assertNotIn("matchedTerms", json.dumps(answer_payload))
 
         planning = next(data for event, data in events if event == "step_complete" and data["step_id"] == "planning")
-        self.assertEqual(3, len(planning["data"]["queries"]))
+        self.assertEqual(["这个合成字段在哪个表？"], planning["data"]["queries"])
         search_starts = [data for event, data in events if event == "step_start" and data["step_id"].startswith("search-")]
-        self.assertEqual(3, len(search_starts))
+        self.assertEqual(1, len(search_starts))
         asset_starts = [
             data for event, data in events
             if event == "step_start" and data["step_id"].startswith("asset-")
@@ -284,7 +284,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual(2, len(asset_starts))
         self.assertTrue(all(item["data"]["phase"] == "database" for item in asset_starts))
         self.assertTrue(all(item["data"]["databaseCallCount"] == 2 for item in asset_starts))
-        self.assertEqual(3, len({item["data"]["searchId"] for item in search_starts}))
+        self.assertEqual(1, len({item["data"]["searchId"] for item in search_starts}))
         search_completes = [data for event, data in events if event == "step_complete" and data["step_id"].startswith("search-")]
         self.assertTrue(all(item["data"]["effectiveMode"] == "hybrid" for item in search_completes))
         self.assertTrue(any(event == "step_complete" and data["step_id"] == "merge" and data["data"]["fusionMethod"] == "reciprocal_rank_fusion" for event, data in events))
@@ -453,7 +453,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
                 self.assertEqual([query], [call[0] for call in rag.calls])
                 self.assertEqual(1, len(assets.batch_calls))
                 self.assertFalse(assets.count_calls)
-                self.assertEqual(1, len(llm.calls))  # planning only
+                self.assertFalse(llm.calls)
                 self.assertFalse(any(data["step_id"] == "generating" for _, data in events))
 
     def test_registered_field_named_like_a_count_can_be_located_with_its_parent(self):
@@ -476,7 +476,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertIn("字段总数", response.answer)
         self.assertIsNone(response.metadata_count)
 
-    def test_invalid_or_unavailable_planning_explicitly_falls_back_to_raw_question(self):
+    def test_external_never_involves_planning_even_when_unavailable(self):
         for code in ("AUTHORITATIVE_FIELD_11", "INDEX_FIELD_11", "FIELD_CODE"):
             with self.subTest(code=code):
                 query = f"混合中文 {code} 问题"
@@ -493,17 +493,17 @@ class AIAskExecutionServiceTests(unittest.TestCase):
                 self.assertEqual([([7], {7: {11}})], assets.batch_calls)
                 planning = next(data["data"] for event, data in events
                                 if event == "step_complete" and data["step_id"] == "planning")
-                self.assertEqual("raw_query_fallback", planning["planningMode"])
-                self.assertEqual("llm_timeout", planning["fallbackReason"])
+                self.assertEqual("original_query", planning["planningMode"])
+                self.assertIsNone(planning["fallbackReason"])
                 if code == "AUTHORITATIVE_FIELD_11":
                     self.assertEqual("answered", response.status)
                     self.assertEqual([(7, 11)], [(c.asset_id, c.field_id) for c in response.citations])
-                    self.assertEqual(2, len(llm.calls))
+                    self.assertEqual(1, len(llm.calls))
                 else:
                     self.assertEqual("insufficient_evidence", response.status)
                     self.assertEqual("not_run", response.generation_status)
                     self.assertFalse(response.citations or response.candidates)
-                    self.assertEqual(1, len(llm.calls))
+                    self.assertFalse(llm.calls)
                     self.assertFalse(any(data.get("step_id") == "generating" for _, data in events))
 
     def test_long_verified_code_keeps_field_list_bounded_without_expanding_search(self):
@@ -516,7 +516,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual([query], [call[0] for call in rag.calls])
         self.assertEqual(1, len(assets.batch_calls))
         self.assertEqual("partial_answer", response.status)
-        self.assertEqual(2, len(llm.calls))
+        self.assertEqual(1, len(llm.calls))
         selection = llm.calls[-1][1]
         self.assertEqual(("list", query, []), (selection["intent"], selection["query"], selection["requiredKeys"]))
         self.assertCountEqual(["AUTHORITATIVE_FIELD_11", "AUTHORITATIVE_TABLE_8"],
@@ -539,7 +539,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
                 elif reason == "llm_quota_unavailable":
                     self.assertEqual("每日 AI 问答额度服务暂不可用，请稍后重试。", response.answer)
 
-    def test_supplemental_search_runs_once_only_after_zero_authorized_first_round_hits(self):
+    def test_empty_external_never_schedules_a_model_supplied_supplement(self):
         plan = {
             "queryType": "natural_language",
             "keyConcepts": ["概念"],
@@ -562,25 +562,12 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             event_callback=lambda event, data: events.append((event, data)),
         )
 
-        self.assertEqual("answered", response.status)
-        self.assertCountEqual(
-            ["概念甲", "概念乙", "问题在哪个资产？", "概念丙"],
-            [call[0] for call in rag.calls],
-        )
-        self.assertEqual(4, len({call[3] for call in rag.calls}))
-        round_one_complete = next(
-            index for index, (event, data) in enumerate(events)
-            if event == "step_complete" and data["step_id"] == "rag-round-1"
-        )
-        round_two_start = next(
-            index for index, (event, data) in enumerate(events)
-            if event == "step_start" and data["step_id"] == "rag-round-2"
-        )
-        self.assertLess(round_one_complete, round_two_start)
-        round_two = next(data for event, data in events if event == "step_start" and data["step_id"] == "rag-round-2")
-        self.assertEqual(1, round_two["data"]["maxRequests"])
+        self.assertEqual("insufficient_evidence", response.status)
+        self.assertEqual(["问题在哪个资产？"], [call[0] for call in rag.calls])
+        self.assertFalse(response.citations or _llm.calls or _assets.batch_calls)
+        self.assertNotIn("rag-round-2", [data["step_id"] for _, data in events])
 
-    def test_partial_query_failure_keeps_verified_evidence_and_marks_degraded(self):
+    def test_degraded_external_response_keeps_verified_evidence_and_marks_degraded(self):
         plan = {
             "queryType": "natural_language",
             "keyConcepts": ["概念"],
@@ -590,7 +577,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         responses = {
             "失败查询": search_response("失败查询", status="unavailable", reason="timeout"),
             "成功查询": search_response("成功查询", [FIELD_7]),
-            "用户问题": search_response("用户问题"),
+            "用户问题": search_response("用户问题", [FIELD_7], status="degraded", reason="timeout"),
         }
         service, _rag, _llm, _assets = self._service(plan=plan, responses=responses)
 
@@ -683,7 +670,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         )
         self.assertEqual(["ACCOUNT_BALANCE", "NET_AMT", "TAX_AMT"],
                          [c["name"] for c in llm.calls[-1][1]["candidates"]])
-        self.assertEqual(2, len(llm.calls))
+        self.assertEqual(1, len(llm.calls))
         return response, events
 
     def test_mixed_explanation_is_partial_when_a_named_field_is_omitted(self):
@@ -750,9 +737,8 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         query = "比较 " + " 和 ".join(names) + " 字段的区别"
         for failed, expected_reason in ((False, "target_evidence_gap"), (True, "retrieval_failure")):
             with self.subTest(failed_search=failed):
-                responses = {query: search_response(query, items)}
-                if failed:
-                    responses["字段含义"] = search_response("字段含义", status="unavailable", reason="timeout")
+                responses = {query: search_response(query, items, status="degraded", reason="timeout")
+                             if failed else search_response(query, items)}
                 service, _, _, _ = self._service(
                     assets=assets,
                     responses=responses,
@@ -792,7 +778,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             },
             responses={
                 "相关字段查询": search_response("相关字段查询", [FIELD_7]),
-                "这个功能可能使用哪个字段？": search_response("这个功能可能使用哪个字段？"),
+                "这个功能可能使用哪个字段？": search_response("这个功能可能使用哪个字段？", [FIELD_7]),
             },
         )
 
@@ -816,7 +802,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
                 "queries": ["字段查询"],
                 "supplementalQuery": None,
             },
-            responses={"字段查询": search_response("字段查询", [FIELD_7]), "未知字段问题": search_response("未知字段问题")},
+            responses={"字段查询": search_response("字段查询", [FIELD_7]), "未知字段问题": search_response("未知字段问题", [FIELD_7])},
             assets=StubAssetsService(missing_field=True),
         )
         events = []
@@ -829,7 +815,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual("retrieval_unavailable", response.status)
         self.assertEqual("asset_verification_unavailable", response.reason_code)
         self.assertEqual([], response.citations)
-        self.assertEqual(1, len(llm.calls))  # planner only; no unsupported answer call
+        self.assertFalse(llm.calls)
         self.assertTrue(any(event == "step_error" and data["step_id"] == "field-7-11" for event, data in events))
 
     def test_real_search_start_event_is_delivered_before_blocking_retrieval_finishes(self):
@@ -936,7 +922,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertEqual(1, len(outcome))
         self.assertIsInstance(outcome[0], AIAskCancelled)
-        self.assertEqual(1, len(llm.calls))  # planner only; no answer generation
+        self.assertFalse(llm.calls)
         self.assertEqual([], assets.batch_calls)
         self.assertFalse(any(event == "answer" for event, _data in events))
 
@@ -973,7 +959,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
 
         self.assertEqual("partial_answer", response.status)
         self.assertIn("未核实该指标的业务口径或计算公式", response.answer)
-        self.assertEqual(2, len(llm.calls))
+        self.assertEqual(1, len(llm.calls))
         self.assertEqual(
             [("field", 7, 11), ("table", 7, None)],
             [(item.asset_type, item.asset_id, item.field_id) for item in response.citations],
@@ -1001,9 +987,8 @@ class AIAskExecutionServiceTests(unittest.TestCase):
 
         service.ask(AiAskRequest(query="边界原问题"), profile="strict", request_id="bounds")
 
-        self.assertEqual(4, len(rag.calls))
-        self.assertLessEqual(len(rag.calls), 4)
-        self.assertLessEqual(len({call[3] for call in rag.calls}), 4)
+        self.assertEqual(["边界原问题"], [call[0] for call in rag.calls])
+        self.assertFalse(_llm.calls)
 
 
 if __name__ == "__main__":

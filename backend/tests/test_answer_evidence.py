@@ -22,6 +22,7 @@ from backend.app.services.field_question import field_question
 from backend.app.services.indicator_answer import indicator_probe_terms
 from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
+from backend.tests.recorded_local_handoff import recorded_local_inputs
 from scripts.retail_eval.answer_replay import DUAL, RecordedSelector, replay_answers, semantic_checks
 from scripts.retail_eval.fixtures import sqlite_catalog
 from scripts.retail_eval.scoring import parse_sse
@@ -1515,8 +1516,28 @@ class EvidenceTests(unittest.TestCase):
                                 self.assertEqual(expected, {(c["assetId"], c["fieldId"]) for c in body["citations"]})
                                 self.assertTrue(all(c["assetType"] == "field" for c in body["candidates"]))
 
-    def test_frozen_and_independent_semantic_replay(self):
+    def test_current_local_semantics_refuse_missing_evidence_without_citations(self):
         rows = asyncio.run(replay_answers())
+        self.assertEqual(28, len(rows))
+        changed_handoffs = {name for name, row in rows.items() if not row.get("handoffIdentitiesMatch", True)}
+        self.assertEqual({"sales-table-2", "gross-field-2", "gmv-caliber-2", "order-api-2"}, changed_handoffs)
+        for name, row in rows.items():
+            with self.subTest(name=name):
+                self.assertTrue(row["terminalComplete"])
+                if name in {"sales-table-2", "gross-field-2"}:
+                    self.assertEqual("insufficient_evidence", row["status"])
+                    self.assertEqual([], row["citations"])
+                    self.assertEqual(["citation_mismatch", "answer_status", "missing_point"], row["frozenFailures"])
+                    continue
+                if "semantic" in row:
+                    self.assertTrue(row["selectionCorrect"] and row["finalCitationsCorrect"])
+                    self.assertTrue(all(row["semantic"].values()), row)
+                expected = {"gmv-caliber-1": ["citation_mismatch"], "gmv-caliber-2": ["answer_status"]}
+                self.assertEqual(expected.get(name, []), row["frozenFailures"])
+
+    def test_frozen_and_independent_semantic_replay(self):
+        with recorded_local_inputs():
+            rows = asyncio.run(replay_answers())
         self.assertEqual(28, len(rows))
         for name, row in rows.items():
             with self.subTest(name=name):

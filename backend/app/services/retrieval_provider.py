@@ -349,6 +349,7 @@ class LocalSearchProvider:
                 limit=normalized_top_k,
                 profile=profile,
                 include_field_ids=True,
+                expand_terms=False,
             )
             if cancel_event is not None and cancel_event.is_set():
                 return self._unavailable(
@@ -940,12 +941,13 @@ class QuestionRetrieval:
     external_block_reason: str | None = None
     access_check: Callable[[], bool] | None = None
 
-    def searches(self, queries: list[str], budget: int) -> list[tuple[str, str, Any]]:
+    def searches(self, question: str, literals: list[str]) -> list[tuple[str, str, Any]]:
+        """One raw External request. Only explicit Local lookups may be plural."""
         return [
-            (query, name, provider)
-            for query in queries
+            (term, name, provider)
             for name, provider in self.branches
-        ][:budget]
+            for term in (literals if name == "local" else [question])
+        ]
 
 
 def hybrid_index_decision(external, config, profile, subject, cancel_event=None) -> IndexDecision:

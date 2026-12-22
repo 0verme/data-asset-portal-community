@@ -77,6 +77,10 @@ python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
 
 `python -m scripts.retail_eval.answer_replay --out /tmp/answers.json` 逐题经过真实 Local、权威详情和 SSE，规划与选证使用离线替身。可通过 `--catalog` 传入对应版本的只读 SQLite 副本。历史 30 表和 32 表目录需分别指定 `--gold-version retail-v2` 和 `--gold-version retail-v3`；默认使用当前 `retail-v4`。`scripts.retail_eval.local_recall` 的离线候选回放接受同样的版本参数。输出保留冻结评分的失败原因，同时记录原始、融合、权威身份、选证、最终引用、口径与登记边。模型提示中的候选正文只来自当前授权投影。
 
+在 Local 字面检索候选上，默认 R2 规划记录仍按原始金标计分。`python -m scripts.retail_eval.local_recall --out /tmp/local.json` 的 25 项中，23 项通过。`sales-table-2` 和 `gross-field-2` 没有召回目标。答案回放中这两题均为证据不足且无引用。它们和另外两题的选证输入集合与旧实现有差异，原命令仍会报告差异并以非零状态退出。两项原有 GMV 评分差异也保留。
+
+`backend.tests.recorded_local_handoff` 只在独立测试中提供历史查询词和模块范围，再用实际目录核验候选、选证和引用。这个对照回答的是给定原输入能否保持证据义务，不计入新 Local 的召回率。新路径另有不提供历史关键词的端到端离线断言。两组离线检查都不代表真实模型联调。
+
 常规报告的 `businessQuestionCoverage@K` 以全部业务正例为分母，每题合并各次搜索的前 K 个权威命中，全部必需身份命中计一次。历史 `recall@K` 继续按含有效 hits 的搜索统计。原始 SQL 命中、融合、权威回查的逐层数据来自离线执行器插桩，浏览器落点需要实际点击核对。
 
 [冻结评分、独立语义评分和浏览器实测](evidence/704-answer-selection/README.md)
