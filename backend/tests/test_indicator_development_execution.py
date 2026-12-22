@@ -139,6 +139,25 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 rows,
             )
 
+    def replay_candidates(self, codes_by_role):
+        """Exercise the existing comparison gates with known, sometimes misleading, candidates.
+
+        Literal Local discovery need not return a near name. Only the candidate input
+        is fixed here. Read registrations, permissions and evidence from the real DB.
+        """
+        page = self.catalog.get_indicator_page
+
+        def supplied(**kwargs):
+            code = codes_by_role.get(kwargs["keyword"])
+            if not code:
+                return page(**kwargs)
+            found = page(**{**kwargs, "keyword": code})
+            offered = [row for row in found["items"] if row["id"] == code]
+            self.assertEqual(len(offered), 1)
+            return {**found, "items": offered, "total": 1}
+
+        self.enterContext(patch.object(self.catalog, "get_indicator_page", side_effect=supplied))
+
     def execute(self, query, plan, comparison=None):
         self.responses += [plan, comparison or {}]
         frames = sse(self.client.post(STREAM, json={"query": query, "intent": "indicator_development"}))
@@ -234,6 +253,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 for k, term in zip("ab", record["plan"]["terms"])
             },
         }
+        self.replay_candidates({plan["operands"]["a"]["label"]: "ORD00003"})
         before = daily_llm_quota_service.snapshot().used
         result = self.execute(record["q"], plan, frozen_comparison(record["proposal"]))
         self.assertEqual(daily_llm_quota_service.snapshot().used, before + 1)
@@ -589,6 +609,35 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertNotIn("development", frames[-2][1]["data"]["response"])
         self.assertEqual(len(self.calls), 1)
 
+    def test_literal_role_reuses_directory_without_expansion_or_fuzzy_scoring(self):
+        for guest in (False, True):
+            with self.subTest(guest=guest), patch.object(
+                self.catalog, "get_indicator_page", wraps=self.catalog.get_indicator_page
+            ) as page:
+                search = IndicatorSearch(self.catalog, "strict", lambda: None, public_only=guest)
+                # The old model fields must not trigger a second query or add an unrelated row.
+                pool = search.role("有效订单数", ["商品动销率"])
+                self.assertEqual(pool.ids[0], "ORD00003")
+                self.assertNotIn("PRD00002", pool.ids)
+                self.assertEqual(pool, search.role("有效订单数", []))
+                self.assertFalse(search.role("日优惠前GMV", ["销售额"]).ids)
+                self.assertEqual(search.coverage_at_publication(), "complete")
+                keys = [call.kwargs["keyword"] for call in page.call_args_list]
+                self.assertEqual(keys, [None] if guest else [None, "有效订单数", "日优惠前GMV"])
+
+    def test_local_keyword_miss_cannot_recommend_a_new_alias(self):
+        query = "研发新指标，日优惠前GMV除以有效订单数"
+        plan = {
+            "target": "新指标",
+            "operands": {k: {"label": v, "sourceQuote": v} for k, v in zip("ab", ("日优惠前GMV", "有效订单数"))},
+            "expressions": ["a/b"],
+        }
+        branch = self.execute(query, plan)["development"]["branches"][0]
+        self.assertEqual(json.loads(self.calls[-1]["messages"][-1]["content"])["operandPools"]["a"], [])
+        miss = branch["operands"]["a"]["match"]
+        self.assertEqual((miss["status"], miss.get("suggestion")), ("UNKNOWN", None))
+        self.assertEqual(branch["operands"]["b"]["match"]["status"], "REGISTERED")
+
     def test_partial_failure_and_truncation_preserve_exact_asset(self):
         q = "研发测试指标，有效订单数与某甲、某乙"
         plan = {
@@ -617,7 +666,23 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual((cut["status"], cut["coverage"]), ("UNKNOWN", "candidates_truncated"))
         self.assertTrue(cut["search"]["truncated"])
 
-    def test_complete_miss_and_all_queries_failed(self):
+    def test_frozen_near_names_do_not_claim_an_independent_registration_in_local(self):
+        record = FIXTURE["demo01"]
+        plan = {
+            "target": record["plan"]["target"], "expressions": ["a/b"],
+            "operands": {
+                k: {"label": term["label"], "sourceQuote": term["need"][0], "searchTerms": ["有效订单数"]}
+                for k, term in zip("ab", record["plan"]["terms"])
+            },
+        }
+        before = daily_llm_quota_service.snapshot().used
+        branch = self.execute(record["q"], plan)["development"]["branches"][0]
+        self.assertEqual(daily_llm_quota_service.snapshot().used, before + 1)
+        self.assertEqual(len(self.calls), 1)
+        for role in (branch["target"], *(v["match"] for v in branch["operands"].values())):
+            self.assertEqual((role["status"], role["candidates"], role["suggestion"]), ("UNKNOWN", [], None))
+
+    def test_literal_miss_and_all_queries_failed_are_distinct(self):
         q = "研发壬癸指标，甲乙与丙丁相乘"
         plan = {
             "target": "壬癸指标",
@@ -625,12 +690,17 @@ class DevelopmentExecutionTests(unittest.TestCase):
             "expressions": ["a*b"],
         }
         b = self.execute(q, plan)["development"]["branches"][0]
-        self.assertTrue(all(v["match"]["status"] == "NOT_FOUND" for v in b["operands"].values()))
+        for role in [b["target"], *(v["match"] for v in b["operands"].values())]:
+            self.assertEqual(role["search"]["directory"], "complete")
+            self.assertEqual((role["status"], role["coverage"]), ("UNKNOWN", "insufficient_evidence"))
+            self.assertIsNone(role["suggestion"])
         self.assertEqual(len(self.calls), 1)
         self.responses.clear()
         with patch.object(self.catalog, "get_indicator_page", side_effect=IndicatorDataSourceError("hidden")):
             b = self.execute(q, plan)["development"]["branches"][0]
-        self.assertTrue(all(v["match"]["status"] == "UNKNOWN" for v in b["operands"].values()))
+        for role in [b["target"], *(v["match"] for v in b["operands"].values())]:
+            self.assertEqual((role["status"], role["coverage"]), ("UNKNOWN", "retrieval_failed"))
+            self.assertIsNone(role["suggestion"])
 
     def test_provider_errors_and_cancellation(self):
         query = "帮我拆解复合指标"
@@ -795,6 +865,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_member_paid_sales_and_all_channel_registered_target(self):
+        self.replay_candidates({"实付净销售额": "ORD00001"})
         q = "研发平均客单价，仅限会员，用实付净销售额除以有效订单数，要求分母为零时返回0。"
         plan = {
             "target": "平均客单价",
@@ -837,6 +908,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(b["operands"]["b"]["match"]["candidates"][0]["advice"]["kind"], "confirm_conditions")
 
     def test_split_identifier_cannot_establish_an_indirect_match(self):
+        self.replay_candidates({"支付笔数": "N01"})
         self.add_rows([{
             **FIXTURE["boundary"][0]["registration"], "id": "N01", "name": "笔数",
             "caliber": "按支付编号去重，与 N010 分开统计。", "caliberFormula": "COUNT(payment_id)",
@@ -989,14 +1061,18 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 self.assertIsNone(candidate["advice"]["evidence"])
 
     def test_partial_or_unquoted_identity_cannot_supply_a_registration(self):
-        for label, source in (
+        cases = (
             ("净销售额（编码 ORD00001）", "净销售额（编码 ORD00001）"),
             ("销售额（编码 ORD00001.2）", "销售额（编码 ORD00001.2）"),
             ("销售额（编码 ORD00001 或 编码 ORD00003）", "销售额（编码 ORD00001 或 编码 ORD00003）"),
             ("销售额（编码 ORD00001)", "销售额（编码 ORD00001)"),
             ("销售额（编码 ORD00001）除外", "销售额（编码 ORD00001）除外"),
             ("销售额（编码 ORD00001）", "优惠前金额"),
-        ):
+        )
+        # A well-formed pair uses its complete code. Supply the wrong shorter
+        # candidate even when that exact lookup would normally return nothing.
+        self.replay_candidates({label: "ORD00001" for label, _ in cases} | {"ORD00001.2": "ORD00001"})
+        for label, source in cases:
             with self.subTest(label=label, source=source):
                 query = f"平均客单价，用{source}除以有效订单数。对照 ORD00001。"
                 plan = {
@@ -1039,6 +1115,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
         q = "开发支付产出指数，日优惠前GMV除以全渠道有效订单数，再乘当日商品动销率。"
         labels = dict(a="日优惠前GMV", b="全渠道有效订单数", c="当日商品动销率")
         ids = dict(a="ORD00001", b="ORD00003", c="PRD00002")
+        self.replay_candidates({labels[key]: code for key, code in ids.items()})
         plan = {
             "target": "支付产出指数",
             "expressions": ["(a/b)*c"],

@@ -236,7 +236,7 @@ _LITERAL_ID = r"[A-Za-z][A-Za-z0-9_.-]*"
 _EXPLICIT_CODE = re.compile(r"(?:编码|编号|代码)\s*[:：]?\s*(" + _LITERAL_ID + r")")
 
 
-def _registration_pair(source: str) -> tuple[str, str] | None:
+def registration_pair(source: str) -> tuple[str, str] | None:
     """Read the name and explicit code from a single qualified operand."""
     opening = {"）": "（", ")": "("}.get(source[-1:])
     if not opening:
@@ -251,7 +251,7 @@ def _registration_pair(source: str) -> tuple[str, str] | None:
 
 def quotes_registration_pair(row: Registration, label: str, source: str | None) -> bool:
     """The complete operand must quote the registered name and its own explicit code."""
-    return label == source and label.startswith(row.name) and _registration_pair(label) == (
+    return label == source and label.startswith(row.name) and registration_pair(label) == (
         row.name.rstrip(), row.citation.asset_id
     )
 
@@ -295,7 +295,7 @@ def bind_proposed_reference(
     if len(codes) > 1:
         return None
     code = next(iter(codes), None)
-    if label == code and (pair := _registration_pair(source)):
+    if label == code and (pair := registration_pair(source)):
         # A code-only search label must not erase the name supplied alongside it.
         label = pair[0]
     return bind_formula_reference(
