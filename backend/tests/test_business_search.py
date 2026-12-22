@@ -170,6 +170,27 @@ class BusinessSearchTests(BusinessFixture):
         self.assertFalse(self.transport)
         self.model.complete_json.assert_not_called()
 
+    def test_current_receipt_can_prove_unchanged_facts_after_rotation(self):
+        locator = self.ask().citations[0].asset_id
+        first = self.generation
+        self.release(ttl=270)
+        self.assertNotEqual(self.generation, first)
+        self.assertEqual(business_search.resolve_evidence("report", locator, "internal", OWNER).asset_id, locator)
+
+    def test_unavailable_and_missing_evidence_return_distinct_codes_without_caching(self):
+        from backend.tests.test_ai_ask_api import AiAskApiTests
+
+        api = AiAskApiTests()
+        self.addCleanup(api.doCleanups)
+        api.setUp()
+        client, _ = api._client(identity=self.issuer, authorization=self.authorization)
+        self.addCleanup(client.close)
+        for reason, status in (("unavailable", 503), ("stale", 404), ("unauthorized", 404)):
+            with patch("backend.app.fastapi.routers.ai_ask.resolve_evidence", side_effect=Denied(reason)):
+                response = client.get("/api/ai/business-evidence/report/unavailable")
+                self.assertEqual(response.status_code, status)
+                self.assertIn("no-store", response.headers["Cache-Control"])
+
     def test_withdrawn_approval_does_not_revive(self):
         self.assertEqual(self.ask().status, "answered")
         data = self.approval.read_bytes()

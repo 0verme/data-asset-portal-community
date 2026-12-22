@@ -15,10 +15,14 @@ export function clearCompletedAsk(): void {
   window.history.replaceState(state, "");
 }
 
+export function hasBusinessAnswer(events: AiAskExecutionEvent[]): boolean {
+  return events.some(frame => frame.event === "answer"
+    && (frame.data?.["response"] as AiAskResponse | undefined)?.citations?.some(businessEvidenceLink));
+}
+
 export function saveCompletedAsk(owner: string, query: string, scope: string, events: AiAskExecutionEvent[]): void {
   // A publication-bound answer must not be replayed from browser history.
-  if (events.some(frame => frame.event === "answer"
-    && (frame.data?.["response"] as AiAskResponse | undefined)?.citations?.some(businessEvidenceLink))) {
+  if (hasBusinessAnswer(events)) {
     clearCompletedAsk();
     return;
   }
