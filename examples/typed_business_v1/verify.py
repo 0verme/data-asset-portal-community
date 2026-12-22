@@ -124,7 +124,7 @@ def main():
         raise RuntimeError("accepted duplicate key")
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
-    for kind in ("report", "report-minimal", "api", "root", "root-minimal"):
+    for kind in ("report", "report-minimal", "api", "root", "root-minimal", "code_table"):
         exchange = load((ROOT / f"{kind}.json").read_bytes())
         verify(exchange, validator)
         faults = list(FAULTS)
@@ -148,6 +148,18 @@ def main():
                 ("projection.items.0.code", "l_1"),
                 ("projection.items.0.code", "a" * 65),
                 ("search.entityTypes.0", "term"),
+            ])
+        if kind == "code_table":
+            faults.extend([
+                ("projection.items.0.parentRef", exchange["projection"]["items"][0]["ref"]),
+                ("projection.items.0.summary", "not permitted"),
+                ("projection.items.0.values", []),
+                ("projection.items.0.remark", "excluded"),
+                ("projection.items.0.code", "C"),
+                ("projection.items.0.code", "CT-PHASE"),
+                ("projection.items.0.code", "ct_phase"),
+                ("result.results.0.matchedChunks.0.chunkType", "summary"),
+                ("search.entityTypes.0", "code_value"),
             ])
         for path, value in faults:
             initial = node = deepcopy(exchange)

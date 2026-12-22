@@ -7,7 +7,7 @@
   ],
   "$defs": {
     "protocol": {"const": "typed-business/1"},
-    "type": {"enum": ["report", "api", "root"]},
+    "type": {"enum": ["report", "api", "root", "code_table"]},
     "label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
     "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "uuid": {"type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"},
@@ -24,14 +24,15 @@
     "parentRule": {
       "anyOf": [
         {"properties": {"ref": {"properties": {"entityType": {"const": "api"}}}, "parentRef": {"$ref": "#/$defs/system"}}},
-        {"properties": {"ref": {"properties": {"entityType": {"enum": ["report", "root"]}}}, "parentRef": {"type": "null"}}}
+        {"properties": {"ref": {"properties": {"entityType": {"enum": ["report", "root", "code_table"]}}}, "parentRef": {"type": "null"}}}
       ]
     },
     "coverage": {
       "anyOf": [
         {"type": "object", "additionalProperties": false, "required": ["report"], "properties": {"report": {"enum": ["complete", "empty"]}}},
         {"type": "object", "additionalProperties": false, "required": ["api"], "properties": {"api": {"enum": ["complete", "empty"]}}},
-        {"type": "object", "additionalProperties": false, "required": ["root"], "properties": {"root": {"enum": ["complete", "empty"]}}}
+        {"type": "object", "additionalProperties": false, "required": ["root"], "properties": {"root": {"enum": ["complete", "empty"]}}},
+        {"type": "object", "additionalProperties": false, "required": ["code_table"], "properties": {"code_table": {"enum": ["complete", "empty"]}}}
       ]
     },
     "binding": {
@@ -47,7 +48,8 @@
       "$ref": "#/$defs/parentRule",
       "anyOf": [
         {"properties": {"ref": {"properties": {"entityType": {"enum": ["report", "api"]}}}, "code": {"pattern": "^[A-Z][A-Z0-9_-]{2,63}$"}}},
-        {"properties": {"ref": {"properties": {"entityType": {"const": "root"}}}, "code": {"pattern": "^[a-z0-9]{1,64}$"}}}
+        {"properties": {"ref": {"properties": {"entityType": {"const": "root"}}}, "code": {"pattern": "^[a-z0-9]{1,64}$"}}},
+        {"properties": {"ref": {"properties": {"entityType": {"const": "code_table"}}}, "code": {"pattern": "^[A-Z][A-Z0-9_]{1,63}$"}, "summary": {"type": "null"}}}
       ],
       "type": "object", "additionalProperties": false, "required": ["ref", "parentRef", "code", "name", "summary", "sourceVersion"],
       "properties": {
@@ -99,6 +101,10 @@
     },
     "hit": {
       "$ref": "#/$defs/parentRule",
+      "anyOf": [
+        {"properties": {"ref": {"properties": {"entityType": {"enum": ["report", "api", "root"]}}}}},
+        {"properties": {"ref": {"properties": {"entityType": {"const": "code_table"}}}, "matchedChunks": {"maxItems": 1, "items": {"properties": {"chunkType": {"const": "main"}}}}}}
+      ],
       "type": "object", "additionalProperties": false,
       "required": ["ref", "parentRef", "sourceVersion", "matchedChunks", "rank", "score", "channels"],
       "properties": {
