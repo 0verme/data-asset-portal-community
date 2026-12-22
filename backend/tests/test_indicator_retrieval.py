@@ -187,6 +187,19 @@ class ChannelTests(fixture.TypedSnapshotFixture):
         # republishing is required before the same generation can serve again.
         self.assertEqual(self.state(self.dev), "stale")
 
+    def test_in_flight_approval_observes_the_same_purposes_as_a_new_worker(self):
+        self.approve("ask")
+        old = self.ask.for_subject("internal", self.subject)
+        self.assertEqual(self.state(self.dev), "unauthorized")
+        raw = json.loads((self.directory / "approval.json").read_bytes())
+        self.write("approval.json", json.dumps(raw, indent=2).encode())
+        self.assertIsNone(old.check_enrollment(self.issuer))
+        self.assertEqual(self.state(self.dev), "unauthorized")
+        self.approve("development", "ask")
+        self.assertIsNone(old.check_enrollment(self.issuer))
+        self.assertEqual(self.state(self.dev), "configured")
+        self.assertEqual(self.state(self.ask), "configured")
+
     def test_withdrawal_between_workers_requires_fresh_generation(self):
         for case in ("missing", "removed-purpose", "malformed"):
             self.receipt = wire.receipt_for(**dict(self.receipt, artifactDigest=wire.content_hash(case)))

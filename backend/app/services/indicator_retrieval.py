@@ -72,6 +72,10 @@ class _Approval(Wire):
     purposes: list[Purpose] = Field(min_length=1, max_length=2)
     publication: Publication
 
+    def retains(self, previous: _Approval) -> bool:
+        return (set(previous.purposes).issubset(self.purposes)
+                and previous.model_copy(update={"purposes": self.purposes}) == self)
+
 
 class _ReceiptFence:
     """An observation survives process exit. Each new publication has a different key."""
@@ -102,8 +106,7 @@ class _ReceiptFence:
                     cls(directory, prior, old.publication.indexGeneration).set()
                 raise
             if prior != raw:
-                if old and (not set(old.purposes).issubset(current.purposes)
-                            or old.model_copy(update={"purposes": current.purposes}) != current):
+                if old and not current.retains(old):
                     cls(directory, prior, old.publication.indexGeneration).set()
                 state.seek(0)
                 state.write(raw)
@@ -119,7 +122,11 @@ class _ReceiptFence:
             self.marker.lstat()
         except FileNotFoundError:
             try:
-                if private_read(self.directory / "approval.json", 32768) == self.raw:
+                raw = private_read(self.directory / "approval.json", 32768)
+                if raw == self.raw:
+                    return False
+                current = _Approval.model_validate(decode_wire(raw))
+                if current.retains(_Approval.model_validate(decode_wire(self.raw))):
                     return False
             except Exception:
                 pass
