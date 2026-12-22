@@ -130,6 +130,15 @@ class BusinessSearchTests(BusinessFixture):
                 self.assertEqual([call[0] for call in provider.calls], [query])
         self.assertFalse(self.transport)
 
+    def test_shared_approval_root_is_unavailable_before_contact(self):
+        self.root.chmod(0o755)
+        self.addCleanup(self.root.chmod, 0o700)
+        response = self.ask()
+        self.assertEqual(response.status, "retrieval_unavailable")
+        self.assertFalse(response.citations)
+        self.assertFalse(self.transport)
+        self.model.complete_json.assert_not_called()
+
     def test_verified_ask_and_scoped_link(self):
         answer = self.ask()
         self.assertEqual(answer.status, "answered", self.steps)
