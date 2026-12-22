@@ -930,6 +930,17 @@ def _states(candidate, term):
     ) if text)
 
 
+def _supported_hit(query, item):
+    # Retrieval hints can point to a literal, never supply facts. Validate again
+    # against the original question and the selected item's own refreshed text.
+    if item.retrieval_source != "external" or item.asset_type not in {"table", "field"}:
+        return True
+    return any(
+        len(term) >= 2 and term.isalnum() and _mentioned(query, term) and _states(item, term)
+        for term in item._search_terms
+    )
+
+
 def _requested_attribute(query, scope):
     if scope.indicator_answer is not None or scope.intent not in {"general", "explanation", "location"}:
         return None
@@ -1077,6 +1088,11 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
                 if not direct or any(not _describes_attribute(item, label) for item in direct):
                     scope.gap = "所选目录证据未说明问题中的具体属性，请补充适用的登记说明。"
                     return answer, [], None
+            elif scope.intent == "general" and not scope.required and any(
+                not _supported_hit(query, item) for item, _ in selected
+            ):
+                scope.gap = "当前目录证据不足以核实所问内容，请补充资产名称或编码。"
+                return answer, [], None
             if selected or attempt:
                 if scope.indicator_answer is None:
                     scope.gap = scope.gap or _description_gap(query, selected, scope)

@@ -189,7 +189,7 @@ class AIAskService:
             parent = item.related_table
             if parent is None or parent.asset_id != item.asset_id:
                 raise ValueError("field candidate parent does not match")
-            return AiAskCandidate(
+            candidate = AiAskCandidate(
                 assetId=item.asset_id,
                 fieldId=item.field_id,
                 assetType="field",
@@ -209,8 +209,10 @@ class AIAskService:
                 matchEvidence=item.match_evidence,
                 matchReason="检索候选字段、父表和稳定 ID 已由当前 DAP 目录校验。",
             )
+            candidate._search_terms = item._search_terms
+            return candidate
         if item.asset_type == "table" and item.field_id is None:
-            return AiAskCandidate(
+            candidate = AiAskCandidate(
                 assetId=item.asset_id,
                 assetType="table",
                 name=item.name,
@@ -226,6 +228,8 @@ class AIAskService:
                 matchEvidence=item.match_evidence,
                 matchReason="检索候选表和稳定 ID 已由当前 DAP 目录校验。",
             )
+            candidate._search_terms = item._search_terms
+            return candidate
         if item.asset_type in {"report", "indicator", "api"} and item.field_id is None:
             candidate = AiAskCandidate(
                 assetId=item.asset_id,

@@ -190,6 +190,8 @@ class RagRecommendation(_RagContractModel):
     _registered_caliber: str = PrivateAttr(default="")
     _indicator_registration: IndicatorRegistration | None = PrivateAttr(default=None)
     _detail_clipped: bool = PrivateAttr(default=False)
+    # Untrusted lookup hints for the final citation check. Never part of the public payload.
+    _search_terms: tuple[str, ...] = PrivateAttr(default=())
 
     asset_id: RemoteStableId = Field(alias="assetId")
     field_id: int | None = Field(default=None, alias="fieldId", gt=0)

@@ -429,6 +429,8 @@ class RagSearchService:
                     )
                 )
                 item_name = item["displayName"] or item["name"]
+            terms = tuple(dict.fromkeys(term for evidence in hit.evidence for term in evidence.matched_terms))
+            recommendations[-1]._search_terms = terms
             execution_hits.append({
                 "rank": rank,
                 "assetId": asset_id,
@@ -436,11 +438,7 @@ class RagSearchService:
                 "entityType": entity_type,
                 "name": item_name,
                 "retrievalChannels": list(hit.retrieval_channels),
-                "matchedTerms": list(dict.fromkeys(
-                    term
-                    for evidence in hit.evidence
-                    for term in evidence.matched_terms
-                ))[:8],
+                "matchedTerms": list(terms[:8]),
             })
             if len(recommendations) >= config.top_k:
                 break

@@ -53,10 +53,12 @@ FIELD = RagRecommendation(
 
 class StubRagService:
     def __init__(self, response=None, error=None):
+        balance = FIELD.model_copy()
+        balance._search_terms = ("余额",)
         self.response = response or RagRecommendationsResponse(
             query="贷款余额在哪个表？",
             status="available",
-            recommendations=[TABLE, FIELD],
+            recommendations=[TABLE, balance],
             count=2,
             elapsedMs=1,
         )
@@ -573,9 +575,13 @@ class AiAskServiceTests(unittest.TestCase):
         })
         service, _rag, llm = self._service(retrieval=retrieval, llm=StubLLMProvider(content=output))
 
-        response = service.ask(AiAskRequest(query="无关问题"), profile="strict")
+        unrelated = service.ask(AiAskRequest(query="无关问题"), profile="strict")
+        self.assertEqual("insufficient_evidence", unrelated.status)
+        self.assertFalse(unrelated.citations or unrelated.candidates)
+        response = service.ask(AiAskRequest(query="ACCOUNT_BALANCE"), profile="strict")
 
         self.assertEqual("answered", response.status)
+        self.assertEqual([7], [c.asset_id for c in response.citations])
         system_prompt, user_payload = llm.calls[0]
         self.assertIn("不可信数据", system_prompt)
         self.assertIn("没有工具", system_prompt)

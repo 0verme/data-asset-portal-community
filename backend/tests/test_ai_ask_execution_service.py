@@ -546,17 +546,19 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "queries": ["概念甲", "概念乙"],
             "supplementalQuery": "概念丙",
         }
+        hit = FIELD_7.model_copy()
+        hit._search_terms = ("资产明细",)
         responses = {
             "概念甲": search_response("概念甲"),
             "概念乙": search_response("概念乙"),
-            "问题在哪个资产？": search_response("问题在哪个资产？"),
-            "概念丙": search_response("概念丙", [FIELD_7]),
+            "如何定位资产明细？": search_response("如何定位资产明细？"),
+            "概念丙": search_response("概念丙", [hit]),
         }
         service, rag, _llm, _assets = self._service(plan=plan, responses=responses)
         events = []
 
         response = service.ask(
-            AiAskRequest(query="问题在哪个资产？"),
+            AiAskRequest(query="如何定位资产明细？"),
             profile="strict",
             request_id="supplement",
             event_callback=lambda event, data: events.append((event, data)),
@@ -564,7 +566,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
 
         self.assertEqual("answered", response.status)
         self.assertCountEqual(
-            ["概念甲", "概念乙", "问题在哪个资产？", "概念丙"],
+            ["概念甲", "概念乙", "如何定位资产明细？", "概念丙"],
             [call[0] for call in rag.calls],
         )
         self.assertEqual(4, len({call[3] for call in rag.calls}))
@@ -587,14 +589,16 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "queries": ["失败查询", "成功查询"],
             "supplementalQuery": None,
         }
+        hit = FIELD_7.model_copy()
+        hit._search_terms = ("资产明细",)
         responses = {
             "失败查询": search_response("失败查询", status="unavailable", reason="timeout"),
-            "成功查询": search_response("成功查询", [FIELD_7]),
-            "用户问题": search_response("用户问题"),
+            "成功查询": search_response("成功查询", [hit]),
+            "如何定位资产明细？": search_response("如何定位资产明细？"),
         }
         service, _rag, _llm, _assets = self._service(plan=plan, responses=responses)
 
-        response = service.ask(AiAskRequest(query="用户问题"), profile="strict", request_id="partial")
+        response = service.ask(AiAskRequest(query="如何定位资产明细？"), profile="strict", request_id="partial")
 
         self.assertEqual("partial_answer", response.status)
         self.assertEqual("degraded", response.retrieval_status)

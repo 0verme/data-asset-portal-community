@@ -946,6 +946,7 @@ class AIAskExecutionService(AIAskService):
                     matchReason="表详情已按稳定 assetId 通过 DAP 权威目录读取。",
                 )
                 candidate._detail_clipped = table_clipped
+                candidate._search_terms = recommendation._search_terms
                 verified.append(candidate)
                 continue
             if field_id is None or recommendation.asset_id != asset_id:
@@ -989,6 +990,7 @@ class AIAskExecutionService(AIAskService):
                 matchReason="字段详情已按稳定 assetId + fieldId 核实，并确认所属表身份。",
             )
             candidate._detail_clipped = field_clipped
+            candidate._search_terms = recommendation._search_terms
             candidate._parent_detail_clipped = table_clipped
             verified.append(candidate)
             events.complete(
