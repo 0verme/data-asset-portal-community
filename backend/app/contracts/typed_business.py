@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import unicodedata
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import Field, model_validator
 
@@ -15,7 +15,8 @@ from .typed_indicator_snapshot import Digest, Wire
 
 PROTOCOL = "typed-business/1"
 TEMPLATE = "business-chunk/1"
-Kind = Literal["report"]
+Kind = Literal["report", "api"]
+KINDS = get_args(Kind)
 Identity = Annotated[str, Field(pattern=UUID_PATTERN)]
 Label = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
 Time = Annotated[str, Field(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")]
@@ -33,9 +34,15 @@ class Reference(Wire):
     entityId: Identity
 
 
+class SystemRef(Wire):
+    catalogId: Label
+    entityType: Literal["system"]
+    entityId: Identity
+
+
 class Entity(Wire):
     ref: Reference
-    parentRef: None
+    parentRef: SystemRef | None
     code: str = Field(pattern=r"^[A-Z][A-Z0-9_-]{2,63}$")
     name: str = Field(min_length=1, max_length=96)
     summary: str | None = Field(min_length=1, max_length=256)
@@ -43,6 +50,9 @@ class Entity(Wire):
 
     @model_validator(mode="after")
     def verify(self):
+        if ((self.ref.entityType == "api") != (self.parentRef is not None)
+                or self.parentRef and self.parentRef.catalogId != self.ref.catalogId):
+            raise ValueError("invalid parent")
         if (not clean(self.name) or self.summary is not None and not clean(self.summary)
                 or self.sourceVersion != content_hash(self.model_dump(exclude={"sourceVersion"}))):
             raise ValueError("invalid business entity")
@@ -103,7 +113,7 @@ class Proof(Wire):
 
 class Hit(Wire):
     ref: Reference
-    parentRef: None
+    parentRef: SystemRef | None
     sourceVersion: Digest
     matchedChunks: list[Proof] = Field(min_length=1, max_length=2)
     rank: int = Field(ge=1, le=20)

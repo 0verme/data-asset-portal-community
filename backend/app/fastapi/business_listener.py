@@ -19,7 +19,7 @@ def _error(code):
     return JSONResponse({"kind": "error", "protocol": PROTOCOL, "code": code}, status_code=status)
 
 
-def register_business(app, directory, issuer, profile, catalog, ttl):
+def register_business(app, directory, issuer, profile, catalog, ttl, kind):
     active = {}
     lock = Lock()
 
@@ -31,7 +31,7 @@ def register_business(app, directory, issuer, profile, catalog, ttl):
                 or confirm and (len(grant) != 1 or len(headers.getlist("x-dap-snapshot-instance")) != 1)
                 or not confirm and grant):
             return _error("invalid_request")
-        if entity_type not in {"report"}:
+        if entity_type != kind:
             return _error("unsupported_type")
         with lock:
             for key in list(active):

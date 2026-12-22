@@ -3,7 +3,11 @@
 from ..security.machine_policy import MachineError
 
 # SQL identifiers come exclusively from this closed registry.
-_TABLES = {"report": ("p_report_asset", "report_pk", "report_code")}
+_TABLES = {
+    "report": ("p_report_asset", "report_pk", "report_code"),
+    "api": ("p_api_asset", "api_pk", "api_code"),
+    "system": ("p_system", "system_id", "system_code"),
+}
 
 
 def objects(kind):
