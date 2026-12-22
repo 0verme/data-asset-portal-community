@@ -870,3 +870,11 @@ try_files $uri $uri/ /index.html;
 文件 SQLite 的机器指标身份登记与恢复使用独立控制目录。启用前完成目录迁移，恢复前停止写入并核对身份连续性。 [指标身份登记和恢复](docs/configuration.md#指标身份登记和恢复)
 
 文件 SQLite 的机器表级血缘需要预先安装 ACTIVE 索引并审核快照、根和正式事实。 [表级血缘审批](docs/configuration.md#表级血缘审批)
+
+### 隔离业务投影
+
+仅用于批准后的隔离验证，默认关闭。先备份数据库和独立控制目录，确认文件型 SQLite 已按[机器只读入口](docs/configuration.md#机器只读入口)完成稳定身份登记。停止写入，在所选配置上运行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type report`。这一步仅为报表建立 UUID 对应表和写入触发器，不授权任何资产。普通门户无需运行此命令。
+
+根据[业务投影审批](docs/configuration.md#业务投影审批)核准范围。另起专用 `python -m backend.asgi` 实例，沿用[证书及账号参数](docs/catalog-snapshot.md)，指定 `--projection workload --business-directory "$BUSINESS_DIRECTORY"`，不混用指标策略或原有证书。确认专属端口、禁止代理转发、有效期至多 300 秒，核对新实例不签发表字段 grant。发布前重开隔离索引并在线确认。
+
+停用时先封禁消费端，再停此监听器、撤回凭据和回执。保留身份账本、写入触发器和退役记录。写入端继续使用带身份控制目录的 DAP SQLite 适配器。不能证明历史连续性的数据库恢复需隔离停用，切换至新目录身份并重新审批。不得以旧投影或旧目录覆盖当前记录。

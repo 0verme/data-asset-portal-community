@@ -248,6 +248,15 @@ def restore(path, backup, directory, catalog):
             "SELECT field_id, asset_id, field_name, is_deleted "
             "FROM p_asset_field ORDER BY field_id",
         )
+        # Opt-in business identity history cannot be rolled back independently.
+        for ledger in ("p_machine_report_id",):
+            owners = [db.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (ledger,)
+            ).fetchone() for db in (source, target)]
+            if owners[0] != owners[1]:
+                raise MachineError()
+            if owners[0]:
+                history += (f"SELECT entity_id, source_pk FROM {ledger} ORDER BY entity_id",)
         for statement in history:
             if any(a != b for a, b in zip_longest(target.execute(statement), source.execute(statement))):
                 raise MachineError()

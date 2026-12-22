@@ -26,6 +26,7 @@ from ..services.assets_service import AssetsService
 from ..services.catalog_snapshot_service import CatalogSnapshotService, SnapshotError
 from ..services.typed_indicator_projection import TypedIndicatorProjection
 from ..services.typed_indicator_snapshot_service import TypedIndicatorSnapshotService
+from .business_listener import register_business
 from .routers.catalog_snapshots import (
     _register_catalog_snapshot_routes, snapshot_error_response, typed_representation,
 )
@@ -86,13 +87,21 @@ class WorkloadChannel:
 
 
 def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, page_size, ttl_seconds,
-                        typed_policy=None):
+                        typed_policy=None, business_directory=None):
     if (projection not in {"workload", "public"} or not 1 <= page_size <= 200
             or not 1 <= ttl_seconds <= 300 or len(fingerprint) != 32
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", workload_id)):
         raise ValueError("Invalid snapshot listener configuration")
     profile = resolve_db_profile_name()
     config = get_db_profile(profile)
+    if business_directory is not None:
+        if (typed_policy is not None or projection != "workload" or config["type"] != "sqlite"
+                or not config.get("metric_identity_dir")):
+            raise SnapshotError("CAPTURE_UNSUPPORTED")
+        app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False)
+        app.add_middleware(WorkloadChannel, workload_id=workload_id, fingerprint=fingerprint)
+        register_business(app, business_directory, Identity(role="", user=workload_id), profile, catalog_id, ttl_seconds)
+        return app
     if config["type"] == "postgres" and typed_policy is None:
         try:
             with catalog_read_transaction(profile, timeout_seconds=10, config=config):
@@ -163,6 +172,8 @@ def run_snapshot_listener():
     parser.add_argument("--ttl-seconds", type=int, default=300)
     parser.add_argument("--typed-indicator-policy", type=Path,
                         help="Private reviewed typed indicator export registration; default disabled")
+    parser.add_argument("--business-directory", type=Path,
+                        help="Use only approved business projection routes on this listener")
     options = parser.parse_args()
     try:
         der = ssl.PEM_cert_to_DER_cert(options.workload_cert.read_text(encoding="ascii"))
@@ -170,6 +181,7 @@ def run_snapshot_listener():
             catalog_id=options.catalog_id, workload_id=options.workload_id,
             fingerprint=hashlib.sha256(der).digest(), projection=options.projection,
             page_size=options.page_size, ttl_seconds=options.ttl_seconds, typed_policy=options.typed_indicator_policy,
+            business_directory=options.business_directory,
         )
     except SnapshotError as error:
         parser.exit(2, f"{error.code}\n")
