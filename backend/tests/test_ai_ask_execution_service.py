@@ -287,7 +287,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
         self.assertEqual(1, len({item["data"]["searchId"] for item in search_starts}))
         search_completes = [data for event, data in events if event == "step_complete" and data["step_id"].startswith("search-")]
         self.assertTrue(all(item["data"]["effectiveMode"] == "hybrid" for item in search_completes))
-        self.assertTrue(any(event == "step_complete" and data["step_id"] == "merge" and data["data"]["fusionMethod"] == "reciprocal_rank_fusion" for event, data in events))
+        self.assertTrue(any(event == "step_complete" and data["step_id"] == "merge" and data["data"]["fusionMethod"] == "stable_deduplication" for event, data in events))
         self.assertTrue(any(event == "step_complete" and data["step_id"] == "field-7-11" for event, data in events))
         answer_event = next(data for event, data in events if event == "answer")
         self.assertEqual("request-test-1", answer_event["request_id"])

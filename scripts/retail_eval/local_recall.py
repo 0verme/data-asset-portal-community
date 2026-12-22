@@ -78,11 +78,12 @@ class ReplayExecutor(AIAskExecutionService):
         self.edges = kwargs["edges"]
         return result
 
-    def _merge_results(self, *args, **kwargs):
-        ranked = super()._merge_results(*args, **kwargs)
-        recs = (item["recommendation"] for item in ranked)
-        self.rrf = [key(r.asset_type, r.asset_id, r.field_id) for r in recs]
-        return ranked
+    def _candidate_batch(self, results, **kwargs):
+        self.incoming = [key(r.asset_type, r.asset_id, r.field_id) for _, response, _ in results
+                         if response.status in {"available", "degraded"} for r in response.recommendations]
+        batch = super()._candidate_batch(results, **kwargs)
+        self.batch = [key(r.asset_type, r.asset_id, r.field_id) for r in batch]
+        return batch
 
 
 def replay_case(case, variant, gold, record):
@@ -107,13 +108,13 @@ def replay_case(case, variant, gold, record):
         query = data["query"]
         elapsed = datetime.fromisoformat(frame["timestamp"]) - starts[frame["step_id"]]
         calls.append({"query": query, "localMs": round(elapsed.total_seconds() * 1000, 2), "round": data["round"], **trace.calls.get(query, {"failedGroups": ["unavailable"], "rawRankByType": {}}),
-                      "preRrf": [key(h["entityType"], h["assetId"], h.get("fieldId")) for h in data["hits"]],
+                      "beforeDedup": [key(h["entityType"], h["assetId"], h.get("fieldId")) for h in data["hits"]],
                       "truncated": data.get("resultsTruncated", False)})
     calls.sort(key=lambda c: (c["round"], plan.get("queries", []).index(c["query"]) if c["round"] == 1 else 0))
     expected = {key(*identity(gold["assets"][name])) for name in case.get("assets", [])}
     raw = {v for c in calls for values in c["rawRankByType"].values() for v in values[:K]}
     evidence = {key(*identity(item)): item for item in getattr(executor, "evidence", [])}
-    ranked = getattr(executor, "rrf", [])
+    batch = getattr(executor, "batch", [])
     # Only required authoritative candidates may satisfy a content point.
     text = "\n".join(json.dumps(evidence[k], ensure_ascii=False) for k in sorted(expected & evidence.keys()))
     points = [any(word in text for word in group) for group in case.get("points", [])] if expected else []
@@ -122,8 +123,8 @@ def replay_case(case, variant, gold, record):
     retrieval_ms = (merge_time - starts["rag-round-1"]).total_seconds() * 1000 if merge_time else 0
     summary = {"retrievalMs": round(retrieval_ms, 2), "question": question, "requestId": record.get("requestId"), "plan": plan.get("queries", []),
                "queryType": plan.get("queryType"), "plannerCalls": planner.plan_calls, "calls": calls,
-               "rrf": ranked, "evidence": list(evidence), "required": sorted(expected),
-               "rawHitsAtK": sorted(expected & raw), "rrfHits": sorted(expected.intersection(ranked)),
+               "batch": batch, "evidence": list(evidence), "required": sorted(expected),
+               "rawHitsAtK": sorted(expected & raw), "batchHits": sorted(expected.intersection(batch)),
                "evidenceHits": sorted(expected & evidence.keys()), "pointCoverage": points,
                "typeCounts": dict(Counter(item["assetType"] for item in evidence.values())),
                "elapsedMs": round(result.elapsed_ms, 2)}

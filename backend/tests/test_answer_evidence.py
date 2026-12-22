@@ -53,6 +53,18 @@ class EvidenceTests(unittest.TestCase):
         self.nodes = [self.r, self.m, self.t, self.a, self.b, self.homonym]
         self.query = f"从 {self.report} 的 {self.metric} 追溯来源表和结果字段。"
 
+    def test_unnamed_business_objects_are_not_bound_by_position(self):
+        for kind, label in (("api", "接口"), ("report", "报表")):
+            options = [AiAskCandidate(assetId=name, name=name, assetType=kind, displayName=title,
+                                      matchReason="共享关键词")
+                       for name, title in (("CAL_1", "设备汇总"), ("CAL_2", "设备校准"))]
+            for nodes in (options, options[::-1]):
+                with self.subTest(kind=kind, first=nodes[0].name):
+                    query = f"查询设备该用哪个{label}？"
+                    self.assertFalse(answer_scope(query, nodes, RegisteredEdges()).allowed)
+                    self.assertEqual([options[1]], answer_scope(f"CAL_2 {label}在哪里？", nodes,
+                                                               RegisteredEdges()).required)
+
     def test_named_parent_cannot_be_dropped_when_only_a_different_field_is_visible(self):
         field = self.a.model_copy(update={"table_name": "sensors", "field_name": "reading",
                                           "name": "reading", "field_description": "测量值"})
@@ -1553,6 +1565,16 @@ class EvidenceTests(unittest.TestCase):
         for name, row in rows.items():
             with self.subTest(name=name):
                 self.assertTrue(row["terminalComplete"])
+                if name == "order-api-2":
+                    # The retired multi-key inputs return three APIs with
+                    # no named target. The current literal case above still
+                    # requires the original answer and ORDER_QUERY citation.
+                    self.assertTrue(row["handoffIdentitiesMatch"])
+                    self.assertEqual(["api/ORDER_QUERY"], row["authoritativeHits"])
+                    self.assertEqual("insufficient_evidence", row["status"])
+                    self.assertEqual([], row["citations"])
+                    self.assertEqual(["citation_mismatch", "answer_status", "missing_point"], row["frozenFailures"])
+                    continue
                 if "semantic" in row:
                     self.assertTrue(row["selectionCorrect"] and row["finalCitationsCorrect"])
                     self.assertTrue(all(row["semantic"].values()), row)
