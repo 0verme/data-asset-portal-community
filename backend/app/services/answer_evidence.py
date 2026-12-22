@@ -967,6 +967,11 @@ def _description_gap(query, selected, scope):
         direct = {identity(c) for c, role in selected if role == "direct"}
         if not scope.completion_targets <= direct:
             return "本次直接引用未覆盖所有点名的表和字段。"
+    if scope.intent == "registered_name" and not scope.description_requested:
+        if (scope.single and len(scope.required) == 1 and selected == [(scope.required[0], "direct")]
+                and scope.required[0].asset_type == "root" and scope.required[0].display_name.strip()):
+            return ""
+        return "缺少可核实的登记名称。"
     if not scope.description_requested and not _asks_for_description(query):
         return ""
     for candidate, role in selected:

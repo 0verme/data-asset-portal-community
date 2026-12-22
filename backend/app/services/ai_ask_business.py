@@ -105,7 +105,10 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
         # Only the unique verified target may support this single-asset claim.
         # Other hits, including same-name registrations, do not belong in the model payload.
         eligible = [evidence.candidate(target)]
-        scope = AnswerScope("general", eligible, eligible, single=True, required_types=frozenset({kind}))
+        # For a word root the registered Chinese meaning is the name column.
+        # A separately approved definition is required only for the summary.
+        intent = "registered_name" if kind == "root" and role == "名称" else "general"
+        scope = AnswerScope(intent, eligible, eligible, single=True, required_types=frozenset({kind}))
         if progress:
             progress.start("generating")
         _, selected, failure = select_evidence(
