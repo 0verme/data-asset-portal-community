@@ -1,12 +1,14 @@
 """Opt-in report authority, actual SQLite writers and dedicated certificate-bound HTTP."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest import TestCase
 
 from backend.app.contracts.catalog_snapshot import content_hash
 from backend.app.contracts.typed_business import Entity, Publication, SearchResult
-from backend.app.db.business_identity import enroll_business
+from backend.app.db.business_identity import enroll_business, objects
 from backend.app.db.facade import get_db_profile
 from backend.app.db.metric_identity import restore
 from backend.app.security.machine_policy import MachineError
@@ -97,6 +99,32 @@ class ReportTests(BusinessFixture):
         with self.assertRaises(MachineError):
             restore(self.database, copy, self.database.parent, CATALOG)
 
+    def test_incomplete_backup_never_replaces_an_enrolled_database(self):
+        copy = self.root / "untrusted.sqlite"
+        backup(self.database, copy)
+        with closing(sqlite3.connect(copy)) as raw, raw:
+            raw.execute("DROP TRIGGER machine_report_remove")
+        with self.assertRaises(MachineError):
+            restore(self.database, copy, self.database.parent, CATALOG)
+        self.assertEqual(len(self.current().items), 1)
+
+    def test_invalid_ledger_or_dates_cannot_restore_the_same_approval(self):
+        for n, (before, after) in enumerate((
+            ("DROP TRIGGER machine_report_remove", objects("report")["machine_report_remove"]),
+            ("UPDATE p_report_asset SET expire_date='2027-02-30'", "UPDATE p_report_asset SET expire_date=NULL"),
+        ), 2):
+            self.policy_data.update(revision=n)
+            self.save_policy()
+            self.assertEqual(len(self.current().items), 1)
+            with writer(self.database) as db:
+                db.execute(before)
+            with self.assertRaises(Denied):
+                self.current()
+            with closing(sqlite3.connect(self.database)) as db, db:
+                db.execute(after)
+            with self.assertRaises(Denied):
+                self.current()
+
     def test_only_approved_values_and_owner_can_read(self):
         self.policy_data["grants"][0]["summaryHash"] = None
         self.save_policy()
@@ -127,6 +155,25 @@ class ReportTests(BusinessFixture):
         self.policy_data["revision"] += 1
         self.save_policy()
         self.assertTrue(self.current().items)
+
+    def test_two_listeners_share_a_withdrawal_after_invalid_effective_date(self):
+        first, peer = self.business_port(), self.business_port()
+        def offer(port):
+            status, batch, instance = self.request(port, "POST", PATH)
+            self.assertEqual(status, 201)
+            return {"X-DAP-Grant": batch["binding"]["grantId"], "X-DAP-Snapshot-Instance": instance}
+
+        left, right = offer(first), offer(peer)
+        with writer(self.database) as db:
+            db.execute("UPDATE p_report_asset SET expire_date='2027-02-30' WHERE report_pk=1")
+        self.assertEqual(self.request(first, "POST", PATH + "/confirm", headers=left)[0], 409)
+        with writer(self.database) as db:
+            db.execute("UPDATE p_report_asset SET expire_date=NULL WHERE report_pk=1")
+        self.assertEqual(self.request(peer, "POST", PATH + "/confirm", headers=right)[0], 409)
+        self.assertEqual(self.request(first, "POST", PATH)[0], 409)
+        self.policy_data["revision"] += 1
+        self.save_policy()
+        offer(first)
 
     def test_certificate_bound_delivery_confirmation_and_late_delete(self):
         port = self.business_port()

@@ -12,42 +12,9 @@ from uuid import uuid4
 from sqlalchemy import bindparam, text
 
 from ..security.machine_policy import MachineError, private_fd
+from .business_identity_schema import _TABLES, objects
+from .machine_catalog import MetricCatalogInvalid
 from .metric_identity import verify_catalog
-
-# SQL identifiers come exclusively from this closed registry.
-_TABLES = {"report": ("p_report_asset", "report_pk", "report_code")}
-
-
-def objects(kind):
-    table, pk, code = _TABLES[kind]
-    ledger = f"p_machine_{kind}_id"
-    generation = "(SELECT generation FROM p_machine_metric_generation)"
-    retire = f"""
-        SELECT dap_retire_metric({generation}, entity_id) FROM {ledger} WHERE source_pk = OLD.{pk};
-        UPDATE {ledger} SET source_pk = NULL WHERE source_pk = OLD.{pk};"""
-    create = f"""
-        SELECT dap_check_metric_generation({generation});
-        INSERT INTO {ledger} VALUES (dap_new_metric_id(), NEW.{pk});"""
-    statements = (
-        f"CREATE TABLE {ledger} (entity_id TEXT PRIMARY KEY NOT NULL, source_pk INTEGER UNIQUE)",
-        f"""CREATE TRIGGER machine_{kind}_insert BEFORE INSERT ON {table} BEGIN
-        SELECT RAISE(ABORT, 'identity replacement prohibited') WHERE EXISTS (
-          SELECT 1 FROM {table} WHERE {pk} = NEW.{pk} OR {code} = NEW.{code});
-        END""",
-        f"""CREATE TRIGGER machine_{kind}_created AFTER INSERT ON {table}
-        WHEN NEW.is_deleted = 'N' BEGIN {create} END""",
-        f"""CREATE TRIGGER machine_{kind}_update BEFORE UPDATE ON {table} BEGIN
-        SELECT RAISE(ABORT, 'identity reassignment prohibited')
-          WHERE NEW.{pk} <> OLD.{pk} OR EXISTS (
-            SELECT 1 FROM {table} WHERE {code} = NEW.{code} AND {pk} <> OLD.{pk});
-        END""",
-        f"""CREATE TRIGGER machine_{kind}_retire BEFORE UPDATE OF is_deleted ON {table}
-        WHEN OLD.is_deleted = 'N' AND NEW.is_deleted <> 'N' BEGIN {retire} END""",
-        f"""CREATE TRIGGER machine_{kind}_restore AFTER UPDATE OF is_deleted ON {table}
-        WHEN OLD.is_deleted <> 'N' AND NEW.is_deleted = 'N' BEGIN {create} END""",
-        f"""CREATE TRIGGER machine_{kind}_remove BEFORE DELETE ON {table} BEGIN {retire} END""",
-    )
-    return {sql.split()[2]: sql for sql in statements}
 
 
 def verify_business(read, kind):
@@ -56,7 +23,7 @@ def verify_business(read, kind):
         bindparam("names", tuple(expected), expanding=True)
     )
     if {item["name"]: item["sql"] for item in read(query)} != expected:
-        raise MachineError()
+        raise MetricCatalogInvalid()
 
 
 def enroll_business(config, catalog, kind):

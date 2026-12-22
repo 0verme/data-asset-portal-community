@@ -22,7 +22,7 @@ from ..contracts.typed_business import Digest, Entity, Identity as AssetIdentity
 from ..contracts.typed_indicator_search import decode_wire
 from ..db.business_identity import verify_business
 from ..db.facade import get_db_profile
-from ..db.machine_catalog import MachineCatalog
+from ..db.machine_catalog import MachineCatalog, MetricCatalogInvalid
 from ..db.metric_identity import is_retired, write_exclusive
 from ..db.tables import admin_user, report_asset
 from ..security.machine_policy import private_dir, private_fd, private_read
@@ -134,6 +134,8 @@ def _row(read, policy, grant):
         raise Denied("stale")
     code, name, approved, start, end = rows[0].values()
     today = datetime.now(timezone(timedelta(hours=8))).date()
+    if any(v and (not isinstance(v, str) or date.fromisoformat(v).isoformat() != v) for v in (start, end)):
+        raise Denied("stale")
     if (start and date.fromisoformat(start) > today) or (end and date.fromisoformat(end) < today):
         raise Denied("stale")
     return code, name, approved, None
@@ -195,6 +197,9 @@ def capture(profile, directory: Path, subject, kind, *, catalog=None, cancel_eve
     except Denied:
         retire(directory, key)
         raise
+    except (MetricCatalogInvalid, ValueError):
+        retire(directory, key)
+        raise Denied("stale") from None
     if subject.role and subject.role != policy.roleCode:
         raise Denied("unauthorized")
     scope = content_hash([PROTOCOL, kind, policy.catalogId, policy.workloadId, policy.scopeKey])
