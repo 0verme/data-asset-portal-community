@@ -2,7 +2,7 @@
 
 **专项评审稿，默认关闭。** 第一类为报表。新增类型需要分别审查字段、父级、权限、删除和引用。既有表字段 v1 和[指标协议](../typed_indicator_v1/README.md)的消息、凭据和索引保持原样。当前草案不提供生产准入。
 
-[Schema](schema.json) 规定闭合消息结构，[报表样例](report.json) 仅含合成数据，时间已过期。模型与制品摘要是占位值。使用 Python 3.11 以上和 `jsonschema[format]` 在本目录运行 `python verify.py` 校验样例和故障用例。跨仓消费方固定完整提交及 [SHA256SUMS](SHA256SUMS) 的 SHA-256，核验原始字节，拒绝额外规范来源。
+[Schema](schema.json) 规定闭合消息结构，[报表样例](report.json) 和[不含用途的最小样例](report-minimal.json)仅含合成数据，时间已过期。用途未获准时只能有 main 块，不能以 null 值构造第二个块。模型与制品摘要是占位值。使用 Python 3.11 以上和 `jsonschema[format]` 在本目录运行 `python verify.py` 校验样例和故障用例。跨仓消费方固定完整提交及 [SHA256SUMS](SHA256SUMS) 的 SHA-256，核验原始字节，拒绝额外规范来源。
 
 ## 身份与内容
 

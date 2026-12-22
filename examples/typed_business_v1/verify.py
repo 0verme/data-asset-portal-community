@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import math
+import unicodedata
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -24,7 +26,32 @@ def require(condition):
         raise ValueError("invalid exchange")
 
 
+def load(raw):
+    def unique(pairs):
+        value = dict(pairs)
+        require(len(value) == len(pairs))
+        return value
+
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+
+
+def check_values(value, field=None):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            check_values(child, key)
+    elif isinstance(value, list):
+        for child in value:
+            check_values(child)
+    elif isinstance(value, str):
+        require(value.strip() == value and bool(value))
+        require(not any(unicodedata.category(c) in {"Cc", "Cs"} for c in value))
+    elif isinstance(value, float):
+        require(field == "score" and math.isfinite(value))
+
+
 def verify(exchange, schema):
+    require(set(exchange) == {"projection", "confirmation", "publication", "search", "result", "empty", "error"})
+    check_values(exchange)
     for key, record in exchange.items():
         require(record["kind"] == ("result" if key == "empty" else key) and schema.is_valid(record))
     source = exchange["projection"]
@@ -72,6 +99,10 @@ FAULTS = (
     ("publication.artifactDigest", "0" * 64),
     ("search.entityTypes.0", "indicator"),
     ("search.topK", 21),
+    ("search.topK", 5.0),
+    ("search.query", "\n"),
+    ("result.results.0.score", float("inf")),
+    ("result.results.0.matchedChunks.0.ordinal", 0.0),
     ("search.scopeId", "0" * 64),
     ("result.results.0.ref.entityId", "07d7d202-ebde-4527-9446-1782d94afd3a"),
     ("result.results.0.matchedChunks.0.contentHash", "0" * 64),
@@ -82,11 +113,17 @@ FAULTS = (
 
 
 def main():
-    schema = json.loads((ROOT / "schema.json").read_bytes())
+    schema = load((ROOT / "schema.json").read_bytes())
+    try:
+        load(b'{"topK":1,"topK":2}')
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("accepted duplicate key")
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
-    for kind in ("report",):
-        exchange = json.loads((ROOT / f"{kind}.json").read_bytes())
+    for kind in ("report", "report-minimal"):
+        exchange = load((ROOT / f"{kind}.json").read_bytes())
         verify(exchange, validator)
         for path, value in FAULTS:
             initial = node = deepcopy(exchange)
