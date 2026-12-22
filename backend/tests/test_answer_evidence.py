@@ -1437,6 +1437,18 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(not accepted, bool(scope.gap))
             provider.complete_json.assert_called_once()
 
+    def test_attribute_evidence_does_not_cover_an_unrelated_extra_claim(self):
+        query = "标定设备采用哪种参考标准？"
+        proof = self.b.model_copy(update={"description": "参考标准由实验室登记"})
+        scope = answer_scope(query, [proof, self.a], RegisteredEdges())
+        provider = Mock()
+        provider.complete_json.return_value = output(claim(), claim("e2", "related"))
+        _, selected, error = select_evidence(provider, query, "all", scope)
+        self.assertIsNone(error)
+        self.assertFalse(selected)
+        self.assertTrue(scope.gap)
+        provider.complete_json.assert_called_once()
+
     def test_unknown_or_unregistered_attribute_is_not_an_answer(self):
         provider = Mock()
         provider.complete_json.return_value = output(claim())

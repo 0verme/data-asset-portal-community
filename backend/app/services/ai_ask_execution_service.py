@@ -946,7 +946,6 @@ class AIAskExecutionService(AIAskService):
                     matchReason="表详情已按稳定 assetId 通过 DAP 权威目录读取。",
                 )
                 candidate._detail_clipped = table_clipped
-                candidate._search_terms = recommendation._search_terms
                 verified.append(candidate)
                 continue
             if field_id is None or recommendation.asset_id != asset_id:
@@ -990,7 +989,6 @@ class AIAskExecutionService(AIAskService):
                 matchReason="字段详情已按稳定 assetId + fieldId 核实，并确认所属表身份。",
             )
             candidate._detail_clipped = field_clipped
-            candidate._search_terms = recommendation._search_terms
             candidate._parent_detail_clipped = table_clipped
             verified.append(candidate)
             events.complete(
@@ -1603,6 +1601,7 @@ class AIAskExecutionService(AIAskService):
                     self._llm_provider, query, request.scope, scope, cancel_event=cancel_signal,
                     access_check=(lambda: not access_revoked()) if typed else retrieval.access_check, request_id=trace_id,
                     typed_indicator=typed is not None,
+                    retrievals=tuple(result for _, result, _ in combined),
                 )
                 if selection_error:
                     events.error("generating", "模型返回无法验证的结构化证据选择。", {"errorCode": selection_error})

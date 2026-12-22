@@ -546,13 +546,13 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "queries": ["概念甲", "概念乙"],
             "supplementalQuery": "概念丙",
         }
-        hit = FIELD_7.model_copy()
-        hit._search_terms = ("资产明细",)
+        match = search_response("概念丙", [FIELD_7])
+        match._search_terms = {("field", 7, 11): {"资产明细"}}
         responses = {
             "概念甲": search_response("概念甲"),
             "概念乙": search_response("概念乙"),
             "如何定位资产明细？": search_response("如何定位资产明细？"),
-            "概念丙": search_response("概念丙", [hit]),
+            "概念丙": match,
         }
         service, rag, _llm, _assets = self._service(plan=plan, responses=responses)
         events = []
@@ -589,11 +589,11 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "queries": ["失败查询", "成功查询"],
             "supplementalQuery": None,
         }
-        hit = FIELD_7.model_copy()
-        hit._search_terms = ("资产明细",)
+        match = search_response("成功查询", [FIELD_7])
+        match._search_terms = {("field", 7, 11): {"资产明细"}}
         responses = {
             "失败查询": search_response("失败查询", status="unavailable", reason="timeout"),
-            "成功查询": search_response("成功查询", [hit]),
+            "成功查询": match,
             "如何定位资产明细？": search_response("如何定位资产明细？"),
         }
         service, _rag, _llm, _assets = self._service(plan=plan, responses=responses)

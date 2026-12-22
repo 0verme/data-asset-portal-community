@@ -189,7 +189,7 @@ class AIAskService:
             parent = item.related_table
             if parent is None or parent.asset_id != item.asset_id:
                 raise ValueError("field candidate parent does not match")
-            candidate = AiAskCandidate(
+            return AiAskCandidate(
                 assetId=item.asset_id,
                 fieldId=item.field_id,
                 assetType="field",
@@ -209,10 +209,8 @@ class AIAskService:
                 matchEvidence=item.match_evidence,
                 matchReason="检索候选字段、父表和稳定 ID 已由当前 DAP 目录校验。",
             )
-            candidate._search_terms = item._search_terms
-            return candidate
         if item.asset_type == "table" and item.field_id is None:
-            candidate = AiAskCandidate(
+            return AiAskCandidate(
                 assetId=item.asset_id,
                 assetType="table",
                 name=item.name,
@@ -228,8 +226,6 @@ class AIAskService:
                 matchEvidence=item.match_evidence,
                 matchReason="检索候选表和稳定 ID 已由当前 DAP 目录校验。",
             )
-            candidate._search_terms = item._search_terms
-            return candidate
         if item.asset_type in {"report", "indicator", "api"} and item.field_id is None:
             candidate = AiAskCandidate(
                 assetId=item.asset_id,
@@ -721,7 +717,7 @@ class AIAskService:
         try:
             generated, selected, selection_error = select_evidence(
                 self._llm_provider, query, request.scope, scope, cancel_event=cancel_event,
-                access_check=retrieval_plan.access_check,
+                access_check=retrieval_plan.access_check, retrievals=(retrieval,),
             )
             if selection_error:
                 progress.fail("generating", selection_error)

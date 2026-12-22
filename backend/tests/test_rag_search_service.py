@@ -113,8 +113,12 @@ class RagSearchServiceTests(unittest.TestCase):
     def test_unbound_question_needs_support_on_the_selected_catalog_fact(self):
         query = "如何定位设备校准记录？"
         self.catalog[0]["desc"] = "设备校准仅用于父级说明"
+        other = {**self.catalog[0], "assetId": 2, "name": "OTHER",
+                 "fields": [{**self.catalog[0]["fields"][0], "assetId": 2, "fieldId": 20}]}
+        self.catalog.append(other)
         for kind, terms, detail, accepted in (
             ("field", [], "销售目标之比", False),
+            ("field", [], "登记设备校准记录", False),
             ("field", ["设备校准"], "销售目标之比", False),
             ("field", ["目标"], "销售目标之比", False),
             ("field", ["备"], "备用比率", False),
@@ -133,12 +137,23 @@ class RagSearchServiceTests(unittest.TestCase):
                 }
                 if kind == "field":
                     hit["fieldId"] = 10
-                return self._search_response([hit])
+                # An earlier hit for the same ID can have no lexical hints.
+                first = {**hit, "evidence": []}
+                if json.loads(request.content)["query"] != query:
+                    return self._search_response([first])
+                # Neither the other table nor a field with the same name
+                # under it can supply evidence for the selected ID.
+                sibling = {**hit, "assetId": 2, "evidence": [
+                    {**hit["evidence"][0], "matchedTerms": ["设备校准"]},
+                ]}
+                if kind == "field":
+                    sibling["fieldId"] = 20
+                return self._search_response([first, hit, sibling])
 
             def complete(*, stage, user_payload, **kwargs):
                 if stage == "planning":
                     return json.dumps({"queryType": "natural_language", "keyConcepts": ["设备校准"],
-                                       "queries": [query], "supplementalQuery": None})
+                                       "queries": ["设备信息"], "supplementalQuery": None})
                 self.assertNotIn("untrusted remote hint", json.dumps(user_payload))
                 return json.dumps({"questionType": "general",
                                    "claims": [{"candidateKey": "e1", "relevance": "direct"}]})

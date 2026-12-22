@@ -930,14 +930,15 @@ def _states(candidate, term):
     ) if text)
 
 
-def _supported_hit(query, item):
+def _supported_hit(query, item, retrievals):
     # Retrieval hints can point to a literal, never supply facts. Validate again
     # against the original question and the selected item's own refreshed text.
     if item.retrieval_source != "external" or item.asset_type not in {"table", "field"}:
         return True
     return any(
         len(term) >= 2 and term.isalnum() and _mentioned(query, term) and _states(item, term)
-        for term in item._search_terms
+        for result in retrievals if result.status in {"available", "degraded"}
+        for term in result._search_terms.get(identity(item), ())
     )
 
 
@@ -1044,7 +1045,7 @@ class CatalogAccessRevoked(Exception):
 
 
 def select_evidence(provider, query, request_scope, scope, *, cancel_event=None, access_check=None, request_id=None,
-                    typed_indicator=False):
+                    typed_indicator=False, retrievals=()):
     by_key = {f"e{i}": c for i, c in enumerate(scope.allowed, start=1)}
     needed = {identity(c) for c in scope.required}
     required = {key for key, c in by_key.items() if identity(c) in needed}
@@ -1082,14 +1083,16 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
             if cancel_event is not None and cancel_event.is_set():
                 raise LLMProviderError("cancelled")
             answer, selected = _parse(raw, by_key, required, scope)
-            if selected and (label := _requested_attribute(query, scope)):
+            label = _requested_attribute(query, scope) if selected else None
+            if label:
                 scope.description_requested = True
                 direct = [item for item, role in selected if role == "direct"]
                 if not direct or any(not _describes_attribute(item, label) for item in direct):
                     scope.gap = "所选目录证据未说明问题中的具体属性，请补充适用的登记说明。"
                     return answer, [], None
-            elif scope.intent == "general" and not scope.required and any(
-                not _supported_hit(query, item) for item, _ in selected
+            if scope.intent == "general" and not scope.required and any(
+                not _supported_hit(query, item, retrievals)
+                for item, role in selected if not label or role != "direct"
             ):
                 scope.gap = "当前目录证据不足以核实所问内容，请补充资产名称或编码。"
                 return answer, [], None

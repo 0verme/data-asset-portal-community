@@ -190,8 +190,6 @@ class AiAskCandidate(_AiAskContract):
     _registered_caliber: str = PrivateAttr(default="")
     _indicator_registration: IndicatorRegistration | None = PrivateAttr(default=None)
     _detail_clipped: bool = PrivateAttr(default=False)
-    # Untrusted lookup hints for the final citation check. Never part of the public payload.
-    _search_terms: tuple[str, ...] = PrivateAttr(default=())
     _parent_detail_clipped: bool = PrivateAttr(default=False)
 
     asset_id: CandidateAssetId = Field(alias="assetId")

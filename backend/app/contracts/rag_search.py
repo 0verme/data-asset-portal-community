@@ -190,8 +190,6 @@ class RagRecommendation(_RagContractModel):
     _registered_caliber: str = PrivateAttr(default="")
     _indicator_registration: IndicatorRegistration | None = PrivateAttr(default=None)
     _detail_clipped: bool = PrivateAttr(default=False)
-    # Untrusted lookup hints for the final citation check. Never part of the public payload.
-    _search_terms: tuple[str, ...] = PrivateAttr(default=())
 
     asset_id: RemoteStableId = Field(alias="assetId")
     field_id: int | None = Field(default=None, alias="fieldId", gt=0)
@@ -227,6 +225,8 @@ class RagRecommendation(_RagContractModel):
 class RagRecommendationsResponse(_RagContractModel):
     """DAP's public optional response; no retrieval score or remote metadata."""
 
+    # Untrusted lookup hints per verified v1 identity. Never part of the public payload.
+    _search_terms: dict[tuple[str, int, int | None], set[str]] = PrivateAttr(default_factory=dict)
     _exact_indicators: ExactIndicatorMatches | None = PrivateAttr(default=None)
     _exact_parent_ids: frozenset[int] | None = PrivateAttr(default=None)
     _exact_scoped_fields: tuple[int, frozenset[int]] | None = PrivateAttr(default=None)

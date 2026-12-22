@@ -53,15 +53,15 @@ FIELD = RagRecommendation(
 
 class StubRagService:
     def __init__(self, response=None, error=None):
-        balance = FIELD.model_copy()
-        balance._search_terms = ("余额",)
         self.response = response or RagRecommendationsResponse(
             query="贷款余额在哪个表？",
             status="available",
-            recommendations=[TABLE, balance],
+            recommendations=[TABLE, FIELD],
             count=2,
             elapsedMs=1,
         )
+        if response is None:
+            self.response._search_terms = {("field", 7, 11): {"余额"}}
         self.error = error
         self.calls = []
         self.configured = True
