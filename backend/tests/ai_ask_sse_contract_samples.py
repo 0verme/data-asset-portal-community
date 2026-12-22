@@ -340,7 +340,10 @@ def capture_phase2(observation, mode):
     )
     base = AIAskService(retrieval, llm, assets_service=assets)
     executor = AIAskExecutionService(base, assets)
-    return capture_stream(f"{mode}_{observation['status']}", query, base, executor)
+    # Record one valid interleaving. The wire fixture compares every frame,
+    # including its position. Scheduling is not part of the SSE contract.
+    with patch("backend.app.services.ai_ask_execution_service._MAX_PARALLEL_SEARCHES", 1):
+        return capture_stream(f"{mode}_{observation['status']}", query, base, executor)
 
 
 def build_contract_samples() -> dict[str, Any]:

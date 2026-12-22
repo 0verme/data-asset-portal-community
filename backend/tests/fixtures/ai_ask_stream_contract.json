@@ -182,7 +182,7 @@
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：gross_sales_amount\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"gross_sales_amount\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1,\"status\":\"running\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：sales_amount\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"sales_amount\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1,\"status\":\"running\"}}"
         },
         {
           "event": "step_start",
@@ -194,11 +194,11 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：gross_sales_amount\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"gross_sales_amount\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestedMode\":\"local\",\"effectiveMode\":\"local\",\"channelsUsed\":[\"local_keyword\"],\"requestCount\":0,\"resultCount\":0,\"deduplicatedCount\":0,\"verifiedCount\":0,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"resultsTruncated\":false,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0002\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：sales_amount\",\"data\":{\"searchId\":\"searchid0002\",\"query\":\"sales_amount\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestedMode\":\"local\",\"effectiveMode\":\"local\",\"channelsUsed\":[\"local_keyword\"],\"requestCount\":0,\"resultCount\":0,\"deduplicatedCount\":0,\"verifiedCount\":0,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"resultsTruncated\":false,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
         },
         {
           "event": "step_start",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：sales_amount\",\"data\":{\"searchId\":\"searchid0003\",\"query\":\"sales_amount\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1,\"status\":\"running\"}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索：gross_sales_amount\",\"data\":{\"searchId\":\"searchid0003\",\"query\":\"gross_sales_amount\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestCount\":0,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1,\"status\":\"running\"}}"
         },
         {
           "event": "step_start",
@@ -210,7 +210,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：sales_amount\",\"data\":{\"searchId\":\"searchid0003\",\"query\":\"sales_amount\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestedMode\":\"local\",\"effectiveMode\":\"local\",\"channelsUsed\":[\"local_keyword\"],\"requestCount\":0,\"resultCount\":0,\"deduplicatedCount\":0,\"verifiedCount\":0,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"resultsTruncated\":false,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"search-searchid0003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"检索完成：gross_sales_amount\",\"data\":{\"searchId\":\"searchid0003\",\"query\":\"gross_sales_amount\",\"startedAt\":\"2026-01-01T00:00:00.000Z\",\"finishedAt\":\"2026-01-01T00:00:00.000Z\",\"retrievalMode\":\"local\",\"requestedMode\":\"local\",\"effectiveMode\":\"local\",\"channelsUsed\":[\"local_keyword\"],\"requestCount\":0,\"resultCount\":0,\"deduplicatedCount\":0,\"verifiedCount\":0,\"hits\":[],\"status\":\"available\",\"errorCode\":null,\"resultsTruncated\":false,\"dapMode\":\"local\",\"providerBranch\":\"local\",\"round\":1}}"
         },
         {
           "event": "step_complete",
