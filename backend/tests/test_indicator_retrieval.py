@@ -47,19 +47,39 @@ class IndicatorRoutingTests(unittest.TestCase):
                 "客单价等于销售额除以有效订单数。",
                 {"a": "销售额", "b": "有效订单数"}, target="客单价", expressions=("a/b",), read=catalog.get,
             )
-            for formula, second, expected in (
-                ("A * B", ("B",), "avoid_direct_reuse"), ("A / B", ("B",), "confirm_conditions"),
-                ("A * B", (), "confirm_conditions"), ("A * BB", ("B",), "confirm_conditions"),
+            for formula, second, coverage, literal, expected in (
+                ("A * B", ("B",), "complete", None, "avoid_direct_reuse"),
+                ("A / B", ("B",), "complete", None, "confirm_conditions"),
+                ("A * B", (), "complete", None, "confirm_conditions"),
+                ("A * BB", ("B",), "complete", None, "confirm_conditions"),
+                ("A * B", ("B",), "candidates_truncated", None, "confirm_conditions"),
+                ("A * B", ("B",), "insufficient_evidence", None, "confirm_conditions"),
+                ("A * B", ("B",), "candidates_truncated", "B", "avoid_direct_reuse"),
             ):
                 catalog["C"]["caliberFormula"] = formula
                 lookup = question.lookup(
-                    "catalog_incomplete", {"a": RoleLookup("complete", ("A",)), "b": RoleLookup("complete", second)},
+                    "catalog_incomplete", {
+                        "a": RoleLookup("complete", ("A",)),
+                        "b": RoleLookup(coverage, second, verified_literal=literal),
+                    },
                     {"a/b": RoleLookup("complete", ("C",))},
                 )
                 advice = question.publish(lookup, Comparison()).branches[0].target.candidates[0].advice
                 self.assertEqual(advice.kind, expected)
                 if expected == "avoid_direct_reuse":
                     self.assertEqual(advice.evidence.quote, formula)
+
+            catalog["C"]["caliberFormula"] = "A / B"
+            wrong_plan = review(
+                "客单价等于销售额除以有效订单数。",
+                {"a": "销售额", "b": "有效订单数"}, target="客单价", expressions=("a*b",), read=catalog.get,
+            )
+            lookup = wrong_plan.lookup(
+                "complete", {"a": RoleLookup("complete", ("A",)), "b": RoleLookup("complete", ("B",))},
+                {"a*b": RoleLookup("complete", ("C",))},
+            )
+            advice = wrong_plan.publish(lookup, Comparison()).branches[0].target.candidates[0].advice
+            self.assertEqual(advice.kind, "confirm_conditions")
 
     def test_only_healthy_zero_can_be_empty(self):
         for status, reason, state in (
@@ -91,8 +111,12 @@ class ChannelTests(fixture.TypedSnapshotFixture):
         )
         lease = service.issue(issuer=self.issuer, identity=self.issuer, workload_id=self.issuer.user)
         page = service.read_page(**self._credentials(lease))
+        from backend.app.contracts.typed_indicator_search import chunk_parts
+        from backend.app.contracts.typed_indicator_snapshot import Entity
+
         self.receipt = wire.receipt_for(
-            binding=lease.binding, entityCount=len(page["items"]), chunkCount=len(page["items"]),
+            binding=lease.binding, entityCount=len(page["items"]),
+            chunkCount=sum(len(chunk_parts(Entity.model_validate(item))) for item in page["items"]),
             coverageByType={"indicator": "complete"},
         )
         self.write("service.token", b"synthetic-distinct-indicator")
@@ -114,7 +138,8 @@ class ChannelTests(fixture.TypedSnapshotFixture):
 
     def test_approval_is_per_use_and_spawns_carry_no_material(self):
         self.assertEqual(self.state(self.ask), "not_configured")
-        for purpose in ("development", "ask"):
+        for purpose, digest in (("development", "1"), ("ask", "2")):
+            self.receipt = wire.receipt_for(**dict(self.receipt, artifactDigest=digest * 64))
             self.approve(purpose)
             for channel in (self.ask, self.dev):
                 self.assertEqual(self.state(channel), "configured" if channel.purpose == purpose else "unauthorized")
@@ -161,6 +186,51 @@ class ChannelTests(fixture.TypedSnapshotFixture):
         # Once the previous approval is observed to be revoked in flight,
         # republishing is required before the same generation can serve again.
         self.assertEqual(self.state(self.dev), "stale")
+
+    def test_withdrawal_between_workers_requires_fresh_generation(self):
+        for case in ("missing", "removed-purpose", "malformed"):
+            self.receipt = wire.receipt_for(**dict(self.receipt, artifactDigest=wire.content_hash(case)))
+            self.approve("ask", "development")
+            self.assertEqual(self.state(self.ask), "configured")
+            if case == "removed-purpose":
+                self.approve("development")
+                self.assertEqual(self.state(self.ask), "unauthorized")
+            elif case == "malformed":
+                self.write("approval.json", b"{")
+                self.assertEqual(self.state(self.ask), "unavailable")
+            else:
+                (self.directory / "approval.json").unlink()
+                self.assertEqual(self.state(self.ask), "not_configured")
+            self.approve("ask", "development")
+            self.assertEqual(self.state(IndicatorChannel("ask")), "stale")
+            self.assertEqual(self.state(IndicatorChannel("development")), "stale")
+
+    def test_post_model_recheck_durably_retires_the_previous_generation(self):
+        from backend.app.contracts.typed_indicator_search import SearchResult
+
+        for case in ("missing", "removed-purpose", "changed-url"):
+            self.receipt = wire.receipt_for(**dict(self.receipt, artifactDigest=wire.content_hash(case)))
+            self.approve("ask", "development")
+            search = self.ask.for_subject("internal", self.subject)
+            result = SearchResult.model_validate(dict(
+                wire.GOLDEN["result"], indexGeneration=self.receipt["indexGeneration"],
+            ))
+            with patch.object(retrieval._RequestHTTP, "search_indicators", return_value=result) as dispatch:
+                args = dict(identity=self.issuer, profile=wire.PROFILE)
+                found = search.discover("SYN-A", **args)
+                self.assertTrue(found.candidates)
+                if case == "removed-purpose":
+                    self.approve("development")
+                elif case == "missing":
+                    (self.directory / "approval.json").unlink()
+                else:
+                    self.config.return_value = wire.CONFIG.model_copy(update={"service_url": "https://other.invalid"})
+                self.assertFalse(search.revalidate(found.candidates, **args))
+                self.config.return_value = wire.CONFIG
+                self.approve("ask", "development")
+                self.assertEqual(self.state(IndicatorChannel("ask")), "stale")
+                self.assertEqual(search.discover("SYN-A", **args).reason_code, "stale")
+                self.assertEqual(dispatch.call_count, 1)
 
     def test_revocation_survives_a_new_request_and_new_factory(self):
         self.approve("ask", "development")

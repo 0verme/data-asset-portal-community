@@ -242,8 +242,13 @@ class IndicatorDevelopmentExecution:
                 "stale", "unauthorized", "not_configured", "unsupported", "unavailable",
                 "partial", "empty", "insufficient_evidence", "available",
             ) if key in states)
+            failed = all(pool.failed for pool in pools.values())
+            if failed and state == "partial":
+                state = "unavailable"
+            elif not failed and len(states) > 1 and state in {"empty", "insufficient_evidence"}:
+                state = "partial"
             report_discovery(events, state)
-            if all(pool.failed for pool in pools.values()):
+            if failed:
                 events.error("retrieving", "本轮没有可用的指标检索结果。")
                 return AiAskResponse(
                     status="retrieval_unavailable", answer=str(IndicatorUnavailable(state)),
@@ -339,7 +344,7 @@ class IndicatorDevelopmentExecution:
             events.error("verifying", "指标登记证据无法核验。")
             return _failure("asset_verification_unavailable", started)
         if typed is not None and reason is None:
-            if any(pool.status == "unavailable" for pool in pools.values()):
+            if any(pool.status in {"unavailable", "partial"} for pool in pools.values()):
                 reason = "retrieval_unavailable"
             elif any(pool.status == "unsupported" for pool in pools.values()):
                 reason = "retrieval_disabled"

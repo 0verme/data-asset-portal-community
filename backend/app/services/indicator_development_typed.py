@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from ..db.facade import resolve_db_profile_name
 from .indicator_development_search import Pool, _ROLE_LIMIT
 from .indicator_retrieval import discovery_state
-from .typed_indicator_search import IndicatorDiscovery, TypedIndicatorSearch, VerifiedIndicator
+from .typed_indicator_search import EvidenceRequirements, IndicatorDiscovery, TypedIndicatorSearch, VerifiedIndicator
 
 
 @dataclass
@@ -15,13 +15,15 @@ class TypedPool(Pool):
     status: str
     uncertain: bool
     state: str
+    verified_literal: str | None
 
     def resolve(self, *args, **kwargs):
         lookup = super().resolve(*args, **kwargs)
         if self.status == "partial":
-            return replace(lookup, coverage="catalog_incomplete", details_complete=False)
+            return replace(lookup, coverage="catalog_incomplete", details_complete=False, query_failed=True)
         if self.failed:
             return replace(lookup, details_complete=False)
+        lookup = replace(lookup, verified_literal=self.verified_literal)
         # A healthy empty result, a missing comparison or an unreturned namesake
         # is not evidence of absence in the user's visible catalog.
         if lookup.coverage == "complete" and (self.uncertain or not lookup.candidate_ids):
@@ -47,23 +49,29 @@ class TypedDevelopmentSearch:
         self.check()
         discovery: IndicatorDiscovery = self.authority.discover(
             label, identity=self.identity, profile=self.profile, cancel_event=self.cancel_event,
+            requirements=EvidenceRequirements(literal_subject=label),
         )
         self.check()
         ids = []
+        literal = None
         uncertain = False
         if discovery.status in {"ok", "truncated"}:
             for item in discovery.candidates[:_ROLE_LIMIT]:
                 code = item.entity.code
-                if self.facts.setdefault(code, item) != item:
+                if item.requirements_match:
+                    literal = code
+                # Literal binding is role-specific. Only compare registration facts across pools.
+                fact = replace(item, requirements_match=False)
+                if self.facts.setdefault(code, fact) != fact:
                     # The user-facing citation key cannot represent two UUIDs.
                     self.conflict = True
                 ids.append(code)
-                uncertain |= item.same_name_ambiguous or not item.requirements_match
+                uncertain |= item.same_name_ambiguous
         return TypedPool(
             tuple(ids), (label,), label,
             discovery.status == "truncated" or len(discovery.candidates) > _ROLE_LIMIT,
-            discovery.status in {"unsupported", "unavailable"},
-            discovery.status, uncertain, discovery_state(discovery),
+            discovery.status in {"unsupported", "unavailable", "partial"},
+            discovery.status, uncertain, discovery_state(discovery, sufficient=literal is not None), literal,
         )
 
     def read_detail(self, code):

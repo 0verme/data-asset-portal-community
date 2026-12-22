@@ -231,6 +231,10 @@ class TypedIndicatorSearch:
             if error.code in {"SNAPSHOT_AUTH_REQUIRED", "SNAPSHOT_FORBIDDEN", "SNAPSHOT_POLICY_CHANGED"}:
                 self._fenced.set()
             return False
+        except RagHttpClientError as error:
+            if error.reason_code == "stale":
+                self._fenced.set()
+            return False
         except Exception:
             return False
         finally:
@@ -307,7 +311,7 @@ class TypedIndicatorSearch:
             return IndicatorDiscovery("truncated" if remote.truncated else "ok", candidates=tuple(verified))
         except RagHttpClientError as error:
             reason = error.reason_code
-            if reason in {"stale", "generation_conflict"}:
+            if reason in {"stale", "generation_conflict", "unauthorized", "forbidden"}:
                 self._fenced.set()
             if reason in {"disabled", "unsupported_version", "unsupported_type"}:
                 return IndicatorDiscovery("unsupported", reason)

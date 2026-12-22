@@ -82,14 +82,48 @@ class _ReceiptFence:
         self.marker = directory / ("retired-" + generation)
         self.retired = False
 
+    @classmethod
+    def read(cls, directory):
+        """Observe withdrawals even between isolated processes, including a missing file."""
+        import fcntl
+
+        # Keep only the last control file (no tokens). Serialize the observation,
+        # never the request, remote call or DAP metadata reads.
+        fd = private_fd(directory / "last-approval.json", os.O_RDWR | os.O_CREAT)
+        with os.fdopen(fd, "r+b") as state:
+            fcntl.flock(state, fcntl.LOCK_EX)
+            prior = state.read(32769)
+            old = _Approval.model_validate(decode_wire(prior)) if prior else None
+            try:
+                raw = private_read(directory / "approval.json", 32768)
+                current = _Approval.model_validate(decode_wire(raw))
+            except Exception:
+                if old:
+                    cls(directory, prior, old.publication.indexGeneration).set()
+                raise
+            if prior != raw:
+                if old and (not set(old.purposes).issubset(current.purposes)
+                            or old.model_copy(update={"purposes": current.purposes}) != current):
+                    cls(directory, prior, old.publication.indexGeneration).set()
+                state.seek(0)
+                state.write(raw)
+                state.truncate()
+                state.flush()
+                os.fsync(fd)
+            return current, cls(directory, raw, current.publication.indexGeneration)
+
     def is_set(self):
         if self.retired:
             return True
         try:
             self.marker.lstat()
         except FileNotFoundError:
-            if private_read(self.directory / "approval.json", 32768) == self.raw:
-                return False
+            try:
+                if private_read(self.directory / "approval.json", 32768) == self.raw:
+                    return False
+            except Exception:
+                pass
+            self.set()
         self.retired = True
         return True
 
@@ -169,8 +203,7 @@ class IndicatorChannel:
         private_dir(directory)
         if not os.access(directory, os.W_OK):
             raise IndicatorUnavailable("unavailable")
-        raw = private_read(directory / "approval.json", 32768)
-        approval = _Approval.model_validate(decode_wire(raw))
+        approval, fence = _ReceiptFence.read(directory)
         receipt = approval.publication
         binding = receipt.binding
         if (self.purpose not in approval.purposes or approval.profile != profile
@@ -184,6 +217,7 @@ class IndicatorChannel:
             if resolve_retrieval_mode(config) != "external" or not config.enabled:
                 raise RagHttpClientError("disabled")
             if config.service_url.rstrip("/") != approval.serviceUrl.rstrip("/"):
+                fence.set()
                 raise RagHttpClientError("stale")
             return config
 
@@ -191,7 +225,6 @@ class IndicatorChannel:
             approved_config()
         except RagHttpClientError as error:
             raise IndicatorUnavailable("unauthorized" if error.reason_code == "stale" else "not_configured") from None
-        fence = _ReceiptFence(directory, raw, receipt.indexGeneration)
         if fence.is_set():
             raise IndicatorUnavailable("stale")
         authority = TypedIndicatorSearch(

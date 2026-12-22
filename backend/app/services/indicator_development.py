@@ -55,6 +55,8 @@ class RoleLookup:
     truncated: bool = False
     query_failed: bool = False
     details_complete: bool = True
+    # A DAP-side unique literal across the approved projection, independent of Top-K.
+    verified_literal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -610,7 +612,7 @@ class DevelopmentReview:
                 comparison.targets.get(expr),
                 conditions["target"],
             )
-            verify_target_operator(target, expr, operands)
+            verify_target_operator(target, expr, operands, lookup.operands, self.request.query)
             branches.append(
                 FormulaBranch(
                     expression=expr,

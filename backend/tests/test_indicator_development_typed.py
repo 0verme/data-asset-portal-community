@@ -211,6 +211,23 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
         self.failures = {"SYN-2": (422, "unsupported_type")}
         self.assertEqual(self.run_stream()["reasonCode"], "retrieval_disabled")
 
+    def test_only_all_healthy_empty_roles_are_empty_and_all_503_incomplete_fail(self):
+        self.enroll()
+        for expected_state in ("partial", "empty", "unavailable"):
+            if expected_state == "empty":
+                self.hits.clear()
+            if expected_state == "unavailable":
+                self.failures = {k: (503, "incomplete") for k in ("合成轨道率", "SYN-2", "SYN-3", "未知数量")}
+            frames = sse(self.client.post(STREAM, json=REQUEST))
+            states = [p["data"]["status"] for _, p in frames if p.get("step_id") == "indicator-evidence"]
+            self.assertEqual(states, [expected_state])
+            if expected_state == "unavailable":
+                self.assertEqual(frames[-1][1]["data"]["status"], "failed")
+                response = frames[-2][1]["data"]["response"]
+                self.assertEqual(response["status"], "retrieval_unavailable")
+                self.assertFalse(response["citations"])
+        self.catalog.get_indicator_page.assert_not_called()
+
     def test_comparison_cannot_expand_the_approved_pool_or_rebind_an_operand(self):
         self.enroll()
         self.compare = lambda: {"operands": {"c": ADVICE, "a": {"advice": {"SYN-4": ADVICE["advice"]["SYN-A"]}}}}

@@ -40,22 +40,34 @@ def _binary_parts(formula: str):
     return formula[op], left, right
 
 
-def verify_target_operator(target: AssetMatch, expression: str, operands) -> None:
+def verify_target_operator(target: AssetMatch, expression: str, operands, scopes, query: str) -> None:
     """Veto a conflicting operator only for two unambiguously bound registration codes."""
     parts = _binary_parts(expression)
     if not parts:
         return
     requested, left, right = parts
+    if left not in operands or right not in operands or requested not in _TEXT_OPERATORS:
+        return
+    # Check the literal operation in the user's own words. A model plan alone
+    # cannot establish that the user asked for a different operator.
+    lhs = re.escape(operands[left].requirement)
+    rhs = re.escape(operands[right].requirement)
+    if not re.search(rf"{lhs}\s*(?:{_TEXT_OPERATORS[requested]}|{re.escape(requested)})\s*{rhs}", query):
+        return
     codes = []
     for key in (left, right):
-        if key not in operands:
-            return
         operand = operands[key]
+        scope = scopes.get(key)
+        if not scope or scope.query_failed or not operand.match.search.detailsComplete:
+            return
         rows = [candidate.registration for candidate in operand.match.candidates
                 if operand.requirement in {candidate.registration.name, candidate.registration.citation.asset_id}]
         if len(rows) != 1:
             return
-        codes.append(rows[0].citation.asset_id)
+        code = rows[0].citation.asset_id
+        if scope.verified_literal != code and (scope.coverage != "complete" or scope.truncated):
+            return
+        codes.append(code)
     for candidate in target.candidates:
         formula = candidate.registration.caliberFormula
         stored = _binary_parts(formula)
