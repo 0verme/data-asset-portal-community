@@ -11,7 +11,10 @@ from .business_projection import Denied
 from .business_search import authorized, discover
 from .indicator_answer import inline_catalog_text
 
-_LABELS = {"report": ("报表", "用途"), "api": ("API", "描述"), "root": ("词根", "释义")}
+_LABELS = {
+    "report": ("报表", "用途"), "api": ("API", "描述"),
+    "root": ("词根", "释义"), "code_table": ("码值表", "说明"),
+}
 _MESSAGES = {
     "unauthorized": "当前主体未获准使用该业务资产分区。",
     "not_configured": "尚未配置该类型的独立授权与发布回执。",

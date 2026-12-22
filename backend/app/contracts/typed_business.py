@@ -16,7 +16,7 @@ from .typed_indicator_snapshot import Digest, Wire
 
 PROTOCOL = "typed-business/1"
 TEMPLATE = "business-chunk/1"
-Kind = Literal["report", "api", "root"]
+Kind = Literal["report", "api", "root", "code_table"]
 KINDS = get_args(Kind)
 Identity = Annotated[str, Field(pattern=UUID_PATTERN)]
 Label = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
@@ -52,6 +52,10 @@ class Entity(Wire):
     @model_validator(mode="after")
     def verify(self):
         pattern = r"[a-z0-9]{1,64}" if self.ref.entityType == "root" else r"[A-Z][A-Z0-9_-]{2,63}"
+        if self.ref.entityType == "code_table":
+            if self.summary is not None:
+                raise ValueError("code tables carry no summary")
+            pattern = r"[A-Z][A-Z0-9_]{1,63}"
         if not re.fullmatch(pattern, self.code):
             raise ValueError("invalid business code")
         if ((self.ref.entityType == "api") != (self.parentRef is not None)

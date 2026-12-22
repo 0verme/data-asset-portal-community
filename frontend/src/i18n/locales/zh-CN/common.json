@@ -1091,7 +1091,8 @@
         "indicator": "指标",
         "report": "报表",
         "api": "API",
-        "root": "词根"
+        "root": "词根",
+        "code_table": "码值表"
       },
       "direct": "直接相关",
       "related": "相关线索 · 非直接结论",

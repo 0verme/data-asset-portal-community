@@ -13,24 +13,26 @@ from threading import Event
 from time import monotonic
 
 from pydantic import Field, model_validator
-from sqlalchemy import column, literal, select, table
+from sqlalchemy import column, func, literal, select, table
 
 from ..application import Identity
 from ..authorization.core import AuthorizationService
 from ..contracts.catalog_snapshot import canonical_bytes, content_hash
+from ..contracts.parameter_dictionary import MANUAL_VALUE_PROTECTED_CODES
 from ..contracts.typed_business import Digest, Entity, Identity as AssetIdentity, Kind, Label, PROTOCOL, Wire
 from ..contracts.typed_indicator_search import decode_wire
 from ..db.business_identity import verify_business
 from ..db.facade import get_db_profile
 from ..db.machine_catalog import MachineCatalog, MetricCatalogInvalid
 from ..db.metric_identity import is_retired, write_exclusive
-from ..db.tables import admin_user, api_asset, report_asset, root_item, system_table
+from ..db.tables import admin_user, api_asset, code_category, manual_code_table, report_asset, root_item, system_table
 from ..security.machine_policy import private_dir, private_fd, private_read
 from .typed_indicator_projection import _attribute_is_safe, _ViewAuthorizationRepository
 
 _PERMISSIONS = {
     "report": {"metadata:read", "report:read"},
     "root": {"metadata:read", "root:read"},
+    "code_table": {"metadata:read", "code_table:read"},
     "api": {"metadata:read", "api_asset:read", "asset:read"},
 }
 _UNSAFE = re.compile(
@@ -72,6 +74,8 @@ class Policy(Wire):
     def check_grants(self):
         if any((self.entityType == "api") != isinstance(grant, ApiGrant) for grant in self.grants):
             raise ValueError("invalid parent approval")
+        if self.entityType == "code_table" and any(g.summaryHash is not None for g in self.grants):
+            raise ValueError("only manual headers can be approved")
         return self
 
 
@@ -157,6 +161,30 @@ def _api_row(read, directory, policy, grant):
     return code, name, approved, parent
 
 
+def _header_row(read, grant):
+    ledger = table("p_machine_code_table_id", column("entity_id"), column("source_pk"))
+    header = manual_code_table.c
+    rows = read(select(header.table_code, header.table_name).select_from(
+        ledger.join(manual_code_table, ledger.c.source_pk == header.table_id)
+    ).where(ledger.c.entity_id == grant.entityId, header.status_code == "enabled").limit(2))
+    if len(rows) != 1 or rows[0]["table_code"] in MANUAL_VALUE_PROTECTED_CODES:
+        raise Denied("stale")
+    return rows[0]["table_code"], rows[0]["table_name"], None, None
+
+
+def _check_header_groups(read, items):
+    # At most 100 approved codes. Check ownership once per view, never fetch values.
+    codes = [item.code for item in items]
+    if not codes:
+        return
+    blanks = " \t\n\r\v\f"
+    category = func.upper(func.trim(code_category.c.category_code, blanks))
+    header = func.upper(func.trim(manual_code_table.c.table_code, blanks))
+    if (read(select(literal(1)).where(category.in_(codes)).limit(1))
+            or read(select(literal(1)).where(header.in_(codes)).group_by(header).having(func.count() > 1).limit(1))):
+        raise Denied("stale")
+
+
 def _root_row(read, grant):
     ledger = table("p_machine_root_id", column("entity_id"), column("source_pk"))
     target = root_item.c
@@ -195,6 +223,8 @@ def _read_item(read, directory, policy, grant):
         raise Denied("stale")
     if policy.entityType == "api":
         code, name, summary, parent = _api_row(read, directory, policy, grant)
+    elif policy.entityType == "code_table":
+        code, name, summary, parent = _header_row(read, grant)
     elif policy.entityType == "root":
         code, name, summary, parent = _root_row(read, grant)
     else:
@@ -245,6 +275,8 @@ def capture(profile, directory: Path, subject, kind, *, catalog=None, cancel_eve
             items = tuple(_read_item(read, location, policy, grant) for grant in sorted(
                 policy.grants, key=lambda g: g.entityId
             ))
+            if kind == "code_table":
+                _check_header_groups(read, items)
             if len({item.ref.entityId for item in items}) != len(items):
                 raise Denied("unverified")
         if (db.identity != db.file_identity() or get_db_profile(profile) != config

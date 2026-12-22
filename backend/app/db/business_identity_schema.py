@@ -7,6 +7,7 @@ _TABLES = {
     "report": ("p_report_asset", "report_pk", "report_code"),
     "api": ("p_api_asset", "api_pk", "api_code"),
     "root": ("p_root_item", "root_id", "root_abbr"),
+    "code_table": ("p_manual_code_table", "table_id", "table_code"),
     "system": ("p_system", "system_id", "system_code"),
 }
 
@@ -21,6 +22,15 @@ def objects(kind):
     create = f"""
         SELECT dap_check_metric_generation({generation});
         INSERT INTO {ledger} VALUES (dap_new_metric_id(), NEW.{pk});"""
+    # Manual headers use physical DELETE and have no soft-delete flag.
+    hard_only = kind == "code_table"
+    active = "" if hard_only else "WHEN NEW.is_deleted = 'N' "
+    soft_delete_triggers = () if hard_only else (
+        f"""CREATE TRIGGER machine_{kind}_retire BEFORE UPDATE OF is_deleted ON {table}
+        WHEN OLD.is_deleted = 'N' AND NEW.is_deleted <> 'N' BEGIN {retire} END""",
+        f"""CREATE TRIGGER machine_{kind}_restore AFTER UPDATE OF is_deleted ON {table}
+        WHEN OLD.is_deleted <> 'N' AND NEW.is_deleted = 'N' BEGIN {create} END""",
+    )
     statements = (
         f"CREATE TABLE {ledger} (entity_id TEXT PRIMARY KEY NOT NULL, source_pk INTEGER UNIQUE)",
         f"""CREATE TRIGGER machine_{kind}_insert BEFORE INSERT ON {table} BEGIN
@@ -28,16 +38,13 @@ def objects(kind):
           SELECT 1 FROM {table} WHERE {pk} = NEW.{pk} OR {code} = NEW.{code});
         END""",
         f"""CREATE TRIGGER machine_{kind}_created AFTER INSERT ON {table}
-        WHEN NEW.is_deleted = 'N' BEGIN {create} END""",
+        {active}BEGIN {create} END""",
         f"""CREATE TRIGGER machine_{kind}_update BEFORE UPDATE ON {table} BEGIN
         SELECT RAISE(ABORT, 'identity reassignment prohibited')
           WHERE NEW.{pk} <> OLD.{pk} OR EXISTS (
             SELECT 1 FROM {table} WHERE {code} = NEW.{code} AND {pk} <> OLD.{pk});
         END""",
-        f"""CREATE TRIGGER machine_{kind}_retire BEFORE UPDATE OF is_deleted ON {table}
-        WHEN OLD.is_deleted = 'N' AND NEW.is_deleted <> 'N' BEGIN {retire} END""",
-        f"""CREATE TRIGGER machine_{kind}_restore AFTER UPDATE OF is_deleted ON {table}
-        WHEN OLD.is_deleted <> 'N' AND NEW.is_deleted = 'N' BEGIN {create} END""",
+        *soft_delete_triggers,
         f"""CREATE TRIGGER machine_{kind}_remove BEFORE DELETE ON {table} BEGIN {retire} END""",
     )
     return {sql.split()[2]: sql for sql in statements}

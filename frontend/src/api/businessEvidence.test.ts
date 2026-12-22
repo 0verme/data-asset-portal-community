@@ -42,3 +42,23 @@ test("the root categories abbreviation never selects the category-list route", (
     citations: [{ ...root, assetId: "categories" }],
   }));
 });
+
+test("code tables use an approved header and never navigate by reusable table code", () => {
+  const header = { assetType: "code_table" as const, assetId: id, source: "dap_catalog" };
+  const candidate = {
+    ...header, retrievalSource: "external", displayName: "月相分类", name: "CT_PHASE",
+    matchReason: "获准的表头", description: "", relevance: "direct", domain: "", layer: "",
+  };
+  const response = {
+    status: "answered", answer: "已核验", candidates: [candidate], citations: [header],
+    retrievalStatus: "available", generationStatus: "completed", resultsTruncated: false,
+    elapsedMs: 10, reasonCode: null,
+  };
+  const parsed = parseAiAskResponse(response);
+  assert.ok(parsed.candidates[0]);
+  assert.equal(businessEvidenceLink(parsed.candidates[0]), `/?evidence=code_table.${id}`);
+  assert.equal(businessEvidenceLink({ ...header, assetId: candidate.name }), null);
+  for (const extra of [{ retrievalSource: "local" }, { description: "unapproved" }]) {
+    assert.throws(() => parseAiAskResponse({ ...response, candidates: [{ ...candidate, ...extra }] }));
+  }
+});
