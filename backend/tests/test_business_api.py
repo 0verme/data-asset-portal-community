@@ -85,8 +85,7 @@ class ApiProjectionTests(ApiFixture):
         from backend.app.services.ai_ask_execution_service import AIAskExecutionService
         from backend.app.services.ai_ask_service import AIAskService
         from backend.app.services.business_search import Evidence
-        from backend.app.services.retrieval_provider import QuestionRetrieval
-        from backend.tests.test_business_search import OWNER, SELECTION, SERVICE
+        from backend.tests.test_business_search import OWNER, SELECTION, SERVICE, external_plan
 
         with writer(self.database) as db:
             db.execute(API, (3, "API_ALT", "轨道计划查询", 1, "另一种计划登记。"))
@@ -99,7 +98,7 @@ class ApiProjectionTests(ApiFixture):
         llm.is_enabled.return_value = True
         llm.complete_json.return_value = SELECTION
         service = AIAskExecutionService(AIAskService(Mock(), llm), Mock())
-        plan = QuestionRetrieval("external", "internal", OWNER, (("external", Mock()),))
+        plan = external_plan(Mock())
 
         def ask(query):
             return service.ask(AiAskRequest(query=query), profile="internal", subject=OWNER,

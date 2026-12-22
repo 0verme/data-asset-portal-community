@@ -140,8 +140,7 @@ class RootProjectionTests(RootFixture):
         from backend.app.services.ai_ask_service import AIAskService
         from backend.app.services.answer_evidence import AnswerScope, _description_gap
         from backend.app.services.business_search import Evidence
-        from backend.app.services.retrieval_provider import QuestionRetrieval
-        from backend.tests.test_business_search import OWNER, SELECTION, SERVICE
+        from backend.tests.test_business_search import OWNER, SELECTION, SERVICE, external_plan
 
         self.policy_data["grants"][0]["summaryHash"] = None
         self.save_policy()
@@ -151,7 +150,7 @@ class RootProjectionTests(RootFixture):
         llm = Mock()
         llm.complete_json.return_value = SELECTION
         service = AIAskExecutionService(AIAskService(Mock(), llm), Mock())
-        plan = QuestionRetrieval("external", "internal", OWNER, (("external", Mock()),))
+        plan = external_plan(Mock())
 
         def ask(query):
             return service.ask(AiAskRequest(query=query), profile="internal", subject=OWNER,

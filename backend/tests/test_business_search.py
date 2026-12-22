@@ -20,13 +20,20 @@ from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService
 from backend.app.services.business_projection import Denied
 from backend.app.services.rag_search_http_client import RagSearchHttpClient
-from backend.app.services.retrieval_provider import QuestionRetrieval
+from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
 from backend.tests.test_business_projection import BusinessFixture, INSERT, PROFILE, writer
 
 OWNER = AuthorizationSubject("snapshot-owner", "maintainer")
 QUESTION = "报表 月面观测日报 的用途是什么？"
 SERVICE = RagSearchConfig(enabled=True, retrievalMode="external", serviceUrl="http://127.0.0.1:15400")
 SELECTION = '{"questionType":"general","claims":[{"candidateKey":"e1","relevance":"direct"}]}'
+
+
+def external_plan(provider, subject=OWNER):
+    router = ModeAwareRetrievalProvider(
+        Mock(), provider, lambda: SERVICE.model_dump(by_alias=True),
+    )
+    return router.for_question("internal", subject)
 
 
 class BusinessSearchTests(BusinessFixture):
@@ -96,12 +103,13 @@ class BusinessSearchTests(BusinessFixture):
 
     def ask(self, query=QUESTION, subject=OWNER):
         self.steps = []
-        plan = QuestionRetrieval("external", "internal", subject, (("external", Mock()),))
+        provider = Mock()
+        plan = external_plan(provider, subject)
         result = self.execution.ask(
             AiAskRequest(query=query, topK=1), profile="internal", subject=subject, request_id="test",
             retrieval=plan, event_callback=lambda event, data: self.steps.append(data),
         )
-        plan.branches[0][1].recommend.assert_not_called()
+        provider.recommend.assert_not_called()
         return result
 
     def test_report_in_a_field_name_does_not_change_the_requested_type(self):
@@ -122,7 +130,7 @@ class BusinessSearchTests(BusinessFixture):
                     answer={"questionType": intent, "claims": [{"candidateKey": "e1", "relevance": "direct"}]},
                 )
                 executor = AIAskExecutionService(AIAskService(provider, model), assets)
-                plan = QuestionRetrieval("external", "internal", OWNER, (("external", provider),))
+                plan = external_plan(provider)
                 result = executor.ask(AiAskRequest(query=query), profile="internal", subject=OWNER,
                                       request_id="test", retrieval=plan)
                 self.assertEqual(result.status, "answered", result.answer)
