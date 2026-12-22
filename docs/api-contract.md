@@ -219,7 +219,7 @@ Base Path: `/api/assets`
 授权、SQLite 一致 capture、版本/分页/完整性、支持矩阵与回滚见
 [授权元数据快照契约](./catalog-snapshot.md)。
 
-独立工作负载实例可选的[业务资产单批交付](catalog-snapshot.md#业务资产单批交付)使用 `POST /api/v2/knowledge/report` 和 `POST /api/v2/knowledge/report/confirm`。仅 mTLS 认证，门户应用不注册这两个接口。
+门户应用不注册业务资产投影和确认接口。独立工作负载实例通过 mTLS 认证，具体路径、请求头和状态码见[业务资产单批交付](catalog-snapshot.md#业务资产单批交付)。
 
 Canonical（以 `assetId` 定位资产）：
 
