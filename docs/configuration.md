@@ -215,6 +215,24 @@ Use **System management → AI management** to save both switches and the non-se
 
 显式启用 External 或 Hybrid 的外部服务需要服务根 URL 和后端部署 Secret `RAG_SEARCH_SERVICE_TOKEN`。同机可用回环 HTTP，跨主机使用 HTTPS。根 URL 不带路径、凭据、查询串或片段。配置表与浏览器均不存储该 Token。兼容字段 `strategy` 不选择远端执行策略。普通关键词搜索独立于 RAG 推荐及 AI 问答。[HTTP 契约](api-contract.md#统一搜索)
 
+### 受信指标检索
+
+后端原生启动入口在 External 模式下为普通流式问答及指标研发使用同一套配置。两个用途分别审批，默认均未授权。先满足 External 的服务根地址与表字段服务认证要求，以及问答总开关和模型配置。研发还要求研发子开关。服务根地址必须与指标审批完全相符，指标 Token 必须独立。
+
+在后端配置 `DAP_INDICATOR_SEARCH_DIR`，使用规范绝对路径。仅使用由后端账户独占的持久目录（0700）、普通文件（0600）和支持持久化写入的本机文件系统。目录内包含以下内容。
+
+| 文件 | 来源与校验 |
+| --- | --- |
+| `projection.json` | 与 [指标导出审批](catalog-snapshot.md#dap-侧-typed-指标候选与权威回查)相同的当前策略。只含审核的身份、属性与依赖。 |
+| `approval.json` | 受信管理员在核对发布证据后安装的 JSON 对象。仅允许 `profile`（当前数据库配置名）、`serviceUrl`（批准的根地址）、`purposes`（由 `ask` 和 `development` 中已批准的用途组成的非空数组）、`publication`（完整且已独立批准的 [发布回执](../examples/typed_indicator_v1/README.md)对象）。 |
+| `service.token` | 指标服务独立 Secret，1 至 4096 个可打印、非空格 ASCII 字符。不可与表字段服务 Token 共用。 |
+| `last-approval.json` | DAP 记录上次观察到的审批及用途。所有工作进程通过本机排他文件锁共享。不得删除、编辑或回滚。 |
+| `retired-<代次摘要>` | DAP 持久化的停用标记，由后端创建。按代次在所有请求间共享。不得删除以恢复旧授权。 |
+
+每个隔离进程按题读取文件，审批和凭据不经浏览器或模型传递。仅支持已登记稳定身份账本的文件型 SQLite。PostgreSQL 的表字段投影继续可用，指标类型返回不支持。已选 External 时，指标未配置、服务失败或过期均不会转为本地检索。保留 Local 的基础目录能力。Hybrid 继续使用既有路径。本设置不改变普通门户搜索、COUNT 或匿名权限。
+
+状态读取只核验本地准入。服务是否可达、索引是否仍有效、是否有候选依赖实际检索。撤下审批、减少用途、改变已批准地址、策略失效或代次冲突后先停用该代，重新签发及发布，以原子替换方式更新获批文件。没有可用的持久撤销记录时保持停用。部署、迁移和退回见[部署手册](../DEPLOYMENT.md#启用受信指标候选)。
+
 ### Effective model settings and emergency stop
 
 The protected management endpoint returns the saved switches, a configuration source

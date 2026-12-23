@@ -40,6 +40,7 @@ from .ai_ask_service import (
     _ProgressReporter,
 )
 from .ai_ask_typed_indicator import TypedAskIndicator
+from .indicator_retrieval import IndicatorUnavailable, report_discovery
 from .answer_evidence import (
     AnswerScope, CatalogAccessRevoked, RegisteredEdges, answer_scope, identity, needs_registered_edges,
     qualified_lookup, select_evidence, target_coverage_proven, verified_parent_tables,
@@ -1248,6 +1249,10 @@ class AIAskExecutionService(AIAskService):
                     typed = TypedAskIndicator.for_question(
                         self._typed_search_factory, profile, subject, retrieval, query, metric_request,
                     )
+                except IndicatorUnavailable as error:
+                    events.error("planning", str(error), {"errorCode": "index_review_required"})
+                    report_discovery(events, error.state)
+                    return emit_answer(unavailable("retrieval_unavailable", str(error)))
                 except Exception:
                     events.error("planning", "无法建立授权指标检索。", {"errorCode": "index_review_required"})
                     return emit_answer(unavailable("retrieval_unavailable"))
@@ -1426,11 +1431,7 @@ class AIAskExecutionService(AIAskService):
             retrieval_degraded = bool(retrieval.external_block_reason) or retrieval_failed or any(response.status == "degraded" for _, response, _ in combined)
             if not merged:
                 if typed:
-                    state = "unavailable" if retrieval_failed else "degraded"
-                    if typed.status in {"unsupported", "partial"}:
-                        state = typed.status
-                    events.complete("indicator-evidence", "授权指标检索未得到可核实的唯一登记目标。",
-                                    {"status": state, "truncated": combined[0][1].results_truncated})
+                    report_discovery(events, typed.state)
                 elif metric_subject and metric_request and metric_request.explicit:
                     unavailable_lookup = not indicator_matches or indicator_matches.unavailable
                     events.complete("indicator-evidence", "目录精确指标检索未得到可核实目标。",
@@ -1442,6 +1443,8 @@ class AIAskExecutionService(AIAskService):
                         "检索未获得可核实候选，且至少一个实际检索请求失败或未发出。",
                         {"requestCount": request_count, "retrievalRounds": rounds, "resultCount": 0},
                     )
+                    if typed:
+                        return emit_answer(unavailable("retrieval_unavailable", str(IndicatorUnavailable(typed.state))))
                     return emit_answer(unavailable("retrieval_unavailable"))
                 events.complete(
                     "merge",
@@ -1601,6 +1604,7 @@ class AIAskExecutionService(AIAskService):
                     self._llm_provider, query, request.scope, scope, cancel_event=cancel_signal,
                     access_check=(lambda: not access_revoked()) if typed else retrieval.access_check, request_id=trace_id,
                     typed_indicator=typed is not None,
+                    retrievals=tuple(result for _, result, _ in combined),
                 )
                 if selection_error:
                     events.error("generating", "模型返回无法验证的结构化证据选择。", {"errorCode": selection_error})

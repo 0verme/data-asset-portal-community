@@ -930,6 +930,60 @@ def _states(candidate, term):
     ) if text)
 
 
+def _supported_hit(query, item, retrievals):
+    # Retrieval hints can point to a literal, never supply facts. Validate again
+    # against the original question and the selected item's own refreshed text.
+    if item.retrieval_source != "external" or item.asset_type not in {"table", "field"}:
+        return True
+    if _named(query, item):
+        return True
+    return any(
+        len(term) >= 2 and term.isalnum() and _mentioned(query, term) and _states(item, term)
+        and not re.fullmatch(_KIND[item.asset_type], term, re.I)
+        for result in retrievals if result.status in {"available", "degraded"}
+        for term in result._search_terms.get(identity(item), ())
+    )
+
+
+def _field_list_parents(query, candidates):
+    """Only an unqualified field list is proved solely by registered membership."""
+    tables = verified_parent_tables(candidates)
+    for group, rest in _coded_groups(query, tables, True):
+        if not re.search(_KIND["field"], rest, re.I):
+            continue
+        # Remove only listing syntax after masking verified table names. Any
+        # remaining subject still requires evidence on the field itself.
+        for start, end, title in quoted_titles(group):
+            if title and not rest[start + 1:end - 1].strip():
+                rest = rest[:start] + " " * (end - start) + rest[end:]
+        if re.fullmatch(
+            r"(?:请|列出|所有|全部|都|有哪些|有什么|有些什么|的|在|从|中|内|里|数据表|表|字段|列表|清单|"
+            r"\b(?:list|all|the|tables?|fields?|columns?|of|in|from|what|are|which)\b|[，,、。.?？\s])+",
+            rest, re.I,
+        ):
+            yield from (t.asset_id for t in tables if _named(group, t))
+
+
+def _references_supported(query, scope, selected, retrievals, attribute):
+    if scope.indicator_answer or scope.intent not in {"general", "explanation", "list"}:
+        return True
+    # Named targets, a specifically checked attribute and a registered parent
+    # are independent proofs. A requested type alone does not identify a fact.
+    bound = {identity(c) for c in scope.required} | scope.completion_targets
+    parents = {c.asset_id for c, role in selected if c.asset_type == "field" and role == "direct"}
+    listed = set(_field_list_parents(query, scope.allowed)) if scope.intent == "list" else set()
+    for item, role in selected:
+        if identity(item) in bound or (attribute and role == "direct"):
+            continue
+        if item.asset_type == "field" and item.asset_id in listed:
+            continue
+        if item.asset_type == "table" and "table" in scope.required_types and item.asset_id in parents:
+            continue
+        if not _supported_hit(query, item, retrievals):
+            return False
+    return True
+
+
 def _requested_attribute(query, scope):
     if scope.indicator_answer is not None or scope.intent not in {"general", "explanation", "location"}:
         return None
@@ -1033,7 +1087,7 @@ class CatalogAccessRevoked(Exception):
 
 
 def select_evidence(provider, query, request_scope, scope, *, cancel_event=None, access_check=None, request_id=None,
-                    typed_indicator=False):
+                    typed_indicator=False, retrievals=()):
     by_key = {f"e{i}": c for i, c in enumerate(scope.allowed, start=1)}
     needed = {identity(c) for c in scope.required}
     required = {key for key, c in by_key.items() if identity(c) in needed}
@@ -1071,12 +1125,16 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
             if cancel_event is not None and cancel_event.is_set():
                 raise LLMProviderError("cancelled")
             answer, selected = _parse(raw, by_key, required, scope)
-            if selected and (label := _requested_attribute(query, scope)):
+            label = _requested_attribute(query, scope) if selected else None
+            if label:
                 scope.description_requested = True
                 direct = [item for item, role in selected if role == "direct"]
                 if not direct or any(not _describes_attribute(item, label) for item in direct):
                     scope.gap = "所选目录证据未说明问题中的具体属性，请补充适用的登记说明。"
                     return answer, [], None
+            if not _references_supported(query, scope, selected, retrievals, label):
+                scope.gap = "当前目录证据不足以核实所问内容，请补充资产名称或编码。"
+                return answer, [], None
             if selected or attempt:
                 if scope.indicator_answer is None:
                     scope.gap = scope.gap or _description_gap(query, selected, scope)
