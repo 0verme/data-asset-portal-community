@@ -13,7 +13,13 @@ export type AiAskStatus =
 export type AiRetrievalStatus = "available" | "degraded" | "unavailable" | "not_run";
 export type AiGenerationStatus = "completed" | "unavailable" | "disabled" | "not_run";
 
+const indicatorStates = [
+  "configured", "not_configured", "unauthorized", "unsupported", "unavailable", "partial", "stale",
+] as const;
+type IndicatorState = typeof indicatorStates[number];
+
 export interface AiAskAvailability {
+  indicatorRetrieval?: Partial<Record<"ask" | "development", IndicatorState>>;
   indicatorDevelopment?: true;
   indicatorDevelopmentScope?: string;
   enabled: boolean;
@@ -411,6 +417,16 @@ export function parseAiAskAvailability(value: unknown): AiAskAvailability {
     throw new Error("Invalid AI ask availability response.");
   }
   const result: AiAskAvailability = { enabled: value["enabled"] };
+  const capabilities = value["indicatorRetrieval"];
+  if (result.enabled && isRecord(capabilities)) {
+    for (const purpose of ["ask", "development"] as const) {
+      const state = indicatorStates.find(item => item === capabilities[purpose]);
+      if (state) {
+        result.indicatorRetrieval ??= {};
+        result.indicatorRetrieval[purpose] = state;
+      }
+    }
+  }
   if (result.enabled && value["indicatorDevelopment"] === true) {
     result.indicatorDevelopment = true;
     const scope = value["indicatorDevelopmentScope"];

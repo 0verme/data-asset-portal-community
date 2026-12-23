@@ -36,7 +36,7 @@ from ..fastapi.public_catalog import project_public_catalog_value
 from ..settings import PublicCatalogProfile, get_public_catalog_profile
 from .indicator_development_formula import (
     bind_formula_reference, contains_intact_excerpt, identifier_tokens, is_derived_registration,
-    registered_denominator, zero_policy,
+    registered_denominator, verify_target_operator, zero_policy,
 )
 from .indicator_service import IndicatorDataSourceError, IndicatorNotFoundError, indicator_service
 
@@ -55,6 +55,8 @@ class RoleLookup:
     truncated: bool = False
     query_failed: bool = False
     details_complete: bool = True
+    # A DAP-side unique literal across the approved projection, independent of Top-K.
+    verified_literal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -610,6 +612,7 @@ class DevelopmentReview:
                 comparison.targets.get(expr),
                 conditions["target"],
             )
+            verify_target_operator(target, expr, operands, lookup.operands, self.request.query)
             branches.append(
                 FormulaBranch(
                     expression=expr,
