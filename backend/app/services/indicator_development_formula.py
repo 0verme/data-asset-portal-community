@@ -101,16 +101,19 @@ def identifier_tokens(text: str) -> set[str]:
     return set(_IDENTIFIER.findall(text))
 
 
-def _quoted_operand(side: str, quote: str, operand: str) -> bool:
+def intact_excerpt_offset(side: str, operand: str, *, quote: str | None = None) -> int | None:
+    """Find the first complete excerpt without splitting an identifier."""
+    if quote is None:
+        quote = side
     start = side.find(quote)
     if start < 0:
-        return False
+        return None
     # Neither the excerpt nor the operand within it may split a registered
     # identifier. Check offsets in the original text, before slicing the quote.
     end = start + len(quote)
     position = side.find(operand, start, end)
     if position < 0:
-        return False
+        return None
     inside = set()
     for token in _IDENTIFIER.finditer(side):
         if token.start() >= end:
@@ -121,18 +124,18 @@ def _quoted_operand(side: str, quote: str, operand: str) -> bool:
         if token.start() and side[token.start() - 1] in "0123456789_":
             inside.add(token.start())
     if start in inside or end in inside:
-        return False
+        return None
     while position >= 0:
         if position not in inside and position + len(operand) not in inside:
-            return True
+            return position
         position = side.find(operand, position + 1, end)
-    return False
+    return None
 
 
 def contains_intact_excerpt(text: str, excerpt: str) -> bool:
     """An intact occurrence anywhere in the field suffices for registration advice."""
     # Search the full field so an earlier partial match cannot mask a later intact one.
-    return bool(excerpt) and (text == excerpt or _quoted_operand(text, text, excerpt))
+    return bool(excerpt) and (intact_excerpt_offset(text, excerpt) is not None)
 
 
 def bind_formula_reference(
@@ -159,12 +162,12 @@ def bind_formula_reference(
         if len(sides) != 2:
             continue
         side, other = sides[index], sides[1 - index]
-        if operand in other or not _quoted_operand(side, quote, operand):
+        if operand in other or intact_excerpt_offset(side, operand, quote=quote) is None:
             continue
         if code and code != operand:
             # A short label cannot use a code elsewhere on the side, or an
             # excerpt mixing identifiers, to substantiate the requested pair.
-            if code in identifier_tokens(other) or not _quoted_operand(side, quote, code):
+            if code in identifier_tokens(other) or intact_excerpt_offset(side, code, quote=quote) is None:
                 continue
             if identifier_tokens(quote) - identifier_tokens(operand) - {code}:
                 continue
