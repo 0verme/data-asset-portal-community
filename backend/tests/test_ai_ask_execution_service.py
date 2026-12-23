@@ -250,7 +250,9 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "字段含义": search_response("字段含义", [FIELD_7, TABLE_8]),
             "这个合成字段在哪个表？": search_response("这个合成字段在哪个表？", [TABLE_7]),
         }
+        responses["合成概念字段"]._search_terms = {("field", 7, 11): {"合成"}}
         service, rag, llm, assets = self._service(plan=plan, responses=responses)
+        assets.details[7]["fields"][0]["description"] = "合成字段的权威登记说明"
         events = []
 
         response = service.ask(
@@ -546,17 +548,19 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "queries": ["概念甲", "概念乙"],
             "supplementalQuery": "概念丙",
         }
+        match = search_response("概念丙", [FIELD_7])
+        match._search_terms = {("field", 7, 11): {"资产明细"}}
         responses = {
             "概念甲": search_response("概念甲"),
             "概念乙": search_response("概念乙"),
-            "问题在哪个资产？": search_response("问题在哪个资产？"),
-            "概念丙": search_response("概念丙", [FIELD_7]),
+            "如何定位资产明细？": search_response("如何定位资产明细？"),
+            "概念丙": match,
         }
         service, rag, _llm, _assets = self._service(plan=plan, responses=responses)
         events = []
 
         response = service.ask(
-            AiAskRequest(query="问题在哪个资产？"),
+            AiAskRequest(query="如何定位资产明细？"),
             profile="strict",
             request_id="supplement",
             event_callback=lambda event, data: events.append((event, data)),
@@ -564,7 +568,7 @@ class AIAskExecutionServiceTests(unittest.TestCase):
 
         self.assertEqual("answered", response.status)
         self.assertCountEqual(
-            ["概念甲", "概念乙", "问题在哪个资产？", "概念丙"],
+            ["概念甲", "概念乙", "如何定位资产明细？", "概念丙"],
             [call[0] for call in rag.calls],
         )
         self.assertEqual(4, len({call[3] for call in rag.calls}))
@@ -587,14 +591,16 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "queries": ["失败查询", "成功查询"],
             "supplementalQuery": None,
         }
+        match = search_response("成功查询", [FIELD_7])
+        match._search_terms = {("field", 7, 11): {"资产明细"}}
         responses = {
             "失败查询": search_response("失败查询", status="unavailable", reason="timeout"),
-            "成功查询": search_response("成功查询", [FIELD_7]),
-            "用户问题": search_response("用户问题"),
+            "成功查询": match,
+            "如何定位资产明细？": search_response("如何定位资产明细？"),
         }
         service, _rag, _llm, _assets = self._service(plan=plan, responses=responses)
 
-        response = service.ask(AiAskRequest(query="用户问题"), profile="strict", request_id="partial")
+        response = service.ask(AiAskRequest(query="如何定位资产明细？"), profile="strict", request_id="partial")
 
         self.assertEqual("partial_answer", response.status)
         self.assertEqual("degraded", response.retrieval_status)
@@ -784,17 +790,20 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "queries": ["相关字段查询"],
             "supplementalQuery": None,
         }
-        service, _rag, _llm, _assets = self._service(
+        hit = search_response("相关字段查询", [FIELD_7])
+        hit._search_terms = {("field", 7, 11): {"功能"}}
+        service, _rag, _llm, assets = self._service(
             plan=plan,
             answer={
                 "questionType": "general",
                 "claims": [{"candidateKey": "e1", "relevance": "related"}],
             },
             responses={
-                "相关字段查询": search_response("相关字段查询", [FIELD_7]),
+                "相关字段查询": hit,
                 "这个功能可能使用哪个字段？": search_response("这个功能可能使用哪个字段？"),
             },
         )
+        assets.details[7]["fields"][0]["description"] = "记录功能开关的状态。"
 
         response = service.ask(
             AiAskRequest(query="这个功能可能使用哪个字段？"),
