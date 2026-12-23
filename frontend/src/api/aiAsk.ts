@@ -25,7 +25,7 @@ export interface AiAskAvailability {
   enabled: boolean;
 }
 
-export type AiAskAssetType = "table" | "field" | "report" | "indicator" | "api";
+export type AiAskAssetType = "table" | "field" | "report" | "indicator" | "api" | "root" | "code_table";
 export type AiAskAssetId = number | string;
 
 export interface AiAskCandidate {
@@ -323,11 +323,14 @@ function parseCandidate(value: unknown): AiAskCandidate {
   const rawMatchEvidence = value["matchEvidence"];
   const optionalFieldId = fieldId === undefined ? null : fieldId;
   const validType = assetType === "table" || assetType === "field"
-    || assetType === "report" || assetType === "indicator" || assetType === "api";
+    || assetType === "report" || assetType === "indicator" || assetType === "api" || assetType === "root" || assetType === "code_table";
   const isTableOrField = assetType === "table" || assetType === "field";
   if (
     !validType
     || (isTableOrField ? !isStableId(assetId) : !isStableTypedId(assetId))
+    || ((assetType === "root" || assetType === "code_table")
+      && (retrievalSource !== "external" || !BUSINESS_REF.test(`${assetType}.${assetId}`)))
+    || (assetType === "code_table" && value["description"] !== "")
     || (optionalFieldId !== null && !isStableId(optionalFieldId))
     || !isText(value["domain"])
     || !isText(value["layer"])
@@ -492,7 +495,7 @@ export function parseAiAskResponse(value: unknown): AiAskResponse {
       typeof assetId === "string" ? undefined : fieldId === null ? "table" : "field"
     );
     const validType = assetType === "table" || assetType === "field"
-      || assetType === "report" || assetType === "indicator" || assetType === "api";
+      || assetType === "report" || assetType === "indicator" || assetType === "api" || assetType === "root" || assetType === "code_table";
     const isTableOrField = assetType === "table" || assetType === "field";
     if (
       !validType
@@ -625,4 +628,25 @@ export async function getAiAskAvailability(signal?: AbortSignal): Promise<AiAskA
     suppressUnauthorizedEvent: true,
   });
   return parseAiAskAvailability(response);
+}
+
+const BUSINESS_REF = /^(report|api|root|code_table)\.(b1\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.[a-f0-9]{64})$/;
+
+export function businessEvidenceLink(item: Pick<AiAskCandidate, "assetType" | "assetId">): string | null {
+  const ref = `${item.assetType}.${item.assetId}`;
+  return BUSINESS_REF.test(ref) ? `/?evidence=${encodeURIComponent(ref)}` : null;
+}
+
+export async function getBusinessEvidence(ref: string, signal?: AbortSignal): Promise<AiAskCandidate> {
+  const match = BUSINESS_REF.exec(ref);
+  if (!match || API_MODE !== "remote") throw new Error("Unavailable business reference");
+  const [, kind, locator] = match;
+  const data = await requestRemote<unknown>(`/ai/business-evidence/${kind}/${locator}`, {
+    signal, cache: "no-store", timeout: 5_000, suppressUnauthorizedEvent: true,
+  });
+  const item = parseCandidate(data);
+  if (item.assetType !== kind || item.assetId !== locator || item.retrievalSource !== "external") {
+    throw new Error("Unverified business reference");
+  }
+  return item;
 }

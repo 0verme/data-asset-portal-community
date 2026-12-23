@@ -13,6 +13,8 @@
 
 字段映射辅助引用及登记反查要求登录并同时具有 `field_mapping:read`、`code_table:read`、`asset:read`。登记和撤销另需 `field_mapping:write`。实际加工证据另需 `lineage:read`。上述读取代码属于门户公共读权限，私有引用接口额外校验有效登录身份。撤销写授权立即阻止下一次写入，禁用用户或角色后拒绝私有读取。静态候选审核继续沿用管理员及候选服务的权限检查。
 
+[业务资产问答及引用](../configuration.md#业务问答审批)要求启用的登录用户和角色、当前目录授权及登记的同一账号、主键和角色。报表须同时具备 `asset:read`、`metadata:read` 和 `report:read`，审批逐项限制编码、名称和可选用途。API 要求当前 `asset:read`、`metadata:read` 和 `api_asset:read`，还须核对接口、父系统和每个交付值的许可。词根要求当前 `asset:read`、`metadata:read` 和 `root:read`，逐项核对缩写、含义及可选释义。手工码值表头要求 `asset:read`、`metadata:read` 和 `code_table:read`。普通目录读权限沿用继承规则。撤销角色的 `metadata:read`、停用任一端或撤回审批均会停止交付。公开读、普通模块权限或持有旧链接均不能单独获得这些内容。
+
 ## 设计和实现记录
 
 - [权限设计起点](permission-contract.md) · [持久化](persistence-contract.md) · [授权核心](authorization-core.md)
@@ -36,3 +38,7 @@
 ### 机器表级血缘
 
 `catalog.lineage` 由新凭据显式申请。当前角色须通过 `metadata:read`、`lineage:read` 和 `asset:read`。另须命中主体的根和快照许可。每条事实边要求同快照的两端节点、边本身和程序证据均获准。未满足的事实不能进入遍历、计数、排序或预算。已签发的 P1a 和 P1b.1 凭据保持各自作用域。 [机器血缘契约](../api-contract.md#表级血缘-p1b2)
+
+### 业务资产候选交付
+
+[独立 mTLS 监听器](../catalog-snapshot.md#业务资产单批交付)只接受登记工作负载。报表必须同时满足当前有效账号主键、用户名、角色、`metadata:read`、`report:read` 和逐条逐值审批。公开的 `report:read` 不能单独授权索引。匿名、同角色其他主体和普通工作负载快照证书没有隐含授权。API 交付要求 `metadata:read`、`asset:read` 和 `api_asset:read`，并单独批准父系统身份。词根交付要求 `metadata:read` 和 `root:read`。手工码值表头交付要求 `metadata:read` 和 `code_table:read`，不含明细或登记关系。各监听器分别校验登记的同一工作负载、主体与获准字段，缺失或失效时不交付部分批次。停用后重新签发须有新策略和新发布。

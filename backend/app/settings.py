@@ -113,6 +113,11 @@ def get_session_secret() -> str:
     return secret_key
 
 
+def get_business_search_dir() -> str:
+    """Optional private per-type authority, publication and credential root."""
+    return (os.getenv("DAP_BUSINESS_SEARCH_DIR") or "").strip()
+
+
 def get_index_source() -> tuple[str, str]:
     """Deployment identities registered on the dedicated snapshot listener."""
     return (os.getenv("DAP_SNAPSHOT_CATALOG_ID", "").strip(),

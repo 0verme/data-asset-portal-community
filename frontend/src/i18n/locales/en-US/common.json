@@ -1143,6 +1143,14 @@
       "http": "The server returned HTTP {{status}}.",
       "totalTimeout": "The question reached the overall time limit."
     },
+    "evidence": {
+      "title": "Verified asset record",
+      "home": "Back to portal",
+      "checking": "Checking the record and your access",
+      "unavailable": "This reference is unavailable",
+      "retry": "The record or your access may have changed. Ask again from the portal.",
+      "scope": "Only approved details for the current account are shown."
+    },
     "citations": {
       "title": "Verified citations",
       "count_one": "{{count}} source",
@@ -1152,7 +1160,9 @@
         "field": "Field",
         "indicator": "Metric",
         "report": "Report",
-        "api": "API"
+        "api": "API",
+        "root": "Word root",
+        "code_table": "Code table"
       },
       "direct": "Direct evidence",
       "related": "Related lead · Indirect",

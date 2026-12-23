@@ -1,0 +1,143 @@
+{
+  "projection": {
+    "kind": "projection",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "root",
+      "scopeId": "26d28aaaae75388111b0504ff9f7c5054cddf6714cfd0260f9e291249d5f9b56",
+      "policyRevision": "5c2fb25876b20d4cc43b33c0c090da54c9e5ff275303944ea7e1442e28288345",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "a3a0701ac21acfec2b27b26a04395f9cb8903aff9b3f81206fd585df1e02e4f0"
+    },
+    "coverageByType": {
+      "root": "complete"
+    },
+    "entityCount": 1,
+    "items": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "root",
+          "entityId": "734198bb-4080-4bfe-98a4-7326eb30fe21"
+        },
+        "parentRef": null,
+        "name": "月球",
+        "code": "luna",
+        "summary": "月球观测所使用的天体术语。",
+        "sourceVersion": "521e7a955a67fe33e413df17ab019ceb4f7c5a9a14bc6ab38f578e850d76a379"
+      }
+    ]
+  },
+  "confirmation": {
+    "kind": "confirmation",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "root",
+      "scopeId": "26d28aaaae75388111b0504ff9f7c5054cddf6714cfd0260f9e291249d5f9b56",
+      "policyRevision": "5c2fb25876b20d4cc43b33c0c090da54c9e5ff275303944ea7e1442e28288345",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "a3a0701ac21acfec2b27b26a04395f9cb8903aff9b3f81206fd585df1e02e4f0"
+    },
+    "coverageByType": {
+      "root": "complete"
+    },
+    "entityCount": 1
+  },
+  "publication": {
+    "kind": "publication",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "root",
+      "scopeId": "26d28aaaae75388111b0504ff9f7c5054cddf6714cfd0260f9e291249d5f9b56",
+      "policyRevision": "5c2fb25876b20d4cc43b33c0c090da54c9e5ff275303944ea7e1442e28288345",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "a3a0701ac21acfec2b27b26a04395f9cb8903aff9b3f81206fd585df1e02e4f0"
+    },
+    "coverageByType": {
+      "root": "complete"
+    },
+    "entityCount": 1,
+    "chunkCount": 2,
+    "templateVersion": "business-chunk/1",
+    "modelRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "artifactDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "indexGeneration": "255aa9c623b537b8e7db0fe20a3107c7db7e3bd49d487f9a772e0da13d48f71d"
+  },
+  "search": {
+    "kind": "search",
+    "protocol": "typed-business/1",
+    "entityTypes": [
+      "root"
+    ],
+    "topK": 5,
+    "query": "月球"
+  },
+  "result": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "255aa9c623b537b8e7db0fe20a3107c7db7e3bd49d487f9a772e0da13d48f71d",
+    "coverageByType": {
+      "root": "complete"
+    },
+    "truncated": false,
+    "results": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "root",
+          "entityId": "734198bb-4080-4bfe-98a4-7326eb30fe21"
+        },
+        "parentRef": null,
+        "sourceVersion": "521e7a955a67fe33e413df17ab019ceb4f7c5a9a14bc6ab38f578e850d76a379",
+        "matchedChunks": [
+          {
+            "chunkId": "8ebe3e969a0ada0b7e4c073aefcb99bba3f57f499800866ae7ac7addc2a43326",
+            "chunkType": "main",
+            "ordinal": 0,
+            "contentHash": "bd86373e4f7df34940dc68d015402376517e5ed2165dd7424a6e7d4d4f9d9197"
+          },
+          {
+            "chunkId": "3f009c39cbf48434a0ac3d5fbcb4aafda03bbbee5e8e2a4a9e9a617881edc5c8",
+            "chunkType": "summary",
+            "ordinal": 0,
+            "contentHash": "778a64923e42304d43e5d45381b725f6cdfb20a0f4351eb189266f0145b41e4c"
+          }
+        ],
+        "channels": [
+          "bm25",
+          "exact",
+          "vector"
+        ],
+        "rank": 1,
+        "score": 0.25
+      }
+    ]
+  },
+  "empty": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "255aa9c623b537b8e7db0fe20a3107c7db7e3bd49d487f9a772e0da13d48f71d",
+    "coverageByType": {
+      "root": "complete"
+    },
+    "truncated": false,
+    "results": []
+  },
+  "error": {
+    "kind": "error",
+    "protocol": "typed-business/1",
+    "code": "stale"
+  }
+}

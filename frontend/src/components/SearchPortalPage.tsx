@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { flushSync } from "react-dom";
 import { VITE_API_MODE } from "../config/apiMode.ts";
 import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -45,7 +46,7 @@ import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
 import { useAppearance } from "../appearance/AppearanceProvider.tsx";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
-import { clearCompletedAsk, hasCompletedAskFor, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
+import { clearCompletedAsk, hasBusinessAnswer, hasCompletedAskFor, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
 import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import { portalRecommendationLabel, portalStatLabel } from "./portal/portalCopy.ts";
 import { askErrorText, askUnavailableText, countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
@@ -910,6 +911,13 @@ export function SearchPortalPage({
     }
   });
   const onLeave = useEffectEvent(discardDevelopment);
+  const discardTransientAsk = useEffectEvent(() => {
+    // Back/forward cache can restore the entire DOM without reading history.state.
+    // A pending stream could still produce a scoped reference after that restore.
+    if (!developmentRun.current && (aiLoading || aiAbortController.current || hasBusinessAnswer(aiExecutionEvents))) {
+      flushSync(() => resetSearchState());
+    }
+  });
   const { auth, revalidateSession } = useAuth();
   // A failed availability check can hide the Ask panel while its question is still in the URL.
   // Only submitting a keyword search hands the URL back to search.
@@ -960,6 +968,10 @@ export function SearchPortalPage({
       window.clearTimeout(timer);
       onLeave();
     }
+    function onPageHide() {
+      discardTransientAsk();
+      leave();
+    }
     function onVisibility() {
       if (document.hidden) leave();
       else refresh();
@@ -968,7 +980,7 @@ export function SearchPortalPage({
     window.addEventListener("app:signed-out", onAskAccessLost);
     window.addEventListener("pageshow", refresh);
     window.addEventListener("focus", refresh);
-    window.addEventListener("pagehide", leave);
+    window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.clearTimeout(timer);
@@ -976,7 +988,7 @@ export function SearchPortalPage({
       window.removeEventListener("app:signed-out", onAskAccessLost);
       window.removeEventListener("pageshow", refresh);
       window.removeEventListener("focus", refresh);
-      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [publicAccessReady, availabilityRetry]);
