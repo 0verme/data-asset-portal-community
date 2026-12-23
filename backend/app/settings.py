@@ -124,6 +124,11 @@ def get_hybrid_index_source() -> tuple[str, str]:
             os.getenv("DAP_SNAPSHOT_WORKLOAD_ID", "").strip())
 
 
+def get_indicator_search_dir() -> str:
+    """Operator-managed indicator approval, projection, credential and retirement markers."""
+    return (os.getenv("DAP_INDICATOR_SEARCH_DIR") or "").strip()
+
+
 def get_rag_search_service_token() -> str:
     """Return a bounded printable server token from deployment Secret storage."""
     token = (os.getenv("RAG_SEARCH_SERVICE_TOKEN") or "").strip()

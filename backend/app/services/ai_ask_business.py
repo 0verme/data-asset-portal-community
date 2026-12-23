@@ -9,6 +9,7 @@ from .ai_llm_provider import LLMProviderError
 from .answer_evidence import AnswerScope, CatalogAccessRevoked, select_evidence
 from .business_projection import Denied
 from .business_search import authorized, discover
+from .field_question import field_question
 from .indicator_answer import inline_catalog_text
 
 _LABELS = {"report": ("报表", "用途")}
@@ -33,7 +34,8 @@ def business_kind(query):
         if text.startswith(label) and len(text) > len(label):
             boundary = text[len(label)]
             if boundary.isspace() or boundary in '《“"`':
-                return kind
+                # A parent table name may itself start with a type label.
+                return None if field_question(query) else kind
     return None
 
 
