@@ -250,7 +250,9 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "字段含义": search_response("字段含义", [FIELD_7, TABLE_8]),
             "这个合成字段在哪个表？": search_response("这个合成字段在哪个表？", [TABLE_7]),
         }
+        responses["合成概念字段"]._search_terms = {("field", 7, 11): {"合成"}}
         service, rag, llm, assets = self._service(plan=plan, responses=responses)
+        assets.details[7]["fields"][0]["description"] = "合成字段的权威登记说明"
         events = []
 
         response = service.ask(
@@ -788,17 +790,20 @@ class AIAskExecutionServiceTests(unittest.TestCase):
             "queries": ["相关字段查询"],
             "supplementalQuery": None,
         }
-        service, _rag, _llm, _assets = self._service(
+        hit = search_response("相关字段查询", [FIELD_7])
+        hit._search_terms = {("field", 7, 11): {"功能"}}
+        service, _rag, _llm, assets = self._service(
             plan=plan,
             answer={
                 "questionType": "general",
                 "claims": [{"candidateKey": "e1", "relevance": "related"}],
             },
             responses={
-                "相关字段查询": search_response("相关字段查询", [FIELD_7]),
+                "相关字段查询": hit,
                 "这个功能可能使用哪个字段？": search_response("这个功能可能使用哪个字段？"),
             },
         )
+        assets.details[7]["fields"][0]["description"] = "记录功能开关的状态。"
 
         response = service.ask(
             AiAskRequest(query="这个功能可能使用哪个字段？"),

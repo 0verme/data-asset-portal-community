@@ -111,21 +111,30 @@ class RagSearchServiceTests(unittest.TestCase):
         })
 
     def test_unbound_question_needs_support_on_the_selected_catalog_fact(self):
-        query = "如何定位设备校准记录？"
+        self._check_unbound_question("如何定位设备校准记录？")
+
+    def test_requesting_a_field_type_does_not_prove_the_field_matches(self):
+        self._check_unbound_question("如何定位设备校准记录的字段？", fields_only=True)
+        self._check_unbound_question("设备校准有哪些字段？", fields_only=True, expected="partial_answer")
+
+    def _check_unbound_question(self, query, *, fields_only=False, expected="answered"):
         self.catalog[0]["desc"] = "设备校准仅用于父级说明"
         other = {**self.catalog[0], "assetId": 2, "name": "OTHER",
                  "fields": [{**self.catalog[0]["fields"][0], "assetId": 2, "fieldId": 20}]}
-        self.catalog.append(other)
+        self.catalog[1:] = [other]
         for kind, terms, detail, accepted in (
             ("field", [], "销售目标之比", False),
             ("field", [], "登记设备校准记录", False),
             ("field", ["设备校准"], "销售目标之比", False),
+            ("field", ["字段"], "记录销售目标之比的字段", False),
             ("field", ["目标"], "销售目标之比", False),
             ("field", ["备"], "备用比率", False),
             ("field", ["设备校准"], "登记设备校准记录", True),
             ("table", [], "", False),
             ("table", ["设备校准"], "", True),
         ):
+            if fields_only and kind != "field":
+                continue
             self.catalog[0]["fields"][0]["description"] = detail
 
             def handler(request):
@@ -165,9 +174,9 @@ class RagSearchServiceTests(unittest.TestCase):
             execution = AIAskExecutionService(service, assets)
             for entry, options in ((service, {}), (service, {"progress_callback": lambda step: None}),
                                    (execution, {"request_id": "proof"})):
-                with self.subTest(kind=kind, terms=terms, detail=detail, path=list(options)):
+                with self.subTest(query=query, kind=kind, terms=terms, detail=detail, path=list(options)):
                     response = entry.ask(AiAskRequest(query=query), profile="strict", **options)
-                    self.assertEqual("answered" if accepted else "insufficient_evidence", response.status)
+                    self.assertEqual(expected if accepted else "insufficient_evidence", response.status)
                     self.assertEqual("available", response.retrieval_status)
                     self.assertEqual(int(accepted), len(response.candidates))
                     self.assertEqual([(1, 10 if kind == "field" else None)] if accepted else [],

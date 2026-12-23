@@ -72,6 +72,8 @@ class AnswerScope:
     description_requested: bool = False
     # Missing these targets leaves a usable partial answer, unlike a missing required key.
     completion_targets: frozenset[CandidateIdentity] = frozenset()
+    # A bounded list can cite a subset of the exact identities bound by _coded_scope.
+    list_targets: frozenset[CandidateIdentity] = frozenset()
 
     @property
     def needs_description(self) -> bool:
@@ -424,7 +426,7 @@ def _coded_scope(query, candidates, tables, *, is_list, qualified_fields=()):
     targets = [c for key, c in nodes.items() if key in bound]
     # Derived parents can take the evidence set beyond the retrieval count.
     if is_list:
-        return AnswerScope(intent, targets[:_MAX_CLAIMS])
+        return AnswerScope(intent, targets[:_MAX_CLAIMS], list_targets=frozenset(bound))
     if len(targets) > _MAX_CLAIMS:
         return AnswerScope(intent, [], gap="所问目标超过单次引用上限，请拆分问题后重查。")
     return _location_scope(remaining, targets, qualified_fields)
@@ -935,11 +937,31 @@ def _supported_hit(query, item, retrievals):
     # against the original question and the selected item's own refreshed text.
     if item.retrieval_source != "external" or item.asset_type not in {"table", "field"}:
         return True
+    if _named(query, item):
+        return True
     return any(
         len(term) >= 2 and term.isalnum() and _mentioned(query, term) and _states(item, term)
+        and not re.fullmatch(_KIND[item.asset_type], term, re.I)
         for result in retrievals if result.status in {"available", "degraded"}
         for term in result._search_terms.get(identity(item), ())
     )
+
+
+def _references_supported(query, scope, selected, retrievals, attribute):
+    if scope.indicator_answer or scope.intent not in {"general", "explanation", "list"}:
+        return True
+    # Named targets, a specifically checked attribute and a registered parent
+    # are independent proofs. A requested type alone does not identify a fact.
+    bound = {identity(c) for c in scope.required} | scope.completion_targets | scope.list_targets
+    parents = {c.asset_id for c, role in selected if c.asset_type == "field" and role == "direct"}
+    for item, role in selected:
+        if identity(item) in bound or (attribute and role == "direct"):
+            continue
+        if item.asset_type == "table" and "table" in scope.required_types and item.asset_id in parents:
+            continue
+        if not _supported_hit(query, item, retrievals):
+            return False
+    return True
 
 
 def _requested_attribute(query, scope):
@@ -1090,10 +1112,7 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
                 if not direct or any(not _describes_attribute(item, label) for item in direct):
                     scope.gap = "所选目录证据未说明问题中的具体属性，请补充适用的登记说明。"
                     return answer, [], None
-            if scope.intent == "general" and not scope.required and any(
-                not _supported_hit(query, item, retrievals)
-                for item, role in selected if not label or role != "direct"
-            ):
+            if not _references_supported(query, scope, selected, retrievals, label):
                 scope.gap = "当前目录证据不足以核实所问内容，请补充资产名称或编码。"
                 return answer, [], None
             if selected or attempt:

@@ -1467,7 +1467,16 @@ class EvidenceTests(unittest.TestCase):
         for query in ("温度用哪个字段？", "温度使用哪个字段记录？", "温度用什么字段存储？", "温度用哪一列来表示？"):
             with self.subTest(query=query):
                 scope = answer_scope(query, [target], RegisteredEdges())
-                _, selected, error = select_evidence(provider, query, "all", scope)
+                result = RagRecommendationsResponse(
+                    query=query, status="available", count=1, elapsedMs=1,
+                    recommendations=[RagRecommendation(
+                        assetId=target.asset_id, fieldId=target.field_id,
+                        assetType="field", name=target.name,
+                        relatedTable={"assetId": target.asset_id, "name": target.table_name},
+                    )],
+                )
+                result._search_terms = {identity(target): {"温度"}}
+                _, selected, error = select_evidence(provider, query, "all", scope, retrievals=[result])
                 self.assertIsNone(error)
                 self.assertEqual([(target, "direct")], selected)
 
