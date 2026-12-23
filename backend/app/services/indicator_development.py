@@ -35,7 +35,8 @@ from ..contracts.indicator_development import (
 from ..fastapi.public_catalog import project_public_catalog_value
 from ..settings import PublicCatalogProfile, get_public_catalog_profile
 from .indicator_development_formula import (
-    bind_formula_reference, contains_intact_excerpt, identifier_tokens, is_derived_registration,
+    bind_formula_reference, contains_intact_excerpt, identifier_tokens, intact_excerpt_offset,
+    is_derived_registration,
     registered_denominator, verify_target_operator, zero_policy,
 )
 from .indicator_service import IndicatorDataSourceError, IndicatorNotFoundError, indicator_service
@@ -234,9 +235,10 @@ def _advice(
 
 _LITERAL_ID = r"[A-Za-z][A-Za-z0-9_.-]*"
 _EXPLICIT_CODE = re.compile(r"(?:编码|编号|代码)\s*[:：]?\s*(" + _LITERAL_ID + r")")
+_CODE_QUALIFIER = re.compile(r"[（(]\s*" + _EXPLICIT_CODE.pattern + r"\s*[)）]")
 
 
-def _registration_pair(source: str) -> tuple[str, str] | None:
+def registration_pair(source: str) -> tuple[str, str] | None:
     """Read the name and explicit code from a single qualified operand."""
     opening = {"）": "（", ")": "("}.get(source[-1:])
     if not opening:
@@ -249,9 +251,23 @@ def _registration_pair(source: str) -> tuple[str, str] | None:
     return name.rstrip(), match[1]
 
 
+def _clipped_qualification(query: str, excerpt: str) -> bool:
+    # Use the same original span as sourceOffset. Neither a bare name next
+    # to a qualifier nor an excerpt inside it preserves the user's identity.
+    start = intact_excerpt_offset(query, excerpt)
+    if start is None:
+        return True
+    end = start + len(excerpt)
+    return any(
+        (start < marker.end() and end > marker.start())
+        or (end <= marker.start() and not query[end:marker.start()].strip())
+        for marker in _CODE_QUALIFIER.finditer(query)
+    )
+
+
 def quotes_registration_pair(row: Registration, label: str, source: str | None) -> bool:
     """The complete operand must quote the registered name and its own explicit code."""
-    return label == source and label.startswith(row.name) and _registration_pair(label) == (
+    return label == source and label.startswith(row.name) and registration_pair(label) == (
         row.name.rstrip(), row.citation.asset_id
     )
 
@@ -295,7 +311,7 @@ def bind_proposed_reference(
     if len(codes) > 1:
         return None
     code = next(iter(codes), None)
-    if label == code and (pair := _registration_pair(source)):
+    if label == code and (pair := registration_pair(source)):
         # A code-only search label must not erase the name supplied alongside it.
         label = pair[0]
     return bind_formula_reference(
@@ -347,17 +363,23 @@ def _resolve_role(
         and directory != "verification_incomplete",
     )
     # Even a complete lookup under the wrong code cannot establish absence.
-    if label is None:
+    pair = registration_pair(requirement)
+    if label is None or (pair is None and _clipped_qualification(query, requirement)):
         if coverage == "complete":
             coverage = "insufficient_evidence"
         return AssetMatch(status="UNKNOWN", coverage=coverage, search=search, candidates=[]), []
 
     candidates = []
+    # Both parts of a user-supplied registration must agree. A grounded
+    # quote or a shorter planner label cannot override a conflicting name.
     requested_codes = _requested_codes(label)
     if operand:
         requested_codes = _operand_codes(requirement) or requested_codes
     for code in dict.fromkeys(lookup.candidate_ids):
         row = rows.get(code)
+        if row and pair and pair != (row.name.rstrip(), row.citation.asset_id):
+            coverage = "insufficient_evidence"
+            continue
         if row and requested_codes and code not in requested_codes:
             coverage = "insufficient_evidence"
             continue
@@ -598,10 +620,11 @@ class DevelopmentReview:
                     ref = _denominator_reference(lookup, rows, self.plan, key, match)
                     if ref and not any(r.parent == ref.parent and r.part == ref.part for r in refs):
                         refs.append(ref)
+                offset = intact_excerpt_offset(self.request.query, concept.sourceQuote)
                 operands[key] = OperandResult(
                     label=label or concept.sourceQuote,
                     requirement=concept.sourceQuote,
-                    sourceOffset=self.request.query.index(concept.sourceQuote),
+                    sourceOffset=offset if offset is not None else self.request.query.index(concept.sourceQuote),
                     match=match,
                     formula_reference=refs,
                 )
