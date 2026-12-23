@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Proposal only. Each operation selects exactly one named message. Contextual checks are mandatory.",
+  "oneOf": [
+    {"$ref": "#/$defs/projection"}, {"$ref": "#/$defs/confirmation"}, {"$ref": "#/$defs/publication"},
+    {"$ref": "#/$defs/search"}, {"$ref": "#/$defs/result"}, {"$ref": "#/$defs/error"}
+  ],
+  "$defs": {
+    "protocol": {"const": "typed-business/1"},
+    "type": {"const": "report"},
+    "label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "uuid": {"type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"},
+    "utc": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "count": {"type": "integer", "minimum": 0, "maximum": 100},
+    "ref": {
+      "type": "object", "additionalProperties": false, "required": ["catalogId", "entityType", "entityId"],
+      "properties": {"catalogId": {"$ref": "#/$defs/label"}, "entityType": {"$ref": "#/$defs/type"}, "entityId": {"$ref": "#/$defs/uuid"}}
+    },
+    "parent": {"type": "null"},
+    "coverage": {
+      "type": "object", "additionalProperties": false, "required": ["report"],
+      "properties": {"report": {"enum": ["complete", "empty"]}}
+    },
+    "binding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["catalogId", "workloadId", "entityType", "scopeId", "policyRevision", "dataRevision", "grantId", "issuedAt", "expiresAt"],
+      "properties": {
+        "catalogId": {"$ref": "#/$defs/label"}, "workloadId": {"$ref": "#/$defs/label"}, "entityType": {"$ref": "#/$defs/type"},
+        "scopeId": {"$ref": "#/$defs/hash"}, "policyRevision": {"$ref": "#/$defs/hash"}, "dataRevision": {"$ref": "#/$defs/hash"},
+        "grantId": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "issuedAt": {"$ref": "#/$defs/utc"}, "expiresAt": {"$ref": "#/$defs/utc"}
+      }
+    },
+    "entity": {
+      "type": "object", "additionalProperties": false, "required": ["ref", "parentRef", "code", "name", "summary", "sourceVersion"],
+      "properties": {
+        "ref": {"$ref": "#/$defs/ref"}, "parentRef": {"$ref": "#/$defs/parent"}, "sourceVersion": {"$ref": "#/$defs/hash"},
+        "code": {"type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[A-Z][A-Z0-9_-]{2,63}$"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 96},
+        "summary": {"type": ["string", "null"], "minLength": 1, "maxLength": 256}
+      }
+    },
+    "projection": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "protocol", "binding", "coverageByType", "entityCount", "items"],
+      "properties": {
+        "kind": {"const": "projection"}, "protocol": {"$ref": "#/$defs/protocol"}, "binding": {"$ref": "#/$defs/binding"},
+        "coverageByType": {"$ref": "#/$defs/coverage"}, "entityCount": {"$ref": "#/$defs/count"},
+        "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/entity"}}
+      }
+    },
+    "confirmation": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "protocol", "binding", "coverageByType", "entityCount"],
+      "properties": {
+        "kind": {"const": "confirmation"}, "protocol": {"$ref": "#/$defs/protocol"}, "binding": {"$ref": "#/$defs/binding"},
+        "coverageByType": {"$ref": "#/$defs/coverage"}, "entityCount": {"$ref": "#/$defs/count"}
+      }
+    },
+    "publication": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "protocol", "binding", "coverageByType", "entityCount", "chunkCount", "templateVersion", "modelRevision", "artifactDigest", "indexGeneration"],
+      "properties": {
+        "kind": {"const": "publication"}, "protocol": {"$ref": "#/$defs/protocol"}, "binding": {"$ref": "#/$defs/binding"},
+        "coverageByType": {"$ref": "#/$defs/coverage"}, "entityCount": {"$ref": "#/$defs/count"},
+        "chunkCount": {"type": "integer", "minimum": 0, "maximum": 200}, "templateVersion": {"const": "business-chunk/1"},
+        "modelRevision": {"$ref": "#/$defs/hash"}, "artifactDigest": {"$ref": "#/$defs/hash"}, "indexGeneration": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "search": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "protocol", "entityTypes", "query", "topK"],
+      "properties": {
+        "kind": {"const": "search"}, "protocol": {"$ref": "#/$defs/protocol"},
+        "entityTypes": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/type"}},
+        "query": {"type": "string", "minLength": 1, "maxLength": 1024}, "topK": {"type": "integer", "minimum": 1, "maximum": 20}
+      }
+    },
+    "chunk": {
+      "type": "object", "additionalProperties": false, "required": ["chunkId", "chunkType", "ordinal", "contentHash"],
+      "properties": {
+        "chunkId": {"$ref": "#/$defs/hash"}, "chunkType": {"enum": ["main", "summary"]},
+        "ordinal": {"const": 0}, "contentHash": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "hit": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ref", "parentRef", "sourceVersion", "matchedChunks", "rank", "score", "channels"],
+      "properties": {
+        "ref": {"$ref": "#/$defs/ref"}, "parentRef": {"$ref": "#/$defs/parent"}, "sourceVersion": {"$ref": "#/$defs/hash"},
+        "matchedChunks": {"type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/chunk"}},
+        "channels": {"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": {"enum": ["exact", "bm25", "vector"]}},
+        "rank": {"type": "integer", "minimum": 1, "maximum": 20}, "score": {"type": "number"}
+      }
+    },
+    "result": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "protocol", "indexGeneration", "coverageByType", "truncated", "results"],
+      "properties": {
+        "kind": {"const": "result"}, "protocol": {"$ref": "#/$defs/protocol"}, "indexGeneration": {"$ref": "#/$defs/hash"},
+        "coverageByType": {"$ref": "#/$defs/coverage"}, "truncated": {"type": "boolean"},
+        "results": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/hit"}}
+      }
+    },
+    "error": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "protocol", "code"],
+      "properties": {
+        "kind": {"const": "error"}, "protocol": {"$ref": "#/$defs/protocol"},
+        "code": {"enum": ["invalid_request", "unauthorized", "forbidden", "unsupported_version", "unsupported_type", "generation_conflict", "stale", "missing", "unverified", "incomplete", "unavailable", "busy", "timeout"]}
+      }
+    }
+  }
+}

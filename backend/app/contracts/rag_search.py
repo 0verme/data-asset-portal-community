@@ -240,6 +240,8 @@ class RagRecommendation(_RagContractModel):
 class RagRecommendationsResponse(_RagContractModel):
     """DAP's public optional response; no retrieval score or remote metadata."""
 
+    # Untrusted lookup hints per verified v1 identity. Never part of the public payload.
+    _search_terms: dict[tuple[str, int, int | None], set[str]] = PrivateAttr(default_factory=dict)
     _exact_indicators: ExactIndicatorMatches | None = PrivateAttr(default=None)
     _exact_parent_ids: frozenset[int] | None = PrivateAttr(default=None)
     _exact_scoped_fields: tuple[int, frozenset[int]] | None = PrivateAttr(default=None)

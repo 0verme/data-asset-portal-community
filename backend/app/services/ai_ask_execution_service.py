@@ -1339,6 +1339,7 @@ class AIAskExecutionService(AIAskService):
                     self._llm_provider, query, request.scope, scope, cancel_event=cancel_signal,
                     access_check=(lambda: not access_revoked()) if typed else retrieval.access_check, request_id=trace_id,
                     typed_indicator=typed is not None,
+                    retrievals=tuple(result for _, result, _ in combined),
                 )
                 if selection_error:
                     events.error("generating", "模型返回无法验证的结构化证据选择。", {"errorCode": selection_error})
