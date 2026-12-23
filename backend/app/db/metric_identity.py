@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from ..metric_ids import UUID_PATTERN
 from ..security.machine_policy import MachineError, private_dir, private_fd, private_read
+from .business_identity_schema import business_history
 
 
 CATALOG_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
@@ -248,6 +249,8 @@ def restore(path, backup, directory, catalog):
             "SELECT field_id, asset_id, field_name, is_deleted "
             "FROM p_asset_field ORDER BY field_id",
         )
+        # Opt-in business identity history cannot be rolled back independently.
+        history += tuple(business_history(source, target))
         for statement in history:
             if any(a != b for a, b in zip_longest(target.execute(statement), source.execute(statement))):
                 raise MachineError()
