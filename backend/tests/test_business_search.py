@@ -117,12 +117,15 @@ class BusinessSearchTests(BusinessFixture):
             FIELD_7, StubAssetsService, StubLLMProvider, StubRagService, search_response,
         )
 
-        for query, name, intent in (
-            ("在 AUTHORITATIVE_TABLE_7 中，哪个字段表示报表编码？", "报表编码", "field_explanation"),
-            ("报表编号字段在哪个表？", "报表编号", "asset_location"),
+        for query, parent, name, intent in (
+            ("在 AUTHORITATIVE_TABLE_7 中，哪个字段表示报表编码？", None, "报表编码", "field_explanation"),
+            ("报表编号字段在哪个表？", None, "报表编号", "asset_location"),
+            ("报表 明细表中，哪个字段表示报表编码？", "报表 明细", "报表编码", "field_explanation"),
         ):
             with self.subTest(query=query):
                 assets = StubAssetsService()
+                if parent:
+                    assets.details[7]["cn"] = parent
                 assets.details[7]["fields"][0]["cn"] = name
                 provider = StubRagService({query: search_response(query, [FIELD_7])})
                 model = StubLLMProvider(
