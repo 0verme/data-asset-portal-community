@@ -147,6 +147,19 @@ class BusinessSearchTests(BusinessFixture):
         self.assertFalse(self.transport)
         self.model.complete_json.assert_not_called()
 
+    def test_stored_mode_is_rechecked_even_with_an_external_plan_and_approval(self):
+        for mode, enabled in (("hybrid", True), ("local", True), ("external", False)):
+            current = SERVICE.model_copy(update={"retrieval_mode": mode, "enabled": enabled})
+            with self.subTest(mode=mode, enabled=enabled), patch.object(business_search, "_config", return_value=current):
+                result = self.ask()
+                self.assertEqual("retrieval_unavailable", result.status)
+                self.assertFalse(result.citations or result.candidates or self.transport)
+                self.model.complete_json.assert_not_called()
+        # A missing mode still follows the original switch with a valid approval.
+        with patch.object(business_search, "_config", return_value=SERVICE.model_copy(update={"retrieval_mode": None})):
+            self.assertEqual("answered", self.ask().status)
+            self.assertEqual(1, len(self.transport))
+
     def test_verified_ask_and_scoped_link(self):
         answer = self.ask()
         self.assertEqual(answer.status, "answered", self.steps)
