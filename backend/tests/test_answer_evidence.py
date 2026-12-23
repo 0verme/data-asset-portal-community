@@ -1461,6 +1461,18 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(not accepted, bool(scope.gap))
             provider.complete_json.assert_called_once()
 
+    def test_attribute_evidence_does_not_cover_an_unrelated_extra_claim(self):
+        query = "标定设备采用哪种参考标准？"
+        proof = self.b.model_copy(update={"description": "参考标准由实验室登记"})
+        scope = answer_scope(query, [proof, self.a], RegisteredEdges())
+        provider = Mock()
+        provider.complete_json.return_value = output(claim(), claim("e2", "related"))
+        _, selected, error = select_evidence(provider, query, "all", scope)
+        self.assertIsNone(error)
+        self.assertFalse(selected)
+        self.assertTrue(scope.gap)
+        provider.complete_json.assert_called_once()
+
     def test_unknown_or_unregistered_attribute_is_not_an_answer(self):
         provider = Mock()
         provider.complete_json.return_value = output(claim())
@@ -1479,7 +1491,16 @@ class EvidenceTests(unittest.TestCase):
         for query in ("温度用哪个字段？", "温度使用哪个字段记录？", "温度用什么字段存储？", "温度用哪一列来表示？"):
             with self.subTest(query=query):
                 scope = answer_scope(query, [target], RegisteredEdges())
-                _, selected, error = select_evidence(provider, query, "all", scope)
+                result = RagRecommendationsResponse(
+                    query=query, status="available", count=1, elapsedMs=1,
+                    recommendations=[RagRecommendation(
+                        assetId=target.asset_id, fieldId=target.field_id,
+                        assetType="field", name=target.name,
+                        relatedTable={"assetId": target.asset_id, "name": target.table_name},
+                    )],
+                )
+                result._search_terms = {identity(target): {"温度"}}
+                _, selected, error = select_evidence(provider, query, "all", scope, retrievals=[result])
                 self.assertIsNone(error)
                 self.assertEqual([(target, "direct")], selected)
 

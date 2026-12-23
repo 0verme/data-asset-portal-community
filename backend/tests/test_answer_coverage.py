@@ -39,12 +39,13 @@ class CoverageTests(unittest.TestCase):
             kind: lambda _, kind=kind: self.details[kind] for kind in self.details
         })
         self.items = [
-            RagRecommendation(assetType="table", assetId=i, name=f"SENSOR_{i}") for i in self.assets.details
+            RagRecommendation(assetType="table", assetId=i, name=f"SENSOR_{i}", retrievalSource="local")
+            for i in self.assets.details
         ]
         self.fields = [RagRecommendation(assetType="field", assetId=1, fieldId=f["fieldId"], name=f["name"],
-                                         relatedTable={"assetId": 1, "name": self.table})
+                                         relatedTable={"assetId": 1, "name": self.table}, retrievalSource="local")
                        for f in self.assets.details[1]["fields"]]
-        self.typed = [RagRecommendation(assetType=kind, assetId=code, name=code)
+        self.typed = [RagRecommendation(assetType=kind, assetId=code, name=code, retrievalSource="local")
                       for kind, code in (("indicator", self.metric), ("report", self.report))]
         self.local = Mock()
         self.local.load_candidate_catalog.side_effect = lambda ids, fields, **_: self.assets.get_rag_candidate_catalog(ids, fields)
