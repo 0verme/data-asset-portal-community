@@ -718,7 +718,7 @@ class AIAskService:
         try:
             generated, selected, selection_error = select_evidence(
                 self._llm_provider, query, request.scope, scope, cancel_event=cancel_event,
-                access_check=retrieval_plan.access_check,
+                access_check=retrieval_plan.access_check, retrievals=(retrieval,),
             )
             if selection_error:
                 progress.fail("generating", selection_error)
