@@ -11,7 +11,7 @@ from pydantic import Field
 from ..application import Identity
 from ..contracts.ai_ask import AiAskCandidate
 from ..contracts.catalog_snapshot import content_hash
-from ..contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
+from ..contracts.rag_search import RagSearchConfig
 from ..contracts.typed_business import KINDS, Publication, Wire
 from ..db.facade import get_db_profile, resolve_db_profile_name
 from ..security.machine_policy import private_dir, private_read
@@ -86,7 +86,9 @@ def _authority(kind, profile, subject, cancel_event):
             or binding.entityType != kind):
         raise Denied("unauthorized")
     config = _config()
-    if resolve_retrieval_mode(config) != "external" or not config.enabled:
+    # Check the stored choice again, independently of the table/field plan.
+    # A retired Hybrid row cannot enable a new business type during migration.
+    if not config.enabled or config.retrieval_mode not in (None, "external"):
         raise Denied("not_configured")
     if not binding.live() or config.service_url != approval.serviceUrl:
         retire(directory, key)
