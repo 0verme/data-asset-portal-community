@@ -118,7 +118,11 @@ class RagSearchServiceTests(unittest.TestCase):
         self._check_unbound_question("设备校准有哪些字段？", fields_only=True, expected="partial_answer")
 
     def test_registered_parent_proves_membership_but_not_a_field_topic(self):
-        for code, label in (("CUSTOMER", "客户数据表"), ("CUSTOMER", "CUSTOMER"), ("CUSTOMER_DIM", "CUSTOMER_DIM")):
+        for code, label in (
+            ("CUSTOMER", "客户数据表"), ("CUSTOMER", "CUSTOMER"), ("CUSTOMER_DIM", "CUSTOMER_DIM"),
+            ("CUSTOMER_DIM", "`CUSTOMER_DIM`"), ("CUSTOMER_DIM", "在CUSTOMER_DIM表中"),
+            ("CUSTOMER", "在“客户”数据表内"),
+        ):
             self.catalog[0]["name"] = code
             self._check_unbound_question(f"{label}有哪些字段？", fields_only=True, expected="partial_answer",
                                          membership=True)

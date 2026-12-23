@@ -953,8 +953,11 @@ def _field_list_parents(query, candidates):
             continue
         # Remove only listing syntax after masking verified table names. Any
         # remaining subject still requires evidence on the field itself.
+        for start, end, title in quoted_titles(group):
+            if title and not rest[start + 1:end - 1].strip():
+                rest = rest[:start] + " " * (end - start) + rest[end:]
         if re.fullmatch(
-            r"(?:请|列出|所有|全部|都|有哪些|有什么|有些什么|的|中|数据表|表|字段|列表|清单|"
+            r"(?:请|列出|所有|全部|都|有哪些|有什么|有些什么|的|在|从|中|内|里|数据表|表|字段|列表|清单|"
             r"\b(?:list|all|the|tables?|fields?|columns?|of|in|from|what|are|which)\b|[，,、。.?？\s])+",
             rest, re.I,
         ):
