@@ -32,6 +32,7 @@ from .ai_metadata_count import (
     resolve_report_count_intent,
 )
 from .ai_llm_daily_quota import quota_scoped_ai_ask
+from .ai_ask_business import business_kind
 from .answer_evidence import (
     CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, qualified_lookup, select_evidence,
     without_verified_codes,
@@ -539,12 +540,12 @@ class AIAskService:
                            retrieval_status="unavailable", generation_status="not_run", reason_code="retrieval_unavailable")
         if (retrieval_plan.mode == "hybrid"
                 or (retrieval_plan.mode == "local" and (not IDENTIFIER_ONLY.fullmatch(query) or qualified_lookup(query)))
-                or (retrieval_plan.mode == "external" and needs_registered_edges(query))):
+                or (retrieval_plan.mode == "external" and (business_kind(query) or needs_registered_edges(query)))):
             from .ai_ask_execution_service import AIAskExecutionService
 
             executor = AIAskExecutionService(self, self._assets_service)
             return executor.ask(
-                request, profile=profile, request_id=uuid.uuid4().hex, retrieval=retrieval_plan,
+                request, profile=profile, subject=subject, request_id=uuid.uuid4().hex, retrieval=retrieval_plan,
                 cancel_event=cancel_event, progress=progress,
             )
         def revoked():

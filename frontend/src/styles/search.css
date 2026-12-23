@@ -746,3 +746,12 @@
   .sp-searchbox, .sp-search-actions > button, .sp-scope-chip, .sp-ask-pill, .sp-hot-item { transition: none; }
   :root:not([data-effects="off"]) .sp-search-actions [aria-busy="true"] .sp-action-mark { animation: none; }
 }
+
+.sp-business-evidence {
+  max-inline-size: 760px;
+  margin: 32px auto;
+  overflow-wrap: anywhere;
+}
+.sp-business-evidence .sp-ai-answer-head { align-items: center; justify-content: space-between; margin-block-end: 20px; }
+.sp-business-evidence .page-title { margin-block: 12px 8px; }
+.sp-business-evidence .sp-ai-answer-content > p { line-height: 1.7; margin-block: 16px 0; }

@@ -13,6 +13,8 @@
 
 字段映射辅助引用及登记反查要求登录并同时具有 `field_mapping:read`、`code_table:read`、`asset:read`。登记和撤销另需 `field_mapping:write`。实际加工证据另需 `lineage:read`。上述读取代码属于门户公共读权限，私有引用接口额外校验有效登录身份。撤销写授权立即阻止下一次写入，禁用用户或角色后拒绝私有读取。静态候选审核继续沿用管理员及候选服务的权限检查。
 
+[业务资产问答及引用](../configuration.md#业务问答审批)要求启用的登录用户和角色、当前目录授权及登记的同一账号、主键和角色。报表须同时具备 `asset:read`、`metadata:read` 和 `report:read`，审批逐项限制编码、名称和可选用途。公开读、普通模块权限或持有旧链接均不能单独获得这些内容。
+
 ## 设计和实现记录
 
 - [权限设计起点](permission-contract.md) · [持久化](persistence-contract.md) · [授权核心](authorization-core.md)

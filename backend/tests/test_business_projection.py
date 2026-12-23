@@ -42,7 +42,8 @@ class BusinessFixture(TypedSnapshotFixture):
         super().setUp()
         self.root = (self.database.parent / "business").resolve()
         self.directory = self.root / "report"
-        self.directory.mkdir(mode=0o700, parents=True)
+        self.root.mkdir(mode=0o700)
+        self.directory.mkdir(mode=0o700)
         self.cfg = get_db_profile(PROFILE)
         with writer(self.database) as db:
             db.execute(INSERT, (1, "RPT_MOON", "月面观测日报", "记录望远镜每日的观测时长与覆盖区域。"))
