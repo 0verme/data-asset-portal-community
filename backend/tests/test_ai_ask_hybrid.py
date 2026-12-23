@@ -84,7 +84,7 @@ class HybridMigrationTests(unittest.TestCase):
         self.assertTrue(self.external.diagnostics(CONFIG)["ready"])
         for mode in ("local", "hybrid"):
             with self.subTest(mode=mode):
-                self.config.return_value = {**CONFIG, "retrievalMode": mode}
+                self.config.return_value = {**CONFIG, "retrievalMode": mode, "enabled": mode != "hybrid"}
                 response = self.ask()
                 self.assertEqual("answered", response.status)
                 self.assertEqual("dap_catalog", response.citations[0].source)
@@ -221,7 +221,7 @@ class HybridMigrationTests(unittest.TestCase):
                 active -= 1
             return search_response(query)
         self.local.recommend = search
-        self.config.side_effect = [dict(CONFIG, retrievalMode="hybrid"), AssertionError("configuration was read again")]
+        self.config.side_effect = [dict(CONFIG, retrievalMode="hybrid", enabled=False), AssertionError("configuration was read again")]
         with patch(GATE, return_value=VERIFIED):
             result = self.ask(original)
         self.assertEqual("insufficient_evidence", result.status)
@@ -241,8 +241,8 @@ class HybridMigrationTests(unittest.TestCase):
         self.assertEqual([original], [call[0] for call in self.external.calls])
         self.assertFalse(self.local.calls or self.llm.calls)
 
-    def test_old_hybrid_uses_local_only_even_with_a_verified_remote(self):
-        self.config.return_value = dict(CONFIG, retrievalMode="hybrid")
+    def test_disabled_old_hybrid_uses_local_only_even_with_a_verified_remote(self):
+        self.config.return_value = dict(CONFIG, retrievalMode="hybrid", enabled=False)
         with patch(GATE, return_value=VERIFIED) as gate:
             result = self.ask()
         self.assertEqual("answered", result.status)
@@ -251,6 +251,27 @@ class HybridMigrationTests(unittest.TestCase):
         self.assertFalse(self.external.calls)
         self.assertNotIn("真实命中词", str(self.events))
         self.assertNotIn('"dapMode": "hybrid"', json.dumps(self.events))
+
+    def test_enabled_old_hybrid_stops_before_either_provider_when_index_is_unverified(self):
+        self.config.return_value = {"enabled": True, "retrievalMode": "hybrid",
+                                    "serviceUrl": CONFIG["serviceUrl"]}
+        for reason in ("service_auth_not_configured", "scope_policy_mismatch", "index_coverage_incomplete",
+                       "index_content_stale", "service_unavailable", "index_source_unverified"):
+            with self.subTest(reason=reason), patch(GATE, return_value=IndexDecision(reason)) as gate:
+                result = self.ask()
+                self.assertEqual("retrieval_unavailable", result.status)
+                self.assertFalse(result.citations or self.llm.calls or self.local.calls or self.external.calls)
+                gate.assert_called_once()
+                data = next(p["data"] for _, p in reversed(self.events) if p["step_id"] == "external-gate")
+                self.assertEqual((reason, 0), (data["errorCode"], data["requestCount"]))
+
+    def test_legacy_single_list_without_a_subject_cannot_bypass_proof(self):
+        self.config.return_value = {"enabled": True, "retrievalMode": "hybrid",
+                                    "serviceUrl": CONFIG["serviceUrl"]}
+        remote = ModeAwareRetrievalProvider(self.local, self.external, self.config)
+        response = remote.recommend(QUESTION, profile="strict")
+        self.assertEqual("index_source_unverified", response.reason_code)
+        self.assertFalse(self.local.calls or self.external.calls)
 
     def test_no_remote_followup_even_if_dispatch_is_delayed(self):
         original = "查询 ORDER_1 和 FIELD_2"
@@ -394,8 +415,8 @@ class HybridMigrationTests(unittest.TestCase):
                 ("external", failure, search_response(QUESTION), "insufficient_evidence"),
                 ("external", hit, failure, "retrieval_unavailable"),
                 ("external", failure, hit, "answered"),
-                ("hybrid", failure, hit, "retrieval_unavailable"),
-                ("hybrid", hit, failure, "answered"),
+                ("hybrid", failure, hit, "answered"),
+                ("hybrid", hit, failure, "retrieval_unavailable"),
             ):
                 with self.subTest(mode=mode, status=expected):
                     self.config.return_value = dict(CONFIG, retrievalMode=mode)
@@ -434,7 +455,7 @@ class HybridMigrationTests(unittest.TestCase):
 
     def test_local_cancellation_reaches_both_workers_and_next_request_is_independent(self):
         caller = threading.Event()
-        self.config.return_value = dict(CONFIG, retrievalMode="hybrid")
+        self.config.return_value = dict(CONFIG, retrievalMode="hybrid", enabled=False)
         ready = threading.Barrier(2)
         stopped = []
 
@@ -463,7 +484,7 @@ class HybridMigrationTests(unittest.TestCase):
         self.assertFalse(self.llm.calls or self.local.calls or self.external.calls)
 
     def test_wrong_parent_and_hidden_catalog_entries_cannot_be_cited(self):
-        self.config.return_value = dict(CONFIG, retrievalMode="hybrid")
+        self.config.return_value = dict(CONFIG, retrievalMode="hybrid", enabled=False)
         for details in ([], [{"assetId": 7, "name": "fixture", "fields": [
             {"assetId": 8, "fieldId": 11, "name": "other_parent"}]}]):
             self.local.load_candidate_catalog.side_effect = None

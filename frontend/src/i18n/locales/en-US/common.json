@@ -942,7 +942,10 @@
       "branchDetail": "DAP mode {{mode}} · Retrieval branch {{branch}}",
       "effectiveStrategy": "External retrieval strategy",
       "oldServer": "This older server still runs Hybrid. Upgrade the server before migrating the retrieval settings.",
-      "legacyHybrid": "A saved Hybrid setting was found. Questions currently use Local. Saving confirms the selected mode. Enabled search-page recommendations can still contact the external service.",
+      "legacyHybrid": "A saved Hybrid setting was found.",
+      "legacyDisabled": "RAG was disabled, so questions use Local. Save to confirm the selected mode.",
+      "legacyVerified": "Index verification passed for this account. Questions use External. Save to confirm the mode. Verification runs again for every question.",
+      "legacyBlocked": "RAG was enabled, but verification has not passed ({{reason}}). An administrator can check the service, permissions, source and coverage, or select Local. Question searches are blocked until verification passes.",
       "proofRequired": "External table and field searches require a verified index source and a pinned generation. Failed verification stops the search with no Local fallback.",
       "sourceUnverified": "The external index source is unverified. No external search was sent."
     }

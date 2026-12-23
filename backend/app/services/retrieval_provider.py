@@ -990,7 +990,7 @@ class ModeAwareRetrievalProvider:
         if mode == "external":
             provider = self._external_provider
             decision = None
-            if config.require_index_proof:
+            if config.index_proof_required:
                 decision = external_index_decision(provider, config, profile, subject, cancel_event)
                 reason = decision.reason
             if reason:
@@ -1002,7 +1002,7 @@ class ModeAwareRetrievalProvider:
             check = lambda: self._access_checker(profile, subject)
         return QuestionRetrieval(
             mode, profile, subject, provider,
-            require_index_proof=config.require_index_proof or config.retrieval_mode == "hybrid",
+            require_index_proof=config.index_proof_required,
             external_block_reason=reason, access_check=check,
         )
 
@@ -1020,7 +1020,7 @@ class ModeAwareRetrievalProvider:
             config = RagSearchConfig.model_validate(self._config_getter())
             provider = self._local_provider
             if resolve_retrieval_mode(config) == "external":
-                if config.require_index_proof:
+                if config.index_proof_required:
                     query = str(args[0] if args else kwargs.get("query") or "")
                     return LocalSearchProvider._unavailable(query, "index_source_unverified", 0)
                 provider = self._external_provider

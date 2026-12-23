@@ -724,11 +724,16 @@ def _register_system_management_routes(
     @router.put("/rag-search-config", response_model=None)
     def update_rag_search_config(
         payload: Any = Body(default=None),
-        _context: RequestContext = Depends(require_permission("system:param:write")),
+        context: RequestContext = Depends(require_permission("system:param:write")),
+        authorization: Any = Depends(get_authorization_service),
         current_service: Any = Depends(get_service),
     ):
+        def check_migration(proposed: RagSearchConfig):
+            profile, subject = catalog_access_for_request(context, authorization)
+            return external_index_decision(rag_search_service, proposed, profile, subject).reason
+
         try:
-            data = current_service.update_rag_search_config(_system_payload(payload))
+            data = current_service.update_rag_search_config(_system_payload(payload), check_migration=check_migration)
         except SystemManagementError as error:
             return _system_error_response(error)
         return JSONResponse(
@@ -761,7 +766,7 @@ def _register_system_management_routes(
         if mode == "external":
             profile, subject = catalog_access_for_request(context, authorization)
             decision = external_index_decision(rag_search_service, parsed, profile, subject)
-            if parsed.require_index_proof:
+            if parsed.index_proof_required:
                 reason = decision.reason
             index = {**decision.details, "reason": decision.reason}
             history_key = (context.identity.user, parsed.service_url, index.get("indexGeneration"))

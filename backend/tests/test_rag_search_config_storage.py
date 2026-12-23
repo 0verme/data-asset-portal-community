@@ -150,6 +150,34 @@ class RagSearchConfigStorageTests(unittest.TestCase):
                 self.assertEqual("hybrid", public["strategy"])
                 self.assertFalse(public["enabled"])
 
+    def test_enabled_legacy_migration_checks_proposed_endpoint_and_preserves_failed_row(self):
+        service = SystemManagementService()
+        saved = {**self._inactive_update(), "enabled": True, "retrievalMode": "hybrid",
+                 "serviceUrl": "https://old.example.invalid"}
+        row = {"item_id": 7, "item_active": "N", "category_active": "N", "ext_json": json.dumps(saved)}
+        service._core_fetch = MagicMock(return_value=[row])
+        service._core_execute = MagicMock(return_value=1)
+        change = {"retrievalMode": "external", "serviceUrl": "https://next.example.invalid"}
+        with patch.dict(os.environ, {"RAG_SEARCH_SERVICE_TOKEN": "server-only-secret"}):
+            public = service.get_rag_search_config_public()
+            self.assertEqual("external", public["retrievalMode"])
+            self.assertTrue(public["legacyHybrid"] and public["requireIndexProof"])
+            service._core_execute.assert_not_called()
+            for reason in ("scope_policy_mismatch", "index_review_required", "index_coverage_incomplete"):
+                check = MagicMock(return_value=reason)
+                with self.subTest(reason=reason), self.assertRaisesRegex(SystemValidationError, "管理员"):
+                    service.update_rag_search_config(change, check_migration=check)
+                proposed = check.call_args.args[0]
+                self.assertEqual(change["serviceUrl"], proposed.service_url)
+                self.assertTrue(proposed.require_index_proof and proposed.enabled)
+            with self.assertRaises(SystemValidationError):
+                service.update_rag_search_config(change)
+            service._core_execute.assert_not_called()
+            with patch("backend.app.services.system_management_service.operation_log_service.audit"):
+                service.update_rag_search_config(change, check_migration=lambda _: None)
+            params = service._core_execute.call_args.args[0][0].compile().params
+            self.assertEqual({**saved, **change, "requireIndexProof": True}, json.loads(params["ext_json"]))
+
     def test_admin_cannot_reenable_hybrid_or_drop_migrated_proof(self):
         service = SystemManagementService()
         service._core_execute = MagicMock(return_value=1)

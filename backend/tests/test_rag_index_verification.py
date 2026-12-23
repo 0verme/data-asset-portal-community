@@ -101,6 +101,34 @@ class IndexVerificationTests(CatalogSnapshotFixture):
         self.assertEqual(["POST"], [r.method for r in self.requests])
         self.assertNotIn("If-Index-Generation", self.requests[0].headers)
 
+    def test_enabled_retired_setting_requires_proof_without_an_explicit_flag(self):
+        self.config["retrievalMode"] = "hybrid"
+        del self.config["requireIndexProof"]
+        original = self.config.copy()
+        for failure, reason in (("content_stale", "index_content_stale"),
+                                ("unverified", "index_review_required")):
+            self.status["consistency"] = failure
+            plan = self.plan()
+            self.assertEqual(("external", reason, True),
+                             (plan.mode, plan.external_block_reason, plan.require_index_proof))
+            self.assertIsNone(plan.provider)
+            self.assertEqual([], plan.searches("orders", ["orders"]))
+        self.status["consistency"] = "consistent"
+        plan = self.plan()
+        self.assertEqual("available", self.search(plan).status)
+        self.assertEqual(["GET", "GET", "GET", "POST"], [r.method for r in self.requests])
+        self.assertEqual(GEN, self.requests[-1].headers["If-Index-Generation"])
+        self.assertEqual(original, self.config)
+
+    def test_disabled_retired_setting_is_local_and_preserves_config(self):
+        self.config.update(retrievalMode="hybrid", enabled=False)
+        del self.config["requireIndexProof"]
+        plan = self.plan()
+        self.assertEqual("local", plan.mode)
+        self.assertTrue(plan.require_index_proof)
+        self.assertEqual("hybrid", self.config["retrievalMode"])
+        self.assertEqual([], self.requests)
+
     def test_bad_status_and_partial_coverage_never_dispatch(self):
         cases = [
             ("contractVersion", "future", "index_source_unverified"),
@@ -229,6 +257,24 @@ class IndexVerificationTests(CatalogSnapshotFixture):
             self.assertNotIn(secret, json.dumps(data))
         guest = self.router.for_question("strict", None)
         self.assertEqual("scope_policy_mismatch", guest.external_block_reason)
+
+    def test_retired_admin_diagnostics_explain_failed_proof_without_search(self):
+        system = Mock()
+        self.config["retrievalMode"] = "hybrid"
+        del self.config["requireIndexProof"]
+        system.get_rag_search_config.return_value = self.config
+        self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer', 'system:param:read')")
+        self.status["source"]["coverage"]["status"] = "partial"
+        with TestClient(create_fastapi_app(
+            identity_resolver=lambda _: self.issuer, authorization_service_instance=self.authorization,
+            system_management_service_instance=system, rag_search_service_instance=self.remote,
+        )) as client:
+            data = client.get("/api/system/rag-search-config/diagnostics").json()["data"]
+        self.assertEqual("external", data["dapMode"])
+        self.assertEqual([], data["eligibleBranches"])
+        self.assertEqual("index_coverage_incomplete", data["externalBlockReason"])
+        self.assertFalse(any(r.method == "POST" for r in self.requests))
+        system.update_rag_search_config.assert_not_called()
 
     def test_expired_capture_never_dispatches_external_search(self):
         for module in ("services.catalog_snapshot_service", "db.catalog_capture"):

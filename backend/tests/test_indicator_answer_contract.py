@@ -39,7 +39,7 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.enterContext(sqlite_catalog())
         self.enterContext(patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}))
         self.mode = "local"
-        self.config = lambda: {"retrievalMode": self.mode, "enabled": self.mode != "local",
+        self.config = lambda: {"retrievalMode": self.mode, "enabled": self.mode == "external",
                                "serviceUrl": "https://rag.example.invalid"}
         self.local = copy(local_retrieval_provider)
         self.local.recommend = Mock(wraps=local_retrieval_provider.recommend)
@@ -243,7 +243,7 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.local.recommend.assert_not_called()
         self.assertTrue(self.sent)
 
-    def test_retired_hybrid_keeps_local_metric_and_registered_relationships(self):
+    def test_disabled_retired_hybrid_keeps_local_metric_and_registered_relationships(self):
         self.mode = "hybrid"
         answer, refs, _, frames = self.stream(RESULT)
         self.assertEqual("answered", answer["status"], answer)

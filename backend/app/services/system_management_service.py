@@ -1323,7 +1323,11 @@ class SystemManagementService(AuditActorMixin):
         return RagSearchConfigView.model_validate(payload).model_dump(by_alias=True)
 
     @actor_aware
-    def update_rag_search_config(self, payload, *, transaction=None):
+    def update_rag_search_config(self, payload, *, transaction=None, check_migration=None):
+        if isinstance(payload, dict) and any(
+            payload.get(key) == "hybrid" for key in ("retrievalMode", "retrieval_mode")
+        ):
+            raise SystemValidationError("Hybrid 已退役。请升级管理客户端并选择 Local 或 External。")
         try:
             config = RagSearchConfigUpdate.model_validate(payload)
         except ValidationError as error:
@@ -1393,9 +1397,18 @@ class SystemManagementService(AuditActorMixin):
         if before.get("requireIndexProof") or (legacy and explicit_mode):
             after["requireIndexProof"] = True
         try:
-            RagSearchConfig.model_validate(after)
+            proposed = RagSearchConfig.model_validate(after)
         except ValidationError:
             raise SystemValidationError("所选检索模式的外部服务配置无效") from None
+        if legacy and explicit_mode and effective_enabled and effective_mode == "external":
+            # Verify the proposed endpoint with the current administrator's scope.
+            # The conditional write below still protects against a concurrent edit.
+            reason = check_migration(proposed) if check_migration else "index_review_required"
+            if reason is not None:
+                raise SystemValidationError(
+                    "未能核验旧 Hybrid 配置的外部索引。请管理员检查服务、授权和索引，或主动选择 Local。",
+                    [{"field": "retrievalMode", "message": reason}],
+                )
         safe_fields = ("enabled", "strategy", "topK", "timeoutMs")
         with operation_log_service.audit(
             module_name="系统配置",

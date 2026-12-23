@@ -260,7 +260,7 @@
 | `homepage.keyword` | DEFAULTED | 新增时必填 | 后台可维护 |
 | `homepage.sortOrder` | DEFAULTED | 10（服务默认） | 后台可维护 |
 | `rag.enabled` | CONDITIONAL | false | 外部检索需 true |
-| `rag.requireIndexProof` | CONDITIONAL | 未设置，旧 hybrid 迁移时固定为 true | 已迁移的旧 Hybrid 配置或管理员显式要求核验 |
+| `rag.requireIndexProof` | CONDITIONAL | 未设置，旧 hybrid 迁移时固定为 true | 显式旧 Hybrid、已迁移的配置或管理员显式要求核验 |
 | `rag.retrievalMode` | CONDITIONAL | 无字段：enabled 为真推导 external，否则 local | 新写入只能选择 Local 或 External |
 | `rag.serviceUrl` | CONDITIONAL | 空 | 启用外部检索或相关资产推荐 |
 | `rag.strategy` | DEFAULTED | auto | 旧配置兼容字段 |

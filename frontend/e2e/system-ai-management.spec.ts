@@ -86,7 +86,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
   });
   let savedRag = options.publishedIndex ? {
     ...ragConfig, enabled: true, retrievalMode: "external", serviceUrl: "http://127.0.0.1:8081", tokenConfigured: true,
-    requireIndexProof: true, legacyHybrid: false,
+    requireIndexProof: true, legacyHybrid: !!options.legacyHybrid,
   } : {
     ...ragConfig, retrievalMode: options.oldServer ? "hybrid" : "local", legacyHybrid: !!options.legacyHybrid,
     requireIndexProof: !!options.legacyHybrid, strategy: options.legacyHybrid ? "hybrid" : "auto",
@@ -160,7 +160,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
     }
     if (path === "/system/rag-search-config/diagnostics") {
       if (options.ragReadFailure === "diagnostics") return route.fulfill({ status: 503, json: {} });
-      if (options.publishedIndex) {
+      if (options.publishedIndex && savedRag.retrievalMode === "external") {
         const reason = checks++ === 0 ? null : "index_content_stale";
         return route.fulfill({ json: { data: {
           status: "ready", health: "ok", ready: true, tokenConfigured: true, dapMode: "external",
@@ -308,6 +308,7 @@ test("admin migrates a retired Hybrid row while keeping the remote strategy and 
   await page.goto("/system-management/ai");
   const panel = page.locator(".rag-config-panel").filter({ hasText: "AI 检索与 RAG 配置" });
   await expect(panel).toContainText("检测到旧 Hybrid 配置");
+  await expect(panel).toContainText("原配置未启用 RAG，问答使用 Local");
   await expect(panel).toContainText("已保存的 DAP 模式 local · 可执行分支 local · 外部策略配置 hybrid");
   const screenshot = testInfo.outputPath("hybrid-settings.png");
   await panel.screenshot({ path: screenshot });
@@ -325,6 +326,26 @@ test("admin migrates a retired Hybrid row while keeping the remote strategy and 
   await page.reload();
   await expect(panel).toContainText("需要核验索引来源并锁定运行代次");
   await expect(panel).not.toContainText("检测到旧 Hybrid 配置");
+});
+
+test("enabled legacy settings require verified External and leave Local as a deliberate choice", async ({ page }) => {
+  const calls = await installFixtures(page, "admin", "zh-CN", { legacyHybrid: true, publishedIndex: true });
+  await page.goto("/system-management/ai");
+  const panel = page.locator(".rag-config-panel").filter({ hasText: "AI 检索与 RAG 配置" });
+  await expect(panel).toContainText("当前账号已通过索引核验");
+  await expect(panel).toContainText("可执行分支 external");
+  await panel.getByRole("button", { name: "检查 RAG Service" }).click();
+  await expect(panel.getByRole("alert")).toContainText("index_content_stale");
+  await expect(panel.getByRole("alert")).toContainText("请管理员检查");
+  await expect(panel).not.toContainText("当前账号已通过索引核验");
+  expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(0);
+  await panel.getByRole("combobox", { name: "AI 问答检索模式" }).click();
+  await page.getByRole("option", { name: "内置本地检索（DAP 目录）" }).click();
+  await panel.getByRole("button", { name: "保存配置" }).click();
+  await expect(panel).not.toContainText("检测到旧 Hybrid 配置");
+  const request = calls.find(({ method, path }) => method === "PUT" && path === "/system/rag-search-config");
+  expect(request?.body).toMatchObject({ retrievalMode: "local", enabled: true });
+  await expect(panel).toContainText("需要核验索引来源并锁定运行代次");
 });
 
 test("a new admin client keeps an older Hybrid server read-only", async ({ page }) => {

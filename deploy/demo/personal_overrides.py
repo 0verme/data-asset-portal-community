@@ -153,9 +153,11 @@ def _rag_step(payload, transaction, apply):
         if payload.get(key) == "hybrid":
             # Validate the retired value and URL before converting the offline
             # baseline. A live admin PUT must never accept the retired mode.
-            _rag_config(payload)
-            print("Retired Hybrid baseline maps to Local with index proof required for External.", file=sys.stderr)
-            payload = {**payload, key: "local", "requireIndexProof": True}
+            saved = _rag_config({"enabled": current["enabled"], **payload})
+            target = resolve_retrieval_mode(saved)
+            print(f"Retired Hybrid baseline targets {target}. External requires live index verification.",
+                  file=sys.stderr)
+            payload = {**payload, key: target, "requireIndexProof": True}
             break
     update = RagSearchConfigUpdate.model_validate(payload)
     if ("require_index_proof" in update.model_fields_set and not update.require_index_proof
@@ -164,6 +166,11 @@ def _rag_step(payload, transaction, apply):
     patch = update.model_dump(by_alias=True, exclude_unset=True)
     if current.get("retrievalMode") == "hybrid" and "retrievalMode" in patch:
         patch["requireIndexProof"] = True
+        if patch["retrievalMode"] == "external" and patch.get("enabled", current["enabled"]):
+            # No logged-in administrator is available offline. Preserve the old
+            # row until the live migration check succeeds or Local is chosen.
+            del patch["retrievalMode"]
+            print("Existing Hybrid row retained. Verify External in the admin console.", file=sys.stderr)
     expected = _rag_config(current | patch)
     if expected["enabled"] and resolve_retrieval_mode(expected) != "local" and not get_rag_search_service_token():
         raise BaselineError("enabled external RAG requires the deployment token")

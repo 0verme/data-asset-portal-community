@@ -654,7 +654,7 @@ class RagSearchService:
             config = RagSearchConfig.model_validate(raw_config)
         except ValidationError:
             return {"status": "unavailable", "reasonCode": "service_unavailable"}
-        if config.enabled and config.retrieval_mode in {"local", "hybrid"}:
+        if config.enabled and config.retrieval_mode == "local":
             return {"status": "not_checked", "health": "unknown", "tokenConfigured": bool(self._safe_token())}
         if not config.enabled:
             return {

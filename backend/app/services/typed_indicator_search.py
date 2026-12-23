@@ -10,7 +10,7 @@ from typing import Callable, Literal
 
 from ..application.identity import Identity
 from ..contracts.catalog_snapshot import content_hash
-from ..contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
+from ..contracts.rag_search import RagSearchConfig
 from ..contracts.typed_indicator_search import Publication, chunk_parts, verifies_chunks
 from ..contracts.typed_indicator_snapshot import Entity, data_revision, ref_key
 from ..db.facade import get_db_profile
@@ -156,7 +156,7 @@ class TypedIndicatorSearch:
 
     def _current_config(self):
         config = RagSearchConfig.model_validate(self._config_getter())
-        if not config.enabled or resolve_retrieval_mode(config) != "external":
+        if not config.typed_external_enabled:
             raise RagHttpClientError("disabled")
         if not self._approved_url or config.service_url.rstrip("/") != self._approved_url:
             self._stale()

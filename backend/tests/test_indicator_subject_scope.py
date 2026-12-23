@@ -158,7 +158,7 @@ class IndicatorSubjectScopeTests(unittest.TestCase):
                 ],
             )
             for mode in ("local", "hybrid", "external"):
-                config = {"retrievalMode": mode, "enabled": mode != "local",
+                config = {"retrievalMode": mode, "enabled": mode == "external",
                           "serviceUrl": "https://example.invalid"}
                 provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
                 selector = RecordedSelector({query: plan for query in expected})

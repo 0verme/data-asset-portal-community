@@ -516,7 +516,7 @@ class AiAskApiTests(unittest.TestCase):
         self.assertEqual(3, quota.reservations, "one reservation for each of the three API questions")
         self.assertEqual([], quota.refunds)
 
-        # A stored retired mode uses Local. The compatibility transports still use
+        # A disabled retired mode uses Local. The compatibility transports still use
         # the planner and answer generator, both under one question reservation.
         from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
         hybrid = ModeAwareRetrievalProvider(rag, MagicMock(), lambda: {"retrievalMode": "hybrid"})

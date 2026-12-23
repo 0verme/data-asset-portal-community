@@ -38,7 +38,7 @@ JSON、进度流及执行流都通过 `ModeAwareRetrievalProvider` 确定本题�
 
 外部分支只执行一次原问题。Local 只接受原文字面键，至多三个目录查询。多个 Local 字面键共享本轮时限，最多两个并发任务，不补搜。检索服务决定各自返回顺序。DAP 按派发顺序接收列表，以 `(assetType, assetId, fieldId)` 去重，同一身份只取首次命中。后续重复命中不会提升排名。最多保留 20 项，明确点名指标的查询需要截断时先预留各类型首项，按原序填充并输出。最终核验重读当前 DAP 目录，检查字段所属表及类型化详情，引用统一为 `dap_catalog`。
 
-旧 Hybrid 配置只使用 Local，管理员迁移后继续要求来源与代次证明。External 需要证明但核验未通过时不会发出搜索。健康空结果返回 `insufficient_evidence`，检索不可用返回 `retrieval_unavailable`。问答不会把故障交给另一种模式补查。每题独立取消，清理完成后释放准入资源。远端的混合检索策略、普通门户的关键词搜索和相关推荐保持独立。参见[检索配置](./configuration.md#ai-ask-retrieval-modes)及[部署验证](../DEPLOYMENT.md#external-运行索引核验与旧配置迁移)。
+旧 Hybrid 未启用时使用 Local，已启用时只允许经当前授权、来源、覆盖与代次核验的 External。迁移后仍保留证明要求。External 需要证明但核验未通过时不会发出搜索。健康空结果返回 `insufficient_evidence`，检索不可用返回 `retrieval_unavailable`。问答不会把故障交给另一种模式补查。每题独立取消，清理完成后释放准入资源。远端的混合检索策略、普通门户的关键词搜索和相关推荐保持独立。参见[检索配置](./configuration.md#ai-ask-retrieval-modes)及[部署验证](../DEPLOYMENT.md#external-运行索引核验与旧配置迁移)。
 
 ## 运行时
 

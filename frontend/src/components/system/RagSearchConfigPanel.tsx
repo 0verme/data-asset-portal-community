@@ -41,6 +41,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
   });
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
+  const [legacyEnabled, setLegacyEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [failure, setError] = useState<RagErrorKey | Error | null>(null);
@@ -71,6 +72,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
           return;
         }
         setConfig(settings.value);
+        setLegacyEnabled(settings.value.enabled);
         setLoaded(true);
         if (health.status === "rejected") {
           setDiagnostics({ status: "unavailable" });
@@ -101,6 +103,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
       setNotice("aiManagement.rag.saved");
       setDiagnostics(await getRagSearchDiagnostics());
     } catch (reason) {
+      if (config.legacyHybrid) setDiagnostics({ status: "unavailable" });
       setError(reason instanceof Error ? reason : "aiManagement.rag.saveFailed");
     } finally {
       setSaving(false);
@@ -113,6 +116,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
     try {
       setDiagnostics(await getRagSearchDiagnostics());
     } catch (reason) {
+      setDiagnostics({ status: "unavailable" });
       setError(reason instanceof Error ? reason : "aiManagement.rag.checkFailed");
     } finally {
       setChecking(false);
@@ -121,6 +125,9 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
 
   const index = diagnostics.indexConsistency;
   const indexState = indexStateFor(index?.reason ?? null);
+  const verified = diagnostics.dapMode === "external" && diagnostics.ready === true
+    && diagnostics.eligibleBranches?.includes("external") && !diagnostics.externalBlockReason
+    && index?.reason === null && !!index.indexGeneration;
 
   return (
     <details className="rag-config-panel" open>
@@ -140,7 +147,16 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
         {notice ? <div className="rag-config-message" role="status">{t(notice)}</div> : null}
 
         {oldServer && <p role="alert">{t("aiManagement.rag.oldServer")}</p>}
-        {config.legacyHybrid && <p role="status">{t("aiManagement.rag.legacyHybrid")}</p>}
+        {config.legacyHybrid && (
+          <div className="rag-config-message" role={legacyEnabled && !verified ? "alert" : "status"}>
+            <strong>{t("aiManagement.rag.legacyHybrid")}</strong>{" "}
+            {!legacyEnabled ? t("aiManagement.rag.legacyDisabled")
+              : verified ? t("aiManagement.rag.legacyVerified")
+              : t("aiManagement.rag.legacyBlocked", {
+                reason: diagnostics.externalBlockReason || index?.reason || diagnostics.reasonCode || t("aiManagement.rag.unknownReason"),
+              })}
+          </div>
+        )}
         {config.requireIndexProof && <p role="status">{t("aiManagement.rag.proofRequired")}</p>}
 
         <div className="rag-config-form">

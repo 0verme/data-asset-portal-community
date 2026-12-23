@@ -880,7 +880,10 @@
       "branchDetail": "DAP 模式 {{mode}} · 检索分支 {{branch}}",
       "effectiveStrategy": "外部检索策略",
       "oldServer": "旧版服务仍在执行 Hybrid。请先升级服务端，再迁移问答检索配置。",
-      "legacyHybrid": "检测到旧 Hybrid 配置。问答当前使用 Local，保存时将确认所选模式。已启用的搜索页相关资产推荐仍可请求外部服务。",
+      "legacyHybrid": "检测到旧 Hybrid 配置。",
+      "legacyDisabled": "原配置未启用 RAG，问答使用 Local。保存后确认所选模式。",
+      "legacyVerified": "当前账号已通过索引核验，问答使用 External。保存后确认所选模式，每次提问仍会核验。",
+      "legacyBlocked": "原配置已启用 RAG，尚未通过核验（{{reason}}）。请管理员检查服务、授权、索引来源和覆盖，或主动选择 Local。核验通过前不会发出问答检索。",
       "proofRequired": "External 表和字段检索需要核验索引来源并锁定运行代次。核验失败时不会改用 Local。",
       "sourceUnverified": "外部索引来源尚未核实，本次未发出外部检索。"
     }

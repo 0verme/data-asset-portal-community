@@ -68,6 +68,16 @@ class RagSearchConfig(_RagContractModel):
     top_k: int = Field(default=5, alias="topK", ge=1, le=20)
     timeout_ms: int = Field(default=2000, alias="timeoutMs", ge=250, le=10000)
 
+    @property
+    def index_proof_required(self) -> bool:
+        """An old Hybrid row cannot opt out by omitting the newer stored flag."""
+        return self.retrieval_mode == "hybrid" or self.require_index_proof
+
+    @property
+    def typed_external_enabled(self) -> bool:
+        """The legacy table/field transition must not activate a new asset channel."""
+        return self.enabled and self.retrieval_mode in (None, "external")
+
     @field_validator("service_url")
     @classmethod
     def validate_service_url(cls, value: str, info: ValidationInfo) -> str:
@@ -259,11 +269,9 @@ DEFAULT_RAG_SEARCH_CONFIG = RagSearchConfig()
 
 
 def resolve_retrieval_mode(config: RagSearchConfig | dict) -> RetrievalMode:
-    """Resolve an explicit mode or infer legacy behavior without mutation."""
+    """Select the requested route. Only a verified question can use migrated External."""
     parsed = config if isinstance(config, RagSearchConfig) else RagSearchConfig.model_validate(config)
-    if parsed.retrieval_mode == "hybrid":
-        return "local"
-    if parsed.retrieval_mode is not None:
+    if parsed.retrieval_mode in ("local", "external"):
         return parsed.retrieval_mode
     return "external" if parsed.enabled else "local"
 

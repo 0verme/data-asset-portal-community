@@ -83,11 +83,12 @@ assert 'token' not in config and 'serviceToken' not in config
     def test_retired_hybrid_restore_is_idempotent_and_keeps_independent_strategy(self):
         saved = {"enabled": True, "serviceUrl": "http://localhost:18081", "strategy": "hybrid",
                  "retrievalMode": "hybrid", "topK": 5, "timeoutMs": 2000}
-        for _ in range(2):
-            result = self.restore(saved)
+        for enabled in (False, False, True, True):
+            result = self.restore({**saved, "enabled": enabled})
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("Retired Hybrid", result.stderr)
-            self.assertEqual({**saved, "retrievalMode": "local", "requireIndexProof": True}, self.stored()[1])
+            self.assertEqual({**saved, "enabled": enabled, "retrievalMode": "external" if enabled else "local",
+                              "requireIndexProof": True}, self.stored()[1])
         before = self.stored()
         for invalid in ({**saved, "serviceUrl": "http://unsafe.invalid"}, {"requireIndexProof": False}):
             self.assertEqual(1, self.restore(invalid).returncode)
