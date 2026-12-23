@@ -12,7 +12,7 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from sqlalchemy import column, literal, select, table
 
 from ..application import Identity
@@ -24,11 +24,14 @@ from ..db.business_identity import verify_business
 from ..db.facade import get_db_profile
 from ..db.machine_catalog import MachineCatalog, MetricCatalogInvalid
 from ..db.metric_identity import is_retired, write_exclusive
-from ..db.tables import admin_user, report_asset
+from ..db.tables import admin_user, api_asset, report_asset, system_table
 from ..security.machine_policy import private_dir, private_fd, private_read
 from .typed_indicator_projection import _attribute_is_safe, _ViewAuthorizationRepository
 
-_PERMISSIONS = {"report": "report:read"}
+_PERMISSIONS = {
+    "report": {"metadata:read", "report:read"},
+    "api": {"metadata:read", "api_asset:read", "asset:read"},
+}
 _UNSAFE = re.compile(
     r"[/\\@=;{}<>]|(?:^|[^a-z0-9])(?:password|secret|token|api[_ -]?key|authorization|bearer|"
     r"select|insert|drop|truncate|alter|delete|update|exec|jdbc)\b|(?:\d{1,3}\.){3}\d{1,3}|"
@@ -50,6 +53,10 @@ class Grant(Wire):
     summaryHash: Digest | None
 
 
+class ApiGrant(Grant):
+    parentId: AssetIdentity
+
+
 class Policy(Wire):
     catalogId: Label
     workloadId: Label
@@ -58,7 +65,13 @@ class Policy(Wire):
     scopeKey: Digest = Field(repr=False)
     entityType: Kind
     revision: int = Field(ge=1)
-    grants: list[Grant] = Field(max_length=100)
+    grants: list[Grant | ApiGrant] = Field(max_length=100)
+
+    @model_validator(mode="after")
+    def check_grants(self):
+        if any((self.entityType == "api") != isinstance(grant, ApiGrant) for grant in self.grants):
+            raise ValueError("invalid parent approval")
+        return self
 
 
 def retire(directory, key):
@@ -121,7 +134,29 @@ class Facts:
                 and receipt.chunkCount == sum(1 + int(i.summary is not None) for i in self.items))
 
 
-def _row(read, policy, grant):
+def _api_row(read, directory, policy, grant):
+    if is_retired(directory, grant.parentId):
+        raise Denied("stale")
+    ledger = table("p_machine_api_id", column("entity_id"), column("source_pk"))
+    owners = table("p_machine_system_id", column("entity_id"), column("source_pk"))
+    target, system = api_asset.c, system_table.c
+    summary = target.description_text if grant.summaryHash else literal(None)
+    rows = read(select(target.api_code, target.api_name, summary).select_from(
+        ledger.join(api_asset, ledger.c.source_pk == target.api_pk)
+        .join(system_table, target.system_id == system.system_id)
+        .join(owners, owners.c.source_pk == system.system_id)
+    ).where(
+        ledger.c.entity_id == grant.entityId, target.is_deleted == "N", target.status_code == "enabled",
+        owners.c.entity_id == grant.parentId, system.is_deleted == "N", system.status_code == "enabled",
+    ).limit(2))
+    if len(rows) != 1:
+        raise Denied("stale")
+    parent = dict(catalogId=policy.catalogId, entityType="system", entityId=grant.parentId)
+    code, name, approved = rows[0].values()
+    return code, name, approved, parent
+
+
+def _report_row(read, grant):
     ledger = table("p_machine_report_id", column("entity_id"), column("source_pk"))
     target = report_asset.c
     summary = target.purpose_desc if grant.summaryHash else literal(None)
@@ -144,7 +179,10 @@ def _row(read, policy, grant):
 def _read_item(read, directory, policy, grant):
     if is_retired(directory, grant.entityId):
         raise Denied("stale")
-    code, name, summary, parent = _row(read, policy, grant)
+    if policy.entityType == "api":
+        code, name, summary, parent = _api_row(read, directory, policy, grant)
+    else:
+        code, name, summary, parent = _report_row(read, grant)
     for value, approved in ((code, grant.codeHash), (name, grant.nameHash), (summary, grant.summaryHash)):
         if approved is None and value is None:
             continue
@@ -162,7 +200,7 @@ def _subject(read, policy):
     decision = auth.authenticate(identity)
     permissions = auth.get_permissions(identity, authentication=decision)
     if (not decision.allowed or decision.subject.role_code != policy.roleCode
-            or not {"metadata:read", _PERMISSIONS[policy.entityType]}.issubset(permissions)
+            or not _PERMISSIONS[policy.entityType].issubset(permissions)
             or not read(select(admin_user.c.id).where(
                 admin_user.c.username == policy.workloadId, admin_user.c.id == policy.workloadPk,
             ))):
@@ -185,6 +223,8 @@ def capture(profile, directory: Path, subject, kind, *, catalog=None, cancel_eve
         with db.view(monotonic() + 5, cancel_event or Event()) as read:
             db.verify_metric_catalog(read, location, policy.catalogId)
             verify_business(read, kind)
+            if kind == "api":
+                verify_business(read, "system")
             access = _subject(read, policy)
             items = tuple(_read_item(read, location, policy, grant) for grant in sorted(
                 policy.grants, key=lambda g: g.entityId

@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from sqlalchemy import bindparam, text
 
+from ..contracts.typed_business import KINDS
 from ..security.machine_policy import MachineError, private_fd
 from .business_identity_schema import _TABLES, objects
 from .machine_catalog import MetricCatalogInvalid
@@ -32,8 +33,8 @@ def enroll_business(config, catalog, kind):
 
     if config.get("type") != "sqlite" or not config.get("metric_identity_dir"):
         raise MachineError()
-    table, pk, _ = _TABLES[kind]
-    expected = objects(kind)
+    if kind not in KINDS:
+        raise MachineError()
     directory = Path(config["metric_identity_dir"]).expanduser().resolve(strict=True)
     path = Path(config["database"]).expanduser().resolve(strict=True)
     with os.fdopen(private_fd(directory / "metric-writers.lock", os.O_CREAT | os.O_RDWR), "rb") as lock:
@@ -41,22 +42,30 @@ def enroll_business(config, catalog, kind):
         with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             verify_catalog(directory, path, catalog, db)
-            found = dict(db.execute(
-                "SELECT name, sql FROM sqlite_master WHERE name IN (%s)" % ",".join("?" for _ in expected),
-                tuple(expected),
-            ))
-            if found:
-                if found != expected:
-                    raise MachineError()
-                return
-            for statement in expected.values():
-                db.execute(statement)
-            db.executemany(
-                f"INSERT INTO p_machine_{kind}_id VALUES (?, ?)",
-                ((str(uuid4()), row[0]) for row in db.execute(
-                    f"SELECT {pk} FROM {table} WHERE is_deleted = 'N' ORDER BY {pk}"
-                )),
-            )
+            if kind == "api":
+                _install(db, "system")
+            _install(db, kind)
+
+
+def _install(db, kind):
+    table, pk, _ = _TABLES[kind]
+    expected = objects(kind)
+    found = dict(db.execute(
+        "SELECT name, sql FROM sqlite_master WHERE name IN (%s)" % ",".join("?" for _ in expected),
+        tuple(expected),
+    ))
+    if found:
+        if found != expected:
+            raise MachineError()
+        return
+    for statement in expected.values():
+        db.execute(statement)
+    db.executemany(
+        f"INSERT INTO p_machine_{kind}_id VALUES (?, ?)",
+        ((str(uuid4()), row[0]) for row in db.execute(
+            f"SELECT {pk} FROM {table} WHERE is_deleted = 'N' ORDER BY {pk}"
+        )),
+    )
 
 
 def main():
@@ -64,7 +73,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog-id", required=True)
-    parser.add_argument("--type", required=True, choices=tuple(_TABLES))
+    parser.add_argument("--type", required=True, choices=KINDS)
     args = parser.parse_args()
     enroll_business(get_db_profile(resolve_db_profile_name()), args.catalog_id, args.type)
 

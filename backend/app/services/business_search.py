@@ -12,7 +12,7 @@ from ..application import Identity
 from ..contracts.ai_ask import AiAskCandidate
 from ..contracts.catalog_snapshot import content_hash
 from ..contracts.rag_search import RagSearchConfig
-from ..contracts.typed_business import Publication, Wire
+from ..contracts.typed_business import KINDS, Publication, Wire
 from ..db.facade import get_db_profile, resolve_db_profile_name
 from ..security.machine_policy import private_dir, private_read
 from ..settings import get_business_search_dir, get_rag_search_service_token
@@ -75,7 +75,7 @@ def _authority(kind, profile, subject, cancel_event):
     root = get_business_search_dir()
     if not root or not db.get("metric_identity_dir"):
         raise Denied("not_configured")
-    if kind not in {"report"}:
+    if kind not in KINDS:
         raise Denied("unsupported_type")
     private_dir(Path(root))
     directory = Path(root) / kind

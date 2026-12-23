@@ -12,7 +12,7 @@ from .business_search import authorized, discover
 from .field_question import field_question
 from .indicator_answer import inline_catalog_text
 
-_LABELS = {"report": ("报表", "用途")}
+_LABELS = {"report": ("报表", "用途"), "api": ("API", "描述")}
 _MESSAGES = {
     "unauthorized": "当前主体未获准使用该业务资产分区。",
     "not_configured": "尚未配置该类型的独立授权与发布回执。",
@@ -100,8 +100,10 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
         target, role = _target(kind, query, evidence, items)
         if target is None:
             return insufficient("insufficient_evidence")
-        candidates = [evidence.candidate(item) for item in items]
-        scope = AnswerScope("general", candidates, single=True, required_types=frozenset({kind}))
+        # Only the unique verified target may support this single-asset claim.
+        # Other hits, including same-name registrations, do not belong in the model payload.
+        eligible = [evidence.candidate(target)]
+        scope = AnswerScope("general", eligible, eligible, single=True, required_types=frozenset({kind}))
         if progress:
             progress.start("generating")
         _, selected, failure = select_evidence(
