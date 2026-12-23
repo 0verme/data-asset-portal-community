@@ -1,0 +1,143 @@
+{
+  "projection": {
+    "kind": "projection",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "report",
+      "scopeId": "e6d8415e6e5adbf0e5259f9b995a0d02843cca8cfe065f8d9869f09ddc7f13e5",
+      "policyRevision": "e040882474d7e0a21ab24511bff877de85c9199e07fe3e9a2dae3aba2a2c588a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "fc60fedac3ca1bc20b6b60ff733d186ca5e9349b325d0c7c05c2da3294252404"
+    },
+    "coverageByType": {
+      "report": "complete"
+    },
+    "entityCount": 1,
+    "items": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "report",
+          "entityId": "7a175c93-5800-4589-9932-310baaf4fa1d"
+        },
+        "parentRef": null,
+        "name": "月面观测日报",
+        "code": "RPT_MOON",
+        "summary": "记录望远镜每日的观测时长与覆盖区域。",
+        "sourceVersion": "e9374e761836a247c89f917cd01ff4bd53523b813fb2f62ef0665758e00766b5"
+      }
+    ]
+  },
+  "confirmation": {
+    "kind": "confirmation",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "report",
+      "scopeId": "e6d8415e6e5adbf0e5259f9b995a0d02843cca8cfe065f8d9869f09ddc7f13e5",
+      "policyRevision": "e040882474d7e0a21ab24511bff877de85c9199e07fe3e9a2dae3aba2a2c588a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "fc60fedac3ca1bc20b6b60ff733d186ca5e9349b325d0c7c05c2da3294252404"
+    },
+    "coverageByType": {
+      "report": "complete"
+    },
+    "entityCount": 1
+  },
+  "publication": {
+    "kind": "publication",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "report",
+      "scopeId": "e6d8415e6e5adbf0e5259f9b995a0d02843cca8cfe065f8d9869f09ddc7f13e5",
+      "policyRevision": "e040882474d7e0a21ab24511bff877de85c9199e07fe3e9a2dae3aba2a2c588a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "fc60fedac3ca1bc20b6b60ff733d186ca5e9349b325d0c7c05c2da3294252404"
+    },
+    "coverageByType": {
+      "report": "complete"
+    },
+    "entityCount": 1,
+    "chunkCount": 2,
+    "templateVersion": "business-chunk/1",
+    "modelRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "artifactDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "indexGeneration": "ff0e427c1b6ed02d7e9aa58553817dffbbea59634d2dccd5a9515e203f72394d"
+  },
+  "search": {
+    "kind": "search",
+    "protocol": "typed-business/1",
+    "entityTypes": [
+      "report"
+    ],
+    "topK": 5,
+    "query": "月面观测日报"
+  },
+  "result": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "ff0e427c1b6ed02d7e9aa58553817dffbbea59634d2dccd5a9515e203f72394d",
+    "coverageByType": {
+      "report": "complete"
+    },
+    "truncated": false,
+    "results": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "report",
+          "entityId": "7a175c93-5800-4589-9932-310baaf4fa1d"
+        },
+        "parentRef": null,
+        "sourceVersion": "e9374e761836a247c89f917cd01ff4bd53523b813fb2f62ef0665758e00766b5",
+        "matchedChunks": [
+          {
+            "chunkId": "6616759e1f1fbf14e187e98e5b4a810e40fb20a5fb050b27d7ce5ed7ebb5b892",
+            "chunkType": "main",
+            "ordinal": 0,
+            "contentHash": "ecd0f27eb0679130ed74674e820fd3c94488682a1dae95b1e76e3b5da3ef0a1c"
+          },
+          {
+            "chunkId": "abef63e02a36c9606cedb25a71a3f6074c9e887d3846e88960c5221c29155a8f",
+            "chunkType": "summary",
+            "ordinal": 0,
+            "contentHash": "fc59282b6b9c06b291f938c30cf1e71728e4a84409412a072bcb1fae0bf55f66"
+          }
+        ],
+        "channels": [
+          "bm25",
+          "exact",
+          "vector"
+        ],
+        "rank": 1,
+        "score": 0.25
+      }
+    ]
+  },
+  "empty": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "ff0e427c1b6ed02d7e9aa58553817dffbbea59634d2dccd5a9515e203f72394d",
+    "coverageByType": {
+      "report": "complete"
+    },
+    "truncated": false,
+    "results": []
+  },
+  "error": {
+    "kind": "error",
+    "protocol": "typed-business/1",
+    "code": "stale"
+  }
+}
