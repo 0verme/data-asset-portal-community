@@ -900,3 +900,9 @@ try_files $uri $uri/ /index.html;
 按[隔离业务投影](#隔离业务投影)的前提停写备份后，在同一文件型 SQLite 实例执行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type root`。核对[词根审批](docs/configuration.md#业务投影审批)后，使用独立的端口、证书和工作负载配置启动监听器，指定 `--business-directory "$BUSINESS_DIRECTORY" --business-type root`。仅此实例交付词根。
 
 用经批准的缩写和中文含义测试。未批准释义时不应得到释义引用。撤回前先停用词根检索分区，再撤下监听器和问答回执。回退前保留身份及退役记录，其他类型的凭据不可替代词根审批。
+
+### 手工码值表分区
+
+按[隔离业务投影](#隔离业务投影)要求停写备份，再执行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type code_table`。在私有目录逐项[审批表头](docs/configuration.md#业务投影审批)，设置独立证书、端口和 `--business-directory "$BUSINESS_DIRECTORY" --business-type code_table`。未启用的普通门户、PostgreSQL 和匿名用户不具备该能力。
+
+验收时按名称和编码定位，另查具体码值以确认无回答依据。回退先停用分区，再撤下问答回执、凭据和投影监听器，保留身份及退役账本。表头采用物理删除，旧编码与主键即使同时重用也须按新 UUID 重新审批。

@@ -1154,7 +1154,8 @@
         "indicator": "Metric",
         "report": "Report",
         "api": "API",
-        "root": "Word root"
+        "root": "Word root",
+        "code_table": "Code table"
       },
       "direct": "Direct evidence",
       "related": "Related lead · Indirect",

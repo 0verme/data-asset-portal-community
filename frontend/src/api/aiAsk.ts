@@ -25,7 +25,7 @@ export interface AiAskAvailability {
   enabled: boolean;
 }
 
-export type AiAskAssetType = "table" | "field" | "report" | "indicator" | "api" | "root";
+export type AiAskAssetType = "table" | "field" | "report" | "indicator" | "api" | "root" | "code_table";
 export type AiAskAssetId = number | string;
 
 export interface AiAskCandidate {
@@ -323,12 +323,14 @@ function parseCandidate(value: unknown): AiAskCandidate {
   const rawMatchEvidence = value["matchEvidence"];
   const optionalFieldId = fieldId === undefined ? null : fieldId;
   const validType = assetType === "table" || assetType === "field"
-    || assetType === "report" || assetType === "indicator" || assetType === "api" || assetType === "root";
+    || assetType === "report" || assetType === "indicator" || assetType === "api" || assetType === "root" || assetType === "code_table";
   const isTableOrField = assetType === "table" || assetType === "field";
   if (
     !validType
     || (isTableOrField ? !isStableId(assetId) : !isStableTypedId(assetId))
-    || (assetType === "root" && (retrievalSource !== "external" || !BUSINESS_REF.test(`root.${assetId}`)))
+    || ((assetType === "root" || assetType === "code_table")
+      && (retrievalSource !== "external" || !BUSINESS_REF.test(`${assetType}.${assetId}`)))
+    || (assetType === "code_table" && value["description"] !== "")
     || (optionalFieldId !== null && !isStableId(optionalFieldId))
     || !isText(value["domain"])
     || !isText(value["layer"])
@@ -493,7 +495,7 @@ export function parseAiAskResponse(value: unknown): AiAskResponse {
       typeof assetId === "string" ? undefined : fieldId === null ? "table" : "field"
     );
     const validType = assetType === "table" || assetType === "field"
-      || assetType === "report" || assetType === "indicator" || assetType === "api" || assetType === "root";
+      || assetType === "report" || assetType === "indicator" || assetType === "api" || assetType === "root" || assetType === "code_table";
     const isTableOrField = assetType === "table" || assetType === "field";
     if (
       !validType
@@ -628,7 +630,7 @@ export async function getAiAskAvailability(signal?: AbortSignal): Promise<AiAskA
   return parseAiAskAvailability(response);
 }
 
-const BUSINESS_REF = /^(report|api|root)\.(b1\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.[a-f0-9]{64})$/;
+const BUSINESS_REF = /^(report|api|root|code_table)\.(b1\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.[a-f0-9]{64})$/;
 
 export function businessEvidenceLink(item: Pick<AiAskCandidate, "assetType" | "assetId">): string | null {
   const ref = `${item.assetType}.${item.assetId}`;

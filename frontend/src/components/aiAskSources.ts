@@ -40,12 +40,14 @@ export function askCandidateTarget(item: AiAskCandidate): SearchResultItem {
   const module = item.assetType === "report" ? "report"
     : item.assetType === "indicator" ? "indicator"
       : item.assetType === "api" ? "apiAsset"
-        : item.assetType === "root" ? "root" : "dwm";
+        : item.assetType === "root" ? "root"
+          : item.assetType === "code_table" ? "codeTable" : "dwm";
   const category = item.assetType === "report" ? "报表"
     : item.assetType === "indicator" ? "指标"
       : item.assetType === "api" ? "API"
         : item.assetType === "root" ? "词根"
-          : isField ? "字段" : "数据表";
+          : item.assetType === "code_table" ? "码值表"
+            : isField ? "字段" : "数据表";
   return {
     id: citationIdentity(item.assetType, item.assetId, item.fieldId),
     title: sourceTitle(item),

@@ -60,10 +60,11 @@ def _install(db, kind):
         return
     for statement in expected.values():
         db.execute(statement)
+    where = "" if kind == "code_table" else " WHERE is_deleted = 'N'"
     db.executemany(
         f"INSERT INTO p_machine_{kind}_id VALUES (?, ?)",
         ((str(uuid4()), row[0]) for row in db.execute(
-            f"SELECT {pk} FROM {table} WHERE is_deleted = 'N' ORDER BY {pk}"
+            f"SELECT {pk} FROM {table}{where} ORDER BY {pk}"
         )),
     )
 
