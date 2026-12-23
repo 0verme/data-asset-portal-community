@@ -117,7 +117,14 @@ class RagSearchServiceTests(unittest.TestCase):
         self._check_unbound_question("如何定位设备校准记录的字段？", fields_only=True)
         self._check_unbound_question("设备校准有哪些字段？", fields_only=True, expected="partial_answer")
 
-    def _check_unbound_question(self, query, *, fields_only=False, expected="answered"):
+    def test_registered_parent_proves_membership_but_not_a_field_topic(self):
+        for code, label in (("CUSTOMER", "客户数据表"), ("CUSTOMER", "CUSTOMER"), ("CUSTOMER_DIM", "CUSTOMER_DIM")):
+            self.catalog[0]["name"] = code
+            self._check_unbound_question(f"{label}有哪些字段？", fields_only=True, expected="partial_answer",
+                                         membership=True)
+            self._check_unbound_question(f"{label}有哪些设备校准字段？", fields_only=True, expected="partial_answer")
+
+    def _check_unbound_question(self, query, *, fields_only=False, expected="answered", membership=False):
         self.catalog[0]["desc"] = "设备校准仅用于父级说明"
         other = {**self.catalog[0], "assetId": 2, "name": "OTHER",
                  "fields": [{**self.catalog[0]["fields"][0], "assetId": 2, "fieldId": 20}]}
@@ -135,6 +142,8 @@ class RagSearchServiceTests(unittest.TestCase):
         ):
             if fields_only and kind != "field":
                 continue
+            if membership:
+                accepted = True
             self.catalog[0]["fields"][0]["description"] = detail
 
             def handler(request):

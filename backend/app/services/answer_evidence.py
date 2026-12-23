@@ -72,8 +72,6 @@ class AnswerScope:
     description_requested: bool = False
     # Missing these targets leaves a usable partial answer, unlike a missing required key.
     completion_targets: frozenset[CandidateIdentity] = frozenset()
-    # A bounded list can cite a subset of the exact identities bound by _coded_scope.
-    list_targets: frozenset[CandidateIdentity] = frozenset()
 
     @property
     def needs_description(self) -> bool:
@@ -426,7 +424,7 @@ def _coded_scope(query, candidates, tables, *, is_list, qualified_fields=()):
     targets = [c for key, c in nodes.items() if key in bound]
     # Derived parents can take the evidence set beyond the retrieval count.
     if is_list:
-        return AnswerScope(intent, targets[:_MAX_CLAIMS], list_targets=frozenset(bound))
+        return AnswerScope(intent, targets[:_MAX_CLAIMS])
     if len(targets) > _MAX_CLAIMS:
         return AnswerScope(intent, [], gap="所问目标超过单次引用上限，请拆分问题后重查。")
     return _location_scope(remaining, targets, qualified_fields)
@@ -947,15 +945,34 @@ def _supported_hit(query, item, retrievals):
     )
 
 
+def _field_list_parents(query, candidates):
+    """Only an unqualified field list is proved solely by registered membership."""
+    tables = verified_parent_tables(candidates)
+    for group, rest in _coded_groups(query, tables, True):
+        if not re.search(_KIND["field"], rest, re.I):
+            continue
+        # Remove only listing syntax after masking verified table names. Any
+        # remaining subject still requires evidence on the field itself.
+        if re.fullmatch(
+            r"(?:请|列出|所有|全部|都|有哪些|有什么|有些什么|的|中|数据表|表|字段|列表|清单|"
+            r"\b(?:list|all|the|tables?|fields?|columns?|of|in|from|what|are|which)\b|[，,、。.?？\s])+",
+            rest, re.I,
+        ):
+            yield from (t.asset_id for t in tables if _named(group, t))
+
+
 def _references_supported(query, scope, selected, retrievals, attribute):
     if scope.indicator_answer or scope.intent not in {"general", "explanation", "list"}:
         return True
     # Named targets, a specifically checked attribute and a registered parent
     # are independent proofs. A requested type alone does not identify a fact.
-    bound = {identity(c) for c in scope.required} | scope.completion_targets | scope.list_targets
+    bound = {identity(c) for c in scope.required} | scope.completion_targets
     parents = {c.asset_id for c, role in selected if c.asset_type == "field" and role == "direct"}
+    listed = set(_field_list_parents(query, scope.allowed)) if scope.intent == "list" else set()
     for item, role in selected:
         if identity(item) in bound or (attribute and role == "direct"):
+            continue
+        if item.asset_type == "field" and item.asset_id in listed:
             continue
         if item.asset_type == "table" and "table" in scope.required_types and item.asset_id in parents:
             continue
