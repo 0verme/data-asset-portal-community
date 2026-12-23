@@ -89,5 +89,5 @@ class LocalQueryPlanTests(unittest.TestCase):
                     if name == "daily-gmv-lineage-1":
                         raw = {item for item in raw if item.startswith(("indicator/", "report/"))}
                     self.assertTrue(raw.issubset(row["rawHitsAtK"]), row["calls"])
-                    self.assertEqual(row["required"], row["rrfHits"])
+                    self.assertEqual(row["required"], row["batchHits"])
                     self.assertEqual(row["required"], row["evidenceHits"])

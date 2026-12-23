@@ -390,73 +390,86 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
   expect(requests.filter(request => request.startsWith("GET /api/search?") && new URLSearchParams(request.split("?")[1]).get("q") === "retry")).toHaveLength(2);
 });
 
-test("Remote: live switching never replays a completed search or AI request", async ({ page }) => {
-  test.skip(!remote, "Replays the committed backend SSE contract over the Remote HTTP transport.");
-  const fixture: { scenarios: { name: string; query: string; events: { event: string; data: string }[] }[] } =
-    JSON.parse(readFileSync(new URL("../../backend/tests/fixtures/ai_ask_stream_legacy.json", import.meta.url), "utf8"));
-  const scenario = fixture.scenarios.find(item => item.name === "multi_query_rag");
-  const answerFrame = scenario?.events.find(item => item.event === "answer");
-  if (!scenario || !answerFrame) throw new Error("The backend fixture must include an answered SSE scenario.");
-  const answer = JSON.parse(answerFrame.data).data.response.answer as string;
-  const stream = scenario.events.map(({ event, data }) => `event: ${event}\ndata: ${data}\n\n`).join("");
-  const requests = recordApi(page);
-  const hit = "REMOTE_LOCALE_SEARCH_ROW";
-  await page.route(url => url.pathname.startsWith("/api/"), route => {
-    const url = new URL(route.request().url());
-    switch (url.pathname) {
-      case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
-      case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
-      case "/api/system/public-config":
-        return route.fulfill({ json: { data: { site: { display_name: url.searchParams.get("lang") === "en-US" ? "English portal" : "中文门户" } } } });
-      case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu] } });
-      case "/api/ai/status": return route.fulfill({ json: { enabled: true } });
-      case "/api/ai/ask/stream": return route.fulfill({ contentType: "text/event-stream", body: stream });
-      case "/api/search": return route.fulfill({ json: {
-        query: url.searchParams.get("q"), scope: url.searchParams.get("scope"),
-        total: 1, partial: false, failedGroups: [],
-        groups: [{ type: "asset", label: "资产", module: "dwm", count: 1, hasMore: false,
-          items: [{ id: "asset:42", assetId: 42, title: hit, subtitle: "合成测试表", meta: "", module: "dwm",
-            ref: hit, type: "asset", category: "资产", matchedFields: [] }] }],
-      } });
-      default: return route.fulfill({ json: { items: [] } });
-    }
-  });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("/");
-  const query = page.getByRole("textbox", { name: "搜索数据资产" });
-  await page.getByRole("group", { name: "搜索范围" }).getByRole("button", { name: "资产", exact: true }).click({ timeout: 10_000 });
-  await query.fill(scenario.query);
-  await query.press("Enter");
-  const searchRow = page.locator(".sp-hit-title").filter({ hasText: hit });
-  await expect(searchRow).toBeVisible();
-  await page.getByRole("button", { name: "问 AI", exact: true }).click();
-  const answerText = page.locator(".sp-ai-summary");
-  await expect(answerText).toContainText(answer.split("\n")[0]!);
-  const original = await answerText.innerText();
-  const process = page.locator(".sp-ai-execution");
-  await process.locator(":scope > summary").click();
-  await process.getByText("查看完整执行步骤", { exact: true }).click();
-  await expect(process).toContainText("实际 HTTP 检索请求 3 次");
-  expect(requests.filter(request => request.startsWith("POST /api/ai/ask/stream"))).toHaveLength(1);
-  expect(requests.filter(request => request.startsWith("GET /api/search?"))).toHaveLength(1);
+for (const [record, name, count] of [
+  ["legacy", "multi_query_rag", 3],
+  ["contract", "external_answered", 1],
+] as const) {
+  test(`Remote: live switching never replays a completed search or AI request (${record})`, async ({ page }) => {
+    test.skip(!remote, "Replays the committed backend SSE contract over the Remote HTTP transport.");
+    const fixture: { scenarios: { name: string; query: string; events: { event: string; data: string }[] }[] } =
+      JSON.parse(readFileSync(new URL(`../../backend/tests/fixtures/ai_ask_stream_${record}.json`, import.meta.url), "utf8"));
+    const scenario = fixture.scenarios.find(item => item.name === name);
+    const answerFrame = scenario?.events.find(item => item.event === "answer");
+    if (!scenario || !answerFrame) throw new Error("The backend fixture must include an answered SSE scenario.");
+    const answer = JSON.parse(answerFrame.data).data.response.answer as string;
+    const stream = scenario.events.map(({ event, data }) => `event: ${event}\ndata: ${data}\n\n`).join("");
+    const requests = recordApi(page);
+    const hit = "REMOTE_LOCALE_SEARCH_ROW";
+    await page.route(url => url.pathname.startsWith("/api/"), route => {
+      const url = new URL(route.request().url());
+      switch (url.pathname) {
+        case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
+        case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+        case "/api/system/public-config":
+          return route.fulfill({ json: { data: { site: { display_name: url.searchParams.get("lang") === "en-US" ? "English portal" : "中文门户" } } } });
+        case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu] } });
+        case "/api/ai/status": return route.fulfill({ json: { enabled: true } });
+        case "/api/ai/ask/stream": return route.fulfill({ contentType: "text/event-stream", body: stream });
+        case "/api/search": return route.fulfill({ json: {
+          query: url.searchParams.get("q"), scope: url.searchParams.get("scope"),
+          total: 1, partial: false, failedGroups: [],
+          groups: [{ type: "asset", label: "资产", module: "dwm", count: 1, hasMore: false,
+            items: [{ id: "asset:42", assetId: 42, title: hit, subtitle: "合成测试表", meta: "", module: "dwm",
+              ref: hit, type: "asset", category: "资产", matchedFields: [] }] }],
+        } });
+        default: return route.fulfill({ json: { items: [] } });
+      }
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/");
+    const query = page.getByRole("textbox", { name: "搜索数据资产" });
+    await page.getByRole("group", { name: "搜索范围" }).getByRole("button", { name: "资产", exact: true }).click({ timeout: 10_000 });
+    await query.fill(scenario.query);
+    await query.press("Enter");
+    const searchRow = page.locator(".sp-hit-title").filter({ hasText: hit });
+    await expect(searchRow).toBeVisible();
+    await page.getByRole("button", { name: "问 AI", exact: true }).click();
+    const answerText = page.locator(".sp-ai-summary");
+    await expect(answerText).toContainText(answer.split("\n")[0]!);
+    const original = await answerText.innerText();
+    const process = page.locator(".sp-ai-execution");
+    await process.locator(":scope > summary").click();
+    await process.getByText("查看完整执行步骤", { exact: true }).click();
+    await expect(process).toContainText(`实际 HTTP 检索请求 ${count} 次`);
+    await expect(process).toContainText(record === "legacy" ? "排名融合：RRF" : "同一身份只保留第一次命中");
+    expect(requests.filter(request => request.startsWith("POST /api/ai/ask/stream"))).toHaveLength(1);
+    expect(requests.filter(request => request.startsWith("GET /api/search?"))).toHaveLength(1);
 
-  const url = page.url();
-  requests.length = 0;
-  await toEnglish(page);
-  await expect(page.locator(".brand-name")).toContainText("English portal");
-  await expect(page.locator("#sp-ai-tab")).toHaveAttribute("aria-selected", "true");
-  await expect(answerText).toHaveText(original);
-  await expect(process.getByText("Full execution steps", { exact: true })).toBeVisible();
-  await expect(process.getByText(/3 HTTP retrieval requests sent/).first()).toBeVisible();
-  await expect(process.getByText(/Candidates merged and deduplicated/)).toBeVisible();
-  await expect(page.locator(".sp-search-field input")).toHaveValue(scenario.query);
-  await expect(page).toHaveURL(url);
-  await page.locator("#sp-search-tab").click();
-  await expect(searchRow).toBeVisible();
-  await expect(page.locator(".sp-result-summary")).toHaveText(`1 result for “${scenario.query}”`);
-  expect(requests).toEqual(["GET /api/system/public-config?lang=en-US"]);
-});
+    const url = page.url();
+    requests.length = 0;
+    await toEnglish(page);
+    await expect(page.locator(".brand-name")).toContainText("English portal");
+    await expect(page.locator("#sp-ai-tab")).toHaveAttribute("aria-selected", "true");
+    await expect(answerText).toHaveText(original);
+    await expect(process.getByText("Full execution steps", { exact: true })).toBeVisible();
+    await expect(process.getByText(record === "legacy" ? /3 HTTP retrieval requests sent/ : /1 HTTP retrieval request sent/).first()).toBeVisible();
+    await expect(process.getByText(record === "legacy" ? /Candidates merged and deduplicated/ : /Candidates deduplicated by catalog identity/)).toBeVisible();
+    if (record === "contract") {
+      await expect(process).toContainText("The first result for each identity was kept without reranking.");
+      await expect(process).not.toContainText("RRF");
+      await expect(process).toContainText("Search complete.");
+    } else {
+      await expect(process).toContainText("Rank fusion: RRF");
+    }
+    await expect(page.locator(".sp-search-field input")).toHaveValue(scenario.query);
+    await expect(page).toHaveURL(url);
+    await page.locator("#sp-search-tab").click();
+    await expect(searchRow).toBeVisible();
+    await expect(page.locator(".sp-result-summary")).toHaveText(`1 result for “${scenario.query}”`);
+    expect(requests).toEqual(["GET /api/system/public-config?lang=en-US"]);
+  });
+}
 
 for (const mode of ["Mock", "Remote"] as const) {
   test(`${mode}: login errors switch languages without resubmitting or clearing the form`, async ({ page }, info) => {

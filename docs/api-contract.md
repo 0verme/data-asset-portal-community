@@ -385,6 +385,8 @@ Base Path: `/api/search`
 
 Local 执行流的 `planning.queries` 展示实际安排的查询，包含用户明确指定的各对象或原文关键词。不会按模型改写词和门户同义词补搜。客户端应按实际阶段接收事件，不假定检索次数或固定事件数。详见[本地目录查询](ai-ask-mvp.md#local-目录查询)。
 
+有候选的普通问答在 `merge` 中报告 `fusionMethod: "stable_deduplication"`，表示按目录身份保留首次出现顺序。历史记录中的 `reciprocal_rank_fusion` 表示当时使用了排名融合。客户端遇到缺失或未知值时只展示已报告的计数，不推断排序方式。
+
 普通表字段 External 执行流直接查询原文，`planningMode` 可为 `original_query` 或 `exact_identifier`。每题只有一轮，对外至多一次检索。Hybrid 仍根据来源与代次证明决定能否发出这一次请求。历史客户端可以回放旧版多轮事件。仓库分别保留[当前服务样本](../backend/tests/fixtures/ai_ask_stream_contract.json)和[旧版多轮样本](../backend/tests/fixtures/ai_ask_stream_legacy.json)。
 
 启用[业务问答审批](configuration.md#业务问答审批)后，三个普通问答入口均可处理明确指名的报表名称、编码及用途问题、API 名称、编码及获准业务描述问题、词根缩写、中文含义及获准释义问题。手工码值表只支持获准的表编码和名称，不回答码值、说明、映射或血缘问题。API 的父系统只用于核验归属，不能据此回答参数或调用方式。词根的“缩写”和“中文含义”分别对应登记的编码和名称，仅在命中后选择要回答的属性。词根仅在业务问答的外部候选及相应引用中使用 `root`。缩写为 `categories` 时同样通过稳定引用核验，不打开分类列表。引用使用 `assetType=report`、`assetType=api`、`assetType=root` 或 `assetType=code_table` 与 `assetId=b1.<UUID>.<摘要>`，不能以可复用的编码打开。门户的 `/?evidence=<assetType>.<assetId>` 在进入、刷新和前进后退时向当前后端核验。读取成功返回已核准的单个 `AiAskCandidate`，匿名访问返回 401，登录后已撤回或无可用引用时返回 404，无法执行核验时返回 503。浏览器不将含此类引用的答案写入问答历史，离开页面时同步清理此类回答和未结束的问答，浏览器整页缓存恢复时不能沿用旧答案。三个入口的显式业务问答和登录后查询引用的答复均禁止缓存。引用接口只提供已批准的展示属性，不提供工作负载、原始行或审批内容。

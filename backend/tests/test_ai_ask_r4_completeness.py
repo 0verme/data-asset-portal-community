@@ -53,7 +53,7 @@ class R4CompletenessTests(unittest.TestCase):
                             # facts. Literal planner suffixes no longer prove the
                             # full business alternatives in the original question.
                             qualified_basis = record["case"] == "gmv-caliber-2"
-                            executor.rrf, executor.evidence = [], []
+                            executor.batch, executor.evidence = [], []
                             provider.complete_json.reset_mock()
                             replies = [record["planning"], record["selection"]]
                             if archived and not qualified_basis:
@@ -76,7 +76,11 @@ class R4CompletenessTests(unittest.TestCase):
                                 parents = record["parents"] if archived else ([] if qualified_basis else [7, 2, 1, 3, 15])
                                 self.assertEqual(expected_searches, {d["query"]: d["resultsTruncated"]
                                                  for step, d in steps.items() if step.startswith("search-")})
-                                self.assertEqual(parents, steps["verification"]["selectedAssetIds"])
+                                actual_parents = steps["verification"]["selectedAssetIds"]
+                                self.assertCountEqual(parents, actual_parents)
+                                self.assertEqual(list(dict.fromkeys(
+                                    int(k.split("/")[1]) for k in executor.batch
+                                    if k.startswith(("table/", "field/"))))[:5], actual_parents)
                                 self.assertEqual(archived or not qualified_basis, steps["verification"]["truncated"])
                                 self.assertEqual(0, steps["verification"]["errorCount"])
                                 if repeat_invalid:
@@ -96,7 +100,7 @@ class R4CompletenessTests(unittest.TestCase):
                             verified = [key(c["assetType"], c["assetId"], c["fieldId"]) for c in executor.evidence]
                             if not archived and not qualified_basis:
                                 self.assertEqual(1, provider.complete_json.call_count)
-                                self.assertNotIn(record["citation"], executor.rrf)
+                                self.assertNotIn(record["citation"], executor.batch)
                                 self.assertNotIn(record["citation"], verified)
                                 self.assertEqual("insufficient_evidence", body["status"])
                                 self.assertEqual("not_run", body["generationStatus"])
@@ -108,8 +112,12 @@ class R4CompletenessTests(unittest.TestCase):
                                 self.assertEqual("unknown_candidate_key", repair["selectionError"])
                                 self.assertEqual([("e1", "DWS_TRADE_SALES_STAT_1D")],
                                                  [(c["candidateKey"], c["name"]) for c in repair["candidates"]])
-                            self.assertEqual(record["rrf"] if archived else [record["citation"]], executor.rrf)
-                            self.assertEqual(record["verified"] if archived else [record["citation"]], verified)
+                            # Keep every frozen identity. Assert order separately
+                            # against the live input before deduplication.
+                            self.assertCountEqual(record["rrf"] if archived else [record["citation"]], executor.batch)
+                            self.assertEqual(list(dict.fromkeys(executor.incoming))[:20], executor.batch)
+                            self.assertCountEqual(record["verified"] if archived else [record["citation"]], verified)
+                            self.assertEqual([key for key in executor.batch if key in verified], verified)
                             if repeat_invalid:
                                 self.assertEqual("generation_unavailable", body["status"])
                                 self.assertEqual("invalid_citation", body["reasonCode"])

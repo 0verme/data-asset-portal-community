@@ -94,7 +94,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":1,\"retrievalRounds\":1,\"resultCount\":3,\"deduplicatedCount\":3,\"selectedAssetIds\":[7,8],\"fusionMethod\":\"reciprocal_rank_fusion\",\"truncated\":false}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按目录身份去重，保留候选原序。\",\"data\":{\"requestCount\":1,\"retrievalRounds\":1,\"resultCount\":3,\"deduplicatedCount\":3,\"selectedAssetIds\":[7,8],\"fusionMethod\":\"stable_deduplication\",\"truncated\":false}}"
         },
         {
           "event": "step_start",
@@ -348,7 +348,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"reciprocal_rank_fusion\",\"truncated\":false}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按目录身份去重，保留候选原序。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"stable_deduplication\",\"truncated\":false}}"
         },
         {
           "event": "step_start",
@@ -428,7 +428,7 @@
         },
         {
           "event": "step_complete",
-          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按跨查询排名融合合并并去重候选。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"reciprocal_rank_fusion\",\"truncated\":false}}"
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"merge\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"已按目录身份去重，保留候选原序。\",\"data\":{\"requestCount\":0,\"retrievalRounds\":1,\"resultCount\":1,\"deduplicatedCount\":1,\"selectedAssetIds\":[31],\"fusionMethod\":\"stable_deduplication\",\"truncated\":false}}"
         },
         {
           "event": "step_start",

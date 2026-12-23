@@ -768,6 +768,10 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         if kind == "table" and not _explicit_codes(query) <= {c.name.casefold() for c in eligible}:
             return AnswerScope("explanation", [], gap="未能核实所问的表标识。")
         named = _named_targets(query, eligible)
+        if kind in {"api", "report"} and len(eligible) > 1 and not named:
+            # A shared keyword and the position of a hit cannot bind a
+            # single business object. Lists keep their own obligations.
+            return AnswerScope("explanation", [], gap="有多个可能的目录对象，请补充登记名称或编码。")
         if kind == "table" and not named:
             terms = _table_location_terms(query)
             if len(terms) > 1:
@@ -915,7 +919,7 @@ def target_coverage_proven(query, scope, selected, verified, searches):
         return bool(scope.relation and "field" in kinds and _only_requested_roles(query, direct, "trace") and all(
             _mentioned(query, str(c.asset_id)) for c in direct if c.asset_type in {"report", "indicator"}
         ))
-    # Include hits omitted by either RRF or detail budgets. Unknown peers of
+    # Include hits omitted by either candidate or detail budgets. Unknown peers of
     # the requested type could change the identity, comparison or path.
     missing = any(identity(r) not in verified_ids for _, result, _ in searches
                   for r in result.recommendations if bare_name or r.asset_type in kinds)

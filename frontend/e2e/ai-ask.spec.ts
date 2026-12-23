@@ -158,12 +158,17 @@ function sseResponse<T extends {
       emit("step_complete", "rag-round-1", "首轮检索结束。", { round: 1, queryCount: 1, requestCount, resultCount: count });
       const fields = candidates.filter(item => item.assetType === "field");
       const selectedAssetIds = [...new Set(fields.map(field => field.assetId))];
-      stage("merge", "已按跨查询排名融合合并并去重候选。", {
-        requestCount, retrievalRounds: 1, resultCount: count,
-        deduplicatedCount: count, selectedAssetIds,
-        fusionMethod: "reciprocal_rank_fusion",
-      });
-      if (count) {
+      if (!count) {
+        stage("merge", "已合并检索结果；没有找到可核实资产。", {
+          requestCount, retrievalRounds: 1, resultCount: 0, deduplicatedCount: 0,
+        });
+      } else {
+        // Retain the legacy answer fixture for the RRF history assertion.
+        stage("merge", "已按跨查询排名融合合并并去重候选。", {
+          requestCount, retrievalRounds: 1, resultCount: count,
+          deduplicatedCount: count, selectedAssetIds,
+          fusionMethod: "reciprocal_rank_fusion",
+        });
         const source = "dap_authoritative_metadata";
         emit("step_start", "verification", "正在核实资产明细。", { candidateCount: count, phase: "database" });
         for (const assetId of selectedAssetIds) {
@@ -1139,7 +1144,10 @@ test("true zero-match offers AI with the existing query; no-evidence refusal is 
   await expect(page.getByText("当前元数据不足以确认。", { exact: true })).toBeVisible();
   const progress = page.locator(".sp-ai-execution");
   await progress.locator(":scope > summary").click();
-  await expect(progress).toContainText("跨查询去重后保留 0 个候选资产身份。");
+  await expect(progress).toContainText("已合并检索结果；没有找到可核实资产。");
+  await expect(progress).toContainText("去重后保留 0 个候选资产身份。");
+  await expect(progress).not.toContainText("RRF");
+  await expect(progress).not.toContainText("同一身份只保留第一次命中");
   await expect(progress).not.toContainText("模型已基于");
   expect(fixtures.asked[0]?.query).toBe(query);
   await expect(input).toHaveValue(query);

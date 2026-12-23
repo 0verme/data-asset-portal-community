@@ -492,18 +492,29 @@ class HybridTests(unittest.TestCase):
         self.assertEqual("retrieval_unavailable", result.status)
         self.assertEqual(2, len(self.local.calls))
 
-    def test_rrf_votes_once_per_list_and_retains_minor_types_at_cutoff(self):
+    def test_repetition_cannot_move_a_later_hit_ahead_of_the_first(self):
+        rows = AIAskExecutionService._candidate_batch([
+            ("user", search_response("user", [TABLE_7, FIELD_7]), None),
+            ("other", search_response("other", [FIELD_7, FIELD_7]), None),
+        ])
+        self.assertEqual([TABLE_7, FIELD_7], rows)
+
+    def test_repeated_hits_do_not_vote_and_type_reservations_keep_input_order(self):
         typed = [RagRecommendation(assetId="shared", name="shared", assetType=t, retrievalSource="local")
                  for t in ("indicator", "report", "api")]
         tables = [TABLE_7.model_copy(update={"asset_id": i}) for i in range(1, 21)]
-        merged = AIAskExecutionService._merge_results([
+        merged = AIAskExecutionService._candidate_batch([
             ("q", search_response("q", [TABLE_7, TABLE_7, FIELD_7, *typed]), {"searchId": "L"}),
             ("q", search_response("q", tables), {"searchId": "E"}),
             ("q2", search_response("q2", tables), {"searchId": "E2"}),
         ], preserve_types=True)
         self.assertEqual(20, len(merged))
         self.assertEqual({"table", "field", "indicator", "report", "api"},
-                         {r["recommendation"].asset_type for r in merged})
-        best = merged[0]
-        self.assertEqual(["L", "E", "E2"], best["searchIds"])
-        self.assertAlmostEqual(1 / 61 + 2 / 67, best["rrfScore"])
+                         {r.asset_type for r in merged})
+        self.assertEqual([TABLE_7, FIELD_7, *typed], merged[:5])
+        self.assertEqual(1, merged.count(TABLE_7))
+        tail = AIAskExecutionService._candidate_batch([
+            ("tables", search_response("tables", tables), None),
+            ("more", search_response("more", [FIELD_7, *typed]), None),
+        ], preserve_types=True)
+        self.assertEqual([*tables[:16], FIELD_7, *typed], tail)
