@@ -63,9 +63,15 @@ const validMetadataCountResponse = {
   elapsedMs: 3,
 };
 
-test("AI availability response exposes only the feature boolean", () => {
+test("AI availability accepts only bounded capabilities and no deployment material", () => {
   assert.deepEqual(parseAiAskAvailability({ enabled: false, baseUrl: "must-not-be-used" }), { enabled: false });
   assert.throws(() => parseAiAskAvailability({ enabled: "true" }), /Invalid AI ask availability/);
+  assert.deepEqual(parseAiAskAvailability({
+    enabled: true, indicatorRetrieval: { ask: "stale", development: "configured", serviceUrl: "private" },
+  }), { enabled: true, indicatorRetrieval: { ask: "stale", development: "configured" } });
+  assert.deepEqual(parseAiAskAvailability({
+    enabled: true, indicatorRetrieval: { ask: "private", development: { token: "private" } },
+  }), { enabled: true });
 });
 
 test("progress parser accepts real states and counts but rejects answer/token payloads", () => {

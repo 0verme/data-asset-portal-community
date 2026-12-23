@@ -7,7 +7,10 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 
+from backend.app.contracts.ai_ask import AiAskRequest
 from backend.app.contracts.rag_search import DEFAULT_RAG_SEARCH_CONFIG
+from backend.app.services.ai_ask_execution_service import AIAskExecutionService
+from backend.app.services.ai_ask_service import AIAskService
 from backend.app.services.rag_search_http_client import RagSearchHttpClient
 from backend.app.services.rag_search_service import RagSearchService
 
@@ -106,6 +109,92 @@ class RagSearchServiceTests(unittest.TestCase):
             },
             "results": results,
         })
+
+    def test_unbound_question_needs_support_on_the_selected_catalog_fact(self):
+        self._check_unbound_question("如何定位设备校准记录？")
+
+    def test_requesting_a_field_type_does_not_prove_the_field_matches(self):
+        self._check_unbound_question("如何定位设备校准记录的字段？", fields_only=True)
+        self._check_unbound_question("设备校准有哪些字段？", fields_only=True, expected="partial_answer")
+
+    def test_registered_parent_proves_membership_but_not_a_field_topic(self):
+        for code, label in (
+            ("CUSTOMER", "客户数据表"), ("CUSTOMER", "CUSTOMER"), ("CUSTOMER_DIM", "CUSTOMER_DIM"),
+            ("CUSTOMER_DIM", "`CUSTOMER_DIM`"), ("CUSTOMER_DIM", "在CUSTOMER_DIM表中"),
+            ("CUSTOMER", "在“客户”数据表内"),
+        ):
+            self.catalog[0]["name"] = code
+            self._check_unbound_question(f"{label}有哪些字段？", fields_only=True, expected="partial_answer",
+                                         membership=True)
+            self._check_unbound_question(f"{label}有哪些设备校准字段？", fields_only=True, expected="partial_answer")
+
+    def _check_unbound_question(self, query, *, fields_only=False, expected="answered", membership=False):
+        self.catalog[0]["desc"] = "设备校准仅用于父级说明"
+        other = {**self.catalog[0], "assetId": 2, "name": "OTHER",
+                 "fields": [{**self.catalog[0]["fields"][0], "assetId": 2, "fieldId": 20}]}
+        self.catalog[1:] = [other]
+        for kind, terms, detail, accepted in (
+            ("field", [], "销售目标之比", False),
+            ("field", [], "登记设备校准记录", False),
+            ("field", ["设备校准"], "销售目标之比", False),
+            ("field", ["字段"], "记录销售目标之比的字段", False),
+            ("field", ["目标"], "销售目标之比", False),
+            ("field", ["备"], "备用比率", False),
+            ("field", ["设备校准"], "登记设备校准记录", True),
+            ("table", [], "", False),
+            ("table", ["设备校准"], "", True),
+        ):
+            if fields_only and kind != "field":
+                continue
+            if membership:
+                accepted = True
+            self.catalog[0]["fields"][0]["description"] = detail
+
+            def handler(request):
+                hit = {
+                    "entityType": kind, "assetId": 1, "name": "设备校准",
+                    "retrievalChannels": ["vector"], "score": 0.99,
+                    "evidence": [{"channel": "vector", "rank": 1, "rawScore": 0.9,
+                                  "matchedTerms": [*terms, "untrusted remote hint"]}],
+                }
+                if kind == "field":
+                    hit["fieldId"] = 10
+                # An earlier hit for the same ID can have no lexical hints.
+                first = {**hit, "evidence": []}
+                if json.loads(request.content)["query"] != query:
+                    return self._search_response([first])
+                # Neither the other table nor a field with the same name
+                # under it can supply evidence for the selected ID.
+                sibling = {**hit, "assetId": 2, "evidence": [
+                    {**hit["evidence"][0], "matchedTerms": ["设备校准"]},
+                ]}
+                if kind == "field":
+                    sibling["fieldId"] = 20
+                return self._search_response([first, hit, sibling])
+
+            def complete(*, stage, user_payload, **kwargs):
+                if stage == "planning":
+                    return json.dumps({"queryType": "natural_language", "keyConcepts": ["设备校准"],
+                                       "queries": ["设备信息"], "supplementalQuery": None})
+                self.assertNotIn("untrusted remote hint", json.dumps(user_payload))
+                return json.dumps({"questionType": "general",
+                                   "claims": [{"candidateKey": "e1", "relevance": "direct"}]})
+
+            rag, assets = self._service(handler)
+            llm = MagicMock()
+            llm.complete_json.side_effect = complete
+            service = AIAskService(rag, llm)
+            execution = AIAskExecutionService(service, assets)
+            for entry, options in ((service, {}), (service, {"progress_callback": lambda step: None}),
+                                   (execution, {"request_id": "proof"})):
+                with self.subTest(query=query, kind=kind, terms=terms, detail=detail, path=list(options)):
+                    response = entry.ask(AiAskRequest(query=query), profile="strict", **options)
+                    self.assertEqual(expected if accepted else "insufficient_evidence", response.status)
+                    self.assertEqual("available", response.retrieval_status)
+                    self.assertEqual(int(accepted), len(response.candidates))
+                    self.assertEqual([(1, 10 if kind == "field" else None)] if accepted else [],
+                                     [(c.asset_id, c.field_id) for c in response.citations])
+                    self.assertNotIn("untrusted remote hint", response.model_dump_json())
 
     def test_disabled_default_never_calls_http_or_catalog(self):
         handler = MagicMock()
