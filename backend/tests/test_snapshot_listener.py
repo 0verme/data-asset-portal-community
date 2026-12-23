@@ -155,6 +155,26 @@ class SnapshotListenerTests(CatalogSnapshotFixture):
         for value in (first.proof, second.proof, first.binding.scopeId, "New description"):
             self.assertFalse(value in log.read_text())
 
+    def test_deletion_between_pages_or_before_confirmation_retires_batch(self):
+        port, _ = self.start_listener()
+        for confirm in (False, True):
+            with self.subTest(confirm=confirm):
+                _, path, headers = self.issue(port)
+                _, first, _ = self.request(port, "GET", path, headers=headers)
+                next_page = path + "?cursor=" + first["nextCursor"]
+                if confirm:
+                    self.assertTrue(self.request(port, "GET", next_page, headers=headers)[1]["final"])
+                self._sql("UPDATE dwp.p_asset_field SET is_deleted='Y' WHERE field_name='identifier'")
+                status, data, _ = self.request(
+                    port, "GET", path + "/manifest" if confirm else next_page, headers=headers,
+                )
+                self.assertEqual((410, "SNAPSHOT_EXPIRED"), (status, data["error"]["code"]))
+                self.assertNotIn("items", data)
+                self.assertNotIn("manifestHash", data)
+                self._sql("UPDATE dwp.p_asset_field SET is_deleted='N' WHERE field_name='identifier'")
+                self.assertEqual(410, self.request(port, "GET", path, headers=headers)[0])
+        self.assertEqual(3, len(self.receive(port)[1]))
+
     def test_channel_identity_issuance_inputs_and_wrong_worker(self):
         port, _ = self.start_listener()
         with self.assertRaises((OSError, http.client.HTTPException)):
