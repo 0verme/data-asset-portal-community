@@ -1230,15 +1230,15 @@ class EvidenceTests(unittest.TestCase):
             external.recommend.side_effect = lambda query, **_: RagRecommendationsResponse(
                 query=query, status="available", count=0, recommendations=[],
             )
-            for mode in ("local", "hybrid", "external"):
-                config = {"retrievalMode": mode, "enabled": mode != "local",
+            for mode, enabled in (("local", False), ("hybrid", False), ("hybrid", True), ("external", True)):
+                config = {"retrievalMode": mode, "enabled": enabled,
                           "serviceUrl": "https://example.invalid"}
                 provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
                 selector = RecordedSelector({query: plan for query, _ in questions})
                 base = AIAskService(provider, selector, assets_service, report_service)
                 with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
                     for query, expected in questions:
-                        with self.subTest(mode=mode, query=query):
+                        with self.subTest(mode=mode, enabled=enabled, query=query):
                             response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
                             frames = list(parse_sse(response.content))
                             self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
@@ -1246,6 +1246,11 @@ class EvidenceTests(unittest.TestCase):
                                         if name.startswith("step_") and step["step_id"].startswith("search-")}
                             self.assertLessEqual(len(searches), 4)
                             answer = frames[-2][1]["data"]["response"]
+                            if mode == "hybrid" and enabled:
+                                self.assertFalse(answer["citations"] or answer["candidates"])
+                                self.assertEqual("retrieval_unavailable", answer["status"])
+                                external.recommend.assert_not_called()
+                                continue
                             if mode == "external" or expected is None:
                                 self.assertFalse(answer["citations"])
                                 if expected is None:

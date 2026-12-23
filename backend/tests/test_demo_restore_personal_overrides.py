@@ -94,6 +94,35 @@ assert 'token' not in config and 'serviceToken' not in config
             self.assertEqual(1, self.restore(invalid).returncode)
             self.assertEqual(before, self.stored())
 
+    def test_exported_hybrid_proof_matches_an_unchanged_legacy_database(self):
+        export = RESTORE.with_name("export-personal-overrides.py")
+        database = ("--authorized-database", str(self.database))
+        check = (str(RESTORE), *database, "--overrides", str(self.overrides), "--check")
+        for mode, enabled in (("hybrid", True), ("hybrid", False), ("external", True)):
+            with self.subTest(mode=mode, enabled=enabled):
+                saved = {"retrievalMode": mode, "enabled": enabled, "serviceUrl": "http://localhost:18081"}
+                with closing(sqlite3.connect(self.database)) as connection:
+                    table, = connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%code_item'"
+                    ).fetchone()
+                    connection.execute(
+                        f'UPDATE "{table}" SET ext_json=? WHERE category_code=? AND item_code=?',
+                        (json.dumps(saved), "RAG_SEARCH_CONFIG", "DEFAULT"),
+                    )
+                    connection.commit()
+                preview = self.run_python(str(export), *database)
+                self.assertEqual(0, preview.returncode, preview.stderr)
+                rag = json.loads(preview.stdout)["rag"]
+                self.assertEqual("external" if enabled else "local", rag["retrievalMode"])
+                self.assertEqual(mode == "hybrid", rag.get("requireIndexProof", False))
+                self.overrides.write_text(preview.stdout, encoding="utf-8")
+                result = self.run_python(*check)
+                self.assertEqual(0, result.returncode, result.stderr)
+                rag["requireIndexProof"] = mode != "hybrid"
+                self.overrides.write_text(json.dumps({"rag": rag}), encoding="utf-8")
+                self.assertEqual(1, self.run_python(*check).returncode)
+                self.assertEqual(saved, self.stored()[1])
+
     def test_partial_override_preserves_explicit_mode_and_rejects_invalid_input(self):
         result = self.restore({"enabled": True, "retrievalMode": "local", "topK": 9})
         self.assertEqual(result.returncode, 0, result.stderr)

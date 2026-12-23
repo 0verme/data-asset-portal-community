@@ -158,6 +158,10 @@
         },
         {
           "event": "step_error",
+          "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"planning\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"外部检索核验未通过，已停止规划。\",\"data\":{\"errorCode\":\"index_review_required\"}}"
+        },
+        {
+          "event": "step_error",
           "data": "{\"request_id\":\"0123456789abcdef0123456789abcdef\",\"step_id\":\"external-gate\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":\"外部检索未发出。\",\"data\":{\"dapMode\":\"external\",\"providerBranch\":\"external\",\"requestCount\":0,\"physicalSearchCount\":0,\"errorCode\":\"index_review_required\"}}"
         },
         {

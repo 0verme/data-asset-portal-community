@@ -177,8 +177,13 @@ def _rag_step(payload, transaction, apply):
     if apply and current != expected:
         system.update_rag_search_config(patch, system_actor=ACTOR, transaction=transaction)
         current = system.get_rag_search_config()
-    if not apply and "retrievalMode" in patch:
-        current["retrievalMode"] = resolve_retrieval_mode(current)
+    if not apply:
+        # Match the effective values exported by snapshot() without migrating
+        # the stored row or assuming proof for ordinary External deployments.
+        if current.get("retrievalMode") == "hybrid" and expected.get("requireIndexProof"):
+            current["requireIndexProof"] = True
+        if "retrievalMode" in patch:
+            current["retrievalMode"] = resolve_retrieval_mode(current)
     return current == expected
 
 

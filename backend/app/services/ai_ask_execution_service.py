@@ -1059,8 +1059,10 @@ class AIAskExecutionService(AIAskService):
                 ))
             retrieval = retrieval or self._question_retrieval(profile, subject, cancel_signal)
             if profile == "disabled" or access_revoked():
+                events.error("planning", "当前授权范围不允许检索目录。", {"errorCode": "visibility_unavailable"})
                 return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
             if retrieval.external_block_reason:
+                events.error("planning", "外部检索核验未通过，已停止规划。", {"errorCode": retrieval.external_block_reason})
                 events.error("external-gate", "外部检索未发出。", {
                     "dapMode": "external", "providerBranch": "external", "requestCount": 0, "physicalSearchCount": 0,
                     "errorCode": retrieval.external_block_reason,

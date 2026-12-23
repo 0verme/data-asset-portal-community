@@ -235,9 +235,15 @@ class TypedAskTests(fixture.TypedSnapshotFixture):
         self.run_stream()
         self.factory.assert_called_once()
         self.identity = self.issuer
-        for mode in ("local", "hybrid"):
-            self.config = self.config.model_copy(update={"retrieval_mode": mode})
+        for mode, enabled in (("local", True), ("hybrid", False)):
+            self.config = self.config.model_copy(update={"retrieval_mode": mode, "enabled": enabled})
             self.run_stream()
+        self.config = self.config.model_copy(update={"enabled": True})
+        before = len(self.external.calls), len(self.local.calls)
+        unavailable = self.run_stream(expected="failed")
+        self.assertEqual("retrieval_unavailable", unavailable["status"])
+        self.assertFalse(unavailable["citations"])
+        self.assertEqual(before, (len(self.external.calls), len(self.local.calls)))
         self.factory.assert_called_once()
         self.assertFalse(self.searches)
         self.assertTrue(self.external.calls and self.local.calls)
