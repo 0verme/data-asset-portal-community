@@ -68,6 +68,8 @@ def verify(exchange, schema):
     item, = source["items"]
     require(source["entityCount"] == 1 and source["coverageByType"] == {kind: "complete"})
     require(item["ref"]["entityType"] == kind and item["ref"]["catalogId"] == binding["catalogId"])
+    if kind == "api":
+        require(item["parentRef"]["catalogId"] == binding["catalogId"])
     require(item["sourceVersion"] == digest({k: v for k, v in item.items() if k != "sourceVersion"}))
     require(binding["dataRevision"] == digest([
         source["protocol"], kind, binding["catalogId"], binding["scopeId"], binding["policyRevision"],
@@ -122,10 +124,22 @@ def main():
         raise RuntimeError("accepted duplicate key")
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
-    for kind in ("report", "report-minimal"):
+    for kind in ("report", "report-minimal", "api"):
         exchange = load((ROOT / f"{kind}.json").read_bytes())
         verify(exchange, validator)
-        for path, value in FAULTS:
+        faults = list(FAULTS)
+        if kind == "api":
+            faults.extend([
+                ("projection.items.0.parentRef", None),
+                ("projection.items.0.parentRef.catalogId", "other"),
+                ("projection.items.0.parentRef.entityType", "api"),
+                ("projection.items.0.parentRef.name", "unapproved"),
+                ("projection.items.0.path", "unapproved"),
+                ("result.results.0.parentRef.entityId", "07d7d202-ebde-4527-9446-1782d94afd3a"),
+                ("result.results.0.parentRef", None),
+                ("search.entityTypes.0", "system"),
+            ])
+        for path, value in faults:
             initial = node = deepcopy(exchange)
             *chain, key = path.split(".")
             for part in chain:
@@ -136,7 +150,7 @@ def main():
             except ValueError:
                 continue
             raise RuntimeError(f"accepted {path}")
-        print(f"{kind}: {len(exchange)} messages, {len(FAULTS)} rejected mutations")
+        print(f"{kind}: {len(exchange)} messages, {len(faults)} rejected mutations")
 
 
 if __name__ == "__main__":

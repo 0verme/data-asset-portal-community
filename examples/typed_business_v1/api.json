@@ -1,0 +1,151 @@
+{
+  "projection": {
+    "kind": "projection",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "api",
+      "scopeId": "9da10dfd0cd6e81c79c9545fa6f4488a8b00b41b841337476970693449fc73a1",
+      "policyRevision": "a9060533cdc2c2ddf918483e55d8e69258856a7a619499a037608c7f99daec71",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "f9b1171078912155f2a521b931347f3b7bfa205fba5c9672e53b311ffe6030f8"
+    },
+    "coverageByType": {
+      "api": "complete"
+    },
+    "entityCount": 1,
+    "items": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "api",
+          "entityId": "d4f8d31c-55e1-48fa-8ce8-c9ca06960b6a"
+        },
+        "parentRef": {
+          "catalogId": "synthetic",
+          "entityType": "system",
+          "entityId": "adb66313-0e5f-4680-8713-7d10a19807f6"
+        },
+        "name": "轨道计划查询",
+        "code": "API_ORBIT",
+        "summary": "查询获准的卫星绕行计划。",
+        "sourceVersion": "a7adbf2f3fe77294dc494e959a9b6d462c424931913c906de21e502c621f3c22"
+      }
+    ]
+  },
+  "confirmation": {
+    "kind": "confirmation",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "api",
+      "scopeId": "9da10dfd0cd6e81c79c9545fa6f4488a8b00b41b841337476970693449fc73a1",
+      "policyRevision": "a9060533cdc2c2ddf918483e55d8e69258856a7a619499a037608c7f99daec71",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "f9b1171078912155f2a521b931347f3b7bfa205fba5c9672e53b311ffe6030f8"
+    },
+    "coverageByType": {
+      "api": "complete"
+    },
+    "entityCount": 1
+  },
+  "publication": {
+    "kind": "publication",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "api",
+      "scopeId": "9da10dfd0cd6e81c79c9545fa6f4488a8b00b41b841337476970693449fc73a1",
+      "policyRevision": "a9060533cdc2c2ddf918483e55d8e69258856a7a619499a037608c7f99daec71",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "f9b1171078912155f2a521b931347f3b7bfa205fba5c9672e53b311ffe6030f8"
+    },
+    "coverageByType": {
+      "api": "complete"
+    },
+    "entityCount": 1,
+    "chunkCount": 2,
+    "templateVersion": "business-chunk/1",
+    "modelRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "artifactDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "indexGeneration": "a59cb8e4c9c9288d89473469a3b0dc09a43e360e4f6d737a00c1d8273251dff7"
+  },
+  "search": {
+    "kind": "search",
+    "protocol": "typed-business/1",
+    "entityTypes": [
+      "api"
+    ],
+    "topK": 5,
+    "query": "轨道计划查询"
+  },
+  "result": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "a59cb8e4c9c9288d89473469a3b0dc09a43e360e4f6d737a00c1d8273251dff7",
+    "coverageByType": {
+      "api": "complete"
+    },
+    "truncated": false,
+    "results": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "api",
+          "entityId": "d4f8d31c-55e1-48fa-8ce8-c9ca06960b6a"
+        },
+        "parentRef": {
+          "catalogId": "synthetic",
+          "entityType": "system",
+          "entityId": "adb66313-0e5f-4680-8713-7d10a19807f6"
+        },
+        "sourceVersion": "a7adbf2f3fe77294dc494e959a9b6d462c424931913c906de21e502c621f3c22",
+        "matchedChunks": [
+          {
+            "chunkId": "322ed8bf69edd75531138e2a86e825c217ec7a273e45bf7cd46dc92ba9b29063",
+            "chunkType": "main",
+            "ordinal": 0,
+            "contentHash": "e882a7e4845df234a6baafef79817abab38c60a2477c7f1760cfa136474a78f1"
+          },
+          {
+            "chunkId": "0362b62bdf80aea2e5b012ee6d72ddb6e4ec7642d989f85cff354c56bc6ec9da",
+            "chunkType": "summary",
+            "ordinal": 0,
+            "contentHash": "c507096ed4704eb6751a692e436633ca2e903020735b331070a06f0752aff440"
+          }
+        ],
+        "channels": [
+          "bm25",
+          "exact",
+          "vector"
+        ],
+        "rank": 1,
+        "score": 0.25
+      }
+    ]
+  },
+  "empty": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "a59cb8e4c9c9288d89473469a3b0dc09a43e360e4f6d737a00c1d8273251dff7",
+    "coverageByType": {
+      "api": "complete"
+    },
+    "truncated": false,
+    "results": []
+  },
+  "error": {
+    "kind": "error",
+    "protocol": "typed-business/1",
+    "code": "stale"
+  }
+}

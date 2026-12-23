@@ -7,7 +7,7 @@
   ],
   "$defs": {
     "protocol": {"const": "typed-business/1"},
-    "type": {"const": "report"},
+    "type": {"enum": ["report", "api"]},
     "label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
     "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "uuid": {"type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"},
@@ -17,10 +17,21 @@
       "type": "object", "additionalProperties": false, "required": ["catalogId", "entityType", "entityId"],
       "properties": {"catalogId": {"$ref": "#/$defs/label"}, "entityType": {"$ref": "#/$defs/type"}, "entityId": {"$ref": "#/$defs/uuid"}}
     },
-    "parent": {"type": "null"},
+    "system": {
+      "type": "object", "additionalProperties": false, "required": ["catalogId", "entityType", "entityId"],
+      "properties": {"catalogId": {"$ref": "#/$defs/label"}, "entityType": {"const": "system"}, "entityId": {"$ref": "#/$defs/uuid"}}
+    },
+    "parentRule": {
+      "anyOf": [
+        {"properties": {"ref": {"properties": {"entityType": {"const": "api"}}}, "parentRef": {"$ref": "#/$defs/system"}}},
+        {"properties": {"ref": {"properties": {"entityType": {"const": "report"}}}, "parentRef": {"type": "null"}}}
+      ]
+    },
     "coverage": {
-      "type": "object", "additionalProperties": false, "required": ["report"],
-      "properties": {"report": {"enum": ["complete", "empty"]}}
+      "anyOf": [
+        {"type": "object", "additionalProperties": false, "required": ["report"], "properties": {"report": {"enum": ["complete", "empty"]}}},
+        {"type": "object", "additionalProperties": false, "required": ["api"], "properties": {"api": {"enum": ["complete", "empty"]}}}
+      ]
     },
     "binding": {
       "type": "object", "additionalProperties": false,
@@ -32,9 +43,10 @@
       }
     },
     "entity": {
+      "$ref": "#/$defs/parentRule",
       "type": "object", "additionalProperties": false, "required": ["ref", "parentRef", "code", "name", "summary", "sourceVersion"],
       "properties": {
-        "ref": {"$ref": "#/$defs/ref"}, "parentRef": {"$ref": "#/$defs/parent"}, "sourceVersion": {"$ref": "#/$defs/hash"},
+        "ref": {"$ref": "#/$defs/ref"}, "parentRef": {}, "sourceVersion": {"$ref": "#/$defs/hash"},
         "code": {"type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[A-Z][A-Z0-9_-]{2,63}$"},
         "name": {"type": "string", "minLength": 1, "maxLength": 96},
         "summary": {"type": ["string", "null"], "minLength": 1, "maxLength": 256}
@@ -81,10 +93,11 @@
       }
     },
     "hit": {
+      "$ref": "#/$defs/parentRule",
       "type": "object", "additionalProperties": false,
       "required": ["ref", "parentRef", "sourceVersion", "matchedChunks", "rank", "score", "channels"],
       "properties": {
-        "ref": {"$ref": "#/$defs/ref"}, "parentRef": {"$ref": "#/$defs/parent"}, "sourceVersion": {"$ref": "#/$defs/hash"},
+        "ref": {"$ref": "#/$defs/ref"}, "parentRef": {}, "sourceVersion": {"$ref": "#/$defs/hash"},
         "matchedChunks": {"type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/chunk"}},
         "channels": {"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": {"enum": ["exact", "bm25", "vector"]}},
         "rank": {"type": "integer", "minimum": 1, "maximum": 20}, "score": {"type": "number"}
