@@ -24,12 +24,13 @@ from ..db.business_identity import verify_business
 from ..db.facade import get_db_profile
 from ..db.machine_catalog import MachineCatalog, MetricCatalogInvalid
 from ..db.metric_identity import is_retired, write_exclusive
-from ..db.tables import admin_user, api_asset, report_asset, system_table
+from ..db.tables import admin_user, api_asset, report_asset, root_item, system_table
 from ..security.machine_policy import private_dir, private_fd, private_read
 from .typed_indicator_projection import _attribute_is_safe, _ViewAuthorizationRepository
 
 _PERMISSIONS = {
     "report": {"metadata:read", "report:read"},
+    "root": {"metadata:read", "root:read"},
     "api": {"metadata:read", "api_asset:read", "asset:read"},
 }
 _UNSAFE = re.compile(
@@ -156,6 +157,19 @@ def _api_row(read, directory, policy, grant):
     return code, name, approved, parent
 
 
+def _root_row(read, grant):
+    ledger = table("p_machine_root_id", column("entity_id"), column("source_pk"))
+    target = root_item.c
+    summary = target.root_desc if grant.summaryHash else literal(None)
+    rows = read(select(target.root_abbr, target.root_cn_name, summary).select_from(
+        ledger.join(root_item, ledger.c.source_pk == target.root_id)
+    ).where(ledger.c.entity_id == grant.entityId, target.is_deleted == "N").limit(2))
+    if len(rows) != 1:
+        raise Denied("stale")
+    code, name, approved = rows[0].values()
+    return code, name, approved, None
+
+
 def _report_row(read, grant):
     ledger = table("p_machine_report_id", column("entity_id"), column("source_pk"))
     target = report_asset.c
@@ -181,6 +195,8 @@ def _read_item(read, directory, policy, grant):
         raise Denied("stale")
     if policy.entityType == "api":
         code, name, summary, parent = _api_row(read, directory, policy, grant)
+    elif policy.entityType == "root":
+        code, name, summary, parent = _root_row(read, grant)
     else:
         code, name, summary, parent = _report_row(read, grant)
     for value, approved in ((code, grant.codeHash), (name, grant.nameHash), (summary, grant.summaryHash)):

@@ -12,7 +12,7 @@ from .business_search import authorized, discover
 from .field_question import field_question
 from .indicator_answer import inline_catalog_text
 
-_LABELS = {"report": ("报表", "用途"), "api": ("API", "描述")}
+_LABELS = {"report": ("报表", "用途"), "api": ("API", "描述"), "root": ("词根", "释义")}
 _MESSAGES = {
     "unauthorized": "当前主体未获准使用该业务资产分区。",
     "not_configured": "尚未配置该类型的独立授权与发布回执。",
@@ -47,10 +47,14 @@ def _target(kind, query, evidence, returned):
     text = query.strip().rstrip("。?？").strip()
     text = text.removeprefix("请问").strip()
     name = text.removeprefix(label).strip()
-    match = re.fullmatch(rf"(.+?)\s*(?:的?\s*({attribute}|编码|名称))?(?:是什么)?", name)
+    # Root uses its registration labels only when checking a returned fact.
+    columns = "缩写|中文含义|" if kind == "root" else ""
+    match = re.fullmatch(rf"(.+?)\s*(?:的?\s*({columns}{attribute}|编码|名称))?(?:是什么)?", name)
     if not match:
         return None, None
     literal, role = match.groups()
+    if kind == "root":
+        role = {"缩写": "编码", "中文含义": "名称"}.get(role, role)
     literal = literal.strip()
     if (literal[:1], literal[-1:]) in {("《", "》"), ("“", "”"), ('"', '"'), ("`", "`")}:
         literal = literal[1:-1]
@@ -103,7 +107,10 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
         # Only the unique verified target may support this single-asset claim.
         # Other hits, including same-name registrations, do not belong in the model payload.
         eligible = [evidence.candidate(target)]
-        scope = AnswerScope("general", eligible, eligible, single=True, required_types=frozenset({kind}))
+        # For a word root the registered Chinese meaning is the name column.
+        # A separately approved definition is required only for the summary.
+        intent = "registered_name" if kind == "root" and role == "名称" else "general"
+        scope = AnswerScope(intent, eligible, eligible, single=True, required_types=frozenset({kind}))
         if progress:
             progress.start("generating")
         _, selected, failure = select_evidence(
@@ -120,7 +127,8 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
         label, attribute = _LABELS[kind]
         title = inline_catalog_text(item.display_name)
         code = inline_catalog_text(item.name)
-        answer = f"{label}「{title}」的登记编码为 {code}。"
+        code_label = "缩写" if kind == "root" else "编码"
+        answer = f"{label}「{title}」的登记{code_label}为 {code}。"
         if item.description and role not in {"编码", "名称"}:
             answer += f"\n\n登记{attribute}为{inline_catalog_text(item.description)}"
         events.complete("business-evidence", _MESSAGES["available"], {"status": "available"})

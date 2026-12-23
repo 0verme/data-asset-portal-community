@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
+from ..metric_ids import UUID_PATTERN
 from .models import ContractModel
 from .catalog_candidate import CatalogAssetType, IndicatorRegistration, RetrievalSource
 
 AI_ASK_ANSWER_LIMIT = 2000
+AskAssetType = CatalogAssetType | Literal["root"]
+_BUSINESS_LOCATOR = re.compile(r"b1\." + UUID_PATTERN[1:-1] + r"\.[a-f0-9]{64}")
 
 AiAskStatus = Literal[
     "answered",
@@ -119,7 +123,7 @@ class AiAskCitation(_AiAskContract):
     """A generated citation bound to a type-qualified DAP stable identity."""
 
     asset_id: CandidateAssetId = Field(alias="assetId")
-    asset_type: CatalogAssetType = Field(default="table", alias="assetType")
+    asset_type: AskAssetType = Field(default="table", alias="assetType")
     field_id: StableFieldId | None = Field(default=None, alias="fieldId")
     source: Literal["dap_catalog"] = "dap_catalog"
 
@@ -132,6 +136,9 @@ class AiAskCitation(_AiAskContract):
                 raise ValueError("数字 assetId 只能用于表或字段引用")
             if (self.asset_type == "field") != (self.field_id is not None):
                 raise ValueError("字段引用必须提供 fieldId，表引用不得提供 fieldId")
+        elif self.asset_type == "root":
+            if not _BUSINESS_LOCATOR.fullmatch(self.asset_id) or self.field_id is not None:
+                raise ValueError("词根引用必须按审批身份定位")
         elif self.asset_type not in {"report", "indicator", "api"} or self.field_id is not None:
             raise ValueError("字符串 assetId 必须与报表/指标/API 类型绑定")
         return self
@@ -198,7 +205,7 @@ class AiAskCandidate(_AiAskContract):
 
     asset_id: CandidateAssetId = Field(alias="assetId")
     field_id: StableFieldId | None = Field(default=None, alias="fieldId")
-    asset_type: CatalogAssetType = Field(alias="assetType")
+    asset_type: AskAssetType = Field(alias="assetType")
     name: str = Field(default="", max_length=256)
     display_name: str = Field(default="", alias="displayName", max_length=256)
     description: str = Field(default="", max_length=2000)
@@ -236,7 +243,11 @@ class AiAskCandidate(_AiAskContract):
                 raise ValueError("表候选不得包含字段身份")
         else:
             if not isinstance(self.asset_id, str) or not self.asset_id or self.field_id is not None:
-                raise ValueError("报表/指标/API 候选必须使用类型化字符串 ID")
+                raise ValueError("非表资产候选必须使用类型化字符串 ID")
+            if self.asset_type == "root" and (
+                self.retrieval_source != "external" or not _BUSINESS_LOCATOR.fullmatch(self.asset_id)
+            ):
+                raise ValueError("词根候选必须来自经核实的外部登记")
             if self.table_name is not None or self.field_name is not None:
                 raise ValueError("非表资产候选不得包含表/字段身份")
             if not self.name or not self.display_name:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from datetime import UTC, datetime
 from typing import Annotated, Literal, get_args
@@ -15,7 +16,7 @@ from .typed_indicator_snapshot import Digest, Wire
 
 PROTOCOL = "typed-business/1"
 TEMPLATE = "business-chunk/1"
-Kind = Literal["report", "api"]
+Kind = Literal["report", "api", "root"]
 KINDS = get_args(Kind)
 Identity = Annotated[str, Field(pattern=UUID_PATTERN)]
 Label = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
@@ -43,13 +44,16 @@ class SystemRef(Wire):
 class Entity(Wire):
     ref: Reference
     parentRef: SystemRef | None
-    code: str = Field(pattern=r"^[A-Z][A-Z0-9_-]{2,63}$")
+    code: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=96)
     summary: str | None = Field(min_length=1, max_length=256)
     sourceVersion: Digest
 
     @model_validator(mode="after")
     def verify(self):
+        pattern = r"[a-z0-9]{1,64}" if self.ref.entityType == "root" else r"[A-Z][A-Z0-9_-]{2,63}"
+        if not re.fullmatch(pattern, self.code):
+            raise ValueError("invalid business code")
         if ((self.ref.entityType == "api") != (self.parentRef is not None)
                 or self.parentRef and self.parentRef.catalogId != self.ref.catalogId):
             raise ValueError("invalid parent")

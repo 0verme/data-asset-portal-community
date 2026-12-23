@@ -573,11 +573,11 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 
 ### 业务投影审批
 
-仅限获准的隔离实例。通过 `--business-directory` 指定受保护根目录。在其中为每类建立后端用户独占且可持久写入的子目录（`report/` 或 `api/`），权限 0700。使用 0600 普通文件及绝对规范路径。默认不启用。每类型的 `projection.json` 须逐值人工审批，字段如下。
+仅限获准的隔离实例。通过 `--business-directory` 指定受保护根目录。在其中为每类建立后端用户独占且可持久写入的子目录（`report/`、`api/` 或 `root/`），权限 0700。使用 0600 普通文件及绝对规范路径。默认不启用。每类型的 `projection.json` 须逐值人工审批，字段如下。
 
 | 字段 | 值 |
 | --- | --- |
-| catalogId、entityType | 当前身份账本目录名与所选类型 `report` 或 `api` |
+| catalogId、entityType | 当前身份账本目录名与所选类型 `report`、`api` 或 `root` |
 | workloadId、workloadPk、roleCode | 指定 DAP 账号、当前正整数用户主键与当前角色。用户主键仅用于 DAP 内部校验 |
 | scopeKey、revision | 单独保管的 32 字节随机值的小写十六进制表示及原子更新的正整数审批版号 |
 | grants | 至多 100 个不重复 UUID 的显式许可，空数组表示获准空目录 |
@@ -585,6 +585,8 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 报表的每个许可仅含 `entityId`、`codeHash`、`nameHash`、`summaryHash`。维护者按 `p_machine_report_id.source_pk = p_report_asset.report_pk` 核对真实 UUID、编码、名称和用途。取[规范 JSON](../examples/typed_business_v1/README.md#身份与内容) 字符串的 SHA-256 小写十六进制值。未允许用途时 summaryHash 必须为 null。禁止从全部业务行自动生成审批。用途来自 `purpose_desc`。有效期按东八区自然日核对。只允许人工审核、无敏感信息的规范短文本。编码和名称变动需按原 UUID 重新审核。
 
 API 每个许可在上述四项之外必须提供 `parentId`，即单独获批的所属业务系统 UUID。按 `p_machine_api_id.source_pk = p_api_asset.api_pk` 和 `p_machine_system_id.source_pk = p_api_asset.system_id` 核对。哈希针对 `api_code`、`api_name` 与获准的 `description_text`，描述未批时 summaryHash 为 null。系统只交付身份，不交付名称或其他字段。禁止接口路径、地址、请求及响应结构、参数、人员、备注与样例。仅登记旧下游系统编号的历史记录不能导出。改归属须更新审批版号并重新登记父级。
+
+词根与报表的许可字段相同。按 `p_machine_root_id.source_pk = p_root_item.root_id` 核对实体。分别审批 `root_abbr` 缩写、`root_cn_name` 中文含义及可选 `root_desc` 释义的哈希，未批释义设置 summaryHash 为 null。禁止父级、英文全称、分类、示例和历史记录。仅批准词根本身，不能从名称或示例推断字段与词根的关系。
 
 运行时自动保留 `observed-*` 和 `withdrawn-*`。审批与监听、问答实例必须使用同一持久化控制目录和支持文件锁的本机文件系统。修改策略前先停用对应分区，再递增版号并原子替换。恢复、回退均不得删除或回放这些文件。
 
@@ -597,4 +599,4 @@ API 每个许可在上述四项之外必须提供 `parentId`，即单独获批�
 
 指定父表定位字段时，即使表名以业务类型开头，也只检索表字段。例如，“报表 明细表中，哪个字段表示报表编码？”不会发送到报表分区。
 
-类型标记置于问题开头，与完整名称或编码之间使用空格，也可将名称放在引号中。字段名含有类型字样时仍按字段问题处理。用“报表 月面观测日报 的用途是什么？”或“API 轨道计划查询 的描述是什么？”验证对应类型。问答先处理确定性统计，向获准分区只发送原问题，不发送会话或问答历史。仅当外部结果、当前登记及模型选证指向同一唯一对象时才发布引用。无权、过期、不可用或无法判定时均不切换到 Local。
+类型标记置于问题开头，与完整名称或编码之间使用空格，也可将名称放在引号中。字段名含有类型字样时仍按字段问题处理。用“报表 月面观测日报 的用途是什么？”、“API 轨道计划查询 的描述是什么？”或“词根 月球 的释义是什么？”验证对应类型。问答先处理确定性统计，向获准分区只发送原问题，不发送会话或问答历史。仅当外部结果、当前登记及模型选证指向同一唯一对象时才发布引用。无权、过期、不可用或无法判定时均不切换到 Local。
