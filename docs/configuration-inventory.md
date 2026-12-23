@@ -2,20 +2,20 @@
 
 由 `config/configuration-inventory.json` 生成。修改登记后执行 `python3 scripts/configuration_inventory.py --write`，提交 JSON 与本文。
 
-共 248 项资产，191 个环境变量名称。已知有效环境名称 130 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
+共 249 项资产，192 个环境变量名称。已知有效环境名称 131 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
 
 | 类型 | 数量 |
 | --- | ---: |
 | YAML | 23 |
 | 后台字段 | 31 |
 | 平台绑定 | 2 |
-| 环境 | 191 |
+| 环境 | 192 |
 | 运维文件 | 1 |
 
 | 生命周期 | 全部资产 | 环境名称 |
 | --- | ---: | ---: |
 | BUILD_ONLY | 7 | 7 |
-| CONDITIONAL | 19 | 8 |
+| CONDITIONAL | 20 | 9 |
 | DEFAULTED | 76 | 33 |
 | DEPRECATED_ACTIVE | 1 | 1 |
 | DEV_ONLY | 1 | 1 |
@@ -26,7 +26,7 @@
 | TEST_CI_ONLY | 32 | 32 |
 | UNKNOWN | 2 | 2 |
 
-普通后端必填 2 项。门户部署与构建按场景条件必填 11 项，含独立数据库密码、模型 Secret 及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
+普通后端必填 2 项。门户部署与构建按场景条件必填 12 项，含独立数据库密码、模型 Secret 及显式静态 Mock。生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。专项工具、测试和平台遵循各自的使用条件。
 
 ## 12 个部署场景
 
@@ -265,7 +265,7 @@
 | `rag.timeoutMs` | DEFAULTED | 2000 | 可省 |
 | `rag.topK` | DEFAULTED | 5 | 可省 |
 
-## 后端门户（33）
+## 后端门户（34）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
@@ -294,6 +294,7 @@
 | `ASSET_TRUST_PROXY_HEADERS` | DEFAULTED | false | 可省略 |
 | `AUTH_SESSION_DAYS` | DEFAULTED | 14 | 可省略 |
 | `DAP_BUSINESS_SEARCH_DIR` | CONDITIONAL | 无 | External 已获准的报表、API、词根或手工码值表头问答与引用 |
+| `DAP_INDICATOR_SEARCH_DIR` | CONDITIONAL | 无 | External 受信指标问答或研发 |
 | `DAP_SNAPSHOT_CATALOG_ID` | CONDITIONAL | 无 | Hybrid 使用通过来源验证的外部分支 |
 | `DAP_SNAPSHOT_WORKLOAD_ID` | CONDITIONAL | 无 | Hybrid 使用通过来源验证的外部分支 |
 | `METADATA_MAX_BODY_MB` | DEFAULTED | 96 | 可省略 |

@@ -2494,6 +2494,38 @@
       "requirement": "optional"
     },
     {
+      "name": "DAP_INDICATOR_SEARCH_DIR",
+      "kind": "环境",
+      "scope": "后端门户",
+      "lifecycle": "CONDITIONAL",
+      "phase": "启动及请求期",
+      "default": "无",
+      "required_when": "External 受信指标问答或研发",
+      "allowed_values": "本机私有审批目录的规范绝对路径",
+      "blank_behavior": "指标候选服务未配置，不切换到 Local",
+      "invalid_behavior": "拒绝指标候选检索",
+      "precedence": "进程环境（已有空串也占位） > backend/.env.local > backend/.env > 根 .env.local > 根 .env > 代码",
+      "effective_source": "进程环境（已有空串也占位） > backend/.env.local > backend/.env > 根 .env.local > 根 .env > 代码",
+      "restart_required": "环境更新需新进程",
+      "secret": false,
+      "admin_entry": "无",
+      "consumer_boundary": "本仓源码",
+      "consumers": [
+        "backend/app/settings.py"
+      ],
+      "references": [],
+      "documentation": [
+        "docs/configuration.md",
+        "docs/catalog-snapshot.md",
+        "DEPLOYMENT.md"
+      ],
+      "tests": [
+        "backend/tests/test_indicator_retrieval.py"
+      ],
+      "limitations": "仅文件型 SQLite 和已登记主体。需单独批准用途、策略及回执。",
+      "requirement": "conditional"
+    },
+    {
       "name": "DAP_KUMO_BASE_URL",
       "kind": "环境",
       "scope": "测试与CI",

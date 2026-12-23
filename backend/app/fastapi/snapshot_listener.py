@@ -23,7 +23,7 @@ from ..contracts.typed_indicator_snapshot import Grant, MAX_PAGE_SIZE, MEDIA_TYP
 from ..db.catalog_capture import catalog_read_transaction
 from ..db.facade import get_db_profile, resolve_db_profile_name
 from ..services.assets_service import AssetsService
-from ..services.catalog_snapshot_service import CatalogSnapshotService, SnapshotError
+from ..services.catalog_snapshot_service import CatalogSnapshotService, SnapshotError, WorkloadAuthority
 from ..services.typed_indicator_projection import TypedIndicatorProjection
 from ..services.typed_indicator_snapshot_service import TypedIndicatorSnapshotService
 from ..contracts.typed_business import KINDS
@@ -118,12 +118,18 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
         raise ValueError("Snapshot listener requires an existing SQLite catalog")
     assets = AssetsService()
     authorization = AuthorizationService(DatabaseAuthorizationRepository(lambda: profile))
-    service = CatalogSnapshotService(assets, authorization, catalog_id=catalog_id)
+    workload = WorkloadAuthority() if typed_policy is not None else None
+    service = CatalogSnapshotService(
+        assets, authorization, catalog_id=catalog_id, workload_authority=workload,
+    )
     typed_service = None
     if typed_policy is not None:
         typed_service = TypedIndicatorSnapshotService(
             assets, authorization, config=config, workload_id=workload_id,
-            projection=TypedIndicatorProjection(config, catalog_id=catalog_id, policy_file=typed_policy),
+            workload_authority=workload,
+            projection=TypedIndicatorProjection(
+                config, catalog_id=catalog_id, policy_file=typed_policy, workload_authority=workload,
+            ),
         )
     # The certificate is registered to the DAP account of the same name. Its role
     # and permissions are always resolved by DatabaseAuthorizationRepository.
