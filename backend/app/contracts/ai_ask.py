@@ -75,6 +75,10 @@ class AiAskAvailability(_AiAskContract):
     """Browser-safe feature availability; provider details are never serialized."""
 
     enabled: bool
+    indicator_retrieval: dict[
+        Literal["ask", "development"],
+        Literal["configured", "not_configured", "unauthorized", "unsupported", "unavailable", "partial", "stale"],
+    ] | None = Field(default=None, alias="indicatorRetrieval")
     indicator_development: Literal[True] | None = Field(default=None, alias="indicatorDevelopment")
     indicator_development_scope: str | None = Field(
         default=None, alias="indicatorDevelopmentScope",
