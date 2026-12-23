@@ -877,3 +877,32 @@ try_files $uri $uri/ /index.html;
 文件 SQLite 的机器指标身份登记与恢复使用独立控制目录。启用前完成目录迁移，恢复前停止写入并核对身份连续性。 [指标身份登记和恢复](docs/configuration.md#指标身份登记和恢复)
 
 文件 SQLite 的机器表级血缘需要预先安装 ACTIVE 索引并审核快照、根和正式事实。 [表级血缘审批](docs/configuration.md#表级血缘审批)
+
+### 隔离业务投影
+
+仅用于批准后的隔离验证，默认关闭。先备份数据库和独立控制目录，确认文件型 SQLite 已按[机器只读入口](docs/configuration.md#机器只读入口)完成稳定身份登记。停止写入，在所选配置上运行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type report`。这一步仅为报表建立 UUID 对应表和写入触发器，不授权任何资产。普通门户无需运行此命令。
+
+根据[业务投影审批](docs/configuration.md#业务投影审批)核准范围。另起专用 `python -m backend.asgi` 实例，沿用[证书及账号参数](docs/catalog-snapshot.md)，指定 `--projection workload --business-directory "$BUSINESS_DIRECTORY"`，不混用指标策略或原有证书。确认专属端口、禁止代理转发、有效期至多 300 秒，核对新实例不签发表字段 grant。发布前重开隔离索引并在线确认。
+
+停用时先封禁消费端，再停此监听器、撤回凭据和回执。保留身份账本、写入触发器和退役记录。写入端继续使用带身份控制目录的 DAP SQLite 适配器。不能证明历史连续性的数据库恢复需隔离停用，切换至新目录身份并重新审批。不得以旧投影或旧目录覆盖当前记录。
+
+如需在门户独立试用，请先核准[业务问答审批](docs/configuration.md#业务问答审批)。将 `DAP_BUSINESS_SEARCH_DIR` 设为与交付端相同的私有持久目录，开启已审批的 External 与问答服务。用登记主体检查引用，另以未授权主体验证拒绝。停用时先关闭该服务分区，再移除环境变量并重启问答进程。每次点击要求当前有效回执，停用后不可用。已退役的回执不能重新启用。若重新发布时投影审批、授权范围、身份和内容均未变化，旧链接可在新回执下重新核验同一条登记。
+
+
+#### API 分区
+
+按相同前提停写备份，在文件型 SQLite 配置上执行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type api`。该命令在同一事务中登记 API 和所属业务系统的稳定身份。未登记的普通门户不需要执行。依据[逐值审批](docs/configuration.md#业务投影审批)核准双方身份，在另一独立端口与专用证书的监听进程显式设置 `--business-directory "$BUSINESS_DIRECTORY" --business-type api`。只给出目录时保留报表类型。单一监听器不能交付其他类型。
+
+验收先确认父系统启用、跨类型请求被拒和原实例在线确认成功，再核准独立索引及问答回执。若需回退，先封禁 API 分区并停用其凭据和回执，再停监听器。报表与表字段仍使用各自原入口。保留两套身份账本、触发器与停用记录，维护进程须能使用已登记的 SQLite 写入适配器。
+
+### 词根分区
+
+按[隔离业务投影](#隔离业务投影)的前提停写备份后，在同一文件型 SQLite 实例执行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type root`。核对[词根审批](docs/configuration.md#业务投影审批)后，使用独立的端口、证书和工作负载配置启动监听器，指定 `--business-directory "$BUSINESS_DIRECTORY" --business-type root`。仅此实例交付词根。
+
+用经批准的缩写和中文含义测试。未批准释义时不应得到释义引用。撤回前先停用词根检索分区，再撤下监听器和问答回执。回退前保留身份及退役记录，其他类型的凭据不可替代词根审批。
+
+### 手工码值表分区
+
+按[隔离业务投影](#隔离业务投影)要求停写备份，再执行 `python -m backend.app.db.business_identity --catalog-id "$CATALOG_ID" --type code_table`。在私有目录逐项[审批表头](docs/configuration.md#业务投影审批)，设置独立证书、端口和 `--business-directory "$BUSINESS_DIRECTORY" --business-type code_table`。未启用的普通门户、PostgreSQL 和匿名用户不具备该能力。
+
+验收时按名称和编码定位，另查具体码值以确认无回答依据。回退先停用分区，再撤下问答回执、凭据和投影监听器，保留身份及退役账本。表头采用物理删除，旧编码与主键即使同时重用也须按新 UUID 重新审批。

@@ -159,7 +159,7 @@ export function useLocationSynchronization({
       // shell synchronizes unrelated navigation state on the same route.
       const currentParams = new URLSearchParams(window.location.search || '');
       const nextParams = new URLSearchParams(nextLocation.search);
-      for (const key of ['q', 'scope']) {
+      for (const key of ['q', 'scope', 'evidence']) {
         if (currentParams.has(key)) nextParams.set(key, currentParams.get(key) || '');
         else nextParams.delete(key);
       }

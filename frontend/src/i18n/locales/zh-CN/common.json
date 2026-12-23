@@ -1074,6 +1074,14 @@
       "http": "服务器返回 HTTP {{status}}。",
       "totalTimeout": "问答超过单次总时限。"
     },
+    "evidence": {
+      "title": "已核实的资产登记",
+      "home": "返回门户",
+      "checking": "正在核对当前登记和访问权限",
+      "unavailable": "此引用已不可用",
+      "retry": "登记或权限可能已变化。请返回门户重新提问。",
+      "scope": "仅显示当前账号获准查看的登记内容。"
+    },
     "citations": {
       "title": "已核实引用来源",
       "count_other": "{{count}} 条",
@@ -1082,7 +1090,9 @@
         "field": "字段",
         "indicator": "指标",
         "report": "报表",
-        "api": "API"
+        "api": "API",
+        "root": "词根",
+        "code_table": "码值表"
       },
       "direct": "直接相关",
       "related": "相关线索 · 非直接结论",
