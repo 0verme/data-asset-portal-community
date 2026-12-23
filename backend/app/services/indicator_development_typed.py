@@ -24,9 +24,8 @@ class TypedPool(Pool):
         if self.failed:
             return replace(lookup, details_complete=False)
         lookup = replace(lookup, verified_literal=self.verified_literal)
-        # A healthy empty result, a missing comparison or an unreturned namesake
-        # is not evidence of absence in the user's visible catalog.
-        if lookup.coverage == "complete" and (self.uncertain or not lookup.candidate_ids):
+        # The published index may not have returned every namesake.
+        if lookup.coverage == "complete" and self.uncertain:
             return replace(lookup, coverage="insufficient_evidence")
         return lookup
 
@@ -68,7 +67,7 @@ class TypedDevelopmentSearch:
                 ids.append(code)
                 uncertain |= item.same_name_ambiguous
         return TypedPool(
-            tuple(ids), (label,), label,
+            tuple(ids), label,
             discovery.status == "truncated" or len(discovery.candidates) > _ROLE_LIMIT,
             discovery.status in {"unsupported", "unavailable", "partial"},
             discovery.status, uncertain, discovery_state(discovery, sufficient=literal is not None), literal,

@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 
 from ..contracts.indicator_development import Coverage, Registration
 from ..fastapi.public_catalog import project_public_catalog_value
 from .indicator_answer import indicator_probe_terms
 from .indicator_development import (
-    RoleLookup, RoleProposal, bind_proposed_reference, quotes_registration_pair, requests_registration,
+    RoleLookup, RoleProposal, bind_proposed_reference, quotes_registration_pair, registration_pair,
+    requests_registration,
 )
 from .indicator_development_formula import is_derived_registration
 from .indicator_service import IndicatorDataSourceError
@@ -95,7 +94,6 @@ def read_public_indicator_mentions(catalog, profile, question) -> Page:
 @dataclass
 class Pool:
     ids: tuple[str, ...]
-    terms: tuple[str, ...]
     label: str
     truncated: bool
     failed: bool
@@ -110,8 +108,8 @@ class Pool:
         source=None,
     ):
         candidates, parents = [], []
-        # Inferred terminology alone cannot establish absence for an unnamed user operand.
-        uncertain = source is not None and not any(t.casefold() in source.casefold() for t in self.terms)
+        # A literal or Top-K miss cannot disprove a registration under another name.
+        uncertain = source is not None and self.label.casefold() not in source.casefold()
         for code in self.ids:
             row = rows.get(code)
             if row is None:
@@ -148,7 +146,7 @@ class Pool:
             coverage = "candidates_truncated"
         elif not details_complete:
             coverage = "verification_incomplete"
-        elif uncertain:
+        elif uncertain or not candidates:
             coverage = "insufficient_evidence"
         return RoleLookup(
             coverage, tuple(candidates), tuple(parents), self.truncated, self.failed, details_complete
@@ -162,79 +160,43 @@ class IndicatorSearch:
         self.check = check_cancelled
         self.public_only = public_only
         self.directory = read_page(catalog, profile, _DIRECTORY_LIMIT, public_only=public_only)
-        self.pages = {}
-        self.tokens = {
-            code: recall_tokens(" ".join(row.get(k) or "" for k in ("name", "meaning", "caliber")))
-            for code, row in self.directory.items.items()
-        }
-        self.frequencies = Counter(token for tokens in self.tokens.values() for token in tokens)
+        self.pages: dict[str, Page] = {}
 
     def coverage_at_publication(self):
-        if not self.directory.complete:
-            return "retrieval_failed" if self.directory.failed else "catalog_incomplete"
         self.check()
-        current = read_page(self.catalog, self.profile, _DIRECTORY_LIMIT, public_only=self.public_only)
-        if current.failed:
+        if self.directory.failed:
             return "retrieval_failed"
-        return "complete" if current == self.directory else "catalog_incomplete"
+        return "complete" if self.directory.complete else "catalog_incomplete"
+
+    def _public_page(self, term):
+        # SQL keyword matches can depend on redacted fields. Search only the
+        # bounded projection and allow exact projected identities beyond it.
+        key = term.casefold()
+        exact, other = {}, {}
+        for code, row in self.directory.items.items():
+            if key in (code.casefold(), (row["name"] or "").casefold()):
+                exact[code] = row
+            elif any(key in (row[k] or "").casefold() for k in _PUBLIC_MATCH_FIELDS):
+                other[code] = row
+        failed = self.directory.failed
+        if not self.directory.complete:
+            page = read_public_exact_matches(self.catalog, self.profile, term)
+            exact.update(page.items)
+            failed |= page.failed
+        items = exact | other
+        return Page(items, len(items), failed=failed)
 
     def role(self, label, synonyms):
-        terms = tuple(dict.fromkeys([label, *synonyms]))
-        hits = {}
-        truncated = False
-        failed = self.public_only and self.directory.failed
-        if self.public_only:
-            # A database keyword query can match before redaction. Derive hits
-            # and their ranking from the bounded projected directory for guests.
-            folded_terms = tuple(term.casefold() for term in terms)
-            hits = {
-                code: row for code, row in self.directory.items.items()
-                if any(term in (row[key] or "").casefold() for term in folded_terms for key in _PUBLIC_MATCH_FIELDS)
-            }
-        if not self.public_only or not self.directory.complete:
-            for term in terms:
-                self.check()
-                if term not in self.pages:
-                    self.pages[term] = (
-                        read_public_exact_matches(self.catalog, self.profile, term) if self.public_only
-                        else read_page(self.catalog, self.profile, _ROLE_LIMIT, term)
-                    )
-                page = self.pages[term]
-                hits.update(page.items)
-                failed |= page.failed
-                truncated |= page.total > len(page.items)
-        # A bounded directory scan recovers close names even if none of the
-        # keyword rewrites matches a whole string. Exact names precede near hits.
-        query_tokens = set().union(*(recall_tokens(term) for term in terms))
-        ranked = []
-        for code, row in (self.directory.items | hits).items():
-            name = row["name"].casefold()
-            rank = 0
-            for term in terms:
-                term = term.casefold()
-                if term in {name, code.casefold()}:
-                    rank = max(rank, 4)
-                elif len(term) >= 2 and (term in name or name in term):
-                    rank = max(rank, 3)
-                elif code in hits:
-                    rank = max(rank, 2)
-                elif len(term) >= 2:
-                    similarity = SequenceMatcher(None, term, name, autojunk=False)
-                    if similarity.ratio() >= 0.52 or similarity.find_longest_match().size >= 3:
-                        rank = max(rank, 1)
-            # A short name may be unrelated lexically while its registered caliber
-            # contains the requested measure. Prefer distinctive overlapping terms.
-            overlap = query_tokens & self.tokens.get(code, set())
-            lexical = sum(1 / self.frequencies[token] for token in sorted(overlap))
-            if len(overlap) >= 2 or any(token.isascii() or token in name for token in overlap):
-                rank = max(rank, 1)
-            if rank:
-                ranked.append((-rank, -lexical, code))
-        ranked.sort()
-        return Pool(
-            tuple(code for _, _, code in ranked[:_ROLE_LIMIT]),
-            terms,
-            label,
-            truncated or len(ranked) > _ROLE_LIMIT,
-            failed,
-        )
+        # The plan may still contain legacy terms. Query just the literal
+        # role, using its explicit code for an existing name/code pair.
+        self.check()
+        pair = registration_pair(label)
+        term = pair[1] if pair else label
+        if term not in self.pages:
+            self.pages[term] = (
+                self._public_page(term) if self.public_only
+                else read_page(self.catalog, self.profile, _ROLE_LIMIT, term)
+            )
+        page = self.pages[term]
+        ids = tuple(page.items)[:_ROLE_LIMIT]
+        return Pool(ids, label, page.total > len(ids), page.failed)
