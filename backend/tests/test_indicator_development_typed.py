@@ -178,6 +178,20 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
         other = second["operands"]["c"]["match"]
         self.assertEqual((other["status"], other["candidates"], other["suggestion"]), ("UNKNOWN", [], None))
 
+    def test_code_only_label_cannot_discard_conflicting_name_from_the_operand(self):
+        del self.registered["metrics"][1]["attributes"]["formula"]
+        self.install_policy()
+        self.enroll()
+        source = "另一笔数（代码 SYN-2）"
+        with patch.dict(PLAN["operands"]["a"], sourceQuote=source), patch.dict(
+            REQUEST, query=REQUEST["query"].replace("SYN-2", source)
+        ):
+            result = self.run_stream()
+        self.assertEqual(self.comparisons[0]["operandPools"]["a"], ["SYN-2"])
+        for branch in result["development"]["branches"]:
+            match = branch["operands"]["a"]["match"]
+            self.assertEqual((match["status"], match["candidates"], match["suggestion"]), ("UNKNOWN", [], None))
+
     def test_verified_code_for_another_operand_cannot_replace_the_quoted_code(self):
         # Project SYN-3 as an independent operand without the fixture's shared ratio formula.
         del self.registered["metrics"][2]["attributes"]["formula"]
