@@ -207,38 +207,22 @@ class HybridTests(unittest.TestCase):
             result = self.ask(original)
         self.assertEqual("insufficient_evidence", result.status)
         self.assertEqual([original, original], [item[0] for item in observed[:2]])
-        self.assertEqual(4, len(observed))
-        self.assertEqual(4, len({item[2] for item in observed}))
+        self.assertEqual(2, len(observed))
+        self.assertEqual(2, len({item[2] for item in observed}))
         self.assertEqual({"strict"}, {item[1] for item in observed})
         self.assertEqual(2, peak)
         self.assertEqual(1, self.config.call_count)
 
-    def test_external_siblings_share_a_single_search_slot_without_retries(self):
+    def test_external_sends_one_raw_question_with_no_rewrite_or_search_retry(self):
         self.config.return_value = dict(CONFIG, retrievalMode="external")
-        self.llm.plan["supplementalQuery"] = None
         original = "本题原始查询"
-        sibling = threading.Event()
-        observed = []
-        overlaps = []
-
-        def search(query, **kwargs):
-            observed.append((query, kwargs["search_id"]))
-            if query == self.llm.plan["queries"][0]:
-                overlaps.append(sibling.wait(0.1))
-            else:
-                sibling.set()
-            return search_response(query)
-
-        self.external.recommend = search
         result = self.ask(original)
         self.assertEqual("insufficient_evidence", result.status)
-        self.assertEqual([False], overlaps)
-        self.assertEqual([*self.llm.plan["queries"], original], [query for query, _ in observed])
-        self.assertEqual(3, len({key for _, key in observed}))
-        self.assertFalse(self.local.calls)
+        self.assertEqual([original], [call[0] for call in self.external.calls])
+        self.assertFalse(self.local.calls or self.llm.calls)
 
-    def test_hybrid_local_search_can_advance_while_external_queries_share_one_slot(self):
-        original = "本题原始查询"
+    def test_local_explicit_identifiers_can_advance_during_one_remote_request(self):
+        original = "查询 ORDER_1 和 FIELD_2"
         first_pair = threading.Barrier(2)
         local_advanced = threading.Event()
         second_remote = threading.Event()
@@ -246,7 +230,7 @@ class HybridTests(unittest.TestCase):
 
         def immediate(query, **kwargs):
             local.append(query)
-            if query == original:
+            if query == "ORDER_1":
                 first_pair.wait(timeout=2)
             else:
                 local_advanced.set()
@@ -265,13 +249,12 @@ class HybridTests(unittest.TestCase):
         with patch(GATE, return_value=VERIFIED):
             result = self.ask(original)
         self.assertEqual(observations, [(True, False)])
-        self.assertEqual(local, remote)
-        self.assertEqual(len(set(remote)), 2)
-        self.assertEqual(len(remote), 2)
+        self.assertEqual(["ORDER_1", "FIELD_2"], local)
+        self.assertEqual([original], remote)
         self.assertEqual(result.status, "insufficient_evidence")
 
-    def test_hybrid_sibling_cannot_overtake_a_dequeued_original_before_dispatch(self):
-        original = "本题原始查询"
+    def test_no_remote_followup_even_if_dispatch_is_delayed(self):
+        original = "查询 ORDER_1 和 FIELD_2"
         external = self.external
         local_advanced = threading.Event()
         sibling_dispatched = threading.Event()
@@ -306,7 +289,7 @@ class HybridTests(unittest.TestCase):
         ):
             result = self.ask(original)
         self.assertEqual([(True, False)], observations)
-        self.assertEqual([original, self.llm.plan["queries"][0]], seen)
+        self.assertEqual([original], seen)
         self.assertEqual("insufficient_evidence", result.status)
 
     def test_hybrid_external_waiter_does_not_dispatch_after_the_shared_deadline(self):
@@ -324,10 +307,10 @@ class HybridTests(unittest.TestCase):
         ):
             result = self.ask("本题原始查询")
         self.assertEqual(seen, ["本题原始查询"])
-        self.assertEqual(len(self.local.calls), 2)
+        self.assertEqual(["本题原始查询"], [c[0] for c in self.local.calls])
         self.assertFalse(result.citations)
 
-    def test_external_round_deadline_cancels_queued_searches_before_dispatch(self):
+    def test_external_deadline_prevents_late_results_and_followups(self):
         self.config.return_value = dict(CONFIG, retrievalMode="external")
         self.llm.plan["supplementalQuery"] = None
         observed = []
@@ -344,7 +327,7 @@ class HybridTests(unittest.TestCase):
         self.external.recommend = slow
         with patch("backend.app.services.ai_ask_execution_service._QUERY_ROUND_TIMEOUT_SECONDS", 0.1):
             result = self.ask("本题原始查询")
-        self.assertEqual(self.llm.plan["queries"][:1], observed)
+        self.assertEqual(["本题原始查询"], observed)
         self.assertFalse(result.citations)
         self.assertFalse(self.local.calls)
         catalog = [(event, p) for event, p in self.events if p["step_id"].startswith("catalog-")]
@@ -381,7 +364,7 @@ class HybridTests(unittest.TestCase):
                 if terminal:
                     self.assertEqual(catalog[-1][1]["data"]["durationMs"], 1)
 
-    def test_external_cancel_while_the_first_query_returns_does_not_call_queued_siblings(self):
+    def test_external_cancel_during_retrieval_never_dispatches_again(self):
         self.config.return_value = dict(CONFIG, retrievalMode="external")
         caller = threading.Event()
         observed = []
@@ -390,7 +373,6 @@ class HybridTests(unittest.TestCase):
             observed.append(query)
             execution_callback("start", {"requestCount": 1})
             execution_callback("catalog_start", {"databaseCallCount": 1})
-            # Let the round enqueue its remaining searches before cancelling.
             time.sleep(0.02)
             caller.set()
             return search_response(query, [TABLE_7])
@@ -398,7 +380,7 @@ class HybridTests(unittest.TestCase):
         self.external.recommend = cancel
         with self.assertRaises(AIAskCancelled):
             self.ask("本题原始查询", cancel_event=caller)
-        self.assertEqual(self.llm.plan["queries"][:1], observed)
+        self.assertEqual(["本题原始查询"], observed)
         self.assertFalse(any(event == "answer" for event, _ in self.events))
         self.assertEqual([event for event, p in self.events if p["step_id"].startswith("catalog-")], ["step_start"])
 
@@ -413,14 +395,14 @@ class HybridTests(unittest.TestCase):
         self.assertFalse(result.citations)
         self.assertIn("busy", str(self.events))
 
-    def test_supplement_uses_only_remaining_calls(self):
+    def test_legacy_supplement_cannot_trigger_more_searches(self):
         self.llm.plan = {"queryType": "natural_language", "keyConcepts": [], "queries": [],
                          "supplementalQuery": "补充查询"}
         with patch(GATE, return_value=VERIFIED):
             result = self.ask("查询字段")
         self.assertEqual("insufficient_evidence", result.status)
         for provider in (self.local, self.external):
-            self.assertEqual(["查询字段", "补充查询"], [call[0] for call in provider.calls])
+            self.assertEqual(["查询字段"], [call[0] for call in provider.calls])
 
     def test_unavailable_empty_and_one_sided_evidence(self):
         failure = search_response(QUESTION, status="unavailable", reason="timeout")

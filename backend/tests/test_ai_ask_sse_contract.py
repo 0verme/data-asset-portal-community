@@ -148,10 +148,23 @@ class AiAskSseContractTests(unittest.TestCase):
                     + _describe_difference(expected_scenario["events"], actual_scenario["events"]),
                 )
 
+    def test_single_external_request_and_archived_multiple_requests(self):
+        for filename, name, count in (("ai_ask_stream_legacy.json", "multi_query_rag", 3),
+                                      (FIXTURE_PATH.name, "external_answered", 1)):
+            with self.subTest(sample=name):
+                rows = json.loads(FIXTURE_PATH.with_name(filename).read_text())["scenarios"]
+                sample = next(row for row in rows if row["name"] == name)
+                searches = [d for e, step, d in _step_events(sample)
+                            if e == "step_complete" and step.startswith("search-")]
+                self.assertEqual(count, len(searches))
+                self.assertEqual([1] * count, [d["requestCount"] for d in searches])
+                self.assertEqual(sample["query"], searches[-1]["query"])
+                self.assertEqual("answered", sample["responseStatus"])
+
     def test_sample_covers_the_documented_event_surface(self):
         sample = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
         scenarios = sample["scenarios"]
-        self.assertGreaterEqual(len(scenarios), 2, "契约样本必须同时覆盖证据不足与多查询检索。")
+        self.assertGreaterEqual(len(scenarios), 2, "契约样本必须同时覆盖证据不足与单次外部检索。")
 
         event_names = {frame["event"] for scenario in scenarios for frame in scenario["events"]}
         for name in REQUIRED_EVENTS:

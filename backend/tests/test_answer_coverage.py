@@ -188,6 +188,14 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual("partial_answer", result.status)
         self.assertEqual("coverage_unproven", self.steps["generating"]["coverageReason"])
 
+    def test_single_keyword_does_not_prove_a_multi_condition_table_location(self):
+        self.items = [self.items[1]]
+        self.assets.details[2]["desc"] = "按测站汇总温度"
+        result = self.ask("按测站与探头看每日温度与湿度，应该找哪张汇总表？", terms=["测站"])
+        self.assertEqual("insufficient_evidence", result.status)
+        self.assertEqual("not_run", result.generation_status)
+        self.assertFalse(result.citations or result.candidates)
+
     def test_directory_failure_and_empty_result(self):
         self.local.load_candidate_catalog.side_effect = RuntimeError("offline")
         self.assertEqual("retrieval_unavailable", self.ask(self.table).status)

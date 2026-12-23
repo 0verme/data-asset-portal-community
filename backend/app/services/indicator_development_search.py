@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from ..contracts.indicator_development import Coverage, Registration
@@ -26,18 +25,6 @@ _SEARCH_ERRORS = (
     ValueError,
     KeyError,
 )
-
-
-def recall_tokens(text):
-    """Preserve identifier-like words; use adjacent pairs for unsegmented CJK text."""
-    tokens = set()
-    for word in re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]+", text.casefold()):
-        if word.isascii():
-            if len(word) > 1:
-                tokens.add(word)
-        else:
-            tokens.update(word[i : i + 2] for i in range(len(word) - 1))
-    return tokens
 
 
 @dataclass(frozen=True)

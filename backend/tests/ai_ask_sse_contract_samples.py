@@ -9,7 +9,6 @@ normalized after receiving the HTTP response.
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
 from unittest.mock import Mock, patch
 from typing import Any
@@ -128,31 +127,6 @@ class _FakeLlmProvider:
         return json.dumps(self.answer, ensure_ascii=False)
 
 
-class _OrderedRagService:
-    """Serialize real RAG searches so the captured event order is deterministic."""
-
-    def __init__(self, inner: RagSearchService, order: list[str]) -> None:
-        self._inner = inner
-        self._order = list(order)
-        self._condition = threading.Condition()
-        self._next = 0
-
-    def is_configured(self) -> bool:
-        return self._inner.is_configured()
-
-    def recommend(self, query: str, **kwargs: Any):
-        index = self._order.index(query)
-        with self._condition:
-            while self._next != index:
-                self._condition.wait(timeout=30)
-        try:
-            return self._inner.recommend(query, **kwargs)
-        finally:
-            with self._condition:
-                self._next += 1
-                self._condition.notify_all()
-
-
 def _search_hits(query: str, asset_ids: tuple[int, ...]) -> list[dict[str, Any]]:
     """Build RAG HTTP Search v1 hits for the requested authoritative assets."""
     if not asset_ids:
@@ -254,7 +228,6 @@ def capture_scenario(
     plan: dict[str, Any],
     answer: dict[str, Any],
     hits_by_query: dict[str, tuple[int, ...]],
-    search_order: list[str],
 ) -> dict[str, Any]:
     """Run the real pipeline once and return a normalized contract sample."""
     client = httpx.Client(
@@ -270,9 +243,8 @@ def capture_scenario(
         http_client=RagSearchHttpClient(client=client),
     )
     llm = _FakeLlmProvider(plan, answer)
-    ordered_rag = _OrderedRagService(rag, search_order)
     local = LocalSearchProvider(None, lambda ids, fields, **kw: assets.get_rag_candidate_catalog(ids, fields))
-    retrieval = ModeAwareRetrievalProvider(local, ordered_rag, lambda: {**_CONFIG, "retrievalMode": "external"})
+    retrieval = ModeAwareRetrievalProvider(local, rag, lambda: {**_CONFIG, "retrievalMode": "external"})
     base = AIAskService(retrieval, llm, assets_service=assets)
     try:
         return capture_stream(name, query, base, AIAskExecutionService(base, assets))
@@ -340,29 +312,16 @@ INSUFFICIENT_EVIDENCE = {
     },
     "answer": {"questionType": "field_explanation", "claims": []},
     "hits_by_query": {"123": ()},
-    "search_order": ["123"],
 }
 
-#: `贷款余额在哪个表？` — multi-query RAG plus catalog verification and generation.
-MULTI_QUERY_RAG = {
-    "plan": {
-        "queryType": "natural_language",
-        "keyConcepts": ["贷款余额", "数据表"],
-        "queries": ["贷款余额表", "贷款余额字段"],
-        "supplementalQuery": "贷款余额汇总表",
-    },
+#: A single raw question, followed by authoritative verification and selection.
+EXTERNAL_ANSWERED = {
+    "plan": {},
     "answer": {
         "questionType": "asset_location",
-        "claims": [
-            {"candidateKey": "e1", "relevance": "direct"},
-        ],
+        "claims": [{"candidateKey": "e1", "relevance": "direct"}],
     },
-    "hits_by_query": {
-        "贷款余额表": (7, 8),
-        "贷款余额字段": (7, 8),
-        "贷款余额在哪个表？": (7, 8),
-    },
-    "search_order": ["贷款余额表", "贷款余额字段", "贷款余额在哪个表？"],
+    "hits_by_query": {"贷款余额在哪个表？": (7, 8)},
 }
 
 
@@ -381,14 +340,10 @@ def capture_phase2(observation, mode):
     )
     base = AIAskService(retrieval, llm, assets_service=assets)
     executor = AIAskExecutionService(base, assets)
-    if mode == "local" and not observation["citations"]:
-        # This fixture replays the archived request's physical searches so its
-        # ordered wire keys remain comparable across planner versions. The R2
-        # recall suite separately runs today's planner against the real catalog.
-        scheduled = {**llm.plan, "planningMode": "structured_llm", "fallbackReason": None}
-        with patch.object(executor, "_plan_queries", return_value=scheduled):
-            return capture_stream(f"{mode}_{observation['status']}", query, base, executor)
-    return capture_stream(f"{mode}_{observation['status']}", query, base, executor)
+    # Record one valid interleaving. The wire fixture compares every frame,
+    # including its position. Scheduling is not part of the SSE contract.
+    with patch("backend.app.services.ai_ask_execution_service._MAX_PARALLEL_SEARCHES", 1):
+        return capture_stream(f"{mode}_{observation['status']}", query, base, executor)
 
 
 def build_contract_samples() -> dict[str, Any]:
@@ -409,7 +364,7 @@ def build_contract_samples() -> dict[str, Any]:
         ),
         "scenarios": [
             capture_scenario("insufficient_evidence", "123", **INSUFFICIENT_EVIDENCE),
-            capture_scenario("multi_query_rag", "贷款余额在哪个表？", **MULTI_QUERY_RAG),
+            capture_scenario("external_answered", "贷款余额在哪个表？", **EXTERNAL_ANSWERED),
             *(capture_phase2(record, "local") for record in observations),
             capture_phase2(next(record for record in observations if record["citations"]), "hybrid"),
             capture_stream("report_count", "报表资产总数是多少？", count_service, AIAskExecutionService(count_service, None)),

@@ -3,25 +3,44 @@
 import unittest
 from unittest.mock import Mock
 
-from backend.app.services.local_query_plan import local_keywords, preferred_scope
+from backend.app.services.ai_ask_execution_service import _local_lookups
+from backend.tests.recorded_local_handoff import recorded_local_inputs
 from backend.app.services.retrieval_provider import LocalSearchProvider
 from scripts.retail_eval.local_recall import replay
 
 
 class LocalQueryPlanTests(unittest.TestCase):
-    def test_identifiers_keep_boundaries_and_precede_model_paraphrases(self):
+    def test_identifiers_keep_boundaries_in_user_order(self):
         q = "比较 ASSET_21 与 STOCK_8 的 balance_due 和 net_due"
-        self.assertEqual(["ASSET_21", "STOCK_8", "balance_due"],
-                         local_keywords(q, ["无关", "due"], ["ASSET 余额", q], 3))
-        self.assertEqual(["balance_due"], local_keywords("`balance_due`", [], [], 3))
-        self.assertEqual("all", preferred_scope("指标来自哪张表，哪个字段？"))
-        self.assertEqual("api", preferred_scope("哪个接口提供设备运行状态？"))
+        self.assertEqual(["ASSET_21", "STOCK_8", "balance_due"], _local_lookups(q, ["无关", "due"], None))
+        self.assertEqual(["balance_due"], _local_lookups("`balance_due`", [], None))
+        self.assertEqual(["ASSET-001"], _local_lookups("查询 ASSET-001 API 接口路径", [], None))
 
-    def test_concepts_must_be_grounded_and_generic_catalog_nouns_are_insufficient(self):
-        q = "哪个指标记录温室湿度？"
-        self.assertEqual(["温室湿度"], local_keywords(q, ["指标", "温室湿度", "温室产量"],
-                                                  ["指标 温室产量", "温室湿度"], 3))
-        self.assertEqual([q], local_keywords(q, ["指标", "设备"], ["设备 目录"], 3))
+    def test_explicit_plain_identifiers_are_not_collapsed_to_the_first_one(self):
+        q = "sensors 表的 reading 字段是什么意思？"
+        self.assertEqual(["sensors", "reading"], _local_lookups(q, ["sensors", "reading"], None))
+        self.assertEqual(["sensors"], _local_lookups(q, ["sensors", "read"], None))
+        self.assertEqual(["sensors"], _local_lookups(q, ["sensors", "measure"], None))
+
+    def test_only_verbatim_concepts_in_planner_order(self):
+        q = "哪个指标记录温室湿度和温室温度？"
+        self.assertEqual(["温室湿度"], _local_lookups(q, ["指标", "温室产量", "温室湿度", "温室温度"], None))
+        self.assertEqual([q], _local_lookups(q, ["指标", "设备"], None))
+
+    def test_current_retrieval_against_unchanged_r2_gold(self):
+        rows = replay()
+        self.assertEqual(25, len(rows))
+        self.assertEqual({"sales-table-2", "gross-field-2"}, {k for k, r in rows.items() if not r["pass"]})
+        for name, row in rows.items():
+            with self.subTest(case=name):
+                self.assertLessEqual(len(row["calls"]), 3)
+                for call in row["calls"]:
+                    self.assertIn(call["query"], row["question"])
+                    self.assertFalse(call["expandedTerms"] or call["failedGroups"])
+                if row["pass"]:
+                    self.assertEqual(row["required"], row["evidenceHits"])
+                else:
+                    self.assertFalse(row["rawHitsAtK"] or row["evidenceHits"])
 
     def test_only_available_edges_of_an_exact_visible_indicator_enter_the_bounded_batch(self):
         keyword, catalog = Mock(), Mock(return_value=[])
@@ -47,7 +66,8 @@ class LocalQueryPlanTests(unittest.TestCase):
                 catalog.reset_mock()
 
     def test_r2_recorded_plans_and_unchanged_retail_gold(self):
-        rows = replay()
+        with recorded_local_inputs():
+            rows = replay()
         # Independently check the entities planned before any DB hit or verification.
         anchors = {
             "sales-table-2": {"销售总额", "客单价"}, "gross-field-2": {"应付总额", "全渠道销售汇总"},

@@ -34,11 +34,10 @@ from .ai_metadata_count import (
 from .ai_llm_daily_quota import quota_scoped_ai_ask
 from .ai_ask_business import business_kind
 from .answer_evidence import (
-    CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, qualified_lookup, select_evidence,
+    IDENTIFIER_ONLY, CatalogAccessRevoked, RegisteredEdges, answer_scope, needs_registered_edges, qualified_lookup, select_evidence,
     without_verified_codes,
 )
 from .indicator_answer import inline_catalog_text, literal_indicator_probe
-from .local_query_plan import IDENTIFIER_ONLY
 from .ai_llm_provider import LLMProviderError, OpenAICompatibleLLMProvider
 from .assets_service import AssetFilterCatalogChangedError
 

@@ -30,8 +30,7 @@ from .ai_llm_daily_quota import (
 MAX_LLM_RESPONSE_BYTES = 256_000
 LOGGER = logging.getLogger(__name__)
 JsonStage = Literal["planning", "selection", "repair", "development_plan", "development_compare"]
-_PLAN_EXAMPLE = {"queryType": "natural_language", "keyConcepts": ["topic"],
-                 "queries": ["topic"], "supplementalQuery": None}
+_PLAN_EXAMPLE = {"queryType": "natural_language", "keyConcepts": ["topic"]}
 _SELECTION_EXAMPLE = {"questionType": "asset_location",
                       "claims": [{"candidateKey": "e1", "relevance": "direct"}]}
 _JSON_EXAMPLES = {"planning": _PLAN_EXAMPLE, "selection": _SELECTION_EXAMPLE, "repair": _SELECTION_EXAMPLE}

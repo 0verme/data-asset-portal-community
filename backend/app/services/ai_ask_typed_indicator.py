@@ -65,7 +65,7 @@ class TypedAskIndicator:
         # One literal from the original question, no planner or retry queries.
         return {
             "queryType": "natural_language", "planningMode": "named_indicator", "fallbackReason": None,
-            "keyConcepts": [self.request.subject], "queries": [self.request.subject], "supplementalQuery": None,
+            "keyConcepts": [self.request.subject],
         }
 
     def recommend(self, query, *, profile, top_k, cancel_event, search_id, execution_callback):

@@ -393,7 +393,7 @@ test("Remote: loading, truncated partial results, no matches and failure use fix
 test("Remote: live switching never replays a completed search or AI request", async ({ page }) => {
   test.skip(!remote, "Replays the committed backend SSE contract over the Remote HTTP transport.");
   const fixture: { scenarios: { name: string; query: string; events: { event: string; data: string }[] }[] } =
-    JSON.parse(readFileSync(new URL("../../backend/tests/fixtures/ai_ask_stream_contract.json", import.meta.url), "utf8"));
+    JSON.parse(readFileSync(new URL("../../backend/tests/fixtures/ai_ask_stream_legacy.json", import.meta.url), "utf8"));
   const scenario = fixture.scenarios.find(item => item.name === "multi_query_rag");
   const answerFrame = scenario?.events.find(item => item.event === "answer");
   if (!scenario || !answerFrame) throw new Error("The backend fixture must include an answered SSE scenario.");

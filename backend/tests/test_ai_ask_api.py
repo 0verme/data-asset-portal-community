@@ -513,8 +513,8 @@ class AiAskApiTests(unittest.TestCase):
         self.assertIn('"status":"answered"', progress_response.text)
         self.assertEqual(200, stream_response.status_code, stream_response.text)
         self.assertIn('"status":"completed"', stream_response.text)
-        self.assertEqual(1, len(planner_calls))
-        self.assertEqual(4, len(provider_calls), "the stream question performs planning plus answer generation")
+        self.assertFalse(planner_calls)
+        self.assertEqual(3, len(provider_calls), "one selection for each External question")
         self.assertEqual(3, quota.reservations, "one reservation for each of the three API questions")
         self.assertEqual([], quota.refunds)
 
@@ -525,8 +525,8 @@ class AiAskApiTests(unittest.TestCase):
         hybrid_client, _ = self._client(service=AIAskService(hybrid, provider))
         response = hybrid_client.post("/api/ai/ask", json={"query": "余额字段在哪里？"})
         self.assertEqual("partial_answer", response.json()["status"])
-        self.assertEqual(2, len(planner_calls))
-        self.assertEqual(6, len(provider_calls))
+        self.assertEqual(1, len(planner_calls))
+        self.assertEqual(5, len(provider_calls))
         self.assertEqual(4, quota.reservations)
 
     def test_database_only_count_does_not_reserve_an_ai_question(self):

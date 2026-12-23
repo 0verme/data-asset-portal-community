@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -21,15 +22,20 @@ from .indicator_answer import (
     indicator_target, inline_catalog_text, literal_indicator_probe, registered_choice_resolves,
     registered_indicator_question,
 )
-from .local_query_plan import IDENTIFIER_ONLY
 
 LOGGER = logging.getLogger(__name__)
 # AiGeneratedAnswer.claims and the corresponding response citations/candidates.
 _MAX_CLAIMS = 20
+IDENTIFIER_ONLY = re.compile(r"[`\"']?[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)*[`\"']?\Z")
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_$-]*")
 _SUBJECT_BREAK = r"[,，、]|以及|和|与"
 _SUBJECT_SEPARATOR = _SUBJECT_BREAK + r"|\band\b"
-_QUALIFIED = re.compile(r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])")
+# Both notations bind two technical identifiers. A matching column on
+# another parent is insufficient even if the requested parent was not retrieved.
+_QUALIFIED = re.compile(
+    r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)"
+    r"(?:\.|\s*(?:数据)?表的\s*)([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])"
+)
 _COMPARISON = re.compile(r"比较|对比|区别|差异|\b(?:compare|differences?)\b", re.I)
 _TRACE = re.compile(
     r"追溯|溯源|血缘|\blineage\b|指标.*(?:来源|来自|汇总哪)|(?:报表|[日周月季年]报).*?(?:关联|使用|对应|包含|登记).*?指标"
@@ -336,9 +342,21 @@ def _trace_scope(query, candidates, edges):
     return AnswerScope("trace", nodes, nodes, relation=label)
 
 
+def is_asset_kind(term: str) -> bool:
+    """A type label by itself is not an asset name."""
+    return any(re.fullmatch(pattern, term, re.I) for pattern in _KIND.values())
+
+
+def literal_keys(query: str, concepts: Collection[str] = ()) -> tuple[str, ...]:
+    """Read explicit technical keys in user order without splitting identifiers."""
+    return tuple(dict.fromkeys(
+        value for value in _TOKEN.findall(query)
+        if "_" in value or any(ch.isdigit() for ch in value) or (value in concepts and not is_asset_kind(value))
+    ))
+
+
 def _explicit_codes(query):
-    return {token.casefold() for token in _TOKEN.findall(query)
-            if "_" in token or any(ch.isdigit() for ch in token)}
+    return {key.casefold() for key in literal_keys(query)}
 
 
 def _missing_codes(query, targets):
@@ -466,6 +484,9 @@ def _comparison_scope(query, candidates, edges):
 
 
 def qualified_lookup(query):
+    # Only the standalone dotted name is a directory lookup shorthand.
+    if "." not in query:
+        return None
     match = _QUALIFIED.fullmatch(query.strip("`'\" ").casefold())
     return match.groups() if match else None
 
@@ -747,6 +768,14 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         if kind == "table" and not _explicit_codes(query) <= {c.name.casefold() for c in eligible}:
             return AnswerScope("explanation", [], gap="未能核实所问的表标识。")
         named = _named_targets(query, eligible)
+        if kind == "table" and not named:
+            terms = _table_location_terms(query)
+            if len(terms) > 1:
+                # A partial keyword hit cannot support a direct citation for
+                # a compound request. Apply the existing fact test before selection.
+                eligible = [c for c in eligible if _matches_table_facts(c, terms)]
+                if not eligible:
+                    return AnswerScope("explanation", [], gap="没有可核实全部所问条件的表说明。")
         if kind == "field":
             scoped = {c.asset_id for c in candidates if c.table_name and (
                 _mentioned(query, c.table_name) or _mentioned(query, c.table_display_name))}
@@ -803,17 +832,19 @@ def _table_location_terms(query):
     return terms
 
 
+def _matches_table_facts(candidate, terms):
+    description = candidate.description.replace("每日", "当日")
+    return all(term.replace("每日", "当日") in description for term in terms) and not re.search(
+        r"不含|不包括|不支持|不按|未登记|不适用|排除", description,
+    )
+
+
 def _unique_table_location(query, scope, target, verified_ids, searches):
     terms = _table_location_terms(query)
     if not terms or not any(_complete_anchor(term, "table", target, verified_ids, searches) for term in terms):
         return False
 
-    def matches(candidate):
-        description = candidate.description.replace("每日", "当日")
-        return all(term.replace("每日", "当日") in description for term in terms)
-
-    return (not re.search(r"不含|不包括|不支持|不按|未登记|不适用|排除", target.description)
-            and [c for c in scope.allowed if matches(c)] == [target])
+    return [c for c in scope.allowed if _matches_table_facts(c, terms)] == [target]
 
 
 def _indicator_definition(query, target, searches):

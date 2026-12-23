@@ -86,6 +86,7 @@ class SearchProvider(ABC):
         *,
         profile: str | None = None,
         include_field_ids: bool = False,
+        expand_terms: bool = True,
     ) -> dict:
         raise NotImplementedError
 
@@ -684,6 +685,7 @@ class KeywordSearchProvider(SearchProvider):
         *,
         profile: str | None = None,
         include_field_ids: bool = False,
+        expand_terms: bool = True,
     ) -> dict:
         selected_profile = profile or get_public_catalog_profile()
         normalized_scope = self._normalize_scope(scope)
@@ -712,7 +714,7 @@ class KeywordSearchProvider(SearchProvider):
                 raise SearchDataSourceError("搜索模块暂时不可用，请稍后重试。")
 
             exact_total = sum(group["count"] for group in groups)
-            if exact_total == 0 and not failed_groups:
+            if expand_terms and exact_total == 0 and not failed_groups:
                 expansion = expand_search_query(keyword)
                 if expansion is not None:
                     expanded_groups, used_terms = self._run_expanded_search(
