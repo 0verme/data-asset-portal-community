@@ -417,12 +417,14 @@ class AiAskApiTests(unittest.TestCase):
                         "effectiveMode": "auto",
                         "channelsUsed": ["lexical"],
                     })
-                return RagRecommendationsResponse(
+                result = RagRecommendationsResponse(
                     query=query,
                     status="available",
                     recommendations=[recommendation],
                     count=1,
                 )
+                result._search_terms = {("field", 7, 11): {"余额"}}
+                return result
 
             def load_candidate_catalog(self, _table_ids, _field_ids, **_kwargs):
                 return [{
