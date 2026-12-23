@@ -10,6 +10,7 @@ from ..contracts.catalog_candidate import IndicatorRegistration
 from ..contracts.rag_search import RagRecommendation, RagRecommendationsResponse
 from ..db.facade import resolve_db_profile_name
 from .indicator_answer import indicator_target
+from .indicator_retrieval import IndicatorChannel, IndicatorUnavailable, discovery_state, indicator_authority
 from .typed_indicator_search import EvidenceRequirements, TypedIndicatorSearch, VerifiedIndicator
 
 
@@ -36,15 +37,17 @@ class TypedAskIndicator:
 
     @classmethod
     def for_question(cls, factory, profile, subject, retrieval, question, request):
-        if (factory is None or retrieval.mode != "external" or retrieval.external_block_reason
-                or profile != "internal" or retrieval.profile != profile or retrieval.subject != subject
-                or subject is None or not subject.role_code or not subject.user_enabled or not subject.role_enabled
-                or not request or not request.explicit):
+        if (factory is None or retrieval.mode != "external" or not request
+                or not (request.explicit or "caliber" in request.roles)):
+            return None
+        if (retrieval.external_block_reason or profile != "internal" or retrieval.profile != profile
+                or retrieval.subject != subject or subject is None or not subject.role_code
+                or not subject.user_enabled or not subject.role_enabled):
+            if isinstance(factory, IndicatorChannel):
+                raise IndicatorUnavailable("unauthorized")
             return None
         identity = Identity(user=subject.username, role=subject.role_code)
-        authority = factory()
-        if authority is None:
-            raise ValueError("missing_indicator_authority")
+        authority = indicator_authority(factory, profile, subject)
         if not authority.enrolled_for(identity):
             return None
         return cls(authority, identity, question, request)
@@ -56,7 +59,7 @@ class TypedAskIndicator:
         self.question = question
         self.request = request
         self.fact: VerifiedIndicator | None = None
-        self.status = "unavailable"
+        self.state = "unavailable"
 
     def plan(self):
         # One literal from the original question, no planner or retry queries.
@@ -71,7 +74,7 @@ class TypedAskIndicator:
             requirements=EvidenceRequirements(literal_subject=query), external_only=True,
             on_dispatch=lambda: execution_callback("start", {"query": query}),
         )
-        self.status = result.status
+        self.state = discovery_state(result)
         if result.status not in {"ok", "truncated"}:
             # Coverage errors are not a healthy no-hit. Report only safe categories.
             reason = {"stale": "index_content_stale", "generation_conflict": "index_generation_conflict",
@@ -95,6 +98,7 @@ class TypedAskIndicator:
                 recommendations.append(RagRecommendation(
                     assetType="indicator", assetId=entity.code, name=entity.code, displayName=entity.name,
                 ))
+        self.state = discovery_state(result, sufficient=bool(recommendations))
         truncated = result.status == "truncated" or len(result.candidates) > top_k
         response = RagRecommendationsResponse(
             query=query, status="degraded" if truncated else "available",
