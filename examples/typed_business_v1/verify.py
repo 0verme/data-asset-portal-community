@@ -68,6 +68,8 @@ def verify(exchange, schema):
     item, = source["items"]
     require(source["entityCount"] == 1 and source["coverageByType"] == {kind: "complete"})
     require(item["ref"]["entityType"] == kind and item["ref"]["catalogId"] == binding["catalogId"])
+    if kind == "api":
+        require(item["parentRef"]["catalogId"] == binding["catalogId"])
     require(item["sourceVersion"] == digest({k: v for k, v in item.items() if k != "sourceVersion"}))
     require(binding["dataRevision"] == digest([
         source["protocol"], kind, binding["catalogId"], binding["scopeId"], binding["policyRevision"],
@@ -122,10 +124,44 @@ def main():
         raise RuntimeError("accepted duplicate key")
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
-    for kind in ("report", "report-minimal"):
+    for kind in ("report", "report-minimal", "api", "root", "root-minimal", "code_table"):
         exchange = load((ROOT / f"{kind}.json").read_bytes())
         verify(exchange, validator)
-        for path, value in FAULTS:
+        faults = list(FAULTS)
+        if kind == "api":
+            faults.extend([
+                ("projection.items.0.parentRef", None),
+                ("projection.items.0.parentRef.catalogId", "other"),
+                ("projection.items.0.parentRef.entityType", "api"),
+                ("projection.items.0.parentRef.name", "unapproved"),
+                ("projection.items.0.path", "unapproved"),
+                ("result.results.0.parentRef.entityId", "07d7d202-ebde-4527-9446-1782d94afd3a"),
+                ("result.results.0.parentRef", None),
+                ("search.entityTypes.0", "system"),
+            ])
+        if kind in {"root", "root-minimal"}:
+            faults.extend([
+                ("projection.items.0.parentRef", exchange["projection"]["items"][0]["ref"]),
+                ("projection.items.0.category", "unapproved"),
+                ("projection.items.0.example", "unapproved"),
+                ("projection.items.0.code", "LUNA"),
+                ("projection.items.0.code", "l_1"),
+                ("projection.items.0.code", "a" * 65),
+                ("search.entityTypes.0", "term"),
+            ])
+        if kind == "code_table":
+            faults.extend([
+                ("projection.items.0.parentRef", exchange["projection"]["items"][0]["ref"]),
+                ("projection.items.0.summary", "not permitted"),
+                ("projection.items.0.values", []),
+                ("projection.items.0.remark", "excluded"),
+                ("projection.items.0.code", "C"),
+                ("projection.items.0.code", "CT-PHASE"),
+                ("projection.items.0.code", "ct_phase"),
+                ("result.results.0.matchedChunks.0.chunkType", "summary"),
+                ("search.entityTypes.0", "code_value"),
+            ])
+        for path, value in faults:
             initial = node = deepcopy(exchange)
             *chain, key = path.split(".")
             for part in chain:
@@ -136,7 +172,7 @@ def main():
             except ValueError:
                 continue
             raise RuntimeError(f"accepted {path}")
-        print(f"{kind}: {len(exchange)} messages, {len(FAULTS)} rejected mutations")
+        print(f"{kind}: {len(exchange)} messages, {len(faults)} rejected mutations")
 
 
 if __name__ == "__main__":

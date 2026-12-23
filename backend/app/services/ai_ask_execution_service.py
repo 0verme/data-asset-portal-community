@@ -50,6 +50,7 @@ from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .field_question import FieldQuestion, field_question
 from .indicator_answer import indicator_question, literal_indicator_probe
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
+from .ai_ask_business import business_answer, business_kind
 from .ai_metadata_count import classify_count_query
 
 LOGGER = logging.getLogger(__name__)
@@ -1079,6 +1080,11 @@ class AIAskExecutionService(AIAskService):
                     status="generation_unavailable", retrieval_status="not_run", generation_status="disabled",
                 ))
             trace_id = diagnostic_request_id(request_id)
+            if retrieval.mode == "external" and (kind := business_kind(query)):
+                return emit_answer(business_answer(
+                    self, kind, request, retrieval, subject, profile, events, progress,
+                    cancel_signal, started, trace_id,
+                ))
             located_field = field_question(query)
             metric_request = indicator_question(query)
             if not located_field:
