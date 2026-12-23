@@ -220,6 +220,8 @@ v1 分页和清单确认发现原表、字段或父表归属失效时返回 `410
 授权、文件型 SQLite 与 PostgreSQL 的捕获条件、版本、分页、完整性和回滚见
 [授权元数据快照契约](./catalog-snapshot.md)。
 
+门户应用不注册业务资产投影和确认接口。独立工作负载实例通过 mTLS 认证，具体路径、请求头和状态码见[业务资产单批交付](catalog-snapshot.md#业务资产单批交付)。
+
 Canonical（以 `assetId` 定位资产）：
 
 - `GET /api/assets/{assetId}`
