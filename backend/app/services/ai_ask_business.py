@@ -26,6 +26,7 @@ _MESSAGES = {
     "unavailable": "业务检索服务暂不可用，请稍后重试。",
     "empty": "本次检索成功，但无返回候选，无法判断资产是否存在。",
     "insufficient_evidence": "无法确认唯一的登记或获准属性。请提供完整名称或编码，并单独询问一项登记。",
+    "unsafe_query": "请仅提供业务名称、编码或描述，移除地址、参数和敏感信息后再试。",
     "clarification": "请选择要核对的登记。候选按检索顺序显示，尚未作为回答依据。",
     "available": "已核对授权范围、候选身份、来源版本和匹配证据。",
 }
@@ -120,7 +121,7 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
             data["choices"] = choices
         events.complete("business-evidence", _MESSAGES[state], data)
         return respond(status="insufficient_evidence", answer=_MESSAGES[state], reason_code=reason,
-                       generation_status=generation, retrieval_status="available")
+                       generation_status=generation, retrieval_status="not_run" if state == "unsafe_query" else "available")
 
     query = request.query.strip()
     choice = getattr(request, "target", None)
@@ -142,7 +143,7 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
             return True
 
         if kind in ("api", "report") and _UNSAFE.search(query):
-            return insufficient("insufficient_evidence")
+            return insufficient("unsafe_query")
         confirmed = None
         if locator:
             confirmed = next((row for row in evidence.facts.items if evidence.candidate(row).asset_id == locator), None)

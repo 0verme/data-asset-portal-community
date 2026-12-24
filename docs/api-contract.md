@@ -391,7 +391,7 @@ Local 执行流的 `planning.queries` 展示实际安排的查询，包含用户
 
 启用[业务问答审批](configuration.md#业务问答审批)后，三个普通问答入口均可处理明确指名的报表名称、编码及用途问题、API 名称、编码及获准业务描述问题、词根缩写、中文含义及获准释义问题。手工码值表只支持获准的表编码和名称，不回答码值、说明、映射或血缘问题。API 的父系统只用于核验归属，不能据此回答参数或调用方式。词根的“缩写”和“中文含义”分别对应登记的编码和名称，仅在命中后选择要回答的属性。词根仅在业务问答的外部候选及相应引用中使用 `root`。缩写为 `categories` 时同样通过稳定引用核验，不打开分类列表。引用使用 `assetType=report`、`assetType=api`、`assetType=root` 或 `assetType=code_table` 与 `assetId=b1.<UUID>.<摘要>`，不能以可复用的编码打开。门户的 `/?evidence=<assetType>.<assetId>` 在进入、刷新和前进后退时向当前后端核验。读取成功返回已核准的单个 `AiAskCandidate`，匿名访问返回 401，登录后已撤回或无可用引用时返回 404，无法执行核验时返回 503。浏览器不将含此类引用的答案写入问答历史，离开页面时同步清理此类回答和未结束的问答，浏览器整页缓存恢复时不能沿用旧答案。三个入口的显式业务问答和登录后查询引用的答复均禁止缓存。引用接口只提供已批准的展示属性，不提供工作负载、原始行或审批内容。
 
-普通 SSE 客户端可发送 `Prefer: ask-choices` 请求登记选项。External 中明确问“哪份报表”或“哪个接口”且有已核验候选时，`step_complete` 的 `step_id=business-evidence`，`data.status=clarification`。数组 `data.choices` 按返回顺序仅含 `kind`、`code`、`name` 和稳定定位符 `locator`。本轮以 `insufficient_evidence`、`generationStatus=not_run` 和空引用结束。选项不进入问答历史。
+普通 SSE 客户端可发送 `Prefer: ask-choices` 请求登记选项。门户默认使用同源请求。独立跨源测试服务须在预检时允许该请求头。问题含地址、凭据等不适合外发的内容时，业务入口可在检索前结束，检索和生成均为 `not_run`。External 中明确问“哪份报表”或“哪个接口”且有已核验候选时，`step_complete` 的 `step_id=business-evidence`，`data.status=clarification`。数组 `data.choices` 按返回顺序仅含 `kind`、`code`、`name` 和稳定定位符 `locator`。本轮以 `insufficient_evidence`、`generationStatus=not_run` 和空引用结束。选项不进入问答历史。
 
 确认时再次向同一 SSE 入口提交原问题及 `target`。裸编码只需指定 `kind` 为 `indicator`、`report` 或 `api`。从选项中确认报表或 API 时还须传回 `locator`。DAP 按当前身份重新核验分区与有效登记，用已核准编码在所选分区请求一次。定位符不授予权限，也不发往外部。确认登记不能证明问题中的其它业务条件，回答相应标明缺口。此交互不改变 JSON、进度轮询或指标研发请求结构。
 

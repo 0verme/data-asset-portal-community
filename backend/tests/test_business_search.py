@@ -155,7 +155,10 @@ class BusinessSearchTests(BusinessFixture):
         self.assertEqual("answered", self.ask("RPT_MOON", target={"kind": "report"}).status)
         self.assertFalse(self.ask("MISSING", target={"kind": "report"}).citations)
         self.assertFalse(self.ask("RPT_MOON.field", target={"kind": "report"}).citations)
-        self.assertFalse(self.ask("需要哪份报表？/private/path", target="offer").citations)
+        blocked = self.ask("需要哪份报表？/private/path", target="offer")
+        self.assertFalse(blocked.citations or blocked.candidates)
+        self.assertEqual(("not_run", "not_run"), (blocked.retrieval_status, blocked.generation_status))
+        self.assertNotIn("private", blocked.answer)
         self.assertEqual(["RPT_MOON", "MISSING"], [row["query"] for row in self.transport])
         self.model.complete_json.assert_called_once()
 

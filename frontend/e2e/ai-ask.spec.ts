@@ -1669,7 +1669,7 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
     // This fixture lives on a separate local port and sends each SSE frame over HTTP.
     response.setHeader("Access-Control-Allow-Origin", portalOrigin);
     response.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-    response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    response.setHeader("Access-Control-Allow-Headers", "Content-Type, Prefer");
     if (request.method === "OPTIONS") {
       response.writeHead(204).end();
       return;
@@ -1735,6 +1735,7 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
     await status("typing");
     await ask.click();
     const first = await getStream(0);
+    expect(first.req.headers["prefer"]).toBe("ask-choices");
     await status("processing");
     await expect(ask).toHaveAttribute("aria-busy", "true");
     await expect(ask).toBeDisabled();
