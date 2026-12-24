@@ -1230,6 +1230,26 @@ class AIAskExecutionService(AIAskService):
                     "truncated": merge_truncated,
                 },
             )
+            # A standalone technical identifier requires an exact name. Every
+            # returned identity has already passed the DAP catalog check here.
+            # Do not spend the bounded detail budget on provably unrelated hits.
+            if (retrieval.mode == "external" and not typed and len(combined) == 1
+                    and not (retrieval_degraded or search_truncated or merge_truncated)
+                    and IDENTIFIER_ONLY.fullmatch(query) and literal_keys(query) == (query,)):
+                _, result, _ = combined[0]
+                names = result._catalog_identifiers
+                if result.query == query and names and query.casefold() not in names:
+                    if access_revoked():
+                        return emit_answer(unavailable("retrieval_unavailable", "当前授权范围不允许检索目录。"))
+                    events.complete("verification", "已核对全部返回项的目录名称，均与标识符不符。未读取额外详情。", {
+                        "candidateCount": 0, "verifiedTableCount": 0, "verifiedFieldCount": 0,
+                        "errorCount": 0, "truncated": False, "source": "dap_authoritative_metadata",
+                    })
+                    return emit_answer(self._response(
+                        status="insufficient_evidence", reason_code="insufficient_evidence",
+                        answer="本次检索返回的表和字段中没有与该标识符完全匹配的名称。请核对标识符或指定资产类型。",
+                        generation_status="not_run", retrieval_status="available", started=started,
+                    ))
             if progress is not None:
                 progress.start("organizing")
             events.start(
