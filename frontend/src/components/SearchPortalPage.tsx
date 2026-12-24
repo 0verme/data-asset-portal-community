@@ -307,7 +307,7 @@ function AiAskSection({
   stateLabel,
   loading,
   error,
-  response, developmentAnswer, developmentRun,
+  response: rawResponse, developmentAnswer, developmentRun,
   executionEvents,
   executionStatus,
   protocolError,
@@ -318,9 +318,19 @@ function AiAskSection({
 }: AiAskSectionProps) {
   const { t } = useTranslation();
   if (!query) return null;
+  const evidenceState = executionEvents.find(event =>
+    (event.stepId === "business-evidence" || event.stepId === "indicator-evidence")
+    && (event.event === "step_complete" || event.event === "step_error"))?.data?.["status"];
+  const verificationLimited = executionEvents.some(event => event.stepId === "verification"
+    && event.event === "step_complete" && event.data?.["truncated"] === true);
+  const empty = evidenceState === "empty" || (evidenceState === undefined && executionEvents.some(event =>
+    event.stepId === "merge" && event.event === "step_complete" && event.data?.["resultCount"] === 0));
+  const response = empty && rawResponse?.status === "insufficient_evidence"
+    && rawResponse.retrievalStatus === "available" && rawResponse.generationStatus === "not_run"
+    ? { ...rawResponse, answer: t("aiAsk.notes.empty") } : rawResponse;
   const responseFailure = !response?.metadataCount
     && (response?.status === "retrieval_unavailable" || response?.status === "generation_unavailable")
-    ? askUnavailableText(response.status, response.reasonCode, t)
+    ? askUnavailableText(response.status, response.reasonCode, t, evidenceState)
     : !response?.metadataCount && (response?.status === "ambiguous_scope" || response?.status === "metadata_count_unavailable")
       ? countFailureCopy(response, t)
       : "";
@@ -348,9 +358,9 @@ function AiAskSection({
     else if (sourceCandidates.some(item => item.relevance === "direct")) answerNote = t("aiAsk.notes.partialDirect");
     else answerNote = t("aiAsk.notes.partialRelated");
   }
-  const retrievalNote = response?.status === "answered" && response.resultsTruncated
-    ? t("aiAsk.notes.truncated")
-    : response?.retrievalStatus === "degraded" ? t("aiAsk.notes.degraded") : "";
+  const retrievalNote = verificationLimited ? t("aiAsk.notes.verificationLimited")
+    : response?.status === "answered" && response.resultsTruncated ? t("aiAsk.notes.truncated")
+      : response?.retrievalStatus === "degraded" ? t("aiAsk.notes.degraded") : "";
   return (
     <Surface render={<section />} className="sp-ai-group" aria-label={t("aiAsk.region")}>
       <header className="sp-ai-answer-head">

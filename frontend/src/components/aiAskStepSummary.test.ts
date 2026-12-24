@@ -182,6 +182,17 @@ test("settles real execution steps and never invents a completed step", () => {
   const skipped = groupSteps(steps, "completed", evidenceGap);
   assert.deepEqual(skipped.map(({ status }) => status), ["completed", "completed", "completed", "skipped"]);
   assert.equal(skipped[3]?.outcome, "evidenceMissing");
+  for (const status of ["running", "completed"] as const) {
+    const replay = groupSteps([
+      { id: "retrieving", status: "completed", data: { resultCount: 2 } },
+      { id: "business-evidence", status: "completed" }, { id: "generating", status },
+    ], "completed", evidenceGap);
+    assert.equal(replay[1]?.candidateCount, 2);
+    assert.equal(replay[2]?.status, "completed");
+    assert.equal(replay[3]?.status, "skipped");
+    assert.equal(replay[3]?.outcome, "evidenceMissing");
+  }
+  assert.equal(groupSteps([{ id: "business-evidence", status: "failed" }], "failed")[2]?.status, "failed");
   const ran = groupSteps([...steps, { id: "generating", status: "completed" }], "completed",
     { ...evidenceGap, generationStatus: "completed" });
   assert.equal(ran[3]?.outcome, "noAnswer");

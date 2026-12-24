@@ -267,6 +267,19 @@ class BusinessSearchTests(BusinessFixture):
         self.model.complete_json.assert_not_called()
         self.assertEqual(self.ask("报表 RPT_MOON 的用途是什么？").status, "answered")
 
+    def test_business_steps_only_describe_work_that_ran(self):
+        def steps():
+            return [row["step_id"] for row in self.steps if row["step_id"] in ("retrieving", "generating")]
+
+        self.ask(subject=None)
+        self.assertEqual([], steps())
+        self.assertEqual("not_run", self.ask("报表 未登记的观测月报 的用途是什么？").generation_status)
+        self.assertEqual(["retrieving", "retrieving"], steps())
+        self.model.complete_json.assert_not_called()
+        self.assertEqual("completed", self.ask().generation_status)
+        self.assertEqual(["retrieving", "retrieving", "generating", "generating"], steps())
+        self.model.complete_json.assert_called_once()
+
     def test_inflight_withdrawal_suppresses_model_and_output(self):
         self.change = lambda *_: self.approval.unlink()
         self.assertEqual(self.ask().status, "retrieval_unavailable")
@@ -282,6 +295,8 @@ class BusinessSearchTests(BusinessFixture):
         self.assertFalse(result.citations or result.candidates)
         self.assertNotIn("月面", result.answer)
         self.assertEqual(self.model.complete_json.call_count, 1)
+        self.assertEqual("generating", self.steps[-3]["step_id"])
+        self.assertIn("status", self.steps[-3]["data"])
 
     def test_invalid_model_key_never_becomes_a_citation(self):
         self.model.complete_json.return_value = SELECTION.replace("e1", "e2")
