@@ -45,6 +45,12 @@ python -m scripts.retail_eval live --allow-real --target "$RETAIL_ORIGIN" \
 
 `--mode external` 核验实例已配置的问答检索模式。`--index-generation` 记录操作者从外部索引发布记录核实的代次；当前 Remote 公共协议没有提供自动代次证明。模型标识同样由操作者声明。检索服务内部的 hybrid 排序策略仍受支持。DAP 的历史 Hybrid 记录仅用于对照。未支持所选模式的实例会在预检失败。
 
+## 复核跨资产登记
+
+运行 `python -m unittest backend.tests.test_retail_registered_trace`，在临时 SQLite 种子库中单独核对 `daily-gmv-lineage`。固定同一组候选，按当前目录投影复核报表的有效指标关联、指标的有效来源和同一父表下的结果字段。来源列表为空时还要检查兼容的单来源稳定 ID。名称、公式输入和外部排名均不能代替这些登记。测试覆盖两种问法、缺少可见节点、同名异码、仅登记表和撤销绑定。
+
+此检查只验证 DAP 已有登记。External 必须另外核对各项审批及引用范围。报表用途不能证明所用指标，获准的指标公式输入不能证明结果字段。真实联合验收仍需执行下述完整金标，并分别记录候选缺失、登记缺失及授权缺口。
+
 ## 金标与签收
 
 | 用例 | 核对内容 |
