@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 import httpx
 
 from backend.app.authorization.core import AuthorizationSubject
-from backend.app.contracts.ai_ask import AiAskRequest
+from backend.app.contracts.ai_ask import AiAskRequest, AiAskStreamRequest
 from backend.app.contracts.catalog_snapshot import canonical_bytes, content_hash
 from backend.app.contracts.rag_search import RagSearchConfig
 from backend.app.contracts.typed_business import PROTOCOL, TEMPLATE
@@ -101,16 +101,66 @@ class BusinessSearchTests(BusinessFixture):
 
         return RagSearchHttpClient(client=httpx.Client(transport=httpx.MockTransport(handle)))
 
-    def ask(self, query=QUESTION, subject=OWNER):
+    def ask(self, query=QUESTION, subject=OWNER, *, target=None):
         self.steps = []
         provider = Mock()
         plan = external_plan(provider, subject)
         result = self.execution.ask(
-            AiAskRequest(query=query, topK=1), profile="internal", subject=subject, request_id="test",
+            AiAskStreamRequest(query=query, topK=1, target=target) if target else AiAskRequest(query=query, topK=1),
+            profile="internal", subject=subject, request_id="test",
             retrieval=plan, event_callback=lambda event, data: self.steps.append(data),
         )
         provider.recommend.assert_not_called()
         return result
+
+    def test_natural_name_and_suffix_resolve_without_confirmation(self):
+        for query in ("请问月面观测日报的用途是什么？", "RPT_MOON 报表的名称是什么？"):
+            result = self.ask(query)
+            self.assertEqual("answered", result.status, result)
+            self.assertEqual(["RPT_MOON"], [c.name for c in result.candidates])
+        self.assertEqual(2, len(self.transport))
+        self.assertEqual(2, self.model.complete_json.call_count)
+
+    def test_discovery_is_opt_in_and_confirmation_rechecks_current_identity(self):
+        query = "监控观测时长该看哪份日报？"
+        self.assertFalse(self.ask(query).citations)
+        self.assertNotIn("choices", str(self.steps))
+        response = self.ask(query, target="offer")
+        self.assertEqual(response.generation_status, "not_run")
+        self.assertFalse(response.candidates or response.citations)
+        self.model.complete_json.assert_not_called()
+        choices, = [s["data"]["choices"] for s in self.steps if "choices" in s.get("data", {})]
+        option, = choices
+        self.assertEqual({"kind", "code", "name", "locator"}, set(option))
+        self.assertEqual("RPT_MOON", option["code"])
+        target = dict(kind="report", locator=option["locator"])
+        locator = option["locator"]
+        altered = locator[:-1] + ("a" if locator[-1] != "a" else "b")
+        for wrong in (dict(target, kind="api"), dict(target, locator=altered)):
+            self.assertFalse(self.ask(query, target=wrong).citations)
+        self.assertFalse(self.ask(query, subject=None, target=target).citations)
+        self.assertFalse(self.ask("未指明对象", target=target).citations)
+        self.assertNotIn("choices", str(self.steps))
+        self.assertEqual([query, query], [row["query"] for row in self.transport])
+        result = self.ask(query, target=target)
+        self.assertEqual(("partial_answer", target["locator"]), (result.status, result.citations[0].asset_id))
+        self.assertEqual([query, query, "RPT_MOON"], [row["query"] for row in self.transport])
+        self.model.complete_json.assert_called_once()
+        self.assertNotIn(target["locator"], str(self.model.complete_json.call_args))
+        self.approval.unlink()
+        self.assertFalse(self.ask(query, target=target).citations)
+        self.assertEqual(3, len(self.transport))
+
+    def test_bare_code_requires_confirmation_and_confirmed_target_must_be_returned(self):
+        self.assertEqual("answered", self.ask("RPT_MOON", target={"kind": "report"}).status)
+        self.assertFalse(self.ask("MISSING", target={"kind": "report"}).citations)
+        self.assertFalse(self.ask("RPT_MOON.field", target={"kind": "report"}).citations)
+        blocked = self.ask("需要哪份报表？/private/path", target="offer")
+        self.assertFalse(blocked.citations or blocked.candidates)
+        self.assertEqual(("not_run", "not_run"), (blocked.retrieval_status, blocked.generation_status))
+        self.assertNotIn("private", blocked.answer)
+        self.assertEqual(["RPT_MOON", "MISSING"], [row["query"] for row in self.transport])
+        self.model.complete_json.assert_called_once()
 
     def test_report_in_a_field_name_does_not_change_the_requested_type(self):
         from backend.tests.test_ai_ask_execution_service import (
