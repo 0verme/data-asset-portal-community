@@ -245,6 +245,9 @@ class RagRecommendationsResponse(_RagContractModel):
     _exact_indicators: ExactIndicatorMatches | None = PrivateAttr(default=None)
     _exact_parent_ids: frozenset[int] | None = PrivateAttr(default=None)
     _exact_scoped_fields: tuple[int, frozenset[int]] | None = PrivateAttr(default=None)
+    # Complete set of names from the current DAP projection, including field parents.
+    # None means that a negative identifier check is not available.
+    _catalog_identifiers: frozenset[str] | None = PrivateAttr(default=None)
 
     query: str = Field(max_length=500)
     status: RagRecommendationStatus
