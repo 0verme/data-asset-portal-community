@@ -307,7 +307,7 @@ function AiAskSection({
   stateLabel,
   loading,
   error,
-  response: rawResponse, developmentAnswer, developmentRun,
+  response, developmentAnswer, developmentRun,
   executionEvents,
   executionStatus,
   protocolError,
@@ -325,9 +325,8 @@ function AiAskSection({
     && event.event === "step_complete" && event.data?.["truncated"] === true);
   const empty = evidenceState === "empty" || (evidenceState === undefined && executionEvents.some(event =>
     event.stepId === "merge" && event.event === "step_complete" && event.data?.["resultCount"] === 0));
-  const response = empty && rawResponse?.status === "insufficient_evidence"
-    && rawResponse.retrievalStatus === "available" && rawResponse.generationStatus === "not_run"
-    ? { ...rawResponse, answer: t("aiAsk.notes.empty") } : rawResponse;
+  const noMatches = empty && response?.status === "insufficient_evidence"
+    && response.retrievalStatus === "available" && response.generationStatus === "not_run";
   const responseFailure = !response?.metadataCount
     && (response?.status === "retrieval_unavailable" || response?.status === "generation_unavailable")
     ? askUnavailableText(response.status, response.reasonCode, t, evidenceState)
@@ -352,7 +351,7 @@ function AiAskSection({
     : [];
   const title = developmentRun ? t("development.mode") : t("aiAsk.title");
   const answerLabel = response?.status === "partial_answer" ? t("aiAsk.partialAnswer") : t("aiAsk.answerLabel");
-  let answerNote = "";
+  let answerNote = noMatches ? t("aiAsk.notes.empty") : "";
   if (response?.status === "partial_answer" && sourceCandidates.length > 0) {
     if (response.resultsTruncated) answerNote = t("aiAsk.notes.partialTruncated");
     else if (sourceCandidates.some(item => item.relevance === "direct")) answerNote = t("aiAsk.notes.partialDirect");
