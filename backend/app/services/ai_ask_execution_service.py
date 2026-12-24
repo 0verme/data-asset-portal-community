@@ -49,9 +49,9 @@ from .answer_evidence import (
 )
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .field_question import FieldQuestion, field_question
-from .indicator_answer import IndicatorQuestion, indicator_question, literal_indicator_probe
+from .indicator_answer import indicator_question, literal_indicator_probe
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
-from .ai_ask_business import business_answer, business_kind, discovery_kind
+from .ai_ask_business import business_answer, business_kind, confirmed_indicator_code, discovery_kind
 from .ai_metadata_count import classify_count_query
 
 LOGGER = logging.getLogger(__name__)
@@ -1094,7 +1094,7 @@ class AIAskExecutionService(AIAskService):
             located_field = field_question(query)
             metric_request = indicator_question(query)
             if kind == "indicator":
-                metric_request = IndicatorQuestion(query, frozenset({"identity"}), explicit=True)
+                metric_request = confirmed_indicator_code(query)
             if not located_field:
                 try:
                     typed = TypedAskIndicator.for_question(

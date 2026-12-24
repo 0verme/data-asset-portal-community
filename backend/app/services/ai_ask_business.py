@@ -10,7 +10,7 @@ from .answer_evidence import AnswerScope, CatalogAccessRevoked, select_evidence
 from .business_projection import Denied, _UNSAFE
 from .business_search import authorized, discover
 from .field_question import field_question
-from .indicator_answer import inline_catalog_text
+from .indicator_answer import IndicatorQuestion, inline_catalog_text
 
 _LABELS = {
     "report": ("报表", "用途"), "api": ("API", "描述"),
@@ -35,6 +35,11 @@ _DISCOVERY = {
     "report": r"(?:哪(?:个|份|一份)|什么)(?:报表|[日周月季年]报)|(?:报表|[日周月季年]报)(?:叫(?:什么|啥)|是哪(?:个|份))",
     "api": r"(?:哪(?:个|一个)|什么)(?:接口|API)|(?:接口|API)(?:叫(?:什么|啥)|是哪一个)",
 }
+
+
+def confirmed_indicator_code(code: str) -> IndicatorQuestion:
+    """A confirmed type only identifies the subject. It grants no additional roles."""
+    return IndicatorQuestion(code, frozenset({"identity"}), explicit=True)
 
 
 def discovery_kind(query):
