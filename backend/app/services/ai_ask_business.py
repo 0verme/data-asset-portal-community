@@ -73,6 +73,8 @@ def _target(kind, query, evidence, returned):
 
 def business_answer(service, kind, request, retrieval, subject, profile, events, progress,
                     cancel_event, started, request_id):
+    active_step = None
+
     def respond(**kwargs):
         return service._response(started=started, **kwargs)
 
@@ -93,13 +95,20 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
         evidence = authorized(kind, profile, subject, cancel_event)
 
         def recheck():
+            nonlocal active_step
             if retrieval.access_check and not retrieval.access_check():
                 raise Denied("unauthorized")
             authorized(kind, profile, subject, cancel_event, previous=evidence)
+            # discover calls this first at the actual HTTP dispatch boundary.
+            if active_step is None:
+                active_step = "retrieving"
+                events.start("retrieving", "已通过权限核对，正在检索所选业务分区。", {"requestCount": 1})
             return True
 
         items, truncated = discover(kind, query, request.top_k, evidence, cancel_event, recheck)
         recheck()
+        events.complete("retrieving", "业务检索完成。", {"resultCount": len(items), "truncated": truncated})
+        active_step = "verified"
         if progress:
             progress.complete("retrieving")
         if not items:
@@ -114,6 +123,8 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
         # A separately approved definition is required only for the summary.
         intent = "registered_name" if kind == "root" and role == "名称" else "general"
         scope = AnswerScope(intent, eligible, eligible, single=True, required_types=frozenset({kind}))
+        active_step = "generating"
+        events.start("generating", "正在核对模型选证和登记依据。")
         if progress:
             progress.start("generating")
         _, selected, failure = select_evidence(
@@ -121,6 +132,8 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
             access_check=recheck, request_id=request_id,
         )
         recheck()
+        events.complete("generating", "模型选证结束。")
+        active_step = "verified"
         if (failure or len(selected) != 1 or selected[0][1] != "direct" or scope.gap
                 or selected[0][0] != evidence.candidate(target)):
             return insufficient("insufficient_evidence", reason=failure or "insufficient_evidence",
@@ -141,6 +154,7 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
                        retrieval_status="available", candidates=[item], citations=[citation],
                        results_truncated=truncated)
     except LLMProviderError as exc:
+        events.error("generating", "未能完成模型选证。", {"errorCode": "unavailable"})
         events.error("business-evidence", "模型未能完成选证，未发布引用。", {"errorCode": "unavailable"})
         return respond(status="generation_unavailable", answer="模型未能完成选证，未发布引用。",
                        reason_code=service._provider_reason(exc), generation_status="unavailable",
@@ -148,6 +162,8 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
     except (Denied, CatalogAccessRevoked) as exc:
         state = getattr(exc, "reason", "unauthorized")
         message = _MESSAGES.get(state, _MESSAGES["unavailable"])
+        if active_step in ("retrieving", "generating"):
+            events.error(active_step, "当前步骤未通过核验，未发布引用。", {"status": state})
         events.error("business-evidence", message, {"status": state})
         return respond(status="retrieval_unavailable", answer=message,
                        reason_code="retrieval_timeout" if state == "timeout" else "retrieval_unavailable",
