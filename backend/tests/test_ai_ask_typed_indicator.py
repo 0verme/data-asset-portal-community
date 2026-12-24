@@ -115,6 +115,45 @@ class TypedAskTests(fixture.TypedSnapshotFixture):
         self.assertIn(fixture.ENTITY["definition"], result["answer"])
         self.assertEqual([item["assetType"] for item in result["citations"]], ["indicator", "table"])
 
+    def test_named_choice_uses_the_subject_and_keeps_all_conditions_for_evidence(self):
+        caliber = "按采样次数而非告警次数计算。不计入离线设备。"
+        with fixture.writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET caliber_desc=? WHERE indicator_pk=1", (caliber,))
+        self.registered["metrics"][0]["attributes"]["caliber"] = fixture.approval(caliber)
+        self.install_policy()
+        self.approve()
+        question = "请问 SYN-A 指标按采样次数还是告警次数统计？离线设备计入吗？"
+        answer = self.run_stream(question)
+        self.assertEqual("answered", answer["status"], answer)
+        self.assertIn(caliber, answer["answer"])
+        self.assertEqual(["SYN-A"], [c["assetId"] for c in answer["citations"]])
+        self.assertEqual([("SYN-A", "/api/v2/search", self.generation)], self.searches)
+        self.assertEqual(["selection"], [stage for stage, _ in self.calls])
+        self.assertEqual(question, self.calls[0][1]["query"])
+        for changed in (question.replace("离线", "停机"), question.replace("采样", "有效采样")):
+            result = self.run_stream(changed)
+            self.assertEqual("partial_answer", result["status"], result)
+            self.assertIn("适用性", result["answer"])
+        self.assertFalse(self.local.calls or self.external.calls)
+
+    def test_named_choice_cannot_select_a_namesake_or_infer_an_unapproved_registration(self):
+        self.approve()
+        q = "合成轨道率指标按采样次数还是告警次数计算？"
+        for question in (q, q.replace("合成轨道率", "未命名比率")):
+            answer = self.run_stream(question)
+            self.assertEqual("insufficient_evidence", answer["status"])
+            self.assertFalse(answer["citations"] or answer["candidates"])
+        self.assertEqual(["合成轨道率", "未命名比率"], [s[0] for s in self.searches])
+        self.assertFalse(self.calls or self.local.calls or self.external.calls)
+
+    def test_choice_requires_explicit_metric_and_does_not_retarget_field_or_trace(self):
+        from backend.app.services.indicator_answer import named_indicator_choice
+
+        for text in ("设备按台数还是次数统计？", "设备表的字段指标按台数还是次数统计？",
+                     "设备日报中的在线指标按台数还是次数统计？", "SYN-A指标按台数统计？",
+                     "SYN-A和SYN-B指标按台数还是次数统计？追溯来源表。"):
+            self.assertIsNone(named_indicator_choice(text), text)
+
     def approve_formula(self, formula="SUM(amount)", *, dependency=True):
         with fixture.writer(self.database) as db:
             db.execute("UPDATE dwp.p_indicator_item SET caliber_formula=? WHERE indicator_pk=1", (formula,))

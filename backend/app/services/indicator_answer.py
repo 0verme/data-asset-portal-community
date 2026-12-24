@@ -380,6 +380,19 @@ def indicator_target(query: str, registrations: list[tuple[str, str]]) -> ExactI
     return ExactIndicatorMatches(tuple(code for code, _ in peers), subject=subject, names=names)
 
 
+def named_indicator_choice(query: str) -> IndicatorQuestion | None:
+    """An explicit type boundary supplies a literal, never the proposed answers."""
+    text = _LEAD.sub("", query.strip())
+    match = re.match(r"([^？?，,。；;、\s]{1,128}?)\s*(?:这个)?指标\s*(?=按)", text)
+    if not match or re.search(r"报表|[日周月季年]报|接口|字段|哪张表|追溯|血缘", text):
+        return None
+    subject = match[1].strip("‘’“”「」'\"`")
+    if not subject or "指标" in subject:
+        return None
+    request = registered_indicator_question(query, subject, ())
+    return request if request and request.caliber_choice else None
+
+
 def indicator_question(query: str, *, check_other_intents: bool = True) -> IndicatorQuestion | None:
     text = _LEAD.sub("", query.strip()).strip("？?。 ")
     if not text:
