@@ -21,7 +21,7 @@ from ...application import SESSION_COOKIE_NAME, RequestContext
 from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
 from ...services.indicator_retrieval import IndicatorChannel, signed_channel
 from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_access, development_intent
-from ...contracts.ai_ask import AiAskAvailability, AiAskCandidate, AiAskRequest, AiAskResponse
+from ...contracts.ai_ask import AiAskAvailability, AiAskCandidate, AiAskRequest, AiAskResponse, AiAskStreamRequest, AskTarget
 from ...services.ai_ask_business import business_kind
 from ...services.business_search import Denied, resolve_evidence
 from ...services.ai_ask_admission import AIAskAdmissionLease, ai_ask_admission
@@ -191,7 +191,7 @@ def _register_ai_ask_routes(
     )
 
     def stream_cache_policy(payload, development=False):
-        if development or business_kind(payload.query):
+        if development or isinstance(getattr(payload, "target", None), AskTarget) or business_kind(payload.query):
             return "private, no-store, no-transform"
         return "no-cache, no-transform"
 
@@ -464,12 +464,14 @@ def _register_ai_ask_routes(
         403: {"description": "Indicator development is disabled or the caller lacks catalog access."},
     })
     async def ask_ai_stream(
-        payload: AiAskRequest | IndicatorDevelopmentRequest,
+        payload: AiAskStreamRequest | IndicatorDevelopmentRequest,
         request: Request,
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         requested_development = isinstance(payload, IndicatorDevelopmentRequest)
+        if isinstance(payload, AiAskStreamRequest) and payload.target is None and request.headers.get("Prefer") == "ask-choices":
+            payload = payload.model_copy(update={"target": "offer"})
         access = None
         if requested_development:
             access = await asyncio.to_thread(

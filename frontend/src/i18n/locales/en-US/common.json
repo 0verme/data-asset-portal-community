@@ -1104,6 +1104,11 @@
     "partialAnswer": "Partial AI answer",
     "partialStatus": "Partial answer",
     "insufficientStatus": "Insufficient evidence",
+    "clarify": {
+      "title": "Needs clarification",
+      "asset": "Which registration do you mean? Select one to look up its code.",
+      "type": "If this is a business code, choose the asset type to look up."
+    },
     "mock": "Demo · Simulated AI answer",
     "question": "Submitted question: {{query}}",
     "retry": "Retry",

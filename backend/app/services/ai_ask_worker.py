@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..authorization.core import AuthorizationSubject
-from ..contracts.ai_ask import AiAskProgressStep, AiAskRequest, AiAskResponse
+from ..contracts.ai_ask import AiAskProgressStep, AiAskRequest, AiAskResponse, AiAskStreamRequest
 from ..settings import (
     get_ai_ask_db_timeout_seconds,
     get_string_env,
@@ -77,7 +77,7 @@ def _ai_ask_process_entry(
         from .ai_ask_service import ai_ask_service
 
         if mode != "development":
-            request = AiAskRequest.model_validate(payload)
+            request = (AiAskStreamRequest if mode == "stream" else AiAskRequest).model_validate(payload)
         if mode == "development":
             from ..application import Identity, RequestContext
             from ..authorization.core import AuthorizationService

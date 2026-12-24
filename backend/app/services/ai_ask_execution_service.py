@@ -26,6 +26,7 @@ from ..contracts.ai_ask import (
     AiAskCitation,
     AiAskRequest,
     AiAskResponse,
+    AskTarget,
 )
 from ..contracts.indicator_development import DevelopmentAnswer
 from ..contracts.rag_search import RagRecommendation, RagRecommendationsResponse
@@ -48,9 +49,9 @@ from .answer_evidence import (
 )
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .field_question import FieldQuestion, field_question
-from .indicator_answer import indicator_question, literal_indicator_probe
+from .indicator_answer import IndicatorQuestion, indicator_question, literal_indicator_probe
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
-from .ai_ask_business import business_answer, business_kind
+from .ai_ask_business import business_answer, business_kind, discovery_kind
 from .ai_metadata_count import classify_count_query
 
 LOGGER = logging.getLogger(__name__)
@@ -1076,13 +1077,24 @@ class AIAskExecutionService(AIAskService):
                     status="generation_unavailable", retrieval_status="not_run", generation_status="disabled",
                 ))
             trace_id = diagnostic_request_id(request_id)
-            if retrieval.mode == "external" and (kind := business_kind(query)):
+            target = getattr(request, "target", None)
+            kind = business_kind(query) if retrieval.mode == "external" else None
+            if isinstance(target, AskTarget):
+                valid = (kind == target.kind == discovery_kind(query) if target.locator else
+                         re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$-]{0,127}", query) is not None)
+                if not valid or retrieval.mode != "external":
+                    events.error("planning", "当前问题或检索模式与选择不一致，未发出检索。")
+                    return emit_answer(unavailable("retrieval_unavailable", "请重新确认问题和检索范围。"))
+                kind = target.kind
+            if kind and kind != "indicator":
                 return emit_answer(business_answer(
                     self, kind, request, retrieval, subject, profile, events, progress,
                     cancel_signal, started, trace_id,
                 ))
             located_field = field_question(query)
             metric_request = indicator_question(query)
+            if kind == "indicator":
+                metric_request = IndicatorQuestion(query, frozenset({"identity"}), explicit=True)
             if not located_field:
                 try:
                     typed = TypedAskIndicator.for_question(
@@ -1095,6 +1107,9 @@ class AIAskExecutionService(AIAskService):
                 except Exception:
                     events.error("planning", "无法建立授权指标检索。", {"errorCode": "index_review_required"})
                     return emit_answer(unavailable("retrieval_unavailable"))
+            if kind == "indicator" and not typed:
+                events.error("planning", "当前无法核验所选指标分区，未发出检索。")
+                return emit_answer(unavailable("retrieval_unavailable"))
             metric_subject = None
             if typed:
                 plan = typed.plan()

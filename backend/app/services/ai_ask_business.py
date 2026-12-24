@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import re
 
-from ..contracts.ai_ask import AiAskCitation
+from ..contracts.ai_ask import AiAskCitation, AskTarget
 from .ai_llm_provider import LLMProviderError
 from .answer_evidence import AnswerScope, CatalogAccessRevoked, select_evidence
-from .business_projection import Denied
+from .business_projection import Denied, _UNSAFE
 from .business_search import authorized, discover
 from .field_question import field_question
 from .indicator_answer import inline_catalog_text
@@ -26,12 +26,29 @@ _MESSAGES = {
     "unavailable": "业务检索服务暂不可用，请稍后重试。",
     "empty": "本次检索成功，但无返回候选，无法判断资产是否存在。",
     "insufficient_evidence": "无法确认唯一的登记或获准属性。请提供完整名称或编码，并单独询问一项登记。",
+    "clarification": "请选择要核对的登记。候选按检索顺序显示，尚未作为回答依据。",
     "available": "已核对授权范围、候选身份、来源版本和匹配证据。",
 }
 
 
+_DISCOVERY = {
+    "report": r"(?:哪(?:个|份|一份)|什么)(?:报表|[日周月季年]报)|(?:报表|[日周月季年]报)(?:叫(?:什么|啥)|是哪(?:个|份))",
+    "api": r"(?:哪(?:个|一个)|什么)(?:接口|API)|(?:接口|API)(?:叫(?:什么|啥)|是哪一个)",
+}
+
+
+def discovery_kind(query):
+    """Recognize requests to choose an asset. Never pick one from its description."""
+    text = re.sub(r"\s+", "", query)
+    if re.search(r"字段|哪一?列|哪张表|数据表|指标|追溯|血缘|映射|词根|码值表", text):
+        return None
+    if re.search(r"报表|[日周月季年]报", text) and re.search("接口|API", text, re.I):
+        return None
+    return next((kind for kind, pattern in _DISCOVERY.items() if re.search(pattern, text, re.I)), None)
+
+
 def business_kind(query):
-    """Only an explicit type prefix selects a partition. Field names may contain the same word."""
+    """A type must be explicit. Field names may contain the same word."""
     text = query.strip().removeprefix("请问").strip()
     for kind, (label, _) in _LABELS.items():
         if text.startswith(label) and len(text) > len(label):
@@ -39,6 +56,15 @@ def business_kind(query):
             if boundary.isspace() or boundary in '《“"`':
                 # A parent table name may itself start with a type label.
                 return None if field_question(query) else kind
+    if field_question(query):
+        return None
+    if kind := discovery_kind(text):
+        return kind
+    # A named subject followed by an explicit type and one supported attribute.
+    for kind, pattern in (("report", r"报表|[日周月季年]报"), ("api", r"接口|API")):
+        if re.fullmatch(rf".+?(?:{pattern})\s*的?\s*(?:{_LABELS[kind][1]}|名称|编码)(?:是什么)?[？?。]?", text, re.I):
+            if not re.search(r"指标|字段|哪张表|追溯|血缘|映射", text):
+                return kind
     return None
 
 
@@ -49,7 +75,8 @@ def _target(kind, query, evidence, returned):
     # answer relationship, parameter or source questions from a summary.
     text = query.strip().rstrip("。?？").strip()
     text = text.removeprefix("请问").strip()
-    name = text.removeprefix(label).strip()
+    prefixed = text.startswith(label) and text[len(label):len(label) + 1] in ' \t\n《“"`'
+    name = text.removeprefix(label).strip() if prefixed else text
     # Root uses its registration labels only when checking a returned fact.
     columns = "缩写|中文含义|" if kind == "root" else ""
     match = re.fullmatch(rf"(.+?)\s*(?:的?\s*({columns}{attribute}|编码|名称))?(?:是什么)?", name)
@@ -61,8 +88,14 @@ def _target(kind, query, evidence, returned):
     literal = literal.strip()
     if (literal[:1], literal[-1:]) in {("《", "》"), ("“", "”"), ('"', '"'), ("`", "`")}:
         literal = literal[1:-1]
-    matches = [item for item in evidence.facts.items
-               if literal == item.name or (literal.isascii() and literal.casefold() == item.code.casefold())]
+    literals = {literal}
+    if not prefixed and kind in ("api", "report"):
+        # The type word can be part of the registered name. Check both readings for collisions.
+        suffix = r"(?:接口|API)$" if kind == "api" else r"报表$"
+        literals.add(re.sub(suffix, "", literal, flags=re.I).strip())
+    matches = [item for item in evidence.facts.items if item.name in literals or any(
+        value.isascii() and value.casefold() == item.code.casefold() for value in literals
+    )]
     if len(matches) != 1 or matches[0] not in returned:
         return None, None
     item = matches[0]
@@ -76,13 +109,18 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
     def respond(**kwargs):
         return service._response(started=started, **kwargs)
 
-    def insufficient(state, *, reason="insufficient_evidence", generation="not_run"):
-        events.complete("business-evidence", _MESSAGES[state], {"status": state})
+    def insufficient(state, *, reason="insufficient_evidence", generation="not_run", choices=None):
+        data = {"status": state}
+        if choices:
+            data["choices"] = choices
+        events.complete("business-evidence", _MESSAGES[state], data)
         return respond(status="insufficient_evidence", answer=_MESSAGES[state], reason_code=reason,
                        generation_status=generation, retrieval_status="available")
 
     query = request.query.strip()
-    events.complete("planning", "按指定的业务资产类型查询，保留原问题。")
+    choice = getattr(request, "target", None)
+    locator = choice.locator if isinstance(choice, AskTarget) else None
+    events.complete("planning", "按指定的业务资产类型核对登记。")
     events.start("business-evidence", "正在核对业务资产分区和当前权限。")
     if progress:
         progress.start("retrieving")
@@ -98,13 +136,36 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
             authorized(kind, profile, subject, cancel_event, previous=evidence)
             return True
 
-        items, truncated = discover(kind, query, request.top_k, evidence, cancel_event, recheck)
+        if kind in ("api", "report") and _UNSAFE.search(query):
+            return insufficient("insufficient_evidence")
+        confirmed = None
+        if locator:
+            confirmed = next((row for row in evidence.facts.items if evidence.candidate(row).asset_id == locator), None)
+            if confirmed is None:
+                raise Denied("unverified")
+        items, truncated = discover(kind, confirmed.code if confirmed else query, request.top_k,
+                                    evidence, cancel_event, recheck)
         recheck()
         if progress:
             progress.complete("retrieving")
         if not items:
             return insufficient("insufficient_evidence" if truncated else "empty")
-        target, role = _target(kind, query, evidence, items)
+        if confirmed:
+            target, role = (confirmed if confirmed in items else None), None
+        elif isinstance(choice, AskTarget):
+            matches = [row for row in evidence.facts.items if row.code.casefold() == query.casefold()]
+            target, role = (matches[0] if len(matches) == 1 and matches[0] in items else None), None
+        elif discovery_kind(query) == kind:
+            if choice != "offer":
+                return insufficient("insufficient_evidence")
+            choices = [
+                {"kind": kind, "locator": evidence.candidate(row).asset_id, "code": row.code, "name": row.name}
+                for row in items
+            ]
+            recheck()
+            return insufficient("clarification", choices=choices)
+        else:
+            target, role = _target(kind, query, evidence, items)
         if target is None:
             return insufficient("insufficient_evidence")
         # Only the unique verified target may support this single-asset claim.
@@ -137,7 +198,10 @@ def business_answer(service, kind, request, retrieval, subject, profile, events,
         events.complete("business-evidence", _MESSAGES["available"], {"status": "available"})
         if progress:
             progress.complete("generating")
-        return respond(status="answered", answer=answer, reason_code=None, generation_status="completed",
+        if confirmed:
+            answer += "\n\n以上仅确认所选登记。具体业务条件是否满足，仍需在目录详情中核对。"
+        return respond(status="partial_answer" if confirmed else "answered", answer=answer,
+                       reason_code="partial_results" if confirmed else None, generation_status="completed",
                        retrieval_status="available", candidates=[item], citations=[citation],
                        results_truncated=truncated)
     except LLMProviderError as exc:

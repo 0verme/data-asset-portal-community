@@ -237,7 +237,7 @@ test("AI is explicitly enabled, Enter remains traditional search, and model requ
   assert.match(source, /executionWasInterrupted\(aiExecutionStatus, aiExecutionEvents, aiProtocolError\)/);
   assert.match(source, /response\.statisticalResult && <AiAskStatisticalCard/);
   assert.match(source, /!response\?\.metadataCount && \(response\?\.status === "ambiguous_scope"/);
-  assert.match(source, /onRetry=\{\(\) => runAiAsk\(aiQuery\)\}/);
+  assert.match(source, /onRetry=\{\(\) => runAiAsk\(aiQuery, developmentRun.current, submittedTarget.current\)\}/);
   assert.match(source, /onCancel=\{cancelAiAsk\}/);
   assert.match(source, /handleNavigate\(item, searchedTerm\)/);
   assert.match(source, /onNavigate\?\.\(target, ""\)/);
