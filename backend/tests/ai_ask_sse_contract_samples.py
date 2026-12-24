@@ -228,6 +228,7 @@ def capture_scenario(
     plan: dict[str, Any],
     answer: dict[str, Any],
     hits_by_query: dict[str, tuple[int, ...]],
+    require_proof: bool = False,
 ) -> dict[str, Any]:
     """Run the real pipeline once and return a normalized contract sample."""
     client = httpx.Client(
@@ -244,7 +245,9 @@ def capture_scenario(
     )
     llm = _FakeLlmProvider(plan, answer)
     local = LocalSearchProvider(None, lambda ids, fields, **kw: assets.get_rag_candidate_catalog(ids, fields))
-    retrieval = ModeAwareRetrievalProvider(local, rag, lambda: {**_CONFIG, "retrievalMode": "external"})
+    retrieval = ModeAwareRetrievalProvider(local, rag, lambda: {
+        **_CONFIG, "retrievalMode": "external", "requireIndexProof": require_proof,
+    })
     base = AIAskService(retrieval, llm, assets_service=assets)
     try:
         return capture_stream(name, query, base, AIAskExecutionService(base, assets))
@@ -365,8 +368,8 @@ def build_contract_samples() -> dict[str, Any]:
         "scenarios": [
             capture_scenario("insufficient_evidence", "123", **INSUFFICIENT_EVIDENCE),
             capture_scenario("external_answered", "贷款余额在哪个表？", **EXTERNAL_ANSWERED),
+            capture_scenario("external_unverified", "贷款余额在哪个表？", require_proof=True, **EXTERNAL_ANSWERED),
             *(capture_phase2(record, "local") for record in observations),
-            capture_phase2(next(record for record in observations if record["citations"]), "hybrid"),
             capture_stream("report_count", "报表资产总数是多少？", count_service, AIAskExecutionService(count_service, None)),
             capture_stream("cancelled", "取消问答", Mock(), cancelled),
         ],

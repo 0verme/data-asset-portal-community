@@ -387,7 +387,7 @@ Local 执行流的 `planning.queries` 展示实际安排的查询，包含用户
 
 有候选的普通问答在 `merge` 中报告 `fusionMethod: "stable_deduplication"`，表示按目录身份保留首次出现顺序。历史记录中的 `reciprocal_rank_fusion` 表示当时使用了排名融合。客户端遇到缺失或未知值时只展示已报告的计数，不推断排序方式。
 
-普通表字段 External 执行流直接查询原文，`planningMode` 可为 `original_query` 或 `exact_identifier`。每题只有一轮，对外至多一次检索。Hybrid 仍根据来源与代次证明决定能否发出这一次请求。历史客户端可以回放旧版多轮事件。仓库分别保留[当前服务样本](../backend/tests/fixtures/ai_ask_stream_contract.json)和[旧版多轮样本](../backend/tests/fixtures/ai_ask_stream_legacy.json)。
+普通表字段 External 执行流直接查询原文，`planningMode` 可为 `original_query` 或 `exact_identifier`。每题只有一轮，对外至多一次检索。要求运行索引核验时，证明缺失会报告 `external-gate`、零搜索请求和 `retrieval_unavailable`。旧多轮及 `dapMode: "hybrid"` 记录仍可回放。远端 `requestedMode`、`effectiveMode` 与 `strategy` 仍可为 `hybrid`。仓库分别保留[当前服务样本](../backend/tests/fixtures/ai_ask_stream_contract.json)和[旧版多轮样本](../backend/tests/fixtures/ai_ask_stream_legacy.json)。
 
 启用[业务问答审批](configuration.md#业务问答审批)后，三个普通问答入口均可处理明确指名的报表名称、编码及用途问题、API 名称、编码及获准业务描述问题、词根缩写、中文含义及获准释义问题。手工码值表只支持获准的表编码和名称，不回答码值、说明、映射或血缘问题。API 的父系统只用于核验归属，不能据此回答参数或调用方式。词根的“缩写”和“中文含义”分别对应登记的编码和名称，仅在命中后选择要回答的属性。词根仅在业务问答的外部候选及相应引用中使用 `root`。缩写为 `categories` 时同样通过稳定引用核验，不打开分类列表。引用使用 `assetType=report`、`assetType=api`、`assetType=root` 或 `assetType=code_table` 与 `assetId=b1.<UUID>.<摘要>`，不能以可复用的编码打开。门户的 `/?evidence=<assetType>.<assetId>` 在进入、刷新和前进后退时向当前后端核验。读取成功返回已核准的单个 `AiAskCandidate`，匿名访问返回 401，登录后已撤回或无可用引用时返回 404，无法执行核验时返回 503。浏览器不将含此类引用的答案写入问答历史，离开页面时同步清理此类回答和未结束的问答，浏览器整页缓存恢复时不能沿用旧答案。三个入口的显式业务问答和登录后查询引用的答复均禁止缓存。引用接口只提供已批准的展示属性，不提供工作负载、原始行或审批内容。
 
@@ -429,6 +429,8 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 - 关键词检索完整且无结果时，门户将独立返回的推荐列为“浏览其他目录资产”，仅说明目录校验状态。目录可见性不能证明资产与关键词相关。该展示不改变 API、检索顺序或普通搜索计数。
 - 此能力默认 `disabled`。关闭时不向 RAG Service 发 HTTP 请求；模拟模式不制造推荐结果。DAP 只作为 HTTP Client Adapter，不导入 `dap-rag-lab`，不加载 BGE/PyTorch、不读 LanceDB，也不执行 RAG CLI。
 - `GET /api/system/rag-search-config` 和 `PUT /api/system/rag-search-config` 分别要求 `system:param:read` 和 `system:param:write`；`GET /api/system/rag-search-config/diagnostics` 要求 `system:param:read`。管理读取返回 `enabled`、`retrievalMode`、`serviceUrl`、`strategy`、`topK`、`timeoutMs` 和 `tokenConfigured`。设置语义见[检索配置](configuration.md#ai-ask-retrieval-modes)。
+- 读取旧 Hybrid 行时，管理 GET 按启用状态返回目标 `retrievalMode`，未启用为 `local`，已启用为 `external`。Local 隐藏服务地址。`legacyHybrid: true` 表示仍是旧行，`requireIndexProof: true` 表示必须核验。目标模式不代表当前主体已获准搜索。诊断会给出未通过的原因。GET 不改库，客户端不得回传 `legacyHybrid`、`tokenConfigured`。完整备份须单独保存原配置。
+- 管理 PUT 仅写入 `local` 或 `external`，省略时保留存储值。显式 `hybrid`、`null`、取消已有核验要求或非法值返回 422。旧客户端写回 Hybrid 时须升级。旧行改存已启用的 External 前按当前管理员核验服务、授权、来源、覆盖和代次，核验失败返回 422 并保持原行。每次问答仍按实际用户核验。可显式要求 `requireIndexProof: true`。从旧 Hybrid 改存任一模式会自动保留此要求，后续更新不可移除。该字段不改变检索服务的请求体。一次 PUT 读取与写回之间，如其他请求已更改该行，服务返回 409（`RAG_CONFIG_CONFLICT`），客户端应重新读取并确认修改。诊断的 `eligibleBranches` 最多一项，检查未通过可为空。管理诊断仅代表当前管理主体，实际派发以单题事件为准。
 - DAP 通过服务端 Bearer 认证调用 HTTP Search Service v1 的 `POST /api/v1/search`，请求体为 `query` 与 `topK`。服务端检索模式由 RAG 服务决定。健康与就绪诊断读取 `/healthz`、`/readyz`。客户端丢弃远端错误正文，返回归一化的失败状态。
 - DAP 不信任远端名称、描述、URL、检索证据或分数。每个远端 `assetId` / `fieldId` 均按当前请求的公共目录重新回查，核验实体类型与父子关系，只从 DAP 权威公开投影生成展示字段；未知或陈旧 ID 会被拒绝。目录不可用时 fail closed。公开响应不含远端分数、索引代次或 LLM 文本。
 - DAP 推荐响应包含 `query`、`status`（`disabled` / `available` / `degraded` / `unavailable`）、`recommendations`、`count`、`elapsedMs` 和安全原因码 `reasonCode`。`available` 且 `count=0` 表示检索成功但没有命中；它与 `disabled`、`unavailable` 有明确区别。字段项返回 DAP 规范 `assetId`、`fieldId` 与同一 `assetId` 的 `relatedTable`；UI 以 canonical ID 打开既有资产详情。

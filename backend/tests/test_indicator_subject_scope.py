@@ -14,7 +14,6 @@ from backend.app.db.facade import get_db_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.ai_ask_service import AIAskService, assets_service, local_retrieval_provider, report_service
 from backend.app.services.answer_evidence import RegisteredEdges, answer_scope
-from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
 from scripts.retail_eval.answer_replay import RecordedSelector
 from scripts.retail_eval.fixtures import sqlite_catalog
@@ -158,40 +157,38 @@ class IndicatorSubjectScopeTests(unittest.TestCase):
                     RagRecommendation(assetType="table", assetId=asset_id, name=table, displayName=table),
                 ],
             )
-            with patch("backend.app.services.retrieval_provider.hybrid_index_decision",
-                       return_value=IndexDecision(None, generation="fixture", recheck=lambda: None)):
-                for mode in ("local", "hybrid", "external"):
-                    config = {"retrievalMode": mode, "enabled": mode != "local",
-                              "serviceUrl": "https://example.invalid"}
-                    provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
-                    selector = RecordedSelector({query: plan for query in expected})
-                    service = AIAskService(provider, selector, assets_service, report_service)
-                    with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
-                        for route in ("/api/ai/ask/stream", "/api/ai/ask"):
-                            for query, evidence in expected.items():
-                                with self.subTest(mode=mode, route=route, query=query):
-                                    response = client.post(route, json={"query": query, "topK": 5})
-                                    self.assertEqual(200, response.status_code)
-                                    if route.endswith("/stream"):
-                                        frames = list(parse_sse(response.content))
-                                        events = [event for event, _ in frames]
-                                        self.assertEqual(["answer", "done"], events[-2:])
-                                        self.assertEqual(1, events.count("answer"))
-                                        self.assertEqual(1, events.count("done"))
-                                        answer = frames[-2][1]["data"]["response"]
-                                    else:
-                                        answer = response.json()
-                                    refs = [c["assetId"] for c in answer["citations"]]
-                                    if evidence is None or mode == "external":
-                                        self.assertEqual("insufficient_evidence", answer["status"])
-                                        self.assertEqual([], refs)
-                                        self.assertNotIn(BASE_FORMULA, answer["answer"])
-                                        self.assertNotIn(DERIVED_FORMULA, answer["answer"])
-                                        continue
-                                    code, formula, status = evidence
-                                    self.assertEqual(status, answer["status"])
-                                    self.assertEqual([code], refs)
-                                    self.assertIn(formula, answer["answer"])
-                                    other_formula = DERIVED_FORMULA if code == BASE_CODE else BASE_FORMULA
-                                    self.assertNotIn(other_formula, answer["answer"])
-                self.assertTrue(external.recommend.called)
+            for mode in ("local", "hybrid", "external"):
+                config = {"retrievalMode": mode, "enabled": mode == "external",
+                          "serviceUrl": "https://example.invalid"}
+                provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
+                selector = RecordedSelector({query: plan for query in expected})
+                service = AIAskService(provider, selector, assets_service, report_service)
+                with TestClient(create_fastapi_app(ai_ask_service_instance=service)) as client:
+                    for route in ("/api/ai/ask/stream", "/api/ai/ask"):
+                        for query, evidence in expected.items():
+                            with self.subTest(mode=mode, route=route, query=query):
+                                response = client.post(route, json={"query": query, "topK": 5})
+                                self.assertEqual(200, response.status_code)
+                                if route.endswith("/stream"):
+                                    frames = list(parse_sse(response.content))
+                                    events = [event for event, _ in frames]
+                                    self.assertEqual(["answer", "done"], events[-2:])
+                                    self.assertEqual(1, events.count("answer"))
+                                    self.assertEqual(1, events.count("done"))
+                                    answer = frames[-2][1]["data"]["response"]
+                                else:
+                                    answer = response.json()
+                                refs = [c["assetId"] for c in answer["citations"]]
+                                if evidence is None or mode == "external":
+                                    self.assertEqual("insufficient_evidence", answer["status"])
+                                    self.assertEqual([], refs)
+                                    self.assertNotIn(BASE_FORMULA, answer["answer"])
+                                    self.assertNotIn(DERIVED_FORMULA, answer["answer"])
+                                    continue
+                                code, formula, status = evidence
+                                self.assertEqual(status, answer["status"])
+                                self.assertEqual([code], refs)
+                                self.assertIn(formula, answer["answer"])
+                                other_formula = DERIVED_FORMULA if code == BASE_CODE else BASE_FORMULA
+                                self.assertNotIn(other_formula, answer["answer"])
+            self.assertTrue(external.recommend.called)

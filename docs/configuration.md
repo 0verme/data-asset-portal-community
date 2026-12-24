@@ -211,9 +211,24 @@ Use **System management → AI management** to save both switches and the non-se
 | --- | --- |
 | Local | 读取当前授权的 DAP 目录。 |
 | External | 使用启用的外部 RAG 服务，并以当前目录复核返回的表、字段及父表。 |
-| Hybrid | 合并 Local 和通过索引一致性核验的外部结果。外部服务缺少所需运行索引证据时只执行 Local。核验及回退见[部署手册](../DEPLOYMENT.md#启用-hybrid-运行索引核验)。 |
 
-显式启用 External 或 Hybrid 的外部服务需要服务根 URL 和后端部署 Secret `RAG_SEARCH_SERVICE_TOKEN`。同机可用回环 HTTP，跨主机使用 HTTPS。根 URL 不带路径、凭据、查询串或片段。配置表与浏览器均不存储该 Token。兼容字段 `strategy` 不选择远端执行策略。普通关键词搜索独立于 RAG 推荐及 AI 问答。[HTTP 契约](api-contract.md#统一搜索)
+#### 迁移已保存的 Hybrid
+
+问答只派发 Local 或 External。已明确选择的模式不变。未填写模式仍按开关推导。显式旧值 `hybrid` 受额外的核验约束，不能用删键代替迁移。读取不改库，历史回答仍按原事件回放。
+
+| 旧 Hybrid 状态 | 问答行为与迁移 |
+| --- | --- |
+| RAG 未启用 | 使用 Local，管理员可保存 Local。 |
+| RAG 已启用且核验通过 | 以当前主体核验服务配置、授权、索引来源、完整覆盖与运行代次后才可走 External。管理保存时按当前管理员重新核验，每题仍按实际提问人核验。 |
+| RAG 已启用但核验失败或条件不明 | 管理页提示原因。问答不发送搜索，也不切到 Local。管理员可修复后重新检查，或主动选择 Local。 |
+
+普通门户的关键词检索和可选的相关推荐独立运行。选择 Local 不会关闭已经启用的外部推荐。
+
+- 管理员可保存 Local，或准备好授权服务、URL 和后端 Secret 后显式保存 External。旧客户端仅修改条数等其他字段时保留原模式。拒绝新写入 `hybrid` 或显式 `null`。
+- 从旧值迁移到任一模式时，后端在原配置 JSON 内写入 `requireIndexProof: true`。此后切到 External 必须验证运行索引及代次。管理更新不能取消这项约束。来源错误、过期或证明缺失时不发送搜索请求，也不回退到 Local。现有普通 External 未启用该约束时沿用原有准入条件。
+- 这项设置不授予指标、目录或其他用途的访问权限。完整备份、验证、混合版本和回退步骤见[运行索引核验](../DEPLOYMENT.md#external-运行索引核验与旧配置迁移)。
+
+启用 External 的外部服务需要服务根 URL 和后端部署 Secret `RAG_SEARCH_SERVICE_TOKEN`。同机可用回环 HTTP，跨主机使用 HTTPS。根 URL 不带路径、凭据、查询串或片段。配置表与浏览器均不存储该 Token。兼容字段 `strategy` 不选择远端执行策略。普通关键词搜索独立于 RAG 推荐及 AI 问答。[HTTP 契约](api-contract.md#统一搜索)
 
 ### 受信指标检索
 
@@ -229,7 +244,7 @@ Use **System management → AI management** to save both switches and the non-se
 | `last-approval.json` | DAP 记录上次观察到的审批及用途。所有工作进程通过本机排他文件锁共享。不得删除、编辑或回滚。 |
 | `retired-<代次摘要>` | DAP 持久化的停用标记，由后端创建。按代次在所有请求间共享。不得删除以恢复旧授权。 |
 
-每个隔离进程按题读取文件，审批和凭据不经浏览器或模型传递。仅支持已登记稳定身份账本的文件型 SQLite。PostgreSQL 的表字段投影继续可用，指标类型返回不支持。已选 External 时，指标未配置、服务失败或过期均不会转为本地检索。保留 Local 的基础目录能力。Hybrid 继续使用既有路径。本设置不改变普通门户搜索、COUNT 或匿名权限。
+每个隔离进程按题读取文件，审批和凭据不经浏览器或模型传递。仅支持已登记稳定身份账本的文件型 SQLite。PostgreSQL 的表字段投影继续可用，指标类型返回不支持。已选 External 时，指标未配置、服务失败或过期均不会转为本地检索。保留 Local 的基础目录能力。已启用的旧 Hybrid 行在管理员完成迁移前不能启动类型化指标检索。显式保存 External 后仍需按用途单独审批。本设置不改变普通门户搜索、COUNT 或匿名权限。
 
 状态读取只核验本地准入。服务是否可达、索引是否仍有效、是否有候选依赖实际检索。撤下审批、减少用途、改变已批准地址、策略失效或代次冲突后先停用该代，重新签发及发布，以原子替换方式更新获批文件。没有可用的持久撤销记录时保持停用。部署、迁移和退回见[部署手册](../DEPLOYMENT.md#启用受信指标候选)。
 

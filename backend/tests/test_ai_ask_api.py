@@ -518,13 +518,13 @@ class AiAskApiTests(unittest.TestCase):
         self.assertEqual(3, quota.reservations, "one reservation for each of the three API questions")
         self.assertEqual([], quota.refunds)
 
-        # With the Hybrid gate closed the compatibility transports still use
+        # A disabled retired mode uses Local. The compatibility transports still use
         # the planner and answer generator, both under one question reservation.
         from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
         hybrid = ModeAwareRetrievalProvider(rag, MagicMock(), lambda: {"retrievalMode": "hybrid"})
         hybrid_client, _ = self._client(service=AIAskService(hybrid, provider))
         response = hybrid_client.post("/api/ai/ask", json={"query": "余额字段在哪里？"})
-        self.assertEqual("partial_answer", response.json()["status"])
+        self.assertEqual("answered", response.json()["status"])
         self.assertEqual(1, len(planner_calls))
         self.assertEqual(5, len(provider_calls))
         self.assertEqual(4, quota.reservations)

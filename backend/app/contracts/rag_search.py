@@ -40,7 +40,7 @@ RagRecommendationReason = Literal[
     "candidate_not_found",
 ]
 RagSearchStrategy = Literal["keyword", "vector", "hybrid", "auto"]
-RetrievalMode = Literal["local", "external", "hybrid"]
+RetrievalMode = Literal["local", "external"]
 RemoteStableId = Annotated[int, Field(strict=True, gt=0)] | Annotated[str, Field(strict=True, min_length=1, max_length=128)]
 RemoteLabel = Annotated[str, Field(max_length=128)]
 RemoteEvidenceTerm = Annotated[str, Field(max_length=256)]
@@ -59,11 +59,24 @@ class RagSearchConfig(_RagContractModel):
     """
 
     enabled: bool = False
-    retrieval_mode: RetrievalMode | None = Field(default=None, alias="retrievalMode")
+    # Decode old rows under their original URL validation before resolving
+    # the effective Ask mode. Only the stored model accepts this retired value.
+    retrieval_mode: RetrievalMode | Literal["hybrid"] | None = Field(default=None, alias="retrievalMode")
+    require_index_proof: bool = Field(default=False, alias="requireIndexProof", strict=True, exclude_if=lambda v: not v)
     service_url: str = Field(default="", alias="serviceUrl", max_length=2048)
     strategy: RagSearchStrategy = "auto"
     top_k: int = Field(default=5, alias="topK", ge=1, le=20)
     timeout_ms: int = Field(default=2000, alias="timeoutMs", ge=250, le=10000)
+
+    @property
+    def index_proof_required(self) -> bool:
+        """An old Hybrid row cannot opt out by omitting the newer stored flag."""
+        return self.retrieval_mode == "hybrid" or self.require_index_proof
+
+    @property
+    def typed_external_enabled(self) -> bool:
+        """The legacy table/field transition must not activate a new asset channel."""
+        return self.enabled and self.retrieval_mode in (None, "external")
 
     @field_validator("service_url")
     @classmethod
@@ -112,6 +125,8 @@ class RagSearchConfigView(_RagContractModel):
 
     enabled: bool = False
     retrieval_mode: RetrievalMode = Field(default="local", alias="retrievalMode")
+    legacy_hybrid: bool = Field(default=False, alias="legacyHybrid", exclude_if=lambda v: not v)
+    require_index_proof: bool = Field(default=False, alias="requireIndexProof", exclude_if=lambda v: not v)
     service_url: str = Field(default="", alias="serviceUrl")
     strategy: RagSearchStrategy = "auto"
     top_k: int = Field(default=5, alias="topK", ge=1, le=20)
@@ -256,9 +271,9 @@ DEFAULT_RAG_SEARCH_CONFIG = RagSearchConfig()
 
 
 def resolve_retrieval_mode(config: RagSearchConfig | dict) -> RetrievalMode:
-    """Resolve an explicit mode or infer legacy behavior without mutation."""
+    """Select the requested route. Only a verified question can use migrated External."""
     parsed = config if isinstance(config, RagSearchConfig) else RagSearchConfig.model_validate(config)
-    if parsed.retrieval_mode is not None:
+    if parsed.retrieval_mode in ("local", "external"):
         return parsed.retrieval_mode
     return "external" if parsed.enabled else "local"
 
@@ -268,6 +283,8 @@ class RagSearchConfigUpdate(_RagContractModel):
 
     enabled: bool = False
     retrieval_mode: RetrievalMode | None = Field(default=None, alias="retrievalMode")
+    # A restored baseline may require proof. Updates cannot drop an existing fence.
+    require_index_proof: bool = Field(default=False, alias="requireIndexProof", strict=True, exclude_if=lambda v: not v)
 
     @model_validator(mode="before")
     @classmethod
@@ -275,7 +292,7 @@ class RagSearchConfigUpdate(_RagContractModel):
         if isinstance(value, dict) and any(
             key in value and value[key] is None for key in ("retrievalMode", "retrieval_mode")
         ):
-            raise ValueError("retrievalMode must be local, external or hybrid when supplied")
+            raise ValueError("retrievalMode must be local or external when supplied")
         return value
     service_url: str = Field(default="", alias="serviceUrl", max_length=2048)
     strategy: RagSearchStrategy = "auto"

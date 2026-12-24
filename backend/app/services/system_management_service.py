@@ -101,6 +101,10 @@ class SystemValidationError(SystemManagementError):
     code = "SYSTEM_VALIDATION_FAILED"
 
 
+class RagConfigConflictError(SystemManagementError):
+    code = "RAG_CONFIG_CONFLICT"
+
+
 class SystemDataSourceError(SystemManagementError):
     code = "SYSTEM_DATA_SOURCE_ERROR"
 
@@ -1265,8 +1269,13 @@ class SystemManagementService(AuditActorMixin):
         return self.get_ai_llm_daily_quota(transaction=transaction)
 
     def get_rag_search_config(self):
+        return self._rag_search_config_row()[0]
+
+    def _rag_search_config_row(self):
+        """Read the validated configuration and its exact stored representation together."""
         rows = self._core_fetch(
             select(
+                code_item.c.item_id,
                 code_item.c.ext_json,
                 code_item.c.is_active.label("item_active"),
                 code_category.c.is_active.label("category_active"),
@@ -1283,7 +1292,7 @@ class SystemManagementService(AuditActorMixin):
             )
         )
         if not rows:
-            return DEFAULT_RAG_SEARCH_CONFIG.model_dump(by_alias=True)
+            return DEFAULT_RAG_SEARCH_CONFIG.model_dump(by_alias=True), None, None
         if len(rows) != 1:
             raise SystemDataSourceError("RAG configuration storage is ambiguous")
         row = rows[0]
@@ -1291,11 +1300,11 @@ class SystemManagementService(AuditActorMixin):
             str(row.get("item_active") or "N").upper() != "N"
             or str(row.get("category_active") or "N").upper() != "N"
         ):
-            return DEFAULT_RAG_SEARCH_CONFIG.model_dump(by_alias=True)
+            return DEFAULT_RAG_SEARCH_CONFIG.model_dump(by_alias=True), None, None
         try:
             raw = row.get("ext_json")
             payload = raw if isinstance(raw, dict) else json.loads(str(raw or "{}"))
-            return RagSearchConfig.model_validate(payload).model_dump(by_alias=True)
+            return RagSearchConfig.model_validate(payload).model_dump(by_alias=True), row.get("item_id"), raw
         except (TypeError, ValueError):
             raise SystemDataSourceError("Stored RAG configuration is invalid") from None
 
@@ -1306,13 +1315,19 @@ class SystemManagementService(AuditActorMixin):
         payload = {
             **config,
             "retrievalMode": retrieval_mode,
-            "serviceUrl": config.get("serviceUrl", "") if retrieval_mode in {"external", "hybrid"} else "",
+            "serviceUrl": config.get("serviceUrl", "") if retrieval_mode == "external" else "",
+            "legacyHybrid": config.get("retrievalMode") == "hybrid",
+            "requireIndexProof": config.get("retrievalMode") == "hybrid" or config.get("requireIndexProof", False),
             "tokenConfigured": bool(get_rag_search_service_token()),
         }
         return RagSearchConfigView.model_validate(payload).model_dump(by_alias=True)
 
     @actor_aware
-    def update_rag_search_config(self, payload, *, transaction=None):
+    def update_rag_search_config(self, payload, *, transaction=None, check_migration=None):
+        if isinstance(payload, dict) and any(
+            payload.get(key) == "hybrid" for key in ("retrievalMode", "retrieval_mode")
+        ):
+            raise SystemValidationError("Hybrid 已退役。请升级管理客户端并选择 Local 或 External。")
         try:
             config = RagSearchConfigUpdate.model_validate(payload)
         except ValidationError as error:
@@ -1325,18 +1340,22 @@ class SystemManagementService(AuditActorMixin):
                 for issue in errors
             ]
             raise SystemValidationError("RAG configuration validation failed", details or None) from None
-        before = self.get_rag_search_config()
+        before, item_id, raw = self._rag_search_config_row()
+        if item_id is None:
+            raise SystemDataSourceError("RAG configuration storage is unavailable")
         supplied_fields = config.model_fields_set
         effective_enabled = (
             config.enabled if "enabled" in supplied_fields else bool(before.get("enabled"))
         )
         explicit_mode = "retrieval_mode" in supplied_fields
         stored_mode = config.retrieval_mode if explicit_mode else before.get("retrievalMode")
-        effective_mode = (
-            stored_mode
-            if stored_mode in {"local", "external", "hybrid"}
-            else ("external" if effective_enabled else "local")
-        )
+        # A partial update from an older client must keep the exact retired
+        # mode. Dropping it would infer an unverified External route.
+        legacy = before.get("retrievalMode") == "hybrid"
+        pinned = legacy or before.get("requireIndexProof", False)
+        if pinned and "require_index_proof" in supplied_fields and not config.require_index_proof:
+            raise SystemValidationError("不能通过管理接口取消已有的运行索引核验要求。")
+        effective_mode = stored_mode or ("external" if effective_enabled else "local")
         effective_service_url = (
             config.service_url if "service_url" in supplied_fields
             else str(before.get("serviceUrl") or "")
@@ -1355,30 +1374,6 @@ class SystemManagementService(AuditActorMixin):
                     "启用 External 检索前必须在后端部署 Secret 中配置 RAG_SEARCH_SERVICE_TOKEN"
                 )
 
-        rows = self._core_fetch(
-            select(
-                code_item.c.item_id,
-                code_item.c.is_active.label("item_active"),
-                code_category.c.is_active.label("category_active"),
-            )
-            .select_from(
-                code_item.join(
-                    code_category,
-                    code_category.c.category_code == code_item.c.category_code,
-                )
-            )
-            .where(
-                code_item.c.category_code == "RAG_SEARCH_CONFIG",
-                code_item.c.item_code == "DEFAULT",
-            )
-        )
-        if (
-            len(rows) != 1
-            or str(rows[0].get("item_active") or "N").upper() != "N"
-            or str(rows[0].get("category_active") or "N").upper() != "N"
-        ):
-            raise SystemDataSourceError("RAG configuration storage is unavailable")
-        item_id = int(rows[0]["item_id"])
         after = config.model_dump(by_alias=True)
         aliases = {
             "enabled": "enabled",
@@ -1399,10 +1394,21 @@ class SystemManagementService(AuditActorMixin):
             after["retrievalMode"] = stored_mode
         else:
             after.pop("retrievalMode", None)
+        if before.get("requireIndexProof") or (legacy and explicit_mode):
+            after["requireIndexProof"] = True
         try:
-            RagSearchConfig.model_validate(after)
+            proposed = RagSearchConfig.model_validate(after)
         except ValidationError:
             raise SystemValidationError("所选检索模式的外部服务配置无效") from None
+        if legacy and explicit_mode and effective_enabled and effective_mode == "external":
+            # Verify the proposed endpoint with the current administrator's scope.
+            # The conditional write below still protects against a concurrent edit.
+            reason = check_migration(proposed) if check_migration else "index_review_required"
+            if reason is not None:
+                raise SystemValidationError(
+                    "未能核验旧 Hybrid 配置的外部索引。请管理员检查服务、授权和索引，或主动选择 Local。",
+                    [{"field": "retrievalMode", "message": reason}],
+                )
         safe_fields = ("enabled", "strategy", "topK", "timeoutMs")
         with operation_log_service.audit(
             module_name="系统配置",
@@ -1411,13 +1417,20 @@ class SystemManagementService(AuditActorMixin):
             operation_desc="更新 RAG 相关资产推荐配置",
             transaction=transaction,
         ) as audit:
-            self._core_execute([
+            # Never replace a newer proof requirement with stale settings,
+            # including during a partial update from an older client.
+            changed = self._core_execute([
                 update(code_item)
                 .where(
                     code_item.c.item_id == item_id,
                     code_item.c.category_code == "RAG_SEARCH_CONFIG",
                     code_item.c.item_code == "DEFAULT",
                     code_item.c.is_active == "N",
+                    code_item.c.ext_json == raw,
+                    select(code_category.c.category_id).where(
+                        code_category.c.category_code == "RAG_SEARCH_CONFIG",
+                        code_category.c.is_active == "N",
+                    ).exists(),
                 )
                 .values(
                     ext_json=json.dumps(after, ensure_ascii=False, separators=(",", ":")),
@@ -1425,14 +1438,18 @@ class SystemManagementService(AuditActorMixin):
                     updated_at=func.current_timestamp(),
                 )
             ])
+            if changed != 1:
+                raise RagConfigConflictError("检索配置已变化，请刷新页面后重新确认。")
             audit.before = {
                 **{key: before[key] for key in safe_fields},
-                "retrievalMode": resolve_retrieval_mode(before),
+                "retrievalMode": before.get("retrievalMode") or resolve_retrieval_mode(before),
+                "requireIndexProof": pinned,
                 "serviceUrlConfigured": bool(before.get("serviceUrl")),
             }
             audit.after = {
                 **{key: after[key] for key in safe_fields},
                 "retrievalMode": effective_mode,
+                "requireIndexProof": effective_mode == "hybrid" or after.get("requireIndexProof", False),
                 "serviceUrlConfigured": bool(after.get("serviceUrl")),
             }
         common_code_service.invalidate(["RAG_SEARCH_CONFIG"])

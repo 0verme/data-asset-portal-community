@@ -71,7 +71,7 @@ class TypedAskIndicator:
     def recommend(self, query, *, profile, top_k, cancel_event, search_id, execution_callback):
         result = self.authority.discover(
             query, identity=self.identity, profile=self.profile, cancel_event=cancel_event,
-            requirements=EvidenceRequirements(literal_subject=query), external_only=True,
+            requirements=EvidenceRequirements(literal_subject=query),
             on_dispatch=lambda: execution_callback("start", {"query": query}),
         )
         self.state = discovery_state(result)
@@ -110,7 +110,7 @@ class TypedAskIndicator:
 
     def current(self, cancel_event):
         return self.fact is not None and self.profile == resolve_db_profile_name() and self.authority.revalidate(
-            (self.fact,), identity=self.identity, profile=self.profile, cancel_event=cancel_event, external_only=True,
+            (self.fact,), identity=self.identity, profile=self.profile, cancel_event=cancel_event,
         )
 
     def evidence(self, edges):

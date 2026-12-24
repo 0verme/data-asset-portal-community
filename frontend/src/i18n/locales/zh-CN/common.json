@@ -839,8 +839,7 @@
       "retrievalMode": "AI 问答检索模式",
       "retrievalModes": {
         "local": "内置本地检索（DAP 目录）",
-        "external": "外部 RAG Search Service",
-        "hybrid": "混合检索（Hybrid）"
+        "external": "外部 RAG Search Service"
       },
       "enabled": "启用外部 RAG Search Service",
       "enabledDescription": "控制外部服务调用，也为搜索页的可选相关资产推荐提供服务。",
@@ -875,13 +874,18 @@
       "footnote": "管理页加载或手动检查时才请求 /healthz 与 /readyz，普通搜索不会请求诊断。外部服务错误、令牌缺失或目录校验失败时 fail closed，不影响确定性关键词搜索。DAP 不加载索引、不调用 RAG CLI；服务算法由 RAG 服务端配置。",
       "retrievalModeDescription": {
         "local": "在当前 DAP 目录中检索表、字段、指标、报表和 API。",
-        "external": "通过外部服务检索表和字段。服务不可用时返回失败。",
-        "hybrid": "优先检索原问题，每题最多 4 次检索、同时最多 2 路。外部索引通过来源和授权核验后，才能补充表和字段候选。"
+        "external": "通过外部服务检索表和字段。服务不可用时返回失败。"
       },
       "routing": "已保存的 DAP 模式 {{mode}} · 可执行分支 {{branches}} · 外部策略配置 {{strategy}}",
       "branchDetail": "DAP 模式 {{mode}} · 检索分支 {{branch}}",
       "effectiveStrategy": "外部检索策略",
-      "sourceUnverified": "外部索引来源尚未核实。Hybrid 问答仅执行获准的 Local 检索。"
+      "oldServer": "旧版服务仍在执行 Hybrid。请先升级服务端，再迁移问答检索配置。",
+      "legacyHybrid": "检测到旧 Hybrid 配置。",
+      "legacyDisabled": "原配置未启用 RAG，问答使用 Local。保存后确认所选模式。",
+      "legacyVerified": "当前账号已通过索引核验，问答使用 External。保存后确认所选模式，每次提问仍会核验。",
+      "legacyBlocked": "原配置已启用 RAG，尚未通过核验（{{reason}}）。请管理员检查服务、授权、索引来源和覆盖，或主动选择 Local。核验通过前不会发出问答检索。",
+      "proofRequired": "External 表和字段检索需要核验索引来源并锁定运行代次。核验失败时不会改用 Local。",
+      "sourceUnverified": "外部索引来源尚未核实，本次未发出外部检索。"
     }
   },
   "language": {

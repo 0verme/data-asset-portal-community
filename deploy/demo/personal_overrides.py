@@ -148,16 +148,42 @@ def _rag_step(payload, transaction, apply):
     from backend.app.services.system_management_service import system_management_service as system
     from backend.app.settings import get_rag_search_service_token
 
-    patch = RagSearchConfigUpdate.model_validate(payload).model_dump(by_alias=True, exclude_unset=True)
     current = system.get_rag_search_config()
+    for key in ("retrievalMode", "retrieval_mode"):
+        if payload.get(key) == "hybrid":
+            # Validate the retired value and URL before converting the offline
+            # baseline. A live admin PUT must never accept the retired mode.
+            saved = _rag_config({"enabled": current["enabled"], **payload})
+            target = resolve_retrieval_mode(saved)
+            print(f"Retired Hybrid baseline targets {target}. External requires live index verification.",
+                  file=sys.stderr)
+            payload = {**payload, key: target, "requireIndexProof": True}
+            break
+    update = RagSearchConfigUpdate.model_validate(payload)
+    if ("require_index_proof" in update.model_fields_set and not update.require_index_proof
+            and (current.get("requireIndexProof") or current.get("retrievalMode") == "hybrid")):
+        raise BaselineError("cannot drop the existing index proof requirement")
+    patch = update.model_dump(by_alias=True, exclude_unset=True)
+    if current.get("retrievalMode") == "hybrid" and "retrievalMode" in patch:
+        patch["requireIndexProof"] = True
+        if patch["retrievalMode"] == "external" and patch.get("enabled", current["enabled"]):
+            # No logged-in administrator is available offline. Preserve the old
+            # row until the live migration check succeeds or Local is chosen.
+            del patch["retrievalMode"]
+            print("Existing Hybrid row retained. Verify External in the admin console.", file=sys.stderr)
     expected = _rag_config(current | patch)
     if expected["enabled"] and resolve_retrieval_mode(expected) != "local" and not get_rag_search_service_token():
-        raise BaselineError("enabled external or hybrid RAG requires the deployment token")
+        raise BaselineError("enabled external RAG requires the deployment token")
     if apply and current != expected:
         system.update_rag_search_config(patch, system_actor=ACTOR, transaction=transaction)
         current = system.get_rag_search_config()
-    if not apply and "retrievalMode" in patch:
-        current["retrievalMode"] = resolve_retrieval_mode(current)
+    if not apply:
+        # Match the effective values exported by snapshot() without migrating
+        # the stored row or assuming proof for ordinary External deployments.
+        if current.get("retrievalMode") == "hybrid" and expected.get("requireIndexProof"):
+            current["requireIndexProof"] = True
+        if "retrievalMode" in patch:
+            current["retrievalMode"] = resolve_retrieval_mode(current)
     return current == expected
 
 
@@ -257,9 +283,11 @@ def snapshot():
 
     with baseline_transaction() as transaction:
         rag = _rag_config(system.get_rag_search_config())
+        if rag.get("retrievalMode") == "hybrid":
+            rag["requireIndexProof"] = True
         rag["retrievalMode"] = resolve_retrieval_mode(rag)
         if rag["enabled"] and rag["retrievalMode"] != "local" and not get_rag_search_service_token():
-            raise BaselineError("enabled external or hybrid RAG requires the deployment token")
+            raise BaselineError("enabled external RAG requires the deployment token")
         ai = system.get_ai_llm_daily_quota(transaction=transaction)
         if ai["enabled"] and not ai["apiKeyConfigured"]:
             raise BaselineError("enabled AI requires the deployment API key")

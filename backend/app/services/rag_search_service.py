@@ -295,7 +295,7 @@ class RagSearchService:
         )
         candidate_asset_ids, candidate_fields = self._candidate_ids(remote.results)
         candidate_counts = {}
-        if config.retrieval_mode == "hybrid":
+        if self._index_decision is not None:
             table_hits = {self._parse_id(hit.asset_id) for hit in remote.results if hit.entity_type == "table"}
             candidate_counts["deduplicatedCount"] = len(table_hits - {None}) + sum(map(len, candidate_fields.values()))
         expected_db_calls = int(bool(candidate_asset_ids)) + int(bool(candidate_fields))
@@ -342,12 +342,12 @@ class RagSearchService:
                     "catalogValidationMs": catalog_elapsed_ms,
                 },
                 "databaseCallCount": expected_db_calls,
-                **candidate_counts,
                 "retrievalMode": config.strategy,
                 "requestedMode": remote.retrieval.requested_mode,
                 "effectiveMode": remote.retrieval.effective_mode,
                 "channelsUsed": remote.retrieval.channels_used,
                 "resultCount": len(remote.results),
+                **candidate_counts,
                 "verifiedCount": 0,
                 "hits": [],
                 "status": "unavailable",

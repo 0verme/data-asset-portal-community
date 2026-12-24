@@ -20,7 +20,6 @@ from backend.app.services.indicator_answer import IndicatorAnswer, IndicatorFact
 from backend.app.services.rag_search_http_client import RagSearchHttpClient
 from backend.app.services.rag_search_service import RagSearchService
 from backend.app.services.retrieval_provider import ModeAwareRetrievalProvider
-from backend.tests.test_ai_ask_hybrid import GATE, VERIFIED
 from scripts.retail_eval.answer_replay import RecordedSelector
 from scripts.retail_eval.fixtures import sqlite_catalog
 from scripts.retail_eval.scoring import parse_sse
@@ -40,7 +39,7 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.enterContext(sqlite_catalog())
         self.enterContext(patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}))
         self.mode = "local"
-        self.config = lambda: {"retrievalMode": self.mode, "enabled": self.mode != "local",
+        self.config = lambda: {"retrievalMode": self.mode, "enabled": self.mode == "external",
                                "serviceUrl": "https://rag.example.invalid"}
         self.local = copy(local_retrieval_provider)
         self.local.recommend = Mock(wraps=local_retrieval_provider.recommend)
@@ -55,7 +54,6 @@ class IndicatorAnswerContractTests(unittest.TestCase):
                                               access_checker=lambda *_: self.authorized)
         service = AIAskService(provider, self.selector, assets_service, report_service)
         self.client = self.enterContext(TestClient(create_fastapi_app(ai_ask_service_instance=service)))
-        self.enterContext(patch(GATE, return_value=VERIFIED))
 
     def external_search(self, request):
         self.sent.append(request)
@@ -245,15 +243,15 @@ class IndicatorAnswerContractTests(unittest.TestCase):
         self.local.recommend.assert_not_called()
         self.assertTrue(self.sent)
 
-    def test_hybrid_combines_types_and_deduplicates_duplicate_remote_hits(self):
+    def test_disabled_retired_hybrid_keeps_local_metric_and_registered_relationships(self):
         self.mode = "hybrid"
         answer, refs, _, frames = self.stream(RESULT)
         self.assertEqual("answered", answer["status"], answer)
         self.assertEqual({METRIC, TABLE, FIELD}, refs)
         branches = {p["data"].get("providerBranch") for event, p in frames
                     if event == "step_complete" and p["step_id"].startswith("search-")}
-        self.assertEqual({"external", "local"}, branches)
-        self.assertTrue(self.sent)
+        self.assertEqual({"local"}, branches)
+        self.assertFalse(self.sent)
         self.local.recommend.assert_called()
 
     def test_generic_definition_keeps_verified_table_explanation_in_both_modes(self):

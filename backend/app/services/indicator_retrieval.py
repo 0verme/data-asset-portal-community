@@ -221,7 +221,7 @@ class IndicatorChannel:
 
         def approved_config():
             config = _config()
-            if resolve_retrieval_mode(config) != "external" or not config.enabled:
+            if not config.typed_external_enabled:
                 raise RagHttpClientError("disabled")
             if config.service_url.rstrip("/") != approval.serviceUrl.rstrip("/"):
                 fence.set()

@@ -161,7 +161,7 @@ class AIAskService:
     def _question_retrieval(self, profile: str, subject: AuthorizationSubject | None, cancel_event=None) -> QuestionRetrieval:
         if isinstance(self._rag_service, ModeAwareRetrievalProvider):
             return self._rag_service.for_question(profile, subject, cancel_event)
-        return QuestionRetrieval(None, profile, subject, (("external", self._rag_service),))
+        return QuestionRetrieval(None, profile, subject, self._rag_service)
 
     def enabled(self, retrieval: QuestionRetrieval | None = None) -> bool:
         try:
@@ -169,9 +169,7 @@ class AIAskService:
                 return False
             if retrieval is None:
                 return self._rag_service.is_configured()
-            if retrieval.mode == "hybrid":
-                return True  # Report branch failures as retrieval outcomes.
-            return retrieval.branches[0][1].is_configured()
+            return retrieval.provider.is_configured()
         except Exception:
             return False
 
@@ -537,7 +535,10 @@ class AIAskService:
         except Exception:
             return respond(status="retrieval_unavailable", answer=_RETRIEVAL_UNAVAILABLE_ANSWER,
                            retrieval_status="unavailable", generation_status="not_run", reason_code="retrieval_unavailable")
-        if (retrieval_plan.mode == "hybrid"
+        if retrieval_plan.external_block_reason:
+            return respond(status="retrieval_unavailable", answer=_RETRIEVAL_UNAVAILABLE_ANSWER,
+                           retrieval_status="unavailable", generation_status="not_run", reason_code="retrieval_unavailable")
+        if (retrieval_plan.require_index_proof
                 or (retrieval_plan.mode == "local" and (not IDENTIFIER_ONLY.fullmatch(query) or qualified_lookup(query)))
                 or (retrieval_plan.mode == "external" and (business_kind(query) or needs_registered_edges(query)))):
             from .ai_ask_execution_service import AIAskExecutionService
@@ -572,7 +573,7 @@ class AIAskService:
                 if cancel_event is not None
                 else {}
             )
-            provider = retrieval_plan.branches[0][1]
+            provider = retrieval_plan.provider
             if retrieval_plan.mode == "local" and isinstance(provider, LocalSearchProvider) and literal_indicator_probe(query):
                 retrieval_options["probe_indicator"] = True
             retrieval = provider.recommend(

@@ -1,4 +1,4 @@
-"""Hybrid execution contracts. These executor tests use an explicit contract double."""
+"""Former Hybrid deployments must select exactly one provider per question. These executor tests use an explicit contract double."""
 
 import json
 import threading
@@ -25,13 +25,13 @@ from backend.tests.test_ai_ask_execution_service import (
     FIELD_7, TABLE_7, StubAssetsService, StubLLMProvider, StubRagService, search_response,
 )
 
-GATE = "backend.app.services.retrieval_provider.hybrid_index_decision"
+GATE = "backend.app.services.retrieval_provider.external_index_decision"
 VERIFIED = IndexDecision(None, generation="fixture", recheck=lambda: None)
-CONFIG = {"enabled": True, "retrievalMode": "hybrid", "serviceUrl": "https://rag.example.invalid"}
+CONFIG = {"enabled": True, "retrievalMode": "external", "requireIndexProof": True, "serviceUrl": "https://rag.example.invalid"}
 QUESTION = "AUTHORITATIVE_FIELD_11"
 
 
-class HybridTests(unittest.TestCase):
+class HybridMigrationTests(unittest.TestCase):
     def setUp(self):
         self.assets = StubAssetsService()
         self.local = StubRagService({QUESTION: search_response(QUESTION, [FIELD_7])})
@@ -84,12 +84,17 @@ class HybridTests(unittest.TestCase):
         self.assertTrue(self.external.diagnostics(CONFIG)["ready"])
         for mode in ("local", "hybrid"):
             with self.subTest(mode=mode):
-                self.config.return_value = {**CONFIG, "retrievalMode": mode}
+                self.config.return_value = {**CONFIG, "retrievalMode": mode, "enabled": mode != "hybrid"}
                 response = self.ask()
-                self.assertEqual("answered" if mode == "local" else "partial_answer", response.status)
+                self.assertEqual("answered", response.status)
                 self.assertEqual("dap_catalog", response.citations[0].source)
                 http.search.assert_not_called()
-        self.assertIn("仅执行 Local", response.answer)
+        self.assertFalse(any(p["step_id"] == "external-gate" for _, p in self.events))
+        http.index_status.assert_not_called()
+        self.config.return_value = CONFIG
+        self.assertEqual("retrieval_unavailable", self.ask().status)
+        self.assertEqual(2, len(self.local.calls))
+        http.search.assert_not_called()
         gate = next(payload["data"] for _, payload in self.events if payload["step_id"] == "external-gate")
         self.assertEqual(("index_source_unverified", 0), (gate["errorCode"], gate["requestCount"]))
 
@@ -128,6 +133,7 @@ class HybridTests(unittest.TestCase):
         self.assertNotIn("remote label", str(self.events))
 
     def test_all_transports_freeze_authenticated_subject_and_recheck_authority(self):
+        self.external.responses.update(self.local.responses)
         base, executor = self.services()
         client = TestClient(create_fastapi_app(
             identity_resolver=lambda _: Identity(role="admin", user="fixture-admin"),
@@ -160,24 +166,37 @@ class HybridTests(unittest.TestCase):
         self.assertEqual(3, self.local.load_candidate_catalog.call_count)
 
     def test_mismatched_or_unavailable_proof_never_submits_external_query(self):
-        for decision in (lambda *_: IndexDecision("scope_policy_mismatch"), lambda *_: IndexDecision("scope_policy_mismatch"),
-                         Mock(side_effect=RuntimeError("private verifier error"))):
-            with patch(GATE, side_effect=decision):
-                result = self.ask()
-            self.assertEqual("partial_answer", result.status)
-            self.assertFalse(self.external.calls)
+        for decision in (IndexDecision("scope_policy_mismatch"), IndexDecision(None, generation="fixture"),
+                         RuntimeError("private verifier error")):
+            self.external = Mock(spec=RagSearchService)
+            if isinstance(decision, Exception):
+                self.external.verify_index.side_effect = decision
+            else:
+                self.external.verify_index.return_value = decision
+            result = self.ask()
+            self.assertEqual("retrieval_unavailable", result.status)
+            self.assertFalse(result.citations or self.local.calls)
+            self.external.recommend.assert_not_called()
+            self.external.for_question.assert_not_called()
             self.assertNotIn("private verifier error", str(self.events))
 
+    def test_direct_unscoped_lookup_cannot_bypass_the_pinned_question(self):
+        provider = ModeAwareRetrievalProvider(self.local, self.external, self.config)
+        result = provider.recommend(QUESTION, profile="strict")
+        self.assertEqual("index_source_unverified", result.reason_code)
+        self.assertFalse(self.local.calls or self.external.calls)
+
     def test_branch_diagnostics_keep_counts_and_remove_external_free_text(self):
+        self.external.responses.update(self.local.responses)
         with patch(GATE, return_value=VERIFIED):
             result = self.ask()
         self.assertEqual("answered", result.status)
         completed = [p["data"] for event, p in self.events
                      if event == "step_complete" and p["step_id"].startswith("search-")]
-        self.assertEqual({"local", "external"}, {r["providerBranch"] for r in completed})
-        self.assertEqual(2, len({r["searchId"] for r in completed}))
+        self.assertEqual({"external"}, {r["providerBranch"] for r in completed})
+        self.assertEqual(1, len({r["searchId"] for r in completed}))
         for report in completed:
-            self.assertEqual("hybrid", report["dapMode"])
+            self.assertEqual("external", report["dapMode"])
             self.assertEqual(1, report["physicalSearchCount"])
             self.assertGreaterEqual(report["durationMs"], 0)
             self.assertEqual(report["verifiedCount"], report["deduplicatedCount"])
@@ -185,7 +204,7 @@ class HybridTests(unittest.TestCase):
         self.assertNotIn("真实命中词", str(self.events))
 
     def test_budget_orders_original_first_bounds_parallelism_and_keeps_one_config(self):
-        original = "本题原始查询"
+        original = "查询 ORDER_1 和 FIELD_2"
         barrier = threading.Barrier(2)
         lock = threading.Lock()
         active = peak = 0
@@ -201,12 +220,13 @@ class HybridTests(unittest.TestCase):
             with lock:
                 active -= 1
             return search_response(query)
-        self.local.recommend = self.external.recommend = search
-        self.config.side_effect = [CONFIG, AssertionError("configuration was read again")]
+        self.local.recommend = search
+        self.config.side_effect = [dict(CONFIG, retrievalMode="hybrid", enabled=False), AssertionError("configuration was read again")]
         with patch(GATE, return_value=VERIFIED):
             result = self.ask(original)
         self.assertEqual("insufficient_evidence", result.status)
-        self.assertEqual([original, original], [item[0] for item in observed[:2]])
+        self.assertCountEqual(["ORDER_1", "FIELD_2"], [item[0] for item in observed])
+        self.assertFalse(self.external.calls)
         self.assertEqual(2, len(observed))
         self.assertEqual(2, len({item[2] for item in observed}))
         self.assertEqual({"strict"}, {item[1] for item in observed})
@@ -214,85 +234,67 @@ class HybridTests(unittest.TestCase):
         self.assertEqual(1, self.config.call_count)
 
     def test_external_sends_one_raw_question_with_no_rewrite_or_search_retry(self):
-        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        self.config.return_value = dict(CONFIG, requireIndexProof=False)
         original = "本题原始查询"
         result = self.ask(original)
         self.assertEqual("insufficient_evidence", result.status)
         self.assertEqual([original], [call[0] for call in self.external.calls])
         self.assertFalse(self.local.calls or self.llm.calls)
 
-    def test_local_explicit_identifiers_can_advance_during_one_remote_request(self):
-        original = "查询 ORDER_1 和 FIELD_2"
-        first_pair = threading.Barrier(2)
-        local_advanced = threading.Event()
-        second_remote = threading.Event()
-        local, remote, observations = [], [], []
+    def test_disabled_old_hybrid_uses_local_only_even_with_a_verified_remote(self):
+        self.config.return_value = dict(CONFIG, retrievalMode="hybrid", enabled=False)
+        with patch(GATE, return_value=VERIFIED) as gate:
+            result = self.ask()
+        self.assertEqual("answered", result.status)
+        self.assertEqual([QUESTION], [call[0] for call in self.local.calls])
+        gate.assert_not_called()
+        self.assertFalse(self.external.calls)
+        self.assertNotIn("真实命中词", str(self.events))
+        self.assertNotIn('"dapMode": "hybrid"', json.dumps(self.events))
 
-        def immediate(query, **kwargs):
-            local.append(query)
-            if query == "ORDER_1":
-                first_pair.wait(timeout=2)
-            else:
-                local_advanced.set()
-            return search_response(query)
+    def test_enabled_old_hybrid_stops_before_either_provider_when_index_is_unverified(self):
+        self.config.return_value = {"enabled": True, "retrievalMode": "hybrid",
+                                    "serviceUrl": CONFIG["serviceUrl"]}
+        for reason in ("service_auth_not_configured", "scope_policy_mismatch", "index_coverage_incomplete",
+                       "index_content_stale", "service_unavailable", "index_source_unverified"):
+            with self.subTest(reason=reason), patch(GATE, return_value=IndexDecision(reason)) as gate:
+                result = self.ask()
+                self.assertEqual("retrieval_unavailable", result.status)
+                self.assertFalse(result.citations or self.llm.calls or self.local.calls or self.external.calls)
+                gate.assert_called_once()
+                data = next(p["data"] for _, p in reversed(self.events) if p["step_id"] == "external-gate")
+                self.assertEqual((reason, 0), (data["errorCode"], data["requestCount"]))
 
-        def one_slot(query, **kwargs):
-            remote.append(query)
-            if query == original:
-                first_pair.wait(timeout=2)
-                observations.append((local_advanced.wait(2), second_remote.wait(0.1)))
-            else:
-                second_remote.set()
-            return search_response(query)
-
-        self.local.recommend, self.external.recommend = immediate, one_slot
-        with patch(GATE, return_value=VERIFIED):
-            result = self.ask(original)
-        self.assertEqual(observations, [(True, False)])
-        self.assertEqual(["ORDER_1", "FIELD_2"], local)
-        self.assertEqual([original], remote)
-        self.assertEqual(result.status, "insufficient_evidence")
+    def test_legacy_single_list_without_a_subject_cannot_bypass_proof(self):
+        self.config.return_value = {"enabled": True, "retrievalMode": "hybrid",
+                                    "serviceUrl": CONFIG["serviceUrl"]}
+        remote = ModeAwareRetrievalProvider(self.local, self.external, self.config)
+        response = remote.recommend(QUESTION, profile="strict")
+        self.assertEqual("index_source_unverified", response.reason_code)
+        self.assertFalse(self.local.calls or self.external.calls)
 
     def test_no_remote_followup_even_if_dispatch_is_delayed(self):
         original = "查询 ORDER_1 和 FIELD_2"
-        external = self.external
-        local_advanced = threading.Event()
-        sibling_dispatched = threading.Event()
-        observations, seen = [], []
+        scheduled = []
 
         class DelayedOriginal(ThreadPoolExecutor):
             def submit(self, fn, *args, **kwargs):
-                if args[:2] != (external, original):
-                    return super().submit(fn, *args, **kwargs)
-
+                scheduled.append(args[1])
                 def delayed():
-                    # Preempt after dequeue, before the provider or its slot is entered.
-                    observations.append((local_advanced.wait(2), sibling_dispatched.wait(0.1)))
+                    time.sleep(0.05)
                     return fn(*args, **kwargs)
-
                 return super().submit(delayed)
 
-        def local(query, **kwargs):
-            if query != original:
-                local_advanced.set()
-            return search_response(query)
-
-        def remote(query, **kwargs):
-            seen.append(query)
-            if query != original:
-                sibling_dispatched.set()
-            return search_response(query)
-
-        self.local.recommend, external.recommend = local, remote
         with patch(GATE, return_value=VERIFIED), patch(
             "backend.app.services.ai_ask_execution_service.ThreadPoolExecutor", DelayedOriginal
         ):
             result = self.ask(original)
-        self.assertEqual([(True, False)], observations)
-        self.assertEqual([original], seen)
+        self.assertEqual([original], scheduled)
+        self.assertEqual([original], [call[0] for call in self.external.calls])
+        self.assertFalse(self.local.calls)
         self.assertEqual("insufficient_evidence", result.status)
 
-    def test_hybrid_external_waiter_does_not_dispatch_after_the_shared_deadline(self):
+    def test_migrated_external_waiter_does_not_dispatch_after_the_shared_deadline(self):
         seen = []
 
         def stalled(query, *, cancel_event, **kwargs):
@@ -307,11 +309,11 @@ class HybridTests(unittest.TestCase):
         ):
             result = self.ask("本题原始查询")
         self.assertEqual(seen, ["本题原始查询"])
-        self.assertEqual(["本题原始查询"], [c[0] for c in self.local.calls])
+        self.assertFalse(self.local.calls)
         self.assertFalse(result.citations)
 
     def test_external_deadline_prevents_late_results_and_followups(self):
-        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        self.config.return_value = dict(CONFIG, requireIndexProof=False)
         self.llm.plan["supplementalQuery"] = None
         observed = []
 
@@ -342,7 +344,7 @@ class HybridTests(unittest.TestCase):
         self.assertEqual(self.events[-1][0], "answer")
 
     def test_unfinished_catalog_error_does_not_duplicate_an_existing_terminal_event(self):
-        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        self.config.return_value = dict(CONFIG, requireIndexProof=False)
         for terminal in (None, "catalog_error", "catalog_complete"):
             with self.subTest(terminal=terminal):
                 self.events.clear()
@@ -365,7 +367,7 @@ class HybridTests(unittest.TestCase):
                     self.assertEqual(catalog[-1][1]["data"]["durationMs"], 1)
 
     def test_external_cancel_during_retrieval_never_dispatches_again(self):
-        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        self.config.return_value = dict(CONFIG, requireIndexProof=False)
         caller = threading.Event()
         observed = []
 
@@ -385,7 +387,7 @@ class HybridTests(unittest.TestCase):
         self.assertEqual([event for event, p in self.events if p["step_id"].startswith("catalog-")], ["step_start"])
 
     def test_external_busy_is_not_retried_or_routed_to_local(self):
-        self.config.return_value = dict(CONFIG, retrievalMode="external")
+        self.config.return_value = dict(CONFIG, requireIndexProof=False)
         self.llm.plan.update(queries=[], supplementalQuery=None)
         self.external.responses[QUESTION] = search_response(QUESTION, status="unavailable", reason="busy")
         result = self.ask()
@@ -401,24 +403,28 @@ class HybridTests(unittest.TestCase):
         with patch(GATE, return_value=VERIFIED):
             result = self.ask("查询字段")
         self.assertEqual("insufficient_evidence", result.status)
-        for provider in (self.local, self.external):
-            self.assertEqual(["查询字段"], [call[0] for call in provider.calls])
+        self.assertEqual(["查询字段"], [call[0] for call in self.external.calls])
+        self.assertFalse(self.local.calls)
 
     def test_unavailable_empty_and_one_sided_evidence(self):
         failure = search_response(QUESTION, status="unavailable", reason="timeout")
+        hit = search_response(QUESTION, [FIELD_7])
         with patch(GATE, return_value=VERIFIED):
-            for local, external, expected in (
-                (failure, failure, "retrieval_unavailable"),
-                (failure, search_response(QUESTION), "insufficient_evidence"),
-                (search_response(QUESTION, [FIELD_7]), failure, "partial_answer"),
-                (failure, search_response(QUESTION, [FIELD_7]), "partial_answer"),
+            for mode, local, external, expected in (
+                ("external", failure, failure, "retrieval_unavailable"),
+                ("external", failure, search_response(QUESTION), "insufficient_evidence"),
+                ("external", hit, failure, "retrieval_unavailable"),
+                ("external", failure, hit, "answered"),
+                ("hybrid", failure, hit, "answered"),
+                ("hybrid", hit, failure, "retrieval_unavailable"),
             ):
-                with self.subTest(status=expected):
+                with self.subTest(mode=mode, status=expected):
+                    self.config.return_value = dict(CONFIG, retrievalMode=mode)
                     self.local.responses[QUESTION] = local
                     self.external.responses[QUESTION] = external
                     result = self.ask()
                     self.assertEqual(expected, result.status)
-                    self.assertIn("timeout", result.answer)
+                    self.assertEqual(expected == "answered", bool(result.citations))
         self.assertEqual(2, len(self.llm.calls))
 
     def test_round_timeout_reaps_slow_branch_and_discards_late_evidence(self):
@@ -438,18 +444,18 @@ class HybridTests(unittest.TestCase):
             "backend.app.services.ai_ask_execution_service._QUERY_ROUND_TIMEOUT_SECONDS", 0.1
         ):
             result = self.ask()
-        self.assertEqual("partial_answer", result.status)
+        self.assertEqual("retrieval_unavailable", result.status)
         self.assertTrue(stopped.is_set())
         self.assertNotIn("late-event", str(self.events))
-        self.assertIn("timeout", result.answer)
-        self.assertEqual(["field"], [c.asset_type for c in result.citations])
+        self.assertFalse(self.local.calls or result.citations)
         catalog = [(event, p) for event, p in self.events if p["step_id"].startswith("catalog-")]
         self.assertEqual([event for event, _ in catalog], ["step_start", "step_error"])
         self.assertEqual(catalog[-1][1]["data"]["providerBranch"], "external")
         self.assertEqual(catalog[-1][1]["data"]["errorCode"], "timeout")
 
-    def test_cancellation_propagates_to_both_branches_and_next_request_is_independent(self):
+    def test_local_cancellation_reaches_both_workers_and_next_request_is_independent(self):
         caller = threading.Event()
+        self.config.return_value = dict(CONFIG, retrievalMode="hybrid", enabled=False)
         ready = threading.Barrier(2)
         stopped = []
 
@@ -459,15 +465,13 @@ class HybridTests(unittest.TestCase):
             self.assertTrue(cancel_event.is_set())
             stopped.append(search_id)
             return search_response(query, [FIELD_7])
-        with patch(GATE, return_value=VERIFIED), patch.object(self.local, "recommend", until_cancelled), patch.object(
-            self.external, "recommend", until_cancelled
-        ):
+        with patch.object(self.local, "recommend", until_cancelled):
             with self.assertRaises(AIAskCancelled):
-                self.ask(cancel_event=caller)
+                self.ask("查询 ORDER_1 和 FIELD_2", cancel_event=caller)
         self.assertEqual(2, len(stopped))
-        self.assertFalse(self.llm.calls)
+        self.assertFalse(self.external.calls)
         self.assertFalse(any(event == "answer" for event, _ in self.events))
-        self.assertEqual("partial_answer", self.ask().status)
+        self.assertEqual("answered", self.ask().status)
 
     def test_exact_count_skips_configuration_proof_retrieval_and_llm(self):
         base, executor = self.services()
@@ -480,12 +484,13 @@ class HybridTests(unittest.TestCase):
         self.assertFalse(self.llm.calls or self.local.calls or self.external.calls)
 
     def test_wrong_parent_and_hidden_catalog_entries_cannot_be_cited(self):
+        self.config.return_value = dict(CONFIG, retrievalMode="hybrid", enabled=False)
         for details in ([], [{"assetId": 7, "name": "fixture", "fields": [
             {"assetId": 8, "fieldId": 11, "name": "other_parent"}]}]):
             self.local.load_candidate_catalog.side_effect = None
             self.local.load_candidate_catalog.return_value = details
             result = self.ask()
-            self.assertEqual("insufficient_evidence", result.status)
+            self.assertEqual("retrieval_unavailable", result.status)
             self.assertFalse(result.citations)
         self.assertFalse(self.llm.calls)
         result = self.services()[0].ask(AiAskRequest(query=QUESTION), profile="disabled")

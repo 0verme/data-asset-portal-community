@@ -14,6 +14,7 @@ from backend.app.core.capabilities import resolve_capabilities
 from backend.app.contracts.rag_search import RagRecommendationsResponse
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.search_provider import SearchDataSourceError
+from backend.app.services.system_management_service import RagConfigConflictError
 from fastapi.testclient import TestClient
 
 
@@ -231,7 +232,13 @@ class FastApiCommonInfrastructureTests(unittest.TestCase):
         update = client.put("/api/system/rag-search-config", json=config)
         self.assertEqual(200, update.status_code)
         self.assertEqual(public_config, update.json()["data"])
-        system.update_rag_search_config.assert_called_once_with(config)
+        system.update_rag_search_config.assert_called_once()
+        self.assertEqual((config,), system.update_rag_search_config.call_args.args)
+        self.assertTrue(callable(system.update_rag_search_config.call_args.kwargs["check_migration"]))
+        system.update_rag_search_config.side_effect = RagConfigConflictError("refresh")
+        conflict = client.put("/api/system/rag-search-config", json={"topK": 7})
+        self.assertEqual(409, conflict.status_code)
+        self.assertIn("RAG_CONFIG_CONFLICT", conflict.text)
 
     def test_hot_keyword_route_returns_only_the_public_schema_and_is_documented(self):
         self.hot_keyword_service.get_hot_keywords.return_value = [

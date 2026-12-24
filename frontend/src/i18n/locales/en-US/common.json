@@ -901,8 +901,7 @@
       "retrievalMode": "AI question retrieval mode",
       "retrievalModes": {
         "local": "Built-in local retrieval (DAP catalog)",
-        "external": "External RAG Search Service",
-        "hybrid": "Hybrid retrieval"
+        "external": "External RAG Search Service"
       },
       "enabled": "Enable external RAG Search Service",
       "enabledDescription": "Controls external service calls and provides the service for optional related asset recommendations on the search page.",
@@ -937,13 +936,18 @@
       "footnote": "The management page or a manual check requests /healthz and /readyz; ordinary search does not run diagnostics. External service errors, a missing token, or catalog validation failures fail closed without affecting deterministic keyword search. DAP does not load the index or call the RAG CLI; the RAG server controls its retrieval algorithm.",
       "retrievalModeDescription": {
         "local": "Search tables, fields, indicators, reports and APIs in the current DAP catalog.",
-        "external": "Find tables and fields through the external service. Service failures are reported.",
-        "hybrid": "Search the original question first, with up to four calls and two concurrent branches. External table and field recall requires verified index provenance and authorization."
+        "external": "Find tables and fields through the external service. Service failures are reported."
       },
       "routing": "Saved DAP mode {{mode}} · Eligible branches {{branches}} · Configured external strategy {{strategy}}",
       "branchDetail": "DAP mode {{mode}} · Retrieval branch {{branch}}",
       "effectiveStrategy": "External retrieval strategy",
-      "sourceUnverified": "External index provenance is unverified. Hybrid questions use authorized Local retrieval only."
+      "oldServer": "This older server still runs Hybrid. Upgrade the server before migrating the retrieval settings.",
+      "legacyHybrid": "A saved Hybrid setting was found.",
+      "legacyDisabled": "RAG was disabled, so questions use Local. Save to confirm the selected mode.",
+      "legacyVerified": "Index verification passed for this account. Questions use External. Save to confirm the mode. Verification runs again for every question.",
+      "legacyBlocked": "RAG was enabled, but verification has not passed ({{reason}}). An administrator can check the service, permissions, source and coverage, or select Local. Question searches are blocked until verification passes.",
+      "proofRequired": "External table and field searches require a verified index source and a pinned generation. Failed verification stops the search with no Local fallback.",
+      "sourceUnverified": "The external index source is unverified. No external search was sent."
     }
   },
   "language": {

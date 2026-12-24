@@ -20,7 +20,6 @@ from backend.app.services.ai_ask_service import AIAskService, assets_service, lo
 from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, identity, select_evidence
 from backend.app.services.field_question import field_question
 from backend.app.services.indicator_answer import indicator_probe_terms
-from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
 from backend.tests.recorded_local_handoff import recorded_local_inputs
 from scripts.retail_eval.answer_replay import DUAL, RecordedSelector, replay_answers, semantic_checks
@@ -1231,34 +1230,37 @@ class EvidenceTests(unittest.TestCase):
             external.recommend.side_effect = lambda query, **_: RagRecommendationsResponse(
                 query=query, status="available", count=0, recommendations=[],
             )
-            with patch("backend.app.services.retrieval_provider.hybrid_index_decision",
-                       return_value=IndexDecision(None, generation="fixture", recheck=lambda: None)):
-                for mode in ("local", "hybrid", "external"):
-                    config = {"retrievalMode": mode, "enabled": mode != "local",
-                              "serviceUrl": "https://example.invalid"}
-                    provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
-                    selector = RecordedSelector({query: plan for query, _ in questions})
-                    base = AIAskService(provider, selector, assets_service, report_service)
-                    with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
-                        for query, expected in questions:
-                            with self.subTest(mode=mode, query=query):
-                                response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
-                                frames = list(parse_sse(response.content))
-                                self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
-                                searches = {step["step_id"] for name, step in frames
-                                            if name.startswith("step_") and step["step_id"].startswith("search-")}
-                                self.assertLessEqual(len(searches), 4)
-                                answer = frames[-2][1]["data"]["response"]
-                                if mode == "external" or expected is None:
-                                    self.assertFalse(answer["citations"])
-                                    if expected is None:
-                                        self.assertEqual("insufficient_evidence", answer["status"])
-                                    continue
-                                self.assertEqual([self.metric], [c["assetId"] for c in answer["citations"]])
-                                self.assertIn("排除离线设备", answer["answer"])
-                                self.assertIn(expected, answer["answer"])
-                                if expected == "所问业务限定条件的适用性":
-                                    self.assertEqual("partial_answer", answer["status"])
+            for mode, enabled in (("local", False), ("hybrid", False), ("hybrid", True), ("external", True)):
+                config = {"retrievalMode": mode, "enabled": enabled,
+                          "serviceUrl": "https://example.invalid"}
+                provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
+                selector = RecordedSelector({query: plan for query, _ in questions})
+                base = AIAskService(provider, selector, assets_service, report_service)
+                with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                    for query, expected in questions:
+                        with self.subTest(mode=mode, enabled=enabled, query=query):
+                            response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
+                            frames = list(parse_sse(response.content))
+                            self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
+                            searches = {step["step_id"] for name, step in frames
+                                        if name.startswith("step_") and step["step_id"].startswith("search-")}
+                            self.assertLessEqual(len(searches), 4)
+                            answer = frames[-2][1]["data"]["response"]
+                            if mode == "hybrid" and enabled:
+                                self.assertFalse(answer["citations"] or answer["candidates"])
+                                self.assertEqual("retrieval_unavailable", answer["status"])
+                                external.recommend.assert_not_called()
+                                continue
+                            if mode == "external" or expected is None:
+                                self.assertFalse(answer["citations"])
+                                if expected is None:
+                                    self.assertEqual("insufficient_evidence", answer["status"])
+                                continue
+                            self.assertEqual([self.metric], [c["assetId"] for c in answer["citations"]])
+                            self.assertIn("排除离线设备", answer["answer"])
+                            self.assertIn(expected, answer["answer"])
+                            if expected == "所问业务限定条件的适用性":
+                                self.assertEqual("partial_answer", answer["status"])
 
     def test_scoped_field_lookup_keeps_a_late_field_in_a_wide_parent(self):
         query = "在设备校准汇总表中，哪个字段表示机组标签？"

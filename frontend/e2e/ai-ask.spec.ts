@@ -669,46 +669,52 @@ test("count directory back and refresh restore the completed card without anothe
   expect(fixtures.asked.map((item) => item.query)).toEqual([query, query, "next question"]);
 });
 
-test("production SSE replay renders the Phase 2 answer and server cancellation", async ({ page }, testInfo) => {
-  const path = new URL("../../backend/tests/fixtures/ai_ask_stream_contract.json", import.meta.url);
-  const { scenarios } = JSON.parse(readFileSync(path, "utf8")) as {
-    scenarios: { name: string; query: string; events: { event: string; data: string }[] }[];
-  };
-  await openAiPortal(page);
-  let posts = 0;
-  await page.route("**/api/ai/ask/stream", async (route) => {
-    const { query } = route.request().postDataJSON();
-    const record = scenarios.find((s) => s.query === query && ["local_answered", "cancelled"].includes(s.name))!;
-    posts++;
-    return route.fulfill({
-      contentType: "text/event-stream",
-      body: ": keep-alive\n\n" + record.events.map((f) => `event: ${f.event}\ndata: ${f.data}\n\n`).join(""),
+for (const [sample, answer] of [["contract", "local_answered"], ["legacy", "hybrid_answered"]] as const) {
+  test(`production SSE replay renders the Phase 2 answer and server cancellation (${sample})`, async ({ page }, testInfo) => {
+    const path = new URL(`../../backend/tests/fixtures/ai_ask_stream_${sample}.json`, import.meta.url);
+    const { scenarios } = JSON.parse(readFileSync(path, "utf8")) as {
+      scenarios: { name: string; query: string; events: { event: string; data: string }[] }[];
+    };
+    await openAiPortal(page);
+    let posts = 0;
+    await page.route("**/api/ai/ask/stream", async (route) => {
+      const { query } = route.request().postDataJSON();
+      const record = scenarios.find((s) => s.query === query && [answer, "cancelled"].includes(s.name))!;
+      posts++;
+      return route.fulfill({
+        contentType: "text/event-stream",
+        body: ": keep-alive\n\n" + record.events.map((f) => `event: ${f.event}\ndata: ${f.data}\n\n`).join(""),
+      });
     });
+    const input = page.getByRole("textbox", { name: "搜索数据资产" });
+    const ask = page.getByRole("button", { name: "问 AI", exact: true });
+    const label = "DAP683_REDEMPTION_DAILY";
+    await input.fill(label);
+    await ask.click();
+    await expect(page.getByLabel(sample === "legacy" ? "AI 部分回答" : "AI 回答摘要")).toContainText("验收门店兑换核销日表");
+    const source = page.getByRole("button", { name: `查看数据表详情：${label} · 验收门店兑换核销日表` });
+    await expect(source).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("phase2-replayed-answer.png"), fullPage: true });
+    await source.click();
+    await expect(page).toHaveURL(/assetId=31/);
+    await page.goBack();
+    await expect(source).toBeVisible();
+    await page.reload();
+    await expect(source).toBeVisible();
+    expect(posts).toBe(1);
+    if (sample === "legacy") {
+      await expect(page.getByLabel("AI 部分回答")).toContainText("Hybrid 仅执行 Local");
+      expect(await page.evaluate(() => JSON.stringify(history.state?.dapCompletedAskV1))).toContain("external-gate");
+    }
+    await input.fill("取消问答");
+    await ask.click();
+    await expect(page.locator(".sp-ai-state[role=status]")).toHaveText("问答已取消。");
+    await page.reload();
+    await expect(ask).toBeVisible();
+    await expect(source).toHaveCount(0);
+    expect(posts).toBe(2);
   });
-  const input = page.getByRole("textbox", { name: "搜索数据资产" });
-  const ask = page.getByRole("button", { name: "问 AI", exact: true });
-  const label = "DAP683_REDEMPTION_DAILY";
-  await input.fill(label);
-  await ask.click();
-  await expect(page.getByLabel("AI 回答摘要")).toContainText("验收门店兑换核销日表");
-  const source = page.getByRole("button", { name: `查看数据表详情：${label} · 验收门店兑换核销日表` });
-  await expect(source).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("phase2-replayed-answer.png"), fullPage: true });
-  await source.click();
-  await expect(page).toHaveURL(/assetId=31/);
-  await page.goBack();
-  await expect(source).toBeVisible();
-  await page.reload();
-  await expect(source).toBeVisible();
-  expect(posts).toBe(1);
-  await input.fill("取消问答");
-  await ask.click();
-  await expect(page.locator(".sp-ai-state[role=status]")).toHaveText("问答已取消。");
-  await page.reload();
-  await expect(ask).toBeVisible();
-  await expect(source).toHaveCount(0);
-  expect(posts).toBe(2);
-});
+}
 
 test("existing q/scope URL filters restore the traditional search result mode", async ({ page }) => {
   const query = "candidate account balance";

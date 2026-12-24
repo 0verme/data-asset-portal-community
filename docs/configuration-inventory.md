@@ -2,12 +2,12 @@
 
 由 `config/configuration-inventory.json` 生成。修改登记后执行 `python3 scripts/configuration_inventory.py --write`，提交 JSON 与本文。
 
-共 249 项资产，192 个环境变量名称。已知有效环境名称 131 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
+共 250 项资产，192 个环境变量名称。已知有效环境名称 131 个（含工具、测试、平台和仓外契约）。各场景手填数仅计算所选部署路径。
 
 | 类型 | 数量 |
 | --- | ---: |
 | YAML | 23 |
-| 后台字段 | 31 |
+| 后台字段 | 32 |
 | 平台绑定 | 2 |
 | 环境 | 192 |
 | 运维文件 | 1 |
@@ -15,7 +15,7 @@
 | 生命周期 | 全部资产 | 环境名称 |
 | --- | ---: | ---: |
 | BUILD_ONLY | 7 | 7 |
-| CONDITIONAL | 20 | 9 |
+| CONDITIONAL | 21 | 9 |
 | DEFAULTED | 76 | 33 |
 | DEPRECATED_ACTIVE | 1 | 1 |
 | DEV_ONLY | 1 | 1 |
@@ -42,7 +42,7 @@
 | GaussDB/DWS 内网正式部署 | 4 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 隔离构建依赖、经核验的交付记录、可读厂商 JAR 和 JDBC profile。独立密码 Secret +1。 |
 | Local AI 问答 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用主开关并配置模型地址与模型名。旧部署在启动前按迁移手册导入历史 ENV。 |
 | External RAG 独立检索 | 4 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, RAG_SEARCH_SERVICE_TOKEN | 后台选择 external 并配置服务地址；外部问答生成另需模型 Secret 和后台模型配置。 |
-| Hybrid 问答，双路均可用 | 7 | 6 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY, RAG_SEARCH_SERVICE_TOKEN, DAP_SNAPSHOT_CATALOG_ID, DAP_SNAPSHOT_WORKLOAD_ID | 后台配置 hybrid 和模型；外部服务部署、匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。 |
+| External 问答，核验来源与运行代次 | 7 | 6 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY, RAG_SEARCH_SERVICE_TOKEN, DAP_SNAPSHOT_CATALOG_ID, DAP_SNAPSHOT_WORKLOAD_ID | 配置 External、索引证明和模型。外部服务需匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。 |
 | 指标研发辅助（首页与 Ask AI 流式入口） | 5 | 3 | — | APP_SECRET_KEY, ASSET_DB_PROFILE, AI_LLM_API_KEY | 后台启用 AI 及指标研发子开关并配置模型，使用者须有现有指标目录访问权限。 |
 | 无公网的门户源码构建 | 2 | 0 | — | — | 交付完整源码、固定版本和匹配本机的全部构建依赖。无 Git 的归档可另给完整 SHA 供诊断。 |
 | Python 静态代理 + SQLite Remote | 3 | 2 | — | APP_SECRET_KEY, ASSET_DB_PROFILE | 搭配已初始化的 SQLite 与管理员。代理使用默认路径、端口、后端上游；生产 HTTPS 由受信入口终止。 自定义 API 前缀需外层重写，上传品牌资源需单独路由到后端。 |
@@ -57,7 +57,7 @@
 | GaussDB/DWS 内网正式部署 | [test_startup_profile_contract.py](../backend/tests/test_startup_profile_contract.py) | 自定义 YAML 与占位驱动路径、离线构建。真实厂商驱动、JVM 连接与内网 DWS NOT VERIFIED。 |
 | Local AI 问答 | [test_ai_ask_execution_service.py](../backend/tests/test_ai_ask_execution_service.py) | 本地检索和合成 Provider 验证授权、配额及错误处理；真实付费模型 NOT VERIFIED。 |
 | External RAG 独立检索 | [test_retrieval_provider.py](../backend/tests/test_retrieval_provider.py) | 合成 HTTP/检索响应和故障路径；现场检索服务、索引、证书 NOT VERIFIED。 |
-| Hybrid 问答，双路均可用 | [test_ai_ask_hybrid.py](../backend/tests/test_ai_ask_hybrid.py) | 合成双路、来源校验和降级；实际跨仓 BGE 权重、mTLS 与生产索引 NOT VERIFIED。 |
+| External 问答，核验来源与运行代次 | [test_ai_ask_hybrid.py](../backend/tests/test_ai_ask_hybrid.py) | 合成授权、来源核验、旧配置迁移与阻断。离线 BGE 和 mTLS 需另跑跨仓用例，生产索引 NOT VERIFIED。 |
 | 指标研发辅助（首页与 Ask AI 流式入口） | [test_indicator_development_execution.py](../backend/tests/test_indicator_development_execution.py) | 验证登录及游客目录授权、公开投影、后台子开关与应急停用。 |
 | 无公网的门户源码构建 | [release-metadata.test.mjs](../frontend/scripts/release-metadata.test.mjs) | 普通构建不查询 latest。正式推广另需验证发布与交付记录。企业镜像完整性由部署方验收。 |
 | Python 静态代理 + SQLite Remote | [test_serve_dist_linux.py](../frontend/tests/test_serve_dist_linux.py) | 回环代理、预构建 dist、SQLite 登录与 SSE；生产 TLS、外层重写和上传品牌链路 NOT VERIFIED。 |
@@ -93,12 +93,13 @@
 | homepage.items | 有序数组 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 三类标准推荐 Seed | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
 | homepage.keyword | 字符串 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 新增时必填 | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
 | homepage.sortOrder | 整数 | 系统管理 → 首页推荐配置；/api/system/search-hot-keywords | p_search_hot_keyword | 10（服务默认） | 实时 DB 集合；迁移与标准 Seed 提供初始项 | 否，后续请求读取 | 新库重置为默认/Seed，恢复已确认基线字段 | 无 |
-| rag.enabled | 布尔 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | false | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
-| rag.retrievalMode | 枚举或历史缺省 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 无字段：enabled 为真推导 external，否则 local | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
-| rag.serviceUrl | 字符串 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 空 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
-| rag.strategy | 枚举 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | auto | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
-| rag.timeoutMs | 整数（毫秒） | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 2000 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
-| rag.topK | 整数 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 5 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External / Hybrid 依赖后端 Token 与外部检索服务 |
+| rag.enabled | 布尔 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | false | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External 依赖后端 Token 与外部检索服务 |
+| rag.requireIndexProof | 布尔 | 系统管理 → AI 管理（只读提示），管理 API 或受控基线 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 未设置，旧 hybrid 迁移时固定为 true | 旧 Hybrid 要求或已保存的核验要求优先 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External 依赖后端 Token 与外部检索服务 |
+| rag.retrievalMode | 枚举或历史缺省 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 无字段：enabled 为真推导 external，否则 local | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External 依赖后端 Token 与外部检索服务 |
+| rag.serviceUrl | 字符串 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 空 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External 依赖后端 Token 与外部检索服务 |
+| rag.strategy | 枚举 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | auto | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External 依赖后端 Token 与外部检索服务 |
+| rag.timeoutMs | 整数（毫秒） | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 2000 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External 依赖后端 Token 与外部检索服务 |
+| rag.topK | 整数 | 系统管理 → AI 管理 → 检索配置 | p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT | 5 | 专用管理 API → 保留参数行 → 请求读取 | 保存提交后供后续读取；客户端需重新取得配置 | 新库重置为默认/Seed，恢复已确认基线字段 | External 依赖后端 Token 与外部检索服务 |
 
 ## 检查范围与例外
 
@@ -229,7 +230,7 @@
 | `VITE_MOCK_AUTH_ROLE` | REMOVED | 无生效默认 | 显式 Mock 的固定演示身份逻辑 |
 | `VITE_MOCK_AUTH_USER` | REMOVED | 无生效默认 | 显式 Mock 的固定演示身份逻辑 |
 
-## 后台参数（31）
+## 后台参数（32）
 
 | 名称 | 生命周期 | 默认值 | 适用条件 / 迁移 |
 | --- | --- | --- | --- |
@@ -259,8 +260,9 @@
 | `homepage.keyword` | DEFAULTED | 新增时必填 | 后台可维护 |
 | `homepage.sortOrder` | DEFAULTED | 10（服务默认） | 后台可维护 |
 | `rag.enabled` | CONDITIONAL | false | 外部检索需 true |
-| `rag.retrievalMode` | CONDITIONAL | 无字段：enabled 为真推导 external，否则 local | Hybrid 必须显式选择 |
-| `rag.serviceUrl` | CONDITIONAL | 空 | 启用 External/Hybrid |
+| `rag.requireIndexProof` | CONDITIONAL | 未设置，旧 hybrid 迁移时固定为 true | 显式旧 Hybrid、已迁移的配置或管理员显式要求核验 |
+| `rag.retrievalMode` | CONDITIONAL | 无字段：enabled 为真推导 external，否则 local | 新写入只能选择 Local 或 External |
+| `rag.serviceUrl` | CONDITIONAL | 空 | 启用外部检索或相关资产推荐 |
 | `rag.strategy` | DEFAULTED | auto | 旧配置兼容字段 |
 | `rag.timeoutMs` | DEFAULTED | 2000 | 可省 |
 | `rag.topK` | DEFAULTED | 5 | 可省 |
@@ -295,14 +297,14 @@
 | `AUTH_SESSION_DAYS` | DEFAULTED | 14 | 可省略 |
 | `DAP_BUSINESS_SEARCH_DIR` | CONDITIONAL | 无 | External 已获准的报表、API、词根或手工码值表头问答与引用 |
 | `DAP_INDICATOR_SEARCH_DIR` | CONDITIONAL | 无 | External 受信指标问答或研发 |
-| `DAP_SNAPSHOT_CATALOG_ID` | CONDITIONAL | 无 | Hybrid 使用通过来源验证的外部分支 |
-| `DAP_SNAPSHOT_WORKLOAD_ID` | CONDITIONAL | 无 | Hybrid 使用通过来源验证的外部分支 |
+| `DAP_SNAPSHOT_CATALOG_ID` | CONDITIONAL | 无 | External 要求来源与代次核验 |
+| `DAP_SNAPSHOT_WORKLOAD_ID` | CONDITIONAL | 无 | External 要求来源与代次核验 |
 | `METADATA_MAX_BODY_MB` | DEFAULTED | 96 | 可省略 |
 | `METADATA_MAX_LINEAGE_EDGES` | DEFAULTED | 75000 | 可省略 |
 | `METADATA_MAX_LINEAGE_NODES` | DEFAULTED | 30000 | 可省略 |
 | `PUBLIC_CATALOG_EXPORT_ENABLED` | DEFAULTED | false | 可省略 |
 | `PUBLIC_CATALOG_PROFILE` | DEFAULTED | internal | 可省略 |
-| `RAG_SEARCH_SERVICE_TOKEN` | CONDITIONAL | 无 | External / Hybrid 外部检索 |
+| `RAG_SEARCH_SERVICE_TOKEN` | CONDITIONAL | 无 | 外部检索或启用相关资产推荐 |
 
 ## 外部 RAG 服务（8）
 
