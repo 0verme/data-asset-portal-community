@@ -1,0 +1,45 @@
+.lineage-catalog {
+  margin: 0 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.lineage-catalog .lineage-catalog-link {
+  display: inline-block;
+  margin: 4px 0;
+}
+.lineage-catalog summary {
+  padding: 6px 0;
+  font-weight: 600;
+}
+.lineage-catalog .dap-ui-input {
+  width: 100%;
+  min-width: 0;
+}
+.lineage-catalog ul {
+  margin: 6px 0;
+  padding: 0;
+  max-height: min(30dvh, 240px);
+  overflow: auto;
+  list-style: none;
+}
+.lineage-catalog li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.lineage-catalog code,
+.lineage-catalog span,
+.lineage-catalog p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.lineage-catalog code {
+  margin-inline-start: auto;
+}
+.lineage-catalog li > span {
+  flex-basis: 100%;
+}

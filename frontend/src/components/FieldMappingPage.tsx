@@ -352,7 +352,7 @@ export function FieldMappingPage({
   const [exportError, setExportError] = useState<Error | null>(null);
   const previousKeywordRef = useRef(keyword);
   const routeSourceSystemId = String(getRouteSourceSystemId(routeFilters) || "");
-  const needsSourceLabel = Boolean(routeFilters.sourceTable || routeFilters.dwfTable || routeFilters.tablePk);
+  const needsSourceLabel = Boolean(routeFilters.sourceTable || (routeSourceSystemId && routeFilters.dwfTable) || routeFilters.tablePk);
   const previousSourceSystemRef = useRef(routeSourceSystemId);
   const sourceSystemChanged = previousSourceSystemRef.current !== routeSourceSystemId;
   const requestPage = previousKeywordRef.current === keyword && !sourceSystemChanged ? page : 1;
@@ -506,6 +506,7 @@ export function FieldMappingPage({
   }, [keyword, routeSourceSystemId]);
 
   const linkedView = Boolean(route.sourceTable || route.dwfTable || route.tablePk);
+  const targetOnly = route.dwfTable && !route.sourceTable && !route.tablePk && !routeSourceSystemId;
   const currentSourceLabel = resolveSourceSystemLabel(route, sourceSystems);
   const currentStats = statsRequestKey === statsQueryKey ? stats : null;
   const currentStatsError = statsRequestKey === statsQueryKey ? statsError : null;
@@ -758,18 +759,20 @@ export function FieldMappingPage({
       {linkedView ? (
         <section className="fm-context-bar">
           <div className="fm-context-copy">
-            <div className="fm-context-title">{t("context.currentOnly", { source: currentSourceLabel || t("context.defaultSource") })}</div>
-            <div className="fm-context-sub">
+            <div className="fm-context-title">{targetOnly
+              ? t("context.targetFilter", { name: route.dwfTable })
+              : t("context.currentOnly", { source: currentSourceLabel || t("context.defaultSource") })}</div>
+            {!targetOnly && <div className="fm-context-sub">
               {tab === "table"
                 ? t("context.tableRedirect")
                 : t("context.fieldRedirect")}
-            </div>
+            </div>}
           </div>
           <div className="fm-context-actions">
-            <Button className="btn" variant="secondary" type="button" onClick={onBackToUpstream}>
+            {!targetOnly && <Button className="btn" variant="secondary" type="button" onClick={onBackToUpstream}>
               <Icon name="chevron" size={14} />
               {t("context.back")}
-            </Button>
+            </Button>}
             <Button className="btn" variant="secondary" type="button" onClick={handleClearLinkedFilters}>
               <Icon name="close" size={14} />
               {t("context.clear")}
@@ -805,6 +808,9 @@ export function FieldMappingPage({
         onApply={() => {
           setPage(1);
           setFilters(draftFilters);
+          if (targetOnly && route.dwfTable !== draftFilters.targetTable) {
+            setRoute(current => ({ ...current, dwfTable: draftFilters.targetTable }));
+          }
         }}
       />
 

@@ -1,4 +1,4 @@
-import type { LineageNode } from "../../api/lineage.ts";
+import type { LineageNode, LineageEdge } from "../../api/lineage.ts";
 import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
 import { isRetailDemoScope, retailProgramDisplayName } from "./retailLineagePresentation.ts";
 
@@ -63,5 +63,37 @@ export function lineageNodeKindKey(kind: string) {
     case "indicator": return "kind.indicator";
     case "report": return "kind.report";
     default: return "kind.other";
+  }
+}
+
+// Match the upstream stop rule in lineage_service._is_dwf_node. A schema alone is not a boundary.
+export function isDwfBoundary(node: LineageNode) {
+  return node.kind === "table" && (node.attributes?.["dwfBoundary"] === true
+    || /^(DWF|DWS_DWF)\./i.test(node.name) || /^(DWF|DWS_DWF)$/i.test(node.namespace));
+}
+
+export function adjacentRelations(edges: LineageEdge[], selectedId: string) {
+  const groups = { upstream: new Map<string, LineageEdge[]>(), downstream: new Map<string, LineageEdge[]>(), self: new Map<string, LineageEdge[]>() };
+  for (const edge of edges) {
+    const incoming = edge.targetId === selectedId;
+    if (!incoming && edge.sourceId !== selectedId) continue;
+    const id = incoming ? edge.sourceId : edge.targetId;
+    const group = id === selectedId ? groups.self : incoming ? groups.upstream : groups.downstream;
+    const existing = group.get(id);
+    if (existing) existing.push(edge);
+    else group.set(id, [edge]);
+  }
+  return groups;
+}
+
+export function relationLabel(kind: string) {
+  switch (kind) {
+    case "business_fact_v1": return "explore.business";
+    case "table_to_task": case "task_reads_table": return "explore.read";
+    case "task_to_table": case "task_writes_table": return "explore.write";
+    case "indicator": case "indicator_derivation": return "explore.indicator";
+    case "report": case "report_reference": return "explore.report";
+    case "push": case "push_delivery": return "explore.push";
+    default: return undefined;
   }
 }
