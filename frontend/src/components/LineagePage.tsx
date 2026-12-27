@@ -15,7 +15,7 @@ import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./commo
 import LineageCoveragePanel from "./lineage/LineageCoveragePanel.tsx";
 import { LineageAuditPanel } from "./lineage/LineageAuditPanel.tsx";
 import { ReconciliationPanel } from "./lineage/ReconciliationPanel.tsx";
-import { resolveLineageNodeSchema } from "./lineage/lineageAssetNavigation.ts";
+import { resolveLineageNodeSchema, type LineageFocusRequest } from "./lineage/lineageAssetNavigation.ts";
 import { LineageImpactPanel } from "./lineage/LineageImpactPanel.tsx";
 import { LineageCanvas } from "./lineage/LineageCanvas.tsx";
 import { LineageAssets } from "./lineage/LineageAssets.tsx";
@@ -92,10 +92,10 @@ export interface LineagePageProps {
   onRouteChange: (route: LineageRoute) => void;
   onBootstrap: (bootstrap: LineageBootstrap | null) => void;
   selectedNodeId: string | null;
-  focusRequest: { nodeId: string; sequence: number } | null;
+  focusRequest: LineageFocusRequest | null;
   onFocusRequestHandled: (sequence: number) => void;
   onNodesChange: (nodes: LineageNode[]) => void;
-  onLocateNode: (nodeId: string) => void;
+  onLocateNode: (nodeId: string, target?: LineageFocusRequest["target"]) => void;
   onSelectedNodeChange: (nodeId: string | null) => void;
 }
 
@@ -132,16 +132,21 @@ export function LineagePage({
   const listTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [listView, setListView] = React.useState(() => window.matchMedia("(max-width: 600px)").matches);
   const [inspectedEdgeId, setInspectedEdgeId] = React.useState<string | null>(null);
+  const [detailRequested, setDetailOpen] = React.useState(false);
+  // A stacked inspector scrolls itself into view on selection. Explicit graph
+  // navigation must keep the canvas visible from the first render.
+  const revealCanvas = focusRequest?.target === "canvas" && window.matchMedia("(max-width: 1100px)").matches;
+  const detailOpen = detailRequested && !revealCanvas;
   React.useEffect(() => {
     if (focusRequest) {
+      if (revealCanvas) setDetailOpen(false);
       setListView(false);
       setInspectedEdgeId(null);
       setImpactRoot(null);
       setComparison(null);
       setAudit(false);
     }
-  }, [focusRequest]);
-  const [detailOpen, setDetailOpen] = React.useState(false);
+  }, [focusRequest, revealCanvas]);
   const toggleRef = React.useRef<HTMLButtonElement>(null);
   const workspaceRef = React.useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = React.useState(false);
@@ -379,9 +384,9 @@ export function LineagePage({
     onSelectedNodeChange(id);
     setDetailOpen(true);
   };
-  const locateNode = (id: string) => {
+  const locateNode = (id: string, target: LineageFocusRequest["target"]) => {
     setInspectedEdgeId(null);
-    onLocateNode(id);
+    onLocateNode(id, target);
     setDetailOpen(true);
   };
   const finder = <LineageAssets key={revision} graph={graph} selectedId={selected?.id ?? null}
@@ -389,7 +394,7 @@ export function LineagePage({
       if (listView) {
         listTrigger.current = trigger;
         inspectNode(id);
-      } else locateNode(id);
+      } else locateNode(id, "canvas");
     }} />;
   const notice = noticeCode === "ROOT_NOT_IN_SNAPSHOT" ? t("rootMissing")
     : noticeCode === "TABLE_VIEW_REQUIRES_TABLE_ROOT" ? t("tableRootRequired") : "";
@@ -524,7 +529,7 @@ export function LineagePage({
             onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>
         {detailOpen && selected && <LineageInspector key={revision} graph={graph} selected={selected} modules={modules}
-          edge={inspectedEdge} onInspectEdge={inspectEdge} onClose={closeDetail} onSelect={listView ? inspectNode : locateNode} onBack={() => setInspectedEdgeId(null)}>
+          edge={inspectedEdge} onInspectEdge={inspectEdge} onClose={closeDetail} onSelect={listView ? inspectNode : id => locateNode(id, "inspector")} onBack={() => setInspectedEdgeId(null)}>
           {selected.id !== graph.rootId && !pending && <a className="lineage-reroot" href={buildNavigationLocation({
             module: "lineage", routes: { lineage: { ...applied, rootId: selected.id } },
           }).url}>{t("explore.reRoot")}</a>}

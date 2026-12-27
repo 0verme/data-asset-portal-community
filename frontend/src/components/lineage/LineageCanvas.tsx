@@ -13,6 +13,7 @@ import { Button } from "../../ui/index.ts";
 import { LineageImageMenu } from "./LineageImageMenu.tsx";
 import type { FlowStatus, LineageViewerElement, LineageViewerOptions } from "lineage-viewer";
 
+import type { LineageFocusRequest } from "./lineageAssetNavigation.ts";
 import { toViewerGraph } from "./lineageAdapter.ts";
 
 const SELECTION_FIT_OPTIONS = { padding: 24, maxScale: 1 };
@@ -54,7 +55,7 @@ export interface LineageCanvasProps {
     inspectedEdgeId: string | null;
     direction: "both" | "upstream" | "downstream";
     onInspectEdge: (id: string) => void;
-    focusRequest: { nodeId: string; sequence: number } | null;
+    focusRequest: LineageFocusRequest | null;
     onFocusRequestHandled: (sequence: number) => void;
     onSelect: (nodeId: string) => void;
 }
@@ -184,9 +185,7 @@ export const LineageCanvas = React.forwardRef<
             const scale = viewer.getElement()?.getViewportTransform()?.scale ?? 0;
             if (scale >= 1) viewer.focusNode(focusRequest.nodeId);
             else viewer.fitNodes([focusRequest.nodeId], SELECTION_FIT_OPTIONS);
-            // A stacked inspector may be below the fold. Moving the camera
-            // must not scroll its focused picker out of the workspace.
-            if (!document.activeElement?.closest("#lineage-inspector")) {
+            if (focusRequest.target === "canvas") {
                 viewer.getElement()?.scrollIntoView({ block: "nearest" });
             }
         }

@@ -444,6 +444,27 @@ test("switching assets from the stacked inspector keeps its picker visible and m
   }
 });
 
+test("explicit finder and sidebar navigation keep the selected node visible above a stacked inspector", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 620 });
+  await page.goto(highFanOut);
+  const viewer = page.locator("lineage-viewer");
+  await expect(viewer.locator(".node")).toHaveCount(100);
+  const field = page.locator(".lineage-finder input");
+  await field.fill("LEAF_10");
+  await field.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const visible = async (leaf: string) => {
+    const id = "table:DEMO:" + leaf;
+    await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).selectedNodeId)).toBe(id);
+    await expect(viewer.locator(`.node[data-node-id="${id}"] .node-surface`)).toBeInViewport({ ratio: 1 });
+  };
+  await visible("LEAF_10");
+  await page.locator('[aria-controls="lineage-inspector"]').click();
+  await expect(page.locator(".lineage-picker select")).toBeInViewport();
+  await page.locator(".lineage-schema-group button").filter({ hasText: /LEAF_11$/ }).first().click();
+  await visible("LEAF_11");
+});
+
 test("full screen keeps the truncation notice and uses the entire graph surface", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
   await page.goto(highFanOut);

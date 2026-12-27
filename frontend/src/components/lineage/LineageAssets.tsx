@@ -38,6 +38,7 @@ export function LineageAssets({ graph, selectedId, listView, filter, onFilter, o
   const matches = assets.filter(({ node, terms }) => (!kind || kind === node.kind)
     && (!term || terms.some(value => value?.toLowerCase().includes(term))));
   const choose = (id: string, trigger: HTMLButtonElement | null) => {
+    if (!listView) input.current?.focus({ preventScroll: true });
     setOpen(false);
     onSelect(id, trigger);
   };
