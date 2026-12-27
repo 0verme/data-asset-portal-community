@@ -100,7 +100,7 @@ export function LineageInspector({ graph, selected, children, modules, edge, onI
   const { t, i18n } = useTranslation("lineage");
   const closeButton = React.useRef<HTMLButtonElement>(null);
   const content = React.useRef<HTMLDivElement>(null);
-  const [visited, setVisited] = React.useState<string | null>(null);
+  const [visited, setVisited] = React.useState<string | null>(edge ? null : selected.id);
   const returnButton = React.useRef<HTMLButtonElement | null>(null);
   const picker = React.useRef<HTMLSelectElement>(null);
   React.useEffect(() => {

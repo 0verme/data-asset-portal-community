@@ -184,8 +184,11 @@ export const LineageCanvas = React.forwardRef<
             const scale = viewer.getElement()?.getViewportTransform()?.scale ?? 0;
             if (scale >= 1) viewer.focusNode(focusRequest.nodeId);
             else viewer.fitNodes([focusRequest.nodeId], SELECTION_FIT_OPTIONS);
-            // The workspace itself can scroll independently of the graph camera.
-            viewer.getElement()?.scrollIntoView({ block: "nearest" });
+            // A stacked inspector may be below the fold. Moving the camera
+            // must not scroll its focused picker out of the workspace.
+            if (!document.activeElement?.closest("#lineage-inspector")) {
+                viewer.getElement()?.scrollIntoView({ block: "nearest" });
+            }
         }
         onFocusRequestHandled(focusRequest.sequence);
     }, [focusRequest, graph.nodes, viewerGraph, onFocusRequestHandled]);

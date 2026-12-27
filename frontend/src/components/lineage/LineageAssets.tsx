@@ -22,7 +22,9 @@ export function LineageAssets({ graph, selectedId, listView, filter, onFilter, o
   const input = React.useRef<HTMLInputElement>(null);
   const results = React.useRef<HTMLUListElement>(null);
   const language = i18n.resolvedLanguage ?? "zh-CN";
+  const visible = listView || open;
   const assets = React.useMemo(() => {
+    if (!visible) return [];
     const jobs = retailTaskLabels(graph.nodes, language);
     return graph.nodes.map(node => {
       const label = describeLineageNode(node);
@@ -30,7 +32,7 @@ export function LineageAssets({ graph, selectedId, listView, filter, onFilter, o
       const identity = [label.namespace, label.title].filter(Boolean).join(" · ");
       return { node, name, identity, terms: [name, identity, node.displayName, node.id, node.name] };
     });
-  }, [graph.nodes, language]);
+  }, [graph.nodes, language, visible]);
   const kinds = [...new Set(assets.map(({ node }) => node.kind))];
   const term = query.trim().toLowerCase();
   const matches = assets.filter(({ node, terms }) => (!kind || kind === node.kind)
@@ -39,7 +41,6 @@ export function LineageAssets({ graph, selectedId, listView, filter, onFilter, o
     setOpen(false);
     onSelect(id, trigger);
   };
-  const visible = listView || open;
   const placeholder = t("explore.find");
 
   return <div className="lineage-finder" data-list={listView}

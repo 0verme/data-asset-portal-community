@@ -1438,7 +1438,7 @@
   .lineage-layout:fullscreen { background: var(--bg); padding: 12px; overflow: auto; }
   .lineage-layout:fullscreen .lineage-card { display: flex; flex-direction: column; height: calc(100dvh - 24px); }
   .lineage-layout:fullscreen .lineage-canvas-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-  .lineage-layout:fullscreen .lineage-canvas { flex: 1; min-height: 0; }
+  .lineage-layout:fullscreen .lineage-canvas { flex: 1; height: auto; min-height: 0; }
   .lineage-applied { display: block; margin-top: 3px; color: var(--warn); font-size: 12px; }
   .lineage-finder { min-width: 0; position: relative; }
   .lineage-view-tools .lineage-finder { flex: 1 1 145px; max-width: 290px; margin-inline-end: auto; }
@@ -1455,7 +1455,7 @@
   }
   .lineage-find-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 12px; gap: 6px; color: var(--ink-2); font-size: 12px; }
   .lineage-find-meta select { background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px; }
-  .lineage-finder[data-list="false"] .lineage-node-list { max-height: min(310px, 38dvh); }
+  .lineage-finder[data-list="false"] .lineage-node-list { max-height: min(310px, 33dvh); }
   .lineage-node-list:empty { display: none; }
   .lineage-node-list em, .lineage-detail em { font: 500 12px var(--sans); color: var(--accent); background: var(--accent-soft); margin-left: 6px; padding: 2px 5px; border-radius: 4px; }
   .lineage-node-list { margin: 0; padding: 8px; list-style: none; max-height: 65dvh; overflow: auto; }

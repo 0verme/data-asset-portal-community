@@ -417,6 +417,50 @@ test("pending, forbidden and empty subgraphs have no image or map controls", asy
   await expect(page.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
 });
 
+test("switching assets from the stacked inspector keeps its picker visible and moves the graph camera", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 620 });
+  await page.goto(highFanOut);
+  const viewer = page.locator("lineage-viewer");
+  await expect(viewer.locator(".node")).toHaveCount(100);
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  const picker = page.locator(".lineage-picker select");
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await picker.focus();
+  const initialTop = (await picker.boundingBox())!.y;
+  for (const id of ["table:DEMO:LEAF_10", "table:DEMO:LEAF_11"]) {
+    await picker.selectOption(id);
+    await expect(page.locator(".lineage-detail h2")).toContainText(id.split(":").at(-1)!);
+    await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).selectedNodeId)).toBe(id);
+    await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).getViewportTransform()?.scale)).toBe(1);
+    const offset = await viewer.locator(`.node[data-node-id="${id}"] .node-surface`).evaluate(el => {
+      const node = el.getBoundingClientRect();
+      const canvas = (el.getRootNode() as ShadowRoot).host.getBoundingClientRect();
+      return node.y + node.height / 2 - canvas.y - canvas.height / 2;
+    });
+    expect(Math.abs(offset)).toBeLessThan(2);
+    await expect(picker).toBeFocused();
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    expect((await picker.boundingBox())!.y).toBeCloseTo(initialTop, 0);
+  }
+});
+
+test("full screen keeps the truncation notice and uses the entire graph surface", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  await page.goto(highFanOut);
+  const viewer = page.locator("lineage-viewer");
+  await expect(viewer.locator(".node")).toHaveCount(100);
+  test.skip(!await page.evaluate(() => document.fullscreenEnabled), "Fullscreen API unavailable");
+  await page.getByRole("button", { name: "Full screen", exact: true }).click();
+  const exit = page.getByRole("button", { name: "Exit full screen", exact: true });
+  await expect(exit).toBeVisible();
+  await expect(page.locator(".lineage-fullscreen-status")).toContainText(/truncated/i);
+  await expect.poll(() => viewer.evaluate(el =>
+    Math.abs(el.getBoundingClientRect().bottom - el.closest(".lineage-card")!.getBoundingClientRect().bottom),
+  )).toBeLessThan(3);
+  await exit.click();
+  await expect(page.locator(".lineage-fullscreen-status")).toHaveCount(0);
+});
+
 test("find a loaded leaf, focus it at reading size and explore it without losing the original graph", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
   const queries: string[] = [];
