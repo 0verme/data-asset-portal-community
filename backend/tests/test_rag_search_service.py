@@ -13,6 +13,7 @@ from backend.app.services.ai_ask_execution_service import AIAskExecutionService
 from backend.app.services.ai_ask_service import AIAskService
 from backend.app.services.rag_search_http_client import RagSearchHttpClient
 from backend.app.services.rag_search_service import RagSearchService
+from backend.app.services.retrieval_provider import QuestionRetrieval
 
 
 class _BlockingResponseBody(httpx.SyncByteStream):
@@ -195,6 +196,51 @@ class RagSearchServiceTests(unittest.TestCase):
                     self.assertEqual([(1, 10 if kind == "field" else None)] if accepted else [],
                                      [(c.asset_id, c.field_id) for c in response.citations])
                     self.assertNotIn("untrusted remote hint", response.model_dump_json())
+
+    def test_identifier_miss_uses_only_complete_dap_projection_before_bounded_details(self):
+        query = "OBSERVATION_42"
+        for case in ("miss", "late_field", "late_display", "late_parent", "unverified"):
+            with self.subTest(case=case):
+                rows = [
+                    {"assetId": i, "name": f"station_{i}", "fields": [
+                        {"assetId": i, "fieldId": 10 * i, "name": f"reading_{i}"},
+                    ]} for i in range(1, 7)
+                ]
+                if case == "late_field":
+                    rows[-1]["fields"][0]["name"] = query.lower()
+                if case == "late_display":
+                    rows[-1]["fields"][0]["cn"] = query
+                if case == "late_parent":
+                    rows[-1]["name"] = query
+                if case == "unverified":
+                    rows.pop()
+
+                def handler(request):
+                    # A remote name can neither prove an exact match nor hide a DAP match.
+                    return self._search_response([
+                        {"entityType": "field", "assetId": i, "fieldId": 10 * i,
+                         "name": query if case == "miss" else "remote", "retrievalChannels": ["vector"],
+                         "score": 0.9, "evidence": []} for i in range(1, 7)
+                    ])
+
+                rag, assets = self._service(handler, catalog=rows, config={**self.config, "topK": 6})
+                llm = MagicMock()
+                execution = AIAskExecutionService(AIAskService(rag, llm), assets)
+                events = []
+                result = execution.ask(AiAskRequest(query=query, topK=6), profile="strict", request_id="proof",
+                                       retrieval=QuestionRetrieval("external", "strict", None, rag),
+                                       event_callback=lambda event, data: events.append((event, data)))
+                self.assertEqual("insufficient_evidence", result.status)
+                self.assertEqual("not_run", result.generation_status)
+                self.assertFalse(result.citations or result.candidates)
+                llm.complete_json.assert_not_called()
+                self.assertEqual("available" if case == "miss" else "degraded", result.retrieval_status)
+                self.assertEqual(1 if case == "miss" else 2, assets.get_rag_candidate_catalog.call_count)
+                self.assertEqual([1, 2, 3, 4, 5, 6], assets.get_rag_candidate_catalog.call_args_list[0].args[0])
+                verification, = [data["data"] for event, data in events
+                                 if event == "step_complete" and data["step_id"] == "verification"]
+                self.assertEqual(case.startswith("late_"), verification["truncated"])
+                self.assertEqual("answer", events[-1][0])
 
     def test_disabled_default_never_calls_http_or_catalog(self):
         handler = MagicMock()

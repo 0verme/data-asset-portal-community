@@ -454,6 +454,15 @@ class RagSearchService:
             reasonCode=reason_code,
         )
         response._search_terms = search_terms
+        if (not rejected and len(recommendations) == len(remote.results)
+                and not remote.retrieval.degradation_reason):
+            # Only the in-process projection can establish a miss. HTTP names,
+            # evidence strings and rank never participate in this check.
+            response._catalog_identifiers = frozenset(
+                value.casefold()
+                for row in (*snapshot.tables.values(), *snapshot.fields.values())
+                for value in (row["name"], row["displayName"])
+            )
         if search_was_sent:
             report_execution("complete", {
                 "query": normalized_query,
