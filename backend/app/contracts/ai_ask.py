@@ -75,6 +75,23 @@ class AiAskRequest(_AiAskContract):
         return query
 
 
+class AskTarget(_AiAskContract):
+    """A user choice, never an authorization or an external request."""
+
+    kind: Literal["indicator", "report", "api"]
+    locator: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_locator(self) -> AskTarget:
+        if self.locator is not None and (self.kind == "indicator" or not _BUSINESS_LOCATOR.fullmatch(self.locator)):
+            raise ValueError("无效的业务资产定位符")
+        return self
+
+
+class AiAskStreamRequest(AiAskRequest):
+    target: AskTarget | Literal["offer"] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class AiAskAvailability(_AiAskContract):
     """Browser-safe feature availability; provider details are never serialized."""
 

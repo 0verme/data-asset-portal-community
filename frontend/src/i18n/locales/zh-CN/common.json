@@ -1042,6 +1042,11 @@
     "partialAnswer": "AI 部分回答",
     "partialStatus": "部分回答",
     "insufficientStatus": "证据不足",
+    "clarify": {
+      "title": "等待确认",
+      "asset": "你想核对哪一项？选择后将按登记编码查询。",
+      "type": "如果这是业务编码，请选择要查询的资产类型。"
+    },
     "mock": "模拟演示 · 非真实 AI 回答",
     "question": "问答问题：{{query}}",
     "retry": "重试",

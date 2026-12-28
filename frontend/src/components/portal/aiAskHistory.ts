@@ -16,8 +16,8 @@ export function clearCompletedAsk(): void {
 }
 
 export function hasBusinessAnswer(events: AiAskExecutionEvent[]): boolean {
-  return events.some(frame => frame.event === "answer"
-    && (frame.data?.["response"] as AiAskResponse | undefined)?.citations?.some(businessEvidenceLink));
+  return events.some(frame => frame.data?.choices || (frame.event === "answer"
+    && (frame.data?.["response"] as AiAskResponse | undefined)?.citations?.some(businessEvidenceLink)));
 }
 
 export function saveCompletedAsk(owner: string, query: string, scope: string, events: AiAskExecutionEvent[]): void {
@@ -54,7 +54,7 @@ export function readCompletedAsk(owner: string, query: string, scope: string) {
     events.forEach(reader.accept);
     const result = reader.finish();
     if (result.status !== "completed" || "development" in result.response) return null;
-    if (result.response.citations.some(businessEvidenceLink)) return null;
+    if (hasBusinessAnswer(events)) return null;
     return { events, response: result.response, status: result.status };
   } catch {
     // A history entry from an incompatible version falls back to the query in the URL.

@@ -1669,7 +1669,7 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
     // This fixture lives on a separate local port and sends each SSE frame over HTTP.
     response.setHeader("Access-Control-Allow-Origin", portalOrigin);
     response.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-    response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    response.setHeader("Access-Control-Allow-Headers", "Content-Type, Prefer");
     if (request.method === "OPTIONS") {
       response.writeHead(204).end();
       return;
@@ -1735,6 +1735,7 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
     await status("typing");
     await ask.click();
     const first = await getStream(0);
+    expect(first.req.headers["prefer"]).toBe("ask-choices");
     await status("processing");
     await expect(ask).toHaveAttribute("aria-busy", "true");
     await expect(ask).toBeDisabled();
@@ -2709,4 +2710,49 @@ test("same-name metric and field citations identify the type on separate disclos
     await expect(sources.getByRole("button", { expanded: true })).toHaveCount(1);
     await toggle.press("Enter");
   }
+});
+
+test("clarification keeps the original question and only sends the chosen locator on confirmation", async ({ page }) => {
+  await openAiPortal(page);
+  const query = "观测时长该看哪份日报？";
+  const locator = `b1.7a175c93-5800-4589-9932-310baaf4fa1d.${"a".repeat(64)}`;
+  const option = { kind: "report", name: "月面观测日报", code: "RPT_MOON", locator };
+  const posts: Array<{ query: string; target?: unknown }> = [];
+  await page.route("**/api/ai/ask/stream", async route => {
+    expect(route.request().headers()["prefer"]).toBe("ask-choices");
+    posts.push(route.request().postDataJSON());
+    const response = {
+      ...answer(query), status: "insufficient_evidence", generationStatus: "not_run",
+      citations: [], candidates: [], answer: "请选择登记。", reasonCode: "insufficient_evidence",
+    };
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: [
+        executionEvent("step_start", "business-evidence", "核对登记", {}),
+        executionEvent("step_complete", "business-evidence", "请选择登记", posts.length === 1
+          ? { status: "clarification", choices: [option] } : { status: "empty" }),
+        executionEvent("answer", "answer", "核验结束", { response }),
+        executionEvent("done", "done", "结束", { status: "completed" }),
+      ].join(""),
+    });
+  });
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  await input.fill(query);
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  const choice = page.getByRole("button", { name: /月面观测日报/ });
+  await expect(choice).toBeVisible();
+  await expect(page.locator(".sp-ai-candidate")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(locator);
+  await input.fill("新问题");
+  await expect(choice).toHaveCount(0);
+  await input.fill(query);
+  expect(posts).toHaveLength(1);
+  expect(posts[0]?.target).toBeUndefined();
+  await choice.press("Enter");
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1]).toMatchObject({ query, target: { kind: "report", locator } });
+  await expect(choice).toHaveCount(0);
+  await page.reload();
+  await expect(choice).toHaveCount(0);
+  expect(posts).toHaveLength(2);
 });

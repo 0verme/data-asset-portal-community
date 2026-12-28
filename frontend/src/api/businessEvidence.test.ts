@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { hasBusinessAnswer } from "../components/portal/aiAskHistory.ts";
+import { parseAiAskExecutionEvent } from "./aiAskExecution.ts";
 import { businessEvidenceLink, getBusinessEvidence, parseAiAskResponse } from "./aiAsk.ts";
 
 const id = `b1.7a175c93-5800-4589-9932-310baaf4fa1d.${"a".repeat(64)}`;
@@ -61,4 +63,25 @@ test("code tables use an approved header and never navigate by reusable table co
   for (const extra of [{ retrievalSource: "local" }, { description: "unapproved" }]) {
     assert.throws(() => parseAiAskResponse({ ...response, candidates: [{ ...candidate, ...extra }] }));
   }
+});
+
+test("registration choices are transient and limited to one verified business partition", () => {
+  const option = { kind: "report", name: "观测日报", code: "RPT_MOON", locator: id };
+  const parse = (choices: unknown[], step = "business-evidence", status = "clarification") => parseAiAskExecutionEvent({
+    event: "step_complete",
+    data: JSON.stringify({
+      request_id: "ffffaaaa", timestamp: "2026-01-01T00:00:00Z", message: "请选择",
+      step_id: step, data: { status, choices },
+    }),
+  });
+  const frame = parse([option]);
+  assert.deepEqual(frame.data?.choices, [option]);
+  assert.equal(hasBusinessAnswer([frame]), true);
+  assert.throws(() => parse([option], "planning"));
+  assert.throws(() => parse([option], "business-evidence", "available"));
+  for (const invalid of [
+    [], [option, option], [{ ...option, locator: "RPT_MOON" }], [{ ...option, path: "/internal" }],
+    [{ ...option, name: "invalid\nname" }], [{ ...option, kind: "indicator" }],
+    [option, { ...option, kind: "api", locator: id.slice(0, -1) + "b" }],
+  ]) assert.throws(() => parse(invalid));
 });

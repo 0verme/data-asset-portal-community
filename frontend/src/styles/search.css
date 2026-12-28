@@ -566,6 +566,11 @@
 .sp-ai-question { margin: 6px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .sp-ai-answer-content { padding-top: 12px; min-width: 0; }
 .sp-ai-answer-content:empty { padding-top: 0; }
+.sp-ai-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+.sp-ai-choices p { width: 100%; margin: 0 0 4px; line-height: 1.6; }
+.sp-ai-choices button { max-width: 100%; height: auto; min-height: 40px; padding-block: 8px; white-space: normal; }
+.sp-ai-choices button span { min-width: 0; overflow-wrap: anywhere; }
+.sp-ai-choices code { font-family: var(--mono); color: var(--ink-2); }
 .sp-ai-summary {
   min-width: 0; max-inline-size: 54rem;
   color: var(--ink); font-size: 16px; line-height: 1.75; overflow-wrap: anywhere;
