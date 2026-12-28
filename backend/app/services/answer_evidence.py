@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -21,15 +22,20 @@ from .indicator_answer import (
     indicator_target, inline_catalog_text, literal_indicator_probe, registered_choice_resolves,
     registered_indicator_question,
 )
-from .local_query_plan import IDENTIFIER_ONLY
 
 LOGGER = logging.getLogger(__name__)
 # AiGeneratedAnswer.claims and the corresponding response citations/candidates.
 _MAX_CLAIMS = 20
+IDENTIFIER_ONLY = re.compile(r"[`\"']?[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)*[`\"']?\Z")
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_$-]*")
 _SUBJECT_BREAK = r"[,，、]|以及|和|与"
 _SUBJECT_SEPARATOR = _SUBJECT_BREAK + r"|\band\b"
-_QUALIFIED = re.compile(r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)\.([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])")
+# Both notations bind two technical identifiers. A matching column on
+# another parent is insufficient even if the requested parent was not retrieved.
+_QUALIFIED = re.compile(
+    r"(?<![.A-Za-z0-9_$-])([A-Za-z_][A-Za-z0-9_$-]*)"
+    r"(?:\.|\s*(?:数据)?表的\s*)([A-Za-z_][A-Za-z0-9_$-]*)(?![.A-Za-z0-9_$-])"
+)
 _COMPARISON = re.compile(r"比较|对比|区别|差异|\b(?:compare|differences?)\b", re.I)
 _TRACE = re.compile(
     r"追溯|溯源|血缘|\blineage\b|指标.*(?:来源|来自|汇总哪)|(?:报表|[日周月季年]报).*?(?:关联|使用|对应|包含|登记).*?指标"
@@ -336,9 +342,21 @@ def _trace_scope(query, candidates, edges):
     return AnswerScope("trace", nodes, nodes, relation=label)
 
 
+def is_asset_kind(term: str) -> bool:
+    """A type label by itself is not an asset name."""
+    return any(re.fullmatch(pattern, term, re.I) for pattern in _KIND.values())
+
+
+def literal_keys(query: str, concepts: Collection[str] = ()) -> tuple[str, ...]:
+    """Read explicit technical keys in user order without splitting identifiers."""
+    return tuple(dict.fromkeys(
+        value for value in _TOKEN.findall(query)
+        if "_" in value or any(ch.isdigit() for ch in value) or (value in concepts and not is_asset_kind(value))
+    ))
+
+
 def _explicit_codes(query):
-    return {token.casefold() for token in _TOKEN.findall(query)
-            if "_" in token or any(ch.isdigit() for ch in token)}
+    return {key.casefold() for key in literal_keys(query)}
 
 
 def _missing_codes(query, targets):
@@ -466,6 +484,9 @@ def _comparison_scope(query, candidates, edges):
 
 
 def qualified_lookup(query):
+    # Only the standalone dotted name is a directory lookup shorthand.
+    if "." not in query:
+        return None
     match = _QUALIFIED.fullmatch(query.strip("`'\" ").casefold())
     return match.groups() if match else None
 
@@ -747,6 +768,18 @@ def answer_scope(query, candidates, edges, *, is_list=False,
         if kind == "table" and not _explicit_codes(query) <= {c.name.casefold() for c in eligible}:
             return AnswerScope("explanation", [], gap="未能核实所问的表标识。")
         named = _named_targets(query, eligible)
+        if kind in {"api", "report"} and len(eligible) > 1 and not named:
+            # A shared keyword and the position of a hit cannot bind a
+            # single business object. Lists keep their own obligations.
+            return AnswerScope("explanation", [], gap="有多个可能的目录对象，请补充登记名称或编码。")
+        if kind == "table" and not named:
+            terms = _table_location_terms(query)
+            if len(terms) > 1:
+                # A partial keyword hit cannot support a direct citation for
+                # a compound request. Apply the existing fact test before selection.
+                eligible = [c for c in eligible if _matches_table_facts(c, terms)]
+                if not eligible:
+                    return AnswerScope("explanation", [], gap="没有可核实全部所问条件的表说明。")
         if kind == "field":
             scoped = {c.asset_id for c in candidates if c.table_name and (
                 _mentioned(query, c.table_name) or _mentioned(query, c.table_display_name))}
@@ -803,17 +836,19 @@ def _table_location_terms(query):
     return terms
 
 
+def _matches_table_facts(candidate, terms):
+    description = candidate.description.replace("每日", "当日")
+    return all(term.replace("每日", "当日") in description for term in terms) and not re.search(
+        r"不含|不包括|不支持|不按|未登记|不适用|排除", description,
+    )
+
+
 def _unique_table_location(query, scope, target, verified_ids, searches):
     terms = _table_location_terms(query)
     if not terms or not any(_complete_anchor(term, "table", target, verified_ids, searches) for term in terms):
         return False
 
-    def matches(candidate):
-        description = candidate.description.replace("每日", "当日")
-        return all(term.replace("每日", "当日") in description for term in terms)
-
-    return (not re.search(r"不含|不包括|不支持|不按|未登记|不适用|排除", target.description)
-            and [c for c in scope.allowed if matches(c)] == [target])
+    return [c for c in scope.allowed if _matches_table_facts(c, terms)] == [target]
 
 
 def _indicator_definition(query, target, searches):
@@ -884,7 +919,7 @@ def target_coverage_proven(query, scope, selected, verified, searches):
         return bool(scope.relation and "field" in kinds and _only_requested_roles(query, direct, "trace") and all(
             _mentioned(query, str(c.asset_id)) for c in direct if c.asset_type in {"report", "indicator"}
         ))
-    # Include hits omitted by either RRF or detail budgets. Unknown peers of
+    # Include hits omitted by either candidate or detail budgets. Unknown peers of
     # the requested type could change the identity, comparison or path.
     missing = any(identity(r) not in verified_ids for _, result, _ in searches
                   for r in result.recommendations if bare_name or r.asset_type in kinds)
@@ -930,6 +965,60 @@ def _states(candidate, term):
     ) if text)
 
 
+def _supported_hit(query, item, retrievals):
+    # Retrieval hints can point to a literal, never supply facts. Validate again
+    # against the original question and the selected item's own refreshed text.
+    if item.retrieval_source != "external" or item.asset_type not in {"table", "field"}:
+        return True
+    if _named(query, item):
+        return True
+    return any(
+        len(term) >= 2 and term.isalnum() and _mentioned(query, term) and _states(item, term)
+        and not re.fullmatch(_KIND[item.asset_type], term, re.I)
+        for result in retrievals if result.status in {"available", "degraded"}
+        for term in result._search_terms.get(identity(item), ())
+    )
+
+
+def _field_list_parents(query, candidates):
+    """Only an unqualified field list is proved solely by registered membership."""
+    tables = verified_parent_tables(candidates)
+    for group, rest in _coded_groups(query, tables, True):
+        if not re.search(_KIND["field"], rest, re.I):
+            continue
+        # Remove only listing syntax after masking verified table names. Any
+        # remaining subject still requires evidence on the field itself.
+        for start, end, title in quoted_titles(group):
+            if title and not rest[start + 1:end - 1].strip():
+                rest = rest[:start] + " " * (end - start) + rest[end:]
+        if re.fullmatch(
+            r"(?:请|列出|所有|全部|都|有哪些|有什么|有些什么|的|在|从|中|内|里|数据表|表|字段|列表|清单|"
+            r"\b(?:list|all|the|tables?|fields?|columns?|of|in|from|what|are|which)\b|[，,、。.?？\s])+",
+            rest, re.I,
+        ):
+            yield from (t.asset_id for t in tables if _named(group, t))
+
+
+def _references_supported(query, scope, selected, retrievals, attribute):
+    if scope.indicator_answer or scope.intent not in {"general", "explanation", "list"}:
+        return True
+    # Named targets, a specifically checked attribute and a registered parent
+    # are independent proofs. A requested type alone does not identify a fact.
+    bound = {identity(c) for c in scope.required} | scope.completion_targets
+    parents = {c.asset_id for c, role in selected if c.asset_type == "field" and role == "direct"}
+    listed = set(_field_list_parents(query, scope.allowed)) if scope.intent == "list" else set()
+    for item, role in selected:
+        if identity(item) in bound or (attribute and role == "direct"):
+            continue
+        if item.asset_type == "field" and item.asset_id in listed:
+            continue
+        if item.asset_type == "table" and "table" in scope.required_types and item.asset_id in parents:
+            continue
+        if not _supported_hit(query, item, retrievals):
+            return False
+    return True
+
+
 def _requested_attribute(query, scope):
     if scope.indicator_answer is not None or scope.intent not in {"general", "explanation", "location"}:
         return None
@@ -967,6 +1056,11 @@ def _description_gap(query, selected, scope):
         direct = {identity(c) for c, role in selected if role == "direct"}
         if not scope.completion_targets <= direct:
             return "本次直接引用未覆盖所有点名的表和字段。"
+    if scope.intent == "registered_name" and not scope.description_requested:
+        if (scope.single and len(scope.required) == 1 and selected == [(scope.required[0], "direct")]
+                and scope.required[0].asset_type == "root" and scope.required[0].display_name.strip()):
+            return ""
+        return "缺少可核实的登记名称。"
     if not scope.description_requested and not _asks_for_description(query):
         return ""
     for candidate, role in selected:
@@ -1033,7 +1127,7 @@ class CatalogAccessRevoked(Exception):
 
 
 def select_evidence(provider, query, request_scope, scope, *, cancel_event=None, access_check=None, request_id=None,
-                    typed_indicator=False):
+                    typed_indicator=False, retrievals=()):
     by_key = {f"e{i}": c for i, c in enumerate(scope.allowed, start=1)}
     needed = {identity(c) for c in scope.required}
     required = {key for key, c in by_key.items() if identity(c) in needed}
@@ -1071,12 +1165,16 @@ def select_evidence(provider, query, request_scope, scope, *, cancel_event=None,
             if cancel_event is not None and cancel_event.is_set():
                 raise LLMProviderError("cancelled")
             answer, selected = _parse(raw, by_key, required, scope)
-            if selected and (label := _requested_attribute(query, scope)):
+            label = _requested_attribute(query, scope) if selected else None
+            if label:
                 scope.description_requested = True
                 direct = [item for item, role in selected if role == "direct"]
                 if not direct or any(not _describes_attribute(item, label) for item in direct):
                     scope.gap = "所选目录证据未说明问题中的具体属性，请补充适用的登记说明。"
                     return answer, [], None
+            if not _references_supported(query, scope, selected, retrievals, label):
+                scope.gap = "当前目录证据不足以核实所问内容，请补充资产名称或编码。"
+                return answer, [], None
             if selected or attempt:
                 if scope.indicator_answer is None:
                     scope.gap = scope.gap or _description_gap(query, selected, scope)

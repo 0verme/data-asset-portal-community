@@ -64,6 +64,18 @@ class SearchSynonymsAndHotKeywordsTests(unittest.TestCase):
 
         self.assertIsNone(expand_search_query("不存在的专有词"))
 
+    def test_local_ask_does_not_expand_a_portal_alias(self):
+        from backend.app.services.retrieval_provider import LocalSearchProvider
+
+        provider = LocalSearchProvider(self.provider, lambda *_args, **_kwargs: [])
+        with patch("backend.app.services.search_provider.expand_search_query", wraps=expand_search_query) as expand:
+            result = provider.recommend("成交额", profile="strict")
+            self.assertEqual(result.status, "available")
+            self.assertEqual(result.recommendations, [])
+            expand.assert_not_called()
+            self.assertGreater(self.provider.search("成交额")["total"], 0)
+            expand.assert_called_once_with("成交额")
+
     def test_search_alias_expansion_fills_gap_when_exact_term_absent(self):
         # "GMV" now appears verbatim in the retail demo catalog, so the exact pass
         # already returns hits and expansion is (by design) skipped. Use a

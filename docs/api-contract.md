@@ -216,8 +216,11 @@ Base Path: `/api/assets`
 - `GET /api/assets/snapshots/{catalogId}/{scopeId}/{snapshotId}/manifest`
 
 该资源仅接受独立短期 grant + HTTPS，不复用浏览器 Cookie，不改变下面的列表/详情契约。
-授权、SQLite 一致 capture、版本/分页/完整性、支持矩阵与回滚见
+v1 分页和清单确认发现原表、字段或父表归属失效时返回 `410/SNAPSHOT_EXPIRED`，须丢弃原批。
+授权、文件型 SQLite 与 PostgreSQL 的捕获条件、版本、分页、完整性和回滚见
 [授权元数据快照契约](./catalog-snapshot.md)。
+
+门户应用不注册业务资产投影和确认接口。独立工作负载实例通过 mTLS 认证，具体路径、请求头和状态码见[业务资产单批交付](catalog-snapshot.md#业务资产单批交付)。
 
 Canonical（以 `assetId` 定位资产）：
 
@@ -364,6 +367,7 @@ Base Path: `/api/search`
 | `POST /api/ai/ask/stream` | 单轮问答与指标研发，实时阶段事件 | UI · SSE |
 | `POST /api/ai/ask` | 单轮问答 | 兼容 |
 | `POST /api/ai/ask/progress` | 带执行进度的单轮问答 | 兼容 |
+| `GET /api/ai/business-evidence/{kind}/{locator}` | 已授权的业务资产问答引用 | UI · 登录 |
 
 ### 单轮 AI 问答
 
@@ -378,6 +382,18 @@ Base Path: `/api/search`
 `answer` 与 `done` 共同确定流的终态。普通问答和指标研发的 `answered`、`partial_answer` 均对应 `done.data.status=completed`，普通问答的 `insufficient_evidence`、`metadata_count_answered` 也对应 `completed`。失败回答对应 `failed`，取消使用无 `answer` 的 `cancelled`。当前服务端将回答中的非空 `reasonCode` 原样带入 `done.data.reasonCode`。客户端校验已提供的终态原因码与回答一致，并兼容历史帧省略该字段。
 
 普通回答的 `answered` 和 `partial_answer` 使用 DAP 核验后的候选与一一对应的引用。`resultsTruncated` 表示候选范围受限；`insufficient_evidence`、`retrieval_unavailable` 和 `generation_unavailable` 区分当前证据不足、未能检索和未能生成。目录统计见[统计结果语义](ai-metadata-count.md)，研发结果见[指标研发契约](ai-indicator-development.md#api-调用与-sse)。JSON 模型以 [Pydantic 契约](../backend/app/contracts/ai_ask.py)与运行时 OpenAPI 为准，执行流细节由 [SSE 回归样本](../backend/tests/fixtures/ai_ask_stream_contract.json)覆盖。SSE 传输阶段与完整结果，模型 token 留在服务端。
+
+Local 执行流的 `planning.queries` 展示实际安排的查询，包含用户明确指定的各对象或原文关键词。不会按模型改写词和门户同义词补搜。客户端应按实际阶段接收事件，不假定检索次数或固定事件数。详见[本地目录查询](ai-ask-mvp.md#local-目录查询)。
+
+有候选的普通问答在 `merge` 中报告 `fusionMethod: "stable_deduplication"`，表示按目录身份保留首次出现顺序。历史记录中的 `reciprocal_rank_fusion` 表示当时使用了排名融合。客户端遇到缺失或未知值时只展示已报告的计数，不推断排序方式。
+
+普通表字段 External 执行流直接查询原文，`planningMode` 可为 `original_query` 或 `exact_identifier`。每题只有一轮，对外至多一次检索。要求运行索引核验时，证明缺失会报告 `external-gate`、零搜索请求和 `retrieval_unavailable`。旧多轮及 `dapMode: "hybrid"` 记录仍可回放。远端 `requestedMode`、`effectiveMode` 与 `strategy` 仍可为 `hybrid`。仓库分别保留[当前服务样本](../backend/tests/fixtures/ai_ask_stream_contract.json)和[旧版多轮样本](../backend/tests/fixtures/ai_ask_stream_legacy.json)。
+
+启用[业务问答审批](configuration.md#业务问答审批)后，三个普通问答入口均可处理明确指名的报表名称、编码及用途问题、API 名称、编码及获准业务描述问题、词根缩写、中文含义及获准释义问题。手工码值表只支持获准的表编码和名称，不回答码值、说明、映射或血缘问题。API 的父系统只用于核验归属，不能据此回答参数或调用方式。词根的“缩写”和“中文含义”分别对应登记的编码和名称，仅在命中后选择要回答的属性。词根仅在业务问答的外部候选及相应引用中使用 `root`。缩写为 `categories` 时同样通过稳定引用核验，不打开分类列表。引用使用 `assetType=report`、`assetType=api`、`assetType=root` 或 `assetType=code_table` 与 `assetId=b1.<UUID>.<摘要>`，不能以可复用的编码打开。门户的 `/?evidence=<assetType>.<assetId>` 在进入、刷新和前进后退时向当前后端核验。读取成功返回已核准的单个 `AiAskCandidate`，匿名访问返回 401，登录后已撤回或无可用引用时返回 404，无法执行核验时返回 503。浏览器不将含此类引用的答案写入问答历史，离开页面时同步清理此类回答和未结束的问答，浏览器整页缓存恢复时不能沿用旧答案。三个入口的显式业务问答和登录后查询引用的答复均禁止缓存。引用接口只提供已批准的展示属性，不提供工作负载、原始行或审批内容。
+
+普通 SSE 客户端可发送 `Prefer: ask-choices` 请求登记选项。门户默认使用同源请求。独立跨源测试服务须在预检时允许该请求头。问题含地址、凭据等不适合外发的内容时，业务入口可在检索前结束，检索和生成均为 `not_run`。External 中明确问“哪份报表”或“哪个接口”且有已核验候选时，`step_complete` 的 `step_id=business-evidence`，`data.status=clarification`。数组 `data.choices` 按返回顺序仅含 `kind`、`code`、`name` 和稳定定位符 `locator`。本轮以 `insufficient_evidence`、`generationStatus=not_run` 和空引用结束。选项不进入问答历史。
+
+确认时再次向同一 SSE 入口提交原问题及 `target`。裸编码只需指定 `kind` 为 `indicator`、`report` 或 `api`。从选项中确认报表或 API 时还须传回 `locator`。DAP 按当前身份重新核验分区与有效登记，用已核准编码在所选分区请求一次。定位符不授予权限，也不发往外部。确认登记不能证明问题中的其它业务条件，回答相应标明缺口。此交互不改变 JSON、进度轮询或指标研发请求结构。
 
 经独立批准的 [External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。明确询问计算输入时，直接聚合的唯一依赖与来源字段经 DAP 一致核验后，可返回 `assetType=field`、父表 `assetId` 和 `fieldId`。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
 
@@ -403,9 +419,13 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 ### 指标研发能力与流式请求
 
-- `GET /api/ai/status` 沿用 Ask AI 的公开目录门禁，响应禁止缓存。Ask AI 就绪、研发子开关开启且当前主体具有 `indicator:read` 时，附带 `indicatorDevelopment: true` 和 `indicatorDevelopmentScope`（登录态使用 `signed_in:<服务器生成的不可逆会话标记>`，游客使用 `strict` 或 `internal`）。其余可访问状态响应省略这两个字段。投影变化时首页撤回上一范围的研发内容。
+原生入口的已登录 External 会话可在 `GET /api/ai/status` 收到可选 `indicatorRetrieval`。键 `ask` 和 `development` 分别表示普通问答和研发，未开放的研发用途可省略。值 `configured` 表示本地配置和主体预检通过，尚未探测远端。其他值为 `not_configured`、`unauthorized`、`unsupported`、`unavailable`、`stale` 或 `partial`。不返回审批路径、回执、工作负载名或认证信息。仅研发用途获准时普通问答不能借用该审批。原生 External 不向访客开放指标研发。
+
+指标检索阶段沿用 `indicator-evidence` 的 `data.status`。除上述失败状态外，实际检索区分 `available`、`empty`（健康零候选）、`insufficient_evidence`（未核实唯一登记）与 `partial`，普通登记核验还可报告 `degraded`。健康空结果与证据不足均不能证明不存在。全角色检索均失败时返回 `retrieval_unavailable` 和失败终态。部分故障保留独立角色的未核实状态。配置和处置见[受信指标检索](configuration.md#受信指标检索)。
+
+- `GET /api/ai/status` 沿用 Ask AI 的公开目录门禁，响应禁止缓存。Ask AI 就绪、研发子开关开启、当前主体具有 `indicator:read` 且所选路径通过准入时，附带 `indicatorDevelopment: true` 和 `indicatorDevelopmentScope`（登录态使用 `signed_in:<服务器生成的不可逆会话标记>`，游客使用 `strict` 或 `internal`）。其余可访问状态响应省略这两个字段。投影变化时首页撤回上一范围的研发内容。
 - `POST /api/ai/ask/stream` 接受 `{"intent":"indicator_development","query":"…"}`。关闭公开目录时游客返回 HTTP 401。已到研发准入但任一开关关闭、Ask AI 不可用或目录授权失败时返回 HTTP 403。省略研发意图时沿用普通问答。
-- 游客使用当前公开目录投影。Worker 和答案发送端对照准入时的身份与投影复核。运行中失效时流返回失败终态和安全错误。结果、引用与字段规则见[指标研发契约](./ai-indicator-development.md#api-调用与-sse)。
+- 允许访客使用研发的目录路径按当前公开投影读取。Worker 和答案发送端对照准入时的身份与投影复核。运行中失效时流返回失败终态和安全错误。结果、引用与字段规则见[指标研发契约](./ai-indicator-development.md#api-调用与-sse)。
 
 ### 可选 RAG 相关资产推荐
 
@@ -413,6 +433,8 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 - 关键词检索完整且无结果时，门户将独立返回的推荐列为“浏览其他目录资产”，仅说明目录校验状态。目录可见性不能证明资产与关键词相关。该展示不改变 API、检索顺序或普通搜索计数。
 - 此能力默认 `disabled`。关闭时不向 RAG Service 发 HTTP 请求；模拟模式不制造推荐结果。DAP 只作为 HTTP Client Adapter，不导入 `dap-rag-lab`，不加载 BGE/PyTorch、不读 LanceDB，也不执行 RAG CLI。
 - `GET /api/system/rag-search-config` 和 `PUT /api/system/rag-search-config` 分别要求 `system:param:read` 和 `system:param:write`；`GET /api/system/rag-search-config/diagnostics` 要求 `system:param:read`。管理读取返回 `enabled`、`retrievalMode`、`serviceUrl`、`strategy`、`topK`、`timeoutMs` 和 `tokenConfigured`。设置语义见[检索配置](configuration.md#ai-ask-retrieval-modes)。
+- 读取旧 Hybrid 行时，管理 GET 按启用状态返回目标 `retrievalMode`，未启用为 `local`，已启用为 `external`。Local 隐藏服务地址。`legacyHybrid: true` 表示仍是旧行，`requireIndexProof: true` 表示必须核验。目标模式不代表当前主体已获准搜索。诊断会给出未通过的原因。GET 不改库，客户端不得回传 `legacyHybrid`、`tokenConfigured`。完整备份须单独保存原配置。
+- 管理 PUT 仅写入 `local` 或 `external`，省略时保留存储值。显式 `hybrid`、`null`、取消已有核验要求或非法值返回 422。旧客户端写回 Hybrid 时须升级。旧行改存已启用的 External 前按当前管理员核验服务、授权、来源、覆盖和代次，核验失败返回 422 并保持原行。每次问答仍按实际用户核验。可显式要求 `requireIndexProof: true`。从旧 Hybrid 改存任一模式会自动保留此要求，后续更新不可移除。该字段不改变检索服务的请求体。一次 PUT 读取与写回之间，如其他请求已更改该行，服务返回 409（`RAG_CONFIG_CONFLICT`），客户端应重新读取并确认修改。诊断的 `eligibleBranches` 最多一项，检查未通过可为空。管理诊断仅代表当前管理主体，实际派发以单题事件为准。
 - DAP 通过服务端 Bearer 认证调用 HTTP Search Service v1 的 `POST /api/v1/search`，请求体为 `query` 与 `topK`。服务端检索模式由 RAG 服务决定。健康与就绪诊断读取 `/healthz`、`/readyz`。客户端丢弃远端错误正文，返回归一化的失败状态。
 - DAP 不信任远端名称、描述、URL、检索证据或分数。每个远端 `assetId` / `fieldId` 均按当前请求的公共目录重新回查，核验实体类型与父子关系，只从 DAP 权威公开投影生成展示字段；未知或陈旧 ID 会被拒绝。目录不可用时 fail closed。公开响应不含远端分数、索引代次或 LLM 文本。
 - DAP 推荐响应包含 `query`、`status`（`disabled` / `available` / `degraded` / `unavailable`）、`recommendations`、`count`、`elapsedMs` 和安全原因码 `reasonCode`。`available` 且 `count=0` 表示检索成功但没有命中；它与 `disabled`、`unavailable` 有明确区别。字段项返回 DAP 规范 `assetId`、`fieldId` 与同一 `assetId` 的 `relatedTable`；UI 以 canonical ID 打开既有资产详情。

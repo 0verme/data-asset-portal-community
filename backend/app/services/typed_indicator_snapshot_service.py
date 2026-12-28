@@ -7,8 +7,8 @@ from ..contracts.typed_indicator_snapshot import (
     Binding, MAX_PAGE_SIZE, Manifest, Page, PROJECTION_VERSION, SNAPSHOT_PREFIX, data_revision,
 )
 from ..db.facade import get_db_profile
-from .catalog_snapshot_service import CatalogSnapshotService, SnapshotError
-from .typed_indicator_projection import policy_binding, registration_read
+from .catalog_snapshot_service import CatalogSnapshotService, SnapshotError, _exclusive_capture
+from .typed_indicator_projection import policy_binding, registration_read, source_identities
 
 
 class TypedIndicatorSnapshotService(CatalogSnapshotService):
@@ -22,6 +22,13 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         self.workload_id = workload_id
         self._database_config = content_hash(config)
         self._authorization_epoch = 0
+
+    def _lease_ids(self, documents, fence):
+        if not self._workload_authority:
+            return frozenset()
+        _, rules, _ = fence
+        issued = {json.loads(item)["ref"]["entityId"] for item in documents}
+        return source_identities(grant for grant in rules.metrics if grant.metricId in issued)
 
     def _current_authorization(self, issuer, identity):
         if identity is None or identity.user != self.workload_id or issuer.user != self.workload_id:
@@ -153,41 +160,33 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         return dict(binding=snapshot.binding, observedAt=snapshot.captured_at, expiresAt=snapshot.expires_at)
 
     @registration_read()
+    @_exclusive_capture
     def read_page(self, *, snapshot_id, cursor=None, page_size=None, **credentials):
         snapshot = self._lookup(snapshot_id, credentials)
-        if not self._capture_lock.acquire(blocking=False):
-            raise SnapshotError("SNAPSHOT_BUSY")
-        try:
-            number = snapshot.delivered_pages[0]
-            expected = None if number == 0 else snapshot.cursors[number - 1] if number <= len(snapshot.cursors) else None
-            if (number > len(snapshot.cursors) or cursor != expected
-                    or page_size not in (None, snapshot.page_size)):
-                raise SnapshotError("SNAPSHOT_CURSOR_INVALID")
-            start = number * snapshot.page_size
-            payload = Page(
-                **self._observation(snapshot), pageNumber=number,
-                items=[json.loads(raw) for raw in snapshot.documents[start:start + snapshot.page_size]],
-                nextCursor=snapshot.cursors[number] if number < len(snapshot.cursors) else None,
-            ).wire()
-            self._check_current_content(snapshot, credentials)
-            snapshot.delivered_pages[0] += 1
-            return payload
-        finally:
-            self._capture_lock.release()
+        number = snapshot.delivered_pages[0]
+        expected = None if number == 0 else snapshot.cursors[number - 1] if number <= len(snapshot.cursors) else None
+        if (number > len(snapshot.cursors) or cursor != expected
+                or page_size not in (None, snapshot.page_size)):
+            raise SnapshotError("SNAPSHOT_CURSOR_INVALID")
+        start = number * snapshot.page_size
+        payload = Page(
+            **self._observation(snapshot), pageNumber=number,
+            items=[json.loads(raw) for raw in snapshot.documents[start:start + snapshot.page_size]],
+            nextCursor=snapshot.cursors[number] if number < len(snapshot.cursors) else None,
+        ).wire()
+        self._check_current_content(snapshot, credentials)
+        snapshot.delivered_pages[0] += 1
+        return payload
 
     @registration_read()
+    @_exclusive_capture
     def confirm_manifest(self, *, snapshot_id, **credentials):
         snapshot = self._lookup(snapshot_id, credentials)
-        if not self._capture_lock.acquire(blocking=False):
-            raise SnapshotError("SNAPSHOT_BUSY")
-        try:
-            if snapshot.delivered_pages[0] != len(snapshot.cursors) + 1:
-                raise SnapshotError("SNAPSHOT_CURSOR_INVALID")
-            payload = Manifest(
-                **self._observation(snapshot), entityCount=len(snapshot.documents),
-                coverageByType={"indicator": snapshot.coverage},
-            ).wire()
-            self._check_current_content(snapshot, credentials)
-            return payload
-        finally:
-            self._capture_lock.release()
+        if snapshot.delivered_pages[0] != len(snapshot.cursors) + 1:
+            raise SnapshotError("SNAPSHOT_CURSOR_INVALID")
+        payload = Manifest(
+            **self._observation(snapshot), entityCount=len(snapshot.documents),
+            coverageByType={"indicator": snapshot.coverage},
+        ).wire()
+        self._check_current_content(snapshot, credentials)
+        return payload

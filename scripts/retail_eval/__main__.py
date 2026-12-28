@@ -48,7 +48,7 @@ def parse_args(argv=None):
         cmd.add_argument("--out", type=Path, default=Path("tmp/retail-eval"))
         if name in {"preflight", "live"}:
             cmd.add_argument("--target", required=True, type=isolated_origin)
-            cmd.add_argument("--mode", choices=("local", "external", "hybrid"), default="local")
+            cmd.add_argument("--mode", choices=("local", "external"), default="local")
             cmd.add_argument("--expect-sha", required=True, type=lambda s: s.lower())
             cmd.add_argument("--model", type=label, required=name == "live")
             cmd.add_argument("--index-generation", type=label)

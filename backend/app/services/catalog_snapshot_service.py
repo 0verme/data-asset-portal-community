@@ -13,6 +13,7 @@ import re
 import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from threading import Lock, RLock
 from time import monotonic
 
@@ -62,6 +63,30 @@ class SnapshotError(RuntimeError):
         super().__init__(code)
 
 
+class WorkloadAuthority:
+    """A listener shares observations only for its one registered account."""
+
+    def __init__(self):
+        self.capture_lock = Lock()
+        self._last = None
+        self._stores = []
+
+    def register(self, retire):
+        self._stores.append(retire)
+
+    def retire(self, predicate):
+        for retire in self._stores:
+            retire(predicate)
+
+    def observe(self, subject):
+        # Called under the common capture lock only for authoritative RBAC
+        # observations. A bad proof or a policy file is never a shared signal.
+        digest = content_hash(subject) if subject is not None else None
+        if digest != self._last:
+            self._last = digest
+            self.retire(lambda _: True)
+
+
 @dataclass(frozen=True)
 class SnapshotLease:
     """Deliver only to the intended workload over a trusted secret channel."""
@@ -84,8 +109,23 @@ class _FrozenSnapshot:
     cursors: tuple[str, ...] = field(repr=False)
     page_size: int
     size_bytes: int
+    catalog_ids: frozenset[tuple[int, int | None]] = field(repr=False)
     coverage: str | None = None
     delivered_pages: list[int] = field(default_factory=lambda: [0], repr=False)
+
+
+def _exclusive_capture(operation):
+    """Keep every observation, including initial authorization, in one slot."""
+    @wraps(operation)
+    def run(self, *args, **kwargs):
+        if not self._capture_lock.acquire(blocking=False):
+            raise SnapshotError("SNAPSHOT_BUSY")
+        try:
+            return operation(self, *args, **kwargs)
+        finally:
+            self._capture_lock.release()
+
+    return run
 
 
 class CatalogSnapshotService:
@@ -101,7 +141,7 @@ class CatalogSnapshotService:
 
     def __init__(self, assets, authorization: AuthorizationService, *, catalog_id: str,
                  max_documents=10000, max_bytes=32 * 1024 * 1024, max_snapshots=4,
-                 capture_timeout=10.0, now=None, clock=None):
+                 capture_timeout=10.0, now=None, clock=None, workload_authority=None):
         if not _NAME.fullmatch(catalog_id):
             raise ValueError("catalog namespace must not be a URL")
         if isinstance(authorization.repository, IdentityAuthorizationRepository):
@@ -121,7 +161,27 @@ class CatalogSnapshotService:
         self._cursor_key = secrets.token_bytes(32)
         self._snapshots = {}
         self._store_lock = RLock()
-        self._capture_lock = Lock()
+        self._workload_authority = workload_authority
+        self._capture_lock = workload_authority.capture_lock if workload_authority else Lock()
+        if workload_authority:
+            workload_authority.register(self._retire)
+
+    def _retire(self, predicate):
+        with self._store_lock:
+            for key, held in list(self._snapshots.items()):
+                if predicate(held.catalog_ids):
+                    self.revoke(key)
+
+    def _retire_catalog(self, predicate):
+        if self._workload_authority:
+            self._workload_authority.retire(predicate)
+        else:
+            self._retire(predicate)
+
+    @staticmethod
+    def _lease_ids(documents, fence):
+        refs = (json.loads(item)["ref"] for item in documents)
+        return frozenset((ref["assetId"], ref.get("fieldId")) for ref in refs)
 
     def _subject(self, identity, permission):
         decision = self.authorization.authenticate(identity)
@@ -137,27 +197,60 @@ class CatalogSnapshotService:
             "permissions": self.authorization.get_permissions(identity, authentication=decision),
         }
 
+    def _workload_subject(self, identity, permission):
+        try:
+            subject = self._subject(identity, permission)
+        except SnapshotError:
+            if self._workload_authority:
+                self._workload_authority.observe(None)
+            raise
+        if self._workload_authority:
+            self._workload_authority.observe(subject)
+        return subject
+
     def _current_authorization(self, issuer, identity):
         try:
             profile = self.assets._db.profile()
             with catalog_authorization_view(profile, timeout_seconds=self.capture_timeout) as config:
-                return self._authorization_facts(issuer, identity, config)
+                facts = self._authorization_facts(issuer, identity, config)
         except SnapshotError:
+            self._observe_authorization(issuer, identity, None)
             raise
         except Exception:
+            self._observe_authorization(issuer, identity, None)
             raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+        self._observe_authorization(issuer, identity, facts)
+        return facts
+
+    def _observe_authorization(self, issuer, identity, facts):
+        # Match the accounts actually read, never the display name or a role
+        # supplied by the caller. The dedicated listener has a single issuer.
+        accounts = {issuer.user}
+        if identity is not None:
+            accounts.add(identity.user)
+        with self._store_lock:
+            for key, held in list(self._snapshots.items()):
+                database, subjects = held.authorization_fence
+                if facts is None:
+                    if accounts.intersection(subjects):
+                        self.revoke(key)
+                    continue
+                _, revision, (current_database, current) = facts
+                if (revision != held.binding["policyRevision"] or database != current_database
+                        or any(subjects[user] != current[user] for user in subjects.keys() & current.keys())):
+                    self.revoke(key)
 
     def _authorization_facts(self, issuer, identity, config):
-        issuer_facts = self._subject(issuer, "metadata:read")
+        issuer_facts = self._workload_subject(issuer, "metadata:read")
         public_profile = get_public_catalog_profile()
         export_enabled = get_public_catalog_export_enabled()
         if identity is None:
             if public_profile == "disabled" or not export_enabled:
                 raise SnapshotError("SNAPSHOT_FORBIDDEN")
-            target_facts = {"anonymous": True}
             profile = public_profile
         else:
-            target_facts = self._subject(identity, "asset:read")
+            resolve = self._workload_subject if identity.user == issuer.user else self._subject
+            target_facts = resolve(identity, "asset:read")
             profile = "internal"
         policy_revision = content_hash({
             "projectionVersion": PROJECTION_VERSION,
@@ -170,11 +263,13 @@ class CatalogSnapshotService:
         })
         # Private fence only; never include DB configuration or identity in
         # a document/public digest. A changed deployment cannot reuse leases.
-        fence = content_hash({
-            "issuer": issuer_facts, "target": target_facts,
-            "database": config,
-        })
-        return profile, policy_revision, fence
+        subjects = {issuer.user: content_hash(issuer_facts)}
+        if identity is not None:
+            target_hash = content_hash(target_facts)
+            if identity.user in subjects and subjects[identity.user] != target_hash:
+                raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
+            subjects[identity.user] = target_hash
+        return profile, policy_revision, (content_hash(config), subjects)
 
     @staticmethod
     def _seal(raw, profile):
@@ -296,6 +391,11 @@ class CatalogSnapshotService:
             max_documents=self.max_documents, max_text_length=MAX_TEXT_LENGTH,
             max_bytes=self.max_bytes, timeout_seconds=self.capture_timeout,
         )
+        # This complete read observes removals even when an older grant is
+        # idle. Additions and ordinary text edits do not invalidate that grant.
+        active = {(row["asset_id"], None) for row in tables}
+        active.update((row["asset_id"], row["field_id"]) for row in fields)
+        self._retire_catalog(lambda ids: not ids <= active)
         documents = self._project(tables, fields, profile)
         binding = {
             "catalogId": self.catalog_id, "projectionVersion": PROJECTION_VERSION,
@@ -310,6 +410,7 @@ class CatalogSnapshotService:
             raise SnapshotError("CAPTURE_TIMEOUT")
         return binding, documents, len(tables), len(fields)
 
+    @_exclusive_capture
     def current_projection(self, *, issuer, identity, profile):
         """Compare a query subject's current authorized content without issuing a lease."""
         deadline = self._clock() + self.capture_timeout
@@ -319,14 +420,13 @@ class CatalogSnapshotService:
         binding, _, tables, fields = self._capture_projection(issuer, identity, authorization, deadline)
         return binding, tables, fields
 
+    @_exclusive_capture
     def issue(self, *, issuer: Identity, identity: Identity | None, workload_id: str,
               page_size: int = 100, ttl_seconds: int = 300) -> SnapshotLease:
         if (not isinstance(workload_id, str) or not _NAME.fullmatch(workload_id)
                 or type(page_size) is not int or not 1 <= page_size <= self._max_page_size
                 or type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 300):
             raise SnapshotError("SNAPSHOT_INPUT_INVALID")
-        if not self._capture_lock.acquire(blocking=False):
-            raise SnapshotError("SNAPSHOT_BUSY")
         completed = False
         snapshot_id = None
         try:
@@ -354,7 +454,7 @@ class CatalogSnapshotService:
             snapshot = _FrozenSnapshot(
                 binding, captured_at, captured_at + timedelta(seconds=ttl_seconds), deadline,
                 issuer, identity, fence, hashlib.sha256(proof.encode()).digest(), documents,
-                cursors, page_size, size_bytes, coverage,
+                cursors, page_size, size_bytes, self._lease_ids(documents, fence), coverage,
             )
             with self._store_lock:
                 self._prune()
@@ -382,7 +482,6 @@ class CatalogSnapshotService:
         finally:
             if not completed and snapshot_id is not None:
                 self.revoke(snapshot_id)
-            self._capture_lock.release()
 
     def revoke(self, snapshot_id: str) -> None:
         """Trusted DAP/operations seam; not a metadata write or public endpoint."""
@@ -425,6 +524,19 @@ class CatalogSnapshotService:
         self._check(snapshot, **credentials)
         return snapshot
 
+    def _check_delivery(self, snapshot, credentials):
+        try:
+            missing = self.assets.missing_catalog_identities(
+                snapshot.catalog_ids, timeout_seconds=self.capture_timeout,
+            )
+        except Exception:
+            self.revoke(snapshot.binding["snapshotId"])
+            raise SnapshotError("SNAPSHOT_UNAVAILABLE") from None
+        if missing:
+            self._retire_catalog(lambda ids: not ids.isdisjoint(missing))
+            raise SnapshotError("SNAPSHOT_EXPIRED")
+        self._check(snapshot, **credentials)
+
     @staticmethod
     def _manifest(snapshot):
         return {
@@ -433,6 +545,7 @@ class CatalogSnapshotService:
             "documentCount": len(snapshot.documents),
         }
 
+    @_exclusive_capture
     def read_page(self, *, snapshot_id, cursor=None, page_size=None, **credentials) -> dict:
         snapshot = self._lookup(snapshot_id, credentials)
         if page_size is not None and page_size != snapshot.page_size:
@@ -455,11 +568,12 @@ class CatalogSnapshotService:
         if final:
             result.update(manifestHash=snapshot.binding["dataRevision"], documentCount=len(snapshot.documents))
         payload = SnapshotPage.model_validate(result).wire()
-        self._check(snapshot, **credentials)
+        self._check_delivery(snapshot, credentials)
         return payload
 
+    @_exclusive_capture
     def confirm_manifest(self, *, snapshot_id, **credentials) -> dict:
         snapshot = self._lookup(snapshot_id, credentials)
         payload = SnapshotManifest.model_validate(self._manifest(snapshot)).wire()
-        self._check(snapshot, **credentials)
+        self._check_delivery(snapshot, credentials)
         return payload

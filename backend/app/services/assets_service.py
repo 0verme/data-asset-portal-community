@@ -686,6 +686,12 @@ class AssetsService(AuditActorMixin):
             )
         return grouped
 
+    def missing_catalog_identities(self, identities, *, timeout_seconds):
+        from ..db.catalog_capture import catalog_read_transaction, missing_catalog_identities
+
+        with catalog_read_transaction(self._db.profile(), timeout_seconds=timeout_seconds):
+            return missing_catalog_identities(self._fetch_rows, identities)
+
     def capture_catalog_rows(self, *, max_documents, max_text_length, max_bytes, timeout_seconds):
         """Read the authoritative active catalog once, under a proved read view.
 

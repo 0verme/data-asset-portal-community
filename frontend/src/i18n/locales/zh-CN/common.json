@@ -30,6 +30,19 @@
       "batchVerified": "DAP 目录候选核验完成。", "batchFailed": "DAP 目录候选核验失败。",
       "reportCountDone": "DAP 报表资产目录精确 COUNT 已完成。", "tableCountDone": "DAP 数据表目录精确 COUNT 已完成。",
       "countAmbiguous": "无法唯一确认 DAP 目录统计范围，未执行 COUNT。", "countMissing": "DAP 目录精确 COUNT 未返回可核实数值。",
+      "businessLookup": "已通过权限核对，正在检索所选业务分区。",
+      "businessRetrieved": "业务检索完成。",
+      "selectionStarted": "正在核对模型选证和登记依据。",
+      "selectionFinished": "模型选证结束。",
+      "selectionFailed": "未能完成模型选证。",
+      "releaseFailed": "当前步骤未通过核验，未发布引用。",
+      "businessCheck": "正在核对业务资产分区和当前权限。",
+      "businessVerified": "已核对授权范围、候选身份、来源版本和匹配证据。",
+      "businessEmpty": "本次检索成功，但无返回候选，无法判断资产是否存在。",
+      "businessScope": "按指定的业务资产类型查询，保留原问题。",
+      "registrationScope": "按指定的业务资产类型核对登记。",
+      "chooseRegistration": "请选择要核对的登记。候选按检索顺序显示，尚未作为回答依据。",
+      "identifierMismatch": "已核对全部返回项的目录名称，均与标识符不符。未读取额外详情。",
       "mockAnalyze": "确定要在演示目录中查找的内容", "mockRetrieve": "在本地演示目录中查找表和字段", "mockOrganize": "整理已匹配的演示资产",
       "countStart": "正在解析统计对象与范围，并核对 DAP 权威目录计数。",
       "countTimeout": "DAP 目录精确 COUNT 超过单次问答总时限。",
@@ -44,11 +57,13 @@
       "retryAsset": "首轮检索未找到已授权资产，依据查询计划执行一次补充检索。",
       "retryStart": "开始第 2 轮有条件补充检索。",
       "retryEnd": "补充检索结束。",
+      "searchEnd": "检索结束。",
       "firstRoundEnd": "首轮检索结束。",
       "firstRoundStart_other": "开始第 1 轮检索，执行 {{count}} 个候选查询。",
       "metricMissing": "目录精确指标检索未得到可核实目标。",
       "mergeFailed": "检索未获得可核实候选，且至少一个实际检索请求失败或未发出。",
       "mergeEmpty": "已合并检索结果；没有找到可核实资产。",
+      "dedupDone": "已按目录身份去重，保留候选原序。",
       "mergeDone": "已按跨查询排名融合合并并去重候选。",
       "verifyStart": "按检索返回的稳定资产 ID 读取有限数量的 DAP 权威详情。",
       "verifyFailed": "未能读取并核实可供回答的权威资产证据。",
@@ -101,7 +116,8 @@
       "noHttpRequest": "未向 RAG HTTP Search API 发出请求。",
       "limitedSearch": "本次检索只返回了部分候选。",
       "rounds": "{{requests}} · 检索轮次 {{rounds}}",
-      "deduplicated_other": "跨查询去重后保留 {{count}} 个候选资产身份。",
+      "deduplicated_other": "去重后保留 {{count}} 个候选资产身份。",
+      "stableOrder": "同一身份只保留第一次命中，不重新排序。",
       "candidateIds": "候选资产 ID：{{ids}}", "fusion": "排名融合：RRF（只融合各次查询内排名，不比较原始分数）。",
       "asset": "资产：{{table}}", "field": "已核实字段：{{field}}", "verified": "已读取 {{tables}} 张表，核实 {{fields}} 个字段。",
       "fieldsUsed": "资产详情包含 {{count}} 个字段；本次答案仅使用已关联的命中字段。",
@@ -836,8 +852,7 @@
       "retrievalMode": "AI 问答检索模式",
       "retrievalModes": {
         "local": "内置本地检索（DAP 目录）",
-        "external": "外部 RAG Search Service",
-        "hybrid": "混合检索（Hybrid）"
+        "external": "外部 RAG Search Service"
       },
       "enabled": "启用外部 RAG Search Service",
       "enabledDescription": "控制外部服务调用，也为搜索页的可选相关资产推荐提供服务。",
@@ -872,13 +887,18 @@
       "footnote": "管理页加载或手动检查时才请求 /healthz 与 /readyz，普通搜索不会请求诊断。外部服务错误、令牌缺失或目录校验失败时 fail closed，不影响确定性关键词搜索。DAP 不加载索引、不调用 RAG CLI；服务算法由 RAG 服务端配置。",
       "retrievalModeDescription": {
         "local": "在当前 DAP 目录中检索表、字段、指标、报表和 API。",
-        "external": "通过外部服务检索表和字段。服务不可用时返回失败。",
-        "hybrid": "优先检索原问题，每题最多 4 次检索、同时最多 2 路。外部索引通过来源和授权核验后，才能补充表和字段候选。"
+        "external": "通过外部服务检索表和字段。服务不可用时返回失败。"
       },
       "routing": "已保存的 DAP 模式 {{mode}} · 可执行分支 {{branches}} · 外部策略配置 {{strategy}}",
       "branchDetail": "DAP 模式 {{mode}} · 检索分支 {{branch}}",
       "effectiveStrategy": "外部检索策略",
-      "sourceUnverified": "外部索引来源尚未核实。Hybrid 问答仅执行获准的 Local 检索。"
+      "oldServer": "旧版服务仍在执行 Hybrid。请先升级服务端，再迁移问答检索配置。",
+      "legacyHybrid": "检测到旧 Hybrid 配置。",
+      "legacyDisabled": "原配置未启用 RAG，问答使用 Local。保存后确认所选模式。",
+      "legacyVerified": "当前账号已通过索引核验，问答使用 External。保存后确认所选模式，每次提问仍会核验。",
+      "legacyBlocked": "原配置已启用 RAG，尚未通过核验（{{reason}}）。请管理员检查服务、授权、索引来源和覆盖，或主动选择 Local。核验通过前不会发出问答检索。",
+      "proofRequired": "External 表和字段检索需要核验索引来源并锁定运行代次。核验失败时不会改用 Local。",
+      "sourceUnverified": "外部索引来源尚未核实，本次未发出外部检索。"
     }
   },
   "language": {
@@ -1035,6 +1055,11 @@
     "partialAnswer": "AI 部分回答",
     "partialStatus": "部分回答",
     "insufficientStatus": "证据不足",
+    "clarify": {
+      "title": "等待确认",
+      "asset": "你想核对哪一项？选择后将按登记编码查询。",
+      "type": "如果这是业务编码，请选择要查询的资产类型。"
+    },
     "mock": "模拟演示 · 非真实 AI 回答",
     "question": "问答问题：{{query}}",
     "retry": "重试",
@@ -1042,6 +1067,8 @@
       "unavailable": "暂不可用"
     },
     "notes": {
+      "empty": "本次检索未返回匹配项。请核对名称或编码，也可以换个说法。",
+      "verificationLimited": "本次只核验了部分候选，范围外的资产仍待确认。",
       "partialTruncated": "本次有界检索结果可能不完整；请核对下方已验证候选。",
       "partialDirect": "下方引用只支持部分内容，其余仍待确认。",
       "partialRelated": "仅找到相关线索，尚不足以直接确认问题结论。",
@@ -1053,6 +1080,10 @@
       "generic": "AI 问答暂不可用，请重试。",
       "cancelled": "问答已取消。",
       "contract": "问答进度事件解析失败（前端事件契约，不代表后端检索失败）：{{message}}",
+      "accessDenied": "当前账号未获准使用这类资产进行问答。",
+      "notConfigured": "尚未配置这类资产的检索授权或有效索引。",
+      "unsupportedType": "当前数据源或检索服务不支持这类资产。",
+      "unverified": "当前登记与索引未能通过一致性核验，暂时无法引用。",
       "retrievalTimeout": "资产检索超时，无法基于目录回答；传统搜索不受影响。",
       "retrievalUnavailable": "资产检索暂不可用，无法确认候选资产；传统搜索不受影响。",
       "dailyQuotaExceeded": "今日 AI 问答次数已用完，请明日再试。",
@@ -1074,6 +1105,14 @@
       "http": "服务器返回 HTTP {{status}}。",
       "totalTimeout": "问答超过单次总时限。"
     },
+    "evidence": {
+      "title": "已核实的资产登记",
+      "home": "返回门户",
+      "checking": "正在核对当前登记和访问权限",
+      "unavailable": "此引用已不可用",
+      "retry": "登记或权限可能已变化。请返回门户重新提问。",
+      "scope": "仅显示当前账号获准查看的登记内容。"
+    },
     "citations": {
       "title": "已核实引用来源",
       "count_other": "{{count}} 条",
@@ -1082,7 +1121,9 @@
         "field": "字段",
         "indicator": "指标",
         "report": "报表",
-        "api": "API"
+        "api": "API",
+        "root": "词根",
+        "code_table": "码值表"
       },
       "direct": "直接相关",
       "related": "相关线索 · 非直接结论",

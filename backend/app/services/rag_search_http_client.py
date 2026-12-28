@@ -1,4 +1,4 @@
-"""HTTP client for the isolated v1 and typed indicator search contracts.
+"""HTTP client for the isolated v1 and typed search contracts.
 
 This module deliberately has no imports from dap-rag-lab and performs no local
 model/index loading. Retrieval strategy is selected by the RAG service.
@@ -18,6 +18,7 @@ from ..contracts.rag_search import (
     RagHttpSearchResponse,
     RagSearchConfig,
 )
+from ..contracts import typed_business
 from ..contracts.catalog_snapshot import canonical_bytes
 from ..contracts.typed_indicator_search import ERROR_STATUS, SearchError, SearchRequest, SearchResult, decode_wire
 from ..contracts.typed_indicator_snapshot import Digest
@@ -287,6 +288,40 @@ class RagSearchHttpClient:
         if len(result.results) > request["topK"]:
             raise RagHttpClientError("invalid_response")
         return result
+
+    def search_business(self, config, *, token, kind, query, generation, limit, cancel_event, on_request_start):
+        """One typed business request. Caller binds current authorization and checks the proofs."""
+        def check(response, content):
+            status, headers = response.status_code, response.headers
+            if status in (404, 406):
+                raise RagHttpClientError("unsupported_version")
+            if headers.get_list("content-type") != ["application/json"]:
+                raise RagHttpClientError("invalid_response")
+            if status == 200:
+                if (headers.get_list("index-generation") != [generation]
+                        or headers.get_list("cache-control") != ["no-store"]):
+                    raise RagHttpClientError("invalid_response")
+                return
+            error = decode_wire(content)
+            if (isinstance(error, dict) and set(error) == {"kind", "protocol", "code"}
+                    and error["protocol"] == typed_business.PROTOCOL and error["kind"] == "error"
+                    and isinstance(error["code"], str) and ERROR_STATUS.get(error["code"]) == status):
+                raise RagHttpClientError(error["code"])
+            raise RagHttpClientError("invalid_response")
+
+        if not typed_business.clean(query) or not 1 <= len(query) <= 1024:
+            raise RagHttpClientError("invalid_request")
+        body = dict(kind="search", protocol=typed_business.PROTOCOL, entityTypes=[kind],
+                    query=query, topK=limit)
+        try:
+            content = self._request(
+                "POST", self._endpoint(config, "/api/v2/search"), token=token,
+                timeout_ms=config.timeout_ms, json_body=body, expected_generation=generation,
+                cancel_event=cancel_event, check_response=check, on_request_start=on_request_start,
+            )
+            return typed_business.SearchResult.model_validate(decode_wire(content))
+        except (ValueError, RecursionError):
+            raise RagHttpClientError("invalid_response") from None
 
     def index_status(self, config: RagSearchConfig, *, token: str, cancel_event=None) -> dict:
         return self._decode_json(self._request(

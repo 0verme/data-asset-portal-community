@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 
 import type { AuthSession } from '../../api/auth.ts';
 import type { PublicBrandingConfig } from '../../api/branding.ts';
+import type { LineageFocusRequest } from '../lineage/lineageAssetNavigation.ts';
 import type { LineageBootstrap, LineageNode } from '../../api/lineage.ts';
 import type { UseApiAssetModuleResult } from '../../hooks/useApiAssetModule.ts';
 import type { UseAssetModuleResult } from '../../hooks/useAssetModule.ts';
@@ -72,7 +73,7 @@ export interface AppModuleContext {
   lineageSelectedNodeId: string | null;
   lineageSelectionSequence: number;
   handleLineageSelectionChange: (nodeId: string | null) => void;
-  lineageFocusRequest: { nodeId: string; sequence: number } | null;
+  lineageFocusRequest: LineageFocusRequest | null;
   handleLineageFocusRequestHandled: (sequence: number) => void;
   lineageRoute: LineageRoute;
   manualCodeTable: UseManualCodeTableModuleResult;
@@ -99,8 +100,8 @@ export interface AppModuleContext {
   setLineageBootstrap: Dispatch<SetStateAction<LineageBootstrap | null>>;
   setLineageNodes: Dispatch<SetStateAction<LineageNode[]>>;
   setLineageSelectedNodeId: Dispatch<SetStateAction<string | null>>;
-  focusLineageNode: (nodeId: string) => void;
-  setLineageFocusRequest: Dispatch<SetStateAction<{ nodeId: string; sequence: number } | null>>;
+  focusLineageNode: (nodeId: string, target?: LineageFocusRequest['target']) => void;
+  setLineageFocusRequest: Dispatch<SetStateAction<LineageFocusRequest | null>>;
   setLineageRoute: UseNavigationControllerResult['setLineageRoute'];
   setMappingRoute: UseNavigationControllerResult['setMappingRoute'];
   setPushRoute: UseNavigationControllerResult['setPushRoute'];

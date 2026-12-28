@@ -689,6 +689,36 @@ test.describe("Remote UX lineage", () => {
     };
   }
 
+  test("tall recommended job graphs open on readable neighbors and keep the root visible in split view", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+    const root = { id: rootId, kind: "table", name: "SALES", displayName: "Sales", schema: "analytics", attributes: {} };
+    const nodes = [root, ...Array.from({ length: 10 }, (_, i) => ({
+      id: `task:${i}`, kind: "task", name: `JOB_${i}`, attributes: {},
+    }))];
+    const edges = nodes.slice(1).map((node, i) => ({
+      id: `step:${i}`, sourceId: i < 3 ? rootId : nodes[i]!.id, targetId: node.id, kind: "depends_on",
+    }));
+    await routeLineage(page, () => ({ json: { data: {
+      bootstrap: { ...bootstrap("ready", nodes.length), recommendedAssets: [root] },
+      graph: {
+        snapshot: { snapshotId: "test-snapshot", generatedAt: snapshotAt, generator: { name: "fixture", version: "1" } },
+        rootId, view: "detail", nodes, edges, truncated: false, diagnostics: [],
+      },
+    } } }));
+    await page.goto("/lineage");
+    const surface = page.locator(`lineage-viewer .node[data-node-id="${rootId}"] .node-surface`);
+    const width = () => surface.evaluate(el => el.getBoundingClientRect().width);
+    await expect.poll(width).toBeGreaterThan(200);
+    const initial = await width();
+    await page.locator("[aria-controls=lineage-inspector]").click();
+    await expect(page.locator(".lineage-detail")).toBeVisible();
+    await expect(surface).toBeInViewport({ ratio: 1 });
+    expect(await width()).toBeCloseTo(initial);
+    await page.getByRole("button", { name: "Fit entire graph" }).click();
+    await expect.poll(width).toBeLessThan(initial);
+  });
+
   for (const { width, count, language, theme } of [
     { width: 1440, count: 100, language: "en-US", theme: "light" },
     { width: 390, count: 25, language: "zh-CN", theme: "light" },

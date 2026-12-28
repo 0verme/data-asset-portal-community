@@ -58,6 +58,16 @@ async function scenario(name: string): Promise<ContractScenario> {
   return found;
 }
 
+// The previous backend emitted a second round and multiple outbound searches.
+// Keep the exact pre-migration frames available for saved answers and clients.
+async function archivedScenario(name: string): Promise<ContractScenario> {
+  const path = new URL("../../../backend/tests/fixtures/ai_ask_stream_legacy.json", import.meta.url);
+  const archive = JSON.parse(await readFile(path, "utf8")) as ContractSample;
+  const found = archive.scenarios.find((row) => row.name === name);
+  assert.ok(found, `缺少历史契约场景 ${name}`);
+  return found;
+}
+
 /** 把真实事件帧重新拼成 text/event-stream 报文，并按固定大小切片。 */
 function toSseChunks(frames: readonly ContractFrame[], chunkSize = 97): string[] {
   const body = frames.map((frame) => `event: ${frame.event}\ndata: ${frame.data}\n\n`).join("");
@@ -130,8 +140,18 @@ test("真实后端 insufficient_evidence 序列整段解析成功且不被当作
   assert.equal(response.status, "insufficient_evidence");
 });
 
-test("真实后端多查询 RAG 序列覆盖 catalog/search/merge/verification/answer/done", async () => {
-  const { events: frames, doneReasonCode } = await scenario("multi_query_rag");
+test("External sends the original question once and reports the physical request", async () => {
+  const { events: frames, query } = await scenario("external_answered");
+  const events = await replay(frames);
+  const starts = events.filter(e => e.event === "step_start" && e.stepId.startsWith("search-"));
+  assert.deepEqual(starts.map(e => [e.data?.["query"], e.data?.["requestCount"]]), [[query, 1]]);
+  const merge = events.find(e => e.event === "step_complete" && e.stepId === "merge");
+  assert.equal(merge?.data?.["requestCount"], 1);
+  assert.ok(receivedTerminalEvent(events));
+});
+
+test("历史后端多查询 RAG 序列覆盖 catalog/search/merge/verification/answer/done", async () => {
+  const { events: frames, doneReasonCode } = await archivedScenario("multi_query_rag");
   const events = await replay(frames);
 
   assert.equal(events.length, frames.length, "每一帧都必须被解析，不能在中途抛出");
@@ -157,7 +177,7 @@ test("真实后端多查询 RAG 序列覆盖 catalog/search/merge/verification/a
 });
 
 test("真实 catalog 事件的目录核验字段全部被接受", async () => {
-  const { events: frames } = await scenario("multi_query_rag");
+  const { events: frames } = await archivedScenario("multi_query_rag");
   const events = await replay(frames);
 
   const catalogStarts = events.filter(
@@ -183,7 +203,7 @@ test("真实 catalog 事件的目录核验字段全部被接受", async () => {
 });
 
 test("真实 search 完成事件的 stageTimings 被结构化校验后保留", async () => {
-  const { events: frames } = await scenario("multi_query_rag");
+  const { events: frames } = await archivedScenario("multi_query_rag");
   const events = await replay(frames);
 
   const completes = events.filter(
@@ -202,7 +222,7 @@ test("真实 search 完成事件的 stageTimings 被结构化校验后保留", a
 });
 
 test("真实样本仍然拒绝未知字段、非法 stageTimings 与非法 phase", async () => {
-  const { events: frames } = await scenario("multi_query_rag");
+  const { events: frames } = await archivedScenario("multi_query_rag");
   const catalogFrame = frames.find((frame) => {
     if (frame.event !== "step_start") return false;
     const payload = JSON.parse(frame.data) as { step_id?: string };
@@ -301,7 +321,7 @@ test("SSE citation identities accept type-qualified string IDs and reject ambigu
 });
 
 test("请求次数展示口径：未知不等于 0", async () => {
-  const { events: frames } = await scenario("multi_query_rag");
+  const { events: frames } = await archivedScenario("multi_query_rag");
   const events = await replay(frames);
 
   const merge = events.find((event) => event.stepId === "merge" && event.event === "step_complete");
@@ -330,7 +350,7 @@ test("回放 Phase 2 两次现场故障的逐帧字段、答案和引用", async
     citations: unknown[];
   }>;
   for (const record of observations) {
-    const generated = await scenario(`local_${record.status}`);
+    const generated = await archivedScenario(`local_${record.status}`);
     assert.equal(generated.query, record.request.query);
     assert.equal(generated.events.length, record.wireKeys.length);
     // The browser saved IDs, ordered data keys and answer evidence, not raw frame values.

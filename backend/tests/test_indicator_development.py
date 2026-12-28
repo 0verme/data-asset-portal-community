@@ -423,6 +423,7 @@ class IndicatorDevelopmentTests(unittest.TestCase):
                     self.assertEqual(first.match.search.truncated, scope.truncated)
                     self.assertEqual(first.match.search.role, scope.coverage)
                     self.assertEqual(second.match.status, "REGISTERED")
+                    self.assertEqual(second.sourceOffset, len(f"单笔均价，{excerpt} 除以 "))
                     self.assertEqual(second.match.candidates[0].registration.citation.asset_id, "N01")
 
     def test_misplaced_code_cannot_hide_the_actual_operands_condition(self):

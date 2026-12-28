@@ -17,6 +17,12 @@ test("terminal failures distinguish stage-specific errors and keep unknown reaso
     assert.equal(retrieval("llm_timeout"), t("aiAsk.errors.totalTimeout"));
     assert.equal(retrieval("invalid_citation"), t("aiAsk.errors.retrievalUnavailable"));
     assert.equal(retrieval(), t("aiAsk.errors.retrievalUnavailable"));
+    const byState = (state: string) => askUnavailableText("retrieval_unavailable", "retrieval_unavailable", t, state);
+    assert.equal(byState("unauthorized"), t("aiAsk.errors.accessDenied"));
+    assert.equal(byState("not_configured"), t("aiAsk.errors.notConfigured"));
+    assert.equal(byState("stale"), t("aiAsk.errors.unverified"));
+    assert.equal(byState("unsupported"), t("aiAsk.errors.unsupportedType"));
+    assert.equal(byState("internal detail"), retrieval());
     assert.equal(generation("invalid_citation"), t("askExecution.reasons.invalid_citation"));
     assert.equal(generation("invalid_model_output"), t("askExecution.reasons.invalid_model_output"));
     assert.equal(generation("llm_timeout"), t("aiAsk.errors.generationTimeout"));

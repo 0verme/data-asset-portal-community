@@ -10,7 +10,7 @@ from typing import Callable, Literal
 
 from ..application.identity import Identity
 from ..contracts.catalog_snapshot import content_hash
-from ..contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
+from ..contracts.rag_search import RagSearchConfig
 from ..contracts.typed_indicator_search import Publication, chunk_parts, verifies_chunks
 from ..contracts.typed_indicator_snapshot import Entity, data_revision, ref_key
 from ..db.facade import get_db_profile
@@ -61,7 +61,7 @@ class TypedIndicatorSearch:
     def __init__(
         self, *, profile: str, catalog_id: str, workload_id: str, policy_file: Path,
         publication: dict | None, config_getter: Callable[[], RagSearchConfig], token_getter: Callable[[], str],
-        http_client: RagSearchHttpClient,
+        http_client: RagSearchHttpClient, fence=None,
     ):
         self._profile = profile
         self._workload_id = workload_id  # From the local producer enrollment, never from HTTP.
@@ -73,7 +73,7 @@ class TypedIndicatorSearch:
         self._setup_failure = IndicatorDiscovery("unavailable", "missing")
         # An observed stale receipt is never retried by this instance, even
         # if the catalog rolls back. Reapproval requires trusted recomposition.
-        self._fenced = Event()
+        self._fenced = fence if fence is not None else Event()
         if publication is None:
             return
         try:
@@ -130,10 +130,33 @@ class TypedIndicatorSearch:
     def enrolled_for(self, identity: Identity | None) -> bool:
         return identity is not None and identity.user == self._workload_id
 
-    def _current_config(self, external_only=False):
+    @registration_read()
+    def check_enrollment(self, identity):
+        """Check the signed subject and both local approvals before any planning or dispatch."""
+        if not self.enrolled_for(identity):
+            return IndicatorDiscovery("unavailable", "forbidden")
+        if self._publication is None:
+            return self._setup_failure
+        try:
+            self._check_fence(None)
+            self._checked_db_profile()
+            subject = self._projection.subject(identity, _CAPTURE_TIMEOUT)
+            binding = self._publication.binding
+            if policy_binding(self._reviewed_policy(), subject) != (binding.scopeId, binding.policyRevision):
+                self._stale()
+            self._check_fence(None)
+        except SnapshotError as error:
+            if error.code in {"SNAPSHOT_AUTH_REQUIRED", "SNAPSHOT_FORBIDDEN", "SNAPSHOT_POLICY_CHANGED"}:
+                self._fenced.set()
+                return IndicatorDiscovery("unavailable", "forbidden")
+            return IndicatorDiscovery("unavailable", "unverified")
+        except RagHttpClientError as error:
+            return IndicatorDiscovery("unavailable", error.reason_code)
+        return None
+
+    def _current_config(self):
         config = RagSearchConfig.model_validate(self._config_getter())
-        if (not config.enabled or config.retrieval_mode == "local"
-                or external_only and resolve_retrieval_mode(config) != "external"):
+        if not config.typed_external_enabled:
             raise RagHttpClientError("disabled")
         if not self._approved_url or config.service_url.rstrip("/") != self._approved_url:
             self._stale()
@@ -171,7 +194,7 @@ class TypedIndicatorSearch:
 
     def revalidate(
         self, candidates: tuple[VerifiedIndicator, ...], *, identity: Identity | None,
-        profile: str, cancel_event: Event | None = None, external_only: bool = False,
+        profile: str, cancel_event: Event | None = None,
     ) -> bool:
         """Refresh the DAP authorization and exact facts after a slow model call.
 
@@ -186,7 +209,7 @@ class TypedIndicatorSearch:
             return False
         try:
             self._check_fence(cancel_event)
-            self._current_config(external_only)
+            self._current_config()
             if not self._token_getter():
                 return False
             current = self._observe(identity, receipt, cancel_event)
@@ -200,11 +223,15 @@ class TypedIndicatorSearch:
                 if (row is None or row.entity != fact.entity or row.sources != fact.sources
                         or row.source_tables != fact.source_tables or row.formula_source != fact.formula_source):
                     return False
-            self._current_config(external_only)
+            self._current_config()
             self._check_fence(cancel_event)
             return True
         except SnapshotError as error:
             if error.code in {"SNAPSHOT_AUTH_REQUIRED", "SNAPSHOT_FORBIDDEN", "SNAPSHOT_POLICY_CHANGED"}:
+                self._fenced.set()
+            return False
+        except RagHttpClientError as error:
+            if error.reason_code == "stale":
                 self._fenced.set()
             return False
         except Exception:
@@ -215,7 +242,7 @@ class TypedIndicatorSearch:
     def discover(
         self, query: str, *, identity: Identity | None, profile: str,
         requirements: EvidenceRequirements = EvidenceRequirements(), cancel_event: Event | None = None,
-        external_only: bool = False, on_dispatch: Callable[[], None] | None = None,
+        on_dispatch: Callable[[], None] | None = None,
     ) -> IndicatorDiscovery:
         # This producer signs one exact DB subject, not a role equivalence class.
         # Anonymous callers and other users (even with the same role) cannot use
@@ -229,7 +256,7 @@ class TypedIndicatorSearch:
             return IndicatorDiscovery("unavailable", "busy")
         try:
             self._check_fence(cancel_event)
-            self._current_config(external_only)
+            self._current_config()
             token = self._token_getter()
             if not token:
                 return IndicatorDiscovery("unavailable", "service_auth_not_configured")
@@ -238,7 +265,7 @@ class TypedIndicatorSearch:
             before = self._observe(identity, receipt, cancel_event)
             if isinstance(before, IndicatorDiscovery):
                 return before
-            config = self._current_config(external_only)
+            config = self._current_config()
             self._check_fence(cancel_event)
             if on_dispatch is not None:
                 on_dispatch()
@@ -278,12 +305,12 @@ class TypedIndicatorSearch:
                         and (requirements.source is None or requirements.source in item.sources)
                     ),
                 ))
-            self._current_config(external_only)
+            self._current_config()
             self._check_fence(cancel_event)
             return IndicatorDiscovery("truncated" if remote.truncated else "ok", candidates=tuple(verified))
         except RagHttpClientError as error:
             reason = error.reason_code
-            if reason in {"stale", "generation_conflict"}:
+            if reason in {"stale", "generation_conflict", "unauthorized", "forbidden"}:
                 self._fenced.set()
             if reason in {"disabled", "unsupported_version", "unsupported_type"}:
                 return IndicatorDiscovery("unsupported", reason)

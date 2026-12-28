@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { LineageNode } from "../../api/lineage.ts";
+import type { LineageEdge, LineageNode } from "../../api/lineage.ts";
 import { toViewerGraph } from "./lineageAdapter.ts";
-import { describeLineageNode } from "./lineageNodePresentation.ts";
+import { adjacentRelations, describeLineageNode, isDwfBoundary } from "./lineageNodePresentation.ts";
 import { lineageUnavailableState } from "./lineageUnavailableState.ts";
 import { formatLineageSnapshotTime } from "./lineageSnapshotTime.ts";
 import { impactTableMetric } from "./lineageImpactPresentation.ts";
@@ -147,4 +147,27 @@ test("loading, empty and unavailable snapshots remain distinct", () => {
   assert.equal(lineageUnavailableState(false, null, "empty_snapshot"), "emptySnapshot");
   assert.equal(lineageUnavailableState(false, "503", "empty_snapshot"), "error");
   assert.equal(lineageUnavailableState(false, ""), "error");
+});
+
+test("adjacency counts distinct peers per direction without projecting jobs or dropping parallel facts", () => {
+  function edge(id: string, sourceId: string, targetId: string): LineageEdge {
+    return { id, sourceId, targetId, kind: "table_to_task", generatedAt: "", confidence: "unknown",
+      evidence: { type: "fixture", description: "" } };
+  }
+  const groups = adjacentRelations([
+    edge("first", "a", "job"), edge("parallel", "a", "job"), edge("reverse", "job", "a"),
+    edge("loop", "a", "a"), edge("other", "job", "b"), edge("unrelated", "x", "y"),
+  ], "a");
+  assert.deepEqual([...groups.downstream.keys()], ["job"]);
+  assert.deepEqual(groups.downstream.get("job")?.map(item => item.id), ["first", "parallel"]);
+  assert.deepEqual([...groups.upstream.keys()], ["job"]);
+  assert.deepEqual(groups.self.get("a")?.map(item => item.id), ["loop"]);
+});
+
+test("DWF upstream stops follow the service rule, independent of schema grouping", () => {
+  assert.equal(isDwfBoundary({ ...table, name: "dws_dwf.ORDERS" }), true);
+  assert.equal(isDwfBoundary({ ...table, namespace: "DWF" }), true);
+  assert.equal(isDwfBoundary({ ...table, attributes: { dwfBoundary: true } }), true);
+  assert.equal(isDwfBoundary({ ...table, kind: "task", namespace: "dwf" }), false);
+  assert.equal(isDwfBoundary({ ...table, schema: "dwf", attributes: { dwfBoundary: "false" } }), false);
 });

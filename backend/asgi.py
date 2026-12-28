@@ -20,6 +20,7 @@ from backend.app.fastapi.auth import get_native_session_identity
 from backend.app.fastapi.demo_deployment import gate_public_demo
 from backend.app.fastapi.request_body import RequestSizeLimitMiddleware
 from backend.app.fastapi_app import create_fastapi_app
+from backend.app.services.indicator_retrieval import IndicatorChannel
 from fastapi import FastAPI  # pyright: ignore[reportAttributeAccessIssue]
 from fastapi.middleware.cors import (  # pyright: ignore[reportMissingImports]
     CORSMiddleware,
@@ -59,6 +60,8 @@ def create_native_app(
         capabilities=effective_capabilities,
         identity_resolver=get_native_session_identity,
         authorization_repository_instance=DatabaseAuthorizationRepository(),
+        typed_indicator_search_factory=IndicatorChannel("development"),
+        ask_typed_indicator_search_factory=IndicatorChannel("ask"),
     )
 
     @native_app.get("/healthz")

@@ -128,6 +128,8 @@ AI Ask Remote-fixture browser regressions passed **42/42** across Chromium and W
 
 ## #776 P1–P2 · Indicator evidence
 
+This section records the original P1–P2 behavior. For the current two modes, indicator approvals and migration of saved Hybrid settings, see [retrieval configuration](configuration.md#ai-ask-retrieval-modes).
+
 DAP owns indicator identity, authorization, registration and bindings. The External search service discovers and ranks candidates within its approved table/field index. The internal Ask identity continues to be `(assetType, assetId, fieldId)` within one catalog projection. For fields, `assetId` is the parent. An indicator has its canonical string code and no field parent. Its source and result field are registered relationships, verified against current projected targets.
 
 | DAP mode | Table and field candidates | Explicit indicator code or name |

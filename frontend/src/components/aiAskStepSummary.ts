@@ -95,7 +95,8 @@ function stageForStep(id: string): AiAskStageId | null {
     return "retrieval";
   }
   if (
-    id === "verification" || id === "metadata-count" || id === "counting" || id === "organizing"
+    id === "verification" || id === "business-evidence" || id === "indicator-evidence"
+    || id === "metadata-count" || id === "counting" || id === "organizing"
     || id.startsWith("catalog-")
     || TABLE_DETAIL.test(id) || FIELD_DETAIL.test(id)
     || /^asset-(?:indicator|report|api)-\d+$/.test(id)
@@ -128,6 +129,9 @@ function statusForStage(
     return "skipped";
   }
   if (steps.some((step) => step.status === "failed")) return "failed";
+  if (id === "answer" && terminal && execution !== "cancelled" && response?.generationStatus === "not_run") {
+    return "skipped";
+  }
   if (steps.some((step) => step.status === "running")) return displayStepStatus("running", execution);
 
   if (
@@ -201,7 +205,10 @@ function verifiedCounts(steps: readonly AiAskRawStep[]): {
 function candidateCount(steps: readonly AiAskRawStep[]): number | null {
   const merge = [...steps].reverse().find((step) => step.id === "merge");
   const data = merge?.data;
-  if (!data) return null;
+  if (!data) {
+    const business = steps.find(step => step.id === "retrieving" && step.status === "completed");
+    return business?.data ? readCount(business.data, "resultCount") : null;
+  }
   const count = readCount(data, "deduplicatedCount");
   if (count !== null) return count;
   const ids = data["selectedAssetIds"];
