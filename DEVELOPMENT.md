@@ -312,6 +312,10 @@ cd frontend
 npm run typecheck
 ```
 
+项目采用[微软的双版本安装方式](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-60)。`npm run typecheck` 直接调用 `@typescript/native` 别名下的 TypeScript 7 编译器，避免 npm 安装顺序影响 `tsc` 的指向。`typescript-eslint`、国际化检查和外观初始化脚本通过 `typescript` 别名使用官方 TypeScript 6 兼容包。升级时请保留平台相关的可选依赖，并用 `npm ci` 安装。
+
+待 [typescript-eslint 正式支持 TypeScript 7](https://github.com/typescript-eslint/typescript-eslint/issues/13457)，且 `i18n-copy.mjs`、`i18n-resources.mjs` 和 `appearance-bootstrap.js` 完成新 API 迁移并通过回归后，再移除兼容包和别名。
+
 | 区域 | 默认策略 |
 | --- | --- |
 | 新增 routing / serialization / shared contract | TypeScript required |
