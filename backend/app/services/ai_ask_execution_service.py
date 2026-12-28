@@ -48,7 +48,7 @@ from .answer_evidence import (
 )
 from .ai_llm_provider import LLMProviderError, diagnostic_request_id
 from .field_question import FieldQuestion, field_question
-from .indicator_answer import indicator_question, literal_indicator_probe
+from .indicator_answer import indicator_question, literal_indicator_probe, named_indicator_choice
 from .retrieval_provider import LocalSearchProvider, QuestionRetrieval
 from .ai_ask_business import business_answer, business_kind
 from .ai_metadata_count import classify_count_query
@@ -1084,6 +1084,8 @@ class AIAskExecutionService(AIAskService):
             located_field = field_question(query)
             metric_request = indicator_question(query)
             if not located_field:
+                if retrieval.mode == "external" and self._typed_search_factory is not None:
+                    metric_request = named_indicator_choice(query) or metric_request
                 try:
                     typed = TypedAskIndicator.for_question(
                         self._typed_search_factory, profile, subject, retrieval, query, metric_request,
