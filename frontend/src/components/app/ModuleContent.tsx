@@ -251,6 +251,7 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
       onFocusRequestHandled={context.handleLineageFocusRequestHandled}
       onNodesChange={context.setLineageNodes}
       onSelectedNodeChange={context.handleLineageSelectionChange}
+      onLocateNode={context.focusLineageNode}
     />
   ),
   dwm: ({ context }) => (

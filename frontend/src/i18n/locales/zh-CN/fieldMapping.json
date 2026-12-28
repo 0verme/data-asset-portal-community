@@ -4,6 +4,7 @@
     "subtitle": "查询源字段与目标字段之间的映射关系，支持字段维度和表维度查看。"
   },
   "context": {
+    "targetFilter": "目标表名包含「{{name}}」",
     "currentOnly": "当前仅查看：{{source}}",
     "defaultSource": "指定源系统",
     "tableRedirect": "已按源系统跳转到表维度结果。",
