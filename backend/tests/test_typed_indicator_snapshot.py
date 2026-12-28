@@ -19,7 +19,7 @@ from backend.app.contracts.open_catalog import Account
 from backend.app.contracts.typed_indicator_snapshot import MEDIA_TYPE, PROJECTION_VERSION, Entity, data_revision
 from backend.app.db.facade import get_db_profile
 from backend.app.db.metric_identity import enroll
-from backend.app.services.catalog_snapshot_service import SnapshotError
+from backend.app.services.catalog_snapshot_service import CatalogSnapshotService, SnapshotError, WorkloadAuthority
 from backend.app.services.typed_indicator_projection import (
     MAX_TYPED_BYTES, MAX_TYPED_DEPENDENCIES, MAX_TYPED_METRICS, ReviewedProjection, TypedIndicatorProjection,
     policy_binding, registration_read,
@@ -310,6 +310,77 @@ class TypedSnapshots(TypedSnapshotFixture):
         self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer','metadata:read')")
         self.get(port, a + "/manifest", auth_a, 410, "SNAPSHOT_EXPIRED")
         self.get(port, b, auth_b, 410, "SNAPSHOT_EXPIRED")
+
+    def test_shared_workload_revocation_crosses_representations_but_registration_does_not(self):
+        port = self.start()
+        for first, other in ((self.issue, self.issue_typed), (self.issue_typed, self.issue)):
+            with self.subTest(first=first.__name__):
+                _, path, auth = first(port)
+                _, sibling, sibling_auth = other(port)
+                self._sql("DELETE FROM dwp.p_role_permission WHERE permission_code='metadata:read'")
+                self.assertEqual(403, self.request(port, "GET", path, headers=auth)[0])
+                self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer','metadata:read')")
+                self.assertEqual(410, self.request(port, "GET", sibling, headers=sibling_auth)[0])
+        _, path, auth = self.issue(port)
+        _, typed, typed_auth = self.issue_typed(port)
+        self.policy.unlink()
+        self.assertEqual(403, self.request(port, "GET", typed, headers=typed_auth)[0])
+        self.assertEqual(200, self.request(port, "GET", path, headers=auth)[0])
+
+    def test_loss_between_issuer_and_asset_read_checks_retires_typed_grant(self):
+        workload = WorkloadAuthority()
+        config = get_db_profile("snapshot_test")
+        catalog = CatalogSnapshotService(
+            self.assets, self.authorization, catalog_id=CATALOG, workload_authority=workload,
+        )
+        typed = TypedIndicatorSnapshotService(
+            self.assets, self.authorization, config=config, workload_id=self.issuer.user,
+            workload_authority=workload, projection=TypedIndicatorProjection(
+                config, catalog_id=CATALOG, policy_file=self.policy, workload_authority=workload,
+            ),
+        )
+        options = dict(issuer=self.issuer, identity=self.issuer, workload_id=self.issuer.user)
+        first, sibling = catalog.issue(**options), typed.issue(**options)
+        resolve = catalog._subject
+
+        def disable(identity, permission):
+            if permission == "asset:read":
+                self._sql("UPDATE dwp.p_admin_user SET status='disabled' WHERE username='snapshot-owner'")
+            return resolve(identity, permission)
+
+        with patch.object(catalog, "_subject", side_effect=disable):
+            self._error("SNAPSHOT_AUTH_REQUIRED", lambda: catalog.confirm_manifest(**self._credentials(first)))
+        self._sql("UPDATE dwp.p_admin_user SET status='enabled'")
+        self._error("SNAPSHOT_EXPIRED", lambda: typed.read_page(**self._credentials(sibling)))
+
+    def test_shared_source_deletion_retires_both_completed_batches(self):
+        port = self.start()
+        for first, other in ((self.issue, self.issue_typed), (self.issue_typed, self.issue)):
+            with self.subTest(first=first.__name__):
+                batches = [issue(port) for issue in (first, other)]
+                for _, path, auth in batches:
+                    cursor = None
+                    while True:
+                        query = f"?cursor={cursor}" if cursor else ""
+                        status, page, _ = self.request(port, "GET", path + query, headers=auth)
+                        self.assertEqual(200, status)
+                        cursor = page["nextCursor"]
+                        if not cursor:
+                            break
+                self._sql("UPDATE dwp.p_asset_field SET is_deleted='Y' WHERE field_name='amount'")
+                _, path, auth = batches[0]
+                self.assertIn(self.request(port, "GET", path + "/manifest", headers=auth)[0], (409, 410))
+                self._sql("UPDATE dwp.p_asset_field SET is_deleted='N' WHERE field_name='amount'")
+                _, path, auth = batches[1]
+                self.assertEqual(410, self.request(port, "GET", path + "/manifest", headers=auth)[0])
+
+    def test_renamed_source_is_not_a_shared_deletion(self):
+        port = self.start()
+        _, path, auth = self.issue(port)
+        _, typed, typed_auth = self.issue_typed(port)
+        self._sql("UPDATE dwp.p_asset_field SET field_name='AMOUNT' WHERE field_name='amount'")
+        self.assertEqual(409, self.request(port, "GET", typed, headers=typed_auth)[0])
+        self.assertEqual(200, self.request(port, "GET", path, headers=auth)[0])
 
     def test_observing_revocation_on_new_grant_fences_outstanding_proofs(self):
         port = self.start()

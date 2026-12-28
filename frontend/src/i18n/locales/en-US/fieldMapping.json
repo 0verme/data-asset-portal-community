@@ -4,6 +4,7 @@
     "subtitle": "Explore mappings between source and target fields in field-level or table-level views."
   },
   "context": {
+    "targetFilter": "Target table name contains “{{name}}”",
     "currentOnly": "Viewing only: {{source}}",
     "defaultSource": "the selected source system",
     "tableRedirect": "Showing table-level results for the selected source system.",

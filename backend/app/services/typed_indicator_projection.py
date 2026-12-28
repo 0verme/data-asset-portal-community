@@ -24,6 +24,7 @@ from ..contracts.catalog_snapshot import canonical_bytes, content_hash
 from ..contracts.open_catalog import Account, Label, MetricGrant, TableGrant, Wire
 from ..contracts.open_catalog_types import Digest
 from ..contracts.typed_indicator_snapshot import Entity, PROJECTION_VERSION, Ref, ref_key
+from ..db.catalog_capture import missing_catalog_identities
 from ..db.machine_catalog import MachineCatalog, MetricCatalogInvalid
 from ..db.metric_identity import is_retired
 from ..db.tables import admin_user, indicator_item, rbac_permission, rbac_role, rbac_role_permission
@@ -159,15 +160,30 @@ class _ViewAuthorizationRepository:
         )]
 
 
-def _authorized_subject(read, identity):
+def source_identities(grants):
+    ids = set()
+    for grant in grants:
+        dependencies = (dep for approval in grant.attributes.values() for dep in approval.dependencies)
+        for source in (*grant.sources, *dependencies):
+            ids.add((source.assetId, None))
+            ids.add((source.assetId, source.fieldId))
+    return frozenset(ids)
+
+
+def _authorized_subject(read, identity, workload_authority=None):
     service = AuthorizationService(_ViewAuthorizationRepository(read))
     decision = service.authenticate(identity)
     if not decision.authenticated:
+        if workload_authority:
+            workload_authority.observe(None)
         raise SnapshotError("SNAPSHOT_AUTH_REQUIRED")
     permissions = service.get_permissions(identity, authentication=decision)
+    subject = {"subject": asdict(decision.subject), "permissions": permissions}
+    if workload_authority:
+        workload_authority.observe(subject)
     if not decision.allowed or not {"metadata:read", "indicator:read", "asset:read"}.issubset(permissions):
         raise SnapshotError("SNAPSHOT_FORBIDDEN")
-    return {"subject": asdict(decision.subject), "permissions": permissions}
+    return subject
 
 
 @dataclass(frozen=True)
@@ -196,7 +212,8 @@ def policy_binding(policy, subject):
 
 
 class TypedIndicatorProjection:
-    def __init__(self, config, *, catalog_id, policy_file):
+    def __init__(self, config, *, catalog_id, policy_file, workload_authority=None):
+        self._workload_authority = workload_authority
         self.database = MachineCatalog(config)
         self.configured_path = Path(config["database"]).expanduser()
         self.configured_identity_dir = Path(config["metric_identity_dir"]).expanduser()
@@ -223,7 +240,7 @@ class TypedIndicatorProjection:
     def subject(self, identity, timeout, *, cancel_event=None):
         self._verify_location()
         with self.database.view(monotonic() + timeout, cancel_event or Event()) as read:
-            return _authorized_subject(read, identity)
+            return _authorized_subject(read, identity, self._workload_authority)
 
     def policy(self, workload_id):
         try:
@@ -325,7 +342,7 @@ class TypedIndicatorProjection:
         try:
             self._verify_location()
             with self.database.view(deadline, cancel_event or Event()) as read:
-                if _authorized_subject(read, issuer) != subject:
+                if _authorized_subject(read, issuer, self._workload_authority) != subject:
                     raise SnapshotError("SNAPSHOT_POLICY_CHANGED")
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)
                 for observation, gap in self._observations(read, policy):
@@ -336,6 +353,12 @@ class TypedIndicatorProjection:
                     if len(observations) >= max_documents or bytes_used > max_bytes:
                         raise SnapshotError("SNAPSHOT_LIMIT")
                     observations.append(observation)
+                if gaps and self._workload_authority:
+                    # A partial result alone may be a changed approval or name.
+                    # Only a missing identity in this same view affects v1.
+                    missing = missing_catalog_identities(read, source_identities(policy.metrics))
+                    if missing:
+                        self._workload_authority.retire(lambda ids: not ids.isdisjoint(missing))
                 # Retirement files fence even a concurrent rollback. Check again
                 # after using the fixed SQL view, without consulting hidden rows.
                 self.database.verify_metric_catalog(read, self.identity_dir, self.catalog_id)

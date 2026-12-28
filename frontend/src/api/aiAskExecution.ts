@@ -1,13 +1,20 @@
 import { API_MODE } from "../config/apiMode.ts";
 import { AI_ASK_REQUEST_TIMEOUT } from "../config/request.ts";
 import { requestRemoteEventStream, type RemoteServerSentEvent } from "./http.ts";
-import { containsControlCharacters, isAskTextWithinLimit, parseAiAskResponse, type AiAskResponse } from "./aiAsk.ts";
+import { businessEvidenceLink, containsControlCharacters, isAskTextWithinLimit, parseAiAskResponse, type AiAskResponse } from "./aiAsk.ts";
 
 import { parseDevelopmentAnswer, type DevelopmentAnswer } from "./indicatorDevelopment.ts";
 
 export type AskAnswer = AiAskResponse | DevelopmentAnswer;
 export type AiAskExecutionEventName = "step_start" | "step_complete" | "step_error" | "answer" | "done" | "keep_alive";
 export type AiAskExecutionStatus = "running" | "completed" | "failed" | "cancelled";
+export type AskTarget = { kind: "report" | "api" | "indicator"; locator?: string };
+interface RegistrationChoice {
+  kind: "report" | "api";
+  locator: string;
+  name: string;
+  code: string;
+}
 
 export interface AiAskExecutionEvent {
   event: AiAskExecutionEventName;
@@ -15,7 +22,7 @@ export interface AiAskExecutionEvent {
   stepId: string;
   timestamp: string;
   message: string;
-  data?: Record<string, unknown> & { resultsTruncated?: boolean };
+  data?: Record<string, unknown> & { resultsTruncated?: boolean; choices?: RegistrationChoice[] };
 }
 
 export type AiAskExecutionResult =
@@ -73,6 +80,7 @@ export const COVERAGE_REASONS = new Set(["target_verified", "target_evidence_gap
   "bounded_list", "retrieval_failure", "verification_failure"]);
 
 const EXECUTION_DATA_KEYS = new Set([
+  "choices",
   "response", "status", "stepCount", "errorCode", "query", "originalQuery",
   "queryType", "keyConcepts", "queries", "planningMode", "fallbackReason",
   "round", "queryCount", "maxRequests", "requestCount", "resultCount",
@@ -142,6 +150,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function contractError(message: string): never {
   throw new AiAskExecutionContractError(message);
+}
+
+function validChoices(items: unknown): items is RegistrationChoice[] {
+  return Array.isArray(items) && items.length > 0 && items.length <= 10
+    && items.every((item) => isRecord(item) && Object.keys(item).length === 4
+      && (item["kind"] === "api" || item["kind"] === "report") && item["kind"] === items[0].kind
+      && typeof item["locator"] === "string" && businessEvidenceLink({ assetType: item["kind"], assetId: item["locator"] })
+      && isAskTextWithinLimit(item["name"], 96) && item["name"].trim() && !containsControlCharacters(item["name"])
+      && isAskTextWithinLimit(item["code"], 64) && item["code"].trim() && !containsControlCharacters(item["code"]))
+    && new Set(items.map(item => item.locator)).size === items.length;
 }
 
 function isNonNegativeCount(value: unknown): boolean {
@@ -258,6 +276,10 @@ export function parseExecutionEvent(event: RemoteServerSentEvent, developmentQue
   if (data && Object.keys(data).some((key) => !EXECUTION_DATA_KEYS.has(key))) {
     contractError("AI 问答进度事件包含不支持的数据。");
   }
+  if (data && "choices" in data && (event.event !== "step_complete" || stepId !== "business-evidence"
+      || Object.keys(data).length !== 2 || data["status"] !== "clarification" || !validChoices(data["choices"]))) {
+    contractError("业务登记选项无效。");
+  }
   if (event.event === "answer") {
     if (Object.keys(data || {}).some((key) => key !== "response")) {
       contractError("AI 问答答案事件包含不支持的数据。");
@@ -356,6 +378,7 @@ export async function askAiWithExecution(
   topK = 10,
   signal?: AbortSignal,
   intent?: "indicator_development",
+  target?: AskTarget,
 ): Promise<AiAskExecutionResult> {
   const normalizedQuery = String(query ?? "").trim();
   if (!normalizedQuery || !isAskTextWithinLimit(normalizedQuery, 500)) {
@@ -373,7 +396,8 @@ export async function askAiWithExecution(
   const reader = createAiAskExecutionReader();
   await requestRemoteEventStream("/ai/ask/stream", {
     method: "POST",
-    body: intent ? { query: normalizedQuery, intent } : { query: normalizedQuery, scope, topK },
+    headers: intent ? undefined : { Prefer: "ask-choices" },
+    body: intent ? { query: normalizedQuery, intent } : { query: normalizedQuery, scope, topK, target },
     timeout: AI_ASK_REQUEST_TIMEOUT,
     suppressUnauthorizedEvent: true,
     suppressTimeoutPayloadLogging: true,

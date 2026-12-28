@@ -40,7 +40,10 @@ test("lineage toolbar uses adapters around the shared canvas", () => {
   assert.match(lineage, /<input\s+type="radio"\s+name="lineage-direction"/);
   assert.equal((lineage.match(/<Input/g) ?? []).length, 1);
   assert.equal((lineage.match(/<Button/g) ?? []).length, 12);
-  assert.equal((lineage.match(/<button/g) ?? []).length, 2, "candidate and subgraph lists use native buttons");
+  assert.equal((lineage.match(/<button/g) ?? []).length, 1, "candidate list uses native buttons");
+  const assets = read("./components/lineage/LineageAssets.tsx");
+  assert.equal((assets.match(/<button/g) ?? []).length, 1, "subgraph list uses native buttons");
+  assert.match(assets, /<Input ref=/);
   assert.match(lineage, /<LineageCanvas/);
   assert.doesNotMatch(lineage, /from "@cloudflare\/kumo\//);
 });

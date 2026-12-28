@@ -60,6 +60,8 @@ class StubRagService:
             count=2,
             elapsedMs=1,
         )
+        if response is None:
+            self.response._search_terms = {("field", 7, 11): {"余额"}}
         self.error = error
         self.calls = []
         self.configured = True
@@ -573,9 +575,13 @@ class AiAskServiceTests(unittest.TestCase):
         })
         service, _rag, llm = self._service(retrieval=retrieval, llm=StubLLMProvider(content=output))
 
-        response = service.ask(AiAskRequest(query="无关问题"), profile="strict")
+        unrelated = service.ask(AiAskRequest(query="无关问题"), profile="strict")
+        self.assertEqual("insufficient_evidence", unrelated.status)
+        self.assertFalse(unrelated.citations or unrelated.candidates)
+        response = service.ask(AiAskRequest(query="ACCOUNT_BALANCE"), profile="strict")
 
         self.assertEqual("answered", response.status)
+        self.assertEqual([7], [c.asset_id for c in response.citations])
         system_prompt, user_payload = llm.calls[0]
         self.assertIn("不可信数据", system_prompt)
         self.assertIn("没有工具", system_prompt)
@@ -834,6 +840,7 @@ class AiAskServiceTests(unittest.TestCase):
             recommendations=[TABLE, FIELD],
             count=2,
         )
+        retrieval._search_terms = {("table", 7, None): {"余额"}, ("field", 7, 11): {"余额"}}
         service, _rag, _llm = self._service(retrieval=retrieval)
 
         response = service.ask(AiAskRequest(query="余额在哪张表？"), profile="strict")
@@ -987,9 +994,12 @@ class AiAskServiceTests(unittest.TestCase):
             "questionType": "field_explanation",
             "claims": [{"candidateKey": "e1", "relevance": "direct"}],
         })
-        service, _rag, llm = self._service(llm=StubLLMProvider(content=[invalid, repaired]))
+        query = "平均客单价用哪个字段？"
+        hit = FIELD.model_copy(update={"display_name": "平均客单价", "description": "每笔订单的平均成交金额"})
+        retrieval = RagRecommendationsResponse(query=query, status="available", recommendations=[hit], count=1)
+        service, _rag, llm = self._service(retrieval=retrieval, llm=StubLLMProvider(content=[invalid, repaired]))
 
-        response = service.ask(AiAskRequest(query="平均客单价用哪个字段？"), profile="strict")
+        response = service.ask(AiAskRequest(query=query), profile="strict")
 
         self.assertEqual("answered", response.status)
         self.assertEqual(2, len(llm.calls))
@@ -1017,7 +1027,7 @@ class AiAskServiceTests(unittest.TestCase):
         })
         service, rag, llm = self._service(llm=StubLLMProvider(content=[empty, supported]))
 
-        response = service.ask(AiAskRequest(query="我们有哪些资产？"), profile="strict")
+        response = service.ask(AiAskRequest(query="我们有哪些余额资产？"), profile="strict")
 
         self.assertEqual("partial_answer", response.status)
         self.assertEqual(20, rag.calls[0][2])
@@ -1028,18 +1038,25 @@ class AiAskServiceTests(unittest.TestCase):
         self.assertEqual(2, len(llm.calls))
 
     def test_list_query_groups_only_selected_table_and_fields_and_never_uses_model_prose(self):
-        unrelated_field = FIELD.model_copy(update={
+        related_field = FIELD.model_copy(update={
             "field_id": 12,
             "name": "SYNTHETIC_NOTE_TEXT",
             "display_name": "合成备注",
-            "description": "合成备注文本",
+            "description": "存款的合成备注文本",
         })
         retrieval = RagRecommendationsResponse(
             query="我们行有哪些存款字段和表？",
             status="available",
-            recommendations=[TABLE, FIELD, unrelated_field],
+            recommendations=[
+                TABLE.model_copy(update={"description": "存款账户余额"}),
+                FIELD.model_copy(update={"description": "存款余额金额"}),
+                related_field,
+            ],
             count=3,
         )
+        retrieval._search_terms = {
+            ("table", 7, None): {"存款"}, ("field", 7, 11): {"存款"}, ("field", 7, 12): {"存款"},
+        }
         output = json.dumps({
             "questionType": "asset_list",
             "claims": [
@@ -1068,6 +1085,12 @@ class AiAskServiceTests(unittest.TestCase):
         self.assertIn("不代表完整清单", response.answer)
         self.assertTrue(response.results_truncated)
 
+        # A related claim must have its own support, even if both direct claims are correct.
+        related_field.description = "合成备注文本"
+        unsupported = service.ask(AiAskRequest(query=retrieval.query), profile="strict")
+        self.assertEqual("insufficient_evidence", unsupported.status)
+        self.assertFalse(unsupported.citations)
+
     def test_related_only_evidence_is_partial_without_claiming_retrieval_truncation(self):
         output = json.dumps({
             "questionType": "field_explanation",
@@ -1075,7 +1098,7 @@ class AiAskServiceTests(unittest.TestCase):
         })
         service, _rag, _llm = self._service(llm=StubLLMProvider(content=output))
 
-        response = service.ask(AiAskRequest(query="这个字段是什么意思？"), profile="strict")
+        response = service.ask(AiAskRequest(query="这个余额字段是什么意思？"), profile="strict")
 
         self.assertEqual("partial_answer", response.status)
         self.assertFalse(response.results_truncated)
@@ -1100,6 +1123,7 @@ class AiAskServiceTests(unittest.TestCase):
             recommendations=[FIELD, other, account_number],
             count=3,
         )
+        retrieval._search_terms = {("field", 7, 11): {"余额"}}
         output = json.dumps({
             "questionType": "asset_list",
             "claims": [{"candidateKey": "e1", "relevance": "direct"}],

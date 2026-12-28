@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { flushSync } from "react-dom";
 import { VITE_API_MODE } from "../config/apiMode.ts";
 import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -35,6 +36,7 @@ import {
   askAiWithExecution,
   type AiAskExecutionEvent,
   type AiAskExecutionStatus,
+  type AskTarget,
 } from "../api/aiAskExecution.ts";
 import { executionWasInterrupted } from "../api/aiAskExecutionSummary.ts";
 import type { DevelopmentAnswer } from "../api/indicatorDevelopment.ts";
@@ -45,7 +47,7 @@ import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
 import { useAppearance } from "../appearance/AppearanceProvider.tsx";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
-import { clearCompletedAsk, hasCompletedAskFor, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
+import { clearCompletedAsk, hasBusinessAnswer, hasCompletedAskFor, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
 import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import { portalRecommendationLabel, portalStatLabel } from "./portal/portalCopy.ts";
 import { askErrorText, askUnavailableText, countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
@@ -296,6 +298,7 @@ interface AiAskSectionProps {
   protocolError: boolean;
   executionRunId: number;
   onRetry: () => void;
+  onChoose: (choice: AskTarget) => void;
   onCancel: () => void;
   onNavigate: ((target: SearchNavigationTarget, term: string) => void) | undefined;
 }
@@ -312,14 +315,24 @@ function AiAskSection({
   protocolError,
   executionRunId,
   onRetry,
+  onChoose,
   onCancel,
   onNavigate,
 }: AiAskSectionProps) {
   const { t } = useTranslation();
   if (!query) return null;
+  const evidenceState = executionEvents.find(event =>
+    (event.stepId === "business-evidence" || event.stepId === "indicator-evidence")
+    && (event.event === "step_complete" || event.event === "step_error"))?.data?.["status"];
+  const verificationLimited = executionEvents.some(event => event.stepId === "verification"
+    && event.event === "step_complete" && event.data?.["truncated"] === true);
+  const empty = evidenceState === "empty" || (evidenceState === undefined && executionEvents.some(event =>
+    event.stepId === "merge" && event.event === "step_complete" && event.data?.["resultCount"] === 0));
+  const noMatches = empty && response?.status === "insufficient_evidence"
+    && response.retrievalStatus === "available" && response.generationStatus === "not_run";
   const responseFailure = !response?.metadataCount
     && (response?.status === "retrieval_unavailable" || response?.status === "generation_unavailable")
-    ? askUnavailableText(response.status, response.reasonCode, t)
+    ? askUnavailableText(response.status, response.reasonCode, t, evidenceState)
     : !response?.metadataCount && (response?.status === "ambiguous_scope" || response?.status === "metadata_count_unavailable")
       ? countFailureCopy(response, t)
       : "";
@@ -336,20 +349,26 @@ function AiAskSection({
   const errorText = error ? askErrorText(error, t) : "";
   const failureMessage = errorText || developmentFailure || responseFailure;
   const showAskResponse = !loading && !failureMessage && response !== null;
+  const mayClarify = showAskResponse && !developmentRun && executionStatus === "completed"
+    && response.status === "insufficient_evidence" && response.generationStatus === "not_run";
+  const choices = mayClarify ? executionEvents.find(event => event.data?.choices)?.data?.choices : undefined;
+  const chooseType = mayClarify && !choices && /^[A-Za-z_][A-Za-z0-9_$-]{0,127}$/.test(query)
+    && executionEvents.some(event => event.stepId.startsWith("search-") && event.data?.["dapMode"] === "external")
+    && !executionEvents.some(event => event.stepId === "indicator-evidence");
   const sourceCandidates = response
     ? selectVerifiedCitedCandidates(response.candidates, response.citations)
     : [];
   const title = developmentRun ? t("development.mode") : t("aiAsk.title");
   const answerLabel = response?.status === "partial_answer" ? t("aiAsk.partialAnswer") : t("aiAsk.answerLabel");
-  let answerNote = "";
+  let answerNote = noMatches ? t("aiAsk.notes.empty") : "";
   if (response?.status === "partial_answer" && sourceCandidates.length > 0) {
     if (response.resultsTruncated) answerNote = t("aiAsk.notes.partialTruncated");
     else if (sourceCandidates.some(item => item.relevance === "direct")) answerNote = t("aiAsk.notes.partialDirect");
     else answerNote = t("aiAsk.notes.partialRelated");
   }
-  const retrievalNote = response?.status === "answered" && response.resultsTruncated
-    ? t("aiAsk.notes.truncated")
-    : response?.retrievalStatus === "degraded" ? t("aiAsk.notes.degraded") : "";
+  const retrievalNote = verificationLimited ? t("aiAsk.notes.verificationLimited")
+    : response?.status === "answered" && response.resultsTruncated ? t("aiAsk.notes.truncated")
+      : response?.retrievalStatus === "degraded" ? t("aiAsk.notes.degraded") : "";
   return (
     <Surface render={<section />} className="sp-ai-group" aria-label={t("aiAsk.region")}>
       <header className="sp-ai-answer-head">
@@ -379,8 +398,23 @@ function AiAskSection({
         {showAskResponse && (
           <>
             {response.statisticalResult && <AiAskStatisticalCard result={response.statisticalResult} />}
-            {!response.metadataCount && response.answer.trim() && (
+            {(!choices || inputValue.trim() !== query) && !response.metadataCount && response.answer.trim() && (
               <AiAskAnswer answer={response.answer} label={answerLabel} />
+            )}
+            {(choices || chooseType) && inputValue.trim() === query && (
+              <div className="sp-ai-choices" role="group" aria-label={t("aiAsk.clarify.title")}>
+                <p>{t(choices ? "aiAsk.clarify.asset" : "aiAsk.clarify.type")}</p>
+                {choices?.map(({ kind, locator, name, code }) => (
+                  <Button key={locator} variant="secondary" type="button" onClick={() => onChoose({ kind, locator })}>
+                    <span>{name} <code>{code}</code></span>
+                  </Button>
+                ))}
+                {chooseType && (["indicator", "report", "api"] as const).map(kind => (
+                  <Button key={kind} variant="secondary" type="button" onClick={() => onChoose({ kind })}>
+                    {t(`aiAsk.citations.types.${kind}`)}
+                  </Button>
+                ))}
+              </div>
             )}
             {(answerNote || retrievalNote) && (
               <p className="sp-ai-answer-note">{[answerNote, retrievalNote].filter(Boolean).join(" ")}</p>
@@ -470,6 +504,7 @@ export function SearchPortalPage({
   const developmentRun = useRef(false);
   const [developmentScope, setDevelopmentScope] = useState<AiAskAvailability["indicatorDevelopmentScope"]>();
   const submittedQuestion = useRef("");
+  const submittedTarget = useRef<AskTarget | undefined>(undefined);
   const [developmentAnswer, setDevelopmentAnswer] = useState<DevelopmentAnswer | null>(null);
   const aiEnabled = aiAvailable === true;
   const [aiQuery, setAiQuery] = useState("");
@@ -641,6 +676,7 @@ export function SearchPortalPage({
     initialSearchBootstrapPendingRef.current = false;
     initialSearchLocationRef.current = "";
     submittedQuestion.current = "";
+    submittedTarget.current = undefined;
     clearCompletedAsk();
     stopTyping();
     const preservedScope = validScopeKeys.has(nextScope)
@@ -702,6 +738,7 @@ export function SearchPortalPage({
     stopTyping();
     initialSearchBootstrapPendingRef.current = false;
     submittedQuestion.current = "";
+    submittedTarget.current = undefined;
     clearCompletedAsk();
     setDevelopmentMode(false);
     const seq = ++requestSeq.current;
@@ -775,7 +812,7 @@ export function SearchPortalPage({
       });
   };
 
-  const runAiAsk = (rawQuery = query, asDevelopment = developmentMode): void => {
+  const runAiAsk = (rawQuery = query, asDevelopment = developmentMode, target?: AskTarget): void => {
     const question = String(rawQuery ?? "").trim();
     if (!publicAccessReady || !aiEnabled || (asDevelopment && !developmentAllowed)) return;
     if (aiAbortController.current && submittedQuestion.current === question && developmentRun.current === asDevelopment) return;
@@ -796,6 +833,7 @@ export function SearchPortalPage({
     aiAbortController.current = controller;
     setQuery(question);
     submittedQuestion.current = question;
+    submittedTarget.current = target;
     developmentRun.current = asDevelopment;
     setDevelopmentMode(asDevelopment);
     setDevelopmentDenied(false);
@@ -833,6 +871,7 @@ export function SearchPortalPage({
       10,
       controller.signal,
       asDevelopment ? "indicator_development" : undefined,
+      target,
     )
       .then(({ response, status }) => {
         if (seq !== aiRequestSeq.current) return;
@@ -910,6 +949,13 @@ export function SearchPortalPage({
     }
   });
   const onLeave = useEffectEvent(discardDevelopment);
+  const discardTransientAsk = useEffectEvent(() => {
+    // Back/forward cache can restore the entire DOM without reading history.state.
+    // A pending stream could still produce a scoped reference after that restore.
+    if (!developmentRun.current && (aiLoading || aiAbortController.current || submittedTarget.current || hasBusinessAnswer(aiExecutionEvents))) {
+      flushSync(() => resetSearchState());
+    }
+  });
   const { auth, revalidateSession } = useAuth();
   // A failed availability check can hide the Ask panel while its question is still in the URL.
   // Only submitting a keyword search hands the URL back to search.
@@ -960,6 +1006,10 @@ export function SearchPortalPage({
       window.clearTimeout(timer);
       onLeave();
     }
+    function onPageHide() {
+      discardTransientAsk();
+      leave();
+    }
     function onVisibility() {
       if (document.hidden) leave();
       else refresh();
@@ -968,7 +1018,7 @@ export function SearchPortalPage({
     window.addEventListener("app:signed-out", onAskAccessLost);
     window.addEventListener("pageshow", refresh);
     window.addEventListener("focus", refresh);
-    window.addEventListener("pagehide", leave);
+    window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.clearTimeout(timer);
@@ -976,7 +1026,7 @@ export function SearchPortalPage({
       window.removeEventListener("app:signed-out", onAskAccessLost);
       window.removeEventListener("pageshow", refresh);
       window.removeEventListener("focus", refresh);
-      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [publicAccessReady, availabilityRetry]);
@@ -1119,9 +1169,12 @@ export function SearchPortalPage({
     : aiExecutionStatus === "cancelled" ? t("askExecution.statuses.cancelled")
       : aiProgressInterrupted ? t("askExecution.overall.interrupted")
         : aiExecutionStatus === "failed" ? t("askExecution.overall.failed")
-          : aiExecutionStatus === "completed" ? t("askExecution.statuses.completed") : t("askExecution.overall.idle");
+          : aiExecutionStatus === "completed" && aiExecutionEvents.some(event => event.data?.choices)
+            ? t("aiAsk.clarify.title")
+            : aiExecutionStatus === "completed" ? t("askExecution.statuses.completed") : t("askExecution.overall.idle");
   const aiAnswerStatus = aiExecutionStatus === "completed" && aiResponse?.status === "partial_answer" ? t("aiAsk.partialStatus")
-    : aiExecutionStatus === "completed" && aiResponse?.status === "insufficient_evidence" ? t("aiAsk.insufficientStatus") : aiTabStatus;
+    : aiExecutionStatus === "completed" && aiResponse?.status === "insufficient_evidence"
+      && !aiExecutionEvents.some(event => event.data?.choices) ? t("aiAsk.insufficientStatus") : aiTabStatus;
   const searchedAssetIds = new Set(
     groups
       .flatMap((group) => group.items.map((item) => item.assetId))
@@ -1533,7 +1586,8 @@ export function SearchPortalPage({
                 executionStatus={aiExecutionStatus}
                 protocolError={aiProtocolError}
                 executionRunId={aiExecutionRunId}
-                onRetry={() => runAiAsk(aiQuery)}
+                onRetry={() => runAiAsk(aiQuery, developmentRun.current, submittedTarget.current)}
+                onChoose={target => runAiAsk(aiQuery, false, target)}
                 onCancel={cancelAiAsk}
                 onNavigate={handleNavigate}
               />

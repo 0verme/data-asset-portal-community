@@ -447,9 +447,9 @@ export async function getAssetTablePage(params: AssetQueryParams = {}): Promise<
   };
 }
 
-export async function getAssetDetail(identity: AssetIdentity | string): Promise<AssetTableItem> {
+export async function getAssetDetail(identity: AssetIdentity | string, signal?: AbortSignal): Promise<AssetTableItem> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote(assetResourcePath(identity));
+    const payload = await requestRemote(assetResourcePath(identity), { signal });
     return normalizeTable(normalizeDetail(payload));
   }
 

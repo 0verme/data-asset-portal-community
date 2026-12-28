@@ -383,8 +383,12 @@ Schema v1 baselines with only `homepage.items` remain valid. Omitted fields reta
 their current value when applying in place, or their default when rebuilding
 the demo database. Ordinary releases and `NO_UPDATE` keep the database settings.
 Brand text and image references
-use the management contract. Use explicit `local`, `external` or `hybrid` when
-setting retrieval mode. AI `dailyLimit: null` follows the management no-op
+use the management contract. Choose `local` or `external` for new retrieval
+settings. An older `hybrid` baseline requires index proof and targets Local
+when disabled or External when enabled. Complete the online verification in
+the management console before saving an enabled legacy row as External.
+See the [migration and rollback guide](../../DEPLOYMENT.md#external-运行索引核验与旧配置迁移).
+AI `dailyLimit: null` follows the management no-op
 contract. Omit optional values to leave them alone. For recovery from an
 incompatible baseline, retain the failing file for private diagnosis and
 replace it under the lock with the verified previous baseline. If rolling

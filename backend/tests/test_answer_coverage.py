@@ -39,12 +39,13 @@ class CoverageTests(unittest.TestCase):
             kind: lambda _, kind=kind: self.details[kind] for kind in self.details
         })
         self.items = [
-            RagRecommendation(assetType="table", assetId=i, name=f"SENSOR_{i}") for i in self.assets.details
+            RagRecommendation(assetType="table", assetId=i, name=f"SENSOR_{i}", retrievalSource="local")
+            for i in self.assets.details
         ]
         self.fields = [RagRecommendation(assetType="field", assetId=1, fieldId=f["fieldId"], name=f["name"],
-                                         relatedTable={"assetId": 1, "name": self.table})
+                                         relatedTable={"assetId": 1, "name": self.table}, retrievalSource="local")
                        for f in self.assets.details[1]["fields"]]
-        self.typed = [RagRecommendation(assetType=kind, assetId=code, name=code)
+        self.typed = [RagRecommendation(assetType=kind, assetId=code, name=code, retrievalSource="local")
                       for kind, code in (("indicator", self.metric), ("report", self.report))]
         self.local = Mock()
         self.local.load_candidate_catalog.side_effect = lambda ids, fields, **_: self.assets.get_rag_candidate_catalog(ids, fields)
@@ -186,6 +187,14 @@ class CoverageTests(unittest.TestCase):
         result = self.ask("按测站与探头看每日温度与湿度，应该找哪张汇总表？", terms=["温度", "湿度"])
         self.assertEqual("partial_answer", result.status)
         self.assertEqual("coverage_unproven", self.steps["generating"]["coverageReason"])
+
+    def test_single_keyword_does_not_prove_a_multi_condition_table_location(self):
+        self.items = [self.items[1]]
+        self.assets.details[2]["desc"] = "按测站汇总温度"
+        result = self.ask("按测站与探头看每日温度与湿度，应该找哪张汇总表？", terms=["测站"])
+        self.assertEqual("insufficient_evidence", result.status)
+        self.assertEqual("not_run", result.generation_status)
+        self.assertFalse(result.citations or result.candidates)
 
     def test_directory_failure_and_empty_result(self):
         self.local.load_candidate_catalog.side_effect = RuntimeError("offline")

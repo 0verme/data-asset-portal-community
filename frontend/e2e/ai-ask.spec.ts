@@ -158,12 +158,17 @@ function sseResponse<T extends {
       emit("step_complete", "rag-round-1", "首轮检索结束。", { round: 1, queryCount: 1, requestCount, resultCount: count });
       const fields = candidates.filter(item => item.assetType === "field");
       const selectedAssetIds = [...new Set(fields.map(field => field.assetId))];
-      stage("merge", "已按跨查询排名融合合并并去重候选。", {
-        requestCount, retrievalRounds: 1, resultCount: count,
-        deduplicatedCount: count, selectedAssetIds,
-        fusionMethod: "reciprocal_rank_fusion",
-      });
-      if (count) {
+      if (!count) {
+        stage("merge", "已合并检索结果；没有找到可核实资产。", {
+          requestCount, retrievalRounds: 1, resultCount: 0, deduplicatedCount: 0,
+        });
+      } else {
+        // Retain the legacy answer fixture for the RRF history assertion.
+        stage("merge", "已按跨查询排名融合合并并去重候选。", {
+          requestCount, retrievalRounds: 1, resultCount: count,
+          deduplicatedCount: count, selectedAssetIds,
+          fusionMethod: "reciprocal_rank_fusion",
+        });
         const source = "dap_authoritative_metadata";
         emit("step_start", "verification", "正在核实资产明细。", { candidateCount: count, phase: "database" });
         for (const assetId of selectedAssetIds) {
@@ -664,46 +669,52 @@ test("count directory back and refresh restore the completed card without anothe
   expect(fixtures.asked.map((item) => item.query)).toEqual([query, query, "next question"]);
 });
 
-test("production SSE replay renders the Phase 2 answer and server cancellation", async ({ page }, testInfo) => {
-  const path = new URL("../../backend/tests/fixtures/ai_ask_stream_contract.json", import.meta.url);
-  const { scenarios } = JSON.parse(readFileSync(path, "utf8")) as {
-    scenarios: { name: string; query: string; events: { event: string; data: string }[] }[];
-  };
-  await openAiPortal(page);
-  let posts = 0;
-  await page.route("**/api/ai/ask/stream", async (route) => {
-    const { query } = route.request().postDataJSON();
-    const record = scenarios.find((s) => s.query === query && ["local_answered", "cancelled"].includes(s.name))!;
-    posts++;
-    return route.fulfill({
-      contentType: "text/event-stream",
-      body: ": keep-alive\n\n" + record.events.map((f) => `event: ${f.event}\ndata: ${f.data}\n\n`).join(""),
+for (const [sample, answer] of [["contract", "local_answered"], ["legacy", "hybrid_answered"]] as const) {
+  test(`production SSE replay renders the Phase 2 answer and server cancellation (${sample})`, async ({ page }, testInfo) => {
+    const path = new URL(`../../backend/tests/fixtures/ai_ask_stream_${sample}.json`, import.meta.url);
+    const { scenarios } = JSON.parse(readFileSync(path, "utf8")) as {
+      scenarios: { name: string; query: string; events: { event: string; data: string }[] }[];
+    };
+    await openAiPortal(page);
+    let posts = 0;
+    await page.route("**/api/ai/ask/stream", async (route) => {
+      const { query } = route.request().postDataJSON();
+      const record = scenarios.find((s) => s.query === query && [answer, "cancelled"].includes(s.name))!;
+      posts++;
+      return route.fulfill({
+        contentType: "text/event-stream",
+        body: ": keep-alive\n\n" + record.events.map((f) => `event: ${f.event}\ndata: ${f.data}\n\n`).join(""),
+      });
     });
+    const input = page.getByRole("textbox", { name: "搜索数据资产" });
+    const ask = page.getByRole("button", { name: "问 AI", exact: true });
+    const label = "DAP683_REDEMPTION_DAILY";
+    await input.fill(label);
+    await ask.click();
+    await expect(page.getByLabel(sample === "legacy" ? "AI 部分回答" : "AI 回答摘要")).toContainText("验收门店兑换核销日表");
+    const source = page.getByRole("button", { name: `查看数据表详情：${label} · 验收门店兑换核销日表` });
+    await expect(source).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("phase2-replayed-answer.png"), fullPage: true });
+    await source.click();
+    await expect(page).toHaveURL(/assetId=31/);
+    await page.goBack();
+    await expect(source).toBeVisible();
+    await page.reload();
+    await expect(source).toBeVisible();
+    expect(posts).toBe(1);
+    if (sample === "legacy") {
+      await expect(page.getByLabel("AI 部分回答")).toContainText("Hybrid 仅执行 Local");
+      expect(await page.evaluate(() => JSON.stringify(history.state?.dapCompletedAskV1))).toContain("external-gate");
+    }
+    await input.fill("取消问答");
+    await ask.click();
+    await expect(page.locator(".sp-ai-state[role=status]")).toHaveText("问答已取消。");
+    await page.reload();
+    await expect(ask).toBeVisible();
+    await expect(source).toHaveCount(0);
+    expect(posts).toBe(2);
   });
-  const input = page.getByRole("textbox", { name: "搜索数据资产" });
-  const ask = page.getByRole("button", { name: "问 AI", exact: true });
-  const label = "DAP683_REDEMPTION_DAILY";
-  await input.fill(label);
-  await ask.click();
-  await expect(page.getByLabel("AI 回答摘要")).toContainText("验收门店兑换核销日表");
-  const source = page.getByRole("button", { name: `查看数据表详情：${label} · 验收门店兑换核销日表` });
-  await expect(source).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("phase2-replayed-answer.png"), fullPage: true });
-  await source.click();
-  await expect(page).toHaveURL(/assetId=31/);
-  await page.goBack();
-  await expect(source).toBeVisible();
-  await page.reload();
-  await expect(source).toBeVisible();
-  expect(posts).toBe(1);
-  await input.fill("取消问答");
-  await ask.click();
-  await expect(page.locator(".sp-ai-state[role=status]")).toHaveText("问答已取消。");
-  await page.reload();
-  await expect(ask).toBeVisible();
-  await expect(source).toHaveCount(0);
-  expect(posts).toBe(2);
-});
+}
 
 test("existing q/scope URL filters restore the traditional search result mode", async ({ page }) => {
   const query = "candidate account balance";
@@ -1137,9 +1148,13 @@ test("true zero-match offers AI with the existing query; no-evidence refusal is 
   await input.fill(query);
   await ask.click();
   await expect(page.getByText("当前元数据不足以确认。", { exact: true })).toBeVisible();
+  await expect(page.locator(".sp-ai-answer-note")).toContainText("本次检索未返回匹配项");
   const progress = page.locator(".sp-ai-execution");
   await progress.locator(":scope > summary").click();
-  await expect(progress).toContainText("跨查询去重后保留 0 个候选资产身份。");
+  await expect(progress).toContainText("已合并检索结果；没有找到可核实资产。");
+  await expect(progress).toContainText("去重后保留 0 个候选资产身份。");
+  await expect(progress).not.toContainText("RRF");
+  await expect(progress).not.toContainText("同一身份只保留第一次命中");
   await expect(progress).not.toContainText("模型已基于");
   expect(fixtures.asked[0]?.query).toBe(query);
   await expect(input).toHaveValue(query);
@@ -1655,7 +1670,7 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
     // This fixture lives on a separate local port and sends each SSE frame over HTTP.
     response.setHeader("Access-Control-Allow-Origin", portalOrigin);
     response.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-    response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    response.setHeader("Access-Control-Allow-Headers", "Content-Type, Prefer");
     if (request.method === "OPTIONS") {
       response.writeHead(204).end();
       return;
@@ -1721,6 +1736,7 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
     await status("typing");
     await ask.click();
     const first = await getStream(0);
+    expect(first.req.headers["prefer"]).toBe("ask-choices");
     await status("processing");
     await expect(ask).toHaveAttribute("aria-busy", "true");
     await expect(ask).toBeDisabled();
@@ -2695,4 +2711,49 @@ test("same-name metric and field citations identify the type on separate disclos
     await expect(sources.getByRole("button", { expanded: true })).toHaveCount(1);
     await toggle.press("Enter");
   }
+});
+
+test("clarification keeps the original question and only sends the chosen locator on confirmation", async ({ page }) => {
+  await openAiPortal(page);
+  const query = "观测时长该看哪份日报？";
+  const locator = `b1.7a175c93-5800-4589-9932-310baaf4fa1d.${"a".repeat(64)}`;
+  const option = { kind: "report", name: "月面观测日报", code: "RPT_MOON", locator };
+  const posts: Array<{ query: string; target?: unknown }> = [];
+  await page.route("**/api/ai/ask/stream", async route => {
+    expect(route.request().headers()["prefer"]).toBe("ask-choices");
+    posts.push(route.request().postDataJSON());
+    const response = {
+      ...answer(query), status: "insufficient_evidence", generationStatus: "not_run",
+      citations: [], candidates: [], answer: "请选择登记。", reasonCode: "insufficient_evidence",
+    };
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: [
+        executionEvent("step_start", "business-evidence", "核对登记", {}),
+        executionEvent("step_complete", "business-evidence", "请选择登记", posts.length === 1
+          ? { status: "clarification", choices: [option] } : { status: "empty" }),
+        executionEvent("answer", "answer", "核验结束", { response }),
+        executionEvent("done", "done", "结束", { status: "completed" }),
+      ].join(""),
+    });
+  });
+  const input = page.getByRole("textbox", { name: "搜索数据资产" });
+  await input.fill(query);
+  await page.getByRole("button", { name: "问 AI", exact: true }).click();
+  const choice = page.getByRole("button", { name: /月面观测日报/ });
+  await expect(choice).toBeVisible();
+  await expect(page.locator(".sp-ai-candidate")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(locator);
+  await input.fill("新问题");
+  await expect(choice).toHaveCount(0);
+  await input.fill(query);
+  expect(posts).toHaveLength(1);
+  expect(posts[0]?.target).toBeUndefined();
+  await choice.press("Enter");
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1]).toMatchObject({ query, target: { kind: "report", locator } });
+  await expect(choice).toHaveCount(0);
+  await page.reload();
+  await expect(choice).toHaveCount(0);
+  expect(posts).toHaveLength(2);
 });

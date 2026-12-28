@@ -28,7 +28,7 @@ from backend.tests.test_ai_ask_execution_service import StubLLMProvider
 
 @unittest.skipUnless(all(os.getenv(k) for k in ("LAB_TEST_PYTHON", "LAB_TEST_SOURCE", "LAB_TEST_BGE_MODEL")),
                      "requires RAG Lab checkout, independent Python and offline BGE weights")
-class HybridCrossRepoTests(unittest.TestCase):
+class MigratedExternalCrossRepoTests(unittest.TestCase):
     def test_published_generation_and_sqlite_question(self):
         fixture_class = test_snapshot_listener.SnapshotListenerTests
         fixture_class.setUpClass()
@@ -88,7 +88,7 @@ class HybridCrossRepoTests(unittest.TestCase):
                 self.fail("RAG service did not start")
         lab("publish", "--expect-generation", generation, "--service-url", origin)
         lab("verify")
-        config = {"retrievalMode": "hybrid", "enabled": True, "serviceUrl": origin, "timeoutMs": 5000}
+        config = {"retrievalMode": "external", "requireIndexProof": True, "enabled": True, "serviceUrl": origin, "timeoutMs": 5000}
         with patch.dict(os.environ, {"DAP_SNAPSHOT_CATALOG_ID": "synthetic-catalog",
                                      "DAP_SNAPSHOT_WORKLOAD_ID": "snapshot-owner"}):
             http = RagSearchHttpClient()
@@ -109,7 +109,8 @@ class HybridCrossRepoTests(unittest.TestCase):
                                   request_id="697-loopback", event_callback=lambda e, p: events.append((e, p)))
             reports = [p["data"] for e, p in events if e == "step_complete"
                        and p["step_id"].startswith("search-")]
-            self.assertEqual({"local", "external"}, {r["providerBranch"] for r in reports if r["verifiedCount"]})
+            self.assertEqual({"external"}, {r["providerBranch"] for r in reports if r["verifiedCount"]})
+            self.assertEqual(1, len(reports))
             self.assertTrue(any(r["providerBranch"] == "external" and r["requestCount"] == 1 for r in reports))
             self.assertIn(answer.status, {"answered", "partial_answer"}, answer.reason_code)
             self.assertTrue(answer.citations)

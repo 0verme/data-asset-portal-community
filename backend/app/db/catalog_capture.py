@@ -36,6 +36,32 @@ _TABLES = (
 )
 
 
+def missing_catalog_identities(read, identities):
+    """Check only held primary keys and field ownership within the caller's read view."""
+    from sqlalchemy import select
+
+    from .tables import asset_field, asset_table
+
+    missing = set(identities)
+    tables = [asset for asset, field in identities if field is None]
+    fields = [field for _, field in identities if field is not None]
+    # Bound parameters below SQLite's limit. Each field in a validated
+    # projection has a corresponding parent in the table set.
+    for offset in range(0, len(tables), 500):
+        rows = read(select(asset_table.c.asset_id).where(
+            asset_table.c.is_deleted == "N",
+            asset_table.c.asset_id.in_(tables[offset:offset + 500]),
+        ))
+        missing.difference_update((row["asset_id"], None) for row in rows)
+    for offset in range(0, len(fields), 500):
+        rows = read(select(asset_field.c.asset_id, asset_field.c.field_id).where(
+            asset_field.c.is_deleted == "N",
+            asset_field.c.field_id.in_(fields[offset:offset + 500]),
+        ))
+        missing.difference_update((row["asset_id"], row["field_id"]) for row in rows)
+    return missing
+
+
 def catalog_nul_marker(config, column):
     """SQLite substr() stops at NUL. PostgreSQL UTF-8 text rejects it at input."""
     if config["type"] == "postgres":

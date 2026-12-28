@@ -3,6 +3,12 @@ import type { LineageNode } from "../../api/lineage.ts";
 export const UNCLASSIFIED_SCHEMA_KEY = "unclassified";
 export const UNCLASSIFIED_SCHEMA_LABEL = "未分类";
 
+export interface LineageFocusRequest {
+  nodeId: string;
+  sequence: number;
+  target: "canvas" | "inspector";
+}
+
 export interface LineageSchemaGroup {
   key: string;
   schemaName: string | null;
