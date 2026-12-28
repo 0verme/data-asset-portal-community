@@ -1148,6 +1148,7 @@ test("true zero-match offers AI with the existing query; no-evidence refusal is 
   await input.fill(query);
   await ask.click();
   await expect(page.getByText("当前元数据不足以确认。", { exact: true })).toBeVisible();
+  await expect(page.locator(".sp-ai-answer-note")).toContainText("本次检索未返回匹配项");
   const progress = page.locator(".sp-ai-execution");
   await progress.locator(":scope > summary").click();
   await expect(progress).toContainText("已合并检索结果；没有找到可核实资产。");
