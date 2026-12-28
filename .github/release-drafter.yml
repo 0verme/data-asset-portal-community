@@ -20,7 +20,7 @@ categories:
       - "area/frontend"
       - "area/database"
       - "area/demo"
-change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
+change-template: "- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)"
 change-title-escapes: "\\<*_&"
 version-resolver:
   major:
