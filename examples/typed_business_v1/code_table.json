@@ -1,0 +1,137 @@
+{
+  "projection": {
+    "kind": "projection",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "code_table",
+      "scopeId": "6aae0279676b1be0bb064ee637b067636525a0d3981545b86748b28f8d018aa8",
+      "policyRevision": "d9754874a5900849e421f58a943b784e65a1ce536f2bdfc8a0aa13f967ea9e8a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "81fdd61330635d4789369a37c0faf7edc4da6e792023e9f16a27e8efeeee3a1c"
+    },
+    "coverageByType": {
+      "code_table": "complete"
+    },
+    "entityCount": 1,
+    "items": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "code_table",
+          "entityId": "8626ef73-77f5-46a6-ba10-31a74e1ca0c2"
+        },
+        "parentRef": null,
+        "name": "月相分类",
+        "code": "CT_PHASE",
+        "summary": null,
+        "sourceVersion": "343752155a2ce90fb0267312452f65fef5e3e0ac95ac96b80498f159a9841cd6"
+      }
+    ]
+  },
+  "confirmation": {
+    "kind": "confirmation",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "code_table",
+      "scopeId": "6aae0279676b1be0bb064ee637b067636525a0d3981545b86748b28f8d018aa8",
+      "policyRevision": "d9754874a5900849e421f58a943b784e65a1ce536f2bdfc8a0aa13f967ea9e8a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "81fdd61330635d4789369a37c0faf7edc4da6e792023e9f16a27e8efeeee3a1c"
+    },
+    "coverageByType": {
+      "code_table": "complete"
+    },
+    "entityCount": 1
+  },
+  "publication": {
+    "kind": "publication",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "code_table",
+      "scopeId": "6aae0279676b1be0bb064ee637b067636525a0d3981545b86748b28f8d018aa8",
+      "policyRevision": "d9754874a5900849e421f58a943b784e65a1ce536f2bdfc8a0aa13f967ea9e8a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "81fdd61330635d4789369a37c0faf7edc4da6e792023e9f16a27e8efeeee3a1c"
+    },
+    "coverageByType": {
+      "code_table": "complete"
+    },
+    "entityCount": 1,
+    "chunkCount": 1,
+    "templateVersion": "business-chunk/1",
+    "modelRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "artifactDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "indexGeneration": "96530ac854b04b9ece198f68812f75a704ed26d47276e791a8f6325837b003e2"
+  },
+  "search": {
+    "kind": "search",
+    "protocol": "typed-business/1",
+    "entityTypes": [
+      "code_table"
+    ],
+    "topK": 5,
+    "query": "月相分类"
+  },
+  "result": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "96530ac854b04b9ece198f68812f75a704ed26d47276e791a8f6325837b003e2",
+    "coverageByType": {
+      "code_table": "complete"
+    },
+    "truncated": false,
+    "results": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "code_table",
+          "entityId": "8626ef73-77f5-46a6-ba10-31a74e1ca0c2"
+        },
+        "parentRef": null,
+        "sourceVersion": "343752155a2ce90fb0267312452f65fef5e3e0ac95ac96b80498f159a9841cd6",
+        "matchedChunks": [
+          {
+            "chunkId": "564049568473cba812f46b730a787ddc23fc7723aa9226c3abc5fede5e08b4e0",
+            "chunkType": "main",
+            "ordinal": 0,
+            "contentHash": "09a88c33044626f2616d1016e6e3216e6b04e7daf51007edb2c1b163063d770f"
+          }
+        ],
+        "channels": [
+          "bm25",
+          "exact",
+          "vector"
+        ],
+        "rank": 1,
+        "score": 0.25
+      }
+    ]
+  },
+  "empty": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "96530ac854b04b9ece198f68812f75a704ed26d47276e791a8f6325837b003e2",
+    "coverageByType": {
+      "code_table": "complete"
+    },
+    "truncated": false,
+    "results": []
+  },
+  "error": {
+    "kind": "error",
+    "protocol": "typed-business/1",
+    "code": "stale"
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "projection": {
+    "kind": "projection",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "report",
+      "scopeId": "e6d8415e6e5adbf0e5259f9b995a0d02843cca8cfe065f8d9869f09ddc7f13e5",
+      "policyRevision": "e040882474d7e0a21ab24511bff877de85c9199e07fe3e9a2dae3aba2a2c588a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "dc36f2505446bb0da9a0da75a5da555db6ff0c6475f9c9460be13cbe746e01ae"
+    },
+    "coverageByType": {
+      "report": "complete"
+    },
+    "entityCount": 1,
+    "items": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "report",
+          "entityId": "7a175c93-5800-4589-9932-310baaf4fa1d"
+        },
+        "parentRef": null,
+        "name": "月面观测日报",
+        "code": "RPT_MOON",
+        "summary": null,
+        "sourceVersion": "4448caef990216257bed9fcb030b30a4fd8344417ef2a0fa49cfcb36d65757cf"
+      }
+    ]
+  },
+  "confirmation": {
+    "kind": "confirmation",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "report",
+      "scopeId": "e6d8415e6e5adbf0e5259f9b995a0d02843cca8cfe065f8d9869f09ddc7f13e5",
+      "policyRevision": "e040882474d7e0a21ab24511bff877de85c9199e07fe3e9a2dae3aba2a2c588a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "dc36f2505446bb0da9a0da75a5da555db6ff0c6475f9c9460be13cbe746e01ae"
+    },
+    "coverageByType": {
+      "report": "complete"
+    },
+    "entityCount": 1
+  },
+  "publication": {
+    "kind": "publication",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "report",
+      "scopeId": "e6d8415e6e5adbf0e5259f9b995a0d02843cca8cfe065f8d9869f09ddc7f13e5",
+      "policyRevision": "e040882474d7e0a21ab24511bff877de85c9199e07fe3e9a2dae3aba2a2c588a",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "dc36f2505446bb0da9a0da75a5da555db6ff0c6475f9c9460be13cbe746e01ae"
+    },
+    "coverageByType": {
+      "report": "complete"
+    },
+    "entityCount": 1,
+    "chunkCount": 1,
+    "templateVersion": "business-chunk/1",
+    "modelRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "artifactDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "indexGeneration": "1165fc7b95accf59687b289a6b5afb46554be34aced1f07ca209e3c6f63e98a8"
+  },
+  "search": {
+    "kind": "search",
+    "protocol": "typed-business/1",
+    "entityTypes": [
+      "report"
+    ],
+    "topK": 5,
+    "query": "月面观测日报"
+  },
+  "result": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "1165fc7b95accf59687b289a6b5afb46554be34aced1f07ca209e3c6f63e98a8",
+    "coverageByType": {
+      "report": "complete"
+    },
+    "truncated": false,
+    "results": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "report",
+          "entityId": "7a175c93-5800-4589-9932-310baaf4fa1d"
+        },
+        "parentRef": null,
+        "sourceVersion": "4448caef990216257bed9fcb030b30a4fd8344417ef2a0fa49cfcb36d65757cf",
+        "matchedChunks": [
+          {
+            "chunkId": "6616759e1f1fbf14e187e98e5b4a810e40fb20a5fb050b27d7ce5ed7ebb5b892",
+            "chunkType": "main",
+            "ordinal": 0,
+            "contentHash": "3cb565b5595fb6a47b596f59bd1b71af5b352ec0452d06c044688b19003e5719"
+          }
+        ],
+        "channels": [
+          "bm25",
+          "exact",
+          "vector"
+        ],
+        "rank": 1,
+        "score": 0.25
+      }
+    ]
+  },
+  "empty": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "1165fc7b95accf59687b289a6b5afb46554be34aced1f07ca209e3c6f63e98a8",
+    "coverageByType": {
+      "report": "complete"
+    },
+    "truncated": false,
+    "results": []
+  },
+  "error": {
+    "kind": "error",
+    "protocol": "typed-business/1",
+    "code": "stale"
+  }
+}

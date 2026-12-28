@@ -42,6 +42,19 @@
       "tableCountDone": "Exact DAP table COUNT complete.",
       "countAmbiguous": "The DAP catalog count scope could not be determined; COUNT was not run.",
       "countMissing": "The exact DAP catalog COUNT did not return a verifiable number.",
+      "businessLookup": "Access checked. Searching the selected asset type.",
+      "businessRetrieved": "Business asset search finished.",
+      "selectionStarted": "Checking selected evidence against the catalog.",
+      "selectionFinished": "Evidence selection finished.",
+      "selectionFailed": "Evidence selection could not finish.",
+      "releaseFailed": "Verification failed. No citation was issued.",
+      "businessCheck": "Checking the asset type and current permissions.",
+      "businessVerified": "Verified access, identity, source version and supporting evidence.",
+      "businessEmpty": "Search succeeded but returned no candidates. The asset may still exist.",
+      "businessScope": "Searching the specified asset type for the original question.",
+      "registrationScope": "Checking the registration for the specified asset type.",
+      "chooseRegistration": "Choose a registration to check. Results are in search order and have not been cited.",
+      "identifierMismatch": "No returned catalog name matched the identifier. No extra details were read.",
       "mockAnalyze": "Identify what to find in the demo catalog",
       "mockRetrieve": "Search local demo tables and fields",
       "mockOrganize": "Organize matching demo assets",
@@ -58,12 +71,14 @@
       "retryAsset": "The first round found no authorized assets. Running one additional search from the query plan.",
       "retryStart": "Starting the conditional second search round.",
       "retryEnd": "Additional search complete.",
+      "searchEnd": "Search complete.",
       "firstRoundEnd": "First search round complete.",
       "firstRoundStart_one": "Starting the first search round with {{count}} candidate query.",
       "firstRoundStart_other": "Starting the first search round with {{count}} candidate queries.",
       "metricMissing": "Exact catalog search found no verifiable metric target.",
       "mergeFailed": "No verifiable candidates were found, and at least one retrieval request failed or was not sent.",
       "mergeEmpty": "Results merged; no verifiable assets found.",
+      "dedupDone": "Candidates deduplicated by catalog identity in their original order.",
       "mergeDone": "Candidates merged and deduplicated using cross-query rank fusion.",
       "verifyStart": "Reading a bounded set of authoritative DAP details by stable asset ID.",
       "verifyFailed": "Could not read and verify authoritative asset evidence for the answer.",
@@ -133,9 +148,10 @@
       "noHttpRequest": "No request was sent to the RAG HTTP Search API.",
       "limitedSearch": "The search returned only some of the candidates.",
       "rounds": "{{requests}} · search rounds: {{rounds}}",
-      "deduplicated_one": "{{count}} distinct candidate asset remains after cross-query deduplication.",
-      "deduplicated_other": "{{count}} distinct candidate assets remain after cross-query deduplication.",
+      "deduplicated_one": "{{count}} distinct candidate asset remains after deduplication.",
+      "deduplicated_other": "{{count}} distinct candidate assets remain after deduplication.",
       "candidateIds": "Candidate asset IDs: {{ids}}",
+      "stableOrder": "The first result for each identity was kept without reranking.",
       "fusion": "Rank fusion: RRF combines ranks within each query without comparing raw scores.",
       "asset": "Asset: {{table}}",
       "field": "Verified field: {{field}}",
@@ -898,8 +914,7 @@
       "retrievalMode": "AI question retrieval mode",
       "retrievalModes": {
         "local": "Built-in local retrieval (DAP catalog)",
-        "external": "External RAG Search Service",
-        "hybrid": "Hybrid retrieval"
+        "external": "External RAG Search Service"
       },
       "enabled": "Enable external RAG Search Service",
       "enabledDescription": "Controls external service calls and provides the service for optional related asset recommendations on the search page.",
@@ -934,13 +949,18 @@
       "footnote": "The management page or a manual check requests /healthz and /readyz; ordinary search does not run diagnostics. External service errors, a missing token, or catalog validation failures fail closed without affecting deterministic keyword search. DAP does not load the index or call the RAG CLI; the RAG server controls its retrieval algorithm.",
       "retrievalModeDescription": {
         "local": "Search tables, fields, indicators, reports and APIs in the current DAP catalog.",
-        "external": "Find tables and fields through the external service. Service failures are reported.",
-        "hybrid": "Search the original question first, with up to four calls and two concurrent branches. External table and field recall requires verified index provenance and authorization."
+        "external": "Find tables and fields through the external service. Service failures are reported."
       },
       "routing": "Saved DAP mode {{mode}} · Eligible branches {{branches}} · Configured external strategy {{strategy}}",
       "branchDetail": "DAP mode {{mode}} · Retrieval branch {{branch}}",
       "effectiveStrategy": "External retrieval strategy",
-      "sourceUnverified": "External index provenance is unverified. Hybrid questions use authorized Local retrieval only."
+      "oldServer": "This older server still runs Hybrid. Upgrade the server before migrating the retrieval settings.",
+      "legacyHybrid": "A saved Hybrid setting was found.",
+      "legacyDisabled": "RAG was disabled, so questions use Local. Save to confirm the selected mode.",
+      "legacyVerified": "Index verification passed for this account. Questions use External. Save to confirm the mode. Verification runs again for every question.",
+      "legacyBlocked": "RAG was enabled, but verification has not passed ({{reason}}). An administrator can check the service, permissions, source and coverage, or select Local. Question searches are blocked until verification passes.",
+      "proofRequired": "External table and field searches require a verified index source and a pinned generation. Failed verification stops the search with no Local fallback.",
+      "sourceUnverified": "The external index source is unverified. No external search was sent."
     }
   },
   "language": {
@@ -1097,6 +1117,11 @@
     "partialAnswer": "Partial AI answer",
     "partialStatus": "Partial answer",
     "insufficientStatus": "Insufficient evidence",
+    "clarify": {
+      "title": "Needs clarification",
+      "asset": "Which registration do you mean? Select one to look up its code.",
+      "type": "If this is a business code, choose the asset type to look up."
+    },
     "mock": "Demo · Simulated AI answer",
     "question": "Submitted question: {{query}}",
     "retry": "Retry",
@@ -1104,6 +1129,8 @@
       "unavailable": "Unavailable"
     },
     "notes": {
+      "empty": "This search returned no matches. Check the name or code, or rephrase the question.",
+      "verificationLimited": "Only some candidates were verified. Other matches may still need review.",
       "partialTruncated": "This retrieval was limited and may be incomplete. Review the verified citations below.",
       "partialDirect": "The citations below support part of the answer. Other details still need confirmation.",
       "partialRelated": "The available leads are insufficient to directly confirm an answer.",
@@ -1115,6 +1142,10 @@
       "generic": "AI Q&A is unavailable. Try again.",
       "cancelled": "The question was cancelled.",
       "contract": "Could not read AI progress events. A client event error does not establish that retrieval failed: {{message}}",
+      "accessDenied": "This account does not have permission to ask about this asset type.",
+      "notConfigured": "Search approval or an active index is missing for this asset type.",
+      "unsupportedType": "The current data source or search service does not support this asset type.",
+      "unverified": "The catalog and index could not be verified together. No citation was issued.",
       "retrievalTimeout": "Asset retrieval timed out. Catalog evidence is unavailable for this answer. You can still use keyword search.",
       "retrievalUnavailable": "Asset retrieval is temporarily unavailable, so candidate assets could not be confirmed. You can still use keyword search.",
       "dailyQuotaExceeded": "Today's AI Q&A limit has been reached. Try again tomorrow.",
@@ -1136,6 +1167,14 @@
       "http": "The server returned HTTP {{status}}.",
       "totalTimeout": "The question reached the overall time limit."
     },
+    "evidence": {
+      "title": "Verified asset record",
+      "home": "Back to portal",
+      "checking": "Checking the record and your access",
+      "unavailable": "This reference is unavailable",
+      "retry": "The record or your access may have changed. Ask again from the portal.",
+      "scope": "Only approved details for the current account are shown."
+    },
     "citations": {
       "title": "Verified citations",
       "count_one": "{{count}} source",
@@ -1145,7 +1184,9 @@
         "field": "Field",
         "indicator": "Metric",
         "report": "Report",
-        "api": "API"
+        "api": "API",
+        "root": "Word root",
+        "code_table": "Code table"
       },
       "direct": "Direct evidence",
       "related": "Related lead · Indirect",

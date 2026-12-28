@@ -15,12 +15,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ...application import SESSION_COOKIE_NAME, RequestContext
 from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
+from ...services.indicator_retrieval import IndicatorChannel, signed_channel
 from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_access, development_intent
-from ...contracts.ai_ask import AiAskAvailability, AiAskRequest, AiAskResponse
+from ...contracts.ai_ask import AiAskAvailability, AiAskCandidate, AiAskRequest, AiAskResponse, AiAskStreamRequest, AskTarget
+from ...services.ai_ask_business import business_kind
+from ...services.business_search import Denied, resolve_evidence
 from ...services.ai_ask_admission import AIAskAdmissionLease, ai_ask_admission
 from ...services.ai_ask_service import AIAskCancelled, AIAskService
 from ...services.ai_ask_execution_service import (
@@ -41,6 +44,7 @@ from ...settings import get_session_secret
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
+    require_authenticated,
     require_public_catalog_access,
 )
 from ..public_catalog import catalog_access_for_request
@@ -186,6 +190,11 @@ def _register_ai_ask_routes(
         dependencies=[Depends(require_public_catalog_access)],
     )
 
+    def stream_cache_policy(payload, development=False):
+        if development or isinstance(getattr(payload, "target", None), AskTarget) or business_kind(payload.query):
+            return "private, no-store, no-transform"
+        return "no-cache, no-transform"
+
     def subject_options_for(service, subject):
         if subject is None:
             return {}
@@ -212,8 +221,21 @@ def _register_ai_ask_routes(
             # Configuration errors fail closed and never disclose deployment data.
             enabled = False
         access = development_access(context, authorization) if enabled else None
-        if typed_search_factory is not None and access is not None and access[1] is None:
-            access = None  # The approved typed projection requires a signed DAP subject.
+        capabilities = {}
+        if enabled and context.identity is not None:
+            for factory in (ask_typed_search_factory, typed_search_factory):
+                if isinstance(factory, IndicatorChannel) and factory.external():
+                    if factory.purpose == "development" and access is None:
+                        continue
+                    pair = access if factory.purpose == "development" else catalog_access_for_request(
+                        context, authorization,
+                    )
+                    capabilities[factory.purpose] = factory.capability(*pair)
+        if access is not None and (
+            (signed_channel(typed_search_factory) and access[1] is None)
+            or capabilities.get("development", "configured") != "configured"
+        ):
+            access = None
         scope = None
         if access is not None:
             profile, subject = access
@@ -227,6 +249,7 @@ def _register_ai_ask_routes(
                 scope = f"signed_in:{tag.hex()}"
         return AiAskAvailability(
             enabled=enabled,
+            indicatorRetrieval=capabilities or None,
             indicatorDevelopment=True if access is not None else None,
             indicatorDevelopmentScope=scope,
         )
@@ -428,7 +451,7 @@ def _register_ai_ask_routes(
             event_stream(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "no-cache, no-transform",
+                "Cache-Control": stream_cache_policy(payload),
                 "X-Accel-Buffering": "no",
             },
         )
@@ -441,18 +464,20 @@ def _register_ai_ask_routes(
         403: {"description": "Indicator development is disabled or the caller lacks catalog access."},
     })
     async def ask_ai_stream(
-        payload: AiAskRequest | IndicatorDevelopmentRequest,
+        payload: AiAskStreamRequest | IndicatorDevelopmentRequest,
         request: Request,
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         requested_development = isinstance(payload, IndicatorDevelopmentRequest)
+        if isinstance(payload, AiAskStreamRequest) and payload.target is None and request.headers.get("Prefer") == "ask-choices":
+            payload = payload.model_copy(update={"target": "offer"})
         access = None
         if requested_development:
             access = await asyncio.to_thread(
                 development_access, context, authorization, ask_enabled=ai_ask_service.enabled,
             )
-            if access is None or (typed_search_factory is not None and access[1] is None):
+            if access is None or (access[1] is None and await asyncio.to_thread(signed_channel, typed_search_factory)):
                 raise HTTPException(403, detail="指标研发未启用或当前会话无权使用。")
         development = requested_development and development_intent(payload.query)
         if requested_development and not development:
@@ -885,17 +910,42 @@ def _register_ai_ask_routes(
             event_stream(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "private, no-store, no-transform" if requested_development else "no-cache, no-transform",
+                "Cache-Control": stream_cache_policy(payload, requested_development),
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @router.get("/business-evidence/{kind}/{locator}", response_model=AiAskCandidate)
+    def business_evidence(
+        kind: str, locator: str, response: Response,
+        context: RequestContext = Depends(require_authenticated),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        headers = {"Cache-Control": "private, no-store"}
+        response.headers.update(headers)
+        try:
+            if not ai_ask_service.enabled() or len(locator) > 128:
+                raise Denied("unauthorized")
+            profile, subject = catalog_access_for_request(context, authorization)
+            return resolve_evidence(kind, locator, profile, subject)
+        except Denied as exc:
+            if exc.reason != "unavailable":
+                return JSONResponse({"error": {"code": "NOT_FOUND", "message": "引用不可用"}},
+                                    status_code=404, headers=headers)
+        except Exception:
+            LOGGER.warning("Business evidence unavailable without catalog details")
+        return JSONResponse({"error": {"code": "HTTP_503", "message": "引用暂不可用"}},
+                            status_code=503, headers=headers)
 
     @router.post("/ask", response_model=AiAskResponse)
     def ask_ai(
         payload: AiAskRequest,
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
+        response: Response = None,
     ):
+        if response is not None and business_kind(payload.query):
+            response.headers["Cache-Control"] = "private, no-store"
         profile, subject = catalog_access_for_request(context, authorization)
         subject_options = subject_options_for(ai_ask_service, subject)
         lease = ai_ask_admission.acquire()

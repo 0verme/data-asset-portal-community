@@ -17,6 +17,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { DEFAULT_FAVICON_URL, resolveBrandingAssetUrl } from "./api/branding.ts";
+import type { LineageFocusRequest } from "./components/lineage/lineageAssetNavigation.ts";
 import type { LineageBootstrap, LineageNode } from "./api/lineage.ts";
 import { getMenus, MENUS_CHANGED_EVENT } from "./api/menus.ts";
 import type { MenuItem } from "./data/menus.ts";
@@ -141,12 +142,12 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     setLineageSelectedNodeId(nodeId);
     setLineageSelectionSequence((current) => current + 1);
   }, []);
-  const [lineageFocusRequest, setLineageFocusRequest] = useState<{ nodeId: string; sequence: number } | null>(null);
+  const [lineageFocusRequest, setLineageFocusRequest] = useState<LineageFocusRequest | null>(null);
   const lineageFocusSequenceRef = useRef(0);
-  const focusLineageNode = React.useCallback((nodeId: string): void => {
+  const focusLineageNode = React.useCallback((nodeId: string, target: LineageFocusRequest["target"] = "canvas"): void => {
     handleLineageSelectionChange(nodeId);
     lineageFocusSequenceRef.current += 1;
-    setLineageFocusRequest({ nodeId, sequence: lineageFocusSequenceRef.current });
+    setLineageFocusRequest({ nodeId, target, sequence: lineageFocusSequenceRef.current });
   }, [handleLineageSelectionChange]);
   const handleLineageFocusRequestHandled = React.useCallback((sequence: number): void => {
     setLineageFocusRequest((current) => current?.sequence === sequence ? null : current);

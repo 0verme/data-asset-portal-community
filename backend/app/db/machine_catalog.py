@@ -82,6 +82,9 @@ class MachineCatalog:
             raise MachineError()
         db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=0.05)
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
+        # Use the exact registration rule for historical parameter and header codes.
+        # SQLite upper()/trim() alone miss Unicode equivalents.
+        db.create_function("dap_group_code", 1, lambda value: value.strip().upper(), deterministic=True)
         return db
 
     def verify_metric_catalog(self, read, directory, catalog):

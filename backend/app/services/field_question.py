@@ -6,8 +6,6 @@ import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
-from .indicator_development_search import recall_tokens
-
 _LOCATIVE = re.compile(
     r"^(?:请问\s*)?(?:请在|在)?\s*(?P<parent>[^，。；,;?？]{1,128}?)\s*(?:里|内|中)[，,]?\s*"
     r"(?:哪(?:一)?个字段|哪(?:一)?列)\s*(?:表示|代表|对应|记录|存储|用于记录|用于表示|是)\s*(?P<field>[^，。；,;?？]{1,128})[？?。]?$"
@@ -254,7 +252,7 @@ class FieldQuestion:
             )
         ))
         mismatches = set(negated_pair.findall(properties)) - set(negated_pair.findall(query_field))
-        if mismatches & recall_tokens(query_field):
+        if any(pair in query_field for pair in mismatches):
             return 0
         if exact_title:
             populations = re.findall(rf"(?:{exclusions}|不含)([\u3400-\u9fff]{{2,32}}?)(?:的|[）)]|$)", query_field)
@@ -266,16 +264,8 @@ class FieldQuestion:
             return 128 if populations else 256
         if re.search(literal, description, re.I):
             return 128
-        if re.search(r"不含|不计|不包括|非|未|无|排除", query_field):
-            return 0
-        tail = re.search(r"[\u3400-\u9fff]{2}$", query_field)
-        if tail is None or tail[0] not in f"{title} {description}":
-            return 0
-        # A descriptive locator needs more than one overlapping Chinese pair.
-        # The ties are preserved and handled as ambiguity by the caller.
-        subject = recall_tokens(query_field)
-        overlap = subject & recall_tokens(f"{title} {description}")
-        return len(overlap) if len(overlap) >= 2 else 0
+        # Shared character pairs cannot establish a field's identity.
+        return 0
 
 
 def field_question(query: str) -> FieldQuestion | None:

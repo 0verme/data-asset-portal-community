@@ -51,7 +51,7 @@ class LocalSearchProviderTests(unittest.TestCase):
             scope="all",
             limit=4,
             profile="strict",
-            include_field_ids=True,
+            include_field_ids=True, expand_terms=False,
         )
         self.catalog_loader.assert_called_once_with(
             [71], {71: {901}}, profile="strict", cancel_event=None
@@ -327,7 +327,7 @@ class LocalAIAskIntegrationTests(unittest.TestCase):
         external.load_candidate_catalog.assert_not_called()
         search_provider.search.assert_called_once_with(
             "余额", scope="all", limit=10,
-            profile="strict", include_field_ids=True,
+            profile="strict", include_field_ids=True, expand_terms=False,
         )
 
     def test_local_provider_is_reused_by_the_existing_multiround_executor(self):

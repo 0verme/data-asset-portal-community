@@ -127,7 +127,8 @@ function StepDetails({ step }: { step: AiAskRawStep }) {
         <p>{t("askExecution.detail.rounds", { requests: httpRequestCountLabel(data, t), rounds: numberValue(data["retrievalRounds"]) ?? 0 })}</p>
         <p>{t("askExecution.detail.deduplicated", { count: deduplicatedCount ?? 0 })}</p>
         {selectedIds.length ? <p>{t("askExecution.detail.candidateIds", { ids: selectedIds.join(separator) })}</p> : null}
-        {typeof data["fusionMethod"] === "string" ? <p>{t("askExecution.detail.fusion")}</p> : null}
+        {data["fusionMethod"] === "reciprocal_rank_fusion" ? <p>{t("askExecution.detail.fusion")}</p> : null}
+        {data["fusionMethod"] === "stable_deduplication" ? <p>{t("askExecution.detail.stableOrder")}</p> : null}
       </div>
     );
   }

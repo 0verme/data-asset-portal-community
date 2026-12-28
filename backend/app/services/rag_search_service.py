@@ -295,7 +295,7 @@ class RagSearchService:
         )
         candidate_asset_ids, candidate_fields = self._candidate_ids(remote.results)
         candidate_counts = {}
-        if config.retrieval_mode == "hybrid":
+        if self._index_decision is not None:
             table_hits = {self._parse_id(hit.asset_id) for hit in remote.results if hit.entity_type == "table"}
             candidate_counts["deduplicatedCount"] = len(table_hits - {None}) + sum(map(len, candidate_fields.values()))
         expected_db_calls = int(bool(candidate_asset_ids)) + int(bool(candidate_fields))
@@ -342,12 +342,12 @@ class RagSearchService:
                     "catalogValidationMs": catalog_elapsed_ms,
                 },
                 "databaseCallCount": expected_db_calls,
-                **candidate_counts,
                 "retrievalMode": config.strategy,
                 "requestedMode": remote.retrieval.requested_mode,
                 "effectiveMode": remote.retrieval.effective_mode,
                 "channelsUsed": remote.retrieval.channels_used,
                 "resultCount": len(remote.results),
+                **candidate_counts,
                 "verifiedCount": 0,
                 "hits": [],
                 "status": "unavailable",
@@ -375,7 +375,7 @@ class RagSearchService:
 
         recommendations: list[RagRecommendation] = []
         execution_hits: list[dict[str, Any]] = []
-        seen: set[tuple[str, int, int | None]] = set()
+        search_terms: dict[tuple[str, int, int | None], set[str]] = {}
         rejected = False
         for rank, hit in enumerate(remote.results, start=1):
             identity = self._resolve_hit(hit, snapshot)
@@ -384,9 +384,11 @@ class RagSearchService:
                 continue
             entity_type, asset_id, field_id = identity
             key = (entity_type, asset_id, field_id)
-            if key in seen:
+            terms = tuple(dict.fromkeys(term for evidence in hit.evidence for term in evidence.matched_terms))
+            if key in search_terms:
+                search_terms[key].update(terms)
                 continue
-            seen.add(key)
+            search_terms[key] = set(terms)
             if entity_type == "table":
                 item = snapshot.tables[asset_id]
                 recommendations.append(
@@ -436,11 +438,7 @@ class RagSearchService:
                 "entityType": entity_type,
                 "name": item_name,
                 "retrievalChannels": list(hit.retrieval_channels),
-                "matchedTerms": list(dict.fromkeys(
-                    term
-                    for evidence in hit.evidence
-                    for term in evidence.matched_terms
-                ))[:8],
+                "matchedTerms": list(terms[:8]),
             })
             if len(recommendations) >= config.top_k:
                 break
@@ -455,6 +453,16 @@ class RagSearchService:
             elapsedMs=(time.monotonic() - started) * 1000,
             reasonCode=reason_code,
         )
+        response._search_terms = search_terms
+        if (not rejected and len(recommendations) == len(remote.results)
+                and not remote.retrieval.degradation_reason):
+            # Only the in-process projection can establish a miss. HTTP names,
+            # evidence strings and rank never participate in this check.
+            response._catalog_identifiers = frozenset(
+                value.casefold()
+                for row in (*snapshot.tables.values(), *snapshot.fields.values())
+                for value in (row["name"], row["displayName"])
+            )
         if search_was_sent:
             report_execution("complete", {
                 "query": normalized_query,

@@ -90,7 +90,7 @@ async def replay_answers(snapshot=None, dataset=DATASET):
                     name = f"{case['id']}-{i}"
                     trace.calls.clear()
                     selector.chosen = []
-                    executor.evidence, executor.rrf = [], []
+                    executor.evidence, executor.batch = [], []
                     wire = await read(client, "POST", "/api/ai/ask/stream", media="text/event-stream",
                                       payload={"query": question, "topK": K})
                     sample = new_sample(case, question, 1, gold)
@@ -108,7 +108,7 @@ async def replay_answers(snapshot=None, dataset=DATASET):
                         verified = {key(*identity(v)) for v in executor.evidence}
                         chosen = {(c["assetType"], c["tableName"], c["name"]) for c in selector.chosen}
                         bound = {identity(c) for c in executor.evidence if (c["assetType"], c["tableName"], c["name"]) in chosen}
-                        row.update(rawHits=sorted(required & raw), rrfHits=sorted(required.intersection(executor.rrf)),
+                        row.update(rawHits=sorted(required & raw), batchHits=sorted(required.intersection(executor.batch)),
                                    authoritativeHits=sorted(required & verified), required=sorted(required),
                                    selectionCorrect=semantic_required <= bound <= semantic_allowed,
                                    finalCitationsCorrect=semantic_required <= refs <= semantic_allowed,

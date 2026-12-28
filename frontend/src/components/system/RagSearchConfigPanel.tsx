@@ -40,12 +40,15 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
     tokenConfigured: false,
   });
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [legacyEnabled, setLegacyEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [failure, setError] = useState<RagErrorKey | Error | null>(null);
   const [notice, setNotice] = useState<"aiManagement.rag.saved" | null>(null);
   const error = failure instanceof Error ? failure.message : failure && t(failure);
   const supported = supportsRagSearchConfig();
+  const oldServer = config.retrievalMode === "hybrid";
 
   const statusLabel = (status: RagSearchDiagnostics["status"]): string =>
     t(`aiManagement.rag.status.${status}`);
@@ -59,19 +62,25 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    Promise.all([getRagSearchConfig(), getRagSearchDiagnostics()])
-      .then(([nextConfig, nextDiagnostics]) => {
+    setLoaded(false);
+    Promise.allSettled([getRagSearchConfig(), getRagSearchDiagnostics()])
+      .then(([settings, health]) => {
         if (!active) return;
-        setConfig(nextConfig);
-        setDiagnostics(nextDiagnostics);
+        setLoading(false);
+        if (settings.status === "rejected") {
+          setError("aiManagement.rag.readFailed");
+          return;
+        }
+        setConfig(settings.value);
+        setLegacyEnabled(settings.value.enabled);
+        setLoaded(true);
+        if (health.status === "rejected") {
+          setDiagnostics({ status: "unavailable" });
+          setError("aiManagement.rag.checkFailed");
+          return;
+        }
+        setDiagnostics(health.value);
         setError(null);
-      })
-      .catch((reason: unknown) => {
-        if (!active) return;
-        setError(reason instanceof Error ? reason : "aiManagement.rag.readFailed");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -84,15 +93,17 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
   };
 
   const save = async (): Promise<void> => {
+    if (!canEdit || !supported || !loaded || saving || config.retrievalMode === "hybrid") return;
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      const saved = await updateRagSearchConfig(config);
+      const saved = await updateRagSearchConfig({ ...config, retrievalMode: config.retrievalMode });
       setConfig(saved);
       setNotice("aiManagement.rag.saved");
       setDiagnostics(await getRagSearchDiagnostics());
     } catch (reason) {
+      if (config.legacyHybrid) setDiagnostics({ status: "unavailable" });
       setError(reason instanceof Error ? reason : "aiManagement.rag.saveFailed");
     } finally {
       setSaving(false);
@@ -105,6 +116,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
     try {
       setDiagnostics(await getRagSearchDiagnostics());
     } catch (reason) {
+      setDiagnostics({ status: "unavailable" });
       setError(reason instanceof Error ? reason : "aiManagement.rag.checkFailed");
     } finally {
       setChecking(false);
@@ -113,6 +125,9 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
 
   const index = diagnostics.indexConsistency;
   const indexState = indexStateFor(index?.reason ?? null);
+  const verified = diagnostics.dapMode === "external" && diagnostics.ready === true
+    && diagnostics.eligibleBranches?.includes("external") && !diagnostics.externalBlockReason
+    && index?.reason === null && !!index.indexGeneration;
 
   return (
     <details className="rag-config-panel" open>
@@ -131,31 +146,45 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
         {error ? <div className="rag-config-error" role="alert">{error}</div> : null}
         {notice ? <div className="rag-config-message" role="status">{t(notice)}</div> : null}
 
+        {oldServer && <p role="alert">{t("aiManagement.rag.oldServer")}</p>}
+        {config.legacyHybrid && (
+          <div className="rag-config-message" role={legacyEnabled && !verified ? "alert" : "status"}>
+            <strong>{t("aiManagement.rag.legacyHybrid")}</strong>{" "}
+            {!legacyEnabled ? t("aiManagement.rag.legacyDisabled")
+              : verified ? t("aiManagement.rag.legacyVerified")
+              : t("aiManagement.rag.legacyBlocked", {
+                reason: diagnostics.externalBlockReason || index?.reason || diagnostics.reasonCode || t("aiManagement.rag.unknownReason"),
+              })}
+          </div>
+        )}
+        {config.requireIndexProof && <p role="status">{t("aiManagement.rag.proofRequired")}</p>}
+
         <div className="rag-config-form">
           <label className="rag-config-field rag-config-field-wide">
             <span>{t("aiManagement.rag.retrievalMode")}</span>
-            <Select<string>
+            {oldServer ? <strong>{config.retrievalMode}</strong> : <Select<string>
               aria-label={t("aiManagement.rag.retrievalMode")}
               className="inp"
               items={[
                 { label: t("aiManagement.rag.retrievalModes.local"), value: "local" },
                 { label: t("aiManagement.rag.retrievalModes.external"), value: "external" },
-                { label: t("aiManagement.rag.retrievalModes.hybrid"), value: "hybrid" },
               ]}
               value={config.retrievalMode}
-              disabled={!canEdit || !supported || loading || saving}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onValueChange={(value) => {
-                if (value === "local" || value === "external" || value === "hybrid") update("retrievalMode", value);
+                if (value === "local" || value === "external") update("retrievalMode", value);
               }}
-            />
-            <small>{t(`aiManagement.rag.retrievalModeDescription.${config.retrievalMode}`)}</small>
+            />}
+            {config.retrievalMode !== "hybrid" && (
+              <small>{t(`aiManagement.rag.retrievalModeDescription.${config.retrievalMode}`)}</small>
+            )}
           </label>
 
           <label className="rag-config-toggle">
             <input
               type="checkbox"
               checked={config.enabled}
-              disabled={!canEdit || !supported || loading || saving}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onChange={(event) => update("enabled", event.target.checked)}
             />
             <span>{t("aiManagement.rag.enabled")}</span>
@@ -180,7 +209,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
               max={20}
               step={1}
               value={config.topK}
-              disabled={!canEdit || !supported || loading || saving}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onChange={(event) => update("topK", Number(event.target.value))}
             />
             <small>{t("aiManagement.rag.topKDescription")}</small>
@@ -195,7 +224,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
               max={10000}
               step={1}
               value={config.timeoutMs}
-              disabled={!canEdit || !supported || loading || saving}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onChange={(event) => update("timeoutMs", Number(event.target.value))}
             />
             <small>{t("aiManagement.rag.timeoutDescription")}</small>
@@ -208,7 +237,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
               type="url"
               value={config.serviceUrl}
               placeholder={t("aiManagement.rag.serviceUrlPlaceholder")}
-              disabled={!canEdit || !supported || loading || saving}
+              disabled={!canEdit || !supported || !loaded || saving || oldServer}
               onChange={(event) => update("serviceUrl", event.target.value)}
               autoComplete="off"
               spellCheck={false}
@@ -260,7 +289,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
           <Button
             variant="secondary"
             type="button"
-            disabled={!supported || loading || checking}
+            disabled={!supported || !loaded || checking}
             onClick={() => void check()}
           >
             {checking ? t("aiManagement.rag.checking") : t("aiManagement.rag.check")}
@@ -268,7 +297,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
           <Button
             variant="primary"
             type="button"
-            disabled={!canEdit || !supported || loading || saving}
+            disabled={!canEdit || !supported || !loaded || saving || oldServer}
             onClick={() => void save()}
           >
             {saving ? t("aiManagement.rag.saving") : t("aiManagement.rag.save")}

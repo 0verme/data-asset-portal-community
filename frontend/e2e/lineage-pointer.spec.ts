@@ -416,3 +416,191 @@ test("pending, forbidden and empty subgraphs have no image or map controls", asy
   await expect(page.locator(".lineage-minimap-slot")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
 });
+
+test("switching assets from the stacked inspector keeps its picker visible and moves the graph camera", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 620 });
+  await page.goto(highFanOut);
+  const viewer = page.locator("lineage-viewer");
+  await expect(viewer.locator(".node")).toHaveCount(100);
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  const picker = page.locator(".lineage-picker select");
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await picker.focus();
+  const initialTop = (await picker.boundingBox())!.y;
+  for (const id of ["table:DEMO:LEAF_10", "table:DEMO:LEAF_11"]) {
+    await picker.selectOption(id);
+    await expect(page.locator(".lineage-detail h2")).toContainText(id.split(":").at(-1)!);
+    await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).selectedNodeId)).toBe(id);
+    await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).getViewportTransform()?.scale)).toBe(1);
+    const offset = await viewer.locator(`.node[data-node-id="${id}"] .node-surface`).evaluate(el => {
+      const node = el.getBoundingClientRect();
+      const canvas = (el.getRootNode() as ShadowRoot).host.getBoundingClientRect();
+      return node.y + node.height / 2 - canvas.y - canvas.height / 2;
+    });
+    expect(Math.abs(offset)).toBeLessThan(2);
+    await expect(picker).toBeFocused();
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    expect((await picker.boundingBox())!.y).toBeCloseTo(initialTop, 0);
+  }
+});
+
+test("explicit finder and sidebar navigation keep the selected node visible above a stacked inspector", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 620 });
+  await page.goto(highFanOut);
+  const viewer = page.locator("lineage-viewer");
+  await expect(viewer.locator(".node")).toHaveCount(100);
+  const field = page.locator(".lineage-finder input");
+  await field.fill("LEAF_10");
+  await field.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const visible = async (leaf: string) => {
+    const id = "table:DEMO:" + leaf;
+    await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).selectedNodeId)).toBe(id);
+    await expect(viewer.locator(`.node[data-node-id="${id}"] .node-surface`)).toBeInViewport({ ratio: 1 });
+  };
+  await visible("LEAF_10");
+  await page.locator('[aria-controls="lineage-inspector"]').click();
+  await expect(page.locator(".lineage-picker select")).toBeInViewport();
+  await page.locator(".lineage-schema-group button").filter({ hasText: /LEAF_11$/ }).first().click();
+  await visible("LEAF_11");
+});
+
+test("full screen keeps the truncation notice and uses the entire graph surface", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  await page.goto(highFanOut);
+  const viewer = page.locator("lineage-viewer");
+  await expect(viewer.locator(".node")).toHaveCount(100);
+  test.skip(!await page.evaluate(() => document.fullscreenEnabled), "Fullscreen API unavailable");
+  await page.getByRole("button", { name: "Full screen", exact: true }).click();
+  const exit = page.getByRole("button", { name: "Exit full screen", exact: true });
+  await expect(exit).toBeVisible();
+  await expect(page.locator(".lineage-fullscreen-status")).toContainText(/truncated/i);
+  await expect.poll(() => viewer.evaluate(el =>
+    Math.abs(el.getBoundingClientRect().bottom - el.closest(".lineage-card")!.getBoundingClientRect().bottom),
+  )).toBeLessThan(3);
+  await exit.click();
+  await expect(page.locator(".lineage-fullscreen-status")).toHaveCount(0);
+});
+
+test("find a loaded leaf, focus it at reading size and explore it without losing the original graph", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const queries: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/lineage/assets" || path === "/api/lineage/initial-view") queries.push(path);
+  });
+  await page.goto(highFanOut);
+  const viewer = page.locator("lineage-viewer");
+  await expect(viewer.locator(".node")).toHaveCount(100);
+  const field = page.getByRole("searchbox", { name: "Find in graph" });
+  await field.fill("no-such-node");
+  await expect(page.getByText("No matches in this graph")).toBeVisible();
+  await field.fill("leaf_10");
+  await field.press("ArrowDown");
+  const match = page.locator(".lineage-node-list button").first();
+  await expect(match).toBeFocused();
+  await match.press("Enter");
+  await expect(page.locator(".lineage-detail h2")).toContainText("LEAF_10");
+  const id = await page.locator(".lineage-picker select").inputValue();
+  await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).selectedNodeId)).toBe(id);
+  await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).getViewportTransform()?.scale)).toBe(1);
+  await expect(viewer.locator(`.node[data-node-id="${id}"] .node-surface`)).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".lineage-neighbors")).toContainText("Truncated");
+  await page.getByRole("button", { name: "Asset list", exact: true }).click();
+  await expect(field).toHaveValue("leaf_10");
+  await page.getByRole("button", { name: "Show graph", exact: true }).click();
+  await expect.poll(() => viewer.evaluate(el => (el as LineageViewerElement).getViewportTransform()?.scale)).toBe(1);
+  expect(queries).toEqual(["/api/lineage/initial-view"]);
+  const previous = page.url();
+  await page.getByRole("link", { name: "Set as root" }).click();
+  await expect(page.locator(".lineage-card-head").first()).toContainText("LEAF_10");
+  expect(new URL(page.url()).searchParams.get("rootId")).toBe(id);
+  await page.goBack();
+  await expect(page).toHaveURL(previous);
+  await expect(viewer.locator(".node")).toHaveCount(100);
+});
+
+test("parallel evidence belongs to one neighbor and can return to its node", async ({ page }) => {
+  await page.goto(location);
+  await page.getByRole("searchbox", { name: "在图中查找资产" }).fill("DEMO.A");
+  await page.locator(".lineage-node-list button").click();
+  const peers = page.locator(".lineage-peer");
+  await expect(peers).toHaveCount(2);
+  const x = peers.filter({ hasText: "DEMO.X" });
+  await expect(x.locator(".lineage-evidence")).toHaveCount(2);
+  await x.getByRole("button", { name: /ALT_JOB/ }).click();
+  await expect(page.locator(".lineage-relation")).toContainText("ALT_JOB");
+  await page.getByRole("button", { name: "返回节点详情" }).click();
+  await expect(page.locator(".lineage-picker select")).toHaveValue(root);
+  await x.locator(".lineage-peer-name").click();
+  await expect(page.locator(".lineage-picker select")).toHaveValue(target);
+  await expect(page.locator(".lineage-neighbors")).toContainText("直接上游 · 1");
+});
+
+test("only a confirmed catalog identity exposes columns and the target-name mapping filter", async ({ page }) => {
+  // The pointer snapshot replaces retail lineage. Supply a single node while keeping the real seeded catalog.
+  const name = "DWD_TRADE_ORDER";
+  let schema = "other";
+  let catalogReads = 0;
+  page.on("request", r => { if (r.url().endsWith("/assets/tables/" + name)) catalogReads++; });
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const graph = body.data.graph;
+    graph.nodes[0] = { ...graph.nodes[0], name, schema, displayName: name, attributes: {} };
+    await route.fulfill({ json: body });
+  });
+  await page.goto(location);
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  await expect(page.locator(".lineage-detail")).toContainText("未关联可确认的目录资产");
+  await expect(page.locator(".lineage-catalog")).toHaveCount(0);
+  schema = "dwd";
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  const summary = page.locator(".lineage-catalog summary");
+  await expect(summary).toBeVisible();
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await expect.poll(() => catalogReads).toBe(3);
+  await summary.click();
+  const input = page.locator(".lineage-catalog input");
+  await input.fill("NO_SUCH_COLUMN");
+  await expect(page.locator(".lineage-catalog")).toContainText("没有匹配的字段");
+  await input.fill("ORDER_ID");
+  await expect(page.locator(".lineage-catalog li")).toHaveCount(1);
+  await expect(page.locator(".lineage-catalog li")).toContainText("order_id");
+  await page.locator(".lineage-evidence").first().click();
+  await page.getByRole("button", { name: "返回节点详情" }).click();
+  await expect(input).toHaveValue("ORDER_ID");
+  await expect(page.locator(".lineage-evidence").first()).toBeFocused();
+  expect(catalogReads).toBe(3);
+  const mappings = page.waitForResponse(r => new URL(r.url()).pathname === "/api/field-mappings/fields");
+  await page.getByRole("link", { name: "按目标表名查登记映射" }).click();
+  expect(new URL((await mappings).url()).searchParams.get("targetTable")).toBe(name);
+  await expect(page.locator(".fm-context-bar")).toContainText(name);
+  await expect(page.locator(".fm-context-bar")).not.toContainText("指定源系统");
+  const filter = page.getByRole("region", { name: "查询条件" });
+  const targetName = filter.getByLabel("目标表", { exact: true });
+  if (!await targetName.isVisible()) await filter.getByRole("button", { name: "展开" }).click();
+  await targetName.fill("DWD_MEMBER");
+  await filter.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(page.locator(".fm-context-bar")).toContainText("DWD_MEMBER");
+  await expect(page).toHaveURL(/dwfTable=DWD_MEMBER/);
+  await targetName.fill("");
+  await filter.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(page.locator(".fm-context-bar")).toHaveCount(0);
+});
+
+test("a denied snapshot search clears the visible graph and sidebar, unlike a transient error", async ({ page }) => {
+  await page.goto(location);
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  const input = page.locator("#lineage-node-name");
+  let status = 503;
+  await page.route("**/api/lineage/assets?*", route => route.fulfill({ status, json: { message: "Fixture failure" } }));
+  await input.fill("DEMO.A");
+  await input.press("Enter");
+  await expect(page.locator("#lineage-query-status")).toContainText("Fixture failure");
+  await expect(page.locator("lineage-viewer")).toBeVisible();
+  status = 403;
+  await input.press("Enter");
+  await expect(page.locator("lineage-viewer, .lineage-detail, .lineage-schema-group, .lineage-snapshot-info dd[title]")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("Fixture failure");
+});

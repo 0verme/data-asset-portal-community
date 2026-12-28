@@ -48,8 +48,17 @@ export function askUnavailableText(
   status: "retrieval_unavailable" | "generation_unavailable",
   reasonCode: AiAskResponse["reasonCode"],
   t: TFunction<"common">,
+  evidenceState?: unknown,
 ): string {
   if (status === "retrieval_unavailable") {
+    switch (evidenceState) {
+      case "unauthorized": return t("aiAsk.errors.accessDenied");
+      case "not_configured": return t("aiAsk.errors.notConfigured");
+      case "unsupported":
+      case "unsupported_type": return t("aiAsk.errors.unsupportedType");
+      case "unverified":
+      case "stale": return t("aiAsk.errors.unverified");
+    }
     switch (reasonCode) {
       case "asset_verification_unavailable": return t("askExecution.reasons.asset_verification_unavailable");
       case "retrieval_timeout": return t("aiAsk.errors.retrievalTimeout");
@@ -99,6 +108,19 @@ export function describeAskError(error: unknown): AskDisplayError {
 }
 
 const stepMessages = new Map([
+  ["已通过权限核对，正在检索所选业务分区。", "businessLookup"],
+  ["业务检索完成。", "businessRetrieved"],
+  ["正在核对模型选证和登记依据。", "selectionStarted"],
+  ["模型选证结束。", "selectionFinished"],
+  ["未能完成模型选证。", "selectionFailed"],
+  ["当前步骤未通过核验，未发布引用。", "releaseFailed"],
+  ["正在核对业务资产分区和当前权限。", "businessCheck"],
+  ["已核对授权范围、候选身份、来源版本和匹配证据。", "businessVerified"],
+  ["本次检索成功，但无返回候选，无法判断资产是否存在。", "businessEmpty"],
+  ["按指定的业务资产类型查询，保留原问题。", "businessScope"],
+  ["按指定的业务资产类型核对登记。", "registrationScope"],
+  ["请选择要核对的登记。候选按检索顺序显示，尚未作为回答依据。", "chooseRegistration"],
+  ["已核对全部返回项的目录名称，均与标识符不符。未读取额外详情。", "identifierMismatch"],
   ["正在按资产与字段 ID 批量核验当前 DAP 目录。", "batchVerify"],
   ["DAP 目录候选核验完成。", "batchVerified"],
   ["DAP 目录候选核验失败。", "batchFailed"],
@@ -119,10 +141,12 @@ const stepMessages = new Map([
   ["首轮检索未找到已授权资产，依据查询计划执行一次补充检索。", "retryAsset"],
   ["开始第 2 轮有条件补充检索。", "retryStart"],
   ["补充检索结束。", "retryEnd"],
+  ["检索结束。", "searchEnd"],
   ["首轮检索结束。", "firstRoundEnd"],
   ["目录精确指标检索未得到可核实目标。", "metricMissing"],
   ["检索未获得可核实候选，且至少一个实际检索请求失败或未发出。", "mergeFailed"],
   ["已合并检索结果；没有找到可核实资产。", "mergeEmpty"],
+  ["已按目录身份去重，保留候选原序。", "dedupDone"],
   ["已按跨查询排名融合合并并去重候选。", "mergeDone"],
   ["按检索返回的稳定资产 ID 读取有限数量的 DAP 权威详情。", "verifyStart"],
   ["未能读取并核实可供回答的权威资产证据。", "verifyFailed"],

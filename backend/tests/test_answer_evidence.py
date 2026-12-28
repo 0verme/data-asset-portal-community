@@ -20,8 +20,8 @@ from backend.app.services.ai_ask_service import AIAskService, assets_service, lo
 from backend.app.services.answer_evidence import AnswerScope, RegisteredEdges, answer_scope, identity, select_evidence
 from backend.app.services.field_question import field_question
 from backend.app.services.indicator_answer import indicator_probe_terms
-from backend.app.services.rag_index_verification import IndexDecision
 from backend.app.services.retrieval_provider import LocalSearchProvider, ModeAwareRetrievalProvider
+from backend.tests.recorded_local_handoff import recorded_local_inputs
 from scripts.retail_eval.answer_replay import DUAL, RecordedSelector, replay_answers, semantic_checks
 from scripts.retail_eval.fixtures import sqlite_catalog
 from scripts.retail_eval.scoring import parse_sse
@@ -51,6 +51,29 @@ class EvidenceTests(unittest.TestCase):
                                                   "table_name": "DEVICE_RAW"})
         self.nodes = [self.r, self.m, self.t, self.a, self.b, self.homonym]
         self.query = f"从 {self.report} 的 {self.metric} 追溯来源表和结果字段。"
+
+    def test_unnamed_business_objects_are_not_bound_by_position(self):
+        for kind, label in (("api", "接口"), ("report", "报表")):
+            options = [AiAskCandidate(assetId=name, name=name, assetType=kind, displayName=title,
+                                      matchReason="共享关键词")
+                       for name, title in (("CAL_1", "设备汇总"), ("CAL_2", "设备校准"))]
+            for nodes in (options, options[::-1]):
+                with self.subTest(kind=kind, first=nodes[0].name):
+                    query = f"查询设备该用哪个{label}？"
+                    self.assertFalse(answer_scope(query, nodes, RegisteredEdges()).allowed)
+                    self.assertEqual([options[1]], answer_scope(f"CAL_2 {label}在哪里？", nodes,
+                                                               RegisteredEdges()).required)
+
+    def test_named_parent_cannot_be_dropped_when_only_a_different_field_is_visible(self):
+        field = self.a.model_copy(update={"table_name": "sensors", "field_name": "reading",
+                                          "name": "reading", "field_description": "测量值"})
+        for parent in ("unlisted", "calibration", "samples"):
+            with self.subTest(parent=parent):
+                q = f"{parent} 表的 reading 字段是什么意思？"
+                self.assertFalse(answer_scope(q, [field], RegisteredEdges()).allowed)
+                self.assertFalse(answer_scope(q, [field, self.t], RegisteredEdges()).allowed)
+        valid = answer_scope("sensors 表的 reading 字段是什么意思？", [field], RegisteredEdges())
+        self.assertEqual([field], valid.required)
 
     def test_field_quantity_is_distinct_from_a_registered_label_or_field_list(self):
         column = self.a.model_copy(update={"display_name": "字段总数", "field_display_name": "字段总数"})
@@ -1207,34 +1230,37 @@ class EvidenceTests(unittest.TestCase):
             external.recommend.side_effect = lambda query, **_: RagRecommendationsResponse(
                 query=query, status="available", count=0, recommendations=[],
             )
-            with patch("backend.app.services.retrieval_provider.hybrid_index_decision",
-                       return_value=IndexDecision(None, generation="fixture", recheck=lambda: None)):
-                for mode in ("local", "hybrid", "external"):
-                    config = {"retrievalMode": mode, "enabled": mode != "local",
-                              "serviceUrl": "https://example.invalid"}
-                    provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
-                    selector = RecordedSelector({query: plan for query, _ in questions})
-                    base = AIAskService(provider, selector, assets_service, report_service)
-                    with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
-                        for query, expected in questions:
-                            with self.subTest(mode=mode, query=query):
-                                response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
-                                frames = list(parse_sse(response.content))
-                                self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
-                                searches = {step["step_id"] for name, step in frames
-                                            if name.startswith("step_") and step["step_id"].startswith("search-")}
-                                self.assertLessEqual(len(searches), 4)
-                                answer = frames[-2][1]["data"]["response"]
-                                if mode == "external" or expected is None:
-                                    self.assertFalse(answer["citations"])
-                                    if expected is None:
-                                        self.assertEqual("insufficient_evidence", answer["status"])
-                                    continue
-                                self.assertEqual([self.metric], [c["assetId"] for c in answer["citations"]])
-                                self.assertIn("排除离线设备", answer["answer"])
-                                self.assertIn(expected, answer["answer"])
-                                if expected == "所问业务限定条件的适用性":
-                                    self.assertEqual("partial_answer", answer["status"])
+            for mode, enabled in (("local", False), ("hybrid", False), ("hybrid", True), ("external", True)):
+                config = {"retrievalMode": mode, "enabled": enabled,
+                          "serviceUrl": "https://example.invalid"}
+                provider = ModeAwareRetrievalProvider(local_retrieval_provider, external, lambda: config)
+                selector = RecordedSelector({query: plan for query, _ in questions})
+                base = AIAskService(provider, selector, assets_service, report_service)
+                with TestClient(create_fastapi_app(ai_ask_service_instance=base)) as client:
+                    for query, expected in questions:
+                        with self.subTest(mode=mode, enabled=enabled, query=query):
+                            response = client.post("/api/ai/ask/stream", json={"query": query, "topK": 5})
+                            frames = list(parse_sse(response.content))
+                            self.assertEqual(["answer", "done"], [name for name, _ in frames[-2:]])
+                            searches = {step["step_id"] for name, step in frames
+                                        if name.startswith("step_") and step["step_id"].startswith("search-")}
+                            self.assertLessEqual(len(searches), 4)
+                            answer = frames[-2][1]["data"]["response"]
+                            if mode == "hybrid" and enabled:
+                                self.assertFalse(answer["citations"] or answer["candidates"])
+                                self.assertEqual("retrieval_unavailable", answer["status"])
+                                external.recommend.assert_not_called()
+                                continue
+                            if mode == "external" or expected is None:
+                                self.assertFalse(answer["citations"])
+                                if expected is None:
+                                    self.assertEqual("insufficient_evidence", answer["status"])
+                                continue
+                            self.assertEqual([self.metric], [c["assetId"] for c in answer["citations"]])
+                            self.assertIn("排除离线设备", answer["answer"])
+                            self.assertIn(expected, answer["answer"])
+                            if expected == "所问业务限定条件的适用性":
+                                self.assertEqual("partial_answer", answer["status"])
 
     def test_scoped_field_lookup_keeps_a_late_field_in_a_wide_parent(self):
         query = "在设备校准汇总表中，哪个字段表示机组标签？"
@@ -1437,6 +1463,18 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(not accepted, bool(scope.gap))
             provider.complete_json.assert_called_once()
 
+    def test_attribute_evidence_does_not_cover_an_unrelated_extra_claim(self):
+        query = "标定设备采用哪种参考标准？"
+        proof = self.b.model_copy(update={"description": "参考标准由实验室登记"})
+        scope = answer_scope(query, [proof, self.a], RegisteredEdges())
+        provider = Mock()
+        provider.complete_json.return_value = output(claim(), claim("e2", "related"))
+        _, selected, error = select_evidence(provider, query, "all", scope)
+        self.assertIsNone(error)
+        self.assertFalse(selected)
+        self.assertTrue(scope.gap)
+        provider.complete_json.assert_called_once()
+
     def test_unknown_or_unregistered_attribute_is_not_an_answer(self):
         provider = Mock()
         provider.complete_json.return_value = output(claim())
@@ -1455,7 +1493,16 @@ class EvidenceTests(unittest.TestCase):
         for query in ("温度用哪个字段？", "温度使用哪个字段记录？", "温度用什么字段存储？", "温度用哪一列来表示？"):
             with self.subTest(query=query):
                 scope = answer_scope(query, [target], RegisteredEdges())
-                _, selected, error = select_evidence(provider, query, "all", scope)
+                result = RagRecommendationsResponse(
+                    query=query, status="available", count=1, elapsedMs=1,
+                    recommendations=[RagRecommendation(
+                        assetId=target.asset_id, fieldId=target.field_id,
+                        assetType="field", name=target.name,
+                        relatedTable={"assetId": target.asset_id, "name": target.table_name},
+                    )],
+                )
+                result._search_terms = {identity(target): {"温度"}}
+                _, selected, error = select_evidence(provider, query, "all", scope, retrievals=[result])
                 self.assertIsNone(error)
                 self.assertEqual([(target, "direct")], selected)
 
@@ -1515,12 +1562,42 @@ class EvidenceTests(unittest.TestCase):
                                 self.assertEqual(expected, {(c["assetId"], c["fieldId"]) for c in body["citations"]})
                                 self.assertTrue(all(c["assetType"] == "field" for c in body["candidates"]))
 
-    def test_frozen_and_independent_semantic_replay(self):
+    def test_current_local_semantics_refuse_missing_evidence_without_citations(self):
         rows = asyncio.run(replay_answers())
+        self.assertEqual(28, len(rows))
+        changed_handoffs = {name for name, row in rows.items() if not row.get("handoffIdentitiesMatch", True)}
+        self.assertEqual({"sales-table-2", "gross-field-2", "gmv-caliber-2", "order-api-2"}, changed_handoffs)
+        for name, row in rows.items():
+            with self.subTest(name=name):
+                self.assertTrue(row["terminalComplete"])
+                if name in {"sales-table-2", "gross-field-2"}:
+                    self.assertEqual("insufficient_evidence", row["status"])
+                    self.assertEqual([], row["citations"])
+                    self.assertEqual(["citation_mismatch", "answer_status", "missing_point"], row["frozenFailures"])
+                    continue
+                if "semantic" in row:
+                    self.assertTrue(row["selectionCorrect"] and row["finalCitationsCorrect"])
+                    self.assertTrue(all(row["semantic"].values()), row)
+                expected = {"gmv-caliber-1": ["citation_mismatch"], "gmv-caliber-2": ["answer_status"]}
+                self.assertEqual(expected.get(name, []), row["frozenFailures"])
+
+    def test_frozen_and_independent_semantic_replay(self):
+        with recorded_local_inputs():
+            rows = asyncio.run(replay_answers())
         self.assertEqual(28, len(rows))
         for name, row in rows.items():
             with self.subTest(name=name):
                 self.assertTrue(row["terminalComplete"])
+                if name == "order-api-2":
+                    # The retired multi-key inputs return three APIs with
+                    # no named target. The current literal case above still
+                    # requires the original answer and ORDER_QUERY citation.
+                    self.assertTrue(row["handoffIdentitiesMatch"])
+                    self.assertEqual(["api/ORDER_QUERY"], row["authoritativeHits"])
+                    self.assertEqual("insufficient_evidence", row["status"])
+                    self.assertEqual([], row["citations"])
+                    self.assertEqual(["citation_mismatch", "answer_status", "missing_point"], row["frozenFailures"])
+                    continue
                 if "semantic" in row:
                     self.assertTrue(row["selectionCorrect"] and row["finalCitationsCorrect"])
                     self.assertTrue(all(row["semantic"].values()), row)

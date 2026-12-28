@@ -159,6 +159,35 @@ class PostgresCatalogCaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(SnapshotError, "CAPTURE_UNSUPPORTED"):
             create_snapshot_app(**options)
 
+    def test_held_pages_and_confirmations_require_live_table_and_field(self):
+        for table in ("p_asset_field", "p_asset_table"):
+            for confirm in (False, True):
+                with self.subTest(table=table, confirm=confirm):
+                    credentials = self._lease()
+                    cursor = self.service.read_page(**credentials)["nextCursor"]
+                    if confirm:
+                        self.assertTrue(self.service.read_page(**credentials, cursor=cursor)["final"])
+                    self.writer.execute(f"UPDATE {table} SET is_deleted='Y'")
+                    self.writer.commit()
+                    with self.assertRaisesRegex(SnapshotError, "SNAPSHOT_EXPIRED"):
+                        if confirm:
+                            self.service.confirm_manifest(**credentials)
+                        else:
+                            self.service.read_page(**credentials, cursor=cursor)
+                    self.writer.execute(f"UPDATE {table} SET is_deleted='N'")
+                    self.writer.commit()
+                    with self.assertRaisesRegex(SnapshotError, "SNAPSHOT_EXPIRED"):
+                        self.service.confirm_manifest(**credentials)
+        credentials = self._lease()
+        self.writer.execute("""
+            UPDATE p_asset_table SET table_desc='updated';
+            INSERT INTO p_asset_field(field_id,asset_id,field_name) VALUES (2,1,'additional');
+        """)
+        self.writer.commit()
+        self.assertEqual(2, self.service.confirm_manifest(**credentials)["documentCount"])
+        fresh = self._lease()
+        self.assertEqual(3, self.service.confirm_manifest(**fresh)["documentCount"])
+
     def test_revocation_and_physical_replacement_invalidate_held_leases(self):
         credentials = self._lease()
         self.assertFalse(self.service.read_page(**credentials)["final"])

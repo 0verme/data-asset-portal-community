@@ -113,10 +113,20 @@ def get_session_secret() -> str:
     return secret_key
 
 
-def get_hybrid_index_source() -> tuple[str, str]:
+def get_business_search_dir() -> str:
+    """Optional private per-type authority, publication and credential root."""
+    return (os.getenv("DAP_BUSINESS_SEARCH_DIR") or "").strip()
+
+
+def get_index_source() -> tuple[str, str]:
     """Deployment identities registered on the dedicated snapshot listener."""
     return (os.getenv("DAP_SNAPSHOT_CATALOG_ID", "").strip(),
             os.getenv("DAP_SNAPSHOT_WORKLOAD_ID", "").strip())
+
+
+def get_indicator_search_dir() -> str:
+    """Operator-managed indicator approval, projection, credential and retirement markers."""
+    return (os.getenv("DAP_INDICATOR_SEARCH_DIR") or "").strip()
 
 
 def get_rag_search_service_token() -> str:

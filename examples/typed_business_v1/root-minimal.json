@@ -1,0 +1,137 @@
+{
+  "projection": {
+    "kind": "projection",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "root",
+      "scopeId": "26d28aaaae75388111b0504ff9f7c5054cddf6714cfd0260f9e291249d5f9b56",
+      "policyRevision": "5c2fb25876b20d4cc43b33c0c090da54c9e5ff275303944ea7e1442e28288345",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "b6569ce5157dbf2e4a289cb2d5e6234dcd7cb7686da4f14da63c3f7e3cd8e11f"
+    },
+    "coverageByType": {
+      "root": "complete"
+    },
+    "entityCount": 1,
+    "items": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "root",
+          "entityId": "3eb2f94c-6f60-42e6-aa00-e3df16e9db21"
+        },
+        "parentRef": null,
+        "name": "观测分类",
+        "code": "categories",
+        "summary": null,
+        "sourceVersion": "bd212a69e53cc0a955259fa78c178137bd515e18a184e0ba1d926efaccccc5a5"
+      }
+    ]
+  },
+  "confirmation": {
+    "kind": "confirmation",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "root",
+      "scopeId": "26d28aaaae75388111b0504ff9f7c5054cddf6714cfd0260f9e291249d5f9b56",
+      "policyRevision": "5c2fb25876b20d4cc43b33c0c090da54c9e5ff275303944ea7e1442e28288345",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "b6569ce5157dbf2e4a289cb2d5e6234dcd7cb7686da4f14da63c3f7e3cd8e11f"
+    },
+    "coverageByType": {
+      "root": "complete"
+    },
+    "entityCount": 1
+  },
+  "publication": {
+    "kind": "publication",
+    "protocol": "typed-business/1",
+    "binding": {
+      "catalogId": "synthetic",
+      "workloadId": "fixture-user",
+      "entityType": "root",
+      "scopeId": "26d28aaaae75388111b0504ff9f7c5054cddf6714cfd0260f9e291249d5f9b56",
+      "policyRevision": "5c2fb25876b20d4cc43b33c0c090da54c9e5ff275303944ea7e1442e28288345",
+      "grantId": "abababababababababababababababab",
+      "issuedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T00:02:00Z",
+      "dataRevision": "b6569ce5157dbf2e4a289cb2d5e6234dcd7cb7686da4f14da63c3f7e3cd8e11f"
+    },
+    "coverageByType": {
+      "root": "complete"
+    },
+    "entityCount": 1,
+    "chunkCount": 1,
+    "templateVersion": "business-chunk/1",
+    "modelRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "artifactDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "indexGeneration": "9b05a8877213c26be678cbdd93a91e6bc11f2573b51e36e8ffb38f95a467b562"
+  },
+  "search": {
+    "kind": "search",
+    "protocol": "typed-business/1",
+    "entityTypes": [
+      "root"
+    ],
+    "topK": 5,
+    "query": "categories"
+  },
+  "result": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "9b05a8877213c26be678cbdd93a91e6bc11f2573b51e36e8ffb38f95a467b562",
+    "coverageByType": {
+      "root": "complete"
+    },
+    "truncated": false,
+    "results": [
+      {
+        "ref": {
+          "catalogId": "synthetic",
+          "entityType": "root",
+          "entityId": "3eb2f94c-6f60-42e6-aa00-e3df16e9db21"
+        },
+        "parentRef": null,
+        "sourceVersion": "bd212a69e53cc0a955259fa78c178137bd515e18a184e0ba1d926efaccccc5a5",
+        "matchedChunks": [
+          {
+            "chunkId": "e8f2517aa3a2bce017a29b7ebdf3c1b3a158b2f8f86131d207ac1bb62102c984",
+            "chunkType": "main",
+            "ordinal": 0,
+            "contentHash": "66a895db26c6901325a5217602a236854d989ad51cf2ff74c4b26aa855c20805"
+          }
+        ],
+        "channels": [
+          "bm25",
+          "exact",
+          "vector"
+        ],
+        "rank": 1,
+        "score": 0.25
+      }
+    ]
+  },
+  "empty": {
+    "kind": "result",
+    "protocol": "typed-business/1",
+    "indexGeneration": "9b05a8877213c26be678cbdd93a91e6bc11f2573b51e36e8ffb38f95a467b562",
+    "coverageByType": {
+      "root": "complete"
+    },
+    "truncated": false,
+    "results": []
+  },
+  "error": {
+    "kind": "error",
+    "protocol": "typed-business/1",
+    "code": "stale"
+  }
+}
