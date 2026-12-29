@@ -23,6 +23,7 @@ import { getAssetFieldCount } from '../utils/assetFieldCount.ts';
 import { generateDDLByDialect, getDDLDialectLabel, normalizeDDLResponse, type DDLNormalizedResult } from '../utils/ddlDialect.ts';
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
+import { mockReferencePage, parseReferencePage, referenceText, ReferencePageError, type ReferencePage, type ReferenceQuery } from './referenceOptions.ts';
 
 function clone<T>(value: T): T {
   try {
@@ -124,10 +125,21 @@ const MOCK_TABLES: AssetTableItem[] = [
 
 // Mock mode has no database-issued identity, so assign deterministic local
 // IDs solely to exercise the same selector contract as remote mode.
-const MOCK_ASSET_IDS = new Map<string, number>(MOCK_TABLES.map((table, index) => [table.name, index + 1]));
-const MOCK_ASSET_ID_INDEX = new Map<number, string>(
-  MOCK_TABLES.map((table, index) => [index + 1, table.name]),
-);
+const MOCK_ASSET_IDS = new Map<string, number>();
+const MOCK_ASSET_ID_INDEX = new Map<number, string>();
+let nextMockAssetId = 1;
+
+function resetMockAssetIds(): void {
+  MOCK_ASSET_IDS.clear();
+  MOCK_ASSET_ID_INDEX.clear();
+  nextMockAssetId = 1;
+  for (const table of MOCK_TABLES) {
+    MOCK_ASSET_IDS.set(table.name, nextMockAssetId);
+    MOCK_ASSET_ID_INDEX.set(nextMockAssetId++, table.name);
+  }
+}
+
+resetMockAssetIds();
 const MOCK_FIELD_IDS = new Map<string, number>();
 let nextMockFieldId = 1;
 MOCK_TABLES.forEach((table) => {
@@ -162,16 +174,17 @@ function writeOverrides(overrides: MockOverridesState): void {
 }
 
 function applyOverrides(tables: AssetTableItem[]): AssetTableItem[] {
-  const { upserts, deletedNames } = readOverrides();
+  // Return a read-only view. Full-table consumers already clone in normalizeTable.
+  const { upserts, deletedNames } = mockOverrides;
   const deletedSet = new Set(deletedNames);
   const merged = tables
     .filter((table) => !deletedSet.has(table.name))
-    .map((table) => clone(upserts[table.name] || table));
+    .map((table) => upserts[table.name] || table);
 
   Object.values(upserts).forEach((table) => {
     if (!table || deletedSet.has(table.name)) return;
     if (merged.some((item) => item.name === table.name)) return;
-    merged.unshift(clone(table));
+    merged.unshift(table);
   });
 
   return merged;
@@ -358,6 +371,40 @@ export async function getAssetTables(params: AssetQueryParams = {}): Promise<Ass
   return getMockAssetTables(params);
 }
 
+export interface TableOption {
+  assetId: number;
+  tableName: string;
+  tableCn: string;
+  domain: string;
+  layer: string;
+  schemaName: string;
+  qualifiedName: string;
+}
+
+function tableOption(raw: unknown): TableOption {
+  const row = raw as Partial<TableOption> | null;
+  if (!row || !isPositiveSafeInteger(row.assetId) ||
+      typeof row.tableName !== 'string' || !row.tableName.trim()) throw new ReferencePageError();
+  return {
+    assetId: row.assetId, tableName: row.tableName, tableCn: referenceText(row.tableCn),
+    domain: referenceText(row.domain), layer: referenceText(row.layer),
+    schemaName: referenceText(row.schemaName), qualifiedName: referenceText(row.qualifiedName),
+  };
+}
+
+export async function getTableReferencePage(query: ReferenceQuery, signal?: AbortSignal): Promise<ReferencePage<TableOption>> {
+  if (API_MODE === 'remote') {
+    const data = await requestRemote('/assets/references/tables', { params: { ...query }, signal });
+    return parseReferencePage(data, query, tableOption);
+  }
+  const options = applyOverrides(MOCK_TABLES).map(row => tableOption({
+    assetId: row.assetId ?? MOCK_ASSET_IDS.get(row.name), tableName: row.name, tableCn: row.cn,
+    layer: getAssetLayerValue(row), domain: row.domain, schemaName: row.schema, qualifiedName: row['qualifiedName'],
+  }));
+  options.sort((a, b) => a.tableName.localeCompare(b.tableName) || a.assetId - b.assetId);
+  return mockReferencePage(options, query);
+}
+
 export interface AssetTablePageResult {
   items: AssetTableItem[];
   page: number;
@@ -529,6 +576,12 @@ export async function saveAssetTable(table: unknown, identity: AssetIdentity | s
     nextDeleted.add(oldName);
   }
 
+  // Newly created Mock tables need the same stable identity as seeded tables.
+  const id = assetId ?? MOCK_ASSET_IDS.get(oldName) ?? MOCK_ASSET_IDS.get(normalizedTable.name) ?? nextMockAssetId++;
+  if (oldName && oldName !== normalizedTable.name) MOCK_ASSET_IDS.delete(oldName);
+  MOCK_ASSET_IDS.set(normalizedTable.name, id);
+  MOCK_ASSET_ID_INDEX.set(id, normalizedTable.name);
+  normalizedTable.assetId = id;
   nextUpserts[normalizedTable.name] = normalizedTable;
   nextDeleted.delete(normalizedTable.name);
 
@@ -559,6 +612,11 @@ export async function deleteAssetTable(identity: AssetIdentity | string): Promis
 
   const nextDeleted = new Set(overrides.deletedNames);
   nextDeleted.add(tableName);
+  const id = MOCK_ASSET_IDS.get(tableName);
+  if (id !== undefined) {
+    MOCK_ASSET_IDS.delete(tableName);
+    MOCK_ASSET_ID_INDEX.delete(id);
+  }
 
   writeOverrides({
     upserts: nextUpserts,
@@ -567,5 +625,6 @@ export async function deleteAssetTable(identity: AssetIdentity | string): Promis
 }
 
 export async function resetAssetOverrides(): Promise<void> {
+  resetMockAssetIds();
   mockOverrides = { upserts: {}, deletedNames: [] };
 }

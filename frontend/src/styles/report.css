@@ -157,3 +157,61 @@
     .report-picker-grid {
       grid-template-columns: 1fr;
     }}
+
+  .report-ref-chip-list > .tag {
+    max-width: 100%;
+  }
+
+  .report-ref-caption {
+    min-width: 0;
+    padding-inline-start: 6px;
+    border-inline-start: 1px solid var(--line);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-2);
+    font-family: var(--sans);
+  }
+
+  .report-ref-chip-remove {
+    flex-shrink: 0;
+  }
+
+  .report-picker-item-title,
+  .report-picker-item-sub {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .report-picker-item:disabled {
+    cursor: default;
+    color: var(--ink-3);
+    background: var(--surface);
+  }
+
+  .report-picker-item.selected {
+    border-color: var(--accent);
+  }
+
+  .report-picker .match-hint[role="alert"] {
+    color: var(--danger);
+  }
+
+  /* A picker can be half a card wide even on a desktop. Let the count and
+     controls wrap according to that space, independently of the viewport. */
+  .report-picker .dap-table-pagination {
+    padding: 10px 0 0;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .report-picker .dap-table-pagination__range {
+    white-space: normal;
+  }
+
+  .report-picker .dap-table-pagination__controls {
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 8px;
+    justify-content: space-between;
+  }

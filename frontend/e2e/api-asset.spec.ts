@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+const emptyReferencePage = { items: [], page: 1, pageSize: 20, total: 0 };
+
 async function setMockAuth(page: Page, mode: "guest" | "admin"): Promise<void> {
   await page.addInitScript((authMode) => {
     localStorage.removeItem("dap_auth");
@@ -24,6 +26,9 @@ async function mockRemoteApiAssetApi(page: Page): Promise<{
         body: JSON.stringify({ data: { role: "admin", user: "admin", name: "管理员", permissions: ["api_asset:read", "api_asset:write"] } }),
       });
       return;
+    }
+    if (pathname === "/assets/references/tables" || pathname === "/indicators/references/items") {
+      return route.fulfill({ json: emptyReferencePage });
     }
     if (pathname === "/api-assets/systems") {
       await route.fulfill({
@@ -204,6 +209,9 @@ test("API asset validation edit saves the selected system and child options on r
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (!path.startsWith("/api/")) return route.continue();
+    if (path === "/api/assets/references/tables" || path === "/api/indicators/references/items") {
+      return route.fulfill({ json: emptyReferencePage });
+    }
     if (path === "/api/auth/me") return route.fulfill({ json: { data: { role: "admin", user: "tester", permissions: ["api_asset:read", "api_asset:write"] } } });
     if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
     if (path === "/api/api-assets/systems") return route.fulfill({ json: { items: [
@@ -360,6 +368,9 @@ test("API asset list refreshes keep unsaved editor drafts mounted", async ({ pag
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
+    if (path === "/api/assets/references/tables" || path === "/api/indicators/references/items") {
+      return route.fulfill({ json: emptyReferencePage });
+    }
     if (path === "/api/auth/me") return route.fulfill({ json: { data: { role: "admin", user: "operator", name: "测试管理员", permissions: ["api_asset:read", "api_asset:write"] } } });
     if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
     if (path === "/api/api-assets/DRAFT_API" && request.method() === "GET") return route.fulfill({ json: { data: item } });
@@ -392,4 +403,136 @@ test("API asset list refreshes keep unsaved editor drafts mounted", async ({ pag
     releaseRefresh?.();
   }
   await expect(name).toHaveValue("Unsaved API draft");
+});
+
+test("API asset validation uses saved references on detail and pages the two pickers independently", async ({ page }) => {
+  const historical = [
+    { type: "table", targetCode: "old_table", targetName: "历史表" },
+    { type: "indicator", targetCode: "OLD_INDEX", targetName: "旧指标" },
+    { type: "system", targetCode: "S1", targetName: "旧系统" },
+  ];
+  const item = {
+    code: "REF_API", name: "分页校验", method: "GET", path: "/items", version: "v1", type: "query",
+    systemId: 3, downstreamSystemId: 3, downstreamSystemName: "订单中心", downstreamSystemShortName: "订单",
+    status: "enabled", ownerDept: "数据部", ownerName: "负责人", maintainerName: "维护人", remark: "",
+    params: [], responseFields: [], relations: historical,
+  };
+  const tables = Array.from({ length: 22 }, (_, i) => ({
+    assetId: i + 1, tableName: i < 20 ? `table_${i}` : "transactions", tableCn: `订单${i}`,
+    schemaName: `area_${i}`, qualifiedName: `area_${i}.transactions`, domain: "", layer: "DWD",
+  }));
+  const indicators = Array.from({ length: 21 }, (_, i) => ({
+    indicatorId: `METRIC_${i}`, indicatorName: `指标${i}`, path: "", dimension: "",
+  }));
+  const requests: string[] = [];
+  const searches: string[] = [];
+  let saved: unknown;
+  let releaseSave!: () => void;
+  const saving = new Promise<void>(resolve => { releaseSave = resolve; });
+  let failIndicator = true;
+  let finishSlow!: () => void;
+  const slow = new Promise<void>((resolve) => { finishSlow = resolve; });
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
+    const req = route.request();
+    const { pathname, searchParams } = new URL(req.url());
+    if (/^\/api\/(assets|indicators)(\/|$)/.test(pathname)) requests.push(pathname);
+    const envelope = (data: unknown) => route.fulfill({ json: data });
+    switch (pathname) {
+      case "/api/auth/me":
+        return envelope({ data: { role: "admin", user: "tester", permissions: ["api_asset:read", "api_asset:write", "asset:read", "indicator:read"] } });
+      case "/api/system/public-config": return envelope({ data: { site: {} } });
+      case "/api/public-catalog/config": return envelope({ profile: "internal", exportEnabled: false });
+      case "/api/api-assets/systems":
+        return envelope({ items: [{ id: 3, name: "订单中心", short_name: "订单", status: "enabled" }] });
+      case "/api/api-assets/page":
+        return envelope({ items: [item], total: 1, page: 1, pageSize: 20, stats: { total: 1 },
+          facets: { status: { enabled: 1 }, method: { GET: 1 }, downstreamSystemId: { "3": 1 } } });
+      case "/api/api-assets/REF_API":
+        if (req.method() === "PUT") {
+          saved = req.postDataJSON().relations;
+          await saving;
+        }
+        return envelope({ data: item });
+      case "/api/assets/references/tables":
+      case "/api/indicators/references/items": {
+        const isTable = pathname.startsWith("/api/assets/");
+        const number = Number(searchParams.get("page"));
+        const pageSize = Number(searchParams.get("pageSize"));
+        expect(pageSize).toBe(20);
+        const keyword = searchParams.get("keyword") || "";
+        if (!isTable && failIndicator) {
+          failIndicator = false;
+          return route.fulfill({ status: 503, json: { error: { message: "稍后再试" } } });
+        }
+        if (keyword) {
+          searches.push(keyword);
+          expect(number).toBe(1);
+        }
+        if (keyword === "slow") await slow;
+        const rows = !isTable ? indicators : keyword === "area_21" ? tables.slice(21)
+          : keyword === "none" ? [] : tables;
+        return envelope({ page: number, pageSize, total: rows.length, items: rows.slice((number - 1) * pageSize, number * pageSize) });
+      }
+      default: return envelope({ items: [] });
+    }
+  });
+  await page.goto("/api-assets/REF_API");
+  await expect(page.locator(".report-ref-chip-text")).toHaveText(["old_table", "OLD_INDEX"]);
+  await page.waitForLoadState("networkidle");
+  expect(requests).toEqual([]);
+  await expect(page.locator(".report-picker input, .report-picker button")).toHaveCount(0);
+  await expect(page.getByText("历史表", { exact: true })).toBeVisible();
+  await expect(page.getByText("旧指标", { exact: true })).toBeVisible();
+
+  await page.goto("/api-assets/REF_API/edit");
+  const first = page.locator(".report-picker").filter({ has: page.getByRole("textbox", { name: "搜索关联表" }) });
+  const second = page.locator(".report-picker").filter({ has: page.getByRole("textbox", { name: "搜索关联指标" }) });
+  await expect(first.locator(".report-picker-item")).toHaveCount(20);
+  await expect(second.getByRole("alert")).toContainText("稍后再试");
+  const tablePath = "/api/assets/references/tables";
+  const indicatorPath = "/api/indicators/references/items";
+  expect(requests.slice().sort()).toEqual([tablePath, indicatorPath]);
+  await second.getByRole("button", { name: "重试加载关联资产" }).click();
+  await expect(second.locator(".report-picker-item")).toHaveCount(20);
+  expect(requests.filter(path => path === tablePath)).toHaveLength(1);
+  await first.getByRole("button", { name: "下一页" }).click();
+  await expect(first.locator(".report-picker-item")).toHaveCount(2);
+  await expect(first.getByRole("button", { name: /area_20/ })).toBeVisible();
+  await first.getByRole("button", { name: /area_21/ }).press("Enter");
+  await expect(first.getByRole("button", { name: /area_20/ })).toBeDisabled();
+  await second.getByRole("button", { name: "下一页" }).click();
+  await second.getByRole("button", { name: /METRIC_20/ }).click();
+  await expect(first.locator(".report-ref-chip-text")).toHaveText(["old_table", "transactions"]);
+  const input = first.getByRole("textbox");
+  try {
+    await input.fill("slow");
+    await expect.poll(() => searches).toEqual(["slow"]);
+    await input.fill("area_21");
+    await expect(first.locator(".report-picker-item")).toHaveCount(1);
+  } finally {
+    finishSlow();
+  }
+  await page.waitForLoadState("networkidle");
+  await expect(first.locator(".report-picker-item")).toHaveCount(1);
+  await expect(first.locator(".report-picker-item")).toContainText("area_21");
+  await input.fill("none");
+  await expect(first.getByText("未找到关联表")).toBeVisible();
+  await expect(first.locator(".report-ref-chip-text")).toHaveText(["old_table", "transactions"]);
+  expect(searches).toEqual(["slow", "area_21", "none"]);
+  expect(requests.filter(path => path === tablePath)).toHaveLength(5);
+  expect(requests.filter(path => path === indicatorPath)).toHaveLength(3);
+  expect(requests).toHaveLength(8);
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  try {
+    await expect(input).toBeDisabled();
+    await expect(second.getByRole("textbox")).toBeDisabled();
+    await expect.poll(() => saved).toEqual([
+      historical[0], { type: "table", targetCode: "transactions", targetName: "订单21" },
+      historical[1], { type: "indicator", targetCode: "METRIC_20", targetName: "指标20" },
+      historical[2],
+    ]);
+  } finally {
+    releaseSave();
+  }
+  await expect(page.locator(".form-card")).toHaveCount(0);
 });

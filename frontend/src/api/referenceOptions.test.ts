@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { deleteAssetTable, getAssetDetail, getTableReferencePage, resetAssetOverrides, saveAssetTable } from "./assets.ts";
+import { getIndicatorReferencePage } from "./indicator.ts";
+import { parseReferencePage, ReferencePageError } from "./referenceOptions.ts";
+
+const query = { page: 1, pageSize: 2, keyword: "" };
+
+test("a reference page rejects a full collection, inconsistent totals and wrong pages", () => {
+  const valid = { page: 1, pageSize: 2, items: ["a", "b"], total: 9 };
+  const parse = (body: unknown) => parseReferencePage(body, query, value => String(value));
+  assert.deepEqual(parse(valid), valid);
+  for (const invalid of [
+    null, valid.items, { items: [] }, { ...valid, page: 2 }, { ...valid, pageSize: 3 },
+    { ...valid, items: [...valid.items, "c"] }, { ...valid, total: 1 }, { ...valid, total: -1 },
+    { ...valid, items: [] }, { ...valid, total: "9" },
+  ]) assert.throws(() => parse(invalid), ReferencePageError);
+  const past = { page: 2, pageSize: 2, items: [], total: 1 };
+  assert.deepEqual(parseReferencePage(past, { ...query, page: 2 }, value => value), past);
+});
+
+test("Mock candidate pages expose only labels and preserve search beyond page one", async () => {
+  const first = await getTableReferencePage(query);
+  const next = await getTableReferencePage({ ...query, page: 2 });
+  assert.equal(first.items.length, 2);
+  assert.equal(first.total, next.total);
+  const choice = next.items[0]!;
+  assert.ok(!first.items.some(t => t.assetId === choice.assetId));
+  assert.ok(!("fields" in choice));
+  const selected = await getTableReferencePage({ ...query, keyword: choice.tableName });
+  assert.ok(selected.items.some(t => t.assetId === choice.assetId));
+  const indicator = (await getIndicatorReferencePage({ ...query, page: 2 })).items[0]!;
+  assert.deepEqual(Object.keys(indicator).sort(), ["dimension", "indicatorId", "indicatorName", "path"]);
+  const found = await getIndicatorReferencePage({ ...query, keyword: indicator.indicatorId });
+  assert.ok(found.items.some(i => i.indicatorId === indicator.indicatorId));
+});
+
+test("new Mock tables remain selectable without contaminating other candidates", async () => {
+  const name = "tmp_reference_option_年";
+  const table = await saveAssetTable({ name, cn: "临时表", layer: "DWD", fields: [] });
+  try {
+    const result = await getTableReferencePage({ ...query, keyword: name });
+    assert.equal(result.total, 1);
+    assert.ok(result.items[0]!.assetId > 0);
+    assert.equal(result.items[0]!.tableName, name);
+    const identity = { assetId: result.items[0]!.assetId };
+    const renamed = await saveAssetTable({ ...table, name: "renamed_reference_表" }, identity);
+    assert.equal(renamed.assetId, identity.assetId);
+    assert.equal((await getAssetDetail(identity)).name, renamed.name);
+    assert.equal((await getTableReferencePage({ ...query, keyword: name })).total, 0);
+    await deleteAssetTable(identity);
+    assert.equal((await getTableReferencePage({ ...query, keyword: renamed.name })).total, 0);
+  } finally {
+    await resetAssetOverrides();
+  }
+});
+
+test("resetting the Mock catalog restores original identities after renaming a seeded table", async () => {
+  const original = (await getTableReferencePage(query)).items[0]!;
+  const identity = { assetId: original.assetId };
+  try {
+    const table = await getAssetDetail(identity);
+    await saveAssetTable({ ...table, name: "renamed_seed_table" }, identity);
+    assert.equal((await getAssetDetail(identity)).name, "renamed_seed_table");
+  } finally {
+    await resetAssetOverrides();
+  }
+  assert.equal((await getAssetDetail(identity)).name, original.tableName);
+  assert.deepEqual((await getTableReferencePage(query)).items[0], original);
+});
