@@ -417,6 +417,37 @@ test("user role picker only loads a page on edit and keeps a selection across fi
   expect(api.saves.map(s => s.payload)).toMatchObject([{ username: "demo-user", role: "group-21" }]);
 });
 
+test("user role picker refreshes the last valid page when enabled roles shrink", async ({ page }) => {
+  await mockAdminApi(page, () => null);
+  const requests: number[] = [];
+  const roles = Array.from({ length: 21 }, (_, i) => ({
+    roleCode: i ? "team-" + i : "admin", name: i ? "团队 " + i : "系统管理员", enabled: "enabled",
+  }));
+  await page.route("**/api/system/roles/options?*", route => {
+    const current = Number(new URL(route.request().url()).searchParams.get("page"));
+    requests.push(current);
+    const active = requests.length === 1 ? roles : roles.filter(role => role.roleCode !== "team-1");
+    return route.fulfill({ json: {
+      items: active.slice((current - 1) * 20, current * 20), selected: roles[0],
+      total: active.length, page: current, pageSize: 20,
+    } });
+  });
+  await openAdminPage(page, "/system-management/users", "用户管理", { width: 1280, height: 860 });
+  await page.locator(".head-actions").getByRole("button", { name: "新增用户" }).click();
+  const form = page.locator("#system-user-form");
+  await expect(form).toContainText("共 21 个");
+  const next = form.getByRole("button", { name: "下一页角色" });
+  await next.click();
+  await expect(form).toContainText("共 20 个");
+  await expect(next).toHaveCount(0);
+  const picker = form.getByLabel("账号角色", { exact: true });
+  await expect(picker).toContainText("系统管理员");
+  await picker.click();
+  await expect(page.getByRole("option", { name: "团队 20", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "团队 1", exact: true })).toHaveCount(0);
+  expect(requests).toEqual([1, 2, 1]);
+});
+
 test("user editor without role read access never requests roles or permissions", async ({ page }) => {
   await mockAdminApi(page, () => null, false);
   const reads: string[] = [];

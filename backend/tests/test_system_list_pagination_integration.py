@@ -225,6 +225,48 @@ class _SystemPaginationContract:
             self.assertEqual(f"USR{target_id}", after["id"])
             raise RuntimeError("rollback role sample")
 
+    def test_role_picker_matches_literal_names_and_normalized_historical_selections(self):
+        from backend.app.db.tables import rbac_role
+        from backend.app.services.system_management_service import SystemManagementService
+
+        svc = SystemManagementService()
+        code = self.prefix.lower()
+        term = f"{code}İstanbul"
+        with self.assertRaisesRegex(RuntimeError, "rollback historical roles"), database_transaction():
+            execute_statements_core(self.profile, [
+                insert(rbac_role).values(role_code=f" {code}Old ", name="Retired", enabled="N"),
+                insert(rbac_role).values(role_code=code, name=term, enabled="Y"),
+            ])
+            self.executed_sql.clear()
+            result = svc.get_role_options(keyword=term, role_code=f"{code}old")
+            self.assertEqual(1, len(self.executed_sql))
+            with self.subTest(field="items"):
+                self.assertEqual([code], [item["roleCode"] for item in result["items"]])
+            with self.subTest(field="selected"):
+                self.assertEqual({"roleCode": f"{code}old", "name": "Retired", "enabled": "disabled"},
+                                 result["selected"])
+            raise RuntimeError("rollback historical roles")
+
+    def test_user_reset_matches_the_exact_account_spelling_on_all_providers(self):
+        from backend.app.db.tables import admin_user
+        from backend.app.services.system_management_service import SystemManagementService, SystemUserNotFoundError
+
+        svc = SystemManagementService()
+        username = self.prefix.lower()
+        user_id = 2**40 + next_pk(self.profile, admin_user, admin_user.c.id)
+        # Own the transaction here so both attempts can be rolled back together.
+        with self.assertRaisesRegex(RuntimeError, "rollback reset sample"), database_transaction(), patch(
+            "backend.app.services.system_management_service.operation_log_service.audit"
+        ):
+            execute_statements_core(self.profile, [
+                insert(admin_user).values(id=user_id, username=username, password_hash="synthetic",
+                                          role="maintainer", status="ACTIVE"),
+            ])
+            with self.assertRaises(SystemUserNotFoundError):
+                svc.reset_user_password(username.upper())
+            self.assertEqual(username, svc.reset_user_password(username)["username"])
+            raise RuntimeError("rollback reset sample")
+
     def test_api_catalog_projects_bounded_systems_and_summaries(self):
         from backend.app.db.tables import api_asset, api_relation, system_table
         from backend.app.services.api_asset_service import ApiAssetService

@@ -1245,6 +1245,7 @@ Base Path: `/api/system`
 - `GET /api/system/users/page`（用户管理列表，支持 `keyword`、`page`、`pageSize`）
 - `POST /api/system/users`
 - `PUT /api/system/users/{username}`
+- `PATCH /api/system/users/{username}/role`
 - `PATCH /api/system/users/{username}/status`
 - `POST /api/system/users/{username}/reset-password`
 - `DELETE /api/system/users/{username}`
@@ -1255,7 +1256,7 @@ Base Path: `/api/system`
 { "status": "disabled" }
 ```
 
-单用户写入按账号查询变更前记录，修改后按同一记录编号和新用户名回读，供响应与审计共用。账号必须与存储的用户名精确一致，即使数据库的默认排序规则忽略大小写。仅大小写或重音近似的账号按不存在处理。重名判断仍遵循数据库唯一约束，保留末位管理员保护。用户编号沿用现有 BIGINT 列和 SQLite 的 INTEGER 主键，无需改表。
+修改用户资料、角色或状态时按账号查询变更前记录，修改后按同一记录编号和新用户名回读，供响应与审计共用。重置密码只读取编号和用户名。账号必须与存储的用户名精确一致，即使数据库的默认排序规则忽略大小写。仅大小写或重音近似的账号按不存在处理。重名判断仍遵循数据库唯一约束，保留末位管理员保护。用户编号沿用现有 BIGINT 列和 SQLite 的 INTEGER 主键，无需改表。
 
 #### 账号角色候选
 
@@ -1263,7 +1264,7 @@ Base Path: `/api/system`
 
 - `items` 仅含启用的角色，每项只返回 `roleCode`、`name` 和 `enabled`。按内置标记降序、角色编码升序排列。可选 `keyword` 在编码、名称中做不区分大小写的字面子串匹配，保留空格，`%` 和 `_` 无通配含义。
 - `total` 是筛选后的准确总数。`page`、`pageSize` 使用系统通用分页规则，越界返回空列表。
-- 可选 `roleCode` 用于回显已有选择。`selected` 独立于过滤、启用状态和当前页，未传或找不到时为 `null`。停用角色只可回显，不加入可选列表。选项没有成员数、描述或权限集合。
+- 可选 `roleCode` 用于回显已有选择。`selected` 独立于过滤、启用状态和当前页，未传或找不到时为 `null`。停用角色只可回显，不加入可选列表。回显优先匹配规范编码。旧库角色编码若含大写或首尾空白，仅在去空白、转小写后唯一匹配时回显，歧义返回 `null`。选项没有成员数、描述或权限集合。
 - 角色管理继续使用 `GET /api/system/roles/page` 和 `GET /api/system/permissions?assignableOnly=true`。完整的 `GET /api/system/roles`、`GET /api/system/users` 仍保留原响应和权限。先升级后端再切换门户，回退时先恢复旧门户。
 
 ### 9.3 参数字典接口

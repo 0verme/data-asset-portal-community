@@ -221,7 +221,10 @@ export async function getRoleOptions(query: RoleOptionQuery, signal: AbortSignal
     });
     return normalizeRoleOptions(result, query);
   }
-  const roles = localRoles.map(({ roleCode, name, enabled }) => ({ roleCode, name, enabled }));
+  const roles = [...localRoles]
+    .sort((a, b) => Number(b.builtin) - Number(a.builtin)
+      || (a.roleCode < b.roleCode ? -1 : a.roleCode > b.roleCode ? 1 : 0))
+    .map(({ roleCode, name, enabled }) => ({ roleCode, name, enabled }));
   const term = keyword.toLowerCase();
   const matches = roles.filter(role => role.enabled === 'enabled' &&
     [role.roleCode, role.name].some(value => value.toLowerCase().includes(term)));

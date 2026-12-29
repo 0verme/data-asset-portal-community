@@ -774,8 +774,9 @@ class SystemManagementService(AuditActorMixin):
             admin_user.c.created_at,
         )
 
-    def _user_row(self, username: str, *, expected_id=None):
-        statement = self._user_select().where(admin_user.c.username == username)
+    def _user_row(self, username: str, *, expected_id=None, identity_only=False):
+        columns = select(admin_user.c.id, admin_user.c.username) if identity_only else self._user_select()
+        statement = columns.where(admin_user.c.username == username)
         if expected_id is not None:
             statement = statement.where(admin_user.c.id == expected_id)
         rows = self._core_fetch(statement)
@@ -959,22 +960,20 @@ class SystemManagementService(AuditActorMixin):
             operation_object=username,
             operation_desc="重置用户密码",
         ) as audit:
-            rows = self._core_fetch(
-                select(admin_user.c.id, admin_user.c.username).where(admin_user.c.username == username)
-            )
-            if not rows:
-                raise SystemUserNotFoundError(f"User not found: {username}")
+            row = self._user_row(username, identity_only=True)
             # pi-lens-ignore: unchecked-throwing-call-python
-            target_id = int(rows[0]["id"])
-            current_username = str(rows[0]["username"] or "").strip()
-            self._core_execute([
+            target_id = int(row["id"])
+            current_username = str(row["username"] or "").strip()
+            changed = self._core_execute([
                 update(admin_user)
-                .where(admin_user.c.id == target_id)
+                .where(admin_user.c.id == target_id, admin_user.c.username == username)
                 .values(
                     password_hash=build_password_hash(current_username),
                     updated_at=func.current_timestamp(),
                 )
             ])
+            if changed != 1:
+                raise SystemUserNotFoundError(f"User not found: {username}")
             audit.operation_object = current_username
             audit.after = {
                 "targetUserId": target_id,

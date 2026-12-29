@@ -229,6 +229,26 @@ class SystemManagementPaginationSqliteTests(unittest.TestCase):
         self.repository.get_permissions.return_value = {"system:user:read", "system:user:write"}
         self.assertEqual(403, self.client.get("/api/system/roles/options").status_code)
 
+    def test_role_selection_prefers_an_exact_code_and_never_guesses_between_legacy_spellings(self):
+        def add(code, name):
+            self.connection.execute(
+                "INSERT INTO dwp.p_role (role_code, name, builtin, enabled) VALUES (?, ?, 'N', 'N')", (code, name),
+            )
+            self.connection.commit()
+            return self.service.get_role_options(keyword="missing", role_code="legacy")["selected"]
+
+        self.assertEqual({"roleCode": "legacy", "name": "Old", "enabled": "disabled"}, add("Legacy", "Old"))
+        self.assertIsNone(add("LEGACY", "Another"))
+        self.assertEqual({"roleCode": "legacy", "name": "Canonical", "enabled": "disabled"}, add("legacy", "Canonical"))
+
+    def test_user_reset_reads_one_identity_without_password_material(self):
+        self.repository.get_permissions.return_value.add("system:user:write")
+        response = self.client.post("/api/system/users/fixture-user-02/reset-password")
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("fixture-user-02", response.json()["data"]["username"])
+        self.assertEqual([1], self.returned)
+        self.assertEqual(["id", "username"], list(self.statements[0].selected_columns.keys()))
+
     def test_role_pages_batch_user_and_permission_projections(self):
         start = len(self.statements)
         roles = self.service.get_roles_page(page=2, page_size=10)

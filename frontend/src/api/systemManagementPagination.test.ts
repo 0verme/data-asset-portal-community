@@ -81,3 +81,19 @@ test('mock role options mirror selection, filtering and projection without chang
     await deleteRole(old.roleCode);
   }
 });
+
+test('mock role options sort builtins first, then codes, before slicing the page', async () => {
+  const { getRoleOptions, getRoles, createRole, deleteRole } = await import('./systemRoles.ts');
+  const signal = new AbortController().signal;
+  const custom = ['zeta', 'alpha'];
+  try {
+    for (const roleCode of custom) await createRole({ roleCode, name: roleCode, permissionCodes: [] });
+    const original = await getRoles();
+    const page = await getRoleOptions({ page: 1, pageSize: 3, selectedId: 'zeta' }, signal);
+    assert.deepEqual(page.items.map(row => row.roleCode), ['admin', 'maintainer', 'alpha']);
+    assert.deepEqual(page.selected, { roleCode: 'zeta', name: 'zeta', enabled: 'enabled' });
+    assert.deepEqual(await getRoles(), original);
+  } finally {
+    for (const code of custom) await deleteRole(code);
+  }
+});

@@ -23,6 +23,25 @@ def _enabled(flag):
     ) == 1
 
 
+def _selected_code(column, code):
+    # User and role responses have always exposed stripped, lowercase codes.
+    # Prefer the indexed spelling. Only a missing key needs the historical
+    # lookup, and two different legacy spellings must not pick a random role.
+    exact = select(column).where(column == code, ExactCatalogLabel(column) == code)
+    legacy = select(case((func.count() == 1, func.min(column)))).where(
+        ExactCatalogLabel(func.lower(TrimCatalogLabel(column))) == code
+    )
+    return func.coalesce(exact.correlate(None).scalar_subquery(), legacy.correlate(None).scalar_subquery())
+
+
+def _search_text(column, term):
+    # Python expands capital dotted I to two code points. MySQL and the
+    # PostgreSQL C locale do not, even when searching for the literal name.
+    if "i" in term or "\u0307" in term:
+        column = func.replace(column, "İ", "i\u0307")
+    return FieldSearchText(column, term)
+
+
 def role_options_statement(*, keyword, role_code, page, page_size):
     c = rbac_role.c
     roles = select(c.role_code, c.name, c.enabled, c.builtin)
@@ -31,7 +50,7 @@ def role_options_statement(*, keyword, role_code, page, page_size):
     if term:
         pattern = f"%{escape_like_keyword(term)}%"
         matches = matches.where(or_(*(
-            FieldSearchText(column, term).like(pattern, escape=LIKE_ESCAPE_CHAR)
+            _search_text(column, term).like(pattern, escape=LIKE_ESCAPE_CHAR)
             for column in (c.role_code, c.name)
         )))
 
@@ -47,6 +66,7 @@ def role_options_statement(*, keyword, role_code, page, page_size):
         total.outerjoin(chunk, true())
     )
     if role_code:
-        rows = union_all(rows, roles.where(c.role_code == role_code).add_columns(null(), literal(1)))
+        selected = roles.where(c.role_code == _selected_code(c.role_code, role_code))
+        rows = union_all(rows, selected.add_columns(null(), literal(1)))
     result = rows.subquery()
     return select(result).order_by(result.c.picked, result.c.builtin.desc(), result.c.role_code)

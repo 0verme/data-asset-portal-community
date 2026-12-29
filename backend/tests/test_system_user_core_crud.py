@@ -50,6 +50,22 @@ class SystemUserCoreCrudTests(unittest.TestCase):
             self.assertNotIn("audit-role", sql)
             self.assertNotIn("password_hash", sql)
 
+    @patch("backend.app.services.system_management_service.operation_log_service.audit")
+    def test_password_reset_rejects_a_similar_spelling_and_a_disappearing_target(self, audit):
+        from backend.app.services.system_management_service import SystemUserNotFoundError
+
+        handle = audit.return_value.__enter__.return_value
+        handle.after = None
+        self.service._core.fetch_rows = MagicMock(return_value=[self.row])
+        self.service._core.execute_statements = MagicMock(return_value=0)
+        with self.assertRaises(SystemUserNotFoundError):
+            self.service.reset_user_password("Admin")
+        self.service._core.execute_statements.assert_not_called()
+        with self.assertRaises(SystemUserNotFoundError):
+            self.service.reset_user_password("admin")
+        self.service._core.execute_statements.assert_called_once()
+        self.assertIsNone(handle.after)
+
     def test_user_list_uses_core_expression_and_bound_filters(self):
         self.service._core.fetch_rows = MagicMock(return_value=[self.row])
 

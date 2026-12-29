@@ -63,6 +63,8 @@ export function usePagedOptions<T>({ active, selectedId, scope = '', load, ident
           if (signal.aborted) return;
           const lastPage = Math.max(1, Math.ceil(next.total / next.pageSize));
           if (page > lastPage) {
+            // The former last page may still be in response with a stale total.
+            setRetry(n => n + 1);
             setPage(lastPage);
             return;
           }
