@@ -371,6 +371,10 @@ export async function getAssetTables(params: AssetQueryParams = {}): Promise<Ass
   return getMockAssetTables(params);
 }
 
+export function getMockTableOwners(): string[] {
+  return applyOverrides(MOCK_TABLES).map(table => table.owner);
+}
+
 export interface TableOption {
   assetId: number;
   tableName: string;

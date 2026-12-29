@@ -72,6 +72,10 @@
     "legacyPeriod": "Pending update (previous value: {{value}})"
   },
   "references": {
+    "browse": "Browse {{label}} suggestions",
+    "closeHistory": "Hide suggestions",
+    "filterHistory": "Search previous values",
+    "emptyHistory": "No matching history. You can enter a new value.",
     "tables": "Related tables",
     "indicators": "Related indicators",
     "unconfigured": "Not configured",
@@ -130,8 +134,8 @@
     "choosePeriod": "Select a reporting period",
     "chooseCaliber": "Select or enter calculation criteria",
     "chooseDelay": "Select or enter a data delay",
-    "searchOwner": "Search existing owners",
-    "searchMaintainer": "Search existing maintainers",
+    "searchOwner": "Enter or choose an owner",
+    "searchMaintainer": "Enter or choose a maintainer",
     "differentMaintainer": "Assign a different maintainer",
     "sameMaintainer": "The owner is also the maintainer",
     "objectExample": "e.g. Bank-wide payment transactions",

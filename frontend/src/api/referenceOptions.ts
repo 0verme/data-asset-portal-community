@@ -43,14 +43,15 @@ export function parseReferencePage<T>(
   return { items: items.map(parseItem), total, page, pageSize };
 }
 
-export function mockReferencePage<T extends object>(
+export function mockReferencePage<T extends object | string>(
   choices: T[],
   { keyword, page, pageSize }: ReferenceQuery,
 ): ReferencePage<T> {
   const text = keyword.trim().toLowerCase();
-  const matches = text ? choices.filter(row => Object.values(row).some(
-    value => typeof value === "string" && value.toLowerCase().includes(text),
-  )) : choices;
+  const matches = text ? choices.filter(row => {
+    const values = typeof row === "string" ? [row] : Object.values(row);
+    return values.some(value => typeof value === "string" && value.toLowerCase().includes(text));
+  }) : choices;
   const start = (page - 1) * pageSize;
   return { items: matches.slice(start, start + pageSize), page, pageSize, total: matches.length };
 }

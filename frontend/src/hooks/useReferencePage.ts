@@ -11,7 +11,7 @@ interface Response<T> {
 }
 
 /** Keep only the requested page. Selection belongs to the form, independently of this request. */
-export function useReferencePage<T>(load: LoadPage<T>) {
+export function useReferencePage<T>(load: LoadPage<T>, beforeCommit?: () => void) {
   const [query, setQuery] = useState<ReferenceQuery>({ page: 1, pageSize: 20, keyword: "" });
   const [response, setResponse] = useState<Response<T>>();
   const current = response?.query === query && response.load === load ? response : undefined;
@@ -29,16 +29,19 @@ export function useReferencePage<T>(load: LoadPage<T>) {
           setQuery(prev => prev === query ? { ...prev, page: lastPage } : prev);
           return;
         }
+        beforeCommit?.();
         setResponse({ load, query, page });
       } catch (error) {
-        if (!signal.aborted) setResponse({ load, query, error });
+        if (signal.aborted) return;
+        beforeCommit?.();
+        setResponse({ load, query, error });
       }
     }, query.keyword && query.page === 1 ? 220 : 0);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [load, query]);
+  }, [load, query, beforeCommit]);
 
   return {
     items: current?.page?.items ?? [],
