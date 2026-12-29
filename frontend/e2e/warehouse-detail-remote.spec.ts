@@ -295,3 +295,29 @@ test("a late create statement cannot replace one for the same name in a differen
   await expect(page.locator(".ddl-code")).toContainText("south.orders");
   expect(ddl).toEqual(["/api/assets/42/ddl", "/api/assets/43/ddl"]);
 });
+
+test("a field citation needs a verified parent even if its field reports the requested ID", async ({ page }) => {
+  test.skip(process.env["VITE_API_MODE"] !== "remote", "Uses intercepted HTTP responses.");
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const ids = [null, 43, 42];
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me") return route.fulfill({ status: 401, json: {} });
+    if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "strict", exportEnabled: false } });
+    if (path === "/api/system/public-config") return route.fulfill({ json: { data: { site: { display_name: "DAP" } } } });
+    if (path === "/api/assets/42") return route.fulfill({ json: { data: {
+      assetId: ids.shift(), name: "orders", layer: "DWD", fieldCount: 1,
+      fields: [{ assetId: 42, fieldId: 99, name: "order_id", type: "BIGINT" }],
+    } } });
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/data-warehouse/orders?assetId=42&fieldId=99");
+  const error = page.locator(".dap-ui-error-state");
+  await expect(error).toContainText("Referenced field unavailable");
+  await expect(page.locator("table.fields")).toHaveCount(0);
+  await page.goto("/data-warehouse/orders?assetId=42");
+  await expect(error).toContainText("Could not load table details");
+  await expect(page.locator("table.fields")).toHaveCount(0);
+  await error.getByRole("button").click();
+  await expect(page.locator("table.fields")).toContainText("order_id");
+});

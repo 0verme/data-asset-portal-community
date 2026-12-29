@@ -154,11 +154,20 @@ export function useAssetModule({
   const facetCacheRef = useRef(new Map<string, Promise<[DomainCountItem[], LayerCountItem[]]>>());
 
   const [detail, setDetail] = useState<{ viewer: string; identity: AssetIdentity; item: AssetTableItem } | null>(null);
-  const detailAsset = detail?.viewer === viewerKey && (
+  const received = detail?.viewer === viewerKey && (
     route.assetId != null
       ? detail.identity.assetId === route.assetId
       : detail.identity.assetId == null && route.table === detail.identity.tableName
   ) ? detail.item : null;
+  const fieldLink = route.page === 'detail' && route.fieldId != null;
+  const wrongAsset = received?.assetId != null && route.assetId != null && received.assetId !== route.assetId;
+  const detailAsset = useMemo(() => {
+    if (!received || wrongAsset) return null;
+    // Legacy table responses may omit their ID. Keep the request ID for DDL
+    // and edits, but never infer the parent of a field citation.
+    if (!fieldLink && received.assetId == null && route.assetId != null) return { ...received, assetId: route.assetId };
+    return received;
+  }, [fieldLink, received, route.assetId, wrongAsset]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
 
@@ -274,13 +283,7 @@ export function useAssetModule({
       if (request.signal.aborted) return;
       const item = await getAssetDetail(identity, request.signal);
       if (request.signal.aborted) return;
-      if (identity.assetId != null && item.assetId != null && identity.assetId !== item.assetId) {
-        throw new Error(i18n.t('tableNotFound', { ns: 'warehouse' }));
-      }
-      // A legacy response may omit its ID. Preserve an explicit request ID
-      // for DDL and edits even when another schema has the same table name.
-      const resolved = item.assetId == null && identity.assetId != null ? { ...item, assetId: identity.assetId } : item;
-      setDetail({ viewer: viewerKey, identity, item: resolved });
+      setDetail({ viewer: viewerKey, identity, item });
     } catch (error: unknown) {
       if (request.signal.aborted) return;
       setDetailError(getErrorMessage(error, i18n.t('detailErrorTitle', { ns: 'warehouse' })));
@@ -498,7 +501,7 @@ export function useAssetModule({
     detailAsset,
     detailFields: detailAsset?.fields || [],
     detailLoading,
-    detailError,
+    detailError: wrongAsset && !fieldLink ? i18n.t('tableNotFound', { ns: 'warehouse' }) : detailError,
     loadDetailData,
     layout,
     setLayout,

@@ -205,10 +205,8 @@ export function AssetView({
         />
       );
     }
-    if (!detailAsset) {
-      return <AdapterEmptyState title={t("tableNotFound")} />;
-    }
-    const targetField = route.fieldId != null && detailAsset.assetId === route.assetId
+    const targetField = detailAsset && route.fieldId != null && route.assetId != null
+      && detailAsset.assetId === route.assetId
       ? detailFields.find((field) => field.fieldId === route.fieldId && field.assetId === route.assetId)
       : undefined;
     if (route.fieldId != null && !targetField) {
@@ -220,6 +218,9 @@ export function AssetView({
           onRetry={() => loadDetailData({ assetId: route.assetId, tableName: routeTable })}
         />
       );
+    }
+    if (!detailAsset) {
+      return <AdapterEmptyState title={t("tableNotFound")} />;
     }
     return (
       <DetailPage
