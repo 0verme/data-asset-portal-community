@@ -9,6 +9,7 @@ from pathlib import Path
 from .catalog_labels import fold_catalog_label, projected_catalog_label
 from ..security.machine_policy import private_fd
 from ..security.public_field_policy import redact_reference_text
+from ..utils.data_types import normalize_data_type
 from ..utils.indicator_dimension import normalize_dimension_code
 from .metric_identity import register_functions
 
@@ -54,6 +55,8 @@ def connect(config: dict):
         deterministic=True,
     )
     connection.create_function("dap_indicator_dimension", 1, normalize_dimension_code, deterministic=True)
+    connection.create_function("dap_field_type", 1, normalize_data_type, deterministic=True)
+    connection.create_function("dap_field_lower", 1, str.lower, deterministic=True)
     connection.create_function("dap_reference_label", 2, redact_reference_text, deterministic=True)
     connection.execute("PRAGMA foreign_keys = ON")
     return connection

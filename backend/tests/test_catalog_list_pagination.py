@@ -342,6 +342,96 @@ class _CatalogPaginationContract:
             self.assertEqual(25, filtered["total"])
             self.assertEqual(result["total"], filtered["stats"]["total"])
 
+    def test_field_catalog_keeps_driver_rows_bounded_as_a_table_grows(self):
+        service = AssetsService()
+        asset_id = self.asset_ids[0]
+        fetch = service._fetch_rows
+        returned = []
+
+        def record(query):
+            rows = fetch(query)
+            returned.append(len(rows))
+            return rows
+
+        def bounded(load):
+            returned.clear()
+            self.executed_sql.clear()
+            with patch.object(service, "_fetch_rows", side_effect=record):
+                result = load()
+            self.assertLessEqual(sum(returned), 4)
+            self.assertLessEqual(len(self.executed_sql), 3)
+            self.assertNotIn("enum", " ".join(q[0].lower() for q in self.executed_sql))
+            return result
+
+        def read(**query):
+            return bounded(lambda: service.get_field_catalog(profile="internal", asset_id=asset_id, **query))
+
+        for count in (3, 51):
+            if count == 51:
+                start = next_pk(self.profile, asset_field, asset_field.c.field_id)
+                extra = list(range(start, start + 48))
+                self.field_ids.extend(extra)
+                execute_statements_core(self.profile, [
+                    insert(asset_field).values(
+                        field_id=key, asset_id=asset_id, field_name=self.prefix + f"wide_{47-i:02}",
+                        field_order=4, nullable_flag="N", pk_flag="N", partition_flag="Y",
+                        is_deleted="N", created_by="dap464", updated_by="dap464",
+                    ) for i, key in enumerate(extra)
+                ])
+            self.assertEqual(count, read()["fieldCount"])
+            self.assertEqual([1, 1], returned)
+            for view in ("lineage", "manual", "mapping"):
+                for page in (1, 2, 17, 18):
+                    result = read(view=view, page=page, page_size=3)
+                    self.assertEqual(count, result["total"])
+                    expected = self.field_ids[:3] + self.field_ids[3:][::-1]
+                    self.assertEqual(expected[(page - 1) * 3:page * 3], [r["fieldId"] for r in result["items"]])
+                    self.assertEqual([1, 3] if result["items"] else [1, 0, 1], returned)
+        with self.assertRaises(AssertionError):
+            bounded(lambda: service.get_asset_fields_by_id(asset_id))
+        self.assertIn(51, returned)
+        self.assertEqual(0, service.get_field_catalog(asset_id=self.asset_ids[1], profile="internal")["fieldCount"])
+
+    def test_field_catalog_searches_only_displayed_labels_and_retains_registration_rows(self):
+        service = AssetsService()
+        asset_id = self.asset_ids[0]
+        first, second, third = self.field_ids
+        execute_statements_core(self.profile, [
+            update(asset_field).where(asset_field.c.field_id == first).values(
+                field_name="Éco_%~", field_cn_name="ALPHA", field_desc="alpha schema=hidden1055", data_type="int",
+            ),
+            update(asset_field).where(asset_field.c.field_id == second).values(
+                field_name="ecoabc", data_type="decimal( 7 , 3 )", field_desc="token=secret1055",
+            ),
+            update(asset_field).where(asset_field.c.field_id == third).values(field_name=" 	　"),
+        ])
+
+        def read(view="summary", **kwargs):
+            return service.get_field_catalog(asset_id=asset_id, profile="strict", view=view, **kwargs)
+
+        self.assertEqual(2, read()["fieldCount"])
+        self.assertEqual([first], [f["fieldId"] for f in read("mapping", keyword="éco")["items"]])
+        self.assertEqual(0, read("mapping", keyword="hidden1055")["total"])
+        self.assertEqual(0, read("mapping", keyword="integer")["total"])
+        self.assertEqual({"fieldId", "assetId", "name", "cn"}, set(read("mapping")["items"][2]))
+        self.assertEqual(self.field_ids, [f["fieldId"] for f in read("manual")["items"]])
+        for keyword, expected in (
+            ("", [first, second]), ("ALPHA · alpha", [first]), (" _%~ ", [first]), ("éco", [first]),
+            ("eco", [second]), ("integer", [first]), ("numeric(7,3)", [second]), ("decimal", []),
+            ("hidden1055", []), ("secret1055", []),
+        ):
+            with self.subTest(keyword=keyword):
+                result = read("lineage", keyword=keyword)
+                self.assertEqual(len(expected), result["total"])
+                self.assertEqual(expected, [f["fieldId"] for f in result["items"]])
+                self.assertNotIn("hidden1055", str(result["items"]))
+                self.assertNotIn("secret1055", str(result["items"]))
+        execute_statements_core(self.profile, [
+            update(asset_field).where(asset_field.c.field_id == second).values(is_deleted="Y"),
+        ])
+        self.assertEqual(1, read()["fieldCount"])
+        self.assertEqual(2, read("manual")["total"])
+
     def test_reference_pages_and_selection_do_not_expand_children(self):
         service = AssetsService()
         for number in (1, 2, 3):
@@ -699,6 +789,34 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
         for invalid in ("", "bad_code", "x" * 65, ["a"] * 101):
             self.assertEqual(422, client.get(path, params={"abbr": invalid}).status_code)
 
+    def test_field_catalog_http_preserves_identity_access_and_legacy_routes(self):
+        client = self._client()
+        url = f"/api/assets/{self.asset_ids[0]}/catalog"
+        by_name = f"/api/assets/tables/{self.live_name}/catalog"
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+            for path in (url, by_name, url + "?view=manual", url + "?view=lineage", url + "?view=mapping"):
+                self.assertEqual(401, client.get(path).status_code)
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            self.assertEqual(409, client.get(by_name).status_code)
+            self.assertEqual(422, client.get(by_name + "?page=2").status_code)
+            self.assertEqual(422, client.get(by_name + "?view=lineage").status_code)
+            self.assertEqual(404, client.get("/api/assets/tables/catalog").status_code)
+            for params in ({"view": "all"}, {"page": 1}, {"view": "manual", "pageSize": 0}):
+                self.assertEqual(422, client.get(url, params=params).status_code)
+            summary = client.get(url).json()
+            self.assertEqual({"assetId": self.asset_ids[0], "name": self.live_name, "fieldCount": 3}, summary)
+            for view, flags in (("manual", {"nullable", "pk", "part"}), ("lineage", {"description"})):
+                page = client.get(url, params={"view": view, "pageSize": 1}).json()
+                self.assertNotIn("schema", page)
+                self.assertEqual((3, 1), (page["total"], len(page["items"])))
+                self.assertEqual({"assetId", "fieldId", "name", "cn", "type"} | flags, set(page["items"][0]))
+            execute_statements_core(self.profile, [
+                update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(is_deleted="Y"),
+            ])
+            for view in ("manual", "lineage", "mapping"):
+                self.assertEqual(404, client.get(url, params={"view": view}).status_code)
+            self.assertEqual(self.asset_ids[1], client.get(by_name).json()["assetId"])
+
     def test_reference_http_modes_require_scope_and_enforce_public_projection(self):
         client = self._client()
         table_url = "/api/assets/references/tables"
@@ -794,7 +912,12 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             RootService().lookup_roots(["acct", "order", "acct"])
             for kind in ("people", "statCalibers", "dataDelays"):
                 self.report.get_report_reference_values(kind, keyword=self.prefix)
-        self.assertEqual(10, len(statements))
+        from backend.app.services.asset_field_catalog import field_count, field_page
+        field_count(lambda query: statements.append(query) or [{"n": 0}], self.asset_ids[0])
+        for view in ("manual", "lineage", "mapping"):
+            field_page(lambda q: statements.append(q) or [], self.asset_ids[0], view=view, profile="strict",
+                       keyword=self.prefix + "é%_")
+        self.assertEqual(14, len(statements))
         for statement in statements:
             sql, bindings, provider = _compile_for_jdbc(
                 "test", statement, config={"type": "dws", "schema": "editor_test"},

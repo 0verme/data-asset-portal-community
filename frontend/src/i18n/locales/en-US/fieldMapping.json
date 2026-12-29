@@ -163,6 +163,7 @@
     "asset": "Registered asset",
     "selectIdentity": "Select a physical asset identity",
     "field": "Auxiliary field",
+    "searchFields": "Find auxiliary field",
     "wholeTable": "Entire table",
     "edition": "Standard edition",
     "unspecified": "Unspecified",

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { governanceErrorMessage, type GovernanceError } from "./manualGovernanceError.ts";
 import { RegisteredReferences } from "./fieldMapping/MappingReferences.tsx";
-import { getAssetFields, type AssetTableField } from "../api/assets.ts";
+import { getAssetFieldPage } from "../api/assets.ts";
+import type { ReferenceQuery } from "../api/referenceOptions.ts";
+import { useReferencePage } from "../hooks/useReferencePage.ts";
 import {
   assetChoices,
   changeRegistration,
@@ -13,7 +15,6 @@ import {
   registration,
   sources,
   type Edition,
-  type HistoryEntry,
   type PhysicalIdentity,
   type Registration,
 } from "../api/manualGovernance.ts";
@@ -277,14 +278,7 @@ export function GovernanceDetail({
 }) {
   const { t } = useTranslation("manualGovernance");
   const [rev, refresh] = useState(0);
-  const [page, setPage] = useState(1);
-  const [data, setData] = useState<{
-    item: Registration;
-    standards: Edition[];
-    events: HistoryEntry[];
-    more: boolean;
-    fields: AssetTableField[];
-  } | null>(null);
+  const [data, setData] = useState<{ item: Registration; standards: Edition[] } | null>(null);
   const [error, setError] = useState<GovernanceError | null>(null);
   const [action, setAction] = useState<Action | null>(null);
   useEffect(() => {
@@ -292,17 +286,8 @@ export function GovernanceDetail({
     setData(null);
     setError(null);
     async function load() {
-      const [{ data: item }, versions, events] = await Promise.all([
-        registration(id),
-        editions(id),
-        history(id, page),
-      ]);
-      const fields =
-        item.bindingState === "BOUND" && item.identity
-          ? await getAssetFields({ assetId: item.identity.assetId })
-          : [];
-      if (active)
-        setData({ item, standards: versions.items, events: events.items, more: events.hasMore, fields });
+      const [{ data: item }, versions] = await Promise.all([registration(id), editions(id)]);
+      if (active) setData({ item, standards: versions.items });
     }
     load().catch((err) => {
       if (active) setError({ cause: err });
@@ -310,10 +295,10 @@ export function GovernanceDetail({
     return () => {
       active = false;
     };
-  }, [id, rev, page]);
+  }, [id, rev]);
   if (error) return <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)} onRetry={() => refresh(rev + 1)} />;
   if (!data) return <LoadingState title={t("detail.loading")} desc={t("detail.loadingHint")} />;
-  const { item, fields, standards, events } = data;
+  const { item, standards } = data;
   const labels = governanceLabels(t);
   const button = (a: Action) => (
     <Button variant="secondary" onClick={() => setAction(a)}>
@@ -367,32 +352,7 @@ export function GovernanceDetail({
           >
             {t("detail.viewAsset")}
           </a>
-          <h3>{t("detail.fields", { count: fields.length })}</h3>
-          <WideTableScroll ariaLabel={t("detail.fieldTable")}>
-            <table className="dt">
-              <thead>
-                <tr>
-                  {(["id", "name", "chineseName", "type", "nullable", "primaryKey", "partition"] as const).map((k) => (
-                    <th key={k}>{t(`columns.${k}`)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {fields.map((f) => (
-                  <tr key={f.fieldId ?? f.name}>
-                    <td>{f.fieldId}</td>
-                    <td>{f.name}</td>
-                    <td>{f.cn}</td>
-                    <td>{f.type}</td>
-                    <td>{f.nullable ? t("yes") : t("no")}</td>
-                    <td>{f.pk ? t("yes") : t("no")}</td>
-                    <td>{f.part ? t("yes") : t("no")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </WideTableScroll>
-          <p className="page-sub">{t("detail.fieldsHint")}</p>
+          <RegisteredFields key={item.identity.assetId} assetId={item.identity.assetId} />
         </>
       ) : null}
       {standards.length || (item.bindingState === "BOUND" && canEdit) ? (
@@ -409,18 +369,7 @@ export function GovernanceDetail({
         </section>
       ) : null}
       {canReadMappings && item.version > 0 && <RegisteredReferences key={item.version} table={id} canLineage={canReadLineage} />}
-      {item.version > 0 ? (
-        <section>
-          <h3>{t("detail.history")}</h3>
-          {events.map((e) => (
-            <p key={e.id}>
-              <time>{e.at}</time> · {e.summary}{e.version ? " · v" + e.version : ""}{e.author && " · " + e.author}{e.reason && " · " + e.reason}
-            </p>
-          ))}
-          {page > 1 ? <Button onClick={() => setPage(page - 1)}>{t("detail.newer")}</Button> : null}
-          {data.more ? <Button onClick={() => setPage(page + 1)}>{t("detail.older")}</Button> : null}
-        </section>
-      ) : null}
+      {item.version > 0 && <RegistrationHistory id={id} />}
       {action ? (
         <GovernanceForm
           action={action}
@@ -429,11 +378,93 @@ export function GovernanceDetail({
           onSaved={() => {
             setAction(null);
             refresh(rev + 1);
-            setPage(1);
             onChanged();
           }}
         />
       ) : null}
+    </section>
+  );
+}
+
+function RegisteredFields({ assetId }: { assetId: number }) {
+  const { t } = useTranslation("manualGovernance");
+  const load = useCallback((query: ReferenceQuery, signal: AbortSignal) =>
+    getAssetFieldPage(assetId, "manual", query, signal), [assetId]);
+  const fields = useReferencePage(load);
+  if (fields.loading) return <p role="status">{t("action.loading", { ns: "common" })}</p>;
+  if (fields.error) return <ErrorState title={t("detail.loadError")}
+    desc={governanceErrorMessage({ cause: fields.error }, t)} onRetry={fields.retry} />;
+  return <>
+    <h3>{t("detail.fields", { count: fields.total ?? 0 })}</h3>
+    <WideTableScroll ariaLabel={t("detail.fieldTable")}>
+      <table className="dt">
+        <thead>
+          <tr>
+            {(["id", "name", "chineseName", "type", "nullable", "primaryKey", "partition"] as const).map((k) => (
+              <th key={k}>{t(`columns.${k}`)}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {fields.items.map((f) => (
+            <tr key={f.fieldId}>
+              <td>{f.fieldId}</td>
+              <td>{f.name}</td>
+              <td>{f.cn}</td>
+              <td>{f.type}</td>
+              <td>{f.nullable ? t("yes") : t("no")}</td>
+              <td>{f.pk ? t("yes") : t("no")}</td>
+              <td>{f.part ? t("yes") : t("no")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </WideTableScroll>
+    <p className="page-sub">{t("detail.fieldsHint")}</p>
+    {fields.total !== null && fields.total > fields.pageSize && (
+      <nav className="head-actions" aria-label={t("detail.fieldTable")}>
+        <Button disabled={fields.page === 1} onClick={() => fields.onPageChange(fields.page - 1)}>
+          {t("pagination.previous", { ns: "common" })}
+        </Button>
+        <span>{t("pagination.range", { ns: "common", first: (fields.page - 1) * fields.pageSize + 1,
+          last: Math.min(fields.total, fields.page * fields.pageSize), total: fields.total })}</span>
+        <Button disabled={fields.page * fields.pageSize >= fields.total} onClick={() => fields.onPageChange(fields.page + 1)}>
+          {t("pagination.next", { ns: "common" })}
+        </Button>
+      </nav>
+    )}
+  </>;
+}
+
+function RegistrationHistory({ id }: { id: string }) {
+  const { t } = useTranslation("manualGovernance");
+  const [request, setRequest] = useState({ page: 1 });
+  const [data, setData] = useState<Awaited<ReturnType<typeof history>>>();
+  const [error, setError] = useState<GovernanceError | null>(null);
+  useEffect(() => {
+    let active = true;
+    setData(undefined);
+    setError(null);
+    history(id, request.page).then(result => {
+      if (active) setData(result);
+    }).catch(cause => {
+      if (active) setError({ cause });
+    });
+    return () => { active = false; };
+  }, [id, request]);
+  if (error) return <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)}
+    onRetry={() => setRequest({ ...request })} />;
+  if (!data) return <p role="status">{t("history.loading")}</p>;
+  return (
+    <section>
+      <h3>{t("detail.history")}</h3>
+      {data.items.map(e => (
+        <p key={e.id}>
+          <time>{e.at}</time> · {e.summary}{e.version ? " · v" + e.version : ""}{e.author && " · " + e.author}{e.reason && " · " + e.reason}
+        </p>
+      ))}
+      {request.page > 1 && <Button onClick={() => setRequest({ page: request.page - 1 })}>{t("detail.newer")}</Button>}
+      {data.hasMore && <Button onClick={() => setRequest({ page: request.page + 1 })}>{t("detail.older")}</Button>}
     </section>
   );
 }
