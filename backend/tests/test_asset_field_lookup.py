@@ -113,6 +113,16 @@ class AssetLookupTests(unittest.TestCase):
         self.assertIn("external_table", result.stderr)
         self.assertEqual((PREVIOUS,), self.db.execute("SELECT version_num FROM dwp.alembic_version").fetchone())
 
+    def test_table_or_view_can_also_occupy_the_index_name(self):
+        self._legacy()
+        self.db.execute("CREATE INDEX dwp.existing ON p_asset_field(asset_id,is_deleted)")
+        for kind, definition in (("TABLE", "(x INT)"), ("VIEW", "AS SELECT 1 AS x")):
+            with self.subTest(kind=kind):
+                self.db.execute(f"CREATE {kind} dwp.{INDEX} {definition}")
+                with self.assertRaisesRegex(RuntimeError, "non-index relation"):
+                    verify_schema(self.db, self.profile, "sqlite")
+                self.db.execute(f"DROP {kind} dwp.{INDEX}")
+
     def test_paged_lookups_scale_with_page_size_and_preserve_field_semantics(self):
         self.db.executemany(
             "INSERT INTO dwp.p_asset_table(asset_id,table_name,field_count,is_deleted) VALUES(?,?,999,?)",

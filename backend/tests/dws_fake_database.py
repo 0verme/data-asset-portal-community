@@ -371,6 +371,10 @@ class FakeDwsDatabase:
             self._pending_result = []
             self._pending_description = [("constraint_name", "delete_rule")]
             return True
+        if "from pg_class t" in lowered and "t.relkind not in" in lowered:
+            self._pending_result = [(name,) for name in self.tables]
+            self._pending_description = [("relname",)]
+            return True
         if "pg_index" in lowered:
             self._pending_result = self._index_rows()
             self._pending_description = [("relname", "indexrelname", "indisunique", "indkey")]

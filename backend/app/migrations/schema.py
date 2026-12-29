@@ -111,7 +111,8 @@ class SchemaModel:
     tables: dict[str, TableSpec] = field(default_factory=dict)
     # MySQL names indexes per table. Other providers reserve each name
     # throughout the schema, including on tables outside the DAP inventory.
-    index_owners: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
+    # None denotes a table, view or other relation sharing this namespace.
+    index_owners: dict[str, str | None] = field(default_factory=dict, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -1085,10 +1086,12 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
     model = SchemaModel()
     cursor = connection.cursor()
     try:
-        cursor.execute("SELECT name FROM dwp.sqlite_master WHERE type='table'")
-        actual_tables = {_identifier(row[0]) for row in cursor.fetchall()}
-        cursor.execute("SELECT name, tbl_name FROM dwp.sqlite_master WHERE type='index'")
-        model.index_owners = {_identifier(name): _identifier(owner) for name, owner in cursor.fetchall()}
+        cursor.execute("SELECT type, name, tbl_name FROM dwp.sqlite_master WHERE type IN ('table','view','index')")
+        catalog = cursor.fetchall()
+        actual_tables = {name.lower() for kind, name, _ in catalog if kind == "table"}
+        model.index_owners = {
+            name.lower(): owner.lower() if kind == "index" else None for kind, name, owner in catalog
+        }
         app_tables = {
             name for name in actual_tables
             if name != "alembic_version" and (name in expected.tables or name.startswith("p_"))
@@ -1113,7 +1116,7 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
             cursor.execute(f"PRAGMA dwp.index_list({_sqlite_identifier(name)})")
             indexes = cursor.fetchall()
             for row in indexes:
-                index_name = _identifier(row[1])
+                index_name = row[1].lower()
                 unique = bool(row[2])
                 origin = str(row[3] or "c") if len(row) > 3 else "c"
                 if origin == "u":
@@ -1123,7 +1126,7 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
                 elif origin == "c":
                     cursor.execute(f"PRAGMA dwp.index_xinfo({_sqlite_identifier(index_name)})")
                     keys = [item for item in cursor.fetchall() if item[5]]
-                    columns = tuple(_identifier(item[2]) for item in keys if item[2] is not None)
+                    columns = tuple(item[2].lower() for item in keys if item[2] is not None)
                     ordinary = not row[4] and len(columns) == len(keys)
                     usable = tuple(ordinary and str(item[4]).upper() == "BINARY" for item in keys)
                     table.indexes[index_name] = IndexSpec(index_name, columns, unique, usable)
@@ -1263,7 +1266,8 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
         )
         indexes = ReflectionQuery(
             "indexes reflection",
-            "SELECT table_name, index_name, non_unique, seq_in_index, column_name, "
+            "SELECT CASE WHEN @@lower_case_table_names=0 THEN table_name ELSE LOWER(table_name) END, "
+            "index_name, non_unique, seq_in_index, column_name, "
             "CASE WHEN index_type='BTREE' AND is_visible='YES' AND sub_part IS NULL "
             "AND column_name IS NOT NULL THEN 1 ELSE 0 END "
             "FROM information_schema.statistics WHERE table_schema=DATABASE() "
@@ -1308,9 +1312,17 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
         else:
             raise ValueError(f"schema reflection is not supported for provider: {db_type}")
 
+    if db_type == "mysql":
+        return (columns, constraints, referential_constraints, indexes)
+    relations = ReflectionQuery(
+        "relation names",
+        "SELECT t.relname FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
+        "WHERE n.nspname=" + placeholder + " AND t.relkind NOT IN ('i','I')",
+        (schema,),
+    )
     if db_type == "gaussdb":
-        return (columns, attributes, constraints, referential_constraints, indexes)
-    return (columns, constraints, referential_constraints, indexes)
+        return (columns, attributes, constraints, referential_constraints, indexes, relations)
+    return (columns, constraints, referential_constraints, indexes, relations)
 
 
 def _normalize_gaussdb_catalog_vector(value: Any) -> tuple[int, ...]:
@@ -1470,7 +1482,7 @@ def _gaussdb_attribute_names(
     names: dict[tuple[int, int], str] = {}
     for relation_id, attnum, name in _execute_reflection_query(cursor, query):
         key = (int(relation_id), int(attnum))
-        names[key] = _identifier(name)
+        names[key] = str(name)
     return names
 
 
@@ -1678,16 +1690,27 @@ def _reflect_information_schema(connection, config: dict, expected: SchemaModel)
         else:
             index_rows = _execute_reflection_query(cursor, queries["indexes reflection"])
 
+        if db_type != "mysql":
+            relations = _execute_reflection_query(cursor, queries["relation names"])
+            model.index_owners = {str(row[0]): None for row in relations}
+
+        # These are physical names from the catalog, not unquoted SQL
+        # tokens. In PostgreSQL a quoted upper-case table can coexist with
+        # the target and must not supply its indexes or key columns.
         indexes: dict[tuple[str, str], list[Any]] = {}
         for row in index_rows:
-            table_name, index_name = _identifier(row[0]), _identifier(row[1])
-            if db_type != "mysql":
+            table_name, index_name = str(row[0]), str(row[1])
+            if db_type == "mysql":
+                index_name = index_name.lower()
+            else:
                 model.index_owners[index_name] = table_name
             if table_name in model.tables:
                 indexes.setdefault((table_name, index_name), []).append(row)
         for (table_name, index_name), rows in indexes.items():
             ordered = sorted(rows, key=lambda item: int(item[3]))
-            columns = tuple(_identifier(item[4]) for item in ordered if item[4] is not None)
+            columns = tuple(str(item[4]) for item in ordered if item[4] is not None)
+            if db_type == "mysql":
+                columns = tuple(column.lower() for column in columns)
             # Supporting indexes for PK/UNIQUE are intentionally not part of the
             # explicit index contract; unique constraints are compared above.
             # Retain a reserved lookup name even when a UNIQUE constraint
@@ -1729,9 +1752,12 @@ def resolve_index(
 ) -> tuple[IndexSpec | None, str | None]:
     """Return the physical index (None if absent) and any blocking conflict."""
     lookup = (table.name, expected.name) in LOOKUP_INDEXES
-    owner = model.index_owners.get(expected.name)
-    if lookup and owner is not None and owner != table.name:
-        return None, f"index name belongs to {owner}"
+    if lookup and expected.name in model.index_owners:
+        owner = model.index_owners[expected.name]
+        if owner is None:
+            return None, "index name occupied by a non-index relation"
+        if owner != table.name:
+            return None, f"index name belongs to {owner}"
     named = table.indexes.get(expected.name)
     if named is not None:
         if (
