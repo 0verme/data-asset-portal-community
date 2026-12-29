@@ -218,3 +218,49 @@ test("Remote strict collection response drops late field pages and reuses comple
   expect(requested.map(q => new URLSearchParams(q).get("assetId"))).toEqual(["1", "2"]);
   expect(legacy).toEqual([]);
 });
+
+test("Remote strict collection response marks an active-looking historical indicator field missing", async ({ page }) => {
+  const source = { assetId: 1, fieldId: 1001, tableName: "stored", fieldName: "missing", availability: "available" };
+  const { saved } = await editor(page, [source], async (route, path) => {
+    const items = path.endsWith("/tables") ? [table(1)] : [];
+    await route.fulfill({ json: { items, page: 1, pageSize: 1, total: items.length } });
+  });
+  await page.goto("/indicator-maintenance/TEST_42/edit", { waitUntil: "networkidle" });
+  await expect(page.getByRole("combobox", { name: "来源字段 1" })).toHaveText("missing（当前关系不可解析）");
+  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]!.sources[0]).toMatchObject(source);
+});
+
+test("Remote strict collection response retries only remaining indicator sources after a late failure", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const batches: string[][] = [];
+  const sources = [1, 2].map(id => ({
+    assetId: id, fieldId: 1000 + id, tableName: "orders", fieldName: "f" + id, availability: "unknown",
+  }));
+  await editor(page, sources, async (route, path, query) => {
+    const ids = query.getAll("ids");
+    if (path.endsWith("/tables")) return route.fulfill({ json: { items: [table(1), table(2)], page: 1, pageSize: 2, total: 2 } });
+    batches.push(ids);
+    if (batches.length === 1) await pending;
+    await route.fulfill({ status: 503, json: { message: "Temporarily unavailable" } });
+  });
+  await page.goto("/indicator-maintenance/TEST_42/edit", { waitUntil: "domcontentloaded" });
+  try {
+    await expect.poll(() => batches.length).toBe(1);
+    await page.getByRole("button", { name: "移除来源" }).first().click();
+  } finally {
+    release();
+  }
+  const retry = page.getByRole("button", { name: "重试加载字段" });
+  await retry.click();
+  await expect.poll(() => batches.length).toBe(2);
+  await expect(retry).toBeVisible();
+  expect(batches).toEqual([["1001", "1002"], ["1002"]]);
+  await page.getByRole("button", { name: "移除来源" }).click();
+  await page.getByRole("button", { name: "添加来源表" }).click();
+  await page.waitForLoadState("networkidle");
+  await expect(retry).toHaveCount(0);
+  expect(batches).toHaveLength(2);
+});

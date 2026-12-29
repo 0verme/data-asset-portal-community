@@ -193,7 +193,7 @@ export function IndicatorEditor({
   const isEdit = mode === "edit";
   const initialForm = React.useMemo(() => createFormState(initial), [initial]);
   const [form, setForm] = React.useState(initialForm);
-  const options = useIndicatorSources(initialForm.sources);
+  const options = useIndicatorSources(initialForm.sources, form.sources);
   const { tables, fields } = options;
   const [touched, setTouched] = React.useState(false);
   const formRef = React.useRef<HTMLDivElement>(null);
@@ -448,7 +448,8 @@ export function IndicatorEditor({
                 : [];
               const extraField = source.fieldId && !fieldItems.some(item => item.fieldId === source.fieldId)
                 ? [{ label: selectedField ? fieldLabel(selectedField)
-                  : source.availability === "available" && source.fieldName ? [source.fieldCn, source.fieldName].filter(Boolean).join(" · ")
+                  : source.availability === "available" && source.fieldName && !options.missingField(source)
+                    ? [source.fieldCn, source.fieldName].filter(Boolean).join(" · ")
                   : t("source.unresolved", { name: source.fieldName || t("source.currentField") }), value: source.fieldId }]
                 : [];
               return (

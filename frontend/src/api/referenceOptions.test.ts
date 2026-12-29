@@ -124,7 +124,12 @@ test("Mock fields keep stable IDs across save and rename, without descriptions o
     assert.deepEqual(await getSelectedFields([], signal), []);
     assert.deepEqual(await getSelectedTables([], signal), []);
     await assert.rejects(getFieldReferencePage(0, query), ReferencePageError);
-    await saveAssetTable({ ...table, name: "renamed_editor_tmp" }, { assetId });
+    // TableEditor submits editable columns only, including on a metadata-only edit.
+    const columns = table.fields.map(({ name, cn, type, nullable, pk, part, enum: value }) =>
+      ({ name, cn, type, nullable, pk, part, enum: value }));
+    await saveAssetTable({ ...table, fields: columns, desc: "updated" }, { assetId });
+    assert.deepEqual(await getSelectedFields([item], signal), [item]);
+    await saveAssetTable({ ...table, fields: columns, name: "renamed_editor_tmp" }, { assetId });
     const selected = await getSelectedTables([assetId, assetId], signal);
     assert.equal(selected.length, 1);
     assert.equal(selected[0]!.tableName, "renamed_editor_tmp");
@@ -132,6 +137,23 @@ test("Mock fields keep stable IDs across save and rename, without descriptions o
     await deleteAssetTable({ assetId });
     assert.deepEqual(await getSelectedFields([item], signal), []);
     assert.deepEqual(await getSelectedTables([assetId], signal), []);
+  } finally {
+    await resetAssetOverrides();
+  }
+});
+
+test("a seeded Mock table keeps added column IDs on edit and does not resurrect deleted IDs", async () => {
+  const { assetId } = (await getTableReferencePage(query)).items[0]!;
+  const original = await getAssetDetail({ assetId });
+  const field = { name: "extra_column", cn: "补充", type: "string", nullable: true, part: false, pk: false, enum: null };
+  const fields = [...original.fields, field];
+  try {
+    const added = await saveAssetTable({ ...original, fields }, { assetId });
+    const updated = await saveAssetTable({ ...original, desc: "edited", fields }, { assetId });
+    assert.equal(added.fields.at(-1)!.fieldId, updated.fields.at(-1)!.fieldId);
+    await saveAssetTable(original, { assetId });
+    const restored = await saveAssetTable({ ...original, fields }, { assetId });
+    assert.notEqual(added.fields.at(-1)!.fieldId, restored.fields.at(-1)!.fieldId);
   } finally {
     await resetAssetOverrides();
   }

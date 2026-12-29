@@ -680,9 +680,15 @@ export async function saveAssetTable(table: unknown, identity: AssetIdentity | s
   MOCK_ASSET_IDS.set(normalizedTable.name, id);
   MOCK_ASSET_ID_INDEX.set(id, normalizedTable.name);
   normalizedTable.assetId = id;
+  // TableEditor submits editable columns without IDs. Match the previous active
+  // fields of this asset by name, including when the table itself was renamed.
+  const current = oldName ? applyOverrides(MOCK_TABLES).find(row => row.name === oldName) : undefined;
+  const previousIds = new Map(current?.fields.map(field => [
+    field.name.trim().toLowerCase(), field.fieldId ?? MOCK_FIELD_IDS.get(`${oldName}:${field.name}`),
+  ]));
   for (const field of normalizedTable.fields) {
     field.assetId = id;
-    field.fieldId ??= nextMockFieldId++;
+    field.fieldId = previousIds.get(field.name.trim().toLowerCase()) ?? nextMockFieldId++;
   }
   nextUpserts[normalizedTable.name] = normalizedTable;
   nextDeleted.delete(normalizedTable.name);

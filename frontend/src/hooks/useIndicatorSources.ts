@@ -6,43 +6,62 @@ import {
 import type { IndicatorSource } from "../data/indicators.ts";
 import { useReferencePage } from "./useReferencePage.ts";
 
-function useSelection<T>(load: (signal: AbortSignal) => Promise<T[]>) {
-  const [revision, retry] = useState(0);
-  const [result, setResult] = useState<{ load: typeof load; items?: T[]; error?: unknown }>();
+// Edits can only shrink the set of saved IDs that still need labels. Keep the
+// in-flight batch for the remaining rows, and use their current subset on retry.
+function useSelection<K, T>(initial: K[], remaining: K[], load: (ids: K[], signal: AbortSignal) => Promise<T[]>) {
+  const [retry, setRetry] = useState<{ initial: K[]; ids: K[] }>();
+  const ids = retry?.initial === initial ? retry.ids : initial;
+  const needed = remaining.length > 0;
+  const [result, setResult] = useState<{ ids: K[]; items?: T[]; error?: unknown }>();
   useEffect(() => {
+    if (!needed) return;
     const controller = new AbortController();
     const { signal } = controller;
     const timer = window.setTimeout(async () => {
       try {
-        const items = await load(signal);
-        if (!signal.aborted) setResult({ load, items });
+        const items = await load(ids, signal);
+        if (!signal.aborted) setResult({ ids, items });
       } catch (error) {
-        if (!signal.aborted) setResult({ load, error });
+        if (!signal.aborted) setResult({ ids, error });
       }
     }, 0);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [load, revision]);
+  }, [ids, load, needed]);
+  const current = needed && result?.ids === ids ? result : undefined;
   return {
-    ...(result?.load === load ? result : {}),
-    retry: () => { setResult(undefined); retry(n => n + 1); },
+    items: current?.items,
+    error: current?.error,
+    retry: () => setRetry({ initial, ids: [...remaining] }),
   };
 }
 
+function savedFieldKeys(saved: IndicatorSource[]) {
+  const pairs = new Map<IndicatorSource, Pick<FieldOption, "assetId" | "fieldId">>();
+  for (const row of saved) {
+    if (!row.assetId || !row.fieldId) continue;
+    if (row.availability === "available" && row.fieldName && row.fieldCn) continue;
+    pairs.set(row, { assetId: row.assetId, fieldId: row.fieldId });
+  }
+  return pairs;
+}
+
 /** Resolve saved labels once. Only an active row owns the table or field page. */
-export function useIndicatorSources(saved: IndicatorSource[]) {
+export function useIndicatorSources(saved: IndicatorSource[], sources: IndicatorSource[]) {
   const [tableRow, setTableRow] = useState<number | null>(null);
   const [fieldRow, setFieldRow] = useState<{ index: number; assetId: number } | null>(null);
   const [picked, setPicked] = useState(new Map<number, TableOption>());
-  const selectedTables = useSelection(useMemo(() => (signal: AbortSignal) => getSelectedTables(
-    saved.flatMap(s => s.assetId ? [s.assetId] : []), signal,
-  ), [saved]));
-  const selectedFields = useSelection(useMemo(() => (signal: AbortSignal) => getSelectedFields(
-    saved.flatMap(s => s.assetId && s.fieldId && !(s.availability === "available" && s.fieldName && s.fieldCn)
-      ? [{ assetId: s.assetId, fieldId: s.fieldId }] : []), signal,
-  ), [saved]));
+  const initialTables = useMemo(() => saved.flatMap(s => s.assetId ? [s.assetId] : []), [saved]);
+  const fieldKeys = useMemo(() => savedFieldKeys(saved), [saved]);
+  const initialFields = useMemo(() => [...fieldKeys.values()], [fieldKeys]);
+  // Changing a table or field replaces that source object. A new choice already
+  // carries its label, even when it has the same ID as an older snapshot.
+  const remainingTables = sources.flatMap((s, index) => s.assetId && !picked.has(index) ? [s.assetId] : []);
+  const remainingFields = sources.flatMap(s => fieldKeys.get(s) ?? []);
+  const selectedTables = useSelection(initialTables, remainingTables, getSelectedTables);
+  const selectedFields = useSelection(initialFields, remainingFields, getSelectedFields);
 
   const tables = useReferencePage(tableRow === null ? null : getTableReferencePage);
   const parent = fieldRow?.assetId;
@@ -78,10 +97,15 @@ export function useIndicatorSources(saved: IndicatorSource[]) {
   }
 
   function selectedField(source: IndicatorSource): FieldOption | undefined {
+    if (!fieldKeys.has(source)) return undefined;
     const field = source.fieldId ? fieldLabels.get(source.fieldId) : undefined;
     return field && field.assetId === source.assetId ? field : undefined;
   }
 
-  return { tables, fields, selectedTables, selectedFields, tableLabels, picked, selectedField,
+  function missingField(source: IndicatorSource) {
+    return fieldKeys.has(source) && !!selectedFields.items && !selectedField(source);
+  }
+
+  return { tables, fields, selectedTables, selectedFields, tableLabels, picked, selectedField, missingField,
     tableRow, fieldRow, showTables: setTableRow, showFields, chooseTable, remove };
 }
