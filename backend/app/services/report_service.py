@@ -150,7 +150,8 @@ class ReportService(AuditActorMixin):
 
     def _allowed_code_values(self, category, fallback):
         try:
-            values = {value for value in common_code_service.get_item_values(category) if value}
+            candidates = (str(value or "").strip() for value in common_code_service.get_item_values(category))
+            values = {value for value in candidates if is_visible_editor_option(value)}
             return values or set(fallback)
         except CommonCodeDataSourceError as error:
             raise ReportDataSourceError("业务码表数据源不可用，请稍后重试") from error

@@ -73,6 +73,14 @@ class ReportOptionAuthorityTests(unittest.TestCase):
         self.assertEqual(["T+9"], options["dataDelays"])
         self.assertEqual(["CUSTOM_DEPT", "OLD_DEPT", "SHARED_DEPT"], options["departments"])
 
+    def test_configured_periods_share_save_whitespace_and_never_offer_redacted_values(self):
+        service = ReportService()
+        codes = {REPORT_PERIOD_CATEGORY: ["\tP9\n", "　P9　", "", " ", None, "token=DEMO_PLACEHOLDER"]}
+        with patch.object(common_code_service, "get_item_values", side_effect=lambda key: codes.get(key, [])), \
+                patch.object(service, "_legacy_values", return_value=set()):
+            self.assertEqual(["P9"], service.get_report_options()["periods"])
+            self.assertEqual({"P9"}, service._allowed_code_values(REPORT_PERIOD_CATEGORY, set()))
+
     def test_empty_categories_are_not_replaced_by_demo(self):
         service = ReportService()
         with patch.object(service, "_allowed_code_values", return_value=set()):
