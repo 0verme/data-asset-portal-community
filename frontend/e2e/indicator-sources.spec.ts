@@ -264,3 +264,48 @@ test("Remote strict collection response retries only remaining indicator sources
   await expect(retry).toHaveCount(0);
   expect(batches).toHaveLength(2);
 });
+
+test("Remote strict collection response skips removed indicator IDs before starting the next batch", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const batches: string[][] = [];
+  const sources = Array.from({ length: 101 }, (_, index) => ({
+    assetId: 1, fieldId: index + 1, tableName: "orders", fieldName: "column", availability: "unknown",
+  }));
+  await editor(page, sources, async (route, path, query) => {
+    if (path.endsWith("/tables")) return route.fulfill({ json: { items: [table(1)], page: 1, pageSize: 1, total: 1 } });
+    const ids = query.getAll("ids");
+    batches.push(ids);
+    await pending;
+    await route.fulfill({ json: { items: ids.map(id => field(1, Number(id))), page: 1, pageSize: ids.length, total: ids.length } });
+  });
+  await page.goto("/indicator-maintenance/TEST_42/edit", { waitUntil: "domcontentloaded" });
+  try {
+    await expect.poll(() => batches.length).toBe(1);
+    await page.getByRole("button", { name: "移除来源" }).last().click();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("combobox", { name: "来源字段 100", exact: true })).toHaveText("字段100 · f100");
+  await page.waitForLoadState("networkidle");
+  expect(batches.map(ids => ids.length)).toEqual([100]);
+});
+
+test("Remote strict collection response retains the first indicator batch when only the second fails", async ({ page }) => {
+  const batchSizes: number[] = [];
+  const sources = Array.from({ length: 101 }, (_, index) => ({
+    assetId: 1, fieldId: index + 1, tableName: "orders", fieldName: "column", availability: "unknown",
+  }));
+  await editor(page, sources, async (route, path, query) => {
+    if (path.endsWith("/tables")) return route.fulfill({ json: { items: [table(1)], page: 1, pageSize: 1, total: 1 } });
+    const ids = query.getAll("ids");
+    batchSizes.push(ids.length);
+    if (batchSizes.length === 2) return route.fulfill({ status: 503, json: { message: "Retry" } });
+    await route.fulfill({ json: { items: ids.map(id => field(1, Number(id))), page: 1, pageSize: ids.length, total: ids.length } });
+  });
+  await page.goto("/indicator-maintenance/TEST_42/edit", { waitUntil: "networkidle" });
+  await expect(page.getByRole("combobox", { name: "来源字段 100", exact: true })).toHaveText("字段100 · f100");
+  await page.getByRole("button", { name: "重试加载字段" }).click();
+  await expect(page.getByRole("combobox", { name: "来源字段 101", exact: true })).toHaveText("字段101 · f101");
+  expect(batchSizes).toEqual([100, 1, 1]);
+});

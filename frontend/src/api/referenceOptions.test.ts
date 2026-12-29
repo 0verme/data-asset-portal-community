@@ -149,6 +149,9 @@ test("a seeded Mock table keeps added column IDs on edit and does not resurrect 
   const fields = [...original.fields, field];
   try {
     const added = await saveAssetTable({ ...original, fields }, { assetId });
+    await assert.rejects(saveAssetTable({
+      ...original, fields: [...fields, { ...field, name: field.name.toUpperCase() }],
+    }, { assetId }));
     const updated = await saveAssetTable({ ...original, desc: "edited", fields }, { assetId });
     assert.equal(added.fields.at(-1)!.fieldId, updated.fields.at(-1)!.fieldId);
     await saveAssetTable(original, { assetId });

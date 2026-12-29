@@ -458,28 +458,21 @@ export async function getFieldReferencePage(assetId: number, query: ReferenceQue
   return uniquePage(page, row => row.fieldId);
 }
 
-// Each request resolves a subset of the actual selection. Missing IDs keep their saved snapshots.
+export const MAX_REFERENCE_IDS = 100;
+
 async function resolveSelection<T>(
   kind: 'tables' | 'fields', ids: Set<number>, parse: (raw: unknown) => T, key: (row: T) => number,
   signal: AbortSignal,
 ): Promise<T[]> {
-  const keys = [...ids];
-  if (!keys.every(isPositiveSafeInteger)) throw new ReferencePageError();
-  const items: T[] = [];
-  const batchSize = 100;
-  for (let start = 0; start < keys.length; start += batchSize) {
-    signal.throwIfAborted();
-    const batch = keys.slice(start, start + batchSize);
-    const params = new URLSearchParams();
-    for (const id of batch) params.append('ids', String(id));
-    const data = await requestRemote(`/assets/references/${kind}?${params}`, { signal, suppressTimeoutPayloadLogging: true });
-    const query = { page: 1, pageSize: batch.length, keyword: '' };
-    const page = uniquePage(parseReferencePage(data, query, parse), key);
-    if (page.pageSize !== batch.length || page.total !== page.items.length ||
-        page.items.some(row => !batch.includes(key(row)))) throw new ReferencePageError();
-    items.push(...page.items);
-  }
-  return items;
+  if (ids.size > MAX_REFERENCE_IDS || ![...ids].every(isPositiveSafeInteger)) throw new ReferencePageError();
+  const params = new URLSearchParams();
+  for (const id of ids) params.append('ids', String(id));
+  const data = await requestRemote(`/assets/references/${kind}?${params}`, { signal, suppressTimeoutPayloadLogging: true });
+  const query = { page: 1, pageSize: ids.size, keyword: '' };
+  const page = uniquePage(parseReferencePage(data, query, parse), key);
+  if (page.pageSize !== ids.size || page.total !== page.items.length ||
+      page.items.some(row => !ids.has(key(row)))) throw new ReferencePageError();
+  return page.items;
 }
 
 export async function getSelectedTables(ids: number[], signal: AbortSignal): Promise<TableOption[]> {
@@ -660,6 +653,9 @@ export async function saveAssetTable(table: unknown, identity: AssetIdentity | s
     });
     return normalizeTable(normalizeDetail(payload));
   }
+
+  const names = normalizedTable.fields.map(field => field.name.trim().toLowerCase());
+  if (new Set(names).size !== names.length) throw new Error('同一张表内字段名必须唯一（不区分大小写）');
 
   const assetId = positiveInteger(resolved.assetId);
   const oldName = assetId !== null

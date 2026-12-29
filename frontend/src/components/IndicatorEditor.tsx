@@ -441,7 +441,7 @@ export function IndicatorEditor({
               const selectedField = options.selectedField(source);
               const tableSnapshot = source.qualifiedName || [source.schemaName, source.tableName].filter(Boolean).join(".") || t("source.unknown");
               const savedTableLabel = selectedTable ? assetLabel(selectedTable)
-                : !options.selectedTables.items && source.availability === "available" ? tableSnapshot
+                : !options.selectedTables.resolved?.has(source.assetId ?? 0) && source.availability === "available" ? tableSnapshot
                 : t("source.unresolved", { name: tableSnapshot });
               const extraAsset = source.assetId && !tableItems.some(item => item.assetId === source.assetId)
                 ? [{ label: savedTableLabel, value: source.assetId }]
