@@ -26,6 +26,7 @@ import {
 import {
   ActionErrorBanner,
   AssetReferenceSelector,
+  AssetReferenceSummary,
   BinaryStatusToggle,
   CardGridView,
   EmptyState,
@@ -672,6 +673,7 @@ function Editor({
           tabIndex={firstRelationError ? -1 : undefined}
         >
           <AssetReferenceSelector
+            disabled={saving}
             selectedTables={tables}
             selectedIndicators={indicators}
             formatError={(error) => referenceErrorMessage(error, t)}
@@ -1061,14 +1063,7 @@ export function ApiAssetView({
         </div>
         <div className="form-card">
           <h3>{t("editor.relations")}</h3>
-          <AssetReferenceSelector
-            selectedTables={relations.tables}
-            selectedIndicators={relations.indicators}
-            formatError={(error) => referenceErrorMessage(error, t)}
-            onTablesChange={() => undefined}
-            onIndicatorsChange={() => undefined}
-            readonly
-          />
+          <AssetReferenceSummary selectedTables={relations.tables} selectedIndicators={relations.indicators} />
         </div>
         {canEdit ? (
           <Button

@@ -11,10 +11,21 @@ test("Mock: API editor keeps unsaved rows and local validation across a language
   const switchLocale = await observeLocaleSwitch(page, false);
   await page.goto("/api-assets/new");
   await page.getByLabel("API 名称").fill("保留草稿");
+  const tables = page.locator(".report-picker").filter({ has: page.getByLabel("搜索关联表") });
+  await tables.getByRole("button", { name: "下一页" }).click();
+  const choice = tables.locator(".report-picker-item").first();
+  await expect(choice).toBeVisible();
+  const name = await choice.locator(".report-picker-item-title").innerText();
+  await tables.getByRole("textbox").fill(name);
+  await expect(tables.locator(".report-picker-item")).toHaveCount(1);
+  await choice.press("Enter");
   await page.getByRole("button", { name: "+ 添加" }).first().click();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByLabel("第 1 行名称")).toHaveAccessibleDescription("请输入第 1 行参数名称。");
   await switchLocale("en-US", async () => {
+    await expect(page.getByRole("textbox", { name: "Search Related tables" })).toHaveValue(name);
+    await expect(page.getByRole("navigation", { name: "Related tables pages" })).toBeVisible();
+    await expect(page.locator(".report-ref-chip-text")).toHaveText([name]);
     await expect(page.getByLabel("API name", { exact: true })).toHaveValue("保留草稿");
     await expect(page.getByLabel("Row 1 Name", { exact: true })).toHaveAccessibleDescription("Enter the parameter name in row 1.");
     await expect(page.getByLabel("Row 1 Location", { exact: true })).toHaveText("Query");
@@ -115,10 +126,10 @@ for (const malformedItem of [false, true]) test(`Remote: API editor ${malformedI
       case "/api/api-assets/page":
         return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20, stats: { total: 0 },
           facets: { status: {}, method: {}, downstreamSystemId: {} } } });
-      case "/api/assets/tables":
-        return malformedItem ? route.fulfill({ json: { items: [] } }) : route.fulfill({ contentType: "text/html", body: "<html></html>" });
-      case "/api/indicators":
-        return route.fulfill({ json: { items: malformedItem ? [null] : [] } });
+      case "/api/assets/references/tables":
+        return malformedItem ? route.fulfill({ json: { items: [], page: 1, pageSize: 20, total: 0 } }) : route.fulfill({ contentType: "text/html", body: "<html></html>" });
+      case "/api/indicators/references/items":
+        return route.fulfill({ json: { items: malformedItem ? [null] : [], page: 1, pageSize: 20, total: malformedItem ? 1 : 0 } });
       default:
         return route.fulfill({ json: { items: [] } });
     }
