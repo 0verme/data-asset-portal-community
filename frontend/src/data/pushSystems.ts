@@ -42,6 +42,7 @@ export interface PushSystemItem {
     status: string;
     importanceLevel: string;
     latestOutputTime: string;
+    jobCount?: number;
     jobs: PushJobItem[];
 }
 

@@ -355,7 +355,7 @@ export function SystemEditor({
         <ConfirmDialog
           open={deleteOpen}
           danger
-          content={t("system.impact", { total: deleteInitial.jobs.length })}
+          content={t("system.impact", { total: deleteInitial.jobCount ?? deleteInitial.jobs.length })}
           details={[t("system.checkHistory"), t("system.rejection")]}
           confirmKeyword={oldId}
           confirmKeywordLabel={t("system.confirmId")}

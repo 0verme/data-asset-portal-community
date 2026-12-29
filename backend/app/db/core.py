@@ -326,12 +326,37 @@ def _jdbc_batch_rowcount(cursor, attempted: int) -> int:
     return rowcount if rowcount >= 0 else attempted
 
 
-def execute_many_core(profile: str, statement, rows) -> int:
+def _insert_bound_rows(cursor, precompiled, rows):
+    """Reuse the validated INSERT on a shared native DB-API connection.
+
+    Only the plain table-insert entry point opts in. Fall back before sending
+    any row if defaults or provider-specific binds change the parameter set.
+    Never retry a failed executemany in the same transaction.
+    """
+    sql, compiled, _ = precompiled
+    if not callable(getattr(cursor, "executemany", None)) or compiled.returning:
+        return None
+    if compiled.params.keys() != rows[0].keys():
+        return None
+    params = [compiled.construct_params(row) for row in rows]
+    if compiled.positiontup:
+        params = [tuple(values[key] for key in compiled.positiontup) for values in params]
+    cursor.executemany(sql, params)
+    return _jdbc_batch_rowcount(cursor, len(rows))
+
+
+def execute_many_core(profile: str, statement, rows, *, plain_insert=False) -> int:
     """Execute one Core statement for each parameter mapping on a single connection."""
     statement = _normalize_core_statement(statement)
     payloads = [dict(row) for row in (rows or [])]
     if not payloads:
         return 0
+    if plain_insert:
+        if not getattr(statement, "is_insert", False) or not payloads[0] or any(
+            row.keys() != payloads[0].keys() or any(isinstance(value, ClauseElement) for value in row.values())
+            for row in payloads
+        ):
+            raise ValueError("A batch insert requires homogeneous, bound values")
     config = get_db_profile(profile)
     engine = get_engine(profile, config=config)
     preflight_statement = (
@@ -360,6 +385,10 @@ def execute_many_core(profile: str, statement, rows) -> int:
                     config,
                     precompiled=precompiled,
                 )
+                if affected is not None:
+                    return affected
+            elif plain_insert and shared and has_writes:
+                affected = _insert_bound_rows(cursor, precompiled, payloads)
                 if affected is not None:
                     return affected
             affected = 0

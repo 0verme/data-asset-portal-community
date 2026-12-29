@@ -25,6 +25,7 @@ from sqlalchemy import case, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from .system_page import system_counts, system_page
+from .push_job_page import job_columns, job_page
 from .common_code_service import (
     CommonCodeCategoryNotFoundError,
     CommonCodeDataSourceError,
@@ -244,7 +245,14 @@ class PushService(AuditActorMixin):
 
         return normalized_fields
 
-    def _normalize_job_payload(self, payload, current_job=None):
+    def _job_options(self):
+        return (
+            self._get_allowed_values("PUSH_DELIMITER", DEFAULT_PUSH_DELIMITERS),
+            self._get_allowed_values("FILE_ENCODING", DEFAULT_PUSH_ENCODINGS),
+            self._get_allowed_values("FREQ_TYPE", set()),
+        )
+
+    def _normalize_job_payload(self, payload, current_job=None, *, options=None):
         details = []
         if not isinstance(payload, dict):
             raise PushValidationError([{"field": "body", "message": "请求体必须为 JSON 对象"}])
@@ -260,9 +268,7 @@ class PushService(AuditActorMixin):
         delimiter = (payload.get("delimiter") or "").strip() if isinstance(payload.get("delimiter"), str) else ""
         encoding = (payload.get("encoding") or "").strip() if isinstance(payload.get("encoding"), str) else ""
         freq_type = (payload.get("freqType") or "").strip() if isinstance(payload.get("freqType"), str) else ""
-        allowed_delimiters = self._get_allowed_values("PUSH_DELIMITER", DEFAULT_PUSH_DELIMITERS)
-        allowed_encodings = self._get_allowed_values("FILE_ENCODING", DEFAULT_PUSH_ENCODINGS)
-        allowed_freq_types = self._get_allowed_values("FREQ_TYPE", set())
+        allowed_delimiters, allowed_encodings, allowed_freq_types = options or self._job_options()
         if not isinstance(cn, str) or not cn.strip():
             details.append({"field": "cn", "message": "作业名称不能为空"})
         if not isinstance(source_file_name, str) or not source_file_name.strip():
@@ -412,12 +418,13 @@ class PushService(AuditActorMixin):
             details.append({"field": "jobs", "message": "jobs 必须为数组"})
         else:
             job_ids = set()
+            previous = {item["id"]: item for item in (current_system or {}).get("jobs", [])}
+            options = self._job_options() if jobs_payload else None
             for index, job in enumerate(jobs_payload):
                 try:
-                    current_job = None
-                    if isinstance(job, dict):
-                        current_job = next((item for item in (current_system or {}).get("jobs", []) if item["id"] == job.get("id")), None)
-                    normalized_job = self._normalize_job_payload(job, current_job=current_job)
+                    key = job.get("id") if isinstance(job, dict) else None
+                    current_job = previous.get(key) if isinstance(key, str) else None
+                    normalized_job = self._normalize_job_payload(job, current_job=current_job, options=options)
                 except PushValidationError as error:
                     for item in error.details:
                         details.append(
@@ -580,26 +587,7 @@ class PushService(AuditActorMixin):
             return {}
         normalized_ids = [int(system_id) for system_id in system_ids]
         statement = (
-            select(
-                push_job.c.job_id,
-                push_job.c.system_id,
-                push_job.c.job_code,
-                push_job.c.job_name,
-                push_job.c.source_path,
-                push_job.c.source_file_name,
-                push_job.c.target_path,
-                push_job.c.target_file_name,
-                push_job.c.freq_desc,
-                push_job.c.freq_type,
-                push_job.c.delimiter_code,
-                push_job.c.encoding_type,
-                push_job.c.row_count_desc,
-                push_job.c.enabled_flag,
-                push_job.c.job_desc,
-                push_job.c.field_count,
-                push_job.c.created_at,
-                push_job.c.updated_at,
-            )
+            select(*job_columns(admin=True))
             .where(
                 push_job.c.is_deleted == "N",
                 push_job.c.system_id.in_(normalized_ids),
@@ -725,18 +713,7 @@ class PushService(AuditActorMixin):
             return {}
         normalized_ids = [int(system_id) for system_id in system_ids]
         statement = (
-            select(
-                push_job.c.job_id,
-                push_job.c.system_id,
-                push_job.c.job_code,
-                push_job.c.job_name,
-                push_job.c.source_file_name,
-                push_job.c.target_file_name,
-                push_job.c.freq_desc,
-                push_job.c.freq_type,
-                push_job.c.enabled_flag,
-                push_job.c.job_desc,
-            )
+            select(*job_columns(admin=False))
             .where(
                 push_job.c.is_deleted == "N",
                 push_job.c.system_id.in_(normalized_ids),
@@ -818,30 +795,19 @@ class PushService(AuditActorMixin):
             systems.append(self._to_system(row, jobs))
         return systems
 
-    def _get_db_system_detail_row(self, system_code):
+    def _get_db_system_detail_row(self, system_code, *, public=False, count_jobs=False):
+        columns = list(self._public_system_columns())
+        if not public:
+            columns.extend((
+                push_system.c.master_system_id, push_system.c.host_name, push_system.c.port_no,
+                push_system.c.account_name, push_system.c.auth_type,
+            ))
+        if count_jobs:
+            columns.append(select(func.count()).select_from(push_job).where(
+                push_job.c.system_id == push_system.c.system_id, push_job.c.is_deleted == "N",
+            ).scalar_subquery().label("live_job_count"))
         statement = (
-            select(
-                push_system.c.system_id,
-                push_system.c.master_system_id,
-                push_system.c.system_code,
-                push_system.c.system_name,
-                push_system.c.system_abbr,
-                push_system.c.protocol_type,
-                push_system.c.host_name,
-                push_system.c.port_no,
-                push_system.c.account_name,
-                push_system.c.auth_type,
-                push_system.c.contact_name,
-                push_system.c.data_developer_contact_name,
-                push_system.c.dept_name,
-                push_system.c.system_desc,
-                push_system.c.status_code,
-                push_system.c.importance_level_code,
-                push_system.c.latest_output_time,
-                push_system.c.job_count,
-                push_system.c.created_at,
-                push_system.c.updated_at,
-            )
+            select(*columns)
             .where(
                 push_system.c.is_deleted == "N",
                 push_system.c.system_code == system_code,
@@ -853,12 +819,12 @@ class PushService(AuditActorMixin):
             purpose="push system detail row",
             method="_get_db_system_detail_row",
         )
-        if not rows:
+        if not rows or (public and rows[0]["system_code"] != system_code):
             raise PushSystemNotFoundError(system_code)
         return rows[0]
 
-    def _get_db_system_detail(self, system_code):
-        row = self._get_db_system_detail_row(system_code)
+    def _get_db_system_detail(self, system_code, *, row=None):
+        row = row or self._get_db_system_detail_row(system_code)
         jobs_by_system = self._load_job_rows([row["system_id"]])
         job_rows = jobs_by_system.get(int(row["system_id"]), [])
         fields_by_job = self._load_field_rows([job["job_id"] for job in job_rows])
@@ -872,23 +838,47 @@ class PushService(AuditActorMixin):
             raise PushSystemNotFoundError(system_code)
         return system
 
-    def _get_db_job_row(self, system_id, job_code):
-        job_rows = self._load_job_rows([system_id]).get(int(system_id), [])
-        row = next((item for item in job_rows if item["job_code"] == job_code), None)
-        if not row:
-            system_row = self._get_db_system_detail_row(self._get_system_code_by_id(system_id))
-            raise PushJobNotFoundError(system_row["system_code"], job_code)
-        return row
-
-    def _get_system_code_by_id(self, system_id):
-        statement = select(push_system.c.system_code).where(
-            push_system.c.system_id == int(system_id),
-            push_system.c.is_deleted == "N",
+    def _get_db_job_row(self, system_id, job_code, system_code, *, admin):
+        rows = self._fetch_rows_logged(
+            select(*job_columns(admin=admin)).where(
+                push_job.c.system_id == system_id, push_job.c.is_deleted == "N", push_job.c.job_code == job_code,
+            ).limit(1), purpose="single push job", method="_get_db_job_row",
         )
-        rows = self._fetch_rows(statement)
-        if not rows:
-            raise PushSystemNotFoundError(str(system_id))
-        return rows[0]["system_code"]
+        # MySQL may compare codes case-insensitively. Routing used to match
+        # the exact identifier within the selected system's complete payload.
+        if not rows or rows[0]["job_code"] != job_code:
+            raise PushJobNotFoundError(system_code, job_code)
+        return rows[0]
+
+    def _job_detail(self, row, *, admin):
+        job_pk = int(row["job_id"])
+        fields = self._load_field_rows([job_pk]).get(job_pk, [])
+        return self._to_job(row, fields) if admin else self._to_public_job(row, fields)
+
+    def get_push_system_view(self, system_code, view, *, admin=False, job_id=None, keyword=None,
+                             page=None, page_size=None, profile="strict"):
+        if view not in (("summary", "job") if admin else ("summary", "job", "jobs")):
+            raise PushValidationError([{"field": "view", "message": "不支持的推送视图"}])
+        if view == "job" and not job_id:
+            raise PushValidationError([{"field": "jobId", "message": "jobId 不能为空"}])
+
+        term = str(keyword or "").strip().lower()
+        with database_transaction():
+            row = self._get_db_system_detail_row(
+                system_code, public=not admin, count_jobs=view != "jobs" or bool(term),
+            )
+            result = self._to_system(row, []) if admin else self._to_public_system(row, [])
+            system_pk = int(row["system_id"])
+            if view == "jobs":
+                page, page_size = self._resolve_paging(page, page_size)
+                jobs, total = job_page(self._fetch_rows_logged, system_pk, page, page_size, term, profile)
+                result.update(page=page, pageSize=page_size, total=total,
+                              jobs=[self._to_public_job(job, []) for job in jobs])
+            elif view == "job":
+                job = self._get_db_job_row(system_pk, job_id, system_code, admin=admin)
+                result["jobs"] = [self._job_detail(job, admin=admin)]
+            result["jobCount"] = int(row["live_job_count"] if "live_job_count" in row else result["total"])
+            return result
 
     def system_id_exists(self, system_code, exclude_code=None):
         """Advisory preflight only. Writes still validate ownership and uniqueness."""
@@ -926,67 +916,55 @@ class PushService(AuditActorMixin):
         raise PushSystemAlreadyExistsError(system_code)
 
     def _ensure_db_job_absent(self, system_id, job_code, system_code, exclude_job_id=None):
-        rows = self._load_job_rows([system_id]).get(int(system_id), [])
-        for row in rows:
-            if row["job_code"] != job_code:
-                continue
-            if exclude_job_id is not None and int(row["job_id"]) == int(exclude_job_id):
-                continue
+        # The unique key covers deleted jobs too, with the database's collation.
+        query = select(push_job.c.job_id).where(
+            push_job.c.system_id == system_id, push_job.c.job_code == job_code,
+        )
+        if exclude_job_id is not None:
+            query = query.where(push_job.c.job_id != exclude_job_id)
+        if self._fetch_rows(query.limit(1)):
             raise PushJobAlreadyExistsError(system_code, job_code)
 
-    def _insert_db_job_fields(self, job_id, fields):
-        field_id = self._get_next_id(push_job_field, push_job_field.c.field_id)
-        statements = []
-        for index, field in enumerate(fields, start=1):
-            statements.append(
-                insert(push_job_field).values(
-                    field_id=field_id,
-                    job_id=int(job_id),
-                    field_name=field["name"],
-                    field_cn_name=field["cn"],
-                    field_order=index,
-                    source_code=field.get("src"),
-                    data_type=field["type"],
-                    field_meaning=field.get("meaning"),
-                    created_by=self._default_operator,
-                    updated_by=self._default_operator,
-                )
-            )
-            field_id += 1
-        return statements
+    def _job_values(self, job):
+        return dict(
+            job_code=job["id"], job_name=job["cn"], source_path=job["sourcePath"],
+            source_file_name=job["sourceFileName"], target_path=job["targetPath"],
+            target_file_name=job["targetFileName"], freq_desc=job["freq"], freq_type=job["freqType"],
+            delimiter_code=job["delimiter"], encoding_type=job["encoding"], row_count_desc=job["rowCnt"],
+            enabled_flag="Y" if job["enabled"] else "N", job_desc=job["desc"],
+            field_count=len(job["fields"]), updated_by=self._default_operator,
+        )
 
-    def _insert_db_jobs(self, system_id, jobs):
-        if not jobs:
-            return []
-        job_id = self._get_next_id(push_job, push_job.c.job_id)
-        statements = []
-        for job in jobs:
-            current_job_id = job_id
-            statements.append(
-                insert(push_job).values(
-                    job_id=current_job_id,
-                    system_id=int(system_id),
-                    job_code=job["id"],
-                    job_name=job["cn"],
-                    source_path=job["sourcePath"],
-                    source_file_name=job["sourceFileName"],
-                    target_path=job["targetPath"],
-                    target_file_name=job["targetFileName"],
-                    freq_desc=job["freq"],
-                    freq_type=job["freqType"],
-                    delimiter_code=job["delimiter"],
-                    encoding_type=job["encoding"],
-                    row_count_desc=job["rowCnt"],
-                    enabled_flag="Y" if job["enabled"] else "N",
-                    job_desc=job["desc"],
-                    field_count=len(job["fields"]),
-                    created_by=self._default_operator,
+    def _field_rows(self, keyed_jobs):
+        # All jobs in a replacement are staged before the first INSERT. Allocate
+        # one contiguous range, otherwise each job would restart at the same MAX.
+        field_id = self._get_next_id(push_job_field, push_job_field.c.field_id)
+        rows = []
+        for job_id, job in keyed_jobs:
+            for order, field in enumerate(job["fields"], start=1):
+                rows.append(dict(
+                    field_id=field_id, job_id=job_id, field_name=field["name"], field_cn_name=field["cn"],
+                    field_order=order, source_code=field.get("src"), data_type=field["type"],
+                    field_meaning=field.get("meaning"), created_by=self._default_operator,
                     updated_by=self._default_operator,
-                )
-            )
-            statements.extend(self._insert_db_job_fields(current_job_id, job["fields"]))
-            job_id += 1
-        return statements
+                ))
+                field_id += 1
+        return rows
+
+    def _job_batch(self, system_id, jobs):
+        if not jobs:
+            return [], []
+        first = self._get_next_id(push_job, push_job.c.job_id)
+        rows = [
+            dict(job_id=key, system_id=system_id, created_by=self._default_operator, **self._job_values(job))
+            for key, job in enumerate(jobs, start=first)
+        ]
+        return rows, self._field_rows(enumerate(jobs, start=first))
+
+    def _write_job_batch(self, jobs, fields):
+        for table, values in ((push_job, jobs), (push_job_field, fields)):
+            for start in range(0, len(values), 500):
+                self._db.insert_rows(table, values[start:start + 500])
 
     def _insert_change_log(self, system_id, job_id, object_type, object_code, change_type, summary, before_data, after_data):
         change_id = self._get_next_id(push_change_log, push_change_log.c.change_id)
@@ -1026,10 +1004,7 @@ class PushService(AuditActorMixin):
         )
 
     def _delete_db_jobs_statements(self, system_id):
-        job_rows = self._load_job_rows([system_id]).get(int(system_id), [])
-        if not job_rows:
-            return []
-        job_ids = [int(row["job_id"]) for row in job_rows]
+        job_ids = select(push_job.c.job_id).where(push_job.c.system_id == system_id)
         return [
             delete(push_job_field).where(push_job_field.c.job_id.in_(job_ids)),
             delete(push_job).where(push_job.c.system_id == int(system_id)),
@@ -1190,43 +1165,43 @@ class PushService(AuditActorMixin):
                 created_by=self._default_operator,
                 updated_by=self._default_operator,
             ),
-            *self._insert_db_jobs(system_id, system["jobs"]),
-            self._insert_change_log(
-                system_id,
-                None,
-                "SYSTEM",
-                system["id"],
-                "CREATE_SYSTEM",
-                "创建下游系统",
-                None,
-                after_data,
-            ),
         ]
         self._execute_statements(statements)
+        self._write_job_batch(*self._job_batch(system_id, system["jobs"]))
+        self._db.execute(self._insert_change_log(
+            system_id, None, "SYSTEM", system["id"], "CREATE_SYSTEM", "创建下游系统", None, after_data,
+        ))
         return self._get_public_system_detail(system["id"]), after_data
 
     @actor_aware
-    def update_push_system(self, system_id, payload):
+    def update_push_system(self, system_id, payload, *, metadata_only=False):
+        if metadata_only and isinstance(payload, dict) and "jobs" in payload:
+            raise PushValidationError([{"field": "jobs", "message": "系统信息更新不接受作业明细"}])
         with operation_log_service.audit(
             module_name="下游推送",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=system_id,
             operation_desc="编辑下游系统",
         ) as audit:
-            result, current, after_data = self._update_push_system(system_id, payload)
+            result, current, after_data = self._update_push_system(system_id, payload, metadata_only=metadata_only)
             audit.operation_object = after_data["id"]
             audit.before = current
             audit.after = after_data
             return result
 
-    def _update_push_system(self, system_id, payload):
-        current = self._get_db_system_detail(system_id)
+    def _update_push_system(self, system_id, payload, *, metadata_only):
         current_row = self._get_db_system_detail_row(system_id)
+        current = self._to_system(current_row, []) if metadata_only else self._get_db_system_detail(system_id, row=current_row)
         system = self._normalize_system_payload(payload, existing_jobs=current.get("jobs", []), current_system=current)
         self._ensure_db_system_absent(system["id"], exclude_system_id=current_row["system_id"])
         system_pk = int(current_row["system_id"])
         master_system_id = int(current_row["master_system_id"])
         after_data = deepcopy(system)
+        if metadata_only:
+            # Neither an empty list nor the current page describes the jobs.
+            # Omit them from both audit snapshots and leave job_count untouched.
+            current.pop("jobs")
+            after_data.pop("jobs")
 
         statements = [
             update(system_table)
@@ -1259,25 +1234,27 @@ class PushService(AuditActorMixin):
                 status_code=system["status"],
                 importance_level_code=system["importanceLevel"],
                 latest_output_time=system["latestOutputTime"] or None,
-                job_count=len(system["jobs"]),
                 updated_by=self._default_operator,
                 updated_at=func.current_timestamp(),
-            ),
-            *self._delete_db_jobs_statements(system_pk),
-            *self._insert_db_jobs(system_pk, system["jobs"]),
-            self._insert_change_log(
-                system_pk,
-                None,
-                "SYSTEM",
-                system["id"],
-                "UPDATE_SYSTEM",
-                "更新下游系统",
-                current,
-                after_data,
+                **({} if metadata_only else {"job_count": len(system["jobs"])}),
             ),
         ]
+        if not metadata_only:
+            jobs, fields = self._job_batch(system_pk, system["jobs"])
+            statements.extend(self._delete_db_jobs_statements(system_pk))
         self._execute_statements(statements)
-        return self._get_public_system_detail(system["id"]), current, after_data
+        if not metadata_only:
+            self._write_job_batch(jobs, fields)
+        self._db.execute(self._insert_change_log(
+            system_pk, None, "SYSTEM", system["id"], "UPDATE_SYSTEM", "更新下游系统", current, after_data,
+        ))
+        if metadata_only:
+            updated = self._get_db_system_detail_row(system["id"], public=True)
+            result = self._to_public_system(updated, [])
+            result.pop("jobs")
+        else:
+            result = self._get_public_system_detail(system["id"])
+        return result, current, after_data
 
     @actor_aware
     def delete_push_system(self, system_id):
@@ -1292,8 +1269,8 @@ class PushService(AuditActorMixin):
             audit.before = current
 
     def _delete_push_system(self, system_id):
-        current = self._get_db_system_detail(system_id)
         current_row = self._get_db_system_detail_row(system_id)
+        current = self._get_db_system_detail(system_id, row=current_row)
         system_pk = int(current_row["system_id"])
         statements = [
             self._insert_change_log(
@@ -1330,31 +1307,11 @@ class PushService(AuditActorMixin):
         job = self._normalize_job_payload(payload)
         system_pk = int(system_row["system_id"])
         self._ensure_db_job_absent(system_pk, job["id"], system_id)
-        job_pk = self._get_next_id(push_job, push_job.c.job_id)
+        jobs, fields = self._job_batch(system_pk, [job])
+        job_pk = jobs[0]["job_id"]
         after_data = deepcopy(job)
-
+        self._write_job_batch(jobs, fields)
         statements = [
-            insert(push_job).values(
-                job_id=job_pk,
-                system_id=system_pk,
-                job_code=job["id"],
-                job_name=job["cn"],
-                source_path=job["sourcePath"],
-                source_file_name=job["sourceFileName"],
-                target_path=job["targetPath"],
-                target_file_name=job["targetFileName"],
-                freq_desc=job["freq"],
-                freq_type=job["freqType"],
-                delimiter_code=job["delimiter"],
-                encoding_type=job["encoding"],
-                row_count_desc=job["rowCnt"],
-                enabled_flag="Y" if job["enabled"] else "N",
-                job_desc=job["desc"],
-                field_count=len(job["fields"]),
-                created_by=self._default_operator,
-                updated_by=self._default_operator,
-            ),
-            *self._insert_db_job_fields(job_pk, job["fields"]),
             self._refresh_system_job_count_statement(system_pk),
             self._insert_change_log(
                 system_pk,
@@ -1368,7 +1325,8 @@ class PushService(AuditActorMixin):
             ),
         ]
         self._execute_statements(statements)
-        return self._get_public_system_detail(system_id)["jobs"][0], after_data
+        row = self._get_db_job_row(system_pk, job["id"], system_id, admin=False)
+        return self._job_detail(row, admin=False), after_data
 
     @actor_aware
     def update_push_job(self, system_id, job_id, payload):
@@ -1385,43 +1343,23 @@ class PushService(AuditActorMixin):
             return result
 
     def _update_push_job(self, system_id, job_id, payload):
-        current_system = self._get_db_system_detail(system_id)
-        current_job = next((item for item in current_system["jobs"] if item["id"] == job_id), None)
-        if not current_job:
-            raise PushJobNotFoundError(system_id, job_id)
-
-        system_row = self._get_db_system_detail_row(system_id)
-        system_pk = int(system_row["system_id"])
-        job_row = self._get_db_job_row(system_pk, job_id)
+        system_pk = int(self._get_db_system_detail_row(system_id, public=True)["system_id"])
+        job_row = self._get_db_job_row(system_pk, job_id, system_id, admin=True)
+        current_job = self._job_detail(job_row, admin=True)
         job = self._normalize_job_payload(payload, current_job=current_job)
         self._ensure_db_job_absent(system_pk, job["id"], system_id, exclude_job_id=job_row["job_id"])
         after_data = deepcopy(job)
         job_pk = int(job_row["job_id"])
 
-        statements = [
-            update(push_job)
-            .where(push_job.c.job_id == job_pk)
-            .values(
-                job_code=job["id"],
-                job_name=job["cn"],
-                source_path=job["sourcePath"],
-                source_file_name=job["sourceFileName"],
-                target_path=job["targetPath"],
-                target_file_name=job["targetFileName"],
-                freq_desc=job["freq"],
-                freq_type=job["freqType"],
-                delimiter_code=job["delimiter"],
-                encoding_type=job["encoding"],
-                row_count_desc=job["rowCnt"],
-                enabled_flag="Y" if job["enabled"] else "N",
-                job_desc=job["desc"],
-                field_count=len(job["fields"]),
-                updated_by=self._default_operator,
-                updated_at=func.current_timestamp(),
+        fields = self._field_rows([(job_pk, job)])
+        self._execute_statements([
+            update(push_job).where(push_job.c.job_id == job_pk).values(
+                **self._job_values(job), updated_at=func.current_timestamp(),
             ),
             delete(push_job_field).where(push_job_field.c.job_id == job_pk),
-            *self._insert_db_job_fields(job_pk, job["fields"]),
-            self._refresh_system_job_count_statement(system_pk),
+        ])
+        self._write_job_batch([], fields)
+        statements = [
             self._insert_change_log(
                 system_pk,
                 job_pk,
@@ -1434,11 +1372,8 @@ class PushService(AuditActorMixin):
             ),
         ]
         self._execute_statements(statements)
-        next_system = self._get_public_system_detail(system_id)
-        next_job = next((item for item in next_system["jobs"] if item["id"] == job["id"]), None)
-        if not next_job:
-            raise PushJobNotFoundError(system_id, job["id"])
-        return next_job, current_job, after_data
+        row = self._get_db_job_row(system_pk, job["id"], system_id, admin=False)
+        return self._job_detail(row, admin=False), current_job, after_data
 
     @actor_aware
     def delete_push_job(self, system_id, job_id):
@@ -1451,14 +1386,9 @@ class PushService(AuditActorMixin):
             audit.before = self._delete_push_job(system_id, job_id)
 
     def _delete_push_job(self, system_id, job_id):
-        current_system = self._get_db_system_detail(system_id)
-        current_job = next((item for item in current_system["jobs"] if item["id"] == job_id), None)
-        if not current_job:
-            raise PushJobNotFoundError(system_id, job_id)
-
-        system_row = self._get_db_system_detail_row(system_id)
-        system_pk = int(system_row["system_id"])
-        job_row = self._get_db_job_row(system_pk, job_id)
+        system_pk = int(self._get_db_system_detail_row(system_id, public=True)["system_id"])
+        job_row = self._get_db_job_row(system_pk, job_id, system_id, admin=True)
+        current_job = self._job_detail(job_row, admin=True)
         job_pk = int(job_row["job_id"])
 
         statements = [

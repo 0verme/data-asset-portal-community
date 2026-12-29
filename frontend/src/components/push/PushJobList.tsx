@@ -5,7 +5,7 @@ import type { PublicPushJob, PublicPushSystem } from "../../api/push.ts";
 import { getSystemBadgeText } from "../../utils/push.ts";
 import { EmptyState, MetaItem, RowActions, StatusBadge, WideTableScroll } from "../common/index.ts";
 import { Highlight, Icon } from "../ui.tsx";
-import { Button } from "../../ui/index.ts";
+import { Button, TablePagination } from "../../ui/index.ts";
 import { ProtocolTag } from "./PushSystemList.tsx";
 import { PUSH_JOB_TABLE_COLUMNS, type PushJobTableColumn, type PushJobTableColumnKey, type PushJobTableValues, getPushJobTableValues } from "./pushJobTable.ts";
 import { isRenameJob } from "./pushUtils.ts";
@@ -55,6 +55,11 @@ function getColumnStyle(column: PushJobTableColumn): CSSProperties {
 
 export interface PushJobListProps {
   system: PublicPushSystem;
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
   query: string;
   onBack: () => void;
   onOpen: (jobId: string) => void;
@@ -66,6 +71,7 @@ export interface PushJobListProps {
 
 export function PushJobList({
   system,
+  page, pageSize, total, onPageChange, onPageSizeChange,
   query,
   onBack,
   onOpen,
@@ -76,16 +82,7 @@ export function PushJobList({
 }: PushJobListProps) {
   const { t } = useTranslation(["push", "common"]);
   const badgeText = getSystemBadgeText(system.abbr);
-  const normalizedQuery = (query || "").trim().toLowerCase();
-  const jobs = system.jobs.filter((job) => {
-    if (!normalizedQuery) return true;
-
-    return (
-      job.cn.toLowerCase().includes(normalizedQuery) ||
-      job.sourceFileName.toLowerCase().includes(normalizedQuery) ||
-      job.targetFileName.toLowerCase().includes(normalizedQuery)
-    );
-  });
+  const jobs = system.jobs;
 
   return (
     <div>
@@ -123,7 +120,7 @@ export function PushJobList({
         <div className="page-title push-subtitle">
           <Icon name="upload" size={19} color="var(--ink-2)" />
           {t("job.list")}
-          <span className="sub-count">{t("job.total", { count: jobs.length })}</span>
+          <span className="sub-count">{t("job.total", { count: total })}</span>
         </div>
         {canEdit && onNewJob ? <Button className="btn primary" variant="primary" type="button" onClick={onNewJob}><Icon name="plus" size={15} />{t("job.create")}</Button> : null}
       </div>
@@ -165,6 +162,14 @@ export function PushJobList({
           </WideTableScroll>
         </div>
       )}
+      <TablePagination
+        ariaLabel={t("job.list")}
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={onPageChange}
+        onPageSizeChange={onPageSizeChange}
+      />
     </div>
   );
 }

@@ -58,6 +58,14 @@ class CoreAccess:
             self._raise("数据库执行失败", error)
         return 0
 
+    def insert_rows(self, table, rows) -> int:
+        """Insert rows of bound values, preserving the caller's transaction."""
+        try:
+            return execute_many_core(self.profile(), table.insert(), rows, plain_insert=True)
+        except Exception as error:
+            self._raise("数据库执行失败", error)
+        return 0
+
     def execute_statements(self, statements) -> int:
         try:
             return execute_statements_core(self.profile(), statements)

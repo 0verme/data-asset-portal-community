@@ -21,7 +21,7 @@ from backend.app.db.facade import clear_engine_cache, connect_with_profile, data
 from backend.app.db.tables import push_job, push_job_field, push_system, upstream_system
 from backend.app.migrations.schema import initialize
 from backend.app.services.common_code_service import common_code_service
-from backend.app.services.push_service import PushService
+from backend.app.services.push_service import PushDataSourceError, PushJobNotFoundError, PushService
 from backend.app.services.upstream_service import UpstreamService
 
 
@@ -40,6 +40,9 @@ class _RecordingCursor:
         result = self.cursor.execute(sql) if params is None else self.cursor.execute(sql, params)
         self.record.append((str(sql), params, (perf_counter() - started) * 1000))
         return result
+
+    def executemany(self, sql, params):
+        return self.cursor.executemany(sql, params)
 
     def __getattr__(self, name):
         return getattr(self.cursor, name)
@@ -276,6 +279,65 @@ class _SystemPaginationContract:
             push_system.c.is_deleted == "N", push_system.c.dept_name == labels[0],
         )
         self.assertEqual(fetch_all_core(self.profile, count)[1][0][0], push["total"])
+
+    def test_job_views_preserve_legacy_order_exact_search_and_one_job_ownership(self):
+        code = self.push_codes[0]
+        execute_statements_core(self.profile, [
+            update(push_job).where(
+                push_job.c.system_id == self.push_ids[0], push_job.c.job_code == self.job_codes[0],
+            ).values(job_name="Café%_~", target_file_name="password=fixtureOnly"),
+        ])
+        legacy = self.push.get_push_system_detail(code)
+        self.executed_sql.clear()
+        for page in (1, 2, 3):
+            data = self.push.get_push_system_view(code, "jobs", page=page, page_size=1)
+            self.assertEqual((2, 2, page), (data["total"], data["jobCount"], data["page"]))
+            self.assertEqual([j["id"] for j in legacy["jobs"][page-1:page]], [j["id"] for j in data["jobs"]])
+        for term, expected in (("CAFÉ%_~", 1), ("cafe", 0), ("fixtureOnly", 0), ("已隐藏", 1)):
+            data = self.push.get_push_system_view(code, "jobs", keyword=term, profile="strict")
+            self.assertEqual((2, expected), (data["jobCount"], data["total"]))
+            self.assertNotIn("fixtureOnly", str(data))
+        self.assertFalse(any("p_push_job_field" in sql for sql, _, _ in self.executed_sql))
+        for wrong in (self.job_codes[0].lower(), self.job_codes[2], self.job_codes[3]):
+            with self.assertRaises(PushJobNotFoundError):
+                self.push.get_push_system_view(code, "job", job_id=wrong)
+        for admin in (True, False):
+            picked = self.push.get_push_system_view(code, "job", admin=admin, job_id=self.job_codes[1])
+            self.assertEqual(admin, "host" in picked)
+            self.assertEqual([self.job_codes[1]], [j["id"] for j in picked["jobs"]])
+            self.assertEqual("fixture_id", picked["jobs"][0]["fields"][0]["name"])
+
+    def test_shared_insert_rows_bind_in_column_order_and_roll_back_the_whole_batch(self):
+        job_id = fetch_all_core(self.profile, select(push_job.c.job_id).where(
+            push_job.c.system_id == self.push_ids[0], push_job.c.job_code == self.job_codes[0],
+        ))[1][0][0]
+        start = next_pk(self.profile, push_job_field, push_job_field.c.field_id)
+        rows = [
+            dict(field_id=start + i, job_id=job_id, field_name=f"{self.prefix}field{i}", field_order=i,
+                 field_cn_name=f"字'{i}", field_meaning=None if i == 0 else "%~", data_type="string")
+            for i in range(10)
+        ]
+        rows[1] = dict(reversed(list(rows[1].items())))
+        original = _RecordingCursor.executemany
+        batches = []
+
+        def recorded(cursor, sql, bindings):
+            batches.append(len(bindings))
+            return original(cursor, sql, bindings)
+
+        def stored():
+            return fetch_all_core(self.profile, select(push_job_field.c.field_cn_name, push_job_field.c.field_meaning)
+                                  .where(push_job_field.c.job_id == job_id, push_job_field.c.field_id >= start)
+                                  .order_by(push_job_field.c.field_id))[1]
+
+        with patch.object(_RecordingCursor, "executemany", recorded):
+            with self.assertRaises(PushDataSourceError):
+                with database_transaction():
+                    self.assertEqual(10, self.push._db.insert_rows(push_job_field, rows))
+                    self.assertEqual([(r["field_cn_name"], r["field_meaning"]) for r in rows], [tuple(r) for r in stored()])
+                    self.push._db.insert_rows(push_job_field, rows[:2])
+        self.assertEqual([10, 2], batches)
+        self.assertEqual([], stored())
 
     def test_push_real_details_legacy_fields_empty_and_descending_sort(self):
         result = self.push.get_push_system_page(keyword=self.prefix, page=1, page_size=2, sort_key="id", sort_direction="desc")

@@ -22,8 +22,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   deletePushJob,
   deletePushSystem,
-  getPushSystemAdminDetail,
-  getPushSystem,
+  getPushDetail,
+  getPushJobPage,
+  savePushSystemMetadata,
   getPushSystemPage,
   type PushSystemPage,
   savePushJob,
@@ -114,7 +115,13 @@ export interface UsePushModuleResult {
   setPushPageSize: React.Dispatch<React.SetStateAction<number>>;
   setPushSort: React.Dispatch<React.SetStateAction<string>>;
   pushDetailLoading: boolean;
-  loadPushDetail: () => Promise<void>;
+  jobPagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    onPageChange: (page: number) => void;
+    onPageSizeChange: (size: number) => void;
+  };
   pushProtocolOptions: DictOption[];
   pushAuthOptions: DictOption[];
   pushDelimiterOptions: DictOption[];
@@ -178,13 +185,14 @@ export function usePushModule({
   const [pushView, setPushView] = useState(initialView);
   const [pushFilter, setPushFilter] = useState(initialFilter);
   const [recentSystems, setRecentSystems] = useState<string[]>([]);
-  const [pushAdminDetail, setPushAdminDetail] = useState<PushSystemItem | null>(null);
-  const [pushAdminDetailLoading, setPushAdminDetailLoading] = useState(false);
+  const [jobPosition, setJobPosition] = useState({ key: '', page: 1, pageSize: 20 });
+  const [detail, setDetail] = useState<{
+    key: string; system: PublicPushSystem; admin: PushSystemItem | null; total: number;
+  } | null>(null);
   const [pushPage, setPushPage] = useState(1);
   const [pushPageSize, setPushPageSize] = useState(20);
   const [pushSort, setPushSort] = useState('importanceLevel:asc');
   const [pushPageData, setPushPageData] = useState<PushSystemPage | null>(null);
-  const [publicDetail, setPublicDetail] = useState<PublicPushSystem | null>(null);
   const [pushDetailLoading, setPushDetailLoading] = useState(false);
   const [recentSystemRecords, setRecentSystemRecords] = useState<PublicPushSystem[]>([]);
   const listSequence = useRef(0);
@@ -238,13 +246,13 @@ export function usePushModule({
     pushPage, pushPageSize, pushSort, listKey]);
   const pushReloadRef = useRef(loadPushData);
   pushReloadRef.current = loadPushData;
-  const retryPushData = useCallback(async (): Promise<void> => {
-    await pushReloadRef.current();
-    setDetailReloadVersion((version) => version + 1);
-  }, []);
-
   useLayoutEffect(() => {
-    if (active) void loadPushData();
+    // Route and authorization can settle in the same commit. Do not issue
+    // network requests from an effect already replaced during mount.
+    const sequence = listSequence.current;
+    if (active) queueMicrotask(() => {
+      if (sequence === listSequence.current) void loadPushData();
+    });
     return () => { listSequence.current += 1; };
   }, [active, loadPushData]);
 
@@ -252,34 +260,68 @@ export function usePushModule({
     setPushPage(1);
   }, [query, pushFilter.status, pushFilter.protocol, pushFilter.dept, pushFilter.importanceLevel, pushPageSize, pushSort]);
 
-  const loadPushDetail = useCallback(async (): Promise<void> => {
+  const { sys, page: routePage, job } = pushRoute;
+  const jobList = routePage === 'jobs';
+  const jobKeyword = jobList ? query.trim() : '';
+  const positionKey = JSON.stringify([sys, jobKeyword]);
+  const jobPage = jobList && jobPosition.key === positionKey ? jobPosition.page : 1;
+  const jobPageSize = jobPosition.pageSize;
+  const admin = canEdit && ['sysEdit', 'jobEdit', 'fields'].includes(routePage);
+  const jobId = routePage === 'jobEdit' || routePage === 'fields' ? job || undefined : undefined;
+  // A job and its edit form use the same detail until a successful mutation.
+  const detailId = active && routePage !== 'systems' ? sys : undefined;
+  const detailKey = JSON.stringify([detailId, jobList, jobId, admin, canEdit, jobKeyword, jobPage, jobPageSize, detailReloadVersion]);
+
+  useLayoutEffect(() => {
     const sequence = ++detailSequence.current;
-    setPublicDetail(null);
-    if (!active || !pushRoute.sys || pushRoute.page === 'systems') {
+    setDetail(null);
+    setPushError(null);
+    if (!detailId) {
       setPushDetailLoading(false);
       return;
     }
+    const controller = new AbortController();
+    const { signal } = controller;
     setPushDetailLoading(true);
-    setPushError(null);
-    try {
-      const detail = await getPushSystem(pushRoute.sys);
-      if (sequence !== detailSequence.current) return;
-      setPublicDetail(detail);
-      setRecentSystemRecords((previous) => [
-        { ...detail, jobCount: detail.jobs.length, jobs: [] },
-        ...previous.filter((item) => item.id !== detail.id),
-      ].slice(0, 6));
-    } catch (error: unknown) {
-      if (sequence === detailSequence.current) setPushError({ cause: error });
-    } finally {
-      if (sequence === detailSequence.current) setPushDetailLoading(false);
+    async function loadDetail(systemId: string) {
+      try {
+        let system: PublicPushSystem;
+        let item: PushSystemItem | null = null;
+        let total = 0;
+        if (jobList) {
+          const result = await getPushJobPage(systemId, jobPage, jobPageSize, jobKeyword, signal);
+          if (sequence !== detailSequence.current) return;
+          const size = result.pageSize;
+          const page = Math.min(jobPage, Math.max(1, Math.ceil(result.total / size)));
+          setJobPosition({ key: positionKey, page, pageSize: size });
+          if (page !== jobPage || size !== jobPageSize) return;
+          system = result;
+          total = result.total;
+        } else {
+          const result = await getPushDetail(systemId, jobId, admin, signal);
+          if (sequence !== detailSequence.current) return;
+          system = result.system;
+          item = result.admin;
+        }
+        setDetail({ key: detailKey, system, admin: item, total });
+        setRecentSystemRecords((previous) => [
+          { ...system, jobs: [] },
+          ...previous.filter((entry) => entry.id !== system.id),
+        ].slice(0, 6));
+      } catch (error: unknown) {
+        if (sequence === detailSequence.current) setPushError({ cause: error });
+      } finally {
+        if (sequence === detailSequence.current) setPushDetailLoading(false);
+      }
     }
-  }, [active, pushRoute.sys, pushRoute.page]);
-
-  useLayoutEffect(() => {
-    void loadPushDetail();
-    return () => { detailSequence.current += 1; };
-  }, [loadPushDetail, canEdit, detailReloadVersion]);
+    queueMicrotask(() => {
+      if (!signal.aborted) void loadDetail(detailId);
+    });
+    return () => {
+      detailSequence.current += 1;
+      controller.abort();
+    };
+  }, [detailId, jobList, jobId, admin, jobPage, jobPageSize, jobKeyword, positionKey, detailKey]);
 
   useEffect(() => {
     setPushView(initialView || DEFAULT_PUSH_VIEW);
@@ -288,29 +330,6 @@ export function usePushModule({
   useEffect(() => {
     setPushFilter(initialFilter || DEFAULT_PUSH_FILTER);
   }, [initialFilter]);
-
-  useEffect(() => {
-    const needsAdminDetail =
-      canEdit && active && ['sysEdit', 'jobEdit', 'fields'].includes(pushRoute.page || '') && Boolean(pushRoute.sys);
-    if (!needsAdminDetail) {
-      setPushAdminDetail(null);
-      setPushAdminDetailLoading(false);
-      return;
-    }
-    let alive = true;
-    setPushAdminDetail(null);
-    setPushAdminDetailLoading(true);
-    setPushError(null);
-    if (pushRoute.sys) {
-      getPushSystemAdminDetail(pushRoute.sys)
-        .then((detail) => alive && setPushAdminDetail(detail))
-        .catch((error: unknown) => alive && setPushError({ cause: error }))
-        .finally(() => alive && setPushAdminDetailLoading(false));
-    }
-    return () => {
-      alive = false;
-    };
-  }, [active, canEdit, pushRoute.page, pushRoute.sys, detailReloadVersion]);
 
   const rememberSystem = (systemId: string): void => {
     setRecentSystems((prev) => [systemId, ...prev.filter((item) => item !== systemId)].slice(0, 6));
@@ -375,7 +394,8 @@ export function usePushModule({
   const handleSavePushSystem = async (system: PushSystemItem, oldId?: string): Promise<void> => {
     await runProtectedMutation(
       async () => {
-        await savePushSystem(system, oldId);
+        if (oldId) await savePushSystemMetadata(system, oldId);
+        else await savePushSystem(system);
         await pushReloadRef.current();
         clearModuleNavigationState('push');
         setPushRoute(getPushSystemDetailRoute(system.id) as PushRoute);
@@ -408,6 +428,7 @@ export function usePushModule({
         await savePushJob(pushRoute.sys!, job, oldId);
         await pushReloadRef.current();
         clearModuleNavigationState('push');
+        setDetailReloadVersion((version) => version + 1);
         setPushRoute(getPushInterfaceDetailRoute(pushRoute.sys!, job.id) as PushRoute);
         scrollMainToTop();
       },
@@ -433,7 +454,8 @@ export function usePushModule({
   // Page membership must not determine detail access or global statistics.
   const filteredPushSystems = pushSystems;
   const pushFacets: PushFacets = pushPageData?.facets ?? { status: {}, protocol: {}, dept: {}, importanceLevel: {} };
-  const currentSystem = publicDetail?.id === pushRoute.sys ? publicDetail : null;
+  const current = detail?.key === detailKey && detail.system.id === sys ? detail : null;
+  const currentSystem = current?.system ?? null;
 
   const currentJob = useMemo(() => {
     if (!currentSystem || !pushRoute.job) return null;
@@ -462,7 +484,11 @@ export function usePushModule({
     setPushPageSize,
     setPushSort,
     pushDetailLoading,
-    loadPushDetail,
+    jobPagination: {
+      page: jobPage, pageSize: jobPageSize, total: current?.total ?? 0,
+      onPageChange: (page) => setJobPosition({ key: positionKey, page, pageSize: jobPageSize }),
+      onPageSizeChange: (pageSize) => setJobPosition({ key: positionKey, page: 1, pageSize }),
+    },
     pushProtocolOptions,
     pushAuthOptions,
     pushDelimiterOptions,
@@ -471,7 +497,10 @@ export function usePushModule({
     pushLoading,
     pushError: failure ? pushErrorMessage(failure.cause, listPage ? "error.list" : "error.detail", t) : "",
     pushLoaded,
-    loadPushData: retryPushData,
+    loadPushData: async () => {
+      if (listPage) await pushReloadRef.current();
+      else setDetailReloadVersion((version) => version + 1);
+    },
     pushView,
     setPushView,
     pushFilter,
@@ -494,7 +523,7 @@ export function usePushModule({
     currentJob,
     pushDepts,
     recentPushSystems,
-    pushAdminDetail,
-    pushAdminDetailLoading,
+    pushAdminDetail: admin ? current?.admin ?? null : null,
+    pushAdminDetailLoading: admin && pushDetailLoading,
   };
 }

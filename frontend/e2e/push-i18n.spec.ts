@@ -90,9 +90,13 @@ async function installRemotePushFixture(page: Page) {
     } });
     const method = route.request().method();
     const systemPath = "/api/push/systems/SYS_KEEP";
-    if (method === "GET" && path === systemPath) return route.fulfill({ json: { data: publicSystem } });
-    if (method === "GET" && path === `${systemPath}/admin-detail`) return route.fulfill({ json: { data: system } });
-    if (method === "PUT" && (path === systemPath || path === `${systemPath}/jobs/JOB_KEEP`))
+    if (method === "GET" && (path === systemPath || path === `${systemPath}/admin-detail`)) {
+      const item = path === systemPath ? publicSystem : system;
+      const view = new URL(route.request().url()).searchParams.get("view");
+      return route.fulfill({ json: { data: { ...item, jobs: view === "summary" ? [] : item.jobs,
+        jobCount: 1, ...(view === "jobs" && { page: 1, pageSize: 20, total: 1 }) } } });
+    }
+    if (method === "PUT" && (path === `${systemPath}/metadata` || path === `${systemPath}/jobs/JOB_KEEP`))
       return route.fulfill({ json: { data: route.request().postDataJSON() } });
     return route.fulfill({ json: { items: [] } });
   });
@@ -141,10 +145,11 @@ test("Remote: editing in English submits configured system codes and exact deadl
     await expect(page.getByLabel("Connection protocol", { exact: true })).toContainText("传输协议");
     await expect(page.getByLabel("Authentication method", { exact: true })).toContainText("证书认证");
   });
-  const submitted = page.waitForRequest(request => request.method() === "PUT" && request.url().endsWith("/systems/SYS_KEEP"));
+  const submitted = page.waitForRequest(request => request.method() === "PUT" && request.url().endsWith("/systems/SYS_KEEP/metadata"));
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  const { jobs: _jobs, ...metadata } = system;
   expect((await submitted).postDataJSON()).toEqual({
-    ...system, latestOutputTime: "03:05", port: 80, desc: "暂无说明",
+    ...metadata, latestOutputTime: "03:05", port: 80, desc: "暂无说明",
   });
 });
 

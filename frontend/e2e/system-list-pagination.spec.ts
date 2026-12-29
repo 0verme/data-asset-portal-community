@@ -50,6 +50,7 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
   const lists: URL[] = [];
   const probes: URL[] = [];
   const details: string[] = [];
+  const views: URL[] = [];
   const writes: string[] = [];
   const optionRequests: string[] = [];
   const endpoint = kind === 'upstream' ? '/api/upstreams/systems' : '/api/push/systems';
@@ -166,6 +167,11 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
         return;
       }
       if (request.method() === 'PUT') {
+        if (kind === 'push') {
+          expect(path).toBe(`${endpoint}/${id}/metadata`);
+          expect(request.postDataJSON()).not.toHaveProperty('jobs');
+          expect(request.postDataJSON()).not.toHaveProperty('jobCount');
+        }
         writes.push(`PUT ${id}`);
         const payload = request.postDataJSON() as CatalogItem;
         items = items.map((item) => item.id === id ? { ...item, ...payload } : item);
@@ -174,12 +180,21 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
       }
       details.push(path);
       const item = items.find((item) => item.id === id);
+      if (item && 'jobs' in item) {
+        views.push(url);
+        const view = url.searchParams.get('view');
+        const jobs = view === 'summary' ? [] : view === 'job'
+          ? item.jobs.filter((job) => job.id === url.searchParams.get('jobId')) : item.jobs;
+        await route.fulfill({ json: { data: { ...item, jobs, jobCount: item.jobs.length,
+          ...(view === 'jobs' && { page: 1, pageSize: 20, total: jobs.length }) } } });
+        return;
+      }
       await route.fulfill({ status: item ? 200 : 404, json: item ? { data: item } : { error: { message: 'Fixture not found' } } });
       return;
     }
     await route.fulfill({ json: { items: [] } });
   });
-  return { lists, details, writes, optionRequests, probes };
+  return { lists, details, views, writes, optionRequests, probes };
 }
 
 async function choose(page: Page, label: string, option: string) {
@@ -303,6 +318,10 @@ for (const kind of ['upstream', 'push'] as const) {
     await expect(name).toHaveValue(lastName, { timeout: 20_000 });
     const legacyOptionLabel = kind === 'upstream' ? '数据库类型' : '连接协议';
     await expect(page.getByRole('combobox', { name: legacyOptionLabel, exact: true })).toContainText(tail);
+    if (kind === 'push') {
+      expect(api.views.map((url) => url.searchParams.get('view'))).toEqual(['summary']);
+      expect(api.views[0]!.pathname).toMatch(/admin-detail$/);
+    }
     await name.fill(`Edited ${lastName}`);
     await page.getByRole('button', { name: '保存', exact: true }).click();
     const detailTitle = page.locator(kind === 'upstream' ? '.upstream-detail-title' : '.push-title');
@@ -451,7 +470,7 @@ test('system list pagination push: ID probe failure, retry and editing during a 
 
 test('system list pagination push: cross-page job fields and editing keep complete detail', async ({ page }) => {
   test.skip(!remote, 'Explicit remote HTTP fixture contract');
-  await fixture(page, 'push');
+  const api = await fixture(page, 'push');
   await page.goto('/push/PUSH_21/JOB_21');
   await expect(page.locator('.push-title')).toHaveText('Remote job 21', { timeout: 20_000 });
   await expect(page.locator('table.fields')).toContainText('fixture_id');
@@ -460,6 +479,11 @@ test('system list pagination push: cross-page job fields and editing keep comple
   await expect(page.getByLabel('作业名称', { exact: true })).toHaveValue('Remote job 21');
   await expect(page.getByLabel('字段1字段名', { exact: true })).toHaveValue('fixture_id');
   await expect(page.getByRole('combobox', { name: '推送频率', exact: true })).toContainText('only-last');
+  expect(api.views.map((url) => url.searchParams.get('view'))).toEqual(['job']);
+  for (const url of api.views) {
+    expect(url.pathname).toMatch(/admin-detail$/);
+    expect(url.searchParams.get('jobId')).toBe('JOB_21');
+  }
 });
 
 test('configured upstream options show a visible retry and never substitute Demo candidates', async ({ page }) => {
@@ -536,4 +560,38 @@ test('system list pagination upstream: pending and empty coverage', async ({ pag
   await expect(summary.getByRole('progressbar')).toHaveCount(0);
   await expect(summary.locator('.sidebar-progress-track--empty')).toHaveAttribute('aria-hidden', 'true');
   await expect(summary).toContainText('0 类');
+});
+
+test('system list pagination push: job summaries page independently and only one job loads fields', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  const api = await fixture(page, 'push');
+  const jobs = Array.from({ length: 41 }, (_, i) => push(i + 1).jobs[0]!);
+  const pages: string[] = [];
+  await page.route((url) => url.pathname === '/api/push/systems/PUSH_21', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const n = Number(query.get('page') || '1');
+    const size = Number(query.get('pageSize') || '20');
+    pages.push([query.get('view'), query.get('page'), query.get('pageSize')].join('/'));
+    const rows = jobs.slice((n - 1) * size, n * size).map((job) => ({ ...job, fields: [] }));
+    await route.fulfill({ json: { data: { ...push(21), page: n, pageSize: size, total: jobs.length,
+      jobCount: jobs.length, jobs: query.has('view') ? rows : jobs } } });
+  });
+  await page.goto('/push/PUSH_21');
+  const rows = page.locator('.push-job-table tbody tr');
+  await expect(rows.first()).toBeVisible({ timeout: 20_000 });
+  expect(pages).toEqual(['jobs/1/20']);
+  await expect(rows).toHaveCount(20);
+  await expect(page.locator('.push-subtitle .sub-count')).toContainText('41');
+  const lists = api.lists.length;
+  const next = page.getByRole('button', { name: '下一页' });
+  await next.click();
+  await expect(rows.first()).toContainText('Remote job 21');
+  await next.click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Remote job 41');
+  await choose(page, '每页条数', '10');
+  await expect(rows).toHaveCount(10);
+  await expect(rows.first()).toContainText('Remote job 1');
+  expect(pages).toEqual(['jobs/1/20', 'jobs/2/20', 'jobs/3/20', 'jobs/1/10']);
+  expect(api.lists).toHaveLength(lists);
 });
