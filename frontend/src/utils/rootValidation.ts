@@ -18,7 +18,8 @@ export const ROOT_ABBR_RE = /^[a-z0-9]+$/;
 export const ROOT_ABBR_RULE_MESSAGE = '词根缩写仅支持小写字母和数字，不允许下划线';
 
 export function isValidRootAbbr(value?: unknown): boolean {
-  return ROOT_ABBR_RE.test(String(value ?? '').trim());
+  const abbr = String(value ?? '').trim();
+  return abbr.length <= 64 && ROOT_ABBR_RE.test(abbr);
 }
 
 export function assertValidRootAbbr(value?: unknown): void {

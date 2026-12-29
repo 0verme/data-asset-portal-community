@@ -60,6 +60,7 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         "/api/roots",
         "/api/roots/_page",
         "/api/roots/_abbreviations",
+        "/api/roots/_lookup",
         "/api/roots/categories",
         "/api/roots/{abbr}",
         "/api/indicators",

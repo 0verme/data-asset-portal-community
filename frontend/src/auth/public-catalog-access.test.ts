@@ -47,9 +47,11 @@ test("catalog readiness gates API asset and root detail/candidate requests", asy
   assert.match(rootView, /rootRoute\.page === "library" && rootError/);
   assert.match(rootModule, /if \(!active \|\| !\['edit', 'detail'\]\.includes\(rootRoute\.page\) \|\| !abbr\)/);
   assert.match(rootModule, /\[active, rootRoute\.abbr, rootRoute\.page\]/);
-  assert.match(rootModule, /if \(!active\) \{\s*setRootImportCandidates\(\[\]\)/);
-  assert.match(rootModule, /if \(active && rootRoute\.page === 'import'\)/);
-  assert.match(rootModule, /\[active, loadRootImportCandidates, rootRoute\.page\]/);
+  assert.doesNotMatch(rootModule, /getRoots\(|getRootAbbreviations\(|lookupRoots\(/);
+  assert.match(rootView, /if \(!canEdit && rootRoute\.page !== "library" && rootRoute\.page !== "detail"\)[\s\S]*?return[\s\S]*?if \(rootRoute\.page === "import"\)[\s\S]*?<RootImport/);
+  const lookup = await read("hooks/useRootImportLookup.ts");
+  assert.match(lookup, /if \(!request\.key\) return;/);
+  assert.match(lookup, /controller\.abort\(\)/);
 });
 
 test("anonymous UI exposes catalog actions only and keeps write controls permission-gated", async () => {

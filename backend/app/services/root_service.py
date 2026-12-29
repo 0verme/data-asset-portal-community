@@ -251,12 +251,14 @@ class RootService(AuditActorMixin):
             .offset((page - 1) * page_size)
         )
         items = [self._row_to_item(row) for row in self._fetch_rows(statement)]
-        total_rows = self._fetch_rows(
-            select(func.count().label("total"))
-            .select_from(root_item)
-            .where(root_item.c.is_deleted == "N")
-        )
-        global_total = int(total_rows[0].get("total") or 0) if total_rows else 0
+        global_total = total
+        if keyword or cat:
+            total_rows = self._fetch_rows(
+                select(func.count().label("total"))
+                .select_from(root_item)
+                .where(root_item.c.is_deleted == "N")
+            )
+            global_total = int(total_rows[0].get("total") or 0) if total_rows else 0
         return {
             "items": items,
             "total": total,
@@ -264,6 +266,24 @@ class RootService(AuditActorMixin):
             "pageSize": page_size,
             "stats": {"total": global_total},
         }
+
+    def lookup_roots(self, abbreviations):
+        if not abbreviations or len(abbreviations) > 100 or any(
+            not isinstance(value, str) or len(value) > 64 or not ROOT_ABBR_RE.fullmatch(value)
+            for value in abbreviations
+        ):
+            raise RootValidationError([{
+                "field": "abbr", "message": "Supply 1 to 100 root abbreviations of 1 to 64 lowercase letters or digits"
+            }])
+        requested = set(abbreviations)
+        rows = self._fetch_rows(
+            select(*self._columns())
+            .where(root_item.c.root_abbr.in_(requested), root_item.c.is_deleted == "N")
+            .order_by(root_item.c.root_abbr)
+        )
+        # A legacy spelling can compare equal under a case-insensitive collation.
+        # Never use its contents to fill omitted fields for another abbreviation.
+        return [self._row_to_item(row) for row in rows if row["root_abbr"] in requested]
 
     def get_root_abbreviations(self):
         rows = self._fetch_rows(
@@ -446,7 +466,7 @@ class RootService(AuditActorMixin):
         return current
 
     @actor_aware
-    def import_roots(self, payload):
+    def import_roots(self, payload, *, summary=False):
         items = self._normalize_items(payload.get("items") if isinstance(payload, dict) else None)
         batch_id = uuid4().hex
         with operation_log_service.batch_audit(
@@ -469,7 +489,10 @@ class RootService(AuditActorMixin):
             audit.success_count = inserted + updated
             audit.created_count = inserted
             audit.updated_count = updated
-            return {"inserted": inserted, "updated": updated, "items": self.get_roots()}
+            result = {"inserted": inserted, "updated": updated}
+            if not summary:
+                result["items"] = self.get_roots()
+            return result
 
 
 root_service = RootService()

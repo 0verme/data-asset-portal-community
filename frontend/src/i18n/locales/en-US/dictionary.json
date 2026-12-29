@@ -64,6 +64,7 @@
     "confirmKeyword": "Re-enter the root abbreviation to confirm",
     "abbrRequired": "Root abbreviation is required",
     "abbrInvalid": "Root abbreviations may contain lowercase letters and numbers only; underscores are not allowed.",
+    "lookupFailed": "Could not check this abbreviation. Save again to retry.",
     "abbrExists": "Root {{abbr}} already exists",
     "nameRequired": "Chinese name is required"
   },
@@ -75,6 +76,9 @@
     "columnOrder": "Suggested column order: abbr, en, cn, cat, desc, example. Headers are detected automatically in the first row.",
     "inputLabel": "Bulk import content",
     "placeholder": "abbr,en,cn,cat,desc,example\nabbreviation,confirmed English name,Chinese meaning,category,usage description,example field name",
+    "fileFailed": "Could not read the file. Choose it again or paste the content.",
+    "restore": "Preview previous content again",
+    "retry": "Check abbreviations again",
     "previewFailure": "Import preview failed",
     "actions": {
       "new": "New",
@@ -96,6 +100,7 @@
     "confirm": "Confirm import",
     "errors": {
       "missingAbbr": "Root abbreviation is missing",
+      "abbrTooLong": "Root abbreviations cannot exceed 64 characters.",
       "invalidAbbr": "Root abbreviations may contain lowercase letters and numbers only; underscores are not allowed.",
       "duplicate": "Duplicate root in the import file",
       "missingName": "Chinese name is missing",
@@ -117,7 +122,7 @@
     "detailLoadingDescription": "Loading the record by root abbreviation.",
     "detailError": "Could not load root details",
     "importLoading": "Loading import candidates",
-    "importLoadingDescription": "Loading all roots for the import preview.",
+    "importLoadingDescription": "Checking abbreviations in your import.",
     "importError": "Could not load import candidates",
     "notFound": "Root not found",
     "notFoundDescription": "This root does not exist, has been deleted, or is missing from the current data source.",

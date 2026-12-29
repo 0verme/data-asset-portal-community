@@ -26,6 +26,7 @@ PUBLIC_READS = (
     "/api/roots",
     "/api/roots/_page?page=1&pageSize=20",
     "/api/roots/_abbreviations",
+    "/api/roots/_lookup?abbr=page&abbr=lookup",
     "/api/reports",
     "/api/api-assets",
     "/api/api-assets/page?page=1&pageSize=20",
@@ -72,6 +73,7 @@ class PublicCatalogApiTests(unittest.TestCase):
         self.root.get_roots.return_value = []
         self.root.get_roots_page.return_value = {"items": [], "total": 0, "page": 1, "pageSize": 20, "stats": {"total": 0}}
         self.root.get_root_abbreviations.return_value = []
+        self.root.lookup_roots.return_value = []
         self.report = MagicMock()
         self.report.get_reports.return_value = []
         self.api_asset = MagicMock()
@@ -145,6 +147,7 @@ class PublicCatalogApiTests(unittest.TestCase):
         self.root.get_roots.assert_called_once()
         self.root.get_roots_page.assert_called_once()
         self.root.get_root_abbreviations.assert_called_once()
+        self.root.lookup_roots.assert_called_once_with(["page", "lookup"])
         self.api_asset.get_assets_page.assert_called_once()
         self.manual_code_table.get_tables_page.assert_called_once()
         self.manual_code_table.get_code_values_page.assert_called_once()
@@ -205,7 +208,7 @@ class PublicCatalogApiTests(unittest.TestCase):
         }
         self.root.get_root_abbreviations.return_value = ["abbreviations", "page"]
 
-        for abbr in ("page", "abbreviations"):
+        for abbr in ("page", "abbreviations", "lookup"):
             with self.subTest(abbr=abbr):
                 detail = self.client.get(f"/api/roots/{abbr}")
                 self.assertEqual(200, detail.status_code, detail.text)
@@ -217,6 +220,36 @@ class PublicCatalogApiTests(unittest.TestCase):
         abbreviations = self.client.get("/api/roots/_abbreviations")
         self.assertEqual(200, abbreviations.status_code, abbreviations.text)
         self.assertEqual(["abbreviations", "page"], abbreviations.json()["items"])
+
+    def test_root_lookup_and_import_summary_keep_access_and_default_response(self):
+        self.current_identity = None
+        self.assertEqual(422, self.client.get("/api/roots/_lookup").status_code)
+        self.root.lookup_roots.assert_not_called()
+        self.root.lookup_roots.return_value = [{
+            "abbr": "page", "en": "", "cn": "分页", "cat": "业务", "desc": "",
+            "password": "private-fixture",
+        }]
+        response = self.client.get("/api/roots/_lookup?abbr=page")
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertNotIn("private-fixture", response.text)
+        self.assertEqual("page", response.json()["items"][0]["abbr"])
+
+        payload = {"items": [{"abbr": "page", "cn": "分页", "cat": "业务"}]}
+        path = "/api/roots/import"
+        self.assertEqual(401, self.client.post(path + "?summary=true", json=payload).status_code)
+        self.current_identity = Identity("catalog-reader", "no-permission", "No permission")
+        self.assertEqual(403, self.client.post(path + "?summary=true", json=payload).status_code)
+        self.root.import_roots.assert_not_called()
+        self.current_identity = Identity("admin", "admin", "Admin")
+        for suffix, summary in (("", False), ("?summary=true", True)):
+            expected = {"inserted": 1, "updated": 0}
+            if not summary:
+                expected.update(payload)
+            self.root.import_roots.return_value = expected
+            response = self.client.post(path + suffix, json=payload)
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertEqual(expected, response.json()["data"])
+            self.root.import_roots.assert_called_with(payload, summary=summary)
 
     def test_anonymous_navigation_is_public_but_management_menu_is_filtered(self):
         response = self.client.get("/api/system/menus")

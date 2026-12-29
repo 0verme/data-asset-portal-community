@@ -63,6 +63,7 @@
     "confirmKeyword": "请输入词根缩写二次确认",
     "abbrRequired": "词根缩写不能为空",
     "abbrInvalid": "词根缩写仅支持小写字母和数字，不允许下划线",
+    "lookupFailed": "暂时无法核对缩写，请重新保存。",
     "abbrExists": "词根 {{abbr}} 已存在",
     "nameRequired": "中文名不能为空"
   },
@@ -74,6 +75,9 @@
     "columnOrder": "列顺序建议: abbr, en, cn, cat, desc, example。首行支持表头自动识别。",
     "inputLabel": "批量导入内容",
     "placeholder": "abbr,en,cn,cat,desc,example\n缩写,已确认的英文全称,中文含义,分类,用途说明,示例字段名",
+    "fileFailed": "文件读取失败，请重新选择文件或粘贴内容。",
+    "restore": "重新预览原有内容",
+    "retry": "重新核对缩写",
     "previewFailure": "导入预览失败",
     "actions": {
       "new": "新增",
@@ -96,6 +100,7 @@
     "errors": {
       "missingAbbr": "缺少词根缩写",
       "invalidAbbr": "词根缩写仅支持小写字母和数字，不允许下划线",
+      "abbrTooLong": "词根缩写不能超过 64 个字符",
       "duplicate": "导入文件内词根重复",
       "missingName": "缺少中文名",
       "empty": "内容为空",
@@ -116,7 +121,7 @@
     "detailLoadingDescription": "正在按词根缩写读取记录。",
     "detailError": "词根详情加载失败",
     "importLoading": "读取导入候选",
-    "importLoadingDescription": "正在读取完整词根集合用于导入预览。",
+    "importLoadingDescription": "正在核对导入内容中的词根缩写。",
     "importError": "导入候选读取失败",
     "notFound": "词根不存在",
     "notFoundDescription": "当前词根不存在、已被删除，或当前数据源中不包含该记录。",

@@ -200,7 +200,14 @@ async function installRemoteApiFixtures(page: Page, options: { apiAssetPageSizeL
       await route.fulfill({ json: { items: [{ name: '业务对象', count: roots.length }] } });
       return;
     }
+    if (path === '/api/roots/_lookup') {
+      requests.push(url);
+      const requested = url.searchParams.getAll('abbr');
+      await route.fulfill({ json: { items: roots.filter(item => requested.includes(item.abbr)) } });
+      return;
+    }
     if (path === '/api/roots/_abbreviations') {
+      requests.push(url);
       await route.fulfill({ json: { items: roots.map((item) => item.abbr) } });
       return;
     }
@@ -336,7 +343,7 @@ test('API asset pagination synchronizes a server-clamped page size and keeps all
   expect(apiPageRequests().filter((url) => Number(url.searchParams.get('pageSize')) === 10).length).toBeGreaterThanOrEqual(10);
 });
 
-test('root library pages table rows while keeping complete abbreviations and import candidates', async ({ page }) => {
+test('root library pages rows and resolves only requested off-page import candidates', async ({ page }) => {
   const fixture = await installRemoteApiFixtures(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/root-management');
@@ -359,8 +366,15 @@ test('root library pages table rows while keeping complete abbreviations and imp
   await page.goto('/root-management');
   await page.getByRole('main').getByRole('button', { name: '批量导入' }).click();
   await expect(page.getByLabel('批量导入内容')).toBeVisible();
-  await expect.poll(() => fixture.fullRootListCalls.length).toBeGreaterThan(0);
-  expect(fixture.fullRootListCalls.at(-1)).toBe(fixture.roots.length);
+  const candidates = () => fixture.requests.filter(url => ['/api/roots/_abbreviations', '/api/roots/_lookup'].includes(url.pathname));
+  expect(candidates()).toHaveLength(0);
+  await page.getByLabel('批量导入内容').fill('abbr,cn\nroot023,分页词根 23');
+  const preview = page.locator('.fields tbody tr');
+  await expect(preview).toContainText('root23_id');
+  await expect(preview).toContainText('Fixture root 23');
+  await expect(page.getByRole('button', { name: '确认导入' })).toBeDisabled();
+  expect(candidates().map(url => url.searchParams.getAll('abbr'))).toEqual([['root023']]);
+  expect(fixture.fullRootListCalls).toHaveLength(0);
   expect(fixture.roots).toHaveLength(23);
 });
 

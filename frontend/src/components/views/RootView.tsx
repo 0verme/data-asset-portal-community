@@ -54,6 +54,7 @@ export function RootView({
     setRootPage,
     setRootPageSize,
     rootLoading,
+    rootLoaded,
     rootError,
     loadRootData,
     rootCategory,
@@ -64,11 +65,6 @@ export function RootView({
     handleImportRoots,
     filteredRoots = [],
     currentRoot,
-    rootAbbrs,
-    rootImportCandidates,
-    rootImportLoading,
-    rootImportError,
-    loadRootImportCandidates,
     rootDetailLoading,
     rootDetailError,
     loadRootDetail,
@@ -95,6 +91,13 @@ export function RootView({
         <p>{t("module.accessDescription")}</p>
       </div>
     );
+  }
+  // Direct links can arrive before the category dictionary. Do not normalize
+  // a draft into the fallback category while that first request is outstanding.
+  if (!rootLoaded && ["import", "edit", "new"].includes(rootRoute.page)) {
+    return rootError
+      ? <ErrorState title={t("module.libraryError")} desc={rootError} onRetry={() => loadRootData()} />
+      : <LoadingState title={t("module.libraryLoading")} desc={t("module.libraryLoadingDescription")} />;
   }
   if (rootRoute.page === "library") {
     return (
@@ -170,19 +173,12 @@ export function RootView({
   if ((rootRoute.page === "edit" || rootRoute.page === "detail") && rootDetailError) {
     return <ErrorState title={t("module.detailError")} desc={rootDetailError} onRetry={loadRootDetail} />;
   }
-  if (rootRoute.page === "import" && rootImportLoading) {
-    return <LoadingState title={t("module.importLoading")} desc={t("module.importLoadingDescription")} />;
-  }
-  if (rootRoute.page === "import" && rootImportError) {
-    return <ErrorState title={t("module.importError")} desc={rootImportError} onRetry={loadRootImportCandidates} />;
-  }
   if (rootRoute.page === "new") {
     return (
       <RootEditor
         mode="new"
         initial={null}
         categories={rootCategories}
-        existingAbbrs={rootAbbrs}
         onSave={handleSaveRoot}
         onCancel={rootBack}
       />
@@ -194,7 +190,6 @@ export function RootView({
         mode="edit"
         initial={currentRoot}
         categories={rootCategories}
-        existingAbbrs={rootAbbrs}
         onSave={handleSaveRoot}
         onCancel={rootBack}
         onDelete={handleDeleteRoot}
@@ -217,7 +212,6 @@ export function RootView({
   if (rootRoute.page === "import") {
     return (
       <RootImport
-        roots={rootImportCandidates}
         categories={rootCategories}
         onBack={rootBack}
         onCommit={handleImportRoots}

@@ -15,7 +15,9 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 
-import type { RootCategoryItem, SanitizedWordRoot } from "../api/root.ts";
+import { lookupRoots, type RootCategoryItem, type SanitizedWordRoot } from "../api/root.ts";
+import { useRootImportLookup } from "../hooks/useRootImportLookup.ts";
+import { rootErrorMessage } from "../utils/rootErrors.ts";
 import { isValidRootAbbr } from "../utils/rootValidation.ts";
 import { ActionErrorBanner, ConfirmDialog, DangerZone, EmptyState, FormActionBar, PageHeader, RowActions, WideTableScroll } from "./common/index.ts";
 import { Highlight, Icon } from "./ui.tsx";
@@ -280,13 +282,12 @@ export interface RootEditorProps {
   mode: "new" | "edit";
   initial?: SanitizedWordRoot | null | undefined;
   categories: readonly RootCategoryItem[];
-  existingAbbrs: readonly string[];
   onSave: (root: SanitizedWordRoot, oldAbbr?: string) => void | Promise<unknown>;
   onCancel: () => void;
   onDelete?: ((abbr: string) => void | Promise<unknown>) | undefined;
 }
 
-export function RootEditor({ mode, initial = null, categories, existingAbbrs, onSave, onCancel, onDelete }: RootEditorProps) {
+export function RootEditor({ mode, initial = null, categories, onSave, onCancel, onDelete }: RootEditorProps) {
   const { t } = useTranslation("dictionary");
   const [confirmation, setConfirmation] = React.useState<"delete" | "discard" | null>(null);
   const isEdit = mode === "edit";
@@ -309,6 +310,13 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
   } : defaultForm);
   const [touched, setTouched] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  const [duplicate, setDuplicate] = React.useState("");
+  const [failure, setFailure] = React.useState<{ cause: unknown }>();
+  const lookup = React.useRef<AbortController | null>(null);
+  React.useLayoutEffect(() => {
+    setFailure(undefined);
+    return () => lookup.current?.abort();
+  }, [form, oldAbbr, confirmation]);
   const formId = React.useId();
   const formRef = React.useRef<HTMLDivElement>(null);
   const [validationFocusRequest, setValidationFocusRequest] = React.useState(0);
@@ -335,6 +343,7 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
     };
     setForm(nextForm);
     setTouched(false);
+    setDuplicate("");
     initialSnapshotRef.current = JSON.stringify(nextForm);
   }, [initial, mode, categories, isDirty]);
 
@@ -347,7 +356,7 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
   };
   const categoryNames = categories.map((item) => item.name);
   const errors: FormFieldErrors = touched
-    ? validateRootForm(form, existingAbbrs, oldAbbr, t)
+    ? validateRootForm(form, [duplicate], oldAbbr, t)
     : {};
 
   React.useLayoutEffect(() => {
@@ -357,7 +366,7 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
   }, [errors, validationFocusRequest]);
 
   const save = async (): Promise<void> => {
-    const nextErrors = validateRootForm(form, existingAbbrs, oldAbbr, t);
+    const nextErrors = validateRootForm(form, [], oldAbbr, t);
     setTouched(true);
     if (saving) return;
     if (Object.keys(nextErrors).length) {
@@ -365,9 +374,30 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
       return;
     }
     setSaving(true);
+    setFailure(undefined);
+    setDuplicate("");
+    const abbr = form.abbr.trim();
     try {
+      if (abbr !== oldAbbr) {
+        const controller = new AbortController();
+        lookup.current = controller;
+        try {
+          const matches = await lookupRoots([abbr], controller.signal);
+          if (controller.signal.aborted) return;
+          if (matches.length) {
+            setDuplicate(abbr);
+            setValidationFocusRequest(request => request + 1);
+            return;
+          }
+        } catch (cause) {
+          if (!controller.signal.aborted) setFailure({ cause });
+          return;
+        } finally {
+          lookup.current = null;
+        }
+      }
       await onSave({
-        abbr: form.abbr.trim(),
+        abbr,
         en: form.en.trim(),
         cn: form.cn.trim(),
         cat: form.cat,
@@ -389,6 +419,7 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
         subtitle={isEdit ? oldAbbr : t("editor.newSubtitle")}
       />
 
+      {failure && <ActionErrorBanner title={t("editor.lookupFailed")} message={rootErrorMessage(failure.cause, "saveFailed", t)} />}
       <FormErrorSummary
         formId={formId}
         errors={errors}
@@ -399,7 +430,7 @@ export function RootEditor({ mode, initial = null, categories, existingAbbrs, on
         <h3><Icon name="book" size={14} />{t("editor.information")}</h3>
         <div className="form-grid">
           <FormField className="fl" formId={formId} name="abbr" label={t("fields.abbr")} error={errors["abbr"]}>
-            <Input aria-label={t("fields.abbr")} className={`inp mono${errors["abbr"] ? " invalid" : ""}`} value={form.abbr} maxLength={64} onChange={(event) => setForm((prev) => ({ ...prev, abbr: event.target.value }))} placeholder={t("editor.abbrPlaceholder")} />
+            <Input aria-label={t("fields.abbr")} className={`inp mono${errors["abbr"] ? " invalid" : ""}`} value={form.abbr} maxLength={64} onChange={(event) => { setDuplicate(""); setForm((prev) => ({ ...prev, abbr: event.target.value })); }} placeholder={t("editor.abbrPlaceholder")} />
           </FormField>
           <div className="fl">
             <label>{t("fields.en")}</label>
@@ -490,23 +521,31 @@ interface ImportPreview {
 }
 
 export interface RootImportProps {
-  roots: readonly SanitizedWordRoot[];
   categories: readonly RootCategoryItem[];
   onBack: () => void;
   onCommit: (items: SanitizedWordRoot[]) => void | Promise<unknown>;
 }
 
-export function RootImport({ roots, categories, onBack, onCommit }: RootImportProps) {
+export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
   const [text, setText] = React.useState("");
   const { t } = useTranslation("dictionary");
   const [showPreview, setShowPreview] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
-  const existingMap = React.useMemo(() => new Map(roots.map((item) => [item.abbr, item])), [roots]);
+  const fileRead = React.useRef<FileReader | null>(null);
+  const [fileFailed, setFileFailed] = React.useState(false);
+  React.useEffect(() => () => fileRead.current?.abort(), []);
+  const parsed = React.useMemo(() => {
+    const result = parseRootImport(text, t);
+    // The write service trims abbreviations, including quoted CSV cells.
+    // Use that same key for duplicate detection and omitted-field lookup.
+    return { ...result, items: result.items.map(row => ({ ...row, abbr: row.abbr.trim() })) };
+  }, [text, t]);
+  const { matches: existingMap, failure } = useRootImportLookup(showPreview ? parsed.items : []);
+  const [submitting, setSubmitting] = React.useState(false);
 
   const preview = React.useMemo<ImportPreview | null>(() => {
-    if (!showPreview) return null;
+    if (!showPreview || !existingMap) return null;
     const categoryNames = categories.map((item) => item.name);
-    const parsed = parseRootImport(text, t);
     if (parsed.error) {
       return { error: parsed.error, items: [] };
     }
@@ -514,6 +553,7 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
     const seen = new Set<string>();
     const items: ImportPreviewItem[] = parsed.items.map((item) => {
       if (!item.abbr) return { row: item, action: "error", message: t("import.errors.missingAbbr") };
+      if (item.abbr.length > 64) return { row: item, action: "error", message: t("import.errors.abbrTooLong") };
       if (!isValidRootAbbr(item.abbr)) return { row: item, action: "error", message: t("import.errors.invalidAbbr") };
       if (seen.has(item.abbr)) return { row: item, action: "error", message: t("import.errors.duplicate") };
       seen.add(item.abbr);
@@ -535,15 +575,15 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
     });
 
     return { items };
-  }, [showPreview, text, t, categories, existingMap]);
+  }, [showPreview, parsed, t, categories, existingMap]);
 
   const summary = (preview?.items || []).reduce<Record<ImportAction, number>>((acc, item) => {
     acc[item.action] = (acc[item.action] || 0) + 1;
     return acc;
   }, { error: 0, new: 0, same: 0, update: 0 });
 
-  const commit = () => {
-    if (!preview || preview.error) return;
+  const commit = async () => {
+    if (!preview || preview.error || submitting) return;
     const items = preview.items
       .filter((item) => item.action === "new" || item.action === "update")
       .map((item): SanitizedWordRoot => ({
@@ -554,7 +594,12 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
         desc: item.row.desc,
         example: item.row.example,
       }));
-    void onCommit(items);
+    setSubmitting(true);
+    try {
+      await onCommit(items);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -586,12 +631,25 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
             ref={fileRef}
             type="file"
             accept=".csv,.tsv,.txt"
+            disabled={submitting}
             style={{ display: "none" }}
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (!file) return;
+              event.target.value = "";
+              fileRead.current?.abort();
               const reader = new FileReader();
+              fileRead.current = reader;
+              setShowPreview(false);
+              setFileFailed(false);
+              reader.onerror = () => {
+                if (fileRead.current !== reader) return;
+                fileRead.current = null;
+                setFileFailed(true);
+              };
               reader.onload = () => {
+                if (fileRead.current !== reader) return;
+                fileRead.current = null;
                 const value = String(reader.result || "");
                 setText(value);
                 setShowPreview(true);
@@ -605,7 +663,11 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
           aria-label={t("import.inputLabel")}
           className="paste-ta"
           value={text}
+          disabled={submitting}
           onChange={(event) => {
+            fileRead.current?.abort();
+            fileRead.current = null;
+            setFileFailed(false);
             const value = event.target.value;
             setText(value);
             setShowPreview(Boolean(value.trim()));
@@ -614,6 +676,27 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
         />
       </div>
 
+      {fileFailed && (
+        <div>
+          <ActionErrorBanner title={t("import.previewFailure")} message={t("import.fileFailed")} />
+          {text.trim() && (
+            <Button className="btn" variant="secondary" type="button" onClick={() => {
+              setFileFailed(false);
+              setShowPreview(true);
+            }}>{t("import.restore")}</Button>
+          )}
+        </div>
+      )}
+      {showPreview && !existingMap && (
+        failure ? (
+          <div>
+            <ActionErrorBanner title={t("module.importError")} message={rootErrorMessage(failure.cause, "candidatesFailed", t)} />
+            <Button className="btn" variant="secondary" type="button" onClick={failure.retry}>{t("import.retry")}</Button>
+          </div>
+        ) : (
+          <p className="page-sub" role="status">{t("module.importLoadingDescription")}</p>
+        )
+      )}
       {preview ? (
         preview.error ? (
           <ActionErrorBanner title={t("import.previewFailure")} message={preview.error} />
@@ -662,8 +745,8 @@ export function RootImport({ roots, categories, onBack, onCommit }: RootImportPr
             <div className="ed-foot">
               <span className="ef-note">{t("import.submissionNote")}</span>
               <div className="ed-foot-actions">
-                <Button className="btn" variant="secondary" type="button" onClick={() => { setText(""); setShowPreview(false); }}>{t("import.clear")}</Button>
-                <Button className="btn primary" variant="primary" type="button" disabled={!summary.new && !summary.update} onClick={commit}>
+                <Button className="btn" variant="secondary" type="button" disabled={submitting} onClick={() => { setText(""); setShowPreview(false); }}>{t("import.clear")}</Button>
+                <Button className="btn primary" variant="primary" type="button" disabled={submitting || (!summary.new && !summary.update)} onClick={commit}>
                   <Icon name="check" size={14} />{t("import.confirm")}
                 </Button>
               </div>
