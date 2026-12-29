@@ -174,3 +174,7 @@ After `NOT_APPLIED` execution the adapter is inspected again; the ledger advance
 ## `0025_mapping_reference`
 
 JDBC 增量适配复用治理表的结构与索引检查，按 reference_id 分布。离线 canonical SQL 和 Fake JDBC 覆盖结构契约，实际 DWS 的事务和并发由目标环境验收。
+
+## `0026_asset_field_lookup`
+
+JDBC 适配器检查 `p_asset_field(asset_id, is_deleted)` 的有序键、非唯一性、访问方法及索引状态。可复用异名普通 B-tree 的相同前缀。规范名被其他表的索引、非索引对象或不兼容定义占用时停止升级。建索引后复核，再推进版本。真实实例上的目录查询、写入阻塞和执行计划仍为 **NOT RUN**，验证步骤见 [DWS 核验清单](REAL_DWS_VALIDATION.md)。

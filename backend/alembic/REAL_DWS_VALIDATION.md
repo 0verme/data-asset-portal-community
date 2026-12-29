@@ -8,7 +8,7 @@ Record only profile names and results here; never add credentials, JDBC URLs, ho
 
 - Confirm GaussDB/DWS version is 8.1.3 and the configured profile points to the intended physical schema.
 - Confirm maintenance window, application quiescence, backup/snapshot, restore procedure, available disk, and that no Agent is using this database.
-- Confirm schema metadata preflight passes both stages: all five metadata SQL queries execute/fetch, and semantic reflection normalizes catalog values and builds a non-empty `SchemaModel`:
+- Confirm schema metadata preflight passes both stages: all six metadata SQL queries execute/fetch, and semantic reflection normalizes catalog values and builds a non-empty `SchemaModel`:
 
   ```sh
   python backend/scripts/dws_verify_metadata_preflight.py --profile <profile>
@@ -46,10 +46,16 @@ When `0013_field_filter_index` must build its non-unique index on a populated `p
 
 Before approving the `0013` action, record the table row count/size, available storage, write workload, backup/snapshot and recovery plan, and the approved maintenance window. The maintainer must confirm the unverified lock/write impact is acceptable. If not, stop; do not run the revision or try to drop/replace an existing index. In an authorized isolated validation copy, record build duration, observed lock/write impact, resource use, resulting index definition and ledger before/after.
 
+## `0026_asset_field_lookup` preflight
+
+On a disposable copy, confirm the metadata preflight includes `relation names`. Check that the catalog reports index validity, readiness, access method and the ordered key vector. Allow for disk space and possible write blocking during construction. Verify the recovery plan and maintenance window before applying changes.
+
+Test an absent index, a valid non-unique B-tree with the same leading keys under another name, and a conflicting canonical name separately. The first case should build `idx_p_asset_field_active`, the second should reuse the existing index and the third should stop before advancing the ledger. Compare active field counts and the plan for a deep summary page. Repeat the apply and confirm no additional DDL.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.
-2. Run `dws_verify_metadata_preflight.py --profile <profile>` and require all five catalog queries plus `SchemaModel normalization` to pass.
+2. Run `dws_verify_metadata_preflight.py --profile <profile>` and require all six catalog queries plus `SchemaModel normalization` to pass.
 3. Run `schema_migrate.py verify --profile <profile>` and require `verify=ok`. Confirm catalog defaults reported as `pg_systimestamp()` for timestamp columns compare equal to canonical `CURRENT_TIMESTAMP`; the check must not suppress unrelated missing or different defaults.
 4. On a separate disposable copy only, remove the default from `p_system.system_abbr` using the DBA-approved GaussDB procedure. Run `verify` and require a non-zero result identifying `default.system_abbr` as drift. Restore that copy and confirm `verify=ok` again. Never alter the real validation schema for this negative control.
 5. Record the repository SHA, profile name (not connection details), DWS version, schema name only if approved for internal notes, command exit status and redacted mismatch summary.
@@ -69,7 +75,7 @@ Before approving the `0013` action, record the table row count/size, available s
 
 1. Use a restorable copy or a disposable schema created from a released legacy baseline. Do not use a production schema without an approved backup/recovery window.
 2. Capture `status` (likely `0001_baseline`) and the read-only DWS metadata preflight.
-3. Run `plan`; review every action. A nearly-head instance must show `adopt` for satisfied revisions, `apply` for `0002_portable_asset_filter` / `0013_field_filter_index` when the corresponding index is absent, and `apply` for `0009`, `0012`, `0014` or `0015` only when their additive rows/table are missing; `0016_root_example` applies only when its nullable example column is absent, while `0017_indicator_source_lineage` applies only when its nullable documentation columns, source table, or lookup index are absent.
+3. Run `plan`; review every action. A nearly-head instance must show `adopt` for satisfied revisions, `apply` for `0002_portable_asset_filter` / `0013_field_filter_index` / `0026_asset_field_lookup` when the corresponding index is absent and no permitted equivalent exists, and `apply` for `0009`, `0012`, `0014` or `0015` only when their additive rows/table are missing; `0016_root_example` applies only when its nullable example column is absent, while `0017_indicator_source_lineage` applies only when its nullable documentation columns, source table, or lookup index are absent.
 4. Capture representative business-row counts and stable primary keys for field mappings, indicators, assets/fields, manual code values, upstream systems and upstream options. Protect or anonymize data in retained evidence.
 5. Run `apply` once. Require each revision to be reflected in the ledger only after its post-condition is confirmed. On any error, stop; capture the failed revision/step and current ledger, and do not blindly rerun or repair the schema. A `CONFLICT` message lists the revision, observed state, why it is unsafe and the possible repairs.
 6. Run `status` and `verify`; require repository head and `verify=ok`.
@@ -105,7 +111,7 @@ Before approving the `0013` action, record the table row count/size, available s
 
 ## Scenario 6 — metadata and ledger confirmation
 
-1. Re-run the read-only metadata preflight; all five metadata SQL queries and semantic `SchemaModel` normalization must pass. Also run the `pg_constraint` check query above for both `0007` and `0012`.
+1. Re-run the read-only metadata preflight; all six metadata SQL queries and semantic `SchemaModel` normalization must pass. Also run the `pg_constraint` check query above for both `0007` and `0012`.
 2. Compare reflected columns/indexes/constraints and revision-specific post-conditions against `schema_migrate.py verify`; require `verify=ok`. The command checks every adapter, including data-only seeds and the `0007`/`0012` check constraints.
 3. Confirm the `alembic_version` table contains exactly one row equal to the repository head.
 4. Record the DWS DDL/transaction observations: whether a failed `ALTER TABLE`/`CREATE INDEX` auto-committed, and whether the ledger stayed at the previous revision (the runner design assumes DDL may auto-commit).
