@@ -20,7 +20,7 @@ import re
 from copy import deepcopy
 from uuid import uuid4
 
-from sqlalchemy import and_, func, insert, or_, select, update
+from sqlalchemy import and_, case, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from ..db.service import CoreAccess
@@ -52,10 +52,19 @@ class RootNotFoundError(Exception):
 class RootAlreadyExistsError(Exception):
     def __init__(self, abbr):
         self.abbr = abbr
-        super().__init__(f"Root already exists: {abbr}")
+        message = f"Root already exists: {abbr}" if abbr else "A root abbreviation is already in use."
+        super().__init__(message)
+
+    @classmethod
+    def in_batch(cls, stored, requested):
+        # A collation-only match may contain a hidden historical spelling.
+        # Only echo a submitted key when we can identify it unambiguously.
+        if stored in requested:
+            return cls(stored)
+        return cls(requested[0] if len(requested) == 1 else None)
 
     def to_dict(self):
-        return {"code": "ROOT_ALREADY_EXISTS", "message": f"Root already exists: {self.abbr}"}
+        return {"code": "ROOT_ALREADY_EXISTS", "message": str(self)}
 
 
 class RootValidationError(Exception):
@@ -458,16 +467,20 @@ class RootService(AuditActorMixin):
         targets = {}
         for batch in self._batches(codes):
             rows = self._fetch_rows(select(
-                root_item.c.root_id, root_item.c.root_abbr, root_item.c.is_deleted,
+                root_item.c.root_id, root_item.c.root_abbr,
+                case((root_item.c.is_deleted == "N", 1), else_=0).label("active_flag"),
             ).where(root_item.c.root_abbr.in_(batch)))
             requested = set(batch)
             for row in rows:
                 # A historical spelling matched only by the database collation
                 # still occupies the key but cannot be silently overwritten.
                 code = row["root_abbr"]
-                if row["is_deleted"] != "N" or code not in requested:
-                    raise RootAlreadyExistsError(code)
-                targets[row["root_id"]] = code
+                if int(row["active_flag"]) != 1 or code not in requested:
+                    raise RootAlreadyExistsError.in_batch(code, batch)
+                # Across multiple reads the same ID may have moved to a later
+                # batch. Retain the first observation instead of losing its key.
+                if targets.setdefault(row["root_id"], code) != code:
+                    raise ConcurrentWriteError()
 
         current = {}
         for batch in self._batches(sorted(targets)):
@@ -517,7 +530,7 @@ class RootService(AuditActorMixin):
                     select(root_item.c.root_abbr).where(root_item.c.root_abbr.in_(batch)).limit(1)
                 )
                 if occupied:
-                    raise RootAlreadyExistsError(occupied[0]["root_abbr"])
+                    raise RootAlreadyExistsError.in_batch(occupied[0]["root_abbr"], batch)
 
         with key_write(recheck_new_codes):
             for batch in self._batches(creates):

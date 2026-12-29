@@ -75,6 +75,39 @@ class RootProjectionTests(RootFixture):
                 with self.assertRaises(ValidationError):
                     Entity.model_validate(raw)
 
+    def test_enrolled_root_unique_trigger_preserves_identity_on_a_lost_insert(self):
+        from unittest.mock import patch
+        from backend.app.services.operation_log_service import OperationLogService
+        from backend.app.services.root_service import RootAlreadyExistsError, RootService
+        from backend.app.services.write_conflicts import ConcurrentWriteError
+
+        service = RootService()
+        existing = self.root_grant(1)
+        row = {"abbr": "third", "cn": "新", "cat": "业务"}
+        with patch("backend.app.services.root_service.operation_log_service", OperationLogService()):
+            # Use the live registered trigger, including the case where the
+            # requested abbreviation remains free but the allocated PK is stale.
+            with patch.object(service, "_next_id", side_effect=[1, 1]), self.assertRaises(ConcurrentWriteError):
+                service.create_root(row)
+            with patch.object(service, "_next_id", side_effect=[1, 1]), self.assertRaises(ConcurrentWriteError):
+                service.import_roots({"items": [row]}, summary=True)
+            # A late code collision must still use the domain error after rollback.
+            check = service._ensure_available
+            calls = []
+
+            def miss_once(abbr):
+                calls.append(abbr)
+                if len(calls) > 1:
+                    check(abbr)
+
+            with patch.object(service, "_ensure_available", side_effect=miss_once), self.assertRaises(
+                RootAlreadyExistsError,
+            ):
+                service.create_root(dict(row, abbr="luna"))
+            self.assertEqual(["luna", "luna"], calls)
+        self.assertEqual(existing, self.root_grant(1))
+        self.assertEqual({1, 2}, {n for n, in self._sql("SELECT source_pk FROM p_machine_root_id")})
+
     def test_abbreviation_rename_and_delete_reuse(self):
         original, = self.current().items
         with writer(self.database) as db:

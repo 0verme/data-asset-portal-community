@@ -14,10 +14,15 @@ def is_unique_violation(error: Exception) -> bool:
         seen.add(id(cause))
         if getattr(cause, "sqlstate", None) == "23505" or getattr(cause, "pgcode", None) == "23505":
             return True
-        if isinstance(cause, sqlite3.IntegrityError) and getattr(cause, "sqlite_errorcode", None) in (
-            sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE,
-        ):
-            return True
+        if isinstance(cause, sqlite3.IntegrityError):
+            code = getattr(cause, "sqlite_errorcode", None)
+            if code in (sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE):
+                return True
+            # business_identity_schema checks the very same PK/code collision
+            # before the native UNIQUE constraint. Other trigger failures (e.g.
+            # identity reassignment or catalog generation) must keep propagating.
+            if code == sqlite3.SQLITE_CONSTRAINT_TRIGGER and str(cause) == "identity replacement prohibited":
+                return True
         args = getattr(cause, "args", ())
         if type(cause).__name__ == "IntegrityError" and args and args[0] == 1062:
             return True  # PyMySQL ER_DUP_ENTRY

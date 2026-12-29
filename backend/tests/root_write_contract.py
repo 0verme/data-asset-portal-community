@@ -85,14 +85,21 @@ class RootWriteContract:
     def test_root_import_batches_writes_and_chains_repeated_existing_keys(self):
         with self._root_transaction() as service:
             prefix = "r" + uuid.uuid4().hex
-            calls = []
+            calls, reads = [], []
             many = _RecordingCursor.executemany
+            fetch = service._db.fetch_rows
+
+            def record(statement):
+                rows = fetch(statement)
+                reads.append(len(rows))
+                return rows
 
             def capture(cursor, sql, values):
                 result = many(cursor, sql, values)
                 calls.append(len(values))
                 return result
 
+            service._create_root(_item(prefix + "unrelated"))
             for n in (2, 48):
                 old = [_item(f"{prefix}a{n}c{i}", f"旧{i}") for i in range(n)]
                 service.import_roots({"items": old}, summary=True)
@@ -100,8 +107,12 @@ class RootWriteContract:
                 payload.append(dict(old[0], cn="末"))
                 self.executed_sql.clear()
                 calls.clear()
-                with patch.object(_RecordingCursor, "executemany", capture):
+                reads.clear()
+                with patch.object(_RecordingCursor, "executemany", capture), patch.object(
+                    service._db, "fetch_rows", side_effect=record,
+                ):
                     result = service.import_roots({"items": payload}, summary=True)
+                self.assertEqual([n, n], reads)
                 self.assertEqual({"inserted": n, "updated": n + 1}, result)
                 single = sum("p_root_" in sql for sql, _, _ in self.executed_sql)
                 self.assertLessEqual(single + len(calls), 7)
@@ -114,6 +125,81 @@ class RootWriteContract:
                 self.assertEqual([r["after_json"] for r in changes[:-1]], [r["before_json"] for r in changes[1:]])
                 self.assertEqual(["旧0", "中", "末"], [json.loads(r["after_json"])["cn"] for r in changes])
                 self.assertEqual("末", service.get_root_detail(old[0]["abbr"])["cn"])
+
+    def test_root_import_detects_a_rename_across_discovery_batches(self):
+        from backend.app.services.write_conflicts import ConcurrentWriteError
+
+        key = "r" + uuid.uuid4().hex
+        moved = key + "m"
+        pk = next_pk(self.profile, root_item, root_item.c.root_id)
+        execute_statements_core(self.profile, [
+            insert(root_item).values(root_id=pk, root_abbr=key, root_cn_name="原", category_name="业务"),
+        ])
+        self.addCleanup(execute_statements_core, self.profile, [
+            delete(root_item).where(root_item.c.root_id == pk, root_item.c.root_abbr.in_([key, moved])),
+        ])
+        # The old key is discovered first. The same ID can appear again on
+        # a later read at READ COMMITTED, or disappear before the locking read.
+        items = [_item(key), *[_item(key + str(i)) for i in range(399)], _item(moved)]
+        with self._root_transaction() as service:
+            fetch = service._db.fetch_rows
+            seen = []
+
+            def discover(statement):
+                rows = fetch(statement)
+                if not seen:
+                    self.assertEqual([key], [row["root_abbr"] for row in rows])
+                    seen.append(key)
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        pool.submit(execute_statements_core, self.profile, [
+                            update(root_item).where(root_item.c.root_id == pk, root_item.c.root_abbr == key)
+                            .values(root_abbr=moved),
+                        ]).result(timeout=10)
+                return rows
+
+            with patch.object(service._db, "fetch_rows", side_effect=discover), self.assertRaises(ConcurrentWriteError):
+                service.import_roots({"items": items}, summary=True)
+            self.assertEqual([key], seen)
+        self.assertEqual("原", service.get_root_detail(moved)["cn"])
+        with self.assertRaises(RootNotFoundError):
+            service.get_root_detail(key)
+
+    def test_root_import_availability_uses_the_same_database_rules_as_detail(self):
+        with self._root_transaction() as service:
+            prefix = "r" + uuid.uuid4().hex
+            start = next_pk(self.profile, root_item, root_item.c.root_id)
+            execute_statements_core(self.profile, [
+                insert(root_item).values(
+                    root_id=start, root_abbr=prefix, root_cn_name="旧", category_name="业务", is_deleted="n",
+                ),
+            ])
+            if self.provider == "mysql":
+                self.assertEqual("旧", service.get_root_detail(prefix)["cn"])
+                result = service.import_roots({"items": [_item(prefix)]}, summary=True)
+                self.assertEqual({"inserted": 0, "updated": 1}, result)
+                self.assertEqual("测试", service.get_root_detail(prefix)["cn"])
+            else:
+                with self.assertRaises(RootNotFoundError):
+                    service.get_root_detail(prefix)
+                with self.assertRaises(RootAlreadyExistsError):
+                    service.import_roots({"items": [_item(prefix)]}, summary=True)
+
+    def test_root_import_never_exposes_a_nonrequested_historical_spelling(self):
+        with self._root_transaction() as service:
+            key = "r" + uuid.uuid4().hex
+            start = next_pk(self.profile, root_item, root_item.c.root_id)
+            hidden = key + "Légacy"
+            execute_statements_core(self.profile, [
+                insert(root_item).values(root_id=start, root_abbr=hidden, root_cn_name="原",
+                                         category_name="业务", is_deleted="Y"),
+            ])
+            batch = [_item(key), _item(key + "legacy")]
+            if self.provider == "mysql":
+                with self.assertRaises(RootAlreadyExistsError) as error:
+                    service.import_roots({"items": batch}, summary=True)
+                self.assertNotIn(hidden, error.exception.to_dict()["message"])
+            else:
+                self.assertEqual(2, service.import_roots({"items": batch}, summary=True)["inserted"])
 
     def test_root_mutations_keep_bigint_identity(self):
         with self._root_transaction() as service:
