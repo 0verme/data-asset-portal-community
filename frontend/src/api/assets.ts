@@ -142,12 +142,12 @@ function resetMockAssetIds(): void {
 resetMockAssetIds();
 const MOCK_FIELD_IDS = new Map<string, number>();
 let nextMockFieldId = 1;
-MOCK_TABLES.forEach((table) => {
-  (table.fields || []).forEach((field) => {
-    MOCK_FIELD_IDS.set(`${table.name}:${field.name}`, nextMockFieldId);
-    nextMockFieldId += 1;
-  });
-});
+for (const table of MOCK_TABLES) {
+  for (const field of table.fields) {
+    MOCK_FIELD_IDS.set(`${table.name}:${field.name}`, nextMockFieldId++);
+  }
+}
+const firstCustomFieldId = nextMockFieldId;
 
 interface MockOverridesState {
   upserts: Record<string, AssetTableItem>;
@@ -396,17 +396,111 @@ function tableOption(raw: unknown): TableOption {
   };
 }
 
-export async function getTableReferencePage(query: ReferenceQuery, signal?: AbortSignal): Promise<ReferencePage<TableOption>> {
-  if (API_MODE === 'remote') {
-    const data = await requestRemote('/assets/references/tables', { params: { ...query }, signal });
-    return parseReferencePage(data, query, tableOption);
-  }
-  const options = applyOverrides(MOCK_TABLES).map(row => tableOption({
+function mockTableOption(row: AssetTableItem): TableOption {
+  return tableOption({
     assetId: row.assetId ?? MOCK_ASSET_IDS.get(row.name), tableName: row.name, tableCn: row.cn,
     layer: getAssetLayerValue(row), domain: row.domain, schemaName: row.schema, qualifiedName: row['qualifiedName'],
-  }));
+  });
+}
+
+function uniquePage<T>(page: ReferencePage<T>, key: (row: T) => number): ReferencePage<T> {
+  if (new Set(page.items.map(key)).size !== page.items.length) throw new ReferencePageError();
+  return page;
+}
+
+export async function getTableReferencePage(query: ReferenceQuery, signal?: AbortSignal): Promise<ReferencePage<TableOption>> {
+  if (API_MODE === 'remote') {
+    const data = await requestRemote('/assets/references/tables', {
+      params: { ...query }, signal, suppressTimeoutPayloadLogging: true,
+    });
+    return uniquePage(parseReferencePage(data, query, tableOption), row => row.assetId);
+  }
+  const options = applyOverrides(MOCK_TABLES).map(mockTableOption);
   options.sort((a, b) => a.tableName.localeCompare(b.tableName) || a.assetId - b.assetId);
   return mockReferencePage(options, query);
+}
+
+export interface FieldOption {
+  assetId: number;
+  fieldId: number;
+  name: string;
+  cn: string;
+}
+
+function fieldOption(raw: unknown): FieldOption {
+  const row = raw as Partial<FieldOption> | null;
+  if (!row || !isPositiveSafeInteger(row.assetId) || !isPositiveSafeInteger(row.fieldId) ||
+      typeof row.name !== 'string' || !row.name.trim()) throw new ReferencePageError();
+  return { assetId: row.assetId, fieldId: row.fieldId, name: row.name, cn: referenceText(row.cn) };
+}
+
+// Read only the requested Mock parents and return label projections, never field bodies.
+function mockFields(assetIds: Set<number>, fieldIds?: Set<number>): FieldOption[] {
+  return applyOverrides(MOCK_TABLES).flatMap(table => {
+    const assetId = table.assetId ?? MOCK_ASSET_IDS.get(table.name);
+    if (!assetId || !assetIds.has(assetId)) return [];
+    return table.fields.flatMap(field => {
+      const fieldId = field.fieldId ?? MOCK_FIELD_IDS.get(`${table.name}:${field.name}`);
+      if (!fieldId || (fieldIds && !fieldIds.has(fieldId))) return [];
+      return [fieldOption({ assetId, fieldId, name: field.name, cn: field.cn })];
+    });
+  });
+}
+
+export async function getFieldReferencePage(assetId: number, query: ReferenceQuery, signal?: AbortSignal) {
+  if (!isPositiveSafeInteger(assetId)) throw new ReferencePageError();
+  if (API_MODE === 'mock') return mockReferencePage(mockFields(new Set([assetId])), query);
+  const data = await requestRemote('/assets/references/fields', {
+    params: { ...query, assetId }, signal, suppressTimeoutPayloadLogging: true,
+  });
+  const page = parseReferencePage(data, query, fieldOption);
+  if (page.items.some(field => field.assetId !== assetId)) throw new ReferencePageError();
+  return uniquePage(page, row => row.fieldId);
+}
+
+// Each request resolves a subset of the actual selection. Missing IDs keep their saved snapshots.
+async function resolveSelection<T>(
+  kind: 'tables' | 'fields', ids: Set<number>, parse: (raw: unknown) => T, key: (row: T) => number,
+  signal: AbortSignal,
+): Promise<T[]> {
+  const keys = [...ids];
+  if (!keys.every(isPositiveSafeInteger)) throw new ReferencePageError();
+  const items: T[] = [];
+  const batchSize = 100;
+  for (let start = 0; start < keys.length; start += batchSize) {
+    signal.throwIfAborted();
+    const batch = keys.slice(start, start + batchSize);
+    const params = new URLSearchParams();
+    for (const id of batch) params.append('ids', String(id));
+    const data = await requestRemote(`/assets/references/${kind}?${params}`, { signal, suppressTimeoutPayloadLogging: true });
+    const query = { page: 1, pageSize: batch.length, keyword: '' };
+    const page = uniquePage(parseReferencePage(data, query, parse), key);
+    if (page.pageSize !== batch.length || page.total !== page.items.length ||
+        page.items.some(row => !batch.includes(key(row)))) throw new ReferencePageError();
+    items.push(...page.items);
+  }
+  return items;
+}
+
+export async function getSelectedTables(ids: number[], signal: AbortSignal): Promise<TableOption[]> {
+  const selected = new Set(ids);
+  if (!selected.size) return [];
+  if (API_MODE === 'remote') return resolveSelection('tables', selected, tableOption, row => row.assetId, signal);
+  return applyOverrides(MOCK_TABLES).filter(row => {
+    const id = row.assetId ?? MOCK_ASSET_IDS.get(row.name);
+    return id !== undefined && selected.has(id);
+  }).map(mockTableOption);
+}
+
+export async function getSelectedFields(ids: Pick<FieldOption, 'assetId' | 'fieldId'>[], signal: AbortSignal): Promise<FieldOption[]> {
+  const selected = new Set(ids.map(row => row.fieldId));
+  if (!selected.size) return [];
+  const items = API_MODE === 'remote'
+    ? await resolveSelection('fields', selected, fieldOption, row => row.fieldId, signal)
+    : mockFields(new Set(ids.map(row => row.assetId)), selected);
+  const pairs = new Set(ids.map(row => `${row.assetId}:${row.fieldId}`));
+  if (items.some(row => !pairs.has(`${row.assetId}:${row.fieldId}`))) throw new ReferencePageError();
+  return items;
 }
 
 export interface AssetTablePageResult {
@@ -586,6 +680,10 @@ export async function saveAssetTable(table: unknown, identity: AssetIdentity | s
   MOCK_ASSET_IDS.set(normalizedTable.name, id);
   MOCK_ASSET_ID_INDEX.set(id, normalizedTable.name);
   normalizedTable.assetId = id;
+  for (const field of normalizedTable.fields) {
+    field.assetId = id;
+    field.fieldId ??= nextMockFieldId++;
+  }
   nextUpserts[normalizedTable.name] = normalizedTable;
   nextDeleted.delete(normalizedTable.name);
 
@@ -630,5 +728,6 @@ export async function deleteAssetTable(identity: AssetIdentity | string): Promis
 
 export async function resetAssetOverrides(): Promise<void> {
   resetMockAssetIds();
+  nextMockFieldId = firstCustomFieldId;
   mockOverrides = { upserts: {}, deletedNames: [] };
 }

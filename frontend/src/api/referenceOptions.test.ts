@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deleteAssetTable, getAssetDetail, getTableReferencePage, resetAssetOverrides, saveAssetTable } from "./assets.ts";
+import {
+  deleteAssetTable, getAssetDetail, getFieldReferencePage, getSelectedFields,
+  getSelectedTables, getTableReferencePage, resetAssetOverrides, saveAssetTable,
+} from "./assets.ts";
 import { getIndicatorReferencePage } from "./indicator.ts";
 import { createReport, deleteReport, getReportCaliberPage, getReportDelayPage, getReportPeoplePage } from "./report.ts";
 import { REPORTS } from "../data/reports.ts";
@@ -97,4 +100,39 @@ test("Mock report history combines active sources without returning report bodie
     await resetAssetOverrides();
   }
   assert.equal((await getReportPeoplePage(people, signal)).total, 0);
+});
+
+test("Mock fields keep stable IDs across save and rename, without descriptions or enum bodies", async () => {
+  const table = await saveAssetTable({
+    name: "editor_tmp", cn: "新表", layer: "DWD", fields: [1, 2, 3].map(n => ({
+      name: "column_" + n, cn: "字段" + n, type: "string", enum: "large value",
+    })),
+  });
+  const assetId = table.assetId!;
+  const signal = new AbortController().signal;
+  try {
+    const first = await getFieldReferencePage(assetId, query);
+    const last = await getFieldReferencePage(assetId, { ...query, page: 2 });
+    assert.equal(first.total, 3);
+    assert.equal(first.items.length, 2);
+    assert.equal(last.items.length, 1);
+    const item = last.items[0]!;
+    assert.ok(item.fieldId > 0);
+    assert.deepEqual(item, { assetId, fieldId: table.fields[2]!.fieldId, name: "column_3", cn: "字段3" });
+    assert.deepEqual((await getFieldReferencePage(assetId, { ...query, keyword: "字段3" })).items, [item]);
+    assert.deepEqual(await getSelectedFields([item, item], signal), [item]);
+    assert.deepEqual(await getSelectedFields([], signal), []);
+    assert.deepEqual(await getSelectedTables([], signal), []);
+    await assert.rejects(getFieldReferencePage(0, query), ReferencePageError);
+    await saveAssetTable({ ...table, name: "renamed_editor_tmp" }, { assetId });
+    const selected = await getSelectedTables([assetId, assetId], signal);
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0]!.tableName, "renamed_editor_tmp");
+    assert.deepEqual(await getSelectedFields([item], signal), [item]);
+    await deleteAssetTable({ assetId });
+    assert.deepEqual(await getSelectedFields([item], signal), []);
+    assert.deepEqual(await getSelectedTables([assetId], signal), []);
+  } finally {
+    await resetAssetOverrides();
+  }
 });

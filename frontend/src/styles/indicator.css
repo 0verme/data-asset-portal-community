@@ -420,3 +420,29 @@
     width: 100%;
   }
 }
+
+  .indicator-source-search {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .indicator-source-pages {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    color: var(--ink-3);
+    font-size: 12px;
+  }
+  .indicator-source-buttons {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+  .indicator-source-pages [role="status"] {
+    margin-right: auto;
+  }
+  .indicator-source-error {
+    color: var(--danger);
+  }

@@ -1,6 +1,9 @@
 import React from "react";
 
-import { getAssetFields, getAssetTables, type AssetTableField, type AssetTableItem } from "../api/assets.ts";
+import type { FieldOption, TableOption } from "../api/assets.ts";
+import { isRedactedReference } from "../api/referenceOptions.ts";
+import { useIndicatorSources } from "../hooks/useIndicatorSources.ts";
+import { IndicatorSourceSearch, SourceRetry } from "./IndicatorSourceSearch.tsx";
 import { getIndicatorPathTree } from "../api/indicator.ts";
 import { useTranslation } from "react-i18next";
 import {
@@ -56,22 +59,17 @@ function normalizeOptionalId(value: unknown): number | null {
   return Number.isInteger(normalized) && normalized > 0 ? normalized : null;
 }
 
-function getAssetOptionId(asset: AssetTableItem): number | null {
-  return normalizeOptionalId(asset.assetId ?? asset["asset_id"]);
+function assetLabel(asset: TableOption): string {
+  const schema = asset.schemaName || asset.qualifiedName.split(".").slice(0, -1).join(".");
+  return [asset.tableCn, schema, asset.tableName].filter(Boolean).join(" · ");
 }
 
-function getFieldOptionId(field: AssetTableField): number | null {
-  return normalizeOptionalId(field.fieldId);
-}
-
-function assetLabel(asset: AssetTableItem): string {
-  const qualifiedName = String(asset["qualifiedName"] || asset["qualified_name"] || "");
-  const schema = String(asset["schemaName"] || asset["schema_name"] || asset.schema || qualifiedName.split(".").slice(0, -1).join("."));
-  return [asset.cn, schema, asset.name].filter(Boolean).join(" · ");
-}
-
-function fieldLabel(field: AssetTableField): string {
+function fieldLabel(field: FieldOption): string {
   return [field.cn, field.name].filter(Boolean).join(" · ");
+}
+
+function tableSelectable(table: TableOption) {
+  return ![table.tableName, table.schemaName, table.qualifiedName].some(isRedactedReference);
 }
 
 function createDefaultForm(): IndicatorFormData {
@@ -193,7 +191,10 @@ export function IndicatorEditor({
   };
   const [confirmDiscard, setConfirmDiscard] = React.useState(false);
   const isEdit = mode === "edit";
-  const [form, setForm] = React.useState<IndicatorFormData>(() => createFormState(initial));
+  const initialForm = React.useMemo(() => createFormState(initial), [initial]);
+  const [form, setForm] = React.useState(initialForm);
+  const options = useIndicatorSources(initialForm.sources);
+  const { tables, fields } = options;
   const [touched, setTouched] = React.useState(false);
   const formRef = React.useRef<HTMLDivElement>(null);
   const [validationFocusRequest, setValidationFocusRequest] = React.useState(0);
@@ -202,89 +203,15 @@ export function IndicatorEditor({
   const [pathLoading, setPathLoading] = React.useState(false);
   const [pathFailure, setPathFailure] = React.useState<IndicatorFailure | null>(null);
   const pathError = indicatorErrorMessage(pathFailure, t);
-  const [assetOptions, setAssetOptions] = React.useState<AssetTableItem[]>([]);
-  const [assetLoading, setAssetLoading] = React.useState(false);
-  const [assetFailure, setAssetFailure] = React.useState<IndicatorFailure | null>(null);
-  const assetError = indicatorErrorMessage(assetFailure, t);
-  const [fieldOptions, setFieldOptions] = React.useState<Record<number, AssetTableField[]>>({});
-  const [fieldLoading, setFieldLoading] = React.useState(false);
-  const [fieldFailure, setFieldFailure] = React.useState<IndicatorFailure | null>(null);
-  const fieldError = indicatorErrorMessage(fieldFailure, t);
-  const [assetRetryRevision, setAssetRetryRevision] = React.useState(0);
-  const [fieldRetryRevision, setFieldRetryRevision] = React.useState(0);
   const [pathRetryRevision, setPathRetryRevision] = React.useState(0);
   const initialSnapshotRef = React.useRef(JSON.stringify(form));
   const isDirty = initialSnapshotRef.current !== JSON.stringify(form);
-  const sourceAssetIdKey = Array.from(new Set(form.sources.map((source) => source.assetId).filter((id): id is number => id !== null))).sort((a, b) => a - b).join(",");
 
   React.useEffect(() => {
-    const nextForm = createFormState(initial);
-    setForm(nextForm);
+    setForm(initialForm);
     setTouched(false);
-    initialSnapshotRef.current = JSON.stringify(nextForm);
-  }, [initial]);
-
-  React.useEffect(() => {
-    let cancelled = false;
-
-    async function loadAssetOptions(): Promise<void> {
-      setAssetLoading(true);
-      setAssetFailure(null);
-      try {
-        const items = await getAssetTables();
-        if (!cancelled) {
-          setAssetOptions(Array.isArray(items) ? items.filter((item) => getAssetOptionId(item) !== null) : []);
-        }
-      } catch (error: unknown) {
-        if (!cancelled) {
-          setAssetFailure({ error, fallback: "error.assets" });
-        }
-      } finally {
-        if (!cancelled) setAssetLoading(false);
-      }
-    }
-
-    void loadAssetOptions();
-    return () => {
-      cancelled = true;
-    };
-  }, [assetRetryRevision]);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    const assetIds = sourceAssetIdKey ? sourceAssetIdKey.split(",").map(Number) : [];
-    if (!assetIds.length) {
-      setFieldOptions({});
-      setFieldFailure(null);
-      setFieldLoading(false);
-      return undefined;
-    }
-
-    async function loadFieldOptions(): Promise<void> {
-      setFieldLoading(true);
-      setFieldFailure(null);
-      try {
-        const entries = await Promise.all(assetIds.map(async (assetId) => [
-          assetId,
-          await getAssetFields({ assetId }),
-        ] as const));
-        if (!cancelled) {
-          setFieldOptions(Object.fromEntries(entries.map(([assetId, items]) => [assetId, Array.isArray(items) ? items : []])));
-        }
-      } catch (error: unknown) {
-        if (!cancelled) {
-          setFieldFailure({ error, fallback: "error.fields" });
-        }
-      } finally {
-        if (!cancelled) setFieldLoading(false);
-      }
-    }
-
-    void loadFieldOptions();
-    return () => {
-      cancelled = true;
-    };
-  }, [sourceAssetIdKey, fieldRetryRevision]);
+    initialSnapshotRef.current = JSON.stringify(initialForm);
+  }, [initialForm]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -330,8 +257,6 @@ export function IndicatorEditor({
     setValues({ [key]: value });
   };
 
-  const fieldOptionsFor = (assetId: number | null) => assetId === null ? [] : fieldOptions[assetId] || [];
-
   const handlePathChange = (path: string, meta: IndicatorPathChangeMeta) => {
     setValues({
       path,
@@ -339,18 +264,32 @@ export function IndicatorEditor({
     });
   };
 
+  // The Select can restore its initial value when an off-page item disappears.
+  // Remount on a changed ID, returning focus only after a user selection.
+  const sourceFocus = React.useRef("");
+  React.useLayoutEffect(() => {
+    if (!sourceFocus.current) return;
+    document.getElementById(sourceFocus.current)?.focus({ preventScroll: true });
+    sourceFocus.current = "";
+  }, [form.sources]);
+
   const handleSourceAssetChange = (index: number, value: string) => {
     const assetId = normalizeOptionalId(value);
-    const selectedAsset = assetOptions.find((item) => getAssetOptionId(item) === assetId);
+    if (form.sources[index]?.assetId === assetId) return;
+    const selectedAsset = tables.items.find(item => item.assetId === assetId && tableSelectable(item));
+    if (assetId && (!selectedAsset || options.tableRow !== index)) return;
+    sourceFocus.current = `indicator-source-table-${index}`;
+    options.chooseTable(index, selectedAsset);
     const sources = form.sources.map((source, sourceIndex) => sourceIndex === index ? {
       ...source,
       assetId,
       fieldId: null,
-      tableName: selectedAsset?.name || "",
-      schemaName: String(selectedAsset?.["schemaName"] || selectedAsset?.["schema_name"] || ""),
-      qualifiedName: String(selectedAsset?.["qualifiedName"] || selectedAsset?.["qualified_name"] || ""),
+      tableName: selectedAsset?.tableName || "",
+      schemaName: selectedAsset?.schemaName || "",
+      qualifiedName: selectedAsset?.qualifiedName || "",
       fieldName: "",
-      availability: "available" as const,
+      fieldCn: "",
+      availability: assetId ? "available" as const : "unknown" as const,
     } : source);
     const first = sources[0];
     setValues({
@@ -369,7 +308,10 @@ export function IndicatorEditor({
   const handleSourceFieldChange = (index: number, value: string) => {
     const fieldId = normalizeOptionalId(value);
     const current = form.sources[index];
-    const selectedField = fieldOptionsFor(current?.assetId || null).find((item) => getFieldOptionId(item) === fieldId);
+    if (!current || current.fieldId === fieldId) return;
+    const selectedField = fields.items.find(item => item.fieldId === fieldId && item.assetId === current.assetId && !isRedactedReference(item.name));
+    if (fieldId && (!selectedField || options.fieldRow?.index !== index)) return;
+    sourceFocus.current = `indicator-source-field-${index}`;
     const sources = form.sources.map((source, sourceIndex) => sourceIndex === index ? {
       ...source,
       fieldId,
@@ -487,59 +429,77 @@ export function IndicatorEditor({
           </div>
           <div className="fl full">
             <label>{t("fields.sourceReferences")}</label>
+            {form.sources.length > 0 && <div className="match-hint">{t("source.searchHint")}</div>}
             {form.sources.map((source, index) => {
-              const currentFields = fieldOptionsFor(source.assetId);
-              const extraAsset = source.assetId !== null && !assetOptions.some((item) => getAssetOptionId(item) === source.assetId)
-                ? [{ label: t("source.unresolved", { name: source.qualifiedName || [source.schemaName, source.tableName].filter(Boolean).join(".") || source.tableName }), value: source.assetId }]
+              const tableTitle = t("source.tableNumber", { number: index + 1 });
+              const fieldTitle = t("source.fieldNumber", { number: index + 1 });
+              const showTables = options.tableRow === index;
+              const showFields = options.fieldRow?.index === index && options.fieldRow.assetId === source.assetId;
+              const tableItems = showTables ? tables.items.filter(tableSelectable) : [];
+              const fieldItems = showFields ? fields.items.filter(f => !isRedactedReference(f.name)) : [];
+              const selectedTable = options.picked.get(index) ?? options.tableLabels.get(source.assetId ?? 0);
+              const selectedField = options.selectedField(source);
+              const tableSnapshot = source.qualifiedName || [source.schemaName, source.tableName].filter(Boolean).join(".") || t("source.unknown");
+              const savedTableLabel = selectedTable ? assetLabel(selectedTable)
+                : !options.selectedTables.items && source.availability === "available" ? tableSnapshot
+                : t("source.unresolved", { name: tableSnapshot });
+              const extraAsset = source.assetId && !tableItems.some(item => item.assetId === source.assetId)
+                ? [{ label: savedTableLabel, value: source.assetId }]
                 : [];
-              const extraField = source.fieldId !== null && !currentFields.some((item) => getFieldOptionId(item) === source.fieldId)
-                ? [{ label: t("source.unresolved", { name: source.fieldName || t("source.currentField") }), value: source.fieldId }]
+              const extraField = source.fieldId && !fieldItems.some(item => item.fieldId === source.fieldId)
+                ? [{ label: selectedField ? fieldLabel(selectedField)
+                  : source.availability === "available" && source.fieldName ? [source.fieldCn, source.fieldName].filter(Boolean).join(" · ")
+                  : t("source.unresolved", { name: source.fieldName || t("source.currentField") }), value: source.fieldId }]
                 : [];
               return (
-                <div className="form-grid" key={`${source.assetId || "new"}-${source.fieldId || "table"}-${index}`}>
+                <div className="form-grid" key={index}>
                   <div className="fl">
-                    <label htmlFor={`indicator-source-table-${index}`}>{t("source.tableNumber", { number: index + 1 })}</label>
+                    <label htmlFor={`indicator-source-table-${index}`}>{tableTitle}</label>
                     <Select<string | number>
-                      aria-label={t("source.tableNumber", { number: index + 1 })}
+                      key={source.assetId ?? "none"}
+                      id={`indicator-source-table-${index}`}
+                      aria-label={tableTitle}
                       className="inp"
-                      disabled={assetLoading}
+                      onOpenChange={open => { if (open) options.showTables(index); }}
                       items={[
                         { label: t("source.selectTable"), value: "" },
                         ...extraAsset,
-                        ...assetOptions.flatMap((asset) => {
-                          const assetId = getAssetOptionId(asset);
-                          return assetId === null ? [] : [{ label: assetLabel(asset) || t("source.unnamedAsset"), value: assetId }];
-                        }),
+                        ...tableItems.map(asset => ({ label: assetLabel(asset), value: asset.assetId })),
                       ]}
                       value={source.assetId || ""}
                       placeholder={t("source.selectTable")}
-                      onValueChange={(value) => handleSourceAssetChange(index, value === null ? "" : String(value))}
+                      onValueChange={value => { if (value !== null) handleSourceAssetChange(index, String(value)); }}
                     />
+                    {showTables && <IndicatorSourceSearch title={tableTitle} kind="assets" page={tables}
+                      masked={tableItems.length !== tables.items.length} />}
                   </div>
                   <div className="fl">
                     <label htmlFor={`indicator-source-field-${index}`}>{t("source.optionalField")}</label>
                     <Select<string | number>
-                      aria-label={t("source.fieldNumber", { number: index + 1 })}
+                      key={`${source.assetId}-${source.fieldId}`}
+                      id={`indicator-source-field-${index}`}
+                      aria-label={fieldTitle}
                       className="inp"
-                      disabled={!source.assetId || fieldLoading}
+                      disabled={!source.assetId}
+                      onOpenChange={open => { if (open) options.showFields(index, source.assetId); }}
                       items={[
                         { label: t("source.wholeTable"), value: "" },
                         ...extraField,
-                        ...currentFields.flatMap((field) => {
-                          const fieldId = getFieldOptionId(field);
-                          return fieldId === null ? [] : [{ label: fieldLabel(field) || t("source.unnamedField"), value: fieldId }];
-                        }),
+                        ...fieldItems.map(field => ({ label: fieldLabel(field), value: field.fieldId })),
                       ]}
                       value={source.fieldId || ""}
                       placeholder={t("source.wholeTable")}
-                      onValueChange={(value) => handleSourceFieldChange(index, value === null ? "" : String(value))}
+                      onValueChange={value => { if (value !== null) handleSourceFieldChange(index, String(value)); }}
                     />
+                    {showFields && <IndicatorSourceSearch title={fieldTitle} kind="fields" page={fields}
+                      masked={fieldItems.length !== fields.items.length} />}
                   </div>
                   <div className="fl full">
                     <button
                       className="btn"
                       type="button"
                       onClick={() => {
+                        options.remove(index);
                         const sources = form.sources.filter((_, sourceIndex) => sourceIndex !== index);
                         const first = sources[0];
                         setValues({
@@ -560,29 +520,18 @@ export function IndicatorEditor({
             <button
               className="btn"
               type="button"
-              onClick={() => setValues({ sources: [...form.sources, {
-                assetId: null,
-                fieldId: null,
-                tableName: "",
-                schemaName: "",
-                qualifiedName: "",
-                fieldName: "",
-                availability: "unknown",
-              }] })}
+              onClick={() => {
+                options.showTables(form.sources.length);
+                setValues({ sources: [...form.sources, {
+                  assetId: null, fieldId: null, tableName: "", schemaName: "", qualifiedName: "",
+                  fieldName: "", availability: "unknown",
+                }] });
+              }}
             >{t("source.add")}</button>
-            {assetError ? (
-              <div className="match-hint" role="alert" style={{ color: "var(--danger)" }}>
-                {assetError}{" "}
-                <button className="btn" type="button" onClick={() => setAssetRetryRevision((revision) => revision + 1)}>{t("source.retryAssets")}</button>
-              </div>
-            ) : null}
-            {fieldError ? (
-              <div className="match-hint" role="alert" style={{ color: "var(--danger)" }}>
-                {fieldError}{" "}
-                <button className="btn" type="button" onClick={() => setFieldRetryRevision((revision) => revision + 1)}>{t("source.retryFields")}</button>
-              </div>
-            ) : null}
-            {!assetLoading && !assetError && !assetOptions.length ? <div className="match-hint">{t("source.noStableIds")}</div> : null}
+            {form.sources.length > 0 && <>
+              <SourceRetry kind="assets" error={options.selectedTables.error} retry={options.selectedTables.retry} />
+              <SourceRetry kind="fields" error={options.selectedFields.error} retry={options.selectedFields.retry} />
+            </>}
           </div>
           {!form.sources.length ? <>
             <div className="fl">
