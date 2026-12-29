@@ -22,6 +22,12 @@ def error_codes(schema):
 class MetricEvidenceContract(unittest.TestCase):
     def test_skill_operations_parameters_and_failures(self):
         tools = json.loads((MCP / "tools.json").read_text(encoding="utf-8"))
+        # This existing skill only requests the original four grants.
+        metric_tools = {"search_assets", "get_table_schema", "get_metric_definition", "get_table_lineage"}
+        self.assertEqual(set(tools), metric_tools | {
+            "get_health_summary", "list_health_issues", "get_health_evidence",
+        })
+        tools = {name: tools[name] for name in metric_tools}
         skill = (MCP / "skills/dap-metric-evidence/SKILL.md").read_text(encoding="utf-8")
         rows = [line.strip("|").split("|") for line in skill.splitlines() if line.startswith("| `")]
         self.assertCountEqual([name.strip(" `") for name, _, _ in rows], tools.keys())

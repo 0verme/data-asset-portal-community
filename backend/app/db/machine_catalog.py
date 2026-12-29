@@ -31,7 +31,7 @@ class MachineRoleRepository:
 
     def get_permissions(self, role_code):
         mapping = rbac_role_permission.c
-        # Only the non-public workload read authority can add a grant here.
+        # Only explicit workload and restricted operational read grants apply.
         return [
             r["permission_code"]
             for r in self.read(
@@ -41,8 +41,10 @@ class MachineRoleRepository:
                         rbac_permission, mapping.permission_code == rbac_permission.c.permission_code
                     )
                 )
-                .where(mapping.role_code == role_code, mapping.permission_code == "metadata:read")
-                .limit(1)
+                .where(mapping.role_code == role_code, mapping.permission_code.in_(
+                    ("metadata:read", "upstream:read", "push:read")
+                ))
+                .limit(3)
             )
         ]
 

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from ..contracts.open_catalog import Lineage, LineageEdge, LineageEvidence, LineageNode, LineageSnapshot, TableRef
 from ..db.tables import asset_table
 from ..security.machine_policy import MachineError
+from .open_catalog_queries import table_grants, visible_tables
 from .lineage_database_reader import LineageDatabaseReader
 from .lineage_impact import _scope
 from .lineage_service import _is_dwf_node
@@ -72,17 +73,24 @@ def binds(grant, row, attrs, table, source):
 
 def reviewed_nodes(read, account, reader, snapshot, root_row):
     current = scoped_nodes(reader, snapshot, [node.recordId for node in snapshot.nodes])
-    tables = {table.assetId: table for table in account.tables}
+    # Only reviewed pairs in this snapshot. Fetch them together, even when
+    # multiple nodes refer to one table or a binding has been retired.
+    ids = {node.assetId for node in snapshot.nodes} - {root_row["asset_id"]}
+    allowed = [table for table in account.tables if table.assetId in ids]
     rows = {root_row["asset_id"]: root_row}
+    if allowed:
+        c = asset_table.c
+        query = select(c.asset_id, c.table_name, c.schema_name, c.source_key, c.external_id).select_from(
+            visible_tables(table_grants(allowed))
+        ).limit(len(allowed))
+        rows.update((r["asset_id"], r) for r in read(query))
     bindings = defaultdict(list)
     for grant in snapshot.nodes:
         found = current.get(grant.recordId)
         if found is None:
             continue
         row, attrs = found
-        if grant.assetId not in rows:
-            rows[grant.assetId] = active_table(read, tables[grant.assetId])
-        table = rows[grant.assetId]
+        table = rows.get(grant.assetId)
         if table is None or not binds(grant, row, attrs, table, snapshot.sourceKey):
             continue
         dwf = _is_dwf_node({

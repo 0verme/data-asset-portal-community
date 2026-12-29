@@ -4,9 +4,9 @@
 
 **仅支持专用 Linux 实例、单工作负载。** 准入检查发生在读取 Token 前，每次向下游发送请求前重新检查。未满足[专用实例配置](../../docs/configuration.md#可选-mcp-子进程)时拒绝，不退回 TCP。客户端和适配器是同一信任主体；不能向父进程、同账号的其他进程或宿主管理员隐藏凭据。不要在共享桌面、公网 Demo 或共享网关运行。
 
-[指标依据核验 Skill](skills/dap-metric-evidence/SKILL.md) 串联下方四个只读工具。完成本文的专用实例配置后，将 `skills/dap-metric-evidence/` 整个目录放入受信客户端的技能目录。可用「用 $dap-metric-evidence 核对已审批指标的公式、来源字段和表级血缘」试用，提供获准目录标识和管理员交付的指标 UUID。仅有名称时可先找表，无法按名称发现指标。工具权限仍由服务端判断。
+[指标依据核验 Skill](skills/dap-metric-evidence/SKILL.md) 串联检索、表结构、指标定义与表级血缘。完成本文的专用实例配置后，将 `skills/dap-metric-evidence/` 整个目录放入受信客户端的技能目录。可用「用 $dap-metric-evidence 核对已审批指标的公式、来源字段和表级血缘」试用，提供获准目录标识和管理员交付的指标 UUID。仅有名称时可先找表，无法按名称发现指标。工具权限仍由服务端判断。
 
-这是可选的 **stdio 子进程**。门户安装不需要 MCP，也不会启动此进程。它只向部署方指定的预留的本地 Unix socket发送四种 GET；不读取数据库、运行 SQL、执行公式、检索 RAG 或调用模型。只用于受控单主体客户端，不可放在共享 Agent 网关后面。
+这是可选的 **stdio 子进程**。门户安装不需要 MCP，也不会启动此进程。它只向部署方指定的预留的本地 Unix socket 发送已启用的 GET；不读取数据库、运行 SQL、执行公式、检索 RAG 或调用模型。只用于受控单主体客户端，不可放在共享 Agent 网关后面。
 
 1. 管理员先按配置指南在私有测试目录准备机器监听器，按工作负载签发所需 scope，审批后激活。不要把状态目录、数据库、发行包或管理员账号交给客户端。
 2. 给适配器独立的非特权 OS 身份，提供只读的整个 `adapters/mcp/` 安装目录和独立依赖。在仓根运行 `python3.11 -m venv /path/to/mcp-env` 和 `/path/to/mcp-env/bin/pip install -r adapters/mcp/requirements.txt`。不要安装到 DAP Core 环境。
@@ -34,3 +34,9 @@
 成功和业务失败都返回 REST 形状的 `structuredContent` 及等值文本；失败置 `isError`。SCOPE_DENIED 是操作无权，NOT_FOUND 不区分隐藏和缺失，AMBIGUOUS_BINDING 不是可任选一个根，SNAPSHOT_CHANGED 需要丢弃旧图。SOURCE_UNAVAILABLE 不是空结果。适配器不缓存、不自动重试或翻页；最多两项在途、4 秒总 I/O、64 KiB REST、144 KiB 工具结果。目录服务的主体配额和准入后必要审计仍生效；本地拒绝不伪造 REST 审计。stdio 仅接受管道；每帧含换行至多 16 KiB，每秒 24 帧，最多两条未交付响应，线上的单帧输出不超过 160 KiB。输入首字节后的组帧和输出写入各限 4 秒，等待请求名额限 10 秒。超限关闭会话，不回显输入。独立于 REST 主体配额。
 
 **为什么不用 Streamable HTTP？** stdio 不增加网络监听器或第二套身份。远程传输需要独立 TLS、Origin 检查、OAuth 受众校验及按主体取得 DAP 下游凭据，不可把远端 Bearer 直接透传。未实现远程、共享服务、生产启用或 Demo 接入。见 [MCP Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) 和[传输规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)。
+
+## 资产体检
+
+按[机器体检配置](../../docs/configuration.md#机器体检配置)签发独立 `catalog.health` 凭据、逐项审批并激活。在上面的客户端配置中将 `DAP_MCP_TOOLS` 设为 `get_health_summary,list_health_issues,get_health_evidence`。若同一凭据另有获批的表级血缘，可追加 `get_table_lineage` 核对一跳下游。
+
+将 [dap-asset-health](skills/dap-asset-health/SKILL.md) 所在的整个目录复制到受信客户端的技能目录。可输入「用 $dap-asset-health 检查 reviewed-catalog，优先看数仓表的负责人和指标口径，给出有证据的整改顺序」。客户端先取十模块汇总，只翻阅异常模块，再对选中的规则取证。每轮最多 10 次串行调用。报告由外部 Agent 在会话中生成，需列出无权、未知、失败和截断范围。不要据此断言全库健康。当前工具不能写入报告、待办或资产。

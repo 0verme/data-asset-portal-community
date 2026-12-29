@@ -51,6 +51,18 @@
 
 [受信指标装配](../configuration.md#受信指标检索)限定已登录的 internal 请求、同一数据库 profile 和发布回执中的同一工作负载，逐次验证启用状态及 `metadata:read`、`indicator:read`、`asset:read`。问答与研发分别审批。相同角色的另一个主体、匿名会话及未获批用途不能使用该服务。观察到授权或投影失效后，原生入口记录代次停用，即使重启也需重新发布。
 
+### 机器资产体检
+
+[只读体检](../api-contract.md#只读资产体检)要求新凭据显式包含 `catalog.health`、当前启用角色具备 `metadata:read` 和 `asset:read`，并命中[逐项审批](../configuration.md#机器体检配置)。每次在授权核心复核以下模块读取权限。无模块权限或未审批时汇总标记无权，不返回计数，明细与取证拒绝访问。
+
+| 模块 | 当前读取权限 |
+| --- | --- |
+| dwm、indicator、report、apiAsset | 依次为 `asset:read`、`indicator:read`、`report:read`、`api_asset:read` |
+| upstream、mapping、push | 依次为 `upstream:read`、`field_mapping:read`、`push:read` |
+| root、codeTable、lineage | 依次为 `root:read`、`code_table:read`、`lineage:read` |
+
+公开审计事实限指定批次与目标的汇总。图影响要求同一凭据另有 `catalog.lineage` 并满足[机器表级血缘](#机器表级血缘)审批。只读体检与门户会话、业务投影、治理待办授权相互独立。旧凭据和普通门户部署不自动取得体检权限。
+
 ### 机器表级血缘
 
 `catalog.lineage` 由新凭据显式申请。当前角色须通过 `metadata:read`、`lineage:read` 和 `asset:read`。另须命中主体的根和快照许可。每条事实边要求同快照的两端节点、边本身和程序证据均获准。未满足的事实不能进入遍历、计数、排序或预算。已签发的 P1a 和 P1b.1 凭据保持各自作用域。 [机器血缘契约](../api-contract.md#表级血缘-p1b2)

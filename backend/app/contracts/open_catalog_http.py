@@ -5,7 +5,20 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field, model_validator
 
 from .open_catalog import Lineage, Matches, MetricDefinition, Schema, Success, Wire
+from .open_health import HealthSummary, HealthIssues, HealthEvidence
 from .open_lineage import Alias, Direction, Timestamp
+
+
+class HealthSummaryResponse(Success):
+    data: HealthSummary
+
+
+class HealthIssuesResponse(Success):
+    data: HealthIssues
+
+
+class HealthEvidenceResponse(Success):
+    data: HealthEvidence
 
 
 class SearchQuery(Wire):
