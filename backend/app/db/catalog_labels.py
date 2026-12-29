@@ -6,7 +6,7 @@ from sqlalchemy import String, and_, case, func, or_
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
-from ..security.public_field_policy import redact_public_text
+from ..security.public_field_policy import redact_public_text, reference_text_masks
 from .facade import get_db_profile
 
 
@@ -27,6 +27,38 @@ def _exact_label(element, compiler, **kw):
 def _mysql_exact_label(element, compiler, **kw):
     (value,) = element.clauses
     return compiler.process(value.collate("utf8mb4_bin"), **kw)
+
+
+class ReferenceLabel(FunctionElement):
+    """Project the searchable label *before* filtering, deduplication and pagination."""
+
+    type = String()
+    inherit_cache = True
+
+    def __init__(self, column, profile):
+        replacement, masks = reference_text_masks(profile)
+        super().__init__(column, profile, replacement, *masks)
+
+
+@compiles(ReferenceLabel, "sqlite")
+def _sqlite_reference_label(element, compiler, **kw):
+    value, profile, *_ = element.clauses
+    return compiler.process(func.dap_reference_label(value, profile), **kw)
+
+
+@compiles(ReferenceLabel)
+def _reference_label(element, compiler, **kw):
+    value, _, replacement, *patterns = element.clauses
+    masked = value
+    for pattern in patterns:
+        if compiler.dialect.name == "mysql":
+            masked = func.regexp_replace(masked, pattern, replacement, 1, 0, "i")
+        else:
+            masked = func.regexp_replace(masked, pattern, replacement, "gi")
+    # Most labels cannot contain a URI, credential, path or locator. Avoid
+    # running regexes for them, including when scanning for an exact total.
+    may_need_mask = or_(value.contains(":"), value.contains("="))
+    return compiler.process(case((may_need_mask, masked), else_=value), **kw)
 
 
 def projected_catalog_label(value: str, profile: str) -> str:

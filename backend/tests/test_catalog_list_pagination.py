@@ -292,6 +292,66 @@ class _CatalogPaginationContract:
         self.assertEqual([schema], [row["schemaName"] for row in result["items"]])
         self.assertEqual(0, assets.get_table_references(profile="strict", keyword=schema)["total"])
 
+    def test_reference_hidden_text_cannot_change_visible_hits_or_total(self):
+        a = AssetsService()
+        visible = self.prefix + "visible"
+        hidden = self.prefix + "private"
+        secret = self.prefix + "private_key"
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0])
+            .values(table_cn_name=f"{visible} schema={hidden} normal path={hidden}"),
+            update(asset_field).where(asset_field.c.field_id == self.field_ids[0])
+            .values(field_cn_name=None, field_desc=f"{visible} schema={hidden} extra host={hidden}"),
+            update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0])
+            .values(indicator_name=f"{visible} token={secret}", path_desc=f"jdbc:postgresql://{hidden}/example"),
+            update(report_asset).where(report_asset.c.report_pk.in_(self.report_ids[:2]))
+            .values(owner_name=f"{visible} token={secret}", maintainer_name=f"{visible} token=other"),
+        ])
+        for get, params in (
+            (a.get_table_references, {}), (a.get_field_references, {"asset_id": self.asset_ids[0]}),
+            (self.indicator.get_indicator_references, {}),
+        ):
+            for keyword, total in ((visible, 1), (hidden, 0)):
+                result = get(profile="strict", keyword=keyword, **params)
+                self.assertEqual(total, result["total"])
+                self.assertEqual(total, len(result["items"]))
+                self.assertNotIn(hidden, str(result["items"]))
+        self.assertEqual(1, a.get_table_references(profile="internal", keyword=hidden)["total"])
+        self.assertEqual(0, self.indicator.get_indicator_references(profile="internal", keyword=secret)["total"])
+        self.assertEqual(0, self.report.get_report_reference_values("people", keyword=secret)["total"])
+        names = self.report.get_report_reference_values("people", keyword=visible)
+        self.assertEqual([visible + " [已隐藏]"], names["items"])
+        self.assertEqual(1, names["total"])
+
+    def test_reference_indicator_ids_require_exact_spelling(self):
+        code = self.indicator_codes[0]
+        self.assertEqual(0, self.indicator.get_indicator_references(ids=[code.lower()])["total"])
+        self.assertEqual(0, self.indicator.get_indicator_references(ids=[code.replace("I", "Í")])["total"])
+
+    def test_reference_legacy_periods_can_be_reused_and_longer_calibers_win(self):
+        period = self.prefix + "period"
+        reports = self.report
+        previous = ("上一自然周", "上一自然月", "上一自然季")
+        execute_statements_core(self.profile, [
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[i]).values(
+                stat_period_code=period if i else None, freq_code="周报", time_caliber_desc=value)
+            for i, value in enumerate(previous)
+        ])
+        for i, value in enumerate(previous):
+            self.assertEqual(value, reports.get_report_detail(self.report_codes[i])["statCaliber"])
+            self.assertIn(value, reports.get_report_reference_values("statCalibers", keyword=value)["items"])
+        params = dict(code=self.prefix + "NEW", name="Test", type=self.prefix + "typeA", ownerName="Editor",
+                      ownerDept=self.prefix + "deptA", status="enabled", statCaliber="当日",
+                      relatedTables=[], relatedIndicators=[])
+        with patch.object(reports, "_allowed_code_values", return_value=set()), \
+                patch.object(reports, "_allowed_status_values", return_value={"enabled"}):
+            periods = reports.get_report_options()["periods"]
+            for value in (period, "周", "周报"):
+                self.assertIn(value, periods)
+                for defaults in (None, {"code": self.report_codes[1]}):
+                    normalized = reports._normalize_payload(dict(params, statPeriod=value), defaults=defaults)
+                    self.assertEqual(value, normalized["statPeriod"])
+
     def test_reference_fields_are_bounded_by_selected_ids_and_live_parent(self):
         a = AssetsService()
         execute_statements_core(self.profile, [
@@ -333,6 +393,7 @@ class _CatalogPaginationContract:
 
     def test_reference_report_suggestions_preserve_all_sources_and_legacy_precedence(self):
         reports = self.report
+        baseline_delays = reports.get_report_reference_values("dataDelays", keyword="T+3")["items"]
         prefix = self.prefix
         execute_statements_core(self.profile, [
             update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(owner_name=prefix + "table"),
@@ -366,7 +427,7 @@ class _CatalogPaginationContract:
             update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
                 time_caliber_desc="t+3 当日"),
         ])
-        self.assertNotIn("T+3", reports.get_report_reference_values("dataDelays", keyword="T+3")["items"])
+        self.assertEqual(baseline_delays, reports.get_report_reference_values("dataDelays", keyword="T+3")["items"])
         with patch.object(reports, "_allowed_code_values", return_value=set()):
             periods = reports.get_report_options()["periods"]
         self.assertTrue({"周", "周报", prefix + "period"}.issubset(periods))
@@ -525,6 +586,32 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
         with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
             for path in (table_url, field_url + "?assetId=1", indicator_url, values_url + "?kind=people"):
                 self.assertEqual(401, client.get(path).status_code)
+
+    def test_reference_report_option_round_trip_for_typed_and_derived_periods(self):
+        from backend.tests.test_report_option_authority_contract import ReportOptionAuthorityTests
+
+        execute_statements_core(self.profile, [
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                stat_period_code="EarlyPeriod", freq_code="Every other day"),
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[1]).values(
+                stat_period_code=None, freq_code="周报"),
+        ])
+        client, _ = ReportOptionAuthorityTests._authorized_client(self.report)
+        with patch.object(self.report, "_allowed_code_values", return_value=set()), \
+                patch.object(self.report, "_allowed_status_values", return_value={"enabled"}):
+            options = client.get("/api/reports/options").json()["options"]
+            self.assertTrue({"EarlyPeriod", "周"}.issubset(options["periods"]))
+            payload = dict(code=self.prefix + "NEW", name="New", type=options["reportTypes"][0],
+                           ownerName="Editor", ownerDept=options["departments"][0], status="enabled",
+                           statPeriod="EarlyPeriod", statCaliber="当日", relatedTables=[], relatedIndicators=[])
+            result = client.post("/api/reports", json=payload)
+            self.assertEqual(201, result.status_code, result.text)
+            self.assertEqual("EarlyPeriod", result.json()["data"]["statPeriod"])
+            result = client.put("/api/reports/" + payload["code"], json=dict(payload, statPeriod="周"))
+            self.assertEqual(200, result.status_code, result.text)
+            self.assertEqual("周", result.json()["data"]["statPeriod"])
+            unknown = client.put("/api/reports/" + payload["code"], json=dict(payload, statPeriod="unknown"))
+            self.assertEqual(422, unknown.status_code)
 
     def test_reference_dws_compilation_uses_configured_schema_and_positional_bindings(self):
         from backend.app.db.core import _compile_for_jdbc

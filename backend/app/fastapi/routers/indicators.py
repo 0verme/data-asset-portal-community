@@ -128,11 +128,12 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        profile = profile_for_request(context, authorization)
         try:
-            page = current_service.get_indicator_references(**query)
+            page = current_service.get_indicator_references(profile=profile, **query)
         except IndicatorDataSourceError as error:
             return _service_error_response(error, 503)
-        payload = project_for_request(page, context, authorization)
+        payload = project_public_catalog_value(page, profile=profile)
         return JSONResponse(content=validate_contract(payload, ReferencePage[IndicatorChoice]))
 
     @router.get("/{indicator_id}", response_model=None)

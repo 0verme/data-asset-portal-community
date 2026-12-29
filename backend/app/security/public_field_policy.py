@@ -434,6 +434,28 @@ def sanitize_connection_text(value: str) -> str:
     return _CONNECTION_URI.sub(lambda match: sanitize_connection_uri(match.group(0)), value)
 
 
+def reference_text_masks(profile: PublicCatalogProfile | None) -> tuple[str, tuple[str, ...]]:
+    """Ordered patterns shared by SQL and SQLite for the compact picker projections.
+
+    Picker labels do not carry connection endpoints. Hide a URI as one unit in
+    both profiles so that userinfo and query parameters cannot affect counts.
+    Individual schema and qualified-name fields still follow the catalog profile.
+    """
+    masks = (_CONNECTION_URI.pattern, _CREDENTIAL_TEXT.pattern, _PATH_TEXT.pattern)
+    if not public_field_class_visible(FIELD_CLASS_CONNECTION, profile):
+        masks += (_CONNECTION_LOCATOR_TEXT.pattern,)
+    return _REDACTED, masks
+
+
+def redact_reference_text(value: str | None, profile: PublicCatalogProfile | None) -> str | None:
+    if not value or (":" not in value and "=" not in value):
+        return value
+    replacement, masks = reference_text_masks(profile)
+    for pattern in masks:
+        value = re.sub(pattern, replacement, value, flags=re.IGNORECASE)
+    return value
+
+
 def redact_public_text(value: str, profile: PublicCatalogProfile | None = None) -> str:
     """Redact credential, path, and (in strict) locator material from text."""
     selected = resolve_public_profile(profile)

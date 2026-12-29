@@ -67,7 +67,7 @@ LEGACY_PERIODS = {
     "每季": "季", "半年报": "半年", "年报": "年", "年": "年", "每年": "年", "实时": "实时",
     "不定期": "不定期",
 }
-LEGACY_CALIBERS = tuple(DEFAULT_REPORT_DATE_CALIBERS - {"其他"})
+LEGACY_CALIBERS = tuple(sorted(DEFAULT_REPORT_DATE_CALIBERS - {"其他"}, key=lambda value: (-len(value), value)))
 LEGACY_DELAYS = ("T+3", "T+2", "T+1", "T+0")
 LEGACY_COLUMNS = {
     "report_type": report_asset.c.report_type,
@@ -220,9 +220,20 @@ class ReportService(AuditActorMixin):
     def _legacy_values(self, column):
         mapped_column = LEGACY_COLUMNS[column]
         rows = self._fetch_rows(
-            select(ExactCatalogLabel(mapped_column).distinct().label("value")).where(report_asset.c.is_deleted == "N")
+            select(ExactCatalogLabel(mapped_column).label("value")).where(report_asset.c.is_deleted == "N").distinct()
         )
         return {str(row.get("value") or "").strip() for row in rows if row.get("value")}
+
+    def _legacy_period_exists(self, value):
+        if not value:
+            return False
+        return bool(self._fetch_rows(
+            select(report_asset.c.report_pk).where(
+                report_asset.c.is_deleted == "N",
+                or_(*(ExactCatalogLabel(func.trim(LEGACY_COLUMNS[key])) == value
+                      for key in ("freq_code", "stat_period_code"))),
+            ).limit(1)
+        ))
 
     @staticmethod
     def _legacy_time_fields(freq, time_caliber):
@@ -430,7 +441,7 @@ class ReportService(AuditActorMixin):
             details.append({"field": "type", "message": f"type is not allowed: {report_type}"})
         if domain and domain not in self._domain_names() | self._legacy_values("domain_name"):
             details.append({"field": "domain", "message": f"domain does not exist: {domain}"})
-        if stat_period not in self._allowed_code_values(REPORT_PERIOD_CATEGORY, set()) | self._legacy_values("freq_code"):
+        if stat_period not in self._allowed_code_values(REPORT_PERIOD_CATEGORY, set()) and not self._legacy_period_exists(stat_period):
             details.append({"field": "statPeriod", "message": f"statPeriod is not allowed: {stat_period}"})
         if not date_caliber:
             details.append({"field": "statCaliber", "message": "statCaliber is required"})

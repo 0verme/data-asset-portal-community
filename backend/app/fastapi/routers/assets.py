@@ -126,11 +126,12 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
     ):
         if (asset_id is None) == (query["ids"] is None):
             raise HTTPException(422, "Specify either assetId or selected field IDs.")
+        profile = profile_for_request(context, authorization)
         try:
-            page = current_service.get_field_references(asset_id=asset_id, **query)
+            page = current_service.get_field_references(asset_id=asset_id, profile=profile, **query)
         except AssetDataSourceError as error:
             return _service_error_response(error, 503)
-        payload = project_for_request(page, context, authorization)
+        payload = project_public_catalog_value(page, profile=profile)
         return JSONResponse(content=validate_contract(payload, ReferencePage[FieldChoice]))
 
     @router.get("/tables", response_model=None)

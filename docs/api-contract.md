@@ -176,9 +176,9 @@ for the complete route classification, redaction boundary and direct API matrix.
 | `/api/indicators/references/items` | `indicatorId`、`indicatorName`、`dimension`、`path`。不加载口径 SQL、来源表和来源字段 | 指标编码、指标主键 |
 | `/api/reports/references/values` | 需要 `report:write`。必传 `kind=people`、`kind=statCalibers` 或 `kind=dataDelays`，返回字符串选项 | 去重后按值排序 |
 
-- 分页模式接受 `page`、`pageSize` 和 `keyword`。页码从 1 开始，默认每页 20 项，最大 200 项。关键词在候选的可见名称、编码和辅助标签中按字面子串匹配，`%`、`_`、`~` 视作普通字符。隐藏的 schema 和全名不参与匹配。返回 `{items, page, pageSize, total}`，`total` 为完整筛选结果条数，越界页返回空数组并保留总数。
-- 表、字段和指标支持批量回显。重复传递 `ids` 参数，每次最多 100 个，例如 `GET /api/assets/references/fields?ids=12&ids=37`。只提交选中的 ID，空集合跳过请求。回显模式不与分页、搜索或 `assetId` 混用，`page=1`，`pageSize` 为去重后的请求 ID 数，`total` 为命中数。缺失的旧引用保留原标识和快照，不能用同名条目替换。跨 schema 同名表按 `assetId` 分开，原本只存表名的消费者保持其名称契约。
-- 报表人员取自所有未删除报表的负责人、维护人和未删除表的负责人。统计口径与时效优先使用自定义文字，再取结构化编码，最后沿用报表详情的旧字段推导。自由文本候选按需翻页，不需要读取报表正文或关联 JSON。
+- 分页模式接受 `page`、`pageSize` 和 `keyword`。页码从 1 开始，默认每页 20 项，最大 200 项。关键词在候选的可见名称、编码和辅助标签中按字面子串匹配，`%`、`_`、`~` 视作普通字符。隐藏的 schema 和全名不参与匹配。引用标签中嵌入的连接 URI 整段隐藏，凭据、路径和受限的连接定位信息在搜索、去重和计数前按相同规则脱敏。返回 `{items, page, pageSize, total}`，`total` 为完整筛选结果条数，越界页返回空数组并保留总数。
+- 表、字段和指标支持批量回显。重复传递 `ids` 参数，每次最多 100 个，例如 `GET /api/assets/references/fields?ids=12&ids=37`。只提交选中的 ID，空集合跳过请求。指标编码按原始拼写精确回显，大小写和重音不同的编码不能互相替代。回显模式不与分页、搜索或 `assetId` 混用，`page=1`，`pageSize` 为去重后的请求 ID 数，`total` 为命中数。缺失的旧引用保留原标识和快照，不能用同名条目替换。跨 schema 同名表按 `assetId` 分开，原本只存表名的消费者保持其名称契约。
+- 报表人员取自所有未删除报表的负责人、维护人和未删除表的负责人。统计口径与时效优先使用自定义文字，再取结构化编码，最后沿用报表详情的旧字段推导。旧描述中有重叠口径时优先匹配长词，例如“上一自然周”优先于“自然周”。自由文本候选按需翻页，不需要读取报表正文或关联 JSON。
 - `GET /api/reports/options` 同样需要 `report:write`，独立返回 `options` 中的报表类型、周期、统计口径、时效和部门字典。类型、部门、周期合并相应历史值，周期同时保留旧频率和详情展示值。字典失败或候选失败时分别提示并允许重试，不能用演示值替代。
 - 非法作用域、空 ID 或超出批量上限返回 422，数据源故障返回 503。先部署提供这些增量接口的服务，再升级编辑器。回退时先还原编辑器。原有完整列表、详情和导出接口保留原契约。
 

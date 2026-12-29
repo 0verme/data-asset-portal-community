@@ -2,10 +2,10 @@
 
 from sqlalchemy import case, func, literal, or_, select, true, union, union_all
 
-from ..db.catalog_labels import ExactCatalogLabel
+from ..db.catalog_labels import ExactCatalogLabel, ReferenceLabel
 from ..db.facade import database_transaction
 from ..db.tables import asset_domain, asset_field, asset_table, indicator_item, report_asset
-from ..security.public_field_policy import public_key_visible
+from ..security.public_field_policy import public_key_visible, redact_reference_text
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
 
@@ -51,6 +51,17 @@ def _read(fetch, statement, *, order, search, key=None, ids=None, keyword="", pa
     return {"items": rows, "page": page, "pageSize": page_size, "total": total}
 
 
+def _choices(fetch, statement, *, profile, search, **query):
+    # For matching, the database must see exactly the projected text. For plain
+    # paging or a keyed lookup only the returned rows need their labels masked.
+    result = _read(fetch, statement, search=(ReferenceLabel(column, profile) for column in search), **query)
+    for row in result["items"]:
+        for key, value in row.items():
+            if isinstance(value, str):
+                row[key] = redact_reference_text(value, profile)
+    return result
+
+
 def table_options(fetch, *, profile, schema_prefix, **query):
     t = asset_table.c
     domain = func.coalesce(func.nullif(func.trim(asset_domain.c.domain_name), ""), t.domain_code, "")
@@ -74,10 +85,11 @@ def table_options(fetch, *, profile, schema_prefix, **query):
         .select_from(asset_table.outerjoin(asset_domain, t.domain_code == asset_domain.c.domain_code))
         .where(t.is_deleted == "N")
     )
-    return _read(fetch, statement, key=t.asset_id, search=columns.values(), order=(t.table_name, t.asset_id), **query)
+    return _choices(fetch, statement, profile=profile, key=t.asset_id, search=columns.values(),
+                    order=(t.table_name, t.asset_id), **query)
 
 
-def field_options(fetch, *, asset_id=None, ids=None, **query):
+def field_options(fetch, *, profile=None, asset_id=None, ids=None, **query):
     if (asset_id is None) == (ids is None):
         raise ValueError("Specify an asset or selected field IDs")
     f = asset_field.c
@@ -95,21 +107,24 @@ def field_options(fetch, *, asset_id=None, ids=None, **query):
     statement = statement.where(state == "N")
     if asset_id is not None:
         statement = statement.where(f.asset_id == asset_id)
-    return _read(fetch, statement, key=f.field_id, ids=ids, search=(f.field_name, title),
-                 order=(f.asset_id, f.field_order, f.field_id), **query)
+    return _choices(fetch, statement, profile=profile, key=f.field_id, ids=ids,
+                    search=(f.field_name, title), order=(f.asset_id, f.field_order, f.field_id), **query)
 
 
-def indicator_options(fetch, normalize_dimension, **query):
+def indicator_options(fetch, normalize_dimension, *, profile=None, **query):
     i = indicator_item.c
+    name = func.coalesce(func.nullif(i.indicator_name, ""), i.indicator_id)
+    path = func.coalesce(i.path_desc, "")
     statement = select(
-        i.indicator_id.label("indicatorId"),
-        func.coalesce(func.nullif(i.indicator_name, ""), i.indicator_id).label("indicatorName"),
-        func.coalesce(i.path_desc, "").label("path"),
-        i.dimension_code.label("dimension"),
+        i.indicator_id.label("indicatorId"), name.label("indicatorName"),
+        path.label("path"), i.dimension_code.label("dimension"),
     ).where(i.is_deleted == "N")
-    result = _read(fetch, statement, key=i.indicator_id,
-                   search=(i.indicator_id, i.indicator_name, i.path_desc, i.dimension_code),
-                   order=(i.indicator_id, i.indicator_pk), **query)
+    if query.get("ids"):
+        # Preserve indexed IN in _read and check exact identity even under MySQL ai_ci.
+        statement = statement.where(ExactCatalogLabel(i.indicator_id).in_(query["ids"]))
+    result = _choices(fetch, statement, profile=profile, key=i.indicator_id,
+                      search=(i.indicator_id, name, path, i.dimension_code),
+                      order=(i.indicator_id, i.indicator_pk), **query)
     for row in result["items"]:
         row["dimension"] = normalize_dimension(row["dimension"])
     return result
@@ -118,7 +133,7 @@ def indicator_options(fetch, normalize_dimension, **query):
 def report_values(fetch, *, history=None, **query):
     """Distinct free-text history or the combined list of people (writers only)."""
     def label(column):
-        return ExactCatalogLabel(func.trim(column)).label("value")
+        return ExactCatalogLabel(ReferenceLabel(func.trim(column), "internal")).label("value")
 
     r = report_asset.c
     if history is None:
