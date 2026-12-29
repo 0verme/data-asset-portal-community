@@ -247,6 +247,40 @@ class _SystemPaginationContract:
                                  result["selected"])
             raise RuntimeError("rollback historical roles")
 
+    def test_role_picker_counts_only_assignable_codes_before_paging(self):
+        from backend.app.db.tables import rbac_role
+        from backend.app.services.system_management_service import SystemManagementService
+
+        svc = SystemManagementService()
+        prefix = self.prefix.lower()
+        entries = [("legacy", "N"), ("both", "Y"), ("Upper", "Y"), ("invalid.code", "Y"), (" spaced ", "Y")]
+        expected = [f"{prefix}both"]
+        if self.provider == "mysql":
+            # The default case-insensitive primary key can resolve the normalized spelling.
+            expected.append(f"{prefix}upper")
+        else:
+            # Case-sensitive keys can hold an enabled shadow of a disabled or enabled role.
+            entries.extend([("Legacy", "Y"), ("BOTH", "Y")])
+        with self.assertRaisesRegex(RuntimeError, "rollback aliases"), database_transaction():
+            execute_statements_core(self.profile, [
+                insert(rbac_role).values(role_code=prefix + suffix, name=prefix + suffix, enabled=enabled)
+                for suffix, enabled in entries
+            ])
+            query = {"keyword": prefix, "role_code": f"{prefix}legacy"}
+            result = svc.get_role_options(**query)
+            self.assertEqual(len(expected), result["total"])
+            self.assertCountEqual(expected, [item["roleCode"] for item in result["items"]])
+            self.assertEqual("disabled", result["selected"]["enabled"])
+            self.assertEqual(f"{prefix}legacy", result["selected"]["name"])
+            pages = [svc.get_role_options(**query, page=page, page_size=1)
+                     for page in range(1, len(expected) + 2)]
+            self.assertEqual(result["items"], [item for page in pages for item in page["items"]])
+            self.assertTrue(all(page["total"] == len(expected) for page in pages))
+            self.assertEqual([], pages[-1]["items"])
+            for code in expected:
+                self.assertEqual(code, svc._ensure_assignable_role(code))
+            raise RuntimeError("rollback aliases")
+
     def test_user_reset_matches_the_exact_account_spelling_on_all_providers(self):
         from backend.app.db.tables import admin_user
         from backend.app.services.system_management_service import SystemManagementService, SystemUserNotFoundError

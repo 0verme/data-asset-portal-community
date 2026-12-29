@@ -45,7 +45,18 @@ def _search_text(column, term):
 def role_options_statement(*, keyword, role_code, page, page_size):
     c = rbac_role.c
     roles = select(c.role_code, c.name, c.enabled, c.builtin)
-    matches = roles.where(_enabled(c.enabled))
+    # The editor sends a stripped lowercase code. Compare using the primary
+    # key's collation, exactly as assignment does. A case-sensitive database
+    # can hold both Legacy and legacy, but only the second is addressable.
+    code = func.lower(TrimCatalogLabel(c.role_code))
+    matches = roles.where(
+        _enabled(c.enabled),
+        c.role_code == code,
+        # Same shape as ROLE_CODE_RE. Checking length separately avoids a
+        # costly bounded repetition for each matching row in PostgreSQL.
+        func.length(c.role_code) <= 64,
+        code.regexp_match(r"^[a-z][a-z0-9_-]*$"),
+    )
     term = str(keyword or "").lower()
     if term:
         pattern = f"%{escape_like_keyword(term)}%"
