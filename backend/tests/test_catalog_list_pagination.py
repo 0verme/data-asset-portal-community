@@ -616,14 +616,21 @@ class _CatalogPaginationContract:
 
 
 class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase):
-    def _client(self):
+    def _client(self, **services):
         return TestClient(create_fastapi_app(
+            **services,
             identity_resolver=lambda _request: None, indicator_service_instance=self.indicator,
             report_service_instance=self.report, authorization_service_instance=AuthorizationService(),
         ))
 
     def test_root_import_summary_skips_the_final_directory_read_only_when_requested(self):
+        from backend.app.services.operation_log_service import OperationLogService
+
         service = RootService()
+        # Use the fixture profile even if services were imported before setUp.
+        audit = patch("backend.app.services.root_service.operation_log_service", OperationLogService())
+        audit.start()
+        self.addCleanup(audit.stop)
         row = {"abbr": "acct", "cn": "账户", "cat": "业务", "example": "acct_id"}
         created = service.import_roots({"items": [row]}, summary=True)
         self.assertEqual({"inserted": 1, "updated": 0}, created)
@@ -637,7 +644,7 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
         self.assertEqual((0, 1), (full["inserted"], full["updated"]))
         self.assertEqual(["账户信息"], [r["cn"] for r in full["items"] if r["abbr"] == "acct"])
 
-        client = self._client()
+        client = self._client(root_service_instance=service)
         path = "/api/roots/_lookup"
         with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
             self.assertEqual(401, client.get(path, params={"abbr": "acct"}).status_code)

@@ -360,3 +360,32 @@ test("Remote root lookup checks duplicates on submit and cancels an outdated sav
   expect(reads.full).toEqual([]);
   expect(reads.batches).toEqual([["base"], ["pending"], ["offline"], ["offline"]]);
 });
+
+test("Remote root import keeps a previous draft blocked after the replacement file fails", async ({ page }) => {
+  test.skip(!remote, "Checks the remote preview boundary.");
+  const imports = await installRootApiFixtures(page);
+  const reads = recordRootReads(page);
+  await page.addInitScript(() => {
+    FileReader.prototype.readAsText = function () {
+      queueMicrotask(() => this.dispatchEvent(new Event("error")));
+    };
+  });
+  await openRootImport(page);
+  const input = page.getByLabel("批量导入内容");
+  const submit = page.getByRole("button", { name: "确认导入" });
+  const draft = "abbr,cn\nbase,上次草稿";
+  await input.fill(draft);
+  await expect(submit).toBeEnabled();
+  await page.locator(".import-zone input[type=file]").setInputFiles({
+    name: "replacement.csv", mimeType: "text/csv", buffer: Buffer.from("abbr,cn\nother,另一份数据"),
+  });
+  await expect(page.getByRole("alert")).toContainText("文件读取失败");
+  await expect(submit).toHaveCount(0);
+  await expect(input).toHaveValue(draft);
+  expect(reads.batches).toEqual([["base"]]);
+  await page.getByRole("button", { name: "重新预览原有内容" }).click();
+  await expect(submit).toBeEnabled();
+  await expect(page.locator(".fields tbody tr")).toContainText("上次草稿");
+  expect(reads.batches).toEqual([["base"], ["base"]]);
+  expect(imports).toEqual([]);
+});

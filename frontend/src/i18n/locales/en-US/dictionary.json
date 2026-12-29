@@ -76,6 +76,8 @@
     "columnOrder": "Suggested column order: abbr, en, cn, cat, desc, example. Headers are detected automatically in the first row.",
     "inputLabel": "Bulk import content",
     "placeholder": "abbr,en,cn,cat,desc,example\nabbreviation,confirmed English name,Chinese meaning,category,usage description,example field name",
+    "fileFailed": "Could not read the file. Choose it again or paste the content.",
+    "restore": "Preview previous content again",
     "retry": "Check abbreviations again",
     "previewFailure": "Import preview failed",
     "actions": {

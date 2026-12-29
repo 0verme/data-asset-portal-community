@@ -75,6 +75,8 @@
     "columnOrder": "列顺序建议: abbr, en, cn, cat, desc, example。首行支持表头自动识别。",
     "inputLabel": "批量导入内容",
     "placeholder": "abbr,en,cn,cat,desc,example\n缩写,已确认的英文全称,中文含义,分类,用途说明,示例字段名",
+    "fileFailed": "文件读取失败，请重新选择文件或粘贴内容。",
+    "restore": "重新预览原有内容",
     "retry": "重新核对缩写",
     "previewFailure": "导入预览失败",
     "actions": {

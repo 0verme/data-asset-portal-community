@@ -532,6 +532,7 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
   const [showPreview, setShowPreview] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
   const fileRead = React.useRef<FileReader | null>(null);
+  const [fileFailed, setFileFailed] = React.useState(false);
   React.useEffect(() => () => fileRead.current?.abort(), []);
   const parsed = React.useMemo(() => {
     const result = parseRootImport(text, t);
@@ -640,8 +641,15 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
               const reader = new FileReader();
               fileRead.current = reader;
               setShowPreview(false);
-              reader.onerror = () => setShowPreview(Boolean(text.trim()));
+              setFileFailed(false);
+              reader.onerror = () => {
+                if (fileRead.current !== reader) return;
+                fileRead.current = null;
+                setFileFailed(true);
+              };
               reader.onload = () => {
+                if (fileRead.current !== reader) return;
+                fileRead.current = null;
                 const value = String(reader.result || "");
                 setText(value);
                 setShowPreview(true);
@@ -658,6 +666,8 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
           disabled={submitting}
           onChange={(event) => {
             fileRead.current?.abort();
+            fileRead.current = null;
+            setFileFailed(false);
             const value = event.target.value;
             setText(value);
             setShowPreview(Boolean(value.trim()));
@@ -666,6 +676,17 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
         />
       </div>
 
+      {fileFailed && (
+        <div>
+          <ActionErrorBanner title={t("import.previewFailure")} message={t("import.fileFailed")} />
+          {text.trim() && (
+            <Button className="btn" variant="secondary" type="button" onClick={() => {
+              setFileFailed(false);
+              setShowPreview(true);
+            }}>{t("import.restore")}</Button>
+          )}
+        </div>
+      )}
       {showPreview && !existingMap && (
         failure ? (
           <div>
