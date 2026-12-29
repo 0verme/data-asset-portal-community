@@ -24,6 +24,7 @@ from time import perf_counter
 from sqlalchemy import case, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
+from .system_page import system_counts, system_page
 from .common_code_service import (
     CommonCodeCategoryNotFoundError,
     CommonCodeDataSourceError,
@@ -487,8 +488,8 @@ class PushService(AuditActorMixin):
         return normalized_page, normalized_page_size
 
     @staticmethod
-    def _importance_value():
-        return func.coalesce(func.nullif(push_system.c.importance_level_code, ""), "normal")
+    def _importance_value(table=push_system):
+        return func.coalesce(func.nullif(table.c.importance_level_code, ""), "normal")
 
     def _build_system_where(self, status=None, protocol=None, dept=None, keyword=None,
                             importance_level=None, system_code=None, literal_keyword=False):
@@ -889,6 +890,21 @@ class PushService(AuditActorMixin):
             raise PushSystemNotFoundError(str(system_id))
         return rows[0]["system_code"]
 
+    def system_id_exists(self, system_code, exclude_code=None):
+        """Advisory preflight only. Writes still validate ownership and uniqueness."""
+        details = []
+        code = self._validate_id(system_code, "systemId", details, allow_numeric_prefix=True)
+        if details:
+            raise PushValidationError(details)
+        statement = select(push_system.c.system_id).where(
+            push_system.c.is_deleted == "N", push_system.c.system_code == code,
+        )
+        if exclude_code:
+            statement = statement.where(push_system.c.system_code != exclude_code)
+        return bool(self._fetch_rows_logged(
+            statement.limit(1), purpose="push system id probe", method="system_id_exists",
+        ))
+
     def _ensure_db_system_absent(self, system_code, exclude_system_id=None):
         statement = (
             select(push_system.c.system_id)
@@ -1019,19 +1035,19 @@ class PushService(AuditActorMixin):
             delete(push_job).where(push_job.c.system_id == int(system_id)),
         ]
 
-    def _system_page_order(self, sort_key=None, sort_direction=None):
+    def _system_page_order(self, sort_key=None, sort_direction=None, table=push_system):
         column = {
-            "id": push_system.c.system_code,
-            "name": push_system.c.system_name,
-            "protocol": push_system.c.protocol_type,
-            "dept": push_system.c.dept_name,
-            "importanceLevel": case((self._importance_value() == "important", 0), else_=1),
-        }.get(sort_key, case((self._importance_value() == "important", 0), else_=1))
+            "id": table.c.system_code,
+            "name": table.c.system_name,
+            "protocol": table.c.protocol_type,
+            "dept": table.c.dept_name,
+            "importanceLevel": case((self._importance_value(table) == "important", 0), else_=1),
+        }.get(sort_key, case((self._importance_value(table) == "important", 0), else_=1))
         primary = column.desc() if sort_direction == "desc" else column.asc()
-        return primary, push_system.c.system_code.asc(), push_system.c.system_id.asc()
+        return primary, table.c.system_code.asc(), table.c.system_id.asc()
 
     def get_push_system_page(self, status=None, protocol=None, dept=None, keyword=None, page=None, page_size=None,
-                             importance_level=None, sort_key=None, sort_direction=None):
+                             importance_level=None, sort_key=None, sort_direction=None, include_system_ids=True):
         """Lightweight explicit page; legacy unpaged consumers keep jobs/fields."""
         page, page_size = self._resolve_paging(page, page_size)
         with database_transaction():
@@ -1039,50 +1055,47 @@ class PushService(AuditActorMixin):
                 status=status, protocol=protocol, dept=dept, keyword=keyword,
                 importance_level=importance_level, literal_keyword=True,
             )
-            count_rows = self._fetch_rows_logged(
-                select(func.count().label("total")).select_from(push_system).where(*filters),
-                purpose="push filtered count", method="get_push_system_page",
-            )
+            parents = system_page(
+                select(*self._public_system_columns()).order_by(*self._system_page_order(sort_key, sort_direction)),
+                filters, keyword=keyword, page=page, page_size=page_size,
+            ).subquery("system_page")
+            # Correlate only after the offset. The outer ORDER BY is essential:
+            # the derived table's ordering alone is not a result-order contract.
             job_count = select(func.count()).select_from(push_job).where(
-                push_job.c.system_id == push_system.c.system_id, push_job.c.is_deleted == "N",
+                push_job.c.system_id == parents.c.system_id, push_job.c.is_deleted == "N",
             ).scalar_subquery()
             rows = self._fetch_rows_logged(
-                select(*self._public_system_columns(), job_count.label("live_job_count"))
-                .where(*filters).order_by(*self._system_page_order(sort_key, sort_direction))
-                .limit(page_size).offset((page - 1) * page_size),
+                select(parents, job_count.label("live_job_count"))
+                .order_by(*self._system_page_order(sort_key, sort_direction, parents)),
                 purpose="push system page", method="get_push_system_page", page=page, page_size=page_size,
             )
             items = [dict(self._to_public_system(row, []), jobCount=int(row["live_job_count"])) for row in rows]
-            columns = (push_system.c.status_code, push_system.c.protocol_type,
-                       push_system.c.dept_name, self._importance_value().label("importance_level"))
-            buckets = self._fetch_rows_logged(
-                select(*columns, func.count().label("total"))
-                .where(push_system.c.is_deleted == "N")
-                .group_by(
-                    push_system.c.status_code,
-                    push_system.c.protocol_type,
-                    push_system.c.dept_name,
-                    push_system.c.importance_level_code,
+            dimensions = (push_system.c.status_code, push_system.c.protocol_type, push_system.c.importance_level_code)
+            buckets, system_count, total = system_counts(
+                self._db.profile(), push_system, dimensions,
+                projections=(*dimensions[:2], self._importance_value().label("importance_level")),
+                filters=filters, keyword=keyword, page=page, rows=rows,
+                fetch=lambda stmt, purpose: self._fetch_rows_logged(
+                    stmt, purpose=f"push {purpose}", method="get_push_system_page",
                 ),
-                purpose="push global facets", method="get_push_system_page",
             )
             facets = {"status": {}, "protocol": {}, "dept": {}, "importanceLevel": {}}
-            system_count = 0
+            summary_fields = (("status", "status_code"), ("protocol", "protocol_type"),
+                              ("importanceLevel", "importance_level"))
             for row in buckets:
                 count = int(row["total"])
-                system_count += count
-                for key, field in (("status", "status_code"), ("protocol", "protocol_type"),
-                                   ("dept", "dept_name"), ("importanceLevel", "importance_level")):
+                fields = summary_fields if int(row["is_summary"]) else (("dept", "dept_name"),)
+                for key, field in fields:
                     value = row.get(field) or ""
                     if value:
                         facets[key][value] = facets[key].get(value, 0) + count
-            # Keep complete narrow candidates (not full system/job projections)
-            # for the existing duplicate-id and frequency option consumers.
-            ids = self._fetch_rows_logged(
-                select(push_system.c.system_code).where(push_system.c.is_deleted == "N")
-                .order_by(push_system.c.system_code, push_system.c.system_id),
-                purpose="push complete system id options", method="get_push_system_page",
-            )
+            ids = []
+            if include_system_ids:
+                ids = self._fetch_rows_logged(
+                    select(push_system.c.system_code).where(push_system.c.is_deleted == "N")
+                    .order_by(push_system.c.system_code, push_system.c.system_id),
+                    purpose="push complete system id options", method="get_push_system_page",
+                )
             frequencies = self._fetch_rows_logged(
                 select(push_job.c.freq_type, func.count().label("total"))
                 .select_from(push_job.join(push_system, push_job.c.system_id == push_system.c.system_id))
@@ -1091,7 +1104,7 @@ class PushService(AuditActorMixin):
                 purpose="push global frequency options and job count", method="get_push_system_page",
             )
             return {
-                "items": items, "total": int(count_rows[0]["total"]), "page": page, "pageSize": page_size,
+                "items": items, "total": total, "page": page, "pageSize": page_size,
                 "facets": facets,
                 "options": {
                     "systemIds": [row["system_code"] for row in ids],

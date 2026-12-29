@@ -144,7 +144,6 @@ export interface UsePushModuleResult {
   pushFacets: PushFacets;
   currentSystem: PublicPushSystem | null;
   currentJob: PublicPushJob | null;
-  pushIds: string[];
   pushDepts: DictOption[];
   recentPushSystems: PublicPushSystem[];
   pushAdminDetail: PushSystemItem | null;
@@ -201,6 +200,7 @@ export function usePushModule({
     setPushListError(null);
     try {
       const result = await getPushSystemPage({
+        includeSystemIds: false,
         keyword: query, status: pushFilter.status || undefined, protocol: pushFilter.protocol || undefined,
         dept: pushFilter.dept || undefined, importanceLevel: pushFilter.importanceLevel || undefined,
         page: pushPage, pageSize: pushPageSize, sortKey: pushSort.split(':')[0], sortDirection: pushSort.split(':')[1],
@@ -440,7 +440,6 @@ export function usePushModule({
     return currentSystem.jobs.find((job) => job.id === pushRoute.job) || null;
   }, [currentSystem, pushRoute.job]);
 
-  const pushIds = pushPageData?.options.systemIds ?? [];
   const pushDepts = useMemo(() => pushDeptOptions.filter((item) => item.value), [pushDeptOptions]);
   const recentPushSystems = useMemo(
     () =>
@@ -493,7 +492,6 @@ export function usePushModule({
     pushFacets,
     currentSystem,
     currentJob,
-    pushIds,
     pushDepts,
     recentPushSystems,
     pushAdminDetail,

@@ -20,11 +20,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
 from backend.app.authorization.core import AuthorizationService
+from backend.app.db.core import _compile_for_jdbc
 from backend.app.db.facade import clear_engine_cache, connect_with_profile
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
 from backend.app.services.common_code_service import common_code_service
-from backend.app.services.push_service import PushService, PushSystemNotFoundError
+from backend.app.services.push_service import PushService, PushSystemNotFoundError, PushValidationError
 from backend.app.services.upstream_service import UpstreamService
 
 
@@ -55,6 +56,7 @@ class SystemListPaginationTests(unittest.TestCase):
         self.push = PushService()
         self.sql: list[str] = []
         self.statements = []
+        self.result_sizes = []
 
         def traced_connect(*args, **kwargs):
             connection = connect_with_profile(*args, **kwargs)
@@ -69,7 +71,9 @@ class SystemListPaginationTests(unittest.TestCase):
 
             def record(statement, fetch=original):
                 self.statements.append(statement)
-                return fetch(statement)
+                rows = fetch(statement)
+                self.result_sizes.append(len(rows))
+                return rows
 
             recorder = patch.object(service, "_fetch_rows", side_effect=record)
             recorder.start()
@@ -168,6 +172,23 @@ class SystemListPaginationTests(unittest.TestCase):
         self.assertTrue(all(item["dbType"] == "PostgreSQL" for item in result["items"]))
         self.assertEqual(["MySQL", "PostgreSQL"], result["options"]["dbTypes"])
 
+    def test_missing_db_type_dictionary_allows_legacy_alias_but_empty_dictionary_does_not(self):
+        self.connection.execute("UPDATE dwp.p_upstream_system SET db_type = 'SQL_SERVER' WHERE system_pk = 7")
+        self.connection.commit()
+        absent = self.upstream.get_system_page(db_type="SQL Server", page=1)
+        self.assertEqual(1, absent["total"])
+        self.assertEqual("SQL_SERVER", absent["items"][0]["dbType"])
+        self.connection.execute(
+            "INSERT INTO dwp.p_code_category (category_id, category_code, category_name) "
+            "VALUES (876, 'UPSTREAM_DB_TYPE', 'Empty')"
+        )
+        self.connection.commit()
+        common_code_service.invalidate(["UPSTREAM_DB_TYPE"])
+        self.addCleanup(common_code_service.invalidate, ["UPSTREAM_DB_TYPE"])
+        empty = self.upstream.get_system_page(db_type="SQL Server", page=1)
+        self.assertEqual(0, empty["total"])
+        self.assertEqual(absent["facets"], empty["facets"])
+
     def test_upstream_page_count_has_same_strict_search_policy_as_items(self):
         for profile, count in (("strict", 0), ("internal", 1)):
             for keyword in ("locator-7", "person-7"):
@@ -202,6 +223,51 @@ class SystemListPaginationTests(unittest.TestCase):
         self.assertFalse(any("p_push_job_field" in statement for statement in self.sql))
         self.assertFalse(any("source_path" in statement or "host_name" in statement for statement in self.sql))
 
+    def test_push_portal_reads_a_bounded_page_without_an_id_directory(self):
+        client = self._client()
+        for extra in (0, 200):
+            with self.subTest(extra=extra):
+                self.connection.executemany(
+                    "INSERT INTO dwp.p_push_system "
+                    "(system_id, system_code, system_name, system_abbr, protocol_type, host_name, "
+                    "port_no, dept_name, status_code, importance_level_code) "
+                    "VALUES (?, ?, 'More', 'ADD', 'FTP', 'host.invalid', 22, 'Dept 0', 'enabled', 'normal')",
+                    [(1000 + n, f"Z{n}") for n in range(extra)],
+                )
+                self.connection.commit()
+                for options, expected in (({}, 7 + extra), ({"status": "enabled"}, 4 + extra),
+                                          ({"keyword": "needle"}, 3), ({"keyword": "absent"}, 0)):
+                    self.result_sizes.clear()
+                    response = client.get("/api/push/systems", params={
+                        "page": 1, "pageSize": 2, "includeSystemIds": "false", **options,
+                    })
+                    self.assertEqual(200, response.status_code)
+                    page = response.json()
+                    self.assertEqual([], page["options"]["systemIds"])
+                    self.assertEqual((expected, 7 + extra), (page["total"], page["stats"]["systemCount"]))
+                    self.assertEqual(min(2, expected), len(page["items"]))
+                    self.assertEqual(3, len(self.result_sizes), self.result_sizes)
+                    self.assertLessEqual(sum(self.result_sizes), 14)
+                self.result_sizes.clear()
+                deep = self.push.get_push_system_page(keyword="needle", page=4, page_size=1,
+                                                      include_system_ids=False)
+                self.assertEqual(([], 3), (deep["items"], deep["total"]))
+                self.assertEqual(4, len(self.result_sizes))
+
+    def test_upstream_page_reads_count_filters_and_unload_times_once(self):
+        for filters, expected in (({}, 7), ({"status": "enabled"}, 4), ({"keyword": "23:15"}, 7),
+                                  ({"keyword": "none"}, 0)):
+            with self.subTest(filters=filters):
+                self.result_sizes.clear()
+                page = self.upstream.get_system_page(page=1, page_size=1, **filters)
+                self.assertEqual(expected, page["total"])
+                # The fixture has two unload times per system. Empty pages skip that query.
+                self.assertEqual(3 if expected else 2, len(self.result_sizes))
+                self.assertEqual(7, page["stats"]["systemCount"])
+        self.result_sizes.clear()
+        deep = self.upstream.get_system_page(keyword="23:15", page=8, page_size=1)
+        self.assertEqual(([], 7, 3), (deep["items"], deep["total"], len(self.result_sizes)))
+
     def test_push_facets_group_by_raw_importance_for_gaussdb_dws_compatibility(self):
         self.connection.execute(
             "UPDATE dwp.p_push_system SET importance_level_code = '' WHERE system_id = 6"
@@ -215,7 +281,8 @@ class SystemListPaginationTests(unittest.TestCase):
         # backend.app.db.core; preserve the normalized SELECT but GROUP BY the
         # underlying column, which is accepted by the GaussDB SQL parser.
         facet_statements = [
-            statement for statement in self.statements
+            statement for query in self.statements
+            for statement in getattr(query, "selects", (query,))
             if "importance_level" in str(statement.compile(dialect=postgresql.dialect())).lower()
             and statement._group_by_clauses
         ]
@@ -297,11 +364,12 @@ class SystemListPaginationTests(unittest.TestCase):
     def test_upstream_dictionary_queries_are_constant_not_per_returned_system(self):
         counts = []
         for size in (1, 7):
-            with patch.object(self.upstream, "_get_option_contract", wraps=self.upstream._get_option_contract) as options:
+            with patch.object(common_code_service, "get_items_batch", wraps=common_code_service.get_items_batch) as options, \
+                    patch.object(common_code_service, "get_items", side_effect=AssertionError("single dictionary read")):
                 result = self.upstream.get_system_page(page=1, page_size=size)
                 self.assertEqual(size, len(result["items"]))
                 counts.append(options.call_count)
-        self.assertEqual([4, 4], counts)
+        self.assertEqual([1, 1], counts)
 
     def test_page_size_defaults_clamp_and_legacy_limit_precedence_at_routes(self):
         client = self._client()
@@ -334,6 +402,33 @@ class SystemListPaginationTests(unittest.TestCase):
             self.assertEqual(401, client.get(route).status_code)
         self.assertEqual("PUSH_07", client.get("/api/push/systems/PUSH_07").json()["data"]["id"])
         self.assertEqual("up_07", client.get("/api/upstreams/systems/up_07").json()["data"]["id"])
+
+    def test_job_count_correlates_with_the_page_and_dws_binds_are_positional(self):
+        self.push.get_push_system_page(status="enabled", page=2, page_size=2, include_system_ids=False)
+        outer = self.statements[0]
+        (parents,) = outer.get_final_froms()
+        self.assertEqual(2, parents.element._limit)
+        self.assertEqual(2, parents.element._offset)
+        self.assertNotIn("live_job_count", parents.c.keys())
+        self.assertIn("live_job_count", outer.selected_columns.keys())
+        self.upstream.get_system_page(db_type="PostgreSQL", page=2, page_size=2)
+        for statement in self.statements:
+            sql, params, _ = _compile_for_jdbc("offline", statement, config={"type": "gaussdb", "schema": "dwp"})
+            self.assertEqual(sql.count("?"), len(params))
+            self.assertNotIn("POSTCOMPILE", sql)
+
+    def test_system_id_probe_reuses_write_validation_without_reading_invalid_ids(self):
+        with self.assertRaises(PushValidationError):
+            self.push.system_id_exists("bad-id")
+        self.assertEqual([], self.result_sizes)
+        self.assertTrue(self.push.system_id_exists(" PUSH_07 "))
+        self.assertFalse(self.push.system_id_exists("PUSH_08"))
+        self.assertFalse(self.push.system_id_exists("PUSH_07", "PUSH_07"))
+        self.assertEqual([1, 0, 0], self.result_sizes)
+
+    def test_system_id_check_requires_write_before_service(self):
+        with patch.object(self.push, "system_id_exists", side_effect=AssertionError("probe without write")):
+            self.assertEqual(401, self._client().get("/api/push/system-id?systemId=PUSH_01").status_code)
 
     def test_empty_catalog_and_all_sql_statements_compile_for_existing_providers(self):
         self.connection.execute("UPDATE dwp.p_upstream_system SET is_deleted = 'Y'")

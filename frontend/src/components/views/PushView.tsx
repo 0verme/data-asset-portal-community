@@ -97,7 +97,6 @@ export function PushView({
     currentJob,
     pushAdminDetail,
     pushAdminDetailLoading,
-    pushIds,
     pushDepts,
   } = push;
   const needsBusinessOptions = ["sysNew", "sysEdit", "jobNew", "jobEdit"].includes(pushRoute.page);
@@ -347,7 +346,6 @@ export function PushView({
     return (
       <SystemEditor
         mode="new"
-        existingIds={pushIds}
         depts={editorDepts}
         protocolOptions={editorProtocols}
         authOptions={editorAuthTypes}
@@ -375,7 +373,6 @@ export function PushView({
       <SystemEditor
         mode="edit"
         initial={pushAdminDetail}
-        existingIds={pushIds}
         depts={editorDepts}
         protocolOptions={editorProtocols}
         authOptions={editorAuthTypes}

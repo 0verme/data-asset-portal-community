@@ -124,6 +124,7 @@ function toPublicSystem(system: PushSystemItem & { systemId?: number | undefined
 }
 
 export interface PushQueryParams {
+  includeSystemIds?: boolean | undefined;
   importanceLevel?: string | undefined;
   keyword?: string | undefined;
   status?: string | undefined;
@@ -145,6 +146,17 @@ export async function getPushSystems(params: PushQueryParams = {}): Promise<Publ
     return normalizeCollection<PublicPushSystem>(payload);
   }
   return readStore().map((system, index) => toPublicSystem({ ...system, systemId: index + 1 }));
+}
+
+export async function pushSystemIdExists(systemId: string, excludeId: string, signal: AbortSignal): Promise<boolean> {
+  if (API_MODE !== 'remote') {
+    return mockSystems.some((system) => system.id === systemId && system.id !== excludeId);
+  }
+  const response = await requestRemote<{ exists?: unknown }>('/push/system-id', {
+    params: { systemId, excludeId }, signal,
+  });
+  if (typeof response?.exists !== 'boolean') throw new Error('Invalid system ID check response');
+  return response.exists;
 }
 
 export interface PushSystemPage {
@@ -199,7 +211,8 @@ export async function getPushSystemPage(params: PushQueryParams = {}): Promise<P
     items: matches.slice((page - 1) * pageSize, page * pageSize).map((item) => ({ ...item, jobCount: item.jobs.length, jobs: [] })),
     total: matches.length, page, pageSize, facets,
     options: {
-      systemIds: all.map((item) => item.id).sort(), protocols: Object.keys(facets.protocol).sort(), depts: Object.keys(facets.dept).sort(),
+      systemIds: params.includeSystemIds === false ? [] : all.map((item) => item.id).sort(),
+      protocols: Object.keys(facets.protocol).sort(), depts: Object.keys(facets.dept).sort(),
       freqTypes: [...new Set(all.flatMap((item) => item.jobs.map((job) => job.freqType)).filter(Boolean))].sort(),
     },
     stats: { systemCount: all.length, jobCount: all.reduce((sum, item) => sum + item.jobs.length, 0) },
