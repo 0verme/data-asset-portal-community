@@ -217,7 +217,7 @@ class HealthChecksTests(unittest.TestCase):
                 self.assertEqual({}, inspect([entry], []))
                 self.assertEqual({}, inspect([], [entry]))
         for entry in ({"assetId": 0}, {"assetId": True}, {"assetId": -1}, {"assetId": "1x"},
-                      {"tableName": "\t  "}, {"assetId": 10, "availability": "unknown"}):
+                      {"tableName": "\t  "}, {"tableName": "\u00a0\u2003"}, {"assetId": 10, "availability": "unknown"}):
             self.assertEqual({}, inspect([entry], []))
         for code in (" ", 123, "01", "invalid-code"):
             self.assertEqual({}, inspect([], [{"indicatorId": code}]))
@@ -232,6 +232,13 @@ class HealthChecksTests(unittest.TestCase):
         self.assertEqual({"reviewed": ([], False)}, inspect(tables[:256], metrics[:256]))
         self.assertEqual({}, inspect(tables, []))
         self.assertEqual({}, inspect([], metrics))
+
+    def test_json_whitespace_is_distinct_from_a_corrupt_blank_document(self):
+        for value in (" ", "\n\t", "\u3000", "\u3000[]"):
+            self.script(f"UPDATE p_report_asset SET related_tables_json='{value}'")
+            self.assertEqual({}, self.inspect("report"))
+        self.script("UPDATE p_report_asset SET related_tables_json='\t[ \n ]\r'")
+        self.assertEqual({"reviewed": ([("REPORT_LINK_MISSING", 1)], False)}, self.inspect("report"))
 
     def test_mapping_limit_precedes_grouping_and_is_per_approved_table(self):
         self.script("""

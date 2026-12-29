@@ -164,6 +164,8 @@ Issue a new credential with `catalog.health` for the dedicated listener above. E
 }
 ```
 
+Readiness, table risks and health checks treat null, empty and whitespace-only metadata as missing. This includes tabs, line breaks and ideographic spaces, following Python `str.strip()`.
+
 Approve up to 128 records across all modules. Use the exact primary key and registered name or code, and a safe public alias (`ref`, 1–64 ASCII letters, digits, underscores or hyphens). Both the record ID and alias must be unique within each module. Review any identity change before reactivation. See the [binding table](../../docs/configuration.md#机器体检配置) for database column names.
 
 | Module | Check and additional approval |

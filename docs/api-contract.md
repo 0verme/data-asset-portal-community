@@ -163,6 +163,7 @@ for the complete route classification, redaction boundary and direct API matrix.
 `GET /api/assets/tables`、`GET /api/indicators`、`GET /api/reports` 以及 `GET /api/api-assets` 与 `GET /api/api-assets/page` 接受可选查询参数 `readiness=incomplete`。省略时维持原有行为。该筛选只对已登录、菜单启用且具备模块读取权限的用户开放。匿名目录即使可读也不能用它推断具体记录的治理情况。编辑仍需原写权限。
 
 - 仅传此筛选时，列表总数等于同一时刻、同一身份的 `GET /api/portal/readiness` 对应模块的 `denominator - numerator`。其他列表筛选取交集，先筛选再分页，原有摘要、分面及返回结构不变。
+- 就绪度、表风险和机器体检对文本统一按 Python `str.strip()` 的空白集合判断。NULL、空串、仅含全角空格、制表符或换行等空白均视为缺失，含正文的值不会因两端空白被排除。报表空关联数组允许括号内外有 JSON 合法空白。已存关联 JSON 只含空白时仍属于损坏数据，机器体检标为未知。
 - 表检查负责人和表说明，指标检查口径和来源表或结果表，报表检查关联表或指标，API 检查关联记录。各模块排除已删除记录，后三者只计启用项。
 - 下钻会清空当前的其他筛选条件并回到第一页。列表刷新可还原筛选，从编辑或详情通过页面控件返回仍保留来源列表的筛选，清除后回到普通列表。保存表时空白负责人和表说明保留为空，避免将显示占位文字作为达标依据。表详情的可选风险项覆盖更多问题，其数量与列表未达标数不一一对应。
 

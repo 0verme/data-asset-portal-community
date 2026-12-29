@@ -25,8 +25,8 @@ def seed_health(sql):
     # Only field 1 is approved. Gaps in the other fields and hidden tables
     # must not affect the review. No descriptive text can become a tool instruction.
     with sql:
-        sql.execute('UPDATE p_asset_table SET owner_name=NULL,table_desc=NULL,table_cn_name=? '
-                    'WHERE asset_id=?', (INSTRUCTION, ROOT))
+        sql.execute('UPDATE p_asset_table SET owner_name=?,table_desc=?,table_cn_name=? '
+                    'WHERE asset_id=?', ('\u3000\t', '\n\r\u00a0', INSTRUCTION, ROOT))
         sql.execute("UPDATE p_asset_field SET field_cn_name='Amount',field_desc=? WHERE field_id=1",
                     (INSTRUCTION,))
         sql.execute('UPDATE p_asset_table SET table_desc=? WHERE asset_id=?', (INSTRUCTION, HIDDEN))

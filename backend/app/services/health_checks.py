@@ -2,6 +2,7 @@
 
 from sqlalchemy import Integer, String, and_, case, column, func, or_, select, table, true, values
 
+from ..db.catalog_labels import TrimCatalogLabel
 from ..db.manual_governance import registration
 from ..db.tables import (
     api_asset,
@@ -70,7 +71,7 @@ def _table_checks(read, approved, account):
         return {}
     g = table_grants(tables.values())
     t = asset_table.c
-    sourced = func.coalesce(t.source_key, "") != ""
+    sourced = present(t.source_key)
     checks = {
         "MISSING_OWNER": ~present(t.owner_name),
         "MISSING_DESCRIPTION": ~present(t.table_desc),
@@ -197,15 +198,15 @@ def _report_links(value, *, indicator=False):
     item = entries.c.value
     if indicator:
         # The same identifier grammar as indicator_service.INDICATOR_ID_RE.
-        code = func.trim(func.json_extract(item, "$.indicatorId"))
+        code = TrimCatalogLabel(func.json_extract(item, "$.indicatorId"))
         registered = and_(
             func.json_type(item, "$.indicatorId") == "text",
             code.bool_op("GLOB")("[A-Za-z]*"), ~code.bool_op("GLOB")("*[^A-Za-z0-9_]*"),
         )
     else:
         kind = func.json_type(item, "$.assetId")
-        number = func.trim(func.json_extract(item, "$.assetId"))
-        name = func.trim(func.json_extract(item, "$.tableName"), " \t\r\n\v\f\u3000")
+        number = TrimCatalogLabel(func.json_extract(item, "$.assetId"))
+        name = TrimCatalogLabel(func.json_extract(item, "$.tableName"))
         registered = or_(
             and_(kind.in_(("integer", "text")), ~number.bool_op("GLOB")("*[^0-9]*"),
                  number.cast(Integer).between(1, 9007199254740991)),
@@ -219,7 +220,9 @@ def _report_links(value, *, indicator=False):
     valid_entry = case((entries.c.type == "object", and_(registered, available)), else_=False)
     invalid = select(1).select_from(entries).where(valid_entry.is_not(True)).correlate(report_asset).exists()
     valid = case(
-        (~present(value), True),
+        # Persisted JSON accepts only NULL / empty as legacy absence.
+        # A nonempty whitespace string is corruption, not an empty list.
+        (func.coalesce(func.length(value), 0) == 0, True),
         (func.json_valid(value) == 0, False),
         (func.json_type(value) != "array", False),
         (func.json_array_length(value) > _MAX_REPORT_LINKS, False),

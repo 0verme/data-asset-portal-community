@@ -103,6 +103,22 @@ class HealthTransportTests(unittest.TestCase):
         self.change("DELETE FROM p_role_permission WHERE permission_code='metadata:read'")
         self.get("summary", 403)
 
+    def test_whitespace_summary_page_and_evidence_are_consistent(self):
+        blank = "\u3000\t\n\r\u00a0"
+        self.change("UPDATE p_asset_table SET owner_name=?,table_desc=?,source_key=? WHERE asset_id=10",
+                    (blank, blank, blank))
+        self.change("UPDATE p_asset_field SET field_cn_name='field',field_desc=? WHERE field_id=1", (blank,))
+        self.assertEqual(3, self.summary()["dwm"]["issues"])
+        rules = {item["ruleCode"] for item in self.get("issues", module="dwm")["items"]}
+        self.assertEqual({"MISSING_OWNER", "MISSING_DESCRIPTION", "FIELD_DESCRIPTION_GAPS"}, rules)
+        detail = self.get("evidence", module="dwm", ref="sales", ruleCode="MISSING_OWNER")
+        self.assertEqual(["owner_name"], detail["missingFields"])
+        self.change("UPDATE p_asset_table SET owner_name=?,table_desc=? WHERE asset_id=10",
+                    (blank + "owner", "document" + blank))
+        self.change("UPDATE p_asset_field SET field_desc=? WHERE field_id=1", (blank + "field",))
+        self.assertEqual(0, self.summary()["dwm"]["issues"])
+        self.get("evidence", 404, module="dwm", ref="sales", ruleCode="MISSING_OWNER")
+
     def test_cursor_projection_scope_and_lost_access(self):
         args = dict(module="dwm", limit=1)
         first = self.get("issues", **args)
