@@ -187,12 +187,12 @@ export async function getPushNavigation(signal: AbortSignal): Promise<PushNaviga
   return result;
 }
 
-export async function getPushSystemPage(params: PushQueryParams = {}): Promise<PushSystemPage> {
+export async function getPushSystemPage(params: PushQueryParams = {}, signal?: AbortSignal): Promise<PushSystemPage> {
   const page = Math.max(1, params.page || 1);
   const pageSize = Math.max(1, params.pageSize || 20);
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/push/systems', {
-      params: { ...params, page, pageSize }, timeout: LONG_REQUEST_TIMEOUT,
+      params: { ...params, page, pageSize }, signal, timeout: LONG_REQUEST_TIMEOUT,
     }) as PushSystemPage;
     if (!payload || !Array.isArray(payload.items) || !Number.isFinite(payload.total) || !payload.facets || !payload.options || !payload.stats) {
       throw new Error('Invalid push page payload');

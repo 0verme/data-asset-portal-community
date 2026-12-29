@@ -331,6 +331,11 @@ class _SystemPaginationContract:
         code = self.push_codes[0]
         addresses = [
             "https://demo.invalid/daily.csv",
+            "https://demo.invalid/daily.csv?mode=visible#",
+            "https://demo.invalid/daily.csv?user=hiddenZero#",
+            "https://demo.invalid/daily.csv#",
+            "https://demo.invalid/daily.csv?mode=visible#source#",
+            "https://demo.invalid/daily.csv?mode=visible&user=hiddenLast#page",
             "Daily? Research & Development https://demo.invalid/daily.csv ready?",
             "A? https://demo.invalid/daily.csv?name=test&pwd=hiddenWord ready? &",
             "https://demo.invalid/daily.csv?mode=visible#footer&auth=visible",
@@ -350,7 +355,7 @@ class _SystemPaginationContract:
             for profile in ("internal", "strict"):
                 projected = redact_public_push_system(original, profile=profile)["jobs"]
                 for term in ("", "demo.invalid", "hidden", "synthetic", "已隐藏", "mode=visible",
-                             "sslmode=verify", "csv?one=1&two", "daily.csv", "daily?", "ready?", "auth=visible"):
+                             "sslmode=verify", "csv?one=1&two", "daily.csv", "daily?", "ready?", "auth=visible", "#"):
                     with self.subTest(address=address, profile=profile, keyword=term):
                         result = self.push.get_push_system_view(code, "jobs", keyword=term, profile=profile)
                         expected = [job["sourceFileName"] for job in projected

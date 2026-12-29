@@ -204,6 +204,8 @@ export function usePushModule({
   const [pushDetailLoading, setPushDetailLoading] = useState(false);
   const [recentSystemRecords, setRecentSystemRecords] = useState<PublicPushSystem[]>([]);
   const listSequence = useRef(0);
+  const listLifetime = useRef<AbortController | null>(null);
+  const pendingWrites = useRef(new Set<{ owners: (string | undefined)[]; done: Promise<unknown> }>());
   const detailSequence = useRef(0);
   const listKey = JSON.stringify([query, pushFilter.status, pushFilter.protocol, pushFilter.dept,
     pushFilter.importanceLevel, pushPage, pushPageSize, pushSort, canEdit]);
@@ -220,7 +222,7 @@ export function usePushModule({
         keyword: query, status: pushFilter.status || undefined, protocol: pushFilter.protocol || undefined,
         dept: pushFilter.dept || undefined, importanceLevel: pushFilter.importanceLevel || undefined,
         page: pushPage, pageSize: pushPageSize, sortKey: pushSort.split(':')[0], sortDirection: pushSort.split(':')[1],
-      });
+      }, listLifetime.current?.signal);
       if (sequence !== listSequence.current || latestListKey.current !== listKey) return;
       if (result.pageSize !== pushPageSize) setPushPageSize(result.pageSize);
       const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
@@ -255,6 +257,18 @@ export function usePushModule({
     pushPage, pushPageSize, pushSort, listKey]);
   const listPage = pushRoute.page === 'systems';
   const loadList = active && listPage;
+  useLayoutEffect(() => {
+    if (!loadList) return;
+    // A list opened while a write was pending may still be in flight when
+    // it commits. Never reuse that GET for the post-commit refresh.
+    const controller = new AbortController();
+    listLifetime.current = controller;
+    return () => {
+      listLifetime.current = null;
+      controller.abort();
+    };
+  }, [loadList, listReloadVersion]);
+
   useLayoutEffect(() => {
     // Route and authorization can settle in the same commit. Do not issue
     // network requests from an effect already replaced during mount.
@@ -300,6 +314,7 @@ export function usePushModule({
   }, [active, routePage, sys, job, canEdit]);
 
   const jobList = routePage === 'jobs';
+  const editing = ['sysEdit', 'jobEdit', 'jobNew'].includes(routePage);
   const jobFilterKey = JSON.stringify([sys, query]);
   const jobKeyword = jobList ? (jobFilter?.key === jobFilterKey ? jobFilter.value : query.trim()) : '';
   const positionKey = JSON.stringify([sys, jobKeyword]);
@@ -324,6 +339,13 @@ export function usePushModule({
     setPushDetailLoading(true);
     async function loadDetail(systemId: string) {
       try {
+        if (editing) {
+          // A reopened editor must not load the pre-commit fields and then
+          // send them back as a full replacement on its next save.
+          const pending = [...pendingWrites.current].filter(({ owners }) => owners.includes(systemId));
+          if (pending.length) await Promise.allSettled(pending.map(({ done }) => done));
+          if (signal.aborted) return;
+        }
         let system: PublicPushSystem;
         let item: PushSystemItem | null = null;
         let total = 0;
@@ -360,7 +382,7 @@ export function usePushModule({
       detailSequence.current += 1;
       controller.abort();
     };
-  }, [detailId, jobList, jobId, admin, jobPage, jobPageSize, jobKeyword, positionKey, detailKey]);
+  }, [detailId, editing, jobList, jobId, admin, jobPage, jobPageSize, jobKeyword, positionKey, detailKey]);
 
   useEffect(() => {
     setPushView(initialView || DEFAULT_PUSH_VIEW);
@@ -430,6 +452,16 @@ export function usePushModule({
     pushGoJob(systemId, jobId);
   };
 
+  async function trackWrite(done: Promise<unknown>, ...owners: (string | undefined)[]): Promise<void> {
+    const entry = { owners, done };
+    pendingWrites.current.add(entry);
+    try {
+      await done;
+    } finally {
+      pendingWrites.current.delete(entry);
+    }
+  }
+
   function canReturnAfterWrite(origin: typeof screen.current, ...affected: (string | undefined)[]): boolean {
     const current = screen.current;
     if (!current) return false;
@@ -450,8 +482,8 @@ export function usePushModule({
     const origin = screen.current;
     await runProtectedMutation(
       async () => {
-        if (oldId) await savePushSystemMetadata(system, oldId);
-        else await savePushSystem(system);
+        const write = oldId ? savePushSystemMetadata(system, oldId) : savePushSystem(system);
+        await trackWrite(write, oldId, system.id);
         invalidateNavigation();
         if (!canReturnAfterWrite(origin, oldId, system.id)) return;
         clearModuleNavigationState('push');
@@ -468,7 +500,7 @@ export function usePushModule({
     const origin = screen.current;
     await runProtectedMutation(
       async () => {
-        await deletePushSystem(systemId);
+        await trackWrite(deletePushSystem(systemId), systemId);
         invalidateNavigation();
         if (!canReturnAfterWrite(origin, systemId)) return;
         clearModuleNavigationState('push');
@@ -481,14 +513,15 @@ export function usePushModule({
   };
 
   const handleSavePushJob = async (job: PushJobItem, oldId?: string): Promise<void> => {
-    if (!pushRoute.sys) return;
+    const systemId = pushRoute.sys;
+    if (!systemId) return;
     const origin = screen.current;
     await runProtectedMutation(
       async () => {
-        await savePushJob(pushRoute.sys!, job, oldId);
-        if (!canReturnAfterWrite(origin, pushRoute.sys!)) return;
+        await trackWrite(savePushJob(systemId, job, oldId), systemId);
+        if (!canReturnAfterWrite(origin, systemId)) return;
         clearModuleNavigationState('push');
-        setPushRoute(getPushInterfaceDetailRoute(pushRoute.sys!, job.id) as PushRoute);
+        setPushRoute(getPushInterfaceDetailRoute(systemId, job.id) as PushRoute);
         scrollMainToTop();
       },
       (error) => pushErrorMessage(error, "error.saveJob", i18n.getFixedT(null, "push")),
@@ -497,13 +530,14 @@ export function usePushModule({
   };
 
   const handleDeletePushJob = async (jobId: string): Promise<void> => {
-    if (!pushRoute.sys) return;
+    const systemId = pushRoute.sys;
+    if (!systemId) return;
     const origin = screen.current;
     await runProtectedMutation(
       async () => {
-        await deletePushJob(pushRoute.sys!, jobId);
-        if (!canReturnAfterWrite(origin, pushRoute.sys!)) return;
-        setPushRoute(getPushSystemDetailRoute(pushRoute.sys!) as PushRoute);
+        await trackWrite(deletePushJob(systemId, jobId), systemId);
+        if (!canReturnAfterWrite(origin, systemId)) return;
+        setPushRoute(getPushSystemDetailRoute(systemId) as PushRoute);
         scrollMainToTop();
       },
       (error) => pushErrorMessage(error, "error.deleteJob", i18n.getFixedT(null, "push")),

@@ -435,7 +435,7 @@ def sanitize_connection_text(value: str) -> str:
     return _CONNECTION_URI.sub(lambda match: sanitize_connection_uri(match.group(0)), value)
 
 
-def catalog_uri_patterns(*, max_units: int | None = None) -> tuple[str, str, str, str]:
+def catalog_uri_patterns(*, max_units: int | None = None) -> tuple[str, str, str, str, str]:
     """Scope SQL replacements to the same URI fragments as the Python policy.
 
     Query separators can occur in ordinary text, paths and fragments. Verify
@@ -453,7 +453,10 @@ def catalog_uri_patterns(*, max_units: int | None = None) -> tuple[str, str, str
     pair = rf"""{names}(?:=[^\s&#'"<>]*)?"""
     followed = rf"({separator})(?:(?:{pair})?&)+"
     last = rf"""{separator}(?:{pair})?(?=[\s#'"<>]|$)"""
-    return _CONNECTION_URI.pattern, authority, followed, last
+    # Only the query parser drops an empty fragment. A path ending in
+    # '#' without a preceding '?' is returned verbatim.
+    empty_fragment = rf"""(?<={query})#(?=[\s'"<>]|$)"""
+    return _CONNECTION_URI.pattern, authority, empty_fragment, followed, last
 
 
 def reference_text_masks(profile: PublicCatalogProfile | None) -> tuple[str, tuple[str, ...]]:

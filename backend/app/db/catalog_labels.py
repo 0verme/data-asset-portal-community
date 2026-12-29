@@ -156,9 +156,12 @@ def _internal_label(element, compiler, **kw):
         return func.regexp_replace(source, _sql_reference_mask(pattern), replacement,
                                    *((1, 0, "i") if mysql else ("gi",)))
 
-    uri, authority, followed, last = catalog_uri_patterns(max_units=value.type.length * 2 if mysql else None)
+    uri, authority, empty_fragment, followed, last = catalog_uri_patterns(
+        max_units=value.type.length * 2 if mysql else None,
+    )
     keep = "$1" if mysql else r"\1"
     sanitized = replace(value, authority, keep)
+    sanitized = replace(sanitized, empty_fragment, "")
     sanitized = replace(sanitized, followed, keep)
     sanitized = replace(sanitized, last, "")
     is_uri = func.regexp_like(value, _sql_reference_mask(uri), "i") if mysql else (

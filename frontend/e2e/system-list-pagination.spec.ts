@@ -662,6 +662,74 @@ for (const isJob of [true, false]) {
   });
 }
 
+test('system list pagination push: delayed save cannot reuse a pending list from before commit', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  let releaseWrite!: () => void;
+  let releaseList!: () => void;
+  const holdWrite = new Promise<void>((resolve) => { releaseWrite = resolve; });
+  const holdList = new Promise<void>((resolve) => { releaseList = resolve; });
+  let pending = false;
+  const api = await fixture(page, 'push', {
+    holdWrite,
+    onList: async (route, _url, payload) => {
+      if (!pending) {
+        pending = true;
+        await holdList;
+      }
+      if (!page.isClosed()) await route.fulfill({ json: payload });
+    },
+  });
+  try {
+    await page.goto('/push/PUSH_01/edit');
+    const input = page.getByLabel('系统名称', { exact: true });
+    await expect(input).toHaveValue('Remote push 1', { timeout: 20_000 });
+    await input.fill('Committed during list read');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect.poll(() => api.writes).toEqual(['PUT PUSH_01']);
+    await page.locator('.crumb').getByRole('button', { name: '系统列表', exact: true }).click();
+    await expect.poll(() => pending).toBe(true);
+    releaseWrite();
+    await expect.poll(() => api.lists.length).toBe(2);
+    const target = page.locator('.sys-card').filter({ hasText: 'PUSH_01' });
+    await expect(target).toContainText('Committed during list read');
+    releaseList();
+    await expect(target).toContainText('Committed during list read');
+  } finally {
+    releaseWrite();
+    releaseList();
+  }
+});
+
+test('system list pagination push: reopening a job waits for its delayed save before reading fields', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  let release!: () => void;
+  const holdWrite = new Promise<void>((resolve) => { release = resolve; });
+  const api = await fixture(page, 'push', { holdWrite });
+  try {
+    await page.goto('/push/PUSH_01/JOB_1/edit');
+    const fieldName = page.getByLabel('字段1字段名', { exact: true });
+    await expect(fieldName).toHaveValue('fixture_id', { timeout: 20_000 });
+    await fieldName.fill('committed_id');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect.poll(() => api.writes).toEqual(['PUT PUSH_01']);
+    await page.locator('.crumb').getByRole('button', { name: 'JOB_1', exact: true }).click();
+    await expect(page.locator('table.fields')).toContainText('fixture_id');
+    await page.getByRole('button', { name: '编辑接口', exact: true }).click();
+    await expect(page).toHaveURL(/\/push\/PUSH_01\/JOB_1\/edit$/);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(api.views).toHaveLength(2);
+    release();
+    await expect(fieldName).toHaveValue('committed_id');
+    await page.getByLabel('作业名称', { exact: true }).fill('Edited again');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page.locator('.push-title')).toHaveText('Edited again');
+    await expect(page.locator('table.fields')).toContainText('committed_id');
+    expect(api.writes).toHaveLength(2);
+  } finally {
+    release();
+  }
+});
+
 test('system list pagination push: a slow sidebar cannot override refreshed facets after saving', async ({ page }) => {
   test.skip(!remote, 'Explicit remote HTTP fixture contract');
   let release!: () => void;
