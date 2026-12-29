@@ -42,6 +42,7 @@ test("Remote: option failures keep the raw diagnostic and the draft across local
       role: "report_editor", user: "editor", permissions: ["report:write", "asset:read", "indicator:read"],
     } } });
     if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+    if (path.includes("/references/")) return route.fulfill({ json: { page: 1, pageSize: 20, total: 0, items: [] } });
     if (path === "/api/reports/options") return route.fulfill({ status: 503, json: { error: { message: diagnostic } } });
     if (path === "/api/reports") return route.fulfill({ json: {
       items: [], total: 0, page: 1, pageSize: 20, facets: { type: {}, status: {}, ownerDept: {} }, stats: { reportCount: 0 },

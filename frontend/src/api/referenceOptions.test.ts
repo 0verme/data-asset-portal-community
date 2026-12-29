@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { deleteAssetTable, getAssetDetail, getTableReferencePage, resetAssetOverrides, saveAssetTable } from "./assets.ts";
 import { getIndicatorReferencePage } from "./indicator.ts";
+import { createReport, deleteReport, getReportCaliberPage, getReportDelayPage, getReportPeoplePage } from "./report.ts";
+import { REPORTS } from "../data/reports.ts";
 import { parseReferencePage, ReferencePageError } from "./referenceOptions.ts";
 
 const query = { page: 1, pageSize: 2, keyword: "" };
@@ -67,4 +69,32 @@ test("resetting the Mock catalog restores original identities after renaming a s
   }
   assert.equal((await getAssetDetail(identity)).name, original.tableName);
   assert.deepEqual((await getTableReferencePage(query)).items[0], original);
+});
+
+test("Mock report history combines active sources without returning report bodies", async () => {
+  const name = "tmp_people_source";
+  const code = "TEST_REF_HISTORY";
+  const signal = new AbortController().signal;
+  const people = { ...query, keyword: "TEST_PERSON_" };
+  await saveAssetTable({ name, cn: "临时表", layer: "DWD", fields: [], owner: "TEST_PERSON_3" });
+  try {
+    await createReport({
+      ...REPORTS[0]!, code, ownerName: " TEST_PERSON_1 ", maintainerName: "TEST_PERSON_2",
+      statCaliber: "", dateCaliberOther: "TEST_RULE_1", dataDelay: "", dataTimelinessCustom: "TEST_DELAY_1",
+    });
+    try {
+      const first = await getReportPeoplePage(people, signal);
+      assert.equal(first.total, 3);
+      assert.deepEqual(first.items, ["TEST_PERSON_1", "TEST_PERSON_2"]);
+      assert.deepEqual((await getReportPeoplePage({ ...people, page: 2 }, signal)).items, ["TEST_PERSON_3"]);
+      assert.deepEqual((await getReportCaliberPage({ ...query, keyword: "test_rule_" }, signal)).items, ["TEST_RULE_1"]);
+      assert.deepEqual((await getReportDelayPage({ ...query, keyword: "test_delay_" }, signal)).items, ["TEST_DELAY_1"]);
+    } finally {
+      await deleteReport(code);
+    }
+    assert.deepEqual((await getReportPeoplePage(people, signal)).items, ["TEST_PERSON_3"]);
+  } finally {
+    await resetAssetOverrides();
+  }
+  assert.equal((await getReportPeoplePage(people, signal)).total, 0);
 });

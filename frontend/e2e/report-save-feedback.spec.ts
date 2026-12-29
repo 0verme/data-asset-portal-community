@@ -113,6 +113,9 @@ async function checkReportSaveFeedback(page: Page, width: number, theme: "light"
       await route.fulfill({ contentType: "application/json", json: { items: [{ name: "支付" }] } });
       return;
     }
+    if (path.includes("/references/")) {
+      return route.fulfill({ json: { page: 1, pageSize: 20, total: 0, items: [] } });
+    }
     if (path === "/assets/tables" || path === "/indicators") {
       await route.fulfill({ contentType: "application/json", json: { items: [] } });
       return;

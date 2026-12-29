@@ -16,6 +16,8 @@
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
+import { getMockTableOwners } from './assets.ts';
+import { mockReferencePage, parseReferencePage, ReferencePageError, type ReferenceQuery } from './referenceOptions.ts';
 import { REPORTS, type MockReportItem } from '../data/reports.ts';
 
 let mockReports: MockReportItem[] = clone(REPORTS as MockReportItem[]);
@@ -110,6 +112,38 @@ export async function getReportList(params: ReportQueryParams = {}): Promise<Moc
   }
   return filterReports(readStore(), params);
 }
+
+// Only the Mock option builder needs these local columns. Remote dictionaries
+// already include all historical type, period and department values.
+export function getMockReportOptionRows() {
+  return mockReports.map(({ type, statPeriod, freq, ownerDept, statCaliber, dateCaliber, dataDelay, dataTimeliness }) =>
+    ({ type, statPeriod, freq, ownerDept, statCaliber, dateCaliber, dataDelay, dataTimeliness }));
+}
+
+function reportValueLoader(kind: 'people' | 'statCalibers' | 'dataDelays') {
+  return async (query: ReferenceQuery, signal: AbortSignal) => {
+    if (API_MODE === 'remote') {
+      const data = await requestRemote('/reports/references/values', {
+        params: { ...query, kind }, signal, suppressTimeoutPayloadLogging: true,
+      });
+      return parseReferencePage(data, query, value => {
+        if (typeof value !== 'string' || !value.trim()) throw new ReferencePageError();
+        return value;
+      });
+    }
+    const values = kind === 'people'
+      ? [...getMockTableOwners(), ...mockReports.flatMap(item => [item.ownerName, item.maintainerName])]
+      : mockReports.map(item => kind === 'statCalibers'
+        ? item.statCaliber || item.dateCaliberOther || item.dateCaliber || item.timeCaliber
+        : item.dataDelay || item.dataTimelinessCustom || item.dataTimeliness);
+    const distinct = new Set(values.map(value => value?.trim() || '').filter(Boolean));
+    return mockReferencePage([...distinct].sort((a, b) => a.localeCompare(b, 'zh-CN')), query);
+  };
+}
+
+export const getReportPeoplePage = reportValueLoader('people');
+export const getReportCaliberPage = reportValueLoader('statCalibers');
+export const getReportDelayPage = reportValueLoader('dataDelays');
 
 export interface ReportPageResult {
   items: MockReportItem[];
