@@ -54,16 +54,18 @@ class Adapter:
             raise ValueError('reservation changed')
         self.token = os.environ.pop('DAP_MCP_TOKEN', '')
         enabled = set(os.getenv('DAP_MCP_TOOLS', '').split(','))
-        if (not re.fullmatch(r'dapm_[A-Za-z0-9_-]{43}', self.token) or 'DAP_MCP_PORT' in os.environ
+        if (not re.fullmatch(r'(?:dapm_|dapw_[1-7])[A-Za-z0-9_-]{43}', self.token) or 'DAP_MCP_PORT' in os.environ
                 or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', self.catalog) or not enabled <= CONTRACT.keys()):
             raise ValueError('invalid configuration')
         self.tools = {}
         self.validators = {}
         for name in sorted(enabled):
             spec = CONTRACT[name]
+            write = spec.get('method') == 'POST'
             self.tools[name] = types.Tool(name=name, description=spec['description'], input_schema=spec['inputSchema'],
                                           output_schema=spec['outputSchema'], annotations=types.ToolAnnotations(
-                                              read_only_hint=True, destructive_hint=False, open_world_hint=False))
+                                              read_only_hint=not write, destructive_hint=write,
+                                              idempotent_hint=True if write else None, open_world_hint=False))
             self.validators[name] = tuple(Draft202012Validator(spec[key]) for key in ('inputSchema', 'outputSchema'))
         self.slots = asyncio.Semaphore(2)
 
@@ -83,12 +85,27 @@ class Adapter:
         # JSON Schema integers include 10.0; the machine API expects decimal digits.
         props = self.tools[name].input_schema['properties']
         args = {k: int(v) if props[k].get('type') == 'integer' else v for k, v in args.items()}
+        if 'positions' in args:
+            args['positions'] = [int(v) for v in args['positions']]
         if 'metricId' in args and not re.fullmatch(props['metricId']['pattern'], args['metricId']):
             return failure('INVALID_ARGUMENT')
         path = CONTRACT[name]['path']
         for key in ('assetId', 'metricId'):
             if key in args:
                 path = path.replace('{' + key + '}', str(args.pop(key)))
+        method = CONTRACT[name].get('method', 'GET')
+        headers = {'Authorization': 'Bearer ' + self.token, 'Accept-Encoding': 'identity'}
+        if method == 'POST':
+            headers['Content-Type'] = 'application/json'
+            try:
+                payload = json.dumps(args, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
+            except ValueError:
+                return failure('INVALID_ARGUMENT')
+            if len(payload) > 12 * 1024 or self.token.encode() in payload:
+                return failure('INVALID_ARGUMENT')
+            options = {'content': payload}
+        else:
+            options = {'params': {k: v for k, v in args.items() if v is not None}}
         if self.slots.locked():
             return failure('RATE_LIMITED')
         try:
@@ -100,8 +117,7 @@ class Adapter:
                 # between validation and credential delivery (Linux procfs magic link).
                 transport = httpx2.AsyncHTTPTransport(uds=f'/proc/self/fd/{self.socket_fd}', trust_env=False)
                 async with httpx2.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, timeout=3.5) as client:
-                    async with client.stream('GET', 'http://localhost' + path, params={k:v for k,v in args.items() if v is not None},
-                                             headers={'Authorization': 'Bearer ' + self.token, 'Accept-Encoding': 'identity'}) as r:
+                    async with client.stream(method, 'http://localhost' + path, headers=headers, **options) as r:
                         if (r.headers.get('content-type', '').split(';')[0] != 'application/json'
                                 or r.headers.get('content-encoding', 'identity') != 'identity'
                                 or r.status_code not in (200, 401, 403, 404, 409, 422, 429, 503)):

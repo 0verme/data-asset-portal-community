@@ -2185,6 +2185,14 @@ class GovernanceTodos(ManualGovernance):
     tables = ("p_governance_todo", "p_governance_todo_asset", "p_governance_todo_event")
 
 
+class HealthReports(ManualGovernance):
+    revision = "0028_health_reports"
+    tables = (
+        "p_health_binding", "p_health_report", "p_health_finding",
+        "p_health_tracking", "p_health_receipt",
+    )
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2225,6 +2233,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     MappingReference(),
     AssetFieldLookup(),
     GovernanceTodos(),
+    HealthReports(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

@@ -516,7 +516,7 @@ def _parse_baseline_schema(dialect: str, root: Path) -> SchemaModel:
                 continue
             normalized = " ".join(definition.split())
             upper = normalized.upper()
-            if upper.startswith(("CONSTRAINT ", "PRIMARY KEY", "UNIQUE", "CHECK", "FOREIGN KEY")):
+            if re.match(r"(?:CONSTRAINT|PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY)\b", upper):
                 _add_constraint(table, normalized)
                 continue
             column_match = re.match(r"(?P<name>[A-Za-z0-9_\"`]+)\s+(?P<rest>.+)", normalized, re.S)

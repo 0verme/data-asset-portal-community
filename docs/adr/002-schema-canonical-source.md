@@ -116,7 +116,7 @@ DWS: 0 physical foreign-key constraints; 13 explicit logical relationships
 - MySQL InnoDB/charset/collation 和报表长文本 `TEXT`；
 - MySQL `p_indicator_path_config.full_path` 为 `VARCHAR(512)`，PostgreSQL/DWS 为 `VARCHAR(1000)`；这属于需要继续显式审查的 dialect-specific difference，不能由 generator 默认抹平；
 - MySQL 报表 JSON-like columns 没有 `DEFAULT '[]'`，该差异由 MySQL row-size/default compatibility 修复保留；
-- 原静态盘点时 DWS baseline 有 11 个 `DISTRIBUTE BY` clauses；原补全后 40/40 张表显式声明（32 `REPLICATION`、8 `HASH`）；`0027` 基线的 59 张表全部显式声明（37 `REPLICATION`、22 `HASH`），均由 `test_dws_distribution_contract.py` 强制覆盖。
+- 原静态盘点时 DWS baseline 有 11 个 `DISTRIBUTE BY` clauses；原补全后 40/40 张表显式声明（32 `REPLICATION`、8 `HASH`）；`0028` 基线的 64 张表全部显式声明（40 `REPLICATION`、24 `HASH`），均由 `test_dws_distribution_contract.py` 强制覆盖。
 
 ### Git history
 
@@ -157,7 +157,7 @@ PostgreSQL 有 CI ephemeral migration/reflection/seed；MySQL 8 有独立 provid
 
 ### DWS
 
-DWS provider 是 JDBC-only compatibility boundary，当前没有 SQLAlchemy engine 或 online Alembic。baseline 中的 `DISTRIBUTE BY`、identity、schema qualification 和 vendor syntax 必须保留。当前验证目标 GaussDB(DWS) 8.1.3 不支持 physical `FOREIGN KEY ... REFERENCES` constraint：DWS baseline / supplementary DDL 不创建 physical FK，从 `0027` 起，测试层显式验证 15 条 logical relationship 的列、类型、parent candidate key 与 HASH distribution compatibility。关系上的 hard-delete 行为由 application service 显式实现或拒绝；DWS 直接 vendor execution evidence 不代表 PostgreSQL dialect 能完整生成 DWS。
+DWS provider 是 JDBC-only compatibility boundary，当前没有 SQLAlchemy engine 或 online Alembic。baseline 中的 `DISTRIBUTE BY`、identity、schema qualification 和 vendor syntax 必须保留。当前验证目标 GaussDB(DWS) 8.1.3 不支持 physical `FOREIGN KEY ... REFERENCES` constraint：DWS baseline / supplementary DDL 不创建 physical FK，在 `0028` 基线中，测试层显式验证 21 条 logical relationship 的列、类型、parent candidate key 与 HASH distribution compatibility。关系上的 hard-delete 行为由 application service 显式实现或拒绝；DWS 直接 vendor execution evidence 不代表 PostgreSQL dialect 能完整生成 DWS。
 
 当前真实 fresh-baseline DDL compatibility 验证目标明确为 **GaussDB(DWS) 8.1.3**，不据此宣称所有 DWS 8.x 版本兼容。该 baseline 的每张表均显式声明 `DISTRIBUTE BY`；不使用 `CREATE INDEX IF NOT EXISTS`；`p_operation_log.id` 使用经 8.1.3 实测可用、支持自动生成与显式写入的 `BIGSERIAL PRIMARY KEY`，逻辑 schema model 规范化为 `BIGINT PRIMARY KEY`，并只对该 DWS generated column 规范化 reflection 中的 sequence default。真实 preflight runner 逐 statement 使用 savepoint，收集全部 DDL 错误并最终 rollback，不写 Alembic revision 或 seed 数据。
 

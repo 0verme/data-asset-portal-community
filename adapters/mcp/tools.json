@@ -2621,5 +2621,851 @@
         }
       }
     }
+  },
+  "submit_health_report": {
+    "path": "/open/v1/health/reports",
+    "description": "Validate approved checks and preview a report. Set dryRun=false only to persist it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "maxLength": 36,
+          "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+          "title": "Requestid"
+        },
+        "policyRevision": {
+          "type": "integer",
+          "maximum": 9007199254740991.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Policyrevision"
+        },
+        "dryRun": {
+          "type": "boolean",
+          "title": "Dryrun",
+          "default": true
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00]*$",
+          "title": "Title"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1200,
+          "minLength": 1,
+          "pattern": "^[^\\x00]*$",
+          "title": "Summary"
+        },
+        "checks": {
+          "items": {
+            "properties": {
+              "module": {
+                "type": "string",
+                "enum": [
+                  "dwm",
+                  "indicator",
+                  "report",
+                  "apiAsset",
+                  "upstream",
+                  "mapping",
+                  "root",
+                  "push",
+                  "codeTable",
+                  "lineage"
+                ],
+                "title": "Module"
+              },
+              "ref": {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9_-]+$",
+                "title": "Ref"
+              },
+              "ruleCode": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Rulecode"
+              },
+              "recommendation": {
+                "type": "string",
+                "maxLength": 500,
+                "pattern": "^[^\\x00]*$",
+                "title": "Recommendation",
+                "default": ""
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "module",
+              "ref"
+            ],
+            "title": "Check"
+          },
+          "type": "array",
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Checks"
+        },
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "requestId",
+        "policyRevision",
+        "title",
+        "summary",
+        "checks",
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/GovernanceResponse"
+        },
+        {
+          "$ref": "#/$defs/GovernanceErrorResponse"
+        }
+      ],
+      "$defs": {
+        "GovernanceItem": {
+          "properties": {
+            "position": {
+              "type": "integer",
+              "maximum": 20.0,
+              "minimum": 1.0
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "recorded",
+                "would_create",
+                "created",
+                "reused",
+                "skipped",
+                "tracked",
+                "untracked"
+              ]
+            },
+            "todoId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 36,
+                  "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "review",
+                    "completed",
+                    "ignored"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "recheck": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "not_observed",
+                "unknown"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "position",
+            "outcome",
+            "todoId",
+            "status",
+            "recheck"
+          ]
+        },
+        "GovernanceResult": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "policyRevision": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            },
+            "reportId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 36,
+                  "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dryRun": {
+              "type": "boolean"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "ai",
+                "system"
+              ]
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/GovernanceItem"
+              },
+              "type": "array",
+              "maxItems": 20
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "policyRevision",
+            "reportId",
+            "dryRun",
+            "source",
+            "items"
+          ]
+        },
+        "GovernanceResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/GovernanceResult"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "ok",
+            "schemaVersion",
+            "observedAt",
+            "data"
+          ]
+        },
+        "GovernanceErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "IDEMPOTENCY_CONFLICT",
+                "INVALID_ARGUMENT",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "GovernanceErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/GovernanceErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    },
+    "method": "POST"
+  },
+  "submit_health_todos": {
+    "path": "/open/v1/health/todos",
+    "description": "Preview or create governance todos for selected report positions. Writes require dryRun=false.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "maxLength": 36,
+          "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+          "title": "Requestid"
+        },
+        "policyRevision": {
+          "type": "integer",
+          "maximum": 9007199254740991.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Policyrevision"
+        },
+        "dryRun": {
+          "type": "boolean",
+          "title": "Dryrun",
+          "default": true
+        },
+        "reportId": {
+          "type": "string",
+          "maxLength": 36,
+          "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+          "title": "Reportid"
+        },
+        "positions": {
+          "items": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0
+          },
+          "type": "array",
+          "maxItems": 20,
+          "minItems": 1,
+          "uniqueItems": true,
+          "title": "Positions"
+        },
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "requestId",
+        "policyRevision",
+        "reportId",
+        "positions",
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/GovernanceResponse"
+        },
+        {
+          "$ref": "#/$defs/GovernanceErrorResponse"
+        }
+      ],
+      "$defs": {
+        "GovernanceItem": {
+          "properties": {
+            "position": {
+              "type": "integer",
+              "maximum": 20.0,
+              "minimum": 1.0
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "recorded",
+                "would_create",
+                "created",
+                "reused",
+                "skipped",
+                "tracked",
+                "untracked"
+              ]
+            },
+            "todoId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 36,
+                  "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "review",
+                    "completed",
+                    "ignored"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "recheck": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "not_observed",
+                "unknown"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "position",
+            "outcome",
+            "todoId",
+            "status",
+            "recheck"
+          ]
+        },
+        "GovernanceResult": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "policyRevision": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            },
+            "reportId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 36,
+                  "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dryRun": {
+              "type": "boolean"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "ai",
+                "system"
+              ]
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/GovernanceItem"
+              },
+              "type": "array",
+              "maxItems": 20
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "policyRevision",
+            "reportId",
+            "dryRun",
+            "source",
+            "items"
+          ]
+        },
+        "GovernanceResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/GovernanceResult"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "ok",
+            "schemaVersion",
+            "observedAt",
+            "data"
+          ]
+        },
+        "GovernanceErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "IDEMPOTENCY_CONFLICT",
+                "INVALID_ARGUMENT",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "GovernanceErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/GovernanceErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    },
+    "method": "POST"
+  },
+  "get_health_results": {
+    "path": "/open/v1/health/results",
+    "description": "Recheck approved report positions and read remediation status without changing it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "maxLength": 36,
+          "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "policyRevision": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "title": "Policyrevision",
+          "type": "integer"
+        },
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "reportId",
+        "policyRevision",
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/GovernanceResponse"
+        },
+        {
+          "$ref": "#/$defs/GovernanceErrorResponse"
+        }
+      ],
+      "$defs": {
+        "GovernanceItem": {
+          "properties": {
+            "position": {
+              "type": "integer",
+              "maximum": 20.0,
+              "minimum": 1.0
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "recorded",
+                "would_create",
+                "created",
+                "reused",
+                "skipped",
+                "tracked",
+                "untracked"
+              ]
+            },
+            "todoId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 36,
+                  "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "review",
+                    "completed",
+                    "ignored"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "recheck": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "not_observed",
+                "unknown"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "position",
+            "outcome",
+            "todoId",
+            "status",
+            "recheck"
+          ]
+        },
+        "GovernanceResult": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "policyRevision": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            },
+            "reportId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 36,
+                  "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dryRun": {
+              "type": "boolean"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "ai",
+                "system"
+              ]
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/GovernanceItem"
+              },
+              "type": "array",
+              "maxItems": 20
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "policyRevision",
+            "reportId",
+            "dryRun",
+            "source",
+            "items"
+          ]
+        },
+        "GovernanceResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/GovernanceResult"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "ok",
+            "schemaVersion",
+            "observedAt",
+            "data"
+          ]
+        },
+        "GovernanceErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "IDEMPOTENCY_CONFLICT",
+                "INVALID_ARGUMENT",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "GovernanceErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/GovernanceErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    }
   }
 }

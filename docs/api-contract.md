@@ -22,7 +22,7 @@
 | API 资产 | `api/apiAssets.ts` | `/api/api-assets` | 已注册 | 管理 API 元数据、参数、响应字段与关系 |
 | 手工码表管理 | `api/manualCodeTables.ts` | `/api/manual-code-tables` | 已注册 | 治理物理参考资产、认领旧表头和读取历史明细 |
 | 系统管理 | `api/systemUsers.ts`、`api/paramDicts.ts`、`api/menus.ts` | `/api/system` | 已注册 | 用户、菜单、参数字典与角色边界 |
-| 治理待办 | `api/governanceTodos.ts` | `/api/governance-todos` | 已注册 | 受保护的手工待办和操作历史 |
+| 治理待办 | `api/governanceTodos.ts` | `/api/governance-todos` | 已注册 | 受保护的治理待办、操作历史和体检报告 |
 | 操作日志 | `api/operationLogs.ts` | `/api/operation-logs` | 已注册（随 system） | 查询全站操作审计日志 |
 | 通用码值（历史） | — | `/api/common-codes` | WAIT_DB，当前未注册 | 历史数据模型；前端运行时不得调用，参数字典管理见 `/api/system/param-dicts*` |
 
@@ -1492,6 +1492,8 @@ Base Path: `/api/lineage`
 | 方法和路径 | 附加权限 | 行为 |
 | --- | --- | --- |
 | `GET /api/governance-todos` | 回收站需 `delete:write` | 分页返回待办和各视图计数 `counts` |
+| `GET /api/governance-todos/reports` | `metadata:read` 及所有相关资产的读权限 | 按检查时间倒序分页，可用 `q` 搜索标题、摘要，或按 `todoId`、`bindingId` 过滤历史 |
+| `GET /api/governance-todos/reports/{report_id}` | 同上 | 返回 `{data}`。整份报告不可见或不存在时均为 404 |
 | `GET /api/governance-todos/{todo_id}` | 同上 | 返回 `{data}`，包括关联资产和整数版本 `version` |
 | `GET /api/governance-todos/{todo_id}/history` | 同上 | 按版本倒序分页，包含 `version, actor, action, reason, createdAt, changes`，差异按字段给出 `before/after` |
 | `GET /api/governance-todos/assets` | 对应资产读权限 | 必填 `assetType`，按 `q` 分页返回 `assetType, assetId, name` |
@@ -1525,6 +1527,12 @@ Base Path: `/api/lineage`
 标题最多 200 字符，描述与整改说明各 4,000 字符，备注 2,000 字符。优先级由低到高为 `low, medium, high, urgent`，默认 `medium`。负责人使用用户名，置空传 `null`。截止日期为 `YYYY-MM-DD` 或 `null`。资产最多 30 个，`table, indicator, report, api` 的字符串标识依次为表 ID、指标 ID、报表编码和 API 编码。表 ID 限 1 至 9007199254740991。服务端解析并保存稳定主键，返回关联时补充当前名称。响应还包括 `id, version, status, source, createdBy, createdAt, updatedBy, updatedAt, deleted, overdue`。手工创建的来源固定为 `manual`，不接受客户端覆盖。服务端按本地自然日判断逾期，仅截止日已过且处于前三种未结状态的未删除事项可逾期。
 
 `pending` 经 `start` 进入 `in_progress`，经 `submit` 进入 `review`，复核者用 `return` 退回处理中或用 `complete` 确认为 `completed`。三个未结状态均可用 `ignore` 转为 `ignored`。已完成、已忽略可用 `reopen` 回到待处理。`delete` 与 `restore` 只切换软删除状态。退回、忽略、重开和删除要求填写原因。无权访问接口返回 401 或 403，不存在和不可见对象统一返回 404，版本冲突或非法流转返回 409，无效输入返回 422。
+
+### 体检报告的门户视图
+
+列表每项包含 `id, catalogId, source, title, summary, checkedAt, policyRevision, severity, issueCount, checkedCount`。检查时间为 UTC。详情另有 `coverage`（十模块）与 `findings`（本次检查项）。每项含 `position, asset, ruleCode, severity, count, missingFields, evidenceKind, impact, recommendation, todo`。待办不可见或未建立时 `todo` 为 null。报告中的证据是当时的快照，资产名称、跳转标识和待办状态以查询时为准。
+
+机器待办的 `source` 由审批策略指定为 `ai` 或 `system`。详情和列表附加 `health`，含 `asset, ruleCode, reportId, lastSeenAt`。其中 `asset` 含 `bindingId, module, assetId, name`。无权查看最新报告时 `reportId` 为 null。原生四类资产链接仍走 `assets`；其他类型靠必需的 `health.asset` 关联，CSV 关联列展示模块和当前编号。编辑必须保留原生关联，客户端不可写入 `source` 或 `health`。
 
 ## 机器只读契约 P1a
 
@@ -1599,3 +1607,20 @@ requested_depth 和 dwf_boundary 是结果边界，分别表示达到请求深�
 证据类型分为目录登记 `catalog_record`、已审字段 `approved_fields` 与公开审计 `public_audit`。缺项数组只有固定字段码，聚合类证据可能为空。隐藏、已消失或不匹配的问题统一返回 404。接口不返回自由文本、原始审计详情或审批键。仅获独立表级血缘授权时按已审根的一跳可见图计算 `impact.downstreamCount`，去重且不含根。可凭 `snapshotId` 调用表级血缘核对。影响的 `coverage` 为 `within_visible_boundary` 时只代表可见范围，`bounded` 或 `truncated=true` 表示下界，`unknown`、`unauthorized` 的计数为 null。
 
 每主体至多 128 项检查许可，按模块批量读取。映射字段和每类报表关联各限 256 项，超限记未知。一次批准范围内超过 256 条匹配审计事实返回 503 BUDGET_EXCEEDED。查询、审计或最终授权复核失败不发布原结果。遵守机器入口的时间、字节和频率限制。用[体检 Skill](../adapters/mcp/skills/dap-asset-health/SKILL.md)在外部生成报告，保留检查失败、截断与未取证项。
+
+## 机器体检报告与待办
+
+仅在[隔离测试配置](configuration.md#机器治理回写)中显式启用。原有七项只读操作保留契约，旧凭据不能新增治理 scope。可用 `python -m backend.open_catalog contract --enable-governance-writes` 离线查看扩展契约。每个 MCP 调用都传递 `catalogId`，适配器核准目录后移除该参数。REST 使用专用 Unix 监听器，权限见[机器来源待办](rbac/README.md#体检报告和机器来源待办)。
+
+| 操作 | 工具 | 独立 scope | 参数 |
+| --- | --- | --- | --- |
+| `POST /open/v1/health/reports` | `submit_health_report` | `catalog.health.report` | 非空标题 `title` 最多 160 字符，非空摘要 `summary` 最多 1200 字符，`checks` 1–20 项 |
+| `POST /open/v1/health/todos` | `submit_health_todos` | `catalog.health.todos` | `reportId` 和 1–20 个不同的 `positions`，按报告中的序号 1–20 选择 |
+| `GET /open/v1/health/results` | `get_health_results` | `catalog.health.results` | 通过查询参数 `reportId` 读取当前状态并实时复检，不产生业务写入 |
+
+三项都要求同一凭据具有 `catalog.health` 和传入当前 `policyRevision`。POST 使用固定长度 UTF-8 JSON，最多 12 KiB，无查询参数、重复键或额外字段。每次新操作传入新的小写 UUID `requestId`。默认为 `dryRun=true`，用只读连接预演，不预留编号或写入回执。实际提交必须显式指定 `false`，重新核验权限和证据。参见[请求示例](../adapters/mcp/README.md#受控治理回写)。
+
+- 每个检查项的 `module, ref, ruleCode` 组合唯一，可附 500 字符内的 `recommendation`。省略规则只记录覆盖情况。指定的规则必须由服务端当场观察到。无法绑定、无权、规则无效或核验失败时整份报告拒绝。服务端计算检查时间、覆盖、异常数、风险和证据。未选模块为 `not_checked`，计数为 null。最多核对一个获批表根的一跳下游影响，未核对、无权或截断的影响不表示没有下游。
+- 响应的 `data` 含 `catalogId, policyRevision, source, reportId, dryRun, items`。报告预演的 ID 为 null。各项按 `position` 标识，`outcome` 为报告的 `verified/recorded`，建单的 `would_create/created/reused`，复检的 `tracked/untracked`，或 `skipped`。序号不存在、无规则、已删除或不再有证据时可以跳过该项，其他有效项可提交。整批授权、存储或审计失败则回滚。仅可见事项返回 `todoId`，仅复检返回人工处置 `status`。
+- `recheck` 分为 `observed`、`not_observed`、`unknown`。字段或指标来源的核准范围改变后，不能据旧范围推断问题消失。所有结论均不自动处置待办。去重按目录、模块、登记身份和规则计算，审批别名和报告 ID 不参与。多次体检追加快照，更新最新证据和发现时间，不改人工字段、状态或版本。
+- 重试沿用目录、主体、操作、请求 UUID 和业务内容。响应沿用原效果并重新核实可见性与复检结果。同键不同内容返回 409 `IDEMPOTENCY_CONFLICT`。策略过期返回 409 `CURSOR_STALE`。限额和故障沿用只读入口的 429 和 503。若应答丢失，先核实状态再用原键重试。对已跳过的项目重新核实后可用新键提交子集。

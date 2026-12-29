@@ -135,6 +135,7 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
     <GovernanceTodosView
       query={context.query}
       setQuery={context.setQuery}
+      canReadReports={context.can("governance_todo:read") && context.can("metadata:read") && context.can("asset:read")}
       canEdit={context.can("governance_todo:write")}
       canBatch={context.can("governance_todo:write") && context.can("governance_todo:batch:write")}
       canDelete={context.can("governance_todo:delete:write")}

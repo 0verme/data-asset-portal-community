@@ -7,6 +7,7 @@ import {
 import { useTodoMutation } from "../../hooks/useTodoResource.ts";
 import { Banner, Checkbox, ConfirmDialog, Field, FormModal, Input, Select, Textarea } from "../../ui/index.ts";
 import { Icon } from "../ui.tsx";
+import { HealthAssetLink } from "./HealthDisplay.tsx";
 import { AssetPicker, AssigneePicker } from "./TodoPickers.tsx";
 import { batchPayload, editPayload, initialDraft, needsReason, priorities, type TodoDraft } from "./model.ts";
 
@@ -75,7 +76,13 @@ export function TodoEditor({ todo, onCancel, onSaved, onUnavailable }: EditorPro
               onChange={event => change({ dueDate: event.target.value || null })} />
           </Field>
         </div>
-        <AssetPicker onUnavailable={onUnavailable} assets={draft.assets} onChange={assets => change({ assets })} />
+        {todo?.health
+          ? <section className="todo-picker">
+              <strong>{t("fields.assets")}</strong>
+              <small>{t("reports.fixed")}</small>
+              <HealthAssetLink asset={todo.health.asset} />
+            </section>
+          : <AssetPicker onUnavailable={onUnavailable} assets={draft.assets} onChange={assets => change({ assets })} />}
         <div className="todo-fields">
           <Field label={t("fields.note")}>
             <Textarea aria-label={t("fields.note")} rows={3} maxLength={2000} value={draft.note} onChange={event => change({ note: event.target.value })} />

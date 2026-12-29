@@ -59,7 +59,7 @@ def _missing_indexes(inspector, table, *, strict):
     return missing
 
 
-def install_governance_tables(definitions, *, strict=False):
+def install_governance_tables(definitions, *, strict=False, parents=()):
     bind = op.get_bind()
     schema = op.get_context().opts.get("version_table_schema")
     metadata = sa.MetaData()
@@ -67,7 +67,7 @@ def install_governance_tables(definitions, *, strict=False):
     additions = []
     # MySQL commits DDL independently. Inspect every existing table before
     # creating anything, and resume a compatible interrupted install on retry.
-    for definition in definitions:
+    for definition in (*parents, *definitions):
         # MySQL selects the database at connection time. Removing the logical
         # schema from the table must also remove it from its FK targets.
         table = definition.to_metadata(
@@ -75,6 +75,12 @@ def install_governance_tables(definitions, *, strict=False):
             schema=schema,
             referred_schema_fn=None if schema else lambda *_: sa.schema.BLANK_SCHEMA,
         )
+        if definition in parents:
+            # Resolve FKs against earlier revisions without recreating or
+            # changing the owning tables if the deployed schema has drifted.
+            if not inspector.has_table(table.name, schema=schema):
+                raise RuntimeError(f"Missing governance parent {table.name}")
+            continue
         if inspector.has_table(table.name, schema=schema):
             additions.extend(_missing_indexes(inspector, table, strict=strict))
         else:

@@ -91,6 +91,8 @@ class RoutePermissionInventoryTests(unittest.TestCase):
 
     EXPECTED = {
         ("GET", "/api/governance-todos"): "governance_todo:read",
+        ("GET", "/api/governance-todos/reports"): "metadata:read",
+        ("GET", "/api/governance-todos/reports/{report_id}"): "metadata:read",
         ("GET", "/api/governance-todos/{todo_id}"): "governance_todo:read",
         ("GET", "/api/governance-todos/{todo_id}/history"): "governance_todo:read",
         ("GET", "/api/governance-todos/assets"): "governance_todo:read",

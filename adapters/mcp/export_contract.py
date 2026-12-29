@@ -14,17 +14,26 @@ ROUTES = {
     'get_table_schema': ('/open/v1/tables/{assetId}/schema', 'Read one page of approved fields.'),
     'get_metric_definition': ('/open/v1/metrics/{metricId}/definition', 'Read a reviewed metric UUID, formula and source page.'),
     'get_table_lineage': ('/open/v1/tables/{assetId}/lineage', 'Read approved ACTIVE table lineage, optionally pinned to a snapshot.'),
+    'submit_health_report': ('/open/v1/health/reports', 'Validate approved checks and preview a report. Set dryRun=false only to persist it.'),
+    'submit_health_todos': ('/open/v1/health/todos', 'Preview or create governance todos for selected report positions. Writes require dryRun=false.'),
+    'get_health_results': ('/open/v1/health/results', 'Recheck approved report positions and read remediation status without changing it.'),
 }
 
 
 def export():
-    api = create_open_catalog(None, None, None).openapi()
+    api = create_open_catalog(None, None, None, inherited_unix=True, enable_governance_writes=True).openapi()
     models = api['components']['schemas']
     tools = {}
     for name, (path, description) in ROUTES.items():
-        op = api['paths'][path]['get']
-        props = {p['name']: p['schema'] for p in op.get('parameters', [])}
-        required = [p['name'] for p in op.get('parameters', []) if p['required']]
+        op = api['paths'][path]
+        if 'post' in op:
+            op = op['post']
+            schema = op['requestBody']['content']['application/json']['schema']
+            props, required = schema['properties'], schema['required']
+        else:
+            op = op['get']
+            props = {p['name']: p['schema'] for p in op.get('parameters', [])}
+            required = [p['name'] for p in op.get('parameters', []) if p['required']]
         if required or path.startswith('/open/v1/health/'):
             props['catalogId'] = models['TableRef']['properties']['catalogId']
             required.append('catalogId')
@@ -53,6 +62,8 @@ def export():
         tools[name] = dict(path=path, description=description, inputSchema=dict(
             type='object', properties=props, required=required, additionalProperties=False),
             outputSchema={'type': 'object', 'required': ['ok'], 'oneOf': branches, '$defs': definitions})
+        if 'post' in api['paths'][path]:
+            tools[name]['method'] = 'POST'
     search = tools['search_assets']['inputSchema']
     for key in ('q', 'domain'):
         search['properties'][key]['pattern'] = r'\S'

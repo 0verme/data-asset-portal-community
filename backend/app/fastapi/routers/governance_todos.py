@@ -6,8 +6,9 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from ...application.errors import PermissionDeniedError
 from ...contracts.governance_todos import (
-    AssetSearch, Page, Search, TodoAction, TodoBatch, TodoCreate, TodoEdit, TodoId, TodoQuery,
+    AssetSearch, Page, ReportQuery, Search, TodoAction, TodoBatch, TodoCreate, TodoEdit, TodoId, TodoQuery,
 )
+from ...services.health_reports import HealthReports
 from ...services.governance_todos import DELETE, GovernanceTodos
 from ..dependencies import (
     _authentication_decision, get_authorization_service, require_authenticated, require_permission,
@@ -68,6 +69,16 @@ def batch_todos(service: Workspace, body: TodoBatch):
 @router.post("", status_code=201, dependencies=[write])
 def create_todo(service: Workspace, body: TodoCreate):
     return {"data": service.save(body)}
+
+
+@router.get("/reports", dependencies=[Depends(require_permission("metadata:read"))])
+def list_health_reports(service: Workspace, query: Annotated[ReportQuery, Query()]):
+    return HealthReports(service).page(query)
+
+
+@router.get("/reports/{report_id}", dependencies=[Depends(require_permission("metadata:read"))])
+def read_health_report(service: Workspace, report_id: TodoId):
+    return {"data": HealthReports(service).detail(report_id)}
 
 
 @router.get("/{todo_id}")

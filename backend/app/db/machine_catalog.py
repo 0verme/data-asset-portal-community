@@ -42,9 +42,10 @@ class MachineRoleRepository:
                     )
                 )
                 .where(mapping.role_code == role_code, mapping.permission_code.in_(
-                    ("metadata:read", "upstream:read", "push:read")
+                    ("metadata:read", "upstream:read", "push:read",
+                     "governance_todo:read", "governance_todo:write", "governance_todo:batch:write")
                 ))
-                .limit(3)
+                .limit(6)
             )
         ]
 

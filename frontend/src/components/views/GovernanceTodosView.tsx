@@ -1,14 +1,16 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  exportTodos, getTodos, type Todo, type TodoAsset, type TodoList, type TodoQuery,
+  exportTodos, getTodos, type Todo, type TodoList, type TodoQuery,
 } from "../../api/governanceTodos.ts";
 import { useTodoMutation, useTodoResource } from "../../hooks/useTodoResource.ts";
+import type { TodoDestination } from "../../routing/todoAssetTarget.ts";
 import {
   Badge, Button, Checkbox, EmptyState, ErrorState, IconButton, LoadingState, Select, TablePagination, Tabs, toast,
 } from "../../ui/index.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { WideTableScroll } from "../common/index.ts";
+import { HealthReports, type ReportSelection } from "../governanceTodos/HealthReports.tsx";
 import { assetTypes, priorities, sorts, statuses, views, type TodoAccess } from "../governanceTodos/model.ts";
 import { PriorityBadge, StatusBadge, TodoDetail } from "../governanceTodos/TodoDetail.tsx";
 import { TodoBatchDialog, TodoEditor } from "../governanceTodos/TodoEditor.tsx";
@@ -17,9 +19,10 @@ import { Highlight, Icon } from "../ui.tsx";
 import "../governanceTodos/todos.css";
 
 interface ViewProps extends TodoAccess {
+  canReadReports: boolean;
   query: string;
   setQuery: (q: string) => void;
-  onOpenAsset: (asset: TodoAsset) => void;
+  onOpenAsset: (asset: TodoDestination) => void;
 }
 
 type Filters = Required<TodoQuery>;
@@ -107,7 +110,9 @@ function TodoRows({ data, filters, access, open, onUnavailable, refresh }: RowsP
                           <Highlight text={item.title} q={filters.q} />
                         </button>
                         <small>
-                          {t(`source.${item.source}`)} · {item.assets.length ? t("list.assets", { number: item.assets.length }) : t("list.none")}
+                          {t(`source.${item.source}`)} · {item.health
+                            ? <>{t(`reports.module.${item.health.asset.module}`)} · {item.health.asset.name}</>
+                            : item.assets.length ? t("list.assets", { number: item.assets.length }) : t("list.none")}
                         </small>
                       </div>
                     </div>
@@ -149,10 +154,11 @@ interface RecordPanel {
   version?: number;
 }
 
-export function GovernanceTodosView({ query, setQuery, onOpenAsset, ...access }: ViewProps) {
+export function GovernanceTodosView({ query, setQuery, onOpenAsset, canReadReports, ...access }: ViewProps) {
   const { t } = useTranslation("governanceTodos");
   const [filters, setFilters] = useState(() => ({ ...defaults, q: query }));
   const [panel, setPanel] = useState<RecordPanel | "new" | null>(null);
+  const [reports, setReports] = useState<ReportSelection | null>(null);
   const load = useCallback((signal: AbortSignal) => getTodos(filters, signal), [filters]);
   const { data, error, loading, reload } = useTodoResource(load, undefined, filters.q ? 180 : 0);
 
@@ -165,11 +171,15 @@ export function GovernanceTodosView({ query, setQuery, onOpenAsset, ...access }:
     if (data.page > lastPage) setFilters(current => ({ ...current, page: lastPage }));
   }, [data]);
   useLayoutEffect(() => {
-    if (error === "unavailable") setPanel(null);
+    if (error === "unavailable") {
+      setPanel(null);
+      setReports(null);
+    }
   }, [error]);
 
   function unavailable() {
     setPanel(null);
+    setReports(null);
     toast.error(t("problem.unavailable"));
     reload();
   }
@@ -195,6 +205,9 @@ export function GovernanceTodosView({ query, setQuery, onOpenAsset, ...access }:
         </div>
         <div className="head-actions">
           <IconButton aria-label={t("action.refresh")} icon={<Icon name="refresh" />} disabled={loading} onClick={reload} />
+          {canReadReports && <Button onClick={() => setReports({})}>
+            <Icon name="checklist" size={15} />{t("reports.title")}
+          </Button>}
           {access.canExport &&
             <Button disabled={!data?.total || download.busy || data.total > 2000}
               onClick={() => download.run(signal => exportTodos(filters, signal), () => toast.success(t("list.exported")))}>
@@ -230,7 +243,11 @@ export function GovernanceTodosView({ query, setQuery, onOpenAsset, ...access }:
         <TodoEditor onCancel={() => setPanel(null)} onSaved={saved} onUnavailable={unavailable} />}
       {panel && panel !== "new" &&
         <TodoDetail key={`${panel.id}-${panel.version ?? 0}`} id={panel.id} edit={panel.edit} access={access}
+          onOpenReports={canReadReports ? selection => { setPanel(null); setReports(selection); } : null}
           onCancel={() => setPanel(null)} onSaved={saved} onUnavailable={unavailable} onOpenAsset={onOpenAsset} />}
+      {canReadReports && reports && !panel &&
+        <HealthReports selection={reports} onChange={setReports} onClose={() => setReports(null)}
+          onOpenTodo={id => setPanel({ id, edit: false })} onOpenAsset={onOpenAsset} onUnavailable={unavailable} />}
     </section>
   );
 }

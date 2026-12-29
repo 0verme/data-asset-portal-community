@@ -1,5 +1,6 @@
 """Bound the SDK's SessionMessage streams; MCP dispatch and negotiation stay in the SDK."""
 import asyncio
+import json
 import os
 import socket
 import stat
@@ -20,6 +21,13 @@ REQUEST_SECONDS = 10
 
 class StreamLimit(Exception):
     pass
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise StreamLimit
+    return obj
 
 
 async def ready(fd, *, write=False):
@@ -88,8 +96,9 @@ class Pipes:
             self.capacity.set()
 
     async def admit(self, line):
-        # Use the SDK's parser and ID normalization once. Invalid frames close
-        # the session before taking capacity and cannot produce reflected logs.
+        # Reject ambiguous frames (including duplicate dryRun) before the
+        # SDK normalizes arguments or consumes request capacity.
+        json.loads(line, object_pairs_hook=unique)
         msg = types.jsonrpc_message_adapter.validate_json(line, by_name=False)
         if isinstance(msg, types.JSONRPCNotification):
             return SessionMessage(msg)

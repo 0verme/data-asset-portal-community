@@ -26,6 +26,7 @@ class MetricEvidenceContract(unittest.TestCase):
         metric_tools = {"search_assets", "get_table_schema", "get_metric_definition", "get_table_lineage"}
         self.assertEqual(set(tools), metric_tools | {
             "get_health_summary", "list_health_issues", "get_health_evidence",
+            "submit_health_report", "submit_health_todos", "get_health_results",
         })
         tools = {name: tools[name] for name in metric_tools}
         skill = (MCP / "skills/dap-metric-evidence/SKILL.md").read_text(encoding="utf-8")

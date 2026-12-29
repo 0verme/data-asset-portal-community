@@ -106,6 +106,11 @@ class Search(Page):
     q: str = Field(default="", max_length=200)
 
 
+class ReportQuery(Search):
+    todoId: TodoId | None = None
+    bindingId: TodoId | None = None
+
+
 class AssetSearch(Search):
     assetType: AssetType
 

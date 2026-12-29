@@ -326,16 +326,24 @@ def inspect_module(read, module, grants, account) -> _Result:
     return {approved[pk].ref: value for pk, value in results.items()}
 
 
-def evidence_fields(read, module, grant, rule_code) -> list[str]:
-    """Break down one already authorized finding in the same read view."""
-    if module != grant.module or module not in _REQUIREMENTS:
-        return []
-    code, fields = _REQUIREMENTS[module]
-    if code != rule_code:
-        return []
-    source, active, enabled, _ = _registration(module, _reviewed([grant]))
+def evidence_fields_batch(read, module, grants):
+    """One flag projection per module for the requested, already verified findings."""
+    _, fields = _REQUIREMENTS[module]
+    reviewed = _reviewed(grants)
+    source, active, enabled, _ = _registration(module, reviewed)
+    ids = [reviewed.c.id] if len(grants) > 1 else []
     rows = read(
-        select(*(condition.label(name) for name, condition in fields.items()))
+        select(*ids, *(condition.label(name) for name, condition in fields.items()))
         .select_from(source).where(active, enabled)
     )
-    return [name for name in fields if not rows[0][name]] if rows else []
+    return {row.get("id", grants[0].recordId): [name for name in fields if not row[name]] for row in rows}
+
+
+def has_evidence_fields(module, rule_code):
+    return module in _REQUIREMENTS and _REQUIREMENTS[module][0] == rule_code
+
+
+def evidence_fields(read, module, grant, rule_code) -> list[str]:
+    if module != grant.module or not has_evidence_fields(module, rule_code):
+        return []
+    return evidence_fields_batch(read, module, [grant]).get(grant.recordId, [])

@@ -78,7 +78,7 @@ class Listener:
         self.proc = None
         self.client = build_opener(ProxyHandler({}))
 
-    def start(self, *, listen_fd=None):
+    def start(self, *, listen_fd=None, governance=False):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
@@ -89,6 +89,7 @@ class Listener:
             "--state-dir",
             str(self.dir),
             "serve",
+            *(["--enable-governance-writes"] if governance else []),
             *(["--port", str(self.port)] if listen_fd is None else ["--mcp-listen-fd", str(listen_fd)]),
             "--catalog",
             self.catalog,
@@ -99,6 +100,7 @@ class Listener:
             pass_fds=() if listen_fd is None else (listen_fd,),
             env={
                 **os.environ,
+                **({"APP_ENV": "test"} if governance else {}),
                 "ASSET_DB_CONFIG_PATH": str(self.config),
                 "ASSET_DB_PROFILE": "community_sqlite",
                 "PUBLIC_CATALOG_PROFILE": self.public_profile,

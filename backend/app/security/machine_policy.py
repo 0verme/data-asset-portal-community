@@ -10,10 +10,12 @@ import os
 import re
 import secrets
 import stat
+import threading
 import time
 from pathlib import Path
 
-from ..contracts.open_catalog import Policy
+from ..contracts.open_catalog import Credential, Policy
+from ..contracts.open_governance import governance_mask
 
 
 class MachineError(Exception):
@@ -59,21 +61,32 @@ def token_digest(epoch, token):
 def issue(epoch, scopes, days=30):
     if not re.fullmatch("[0-9a-f]{64}", epoch) or not 1 <= days <= 30:
         raise ValueError("invalid epoch or lifetime")
-    secret = "dapm_" + secrets.token_urlsafe(32)
+    # Bind the exact set of governance operations at issuance, including
+    # results-only tokens. Neither legacy nor query credentials can be
+    # repackaged with write scopes, even before initial activation.
+    scopes = list(scopes)
+    mask = governance_mask(scopes)
+    secret = (f"dapw_{mask}" if mask else "dapm_") + secrets.token_urlsafe(32)
     now = int(time.time())
-    return secret, dict(
+    return secret, Credential(
         keyId=secrets.token_hex(8),
         digest=token_digest(epoch, secret),
         issuedAt=now,
         expiresAt=now + days * 86400,
         scopes=scopes,
-    )
+    ).model_dump()
+
+
+class CommitInProgress(MachineError):
+    """Try activation again after the worker leaves its commit boundary."""
 
 
 class Authority:
-    """Owned by the event loop; activation is an explicit, acknowledged local action."""
+    """Activation runs on the event loop. Workers recheck credentials before committing."""
 
     def __init__(self, directory, catalog):
+        self.commit_guard = threading.Lock()
+        self._clock_lock = threading.Lock()
         self.directory = directory
         self.catalog = catalog
         self.epoch = secrets.token_hex(32)
@@ -89,6 +102,15 @@ class Authority:
         self.last_wall = self.started_wall
 
     def activate(self, raw):
+        # Never wait for a database commit on the event-loop thread.
+        if not self.commit_guard.acquire(blocking=False):
+            raise CommitInProgress()
+        try:
+            return self._activate(raw)
+        finally:
+            self.commit_guard.release()
+
+    def _activate(self, raw):
         candidate = Policy.model_validate_json(raw)
         digest = hashlib.sha256(raw).digest()
         if candidate.epoch != self.epoch or candidate.catalogId != self.catalog:
@@ -106,7 +128,8 @@ class Authority:
         for key in self.credentials.keys() & credentials.keys():
             old_account, old_token = self.credentials[key]
             account, token = credentials[key]
-            if account.subject != old_account.subject or token != old_token:
+            if (account.subject != old_account.subject or token != old_token
+                    or token.governance_mask and account.governanceSource != old_account.governanceSource):
                 raise MachineError()
         if len(self.retired) + len(self.credentials.keys() - credentials.keys()) > 8192:
             raise MachineError()
@@ -124,15 +147,18 @@ class Authority:
             raise MachineError()
 
     def authenticate(self, token):
-        if not token or not re.fullmatch(r"dapm_[A-Za-z0-9_-]{43}", token):
+        match = re.fullmatch(r"(?:dapm_|dapw_([1-7]))[A-Za-z0-9_-]{43}", token or "")
+        if not match:
             raise MachineError("UNAUTHENTICATED", 401)
         if self.policy is None:
             raise MachineError()
         key = token_digest(self.epoch, token)
         entry = self.credentials.get(key)
-        now = max(self.last_wall, time.time(), self.started_wall + time.monotonic() - self.started_mono)
-        self.last_wall = now
-        if entry is None or not entry[1].issuedAt <= now < entry[1].expiresAt:
+        now = max(time.time(), self.started_wall + time.monotonic() - self.started_mono)
+        with self._clock_lock:
+            now = self.last_wall = max(now, self.last_wall)
+        if (entry is None or int(match[1] or 0) != entry[1].governance_mask
+                or not entry[1].issuedAt <= now < entry[1].expiresAt):
             raise MachineError("UNAUTHENTICATED", 401)
         return entry
 
