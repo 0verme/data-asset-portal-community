@@ -49,25 +49,41 @@ const field = (assetId: number, fieldId = 1000 + assetId) => ({
 });
 
 test("Remote strict collection response batches indicator display by ID and preserves missing snapshots", async ({ page }) => {
+  let release!: () => void;
+  const firstPage = new Promise<void>(resolve => { release = resolve; });
   const batches: number[][] = [];
   const sources = Array.from({ length: 101 }, (_, i) => ({
-    assetId: i + 1, fieldId: 1001 + i, tableName: "old_" + i, fieldName: "old_f" + i, availability: "unknown",
+    assetId: i + 1, fieldId: 1001 + i, tableName: "old_" + i, fieldName: "old_f" + i,
+    availability: i === 100 ? "available" : "unknown",
   }));
   const { legacy, saved } = await editor(page, [...sources, sources[0]!], async (route, path, query) => {
     const ids = query.getAll("ids").map(Number);
     batches.push(ids);
+    if (ids.length === 100) await firstPage;
     const items = ids.filter(id => id !== 101 && id !== 1101).map(id => path.endsWith("/tables") ? table(id) : field(id - 1000));
     await route.fulfill({ json: { items, page: 1, pageSize: ids.length, total: items.length } });
   });
-  await page.goto("/indicator-maintenance/TEST_42/edit", { waitUntil: "networkidle" });
-  await expect(page.getByRole("combobox", { name: "来源表 102", exact: true })).toBeVisible();
-  expect(legacy).toEqual([]);
-  expect(batches.map(ids => ids.length).sort((a, b) => a - b)).toEqual([1, 1, 100, 100]);
-  expect(new Set(batches.flat()).size).toBe(202);
+  await page.goto("/indicator-maintenance/TEST_42/edit", { waitUntil: "domcontentloaded" });
+  try {
+    await expect(page.getByRole("combobox", { name: "来源表 102", exact: true })).toBeVisible();
+    await expect.poll(() => batches.map(ids => ids.length)).toEqual([100, 100]);
+    await expect(page.getByRole("combobox", { name: "来源表 101", exact: true })).toHaveText("old_100");
+    await expect(page.getByRole("combobox", { name: "来源字段 101", exact: true })).toHaveText("old_f100");
+  } finally {
+    release();
+  }
+  // Rendering all rows doesn't imply that the next ID batches have finished.
+  await expect.poll(() => batches.length).toBe(4);
   await expect(page.getByRole("combobox", { name: "来源表 100", exact: true })).toHaveText("订单 · s100 · orders");
   await expect(page.getByRole("combobox", { name: "来源字段 102", exact: true })).toHaveText("字段1001 · f1001");
   await expect(page.getByRole("combobox", { name: "来源表 101", exact: true })).toContainText("old_100（当前关系不可解析）");
   await expect(page.getByRole("combobox", { name: "来源字段 101", exact: true })).toContainText("old_f100（当前关系不可解析）");
+  expect(legacy).toEqual([]);
+  expect(batches.map(ids => ids.length).sort((a, b) => a - b)).toEqual([1, 1, 100, 100]);
+  expect(batches.flat().sort((a, b) => a - b)).toEqual([
+    ...sources.map(source => source.assetId),
+    ...sources.map(source => source.fieldId),
+  ]);
   await page.getByRole("button", { name: "移除来源" }).last().click();
   await page.getByRole("button", { name: "保存修改", exact: true }).click();
   await expect.poll(() => saved.length).toBe(1);
