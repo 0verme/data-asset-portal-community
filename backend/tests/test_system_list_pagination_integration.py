@@ -191,6 +191,116 @@ class _SystemPaginationContract:
         # Synthetic query binds only; no credentials or connection configuration.
         print(f"Pagination SQL [{self.provider}] execute_ms={duration:.3f}: {sql}; binds={params!r}")
 
+    def test_role_picker_retains_disabled_selection_and_user_id_precision(self):
+        from backend.app.db.tables import admin_user, rbac_role
+        from backend.app.services.system_management_service import SystemManagementService, SystemUserNotFoundError
+
+        svc = SystemManagementService()
+        prefix = self.prefix.lower()
+        codes = [f"{prefix}{i}" for i in range(6)]
+        target_id = 2**40 + next_pk(self.profile, admin_user, admin_user.c.id)
+        with self.assertRaisesRegex(RuntimeError, "rollback role sample"), database_transaction():
+            execute_statements_core(self.profile, [
+                insert(rbac_role).values(
+                    role_code=code, name=f"{prefix}Café%_~ {i}", builtin="N", enabled="N" if i == 2 else "y",
+                ) for i, code in enumerate(codes)
+            ] + [
+                insert(admin_user).values(
+                    id=target_id, username=prefix,
+                    password_hash="synthetic", role="maintainer", status="ACTIVE",
+                ),
+            ])
+            for term, total in ((f"{prefix}CAFÉ%_~", 5), (f"{prefix}Cafe%_~", 0), (f"{prefix}1", 1)):
+                self.executed_sql.clear()
+                result = svc.get_role_options(keyword=term, role_code=codes[2], page=2, page_size=2)
+                self.assertEqual(1, len(self.executed_sql))
+                self.assertEqual((total, 2), (result["total"], result["page"]))
+                self.assertEqual(codes[3:5] if total == 5 else [], [x["roleCode"] for x in result["items"]])
+                self.assertEqual({"roleCode": codes[2], "enabled": "disabled", "name": f"{prefix}Café%_~ 2"},
+                                 result["selected"])
+            with self.assertRaises(SystemUserNotFoundError):
+                svc._update_user_status(prefix.upper(), "disabled")
+            before, after = svc._update_user_status(prefix, "disabled")
+            self.assertEqual(("enabled", "disabled"), (before["status"], after["status"]))
+            self.assertEqual(f"USR{target_id}", after["id"])
+            raise RuntimeError("rollback role sample")
+
+    def test_role_picker_matches_literal_names_and_normalized_historical_selections(self):
+        from backend.app.db.tables import rbac_role
+        from backend.app.services.system_management_service import SystemManagementService
+
+        svc = SystemManagementService()
+        code = self.prefix.lower()
+        term = f"{code}İstanbul"
+        with self.assertRaisesRegex(RuntimeError, "rollback historical roles"), database_transaction():
+            execute_statements_core(self.profile, [
+                insert(rbac_role).values(role_code=f" {code}Old ", name="Retired", enabled="N"),
+                insert(rbac_role).values(role_code=code, name=term, enabled="Y"),
+            ])
+            self.executed_sql.clear()
+            result = svc.get_role_options(keyword=term, role_code=f"{code}old")
+            self.assertEqual(1, len(self.executed_sql))
+            with self.subTest(field="items"):
+                self.assertEqual([code], [item["roleCode"] for item in result["items"]])
+            with self.subTest(field="selected"):
+                self.assertEqual({"roleCode": f"{code}old", "name": "Retired", "enabled": "disabled"},
+                                 result["selected"])
+            raise RuntimeError("rollback historical roles")
+
+    def test_role_picker_counts_only_assignable_codes_before_paging(self):
+        from backend.app.db.tables import rbac_role
+        from backend.app.services.system_management_service import SystemManagementService
+
+        svc = SystemManagementService()
+        prefix = self.prefix.lower()
+        entries = [("legacy", "N"), ("both", "Y"), ("Upper", "Y"), ("invalid.code", "Y"), (" spaced ", "Y")]
+        expected = [f"{prefix}both"]
+        if self.provider == "mysql":
+            # The default case-insensitive primary key can resolve the normalized spelling.
+            expected.append(f"{prefix}upper")
+        else:
+            # Case-sensitive keys can hold an enabled shadow of a disabled or enabled role.
+            entries.extend([("Legacy", "Y"), ("BOTH", "Y")])
+        with self.assertRaisesRegex(RuntimeError, "rollback aliases"), database_transaction():
+            execute_statements_core(self.profile, [
+                insert(rbac_role).values(role_code=prefix + suffix, name=prefix + suffix, enabled=enabled)
+                for suffix, enabled in entries
+            ])
+            query = {"keyword": prefix, "role_code": f"{prefix}legacy"}
+            result = svc.get_role_options(**query)
+            self.assertEqual(len(expected), result["total"])
+            self.assertCountEqual(expected, [item["roleCode"] for item in result["items"]])
+            self.assertEqual("disabled", result["selected"]["enabled"])
+            self.assertEqual(f"{prefix}legacy", result["selected"]["name"])
+            pages = [svc.get_role_options(**query, page=page, page_size=1)
+                     for page in range(1, len(expected) + 2)]
+            self.assertEqual(result["items"], [item for page in pages for item in page["items"]])
+            self.assertTrue(all(page["total"] == len(expected) for page in pages))
+            self.assertEqual([], pages[-1]["items"])
+            for code in expected:
+                self.assertEqual(code, svc._ensure_assignable_role(code))
+            raise RuntimeError("rollback aliases")
+
+    def test_user_reset_matches_the_exact_account_spelling_on_all_providers(self):
+        from backend.app.db.tables import admin_user
+        from backend.app.services.system_management_service import SystemManagementService, SystemUserNotFoundError
+
+        svc = SystemManagementService()
+        username = self.prefix.lower()
+        user_id = 2**40 + next_pk(self.profile, admin_user, admin_user.c.id)
+        # Own the transaction here so both attempts can be rolled back together.
+        with self.assertRaisesRegex(RuntimeError, "rollback reset sample"), database_transaction(), patch(
+            "backend.app.services.system_management_service.operation_log_service.audit"
+        ):
+            execute_statements_core(self.profile, [
+                insert(admin_user).values(id=user_id, username=username, password_hash="synthetic",
+                                          role="maintainer", status="ACTIVE"),
+            ])
+            with self.assertRaises(SystemUserNotFoundError):
+                svc.reset_user_password(username.upper())
+            self.assertEqual(username, svc.reset_user_password(username)["username"])
+            raise RuntimeError("rollback reset sample")
+
     def test_api_catalog_projects_bounded_systems_and_summaries(self):
         from backend.app.db.tables import api_asset, api_relation, system_table
         from backend.app.services.api_asset_service import ApiAssetService

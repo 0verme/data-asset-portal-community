@@ -163,7 +163,7 @@ const cases: Array<{ kind: ManagementKind; path: string; pager: string; tail: st
   { kind: 'param-dicts', path: '/system-management/param-dicts', pager: '参数字典明细分页', tail: 'Tail Parameter', keyword: 'Tail Parameter' },
 ];
 
-test('system management tables fetch database pages, reset server search, and retain unpaged candidates/navigation', async ({ page }) => {
+test('system management tables fetch database pages and reset server search without downloading the role directory', async ({ page }) => {
   const api = await installFixtures(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const item of cases) {
@@ -191,7 +191,7 @@ test('system management tables fetch database pages, reset server search, and re
     await search.fill('');
     await expect(rows).toHaveCount(20);
   }
-  expect(api.fullRoleCandidates).toBeGreaterThan(0);
+  expect(api.fullRoleCandidates).toBe(0);
   expect(api.fullDictionaryCandidates).toBe(0); // Management uses a page; legacy full candidate API remains available independently.
 });
 

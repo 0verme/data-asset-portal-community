@@ -63,7 +63,7 @@ test("role deletion refreshes state, reports success, and preserves backend erro
   assert.match(hook, /const requestedQuery = queryRef\.current/);
   assert.match(hook, /const requestedPage = pageRef\.current/);
   assert.match(hook, /const requestedPageSize = pageSizeRef\.current/);
-  assert.match(hook, /\[active, load, page, pageSize, paged, query\]/);
+  assert.match(hook, /\[active, load, page, pageSize, query\]/);
   assert.match(hook, /await load\(\)/);
   assert.match(hook, /toast\.success\(i18n\.t\('adminDirectory\.role\.deleted', \{ name: role\?\.name \|\| code \}/);
   assert.match(hook, /toast\.error\(getErrorMessage\(nextError/);
@@ -80,7 +80,9 @@ test("role route is addressable without changing the public module registry", as
 
 test("user form exposes custom roles while preserving builtin fallback", async () => {
   const source = await readSource("UserForm.tsx");
-  assert.match(source, /roleOptions[^=]*= roles\.length/);
+  assert.match(source, /roleOptions[^=]*= canViewRoles \? choices\.items/);
+  assert.match(source, /roleCode: "admin"/);
+  assert.match(source, /roleCode: "maintainer"/);
   assert.match(source, /role\.roleCode/);
   assert.match(source, /role\.enabled !== "disabled"/);
 });

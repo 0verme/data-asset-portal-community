@@ -28,7 +28,8 @@ const oplogDetail = read("./components/OperationLog/OperationLogDetail.tsx");
 
 test("system forms use the frozen DAP adapters", () => {
   assert.match(userForm, /import \{ Input, Select, Textarea \} from "\.\.\/\.\.\/ui\/index\.ts"/);
-  assert.equal((userForm.match(/<Input/g) ?? []).length, 3);
+  assert.equal((userForm.match(/<Input/g) ?? []).length, 4);
+  assert.match(userForm, /<Input type="search"/);
   assert.equal((userForm.match(/<Select<string>/g) ?? []).length, 1);
   assert.equal((userForm.match(/<Textarea/g) ?? []).length, 1);
 

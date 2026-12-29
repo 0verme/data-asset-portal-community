@@ -18,7 +18,6 @@ import {
   createRole,
   deleteRole,
   getRoleAssignablePermissions,
-  getRoles,
   getRolesPage,
   updateRole,
   type SystemPermissionItem,
@@ -60,7 +59,6 @@ export interface RoleModalState {
 
 export interface UseRoleModuleProps {
   active?: boolean | undefined;
-  paged?: boolean | undefined;
   query?: string | undefined;
   requireLogin: (action: () => void, permission?: string) => boolean;
   actionIntent?: string | undefined;
@@ -71,7 +69,6 @@ export interface UseRoleModuleResult {
   loading: boolean;
   error: string;
   roles: SystemRoleItem[];
-  pageRoles: SystemRoleItem[];
   total: number;
   page: number;
   pageSize: number;
@@ -95,7 +92,6 @@ export interface UseRoleModuleResult {
 
 export function useRoleModule({
   active,
-  paged = false,
   query = '',
   requireLogin,
   actionIntent,
@@ -105,7 +101,6 @@ export function useRoleModule({
   const { t, i18n } = useTranslation('common');
   const [error, setError] = React.useState<{ cause: unknown } | null>(null);
   const [roles, setRoles] = React.useState<SystemRoleItem[]>([]);
-  const [pageRoles, setPageRoles] = React.useState<SystemRoleItem[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(20);
@@ -146,41 +141,29 @@ export function useRoleModule({
     setError(null);
     try {
       const [roleResult, nextPermissions] = await Promise.all([
-        paged
-          ? getRolesPage({ keyword: requestedQuery, page: requestedPage, pageSize: requestedPageSize })
-          : getRoles(),
+        getRolesPage({ keyword: requestedQuery, page: requestedPage, pageSize: requestedPageSize }),
         getRoleAssignablePermissions(),
       ]);
       if (requestId !== requestSeq.current) return;
-      if (paged) {
-        setPageRoles('items' in roleResult ? roleResult.items : []);
-        setTotal('items' in roleResult ? roleResult.total : 0);
-        const resultPageSize = 'items' in roleResult ? roleResult.pageSize : requestedPageSize;
-        const resultTotal = 'items' in roleResult ? roleResult.total : 0;
-        const lastPage = Math.max(1, Math.ceil(resultTotal / resultPageSize));
-        const resolvedPage = Math.min(requestedPage, lastPage);
-        if (resolvedPage !== requestedPage) setPage(resolvedPage);
-        if ('items' in roleResult && roleResult.pageSize !== requestedPageSize) setPageSize(roleResult.pageSize);
-        setRoles([]);
-      } else {
-        setRoles(roleResult as SystemRoleItem[]);
-        setPageRoles([]);
-        setTotal(0);
-      }
+      setRoles(roleResult.items);
+      setTotal(roleResult.total);
+      const lastPage = Math.max(1, Math.ceil(roleResult.total / roleResult.pageSize));
+      if (requestedPage > lastPage) setPage(lastPage);
+      if (roleResult.pageSize !== requestedPageSize) setPageSize(roleResult.pageSize);
       setPermissions(nextPermissions);
     } catch (nextError: unknown) {
       if (requestId === requestSeq.current) setError({ cause: nextError });
     } finally {
       if (requestId === requestSeq.current) setLoading(false);
     }
-  }, [paged]);
+  }, []);
 
   React.useEffect(() => {
     if (!active) return undefined;
     const nextQuery = query.trim();
     const queryChanged = previousQueryRef.current !== nextQuery;
     previousQueryRef.current = nextQuery;
-    if (paged && queryChanged && page !== 1) {
+    if (queryChanged && page !== 1) {
       setPage(1);
       return undefined;
     }
@@ -188,7 +171,7 @@ export function useRoleModule({
     return () => {
       requestSeq.current += 1;
     };
-  }, [active, load, page, pageSize, paged, query]);
+  }, [active, load, page, pageSize, query]);
 
   const openNew = React.useCallback((): void => {
     requireLogin(() => {
@@ -294,7 +277,6 @@ export function useRoleModule({
     loading,
     error: error ? systemEntryErrorMessage(error.cause, 'systemManagement.loadRolePermissionsFailed', t) : '',
     roles,
-    pageRoles,
     total,
     page,
     pageSize,

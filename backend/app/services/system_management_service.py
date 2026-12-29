@@ -58,6 +58,7 @@ from ..db.tables import (
     rbac_role_permission,
 )
 from .auth_service import build_password_hash
+from .role_options import ENABLED_ROLE_FLAGS, role_options_statement
 from .governance_todos import sync_assignee
 from .ai_llm_daily_quota import DailyLLMQuotaUnavailable, StoredLLMConfigInvalid, daily_llm_quota_service
 from .ai_llm_settings import ResolvedLLMSettings, resolve_llm_settings
@@ -215,7 +216,7 @@ class SystemManagementService(AuditActorMixin):
         return mapping[self._normalize_user_status(status)]
 
     def _db_status_to_role_status(self, status):
-        return "enabled" if str(status or "").strip().upper() in {"Y", "YES", "TRUE", "1", "ACTIVE", "ENABLED"} else "disabled"
+        return "enabled" if str(status or "").strip().upper() in ENABLED_ROLE_FLAGS else "disabled"
 
     def _role_status_to_db_status(self, status: str):
         value = str(status or "").strip().lower()
@@ -435,6 +436,27 @@ class SystemManagementService(AuditActorMixin):
         )
         return self._page_envelope(self._role_payloads(rows), total, page, page_size)
 
+    def get_role_options(self, *, keyword="", role_code="", page=1, page_size=20):
+        code = str(role_code or "").strip().lower()
+        rows = self._core_fetch(role_options_statement(
+            keyword=keyword, role_code=code, page=page, page_size=page_size,
+        ))
+        items, selected = [], None
+        for row in rows:
+            if row["role_code"] is None:
+                continue
+            item = {
+                "roleCode": str(row["role_code"]).strip().lower(),
+                "name": str(row.get("name") or ""),
+                "enabled": self._db_status_to_role_status(row["enabled"]),
+            }
+            if not row["picked"]:
+                items.append(item)
+            elif item["roleCode"] == code:
+                selected = item
+        total = int(rows[0]["matched_total"]) if rows else 0
+        return {**self._page_envelope(items, total, page, page_size), "selected": selected}
+
     @actor_aware
     def create_role(self, payload):
         with operation_log_service.audit(
@@ -565,21 +587,17 @@ class SystemManagementService(AuditActorMixin):
         if not ROLE_CODE_RE.fullmatch(role):
             raise SystemValidationError("User validation failed", [{"field": "role", "message": "role is invalid"}])
         self._ensure_assignable_role(role, for_user=True)
-        rows = self._core_fetch(
-            select(admin_user.c.id, admin_user.c.role).where(admin_user.c.username == username)
-        )
-        if not rows:
-            raise SystemUserNotFoundError(f"User not found: {username}")
-        before = next((item for item in self.get_users() if item["username"] == username), None)
-        if rows[0].get("role") == "admin" and role != "admin":
+        row = self._user_row(username)
+        before = self._user_payload(row)
+        if before["role"] == "admin" and role != "admin":
             self._ensure_administrator_remains(exclude_username=username)
         self._core_execute([
             update(admin_user)
             # pi-lens-ignore: unchecked-throwing-call-python
-            .where(admin_user.c.id == int(rows[0]["id"]))
+            .where(admin_user.c.id == int(row["id"]), admin_user.c.username == username)
             .values(role=role, updated_at=func.current_timestamp())
         ])
-        after = next((item for item in self.get_users() if item["username"] == username), None)
+        after = self._user_payload(self._user_row(username, expected_id=row["id"]))
         return before, after
 
     def _normalize_user_payload(self, payload: dict):
@@ -744,21 +762,37 @@ class SystemManagementService(AuditActorMixin):
             clauses.append(admin_user.c.role == "maintainer")
         return or_(*clauses) if clauses else None
 
+    @staticmethod
+    def _user_select():
+        return select(
+            admin_user.c.id,
+            admin_user.c.username,
+            admin_user.c.display_name,
+            admin_user.c.status,
+            admin_user.c.role,
+            admin_user.c.last_login_at,
+            admin_user.c.created_at,
+        )
+
+    def _user_row(self, username: str, *, expected_id=None, identity_only=False):
+        columns = select(admin_user.c.id, admin_user.c.username) if identity_only else self._user_select()
+        statement = columns.where(admin_user.c.username == username)
+        if expected_id is not None:
+            statement = statement.where(admin_user.c.id == expected_id)
+        rows = self._core_fetch(statement)
+        # MySQL may equate two differently spelled names. A database match
+        # alone must never substitute a different account in the audit.
+        if not rows or rows[0]["username"] != username:
+            raise SystemUserNotFoundError(f"User not found: {username}")
+        return rows[0]
+
     def _user_rows(self, *, keyword: str = "", page: int | None = None, page_size: int | None = None):
         clauses = []
         search = self._user_search_clause(keyword)
         if search is not None:
             clauses.append(search)
         statement = (
-            select(
-                admin_user.c.id,
-                admin_user.c.username,
-                admin_user.c.display_name,
-                admin_user.c.status,
-                admin_user.c.role,
-                admin_user.c.last_login_at,
-                admin_user.c.created_at,
-            )
+            self._user_select()
             .where(*clauses)
             .order_by(admin_user.c.created_at.desc(), admin_user.c.username)
         )
@@ -842,7 +876,7 @@ class SystemManagementService(AuditActorMixin):
                 role=user["role"],
             )
         ])
-        return next((item for item in self.get_users() if item["username"] == user["username"]), None)
+        return self._user_payload(self._user_row(user["username"], expected_id=next_id))
 
     @actor_aware
     def update_user(self, username: str, payload):
@@ -861,25 +895,21 @@ class SystemManagementService(AuditActorMixin):
     def _update_user(self, username: str, payload):
         user = self._normalize_user_payload(payload)
         self._ensure_assignable_role(user["role"], for_user=True)
-        rows = self._core_fetch(
-            select(admin_user.c.id, admin_user.c.role).where(admin_user.c.username == username)
-        )
-        if not rows:
-            raise SystemUserNotFoundError(f"User not found: {username}")
-        before = next((item for item in self.get_users() if item["username"] == username), None)
+        row = self._user_row(username)
+        before = self._user_payload(row)
         if user["username"] != username:
             duplicate = self._core_fetch(
                 select(admin_user.c.id).where(admin_user.c.username == user["username"])
             )
             if duplicate:
                 raise SystemUserAlreadyExistsError(f"User already exists: {user['username']}")
-        if rows[0].get("role") == "admin" and user["role"] != "admin":
+        if before["role"] == "admin" and user["role"] != "admin":
             self._ensure_administrator_remains(exclude_username=username)
 
         changed = self._core_execute([
             update(admin_user)
             # pi-lens-ignore: unchecked-throwing-call-python
-            .where(admin_user.c.id == int(rows[0]["id"]), admin_user.c.username == username)
+            .where(admin_user.c.id == int(row["id"]), admin_user.c.username == username)
             .values(
                 username=user["username"],
                 display_name=user["displayName"],
@@ -892,7 +922,7 @@ class SystemManagementService(AuditActorMixin):
             if changed != 1:
                 raise SystemUserNotFoundError(f"User not found: {username}")
             sync_assignee(self._core, username, user["username"])
-        after = next((item for item in self.get_users() if item["username"] == user["username"]), None)
+        after = self._user_payload(self._user_row(user["username"], expected_id=row["id"]))
         return after, before, user["username"]
 
     @actor_aware
@@ -904,28 +934,23 @@ class SystemManagementService(AuditActorMixin):
             operation_object=username,
             operation_desc=f"{operation_type}用户",
         ) as audit:
-            before = next((item for item in self.get_users() if item["username"] == username), None)
-            after = self._update_user_status(username, status)
+            before, after = self._update_user_status(username, status)
             audit.before = before
             audit.after = after
             return after
 
     def _update_user_status(self, username: str, status: str):
-        user = next((item for item in self.get_users() if item["username"] == username), None)
-        if not user:
-            raise SystemUserNotFoundError(f"User not found: {username}")
+        row = self._user_row(username)
+        before = self._user_payload(row)
         normalized = self._user_status_to_db_status(status)
-        if user["role"] == "admin" and normalized != "ACTIVE":
+        if before["role"] == "admin" and normalized != "ACTIVE":
             self._ensure_administrator_remains(exclude_username=username)
         self._core_execute([
             update(admin_user)
-            .where(admin_user.c.username == username)
+            .where(admin_user.c.id == row["id"], admin_user.c.username == username)
             .values(status=normalized, updated_at=func.current_timestamp())
         ])
-        user = next((item for item in self.get_users() if item["username"] == username), None)
-        if not user:
-            raise SystemUserNotFoundError(f"User not found: {username}")
-        return user
+        return before, self._user_payload(self._user_row(username, expected_id=row["id"]))
 
     @actor_aware
     def reset_user_password(self, username: str):
@@ -935,22 +960,20 @@ class SystemManagementService(AuditActorMixin):
             operation_object=username,
             operation_desc="重置用户密码",
         ) as audit:
-            rows = self._core_fetch(
-                select(admin_user.c.id, admin_user.c.username).where(admin_user.c.username == username)
-            )
-            if not rows:
-                raise SystemUserNotFoundError(f"User not found: {username}")
+            row = self._user_row(username, identity_only=True)
             # pi-lens-ignore: unchecked-throwing-call-python
-            target_id = int(rows[0]["id"])
-            current_username = str(rows[0]["username"] or "").strip()
-            self._core_execute([
+            target_id = int(row["id"])
+            current_username = str(row["username"] or "").strip()
+            changed = self._core_execute([
                 update(admin_user)
-                .where(admin_user.c.id == target_id)
+                .where(admin_user.c.id == target_id, admin_user.c.username == username)
                 .values(
                     password_hash=build_password_hash(current_username),
                     updated_at=func.current_timestamp(),
                 )
             ])
+            if changed != 1:
+                raise SystemUserNotFoundError(f"User not found: {username}")
             audit.operation_object = current_username
             audit.after = {
                 "targetUserId": target_id,
@@ -970,17 +993,13 @@ class SystemManagementService(AuditActorMixin):
             audit.before = self._delete_user(username)
 
     def _delete_user(self, username: str):
-        rows = self._core_fetch(
-            select(admin_user.c.id).where(admin_user.c.username == username)
-        )
-        if not rows:
-            raise SystemUserNotFoundError(f"User not found: {username}")
-        before = next((item for item in self.get_users() if item["username"] == username), None)
-        if before and before["role"] == "admin":
+        row = self._user_row(username)
+        before = self._user_payload(row)
+        if before["role"] == "admin":
             self._ensure_administrator_remains(exclude_username=username)
         changed = self._core_execute([
             # pi-lens-ignore: unchecked-throwing-call-python
-            delete(admin_user).where(admin_user.c.id == int(rows[0]["id"]), admin_user.c.username == username)
+            delete(admin_user).where(admin_user.c.id == int(row["id"]), admin_user.c.username == username)
         ])
         if changed != 1:
             raise SystemUserNotFoundError(f"User not found: {username}")
