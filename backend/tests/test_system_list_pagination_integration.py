@@ -14,7 +14,7 @@ from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, update
 
 from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
 from backend.app.db.facade import clear_engine_cache, connect_with_profile, database_transaction, get_db_profile
@@ -250,6 +250,32 @@ class _SystemPaginationContract:
                     self.assertGreaterEqual(result["total"], 3)
                 deep = fetch(page=result["total"] + 1, page_size=1, **filters)
                 self.assertEqual(([], result["total"]), (deep["items"], deep["total"]))
+
+    def test_facets_keep_distinct_spellings_across_status_and_department_groups(self):
+        labels = [self.prefix + suffix for suffix in ("Cafe", "Café", "cafe", "Cafe ")]
+        statements = []
+        for i, label in enumerate(labels):
+            statements.extend([
+                update(push_system).where(
+                    push_system.c.system_id == self.push_ids[i],
+                    push_system.c.system_code == self.push_codes[i],
+                ).values(dept_name=label),
+                update(upstream_system).where(
+                    upstream_system.c.system_pk == self.up_ids[i],
+                    upstream_system.c.system_id == self.up_codes[i],
+                ).values(dept_name=label),
+            ])
+        with database_transaction():
+            execute_statements_core(self.profile, statements)
+        push = self.push.get_push_system_page(page=1, page_size=1, dept=labels[0], include_system_ids=False)
+        upstream = self.upstream.get_system_page(page=1, page_size=1)
+        # Push displays raw values. Upstream strips surrounding whitespace.
+        self.assertEqual([1, 1, 1, 1], [push["facets"]["dept"].get(name) for name in labels])
+        self.assertEqual([2, 1, 1], [upstream["facets"]["dept"].get(name) for name in labels[:3]])
+        count = select(func.count()).select_from(push_system).where(
+            push_system.c.is_deleted == "N", push_system.c.dept_name == labels[0],
+        )
+        self.assertEqual(fetch_all_core(self.profile, count)[1][0][0], push["total"])
 
     def test_push_real_details_legacy_fields_empty_and_descending_sort(self):
         result = self.push.get_push_system_page(keyword=self.prefix, page=1, page_size=2, sort_key="id", sort_direction="desc")

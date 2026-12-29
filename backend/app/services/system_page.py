@@ -1,6 +1,6 @@
 """Exact counts for the two system lists, independently of the current page."""
 
-from sqlalchemy import and_, case, func, literal, null, select, tuple_, union_all
+from sqlalchemy import BINARY, and_, case, cast, func, literal, null, select, tuple_, union_all
 
 from ..db.facade import get_db_profile
 
@@ -24,21 +24,30 @@ def _facet_query(profile, table, dimensions, projections, exact_filters):
         matched = case((and_(*exact_filters), 1), else_=0)
         counts.append(func.sum(matched).label("matched"))
 
-    if get_db_profile(profile)["type"] == "postgres":
+    provider = get_db_profile(profile)["type"]
+    if provider == "postgres":
         return (
             select(*projections, dept, func.grouping(dept).label("is_summary"), *counts)
             .where(active)
             .group_by(func.grouping_sets(tuple_(*dimensions), tuple_(dept)))
         )
 
+    def group_keys(*columns):
+        if provider == "mysql":
+            # ai_ci merges distinct display strings such as Cafe and Café.
+            # Keep raw columns for ONLY_FULL_GROUP_BY and add byte-exact keys
+            # (also preserves trailing spaces). Leave filter collation intact.
+            return (*columns, *(cast(column, BINARY) for column in columns))
+        return columns
+
     # SQLite, MySQL and the JDBC path use two simple raw-column groups in
     # one round trip. The discriminator also handles a real NULL department.
     return union_all(
         select(*projections, null().label("dept_name"), literal(1).label("is_summary"), *counts)
-        .where(active).group_by(*dimensions),
+        .where(active).group_by(*group_keys(*dimensions)),
         select(*(null() for _ in projections), dept, literal(0), func.count(),
                *([null()] if exact_filters else []))
-        .where(active).group_by(dept),
+        .where(active).group_by(*group_keys(dept)),
     )
 
 
