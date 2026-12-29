@@ -620,3 +620,43 @@ test("a denied snapshot search clears the visible graph and sidebar, unlike a tr
   await expect(page.locator("lineage-viewer, .lineage-detail, .lineage-schema-group, .lineage-snapshot-info dd[title]")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText("Fixture failure");
 });
+
+test("field catalog retries from the first page after a changed binding or overlapping append", async ({ page }) => {
+  const asset = { assetId: 42, name: "DIM_EXAMPLE", schema: "sales" };
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    const body = await (await route.fetch()).json();
+    const graph = body.data.graph;
+    graph.nodes[0] = { ...graph.nodes[0], name: asset.name, schema: asset.schema,
+      displayName: asset.name, attributes: { assetId: asset.assetId } };
+    await route.fulfill({ json: body });
+  });
+  const pages: number[] = [];
+  await page.route(url => url.pathname === "/api/assets/42/catalog", route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (!query.has("view")) return route.fulfill({ json: { ...asset, fieldCount: 26 } });
+    const number = Number(query.get("page"));
+    pages.push(number);
+    const items = Array.from({ length: number === 1 ? 25 : 1 }, (_, i) => {
+      const fieldId = number === 1 ? i + 1 : pages.length === 4 ? 25 : 26;
+      return { assetId: 42, fieldId, name: "column_" + fieldId, type: "INTEGER", cn: "", description: "" };
+    });
+    return route.fulfill({ json: {
+      ...asset, schema: pages.length === 2 ? "other" : asset.schema, items, total: 26, pageSize: 25, page: number,
+    } });
+  });
+  await page.goto(location);
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  const catalog = page.locator(".lineage-catalog");
+  await catalog.locator("summary").click();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(catalog.locator("li strong")).toHaveCount(25);
+    await catalog.getByRole("button", { name: "显示更多字段" }).click();
+    await expect(catalog.getByRole("alert")).toContainText("资产目录查询失败");
+    await expect(catalog.locator("li")).toHaveCount(0);
+    await catalog.getByRole("button", { name: "重新加载" }).click();
+  }
+  await catalog.getByRole("button", { name: "显示更多字段" }).click();
+  await expect(catalog.locator("li strong")).toHaveCount(26);
+  await expect(catalog.locator("li strong").last()).toHaveText("column_26");
+  expect(pages).toEqual([1, 2, 1, 2, 1, 2]);
+});

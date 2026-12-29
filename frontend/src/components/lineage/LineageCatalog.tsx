@@ -15,10 +15,15 @@ function validAssetId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
+interface LoadedFields {
+  fields: CatalogColumn[];
+  total: number;
+}
+
 function CatalogMatches({ asset, keyword }: { asset: AssetCatalog; keyword: string }) {
   const { t } = useTranslation("lineage");
-  const [request, setRequest] = useState({ page: 1 });
-  const [result, setResult] = useState<{ fields: CatalogColumn[]; more: boolean }>();
+  const [request, setRequest] = useState<{ page: number; previous?: LoadedFields }>({ page: 1 });
+  const [result, setResult] = useState<LoadedFields>();
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(true);
 
@@ -31,12 +36,20 @@ function CatalogMatches({ asset, keyword }: { asset: AssetCatalog; keyword: stri
         const data = await getAssetFieldPage(asset.assetId, "lineage", query, signal);
         if (signal.aborted) return;
         if (asset.name !== data.name || asset.schema !== data.schema) throw new Error("Asset binding changed");
-        setResult(prev => ({
-          fields: request.page === 1 ? data.items : [...(prev?.fields ?? []), ...data.items],
-          more: query.page * data.pageSize < data.total,
-        }));
+        const previous = request.previous;
+        if (previous) {
+          const ids = new Set(previous.fields.map(f => f.fieldId));
+          if (previous.total !== data.total || previous.fields.length !== (data.page - 1) * data.pageSize ||
+              data.items.some(f => ids.has(f.fieldId))) {
+            throw new Error("Field catalog changed between pages");
+          }
+        }
+        setResult({ fields: previous ? [...previous.fields, ...data.items] : data.items, total: data.total });
       } catch {
-        if (!signal.aborted) setError(true);
+        if (signal.aborted) return;
+        // Never join a later page to a stale identity or inconsistent total.
+        setResult(undefined);
+        setError(true);
       } finally {
         if (!signal.aborted) setPending(false);
       }
@@ -44,10 +57,10 @@ function CatalogMatches({ asset, keyword }: { asset: AssetCatalog; keyword: stri
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [asset, keyword, request]);
 
-  function load(page: number) {
+  function load(previous?: LoadedFields) {
     setPending(true);
     setError(false);
-    setRequest({ page });
+    setRequest(previous ? { page: request.page + 1, previous } : { page: 1 });
   }
 
   return <>
@@ -58,13 +71,13 @@ function CatalogMatches({ asset, keyword }: { asset: AssetCatalog; keyword: stri
           {field.type && <code>{field.type}</code>}
           {catalogComment(field) && <span>{catalogComment(field)}</span>}
         </li>)}
-        {result.more && !error && <li>
-          <Button size="sm" disabled={pending} onClick={() => load(request.page + 1)}>{t("catalog.more")}</Button>
+        {result.fields.length < result.total && <li>
+          <Button size="sm" disabled={pending} onClick={() => load(result)}>{t("catalog.more")}</Button>
         </li>}
       </ul>
     ) : <p role="status">{t(keyword ? "catalog.noMatch" : "catalog.empty")}</p>)}
     {pending && <p role="status">{t("loading")}</p>}
-    {error && <p role="alert">{t("catalogError")} <Button size="sm" onClick={() => load(request.page)}>{t("retry")}</Button></p>}
+    {error && <p role="alert">{t("catalogError")} <Button size="sm" onClick={() => load()}>{t("retry")}</Button></p>}
   </>;
 }
 

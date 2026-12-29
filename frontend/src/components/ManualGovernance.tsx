@@ -441,10 +441,13 @@ function RegistrationHistory({ id }: { id: string }) {
   const [request, setRequest] = useState({ page: 1 });
   const [data, setData] = useState<Awaited<ReturnType<typeof history>>>();
   const [error, setError] = useState<GovernanceError | null>(null);
-  useEffect(() => {
-    let active = true;
+  function load(page: number) {
     setData(undefined);
     setError(null);
+    setRequest({ page });
+  }
+  useEffect(() => {
+    let active = true;
     history(id, request.page).then(result => {
       if (active) setData(result);
     }).catch(cause => {
@@ -453,7 +456,7 @@ function RegistrationHistory({ id }: { id: string }) {
     return () => { active = false; };
   }, [id, request]);
   if (error) return <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)}
-    onRetry={() => setRequest({ ...request })} />;
+    onRetry={() => load(request.page)} />;
   if (!data) return <p role="status">{t("history.loading")}</p>;
   return (
     <section>
@@ -463,8 +466,8 @@ function RegistrationHistory({ id }: { id: string }) {
           <time>{e.at}</time> · {e.summary}{e.version ? " · v" + e.version : ""}{e.author && " · " + e.author}{e.reason && " · " + e.reason}
         </p>
       ))}
-      {request.page > 1 && <Button onClick={() => setRequest({ page: request.page - 1 })}>{t("detail.newer")}</Button>}
-      {data.hasMore && <Button onClick={() => setRequest({ page: request.page + 1 })}>{t("detail.older")}</Button>}
+      {request.page > 1 && <Button onClick={() => load(request.page - 1)}>{t("detail.newer")}</Button>}
+      {data.hasMore && <Button onClick={() => load(request.page + 1)}>{t("detail.older")}</Button>}
     </section>
   );
 }
