@@ -125,6 +125,7 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         ): "push:read",
         ("POST", "/api/push/systems"): "push:write",
         ("GET", "/api/push/options"): "push:write",
+        ("GET", "/api/push/system-id"): "push:write",
         ("POST", "/api/manual-code-tables"): "code_table:write",
         ("POST", "/api/manual-code-tables/{table_id}/items"): "code_table:write",
         ("PUT", "/api/manual-code-tables/{table_id}/items/{item_id}"): "code_table:write",

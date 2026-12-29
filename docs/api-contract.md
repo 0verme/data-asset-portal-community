@@ -1094,7 +1094,8 @@ Base Path: `/api/upstreams`
 **显式分页响应：** `items,total,page,pageSize,facets,options,stats`。所有筛选先在数据库执行，COUNT 与取页使用同一筛选规则；越界页返回空 `items` 并保留实际 `total`。分页搜索将 `%` / `_` 等当作字面字符，与页面原有包含匹配一致。
 
 - `facets.status/dbType/dept` 是未软删系统的**全局**计数，不随当前页或当前筛选缩小；字典有无两种情况下都与行的展示值保持一致。
-- `options.dbTypes/depts` 是全局完整候选；`stats.systemCount` 为全局系统数。
+- `options.dbTypes/depts` 是全局完整候选，`stats.systemCount` 为全局系统数。每次分页读取一批数据库类型与部门字典，筛选、行和分面共用该批数据。类型字典缺失时保留历史筛选别名。已配置但没有启用项的字典不补默认值。
+- 上下游清单都按部门和其他维度分别聚合。无筛选时复用全局总数，精确筛选在聚合时同步计数。关键词检索在匹配系统上使用窗口计数，越界且无行可取时单独核对总数。MySQL 8 分组保留大小写、重音和尾部空格有别的原始标签，展示时按原规则归并字典别名。筛选条件沿用列的排序规则，可能同时匹配多个展示值。
 - **兼容性：** 不传分页参数仍返回原 `{items}` 全量响应，保持原关键词通配符行为，不能把分页页内数据用于完整选项消费者。单系统详情仍按唯一标识直接查询。
 
 ### 7.5 状态变更
@@ -1154,6 +1155,7 @@ Base Path: `/api/push`
 ### 8.2 接口
 
 - `GET /api/push/systems`
+- `GET /api/push/system-id?systemId={systemId}`
 - `GET /api/push/systems/{systemId}`
 - `POST /api/push/systems`
 - `PUT /api/push/systems/{systemId}`
@@ -1177,10 +1179,17 @@ Base Path: `/api/push`
 **显式分页响应：** `items,total,page,pageSize,facets,options,stats`。`items` 中每个系统包含真实未软删作业数 `jobCount`，`jobs` 为空数组（不是零作业），页面必须使用 `jobCount`；不加载完整 jobs/fields。COUNT 与取页的筛选集合相同，越界保留 `total` 并返回空页。
 
 - `facets.status/protocol/dept/importanceLevel` 是全局未软删系统计数，不从当前页推导。
-- `options.systemIds/protocols/depts/freqTypes` 保持完整候选；系统标识仅查询窄列，频率来自未软删系统的未软删作业聚合。
+- 默认保持 `options.systemIds/protocols/depts/freqTypes` 完整。门户显式传 `includeSystemIds=false`，此时跳过编号目录查询并返回 `options.systemIds=[]`。协议、部门和频率仍为全局候选。频率按未软删系统的未软删作业聚合。
+- 系统先按上述顺序取页，再计算本页每个系统的有效作业数，外层沿用相同排序。
 - `stats.systemCount/jobCount` 为全局系统/作业数，不以可能陈旧的存储计数或当前页作业推算。
 - 不传分页参数仍返回原全量 `{items}`，包含原有嵌套 jobs/fields；单系统公共详情直接按唯一 code 查询并加载该系统的完整公共作业/字段，管理员详情及所有写权限不变。
 - 匿名列表不包含下游服务器地址、端口、账号、认证方式或内部路径，其他业务字段仍按公共目录投影。无需 Schema、Seed 或 Migration 变更。
+
+### 8.4 下游系统编号查重
+
+`GET /api/push/system-id?systemId=PUSH_42&excludeId=PUSH_17` 需要 `push:write`。必填的 `systemId` 使用与保存相同的字母、数字和下划线规则。修改时可传原编号 `excludeId`。只探测未软删系统，返回 `{"exists":true}` 或 `{"exists":false}`，不返回系统详情。
+
+新建或变更编号时，编辑器在保存前查重。检查失败时保留草稿，重新保存会重试。用户改动草稿或退出编辑会使尚未完成的检查失效。写接口仍独立执行权限、唯一性与归属校验。先发布后端再更新前端，回退按相反顺序。无需迁移。
 
 ## 9. 系统管理模块 `system`
 

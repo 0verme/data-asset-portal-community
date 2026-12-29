@@ -98,6 +98,19 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
             return _service_error_response(error, 503)
         return JSONResponse(content=catalog)
 
+    @router.get("/system-id", response_model=None)
+    def check_system_id(
+        system_id: str = Query(alias="systemId"),
+        exclude_id: str | None = Query(default=None, alias="excludeId"),
+        _context: RequestContext = Depends(require_permission("push:write")),
+        current_service: Any = Depends(get_service),
+    ):
+        try:
+            exists = current_service.system_id_exists(system_id, exclude_id)
+        except Exception as error:
+            return _push_error_response(error)
+        return JSONResponse(content={"exists": exists})
+
     @router.get("/systems", response_model=None)
     def get_systems(
         status: str | None = Query(default=None),
@@ -110,6 +123,7 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
         importance_level: str | None = Query(default=None, alias="importanceLevel"),
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
+        include_system_ids: bool = Query(default=True, alias="includeSystemIds"),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -120,6 +134,7 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
                     status=status, protocol=protocol, dept=dept, keyword=keyword,
                     page=page, page_size=page_size if page_size is not None else limit,
                     importance_level=importance_level, sort_key=sort_key, sort_direction=sort_direction,
+                    include_system_ids=include_system_ids,
                 )
             else:
                 filters = {"importance_level": importance_level} if importance_level else {}

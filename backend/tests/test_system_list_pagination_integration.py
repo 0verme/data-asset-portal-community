@@ -14,7 +14,7 @@ from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, func, insert, select, update
 
 from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
 from backend.app.db.facade import clear_engine_cache, connect_with_profile, database_transaction, get_db_profile
@@ -217,6 +217,65 @@ class _SystemPaginationContract:
         self.assertEqual(self.push_codes[6], filtered["items"][0]["id"])
         self.assertFalse(any("p_push_job_field" in sql for sql, _params, _duration in self.executed_sql))
         self._assert_executed_page_sql("p_push_system")
+
+    def test_exact_system_filters_share_facets_and_number_probe_is_independent(self):
+        for code, exclude, expected in (
+            (self.push_codes[6], None, True), (self.push_codes[6], self.push_codes[6], False),
+            (self.push_codes[6], self.push_codes[0], True), (self.push_codes[7], None, False),
+        ):
+            with self.subTest(probe=code, exclude=exclude):
+                self.assertIs(expected, self.push.system_id_exists(code, exclude))
+        for table, fetch, filters in (
+            ("p_push_system", self.push.get_push_system_page,
+             dict(status="enabled", protocol="SFTP", dept="DAP464", importance_level="important",
+                  include_system_ids=False)),
+            ("p_upstream_system", self.upstream.get_system_page,
+             dict(status="disabled", db_type="PostgreSQL")),
+        ):
+            with self.subTest(table=table):
+                self.executed_sql.clear()
+                result = fetch(page=1, page_size=1, **filters)
+                statements = [sql for sql, _, _ in self.executed_sql if table in sql]
+                self.assertEqual(3 if table == "p_push_system" else 2, len(statements), statements)
+                self.assertEqual(1, len(result["items"]))
+                if table == "p_push_system":
+                    self.assertEqual([], result["options"]["systemIds"])
+                    count = select(func.count()).select_from(push_system).where(
+                        push_system.c.is_deleted == "N", push_system.c.status_code == "enabled",
+                        push_system.c.protocol_type == "SFTP", push_system.c.dept_name == "DAP464",
+                        push_system.c.importance_level_code == "important",
+                    )
+                    self.assertEqual(fetch_all_core(self.profile, count)[1][0][0], result["total"])
+                else:
+                    self.assertGreaterEqual(result["total"], 3)
+                deep = fetch(page=result["total"] + 1, page_size=1, **filters)
+                self.assertEqual(([], result["total"]), (deep["items"], deep["total"]))
+
+    def test_facets_keep_distinct_spellings_across_status_and_department_groups(self):
+        labels = [self.prefix + suffix for suffix in ("Cafe", "Café", "cafe", "Cafe ")]
+        statements = []
+        for i, label in enumerate(labels):
+            statements.extend([
+                update(push_system).where(
+                    push_system.c.system_id == self.push_ids[i],
+                    push_system.c.system_code == self.push_codes[i],
+                ).values(dept_name=label),
+                update(upstream_system).where(
+                    upstream_system.c.system_pk == self.up_ids[i],
+                    upstream_system.c.system_id == self.up_codes[i],
+                ).values(dept_name=label),
+            ])
+        with database_transaction():
+            execute_statements_core(self.profile, statements)
+        push = self.push.get_push_system_page(page=1, page_size=1, dept=labels[0], include_system_ids=False)
+        upstream = self.upstream.get_system_page(page=1, page_size=1)
+        # Push displays raw values. Upstream strips surrounding whitespace.
+        self.assertEqual([1, 1, 1, 1], [push["facets"]["dept"].get(name) for name in labels])
+        self.assertEqual([2, 1, 1], [upstream["facets"]["dept"].get(name) for name in labels[:3]])
+        count = select(func.count()).select_from(push_system).where(
+            push_system.c.is_deleted == "N", push_system.c.dept_name == labels[0],
+        )
+        self.assertEqual(fetch_all_core(self.profile, count)[1][0][0], push["total"])
 
     def test_push_real_details_legacy_fields_empty_and_descending_sort(self):
         result = self.push.get_push_system_page(keyword=self.prefix, page=1, page_size=2, sort_key="id", sort_direction="desc")

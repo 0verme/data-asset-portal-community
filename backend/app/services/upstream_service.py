@@ -24,6 +24,8 @@ from time import perf_counter
 from sqlalchemy import delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
+from .system_page import system_counts, system_page
+from .business_option_catalog import get_business_option_catalog
 from .common_code_service import (
     CommonCodeCategoryNotFoundError,
     CommonCodeDataSourceError,
@@ -188,6 +190,12 @@ class UpstreamService(AuditActorMixin):
         except CommonCodeDataSourceError as error:
             raise UpstreamDataSourceError("业务码表数据源不可用，请稍后重试") from error
         except CommonCodeCategoryNotFoundError:
+            items = None
+        return self._option_contract(items, fallback)
+
+    @staticmethod
+    def _option_contract(items, fallback):
+        if items is None:
             if isinstance(fallback, dict):
                 items = [
                     {"code": str(code), "name": str(value), "value": str(value)}
@@ -215,6 +223,22 @@ class UpstreamService(AuditActorMixin):
                 if alias_key:
                     aliases.setdefault(alias_key, value)
         return values, aliases
+
+    def _page_aliases(self):
+        try:
+            catalog = get_business_option_catalog(["UPSTREAM_DB_TYPE", "UPSTREAM_DEPT"])
+        except CommonCodeDataSourceError as error:
+            raise UpstreamDataSourceError("业务码表数据源不可用，请稍后重试") from error
+        display = {
+            key: self._option_contract(catalog["categories"][code], set())[1]
+            for key, code in (("dbType", "UPSTREAM_DB_TYPE"), ("dept", "UPSTREAM_DEPT"))
+        }
+        # Missing (pre-migration) DB types accept legacy filter aliases. An
+        # existing but empty category intentionally has no configured aliases.
+        filters = display["dbType"]
+        if "UPSTREAM_DB_TYPE" in catalog["missingCategories"]:
+            filters = self._option_contract(None, DEFAULT_UPSTREAM_DB_TYPES)[1]
+        return display, filters
 
     def _get_allowed_values(self, category_code, fallback):
         values, _aliases = self._get_option_contract(category_code, fallback)
@@ -312,14 +336,17 @@ class UpstreamService(AuditActorMixin):
         normalized_page_size = max(1, min(max_page_size, normalized_page_size))
         return normalized_page, normalized_page_size
 
-    def _build_system_where(self, keyword=None, status=None, db_type=None, profile=None, literal_keyword=False):
+    def _build_system_where(self, keyword=None, status=None, db_type=None, profile=None, literal_keyword=False,
+                            db_aliases=None):
         clauses = [upstream_system.c.is_deleted == "N"]
         if status:
             clauses.append(upstream_system.c.status_code == str(status).strip())
         if db_type:
             # Older rows may store a dictionary code, while the UI receives its
             # display value. Filter both forms before COUNT and LIMIT.
-            _values, aliases = self._get_option_contract("UPSTREAM_DB_TYPE", DEFAULT_UPSTREAM_DB_TYPES)
+            aliases = db_aliases
+            if aliases is None:
+                _values, aliases = self._get_option_contract("UPSTREAM_DB_TYPE", DEFAULT_UPSTREAM_DB_TYPES)
             value = self._normalize_option_value(db_type, aliases)
             candidates = {str(db_type).strip().casefold(), value.casefold()}
             candidates.update(alias for alias, target in aliases.items() if target == value)
@@ -434,40 +461,37 @@ class UpstreamService(AuditActorMixin):
         primary = column.desc() if sort_direction == "desc" else column.asc()
         return primary, upstream_system.c.system_id.asc(), upstream_system.c.system_pk.asc()
 
-    def _db_systems(self, keyword=None, status=None, db_type=None, page=None, page_size=None, profile=None,
-                    sort_key=None, sort_direction=None, literal_keyword=False):
+    def _system_rows(self, filters, *, keyword, profile, page, page_size, sort_key=None, sort_direction=None,
+                     with_total=False):
+        include_connection = public_field_class_visible(FIELD_CLASS_CONNECTION, profile)
+        statement = select(*self._system_select(include_connection=include_connection)).order_by(
+            *self._system_order(sort_key, sort_direction)
+        )
+        if with_total:
+            statement = system_page(statement, filters, keyword=keyword, page=page, page_size=page_size)
+        else:
+            statement = statement.where(*filters)
+            if page is not None or page_size is not None:
+                page, page_size = self._resolve_paging(page=page, page_size=page_size)
+                statement = statement.limit(page_size).offset((page - 1) * page_size)
+        return self._fetch_rows_logged(
+            statement, purpose="upstream system list", method="_system_rows",
+            page=page, page_size=page_size, keyword=keyword,
+        )
+
+    def _system_items(self, rows, profile, option_aliases=None):
         include_connection = public_field_class_visible(FIELD_CLASS_CONNECTION, profile)
         include_person = public_field_class_visible(FIELD_CLASS_PERSON, profile)
-        paginate = page is not None or page_size is not None
-        page, page_size = self._resolve_paging(page=page, page_size=page_size)
-        offset = (page - 1) * page_size
-        statement = (
-            select(*self._system_select(include_connection=include_connection))
-            .where(*self._build_system_where(
-                keyword=keyword, status=status, db_type=db_type, profile=profile, literal_keyword=literal_keyword,
-            ))
-            .order_by(*self._system_order(sort_key, sort_direction))
-        )
-        if paginate:
-            statement = statement.limit(page_size).offset(offset)
-        rows = self._fetch_rows_logged(
-            statement,
-            purpose="upstream system list",
-            method="_db_systems",
-            page=page,
-            page_size=page_size,
-            keyword=keyword,
-        )
         unload_times_by_pk = self._load_unload_times(
             [row["system_pk"] for row in rows],
             purpose="upstream system unload times",
-            method="_db_systems",
+            method="_system_items",
         )
-        # Resolve dictionaries once for the page, not once per returned row.
-        option_aliases = {
-            "dbType": self._get_option_contract("UPSTREAM_DB_TYPE", set())[1],
-            "dept": self._get_option_contract("UPSTREAM_DEPT", set())[1],
-        } if rows else {}
+        if rows and option_aliases is None:
+            option_aliases = {
+                "dbType": self._get_option_contract("UPSTREAM_DB_TYPE", set())[1],
+                "dept": self._get_option_contract("UPSTREAM_DEPT", set())[1],
+            }
         return [
             self._row_to_system(
                 row,
@@ -494,48 +518,45 @@ class UpstreamService(AuditActorMixin):
 
     def get_systems(self, keyword=None, status=None, db_type=None, page=None, page_size=None, profile=None):
         with database_transaction():
-            return self._db_systems(keyword=keyword, status=status, db_type=db_type, page=page, page_size=page_size, profile=profile)
+            filters = self._build_system_where(keyword=keyword, status=status, db_type=db_type, profile=profile)
+            rows = self._system_rows(filters, keyword=keyword, profile=profile, page=page, page_size=page_size)
+            return self._system_items(rows, profile)
 
     def get_system_page(self, keyword=None, status=None, db_type=None, page=None, page_size=None,
                         profile=None, sort_key=None, sort_direction=None):
         """Explicit list contract; the unpaged API remains a full collection."""
         page, page_size = self._resolve_paging(page, page_size)
         with database_transaction():
+            aliases, db_filters = self._page_aliases()
             filters = self._build_system_where(
                 keyword=keyword, status=status, db_type=db_type, profile=profile, literal_keyword=True,
+                db_aliases=db_filters,
             )
-            count_rows = self._fetch_rows_logged(
-                select(func.count().label("total")).select_from(upstream_system).where(*filters),
-                purpose="upstream filtered count", method="get_system_page",
+            rows = self._system_rows(
+                filters, keyword=keyword, profile=profile, page=page, page_size=page_size,
+                sort_key=sort_key, sort_direction=sort_direction, with_total=True,
             )
-            items = self._db_systems(
-                keyword=keyword, status=status, db_type=db_type, page=page, page_size=page_size,
-                profile=profile, sort_key=sort_key, sort_direction=sort_direction, literal_keyword=True,
-            )
-            # These are global catalog facets/options, never counts of a page.
-            columns = (upstream_system.c.status_code, upstream_system.c.db_type, upstream_system.c.dept_name)
-            buckets = self._fetch_rows_logged(
-                select(*columns, func.count().label("total"))
-                .where(upstream_system.c.is_deleted == "N").group_by(*columns),
-                purpose="upstream global facets", method="get_system_page",
+            items = self._system_items(rows, profile, aliases)
+            buckets, system_count, total = system_counts(
+                self._db.profile(), upstream_system, (upstream_system.c.status_code, upstream_system.c.db_type),
+                filters=filters, keyword=keyword, page=page, rows=rows,
+                fetch=lambda stmt, purpose: self._fetch_rows_logged(
+                    stmt, purpose=f"upstream {purpose}", method="get_system_page",
+                ),
             )
             facets = {"status": {}, "dbType": {}, "dept": {}}
-            _values, db_aliases = self._get_option_contract("UPSTREAM_DB_TYPE", set())
-            _values, dept_aliases = self._get_option_contract("UPSTREAM_DEPT", set())
-            system_count = 0
             for row in buckets:
                 count = int(row["total"])
-                system_count += count
                 values = {
                     "status": row.get("status_code") or "",
-                    "dbType": self._normalize_option_value(row.get("db_type"), db_aliases),
-                    "dept": self._normalize_option_value(row.get("dept_name"), dept_aliases),
+                    "dbType": self._normalize_option_value(row.get("db_type"), aliases["dbType"]),
+                    "dept": self._normalize_option_value(row.get("dept_name"), aliases["dept"]),
                 }
                 for key, value in values.items():
                     if value:
                         facets[key][value] = facets[key].get(value, 0) + count
             return {
-                "items": items, "total": int(count_rows[0]["total"]), "page": page, "pageSize": page_size,
+                "items": items, "total": total, "page": page, "pageSize": page_size,
                 "facets": facets,
                 "options": {"dbTypes": sorted(facets["dbType"]), "depts": sorted(facets["dept"])},
                 "stats": {"systemCount": system_count},

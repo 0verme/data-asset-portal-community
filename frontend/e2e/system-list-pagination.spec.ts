@@ -41,12 +41,14 @@ interface FixtureOptions {
   failLists?: boolean;
   failOptionsFirst?: boolean;
   maxPageSize?: number;
+  onProbe?: (route: Route, url: URL) => Promise<void>;
   onList?: (route: Route, url: URL, payload: unknown) => Promise<void>;
 }
 
 async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
   let items: CatalogItem[] = Array.from({ length: 21 }, (_, offset) => kind === 'upstream' ? upstream(offset + 1) : push(offset + 1));
   const lists: URL[] = [];
+  const probes: URL[] = [];
   const details: string[] = [];
   const writes: string[] = [];
   const optionRequests: string[] = [];
@@ -89,6 +91,14 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
             FREQ_TYPE: [{ code: 'EVERY_QUARTER', name: 'Every quarter', value: 'EVERY_QUARTER' }],
           };
       await route.fulfill({ json: { categories, missingCategories: [] } });
+      return;
+    }
+    if (path === '/api/push/system-id' && request.method() === 'GET') {
+      probes.push(url);
+      if (options.onProbe) await options.onProbe(route, url);
+      else await route.fulfill({ json: {
+        exists: items.some((item) => item.id === url.searchParams.get('systemId') && item.id !== url.searchParams.get('excludeId')),
+      } });
       return;
     }
     if (path === endpoint && request.method() === 'GET') {
@@ -134,7 +144,7 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
         total: matches.length, page: requestedPage, pageSize, facets,
         options: kind === 'upstream'
           ? { dbTypes: Object.keys(facets['dbType']!), depts: Object.keys(facets['dept']!) }
-          : { systemIds: items.map((item) => item.id), protocols: Object.keys(facets['protocol']!), depts: Object.keys(facets['dept']!),
+          : { systemIds: query.get('includeSystemIds') === 'false' ? [] : items.map((item) => item.id), protocols: Object.keys(facets['protocol']!), depts: Object.keys(facets['dept']!),
             freqTypes: ['T+1', 'only-last'] },
         stats: { systemCount: items.length, jobCount: kind === 'push' ? items.length : 0 },
       };
@@ -169,7 +179,7 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
     }
     await route.fulfill({ json: { items: [] } });
   });
-  return { lists, details, writes, optionRequests };
+  return { lists, details, writes, optionRequests, probes };
 }
 
 async function choose(page: Page, label: string, option: string) {
@@ -223,6 +233,10 @@ for (const kind of ['upstream', 'push'] as const) {
       await expect(page.locator('.upstream-summary-types')).toContainText('2 类');
     }
     expect(api.lists.length).toBeGreaterThan(3);
+    if (kind === 'push') {
+      expect(api.lists.every((url) => url.searchParams.get('includeSystemIds') === 'false')).toBe(true);
+      expect(api.probes).toHaveLength(0);
+    }
     expect(api.lists.every((url) => url.searchParams.has('page') && url.searchParams.has('pageSize'))).toBe(true);
     expect(api.lists.at(-1)?.searchParams.get('page')).toBe('1');
   });
@@ -296,6 +310,7 @@ for (const kind of ['upstream', 'push'] as const) {
     await page.reload();
     await expect(detailTitle).toHaveText(`Edited ${lastName}`);
     expect(api.writes).toContain(`PUT ${lastId}`);
+    expect(api.probes).toHaveLength(0);
     expect(api.details.some((path) => path.includes(lastId))).toBe(true);
     expect(api.lists.every((url) => url.searchParams.has('page'))).toBe(true);
   });
@@ -373,6 +388,64 @@ test('system list pagination upstream: restoring pristine inputs retains validat
   await expect(name).not.toHaveAttribute('aria-invalid', 'true');
   await name.fill('');
   await expect(name).toHaveAttribute('aria-invalid', 'true');
+  expect(api.writes).toEqual([]);
+});
+
+test('system list pagination push: duplicate outside the page is checked on save', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  const api = await fixture(page, 'push');
+  await page.goto('/push/new');
+  const id = page.getByLabel('系统编号', { exact: true });
+  await expect(id).toBeVisible({ timeout: 20_000 });
+  await id.fill('PUSH_21');
+  expect(api.probes).toHaveLength(0);
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('系统编号 PUSH_21 已存在。');
+  await expect(page.getByRole('alert')).toContainText('服务器地址不能为空。');
+  expect(api.probes.map((url) => url.searchParams.get('systemId'))).toEqual(['PUSH_21']);
+  expect(api.probes[0]!.searchParams.has('excludeId')).toBe(false);
+  await id.fill('NEW_ID');
+  await expect(page.getByRole('alert')).not.toContainText('已存在');
+  expect(api.writes).toEqual([]);
+});
+
+test('system list pagination push: ID probe failure, retry and editing during a late response', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const api = await fixture(page, 'push', {
+    onProbe: async (route, url) => {
+      if (url.searchParams.get('systemId') === 'DRAFT') {
+        await pending;
+        await route.fulfill({ json: { exists: false } });
+      } else if (api.probes.length === 1) {
+        await route.fulfill({ status: 503, json: { error: { message: 'Synthetic unavailable' } } });
+      } else {
+        await route.fulfill({ json: { exists: true } });
+      }
+    },
+  });
+  await page.goto('/push/PUSH_01/edit');
+  const id = page.getByLabel('系统编号', { exact: true });
+  const save = page.getByRole('button', { name: '保存', exact: true });
+  await expect(id).toHaveValue('PUSH_01', { timeout: 20_000 });
+  await id.fill('PUSH_21');
+  await save.click();
+  await expect(page.getByRole('alert')).toContainText('无法核对系统编号');
+  expect(api.writes).toEqual([]);
+  await save.click();
+  await expect(page.getByRole('alert')).toContainText('系统编号 PUSH_21 已存在。');
+  try {
+    await id.fill('DRAFT');
+    await save.click();
+    await expect.poll(() => api.probes.length).toBe(3);
+    await id.fill('LATEST');
+  } finally {
+    release();
+  }
+  await expect(save).toBeEnabled();
+  await expect(id).toHaveValue('LATEST');
+  expect(api.probes.every((url) => url.searchParams.get('excludeId') === 'PUSH_01')).toBe(true);
   expect(api.writes).toEqual([]);
 });
 
