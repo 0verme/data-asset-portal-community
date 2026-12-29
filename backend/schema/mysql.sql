@@ -166,6 +166,8 @@ CREATE TABLE IF NOT EXISTS p_asset_field (
   updated_by VARCHAR(64) NOT NULL DEFAULT 'system',
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE INDEX idx_p_asset_field_active
+    ON p_asset_field (asset_id, is_deleted);
 CREATE TABLE IF NOT EXISTS p_asset_change_log (
   change_id BIGINT PRIMARY KEY, asset_id BIGINT, table_name VARCHAR(256) NOT NULL,
   change_type VARCHAR(64) NOT NULL, change_summary VARCHAR(1000),

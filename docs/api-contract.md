@@ -250,7 +250,9 @@ Compatibility（按表名读取，保留给旧书签 / 旧客户端）：
 
 `GET /api/assets/tables`
 
-- `keyword`：模糊匹配表名、中文名、owner、desc
+- `summary=true` 返回 `items`、`page`、`pageSize` 和精确 `total`。筛选和稳定排序先于分页，越界页保留总数。每项 `fieldCount` 统计该表未删除的字段，零字段表返回 0，`fields` 为空数组。
+- 省略 `summary` 时保留完整字段契约。若同时省略 `page` 和 `pageSize`，返回匹配的全部表及其有效字段，适用于需要全集的兼容调用。列表应显式请求分页摘要。
+- `keyword` 可匹配表元数据和有效字段的名称、中文名及描述。多个字段命中同一张表仍只计一张表。
 - `domain`：按主题域过滤
 - `layer`：按数据层级过滤；省略时返回全部已配置层级，取值以 `GET /api/assets/layers` 的当前 response 为准。这里不绑定 GitHub release 或 Demo footer 版本。
 

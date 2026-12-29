@@ -176,7 +176,7 @@ def _preflight_reflection_results():
         "indexes reflection": [
             (
                 "p_probe", "idx_probe", False,
-                TypedVectorFixture("int2vector", "1"), 505,
+                TypedVectorFixture("int2vector", "1"), 505, 1,
             )
         ],
     }
@@ -259,9 +259,9 @@ def _composite_reflection_results():
         "indexes reflection": [
             (
                 "p_pair", "idx_pair", False,
-                TypedVectorFixture("int2vector", "7 8"), 101,
+                TypedVectorFixture("int2vector", "7 8"), 101, 1,
             ),
-            ("p_pair", "idx_unique_pair", True, "9 10", 101),
+            ("p_pair", "idx_unique_pair", True, "9 10", 101, 1),
         ],
     }
 
@@ -400,7 +400,7 @@ class DwsReflectionQueryTests(unittest.TestCase):
                 "constraints reflection": [
                     ("p_single", "PRIMARY KEY", "p_single_pkey", "1", 303, None, 0, None, None)
                 ],
-                "indexes reflection": [("p_single", "idx_single_name", False, "2", 303)],
+                "indexes reflection": [("p_single", "idx_single_name", False, "2", 303, 1)],
             }
         )
         actual = reflect_schema(connection, dict(PROFILE), expected)
@@ -445,7 +445,7 @@ class DwsReflectionQueryTests(unittest.TestCase):
                 "constraints reflection": [
                     ("p_operation_log", "PRIMARY KEY", "p_operation_log_pkey", "{1}", 404, None, 0, None, None)
                 ],
-                "indexes reflection": [("p_operation_log", "p_operation_log_pkey", True, "1", 404)],
+                "indexes reflection": [("p_operation_log", "p_operation_log_pkey", True, "1", 404, 1)],
             }
         )
         actual = reflect_schema(connection, dict(PROFILE), expected)

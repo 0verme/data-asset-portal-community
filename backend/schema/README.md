@@ -44,6 +44,15 @@ python backend/scripts/schema_migrate.py verify --offline --dialect dws
 
 DWS logical relationship inventory 由测试层的显式 contract 守护：逐项检查 child/parent table、列、类型和 parent PK/UNIQUE candidate key，并对 HASH child 检查 distribution compatibility；DWS baseline physical FK 必须为 0。该 baseline 调整只影响 fresh initialization，不会自动修改已有数据库。
 
+### 资产字段查询索引
+
+`0026_asset_field_lookup` 接在 `0025_mapping_reference` 之后。四份初始化脚本和增量路径为 `p_asset_field(asset_id, is_deleted)` 声明非唯一索引 `idx_p_asset_field_active`。摘要按表统计有效字段，完整详情仍按字段顺序和字段名排序。包含匹配可以检查全部有效字段，普通索引无法消除这部分工作。
+
+- 升级前核对目标 schema、现有索引、磁盘余量与备份可恢复性。在隔离副本执行 `plan`、`apply`、`verify`，再次 `apply` 应无新增 DDL。建索引可能阻塞写入，需安排维护窗口。无 ledger 的旧库先按原版本完成结构核验和基线采纳。
+- 同名对象须与非唯一索引的列和顺序一致。异名普通非唯一 B-tree 的前两列相同即可复用，包括后接 `field_order` 的索引。部分、表达式、不可见或不可用的索引不能替代完整查找。历史 PG 和 DWS 独立脚本中的 `(asset_id, field_name)`、`(asset_id, field_order)` 保留原用途，均缺少删除标记。
+- 遇到同名冲突时停止升级并核对定义，不覆盖现存对象。DWS 走 JDBC 检查、创建或采纳并复核。上线前在目标实例验证系统目录查询和实际执行计划。
+- 回退应用时保留索引和 ledger。若需恢复原物理结构，在停写后按升级前的备份恢复并核对版本。不要删除复用的自有索引或手工改写 ledger。
+
 ### GaussDB(DWS) 8.1.3 fresh-baseline compatibility
 
 当前明确的 DWS fresh-install DDL compatibility 目标为 GaussDB(DWS) 8.1.3，不代表对所有 GaussDB/DWS 8.x 版本作兼容保证。维护者提供的修复前真实 preflight 为 61 条语句中 56 PASS / 5 FAIL；本次针对全部五个实测失败点修复。相关 physical DDL decisions：当次基线中的 42 张表显式声明 `DISTRIBUTE BY REPLICATION/HASH`；不创建 physical `FOREIGN KEY`；不使用 8.1.3 不支持的 `CREATE INDEX IF NOT EXISTS`；`p_operation_log.id` 使用 `BIGSERIAL PRIMARY KEY`，逻辑 schema parser 将其视为 `BIGINT PRIMARY KEY` 并在 DWS reflection 中规范化 sequence-generated default。修复后的完整 DWS preflight 仍需在真实目标环境由维护者执行确认。

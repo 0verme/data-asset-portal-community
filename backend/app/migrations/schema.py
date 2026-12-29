@@ -85,6 +85,7 @@ class IndexSpec:
     name: str
     columns: tuple[str, ...]
     unique: bool = False
+    lookup_usable: bool = True
 
 
 @dataclass
@@ -1110,9 +1111,13 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
                     columns = tuple(_identifier(item[2]) for item in cursor.fetchall() if item[2] is not None)
                     table.unique_constraints.add(columns)
                 elif origin == "c":
-                    cursor.execute(f"PRAGMA dwp.index_info({_sqlite_identifier(index_name)})")
-                    columns = tuple(_identifier(item[2]) for item in cursor.fetchall() if item[2] is not None)
-                    table.indexes[index_name] = IndexSpec(index_name, columns, unique)
+                    cursor.execute(f"PRAGMA dwp.index_xinfo({_sqlite_identifier(index_name)})")
+                    keys = [item for item in cursor.fetchall() if item[5]]
+                    columns = tuple(_identifier(item[2]) for item in keys if item[2] is not None)
+                    usable = not row[4] and all(
+                        item[2] is not None and item[4] == "BINARY" for item in keys
+                    )
+                    table.indexes[index_name] = IndexSpec(index_name, columns, unique, usable)
             cursor.execute(f"PRAGMA dwp.foreign_key_list({_sqlite_identifier(name)})")
             foreign_keys: dict[int, list[Any]] = {}
             for row in cursor.fetchall():
@@ -1249,7 +1254,9 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
         )
         indexes = ReflectionQuery(
             "indexes reflection",
-            "SELECT table_name, index_name, non_unique, seq_in_index, column_name "
+            "SELECT table_name, index_name, non_unique, seq_in_index, column_name, "
+            "CASE WHEN index_type='BTREE' AND is_visible='YES' AND sub_part IS NULL "
+            "AND column_name IS NOT NULL THEN 1 ELSE 0 END "
             "FROM information_schema.statistics WHERE table_schema=DATABASE() "
             "ORDER BY table_name,index_name,seq_in_index",
         )
@@ -1263,21 +1270,27 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
         if db_type == "postgres":
             indexes = ReflectionQuery(
                 "indexes reflection",
-                "SELECT t.relname, i.relname, ix.indisunique, k.ord, a.attname "
+                "SELECT t.relname, i.relname, ix.indisunique, k.ord, a.attname, "
+                "CASE WHEN ix.indisvalid AND ix.indisready AND ix.indpred IS NULL "
+                "AND ix.indexprs IS NULL AND am.amname='btree' THEN 1 ELSE 0 END "
                 "FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
                 "JOIN pg_index ix ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid "
+                "JOIN pg_am am ON am.oid=i.relam "
                 "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum,ord) ON TRUE "
-                "JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum "
-                "WHERE n.nspname=" + placeholder + " AND t.relkind='r' "
+                "LEFT JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum "
+                "WHERE n.nspname=" + placeholder + " AND t.relkind='r' AND k.ord <= ix.indnkeyatts "
                 "ORDER BY t.relname,i.relname,k.ord",
                 (schema,),
             )
         elif db_type == "gaussdb":
             indexes = ReflectionQuery(
                 "indexes reflection",
-                "SELECT t.relname, i.relname, ix.indisunique, ix.indkey, ix.indrelid "
+                "SELECT t.relname, i.relname, ix.indisunique, ix.indkey, ix.indrelid, "
+                "CASE WHEN ix.indisvalid AND ix.indisready AND ix.indpred IS NULL "
+                "AND ix.indexprs IS NULL AND am.amname='btree' THEN 1 ELSE 0 END "
                 "FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
                 "JOIN pg_index ix ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid "
+                "JOIN pg_am am ON am.oid=i.relam "
                 "WHERE n.nspname=" + placeholder + " AND t.relkind='r' "
                 "ORDER BY t.relname,i.relname",
                 (schema,),
@@ -1525,7 +1538,7 @@ def _gaussdb_index_rows(
 ) -> list[tuple[Any, ...]]:
     """Expand raw DWS index vectors, preserving each attnum's ordinal position."""
     result: list[tuple[Any, ...]] = []
-    for table_name, index_name, is_unique, vector, relation_id in _execute_reflection_query(
+    for table_name, index_name, is_unique, vector, relation_id, usable in _execute_reflection_query(
         cursor, query
     ):
         try:
@@ -1537,12 +1550,11 @@ def _gaussdb_index_rows(
         if not attnums:
             raise RuntimeError(f"GaussDB catalog index {index_name} has an empty indkey")
         for ordinal, attnum in enumerate(attnums, start=1):
-            # Expression index entries use attnum 0; the existing catalog join
-            # also omitted them because they have no ordinary pg_attribute name.
-            if attnum == 0:
-                continue
-            column_name = _gaussdb_attribute_name(attribute_names, relation_id, attnum)
-            result.append((table_name, index_name, is_unique, ordinal, column_name))
+            # Keep expression-only indexes visible for same-name conflicts.
+            column_name = (
+                _gaussdb_attribute_name(attribute_names, relation_id, attnum) if attnum else None
+            )
+            result.append((table_name, index_name, is_unique, ordinal, column_name, usable))
     return result
 
 
@@ -1673,6 +1685,7 @@ def _reflect_information_schema(connection, config: dict, expected: SchemaModel)
                     index_name,
                     columns,
                     bool(not rows[0][2]) if db_type == "mysql" else bool(rows[0][2]),
+                    all(int(row[5]) == 1 for row in rows),
                 )
     finally:
         cursor.close()
@@ -1686,6 +1699,35 @@ def reflect_schema(connection, config: dict, expected: SchemaModel | None = None
     if config["type"] == "sqlite":
         return _reflect_sqlite(connection, expected)
     return _reflect_information_schema(connection, config, expected)
+
+
+# Only additive lookup revisions opt in. Existing constraints and all other
+# named indexes keep their strict physical definition checks.
+LOOKUP_INDEXES = {
+    ("p_asset_field", "idx_p_asset_field_active"),
+}
+
+
+def lookup_index(table: TableSpec, expected: IndexSpec) -> IndexSpec | None:
+    """Prefer a named object (including a conflict) over an equivalent prefix."""
+    named = table.indexes.get(expected.name)
+    if named is not None or (table.name, expected.name) not in LOOKUP_INDEXES:
+        return named
+    return next((
+        index for index in table.indexes.values()
+        if matches_index(table, expected, index)
+    ), None)
+
+
+def matches_index(table: TableSpec, expected: IndexSpec, actual: IndexSpec) -> bool:
+    if actual.unique != expected.unique:
+        return False
+    if (table.name, expected.name) in LOOKUP_INDEXES:
+        if not actual.lookup_usable:
+            return False
+        if actual.name != expected.name:
+            return actual.columns[:len(expected.columns)] == expected.columns
+    return actual.name == expected.name and actual.columns == expected.columns
 
 
 def compare_schema(
@@ -1732,10 +1774,10 @@ def compare_schema(
         if expected_table.foreign_keys != actual_table.foreign_keys:
             mismatches.append(SchemaMismatch(table_name, "constraint", "FOREIGN KEY", sorted(expected_table.foreign_keys, key=repr), sorted(actual_table.foreign_keys, key=repr), "foreign key drift"))
         for index_name, expected_index in sorted(expected_table.indexes.items()):
-            actual_index = actual_table.indexes.get(index_name)
+            actual_index = lookup_index(actual_table, expected_index)
             if actual_index is None:
                 mismatches.append(SchemaMismatch(table_name, "index", index_name, expected_index, "missing", "missing index"))
-            elif (expected_index.columns, expected_index.unique) != (actual_index.columns, actual_index.unique):
+            elif not matches_index(actual_table, expected_index, actual_index):
                 mismatches.append(SchemaMismatch(table_name, "index", index_name, expected_index, actual_index, "index definition drift"))
     return mismatches
 
