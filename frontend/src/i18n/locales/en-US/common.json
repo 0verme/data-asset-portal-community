@@ -1438,6 +1438,7 @@
     "referenceError": "Could not load related assets.",
     "invalidReferencePage": "Invalid page of related assets.",
     "referencePages": "{{title}} pages",
+    "redactedIdentifier": "This identifier is redacted and cannot be linked.",
     "referenceNameHint": "API references store the table name. To switch between tables with the same name, remove the current link first.",
     "referenceRetry": "Retry loading related assets",
     "referenceLoading": "Loading related assets…",

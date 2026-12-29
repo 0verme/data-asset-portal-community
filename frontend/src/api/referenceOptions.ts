@@ -16,6 +16,12 @@ export class ReferencePageError extends Error {
   constructor() { super("Invalid reference page"); }
 }
 
+// The catalog reserves this marker for content removed by public_field_policy.
+// A projected display string containing it cannot stand in for a stored key.
+export function isRedactedReference(value: string): boolean {
+  return value.includes("[已隐藏]");
+}
+
 export function referenceText(value: unknown): string {
   if (value == null) return "";
   if (typeof value !== "string") throw new ReferencePageError();

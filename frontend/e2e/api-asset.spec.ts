@@ -421,6 +421,10 @@ test("API asset validation uses saved references on detail and pages the two pic
     assetId: i + 1, tableName: i < 20 ? `table_${i}` : "transactions", tableCn: `订单${i}`,
     schemaName: `area_${i}`, qualifiedName: `area_${i}.transactions`, domain: "", layer: "DWD",
   }));
+  // A masked identifier cannot be saved verbatim in a name-based API relation.
+  tables[0]!.tableName = "prefix_[已隐藏]";
+  tables[1]!.tableName = "[已隐藏]";
+  tables[2]!.tableCn = "[已隐藏]";
   const indicators = Array.from({ length: 21 }, (_, i) => ({
     indicatorId: `METRIC_${i}`, indicatorName: `指标${i}`, path: "", dimension: "",
   }));
@@ -430,6 +434,7 @@ test("API asset validation uses saved references on detail and pages the two pic
   let releaseSave!: () => void;
   const saving = new Promise<void>(resolve => { releaseSave = resolve; });
   let failIndicator = true;
+  let failSecondPage = true;
   let finishSlow!: () => void;
   const slow = new Promise<void>((resolve) => { finishSlow = resolve; });
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
@@ -460,6 +465,10 @@ test("API asset validation uses saved references on detail and pages the two pic
         const pageSize = Number(searchParams.get("pageSize"));
         expect(pageSize).toBe(20);
         const keyword = searchParams.get("keyword") || "";
+        if (isTable && number === 2 && failSecondPage) {
+          failSecondPage = false;
+          return route.fulfill({ status: 503, json: { error: { message: "第二页暂时不可用" } } });
+        }
         if (!isTable && failIndicator) {
           failIndicator = false;
           return route.fulfill({ status: 503, json: { error: { message: "稍后再试" } } });
@@ -488,6 +497,10 @@ test("API asset validation uses saved references on detail and pages the two pic
   const first = page.locator(".report-picker").filter({ has: page.getByRole("textbox", { name: "搜索关联表" }) });
   const second = page.locator(".report-picker").filter({ has: page.getByRole("textbox", { name: "搜索关联指标" }) });
   await expect(first.locator(".report-picker-item")).toHaveCount(20);
+  await expect(first.getByRole("button", { name: /prefix_/ })).toBeDisabled();
+  await expect(first.getByRole("button", { name: /prefix_/ })).toContainText("标识已脱敏");
+  await expect(first.getByRole("button", { name: /area_1\.transactions/ })).toBeDisabled();
+  await expect(first.getByRole("button", { name: /area_2\.transactions/ })).toBeEnabled();
   await expect(second.getByRole("alert")).toContainText("稍后再试");
   const tablePath = "/api/assets/references/tables";
   const indicatorPath = "/api/indicators/references/items";
@@ -495,6 +508,10 @@ test("API asset validation uses saved references on detail and pages the two pic
   await second.getByRole("button", { name: "重试加载关联资产" }).click();
   await expect(second.locator(".report-picker-item")).toHaveCount(20);
   expect(requests.filter(path => path === tablePath)).toHaveLength(1);
+  await first.getByRole("button", { name: "下一页" }).click();
+  await expect(first.getByRole("alert")).toContainText("第二页暂时不可用");
+  await first.getByRole("alert").getByRole("button", { name: "上一页" }).click({ timeout: 3_000 });
+  await expect(first.locator(".report-picker-item")).toHaveCount(20);
   await first.getByRole("button", { name: "下一页" }).click();
   await expect(first.locator(".report-picker-item")).toHaveCount(2);
   await expect(first.getByRole("button", { name: /area_20/ })).toBeVisible();
@@ -519,9 +536,9 @@ test("API asset validation uses saved references on detail and pages the two pic
   await expect(first.getByText("未找到关联表")).toBeVisible();
   await expect(first.locator(".report-ref-chip-text")).toHaveText(["old_table", "transactions"]);
   expect(searches).toEqual(["slow", "area_21", "none"]);
-  expect(requests.filter(path => path === tablePath)).toHaveLength(5);
+  expect(requests.filter(path => path === tablePath)).toHaveLength(7);
   expect(requests.filter(path => path === indicatorPath)).toHaveLength(3);
-  expect(requests).toHaveLength(8);
+  expect(requests).toHaveLength(10);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   try {
     await expect(input).toBeDisabled();

@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { getTableReferencePage, type TableOption } from "../../api/assets.ts";
 import { getIndicatorReferencePage, type IndicatorOption } from "../../api/indicator.ts";
-import { ReferencePageError } from "../../api/referenceOptions.ts";
+import { isRedactedReference, ReferencePageError } from "../../api/referenceOptions.ts";
 import { useReferencePage } from "../../hooks/useReferencePage.ts";
 import { TablePagination } from "../../ui/index.ts";
 import { Icon } from "../ui.tsx";
@@ -96,22 +96,30 @@ export function AssetReferencePicker<T extends object>(props: AssetReferencePick
             <button className="btn" type="button" disabled={disabled} onClick={pagination?.retry}>
               {t("shared.referenceRetry")}
             </button>
+            {pagination && pagination.page > 1 && (
+              <button className="btn" type="button" disabled={disabled}
+                onClick={() => pagination.onPageChange(pagination.page - 1)}>
+                {t("pagination.previous")}
+              </button>
+            )}
           </div>
         ) : pagination?.loading ? (
           <div className="report-ref-empty" role="status">{t("shared.referenceLoading")}</div>
         ) : candidates.length ? candidates.map(item => {
+          const redacted = isRedactedReference(String(item[itemKey]));
           const alreadyLinked = selected.has(item[itemKey]);
           const chosen = alreadyLinked && selected.get(item[itemKey]) === item[candidateKey];
           return (
-            <button key={String(item[candidateKey])} type="button" disabled={disabled || alreadyLinked}
+            <button key={String(item[candidateKey])} type="button" disabled={disabled || alreadyLinked || redacted}
               className={`report-picker-item${chosen ? " selected" : ""}`} onClick={() => onAdd(item)}>
               <span className="report-picker-item-title">{String(item[itemKey])}</span>
               <span className="report-picker-item-sub">{subtitleBuilder(item) || "-"}</span>
+              {redacted && <span className="report-picker-item-sub">{t("shared.redactedIdentifier")}</span>}
             </button>
           );
         }) : <div className="report-ref-empty">{emptyText}</div>}
       </div>
-      {pagination && (
+      {pagination && !error && (
         <TablePagination
           ariaLabel={t("shared.referencePages", { title })}
           page={pagination.page} pageSize={pagination.pageSize} total={pagination.total}
