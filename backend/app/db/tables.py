@@ -31,7 +31,7 @@ def _table(name, *columns):
 
 admin_user = _table(
     "p_admin_user",
-    Column("id", Integer, primary_key=True),
+    Column("id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("username", String(128), nullable=False),
     Column("password_hash", Text, nullable=False),
     Column("display_name", String(255)),

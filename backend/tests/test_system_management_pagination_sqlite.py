@@ -118,7 +118,7 @@ class SystemManagementPaginationSqliteTests(unittest.TestCase):
         self.connection.commit()
 
         self.service = SystemManagementService()
-        repository = MagicMock()
+        repository = self.repository = MagicMock()
         repository.get_subject.return_value = AuthorizationSubject("fixture-admin", "admin")
         repository.get_permissions.return_value = {
             "system:user:read", "system:role:read", "system:menu:read", "system:param:read",
@@ -132,11 +132,14 @@ class SystemManagementPaginationSqliteTests(unittest.TestCase):
             )
         )
         self.statements = []
+        self.returned = []
         fetch_rows = self.service._core_fetch
 
         def capture(statement):
             self.statements.append(statement)
-            return fetch_rows(statement)
+            rows = fetch_rows(statement)
+            self.returned.append(len(rows))
+            return rows
 
         self.service._core_fetch = capture
 
@@ -158,6 +161,73 @@ class SystemManagementPaginationSqliteTests(unittest.TestCase):
         self.assertEqual(12, enabled["total"])
         maintainers = self.service.get_users_page(keyword="业务维护员", page=1, page_size=20)
         self.assertEqual(11, maintainers["total"])
+
+    def test_single_user_audit_reads_do_not_grow_with_the_directory(self):
+        self.repository.get_permissions.return_value.add("system:user:write")
+        for size, status in [(23, "enabled"), (223, "disabled")]:
+            if size > 23:
+                self.connection.executemany(
+                    "INSERT INTO dwp.p_admin_user (id, username, password_hash, display_name, status, role) "
+                    "VALUES (?, ?, 'synthetic', 'Fixture', 'ACTIVE', 'maintainer')",
+                    [(n, f"additional-{n}") for n in range(24, size + 1)],
+                )
+                self.connection.commit()
+            # The authorized full list is the counterexample to the single-record bound.
+            self.assertEqual(size, len(self.service.get_users()))
+            self.assertEqual(size, self.returned[-1])
+            start = len(self.returned)
+            response = self.client.patch("/api/system/users/fixture-user-02/status", json={"status": status})
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertEqual(status, response.json()["data"]["status"])
+            self.assertEqual([1, 1], self.returned[start:])
+
+    def test_create_rename_reassign_and_delete_limit_reads_to_the_user(self):
+        payload = {"username": "new-user", "displayName": "Fixture", "status": "enabled", "role": "maintainer"}
+        for action in (
+            lambda: self.service.create_user(payload),
+            lambda: self.service.update_user("new-user", {**payload, "username": "other-user"}),
+            lambda: self.service.update_user_role("other-user", {"role": "fixture-role-01"}),
+            lambda: self.service.delete_user("other-user"),
+        ):
+            start = len(self.returned)
+            action()
+            counts = self.returned[start:]
+            self.assertTrue(counts)
+            self.assertLessEqual(len(counts), 4)
+            self.assertLessEqual(max(counts), 1)
+        self.assertEqual(23, len(self.service.get_users()))
+
+    def test_role_options_are_lightweight_and_separate_from_the_selected_role(self):
+        for i, flag in enumerate(("y", "Yes", "  true  ", "ACTIVE", "1", "enabled", "N"), start=1):
+            self.connection.execute(
+                "UPDATE dwp.p_role SET enabled=? WHERE role_code=?", (flag, f"fixture-role-{i:02d}"),
+            )
+        self.connection.commit()
+        legacy = self.service.get_roles()
+        self.assertGreater(max(self.returned), 10)
+        minimal = [{key: role[key] for key in ("roleCode", "name", "enabled")} for role in legacy]
+        enabled = [x for x in minimal if x["enabled"] == "enabled"]
+        selected = next(x for x in minimal if x["roleCode"] == "fixture-role-07")
+        self.assertEqual("disabled", selected["enabled"])
+        for page in (1, 2, 3, 4):
+            start = len(self.returned)
+            response = self.client.get("/api/system/roles/options", params={
+                "page": page, "pageSize": 10, "roleCode": "fixture-role-07",
+            })
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertEqual({
+                "items": enabled[(page - 1) * 10:page * 10], "selected": selected,
+                "total": len(enabled), "page": page, "pageSize": 10,
+            }, response.json())
+            self.assertEqual(1, len(self.returned) - start)
+            self.assertLessEqual(self.returned[-1], 11)
+            sql = str(self.statements[-1]).lower()
+            for unwanted in ("p_admin_user", "p_role_permission", "description"):
+                self.assertNotIn(unwanted, sql)
+        empty = self.client.get("/api/system/roles/options?keyword=Description&roleCode=missing").json()
+        self.assertEqual(([], 0, None), (empty["items"], empty["total"], empty["selected"]))
+        self.repository.get_permissions.return_value = {"system:user:read", "system:user:write"}
+        self.assertEqual(403, self.client.get("/api/system/roles/options").status_code)
 
     def test_role_pages_batch_user_and_permission_projections(self):
         start = len(self.statements)

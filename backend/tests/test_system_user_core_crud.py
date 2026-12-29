@@ -35,6 +35,21 @@ class SystemUserCoreCrudTests(unittest.TestCase):
                 self.assertIn("__app__", str(compiled))
                 self.assertNotIn("dwp.", str(compiled))
 
+    def test_jdbc_role_page_and_user_lookup_bind_search_and_identity(self):
+        from backend.app.db.core import _compile_for_jdbc
+
+        self.service._core.fetch_rows = MagicMock(side_effect=[[], [self.row]])
+        self.service.get_role_options(keyword="Équipe_~%", role_code="audit-role", page=3, page_size=12)
+        self.service._user_row("admin", expected_id=7)
+        for call in self.service._core.fetch_rows.call_args_list:
+            sql, params, _ = _compile_for_jdbc("offline", call.args[0], config={"type": "gaussdb", "schema": "dap"})
+            self.assertEqual(sql.count("?"), len(params))
+            self.assertNotIn("POSTCOMPILE", sql)
+            self.assertNotIn("__app__", sql)
+            self.assertNotIn("équipe", sql.lower())
+            self.assertNotIn("audit-role", sql)
+            self.assertNotIn("password_hash", sql)
+
     def test_user_list_uses_core_expression_and_bound_filters(self):
         self.service._core.fetch_rows = MagicMock(return_value=[self.row])
 
@@ -59,7 +74,6 @@ class SystemUserCoreCrudTests(unittest.TestCase):
         self.assertIn("INSERT", str(insert_statement.compile(dialect=sqlite.dialect())))
 
         self.service._core.fetch_rows = MagicMock(side_effect=[
-            [self.row],
             [self.row],
             [{"count": 1}],
             [self.row],

@@ -168,6 +168,7 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         ("GET", "/api/system/permissions"): "system:role:read",
         ("GET", "/api/system/roles"): "system:role:read",
         ("GET", "/api/system/roles/page"): "system:role:read",
+        ("GET", "/api/system/roles/options"): "system:role:read",
         ("POST", "/api/system/roles"): "system:role:write",
         ("PUT", "/api/system/roles/{role_code}"): "system:role:write",
         ("DELETE", "/api/system/roles/{role_code}"): "system:role:write",

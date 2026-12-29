@@ -191,6 +191,40 @@ class _SystemPaginationContract:
         # Synthetic query binds only; no credentials or connection configuration.
         print(f"Pagination SQL [{self.provider}] execute_ms={duration:.3f}: {sql}; binds={params!r}")
 
+    def test_role_picker_retains_disabled_selection_and_user_id_precision(self):
+        from backend.app.db.tables import admin_user, rbac_role
+        from backend.app.services.system_management_service import SystemManagementService, SystemUserNotFoundError
+
+        svc = SystemManagementService()
+        prefix = self.prefix.lower()
+        codes = [f"{prefix}{i}" for i in range(6)]
+        target_id = 2**40 + next_pk(self.profile, admin_user, admin_user.c.id)
+        with self.assertRaisesRegex(RuntimeError, "rollback role sample"), database_transaction():
+            execute_statements_core(self.profile, [
+                insert(rbac_role).values(
+                    role_code=code, name=f"{prefix}Café%_~ {i}", builtin="N", enabled="N" if i == 2 else "y",
+                ) for i, code in enumerate(codes)
+            ] + [
+                insert(admin_user).values(
+                    id=target_id, username=prefix,
+                    password_hash="synthetic", role="maintainer", status="ACTIVE",
+                ),
+            ])
+            for term, total in ((f"{prefix}CAFÉ%_~", 5), (f"{prefix}Cafe%_~", 0), (f"{prefix}1", 1)):
+                self.executed_sql.clear()
+                result = svc.get_role_options(keyword=term, role_code=codes[2], page=2, page_size=2)
+                self.assertEqual(1, len(self.executed_sql))
+                self.assertEqual((total, 2), (result["total"], result["page"]))
+                self.assertEqual(codes[3:5] if total == 5 else [], [x["roleCode"] for x in result["items"]])
+                self.assertEqual({"roleCode": codes[2], "enabled": "disabled", "name": f"{prefix}Café%_~ 2"},
+                                 result["selected"])
+            with self.assertRaises(SystemUserNotFoundError):
+                svc._update_user_status(prefix.upper(), "disabled")
+            before, after = svc._update_user_status(prefix, "disabled")
+            self.assertEqual(("enabled", "disabled"), (before["status"], after["status"]))
+            self.assertEqual(f"USR{target_id}", after["id"])
+            raise RuntimeError("rollback role sample")
+
     def test_api_catalog_projects_bounded_systems_and_summaries(self):
         from backend.app.db.tables import api_asset, api_relation, system_table
         from backend.app.services.api_asset_service import ApiAssetService
