@@ -234,6 +234,14 @@ Base Path: `/api/assets`
 - `GET /api/assets/references/tables`
 - `GET /api/assets/references/fields`
 
+血缘、手工登记和字段映射可独立读取单表目录。沿用资产读取权限、匿名目录策略和公开字段脱敏。先部署服务端，再升级前端。回退时先回退前端，完整详情和原字段接口保持兼容。
+
+- `GET /api/assets/{asset_id}/catalog` 默认返回 `assetId`、`name`、可见时的 `schema` 和血缘面板的 `fieldCount`。只统计未删除且字段名去掉首尾空白后非空的字段。摘要不接受分页或搜索。
+- `GET /api/assets/tables/{table_name}/catalog` 只供缺少 ID 的旧链接核对摘要。没有有效表时返回 404，同名表超过一张返回 409，不展示歧义对象的模式名。核对名称和模式后，按返回的 ID 读取字段。
+- 按 ID 读取时传 `view=manual`、`view=mapping` 或 `view=lineage`，返回表身份和 `items`、`page`、`pageSize`、精确的 `total`。页码从 1 开始，页大小沿用门户分页设置和上限。排序依次为字段顺序、字段名和字段 ID。只查该表的有效字段，不读取枚举正文、DDL 或风险项。
+- 每条字段含 `assetId`、`fieldId`、`name`、`cn`。登记结构还返回 `type`、`nullable`、`pk`、`part`，辅助映射仅用基础列。这两种视图保留历史空白字段名。血缘视图返回 `type` 和 `description`，排除空白字段名。
+- 可用 `keyword` 搜索显示文本。`%` 和 `_` 按字面匹配。映射检索字段名和中文名，登记结构还检索规范化类型。血缘检索字段名、规范化类型和面板显示的合并说明。总数按所有符合条件的字段计算，包括请求页越界的情况。
+
 可选工作负载只读快照（默认 exporter 不启用，无 HTTP mint）：
 
 - `GET /api/assets/snapshots/{catalogId}/{scopeId}/{snapshotId}`

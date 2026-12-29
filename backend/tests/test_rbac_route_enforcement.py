@@ -32,6 +32,8 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         "/api/assets/references/fields",
         "/api/assets/tables",
         "/api/assets/tables/{table_name}",
+        "/api/assets/tables/{table_name}/catalog",
+        "/api/assets/{asset_id}/catalog",
         "/api/assets/tables/{table_name}/fields",
         "/api/assets/tables/{table_name}/ddl",
         "/api/assets/{asset_id}",

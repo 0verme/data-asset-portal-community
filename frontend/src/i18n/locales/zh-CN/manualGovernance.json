@@ -74,6 +74,7 @@
     "fieldsHint": "字段来自数仓目录。当前登记仅提供结构读取。",
     "retired": "（已退役）",
     "history": "治理维护历史",
+    "version": "v{{version}}",
     "newer": "较新记录",
     "older": "更早记录"
   },

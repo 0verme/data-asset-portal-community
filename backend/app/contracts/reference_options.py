@@ -39,3 +39,30 @@ class ReferencePage(BaseModel, Generic[T]):
     page: int = Field(ge=1)
     pageSize: int = Field(ge=1)
     total: int = Field(ge=0)
+
+
+class CatalogIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    assetId: int
+    name: str
+    schema_name: str | None = Field(default=None, alias="schema")
+
+
+class CatalogSummary(CatalogIdentity):
+    fieldCount: int = Field(ge=0)
+
+
+class LineageColumn(FieldChoice):
+    type: str
+    description: str | None
+
+
+class RegisteredColumn(FieldChoice):
+    type: str
+    nullable: bool
+    pk: bool
+    part: bool
+
+
+class CatalogColumns(CatalogIdentity, ReferencePage[T], Generic[T]):
+    pass

@@ -163,6 +163,7 @@
     "asset": "已登记资产",
     "selectIdentity": "选择物理身份",
     "field": "辅助字段",
+    "searchFields": "查找辅助字段",
     "wholeTable": "整表引用",
     "edition": "标准版次",
     "unspecified": "未指定",

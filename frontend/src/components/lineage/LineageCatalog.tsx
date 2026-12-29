@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { getAssetDetail, type AssetTableField, type AssetTableItem } from "../../api/assets.ts";
+import { catalogComment, getAssetCatalog, getAssetFieldPage, type AssetCatalog, type CatalogColumn } from "../../api/assets.ts";
 import type { LineageNode } from "../../api/lineage.ts";
 import { buildNavigationLocation } from "../../routing/location.ts";
 import { Button, Input } from "../../ui/index.ts";
@@ -15,36 +15,85 @@ function validAssetId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-function comment(field: AssetTableField) {
-  const title = field.cn !== field.name && field.cn;
-  const description = "description" in field && typeof field.description === "string" && field.description;
-  return [title, description !== title && description].filter(Boolean).join(" · ");
+interface LoadedFields {
+  fields: CatalogColumn[];
+  total: number;
 }
 
-function CatalogFields({ fields }: { fields: AssetTableField[] }) {
+interface CatalogFieldProps {
+  asset: AssetCatalog;
+  onTotal: (count: number) => void;
+}
+
+function CatalogMatches({ asset, keyword, onTotal }: CatalogFieldProps & { keyword: string }) {
   const { t } = useTranslation("lineage");
-  const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(FIELD_BATCH);
-  const text = query.trim().toLowerCase();
-  const matches = text ? fields.filter(field =>
-    [field.name, field.type, comment(field)].some(value => typeof value === "string" && value.toLowerCase().includes(text)),
-  ) : fields;
+  const [request, setRequest] = useState<{ page: number; previous?: LoadedFields }>({ page: 1 });
+  const [result, setResult] = useState<LoadedFields>();
+  const [error, setError] = useState(false);
+  const [pending, setPending] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      try {
+        const query = { page: request.page, pageSize: FIELD_BATCH, keyword };
+        const data = await getAssetFieldPage(asset.assetId, "lineage", query, signal);
+        if (signal.aborted) return;
+        if (asset.name !== data.name || asset.schema !== data.schema) throw new Error("Asset binding changed");
+        const previous = request.previous;
+        if (previous) {
+          const ids = new Set(previous.fields.map(f => f.fieldId));
+          if (previous.total !== data.total || previous.fields.length !== (data.page - 1) * data.pageSize ||
+              data.items.some(f => ids.has(f.fieldId))) {
+            throw new Error("Field catalog changed between pages");
+          }
+        }
+        if (!keyword && data.page === 1) onTotal(data.total);
+        setResult({ fields: previous ? [...previous.fields, ...data.items] : data.items, total: data.total });
+      } catch {
+        if (signal.aborted) return;
+        // Never join a later page to a stale identity or inconsistent total.
+        setResult(undefined);
+        setError(true);
+      } finally {
+        if (!signal.aborted) setPending(false);
+      }
+    }, keyword && request.page === 1 ? 220 : 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [asset, keyword, request, onTotal]);
+
+  function load(previous?: LoadedFields) {
+    setPending(true);
+    setError(false);
+    setRequest(previous ? { page: request.page + 1, previous } : { page: 1 });
+  }
+
   return <>
-    {fields.length > 0 && <Input type="search" size="sm" aria-label={t("catalog.search")}
-      placeholder={t("catalog.search")} value={query}
-      onChange={event => { setQuery(event.target.value); setLimit(FIELD_BATCH); }} />}
-    {matches.length ? (
-      <ul key={text} aria-label={t("catalog.title")} tabIndex={0}>
-        {matches.slice(0, limit).map((field, index) => <li key={field.fieldId ?? field.name + index}>
+    {result && (result.fields.length ? (
+      <ul aria-label={t("catalog.title")} tabIndex={0}>
+        {result.fields.map(field => <li key={field.fieldId}>
           <strong className="mono">{field.name}</strong>
-          {typeof field.type === "string" && field.type && <code>{field.type}</code>}
-          {comment(field) && <span>{comment(field)}</span>}
+          {field.type && <code>{field.type}</code>}
+          {catalogComment(field) && <span>{catalogComment(field)}</span>}
         </li>)}
-        {matches.length > limit && <li>
-          <Button size="sm" onClick={() => setLimit(current => current + FIELD_BATCH)}>{t("catalog.more")}</Button>
+        {result.fields.length < result.total && <li>
+          <Button size="sm" disabled={pending} onClick={() => load(result)}>{t("catalog.more")}</Button>
         </li>}
       </ul>
-    ) : <p role="status">{t(fields.length ? "catalog.noMatch" : "catalog.empty")}</p>}
+    ) : <p role="status">{t(keyword ? "catalog.noMatch" : "catalog.empty")}</p>)}
+    {pending && <p role="status">{t("loading")}</p>}
+    {error && <p role="alert">{t("catalogError")} <Button size="sm" onClick={() => load()}>{t("retry")}</Button></p>}
+  </>;
+}
+
+function CatalogFields({ asset, count, onTotal }: CatalogFieldProps & { count: number }) {
+  const { t } = useTranslation("lineage");
+  const [query, setQuery] = useState("");
+  return <>
+    {count > 0 && <Input type="search" size="sm" aria-label={t("catalog.search")}
+      placeholder={t("catalog.search")} value={query} onChange={event => setQuery(event.target.value)} />}
+    <CatalogMatches key={query.trim()} asset={asset} keyword={query.trim()} onTotal={onTotal} />
   </>;
 }
 
@@ -57,14 +106,15 @@ interface TableProps {
 
 function TableCatalog({ tableName, schema, assetId, showMapping }: TableProps) {
   const { t } = useTranslation("lineage");
-  const [result, setResult] = useState<AssetTableItem | "catalogError" | "ambiguousBinding" | "noBinding" | null>(null);
+  const [result, setResult] = useState<AssetCatalog | "catalogError" | "ambiguousBinding" | "noBinding" | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [fieldCount, setFieldCount] = useState<number>();
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     // Do not reuse a pending catalog read from a previous graph revision.
     Promise.resolve().then(() => {
-      if (!signal.aborted) return getAssetDetail(assetId === undefined ? tableName : { assetId }, signal);
+      if (!signal.aborted) return getAssetCatalog(assetId === undefined ? tableName : { assetId }, signal);
       return undefined;
     }).then(asset => {
       if (signal.aborted || !asset) return;
@@ -81,15 +131,15 @@ function TableCatalog({ tableName, schema, assetId, showMapping }: TableProps) {
   }, [assetId, schema, tableName]);
 
   if (!result || typeof result === "string") return <p role="status">{t(result ?? "catalog.loading")}</p>;
-  const fields = result.fields.filter(field => field.assetId === result.assetId && typeof field.name === "string" && field.name.trim());
   const name = encodeURIComponent(result.name);
+  const count = fieldCount ?? result.fieldCount;
   return <div className="lineage-catalog">
     <a className="lineage-catalog-link" href={`/data-warehouse/${name}?assetId=${result.assetId}`}>{t("openAsset")} ↗</a>
     <details onToggle={event => setExpanded(event.currentTarget.open)}>
-      <summary>{t("catalog.title")} · {fields.length}</summary>
+      <summary>{t("catalog.title")} · {count}</summary>
       {expanded && <>
         <p>{t(assetId ? "catalog.byId" : "catalog.byName")}</p>
-        <CatalogFields fields={fields} />
+        <CatalogFields asset={result} count={count} onTotal={setFieldCount} />
       </>}
       {showMapping && <>
         <a className="lineage-catalog-link" href={buildNavigationLocation({

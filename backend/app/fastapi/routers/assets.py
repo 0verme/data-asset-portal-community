@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -21,7 +21,9 @@ from ...contracts import (
     MessageDataResponse,
     validate_contract,
 )
-from ...contracts.reference_options import FieldChoice, ReferencePage, TableChoice
+from ...contracts.reference_options import (
+    CatalogColumns, CatalogSummary, FieldChoice, LineageColumn, ReferencePage, RegisteredColumn, TableChoice,
+)
 from ...services.assets_service import (
     AssetAlreadyExistsError,
     AssetAmbiguousError,
@@ -32,7 +34,7 @@ from ...services.assets_service import (
 from ...authorization.permissions import ADMIN_ROLE
 from ...services.reconciliation import Access
 from ..readiness import readiness_filter
-from ..reference_options import asset_query, ReferenceId
+from ..reference_options import asset_query, page_parameters, ReferenceId
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -184,6 +186,42 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
             AssetPageResponse if "page" in payload else ItemsResponse[AssetItem]
         )
         return JSONResponse(content=validate_contract(payload, response_model))
+
+    def field_catalog(current_service, context, authorization, *, view="summary", **query):
+        profile = profile_for_request(context, authorization)
+        try:
+            data = current_service.get_field_catalog(profile=profile, view=view, **query)
+        except AssetNotFoundError as error:
+            return _service_error_response(error, 404)
+        except AssetAmbiguousError:
+            return JSONResponse(status_code=409, content={
+                "error": {"code": "ASSET_AMBIGUOUS", "message": "该表名匹配多个资产，请使用资产 ID。"},
+            })
+        except AssetValidationError as error:
+            return _service_error_response(error, 422)
+        except AssetDataSourceError as error:
+            return _service_error_response(error, 503)
+        model = {
+            "summary": CatalogSummary,
+            "lineage": CatalogColumns[LineageColumn],
+            "manual": CatalogColumns[RegisteredColumn],
+            "mapping": CatalogColumns[FieldChoice],
+        }[view]
+        payload = project_public_catalog_value(data, profile=profile)
+        return JSONResponse(content=validate_contract(_preserve_asset_field_counts(data, payload), model))
+
+    @router.get("/tables/{table_name}/catalog", response_model=None)
+    def get_catalog_by_name(
+        table_name: str,
+        view: Literal["summary"] = Query("summary"),
+        query: dict = Depends(page_parameters),
+        current_service: Any = Depends(get_service),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        if any(query.values()):
+            raise HTTPException(422, "Use the asset ID for a page query.")
+        return field_catalog(current_service, context, authorization, table_name=table_name, view=view)
 
     @router.get("/tables/{table_name}", response_model=None)
     def get_asset_detail(
@@ -391,6 +429,19 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
         return JSONResponse(
             content=validate_contract({"data": data}, DataEnvelope[AssetItem])
         )
+
+    @router.get("/{asset_id}/catalog", response_model=None)
+    def get_field_catalog(
+        asset_id: ReferenceId,
+        view: Literal["summary", "manual", "lineage", "mapping"] = Query("summary"),
+        query: dict = Depends(page_parameters),
+        current_service: Any = Depends(get_service),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        if view == "summary" and any(query.values()):
+            raise HTTPException(422, "Select a field view for a page query.")
+        return field_catalog(current_service, context, authorization, view=view, asset_id=asset_id, **query)
 
     @router.get("/{asset_id}/fields", response_model=None)
     def get_asset_fields_by_id(

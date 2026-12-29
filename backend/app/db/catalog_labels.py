@@ -38,18 +38,27 @@ _LABEL_SPACES = ("\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2
 class TrimCatalogLabel(FunctionElement):
     type = String()
     inherit_cache = True
+    spaces = _LABEL_SPACES
 
 
+class TrimBrowserLabel(TrimCatalogLabel):
+    """ECMAScript String.trim differs from Python strip for these six characters."""
+
+    inherit_cache = True
+    spaces = _LABEL_SPACES.replace("\x1c\x1d\x1e\x1f", "").replace("\x85", "") + "\ufeff"
+
+
+@compiles(TrimBrowserLabel)
 @compiles(TrimCatalogLabel)
 def _trim_label(element, compiler, **kw):
     (value,) = element.clauses
     if compiler.dialect.name == "mysql":
-        ends = f"^[{_LABEL_SPACES}]+|[{_LABEL_SPACES}]+$"
+        ends = f"^[{element.spaces}]+|[{element.spaces}]+$"
         result = func.regexp_replace(value, ends, "")
     elif compiler.dialect.name == "sqlite":
-        result = func.trim(value, _LABEL_SPACES)
+        result = func.trim(value, element.spaces)
     else:
-        result = func.btrim(value, _LABEL_SPACES)
+        result = func.btrim(value, element.spaces)
     return compiler.process(result, **kw)
 
 
@@ -73,6 +82,16 @@ def _dimension_code(element, compiler, **kw):
     return compiler.process(case((test, func.lower(value)), else_=""), **kw)
 
 
+def _sql_reference_mask(pattern: str) -> str:
+    # These policy expressions use ASCII keywords, \s and negated character
+    # classes. SQL regexes (notably PG in a C locale) may interpret whitespace
+    # and ignore-case differently from Python re. Spell out the extra characters
+    # in the bind values without altering any of the displayed input text.
+    pattern = pattern.replace(r"[^\s", "[^" + _LABEL_SPACES).replace(r"\s", "[" + _LABEL_SPACES + "]")
+    pattern = pattern.replace("A-Za-z", "A-Za-zİıſK")
+    return pattern.translate(str.maketrans({"i": "[iİı]", "s": "[sſ]", "k": "[kK]"}))
+
+
 class ReferenceLabel(FunctionElement):
     """Project the searchable label *before* filtering, deduplication and pagination."""
 
@@ -81,7 +100,7 @@ class ReferenceLabel(FunctionElement):
 
     def __init__(self, column, profile):
         replacement, masks = reference_text_masks(profile)
-        super().__init__(column, profile, replacement, *masks)
+        super().__init__(column, profile, replacement, *map(_sql_reference_mask, masks))
 
 
 @compiles(ReferenceLabel, "sqlite")

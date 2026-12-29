@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/auth/me") return route.fulfill({ json: { data: {
       role: "admin", user: "admin", permissions: ["code_table:read", "code_table:write", "asset:read", "lineage:read", "operation_log:read"],
     } } });
+    if (path === "/api/system/public-config") return route.fulfill({ json: { data: { site: { show_footer_external_links: true } } } });
     if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
     if (path === "/api/manual-code-tables/registrations/page") return route.fulfill({ json: {
       items: [], total: 0, page: 1, pageSize: 20,
@@ -76,4 +77,159 @@ test("Remote: candidate classification switches language and preserves unknown h
   const decision = page.waitForRequest(request => request.url().endsWith("/region/decision") && request.method() === "PUT");
   await dialog.getByRole("button", { name: "Confirm and save" }).click();
   expect((await decision).postDataJSON()).toMatchObject({ classification: "EXTERNAL_INPUT", reason: "人工核实" });
+});
+
+function boundRegistration(tableId: number, assetId: number) {
+  return {
+    tableId, assetId, tableCode: "CODE_" + tableId, tableName: "Example " + tableId, status: "enabled",
+    bindingState: "BOUND", version: 3, governanceKind: "BUSINESS_CODE", maintenanceSourceKind: "UNKNOWN",
+    identity: { assetId, sourceKey: "fixture", schema: "sales", assetType: "table",
+      externalId: "table_" + assetId, tableName: "wide_" + assetId },
+  };
+}
+
+test("Remote: registered columns page independently from governance history", async ({ page }) => {
+  const switchLocale = await observeLocaleSwitch(page, true);
+  const registration = boundRegistration(8, 42);
+  const reads: string[] = [];
+  const register = "/api/manual-code-tables/registrations";
+  await page.route(url => url.pathname.startsWith("/api/manual-code-tables/") || url.pathname.startsWith("/api/assets/"), route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    const number = Number(searchParams.get("page") || "1");
+    if (pathname === register + "/page") return route.fulfill({ json: {
+      items: [{ ...registration, id: "8", governance: registration, style: "enum" }], total: 1, page: 1, pageSize: 20,
+      stats: { total: 1, enabled: 1, disabled: 0, styleCount: 1, bound: 1, legacy: 0, standards: 0 },
+      facets: { styleTotal: 1, statusTotal: 1, styles: { enum: 1 }, statuses: { enabled: 1, disabled: 0 } },
+    } });
+    if (pathname.endsWith("/items/page")) return route.fulfill({ json: {
+      items: [], total: 0, stats: { total: 0 }, page: 1, pageSize: 20,
+    } });
+    if (pathname === register + "/8") {
+      reads.push("registration");
+      return route.fulfill({ json: { data: registration } });
+    }
+    if (pathname === register + "/8/standards") {
+      reads.push("standards");
+      return route.fulfill({ json: { items: [] } });
+    }
+    if (pathname === register + "/8/history") {
+      reads.push("history" + number);
+      return route.fulfill({ json: { items: [{ id: number, summary: "change-" + number, version: 4 - number }], hasMore: number < 2 } });
+    }
+    reads.push(pathname + "/" + searchParams.get("view") + "/" + number + "/" + searchParams.get("pageSize"));
+    if (pathname !== "/api/assets/42/catalog") return route.fulfill({ status: 400, json: {} });
+    const items = Array.from({ length: number === 1 ? 20 : 1 }, (_, i) => ({
+      fieldId: 20 * (number - 1) + i + 1, assetId: 42, name: "field_" + number + "_" + i, type: "INTEGER",
+      cn: "字段", pk: i === 0, part: false, nullable: false,
+    }));
+    return route.fulfill({ json: { assetId: 42, name: "wide_42", items, page: number, pageSize: 20, total: 21 } });
+  });
+  await page.goto("/code-table-maintenance");
+  await page.locator(".governance-table tr").filter({ hasText: "wide_42" }).getByRole("button").first().click();
+  await expect(page.getByRole("heading", { name: "表结构 · 21 个字段" })).toBeVisible();
+  await expect(page.getByText("field_1_19", { exact: true })).toBeVisible();
+  await expect(page.getByText("field_2_0", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "更早记录" }).click();
+  await expect(page.getByText("change-2 · v2")).toBeVisible();
+  await page.getByRole("navigation", { name: "物理字段结构" }).getByRole("button", { name: "下一页" }).click();
+  await expect(page.getByText("field_2_0", { exact: true })).toBeVisible();
+  await switchLocale("en-US", async () => {
+    await expect(page.getByRole("heading", { name: "Table structure · 21 fields" })).toBeVisible();
+    await expect(page.getByText("change-2 · v2")).toBeVisible();
+    await expect(page.getByText("field_2_0", { exact: true })).toBeVisible();
+  });
+  expect(reads.sort()).toEqual(["registration", "standards", "history1", "history2",
+    "/api/assets/42/catalog/manual/1/20", "/api/assets/42/catalog/manual/2/20"].sort());
+});
+
+test("Remote: registered mapping fields keep a selection across pages and reset on asset change", async ({ page }) => {
+  const requests: string[] = [];
+  const saves: unknown[] = [];
+  let registrationReads = 0;
+  const mapping = { tablePk: 31, sourceTable: "SRC", sourceField: "SKU",
+    targetTable: "DWF", targetField: "sku_id", rule: "direct" };
+  await page.route(url => url.pathname.startsWith("/api/"), route => {
+    const request = route.request();
+    const { pathname: path, searchParams: params } = new URL(request.url());
+    const send = (json: object) => route.fulfill({ json });
+    if (path === "/api/auth/me") return send({ data: {
+      role: "admin", user: "tester", permissions: ["field_mapping:read", "field_mapping:write",
+        "code_table:read", "code_table:write", "asset:read", "system:menu:read"],
+    } });
+    if (path === "/api/field-mappings/source-systems") return send([
+      { id: "1", sourceSystemId: "1", upstreamSystemId: "1", name: "Example", systemCode: "SYS" },
+    ]);
+    if (path === "/api/field-mappings/stats") return send({
+      sourceSystemCount: 1, sourceTableCount: 1, fieldCount: 1, mappedFieldCount: 1, unmappedFieldCount: 0,
+      configuredTableCount: 1, incompleteTableCount: 0, emptyCommentCount: 0, coverage: 100, tableConfigCoverage: 100,
+    });
+    if (path === "/api/field-mappings/fields") return send({
+      page: 1, pageSize: 50, total: 1, items: [{ tablePk: 31, fieldPk: 17, sourceSystemId: "1",
+        upstreamSystemId: "1", srcSystem: "Example", srcTable: "SRC", srcField: "SKU", srcType: "VARCHAR",
+        srcComment: "sku", targetLayer: "DWF", targetTable: "DWF", targetField: "sku_id", mappingRule: "direct" }],
+    });
+    if (path === "/api/field-mappings/fields/17/references") return send({
+      mapping, mappingRevision: "rev-1", items: [], hasMore: false,
+    });
+    if (path.startsWith("/api/field-mappings/fields/17/references/") && request.method() === "PUT") {
+      saves.push(request.postDataJSON());
+      return send({});
+    }
+    if (path === "/api/manual-code-tables/registrations") {
+      registrationReads++;
+      return send({ items: [boundRegistration(8, 42), boundRegistration(9, 43)], total: 2 });
+    }
+    if (path.endsWith("/standards")) {
+      requests.push(path);
+      return send({ items: [] });
+    }
+    if (path.startsWith("/api/assets/") && path.endsWith("/catalog") && params.get("view") === "mapping") {
+      const assetId = Number(path.split("/")[3]);
+      const number = Number(params.get("page"));
+      const keyword = params.get("keyword") || "";
+      requests.push([assetId, number, params.get("pageSize"), keyword].join("/"));
+      if (keyword === "missing") return route.fulfill({
+        status: 404, json: { error: { message: "Fixture asset no longer exists" } },
+      });
+      const total = keyword || assetId === 43 ? 1 : 21;
+      return send({ assetId, name: "wide_" + assetId, total, page: number, pageSize: 20, items: Array.from({ length: number === 1 ? Math.min(total, 20) : 1 },
+        (_, i) => ({ assetId, fieldId: number === 2 || keyword ? 21 : i + 1,
+          name: number === 2 || keyword ? "sku" : i ? "col_" + i : " ", cn: "" })) });
+    }
+    if (path.startsWith("/api/assets/")) requests.push(path);
+    return route.fallback();
+  });
+  await page.goto("/field-mapping?tab=field&tablePk=31");
+  await page.getByRole("button", { name: "辅助引用" }).click();
+  const dialog = page.getByRole("dialog");
+  const asset = dialog.getByRole("combobox", { name: "已登记资产" });
+  const field = dialog.getByRole("combobox", { name: "辅助字段" });
+  const search = dialog.getByRole("searchbox", { name: "查找辅助字段" });
+  await asset.click();
+  await page.getByRole("option", { name: /wide_42/ }).click();
+  await dialog.getByRole("button", { name: "下一页" }).click();
+  await field.click();
+  await page.getByRole("option", { name: "sku #21" }).click();
+  await dialog.getByRole("button", { name: "上一页" }).click();
+  await expect(dialog.getByRole("button", { name: "下一页" })).toBeEnabled();
+  await expect(field).toContainText("sku #21");
+  await search.fill("sku");
+  await expect.poll(() => requests.includes("42/1/20/sku")).toBe(true);
+  await expect(field).toContainText("sku #21");
+  await asset.click();
+  await page.getByRole("option", { name: /wide_43/ }).click();
+  await expect(search).toHaveValue("");
+  await expect(field).toContainText("整表引用");
+  await expect.poll(() => requests.includes("43/1/20/")).toBe(true);
+  await dialog.getByLabel("加工说明").fill("join");
+  await search.fill("missing");
+  await expect(dialog.getByRole("alert")).toContainText("Fixture asset no longer exists");
+  await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeDisabled();
+  await search.clear();
+  await dialog.getByRole("button", { name: "保存辅助引用" }).click();
+  await expect.poll(() => saves.length).toBe(1);
+  await expect.poll(() => registrationReads).toBe(2);
+  expect(saves[0]).toMatchObject({ tableId: 9, assetId: 43, fieldId: null, registrationVersion: 3 });
+  expect(requests.sort()).toEqual(["42/1/20/", "42/2/20/", "42/1/20/", "42/1/20/sku", "43/1/20/", "43/1/20/missing", "43/1/20/",
+    "/api/manual-code-tables/registrations/8/standards", "/api/manual-code-tables/registrations/9/standards"].sort());
 });

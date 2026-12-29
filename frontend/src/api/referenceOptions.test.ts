@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  deleteAssetTable, getAssetDetail, getFieldReferencePage, getSelectedFields,
+  catalogComment, deleteAssetTable, getAssetCatalog, getAssetDetail, getAssetFieldPage, getFieldReferencePage, getSelectedFields,
   getSelectedTables, getTableReferencePage, resetAssetOverrides, saveAssetTable,
 } from "./assets.ts";
 import { getIndicatorReferencePage } from "./indicator.ts";
@@ -111,6 +111,17 @@ test("Mock fields keep stable IDs across save and rename, without descriptions o
   const assetId = table.assetId!;
   const signal = new AbortController().signal;
   try {
+    const summary = await getAssetCatalog({ assetId }, signal);
+    assert.equal(summary.fieldCount, 3);
+    assert.equal("fields" in summary, false);
+    const columnPage = await getAssetFieldPage(assetId, "manual", { ...query, page: 2 }, signal);
+    assert.equal(columnPage.total, 3);
+    assert.equal(columnPage.items[0]?.name, "column_3");
+    assert.equal("enum" in columnPage.items[0]!, false);
+    const matched = await getAssetFieldPage(assetId, "lineage", { ...query, keyword: "字段3" }, signal);
+    assert.equal(matched.total, 1);
+    assert.equal(catalogComment(matched.items[0]!), "字段3");
+    assert.equal(catalogComment({ ...matched.items[0]!, description: "额外说明" }), "字段3 · 额外说明");
     const first = await getFieldReferencePage(assetId, query);
     const last = await getFieldReferencePage(assetId, { ...query, page: 2 });
     assert.equal(first.total, 3);

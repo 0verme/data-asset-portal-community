@@ -33,6 +33,7 @@ from ..utils.data_types import DEFAULT_DATA_TYPE, normalize_data_type
 from ..utils.ddl_generator import generate_table_ddl, get_ddl_dialect_label, normalize_db_dialect
 from ..utils.service_perf import log_slow_service_call
 from .asset_health import asset_risks
+from .asset_field_catalog import field_count, field_page
 from .reference_options import field_options, table_options
 from .readiness import incomplete
 from .asset_field_match import (
@@ -1551,6 +1552,29 @@ class AssetsService(AuditActorMixin):
                 (perf_counter() - started_at) * 1000,
             )
             raise
+
+    def get_field_catalog(self, *, profile, asset_id=None, table_name=None, view="summary", **query):
+        t = asset_table.c
+        identity = (t.asset_id == self._coerce_asset_id(asset_id) if asset_id is not None
+                    else t.table_name == self._ensure_safe_name(table_name, "table_name"))
+        with database_transaction():
+            # Two rows are enough to reject a legacy name as ambiguous. Never
+            # choose a first match or disclose other schemas in this lookup.
+            rows = self._fetch_rows(
+                select(t.asset_id, t.table_name, t.schema_name, t.layer_code)
+                .where(identity, t.is_deleted == "N").limit(2)
+            )
+            if not rows:
+                raise AssetNotFoundError(table_name or asset_id)
+            if len(rows) != 1:
+                raise AssetAmbiguousError(table_name, rows)
+            row = rows[0]
+            key = int(row["asset_id"])
+            schema = (row["schema_name"] or "").strip() or self._normalize_layer_schema(row["layer_code"])
+            parent = {"assetId": key, "name": row["table_name"], "schema": schema}
+            if view == "summary":
+                return {**parent, "fieldCount": field_count(self._fetch_rows, key)}
+            return {**parent, **field_page(self._fetch_rows, key, view=view, profile=profile, **query)}
 
     def get_table_references(self, *, profile, **query):
         return table_options(self._fetch_rows, profile=profile, schema_prefix=self._default_schema_prefix, **query)

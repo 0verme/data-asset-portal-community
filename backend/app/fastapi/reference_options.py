@@ -11,12 +11,16 @@ ReferenceId = Annotated[int, Field(gt=0, le=2**63 - 1)]
 IndicatorId = Annotated[str, Field(min_length=1, max_length=64)]
 
 
-def reference_page(
+def page_parameters(
     keyword: str = Query("", max_length=1000),
     page: int | None = Query(None, ge=1, le=2**31 - 1),
     page_size: int | None = Query(None, alias="pageSize", ge=1),
 ):
-    return {"keyword": keyword.strip(), "page": page, "page_size": page_size}
+    return {"keyword": keyword, "page": page, "page_size": page_size}
+
+
+def reference_page(params: dict = Depends(page_parameters)):
+    return {**params, "keyword": params["keyword"].strip()}
 
 
 def _selection(query, ids):
