@@ -117,6 +117,7 @@ export function SystemView({
             route={systemRoute}
             query={query}
             canEdit={canEditCurrentPage}
+            canViewRoles={canViewRoles}
             requireLogin={requireLogin}
             actionIntent={systemActionIntent}
             onActionHandled={() => setSystemActionIntent("")}

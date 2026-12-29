@@ -1242,6 +1242,7 @@ Base Path: `/api/system`
 ### 9.2 用户接口
 
 - `GET /api/system/users`
+- `GET /api/system/users/page`（用户管理列表，支持 `keyword`、`page`、`pageSize`）
 - `POST /api/system/users`
 - `PUT /api/system/users/{username}`
 - `PATCH /api/system/users/{username}/status`
@@ -1253,6 +1254,17 @@ Base Path: `/api/system`
 ```json
 { "status": "disabled" }
 ```
+
+单用户写入按账号查询变更前记录，修改后按同一记录编号和新用户名回读，供响应与审计共用。账号必须与存储的用户名精确一致，即使数据库的默认排序规则忽略大小写。仅大小写或重音近似的账号按不存在处理。重名判断仍遵循数据库唯一约束，保留末位管理员保护。用户编号沿用现有 BIGINT 列和 SQLite 的 INTEGER 主键，无需改表。
+
+#### 账号角色候选
+
+用户列表不读取角色和权限。具备 `system:role:read` 的编辑者打开用户表单后，请求 `GET /api/system/roles/options?page=1&pageSize=20&keyword=ops&roleCode=maintainer`。仅有用户读写权限不能访问这个接口，表单保留内置角色和原账号的角色编码。提交仍由服务端检查用户写权限和可指派的角色。
+
+- `items` 仅含启用的角色，每项只返回 `roleCode`、`name` 和 `enabled`。按内置标记降序、角色编码升序排列。可选 `keyword` 在编码、名称中做不区分大小写的字面子串匹配，保留空格，`%` 和 `_` 无通配含义。
+- `total` 是筛选后的准确总数。`page`、`pageSize` 使用系统通用分页规则，越界返回空列表。
+- 可选 `roleCode` 用于回显已有选择。`selected` 独立于过滤、启用状态和当前页，未传或找不到时为 `null`。停用角色只可回显，不加入可选列表。选项没有成员数、描述或权限集合。
+- 角色管理继续使用 `GET /api/system/roles/page` 和 `GET /api/system/permissions?assignableOnly=true`。完整的 `GET /api/system/roles`、`GET /api/system/users` 仍保留原响应和权限。先升级后端再切换门户，回退时先恢复旧门户。
 
 ### 9.3 参数字典接口
 

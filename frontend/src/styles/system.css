@@ -55,6 +55,19 @@
     vertical-align: bottom;
   }
 
+  .user-role-search { min-width: 0; }
+  .user-role-page {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 5px;
+    color: var(--ink-3);
+    font-size: 12px;
+  }
+  .user-role-page[role="alert"] { color: var(--danger); }
+
   .role-permission-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
