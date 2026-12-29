@@ -1,4 +1,847 @@
 {
+  "get_health_summary": {
+    "path": "/open/v1/health/summary",
+    "description": "Summarize metadata checks within the reviewed catalog grants only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HealthSummaryResponse"
+        },
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      ],
+      "$defs": {
+        "ModuleStats": {
+          "properties": {
+            "module": {
+              "type": "string",
+              "enum": [
+                "dwm",
+                "indicator",
+                "report",
+                "apiAsset",
+                "upstream",
+                "mapping",
+                "root",
+                "push",
+                "codeTable",
+                "lineage"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "checked",
+                "partial",
+                "unknown",
+                "unauthorized"
+              ]
+            },
+            "checked": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "affected": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "issues": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "excluded": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unknown": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "module",
+            "status",
+            "checked",
+            "affected",
+            "issues",
+            "excluded",
+            "unknown"
+          ]
+        },
+        "HealthSummary": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "policyRevision": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            },
+            "coverage": {
+              "type": "string",
+              "const": "reviewed_only",
+              "default": "reviewed_only"
+            },
+            "modules": {
+              "items": {
+                "$ref": "#/$defs/ModuleStats"
+              },
+              "type": "array",
+              "maxItems": 10
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "policyRevision",
+            "modules"
+          ]
+        },
+        "HealthSummaryResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true,
+              "default": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0",
+              "default": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/HealthSummary"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "observedAt",
+            "data"
+          ]
+        },
+        "ErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "INVALID_ARGUMENT",
+                "UNSUPPORTED_FILTER",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "ErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    }
+  },
+  "list_health_issues": {
+    "path": "/open/v1/health/issues",
+    "description": "Page through verified findings in one approved module.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "enum": [
+            "dwm",
+            "indicator",
+            "report",
+            "apiAsset",
+            "upstream",
+            "mapping",
+            "root",
+            "push",
+            "codeTable",
+            "lineage"
+          ],
+          "title": "Module",
+          "type": "string"
+        },
+        "limit": {
+          "default": 10,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "cursor": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "module",
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HealthIssuesResponse"
+        },
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      ],
+      "$defs": {
+        "HealthIssue": {
+          "properties": {
+            "module": {
+              "type": "string",
+              "enum": [
+                "dwm",
+                "indicator",
+                "report",
+                "apiAsset",
+                "upstream",
+                "mapping",
+                "root",
+                "push",
+                "codeTable",
+                "lineage"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "assetId": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ruleCode": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "warning",
+                "error"
+              ]
+            },
+            "count": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "module",
+            "ref",
+            "assetId",
+            "ruleCode",
+            "severity",
+            "count"
+          ]
+        },
+        "HealthPage": {
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "live_keyset",
+              "default": "live_keyset"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "nextCursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "truncated",
+            "nextCursor"
+          ]
+        },
+        "HealthIssues": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "policyRevision": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            },
+            "coverage": {
+              "type": "string",
+              "const": "reviewed_only",
+              "default": "reviewed_only"
+            },
+            "moduleStatus": {
+              "type": "string",
+              "enum": [
+                "checked",
+                "partial",
+                "unknown",
+                "unauthorized"
+              ]
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/HealthIssue"
+              },
+              "type": "array",
+              "maxItems": 20
+            },
+            "page": {
+              "$ref": "#/$defs/HealthPage"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "policyRevision",
+            "moduleStatus",
+            "items",
+            "page"
+          ]
+        },
+        "HealthIssuesResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true,
+              "default": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0",
+              "default": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/HealthIssues"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "observedAt",
+            "data"
+          ]
+        },
+        "ErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "INVALID_ARGUMENT",
+                "UNSUPPORTED_FILTER",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "ErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    }
+  },
+  "get_health_evidence": {
+    "path": "/open/v1/health/evidence",
+    "description": "Verify one finding and its separately authorized downstream impact.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "enum": [
+            "dwm",
+            "indicator",
+            "report",
+            "apiAsset",
+            "upstream",
+            "mapping",
+            "root",
+            "push",
+            "codeTable",
+            "lineage"
+          ],
+          "title": "Module",
+          "type": "string"
+        },
+        "ref": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Ref",
+          "type": "string"
+        },
+        "ruleCode": {
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "title": "Rulecode",
+          "type": "string"
+        },
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Catalogid"
+        }
+      },
+      "required": [
+        "module",
+        "ref",
+        "ruleCode",
+        "catalogId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HealthEvidenceResponse"
+        },
+        {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      ],
+      "$defs": {
+        "HealthIssue": {
+          "properties": {
+            "module": {
+              "type": "string",
+              "enum": [
+                "dwm",
+                "indicator",
+                "report",
+                "apiAsset",
+                "upstream",
+                "mapping",
+                "root",
+                "push",
+                "codeTable",
+                "lineage"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "assetId": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ruleCode": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "warning",
+                "error"
+              ]
+            },
+            "count": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "module",
+            "ref",
+            "assetId",
+            "ruleCode",
+            "severity",
+            "count"
+          ]
+        },
+        "HealthImpact": {
+          "properties": {
+            "coverage": {
+              "type": "string",
+              "enum": [
+                "unknown",
+                "within_visible_boundary",
+                "bounded",
+                "unauthorized"
+              ]
+            },
+            "downstreamCount": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "truncated": {
+              "type": "boolean",
+              "default": false
+            },
+            "snapshotId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "coverage"
+          ]
+        },
+        "HealthEvidence": {
+          "properties": {
+            "catalogId": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "policyRevision": {
+              "type": "integer",
+              "maximum": 9007199254740991.0,
+              "exclusiveMinimum": 0.0
+            },
+            "coverage": {
+              "type": "string",
+              "const": "reviewed_only",
+              "default": "reviewed_only"
+            },
+            "issue": {
+              "$ref": "#/$defs/HealthIssue"
+            },
+            "moduleStatus": {
+              "type": "string",
+              "enum": [
+                "checked",
+                "partial",
+                "unknown",
+                "unauthorized"
+              ]
+            },
+            "evidenceKind": {
+              "type": "string",
+              "enum": [
+                "catalog_record",
+                "approved_fields",
+                "public_audit"
+              ]
+            },
+            "missingFields": {
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z_]{0,39}$"
+              },
+              "type": "array",
+              "maxItems": 4
+            },
+            "relatedRuleCodes": {
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "type": "array",
+              "maxItems": 32
+            },
+            "impact": {
+              "$ref": "#/$defs/HealthImpact"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "catalogId",
+            "policyRevision",
+            "issue",
+            "moduleStatus",
+            "evidenceKind",
+            "missingFields",
+            "relatedRuleCodes",
+            "impact"
+          ]
+        },
+        "HealthEvidenceResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true,
+              "default": true
+            },
+            "schemaVersion": {
+              "type": "string",
+              "const": "1.0",
+              "default": "1.0"
+            },
+            "observedAt": {
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/HealthEvidence"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "observedAt",
+            "data"
+          ]
+        },
+        "ErrorDetail": {
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "UNAUTHENTICATED",
+                "SCOPE_DENIED",
+                "NOT_FOUND",
+                "CURSOR_STALE",
+                "INVALID_ARGUMENT",
+                "UNSUPPORTED_FILTER",
+                "RATE_LIMITED",
+                "BUDGET_EXCEEDED",
+                "SOURCE_UNAVAILABLE"
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "code",
+            "retryable"
+          ]
+        },
+        "ErrorResponse": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false,
+              "default": false
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "requestId",
+            "error"
+          ]
+        }
+      }
+    }
+  },
   "search_assets": {
     "path": "/open/v1/assets/search",
     "description": "Search approved tables by keyword or domain.",

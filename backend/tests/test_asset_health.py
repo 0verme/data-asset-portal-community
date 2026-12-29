@@ -97,6 +97,38 @@ class AssetHealthTests(unittest.TestCase):
         self.script("UPDATE p_asset_table SET owner_name='team', table_desc='documented' WHERE asset_id=3;")
         self.assertEqual(1, self.get("/api/assets/tables", summary=1, readiness="incomplete")["total"])
 
+    def test_whitespace_reconciles_sidebar_drilldown_and_risk_rules(self):
+        blank = "\t\u3000\r\n\u00a0"
+        self.script(f"""
+            UPDATE p_asset_table SET owner_name='team', table_desc='documented';
+            UPDATE p_asset_table SET owner_name='{blank}', table_desc='{blank}', source_key='{blank}',
+                layer_code='{blank}', domain_code='{blank}' WHERE asset_id=3;
+            UPDATE p_asset_field SET field_desc='{blank}' WHERE asset_id=3;
+            UPDATE p_indicator_item SET caliber_desc='{blank}';
+            UPDATE p_report_asset SET related_tables_json='\t[ \n ]\r', related_indicators_json='[]';
+            UPDATE p_root_item SET root_desc='{blank}';
+            UPDATE p_push_job SET job_desc='{blank}';
+            UPDATE p_field_mapping_field SET target_field_name='{blank}';
+        """)
+        for module in ("data-warehouse", "indicator", "report", "root", "push", "mapping"):
+            with self.subTest(module=module):
+                counts = self.get("/api/portal/readiness", module=module)["data"]
+                self.assertGreater(counts["denominator"], 0)
+                missing = counts["denominator"] - counts["numerator"]
+                self.assertEqual(1 if module == "data-warehouse" else counts["denominator"], missing)
+                if module in PAGES:
+                    path, params = PAGES[module]
+                    self.assertEqual(missing, self.get(path, readiness="incomplete", page=1, pageSize=10, **params)["total"])
+        codes = {r["rule_code"] for r in self.risks()}
+        self.assertTrue({"MISSING_OWNER", "MISSING_DESCRIPTION", "FIELD_DESCRIPTION_GAPS"} <= codes)
+        self.assertFalse({"MISSING_LAYER", "MISSING_DOMAIN"} & codes)
+        self.script(f"""UPDATE p_asset_table SET owner_name='{blank}team', table_desc='doc{blank}',
+                       source_key='live' WHERE asset_id=3;""")
+        self.assertEqual(0, self.get("/api/assets/tables", summary=1, readiness="incomplete")["total"])
+        codes = {r["rule_code"] for r in self.risks()}
+        self.assertFalse({"MISSING_OWNER", "MISSING_DESCRIPTION"} & codes)
+        self.assertTrue({"MISSING_LAYER", "MISSING_DOMAIN"} <= codes)
+
     def test_guest_and_stale_roles_cannot_infer_gaps(self):
         self.gaps()
         self.script("UPDATE p_asset_table SET owner_name='private-owner' WHERE asset_id=3;")

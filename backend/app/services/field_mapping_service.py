@@ -50,6 +50,7 @@ from ..db.tables import data_source, mapping_field, mapping_table, upstream_syst
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..settings import get_page_size_limits
 from ..utils.service_perf import log_slow_service_call
+from .readiness import present
 from .operation_log_service import (
     OPERATION_TYPE_IMPORT,
     OperationLogService,
@@ -1233,11 +1234,7 @@ class FieldMappingService(AuditActorMixin):
                 func.count(
                     case(
                         (
-                            func.coalesce(
-                                func.length(func.trim(mapping_field.c.target_field_name)),
-                                0,
-                            )
-                            > 0,
+                            present(mapping_field.c.target_field_name),
                             1,
                         ),
                         else_=None,
@@ -1436,10 +1433,7 @@ class FieldMappingService(AuditActorMixin):
         mapped_count_expression = func.sum(
             case(
                 (
-                    func.coalesce(
-                        func.length(func.trim(mapping_field.c.target_field_name)), 0
-                    )
-                    > 0,
+                    present(mapping_field.c.target_field_name),
                     1,
                 ),
                 else_=0,

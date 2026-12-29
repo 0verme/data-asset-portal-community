@@ -163,6 +163,7 @@ for the complete route classification, redaction boundary and direct API matrix.
 `GET /api/assets/tables`、`GET /api/indicators`、`GET /api/reports` 以及 `GET /api/api-assets` 与 `GET /api/api-assets/page` 接受可选查询参数 `readiness=incomplete`。省略时维持原有行为。该筛选只对已登录、菜单启用且具备模块读取权限的用户开放。匿名目录即使可读也不能用它推断具体记录的治理情况。编辑仍需原写权限。
 
 - 仅传此筛选时，列表总数等于同一时刻、同一身份的 `GET /api/portal/readiness` 对应模块的 `denominator - numerator`。其他列表筛选取交集，先筛选再分页，原有摘要、分面及返回结构不变。
+- 就绪度、表风险和机器体检对文本统一按 Python `str.strip()` 的空白集合判断。NULL、空串、仅含全角空格、制表符或换行等空白均视为缺失，含正文的值不会因两端空白被排除。报表空关联数组允许括号内外有 JSON 合法空白。已存关联 JSON 只含空白时仍属于损坏数据，机器体检标为未知。
 - 表检查负责人和表说明，指标检查口径和来源表或结果表，报表检查关联表或指标，API 检查关联记录。各模块排除已删除记录，后三者只计启用项。
 - 下钻会清空当前的其他筛选条件并回到第一页。列表刷新可还原筛选，从编辑或详情通过页面控件返回仍保留来源列表的筛选，清除后回到普通列表。保存表时空白负责人和表说明保留为空，避免将显示占位文字作为达标依据。表详情的可选风险项覆盖更多问题，其数量与列表未达标数不一一对应。
 
@@ -1527,7 +1528,7 @@ Base Path: `/api/lineage`
 
 ## 机器只读契约 P1a
 
-专用监听器接受机器 Bearer 凭据；发行、撤销及启用条件见[配置指南](configuration.md#机器只读入口)。可离线运行 `python -m backend.open_catalog contract` 导出已注册的机器操作及其 Pydantic OpenAPI 模型。四项操作的 `x-required-scope` 均标注运行时所需作用域；Bearer 声明并不替代当前角色、对象与属性审批。为兼容已能从 `main` 导出契约并生成客户端的使用者，v1 血缘保留 `getTableLineage` / `machineBearer`，其余三项使用 `MachineBearer`。两个方案名均表示同一种机器 HTTP Bearer 认证，并不代表不同的凭据。MCP 工具名仍为 `get_table_lineage`；不从 REST `operationId` 推导。
+专用监听器接受机器 Bearer 凭据；发行、撤销及启用条件见[配置指南](configuration.md#机器只读入口)。可离线运行 `python -m backend.open_catalog contract` 导出已注册的机器操作及其 Pydantic OpenAPI 模型。七项操作的 `x-required-scope` 均标注运行时所需作用域；Bearer 声明并不替代当前角色、对象与属性审批。为兼容已能从 `main` 导出契约并生成客户端的使用者，v1 血缘保留 `getTableLineage` / `machineBearer`，其余六项使用 `MachineBearer`。两个方案名均表示同一种机器 HTTP Bearer 认证，并不代表不同的凭据。MCP 工具名仍为 `get_table_lineage`；不从 REST `operationId` 推导。
 
 |方法与路径|能力和输入|成功数据|
 |---|---|---|
@@ -1536,7 +1537,7 @@ Base Path: `/api/lineage`
 
 成功体包含 `ok=true`、`schemaVersion="1.0"`、`observedAt` 和 `data`。表引用为 catalogId/kind/assetId，字段引用另含 fieldId；类型为 table 或 field。字段按 fieldId 升序的实时 keyset 遍历。后续页可见新插入且 ID 大于游标的记录；删除的记录消失，修改后的值按当前许可重新判断。已越过的 ID 不补读。游标有效 120 秒，绑定当前实例、目录、主体、策略版本、资源及页长。每次查询均检查当前角色，跨页没有历史快照承诺。库内缺失对象和未获准对象都返回同一 404。
 
-错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。主体或入口并发额度不足时可在后续权限或参数检查前返回 429。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。机器血缘限本节的表级只读操作。MCP 和写操作仍属独立授权范围。
+错误体为 `{"ok":false,"requestId":"…","error":{"code":"…","retryable":false}}`。401 UNAUTHENTICATED（带 Bearer challenge），403 SCOPE_DENIED，404 NOT_FOUND，409 CURSOR_STALE，422 INVALID_ARGUMENT 或 UNSUPPORTED_FILTER，429 RATE_LIMITED（Retry-After），503 SOURCE_UNAVAILABLE 或 BUDGET_EXCEEDED。主体或入口并发额度不足时可在后续权限或参数检查前返回 429。429/503 可在任务预算内重试。禁止重复/未知查询参数和请求体；机器响应均标记 no-store。字段值与检索结果只能作为数据消费。机器血缘限本节的表级只读操作。MCP 沿用只读授权，机器入口不提供写操作。
 
 
 ### 指标定义 P1b.1
@@ -1567,3 +1568,34 @@ Base Path: `/api/lineage`
 requested_depth 和 dwf_boundary 是结果边界，分别表示达到请求深度及停止向上扩展已审 DWF 节点。两者不代表截断。额外可见候选超过预算时才给 visible_budget。固定的别名、字段与元素上限使最坏合法表级图小于 64 KiB 正文上限。
 
 根缺权或不存在返回统一 404。两个均获准且相互竞争的有效根返回 409 AMBIGUOUS_BINDING。快照固定读过期、未知或当前无可发布根时返回 409 SNAPSHOT_CHANGED，调用方可弃用旧图并从无 snapshotId 的根重新读取。多个 ACTIVE 同源记录、必需索引缺失或存储故障统一关闭数据输出。既有请求预算、撤销、响应前复核和必要审计适用。 [文件 SQLite 准备与审批](configuration.md#表级血缘审批)
+
+### 只读资产体检
+
+三个 GET 共用独立的 `catalog.health`。仅专用机器监听器注册，审批按[机器体检配置](configuration.md#机器体检配置)与[模块权限](rbac/README.md#机器资产体检)取交集。每次读取返回当前 `observedAt`，成功的 `data` 含 `catalogId`、`policyRevision` 和固定的 `coverage=reviewed_only`。MCP 要求额外提供匹配实例的 `catalogId`，REST 使用监听器的目录。请求不接受 SQL、自由筛选器、对象列表或写操作。
+
+| GET 路径 | MCP 工具 | 查询与结果 |
+| --- | --- | --- |
+| `/open/v1/health/summary` | `get_health_summary` | 无参数。按下表的十个模块返回 `modules[]`，无需枚举目录。 |
+| `/open/v1/health/issues` | `list_health_issues` | 必填 `module`，可选 `limit` 1–20（默认 10）、`cursor`。返回 `moduleStatus`、`items[]`、`page`。 |
+| `/open/v1/health/evidence` | `get_health_evidence` | 原样传入明细的 `module`、`ref`、`ruleCode`。返回 `moduleStatus`、当前 `issue`、`evidenceKind`、`missingFields`、同对象的 `relatedRuleCodes` 与 `impact`。 |
+
+模块的 `checked` 计已执行检查的对象，`affected` 计其中有问题的对象，`issues` 计不同对象与规则组合，`excluded` 计停用对象，`unknown` 计无法完整核验的对象（可与 checked 重叠）。`status` 为 `unauthorized` 时五项均为 null，明细和证据拒绝访问（403）。没有可检查对象时为 `unknown`，有检查但存在未核验项时为 `partial`，其余为 `checked`。只有 checked 状态、检查数为正且异常与未知均为零，才可说本次批准范围内未发现异常。未审批部分不参加统计，禁止推断全库健康率。
+
+| module | 规则与范围 |
+| --- | --- |
+| dwm | `MISSING_OWNER`、`MISSING_DESCRIPTION`，有采集来源时检查 `MISSING_LAYER`、`MISSING_DOMAIN`。仅对获批活动字段检查中文名或说明缺失 `FIELD_DESCRIPTION_GAPS`。 |
+| indicator | `METRIC_DEFINITION_GAPS` 核对口径和结果表登记。`DELETED_FIELD_REFERENCE` 只计仍由活动来源引用、身份相符且获准的已删除字段。退役、失效绑定或无法核实的身份保留未知。 |
+| report | `REPORT_LINK_MISSING` 表示缺少表和指标关联登记。异常登记按未知处理，存在登记不证明目标有效。 |
+| apiAsset | `API_LINK_MISSING` 表示缺少关联登记，不返回调用参数、路径或样例。 |
+| upstream | `MISSING_OWNER`、`MISSING_DESCRIPTION`，仅核对启用的上游系统。 |
+| mapping | `MAPPING_FIELDS_MISSING` 表示未登记活动字段，`FIELD_MAPPING_GAPS` 统计缺少目标名的字段。 |
+| root | `ROOT_DEFINITION_GAPS` 检查英文名与释义。 |
+| push | `PUSH_JOB_GAPS` 检查启用系统中启用任务的源路径、目标路径和说明。 |
+| codeTable | `CODE_TABLE_GAPS` 按人工码表登记及其兼容字段检查维护主体和用途。 |
+| lineage | `AUDIT_OPEN_<类型>` 只计最新、已批准、可发布且快照状态为 ACTIVE 的无错误批次内，目标与资产 ID 同时匹配的公开 OPEN 事实。无可见事实按未知处理。 |
+
+明细按 `(ref, ruleCode)` 升序，含 `module`、审批别名 `ref`、`ruleCode`、`severity`、触发次数 `count` 和可空的 `assetId`（只对 dwm、lineage 返回）。已删除字段引用和 HIGH 审计事实为 error，其余为 warning。实时分页 `page.mode=live_keyset`，仅在 `truncated=true` 时使用 `nextCursor`。游标另绑定凭据、模块、页长和可见统计及明细的摘要。超时或绑定变化返回 409 CURSOR_STALE，重新汇总，不拼接旧页。
+
+证据类型分为目录登记 `catalog_record`、已审字段 `approved_fields` 与公开审计 `public_audit`。缺项数组只有固定字段码，聚合类证据可能为空。隐藏、已消失或不匹配的问题统一返回 404。接口不返回自由文本、原始审计详情或审批键。仅获独立表级血缘授权时按已审根的一跳可见图计算 `impact.downstreamCount`，去重且不含根。可凭 `snapshotId` 调用表级血缘核对。影响的 `coverage` 为 `within_visible_boundary` 时只代表可见范围，`bounded` 或 `truncated=true` 表示下界，`unknown`、`unauthorized` 的计数为 null。
+
+每主体至多 128 项检查许可，按模块批量读取。映射字段和每类报表关联各限 256 项，超限记未知。一次批准范围内超过 256 条匹配审计事实返回 503 BUDGET_EXCEEDED。查询、审计或最终授权复核失败不发布原结果。遵守机器入口的时间、字节和频率限制。用[体检 Skill](../adapters/mcp/skills/dap-asset-health/SKILL.md)在外部生成报告，保留检查失败、截断与未取证项。

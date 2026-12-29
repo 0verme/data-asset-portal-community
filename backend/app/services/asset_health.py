@@ -27,7 +27,7 @@ def metadata_state(row, key, *, permitted=True):
     if key in {"domain_code", "layer_code"}:
         if "source_key" not in row:
             return "unknown"
-        if not row["source_key"]:
+        if not str(row["source_key"] or "").strip():
             return "not_applicable"
     return "present" if str(row[key] or "").strip() else "missing"
 

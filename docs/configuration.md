@@ -586,6 +586,37 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 
 每主体最多 128 项根许可、16 个快照，所有快照合计最多 128 个节点、256 条关系和 256 项程序证据。仍受整份策略 1 MiB 上限限制。发布新的 ACTIVE 快照后，维护者须审核其节点、边及证据，再激活新策略。人工码表登记、静态候选和 P5 映射引用不作为正式血缘的审批数据源。
 
+### 机器体检配置
+
+仅在上述隔离环境为指定主体发行含 `--scope catalog.health` 的新凭据。旧凭据不扩权。审批人按对象核对身份和可公开的别名，在 `accounts[]` 增加 `health` 数组（省略即空）。同模块内 `ref` 和 `recordId` 各自唯一，别名为 1–64 位 ASCII 字母、数字、下划线或连字符，禁止包含人员或敏感业务信息。每主体全部模块合计至多 128 项。以下仅示意合成账号的两个字段。
+
+```json
+{
+  "tables": [{"assetId": 10, "name": "orders", "fields": [{"fieldId": 7, "name": "amount"}]}],
+  "health": [
+    {"module": "dwm", "recordId": 10, "key": "orders", "ref": "sales"},
+    {"module": "report", "recordId": 73, "key": "DAILY", "ref": "daily"}
+  ]
+}
+```
+
+| module | recordId 与 key 的精确对应 | 额外审批 |
+| --- | --- | --- |
+| dwm | asset_id、table_name | 同主体 tables，字段只核验已审项，已批 qualifiedName 时同样精确匹配 |
+| lineage | asset_id、table_name | 同主体 tables 必含 qualifiedName，另填 auditBatch 为已审最新批次的 64 位小写十六进制 batch_key |
+| indicator | indicator_pk、已登记的指标 UUID | 同主体 metrics，来源元组和依赖的表与字段须获准 |
+| report | report_pk、report_code | 关联只检查登记状况 |
+| apiAsset | api_pk、api_code | 不披露系统或关联详情 |
+| upstream | system_pk、system_id | 另需上游读取权限 |
+| mapping | table_pk、source_table_name | parentId 与 parentKey 对应上游的 system_pk、system_id |
+| root | root_id、root_abbr | 只检查词根自身 |
+| push | job_id、job_code | parentId 与 parentKey 对应推送系统的 system_id、system_code |
+| codeTable | table_id、table_code | 仅手工码表 |
+
+发布递增 revision 后，按[适配器指南](../adapters/mcp/README.md#资产体检)明确列出获准工具。需要核实一跳影响时再单独申请 `catalog.lineage` 和根、快照、图证据许可。体检别名仅在审批上下文内定位问题，恢复、重建或重新使用业务键前应撤销并重新核准。不得自动枚举目录生成审批。体检不提供业务检索、指标原文、浏览器待办权限或任何写入能力。
+
+回退时先撤销含体检授权的凭据，移除 health 字段并按更高 revision 重新激活，客户端移除体检工具并重启。旧版监听器不识别新策略字段，回退程序后按新 epoch 重新签发原有只读凭据。沿用原有私有状态及指标退役记录，无需回退数据库。
+
 ### 业务投影审批
 
 仅限获准的隔离实例。通过 `--business-directory` 指定受保护根目录。在其中为每类建立后端用户独占且可持久写入的子目录（`report/`、`api/`、`root/` 或 `code_table/`），权限 0700。使用 0600 普通文件及绝对规范路径。默认不启用。每类型的 `projection.json` 须逐值人工审批，字段如下。

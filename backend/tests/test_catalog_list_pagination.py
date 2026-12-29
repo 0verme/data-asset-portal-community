@@ -27,6 +27,7 @@ from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
 from backend.app.services.assets_service import AssetsService
 from backend.app.services.indicator_service import IndicatorNotFoundError, IndicatorService
+from backend.app.services.readiness import incomplete, present
 from backend.app.services.report_service import ReportDataSourceError, ReportNotFoundError, ReportService
 from backend.app.services.root_service import RootService, RootValidationError
 from backend.tests.test_system_list_pagination_integration import _configured, _RecordingConnection
@@ -220,6 +221,49 @@ class _CatalogPaginationContract:
         self.assertTrue(queries, f"No actual bounded driver query for {table}")
         sql, params, ms = queries[0]
         print(f"Catalog pagination SQL [{self.provider}] execute_ms={ms:.3f}: {sql}; binds={params!r}")
+
+    def test_readiness_matches_python_strip_for_stored_catalog_text(self):
+        c = asset_table.c
+        owned = (c.asset_id == self.asset_ids[0], c.table_name == self.live_name)
+        query = select(present(c.owner_name), present(c.table_desc), incomplete("data-warehouse")).where(*owned)
+        whitespace = "".join(chr(i) for i in range(0x3001) if chr(i).isspace())
+        for owner, description in (
+            (None, ""),
+            ("\u3000\t\r\n", whitespace),
+            ("\t团队\u3000", "\u00a0\n"),
+            ("\u2009", "文\t本"),
+            ("\u3000负责人\n", "\t说明\r"),
+            # Ignorable in some collations, but not whitespace under str.strip().
+            ("\u200b", "\u200b"),
+        ):
+            with self.subTest(owner=owner, description=description):
+                with database_transaction():
+                    execute_statements_core(self.profile, [
+                        update(asset_table).where(*owned).values(owner_name=owner, table_desc=description),
+                    ])
+                _, rows = fetch_all_core(self.profile, query)
+                expected = [bool((value or "").strip()) for value in (owner, description)]
+                self.assertEqual([(*expected, not all(expected))], rows)
+
+    def test_report_readiness_distinguishes_empty_arrays_from_padded_links(self):
+        c = report_asset.c
+        owned = (c.report_pk == self.report_ids[0], c.report_code == self.report_codes[0])
+        empty = "\n[ \t\r\n ]\t"
+        links = "\n" + json.dumps(self.related_table_snapshots) + "\t"
+        for tables, metrics, missing in (
+            (empty, "[]", True),
+            (links, empty, False),
+            (empty, json.dumps(self.related_indicator_snapshots), False),
+        ):
+            with self.subTest(tables=tables, metrics=metrics):
+                with database_transaction():
+                    execute_statements_core(self.profile, [
+                        update(report_asset).where(*owned).values(
+                            related_tables_json=tables, related_indicators_json=metrics,
+                        ),
+                    ])
+                _, rows = fetch_all_core(self.profile, select(incomplete("report")).where(*owned))
+                self.assertEqual([(missing,)], rows)
 
     def test_asset_pages_count_only_live_fields_and_keep_cross_schema_ties(self):
         service = AssetsService()
@@ -720,6 +764,20 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             for blocked in ("token=DEMO_PLACEHOLDER", "[已隐藏]"):
                 response = client.put("/api/reports/" + payload["code"], json=dict(payload, statPeriod=blocked))
                 self.assertEqual(422, response.status_code)
+
+    def test_readiness_dws_binds_unicode_whitespace_through_jdbc(self):
+        from backend.app.db.core import _compile_for_jdbc
+
+        query = select(asset_table.c.asset_id).where(incomplete("data-warehouse"))
+        sql, bindings, provider = _compile_for_jdbc(
+            "test", query, config={"type": "dws", "schema": "readiness_test"},
+        )
+        self.assertEqual("gaussdb", provider.name)
+        self.assertIn("readiness_test.p_asset_table", sql)
+        self.assertIn("btrim(", sql.lower())
+        self.assertNotIn("\u3000", sql)
+        self.assertEqual(sql.count("?"), len(bindings))
+        self.assertTrue(any(isinstance(v, str) and set("\t\r\n\u00a0\u3000") <= set(v) for v in bindings))
 
     def test_reference_dws_compilation_uses_configured_schema_and_positional_bindings(self):
         from backend.app.db.core import _compile_for_jdbc

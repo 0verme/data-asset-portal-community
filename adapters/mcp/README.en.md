@@ -4,7 +4,7 @@
 
 **Dedicated Linux test instance, one trusted workload, stdio only.** Ordinary Core installations do not install or start the adapter. There is no MCP network listener, TCP fallback, catalog database access by the adapter, built-in model or second permission engine. Do not use a shared desktop, a multi-user gateway, production or the public demo for this walkthrough.
 
-The [metric evidence skill](skills/dap-metric-evidence/SKILL.md) uses the four read-only tools below. After provisioning this dedicated instance, copy the entire `skills/dap-metric-evidence/` folder to the trusted client’s skills directory. Try “Use $dap-metric-evidence to check the registered formula, source fields and table lineage” with the approved catalog ID and administrator-provided metric UUID. Search discovers tables only. Server-side permissions still apply.
+The [metric evidence skill](skills/dap-metric-evidence/SKILL.md) uses search, schema, metric definition and lineage. After provisioning this dedicated instance, copy the entire `skills/dap-metric-evidence/` folder to the trusted client’s skills directory. Try “Use $dap-metric-evidence to check the registered formula, source fields and table lineage” with the approved catalog ID and administrator-provided metric UUID. Search discovers tables only. Server-side permissions still apply.
 
 ## 1. Prepare the isolated instance and catalog
 
@@ -62,6 +62,7 @@ Run credential management as the listener UID from the repository root. Prepare 
 | `catalog.table.schema` | `get_table_schema` | Approve each exact field ID/name and each disclosed attribute. |
 | `catalog.metric.definition` | `get_metric_definition` | Approve each metric UUID, each current text attribute and its dependencies, and each source tuple separately. |
 | `catalog.lineage` | `get_table_lineage` | Approve roots, ACTIVE snapshot identity and individual nodes, edges and program evidence. |
+| `catalog.health` | `get_health_summary`, `list_health_issues`, `get_health_evidence` | [Approve health checks](#optional-asset-health-assessment) by module and record. |
 
 Use an operator-controlled credential consumer. This Python fragment shows **only the issuance handoff**, inside that consumer (imports and `core_python`, `state_dir`, `approved_scopes` are operator-controlled). Do not run it in a REPL that echoes values. Use only the scopes actually approved; to add a capability, issue a new credential rather than editing an existing credential's scope list.
 
@@ -148,3 +149,38 @@ REST retains its 64 KiB body cap, per-subject quota and necessary audit. Adapter
 - For rotation, issue into a new private pipe and activate a higher revision allowing both old and new credentials for the **same** subject, without broadening grants. Restart the adapter with the new credential and confirm the approved read. Activate another higher revision removing the old credential; verify the old credential gets `UNAUTHENTICATED`, then discard it. Credentials share the subject's quota during overlap.
 - For immediate revocation, remove the credential or subject and activate the next revision; for all subjects use `accounts: []`. No adapter restart is required for server-side revocation. In the same process a retired digest cannot be re-added. If activation cannot be confirmed and you must revoke access, stop the listener and prevent supervisor restart/socket activation.
 - For shutdown, revoke and verify as above, stop the client and adapter, disable socket activation and stop the listener, then have the supervisor release the reservation. Keep state and audit protected. A cold start creates a new epoch and cursor key; old credentials and cursors are invalid even if an old policy file exists. Do not restore process memory; start with fresh issuance and review.
+
+## Optional asset health assessment
+
+Issue a new credential with `catalog.health` for the dedicated listener above. Existing credentials keep their scopes. The workload needs `metadata:read`, `asset:read` and the corresponding module read permission. Add an explicit `health` array to that account, increase the policy revision and activate it. Omission grants nothing. This synthetic account fragment checks a table and a report.
+
+```json
+{
+  "tables": [{"assetId": 10, "name": "orders", "fields": [{"fieldId": 7, "name": "amount"}]}],
+  "health": [
+    {"module": "dwm", "recordId": 10, "key": "orders", "ref": "sales"},
+    {"module": "report", "recordId": 73, "key": "DAILY", "ref": "daily"}
+  ]
+}
+```
+
+Readiness, table risks and health checks treat null, empty and whitespace-only metadata as missing. This includes tabs, line breaks and ideographic spaces, following Python `str.strip()`.
+
+Approve up to 128 records across all modules. Use the exact primary key and registered name or code, and a safe public alias (`ref`, 1–64 ASCII letters, digits, underscores or hyphens). Both the record ID and alias must be unique within each module. Review any identity change before reactivation. See the [binding table](../../docs/configuration.md#机器体检配置) for database column names.
+
+| Module | Check and additional approval |
+| --- | --- |
+| dwm | Ownership, description, ingested layer and domain, and gaps on reviewed fields. Match the table grant. |
+| indicator | Definition and result table, including deleted field references in approved source links. Use the enrolled UUID as key and approve the metric. |
+| report, apiAsset | Missing registered associations. Does not verify link destinations. |
+| upstream, root, codeTable | Ownership and description, English name and definition, or maintainer and purpose respectively. |
+| mapping, push | Missing field mappings or incomplete push registration. Pin the parent system ID and code in `parentId` and `parentKey`. |
+| lineage | Open public audit findings only. Pin the latest approved 64-character lowercase hex `auditBatch` and approve the qualified table. Absence of visible findings leaves coverage unknown. |
+
+Set `DAP_MCP_TOOLS=get_health_summary,list_health_issues,get_health_evidence` in the client configuration. Install the entire [dap-asset-health](skills/dap-asset-health/SKILL.md) directory in the trusted client's skills folder. Try “Use $dap-asset-health on reviewed-catalog. Prioritize missing owners and explain the evidence and next steps in English.” The external agent produces the report locally. No DAP model, scheduler, report storage or write tool is involved.
+
+1. Call `get_health_summary` with `catalogId`. Keep `observedAt`, `policyRevision` and `coverage=reviewed_only`. Each module reports checked objects, affected objects, distinct findings, excluded disabled objects and unknown objects. Partial checks can count towards both checked and unknown. Unauthorized counts are null.
+2. Call `list_health_issues` for one `module` with the same catalog. Use 1–20 items per page (default 10). Pass `nextCursor` as `cursor` only when truncated. Discard stale pages. Limit each report relation list and mapping to 256 entries. Larger sets are unknown. More than 256 matching audit facts fails the request.
+3. Call `get_health_evidence` for the same catalog, module, ref and ruleCode. Quote verified rule counts and missing field codes only. One-hop impact requires separate `catalog.lineage` and graph approvals. Add `get_table_lineage` to verify the corresponding snapshot and edges. A bounded count is a lower bound. Missing permission, unknowns, errors or truncation never prove health.
+
+Keep to ten serial calls per assessment, at least two seconds apart. To roll back, revoke the new credentials, remove the health grants and tools, activate a higher revision and restart the client. Reissue credentials for the new epoch if reverting the listener. No database migration is required.

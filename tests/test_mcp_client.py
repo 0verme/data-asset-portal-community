@@ -142,6 +142,13 @@ class ClientTask(unittest.IsolatedAsyncioTestCase):
                     sql.execute('DELETE FROM p_asset_field WHERE field_id=5')
                 self.assertEqual(before, await call(first, NAMES[0], hidden))
                 self.assertEqual(before['items'], [])
+                # Scopes alone cannot disclose a module or its aggregate counts.
+                status, overview = await asyncio.to_thread(rest, '/open/v1/health/summary', a)
+                self.assertEqual(status, 200)
+                self.assertEqual(len(overview['data']['modules']), 10)
+                for module in overview['data']['modules']:
+                    self.assertEqual(module['status'], 'unauthorized')
+                    self.assertIsNone(module['checked'])
                 svc.activate(2, [beta], lineageAliasKey=KEY)
                 await call(first, NAMES[1], table, 'UNAUTHENTICATED')
             async with client(svc, b, 'legacy', NAMES[:3]) as second:

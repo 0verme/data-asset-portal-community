@@ -388,7 +388,7 @@ class FieldMappingSortingTests(unittest.TestCase):
                     "source_field": "space_comment",
                     "source_type": "text",
                     "source_comment": "   ",
-                    "target_field": "   ",
+                    "target_field": "  \t\u3000\n ",
                     "mapping_rule": "direct",
                     "field_order": 3,
                 },
