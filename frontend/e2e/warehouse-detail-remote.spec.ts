@@ -33,6 +33,10 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
         order: 1, status: "enabled", adminOnly: false, navPlacement: "primary",
       }] } });
       case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/assets/tables/order_items":
+        // After loading a legacy bookmark, the name may be recycled.
+        if (route.request().method() !== "GET") return route.fulfill({ status: 409, json: {} });
+        return route.fulfill({ json: { data: table } });
       case "/api/assets/42":
         if (route.request().method() === "DELETE") {
           removed = true;
@@ -166,15 +170,24 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await expect(owner).toBeVisible();
   expect(requests).not.toContain("GET /api/assets/43");
   expect(saveAttempts).toBe(3);
-  await page.getByRole("button", { name: "Delete table" }).click();
-  const dialog = page.getByRole("alertdialog");
-  await dialog.getByRole("textbox").fill(table.name);
-  const beforeDelete = readinessReads().length;
-  await dialog.getByRole("button", { name: "Confirm deletion" }).click();
-  await expect(page.locator(".asset-page .page-sub b")).toHaveText("0");
-  await expect.poll(readinessReads).toHaveLength(beforeDelete + 1);
-  expect(requests.filter(path => path === "DELETE /api/assets/42")).toHaveLength(1);
-  await expect(open).toHaveCount(0);
+  for (const legacy of [false, true]) {
+    if (legacy) {
+      removed = false;
+      await page.goto("/data-warehouse/order_items/edit");
+      await expect(owner).toHaveValue("Catalog team");
+      expect(requests).toContain("GET /api/assets/tables/order_items");
+    }
+    await page.getByRole("button", { name: "Delete table" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("textbox").fill(table.name);
+    const beforeDelete = readinessReads().length;
+    await dialog.getByRole("button", { name: "Confirm deletion" }).click();
+    await expect.poll(() => requests.filter(path => path.startsWith("DELETE ")))
+      .toEqual(Array(legacy ? 2 : 1).fill("DELETE /api/assets/42"));
+    await expect(page.locator(".asset-page .page-sub b")).toHaveText("0");
+    await expect.poll(readinessReads).toHaveLength(beforeDelete + 1);
+    await expect(open).toHaveCount(0);
+  }
 
   removed = false;
   ddl = "";

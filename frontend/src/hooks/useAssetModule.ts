@@ -412,7 +412,7 @@ export function useAssetModule({
   const handleDeleteTable = async (tableName: string): Promise<void> => {
     await runProtectedMutation(
       async () => {
-        await deleteAssetTable({ assetId: route.assetId, tableName });
+        await deleteAssetTable({ assetId: route.assetId ?? detailAsset?.assetId, tableName });
         invalidateCatalog();
         clearModuleNavigationState('dwm');
         if (!route.readiness) setQuery('');
