@@ -197,7 +197,8 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 ## 演示数据
 
-- 11 个业务菜单（portal landing page 不占菜单行）
+- 12 个业务菜单（门户首页不占菜单行）
+- 本地 SQLite Demo 创建演示管理员时，空待办清单会加入两条[治理待办](modules.md#治理待办)，分别演示待定位问题和双指标复核。仅在两个示例指标身份匹配时写入。再次装载不会改派、恢复或覆盖已有待办。
 - 30 张 DWD / DWM / DWS 主题表和 10 张零售参考表，共 300 个字段，另有 40 个词根、16 个指标和 10 个 API 资产
 - 8 个数据源、8 个上游系统、9 张源表的 53 项字段映射、11 类 / 49 项参数字典
 - 6 个下游系统、6 个推送作业、8 个报表资产和 11 个手工码表登记。Mock 与 Remote 共用码表表头；物理绑定、版次和映射反查由 Remote 提供。
@@ -222,7 +223,7 @@ python demo/seed_postgres.py --dialect postgres --schema dap
 
 ## 模块与部署能力边界
 
-仓库中的 `portal`、`dwm`、`mapping`、`lineage`、`root`、`indicator`、`report`、`apiAsset`、`upstream`、`push`、`codeTable`、`system` 默认使用同一 open module contract：route、menu visibility、repository-module capability contract、schema、seed、search 和 portal statistics 保持一致。Demo seed 会创建这些模块的 canonical tables 和完全虚构的 metadata。
+仓库中的 `portal`、`dwm`、`mapping`、`lineage`、`root`、`indicator`、`report`、`apiAsset`、`upstream`、`push`、`codeTable`、`governanceTodos`、`system` 默认使用同一 open module contract：route、menu visibility、repository-module capability contract、schema、seed、search 和 portal statistics 保持一致。Demo seed 会创建这些模块的 canonical tables 和完全虚构的 metadata。
 
 外部 Collector、实际推送、上游连接、数据库驱动、凭据和 persistent lineage storage 是 deployment/integration readiness concerns。它们未配置时，页面/API 展示已有元数据与明确的 not-configured / error state（血缘无 ACTIVE 快照时为 `no_active_snapshot` 空状态），但不会用 404 隐藏模块，也不会回退到演示图。实例管理员仍可通过 `p_menu.status` 配置菜单可见性。
 

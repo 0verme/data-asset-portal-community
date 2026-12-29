@@ -11,6 +11,7 @@ export type BuiltinMenuTranslationKey =
   | "menus.apiAsset"
   | "menus.push"
   | "menus.codeTable"
+  | "menus.governanceTodos"
   | "menus.system"
   | "menus.operationLogs";
 
@@ -27,6 +28,7 @@ const MENU_TRANSLATION_KEY: Record<BuiltinMenuCode, BuiltinMenuTranslationKey> =
   apiAsset: "menus.apiAsset",
   push: "menus.push",
   codeTable: "menus.codeTable",
+  governanceTodos: "menus.governanceTodos",
   system: "menus.system",
 };
 

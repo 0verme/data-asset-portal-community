@@ -50,6 +50,7 @@ export function Icon({ name, size = 16, color = "currentColor", strokeWidth = 1.
     plus: <><path d="M12 5v14M5 12h14" /></>,
     code: <><path d="m16 18 6-6-6-6M8 6l-6 6 6 6" /></>,
     copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>,
+    checklist: <path d="M3 6l2 2 3-4m3 2h10M3 13l2 2 3-4m3 2h10M3 20h5m3 0h10" />,
     check: <><path d="M20 6 9 17l-5-5" /></>,
     save: <><path d="M5 21h14a1 1 0 0 0 1-1V7.4a1 1 0 0 0-.3-.7l-2.4-2.4a1 1 0 0 0-.7-.3H5a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1Z" /><path d="M8 21v-6h8v6" /><path d="M8 3v5h8" /></>,
     edit: <><path d="M12 20h9" /><path d="m16.5 3.5 4 4L7 21l-4 1 1-4 12.5-14.5Z" /></>,

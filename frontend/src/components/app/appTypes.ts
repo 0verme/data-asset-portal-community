@@ -62,6 +62,7 @@ export interface AppModuleContext {
   canViewParams: boolean;
   canViewRoles: boolean;
   canViewUsers: boolean;
+  showIncompleteAssets: (module: 'dwm' | 'indicator' | 'report' | 'apiAsset') => void;
   goToMapping: NavigationActions['goToMapping'];
   goToModuleWithQuery: NavigationActions['goToModuleWithQuery'];
   indicator: UseIndicatorModuleResult;

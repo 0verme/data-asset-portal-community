@@ -20,7 +20,8 @@ test("module registry is internally consistent and complete", () => {
   assert.ok(codes.includes("report"));
   assert.ok(codes.includes("codeTable"));
   assert.ok(codes.includes("portal"));
-  assert.equal(codes.length, 12);
+  assert.equal(getModuleDefinition("governanceTodos")?.path, "/governance-todos");
+  assert.equal(codes.length, 13);
 });
 
 test("all repository modules are source-backed and open by default", () => {

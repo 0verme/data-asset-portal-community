@@ -11,5 +11,6 @@ export const WORKSPACE_LAYOUT = {
   push: "standard",
   report: "standard",
   apiAsset: "standard",
+  governanceTodos: "standard",
   system: "standard",
 } as const satisfies Record<Exclude<ModuleId, "portal" | "notFound">, "standard" | "wide">;

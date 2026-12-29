@@ -1,0 +1,47 @@
+{
+  "title": "Governance To-Dos",
+  "subtitle": "Track asset issues, document fixes and review the results.",
+  "views": { "all": "All", "mine": "Mine", "overdue": "Overdue", "review": "In review", "completed": "Completed", "deleted": "Trash" },
+  "status": { "pending": "Pending", "in_progress": "In progress", "review": "In review", "completed": "Completed", "ignored": "Ignored" },
+  "priority": { "urgent": "Urgent", "high": "High", "medium": "Medium", "low": "Low" },
+  "assetType": { "table": "Warehouse table", "indicator": "Metric", "report": "Report", "api": "API" },
+  "source": { "manual": "Manual", "system": "System", "ai": "AI" },
+  "fields": {
+    "title": "Title", "description": "Description", "status": "Status", "priority": "Priority", "assignee": "Assignee",
+    "dueDate": "Due date", "note": "Work notes", "resolution": "Resolution", "assets": "Linked assets",
+    "reason": "Reason", "createdAt": "Created", "updatedAt": "Updated", "createdBy": "Created by",
+    "updatedBy": "Updated by", "source": "Source", "assetType": "Asset type", "deleted": "Deletion status", "actions": "Actions"
+  },
+  "action": {
+    "create": "New to-do", "update": "Edit to-do", "batch": "Bulk edit", "start": "Start work",
+    "submit": "Submit for review", "return": "Send back", "complete": "Mark complete", "ignore": "Ignore",
+    "reopen": "Reopen", "delete": "Delete", "restore": "Restore", "save": "Save", "view": "View",
+    "edit": "Edit", "export": "Export CSV", "refresh": "Refresh", "close": "Close", "reset": "Reset filters",
+    "searchAsset": "Find assets", "remove": "Remove {{name}}", "open": "View {{name}}", "apply": "Apply changes"
+  },
+  "list": {
+    "views": "To-do views", "status": "All statuses", "priority": "All priorities", "assignee": "All assignees",
+    "assetType": "All asset types", "unassigned": "Unassigned", "sort": "Sort by", "asc": "Ascending", "desc": "Descending",
+    "sortBy": "By {{label}}", "search": "Matching “{{query}}”", "selectAll": "Select this page", "select": "Select {{title}}",
+    "selected": "{{number}} selected", "empty": "No to-dos", "emptyHint": "Try another view or reset the filters.",
+    "exportHint": "Narrow the results to 2,000 to-dos or fewer to export.", "exported": "CSV ready", "saved": "To-do saved",
+    "batchSaved": "Updated {{number}} to-dos", "none": "No linked assets", "assets": "Linked assets · {{number}}"
+  },
+  "form": {
+    "placeholder": "Briefly describe the issue", "required": "Enter a title", "reasonRequired": "Enter a reason",
+    "reasonOptional": "Reason (optional)", "searchAssignee": "Search by username or name", "searchAsset": "Search by asset name or ID",
+    "none": "No matching results", "assetHint": "Link up to 30 assets now or later.", "limit": "30 assets linked. Remove one before adding another.",
+    "unchanged": "Leave unchanged", "batchHint": "Changes apply to the selected to-dos ({{number}}).", "choose": "Select an assignee or priority to update.",
+    "deleteHint": "This moves the to-do to Trash. You can restore it with its history intact.", "previous": "Previous page", "next": "Next page"
+  },
+  "detail": {
+    "title": "To-do details", "history": "Activity", "version": "Version {{number}}", "deleted": "Deleted", "active": "Active",
+    "before": "Before", "after": "After", "noHistory": "No activity yet", "noValue": "Not provided", "loading": "Loading…"
+  },
+  "problem": {
+    "unavailable": "The record is unavailable or permissions have changed. Refresh the list.",
+    "conflict": "The record changed. Copy any text you want to keep, close this dialog and refresh the list before retrying.",
+    "invalid": "Check the form, assignee and linked assets.",
+    "failed": "Request failed. Try again later.", "load": "Unable to load data"
+  }
+}

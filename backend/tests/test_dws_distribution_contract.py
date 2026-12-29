@@ -201,7 +201,7 @@ class DwsDistributionContractTests(unittest.TestCase):
         schema = baseline_schema("dws")
         distributions, violations, _ = _dws_distribution_scan(sql, schema)
 
-        self.assertEqual(13, len(DWS_LOGICAL_RELATIONSHIPS))
+        self.assertEqual(15, len(DWS_LOGICAL_RELATIONSHIPS))
         self.assertEqual([], violations)
         self.assertEqual(
             [], _logical_relationship_distribution_violations(distributions)

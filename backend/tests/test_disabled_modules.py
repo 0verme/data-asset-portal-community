@@ -18,6 +18,7 @@ MODULE_PREFIXES = {
     "apiAsset": "/api/api-assets",
     "report": "/api/reports",
     "codeTable": "/api/manual-code-tables",
+    "governanceTodos": "/api/governance-todos",
     "lineage": "/api/lineage",
     "indicator": "/api/indicators",
     "root": "/api/roots",

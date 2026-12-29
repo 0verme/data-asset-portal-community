@@ -35,7 +35,7 @@ test("frontend default navigation exactly projects the canonical menu manifest",
 });
 
 test("every default menu icon has a renderer, including the API icon", () => {
-  assert.equal(MENU_ITEMS.length, 11);
+  assert.equal(MENU_ITEMS.length, 12);
   assert.equal(MENU_ITEMS.every((menu) => hasIcon(menu.icon)), true);
   assert.equal(hasIcon("api"), true);
 });
@@ -202,4 +202,14 @@ test("app exposes retry states without using built-in menu fallback data", () =>
   assert.match(appSource, /onClick=\{\(\) => void loadMenus\(navigationAuthKey\)\}/);
   assert.match(apiSource, /suppressUnauthorizedEvent: true/);
   assert.doesNotMatch(loaderSource, /MENU_ITEMS|getPublicMenuFallback/);
+});
+
+test("governance navigation requires its own read grant and an enabled menu", () => {
+  const entry = MENU_ITEMS.find((item) => item.code === "governanceTodos")!;
+  assert.equal(entry.path, "/governance-todos");
+  const admin = { canManageSystem: true, canViewOperationLog: true };
+  const reader = { canManageSystem: false, canViewOperationLog: false, canReadGovernanceTodos: true };
+  assert.deepEqual(getVisibleNavigationMenus([entry], admin), []);
+  assert.deepEqual(getVisibleNavigationMenus([entry], reader), [entry]);
+  assert.deepEqual(getVisibleNavigationMenus([{ ...entry, status: "disabled" }], reader), []);
 });

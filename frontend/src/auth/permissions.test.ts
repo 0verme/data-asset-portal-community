@@ -47,3 +47,13 @@ test("mapping reference writes use the current remote grant", () => {
   assert.equal(hasPermission({ permissions: normalizePermissions(["field_mapping:write"]) }, "field_mapping:write"), true);
   assert.equal(hasPermission({ permissions: getEffectivePermissions([]) }, "field_mapping:write"), false);
 });
+
+test("governance grants are incremental and bulk, delete and export are independent", () => {
+  const permissions = ["governance_todo:read", "governance_todo:write",
+    "governance_todo:delete:write", "governance_todo:batch:write", "governance_todo:export:read"];
+  const granted = (role: readonly string[]) => permissions.filter((code) => hasPermission({ permissions: role }, code));
+  assert.deepEqual(granted(getEffectivePermissions([])), []);
+  assert.deepEqual(granted(MOCK_ROLE_PERMISSIONS.maintainer), permissions.slice(0, 2));
+  assert.deepEqual(granted(MOCK_ROLE_PERMISSIONS.admin), permissions);
+  assert.deepEqual(granted(normalizeRolePermissionCodes(permissions)), permissions);
+});

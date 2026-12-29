@@ -12,6 +12,7 @@ export const SUPPORTED_ICON_NAMES = [
   "code",
   "copy",
   "check",
+  "checklist",
   "save",
   "edit",
   "user",

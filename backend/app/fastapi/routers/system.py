@@ -600,6 +600,9 @@ def _register_system_management_routes(
             items = current_service.get_menus()
             if not authenticated:
                 items = public_navigation_menus(items)
+            elif any(m.get("code") == "governanceTodos" for m in items):
+                if not authorization.authorize(context.identity, "governance_todo:read").allowed:
+                    items = [m for m in items if m.get("code") != "governanceTodos"]
         except SystemManagementError as error:
             return _system_error_response(error)
         # `adminOnly` remains presentation metadata for authenticated clients;

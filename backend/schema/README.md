@@ -7,7 +7,7 @@
 - `dws.sql`
 - `mysql.sql`（MySQL 8.0、InnoDB、`utf8mb4_0900_ai_ci`）
 
-基线包含 shared/system、RBAC、目录、映射、词根、指标、API 资产、上下游、报表、码表、血缘、搜索和 AI 问答用量等平台表。完整对象随上方四份 SQL 维护。`p_search_hot_keyword` 由 search 模块拥有，保存只读公开的推荐词配置；`p_ai_llm_daily_usage` 保存全站共享的每日 AI 问答次数（每个实际发起模型 HTTP 调用的问答最多计一次）。`p_indicator_source` 以稳定指标、资产与字段 ID 保存多来源关系，旧单来源列继续兼容。新库默认推荐包含订单、会员、库存、销售额、商品及普通问答、研发两组示例。0022 仅初始化缺少的示例分组，管理员可在首页推荐配置中维护。`backend/app/db/tables.py` 是 runtime SQLAlchemy Core 查询子集，不是完整 physical schema；职责详见 [ADR-002](../../docs/adr/002-schema-canonical-source.md)。
+基线包含 shared/system、RBAC、目录、映射、词根、指标、API 资产、上下游、报表、码表、治理待办、血缘、搜索和 AI 问答用量等平台表。完整对象随上方四份 SQL 维护。`p_search_hot_keyword` 由 search 模块拥有，保存只读公开的推荐词配置；`p_ai_llm_daily_usage` 保存全站共享的每日 AI 问答次数（每个实际发起模型 HTTP 调用的问答最多计一次）。`p_indicator_source` 以稳定指标、资产与字段 ID 保存多来源关系，旧单来源列继续兼容。新库默认推荐包含订单、会员、库存、销售额、商品及普通问答、研发两组示例。0022 仅初始化缺少的示例分组，管理员可在首页推荐配置中维护。`backend/app/db/tables.py` 是 runtime SQLAlchemy Core 查询子集，不是完整 physical schema；职责详见 [ADR-002](../../docs/adr/002-schema-canonical-source.md)。
 
 PostgreSQL 与 GaussDB(DWS) fresh initialization 均要求显式 Profile `schema`。canonical `postgresql.sql` 与 `dws.sql` 使用平台默认管理 schema `dap`（同时兼容历史 `dwp` / `__app__` 逻辑占位符输入）；受控 renderer 仅将 schema identifier tokens（PostgreSQL 含 `CREATE SCHEMA IF NOT EXISTS` 的目标）映射到 Profile schema，不改写业务列默认值（如 `p_asset_table.schema_name DEFAULT 'dwp'`）、字符串或注释。ledger lookup/stamp、user-table preflight、reflection 与 DDL 使用同一目标，缺失 schema 时在查询/DDL 前拒绝。该机制不修改历史 Alembic revisions；真实目标环境部署仍需独立验收。
 
@@ -21,6 +21,10 @@ PostgreSQL 与 GaussDB(DWS) fresh initialization 均要求显式 Profile `schema
 | 有 ledger 的库 `apply` | SQLite、PostgreSQL、MySQL 通过 Alembic 向目标 head 前进。DWS 使用 JDBC 和 [DWS revision 执行器](../app/migrations/dws_revisions.py)，最终核验目标结构。 |
 | 无 ledger 的既有库 `baseline` | 在备份且核对物理结构、目标 profile 后，先用 `--dry-run` 检验，再显式写入基线 ledger。该命令不重放 DDL。 |
 | 平台初始化 | `apply` 完成增量后补齐 RBAC 与 [默认菜单](../../config/default-menus.json)。虚构业务数据和本地演示账号由独立 Demo seed 提供，正式管理员由部署者单独创建。 |
+
+`0027_governance_todos` 在 `0026_asset_field_lookup` 后增加三张表。待办主表按删除标志和更新时间、负责人、状态及截止日期建索引。关联表以待办、资产类型和资产主键去重，保留已移除关联的授权依据。历史表以待办和行版本标识一次变更。MySQL 的 `changes_json` 用 `MEDIUMTEXT` 保存多字节文本的前后值，其他方言用 `TEXT`。业务数据只由显式 Demo seed 或人工操作产生。
+
+迁移可补齐缺失的表和普通索引。遇到同名索引定义冲突时先排查差异，保留原表和迁移记录。按[部署手册](../../DEPLOYMENT.md#5-database-migration)执行升级与应用回退。DWS 另见[增量兼容说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0027_governance_todos)。
 
 在已有环境中用 `status` 确认 ledger，用 `plan` 查看待执行步骤，用 `verify` 验证结构。看到已记录 revision 后仍要把它与本包的 `head` 比对。以下操作使用部署方确认的 profile：
 

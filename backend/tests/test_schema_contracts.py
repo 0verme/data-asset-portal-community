@@ -79,7 +79,7 @@ class SchemaContractTests(unittest.TestCase):
         manifest = json.loads(
             (REPO_ROOT / "config" / "default-menus.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(11, len(manifest))
+        self.assertEqual(12, len(manifest))
         expected_primary = {"upstream", "dwm", "mapping", "lineage", "indicator"}
         self.assertEqual(
             expected_primary,

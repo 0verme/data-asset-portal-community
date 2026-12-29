@@ -407,6 +407,7 @@ export function parseInitialLocation(): LocationSnapshot {
   if (top === "root-management") return { ...base, module: "root" };
   if (top === "code-table-maintenance" && segments.length > 1) return notFound;
   if (top === "code-table-maintenance") return { ...base, module: "codeTable" };
+  if (top === "governance-todos" && !id) return { ...base, module: "governanceTodos", query: "" };
   if (top === "system-management") {
     if (segments.length > 2) return notFound;
     if (!id) return { ...base, module: "system", systemRoute: { page: "landing" } };
@@ -483,6 +484,7 @@ export function buildPathname(
   if (module === "mapping") return "/field-mapping";
   if (module === "lineage") return "/lineage";
   if (module === "root") return "/root-management";
+  if (module === "governanceTodos") return "/governance-todos";
   if (module === "codeTable") return "/code-table-maintenance";
   if (module === "upstream") {
     if (route.page === "new") return "/upstream/new";

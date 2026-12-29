@@ -103,6 +103,7 @@ class RepositoryOpenBoundaryTests(unittest.TestCase):
             "push": "/api/push/systems",
             "report": "/api/reports",
             "codeTable": "/api/manual-code-tables",
+            "governanceTodos": "/api/governance-todos",
             "lineage": "/api/lineage/bootstrap",
             "apiAsset": "/api/api-assets/systems",
             "mapping": "/api/field-mappings/fields",

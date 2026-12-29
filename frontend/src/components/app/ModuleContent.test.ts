@@ -24,6 +24,7 @@ test("business modules are lazy-loaded while the portal remains in the app shell
 
   for (const modulePath of [
     "../views/AssetView.tsx",
+    "../views/GovernanceTodosView.tsx",
     "../views/ApiAssetView.tsx",
     "../views/IndicatorView.tsx",
     "../views/PushView.tsx",

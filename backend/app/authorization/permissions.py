@@ -85,6 +85,11 @@ PERMISSION_DEFINITIONS: tuple[PermissionDefinition, ...] = (
     _permission(
         "metadata:write", "Metadata 写入", "写入或预览资产、血缘 Metadata ingestion。"
     ),
+    _permission("governance_todo:read", "治理待办读取", "查看授权范围内的待办、关联资产与处理记录。"),
+    _permission("governance_todo:write", "治理待办维护", "创建、编辑及流转治理待办。"),
+    _permission("governance_todo:delete:write", "治理待办删除与恢复", "软删除和恢复治理待办。"),
+    _permission("governance_todo:batch:write", "治理待办批量维护", "批量调整治理待办的负责人和优先级。"),
+    _permission("governance_todo:export:read", "治理待办导出", "导出授权范围内的治理待办。"),
     _permission("operation_log:read", "本人操作日志读取", "查询本人操作日志及日志详情。"),
     _permission(
         "operation_log:all:read",
@@ -159,6 +164,8 @@ MAINTAINER_PERMISSION_CODES = frozenset(
         "metadata:read",
         "metadata:write",
         "operation_log:read",
+        "governance_todo:read",
+        "governance_todo:write",
     }
 )
 
