@@ -40,6 +40,11 @@ export const PERMISSION_CODES = Object.freeze([
   "lineage:read",
   "metadata:read",
   "metadata:write",
+  "governance_todo:read",
+  "governance_todo:write",
+  "governance_todo:delete:write",
+  "governance_todo:batch:write",
+  "governance_todo:export:read",
   "operation_log:read",
   "operation_log:all:read",
   "system:user:read",
@@ -84,6 +89,8 @@ const MAINTAINER_PERMISSIONS = Object.freeze([
   "metadata:read",
   "metadata:write",
   "operation_log:read",
+  "governance_todo:read",
+  "governance_todo:write",
 ] as const satisfies readonly PermissionCode[]);
 
 export const MOCK_ROLE_PERMISSIONS = Object.freeze({

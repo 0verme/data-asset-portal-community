@@ -105,6 +105,13 @@ MODULES: dict[str, dict[str, Any]] = {
         "search_provider": True,
         "portal_stat_provider": True,
     },
+    "governanceTodos": {
+        "name": "资产治理",
+        "frontend_path": "/governance-todos",
+        "requires": [],
+        "search_provider": False,
+        "portal_stat_provider": False,
+    },
     "system": {
         "name": "系统管理",
         "frontend_path": "/system-management",

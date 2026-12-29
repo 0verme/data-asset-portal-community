@@ -58,6 +58,7 @@ from .routers.reconciliation import router as reconciliation_router
 from .routers.reference_candidates import router as reference_candidates_router
 from .routers.lineage import _register_lineage_routes, lineage_service
 from .routers.mapping_reference import register_mapping_reference_routes
+from .routers.governance_todos import router as governance_todos_router
 from .routers.manual_governance import register_governance_routes
 from .routers.manual_code_tables import _register_manual_code_table_routes
 from .routers.metadata import _register_metadata_routes  # type: ignore
@@ -226,6 +227,7 @@ def create_fastapi_app(
     _register_field_mapping_routes(app, field_mapping)
     _register_root_routes(app, root)
     register_governance_routes(app)
+    app.include_router(governance_todos_router)
     register_mapping_reference_routes(app)
     _register_manual_code_table_routes(app, manual_code_table)
     _register_report_routes(app, report)

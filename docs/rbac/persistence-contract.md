@@ -35,7 +35,7 @@ The forward-only RBAC Alembic revision is
 [the schema migration guide](../../backend/schema/README.md).
 Fresh baselines contain
 the same tables so `schema_migrate.py verify --offline` and fresh initialization
-see one identical 41-table contract. Existing SQLite/PostgreSQL/MySQL
+see the same logical table inventory. Existing SQLite/PostgreSQL/MySQL
 installations at the previous RBAC head receive the tables through revision `0005`; field-mapping installations are then upgraded by revision `0006`.
 The GaussDB/DWS provider has no online Alembic path in the current repository;
 `seed_rbac` applies the same forward DDL when a pre-RBAC DWS database is
@@ -57,13 +57,15 @@ read-before-insert seed:
    the existing replacement semantics to normalize its submitted mapping.
 
 `schema_migrate.py apply` runs the RBAC seed after baseline/Alembic work and prints
-an insertion summary. It then seeds the canonical 11 system menus from
+an insertion summary. It then seeds the canonical 12 system menus from
 `config/default-menus.json`; this application-level seed inserts missing
 `menu_code` values only and preserves instance-managed menu settings. The
 SQLite demo seed invokes the same RBAC function before creating the fictional
 demo administrator. PostgreSQL/DWS demo SQL renders the same registry and
 mapping rows with conflict-safe inserts; `p_admin_user` is still intentionally
 left for the deployment/bootstrap operator in that SQL path.
+
+`0026_governance_todos` 引入的菜单代码为 `governanceTodos`。初始化为 `admin` 补齐全部五个治理待办权限，为 `maintainer` 补齐 `governance_todo:read` 和 `governance_todo:write`。删除与恢复、批量维护和导出需分别授权。自定义角色不会自动获得待办权限。菜单显隐只控制导航，服务端独立校验每次请求。
 
 Repeated seed is a no-op. A new permission is an additive registry/seed diff;
 it does not silently grant unrelated permissions or reset custom mappings. The

@@ -18,7 +18,7 @@ class ModuleManifestTestCase(unittest.TestCase):
     def test_repository_module_codes_are_complete(self):
         expected = {
             "portal", "dwm", "upstream", "mapping", "lineage", "root",
-            "indicator", "report", "apiAsset", "push", "codeTable", "system",
+            "indicator", "report", "apiAsset", "push", "codeTable", "governanceTodos", "system",
         }
         self.assertEqual(expected, set(list_module_codes()))
 

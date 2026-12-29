@@ -78,6 +78,7 @@ const MODULE_CODES = new Set<string>([
   "apiAsset",
   "push",
   "codeTable",
+  "governanceTodos",
   "system",
 ]);
 
@@ -388,9 +389,10 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     };
   }, [isHome]);
 
+  const canReadGovernanceTodos = Boolean(auth.user) && can("governance_todo:read");
   const visibleNavMenus = useMemo(
-    () => getVisibleNavigationMenus(navMenus, { canManageSystem, canViewOperationLog }),
-    [canManageSystem, canViewOperationLog, navMenus],
+    () => getVisibleNavigationMenus(navMenus, { canManageSystem, canViewOperationLog, canReadGovernanceTodos }),
+    [canManageSystem, canViewOperationLog, canReadGovernanceTodos, navMenus],
   );
 
   const visibleModuleKeys = useMemo(
@@ -585,7 +587,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     || (activeCatalogModule === "report" && reportRoute.page === "list");
   const isPortal = isHome || !hasSidebar;
 
-  const searchPlaceholder = isPush
+  const searchPlaceholder = module === "governanceTodos" ? tCommon("search.placeholder.governanceTodos") : isPush
     ? tCommon("search.placeholder.push")
     : isCodeTable
       ? tCommon("search.placeholder.codeTable")
@@ -679,6 +681,11 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     canViewRoles,
     canViewUsers,
     editorAccessDenied,
+    showIncompleteAssets: (target) => {
+      switchModule(target);
+      if (target === "dwm") asset.setIncomplete(true);
+      else navigation.setListReadiness(true);
+    },
     goToMapping,
     goToModuleWithQuery,
     indicator,
@@ -772,6 +779,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
 
   const handleGlobalSearchQueryChange = (nextQuery: string): void => {
     setQuery(nextQuery);
+    if (module === "governanceTodos") return;
     if (!isPush && !isIndicator && !isReport && !isRoot && !isUpstream && !isMapping && route.page !== "home") assetBack();
     if (isIndicator && indicatorRoute.page !== "list") indicatorBack();
     if (isReport && reportRoute.page !== "list") reportBack();

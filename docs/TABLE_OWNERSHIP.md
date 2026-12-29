@@ -19,6 +19,7 @@
 | upstream | `p_upstream_system`, `p_upstream_unload_time`, `p_upstream_change_log` |
 | push | `p_push_system`, `p_push_job`, `p_push_job_field`, `p_push_change_log` |
 | report | `p_report_asset` |
+| governanceTodos | `p_governance_todo`, `p_governance_todo_asset`, `p_governance_todo_event` |
 | 手工码表登记 | `p_manual_code_table`, `p_manual_code_registration`, `p_manual_code_table_standard` |
 | 静态来源候选 | `p_ref_candidate_scope`, `p_ref_candidate_release`, `p_ref_candidate_binding`, `p_ref_candidate_decision`, `p_ref_candidate_evidence` |
 | lineage | `p_lineage_snapshot`, `p_lineage_node`, `p_lineage_edge` |
@@ -43,6 +44,7 @@
 
 ## Cross-module relationships
 
+- 治理待办使用 `todo_id` 关联资产和历史，两个子表都限制硬删除父记录。DWS 通过服务事务维持同一约束。关联表的 `asset_type` 与 `asset_pk` 共同定位数仓表、指标、报表或 API 的内部主键，跨类型关系由服务层校验。移除关联只把 `active` 设为 `N`，后续读取仍检查历史涉及的资产。负责人和操作人使用用户名，保留既有处理记录。
 - `p_field_mapping_table.upstream_system_id` 是字段映射的系统身份，逻辑关联 `p_upstream_system.system_pk`（RESTRICT）；`data_source_id` 仅保留为可空的 shared `p_data_source` 兼容关系，不能用于系统身份筛选。单条表映射由 `table_pk` 持久化定位，应用层业务身份为 `(upstream_system_id, source_table_name, target_layer_code, target_table_name, load_mode)`；对应索引不设 UNIQUE，避免 nullable 目标字段在不同数据库中的唯一语义差异，导入服务负责阻止完全相同身份冲突。
 - `p_upstream_system.data_source_id` 逻辑关联 shared `p_data_source`（RESTRICT）；upstream 的连接信息仍是 deployment metadata，不代表实际连接已经可用。
 - 字段映射查询、统计、表/字段维度和导出链路统一按 `upstream_system_id` 关联；系统名称只用于阅读，`system_abbr` 作为用户侧消歧编码。

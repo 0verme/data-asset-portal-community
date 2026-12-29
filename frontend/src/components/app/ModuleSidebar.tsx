@@ -20,6 +20,7 @@ import {
   UpstreamCoverageSummary,
   UpstreamSidebar,
 } from "../sidebar/index.ts";
+import { GovernanceSidebar } from "../sidebar/GovernanceSidebar.tsx";
 import { ModuleReadiness } from "../sidebar/common/ModuleReadiness.tsx";
 import {
   getModuleReadinessSkeleton,
@@ -72,7 +73,7 @@ function useWorkspaceModuleReadiness(
   context: AppModuleContext,
 ): ModuleReadinessResult | null {
   const isUpstream = module === "upstream";
-  const readinessModule: ReadinessWorkspaceModuleInput = isUpstream ? "system" : module;
+  const readinessModule: ReadinessWorkspaceModuleInput = isUpstream || module === "governanceTodos" ? "system" : module;
   const canonicalId = normalizeReadinessModuleId(readinessModule);
   const remoteMode = isRemoteReadinessMode();
   const refreshKey = isUpstream ? "upstream" : moduleReadinessRefreshKey(readinessModule, context);
@@ -147,7 +148,7 @@ function useWorkspaceModuleReadiness(
 export function ModuleSidebar({ module, context }: ModuleSidebarProps): ReactElement {
   const readiness = useWorkspaceModuleReadiness(module, context);
   const resolvedReadiness =
-    module === "upstream" || module === "system"
+    module === "upstream" || module === "system" || module === "governanceTodos"
       ? null
       : (readiness ?? getModuleReadinessSkeleton(module));
   const showProgress =
@@ -223,6 +224,15 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
   } = context;
   const canPermission = can || (() => canEdit);
 
+  if (module === "governanceTodos") {
+    return auth.user && can("governance_todo:read")
+      ? <GovernanceSidebar
+          modules={context.visibleModuleKeys}
+          onOpenTodos={() => context.goToModuleWithQuery("governanceTodos")}
+          onShowIncomplete={context.showIncompleteAssets}
+        />
+      : <></>;
+  }
   if (module === "codeTable") {
     return (
       <ManualCodeTableSidebar

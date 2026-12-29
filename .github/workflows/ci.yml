@@ -1056,6 +1056,21 @@ jobs:
           VITE_API_MODE: mock
         run: npm run test:browser -- e2e/header-navigation.spec.ts e2e/app-footer.spec.ts e2e/sidebar-shell.spec.ts e2e/shared-foundation.spec.ts --workers=2
 
+      - name: Governance to-do workflows (Chromium and WebKit)
+        if: matrix.lane == 'd'
+        env:
+          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/governance-playwright
+          VITE_API_MODE: mock
+        run: npm run test:browser -- e2e/governance-todos-workflow.spec.ts e2e/governance-todos.spec.ts --workers=2
+
+      - name: Upload governance to-do screenshots
+        if: always() && matrix.lane == 'd'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: governance-todo-screenshots
+          path: ${{ runner.temp }}/governance-playwright/**/governance-*.png
+          if-no-files-found: error
+
       - name: Public branding configuration and responsive portal (Chromium and WebKit)
         if: matrix.lane == 'a'
         env:

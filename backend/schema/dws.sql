@@ -695,3 +695,47 @@ CREATE TABLE IF NOT EXISTS dap.p_mapping_reference (
 ) DISTRIBUTE BY HASH (reference_id);
 CREATE INDEX idx_mapping_ref_field ON dap.p_mapping_reference (field_pk, reference_id);
 CREATE INDEX idx_mapping_ref_reg ON dap.p_mapping_reference (table_id, field_id, standard_version_id);
+
+CREATE TABLE IF NOT EXISTS dap.p_governance_todo (
+    todo_id VARCHAR(36) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    description TEXT NOT NULL,
+    priority VARCHAR(16) NOT NULL,
+    assignee VARCHAR(64),
+    due_date VARCHAR(10),
+    note TEXT NOT NULL,
+    resolution TEXT NOT NULL,
+    source VARCHAR(16) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    is_deleted VARCHAR(1) NOT NULL,
+    row_version INTEGER NOT NULL,
+    created_by VARCHAR(64) NOT NULL,
+    updated_by VARCHAR(64) NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (todo_id)
+) DISTRIBUTE BY HASH (todo_id);
+CREATE INDEX idx_todo_updated ON dap.p_governance_todo (is_deleted, updated_at, todo_id);
+CREATE INDEX idx_todo_mine ON dap.p_governance_todo (assignee, is_deleted, updated_at, todo_id);
+CREATE INDEX idx_todo_status ON dap.p_governance_todo (is_deleted, status, updated_at, todo_id);
+CREATE INDEX idx_todo_due ON dap.p_governance_todo (is_deleted, due_date, todo_id);
+
+CREATE TABLE IF NOT EXISTS dap.p_governance_todo_asset (
+    todo_id VARCHAR(36) NOT NULL,
+    asset_type VARCHAR(16) NOT NULL,
+    asset_pk BIGINT NOT NULL,
+    active VARCHAR(1) NOT NULL,
+    PRIMARY KEY (todo_id, asset_type, asset_pk)
+) DISTRIBUTE BY HASH (todo_id);
+CREATE INDEX idx_todo_asset ON dap.p_governance_todo_asset (asset_type, asset_pk, todo_id);
+
+CREATE TABLE IF NOT EXISTS dap.p_governance_todo_event (
+    todo_id VARCHAR(36) NOT NULL,
+    row_version INTEGER NOT NULL,
+    action VARCHAR(16) NOT NULL,
+    actor VARCHAR(64) NOT NULL,
+    reason TEXT NOT NULL,
+    changes_json TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (todo_id, row_version)
+) DISTRIBUTE BY HASH (todo_id);

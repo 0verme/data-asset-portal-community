@@ -520,6 +520,7 @@
         "book": "书 / 词根",
         "hash": "井号 / 指标",
         "push": "推送",
+        "checklist": "治理待办",
         "shield": "盾牌 / 系统",
         "grid": "宫格",
         "layers": "层级",
@@ -534,6 +535,13 @@
       "status": "角色状态",
       "description": "角色说明",
       "additional": "附加权限",
+      "todoPermissions": {
+        "read": "治理待办读取",
+        "write": "治理待办维护",
+        "delete": "治理待办删除与恢复",
+        "batch": "治理待办批量维护",
+        "export": "治理待办导出"
+      },
       "unknownPermission": "未知权限",
       "delete": "删除角色",
       "type": "角色",
@@ -941,6 +949,7 @@
     "closeMobile": "关闭搜索",
     "placeholder": {
       "push": "搜索系统、作业、文件名或说明",
+      "governanceTodos": "搜索治理待办",
       "codeTable": "搜索表编码、表名称、负责人或说明",
       "report": "搜索报表编码、名称、负责人、归属部门或用途",
       "indicator": "搜索指标 ID、中文名、含义或字段/口径关键字",
@@ -1006,6 +1015,8 @@
     "catalogDisabledDescription": "此站点需要登录后才能浏览业务目录。登录不会改变后端的权限控制。",
     "loginToContinue": "登录后继续",
     "editorLoginRequired": "登录后才能访问此编辑页面",
+    "governanceDenied": "当前账号无权查看治理待办。",
+    "governanceLogin": "请登录后查看治理待办。",
     "editorDenied": "无权访问此编辑页面",
     "editorDeniedDescription": "当前账号缺少此页面所需的写入权限。"
   },

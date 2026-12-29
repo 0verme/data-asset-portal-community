@@ -10,6 +10,7 @@ export type ModuleId =
   | "report"
   | "apiAsset"
   | "push"
+  | "governanceTodos"
   | "codeTable"
   | "system";
 

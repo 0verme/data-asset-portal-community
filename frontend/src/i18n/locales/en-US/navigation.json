@@ -1,4 +1,8 @@
 {
+  "governance": {
+    "todos": "Governance To-Dos",
+    "incomplete": "Assets below target"
+  },
   "menus": {
     "upstream": "Upstream Ingestion",
     "dwm": "Data Warehouse",
@@ -10,6 +14,7 @@
     "apiAsset": "API Assets",
     "push": "Downstream Delivery",
     "codeTable": "Manual Reference Tables",
+    "governanceTodos": "Asset Governance",
     "system": "System Administration",
     "operationLogs": "Operation Logs"
   }

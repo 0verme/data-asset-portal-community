@@ -58,6 +58,7 @@ from ..db.tables import (
     rbac_role_permission,
 )
 from .auth_service import build_password_hash
+from .governance_todos import sync_assignee
 from .ai_llm_daily_quota import DailyLLMQuotaUnavailable, StoredLLMConfigInvalid, daily_llm_quota_service
 from .ai_llm_settings import ResolvedLLMSettings, resolve_llm_settings
 from .common_code_service import common_code_service
@@ -887,6 +888,8 @@ class SystemManagementService(AuditActorMixin):
                 updated_at=func.current_timestamp(),
             )
         ])
+        if user["username"] != username:
+            sync_assignee(self._core, username, user["username"])
         after = next((item for item in self.get_users() if item["username"] == user["username"]), None)
         return after, before, user["username"]
 
@@ -977,6 +980,7 @@ class SystemManagementService(AuditActorMixin):
             # pi-lens-ignore: unchecked-throwing-call-python
             delete(admin_user).where(admin_user.c.id == int(rows[0]["id"]))
         ])
+        sync_assignee(self._core, username, None)
         return before
 
     def _ensure_administrator_remains(self, exclude_username: str):

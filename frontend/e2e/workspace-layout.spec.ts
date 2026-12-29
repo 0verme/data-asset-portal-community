@@ -17,6 +17,7 @@ const routes = [
   ["/push", ".sys-grid", "standard"],
   ["/report-assets", ".report-wide-table tbody tr", "standard"],
   ["/api-assets", ".api-assets-wide-table tbody tr", "standard"],
+  ["/governance-todos", ".todo-table tbody tr", "standard"],
   ["/system-management/menus", ".menu-management-table tbody tr", "standard"],
 ] as const;
 
@@ -24,7 +25,7 @@ test.use({ deviceScaleFactor: 1, reducedMotion: "reduce" });
 
 for (const [route, ready, layout] of routes) {
   test(`workspace content and visible sidebar geometry on ${route}`, async ({ page }) => {
-    if (route.startsWith("/system-management")) {
+    if (route.startsWith("/system-management") || route === "/governance-todos") {
       await page.addInitScript(() => {
         localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin", name: "管理员" }));
       });

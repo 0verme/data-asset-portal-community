@@ -74,6 +74,17 @@ class RbacPermissionContractTests(unittest.TestCase):
             self.assertIn(definition.action, {"read", "write"})
             self.assertIs(get_permission_definition(definition.code), definition)
 
+    def test_governance_roles_require_explicit_incremental_grants(self):
+        maintenance = {"governance_todo:read", "governance_todo:write"}
+        privileged = {
+            "governance_todo:delete:write",
+            "governance_todo:batch:write",
+            "governance_todo:export:read",
+        }
+        self.assertTrue((maintenance | privileged) <= set(ROLE_ASSIGNABLE_PERMISSION_CODES))
+        self.assertTrue(maintenance <= BUILTIN_ROLE_PERMISSION_CODES[MAINTAINER_ROLE])
+        self.assertTrue(privileged.isdisjoint(BUILTIN_ROLE_PERMISSION_CODES[MAINTAINER_ROLE]))
+
     def test_unknown_permission_is_not_registered(self):
         self.assertFalse(is_registered_permission("system:everything:write"))
         self.assertIsNone(get_permission_definition("system:everything:write"))

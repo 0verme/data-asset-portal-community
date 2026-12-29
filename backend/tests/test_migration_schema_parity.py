@@ -3,6 +3,12 @@ from __future__ import annotations
 import re
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from sqlalchemy import create_mock_engine
+
+from backend.app.db.governance_todos_v1 import asset, event, todo
+from backend.app.migrations import governance_tables
 
 # pi-lens-ignore: reportMissingImports
 from backend.app.migrations.schema import (
@@ -130,6 +136,33 @@ class MigrationSchemaParityTests(unittest.TestCase):
             for dialect in SUPPORTED_DIALECTS
         }
 
+    def test_todo_increment_uses_profile_schema_and_preserves_wide_columns(self):
+        for dialect, schema in (("sqlite", "dwp"), ("postgresql", "tenant"), ("mysql", None)):
+            with self.subTest(dialect=dialect):
+                statements = []
+
+                def record(statement, *args, **kwargs):
+                    statements.append(str(statement.compile(dialect=connection.dialect)))
+
+                connection = create_mock_engine(f"{dialect}://", record)
+                with patch.object(governance_tables, "op") as op, patch.object(governance_tables.sa, "inspect") as inspect:
+                    op.get_bind.return_value = connection
+                    op.get_context.return_value.opts = {"version_table_schema": schema}
+                    inspect.return_value.has_table.return_value = False
+                    governance_tables.install_governance_tables((todo, asset, event), strict=True)
+
+                ddl = "\n".join(statements)
+                self.assertNotIn("__app__", ddl)
+                self.assertEqual(3, ddl.count("CREATE TABLE "))
+                self.assertEqual(5, ddl.count("CREATE INDEX "))
+                target = "tenant.p_governance_todo" if dialect == "postgresql" else "p_governance_todo"
+                self.assertEqual(2, ddl.count(f"REFERENCES {target} (todo_id) ON DELETE RESTRICT"))
+                self.assertIn("asset_pk INTEGER" if dialect == "sqlite" else "asset_pk BIGINT", ddl)
+                if dialect == "mysql":
+                    self.assertEqual(3, ddl.count("ENGINE=InnoDB"))
+                    self.assertEqual(3, ddl.count("utf8mb4_0900_ai_ci"))
+                    self.assertIn("changes_json MEDIUMTEXT", ddl)
+
     def test_table_inventory_is_identical(self):
         expected = set(baseline_tables("sqlite"))
         for dialect in SUPPORTED_DIALECTS:
@@ -151,13 +184,13 @@ class MigrationSchemaParityTests(unittest.TestCase):
     def test_sqlite_postgresql_mysql_keep_physical_foreign_keys_and_dws_keeps_logical_contract(self):
         models = {dialect: baseline_schema(dialect) for dialect in SUPPORTED_DIALECTS}
         expected = set(DWS_LOGICAL_RELATIONSHIPS)
-        self.assertEqual(13, len(expected))
+        self.assertEqual(15, len(expected))
 
         for dialect in ("sqlite", "postgresql", "mysql"):
             with self.subTest(dialect=dialect):
                 inventory = _physical_relationship_inventory(models[dialect])
                 self.assertEqual(expected, inventory)
-                self.assertEqual(13, len(inventory))
+                self.assertEqual(15, len(inventory))
 
         dws = models["dws"]
         self.assertEqual(

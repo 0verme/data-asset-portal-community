@@ -174,3 +174,9 @@ After `NOT_APPLIED` execution the adapter is inspected again; the ledger advance
 ## `0025_mapping_reference`
 
 JDBC 增量适配复用治理表的结构与索引检查，按 reference_id 分布。离线 canonical SQL 和 Fake JDBC 覆盖结构契约，实际 DWS 的事务和并发由目标环境验收。
+
+## `0026_governance_todos`
+
+治理待办、资产关联和历史表均按 `todo_id` 做 HASH 分布。两张子表与待办的关系由服务维护，适配器不创建物理外键。JDBC 增量检查列、主键、唯一约束和索引，补齐缺少的表和普通索引。遇到结构冲突会停止，迁移记录保留在上一个已确认版本。
+
+离线检查和模拟 JDBC 测试覆盖安装、重试和冲突。在目标 DWS 验收时，另行核对同一待办并发提交只成功一次、写审计失败时事务回滚，以及资产删除后的分页和导出过滤。回退应用保留新增表。参见[部署步骤](../../DEPLOYMENT.md#5-database-migration)。

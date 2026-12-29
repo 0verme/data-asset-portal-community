@@ -21,6 +21,7 @@ if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
 
 from demo.retail_lineage import snapshot_transition_sql
+from demo.seed_todos import seed_todos
 
 try:
     from backend.app.authorization.persistence import seed_rbac  # noqa: E402
@@ -177,6 +178,8 @@ def seed_rows(connection, database, *, include_demo_admin=True):
             ),
         )
     insert_rows(connection, seed_plan)
+    if include_demo_admin:
+        seed_todos(connection)
     repair_legacy_demo_push_auth(connection)
 
 

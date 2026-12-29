@@ -109,6 +109,7 @@ test("canonical module paths restore their existing route shapes", () => {
     ["/system-management/branding", "system", { page: "branding" }, "systemRoute"],
     ["/system-management/search-recommendations", "system", { page: "search-recommendations" }, "systemRoute"],
     ["/root-management", "root", null, null],
+    ["/governance-todos", "governanceTodos", null, null],
     ["/code-table-maintenance", "codeTable", null, null],
     ["/portal", "portal", null, null],
   ];
@@ -465,4 +466,10 @@ test("incomplete readiness round-trips only on the four remediation lists", () =
       module: detail.module, routes: { [route]: { ...detail[key], readiness: "incomplete" } },
     }).url, path + "/ITEM");
   }
+});
+
+test("governance keywords stay out of URLs and unknown nested paths are rejected", () => {
+  assert.equal(buildNavigationLocation({ module: "governanceTodos", query: "internal note" }).url, "/governance-todos");
+  assert.equal(parseLocation("/governance-todos?q=external").query, "");
+  assert.equal(parseLocation("/governance-todos/edit").module, "notFound");
 });

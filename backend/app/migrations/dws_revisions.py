@@ -2174,6 +2174,11 @@ class MappingReference(ManualGovernance):
     tables = ("p_mapping_reference",)
 
 
+class GovernanceTodos(ManualGovernance):
+    revision = "0026_governance_todos"
+    tables = ("p_governance_todo", "p_governance_todo_asset", "p_governance_todo_event")
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2212,6 +2217,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     ManualGovernance(),
     ReferenceCandidates(),
     MappingReference(),
+    GovernanceTodos(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

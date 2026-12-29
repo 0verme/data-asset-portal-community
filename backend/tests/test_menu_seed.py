@@ -70,23 +70,23 @@ class MenuSeedTests(unittest.TestCase):
         )
         return rows
 
-    def test_fresh_seed_adds_all_eleven_default_menus(self):
+    def test_fresh_seed_adds_all_twelve_default_menus(self):
         result = seed_menus_for_profile(PROFILE_NAME)
 
-        self.assertEqual(MenuSeedResult(inserted=11, total=11), result)
+        self.assertEqual(MenuSeedResult(inserted=12, total=12), result)
         self.assertEqual(
             [menu["code"] for menu in DEFAULT_MENUS],
             [row[1] for row in self._rows()],
         )
         response_menus = SystemManagementService().get_menus()
-        self.assertEqual(11, len(response_menus))
+        self.assertEqual(12, len(response_menus))
         self.assertEqual("api", next(menu for menu in response_menus if menu["code"] == "apiAsset")["icon"])
         self.assertTrue(next(menu for menu in response_menus if menu["code"] == "system")["adminOnly"])
 
     def test_reseed_is_idempotent(self):
         seed_menus_for_profile(PROFILE_NAME)
 
-        self.assertEqual(MenuSeedResult(inserted=0, total=11), seed_menus_for_profile(PROFILE_NAME))
+        self.assertEqual(MenuSeedResult(inserted=0, total=12), seed_menus_for_profile(PROFILE_NAME))
 
     def test_reseed_preserves_admin_customizations(self):
         seed_menus_for_profile(PROFILE_NAME)
@@ -103,7 +103,7 @@ class MenuSeedTests(unittest.TestCase):
             .values(menu_name="自定义 API 名称"),
         )
 
-        self.assertEqual(MenuSeedResult(inserted=0, total=11), seed_menus_for_profile(PROFILE_NAME))
+        self.assertEqual(MenuSeedResult(inserted=0, total=12), seed_menus_for_profile(PROFILE_NAME))
         rows = {row[1]: row for row in self._rows()}
         self.assertEqual(999, rows["system"][5])
         self.assertEqual("自定义 API 名称", rows["apiAsset"][2])
@@ -115,8 +115,8 @@ class MenuSeedTests(unittest.TestCase):
             menu_table.delete().where(menu_table.c.menu_code == "system"),
         )
 
-        self.assertEqual(MenuSeedResult(inserted=1, total=11), seed_menus_for_profile(PROFILE_NAME))
-        self.assertEqual(11, len(self._rows()))
+        self.assertEqual(MenuSeedResult(inserted=1, total=12), seed_menus_for_profile(PROFILE_NAME))
+        self.assertEqual(12, len(self._rows()))
 
     def test_insert_failure_rolls_back_the_entire_menu_seed(self):
         real_execute = execute_core
@@ -161,11 +161,11 @@ class MenuSeedTests(unittest.TestCase):
     def test_manifest_has_unique_ids_and_codes_and_expected_navigation(self):
         manifest = json.loads((REPO_ROOT / "config" / "default-menus.json").read_text(encoding="utf-8"))
         codes = [menu["code"] for menu in manifest]
-        self.assertEqual(11, len(manifest))
-        self.assertEqual(11, len(set(codes)))
-        self.assertEqual(11, len({menu["id"] for menu in manifest}))
+        self.assertEqual(12, len(manifest))
+        self.assertEqual(12, len(set(codes)))
+        self.assertEqual(12, len({menu["id"] for menu in manifest}))
         self.assertEqual(
-            {"upstream", "dwm", "mapping", "lineage", "root", "indicator", "report", "apiAsset", "push", "codeTable", "system"},
+            {"upstream", "dwm", "mapping", "lineage", "root", "indicator", "report", "apiAsset", "push", "codeTable", "governanceTodos", "system"},
             set(codes),
         )
         self.assertTrue(all(menu["status"] == "enabled" for menu in manifest))

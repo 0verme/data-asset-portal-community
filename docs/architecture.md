@@ -122,6 +122,7 @@ backend、frontend、API 和文档共用同一套定义：
 - Capabilities：`/api/capabilities`（native infrastructure adapter）
 - Portal Stats：`/api/portal/stats`（native infrastructure adapter）
 - Unified Search：`/api/search`（native infrastructure adapter）
+- Governance To-Dos（受保护的独立清单）：`/api/governance-todos`
 - System Management：`/api/system`
 - Operation Log：`/api/operation-logs`
 - Upstream：`/api/upstreams`

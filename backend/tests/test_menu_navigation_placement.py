@@ -19,10 +19,10 @@ class MenuNavigationPlacementTests(unittest.TestCase):
             service._normalize_menu_payload({**payload, "navPlacement": "sidebar"})
         self.assertEqual(error.exception.details[0]["field"], "navPlacement")
 
-    def test_canonical_manifest_defines_the_eleven_default_menu_contract(self):
+    def test_canonical_manifest_defines_the_twelve_default_menu_contract(self):
         manifest = json.loads((REPO_ROOT / "config" / "default-menus.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest, list(DEFAULT_MENUS))
-        self.assertEqual(11, len(manifest))
+        self.assertEqual(12, len(manifest))
         primary_codes = {menu["code"] for menu in manifest if menu["navPlacement"] == "primary"}
         self.assertEqual({"upstream", "dwm", "mapping", "lineage", "indicator"}, primary_codes)
         self.assertTrue(all(menu["status"] == "enabled" for menu in manifest))

@@ -18,7 +18,7 @@ from ..security.public_field_policy import (
 )
 from ..settings import PublicCatalogProfile, get_public_catalog_profile
 
-_PUBLIC_MENU_EXCLUDED_CODES = {"system", "system-management"}
+_PUBLIC_MENU_EXCLUDED_CODES = {"system", "system-management", "governancetodos"}
 
 _PUBLIC_API_SAMPLE_KEYS = frozenset(
     {
@@ -114,7 +114,7 @@ def public_navigation_menus(items: Any) -> list[dict[str, Any]]:
             status == "disabled"
             or item.get("adminOnly")
             or code in _PUBLIC_MENU_EXCLUDED_CODES
-            or path.startswith("/system-management")
+            or path.startswith(("/system-management", "/governance-todos"))
         ):
             continue
         result.append(project_public_catalog_value(item))

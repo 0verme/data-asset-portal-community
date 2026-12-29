@@ -202,7 +202,9 @@ test("custom branding fits its column across login, language, menu and brand cha
   const tagline = brand.locator("small");
   const assertFits = async () => {
     await expect(brand).toHaveAttribute("title", name);
-    await expect(header.locator("[data-nav-measure-item]")).toHaveCount(menus.length);
+    // Neither the guest nor this signed-in fixture has the private governance grant.
+    await expect(header.locator('[data-nav-measure-item="governanceTodos"]')).toHaveCount(0);
+    await expect(header.locator("[data-nav-measure-item]")).toHaveCount(menus.filter((menu) => menu.code !== "governanceTodos").length);
     await expect.poll(() => header.evaluate((node) => {
       const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
       const button = rect(".brand");

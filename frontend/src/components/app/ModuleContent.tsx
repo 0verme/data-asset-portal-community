@@ -1,6 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 
+import { todoAssetTarget } from "../../routing/todoAssetTarget.ts";
 import type { SearchResultGroup, SearchResultItem } from "../../api/search.ts";
 import type { NavigationActions } from "../../hooks/useNavigationController.ts";
 import type { PortalTarget } from "../../routing/portalNavigation.ts";
@@ -11,6 +12,9 @@ import { clearCompletedAsk } from "../portal/aiAskHistory.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
 import type { AppModuleContext } from "./appTypes.ts";
 
+const GovernanceTodosView = React.lazy(() =>
+  import("../views/GovernanceTodosView.tsx").then(({ GovernanceTodosView: component }) => ({ default: component })),
+);
 const AssetView = React.lazy(() =>
   import("../views/AssetView.tsx").then(({ AssetView: component }) => ({ default: component })),
 );
@@ -68,6 +72,7 @@ const MODULE_CODES: ReadonlySet<string> = new Set([
   "apiAsset",
   "push",
   "codeTable",
+  "governanceTodos",
   "system",
 ]);
 
@@ -124,6 +129,17 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
       heroTitle={context.branding.hero.title}
       heroSubtitle={context.branding.hero.subtitle}
       searchPlaceholder={context.branding.hero.search_placeholder}
+    />
+  ),
+  governanceTodos: ({ context }) => (
+    <GovernanceTodosView
+      query={context.query}
+      setQuery={context.setQuery}
+      canEdit={context.can("governance_todo:write")}
+      canBatch={context.can("governance_todo:write") && context.can("governance_todo:batch:write")}
+      canDelete={context.can("governance_todo:delete:write")}
+      canExport={context.can("governance_todo:export:read")}
+      onOpenAsset={(asset) => context.goToModuleWithQuery(todoAssetTarget(asset))}
     />
   ),
   codeTable: ({ context }) => (
@@ -310,6 +326,20 @@ function DisabledAnonymousCatalogState({ context }: { context: AppModuleContext 
   );
 }
 
+function GovernanceAccessState({ context }: ModuleRendererProps): React.ReactElement {
+  const { t } = useTranslation("common");
+  return (
+    <div className="state-card" role="alert">
+      <h4>{t(context.auth.user ? "access.governanceDenied" : "access.governanceLogin")}</h4>
+      {!context.auth.user && (
+        <button className="btn primary" type="button" onClick={() => context.requireLogin()}>
+          {t("access.loginToContinue")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function EditorAccessState({ context }: { context: AppModuleContext }): React.ReactElement {
   const { t } = useTranslation("common");
   if (!context.auth.user) {
@@ -363,6 +393,9 @@ export function ModuleContent({ module, context }: ModuleContentProps): React.Re
   if (module === "notFound") return renderer({ context });
   if (context.businessAccessReady === false) {
     return <PublicAccessLoadingState />;
+  }
+  if (module === "governanceTodos" && (!context.auth.user || !context.can("governance_todo:read"))) {
+    return <GovernanceAccessState context={context} />;
   }
   if (context.editorAccessDenied) return <EditorAccessState context={context} />;
   if (context.catalogAccessDisabled && module !== "system") {
