@@ -2,7 +2,7 @@ import "./mappingReferences.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { getAssetFieldPage, type FieldOption } from "../../api/assets.ts";
-import type { ReferenceQuery } from "../../api/referenceOptions.ts";
+import { ReferencePageError, type ReferenceQuery } from "../../api/referenceOptions.ts";
 import { useReferencePage } from "../../hooks/useReferencePage.ts";
 import { editions, type Edition, type Registration } from "../../api/manualGovernance.ts";
 import {
@@ -170,6 +170,8 @@ function AuxiliaryFields({ assetId, value, change, setReady }: {
     getAssetFieldPage(assetId, "mapping", query, signal), [assetId]);
   const fields = useReferencePage(load);
   useEffect(() => { setReady(fields.total !== null); }, [fields.total, setReady]);
+  const errorMessage = fields.error instanceof Error && !(fields.error instanceof ReferencePageError)
+    ? mappingErrorMessage(fields.error, t) : "";
   const choices = value && !fields.items.some(item => item.fieldId === value.fieldId)
     ? [value, ...fields.items] : fields.items;
   return <>
@@ -193,7 +195,7 @@ function AuxiliaryFields({ assetId, value, change, setReady }: {
     </label>
     {fields.loading && <p role="status">{t("action.loading", { ns: "common" })}</p>}
     {fields.total === 0 && <p role="status">{t("action.noResults", { ns: "common" })}</p>}
-    {fields.error != null && <p role="alert">{t("references.requestError")}
+    {fields.error != null && <p role="alert">{errorMessage || t("references.requestError")}
       <Button onClick={fields.retry}>{t("action.retry", { ns: "common" })}</Button>
     </p>}
     {fields.total !== null && <Pages page={fields.page}

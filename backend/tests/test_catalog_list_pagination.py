@@ -392,6 +392,45 @@ class _CatalogPaginationContract:
         self.assertIn(51, returned)
         self.assertEqual(0, service.get_field_catalog(asset_id=self.asset_ids[1], profile="internal")["fieldCount"])
 
+    def test_search_masks_match_public_descriptions_across_database_locales(self):
+        service = AssetsService()
+        for key in ("schema　", "token\x1c", "dİr", "toKen", "ſchema", "urı"):
+            with self.subTest(key=key):
+                execute_statements_core(self.profile, [
+                    update(asset_field).where(asset_field.c.field_id == self.field_ids[0]).values(
+                        field_cn_name="Visible", field_desc=f"{key}=hidden1055　allowed1055",
+                    ),
+                ])
+
+                def catalog(keyword):
+                    return service.get_field_catalog(
+                        asset_id=self.asset_ids[0], profile="strict", view="lineage", keyword=keyword,
+                    )
+
+                self.assertEqual("[已隐藏]　allowed1055", catalog("")["items"][0]["description"])
+                self.assertEqual(0, catalog("hidden1055")["total"])
+                self.assertEqual(1, catalog("allowed1055")["total"])
+
+    def test_lineage_field_names_use_ecmascript_trim_instead_of_python_strip(self):
+        service = AssetsService()
+        first, second, third = self.field_ids
+        execute_statements_core(self.profile, [
+            update(asset_field).where(asset_field.c.field_id == second).values(field_name=" \ufeff\t"),
+            update(asset_field).where(asset_field.c.field_id == third).values(field_name="\x85"),
+        ])
+
+        def read(view):
+            return service.get_field_catalog(asset_id=self.asset_ids[0], profile="internal", view=view)
+
+        self.assertEqual(2, read("summary")["fieldCount"])
+        self.assertEqual([first, third], [r["fieldId"] for r in read("lineage")["items"]])
+        filtered = service.get_field_catalog(
+            asset_id=self.asset_ids[0], profile="internal", view="lineage", keyword="\ufeff\x85 ",
+        )
+        self.assertEqual([third], [r["fieldId"] for r in filtered["items"]])
+        for view in ("manual", "mapping"):
+            self.assertEqual([first, second, third], [r["fieldId"] for r in read(view)["items"]])
+
     def test_field_catalog_searches_only_displayed_labels_and_retains_registration_rows(self):
         service = AssetsService()
         asset_id = self.asset_ids[0]

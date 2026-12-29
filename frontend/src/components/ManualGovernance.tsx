@@ -463,7 +463,7 @@ function RegistrationHistory({ id }: { id: string }) {
       <h3>{t("detail.history")}</h3>
       {data.items.map(e => (
         <p key={e.id}>
-          <time>{e.at}</time> · {e.summary}{e.version ? " · v" + e.version : ""}{e.author && " · " + e.author}{e.reason && " · " + e.reason}
+          <time>{e.at}</time> · {e.summary}{e.version ? " · " + t("detail.version", { version: e.version }) : ""}{e.author && " · " + e.author}{e.reason && " · " + e.reason}
         </p>
       ))}
       {request.page > 1 && <Button onClick={() => load(request.page - 1)}>{t("detail.newer")}</Button>}

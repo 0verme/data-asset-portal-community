@@ -34,7 +34,7 @@ from ...services.assets_service import (
 from ...authorization.permissions import ADMIN_ROLE
 from ...services.reconciliation import Access
 from ..readiness import readiness_filter
-from ..reference_options import asset_query, reference_page, ReferenceId
+from ..reference_options import asset_query, page_parameters, ReferenceId
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -214,7 +214,7 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
     def get_catalog_by_name(
         table_name: str,
         view: Literal["summary"] = Query("summary"),
-        query: dict = Depends(reference_page),
+        query: dict = Depends(page_parameters),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
@@ -434,7 +434,7 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
     def get_field_catalog(
         asset_id: ReferenceId,
         view: Literal["summary", "manual", "lineage", "mapping"] = Query("summary"),
-        query: dict = Depends(reference_page),
+        query: dict = Depends(page_parameters),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),

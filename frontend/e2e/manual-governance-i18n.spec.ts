@@ -114,7 +114,7 @@ test("Remote: registered columns page independently from governance history", as
     }
     if (pathname === register + "/8/history") {
       reads.push("history" + number);
-      return route.fulfill({ json: { items: [{ id: number, summary: "change-" + number }], hasMore: number < 2 } });
+      return route.fulfill({ json: { items: [{ id: number, summary: "change-" + number, version: 4 - number }], hasMore: number < 2 } });
     }
     reads.push(pathname + "/" + searchParams.get("view") + "/" + number + "/" + searchParams.get("pageSize"));
     if (pathname !== "/api/assets/42/catalog") return route.fulfill({ status: 400, json: {} });
@@ -130,12 +130,12 @@ test("Remote: registered columns page independently from governance history", as
   await expect(page.getByText("field_1_19", { exact: true })).toBeVisible();
   await expect(page.getByText("field_2_0", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "更早记录" }).click();
-  await expect(page.getByText("change-2")).toBeVisible();
+  await expect(page.getByText("change-2 · v2")).toBeVisible();
   await page.getByRole("navigation", { name: "物理字段结构" }).getByRole("button", { name: "下一页" }).click();
   await expect(page.getByText("field_2_0", { exact: true })).toBeVisible();
   await switchLocale("en-US", async () => {
     await expect(page.getByRole("heading", { name: "Table structure · 21 fields" })).toBeVisible();
-    await expect(page.getByText("change-2")).toBeVisible();
+    await expect(page.getByText("change-2 · v2")).toBeVisible();
     await expect(page.getByText("field_2_0", { exact: true })).toBeVisible();
   });
   expect(reads.sort()).toEqual(["registration", "standards", "history1", "history2",
@@ -188,7 +188,9 @@ test("Remote: registered mapping fields keep a selection across pages and reset 
       const number = Number(params.get("page"));
       const keyword = params.get("keyword") || "";
       requests.push([assetId, number, params.get("pageSize"), keyword].join("/"));
-      if (keyword === "missing") return route.fulfill({ status: 404, json: {} });
+      if (keyword === "missing") return route.fulfill({
+        status: 404, json: { error: { message: "Fixture asset no longer exists" } },
+      });
       const total = keyword || assetId === 43 ? 1 : 21;
       return send({ assetId, name: "wide_" + assetId, total, page: number, pageSize: 20, items: Array.from({ length: number === 1 ? Math.min(total, 20) : 1 },
         (_, i) => ({ assetId, fieldId: number === 2 || keyword ? 21 : i + 1,
@@ -221,7 +223,7 @@ test("Remote: registered mapping fields keep a selection across pages and reset 
   await expect.poll(() => requests.includes("43/1/20/")).toBe(true);
   await dialog.getByLabel("加工说明").fill("join");
   await search.fill("missing");
-  await expect(dialog.getByText("读取失败，请重试。")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toContainText("Fixture asset no longer exists");
   await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeDisabled();
   await search.clear();
   await dialog.getByRole("button", { name: "保存辅助引用" }).click();

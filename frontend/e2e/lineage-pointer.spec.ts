@@ -568,11 +568,13 @@ test("only a confirmed catalog identity exposes columns and the target-name mapp
   await page.getByRole("button", { name: "刷新", exact: true }).click();
   await expect.poll(() => catalogReads).toBe(3);
   expect(pages).toHaveLength(0);
+  const title = await summary.innerText();
   await summary.click();
   await expect(page.locator(".lineage-catalog li").first()).toBeVisible();
   const input = page.locator(".lineage-catalog input");
   await input.fill("NO_SUCH_COLUMN");
   await expect(page.locator(".lineage-catalog")).toContainText("没有匹配的字段");
+  await expect(summary).toHaveText(title);
   await input.fill("ORDER_ID");
   await expect(page.locator(".lineage-catalog li")).toHaveCount(1);
   await expect(page.locator(".lineage-catalog li")).toContainText("order_id");
@@ -633,7 +635,7 @@ test("field catalog retries from the first page after a changed binding or overl
   const pages: number[] = [];
   await page.route(url => url.pathname === "/api/assets/42/catalog", route => {
     const query = new URL(route.request().url()).searchParams;
-    if (!query.has("view")) return route.fulfill({ json: { ...asset, fieldCount: 26 } });
+    if (!query.has("view")) return route.fulfill({ json: { ...asset, fieldCount: 27 } });
     const number = Number(query.get("page"));
     pages.push(number);
     const items = Array.from({ length: number === 1 ? 25 : 1 }, (_, i) => {
@@ -647,7 +649,9 @@ test("field catalog retries from the first page after a changed binding or overl
   await page.goto(location);
   await page.locator("[aria-controls=lineage-inspector]").click();
   const catalog = page.locator(".lineage-catalog");
+  await expect(catalog.locator("summary")).toContainText("27");
   await catalog.locator("summary").click();
+  await expect(catalog.locator("summary")).toContainText("26");
   for (let attempt = 0; attempt < 2; attempt++) {
     await expect(catalog.locator("li strong")).toHaveCount(25);
     await catalog.getByRole("button", { name: "显示更多字段" }).click();

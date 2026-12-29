@@ -2,7 +2,7 @@
 
 from sqlalchemy import and_, case, func, or_, select
 
-from ..db.catalog_labels import ExactCatalogLabel, ReferenceLabel, TrimCatalogLabel
+from ..db.catalog_labels import ExactCatalogLabel, ReferenceLabel, TrimBrowserLabel
 from ..db.field_labels import FieldSearchText, FieldTypeLabel
 from ..db.tables import asset_field
 from ..security.public_field_policy import redact_reference_text
@@ -15,7 +15,7 @@ def _scope(asset_id, lineage):
     f = asset_field.c
     terms = [f.asset_id == asset_id, f.is_deleted == "N"]
     if lineage:
-        terms.append(func.length(TrimCatalogLabel(f.field_name)) > 0)
+        terms.append(func.length(TrimBrowserLabel(f.field_name)) > 0)
     return terms
 
 
@@ -75,7 +75,7 @@ def _matching_keys(asset_id, view, keyword, profile):
 def field_page(fetch, asset_id, *, view, profile, keyword="", page=None, page_size=None):
     f = asset_field.c
     page, size = resolve_paging(page, page_size)
-    keys = _matching_keys(asset_id, view, keyword.strip().lower(), profile).subquery()
+    keys = _matching_keys(asset_id, view, keyword.strip(TrimBrowserLabel.spaces).lower(), profile).subquery()
     # Only carry narrow keys through the window and sort. Read descriptions
     # and flags for the selected page by primary key, never the enum payload.
     window = (
