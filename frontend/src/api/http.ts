@@ -36,7 +36,7 @@ export interface RemoteRequestOptions {
   timeoutMs?: number | undefined;
   credentials?: RequestCredentials | undefined;
   suppressUnauthorizedEvent?: boolean | undefined;
-  /** Avoid logging user-authored prompt text on timeout. */
+  /** Omit request bodies and query strings from timeout diagnostics. */
   suppressTimeoutPayloadLogging?: boolean | undefined;
   signal?: AbortSignal | null | undefined;
   headers?: Record<string, string> | undefined;
@@ -185,7 +185,7 @@ export async function requestRemoteEventStream(
       const durationMs = Math.round(resolveNow() - startedAt);
       console.warn("[request-timeout]", {
         method,
-        url: requestUrl,
+        url: options.suppressTimeoutPayloadLogging ? requestUrl.split('?')[0] : requestUrl,
         timeoutMs,
         durationMs,
         payload: options.suppressTimeoutPayloadLogging
@@ -298,7 +298,7 @@ export async function requestRemote<T = unknown>(path: string, options: RemoteRe
           const durationMs = Math.round(resolveNow() - startedAt);
           console.warn('[request-timeout]', {
             method,
-            url: requestUrl,
+            url: options.suppressTimeoutPayloadLogging ? requestUrl.split('?')[0] : requestUrl,
             timeoutMs,
             durationMs,
             ...(options.suppressTimeoutPayloadLogging

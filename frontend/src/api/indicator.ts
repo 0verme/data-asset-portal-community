@@ -16,6 +16,7 @@
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
+import { mockReferencePage, parseReferencePage, referenceText, type ReferencePage, type ReferenceQuery } from './referenceOptions.ts';
 import {
   INDICATOR_DIMENSIONS,
   INDICATORS,
@@ -221,6 +222,36 @@ export async function getIndicatorList(params: IndicatorQueryParams = {}): Promi
     return normalizeCollection(payload).map(normalizeIndicator);
   }
   return filterIndicators(readStore().map(normalizeIndicator), params);
+}
+
+export interface IndicatorOption {
+  indicatorId: string;
+  indicatorName: string;
+  path: string;
+  dimension: string;
+}
+
+function indicatorOption(raw: unknown): IndicatorOption {
+  const row = raw as Partial<IndicatorOption> | null;
+  if (!row || typeof row.indicatorId !== 'string' || !row.indicatorId.trim()) throw new Error('Invalid indicator item');
+  return {
+    indicatorId: row.indicatorId, indicatorName: referenceText(row.indicatorName),
+    path: referenceText(row.path), dimension: referenceText(row.dimension),
+  };
+}
+
+export async function getIndicatorReferencePage(
+  query: ReferenceQuery, signal?: AbortSignal,
+): Promise<ReferencePage<IndicatorOption>> {
+  if (API_MODE === 'remote') {
+    const data = await requestRemote('/indicators/references/items', { params: { ...query }, signal });
+    return parseReferencePage(data, query, indicatorOption);
+  }
+  const options = mockIndicators.map(row => indicatorOption({
+    indicatorId: row.id, indicatorName: row.name, path: row.path, dimension: row.dimension,
+  }));
+  options.sort((a, b) => a.indicatorId.localeCompare(b.indicatorId));
+  return mockReferencePage(options, query);
 }
 
 function normalizeDimensionCatalog(payload: unknown): IndicatorDimensionCatalogEntry[] {

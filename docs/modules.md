@@ -13,7 +13,7 @@
 | 字段映射 | `FieldMappingPage.tsx` | `/api/field-mappings/*` | mapping core 表在 baseline；变更日志 DDL 为补充；Community seed |
 | 血缘分析 | `LineagePage.tsx` | `/api/lineage/*` | canonical `p_lineage_*` baseline/migration + demo snapshot；Remote 始终使用 `ASSET_DB_PROFILE`，无 ACTIVE 快照时为空状态 |
 | 词根管理 | `RootView.tsx` | `/api/roots/*` | `backend/schema` baseline；Community seed；remote 与 mock 均可展示 |
-| 指标维护 | `IndicatorView.tsx` | `/api/indicators/*`、`GET /api/indicator-path/tree` | indicator item/path baseline；Community seed |
+| 指标维护 | `IndicatorView.tsx` | `/api/indicators/*`、`GET /api/indicator-path/tree`、`GET /api/assets/references/tables`、`GET /api/assets/references/fields` | indicator item/path baseline；Community seed |
 | 报表资产 | `ReportView.tsx` | `/api/reports/*` | canonical baseline/migration + demo seed；外部数据集不是本模块 route 前置条件 |
 | API 资产 | `ApiAssetView.tsx` | `/api/api-assets/*` | `backend/schema` baseline；Community seed；remote 与 mock 均可展示 |
 | 下游推送 | `PushView.tsx` | `/api/push/*` | canonical baseline/migration + demo metadata；实际推送执行不在当前职责内 |
@@ -106,6 +106,8 @@
 
 在指标列表选择名称或「查看」打开只读详情抽屉。焦点先落在顶部的关闭按钮。按 Tab 进入正文，再用方向键或 Page Down 滚动查看基本信息、维度与状态、业务口径和来源。Tab 和 Shift+Tab 在抽屉内循环。按 Escape 或点击关闭按钮返回列表，原入口仍可用时焦点回到该入口。详情加载失败时，可手动重试或后退。返回列表后，如果同一指标的原按钮仍可用，焦点也会回到该按钮。
 
+编辑指标时只补齐已选表和缺少显示信息的字段。选择「添加来源表」或展开已选来源的下拉框后，可在下方按名称检索和翻页，再从下拉框选择。字段候选限于当前表，切换表会清空上一张表的字段。无需指定字段时可选择整表。已失效的旧引用保留原 ID 和快照，不能用同名表自动替换。候选加载失败后可单独重试，草稿不丢失。
+
 **数据表**：`p_indicator_item`、`p_indicator_path_config`、`p_indicator_change_log`。
 
 **说明**：维护指标标识、业务口径、分层路径以及通过 `asset_id` / `field_id` 的稳定来源资产和结果字段引用；旧表名/字段名保留为兼容快照。支持路径 / 维度筛选、状态筛选、启停及删除，聚合契约与 `candidate` / `certified` / `deprecated` 语义生命周期独立于 `enabled` / `disabled` 状态；指标路径级联选项由独立配置表驱动。
@@ -122,6 +124,8 @@
 
 **说明**：维护报表元数据台账、归属信息、时效信息、关联表引用和关联指标引用；前端采用列表、详情抽屉和编辑器组合。
 
+新增和编辑报表时，关联表、指标各自按页加载。可按名称或限定名查找表、按编码或名称查找指标，翻页和重试保留已选项。跨 schema 同名表通过资产 ID 区分，旧引用仍按原值显示。负责人和维护人共享人员候选，统计口径和数据延迟保留字典选项。点击「浏览」可检索历史值并逐页选择。直接输入的新值只在保存时提交，不会自动用作搜索词。服务端候选暂时不可用时，可在对应字段旁重试。
+
 ## 8. API 资产
 
 **页面**：API 列表（列表 / 卡片 / 分组视图）、详情抽屉、新增 API、编辑 API。
@@ -129,6 +133,10 @@
 **数据表**：`p_api_asset`、`p_api_param`、`p_api_response_field`、`p_api_relation`。
 
 **说明**：维护 API 基本信息、请求参数、响应字段及关联资产，支持按下游系统和状态筛选、启停及删除。
+
+只读详情直接展示保存的表名、指标编码和名称快照。新增和编辑时，表与指标分别通过[引用候选接口](api-contract.md#编辑器引用候选)搜索、翻页和重试，默认每页 20 条。切换页码、修改搜索条件或加载失败都会保留已选项，包括目录中已找不到的历史引用。
+
+表候选按资产 ID 区分，按可见范围显示限定名。API 关联仍以表名保存，同名表只能关联一次。如需更换同名表的展示名称，请移除原关联后重新选择。候选标识含脱敏占位符 `[已隐藏]` 时仍可查看该行，但无法据此新建关联。仅说明文字脱敏不影响选择。
 
 ## 9. 下游推送
 

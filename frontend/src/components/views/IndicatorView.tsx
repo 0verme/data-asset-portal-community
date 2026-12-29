@@ -124,6 +124,7 @@ export function IndicatorView({
     return (
       <>
         <IndicatorEditor
+          key={currentIndicatorEdit.id}
           mode="edit"
           initial={currentIndicatorEdit}
           onSave={handleSaveIndicator}

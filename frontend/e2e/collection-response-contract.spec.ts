@@ -134,19 +134,20 @@ test("Remote strict collection response keeps indicator fields scoped to the sel
       } } });
     }
     if (path === "/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
-    if (path === "/assets/tables") {
-      return route.fulfill({ json: { items: [
-        { assetId: 1, name: "ASSET_A", cn: "资产 A" },
-        { assetId: 2, name: "ASSET_B", cn: "资产 B" },
+    const parent = new URL(route.request().url()).searchParams.get("assetId");
+    if (path === "/assets/references/tables") {
+      return route.fulfill({ json: { page: 1, pageSize: 20, total: 2, items: [
+        { assetId: 1, tableName: "ASSET_A", tableCn: "资产 A" },
+        { assetId: 2, tableName: "ASSET_B", tableCn: "资产 B" },
       ] } });
     }
-    if (path === "/assets/1/fields") {
-      return route.fulfill({ json: { items: [{ assetId: 1, fieldId: 101, name: "FIELD_A", cn: "字段 A" }] } });
+    if (path === "/assets/references/fields" && parent === "1") {
+      return route.fulfill({ json: { page: 1, pageSize: 20, total: 1, items: [{ assetId: 1, fieldId: 101, name: "FIELD_A", cn: "字段 A" }] } });
     }
-    if (path === "/assets/2/fields") {
+    if (path === "/assets/references/fields" && parent === "2") {
       assetBFieldRequests += 1;
       if (!allowAssetBRecovery) return route.fulfill({ json: { items: null } });
-      return route.fulfill({ json: { items: [{ assetId: 2, fieldId: 202, name: "FIELD_B", cn: "字段 B" }] } });
+      return route.fulfill({ json: { page: 1, pageSize: 20, total: 1, items: [{ assetId: 2, fieldId: 202, name: "FIELD_B", cn: "字段 B" }] } });
     }
     if (path === "/indicator-path/tree") return route.fulfill({ json: [] });
     return route.fulfill({ json: { items: [] } });
@@ -165,7 +166,7 @@ test("Remote strict collection response keeps indicator fields scoped to the sel
 
   await sourceAsset.click();
   await page.getByRole("option", { name: "资产 B · ASSET_B" }).click();
-  await expect(page.getByRole("alert")).toContainText("数据资产列表接口返回格式无效：预期数组或 items 数组");
+  await expect(page.getByRole("alert")).toContainText("关联资产分页数据格式无效");
   const retryFields = page.getByRole("button", { name: "重试加载字段" });
   await expect(retryFields).toBeVisible();
   await resultField.click();
@@ -178,7 +179,7 @@ test("Remote strict collection response keeps indicator fields scoped to the sel
   allowAssetBRecovery = true;
   await retryFields.click();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  expect(assetBFieldRequests).toBe(2);
+  await expect.poll(() => assetBFieldRequests).toBe(2);
   await resultField.click();
   await expect(page.getByRole("option", { name: "字段 B · FIELD_B" })).toBeVisible();
 });

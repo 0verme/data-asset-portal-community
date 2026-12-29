@@ -125,12 +125,12 @@ export function validateTableForm(
       rowErrors.name = t("validation.fieldNameInvalid");
       list.push(t("validation.fieldNameInvalidSummary", { fieldName }));
       addError(`${fieldPath}.name`, rowErrors.name);
-    } else if (usedFieldNames.has(fieldName)) {
+    } else if (usedFieldNames.has(fieldName.toLowerCase())) {
       rowErrors.name = t("validation.fieldNameDuplicate");
       list.push(t("validation.fieldNameDuplicateSummary", { fieldName }));
       addError(`${fieldPath}.name`, rowErrors.name);
     } else {
-      usedFieldNames.add(fieldName);
+      usedFieldNames.add(fieldName.toLowerCase());
     }
 
     if (!field.cn.trim()) {

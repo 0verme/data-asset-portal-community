@@ -157,3 +157,108 @@
     .report-picker-grid {
       grid-template-columns: 1fr;
     }}
+
+  .report-ref-chip-list > .tag {
+    max-width: 100%;
+  }
+
+  .report-ref-caption {
+    min-width: 0;
+    padding-inline-start: 6px;
+    border-inline-start: 1px solid var(--line);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-2);
+    font-family: var(--sans);
+  }
+
+  .report-ref-chip-remove {
+    flex-shrink: 0;
+  }
+
+  .report-picker-item-title,
+  .report-picker-item-sub {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .report-picker-item:disabled {
+    cursor: default;
+    color: var(--ink-3);
+    background: var(--surface);
+  }
+
+  .report-picker-item.selected {
+    border-color: var(--accent);
+  }
+
+  .report-history-toggle {
+    padding: 4px 0;
+    background: none;
+    border: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .report-history-panel {
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+
+  .report-history-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 210px;
+    margin-top: 8px;
+    overflow: auto;
+    color: var(--ink-2);
+  }
+
+  .report-history-list button {
+    font: inherit;
+    color: var(--ink);
+    background: none;
+    border: none;
+    padding: 8px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .report-history-list button:hover {
+    background: var(--surface-2);
+  }
+
+  .report-history-list button:disabled {
+    color: var(--ink-3);
+    cursor: default;
+  }
+
+  .report-history .match-hint[role="alert"],
+  .report-picker .match-hint[role="alert"] {
+    color: var(--danger);
+  }
+
+  /* A picker can be half a card wide even on a desktop. Let the count and
+     controls wrap according to that space, independently of the viewport. */
+  :is(.report-picker, .report-history-panel) .dap-table-pagination {
+    padding: 10px 0 0;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  :is(.report-picker, .report-history-panel) .dap-table-pagination__range {
+    white-space: normal;
+  }
+
+  :is(.report-picker, .report-history-panel) .dap-table-pagination__controls {
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 8px;
+    justify-content: space-between;
+  }

@@ -65,15 +65,12 @@ test("related asset pickers expose stable search accessible names", async () => 
     "utf8",
   );
 
-  assert.match(assetReferenceSelector, /aria-label=\{t\("shared\.searchFor", \{ title \}\)\}/);
-  assert.match(assetReferenceSelector, /<Picker title=\{t\("shared\.relatedTables"\)\}/);
-  assert.match(assetReferenceSelector, /<Picker title=\{t\("shared\.relatedIndicators"\)\}/);
-  assert.match(
-    assetReferenceSelector,
-    /const locked = disabled \|\| readonly;/,
-  );
-  assert.match(
-    assetReferenceSelector,
-    /<input value=\{search\} disabled=\{disabled\}/,
-  );
+  const view = await readFile(apiAssetViewPath, "utf8");
+  assert.match(assetReferenceSelector, /const searchLabel = t\("shared\.searchFor", \{ title \}\)/);
+  assert.match(assetReferenceSelector, /aria-label=\{searchLabel\}/);
+  assert.match(assetReferenceSelector, /title=\{t\("shared\.relatedTables"\)\}/);
+  assert.match(assetReferenceSelector, /title=\{t\("shared\.relatedIndicators"\)\}/);
+  assert.match(assetReferenceSelector, /<input value=\{searchValue\} disabled=\{disabled\}/);
+  assert.match(view, /<AssetReferenceSelector\s+disabled=\{saving\}/);
+  assert.match(view, /<AssetReferenceSummary selectedTables=\{relations.tables\}/);
 });

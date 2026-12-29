@@ -52,7 +52,7 @@ test("SSE caller abort is propagated rather than reported as a timeout", async (
   }
 });
 
-test("request timeout redacts AI question payloads from timeout diagnostics", async () => {
+test("request timeout redacts private payloads and URL parameters from diagnostics", async () => {
   const originalFetch = globalThis.fetch;
   const originalWarn = console.warn;
   const warnings: unknown[][] = [];
@@ -79,6 +79,34 @@ test("request timeout redacts AI question payloads from timeout diagnostics", as
     assert.equal(warnings.length, 1);
     assert.equal(JSON.stringify(warnings).includes("synthetic-private-question-do-not-log"), false);
     assert.equal(JSON.stringify(warnings).includes("[redacted]"), true);
+
+    await assert.rejects(
+      requestRemote("/reports/references/values", {
+        params: { kind: "people", keyword: "synthetic-private-search" },
+        timeout: 5,
+        suppressTimeoutPayloadLogging: true,
+      }),
+      /超时/,
+    );
+    assert.equal(warnings.length, 2);
+    const log = JSON.stringify(warnings[1]);
+    assert.ok(log.includes("/reports/references/values"));
+    assert.ok(log.includes("[redacted]"));
+    assert.equal(log.includes("synthetic-private-search"), false);
+    assert.equal(log.includes("keyword="), false);
+
+    await assert.rejects(
+      requestRemoteEventStream("/ai/ask/progress", {
+        method: "POST",
+        params: { trace: "synthetic-private-tag" },
+        timeout: 5,
+        suppressTimeoutPayloadLogging: true,
+      }, () => {}),
+      /超时/,
+    );
+    assert.equal(warnings.length, 3);
+    assert.ok(JSON.stringify(warnings[2]).includes("/ai/ask/progress"));
+    assert.equal(JSON.stringify(warnings[2]).includes("synthetic-private-tag"), false);
   } finally {
     globalThis.fetch = originalFetch;
     console.warn = originalWarn;

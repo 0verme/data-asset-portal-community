@@ -70,6 +70,10 @@
     "legacyPeriod": "待补充（原值：{{value}}）"
   },
   "references": {
+    "browse": "浏览{{label}}候选",
+    "closeHistory": "收起候选",
+    "filterHistory": "搜索历史候选",
+    "emptyHistory": "暂无匹配的历史值，可直接输入。",
     "tables": "关联表",
     "indicators": "关联指标",
     "unconfigured": "未配置",
@@ -128,8 +132,8 @@
     "choosePeriod": "请选择统计周期",
     "chooseCaliber": "请选择或输入统计口径",
     "chooseDelay": "请选择或输入数据延迟",
-    "searchOwner": "搜索已有负责人",
-    "searchMaintainer": "搜索已有维护人",
+    "searchOwner": "输入或选择负责人",
+    "searchMaintainer": "输入或选择维护人",
     "differentMaintainer": "维护人不同",
     "sameMaintainer": "维护人同负责人",
     "objectExample": "例如：全行支付交易",

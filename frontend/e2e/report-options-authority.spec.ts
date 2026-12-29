@@ -32,10 +32,10 @@ async function fulfillJson(route: Route, json: unknown, status = 200): Promise<v
 async function installBaseRemoteApi(
   page: Page,
   optionsHandler: (route: Route) => Promise<void>,
-  reportListDelay: () => number = () => 0,
+  historyDelay: () => number = () => 0,
   savedReport: () => SavedReport | null = () => null,
-  onUnpagedReportResponse: () => void = () => undefined,
-  beforeUnpagedReportResponse: () => Promise<void> = async () => undefined,
+  onHistoryResponse: () => void = () => undefined,
+  beforeHistoryResponse: () => Promise<void> = async () => undefined,
 ): Promise<void> {
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -66,15 +66,21 @@ async function installBaseRemoteApi(
       return;
     }
     if (path === "/reports" && request.method() === "GET") {
+      expect(url.searchParams.has("page")).toBe(true);
       const current = savedReport();
-      if (url.searchParams.has("page")) {
-        await fulfillJson(route, reportPage(current ? [current] : []));
-        return;
+      await fulfillJson(route, reportPage(current ? [current] : []));
+      return;
+    }
+    if (path === "/reports/references/values") {
+      const calibers = url.searchParams.get("kind") === "statCalibers";
+      if (calibers) {
+        await delay(historyDelay());
+        await beforeHistoryResponse();
       }
-      await delay(reportListDelay());
-      await beforeUnpagedReportResponse();
-      await fulfillJson(route, { items: current ? [current] : [] });
-      onUnpagedReportResponse();
+      const value = calibers && savedReport()?.["statCaliber"];
+      const items = value ? [value] : [];
+      await fulfillJson(route, { page: 1, pageSize: 20, items, total: items.length });
+      if (calibers) onHistoryResponse();
       return;
     }
     if (path === "/reports" && request.method() === "POST") {
@@ -101,8 +107,8 @@ async function installBaseRemoteApi(
       await fulfillJson(route, { items: [{ name: "climate" }] });
       return;
     }
-    if (["/assets/tables", "/assets/layers", "/indicators"].includes(path)) {
-      await fulfillJson(route, { items: [] });
+    if (["/assets/references/tables", "/indicators/references/items"].includes(path)) {
+      await fulfillJson(route, { items: [], page: 1, pageSize: 20, total: 0 });
       return;
     }
 
@@ -123,12 +129,12 @@ async function chooseOption(page: Page, label: string, value: string): Promise<v
 test("Remote zero-report first creation uses server candidates, then list and edit reload", async ({ page }) => {
   let optionsRequests = 0;
   let optionsResponses = 0;
-  let unpagedReportRequests = 0;
-  let unpagedReportResponses = 0;
-  let firstReportListReleased = false;
-  let releaseFirstReportList: () => void = () => undefined;
-  const firstReportListGate = new Promise<void>((resolve) => {
-    releaseFirstReportList = resolve;
+  let historyRequests = 0;
+  let historyResponses = 0;
+  let firstHistoryReleased = false;
+  let releaseFirstHistory: () => void = () => undefined;
+  const firstHistoryGate = new Promise<void>((resolve) => {
+    releaseFirstHistory = resolve;
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await installBaseRemoteApi(
@@ -140,13 +146,13 @@ test("Remote zero-report first creation uses server candidates, then list and ed
       optionsResponses += 1;
     },
     () => {
-      unpagedReportRequests += 1;
+      historyRequests += 1;
       return 0;
     },
     () => getSavedReport(page),
-    () => { unpagedReportResponses += 1; },
+    () => { historyResponses += 1; },
     async () => {
-      if (!firstReportListReleased) await firstReportListGate;
+      if (!firstHistoryReleased) await firstHistoryGate;
     },
   );
 
@@ -159,12 +165,12 @@ test("Remote zero-report first creation uses server candidates, then list and ed
   const reportType = page.getByRole("combobox", { name: "报表类型" });
   await expect(reportType).toContainText("请选择报表类型");
   await expect.poll(() => optionsResponses).toBe(1);
-  await expect.poll(() => unpagedReportRequests).toBeGreaterThan(0);
-  expect(unpagedReportResponses).toBe(0);
+  await expect.poll(() => historyRequests).toBeGreaterThan(0);
+  expect(historyResponses).toBe(0);
   await chooseOption(page, "报表类型", "CLIMATE_SUMMARY");
-  firstReportListReleased = true;
-  releaseFirstReportList();
-  await expect.poll(() => unpagedReportResponses).toBeGreaterThan(0);
+  firstHistoryReleased = true;
+  releaseFirstHistory();
+  await expect.poll(() => historyResponses).toBeGreaterThan(0);
   await chooseOption(page, "主题域", "climate");
   await chooseOption(page, "归属部门", "North region");
   await chooseOption(page, "统计周期", "P7");
@@ -177,7 +183,7 @@ test("Remote zero-report first creation uses server candidates, then list and ed
 
   await expect(page.locator(".page-title")).toContainText("报表资产");
   await expect(page.getByText("RPT_CLIMATE_001", { exact: false })).toBeVisible();
-  await expect.poll(() => unpagedReportRequests).toBeGreaterThan(0);
+  await expect.poll(() => historyRequests).toBeGreaterThan(0);
   expect(optionsRequests).toBeGreaterThanOrEqual(1);
   expect(getSavedReport(page)?.["type"]).toBe("CLIMATE_SUMMARY");
   expect(getSavedReport(page)?.["statPeriod"]).toBe("P7");
@@ -213,9 +219,13 @@ test("Remote short report editor keeps the save error visible after keyboard sub
   await page.goto("/report-assets/RPT_CLIMATE_001/edit");
   const name = page.getByLabel("报表名称");
   await name.fill("Edited summary");
+  await expect(page.locator(".report-picker-grid")).toHaveAttribute("aria-busy", "false");
   await page.locator(".report-picker-search input").last().focus();
   const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   await page.keyboard.press(tab);
+  await expect(page.getByRole("combobox", { name: "每页条数" }).last()).toBeFocused();
+  await page.keyboard.press(tab);
+  await expect(page.locator(".fab-actions button").first()).toBeFocused();
   await page.keyboard.press(tab);
   const save = page.getByRole("button", { name: "保存修改", exact: true });
   await expect(save).toBeFocused();
@@ -290,11 +300,11 @@ for (const outcome of ["success", "failure"]) {
     const submissions = await installEditableReport(page);
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
-    await page.route("**/api/indicators*", async (route) => {
+    await page.route("**/api/indicators/references/items*", async (route) => {
       await pending;
       if (outcome === "failure") return fulfillJson(route, { error: { code: "SERVICE_UNAVAILABLE" } }, 503);
-      const items = Array.from({ length: 8 }, (_, i) => ({ id: `CLIMATE_${i}`, name: `Climate ${i}` }));
-      await fulfillJson(route, { items });
+      const items = Array.from({ length: 8 }, (_, i) => ({ indicatorId: `CLIMATE_${i}`, indicatorName: `Climate ${i}` }));
+      await fulfillJson(route, { page: 1, pageSize: 20, total: items.length, items });
     });
 
     await page.setViewportSize({ width: 568, height: 320 });
@@ -354,7 +364,7 @@ test("Remote report editor explains missing options only after historical values
   await expect(page.getByRole("combobox", { name: "报表类型" })).toContainText("CLIMATE_SUMMARY");
 });
 
-test("Remote report list finishing first cannot overwrite authoritative candidates", async ({ page }) => {
+test("Remote report history finishing first cannot overwrite authoritative candidates", async ({ page }) => {
   const completed = new Set<string>();
   await installBaseRemoteApi(
     page,
@@ -363,12 +373,9 @@ test("Remote report list finishing first cannot overwrite authoritative candidat
       await fulfillJson(route, { options: reportOptions });
       completed.add("options");
     },
-    () => {
-      // getReportList() is the unpaged request used to retain legacy values.
-      return 5;
-    },
+    () => 5,
     () => null,
-    () => { completed.add("reports"); },
+    () => { completed.add("history"); },
   );
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -378,7 +385,7 @@ test("Remote report list finishing first cannot overwrite authoritative candidat
   await page.getByRole("combobox", { name: "报表类型" }).click();
   await expect(page.getByRole("option", { name: "CLIMATE_SUMMARY", exact: true })).toBeVisible();
   await expect.poll(() => completed.size).toBe(2);
-  expect([...completed]).toEqual(["reports", "options"]);
+  expect([...completed]).toEqual(["history", "options"]);
 });
 
 test("Remote option failures and stalled responses show an actionable error, preserve input, and never use Mock values", async ({ page }) => {
@@ -478,4 +485,158 @@ test("an empty authoritative dictionary is explained without inventing Remote ca
   const caliber = page.getByRole("combobox", { name: "统计口径" });
   await caliber.fill("source_event");
   await expect(caliber).toHaveValue("source_event");
+});
+
+test("report-options-authority pages references and free text without fetching a full catalog", async ({ page }) => {
+  const requests: string[] = [];
+  const saved = {
+    code: "RPT_LINKED", name: "Linked report", type: "CLIMATE_SUMMARY", domain: "climate",
+    ownerName: "Former owner", ownerDept: "North region", statPeriod: "P7", statCaliber: "Former rule",
+    dataDelay: "Former delay", status: "enabled",
+    relatedTables: [{ tableName: "legacy", tableCn: "Old label" }],
+    relatedIndicators: [{ indicatorId: "OLD", indicatorName: "Historical" }],
+  };
+  const submissions: SavedReport[] = [];
+  let failPeople = true;
+  await installBaseRemoteApi(page, route => fulfillJson(route, { options: reportOptions }), undefined, () => saved);
+  page.on("request", request => {
+    const u = new URL(request.url());
+    if (/^\/api\/(assets\/tables|reports|indicators)$/.test(u.pathname) && !u.searchParams.has("page")) {
+      requests.push("unpaged:" + u.pathname);
+    }
+  });
+  await page.route("**/api/reports/RPT_LINKED", async route => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    submissions.push(route.request().postDataJSON());
+    await fulfillJson(route, { data: saved });
+  });
+  await page.route(url => url.pathname.includes("/references/"), async route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    const isTable = pathname.endsWith("/tables");
+    const kind = searchParams.get("kind") ?? (isTable ? "tables" : "indicators");
+    const keyword = searchParams.get("keyword") || "";
+    const number = Number(searchParams.get("page"));
+    const pageSize = Number(searchParams.get("pageSize"));
+    expect(pageSize).toBe(20);
+    requests.push(`${kind}:${number}:${keyword}`);
+    if (kind === "people" && failPeople) {
+      failPeople = false;
+      return fulfillJson(route, { error: { message: "人员暂不可用" } }, 503);
+    }
+    const matches = Array.from({ length: 22 }, (_, i) => {
+      if (kind === "tables") return {
+        assetId: i + 1, tableName: i >= 20 ? "sales" : `table_${i}`, tableCn: `Label ${i}`,
+        schemaName: `area${i}`, qualifiedName: `area${i}.sales`, domain: "climate", layer: "DWD",
+      };
+      if (kind === "indicators") return { indicatorId: `ENTRY_${i}`, indicatorName: `Choice ${i}` };
+      return `${kind}_${i}`;
+    }).filter(row => JSON.stringify(row).includes(keyword));
+    await fulfillJson(route, {
+      page: number, pageSize, total: matches.length,
+      items: matches.slice((number - 1) * pageSize, number * pageSize),
+    });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/report-assets/RPT_LINKED/edit");
+  await expect(page.getByLabel("报表名称")).toHaveValue(saved.name);
+  // Reference requests are scheduled after the editor renders, independently of navigation.
+  const initial = ["dataDelays:1:", "indicators:1:", "people:1:", "statCalibers:1:", "tables:1:"];
+  await expect.poll(() => [...requests].sort()).toEqual(initial);
+  await expect(page.locator(".report-ref-chip-text")).toHaveText(["legacy", "OLD"]);
+  await expect(page.getByLabel("负责人")).toHaveValue(saved.ownerName);
+  const peopleError = page.getByRole("alert").filter({ hasText: "人员暂不可用" });
+  await peopleError.getByRole("button").click();
+  await expect(page.locator('#report-person-options option[value="people_0"]')).toHaveCount(1);
+  expect([...requests].sort()).toEqual([...initial, "people:1:"].sort());
+
+  const panel = page.locator(".report-history-panel:visible");
+  await page.getByRole("button", { name: "浏览负责人候选" }).click();
+  await panel.getByRole("button", { name: "下一页" }).click();
+  await panel.getByRole("button", { name: "people_21", exact: true }).press("Enter");
+  await expect(page.getByLabel("负责人")).toHaveValue("people_21");
+  await page.getByRole("checkbox", { name: "维护人不同" }).check();
+  await page.getByRole("button", { name: "浏览维护人候选" }).click();
+  await panel.getByRole("textbox").fill("people_20");
+  await expect(page.locator('#report-person-options option[value="people_20"]')).toHaveCount(1);
+  await panel.getByRole("button", { name: "people_20", exact: true }).click();
+  await expect(page.getByLabel("维护人", { exact: true })).toHaveValue("people_20");
+  await expect(page.getByLabel("负责人")).toHaveValue("people_21");
+  await page.getByRole("button", { name: "浏览统计口径候选" }).click();
+  await panel.getByRole("button", { name: "下一页" }).click();
+  await panel.getByRole("button", { name: "statCalibers_21", exact: true }).click();
+  await expect(page.locator('#report-stat-caliber-options option[value="source_event"]')).toHaveCount(1);
+  await page.getByRole("combobox", { name: "统计口径" }).fill("手动录入口径");
+  await expect(page.getByRole("combobox", { name: "统计口径" })).toHaveValue("手动录入口径");
+  await expect(page.getByText("服务端尚未配置统计口径候选", { exact: false })).toHaveCount(0);
+
+  const tables = page.locator(".report-picker").filter({ has: page.getByRole("textbox", { name: "搜索关联表" }) });
+  const indicators = page.locator(".report-picker").filter({ has: page.getByRole("textbox", { name: "搜索关联指标" }) });
+  await tables.getByRole("button", { name: "下一页" }).click();
+  await tables.getByRole("button", { name: /area20\.sales/ }).click();
+  await tables.getByRole("button", { name: /area21\.sales/ }).click();
+  await indicators.getByRole("textbox").fill("ENTRY_21");
+  await indicators.getByRole("button", { name: /ENTRY_21/ }).click();
+  await tables.getByRole("textbox").fill("absent");
+  await expect(tables.locator(".report-picker-item")).toHaveCount(0);
+  await expect.poll(() => requests.includes("tables:1:absent")).toBe(true);
+  await expect(tables.locator(".report-ref-chip-text")).toHaveText(["legacy", "sales", "sales"]);
+  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await expect.poll(() => submissions).toHaveLength(1);
+  expect(submissions[0]).toMatchObject({
+    ownerName: "people_21", maintainerName: "people_20", statCaliber: "手动录入口径", dataDelay: saved.dataDelay,
+    relatedTables: [saved.relatedTables[0], { assetId: 21, tableName: "sales" }, { assetId: 22, tableName: "sales" }],
+    relatedIndicators: [saved.relatedIndicators[0], { indicatorId: "ENTRY_21" }],
+  });
+  expect(requests.filter(value => value.startsWith("unpaged:") || value.includes("手动录入口径"))).toEqual([]);
+  expect(requests).toEqual(expect.arrayContaining([
+    "people:2:", "people:1:people_20", "statCalibers:2:", "tables:2:", "indicators:1:ENTRY_21",
+  ]));
+});
+
+test("report-options-authority keeps private drafts local and rejects stale or malformed history", async ({ page }) => {
+  await installBaseRemoteApi(page, route => fulfillJson(route, { options: reportOptions }));
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const keywords: string[] = [];
+  await page.route("**/api/reports/references/values?*", async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("kind") !== "dataDelays") return route.fallback();
+    const keyword = params.get("keyword") || "";
+    keywords.push(keyword);
+    if (keywords.length === 1) return fulfillJson(route, { items: ["invalid"] });
+    if (keyword === "old") await blocked;
+    const items = keyword ? [keyword + " value"] : ["[已隐藏]", "Initial"];
+    return fulfillJson(route, { items, page: 1, pageSize: 20, total: items.length });
+  });
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/report-assets/new");
+  await page.getByText("更多设置（数据延迟、业务范围标签）").click();
+  const delayInput = page.getByRole("combobox", { name: "数据延迟" });
+  await delayInput.fill("私人草稿");
+  const invalid = page.getByRole("alert").filter({ hasText: "关联资产分页数据格式无效" });
+  await invalid.getByRole("button").click();
+  await expect(page.locator('#report-data-delay-options option[value="Initial"]')).toHaveCount(1);
+  await expect(page.locator('#report-data-delay-options option[value="[已隐藏]"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "浏览数据延迟候选" }).click();
+  const panel = page.locator(".report-history-panel");
+  await expect(panel.getByRole("button", { name: "[已隐藏]" })).toBeDisabled();
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const search = panel.getByRole("textbox");
+  try {
+    await search.fill("old");
+    await expect.poll(() => keywords).toContain("old");
+    await search.fill("new");
+    await expect(panel.getByRole("button", { name: "new value" })).toBeVisible();
+  } finally {
+    release();
+  }
+  await page.waitForLoadState("networkidle");
+  await expect(panel.getByRole("button", { name: "old value" })).toHaveCount(0);
+  await expect(page.locator('#report-data-delay-options option[value="new value"]')).toHaveCount(1);
+  await search.press("Escape");
+  await expect(page.getByRole("button", { name: "浏览数据延迟候选" })).toBeFocused();
+  await expect(delayInput).toHaveValue("私人草稿");
+  expect(keywords).toEqual(["", "", "old", "new"]);
 });
