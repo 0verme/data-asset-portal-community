@@ -115,6 +115,9 @@ class GovernanceTodos:
 
     def _check_assignee(self, name):
         if name is not None:
+            # Start a write transaction even on drivers that ignore FOR UPDATE.
+            # Lock the account before any task rows, as in account management.
+            self.db.execute(update(todo).where(false()).values(row_version=todo.c.row_version))
             rows = self.db.fetch_rows(assignees().where(admin_user.c.username == name).with_for_update())
             if not rows or rows[0]["username"] != name:
                 raise TodoError(422, "ASSIGNEE_UNAVAILABLE", "负责人不可用，请重新选择")

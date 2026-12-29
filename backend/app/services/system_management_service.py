@@ -876,10 +876,10 @@ class SystemManagementService(AuditActorMixin):
         if rows[0].get("role") == "admin" and user["role"] != "admin":
             self._ensure_administrator_remains(exclude_username=username)
 
-        self._core_execute([
+        changed = self._core_execute([
             update(admin_user)
             # pi-lens-ignore: unchecked-throwing-call-python
-            .where(admin_user.c.id == int(rows[0]["id"]))
+            .where(admin_user.c.id == int(rows[0]["id"]), admin_user.c.username == username)
             .values(
                 username=user["username"],
                 display_name=user["displayName"],
@@ -889,6 +889,8 @@ class SystemManagementService(AuditActorMixin):
             )
         ])
         if user["username"] != username:
+            if changed != 1:
+                raise SystemUserNotFoundError(f"User not found: {username}")
             sync_assignee(self._core, username, user["username"])
         after = next((item for item in self.get_users() if item["username"] == user["username"]), None)
         return after, before, user["username"]
@@ -976,10 +978,12 @@ class SystemManagementService(AuditActorMixin):
         before = next((item for item in self.get_users() if item["username"] == username), None)
         if before and before["role"] == "admin":
             self._ensure_administrator_remains(exclude_username=username)
-        self._core_execute([
+        changed = self._core_execute([
             # pi-lens-ignore: unchecked-throwing-call-python
-            delete(admin_user).where(admin_user.c.id == int(rows[0]["id"]))
+            delete(admin_user).where(admin_user.c.id == int(rows[0]["id"]), admin_user.c.username == username)
         ])
+        if changed != 1:
+            raise SystemUserNotFoundError(f"User not found: {username}")
         sync_assignee(self._core, username, None)
         return before
 

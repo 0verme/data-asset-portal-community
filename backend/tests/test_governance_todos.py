@@ -9,11 +9,13 @@ from unittest.mock import patch
 from sqlalchemy import delete, update
 
 from backend.app.db.core import execute_core
+from backend.app.db.facade import active_transaction_connection, get_db_profile
 from backend.app.db.tables import (
     api_asset, asset_table, governance_todo, governance_todo_event, indicator_item,
     operation_log, rbac_role_permission, report_asset,
 )
 from backend.app.services.governance_todo_catalog import TodoError
+from backend.app.services.system_management_service import SystemManagementService
 from backend.app.services.governance_todos import GovernanceTodos, operation_log_service
 from backend.app.contracts.governance_todos import TodoQuery
 from backend.tests import test_parameter_dictionary_boundary as fixtures
@@ -172,6 +174,48 @@ class GovernanceTodoTests(unittest.TestCase):
         self.assertEqual((None, 3), (after["assignee"], after["version"]))
         changes = self.request("GET", path + "/history", 200)["items"]
         self.assertEqual({"before": "new-owner", "after": None}, changes[0]["changes"]["assignee"])
+
+    def test_sqlite_holds_writer_lock_while_validating_assignee(self):
+        if get_db_profile(self.f.profile)["type"] != "sqlite":
+            self.skipTest("SQLite ignores FOR UPDATE")
+        original = GovernanceTodos._check_assignee
+        checks = []
+
+        def verify_lock(service, name):
+            original(service, name)
+            checks.append(active_transaction_connection(self.f.profile).in_transaction)
+
+        with patch.object(GovernanceTodos, "_check_assignee", verify_lock):
+            item = self.create(assignee="p2-maintainer")
+            self.request("POST", ROOT + "/batch", 200, json={
+                "items": [{"id": item["id"], "version": 1}], "assignee": "p2-admin",
+            })
+        self.assertEqual([True, True], checks)
+
+    def test_stale_account_mutation_cannot_orphan_assignments(self):
+        target = self.create(assignee="p2-maintainer")
+        users = "/api/system/users/"
+        old = "p2-maintainer"
+        execute = SystemManagementService._core_execute
+        for method, winner in (("PUT", "first-owner"), ("DELETE", "next-owner")):
+            body = dict(username=winner, displayName="New", status="enabled", role="maintainer")
+            pending = True
+
+            def interleave(service, statements):
+                nonlocal pending
+                if pending:
+                    pending = False
+                    # Commit on an independent connection after the first read.
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        pool.submit(self.request, "PUT", users + old, 200, json=body).result()
+                return execute(service, statements)
+
+            with patch.object(SystemManagementService, "_core_execute", interleave):
+                kwargs = {"json": {**body, "username": "stale-owner"}} if method == "PUT" else {}
+                self.request(method, users + old, 404, **kwargs)
+            self.assertFalse(pending)
+            self.assertEqual(winner, self.request("GET", ROOT + "/" + target["id"], 200)["data"]["assignee"])
+            old = winner
 
     def test_catalog_change_while_projecting_links_fails_closed(self):
         self.assets()
