@@ -254,6 +254,21 @@ class SystemListPaginationTests(unittest.TestCase):
                 self.assertEqual(([], 3), (deep["items"], deep["total"]))
                 self.assertEqual(4, len(self.result_sizes))
 
+    def test_push_navigation_counts_only_sidebar_dimensions_in_one_query(self):
+        page = self.push.get_push_system_page(page=1, page_size=2)
+        with self._client() as client:
+            self.sql.clear()
+            self.result_sizes.clear()
+            nav = client.get("/api/push/systems?view=navigation").json()
+        self.assertEqual({
+            "facets": {k: v for k, v in page["facets"].items() if k != "dept"},
+            "stats": {"systemCount": 7},
+        }, nav)
+        self.assertEqual(1, len(self.result_sizes))
+        self.assertLessEqual(sum(self.result_sizes), 7)
+        for column in ("system_code", "host_name", "dept_name", "p_push_job"):
+            self.assertFalse(any(column in sql for sql in self.sql))
+
     def test_upstream_page_reads_count_filters_and_unload_times_once(self):
         for filters, expected in (({}, 7), ({"status": "enabled"}, 4), ({"keyword": "23:15"}, 7),
                                   ({"keyword": "none"}, 0)):
@@ -333,6 +348,109 @@ class SystemListPaginationTests(unittest.TestCase):
         self.assertTrue(all("jobCount" not in item for item in push))
         filtered = self.push.get_push_systems(importance_level="important")
         self.assertEqual(3, len(filtered))
+
+    def test_editing_metadata_never_replaces_jobs_and_full_writes_have_distinct_field_ids(self):
+        system = dict(id="SYS_EDIT", name="Fixture", abbr="SE", host="fixture.invalid", port=22, auth="密钥认证",
+                      protocol="SFTP", status="enabled")
+        job = dict(cn="Fixture", sourceFileName="fixture.csv", delimiter="|", encoding="UTF-8", freqType="day",
+                   enabled=True, fields=[dict(name=f"col_{i}", cn="测试") for i in range(2)])
+        jobs = [dict(job, id=f"FOO_{i}") for i in range(27)]
+        with patch.object(self.push, "_get_allowed_values", side_effect=lambda key, default: (
+            {"day"} if key == "FREQ_TYPE" else default
+        )) as options:
+            initial = self.push.create_push_system(dict(system, jobs=jobs))
+            self.assertEqual(27, len(initial["jobs"]))
+            self.assertTrue(all(len(j["fields"]) == 2 for j in initial["jobs"]))
+            self.assertEqual(7, options.call_count)
+            with self.assertRaises(PushValidationError):
+                self.push.update_push_system("SYS_EDIT", dict(system, jobs=[]), metadata_only=True)
+            self.sql.clear()
+            saved = self.push.update_push_system("SYS_EDIT", dict(system, name="New"), metadata_only=True)
+            self.assertEqual("New", saved["name"])
+            self.assertNotIn("jobs", saved)
+            self.assertFalse(any("p_push_job" in sql for sql in self.sql))
+            reloaded = self.push.get_push_system_detail("SYS_EDIT")
+            self.assertEqual(initial["jobs"], reloaded["jobs"])
+            self.assertEqual(2, self.connection.execute("SELECT COUNT(*) FROM dwp.p_push_change_log").fetchone()[0])
+            self.assertEqual(2, self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0])
+
+            self.connection.execute("UPDATE dwp.p_push_job SET created_at = '2099-01-01' WHERE job_code = 'FOO_1'")
+            self.connection.commit()
+            self.result_sizes.clear()
+            self.assertEqual("ZZ_NEW", self.push.create_push_job("SYS_EDIT", dict(job, id="ZZ_NEW"))["id"])
+            self.assertLessEqual(sum(self.result_sizes), 5)
+            self.result_sizes.clear()
+            self.assertEqual("RENAMED", self.push.update_push_job("SYS_EDIT", "ZZ_NEW", dict(job, id="RENAMED"))["id"])
+            self.assertLessEqual(sum(self.result_sizes), 8)
+            self.result_sizes.clear()
+            self.push.delete_push_job("SYS_EDIT", "RENAMED")
+            self.assertLessEqual(sum(self.result_sizes), 4)
+            replaced = self.push.update_push_system("SYS_EDIT", dict(system, jobs=jobs[:2]))
+            self.assertEqual(2, len(replaced["jobs"]))
+            self.assertTrue(all(len(j["fields"]) == 2 for j in replaced["jobs"]))
+
+    def test_push_job_views_bound_rows_even_when_the_system_grows(self):
+        path = "/api/push/systems/PUSH_01"
+        with self._client() as client:
+            for extra in (0, 83):
+                if extra:
+                    self.connection.executemany(
+                        "INSERT INTO dwp.p_push_job (job_id,system_id,job_code,job_name,target_file_name) "
+                        "VALUES (?,1,?,'Another job','another.csv')",
+                        [(9000 + i, f"EXTRA_{i}") for i in range(extra)],
+                    )
+                    self.connection.commit()
+                legacy = client.get(path).json()["data"]["jobs"]
+                self.assertEqual(2 + extra, len(legacy))
+                for view, expected in (("summary", 0), ("jobs", 1), ("job", 1)):
+                    with self.subTest(view=view, jobs=len(legacy)):
+                        self.result_sizes.clear()
+                        self.sql.clear()
+                        response = client.get(path, params={
+                            "view": view, "jobId": "JOB_1", "page": len(legacy), "pageSize": 1,
+                        })
+                        self.assertEqual(200, response.status_code)
+                        data = response.json()["data"]
+                        self.assertLessEqual(sum(self.result_sizes), 3)
+                        self.assertLessEqual(len(self.result_sizes), 3)
+                        self.assertEqual(len(legacy), data["jobCount"])
+                        self.assertEqual(expected, len(data["jobs"]))
+                        self.assertNotIn("host", data)
+                        if view == "job":
+                            self.assertEqual([next(j for j in legacy if j["id"] == "JOB_1")], data["jobs"])
+                        else:
+                            self.assertFalse(any("p_push_job_field" in sql for sql in self.sql))
+                        if view == "jobs":
+                            self.assertEqual((len(legacy), legacy[-1]["id"], []),
+                                             (data["total"], data["jobs"][0]["id"], data["jobs"][0]["fields"]))
+                for job_id in ("JOB_3", "job_1", "absent"):
+                    self.assertEqual(404, client.get(path, params={"view": "job", "jobId": job_id}).status_code)
+                self.assertEqual(401, client.get(path + "/admin-detail?view=summary").status_code)
+                self.assertEqual(401, client.put(path + "/metadata", json={}).status_code)
+
+    def test_push_keyword_projection_filters_before_count_and_page(self):
+        self.connection.execute(
+            "UPDATE dwp.p_push_job SET job_name = 'password=syntheticOnly', source_file_name = 'Café%_~' "
+            "WHERE job_id = 11"
+        )
+        self.connection.commit()
+        path = "/api/push/systems/PUSH_01"
+        with self._client() as client:
+            for text, total in (("syntheticOnly", 0), ("已隐藏", 1), ("CAFÉ%_~", 1), ("job_1", 0), ("file_1_", 2)):
+                for page in (1, 3):
+                    with self.subTest(text=text, page=page):
+                        self.statements.clear()
+                        result = client.get(path, params={"view": "jobs", "keyword": text, "page": page, "pageSize": 1})
+                        data = result.json()["data"]
+                        self.assertEqual((total, page, 1, 2), (data["total"], data["page"], data["pageSize"], data["jobCount"]))
+                        self.assertEqual(int(page <= total), len(data["jobs"]))
+                        self.assertNotIn("syntheticOnly", result.text)
+                        for statement in self.statements:
+                            sql, params, _ = _compile_for_jdbc("dws", statement, config={"type": "gaussdb", "schema": "dap"})
+                            self.assertEqual(sql.count("?"), len(params))
+                            self.assertNotIn("POSTCOMPILE", sql)
+            for query in ("view=unknown", "view=job"):
+                self.assertEqual(422, client.get(path + "?" + query).status_code)
 
     def test_push_public_detail_queries_only_selected_system_instead_of_full_list(self):
         detail = self.push.get_push_system_detail("PUSH_07")

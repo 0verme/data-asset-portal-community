@@ -72,7 +72,7 @@ export function PushView({
     setPushSort,
     pushLoaded,
     pushDetailLoading,
-    loadPushDetail,
+    jobPagination,
     pushAuthOptions,
     pushDelimiterOptions,
     pushEncodingOptions,
@@ -178,7 +178,7 @@ export function PushView({
         <ErrorState
           title={t("view.loadFailed")}
           desc={pushError}
-          onRetry={() => { void loadPushData(); void loadPushDetail(); }}
+          onRetry={() => { void loadPushData(); }}
         />
         {pushRoute.page === "systems" ? (
           <TablePagination
@@ -276,8 +276,8 @@ export function PushView({
   if (pushRoute.page === "jobs" && currentSystem) {
     return (
       <PushJobList
+        {...jobPagination}
         system={currentSystem}
-        query={query}
         onBack={pushGoList}
         onOpen={(jobId) => pushGoJob(currentSystem.id, jobId)}
         onEditSystem={

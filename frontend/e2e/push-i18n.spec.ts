@@ -90,9 +90,13 @@ async function installRemotePushFixture(page: Page) {
     } });
     const method = route.request().method();
     const systemPath = "/api/push/systems/SYS_KEEP";
-    if (method === "GET" && path === systemPath) return route.fulfill({ json: { data: publicSystem } });
-    if (method === "GET" && path === `${systemPath}/admin-detail`) return route.fulfill({ json: { data: system } });
-    if (method === "PUT" && (path === systemPath || path === `${systemPath}/jobs/JOB_KEEP`))
+    if (method === "GET" && (path === systemPath || path === `${systemPath}/admin-detail`)) {
+      const item = path === systemPath ? publicSystem : system;
+      const view = new URL(route.request().url()).searchParams.get("view");
+      return route.fulfill({ json: { data: { ...item, jobs: view === "summary" ? [] : item.jobs,
+        jobCount: 1, ...(view === "jobs" && { page: 1, pageSize: 20, total: 1 }) } } });
+    }
+    if (method === "PUT" && (path === `${systemPath}/metadata` || path === `${systemPath}/jobs/JOB_KEEP`))
       return route.fulfill({ json: { data: route.request().postDataJSON() } });
     return route.fulfill({ json: { items: [] } });
   });
@@ -141,10 +145,11 @@ test("Remote: editing in English submits configured system codes and exact deadl
     await expect(page.getByLabel("Connection protocol", { exact: true })).toContainText("传输协议");
     await expect(page.getByLabel("Authentication method", { exact: true })).toContainText("证书认证");
   });
-  const submitted = page.waitForRequest(request => request.method() === "PUT" && request.url().endsWith("/systems/SYS_KEEP"));
+  const submitted = page.waitForRequest(request => request.method() === "PUT" && request.url().endsWith("/systems/SYS_KEEP/metadata"));
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  const { jobs: _jobs, ...metadata } = system;
   expect((await submitted).postDataJSON()).toEqual({
-    ...system, latestOutputTime: "03:05", port: 80, desc: "暂无说明",
+    ...metadata, latestOutputTime: "03:05", port: 80, desc: "暂无说明",
   });
 });
 
@@ -164,4 +169,30 @@ test("Remote: push option parser errors switch language and server diagnostics s
   await page.route(optionsPath, route => route.fulfill({ status: 422, json: { error: { message: diagnostic } } }));
   await page.getByRole("button", { name: "Reload", exact: true }).click();
   await expect(page.getByText(diagnostic, { exact: true })).toBeVisible();
+});
+
+test("Mock: saving and deleting a system refreshes the list and sidebar", async ({ page }) => {
+  test.skip(remote, "Uses the Mock push catalog.");
+  await page.addInitScript(() => localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin" })));
+  await page.goto("/push/DEMO_BI/edit");
+  const name = page.getByLabel("系统名称", { exact: true });
+  await expect(name).toHaveValue("零售经营看板", { timeout: 20_000 });
+  const count = page.getByRole("button", { name: /全部协议/ }).locator(".count");
+  await expect(count).toHaveText(/^[1-9]\d*$/);
+  const initial = Number(await count.textContent());
+  await name.fill("新演示看板");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.locator(".push-title")).toHaveText("新演示看板");
+  await expect(count).toHaveText(String(initial));
+  await page.getByRole("button", { name: "系统列表", exact: true }).click();
+  const card = page.locator(".sys-card").filter({ hasText: "DEMO_BI" });
+  await expect(card).toContainText("新演示看板");
+  await card.click();
+  await page.getByRole("button", { name: "编辑系统", exact: true }).click();
+  await page.getByRole("button", { name: "删除下游系统", exact: true }).click();
+  const confirmation = page.getByRole("alertdialog");
+  await confirmation.getByRole("textbox").fill("DEMO_BI");
+  await confirmation.getByRole("button", { name: "确认删除", exact: true }).click();
+  await expect(count).toHaveText(String(initial - 1));
+  await expect(card).toHaveCount(0);
 });

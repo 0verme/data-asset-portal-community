@@ -174,6 +174,18 @@ class DwsAdapterRegistryTests(unittest.TestCase):
         self.assertEqual([], missing)
         self.assertEqual(set(REVISION_ORDER), set(dws_revisions.registered_revisions()))
 
+    def test_push_audit_capacity_only_adopts_compatible_dws_columns(self):
+        revision = "0029_push_audit_capacity"
+        for table, column in (("p_push_change_log", "before_json"), ("p_push_change_log", "after_json"),
+                              ("p_operation_log", "request_params")):
+            with self.subTest(table=table, column=column):
+                database = FakeDwsDatabase().seed_from_baseline()
+                self.assertIs(RevisionState.APPLIED, inspect_revision(database, CONFIG, revision).state)
+                database.set_nullable(table, column, False)
+                self.assertIs(RevisionState.CONFLICT, inspect_revision(database, CONFIG, revision).state)
+                database.remove_column(table, column)
+                self.assertIs(RevisionState.CONFLICT, inspect_revision(database, CONFIG, revision).state)
+
     def test_unknown_revision_fails_closed(self):
         database = FakeDwsDatabase().seed_from_baseline()
         with self.assertRaises(DwsMigrationError) as error:
@@ -443,21 +455,16 @@ class DwsLegacyUpgradeTests(unittest.TestCase):
 
         self.assertEqual([r for r in REVISION_ORDER], [r.revision for r in results])
         actions = {result.revision: result.action for result in results}
-        # Every revision is applied on a truly old instance except 0011: the
-        # canonical 0003 adapter creates p_push_job with the current (already
-        # widened) column, so 0011 adopts it. Revision 0012 creates the new
-        # table from the canonical DWS baseline and applies only its defaults.
-        self.assertEqual(
-            {"adopt"},
-            {actions["0011_push_job_freq_desc_capacity"]},
-        )
-        self.assertTrue(
-            all(
-                action == "apply"
-                for revision, action in actions.items()
-                if revision not in {"0011_push_job_freq_desc_capacity", "0013_field_filter_index", "0018_lineage_impact_index"}
-            )
-        )
+        # 0003 already creates the wider push description. The 0029 audit
+        # expansion is MySQL-only. Check both DWS adoptions explicitly.
+        self.assertEqual("adopt", actions["0011_push_job_freq_desc_capacity"])
+        self.assertEqual("adopt", actions["0029_push_audit_capacity"])
+        for revision, action in actions.items():
+            if revision not in {
+                "0011_push_job_freq_desc_capacity", "0013_field_filter_index",
+                "0018_lineage_impact_index", "0029_push_audit_capacity",
+            }:
+                self.assertEqual("apply", action, revision)
         self.assertEqual(repository_head(), database.ledger)
 
         asset_columns = set(database.table("p_asset_table").columns)
@@ -847,6 +854,7 @@ class DwsFieldMappingQueryIndexTests(unittest.TestCase):
                 ("0026_asset_field_lookup", "adopt"),
                 ("0027_governance_todos", "adopt"),
                 ("0028_indicator_source_field", "adopt"),
+                ("0029_push_audit_capacity", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -899,6 +907,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0026_asset_field_lookup", "adopt"),
                 ("0027_governance_todos", "adopt"),
                 ("0028_indicator_source_field", "adopt"),
+                ("0029_push_audit_capacity", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -981,6 +990,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0026_asset_field_lookup", "adopt"),
                 ("0027_governance_todos", "adopt"),
                 ("0028_indicator_source_field", "adopt"),
+                ("0029_push_audit_capacity", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -1033,7 +1043,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt"), ("0028_indicator_source_field", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt"), ("0028_indicator_source_field", "adopt"), ("0029_push_audit_capacity", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         category = next(
@@ -1085,7 +1095,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt"), ("0028_indicator_source_field", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt"), ("0028_indicator_source_field", "adopt"), ("0029_push_audit_capacity", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("73", next(
@@ -1160,7 +1170,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt"), ("0028_indicator_source_field", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt"), ("0028_indicator_source_field", "adopt"), ("0029_push_audit_capacity", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("VARCHAR(2000)", database.table("p_root_item").columns["root_example"].type_name)
@@ -1179,7 +1189,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt"), ("0028_indicator_source_field", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt"), ("0028_indicator_source_field", "adopt"), ("0029_push_audit_capacity", "adopt")], [
             (item.revision, item.action) for item in adopted
         ])
         self.assertFalse(any("ADD COLUMN root_example" in sql for sql, _ in database.executed))

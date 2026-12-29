@@ -13,7 +13,7 @@ from .core import (
     fetch_all_core,
     next_pk,
 )
-from .facade import resolve_db_profile_name
+from .facade import active_transaction_connection, get_db_profile, resolve_db_profile_name
 
 
 def rows_from_result(columns, rows) -> list[dict]:
@@ -37,6 +37,22 @@ class CoreAccess:
             raise self._error_factory("数据库服务暂不可用，请稍后重试") from error
         raise self._error_factory(fallback) from error
 
+    def for_update(self, statement):
+        """Reserve a write before reading the row that owns a mutation."""
+        try:
+            profile = self.profile()
+            config = get_db_profile(profile)
+            connection = active_transaction_connection(profile, config=config)
+            if connection is None:
+                raise RuntimeError("Locking reads require an active database transaction")
+            # sqlite3 legacy transaction control starts no transaction for
+            # SELECT and SQLite ignores FOR UPDATE. Reserve the writer now.
+            if config["type"] == "sqlite" and not connection.in_transaction:
+                connection.execute("BEGIN IMMEDIATE")
+            return statement.with_for_update()
+        except Exception as error:
+            self._raise("数据库查询失败", error)
+
     def fetch_rows(self, statement) -> list[dict]:
         try:
             columns, rows = fetch_all_core(self.profile(), statement)
@@ -54,6 +70,14 @@ class CoreAccess:
     def execute_many(self, statement, rows) -> int:
         try:
             return execute_many_core(self.profile(), statement, rows)
+        except Exception as error:
+            self._raise("数据库执行失败", error)
+        return 0
+
+    def insert_rows(self, table, rows) -> int:
+        """Insert rows of bound values, preserving the caller's transaction."""
+        try:
+            return execute_many_core(self.profile(), table.insert(), rows, plain_insert=True)
         except Exception as error:
             self._raise("数据库执行失败", error)
         return 0

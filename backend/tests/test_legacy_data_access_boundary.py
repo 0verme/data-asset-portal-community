@@ -12,7 +12,7 @@ from sqlalchemy.dialects import mysql, postgresql, sqlite
 
 from backend.app.db.core import execute_core
 from backend.app.db.facade import clear_engine_cache, connect_with_profile, database_transaction
-from backend.app.db.tables import admin_user, push_system, system_table
+from backend.app.db.tables import admin_user, push_job, push_job_field, push_system, system_table
 from backend.app.migrations.schema import initialize
 from backend.app.services.auth_service import AuthService, AuthValidationError, build_password_hash
 from backend.app.services.common_code_service import CommonCodeService
@@ -100,7 +100,7 @@ class ParameterBindingRegressionTests(unittest.TestCase):
         self.assert_bound(select(push_system).where(*where), f"%{malicious.lower()}%")
 
         service._db.next_pk = MagicMock(side_effect=[101, 201])
-        statements = service._insert_db_jobs(
+        jobs, fields = service._job_batch(
             7,
             [
                 {
@@ -129,7 +129,9 @@ class ParameterBindingRegressionTests(unittest.TestCase):
                 }
             ],
         )
-        self.assertEqual(2, len(statements))
+        self.assertEqual((1, 1), (len(jobs), len(fields)))
+        statements = [insert(push_job).values(**jobs[0]), insert(push_job_field).values(**fields[0])]
+        self.assert_bound(statements[1], "字段'")
         self.assert_bound(statements[0], malicious)
         for statement in statements:
             self.assertNotIn("DROP TABLE", str(statement.compile(dialect=sqlite.dialect())))

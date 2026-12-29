@@ -6,8 +6,11 @@ from sqlalchemy import String, and_, case, func, or_
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
-from ..security.public_field_policy import redact_public_text, reference_text_masks
+from ..security.public_field_policy import (
+    FIELD_CLASS_CONNECTION, catalog_uri_patterns, public_field_class_visible, reference_text_masks,
+)
 from ..utils.indicator_dimension import DIMENSION_CODE_RE
+from .catalog_text import fold_catalog_label, projected_catalog_label as projected_catalog_label
 from .facade import get_db_profile
 
 
@@ -87,7 +90,8 @@ def _sql_reference_mask(pattern: str) -> str:
     # classes. SQL regexes (notably PG in a C locale) may interpret whitespace
     # and ignore-case differently from Python re. Spell out the extra characters
     # in the bind values without altering any of the displayed input text.
-    pattern = pattern.replace(r"[^\s", "[^" + _LABEL_SPACES).replace(r"\s", "[" + _LABEL_SPACES + "]")
+    pattern = pattern.replace(r"[^\s", "[^" + _LABEL_SPACES).replace(r"[\s", "[" + _LABEL_SPACES)
+    pattern = pattern.replace(r"\s", "[" + _LABEL_SPACES + "]")
     pattern = pattern.replace("A-Za-z", "A-Za-zİıſK")
     return pattern.translate(str.maketrans({"i": "[iİı]", "s": "[sſ]", "k": "[kK]"}))
 
@@ -124,15 +128,51 @@ def _reference_label(element, compiler, **kw):
     return compiler.process(case((may_need_mask, masked), else_=value), **kw)
 
 
-def projected_catalog_label(value: str, profile: str) -> str:
-    # The text policy's locator, credential, URI and path rules use these delimiters.
-    if ":" in value or "=" in value:
-        value = redact_public_text(value, profile=profile)
-    return value
+def public_catalog_label(column, profile):
+    if not public_field_class_visible(FIELD_CLASS_CONNECTION, profile):
+        return ReferenceLabel(column, profile)
+    return _InternalLabel(column)
 
 
-def fold_catalog_label(value: str) -> str:
-    return " ".join(value.split()).casefold()
+class _InternalLabel(FunctionElement):
+    """Catalog users can see a connection endpoint, never its credentials."""
+
+    type = String()
+    inherit_cache = True
+
+
+@compiles(_InternalLabel, "sqlite")
+def _sqlite_internal_label(element, compiler, **kw):
+    (value,) = element.clauses
+    return compiler.process(func.dap_internal_label(value), **kw)
+
+
+@compiles(_InternalLabel)
+def _internal_label(element, compiler, **kw):
+    (value,) = element.clauses
+    mysql = compiler.dialect.name == "mysql"
+
+    def replace(source, pattern, replacement):
+        return func.regexp_replace(source, _sql_reference_mask(pattern), replacement,
+                                   *((1, 0, "i") if mysql else ("gi",)))
+
+    uri, authority, empty_fragment, followed, last = catalog_uri_patterns(
+        max_units=value.type.length * 2 if mysql else None,
+    )
+    keep = "$1" if mysql else r"\1"
+    sanitized = replace(value, authority, keep)
+    sanitized = replace(sanitized, empty_fragment, "")
+    sanitized = replace(sanitized, followed, keep)
+    sanitized = replace(sanitized, last, "")
+    is_uri = func.regexp_like(value, _sql_reference_mask(uri), "i") if mysql else (
+        value.regexp_match(_sql_reference_mask(uri), flags="i")
+    )
+    masked = case((is_uri, sanitized), else_=value)
+    replacement, (_, *patterns) = reference_text_masks("internal")
+    for pattern in patterns:
+        masked = replace(masked, pattern, replacement)
+    maybe_sensitive = or_(value.contains(":"), value.contains("="))
+    return compiler.process(case((maybe_sensitive, masked), else_=value), **kw)
 
 
 def catalog_label_probe(db_profile, statement, name, title, rules, *, profile):

@@ -4,9 +4,13 @@ import os
 import subprocess
 import sys
 import unittest
+import uuid
+from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import delete, insert, select
 from sqlalchemy.exc import IntegrityError
 
@@ -18,6 +22,7 @@ from backend.app.db.facade import (
     execute_sql,
     fetch_all,
     get_db_profile,
+    get_engine,
 )
 from backend.app.db.tables import admin_user
 from backend.scripts.schema_migrate import repository_alembic_head
@@ -72,6 +77,36 @@ class MySQLIntegrationTests(unittest.TestCase):
     def tearDown(self):
         clear_engine_cache()
         self.environment.stop()
+
+    def test_push_audit_upgrade_checks_both_tables_preserves_values_and_resumes(self):
+        revision = import_module("backend.alembic.versions.0029_push_audit_capacity")
+        suffix = uuid.uuid4().hex
+        history, audit = f"history_{suffix}", f"audit_{suffix}"
+        targets = {history: ("before_json", "after_json"), audit: ("request_params",)}
+        with get_engine(self.profile).begin() as db, patch.dict(revision.AUDIT_COLUMNS, targets, clear=True):
+            execute = db.exec_driver_sql
+            execute(f"CREATE TABLE {history} (before_json TEXT COLLATE utf8mb4_bin, after_json LONGTEXT) "
+                    "DEFAULT CHARACTER SET utf8mb4")
+            try:
+                execute(f"INSERT INTO {history} VALUES ('旧值', NULL)")
+                execute(f"CREATE TABLE {audit} (request_params VARCHAR(64)) DEFAULT CHARACTER SET utf8mb4")
+                try:
+                    with Operations.context(MigrationContext.configure(db)):
+                        with self.assertRaisesRegex(RuntimeError, "Incompatible audit column"):
+                            revision.upgrade()
+                        self.assertEqual("text", execute(f"SHOW COLUMNS FROM {history}").first()[1])
+                        execute(f"ALTER TABLE {audit} MODIFY request_params TEXT")
+                        revision.upgrade()
+                        revision.upgrade()
+                    self.assertEqual(("旧值", None), tuple(execute(f"SELECT * FROM {history}").one()))
+                    self.assertIn("utf8mb4_bin", execute(f"SHOW CREATE TABLE {history}").one()[1])
+                    for name, columns in targets.items():
+                        self.assertEqual(["longtext"] * len(columns),
+                                         [row[1] for row in execute(f"SHOW COLUMNS FROM {name}")])
+                finally:
+                    execute(f"DROP TABLE {audit}")
+            finally:
+                execute(f"DROP TABLE {history}")
 
     def test_crud_batch_pagination_unique_constraint_and_rollback(self):
         execute_many(

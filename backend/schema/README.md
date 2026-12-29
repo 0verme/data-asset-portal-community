@@ -63,6 +63,13 @@ DWS logical relationship inventory 由测试层的显式 contract 守护：逐�
 
 沿用[资产字段查询索引](#资产字段查询索引)的备份、维护窗口、同名冲突、异名前缀复用与回退步骤。已有索引须以这两列依次开头，可含额外尾列。规范名称只接受精确的非唯一双列定义。重复执行应无新增 DDL。检查新增索引的写入成本，并用同一字段同时作为结果和来源的样例确认只计一次。SQLite 历史 0017 的兼容范围仍严格限定，额外索引或触发器会阻断该例外。DWS 见[增量兼容说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0028_indicator_source_field)。
 
+### 下游审计容量
+
+`0029_push_audit_capacity` 接在 `0028_indicator_source_field` 之后。旧系统整批 PUT 需写入整份变更前后值，操作日志还会保存脱敏后的双份快照。MySQL 8 的 `TEXT` 最多保存 65,535 字节，多字节字段会更早超限。新库和增量都将 `p_push_change_log.before_json`、`after_json` 及 `p_operation_log.request_params` 设为可空 `LONGTEXT`，保留完整审计记录。仍须核对客户端和服务端的 `max_allowed_packet`、请求大小及可用空间。门户只改系统信息时使用 `/metadata`，审计不含未改动的作业集合。
+
+- 升级前在恢复副本验证数据和备份。MySQL 会隐式提交 DDL，变更可能重建大日志表并等待锁，须预留磁盘和维护窗口。先检查两表三列，再按表合并修改，保留字符集与排序规则。接受无默认值、注释和额外属性的可空 `TEXT`、`MEDIUMTEXT`、`LONGTEXT`。遇到缺列或不兼容定义会停止，人工核实差异后重试。兼容的部分完成状态只扩宽剩余各列。
+- SQLite、PostgreSQL 无物理变更。DWS 通过 [JDBC 适配器](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0029_push_audit_capacity)核验原有可空 `TEXT`。执行 `apply`、`verify`，再重复执行，核对原有内容与新增多字节快照。回退应用保留扩宽列和迁移记录，禁止直接缩列导致审计丢失。如必须恢复数据库，用已验证的备份并先处理期间新增的审计记录。
+
 ### GaussDB(DWS) 8.1.3 fresh-baseline compatibility
 
 当前明确的 DWS fresh-install DDL compatibility 目标为 GaussDB(DWS) 8.1.3，不代表对所有 GaussDB/DWS 8.x 版本作兼容保证。维护者提供的修复前真实 preflight 为 61 条语句中 56 PASS / 5 FAIL；本次针对全部五个实测失败点修复。相关 physical DDL decisions：当次基线中的 42 张表显式声明 `DISTRIBUTE BY REPLICATION/HASH`；不创建 physical `FOREIGN KEY`；不使用 8.1.3 不支持的 `CREATE INDEX IF NOT EXISTS`；`p_operation_log.id` 使用 `BIGSERIAL PRIMARY KEY`，逻辑 schema parser 将其视为 `BIGINT PRIMARY KEY` 并在 DWS reflection 中规范化 sequence-generated default。修复后的完整 DWS preflight 仍需在真实目标环境由维护者执行确认。

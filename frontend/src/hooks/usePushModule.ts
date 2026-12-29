@@ -22,9 +22,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   deletePushJob,
   deletePushSystem,
-  getPushSystemAdminDetail,
-  getPushSystem,
+  getPushDetail,
+  getPushJobPage,
+  savePushSystemMetadata,
   getPushSystemPage,
+  getPushNavigation,
+  type PushNavigation,
   type PushSystemPage,
   savePushJob,
   savePushSystem,
@@ -114,7 +117,15 @@ export interface UsePushModuleResult {
   setPushPageSize: React.Dispatch<React.SetStateAction<number>>;
   setPushSort: React.Dispatch<React.SetStateAction<string>>;
   pushDetailLoading: boolean;
-  loadPushDetail: () => Promise<void>;
+  jobPagination: {
+    query: string;
+    onSearch: (keyword: string) => void;
+    page: number;
+    pageSize: number;
+    total: number;
+    onPageChange: (page: number) => void;
+    onPageSizeChange: (size: number) => void;
+  };
   pushProtocolOptions: DictOption[];
   pushAuthOptions: DictOption[];
   pushDelimiterOptions: DictOption[];
@@ -174,20 +185,27 @@ export function usePushModule({
   const [pushError, setPushError] = useState<{ cause: unknown } | null>(null);
   const [pushListError, setPushListError] = useState<{ cause: unknown } | null>(null);
   const [detailReloadVersion, setDetailReloadVersion] = useState(0);
+  const [listReloadVersion, setListReloadVersion] = useState(0);
   const [pushLoaded, setPushLoaded] = useState(false);
   const [pushView, setPushView] = useState(initialView);
   const [pushFilter, setPushFilter] = useState(initialFilter);
   const [recentSystems, setRecentSystems] = useState<string[]>([]);
-  const [pushAdminDetail, setPushAdminDetail] = useState<PushSystemItem | null>(null);
-  const [pushAdminDetailLoading, setPushAdminDetailLoading] = useState(false);
+  const [jobFilter, setJobFilter] = useState<{ key: string; value: string } | null>(null);
+  const [jobPosition, setJobPosition] = useState({ key: '', page: 1, pageSize: 20 });
+  const [detail, setDetail] = useState<{
+    key: string; system: PublicPushSystem; admin: PushSystemItem | null; total: number;
+  } | null>(null);
   const [pushPage, setPushPage] = useState(1);
   const [pushPageSize, setPushPageSize] = useState(20);
   const [pushSort, setPushSort] = useState('importanceLevel:asc');
+  const [navigation, setNavigation] = useState<PushNavigation | null>(null);
+  const [navigationVersion, setNavigationVersion] = useState(0);
   const [pushPageData, setPushPageData] = useState<PushSystemPage | null>(null);
-  const [publicDetail, setPublicDetail] = useState<PublicPushSystem | null>(null);
   const [pushDetailLoading, setPushDetailLoading] = useState(false);
   const [recentSystemRecords, setRecentSystemRecords] = useState<PublicPushSystem[]>([]);
   const listSequence = useRef(0);
+  const listLifetime = useRef<AbortController | null>(null);
+  const pendingWrites = useRef(new Set<{ owners: (string | undefined)[]; done: Promise<unknown> }>());
   const detailSequence = useRef(0);
   const listKey = JSON.stringify([query, pushFilter.status, pushFilter.protocol, pushFilter.dept,
     pushFilter.importanceLevel, pushPage, pushPageSize, pushSort, canEdit]);
@@ -204,7 +222,7 @@ export function usePushModule({
         keyword: query, status: pushFilter.status || undefined, protocol: pushFilter.protocol || undefined,
         dept: pushFilter.dept || undefined, importanceLevel: pushFilter.importanceLevel || undefined,
         page: pushPage, pageSize: pushPageSize, sortKey: pushSort.split(':')[0], sortDirection: pushSort.split(':')[1],
-      });
+      }, listLifetime.current?.signal);
       if (sequence !== listSequence.current || latestListKey.current !== listKey) return;
       if (result.pageSize !== pushPageSize) setPushPageSize(result.pageSize);
       const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
@@ -218,6 +236,7 @@ export function usePushModule({
         ...result.options.freqTypes,
       ]);
       const deptItems = fallbackOptions(VITE_API_MODE === 'mock' ? [...UPSTREAM_DEPT_OPTIONS, ...result.options.depts] : result.options.depts);
+      setNavigation({ facets: result.facets, stats: result.stats });
       setPushPageData(result);
       setPushSystems(result.items);
       setPushProtocolOptions(protocolItems);
@@ -236,50 +255,134 @@ export function usePushModule({
     }
   }, [query, pushFilter.status, pushFilter.protocol, pushFilter.dept, pushFilter.importanceLevel,
     pushPage, pushPageSize, pushSort, listKey]);
-  const pushReloadRef = useRef(loadPushData);
-  pushReloadRef.current = loadPushData;
-  const retryPushData = useCallback(async (): Promise<void> => {
-    await pushReloadRef.current();
-    setDetailReloadVersion((version) => version + 1);
-  }, []);
+  const listPage = pushRoute.page === 'systems';
+  const loadList = active && listPage;
+  useLayoutEffect(() => {
+    if (!loadList) return;
+    // A list opened while a write was pending may still be in flight when
+    // it commits. Never reuse that GET for the post-commit refresh.
+    const controller = new AbortController();
+    listLifetime.current = controller;
+    return () => {
+      listLifetime.current = null;
+      controller.abort();
+    };
+  }, [loadList, listReloadVersion]);
 
   useLayoutEffect(() => {
-    if (active) void loadPushData();
+    // Route and authorization can settle in the same commit. Do not issue
+    // network requests from an effect already replaced during mount.
+    const sequence = listSequence.current;
+    if (!active) setNavigation(null);
+    if (!active || loadList) setJobFilter(null);
+    if (!loadList) setPushLoading(false);
+    if (loadList) queueMicrotask(() => {
+      if (sequence === listSequence.current) void loadPushData();
+    });
     return () => { listSequence.current += 1; };
-  }, [active, loadPushData]);
+  }, [active, loadList, loadPushData, listReloadVersion]);
+
+  useLayoutEffect(() => {
+    if (!active || loadList || navigation) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      void getPushNavigation(signal).then((result) => {
+        if (signal.aborted) return;
+        setNavigation(result);
+        setPushProtocolOptions(fallbackOptions([...DEFAULT_PROTOCOL_OPTIONS, ...Object.keys(result.facets.protocol)]));
+      }).catch(() => {
+        // Sidebar failure must not block direct links. The system list
+        // always fetches fresh facets and exposes its own retry action.
+      });
+    });
+    return () => controller.abort();
+  }, [active, loadList, navigation, navigationVersion]);
 
   useEffect(() => {
     setPushPage(1);
   }, [query, pushFilter.status, pushFilter.protocol, pushFilter.dept, pushFilter.importanceLevel, pushPageSize, pushSort]);
 
-  const loadPushDetail = useCallback(async (): Promise<void> => {
+  const { sys, page: routePage, job } = pushRoute;
+  // Track visits, including leaving and reopening the same editor. A late
+  // write may invalidate the visible data, but must not replace another form.
+  const screen = useRef<Pick<PushRoute, 'page' | 'sys' | 'job'> | null>(null);
+  useLayoutEffect(() => {
+    screen.current = active ? { page: routePage, sys, job } : null;
+    return () => { screen.current = null; };
+  }, [active, routePage, sys, job, canEdit]);
+
+  const jobList = routePage === 'jobs';
+  const editing = ['sysEdit', 'jobEdit', 'jobNew'].includes(routePage);
+  const jobFilterKey = JSON.stringify([sys, query]);
+  const jobKeyword = jobList ? (jobFilter?.key === jobFilterKey ? jobFilter.value : query.trim()) : '';
+  const positionKey = JSON.stringify([sys, jobKeyword]);
+  const jobPage = jobList && jobPosition.key === positionKey ? jobPosition.page : 1;
+  const jobPageSize = jobPosition.pageSize;
+  const admin = canEdit && ['sysEdit', 'jobEdit', 'fields'].includes(routePage);
+  const jobId = routePage === 'jobEdit' || routePage === 'fields' ? job || undefined : undefined;
+  // Opening the edit form must fetch fields committed since the read-only view.
+  const detailId = active && routePage !== 'systems' ? sys : undefined;
+  const detailKey = JSON.stringify([detailId, routePage, jobId, admin, canEdit, jobKeyword, jobPage, jobPageSize, detailReloadVersion]);
+
+  useLayoutEffect(() => {
     const sequence = ++detailSequence.current;
-    setPublicDetail(null);
-    if (!active || !pushRoute.sys || pushRoute.page === 'systems') {
+    setDetail(null);
+    setPushError(null);
+    if (!detailId) {
       setPushDetailLoading(false);
       return;
     }
+    const controller = new AbortController();
+    const { signal } = controller;
     setPushDetailLoading(true);
-    setPushError(null);
-    try {
-      const detail = await getPushSystem(pushRoute.sys);
-      if (sequence !== detailSequence.current) return;
-      setPublicDetail(detail);
-      setRecentSystemRecords((previous) => [
-        { ...detail, jobCount: detail.jobs.length, jobs: [] },
-        ...previous.filter((item) => item.id !== detail.id),
-      ].slice(0, 6));
-    } catch (error: unknown) {
-      if (sequence === detailSequence.current) setPushError({ cause: error });
-    } finally {
-      if (sequence === detailSequence.current) setPushDetailLoading(false);
+    async function loadDetail(systemId: string) {
+      try {
+        if (editing) {
+          // A reopened editor must not load the pre-commit fields and then
+          // send them back as a full replacement on its next save.
+          const pending = [...pendingWrites.current].filter(({ owners }) => owners.includes(systemId));
+          if (pending.length) await Promise.allSettled(pending.map(({ done }) => done));
+          if (signal.aborted) return;
+        }
+        let system: PublicPushSystem;
+        let item: PushSystemItem | null = null;
+        let total = 0;
+        if (jobList) {
+          const result = await getPushJobPage(systemId, jobPage, jobPageSize, jobKeyword, signal);
+          if (sequence !== detailSequence.current) return;
+          const size = result.pageSize;
+          const page = Math.min(jobPage, Math.max(1, Math.ceil(result.total / size)));
+          setJobPosition({ key: positionKey, page, pageSize: size });
+          if (page !== jobPage || size !== jobPageSize) return;
+          system = result;
+          total = result.total;
+        } else {
+          const result = await getPushDetail(systemId, jobId, admin, signal);
+          if (sequence !== detailSequence.current) return;
+          system = result.system;
+          item = result.admin;
+        }
+        setDetail({ key: detailKey, system, admin: item, total });
+        setRecentSystemRecords((previous) => [
+          { ...system, jobs: [] },
+          ...previous.filter((entry) => entry.id !== system.id),
+        ].slice(0, 6));
+      } catch (error: unknown) {
+        if (sequence === detailSequence.current) setPushError({ cause: error });
+      } finally {
+        if (sequence === detailSequence.current) setPushDetailLoading(false);
+      }
     }
-  }, [active, pushRoute.sys, pushRoute.page]);
-
-  useLayoutEffect(() => {
-    void loadPushDetail();
-    return () => { detailSequence.current += 1; };
-  }, [loadPushDetail, canEdit, detailReloadVersion]);
+    queueMicrotask(() => {
+      if (!signal.aborted) void loadDetail(detailId);
+    });
+    return () => {
+      detailSequence.current += 1;
+      controller.abort();
+    };
+  }, [detailId, editing, jobList, jobId, admin, jobPage, jobPageSize, jobKeyword, positionKey, detailKey]);
 
   useEffect(() => {
     setPushView(initialView || DEFAULT_PUSH_VIEW);
@@ -288,29 +391,6 @@ export function usePushModule({
   useEffect(() => {
     setPushFilter(initialFilter || DEFAULT_PUSH_FILTER);
   }, [initialFilter]);
-
-  useEffect(() => {
-    const needsAdminDetail =
-      canEdit && active && ['sysEdit', 'jobEdit', 'fields'].includes(pushRoute.page || '') && Boolean(pushRoute.sys);
-    if (!needsAdminDetail) {
-      setPushAdminDetail(null);
-      setPushAdminDetailLoading(false);
-      return;
-    }
-    let alive = true;
-    setPushAdminDetail(null);
-    setPushAdminDetailLoading(true);
-    setPushError(null);
-    if (pushRoute.sys) {
-      getPushSystemAdminDetail(pushRoute.sys)
-        .then((detail) => alive && setPushAdminDetail(detail))
-        .catch((error: unknown) => alive && setPushError({ cause: error }))
-        .finally(() => alive && setPushAdminDetailLoading(false));
-    }
-    return () => {
-      alive = false;
-    };
-  }, [active, canEdit, pushRoute.page, pushRoute.sys, detailReloadVersion]);
 
   const rememberSystem = (systemId: string): void => {
     setRecentSystems((prev) => [systemId, ...prev.filter((item) => item !== systemId)].slice(0, 6));
@@ -372,11 +452,40 @@ export function usePushModule({
     pushGoJob(systemId, jobId);
   };
 
+  async function trackWrite(done: Promise<unknown>, ...owners: (string | undefined)[]): Promise<void> {
+    const entry = { owners, done };
+    pendingWrites.current.add(entry);
+    try {
+      await done;
+    } finally {
+      pendingWrites.current.delete(entry);
+    }
+  }
+
+  function canReturnAfterWrite(origin: typeof screen.current, ...affected: (string | undefined)[]): boolean {
+    const current = screen.current;
+    if (!current) return false;
+    if (origin === current) return true;
+    if (current.page === 'systems') setListReloadVersion((version) => version + 1);
+    if (current.sys && affected.includes(current.sys) && ['jobs', 'fields'].includes(current.page)) {
+      setDetailReloadVersion((version) => version + 1);
+    }
+    return false;
+  }
+
+  function invalidateNavigation(): void {
+    setNavigation(null);
+    setNavigationVersion((version) => version + 1);
+  }
+
   const handleSavePushSystem = async (system: PushSystemItem, oldId?: string): Promise<void> => {
+    const origin = screen.current;
     await runProtectedMutation(
       async () => {
-        await savePushSystem(system, oldId);
-        await pushReloadRef.current();
+        const write = oldId ? savePushSystemMetadata(system, oldId) : savePushSystem(system);
+        await trackWrite(write, oldId, system.id);
+        invalidateNavigation();
+        if (!canReturnAfterWrite(origin, oldId, system.id)) return;
         clearModuleNavigationState('push');
         setPushRoute(getPushSystemDetailRoute(system.id) as PushRoute);
         rememberSystem(system.id);
@@ -388,10 +497,12 @@ export function usePushModule({
   };
 
   const handleDeletePushSystem = async (systemId: string): Promise<void> => {
+    const origin = screen.current;
     await runProtectedMutation(
       async () => {
-        await deletePushSystem(systemId);
-        await pushReloadRef.current();
+        await trackWrite(deletePushSystem(systemId), systemId);
+        invalidateNavigation();
+        if (!canReturnAfterWrite(origin, systemId)) return;
         clearModuleNavigationState('push');
         setPushRoute(getModuleListRoute('push') as PushRoute);
         scrollMainToTop();
@@ -402,13 +513,15 @@ export function usePushModule({
   };
 
   const handleSavePushJob = async (job: PushJobItem, oldId?: string): Promise<void> => {
-    if (!pushRoute.sys) return;
+    const systemId = pushRoute.sys;
+    if (!systemId) return;
+    const origin = screen.current;
     await runProtectedMutation(
       async () => {
-        await savePushJob(pushRoute.sys!, job, oldId);
-        await pushReloadRef.current();
+        await trackWrite(savePushJob(systemId, job, oldId), systemId);
+        if (!canReturnAfterWrite(origin, systemId)) return;
         clearModuleNavigationState('push');
-        setPushRoute(getPushInterfaceDetailRoute(pushRoute.sys!, job.id) as PushRoute);
+        setPushRoute(getPushInterfaceDetailRoute(systemId, job.id) as PushRoute);
         scrollMainToTop();
       },
       (error) => pushErrorMessage(error, "error.saveJob", i18n.getFixedT(null, "push")),
@@ -417,12 +530,14 @@ export function usePushModule({
   };
 
   const handleDeletePushJob = async (jobId: string): Promise<void> => {
-    if (!pushRoute.sys) return;
+    const systemId = pushRoute.sys;
+    if (!systemId) return;
+    const origin = screen.current;
     await runProtectedMutation(
       async () => {
-        await deletePushJob(pushRoute.sys!, jobId);
-        await pushReloadRef.current();
-        setPushRoute(getPushSystemDetailRoute(pushRoute.sys!) as PushRoute);
+        await trackWrite(deletePushJob(systemId, jobId), systemId);
+        if (!canReturnAfterWrite(origin, systemId)) return;
+        setPushRoute(getPushSystemDetailRoute(systemId) as PushRoute);
         scrollMainToTop();
       },
       (error) => pushErrorMessage(error, "error.deleteJob", i18n.getFixedT(null, "push")),
@@ -432,8 +547,11 @@ export function usePushModule({
 
   // Page membership must not determine detail access or global statistics.
   const filteredPushSystems = pushSystems;
-  const pushFacets: PushFacets = pushPageData?.facets ?? { status: {}, protocol: {}, dept: {}, importanceLevel: {} };
-  const currentSystem = publicDetail?.id === pushRoute.sys ? publicDetail : null;
+  const pushFacets: PushFacets = navigation
+    ? { dept: {}, ...navigation.facets }
+    : { status: {}, protocol: {}, dept: {}, importanceLevel: {} };
+  const current = detail?.key === detailKey && detail.system.id === sys ? detail : null;
+  const currentSystem = current?.system ?? null;
 
   const currentJob = useMemo(() => {
     if (!currentSystem || !pushRoute.job) return null;
@@ -449,20 +567,29 @@ export function usePushModule({
     [recentSystems, recentSystemRecords],
   );
 
-  const listPage = ['systems', 'sysNew'].includes(pushRoute.page);
   const failure = listPage ? pushListError : pushError;
   return {
     pushSystems,
     pushPage,
     pushPageSize,
     pushTotal: pushPageData?.total ?? 0,
-    pushSystemCount: pushPageData?.stats.systemCount ?? 0,
+    pushSystemCount: navigation?.stats.systemCount ?? 0,
     pushSort,
     setPushPage,
     setPushPageSize,
     setPushSort,
     pushDetailLoading,
-    loadPushDetail,
+    jobPagination: {
+      query: jobKeyword,
+      onSearch: (keyword) => {
+        const value = keyword.trim();
+        setJobFilter({ key: jobFilterKey, value });
+        setJobPosition({ key: JSON.stringify([sys, value]), page: 1, pageSize: jobPageSize });
+      },
+      page: jobPage, pageSize: jobPageSize, total: current?.total ?? 0,
+      onPageChange: (page) => setJobPosition({ key: positionKey, page, pageSize: jobPageSize }),
+      onPageSizeChange: (pageSize) => setJobPosition({ key: positionKey, page: 1, pageSize }),
+    },
     pushProtocolOptions,
     pushAuthOptions,
     pushDelimiterOptions,
@@ -471,7 +598,10 @@ export function usePushModule({
     pushLoading,
     pushError: failure ? pushErrorMessage(failure.cause, listPage ? "error.list" : "error.detail", t) : "",
     pushLoaded,
-    loadPushData: retryPushData,
+    loadPushData: async () => {
+      if (listPage) await loadPushData();
+      else setDetailReloadVersion((version) => version + 1);
+    },
     pushView,
     setPushView,
     pushFilter,
@@ -494,7 +624,7 @@ export function usePushModule({
     currentJob,
     pushDepts,
     recentPushSystems,
-    pushAdminDetail,
-    pushAdminDetailLoading,
+    pushAdminDetail: admin ? current?.admin ?? null : null,
+    pushAdminDetailLoading: admin && pushDetailLoading,
   };
 }

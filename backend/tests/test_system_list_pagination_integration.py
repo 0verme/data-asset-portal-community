@@ -6,10 +6,12 @@ profile. Only synthetic, uniquely named task objects are written/cleaned.
 """
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
@@ -17,11 +19,15 @@ from unittest.mock import patch
 from sqlalchemy import delete, func, insert, select, update
 
 from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
-from backend.app.db.facade import clear_engine_cache, connect_with_profile, database_transaction, get_db_profile
-from backend.app.db.tables import push_job, push_job_field, push_system, upstream_system
+from backend.app.db.facade import (
+    active_transaction_connection, clear_engine_cache, connect_with_profile, database_transaction, get_db_profile,
+)
+from backend.app.db.tables import operation_log, push_change_log, push_job, push_job_field, push_system, upstream_system
 from backend.app.migrations.schema import initialize
 from backend.app.services.common_code_service import common_code_service
-from backend.app.services.push_service import PushService
+from backend.app.services.push_service import (
+    PushDataSourceError, PushJobNotFoundError, PushService, PushSystemNotFoundError,
+)
 from backend.app.services.upstream_service import UpstreamService
 
 
@@ -40,6 +46,9 @@ class _RecordingCursor:
         result = self.cursor.execute(sql) if params is None else self.cursor.execute(sql, params)
         self.record.append((str(sql), params, (perf_counter() - started) * 1000))
         return result
+
+    def executemany(self, sql, params):
+        return self.cursor.executemany(sql, params)
 
     def __getattr__(self, name):
         return getattr(self.cursor, name)
@@ -276,6 +285,195 @@ class _SystemPaginationContract:
             push_system.c.is_deleted == "N", push_system.c.dept_name == labels[0],
         )
         self.assertEqual(fetch_all_core(self.profile, count)[1][0][0], push["total"])
+        self.executed_sql.clear()
+        navigation = self.push.get_push_navigation()
+        self.assertEqual({k: v for k, v in push["facets"].items() if k != "dept"}, navigation["facets"])
+        self.assertEqual(push["stats"]["systemCount"], navigation["stats"]["systemCount"])
+        self.assertEqual(1, len(self.executed_sql))
+
+    def test_job_views_preserve_legacy_order_exact_search_and_one_job_ownership(self):
+        code = self.push_codes[0]
+        execute_statements_core(self.profile, [
+            update(push_job).where(
+                push_job.c.system_id == self.push_ids[0], push_job.c.job_code == self.job_codes[0],
+            ).values(job_name="Café%_~", target_file_name="password=fixtureOnly"),
+        ])
+        legacy = self.push.get_push_system_detail(code)
+        self.executed_sql.clear()
+        for page in (1, 2, 3):
+            self.executed_sql.clear()
+            data = self.push.get_push_system_view(code, "jobs", page=page, page_size=1)
+            self.assertEqual(1, len(self.executed_sql))
+            self.assertNotIn("p_push_job_field", self.executed_sql[0][0])
+            self.assertEqual((2, 2, page), (data["total"], data["jobCount"], data["page"]))
+            self.assertEqual([j["id"] for j in legacy["jobs"][page-1:page]], [j["id"] for j in data["jobs"]])
+        for term, expected in (("CAFÉ%_~", 1), ("cafe", 0), ("fixtureOnly", 0), ("已隐藏", 1)):
+            before = len(self.executed_sql)
+            data = self.push.get_push_system_view(code, "jobs", keyword=term, profile="strict")
+            self.assertEqual(before + 1, len(self.executed_sql))
+            self.assertEqual((2, expected), (data["jobCount"], data["total"]))
+            self.assertNotIn("fixtureOnly", str(data))
+        self.assertFalse(any("p_push_job_field" in sql for sql, _, _ in self.executed_sql))
+        for wrong in (self.job_codes[0].lower(), self.job_codes[2], self.job_codes[3]):
+            with self.assertRaises(PushJobNotFoundError):
+                self.push.get_push_system_view(code, "job", job_id=wrong)
+        for admin in (True, False):
+            self.executed_sql.clear()
+            picked = self.push.get_push_system_view(code, "job", admin=admin, job_id=self.job_codes[1])
+            self.assertEqual(1, len(self.executed_sql))
+            self.assertEqual(admin, "host" in picked)
+            self.assertEqual([self.job_codes[1]], [j["id"] for j in picked["jobs"]])
+            self.assertEqual("fixture_id", picked["jobs"][0]["fields"][0]["name"])
+
+    def test_job_search_uses_the_same_safe_uri_as_the_public_detail(self):
+        from backend.app.fastapi.public_catalog import redact_public_push_system
+
+        code = self.push_codes[0]
+        addresses = [
+            "https://demo.invalid/daily.csv",
+            "https://demo.invalid/daily.csv?mode=visible#",
+            "https://demo.invalid/daily.csv?user=hiddenZero#",
+            "https://demo.invalid/daily.csv#",
+            "https://demo.invalid/daily.csv?mode=visible#source#",
+            "https://demo.invalid/daily.csv?mode=visible&user=hiddenLast#page",
+            "Daily? Research & Development https://demo.invalid/daily.csv ready?",
+            "A? https://demo.invalid/daily.csv?name=test&pwd=hiddenWord ready? &",
+            "https://demo.invalid/daily.csv?mode=visible#footer&auth=visible",
+            "https://demo:synthetic@demo.invalid/archive.csv?user=hiddenOne&mode=visible&pwd=hiddenTwo#view",
+            "jdbc:postgresql://demo.invalid/db?auth=hiddenThree&token=hiddenFour&sslmode=verify-full",
+            "https://demo.invalid/safe.csv?one=1&token=hiddenFive&two=2",
+            "https://demo.invalid/daily.csv?user=hiddenSix&",
+            "https://demo.invalid/daily.csv?&&user=hiddenSeven&&mode=visible&&token=hiddenEight&",
+            "daily.csv https://demo.invalid/file?auth=hiddenNine second https://demo.invalid/log?mode=visible",
+        ]
+        for address in addresses:
+            execute_statements_core(self.profile, [
+                update(push_job).where(push_job.c.system_id == self.push_ids[0],
+                                       push_job.c.job_code == self.job_codes[0]).values(source_file_name=address),
+            ])
+            original = self.push.get_push_system_detail(code)
+            for profile in ("internal", "strict"):
+                projected = redact_public_push_system(original, profile=profile)["jobs"]
+                for term in ("", "demo.invalid", "hidden", "synthetic", "已隐藏", "mode=visible",
+                             "sslmode=verify", "csv?one=1&two", "daily.csv", "daily?", "ready?", "auth=visible", "#"):
+                    with self.subTest(address=address, profile=profile, keyword=term):
+                        result = self.push.get_push_system_view(code, "jobs", keyword=term, profile=profile)
+                        expected = [job["sourceFileName"] for job in projected
+                                    if term in job["sourceFileName"].lower()]
+                        self.assertEqual(len(expected), result["total"])
+                        self.assertEqual(expected, [j["sourceFileName"] for j in result["jobs"]])
+
+    def test_new_admin_views_and_metadata_require_exact_system_code(self):
+        wrong = self.push_codes[0].lower()
+        for view in ("summary", "job"):
+            with self.subTest(view=view), self.assertRaises(PushSystemNotFoundError):
+                self.push.get_push_system_view(wrong, view, admin=True, job_id=self.job_codes[0])
+        with self.assertRaises(PushSystemNotFoundError), database_transaction():
+            self.push._update_push_system(wrong, {}, metadata_only=True)
+
+    def test_job_creation_requires_exact_system_code_before_writing(self):
+        job = dict(id="NEW", cn="Fixture", sourceFileName="fixture.csv", targetFileName="target.csv",
+                   delimiter="|", encoding="UTF-8", freqType="day", enabled=True,
+                   fields=[dict(name="col", cn="测试", type="string")])
+        self.executed_sql.clear()
+        with patch.object(self.push, "_get_allowed_values", side_effect=lambda key, default: (
+            {"day"} if key == "FREQ_TYPE" else default
+        )), self.assertRaises(PushSystemNotFoundError), database_transaction():
+            self.push._create_push_job(self.push_codes[0].lower(), job)
+            self.fail("case-insensitive parent accepted")
+        self.assertFalse(any(sql.lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE"))
+                             for sql, _, _ in self.executed_sql))
+
+    def test_job_writer_reserves_parent_before_validating_child(self):
+        key = self.push_ids[0]
+
+        def contend():
+            # Independent connection, without blocking this test on the outer transaction.
+            with database_transaction():
+                if self.provider == "sqlite":
+                    active_transaction_connection(self.profile).execute("PRAGMA busy_timeout = 0")
+                    execute_statements_core(self.profile, [
+                        update(push_system).where(push_system.c.system_id == key).values(system_name="changed"),
+                    ])
+                    raise AssertionError("unprotected SQLite parent")
+                fetch_all_core(self.profile, select(push_system.c.system_id)
+                               .where(push_system.c.system_id == key).with_for_update(nowait=True))
+                raise AssertionError("unprotected parent")
+
+        class Verified(Exception):
+            pass
+
+        def check(*args, **kwargs):
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                error = executor.submit(contend).exception(timeout=10)
+            original = getattr(error, "orig", error)
+            if self.provider == "postgres":
+                self.assertEqual("55P03", getattr(original, "sqlstate", None), repr(error))
+            elif self.provider == "mysql":
+                self.assertEqual(3572, original.args[0], repr(error))
+            else:
+                self.assertIn("locked", str(original))
+            raise Verified()
+
+        with patch.object(self.push, "_normalize_job_payload", side_effect=check), self.assertRaises(Verified), database_transaction():
+            self.push._create_push_job(self.push_codes[0], {})
+
+    def test_wide_change_history_and_operation_snapshot_round_trip(self):
+        marker = self.push_codes[0]
+        before = {"fields": ["页" * 80] * 300}
+        after = {"fields": ["项" * 80] * 300}
+        snapshot = json.dumps({"before": before, "after": after}, ensure_ascii=False)
+        self.assertGreater(len(snapshot.encode()), 131070)
+        with self.assertRaisesRegex(RuntimeError, "rollback audit probe"):
+            with database_transaction():
+                execute_statements_core(self.profile, [
+                    self.push._insert_change_log(
+                        self.push_ids[0], None, "SYSTEM", marker, "UPDATE_SYSTEM", marker, before, after,
+                    ),
+                    insert(operation_log).values(
+                        module_name="fixture", operation_type="update", operation_object=marker,
+                        request_params=snapshot, result_status="success",
+                    ),
+                ])
+                history = fetch_all_core(self.profile, select(push_change_log.c.before_json, push_change_log.c.after_json)
+                                         .where(push_change_log.c.object_code == marker))[1]
+                operation = fetch_all_core(self.profile, select(operation_log.c.request_params)
+                                           .where(operation_log.c.operation_object == marker))[1]
+                self.assertEqual([(before, after)], [(json.loads(a), json.loads(b)) for a, b in history])
+                self.assertEqual([snapshot], [row[0] for row in operation])
+                raise RuntimeError("rollback audit probe")
+
+    def test_shared_insert_rows_bind_in_column_order_and_roll_back_the_whole_batch(self):
+        job_id = fetch_all_core(self.profile, select(push_job.c.job_id).where(
+            push_job.c.system_id == self.push_ids[0], push_job.c.job_code == self.job_codes[0],
+        ))[1][0][0]
+        start = next_pk(self.profile, push_job_field, push_job_field.c.field_id)
+        rows = [
+            dict(field_id=start + i, job_id=job_id, field_name=f"{self.prefix}field{i}", field_order=i,
+                 field_cn_name=f"字'{i}", field_meaning=None if i == 0 else "%~", data_type="string")
+            for i in range(10)
+        ]
+        rows[1] = dict(reversed(list(rows[1].items())))
+        original = _RecordingCursor.executemany
+        batches = []
+
+        def recorded(cursor, sql, bindings):
+            batches.append(len(bindings))
+            return original(cursor, sql, bindings)
+
+        def stored():
+            return fetch_all_core(self.profile, select(push_job_field.c.field_cn_name, push_job_field.c.field_meaning)
+                                  .where(push_job_field.c.job_id == job_id, push_job_field.c.field_id >= start)
+                                  .order_by(push_job_field.c.field_id))[1]
+
+        with patch.object(_RecordingCursor, "executemany", recorded):
+            with self.assertRaises(PushDataSourceError):
+                with database_transaction():
+                    self.assertEqual(10, self.push._db.insert_rows(push_job_field, rows))
+                    self.assertEqual([(r["field_cn_name"], r["field_meaning"]) for r in rows], [tuple(r) for r in stored()])
+                    self.push._db.insert_rows(push_job_field, rows[:2])
+        self.assertEqual([10, 2], batches)
+        self.assertEqual([], stored())
 
     def test_push_real_details_legacy_fields_empty_and_descending_sort(self):
         result = self.push.get_push_system_page(keyword=self.prefix, page=1, page_size=2, sort_key="id", sort_direction="desc")
@@ -299,6 +497,51 @@ class SQLiteSystemPaginationIntegrationTests(_SystemPaginationContract, unittest
 @unittest.skipUnless(_configured("TEST_DATABASE_PROFILE", "TEST_DATABASE_CONFIG_PATH"), "dedicated PostgreSQL test profile not configured")
 class PostgresSystemPaginationIntegrationTests(_SystemPaginationContract, unittest.TestCase):
     provider = "postgres"
+
+    def _read_across_commit(self, statements, *, after, **params):
+        # Commit immediately after reading the job or the page. READ COMMITTED must not splice
+        # another commit into the response, including a reused numeric key.
+        original = self.push._fetch_rows_logged
+        commits = []
+
+        def interleave(*args, **kwargs):
+            rows = original(*args, **kwargs)
+            if kwargs["purpose"] == after and not commits:
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    executor.submit(execute_statements_core, self.profile, statements).result(timeout=10)
+                commits.append(True)
+            return rows
+
+        with patch.object(self.push, "_fetch_rows_logged", side_effect=interleave):
+            result = self.push.get_push_system_view(self.push_codes[0], **params)
+        self.assertEqual([True], commits)
+        return result
+
+    def test_concurrent_job_change_does_not_split_live_and_matching_counts(self):
+        result = self._read_across_commit([
+            update(push_job).where(push_job.c.system_id == self.push_ids[0],
+                                   push_job.c.job_code == self.job_codes[2])
+            .values(is_deleted="N", job_name=self.job_keyword),
+        ], after="push job page", view="jobs", keyword=self.job_keyword)
+        self.assertEqual((2, 2, 2), (result["jobCount"], result["total"], len(result["jobs"])))
+
+    def test_empty_page_and_total_are_from_one_read(self):
+        result = self._read_across_commit([
+            update(push_job).where(push_job.c.system_id == self.push_ids[0],
+                                   push_job.c.job_code == self.job_codes[2]).values(is_deleted="N"),
+        ], after="push job page", view="jobs", page=3, page_size=1)
+        self.assertEqual((2, 2, []), (result["jobCount"], result["total"], result["jobs"]))
+
+    def test_single_job_does_not_mix_fields_from_another_commit(self):
+        target = select(push_job.c.job_id).where(push_job.c.system_id == self.push_ids[0],
+                                                 push_job.c.job_code == self.job_codes[0])
+        result = self._read_across_commit([
+            update(push_job_field).where(push_job_field.c.job_id.in_(target)).values(field_name="other_id"),
+            update(push_job).where(push_job.c.system_id == self.push_ids[0], push_job.c.job_code == self.job_codes[0])
+            .values(system_id=self.push_ids[1]),
+        ], after="single push job", view="job", job_id=self.job_codes[0])
+        self.assertEqual("fixture_id", result["jobs"][0]["fields"][0]["name"])
+
     profile_env = "TEST_DATABASE_PROFILE"
     config_env = "TEST_DATABASE_CONFIG_PATH"
 

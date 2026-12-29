@@ -253,6 +253,16 @@ class JdbcBatchFastPathTests(unittest.TestCase):
         self.assertEqual(["executemany"], self.cursor.kinds)
         self.assertEqual([(1, "alpha"), (2, "beta")], self.cursor.calls[0][2])
 
+    def test_plain_insert_opt_in_keeps_jdbc_binding_and_rowcount(self):
+        rows = [{"id": 1, "name": "alpha"}, {"name": "字段'", "id": 2}]
+        with _gaussdb_path(self.connection):
+            affected = execute_many_core("primary", insert(_batch_table()), rows, plain_insert=True)
+        self.assertEqual(2, affected)
+        self.assertEqual(["executemany"], self.cursor.kinds)
+        _, sql, bindings = self.cursor.calls[0]
+        self.assertNotIn("字段'", sql)
+        self.assertEqual([(1, "alpha"), (2, "字段'")], bindings)
+
     def test_thousand_rows_use_single_executemany(self):
         table = _batch_table()
         rows = [{"id": index, "name": f"node-{index}"} for index in range(1000)]

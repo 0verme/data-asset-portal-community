@@ -109,6 +109,7 @@ function toPublicSystem(system: PushSystemItem & { systemId?: number | undefined
     status: system.status,
     importanceLevel: system.importanceLevel || 'normal',
     latestOutputTime: system.latestOutputTime || '',
+    ...(system.jobCount !== undefined && { jobCount: system.jobCount }),
     jobs: (system.jobs || []).map((job) => ({
       id: job.id,
       cn: job.cn,
@@ -169,12 +170,29 @@ export interface PushSystemPage {
   stats: { systemCount: number; jobCount: number };
 }
 
-export async function getPushSystemPage(params: PushQueryParams = {}): Promise<PushSystemPage> {
+export interface PushNavigation {
+  facets: Omit<PushSystemPage['facets'], 'dept'>;
+  stats: { systemCount: number };
+}
+
+export async function getPushNavigation(signal: AbortSignal): Promise<PushNavigation> {
+  if (API_MODE === 'mock') return getPushSystemPage({ includeSystemIds: false });
+  const result = await requestRemote('/push/systems', {
+    params: { view: 'navigation' }, signal,
+  }) as PushNavigation;
+  if (!Number.isInteger(result?.stats?.systemCount) || !result.facets?.status
+    || !result.facets.protocol || !result.facets.importanceLevel) {
+    throw new Error('Invalid push navigation');
+  }
+  return result;
+}
+
+export async function getPushSystemPage(params: PushQueryParams = {}, signal?: AbortSignal): Promise<PushSystemPage> {
   const page = Math.max(1, params.page || 1);
   const pageSize = Math.max(1, params.pageSize || 20);
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/push/systems', {
-      params: { ...params, page, pageSize }, timeout: LONG_REQUEST_TIMEOUT,
+      params: { ...params, page, pageSize }, signal, timeout: LONG_REQUEST_TIMEOUT,
     }) as PushSystemPage;
     if (!payload || !Array.isArray(payload.items) || !Number.isFinite(payload.total) || !payload.facets || !payload.options || !payload.stats) {
       throw new Error('Invalid push page payload');
@@ -239,6 +257,72 @@ export async function getPushSystemAdminDetail(systemId: string): Promise<PushSy
   const system = readStore().find((item) => item.id === systemId);
   if (!system) throw new Error(`System not found: ${systemId}`);
   return clone(system);
+}
+
+export interface PushJobPage extends PublicPushSystem {
+  page: number;
+  pageSize: number;
+  total: number;
+  jobCount: number;
+}
+
+export async function getPushJobPage(
+  systemId: string, page: number, pageSize: number, keyword: string, signal: AbortSignal,
+): Promise<PushJobPage> {
+  if (API_MODE === 'remote') {
+    const result = normalizeDetail<PushJobPage>(await requestRemote(`/push/systems/${encodeURIComponent(systemId)}`, {
+      params: { view: 'jobs', page, pageSize, keyword }, signal,
+    }));
+    if (result.page !== page || !Number.isInteger(result.pageSize) || result.pageSize < 1
+      || !Number.isInteger(result.total) || result.total < 0 || !Number.isInteger(result.jobCount)
+      || result.jobCount < result.total || !Array.isArray(result.jobs) || result.jobs.length > result.pageSize) {
+      throw new Error('Invalid push job page');
+    }
+    return result;
+  }
+  const system = await getPushSystem(systemId);
+  const term = keyword.trim().toLowerCase();
+  const matches = system.jobs.filter((job) => !term || [job.cn, job.sourceFileName, job.targetFileName]
+    .some((value) => value.toLowerCase().includes(term)));
+  return {
+    ...system, jobCount: system.jobs.length, page, pageSize, total: matches.length,
+    jobs: matches.slice((page - 1) * pageSize, page * pageSize).map((job) => ({ ...job, desc: '', fields: [] })),
+  };
+}
+
+export async function getPushDetail(
+  systemId: string, jobId: string | undefined, admin: boolean, signal: AbortSignal,
+): Promise<{ system: PublicPushSystem; admin: PushSystemItem | null }> {
+  let detail: PublicPushSystem | PushSystemItem;
+  if (API_MODE === 'remote') {
+    const path = `/push/systems/${encodeURIComponent(systemId)}${admin ? '/admin-detail' : ''}`;
+    detail = normalizeDetail(await requestRemote(path, {
+      params: jobId ? { view: 'job', jobId } : { view: 'summary' }, signal,
+    }));
+  } else {
+    const item = await getPushSystemAdminDetail(systemId);
+    const selected = { ...item, jobCount: item.jobs.length, jobs: item.jobs.filter((job) => job.id === jobId) };
+    detail = admin ? selected : toPublicSystem(selected);
+  }
+  if (!Number.isInteger(detail.jobCount) || !Array.isArray(detail.jobs)
+    || (jobId ? detail.jobs.length !== 1 || detail.jobs[0]?.id !== jobId : detail.jobs.length !== 0)) {
+    throw new Error('Invalid push detail');
+  }
+  if (admin) {
+    const item = detail as PushSystemItem;
+    return { system: toPublicSystem(item), admin: item };
+  }
+  return { system: detail, admin: null };
+}
+
+export async function savePushSystemMetadata(system: PushSystemItem, oldId: string): Promise<void> {
+  const { jobs: _jobs, jobCount: _count, ...metadata } = system;
+  if (API_MODE === 'remote') {
+    await requestRemote(`/push/systems/${encodeURIComponent(oldId)}/metadata`, { method: 'PUT', body: metadata });
+    return;
+  }
+  const existing = await getPushSystemAdminDetail(oldId);
+  await savePushSystem({ ...metadata, jobs: existing.jobs }, oldId);
 }
 
 export async function savePushSystem(system: PushSystemItem, oldId?: string): Promise<PushSystemItem> {

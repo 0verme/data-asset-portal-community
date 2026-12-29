@@ -2194,6 +2194,28 @@ class IndicatorSourceFieldLookup(OrderedLookupIndex):
     columns = ("source_asset_id", "source_field_id")
 
 
+class PushAuditCapacity(DwsRevisionAdapter):
+    revision = "0029_push_audit_capacity"
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        for name, columns in (("p_push_change_log", ("before_json", "after_json")),
+                              ("p_operation_log", ("request_params",))):
+            table = ctx.table(name)
+            for column in columns:
+                spec = table.columns.get(column) if table else None
+                if not spec or _canonical_column_type(spec.type_name) != "TEXT" or not spec.nullable:
+                    return RevisionInspection(
+                        self.revision, RevisionState.CONFLICT, f"incompatible audit column {name}.{column}",
+                    )
+        return RevisionInspection(self.revision, RevisionState.APPLIED, "audit columns already use nullable TEXT")
+
+    def apply(self, ctx: DwsRevisionContext) -> None:
+        # Only MySQL needs a physical alteration.
+        result = self.inspect(ctx)
+        if result.state is RevisionState.CONFLICT:
+            raise DwsMigrationError(self.revision, observed=result.summary, reason="manual audit column repair required")
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2235,6 +2257,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     AssetFieldLookup(),
     GovernanceTodos(),
     IndicatorSourceFieldLookup(),
+    PushAuditCapacity(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

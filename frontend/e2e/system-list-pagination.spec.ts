@@ -39,6 +39,8 @@ function text(item: CatalogItem, key: string): string {
 
 interface FixtureOptions {
   failLists?: boolean;
+  holdNavigation?: Promise<void>;
+  holdWrite?: Promise<void>;
   failOptionsFirst?: boolean;
   maxPageSize?: number;
   onProbe?: (route: Route, url: URL) => Promise<void>;
@@ -48,8 +50,10 @@ interface FixtureOptions {
 async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
   let items: CatalogItem[] = Array.from({ length: 21 }, (_, offset) => kind === 'upstream' ? upstream(offset + 1) : push(offset + 1));
   const lists: URL[] = [];
+  const navigation: URL[] = [];
   const probes: URL[] = [];
   const details: string[] = [];
+  const views: URL[] = [];
   const writes: string[] = [];
   const optionRequests: string[] = [];
   const endpoint = kind === 'upstream' ? '/api/upstreams/systems' : '/api/push/systems';
@@ -102,7 +106,8 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
       return;
     }
     if (path === endpoint && request.method() === 'GET') {
-      lists.push(url);
+      if (url.searchParams.get('view') === 'navigation') navigation.push(url);
+      else lists.push(url);
       if (options.failLists) {
         await route.fulfill({ status: 500, json: { error: { message: 'Synthetic list unavailable' } } });
         return;
@@ -116,6 +121,12 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
           const value = text(item, key);
           if (value) facets[key]![value] = (facets[key]![value] || 0) + 1;
         }
+      }
+      if (query.get('view') === 'navigation') {
+        if (navigation.length === 1) await options.holdNavigation;
+        const { dept: _dept, ...visible } = facets;
+        await route.fulfill({ json: { facets: visible, stats: { systemCount: items.length } } });
+        return;
       }
       let matches = items.filter((item) => {
         if (keys.some((key) => query.get(key) && text(item, key) !== query.get(key))) return false;
@@ -167,6 +178,21 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
       }
       if (request.method() === 'PUT') {
         writes.push(`PUT ${id}`);
+        await options.holdWrite;
+        if (kind === 'push' && path.includes('/jobs/')) {
+          const item = items.find((entry) => entry.id === id);
+          if (!item || !('jobs' in item)) throw new Error('Unknown job owner');
+          const job = request.postDataJSON() as PushSystemItem['jobs'][number];
+          expect(path).toBe(`${endpoint}/${id}/jobs/${job.id}`);
+          item.jobs = [job];
+          await route.fulfill({ json: { data: job } });
+          return;
+        }
+        if (kind === 'push') {
+          expect(path).toBe(`${endpoint}/${id}/metadata`);
+          expect(request.postDataJSON()).not.toHaveProperty('jobs');
+          expect(request.postDataJSON()).not.toHaveProperty('jobCount');
+        }
         const payload = request.postDataJSON() as CatalogItem;
         items = items.map((item) => item.id === id ? { ...item, ...payload } : item);
         await route.fulfill({ json: { data: items.find((item) => item.id === id) } });
@@ -174,12 +200,21 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
       }
       details.push(path);
       const item = items.find((item) => item.id === id);
+      if (item && 'jobs' in item) {
+        views.push(url);
+        const view = url.searchParams.get('view');
+        const jobs = view === 'summary' ? [] : view === 'job'
+          ? item.jobs.filter((job) => job.id === url.searchParams.get('jobId')) : item.jobs;
+        await route.fulfill({ json: { data: { ...item, jobs, jobCount: item.jobs.length,
+          ...(view === 'jobs' && { page: 1, pageSize: 20, total: jobs.length }) } } });
+        return;
+      }
       await route.fulfill({ status: item ? 200 : 404, json: item ? { data: item } : { error: { message: 'Fixture not found' } } });
       return;
     }
     await route.fulfill({ json: { items: [] } });
   });
-  return { lists, details, writes, optionRequests, probes };
+  return { lists, navigation, details, views, writes, optionRequests, probes };
 }
 
 async function choose(page: Page, label: string, option: string) {
@@ -303,6 +338,10 @@ for (const kind of ['upstream', 'push'] as const) {
     await expect(name).toHaveValue(lastName, { timeout: 20_000 });
     const legacyOptionLabel = kind === 'upstream' ? '数据库类型' : '连接协议';
     await expect(page.getByRole('combobox', { name: legacyOptionLabel, exact: true })).toContainText(tail);
+    if (kind === 'push') {
+      expect(api.views.map((url) => url.searchParams.get('view'))).toEqual(['summary']);
+      expect(api.views[0]!.pathname).toMatch(/admin-detail$/);
+    }
     await name.fill(`Edited ${lastName}`);
     await page.getByRole('button', { name: '保存', exact: true }).click();
     const detailTitle = page.locator(kind === 'upstream' ? '.upstream-detail-title' : '.push-title');
@@ -451,15 +490,28 @@ test('system list pagination push: ID probe failure, retry and editing during a 
 
 test('system list pagination push: cross-page job fields and editing keep complete detail', async ({ page }) => {
   test.skip(!remote, 'Explicit remote HTTP fixture contract');
-  await fixture(page, 'push');
+  const api = await fixture(page, 'push');
   await page.goto('/push/PUSH_21/JOB_21');
   await expect(page.locator('.push-title')).toHaveText('Remote job 21', { timeout: 20_000 });
   await expect(page.locator('table.fields')).toContainText('fixture_id');
+  // Another editor committed a field after this detail was opened.
+  await page.route((url) => url.pathname === '/api/push/systems/PUSH_21/admin-detail', async (route) => {
+    const url = new URL(route.request().url());
+    api.views.push(url);
+    const current = push(21);
+    current.jobs[0]!.fields[0]!.name = 'revised_id';
+    await route.fulfill({ json: { data: { ...current, jobCount: 1 } } });
+  });
   await page.getByRole('button', { name: '编辑接口', exact: true }).click();
   await expect(page.getByRole('heading', { name: '编辑推送接口' })).toBeVisible();
   await expect(page.getByLabel('作业名称', { exact: true })).toHaveValue('Remote job 21');
-  await expect(page.getByLabel('字段1字段名', { exact: true })).toHaveValue('fixture_id');
+  await expect(page.getByLabel('字段1字段名', { exact: true })).toHaveValue('revised_id');
   await expect(page.getByRole('combobox', { name: '推送频率', exact: true })).toContainText('only-last');
+  expect(api.views.map((url) => url.searchParams.get('view'))).toEqual(['job', 'job']);
+  for (const url of api.views) {
+    expect(url.pathname).toMatch(/admin-detail$/);
+    expect(url.searchParams.get('jobId')).toBe('JOB_21');
+  }
 });
 
 test('configured upstream options show a visible retry and never substitute Demo candidates', async ({ page }) => {
@@ -536,4 +588,169 @@ test('system list pagination upstream: pending and empty coverage', async ({ pag
   await expect(summary.getByRole('progressbar')).toHaveCount(0);
   await expect(summary.locator('.sidebar-progress-track--empty')).toHaveAttribute('aria-hidden', 'true');
   await expect(summary).toContainText('0 类');
+});
+
+test('system list pagination push: job summaries page independently and only one job loads fields', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  const api = await fixture(page, 'push');
+  const jobs = Array.from({ length: 41 }, (_, i) => push(i + 1).jobs[0]!);
+  const pages: string[] = [];
+  await page.route((url) => url.pathname === '/api/push/systems/PUSH_21', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const n = Number(query.get('page') || '1');
+    const size = Number(query.get('pageSize') || '20');
+    pages.push([query.get('view'), query.get('page'), query.get('pageSize')].join('/'));
+    const matches = jobs.filter((job) => job.targetFileName.includes(query.get('keyword') ?? ''));
+    const rows = matches.slice((n - 1) * size, n * size).map((job) => ({ ...job, fields: [] }));
+    await route.fulfill({ json: { data: { ...push(21), page: n, pageSize: size, total: matches.length,
+      jobCount: jobs.length, jobs: query.has('view') ? rows : jobs } } });
+  });
+  await page.goto('/push/PUSH_21');
+  const rows = page.locator('.push-job-table tbody tr');
+  await expect(rows.first()).toBeVisible({ timeout: 20_000 });
+  expect(pages).toEqual(['jobs/1/20']);
+  await expect(rows).toHaveCount(20);
+  await expect(page.locator('.push-subtitle .sub-count')).toContainText('41');
+  expect(api.lists).toHaveLength(0);
+  expect(api.navigation).toHaveLength(1);
+  const next = page.getByRole('button', { name: '下一页' });
+  await next.click();
+  await expect(rows.first()).toContainText('Remote job 21');
+  await next.click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Remote job 41');
+  await choose(page, '每页条数', '10');
+  await expect(rows).toHaveCount(10);
+  await expect(rows.first()).toContainText('Remote job 1');
+  expect(pages).toEqual(['jobs/1/20', 'jobs/2/20', 'jobs/3/20', 'jobs/1/10']);
+  const search = page.getByRole('searchbox', { name: '按作业名称或文件名搜索' });
+  await search.fill('target_41.csv');
+  expect(pages).toHaveLength(4);
+  await search.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Remote job 41');
+  await page.locator('.push-job-filter').getByRole('button', { name: '清除' }).click();
+  await expect(rows).toHaveCount(10);
+  expect(pages.slice(4)).toEqual(['jobs/1/10', 'jobs/1/10']);
+  expect(api.lists).toHaveLength(0);
+  expect(api.navigation).toHaveLength(1);
+});
+
+for (const isJob of [true, false]) {
+  test(`system list pagination push: delayed save refreshes the current ${isJob ? 'job' : 'list'} without taking over navigation`, async ({ page }) => {
+    test.skip(!remote, 'Explicit remote HTTP fixture contract');
+    let release!: () => void;
+    const holdWrite = new Promise<void>((resolve) => { release = resolve; });
+    const api = await fixture(page, 'push', { holdWrite });
+    try {
+      await page.goto(isJob ? '/push/PUSH_01/JOB_1/edit' : '/push/PUSH_01/edit');
+      const input = page.getByLabel(isJob ? '作业名称' : '系统名称', { exact: true });
+      await expect(input).toHaveValue(isJob ? 'Remote job 1' : 'Remote push 1', { timeout: 20_000 });
+      await input.fill('Updated after navigation');
+      await page.getByRole('button', { name: '保存', exact: true }).click();
+      await expect.poll(() => api.writes).toEqual(['PUT PUSH_01']);
+      await page.locator('.crumb').getByRole('button', { name: isJob ? 'JOB_1' : '系统列表', exact: true }).click();
+      const target = isJob ? page.locator('.push-title') : page.locator('.sys-card').filter({ hasText: 'PUSH_01' });
+      await expect(target).toContainText(isJob ? 'Remote job 1' : 'Remote push 1');
+      release();
+      await expect(target).toContainText('Updated after navigation');
+      if (isJob) expect(api.views).toHaveLength(3);
+      else expect(api.lists).toHaveLength(2);
+    } finally {
+      release();
+    }
+  });
+}
+
+test('system list pagination push: delayed save cannot reuse a pending list from before commit', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  let releaseWrite!: () => void;
+  let releaseList!: () => void;
+  const holdWrite = new Promise<void>((resolve) => { releaseWrite = resolve; });
+  const holdList = new Promise<void>((resolve) => { releaseList = resolve; });
+  let pending = false;
+  const api = await fixture(page, 'push', {
+    holdWrite,
+    onList: async (route, _url, payload) => {
+      if (!pending) {
+        pending = true;
+        await holdList;
+      }
+      if (!page.isClosed()) await route.fulfill({ json: payload });
+    },
+  });
+  try {
+    await page.goto('/push/PUSH_01/edit');
+    const input = page.getByLabel('系统名称', { exact: true });
+    await expect(input).toHaveValue('Remote push 1', { timeout: 20_000 });
+    await input.fill('Committed during list read');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect.poll(() => api.writes).toEqual(['PUT PUSH_01']);
+    await page.locator('.crumb').getByRole('button', { name: '系统列表', exact: true }).click();
+    await expect.poll(() => pending).toBe(true);
+    releaseWrite();
+    await expect.poll(() => api.lists.length).toBe(2);
+    const target = page.locator('.sys-card').filter({ hasText: 'PUSH_01' });
+    await expect(target).toContainText('Committed during list read');
+    releaseList();
+    await expect(target).toContainText('Committed during list read');
+  } finally {
+    releaseWrite();
+    releaseList();
+  }
+});
+
+test('system list pagination push: reopening a job waits for its delayed save before reading fields', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  let release!: () => void;
+  const holdWrite = new Promise<void>((resolve) => { release = resolve; });
+  const api = await fixture(page, 'push', { holdWrite });
+  try {
+    await page.goto('/push/PUSH_01/JOB_1/edit');
+    const fieldName = page.getByLabel('字段1字段名', { exact: true });
+    await expect(fieldName).toHaveValue('fixture_id', { timeout: 20_000 });
+    await fieldName.fill('committed_id');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect.poll(() => api.writes).toEqual(['PUT PUSH_01']);
+    await page.locator('.crumb').getByRole('button', { name: 'JOB_1', exact: true }).click();
+    await expect(page.locator('table.fields')).toContainText('fixture_id');
+    await page.getByRole('button', { name: '编辑接口', exact: true }).click();
+    await expect(page).toHaveURL(/\/push\/PUSH_01\/JOB_1\/edit$/);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(api.views).toHaveLength(2);
+    release();
+    await expect(fieldName).toHaveValue('committed_id');
+    await page.getByLabel('作业名称', { exact: true }).fill('Edited again');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page.locator('.push-title')).toHaveText('Edited again');
+    await expect(page.locator('table.fields')).toContainText('committed_id');
+    expect(api.writes).toHaveLength(2);
+  } finally {
+    release();
+  }
+});
+
+test('system list pagination push: a slow sidebar cannot override refreshed facets after saving', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  let release!: () => void;
+  const holdNavigation = new Promise<void>((resolve) => { release = resolve; });
+  const api = await fixture(page, 'push', { holdNavigation });
+  try {
+    await page.goto('/push/PUSH_21/edit');
+    const protocol = page.getByRole('combobox', { name: '连接协议', exact: true });
+    await expect(protocol).toContainText('TAIL_PROTOCOL', { timeout: 20_000 });
+    await expect.poll(() => api.navigation.length).toBe(1);
+    await protocol.click();
+    await page.getByRole('option', { name: /Custom HTTPS/ }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page.locator('.push-title')).toHaveText('Remote push 21');
+    await expect.poll(() => api.navigation.length).toBe(2);
+    release();
+    await expect(page.locator('.sidebar-filter-group')).not.toHaveCount(0);
+    await expect(page.locator('.sidebar-filter-group').filter({ hasText: '全部协议' })).toContainText('CUSTOM_HTTPS');
+    await expect(page.locator('.sidebar-filter-group').filter({ hasText: '全部协议' })).not.toContainText('TAIL_PROTOCOL');
+    expect(api.lists).toHaveLength(0);
+  } finally {
+    release();
+  }
 });
