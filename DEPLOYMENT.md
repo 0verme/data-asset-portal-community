@@ -361,6 +361,8 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 升级到 `0028_indicator_source_field` 前，检查 `p_indicator_source` 的[现有索引与复用条件](backend/schema/README.md#指标来源字段反查索引)、磁盘空间、锁等待风险和可恢复备份。先在隔离副本演练，维护窗口内执行迁移及核验，复查表详情中的失效字段引用。回退应用时保留索引与迁移记录。需回退整个数据库时，停写后使用已验证的备份，并核对备份之后的业务变更。
 
+升级到 `0029_push_audit_capacity` 前，按[下游审计容量](backend/schema/README.md#下游审计容量)在恢复副本确认历史值、日志表重建空间、锁等待和包大小。MySQL 在维护窗口扩宽三列，重复执行迁移和核验后先发后端再发前端。验证只改系统名称时作业不变，旧整批保存仍保留全部作业、字段及审计。回退依次还原前端、后端，保留扩宽列与迁移记录。
+
 ### 5.1 Fresh database
 
 `schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：

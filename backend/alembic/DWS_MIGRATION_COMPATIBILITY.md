@@ -188,3 +188,7 @@ JDBC 适配器检查 `p_asset_field(asset_id, is_deleted)` 的有序键、非唯
 ## `0028_indicator_source_field`
 
 JDBC 适配器核对 `p_indicator_source(source_asset_id, source_field_id)`，复用 0026 的普通非唯一 B-tree 前缀和同名冲突规则。早期增量在缺表时仅安装当时的来源顺序索引，新增查找索引由 0028 独立核验、创建或采纳。保留原有分布键和按指标排序的索引。回退应用保留新增索引。离线与模拟 JDBC 已覆盖，真实 DWS **NOT RUN**。实例验证见[核验清单](REAL_DWS_VALIDATION.md#0028_indicator_source_field-preflight)。
+
+## `0029_push_audit_capacity`
+
+此版本仅 MySQL 变更物理容量。DWS 适配器逐一核对 `p_push_change_log.before_json`、`after_json` 与 `p_operation_log.request_params` 均为可空 `TEXT`。满足即采纳，不执行变更列的 DDL。缺列、类型或可空性不同会阻断迁移。完成全库核验后再推进到目标版本，应用回退保留原列和记录。

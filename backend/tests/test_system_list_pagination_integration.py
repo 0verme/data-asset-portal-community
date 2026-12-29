@@ -6,6 +6,7 @@ profile. Only synthetic, uniquely named task objects are written/cleaned.
 """
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from sqlalchemy import delete, func, insert, select, update
 
 from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
 from backend.app.db.facade import clear_engine_cache, connect_with_profile, database_transaction, get_db_profile
-from backend.app.db.tables import push_job, push_job_field, push_system, upstream_system
+from backend.app.db.tables import operation_log, push_change_log, push_job, push_job_field, push_system, upstream_system
 from backend.app.migrations.schema import initialize
 from backend.app.services.common_code_service import common_code_service
 from backend.app.services.push_service import PushDataSourceError, PushJobNotFoundError, PushService
@@ -306,6 +307,31 @@ class _SystemPaginationContract:
             self.assertEqual(admin, "host" in picked)
             self.assertEqual([self.job_codes[1]], [j["id"] for j in picked["jobs"]])
             self.assertEqual("fixture_id", picked["jobs"][0]["fields"][0]["name"])
+
+    def test_wide_change_history_and_operation_snapshot_round_trip(self):
+        marker = self.push_codes[0]
+        before = {"fields": ["页" * 80] * 300}
+        after = {"fields": ["项" * 80] * 300}
+        snapshot = json.dumps({"before": before, "after": after}, ensure_ascii=False)
+        self.assertGreater(len(snapshot.encode()), 131070)
+        with self.assertRaisesRegex(RuntimeError, "rollback audit probe"):
+            with database_transaction():
+                execute_statements_core(self.profile, [
+                    self.push._insert_change_log(
+                        self.push_ids[0], None, "SYSTEM", marker, "UPDATE_SYSTEM", marker, before, after,
+                    ),
+                    insert(operation_log).values(
+                        module_name="fixture", operation_type="update", operation_object=marker,
+                        request_params=snapshot, result_status="success",
+                    ),
+                ])
+                history = fetch_all_core(self.profile, select(push_change_log.c.before_json, push_change_log.c.after_json)
+                                         .where(push_change_log.c.object_code == marker))[1]
+                operation = fetch_all_core(self.profile, select(operation_log.c.request_params)
+                                           .where(operation_log.c.operation_object == marker))[1]
+                self.assertEqual([(before, after)], [(json.loads(a), json.loads(b)) for a, b in history])
+                self.assertEqual([snapshot], [row[0] for row in operation])
+                raise RuntimeError("rollback audit probe")
 
     def test_shared_insert_rows_bind_in_column_order_and_roll_back_the_whole_batch(self):
         job_id = fetch_all_core(self.profile, select(push_job.c.job_id).where(

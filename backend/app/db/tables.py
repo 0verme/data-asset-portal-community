@@ -12,6 +12,8 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
+from sqlalchemy.dialects.mysql import LONGTEXT
+
 from .governance_todos_v1 import (
     asset as governance_todo_asset,
     event as governance_todo_event,
@@ -459,7 +461,7 @@ operation_log = _table(
     Column("operation_desc", String(1024)),
     Column("request_method", String(16)),
     Column("request_url", String(512)),
-    Column("request_params", Text),
+    Column("request_params", Text().with_variant(LONGTEXT(), "mysql")),
     Column("result_status", String(16), nullable=False),
     Column("error_message", Text),
     Column("ip_address", String(64)),
@@ -564,8 +566,8 @@ push_change_log = _table(
     Column("object_code", String(128), nullable=False),
     Column("change_type", String(64), nullable=False),
     Column("change_summary", String(1000)),
-    Column("before_json", Text),
-    Column("after_json", Text),
+    Column("before_json", Text().with_variant(LONGTEXT(), "mysql")),
+    Column("after_json", Text().with_variant(LONGTEXT(), "mysql")),
     Column("operator_name", String(64), nullable=False),
     Column("change_time", DateTime),
     Column("trace_id", String(128)),

@@ -230,7 +230,7 @@ CREATE TABLE IF NOT EXISTS p_operation_log (
   user_id VARCHAR(64), user_name VARCHAR(128), dept_name VARCHAR(128),
   module_name VARCHAR(64) NOT NULL, operation_type VARCHAR(32) NOT NULL,
   operation_object VARCHAR(512), operation_desc VARCHAR(1024),
-  request_method VARCHAR(16), request_url VARCHAR(512), request_params TEXT,
+  request_method VARCHAR(16), request_url VARCHAR(512), request_params LONGTEXT,
   result_status VARCHAR(16) NOT NULL DEFAULT 'success', error_message TEXT,
   ip_address VARCHAR(64), user_agent VARCHAR(512), cost_time_ms INTEGER NOT NULL DEFAULT 0,
   remark VARCHAR(512), created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -431,8 +431,8 @@ CREATE TABLE IF NOT EXISTS p_push_change_log (
     object_code VARCHAR(128) NOT NULL,
     change_type VARCHAR(64) NOT NULL,
     change_summary VARCHAR(1000),
-    before_json TEXT,
-    after_json TEXT,
+    before_json LONGTEXT,
+    after_json LONGTEXT,
     operator_name VARCHAR(64) NOT NULL DEFAULT 'system',
     change_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     trace_id VARCHAR(128)
