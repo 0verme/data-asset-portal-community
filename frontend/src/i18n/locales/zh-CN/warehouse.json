@@ -254,6 +254,7 @@
   },
   "retry": "重新加载",
   "emptyFilters": "当前筛选条件下暂无数据表。",
+  "savedIdMismatch": "保存响应中的表 ID 与编辑目标不一致，请刷新核对保存结果。",
   "saveFailed": "保存表失败。",
   "deleteFailed": "删除表失败。"
 }

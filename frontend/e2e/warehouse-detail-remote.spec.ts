@@ -13,6 +13,7 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   let saveAttempts = 0;
   let failDDL = false;
   let failDetail = false;
+  let removed = false;
   let ddl = "CREATE TABLE commerce.order_items (order_id BIGINT);";
   const requests: string[] = [];
   page.on("request", request => {
@@ -33,6 +34,10 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
       }] } });
       case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
       case "/api/assets/42":
+        if (route.request().method() === "DELETE") {
+          removed = true;
+          return route.fulfill({ json: { ok: true } });
+        }
         if (failDetail) return route.fulfill({ status: 503, json: { message: "Detail unavailable." } });
         if (route.request().method() === "PUT") {
           saveAttempts++;
@@ -41,7 +46,10 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
           expect(body.name).toBe(table.name);
           expect(body.domain).toBe("Commerce");
           expect(body.schema).toBe("commerce");
+          if (saveAttempts === 3) return route.fulfill({ json: { data: { ...table, assetId: 43 } } });
           table.owner = body.owner;
+          // Older servers may omit the ID in the update response.
+          return route.fulfill({ json: { data: { ...table, assetId: null } } });
         }
         return route.fulfill({ json: { data: table } });
       case "/api/assets/42/ddl":
@@ -50,7 +58,9 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
       case "/api/system/public-config": return route.fulfill({ json: { data: { site: { display_name: "DAP" } } } });
       case "/api/assets/domains": return route.fulfill({ json: { items: [{ name: "Commerce", count: 1 }] } });
       case "/api/assets/layers": return route.fulfill({ json: { items: [{ code: "DWD", cn: "Curated detail", count: 1 }] } });
-      case "/api/assets/tables": return route.fulfill({ json: { items: [table], total: 1 } });
+      case "/api/assets/tables": return route.fulfill({
+        json: removed ? { items: [], total: 0 } : { items: [table], total: 1 },
+      });
       default: return route.fulfill({ json: { items: [] } });
     }
   });
@@ -98,6 +108,8 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await page.setViewportSize({ width: 1440, height: 900 });
   await filter.fill("absent_field");
   await expect(page.locator(".asset-field-empty-row")).toHaveText("No fields match “absent_field”.");
+  const readinessReads = () => requests.filter(path => path === "GET /api/portal/readiness");
+  expect(readinessReads()).toHaveLength(1);
   failDetail = true;
   await page.getByRole("button", { name: "Edit table" }).click();
   await expect(page.getByText("Could not load the editor")).toBeVisible();
@@ -112,8 +124,11 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await expect(page.getByText("Please retry the update.", { exact: false }).first()).toBeVisible();
   await expect(owner).toHaveValue("Catalog team");
   await save.click();
+  await expect(page).toHaveURL(/order_items\?[^#]*assetId=42/);
   await expect(page.locator(".asset-detail-page .dh-meta")).toContainText("Catalog team");
   expect(saveAttempts).toBe(2);
+  await expect.poll(readinessReads).toHaveLength(2);
+  expect(requests.filter(path => path === "GET /api/assets/tables")).toHaveLength(1);
 
   expect(ddlRequests()).toEqual([]);
   const details = requests.filter(path => path === "GET /api/assets/42").length;
@@ -131,6 +146,37 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   expect(ddlRequests()).toEqual(["GET /api/assets/42/ddl", "GET /api/assets/42/ddl"]);
   expect(requests.filter(path => path === "GET /api/assets/42")).toHaveLength(details);
 
+  // A read-only transition must not refetch the current page or the global
+  // readiness aggregate. Writes still invalidate both.
+  await page.goto("/data-warehouse?layout=list");
+  const open = page.getByRole("button", { name: "Open table details: order_items" }).first();
+  await expect(open).toBeVisible();
+  const catalogReads = () => requests.filter(path => [
+    "GET /api/assets/tables", "GET /api/portal/readiness", "GET /api/assets/domains", "GET /api/assets/layers",
+  ].includes(path));
+  await expect.poll(readinessReads).toHaveLength(3);
+  const beforeDetail = catalogReads();
+  await open.click();
+  await expect(risk).toBeVisible();
+  await page.getByRole("button", { name: "Edit table" }).click();
+  await expect(owner).toHaveValue("Catalog team");
+  expect(catalogReads()).toEqual(beforeDetail);
+  await save.click();
+  await expect(page.getByText("The saved table ID does not match. Refresh to check the result.", { exact: false }).first()).toBeVisible();
+  await expect(owner).toBeVisible();
+  expect(requests).not.toContain("GET /api/assets/43");
+  expect(saveAttempts).toBe(3);
+  await page.getByRole("button", { name: "Delete table" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("textbox").fill(table.name);
+  const beforeDelete = readinessReads().length;
+  await dialog.getByRole("button", { name: "Confirm deletion" }).click();
+  await expect(page.locator(".asset-page .page-sub b")).toHaveText("0");
+  await expect.poll(readinessReads).toHaveLength(beforeDelete + 1);
+  expect(requests.filter(path => path === "DELETE /api/assets/42")).toHaveLength(1);
+  await expect(open).toHaveCount(0);
+
+  removed = false;
   ddl = "";
   await page.goto(detailUrl);
   await page.getByRole("tab", { name: "Create statement" }).click();
@@ -140,7 +186,7 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await expect(page.getByText("此表暂无建表语句。")).toBeVisible();
   await expect(page.getByRole("tab", { name: "建表语句" })).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(ddlUrl);
-  expect(saveAttempts).toBe(2);
+  expect(saveAttempts).toBe(3);
 });
 
 test("long domain names leave the layer and group count readable on mobile", async ({ page }) => {

@@ -91,6 +91,7 @@ export interface UseAssetModuleResult {
   setPage: React.Dispatch<React.SetStateAction<number>>;
   setPageSize: React.Dispatch<React.SetStateAction<number>>;
   totalTables: number;
+  readinessRevision: number;
   loadHomeData: () => Promise<void>;
   detailAsset: AssetTableItem | null;
   detailFields: AssetTableField[];
@@ -146,7 +147,10 @@ export function useAssetModule({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(ASSET_DEFAULT_PAGE_SIZE);
   const [totalTables, setTotalTables] = useState(0);
+  const [readinessRevision, setReadinessRevision] = useState(0);
   const homeRequestRef = useRef(0);
+  // Describe only the page and facets still held by this active module.
+  const loadedHome = useRef({ facets: '', page: '' });
   const facetCacheRef = useRef(new Map<string, Promise<[DomainCountItem[], LayerCountItem[]]>>());
 
   const [detail, setDetail] = useState<{ viewer: string; identity: AssetIdentity; item: AssetTableItem } | null>(null);
@@ -204,12 +208,15 @@ export function useAssetModule({
     setDetailTab(initialDetailTab || DEFAULT_DETAIL_TAB);
   }, [initialDetailTab]);
 
+  const facetKey = JSON.stringify([viewerKey, selectedLayer || '', domain || '']);
+  const pageKey = JSON.stringify([facetKey, page, pageSize, query.trim(), route.readiness]);
+  const needsPage = route.page !== 'detail';
+
   const loadHomeData = useCallback(async (): Promise<void> => {
     const requestId = ++homeRequestRef.current;
     setHomeLoading(true);
     setHomeError('');
     try {
-      const facetKey = JSON.stringify([viewerKey, selectedLayer || '', domain || '']);
       if (!facetCacheRef.current.has(facetKey)) {
         const facetPromise = Promise.all([
           getDomains({ layer: selectedLayer || undefined }),
@@ -222,7 +229,7 @@ export function useAssetModule({
       }
       const facetCached = facetCacheRef.current.get(facetKey);
       const [tablePage, [domainList, layerList]] = await Promise.all([
-        route.page === 'detail' ? null : getAssetTablePage({
+        !needsPage ? null : getAssetTablePage({
           readiness: route.readiness,
           page,
           pageSize,
@@ -235,7 +242,9 @@ export function useAssetModule({
       if (requestId !== homeRequestRef.current) return;
       setDomains(domainList);
       setLayers(layerList);
+      loadedHome.current.facets = facetKey;
       if (!tablePage) return;
+      loadedHome.current.page = pageKey;
       setTables(tablePage.items);
       setTotalTables(tablePage.total);
       if (tablePage.pageSize !== pageSize) setPageSize(tablePage.pageSize);
@@ -248,7 +257,7 @@ export function useAssetModule({
     } finally {
       if (requestId === homeRequestRef.current) setHomeLoading(false);
     }
-  }, [domain, page, pageSize, query, selectedLayer, route.page, route.readiness, viewerKey]);
+  }, [domain, facetKey, needsPage, page, pageKey, pageSize, query, selectedLayer, route.readiness]);
 
   const detailRequestRef = useRef<AbortController | null>(null);
   const loadDetailData = useCallback(async (identity: AssetIdentity): Promise<void> => {
@@ -285,7 +294,16 @@ export function useAssetModule({
   }, [domain, query, selectedLayer, route.readiness]);
 
   useLayoutEffect(() => {
-    if (!active) return undefined;
+    if (!active) {
+      loadedHome.current = { facets: '', page: '' };
+      return;
+    }
+    const loaded = loadedHome.current;
+    if (loaded.facets === facetKey && (!needsPage || loaded.page === pageKey)) {
+      setHomeLoading(false);
+      setHomeError('');
+      return;
+    }
     setHomeLoading(true);
     setHomeError('');
     const timer = setTimeout(loadHomeData, query.trim() ? 250 : 0);
@@ -293,7 +311,7 @@ export function useAssetModule({
       clearTimeout(timer);
       homeRequestRef.current += 1;
     };
-  }, [active, loadHomeData, query]);
+  }, [active, facetKey, loadHomeData, needsPage, pageKey, query, readinessRevision]);
 
   useLayoutEffect(() => {
     if (active && (route.page === 'detail' || route.page === 'edit') && (route.table || route.assetId)) {
@@ -366,15 +384,23 @@ export function useAssetModule({
     }, 'asset:write');
   };
 
+  const invalidateCatalog = () => {
+    homeRequestRef.current += 1;
+    loadedHome.current = { facets: '', page: '' };
+    facetCacheRef.current.clear();
+    setReadinessRevision(current => current + 1);
+  };
+
   const handleSaveTable = async (table: AssetTableItem, oldName?: string): Promise<void> => {
     await runProtectedMutation(
       async () => {
-        const saved = await saveAssetTable(table, {
-          assetId: route.assetId ?? table.assetId,
-          tableName: oldName,
-        });
-        facetCacheRef.current.clear();
-        navigateAsset(getModuleDetailRoute('dwm', saved.name, saved.assetId) as AssetRoute);
+        const targetId = route.assetId ?? table.assetId;
+        const saved = await saveAssetTable(table, { assetId: targetId, tableName: oldName });
+        invalidateCatalog();
+        if (targetId != null && saved.assetId != null && targetId !== saved.assetId) {
+          throw new Error(i18n.t('savedIdMismatch', { ns: 'warehouse' }));
+        }
+        navigateAsset(getModuleDetailRoute('dwm', saved.name, targetId ?? saved.assetId) as AssetRoute);
         setDetailTab(DEFAULT_DETAIL_TAB);
         scrollMainToTop();
       },
@@ -387,7 +413,7 @@ export function useAssetModule({
     await runProtectedMutation(
       async () => {
         await deleteAssetTable({ assetId: route.assetId, tableName });
-        facetCacheRef.current.clear();
+        invalidateCatalog();
         clearModuleNavigationState('dwm');
         if (!route.readiness) setQuery('');
         navigateAsset(getModuleListRoute('dwm') as AssetRoute);
@@ -467,6 +493,7 @@ export function useAssetModule({
     setPage,
     setPageSize,
     totalTables,
+    readinessRevision,
     loadHomeData,
     detailAsset,
     detailFields: detailAsset?.fields || [],

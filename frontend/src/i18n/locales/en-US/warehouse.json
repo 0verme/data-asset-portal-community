@@ -258,6 +258,7 @@
   },
   "retry": "Retry",
   "emptyFilters": "No tables match the current filters.",
+  "savedIdMismatch": "The saved table ID does not match. Refresh to check the result.",
   "saveFailed": "Could not save the table.",
   "deleteFailed": "Could not delete the table.",
   "groupOwner_one": "{{owner}} · {{count}} field",
