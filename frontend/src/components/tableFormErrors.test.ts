@@ -93,3 +93,10 @@ test("empty field lists and primary-key nullability expose actionable field path
   assert.equal(nullablePrimaryKey.fields["row-1"]?.nullable, "主键字段不能可空");
   assert.equal(getTableFieldLabel("fields.row-1.pk", [validRow]), "字段1主键设置");
 });
+
+test("table validation rejects case variants of an existing field like the server", () => {
+  const result = validateTableForm({
+    ...validForm, fields: [validRow, { ...validRow, _key: "second", name: "ORDER_ID" }],
+  }, [], "");
+  assert.equal(result.fields["second"]?.name, "字段名重复");
+});

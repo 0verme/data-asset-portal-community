@@ -13,7 +13,7 @@
 | 字段映射 | `FieldMappingPage.tsx` | `/api/field-mappings/*` | mapping core 表在 baseline；变更日志 DDL 为补充；Community seed |
 | 血缘分析 | `LineagePage.tsx` | `/api/lineage/*` | canonical `p_lineage_*` baseline/migration + demo snapshot；Remote 始终使用 `ASSET_DB_PROFILE`，无 ACTIVE 快照时为空状态 |
 | 词根管理 | `RootView.tsx` | `/api/roots/*` | `backend/schema` baseline；Community seed；remote 与 mock 均可展示 |
-| 指标维护 | `IndicatorView.tsx` | `/api/indicators/*`、`GET /api/indicator-path/tree` | indicator item/path baseline；Community seed |
+| 指标维护 | `IndicatorView.tsx` | `/api/indicators/*`、`GET /api/indicator-path/tree`、`GET /api/assets/references/tables`、`GET /api/assets/references/fields` | indicator item/path baseline；Community seed |
 | 报表资产 | `ReportView.tsx` | `/api/reports/*` | canonical baseline/migration + demo seed；外部数据集不是本模块 route 前置条件 |
 | API 资产 | `ApiAssetView.tsx` | `/api/api-assets/*` | `backend/schema` baseline；Community seed；remote 与 mock 均可展示 |
 | 下游推送 | `PushView.tsx` | `/api/push/*` | canonical baseline/migration + demo metadata；实际推送执行不在当前职责内 |
@@ -105,6 +105,8 @@
 **页面**：指标列表（列表 / 卡片 / 分组视图）、指标详情、新增指标、编辑指标。
 
 在指标列表选择名称或「查看」打开只读详情抽屉。焦点先落在顶部的关闭按钮。按 Tab 进入正文，再用方向键或 Page Down 滚动查看基本信息、维度与状态、业务口径和来源。Tab 和 Shift+Tab 在抽屉内循环。按 Escape 或点击关闭按钮返回列表，原入口仍可用时焦点回到该入口。详情加载失败时，可手动重试或后退。返回列表后，如果同一指标的原按钮仍可用，焦点也会回到该按钮。
+
+编辑指标时只补齐已选表和缺少显示信息的字段。选择「添加来源表」或展开已选来源的下拉框后，可在下方按名称检索和翻页，再从下拉框选择。字段候选限于当前表，切换表会清空上一张表的字段。无需指定字段时可选择整表。已失效的旧引用保留原 ID 和快照，不能用同名表自动替换。候选加载失败后可单独重试，草稿不丢失。
 
 **数据表**：`p_indicator_item`、`p_indicator_path_config`、`p_indicator_change_log`。
 

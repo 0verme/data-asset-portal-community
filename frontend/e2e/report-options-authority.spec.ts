@@ -540,14 +540,15 @@ test("report-options-authority pages references and free text without fetching a
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/report-assets/RPT_LINKED/edit");
   await expect(page.getByLabel("报表名称")).toHaveValue(saved.name);
-  await page.waitForLoadState("networkidle");
-  expect([...requests].sort()).toEqual(["dataDelays:1:", "indicators:1:", "people:1:", "statCalibers:1:", "tables:1:"]);
+  // Reference requests are scheduled after the editor renders, independently of navigation.
+  const initial = ["dataDelays:1:", "indicators:1:", "people:1:", "statCalibers:1:", "tables:1:"];
+  await expect.poll(() => [...requests].sort()).toEqual(initial);
   await expect(page.locator(".report-ref-chip-text")).toHaveText(["legacy", "OLD"]);
   await expect(page.getByLabel("负责人")).toHaveValue(saved.ownerName);
   const peopleError = page.getByRole("alert").filter({ hasText: "人员暂不可用" });
   await peopleError.getByRole("button").click();
   await expect(page.locator('#report-person-options option[value="people_0"]')).toHaveCount(1);
-  expect(requests).toHaveLength(6);
+  expect([...requests].sort()).toEqual([...initial, "people:1:"].sort());
 
   const panel = page.locator(".report-history-panel:visible");
   await page.getByRole("button", { name: "浏览负责人候选" }).click();

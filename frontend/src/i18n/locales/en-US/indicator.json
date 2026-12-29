@@ -59,6 +59,10 @@
     "sql": "Enter the verified SQL query. Leave blank if unknown."
   },
   "source": {
+    "search": "Search {{title}}",
+    "searchHint": "Open a list to show its search and page controls. Choose a match from the list.",
+    "noMatches": "No matches",
+    "pages": "Page {{page}} of {{pages}} · {{total}} results",
     "currentField": "Current source field",
     "selectTable": "Select a source table",
     "optionalField": "Source field (optional)",

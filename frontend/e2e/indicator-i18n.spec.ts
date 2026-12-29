@@ -77,3 +77,35 @@ test("Remote: switching language keeps a failed indicator detail request and its
     await expect(error.getByRole("heading")).toHaveText("Unable to load indicator information");
   });
 });
+
+test("Mock: recreating a field with the same name does not resolve an old indicator ID", async ({ page }) => {
+  test.skip(remote, "Uses the in-memory Mock catalog.");
+  await page.addInitScript(() => {
+    localStorage.setItem("dap_auth", JSON.stringify({ role: "admin", user: "admin", name: "Admin" }));
+  });
+  await page.goto("/indicator-maintenance/new");
+  await expect(page.getByRole("heading", { name: "新增指标" })).toBeVisible();
+  // Seed the same in-memory API used by the editor. A reload would reset the mock store.
+  await page.evaluate(async ([assets, indicators]) => {
+    const { saveAssetTable } = await import(assets!);
+    const { createIndicator } = await import(indicators!);
+    const field = { name: "amount", cn: "金额", type: "bigint" };
+    const table = { name: "amounts", cn: "金额表", layer: "DWD", fields: [field] };
+    const created = await saveAssetTable(table);
+    const assetId = created.assetId;
+    await createIndicator({
+      id: "TEST_MOCK", name: "合计", registrar: "tester", registeredAt: "2026-01-01", path: "PRD",
+      sources: [{ assetId, fieldId: created.fields[0].fieldId, tableName: "amounts",
+        fieldName: "amount", fieldCn: "金额", availability: "available" }],
+    });
+    await saveAssetTable({ ...table, fields: [] }, { assetId });
+    await saveAssetTable(table, { assetId });
+    history.pushState({}, "", "/indicator-maintenance/TEST_MOCK/edit");
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, ["/src/api/assets.ts", "/src/api/indicator.ts"]);
+  const source = page.getByRole("combobox", { name: "来源字段 1" });
+  await expect(source).toHaveText("amount（当前关系不可解析）");
+  await source.click();
+  await page.getByRole("option", { name: "金额 · amount", exact: true }).click();
+  await expect(source).toHaveText("金额 · amount");
+});

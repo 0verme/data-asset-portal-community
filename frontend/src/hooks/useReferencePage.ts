@@ -11,12 +11,16 @@ interface Response<T> {
 }
 
 /** Keep only the requested page. Selection belongs to the form, independently of this request. */
-export function useReferencePage<T>(load: LoadPage<T>, beforeCommit?: () => void) {
+export function useReferencePage<T>(load: LoadPage<T> | null, beforeCommit?: () => void) {
   const [query, setQuery] = useState<ReferenceQuery>({ page: 1, pageSize: 20, keyword: "" });
   const [response, setResponse] = useState<Response<T>>();
   const current = response?.query === query && response.load === load ? response : undefined;
 
   useEffect(() => {
+    if (!load) {
+      setResponse(undefined);
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     const timer = window.setTimeout(async () => {
@@ -47,7 +51,7 @@ export function useReferencePage<T>(load: LoadPage<T>, beforeCommit?: () => void
     items: current?.page?.items ?? [],
     keyword: query.keyword,
     setKeyword: (keyword: string) => setQuery(prev => ({ ...prev, keyword, page: 1 })),
-    loading: !current,
+    loading: load !== null && !current,
     error: current?.error,
     retry: () => setQuery(prev => ({ ...prev })),
     page: query.page,

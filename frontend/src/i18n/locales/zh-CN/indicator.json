@@ -59,6 +59,10 @@
     "sql": "补充已验证的查询 SQL；未知时留空"
   },
   "source": {
+    "search": "检索{{title}}",
+    "searchHint": "展开下拉框后，可在下方检索或翻页，再从下拉框选择。",
+    "noMatches": "没有匹配项",
+    "pages": "第 {{page}} / {{pages}} 页，共 {{total}} 项",
     "currentField": "当前来源字段",
     "selectTable": "请选择来源表",
     "optionalField": "来源字段（可选）",
