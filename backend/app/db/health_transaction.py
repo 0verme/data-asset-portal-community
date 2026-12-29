@@ -45,7 +45,7 @@ class HealthTransaction:
 
 
 @contextmanager
-def transaction(database, check, writing):
+def transaction(database, check, writing, *, final_read=False):
     def stopped():
         return check.stop.is_set() or time.monotonic() >= check.deadline
 
@@ -55,6 +55,9 @@ def transaction(database, check, writing):
         raw.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
         if not writing:
             raw.execute("PRAGMA query_only=ON")
+        if final_read:
+            # Only comparable on this connection, outside the read transaction.
+            version = raw.execute("PRAGMA main.data_version").fetchone()
         raw.set_authorizer(_authorize)
         raw.set_progress_handler(stopped, 128)
         try:
@@ -71,6 +74,10 @@ def transaction(database, check, writing):
                     conn.commit()
                 else:
                     conn.rollback()
+                    if final_read:
+                        raw.set_authorizer(None)
+                        if raw.execute("PRAGMA main.data_version").fetchone() != version:
+                            raise MachineError()
         except Exception:
             if stopped():
                 raise MachineError("BUDGET_EXCEEDED") from None

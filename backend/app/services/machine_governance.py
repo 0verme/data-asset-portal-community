@@ -166,6 +166,18 @@ def _replay(tx, snapshot, query, previous, records):
 
 
 def govern(database, authority, account, credential, query, check):
+    args = database, authority, account, credential, query, check
+    result = _perform(*args)
+    # A WAL writer can revoke access or retire a task during the first
+    # snapshot. Reauthorize and recompute only read-only operations on a
+    # fresh connection under the original deadline. Never repeat a commit.
+    if isinstance(query, ResultsQuery) or query.dryRun:
+        if result != _perform(*args, final_read=True):
+            raise MachineError()
+    return result
+
+
+def _perform(database, authority, account, credential, query, check, *, final_read=False):
     operation = _OPERATIONS[type(query)]
     results = operation == RESULTS
     if not account.governanceSource or operation not in credential.scopes or "catalog.health" not in credential.scopes:
@@ -175,7 +187,7 @@ def govern(database, authority, account, credential, query, check):
     catalog = authority.catalog
     writing = not results and not query.dryRun
     actor = "machine/" + digest(catalog, account.subject)[:32]
-    with transaction(database, check, writing) as tx:
+    with transaction(database, check, writing, final_read=final_read) as tx:
         permissions = authorize(tx.read, account, "governance_todo:read")
         if not results and "governance_todo:write" not in permissions:
             raise denied()

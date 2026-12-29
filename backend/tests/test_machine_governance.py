@@ -343,3 +343,40 @@ class GovernanceTests(unittest.TestCase):
         item, = self.portal.get(BASE).json()["items"]
         self.assertEqual("system", item["source"])
         self.assertEqual(1, self.portal.get(BASE + "/" + item["id"] + "/history").json()["total"])
+
+    def test_wal_changes_inside_each_read_snapshot_block_release(self):
+        from backend.app.services import machine_governance
+
+        self.change("PRAGMA journal_mode=WAL")
+        rid = self.send("reports", submission())["reportId"]
+        task = self.send("todos", command(reportId=rid, positions=[1]))["items"][0]["todoId"]
+        original = machine_governance._tasks
+        for name, query in (("results", dict(reportId=rid, policyRevision=1)),
+                            ("todos", command(reportId=rid, positions=[1], dryRun=True))):
+            for revoke, restore, status, during in (
+                ("UPDATE p_role SET enabled='N' WHERE role_code='reader'",
+                 "UPDATE p_role SET enabled='Y' WHERE role_code='reader'", 403, 1),
+                ("UPDATE p_health_binding SET active='N'", "UPDATE p_health_binding SET active='Y'", 403, 1),
+                ("UPDATE p_governance_todo SET is_deleted='Y'",
+                 "UPDATE p_governance_todo SET is_deleted='N'", 503, 1),
+                ("UPDATE p_governance_todo SET is_deleted='Y'",
+                 "UPDATE p_governance_todo SET is_deleted='N'", 503, 2),
+            ):
+                with self.subTest(name=name, change=revoke, view=during):
+                    calls = 0
+
+                    def concurrent_change(*args):
+                        nonlocal calls
+                        result = original(*args)
+                        calls += 1
+                        if calls == during:
+                            with closing(sqlite3.connect(self.machine.path)) as db, db:
+                                db.execute(revoke)
+                        return result
+
+                    with patch.object(machine_governance, "_tasks", side_effect=concurrent_change):
+                        error = self.send(name, query, status)
+                        self.assertNotIn(task, str(error))
+                    self.assertEqual(during if status == 403 else 2, calls)
+                    self.change(restore)
+                    self.assertEqual(task, self.send(name, query)["items"][0]["todoId"])
