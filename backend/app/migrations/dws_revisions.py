@@ -54,8 +54,7 @@ from .schema import (
     _render_schema_qualified_identifiers,
     baseline_schema,
     baseline_table_statements,
-    lookup_index,
-    matches_index,
+    resolve_index,
 )
 
 
@@ -1598,22 +1597,19 @@ class OrderedLookupIndex(DwsRevisionAdapter):
                 f"{self.table} is missing from the target schema",
             )
         expected = IndexSpec(self.index, self.columns)
-        index = lookup_index(table, expected)
+        index, conflict = resolve_index(ctx.model, table, expected)
+        if conflict:
+            return RevisionInspection(
+                self.revision,
+                RevisionState.CONFLICT,
+                f"{self.index} exists with an unexpected definition",
+                details=(conflict, f"expected={expected!r}", f"observed={index!r}"),
+            )
         if index is None:
             return RevisionInspection(
                 self.revision,
                 RevisionState.NOT_APPLIED,
                 f"{self.index} is absent",
-            )
-        if not matches_index(table, expected, index):
-            return RevisionInspection(
-                self.revision,
-                RevisionState.CONFLICT,
-                f"{self.index} exists with an unexpected definition",
-                details=(
-                    f"expected columns={self.columns!r}, unique=False",
-                    f"observed columns={index.columns!r}, unique={index.unique!r}",
-                ),
             )
         return RevisionInspection(
             self.revision,

@@ -85,7 +85,12 @@ class IndexSpec:
     name: str
     columns: tuple[str, ...]
     unique: bool = False
-    lookup_usable: bool = True
+    # Dialect metadata is checked only for the lookup prefix. Trailing
+    # covering columns can legitimately have different collations.
+    lookup_keys: tuple[bool, ...] = field(default=(), compare=False)
+
+    def supports_lookup(self, columns: tuple[str, ...]) -> bool:
+        return self.columns[:len(columns)] == columns and all(self.lookup_keys[:len(columns)])
 
 
 @dataclass
@@ -104,6 +109,9 @@ class TableSpec:
 @dataclass
 class SchemaModel:
     tables: dict[str, TableSpec] = field(default_factory=dict)
+    # MySQL names indexes per table. Other providers reserve each name
+    # throughout the schema, including on tables outside the DAP inventory.
+    index_owners: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -1079,6 +1087,8 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
     try:
         cursor.execute("SELECT name FROM dwp.sqlite_master WHERE type='table'")
         actual_tables = {_identifier(row[0]) for row in cursor.fetchall()}
+        cursor.execute("SELECT name, tbl_name FROM dwp.sqlite_master WHERE type='index'")
+        model.index_owners = {_identifier(name): _identifier(owner) for name, owner in cursor.fetchall()}
         app_tables = {
             name for name in actual_tables
             if name != "alembic_version" and (name in expected.tables or name.startswith("p_"))
@@ -1114,9 +1124,8 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
                     cursor.execute(f"PRAGMA dwp.index_xinfo({_sqlite_identifier(index_name)})")
                     keys = [item for item in cursor.fetchall() if item[5]]
                     columns = tuple(_identifier(item[2]) for item in keys if item[2] is not None)
-                    usable = not row[4] and all(
-                        item[2] is not None and item[4] == "BINARY" for item in keys
-                    )
+                    ordinary = not row[4] and len(columns) == len(keys)
+                    usable = tuple(ordinary and str(item[4]).upper() == "BINARY" for item in keys)
                     table.indexes[index_name] = IndexSpec(index_name, columns, unique, usable)
             cursor.execute(f"PRAGMA dwp.foreign_key_list({_sqlite_identifier(name)})")
             foreign_keys: dict[int, list[Any]] = {}
@@ -1272,13 +1281,14 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
                 "indexes reflection",
                 "SELECT t.relname, i.relname, ix.indisunique, k.ord, a.attname, "
                 "CASE WHEN ix.indisvalid AND ix.indisready AND ix.indpred IS NULL "
-                "AND ix.indexprs IS NULL AND am.amname='btree' THEN 1 ELSE 0 END "
+                "AND ix.indexprs IS NULL AND am.amname='btree' "
+                "AND ix.indcollation[k.ord::int - 1] = a.attcollation THEN 1 ELSE 0 END "
                 "FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
                 "JOIN pg_index ix ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid "
                 "JOIN pg_am am ON am.oid=i.relam "
                 "JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum,ord) ON TRUE "
                 "LEFT JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum "
-                "WHERE n.nspname=" + placeholder + " AND t.relkind='r' AND k.ord <= ix.indnkeyatts "
+                "WHERE n.nspname=" + placeholder + " AND t.relkind IN ('r','p','m') AND k.ord <= ix.indnkeyatts "
                 "ORDER BY t.relname,i.relname,k.ord",
                 (schema,),
             )
@@ -1670,22 +1680,28 @@ def _reflect_information_schema(connection, config: dict, expected: SchemaModel)
 
         indexes: dict[tuple[str, str], list[Any]] = {}
         for row in index_rows:
-            table_name = _identifier(row[0])
+            table_name, index_name = _identifier(row[0]), _identifier(row[1])
+            if db_type != "mysql":
+                model.index_owners[index_name] = table_name
             if table_name in model.tables:
-                indexes.setdefault((table_name, _identifier(row[1])), []).append(row)
+                indexes.setdefault((table_name, index_name), []).append(row)
         for (table_name, index_name), rows in indexes.items():
             ordered = sorted(rows, key=lambda item: int(item[3]))
             columns = tuple(_identifier(item[4]) for item in ordered if item[4] is not None)
             # Supporting indexes for PK/UNIQUE are intentionally not part of the
             # explicit index contract; unique constraints are compared above.
-            if index_name in model.tables[table_name].indexes or not any(
-                columns == unique for unique in model.tables[table_name].unique_constraints
+            # Retain a reserved lookup name even when a UNIQUE constraint
+            # owns it. A different usable prefix cannot mask this conflict.
+            if (
+                (table_name, index_name) in LOOKUP_INDEXES
+                or index_name in model.tables[table_name].indexes
+                or columns not in model.tables[table_name].unique_constraints
             ):
                 model.tables[table_name].indexes[index_name] = IndexSpec(
                     index_name,
                     columns,
                     bool(not rows[0][2]) if db_type == "mysql" else bool(rows[0][2]),
-                    all(int(row[5]) == 1 for row in rows),
+                    tuple(int(row[5]) == 1 and len(columns) == len(ordered) for row in ordered),
                 )
     finally:
         cursor.close()
@@ -1708,26 +1724,27 @@ LOOKUP_INDEXES = {
 }
 
 
-def lookup_index(table: TableSpec, expected: IndexSpec) -> IndexSpec | None:
-    """Prefer a named object (including a conflict) over an equivalent prefix."""
+def resolve_index(
+    model: SchemaModel, table: TableSpec, expected: IndexSpec
+) -> tuple[IndexSpec | None, str | None]:
+    """Return the physical index (None if absent) and any blocking conflict."""
+    lookup = (table.name, expected.name) in LOOKUP_INDEXES
+    owner = model.index_owners.get(expected.name)
+    if lookup and owner is not None and owner != table.name:
+        return None, f"index name belongs to {owner}"
     named = table.indexes.get(expected.name)
-    if named is not None or (table.name, expected.name) not in LOOKUP_INDEXES:
-        return named
-    return next((
-        index for index in table.indexes.values()
-        if matches_index(table, expected, index)
-    ), None)
-
-
-def matches_index(table: TableSpec, expected: IndexSpec, actual: IndexSpec) -> bool:
-    if actual.unique != expected.unique:
-        return False
-    if (table.name, expected.name) in LOOKUP_INDEXES:
-        if not actual.lookup_usable:
-            return False
-        if actual.name != expected.name:
-            return actual.columns[:len(expected.columns)] == expected.columns
-    return actual.name == expected.name and actual.columns == expected.columns
+    if named is not None:
+        if (
+            named.columns != expected.columns or named.unique != expected.unique
+            or (lookup and not named.supports_lookup(expected.columns))
+        ):
+            return named, "index definition drift"
+        return named, None
+    if lookup:
+        for index in table.indexes.values():
+            if not index.unique and index.supports_lookup(expected.columns):
+                return index, None
+    return None, None
 
 
 def compare_schema(
@@ -1774,11 +1791,12 @@ def compare_schema(
         if expected_table.foreign_keys != actual_table.foreign_keys:
             mismatches.append(SchemaMismatch(table_name, "constraint", "FOREIGN KEY", sorted(expected_table.foreign_keys, key=repr), sorted(actual_table.foreign_keys, key=repr), "foreign key drift"))
         for index_name, expected_index in sorted(expected_table.indexes.items()):
-            actual_index = lookup_index(actual_table, expected_index)
-            if actual_index is None:
-                mismatches.append(SchemaMismatch(table_name, "index", index_name, expected_index, "missing", "missing index"))
-            elif not matches_index(actual_table, expected_index, actual_index):
-                mismatches.append(SchemaMismatch(table_name, "index", index_name, expected_index, actual_index, "index definition drift"))
+            actual_index, conflict = resolve_index(actual, actual_table, expected_index)
+            if actual_index is None or conflict:
+                mismatches.append(SchemaMismatch(
+                    table_name, "index", index_name, expected_index,
+                    actual_index or "missing", conflict or "missing index",
+                ))
     return mismatches
 
 

@@ -72,7 +72,7 @@ class AssetLookupTests(unittest.TestCase):
     def test_adopt_covering_prefix_but_never_mask_a_named_conflict(self):
         self._legacy()
         self.db.execute(
-            "CREATE INDEX dwp.existing ON p_asset_field(asset_id,is_deleted,field_order)"
+            "CREATE INDEX dwp.existing ON p_asset_field(asset_id,is_deleted COLLATE BiNaRy,field_name COLLATE NOCASE)"
         )
         result = _run_apply(self.config)
         self.assertEqual(0, result.returncode, result.stderr)
@@ -93,6 +93,25 @@ class AssetLookupTests(unittest.TestCase):
                 self.assertIn("Conflicting definition", result.stderr)
                 self.assertEqual((PREVIOUS,), self.db.execute("SELECT version_num FROM dwp.alembic_version").fetchone())
                 self.db.execute(f"DROP INDEX dwp.{INDEX}")
+
+    def test_explicit_binary_collation_is_case_insensitive(self):
+        self._legacy()
+        self.db.execute(f"CREATE INDEX dwp.{INDEX} ON p_asset_field(asset_id,is_deleted COLLATE binary)")
+        verify_schema(self.db, self.profile, "sqlite")
+        result = _run_apply(self.config)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_schema_wide_name_collision_blocks_adoption(self):
+        self._legacy()
+        self.db.execute("CREATE INDEX dwp.existing ON p_asset_field(asset_id,is_deleted)")
+        self.db.execute("CREATE TABLE dwp.external_table (asset_id, is_deleted)")
+        self.db.execute(f"CREATE INDEX dwp.{INDEX} ON external_table(asset_id,is_deleted)")
+        with self.assertRaisesRegex(RuntimeError, "external_table"):
+            verify_schema(self.db, self.profile, "sqlite")
+        result = _run_apply(self.config)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("external_table", result.stderr)
+        self.assertEqual((PREVIOUS,), self.db.execute("SELECT version_num FROM dwp.alembic_version").fetchone())
 
     def test_paged_lookups_scale_with_page_size_and_preserve_field_semantics(self):
         self.db.executemany(
@@ -117,12 +136,13 @@ class AssetLookupTests(unittest.TestCase):
         self.addCleanup(event.remove, engine, "connect", trace)
         service = AssetsService()
 
-        def page_work():
+        def page_work(number=10):
             steps.clear()
             statements.clear()
-            page = service.get_asset_table_page(page=10, page_size=20)
+            page = service.get_asset_table_page(page=number, page_size=20)
             self.assertEqual(201, page["total"])
-            self.assertEqual(list(range(181, 201)), [r["assetId"] for r in page["items"]])
+            start = 20 * (number - 1) + 1
+            self.assertEqual(list(range(start, start + 20)), [r["assetId"] for r in page["items"]])
             self.assertTrue(all(r["fieldCount"] == 19 and not r["fields"] for r in page["items"]))
             self.assertEqual(2, len([sql for sql in statements if sql.lstrip().upper().startswith("SELECT")]))
             return len(steps)
@@ -136,6 +156,8 @@ class AssetLookupTests(unittest.TestCase):
         self.assertEqual(1, len(pages))
         self.assertEqual(["asset_id", "total_count"], list(pages.pop().selected_columns.keys()))
         self.assertIn("active_field_count", executed.selected_columns)
+        # The field work for 20 parents is bounded even after skipping 180.
+        self.assertLess(indexed, page_work(1) * 2)
         self.assertEqual(0, service.get_asset_table_page(page=11, page_size=20)["items"][0]["fieldCount"])
         overflow = service.get_asset_table_page(page=12, page_size=20)
         self.assertEqual((201, []), (overflow["total"], overflow["items"]))
@@ -176,5 +198,11 @@ class AssetLookupSchemaTests(unittest.TestCase):
         database.add_index("p_asset_field", "local_cover", COLUMNS + ("field_order",))
         self.assertIs(RevisionState.APPLIED, inspect_revision(database, config, REVISION).state)
         verify_schema(database, config, "dws")
+        database.table("p_asset_field").indexes["local_cover"].usable = False
+        self.assertIs(RevisionState.NOT_APPLIED, inspect_revision(database, config, REVISION).state)
+        database.table("p_asset_field").indexes["local_cover"].usable = True
+        database.add_index("p_asset_table", INDEX, ("asset_id",))
+        self.assertIs(RevisionState.CONFLICT, inspect_revision(database, config, REVISION).state)
+        database.remove_index("p_asset_table", INDEX)
         database.add_index("p_asset_field", INDEX, COLUMNS, unique=True)
         self.assertIs(RevisionState.CONFLICT, inspect_revision(database, config, REVISION).state)

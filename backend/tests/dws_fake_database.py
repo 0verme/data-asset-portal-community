@@ -99,6 +99,7 @@ class FakeIndex:
     name: str
     columns: tuple[str, ...]
     unique: bool = False
+    usable: bool = True
 
 
 @dataclass
@@ -474,7 +475,7 @@ class FakeDwsDatabase:
                         index.unique,
                         indkey,
                         table.relation_id,
-                        1,
+                        int(index.usable),
                     )
                 )
         return rows
