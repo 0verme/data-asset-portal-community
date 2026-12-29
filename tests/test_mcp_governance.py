@@ -5,11 +5,12 @@ import unittest
 from pathlib import Path
 
 from mcp_instance import reserved
+from mcp_portal import signed_portal
 from test_mcp_client import call, client
 from test_mcp_health import EVIDENCE, ISSUES, SUMMARY
 
 from backend.app.contracts.open_health import HEALTH
-from backend.tests.test_machine_governance import BASE, RULES, SCOPES, command, portal, prepare, submission
+from backend.tests.test_machine_governance import BASE, RULES, SCOPES, command, prepare, submission
 
 REPORT, TODOS, RESULTS = "submit_health_report", "submit_health_todos", "get_health_results"
 TOOLS = SUMMARY, ISSUES, EVIDENCE, REPORT, TODOS, RESULTS
@@ -29,7 +30,7 @@ class GovernanceClientTask(unittest.IsolatedAsyncioTestCase):
         account["tokens"] = [writer, reader]
         second = dict(account, subject="second", tokens=[other])
         svc.activate(1, [account, second])
-        web = portal(self, svc)
+        web = self.enterContext(signed_portal(svc, db))
         catalog = dict(catalogId=svc.catalog)
         async with client(svc, old, tools=TOOLS) as readonly:
             await call(readonly, REPORT, dict(**catalog, **submission()), "SCOPE_DENIED")
