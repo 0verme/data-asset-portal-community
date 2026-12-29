@@ -12,6 +12,7 @@ from .core import (
     execute_statements_core,
     fetch_all_core,
     next_pk,
+    update_rows_core,
 )
 from .facade import active_transaction_connection, get_db_profile, resolve_db_profile_name
 
@@ -85,6 +86,14 @@ class CoreAccess:
         """Insert rows of bound values, preserving the caller's transaction."""
         try:
             return execute_many_core(self.profile(), table.insert(), rows, plain_insert=True)
+        except Exception as error:
+            self._raise("数据库执行失败", error)
+        return 0
+
+    def update_rows(self, table, rows, *, timestamp=None) -> int:
+        """Update by primary key, preserving the caller's transaction."""
+        try:
+            return update_rows_core(self.profile(), table, rows, timestamp=timestamp)
         except Exception as error:
             self._raise("数据库执行失败", error)
         return 0

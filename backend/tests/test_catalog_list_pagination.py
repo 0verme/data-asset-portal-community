@@ -30,10 +30,11 @@ from backend.app.services.indicator_service import IndicatorNotFoundError, Indic
 from backend.app.services.readiness import incomplete, present
 from backend.app.services.report_service import ReportDataSourceError, ReportNotFoundError, ReportService
 from backend.app.services.root_service import RootService, RootValidationError
+from backend.tests.root_write_contract import RootWriteContract
 from backend.tests.test_system_list_pagination_integration import _configured, _RecordingConnection
 
 
-class _CatalogPaginationContract:
+class _CatalogPaginationContract(RootWriteContract):
     provider = "sqlite"
     profile_env = ""
     config_env = ""
@@ -813,6 +814,107 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             identity_resolver=lambda _request: None, indicator_service_instance=self.indicator,
             report_service_instance=self.report, authorization_service_instance=AuthorizationService(),
         ))
+
+    def test_root_conflicts_distinguish_occupied_codes_from_surrogate_keys(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from backend.app.db.tables import operation_log, root_change_log
+        from backend.app.services.operation_log_service import OperationLogService
+        from backend.app.services.root_service import RootAlreadyExistsError
+        from backend.app.services.write_conflicts import ConcurrentWriteError
+
+        service = RootService()
+        execute = service._execute
+        # Commit a rival through another connection after our check and allocation.
+        # A failed INSERT must roll back before rechecking the requested code.
+        for requested, occupied, expected in (
+            ("different", "other", ConcurrentWriteError), ("same", "same", RootAlreadyExistsError),
+        ):
+            def race(statements):
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(execute_statements_core, self.profile, [
+                        insert(root_item).values(
+                            root_id=root_id, root_abbr=occupied, root_cn_name="并发", category_name="业务",
+                        ),
+                    ]).result(timeout=10)
+                return execute(statements)
+
+            root_id = next_pk(self.profile, root_item, root_item.c.root_id)
+            with patch("backend.app.services.root_service.operation_log_service", OperationLogService()), patch.object(
+                service, "_execute", side_effect=race,
+            ), self.assertRaises(expected):
+                service.create_root({"abbr": requested, "cn": "新", "cat": "业务"})
+            self.assertEqual("并发", service.get_root_detail(occupied)["cn"])
+            self.assertEqual([], service._db.fetch_rows(select(root_change_log.c.change_id)))
+            self.assertEqual([], service._db.fetch_rows(select(operation_log.c.id)))
+
+    def test_root_import_conflicts_and_late_failure_are_atomic(self):
+        from backend.app.db.tables import operation_log, root_change_log
+        from backend.app.services.operation_log_service import AuditLogError, OperationLogService
+        from backend.app.services.root_service import RootAlreadyExistsError
+        from backend.app.services.write_conflicts import ConcurrentWriteError
+
+        service = RootService()
+        audit = OperationLogService()
+        old = {"abbr": "old", "cn": "旧", "cat": "业务"}
+        new = dict(old, abbr="new")
+        change = dict(old, cn="变更")
+
+        def state():
+            return [
+                service._db.fetch_rows(select(table).order_by(key))
+                for table, key in (
+                    (root_item, root_item.c.root_id), (root_change_log, root_change_log.c.change_id),
+                    (operation_log, operation_log.c.id),
+                )
+            ]
+
+        with patch("backend.app.services.root_service.operation_log_service", audit):
+            service.create_root(old)
+            service.create_root(dict(old, abbr="retired"))
+            service.delete_root("retired")
+            before = state()
+            for payload in ([change, new, new], [new, dict(change, abbr="retired")]):
+                with self.assertRaises(RootAlreadyExistsError):
+                    service.import_roots({"items": payload}, summary=True)
+                self.assertEqual(before, state())
+            # Real duplicate primary key on the history table after both business mutations.
+            root_id = next_pk(self.profile, root_item, root_item.c.root_id)
+            with patch.object(service, "_next_id", side_effect=[root_id, before[1][-1]["change_id"]]), self.assertRaises(
+                ConcurrentWriteError,
+            ):
+                service.import_roots({"items": [change, new]}, summary=True)
+            self.assertEqual(before, state())
+            with patch.object(audit, "record_required_batch_audit", side_effect=AuditLogError()), self.assertRaises(
+                AuditLogError,
+            ):
+                service.import_roots({"items": [change, new]}, summary=True)
+            self.assertEqual(before, state())
+
+    def test_root_import_does_not_follow_a_key_renamed_before_lock(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from backend.app.services.operation_log_service import OperationLogService
+        from backend.app.services.write_conflicts import ConcurrentWriteError
+
+        service = RootService()
+        lock = service._db.for_update
+
+        def rename_before_lock(statement):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(execute_statements_core, self.profile, [
+                    update(root_item).where(root_item.c.root_abbr == "old").values(root_abbr="moved"),
+                ]).result(timeout=10)
+            return lock(statement)
+
+        row = {"abbr": "old", "cn": "旧", "cat": "业务"}
+        with patch("backend.app.services.root_service.operation_log_service", OperationLogService()):
+            service.create_root(row)
+            with patch.object(service._db, "for_update", side_effect=rename_before_lock), self.assertRaises(
+                ConcurrentWriteError,
+            ):
+                service.import_roots({"items": [dict(row, cn="新"), dict(row, abbr="other")]}, summary=True)
+        self.assertEqual([("moved", "旧")], [(r["abbr"], r["cn"]) for r in service.get_roots()])
 
     def test_root_import_summary_skips_the_final_directory_read_only_when_requested(self):
         from backend.app.services.operation_log_service import OperationLogService

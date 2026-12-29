@@ -649,7 +649,7 @@ root_category = _table(
 
 root_item = _table(
     "p_root_item",
-    Column("root_id", Integer, primary_key=True),
+    Column("root_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("root_abbr", String(64), nullable=False),
     Column("root_en_name", String(256)),
     Column("root_cn_name", String(256), nullable=False),
@@ -665,8 +665,8 @@ root_item = _table(
 
 root_change_log = _table(
     "p_root_change_log",
-    Column("change_id", Integer, primary_key=True),
-    Column("root_id", Integer),
+    Column("change_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("root_id", BigInteger().with_variant(Integer(), "sqlite")),
     Column("root_abbr", String(64), nullable=False),
     Column("change_type", String(64), nullable=False),
     Column("change_summary", String(512)),

@@ -20,13 +20,14 @@ import re
 from copy import deepcopy
 from uuid import uuid4
 
-from sqlalchemy import and_, func, insert, or_, select, update
+from sqlalchemy import and_, case, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from ..db.service import CoreAccess
 from ..db.tables import root_category, root_change_log, root_item
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
+from .write_conflicts import ConcurrentWriteError, key_write, resolve_write_conflicts
 from .operation_log_service import (
     OPERATION_TYPE_CREATE,
     OPERATION_TYPE_DELETE,
@@ -51,10 +52,19 @@ class RootNotFoundError(Exception):
 class RootAlreadyExistsError(Exception):
     def __init__(self, abbr):
         self.abbr = abbr
-        super().__init__(f"Root already exists: {abbr}")
+        message = f"Root already exists: {abbr}" if abbr else "A root abbreviation is already in use."
+        super().__init__(message)
+
+    @classmethod
+    def in_batch(cls, stored, requested):
+        # A collation-only match may contain a hidden historical spelling.
+        # Only echo a submitted key when we can identify it unambiguously.
+        if stored in requested:
+            return cls(stored)
+        return cls(requested[0] if len(requested) == 1 else None)
 
     def to_dict(self):
-        return {"code": "ROOT_ALREADY_EXISTS", "message": f"Root already exists: {self.abbr}"}
+        return {"code": "ROOT_ALREADY_EXISTS", "message": str(self)}
 
 
 class RootValidationError(Exception):
@@ -305,8 +315,31 @@ class RootService(AuditActorMixin):
             raise RootNotFoundError(abbr)
         return deepcopy(self._row_to_item(rows[0]))
 
-    def _insert_item(self, item, root_id):
-        return insert(root_item).values(
+    @staticmethod
+    def _batches(rows):
+        # Keep IN lists below SQLite and JDBC bind limits, even on older installations.
+        for start in range(0, len(rows), 400):
+            yield rows[start:start + 400]
+
+    def _ensure_available(self, abbr, *, exclude=None):
+        # The UNIQUE key covers deleted rows too. Use the column's own collation.
+        statement = select(root_item.c.root_id).where(root_item.c.root_abbr == abbr)
+        if exclude is not None:
+            statement = statement.where(root_item.c.root_id != exclude)
+        if self._fetch_rows(statement):
+            raise RootAlreadyExistsError(abbr)
+
+    def _lock_root(self, abbr):
+        statement = select(*self._columns()).where(
+            root_item.c.root_abbr == abbr, root_item.c.is_deleted == "N",
+        )
+        rows = self._fetch_rows(self._db.for_update(statement))
+        if not rows:
+            raise RootNotFoundError(abbr)
+        return self._row_int(rows, "root_id"), self._row_to_item(rows[0])
+
+    def _item_values(self, item, root_id, *, new=False):
+        values = dict(
             root_id=root_id,
             root_abbr=item["abbr"],
             root_en_name=item["en"],
@@ -314,13 +347,14 @@ class RootService(AuditActorMixin):
             category_name=item["cat"],
             root_desc=item["desc"],
             root_example=item["example"],
-            is_deleted="N",
-            created_by=self._default_operator,
             updated_by=self._default_operator,
         )
+        if new:
+            values.update(created_by=self._default_operator, is_deleted="N")
+        return values
 
-    def _insert_change_log(self, *, change_id, root_id, root_abbr, change_type, before=None, after=None):
-        return insert(root_change_log).values(
+    def _change_values(self, *, change_id, root_id, root_abbr, change_type, before=None, after=None):
+        return dict(
             change_id=change_id,
             root_id=root_id,
             root_abbr=root_abbr,
@@ -337,7 +371,7 @@ class RootService(AuditActorMixin):
 
     @actor_aware
     def create_root(self, payload):
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="词根管理",
             operation_type=OPERATION_TYPE_CREATE,
             operation_object=str((payload or {}).get("abbr") or "") if isinstance(payload, dict) else "",
@@ -350,28 +384,22 @@ class RootService(AuditActorMixin):
 
     def _create_root(self, payload):
         item = self._normalize_payload(payload)
-        if any(current["abbr"] == item["abbr"] for current in self.get_roots()):
-            raise RootAlreadyExistsError(item["abbr"])
-
+        self._ensure_available(item["abbr"])
         root_id = self._next_id(root_item, root_item.c.root_id)
-        change_id = self._next_id(root_change_log, root_change_log.c.change_id)
-        self._execute(
-            [
-                self._insert_item(item, root_id),
-                self._insert_change_log(
-                    change_id=change_id,
-                    root_id=root_id,
-                    root_abbr=item["abbr"],
-                    change_type="CREATE_ROOT",
-                    after=item,
-                ),
-            ]
+        change = self._change_values(
+            change_id=self._next_id(root_change_log, root_change_log.c.change_id),
+            root_id=root_id, root_abbr=item["abbr"], change_type="CREATE_ROOT", after=item,
         )
+        with key_write(lambda: self._ensure_available(item["abbr"])):
+            self._execute([
+                insert(root_item).values(self._item_values(item, root_id, new=True)),
+                insert(root_change_log).values(change),
+            ])
         return item
 
     @actor_aware
     def update_root(self, abbr, payload):
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="词根管理",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=abbr,
@@ -385,48 +413,31 @@ class RootService(AuditActorMixin):
 
     def _update_root(self, abbr, payload):
         item = self._normalize_payload(payload)
-        rows = self._fetch_rows(
-            select(root_item.c.root_id).where(
-                and_(root_item.c.root_abbr == abbr, root_item.c.is_deleted == "N")
-            )
-        )
-        if not rows:
-            raise RootNotFoundError(abbr)
-        if item["abbr"] != abbr and any(current["abbr"] == item["abbr"] for current in self.get_roots()):
-            raise RootAlreadyExistsError(item["abbr"])
+        root_id, current = self._lock_root(abbr)
+        renamed = item["abbr"] != current["abbr"]
 
-        current = self.get_root_detail(abbr)
-        root_id = self._row_int(rows, "root_id")
-        change_id = self._next_id(root_change_log, root_change_log.c.change_id)
-        self._execute(
-            [
-                update(root_item)
-                .where(root_item.c.root_id == root_id)
-                .values(
-                    root_abbr=item["abbr"],
-                    root_en_name=item["en"],
-                    root_cn_name=item["cn"],
-                    category_name=item["cat"],
-                    root_desc=item["desc"],
-                    root_example=item["example"],
-                    updated_by=self._default_operator,
-                    updated_at=func.current_timestamp(),
-                ),
-                self._insert_change_log(
-                    change_id=change_id,
-                    root_id=root_id,
-                    root_abbr=item["abbr"],
-                    change_type="UPDATE_ROOT",
-                    before=current,
-                    after=item,
-                ),
-            ]
+        def check_name():
+            if renamed:
+                self._ensure_available(item["abbr"], exclude=root_id)
+
+        check_name()
+        change = self._change_values(
+            change_id=self._next_id(root_change_log, root_change_log.c.change_id),
+            root_id=root_id, root_abbr=item["abbr"], change_type="UPDATE_ROOT", before=current, after=item,
         )
+        values = self._item_values(item, root_id)
+        del values["root_id"]
+        with key_write(check_name):
+            self._execute([
+                update(root_item).where(root_item.c.root_id == root_id)
+                .values(**values, updated_at=func.current_timestamp()),
+                insert(root_change_log).values(change),
+            ])
         return current, item
 
     @actor_aware
     def delete_root(self, abbr):
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="词根管理",
             operation_type=OPERATION_TYPE_DELETE,
             operation_object=abbr,
@@ -435,57 +446,113 @@ class RootService(AuditActorMixin):
             audit.before = self._delete_root(abbr)
 
     def _delete_root(self, abbr):
-        rows = self._fetch_rows(
-            select(root_item.c.root_id).where(
-                and_(root_item.c.root_abbr == abbr, root_item.c.is_deleted == "N")
-            )
+        root_id, current = self._lock_root(abbr)
+        change = self._change_values(
+            change_id=self._next_id(root_change_log, root_change_log.c.change_id),
+            root_id=root_id, root_abbr=abbr, change_type="DELETE_ROOT", before=current,
         )
-        if not rows:
-            raise RootNotFoundError(abbr)
-        current = self.get_root_detail(abbr)
-        root_id = self._row_int(rows, "root_id")
-        change_id = self._next_id(root_change_log, root_change_log.c.change_id)
-        self._execute(
-            [
-                update(root_item)
-                .where(root_item.c.root_id == root_id)
-                .values(
-                    is_deleted="Y",
-                    updated_by=self._default_operator,
-                    updated_at=func.current_timestamp(),
+        with key_write():
+            self._execute([
+                update(root_item).where(root_item.c.root_id == root_id).values(
+                    is_deleted="Y", updated_by=self._default_operator, updated_at=func.current_timestamp(),
                 ),
-                self._insert_change_log(
-                    change_id=change_id,
-                    root_id=root_id,
-                    root_abbr=abbr,
-                    change_type="DELETE_ROOT",
-                    before=current,
-                ),
-            ]
-        )
+                insert(root_change_log).values(change),
+            ])
         return current
+
+    def _import_targets(self, items):
+        # Discover the input keys first. Lock only existing PKs in a stable order,
+        # avoiding gap locks on missing codes. Never turn a lost INSERT into an UPDATE.
+        codes = list(dict.fromkeys(item["abbr"] for item in items))
+        targets = {}
+        for batch in self._batches(codes):
+            rows = self._fetch_rows(select(
+                root_item.c.root_id, root_item.c.root_abbr,
+                case((root_item.c.is_deleted == "N", 1), else_=0).label("active_flag"),
+            ).where(root_item.c.root_abbr.in_(batch)))
+            requested = set(batch)
+            for row in rows:
+                # A historical spelling matched only by the database collation
+                # still occupies the key but cannot be silently overwritten.
+                code = row["root_abbr"]
+                if int(row["active_flag"]) != 1 or code not in requested:
+                    raise RootAlreadyExistsError.in_batch(code, batch)
+                # Across multiple reads the same ID may have moved to a later
+                # batch. Retain the first observation instead of losing its key.
+                if targets.setdefault(row["root_id"], code) != code:
+                    raise ConcurrentWriteError()
+
+        current = {}
+        for batch in self._batches(sorted(targets)):
+            statement = select(*self._columns()).where(
+                root_item.c.root_id.in_(batch), root_item.c.is_deleted == "N",
+            ).order_by(root_item.c.root_id)
+            rows = self._fetch_rows(self._db.for_update(statement))
+            if len(rows) != len(batch):
+                raise ConcurrentWriteError()
+            for row in rows:
+                if targets[row["root_id"]] != row["root_abbr"]:
+                    raise ConcurrentWriteError()
+                current[row["root_abbr"]] = (row["root_id"], self._row_to_item(row))
+        return current
+
+    def _import_roots(self, items):
+        current = self._import_targets(items)
+        new_codes = set()
+        for item in items:
+            code = item["abbr"]
+            if code in new_codes:
+                raise RootAlreadyExistsError(code)
+            if code not in current:
+                new_codes.add(code)
+
+        start = self._next_id(root_item, root_item.c.root_id) if new_codes else None
+        change_id = self._next_id(root_change_log, root_change_log.c.change_id)
+        creates, updates, changes = [], [], []
+        for offset, item in enumerate(items):
+            code = item["abbr"]
+            if code in new_codes:
+                root_id, before = start + len(creates), None
+                creates.append(self._item_values(item, root_id, new=True))
+            else:
+                root_id, before = current[code]
+                updates.append(self._item_values(item, root_id))
+                # Repeated edits to a pre-existing code chain in input order.
+                current[code] = (root_id, item)
+            changes.append(self._change_values(
+                change_id=change_id + offset, root_id=root_id, root_abbr=code,
+                change_type="CREATE_ROOT" if before is None else "UPDATE_ROOT", before=before, after=item,
+            ))
+
+        def recheck_new_codes():
+            for batch in self._batches(sorted(new_codes)):
+                occupied = self._fetch_rows(
+                    select(root_item.c.root_abbr).where(root_item.c.root_abbr.in_(batch)).limit(1)
+                )
+                if occupied:
+                    raise RootAlreadyExistsError.in_batch(occupied[0]["root_abbr"], batch)
+
+        with key_write(recheck_new_codes):
+            for batch in self._batches(creates):
+                self._db.insert_rows(root_item, batch)
+            for batch in self._batches(updates):
+                self._db.update_rows(root_item, batch, timestamp=root_item.c.updated_at)
+            for batch in self._batches(changes):
+                self._db.insert_rows(root_change_log, batch)
+        return len(creates), len(updates)
 
     @actor_aware
     def import_roots(self, payload, *, summary=False):
         items = self._normalize_items(payload.get("items") if isinstance(payload, dict) else None)
         batch_id = uuid4().hex
-        with operation_log_service.batch_audit(
+        with resolve_write_conflicts(), operation_log_service.batch_audit(
             batch_id=batch_id,
             resource_type="root",
             operation=OPERATION_TYPE_IMPORT,
             total_count=len(items),
             summary="root import",
         ) as audit:
-            current = {item["abbr"]: item for item in self.get_roots()}
-            inserted = 0
-            updated = 0
-            for item in items:
-                if item["abbr"] in current:
-                    self._update_root(item["abbr"], item)
-                    updated += 1
-                else:
-                    self._create_root(item)
-                    inserted += 1
+            inserted, updated = self._import_roots(items)
             audit.success_count = inserted + updated
             audit.created_count = inserted
             audit.updated_count = updated
