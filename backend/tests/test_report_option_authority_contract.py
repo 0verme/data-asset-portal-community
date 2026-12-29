@@ -60,6 +60,7 @@ class ReportOptionAuthorityTests(unittest.TestCase):
         history = {
             "report_type": {"OLD_TYPE", "SHARED_TYPE"},
             "freq_code": {"OLD_PERIOD", "SHARED_PERIOD"},
+            "stat_period_code": {"HISTORIC_TYPED", "SHARED_PERIOD"},
             "owner_dept_name": {"OLD_DEPT", "SHARED_DEPT"},
         }
         with patch.object(service, "_allowed_code_values", side_effect=lambda category, fallback: dictionary[category]):
@@ -67,7 +68,7 @@ class ReportOptionAuthorityTests(unittest.TestCase):
                 options = service.get_report_options()
 
         self.assertEqual(["CUSTOM_TYPE", "OLD_TYPE", "SHARED_TYPE"], options["reportTypes"])
-        self.assertEqual(["OLD_PERIOD", "P9", "SHARED_PERIOD"], options["periods"])
+        self.assertEqual(["HISTORIC_TYPED", "OLD_PERIOD", "P9", "SHARED_PERIOD"], options["periods"])
         self.assertEqual(["CALIBER_CUSTOM"], options["statCalibers"])
         self.assertEqual(["T+9"], options["dataDelays"])
         self.assertEqual(["CUSTOM_DEPT", "OLD_DEPT", "SHARED_DEPT"], options["departments"])
@@ -168,6 +169,22 @@ class ReportOptionAuthorityTests(unittest.TestCase):
             ["report:write", "report:write"],
             [call.args[1] for call in authorization.authorize.call_args_list],
         )
+
+    def test_reference_people_and_history_require_write_and_report_independent_failures(self):
+        service = MagicMock()
+        service.get_report_reference_values.return_value = {"items": ["Taylor"], "total": 1, "page": 1, "pageSize": 20}
+        client, authorization = self._authorized_client(service)
+        response = client.get("/api/reports/references/values?kind=people&keyword=tay")
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(["Taylor"], response.json()["items"])
+        service.get_report_reference_values.assert_called_once_with("people", keyword="tay", page=None, page_size=None)
+        self.assertEqual("report:write", authorization.authorize.call_args.args[1])
+        service.get_report_reference_values.side_effect = ReportDataSourceError("报表数据源暂不可用")
+        response = client.get("/api/reports/references/values?kind=statCalibers")
+        self.assertEqual(503, response.status_code)
+        self.assertEqual("REPORT_DATA_SOURCE_ERROR", response.json()["error"]["code"])
+        self.assertEqual(422, client.get("/api/reports/references/values?kind=unknown").status_code)
+        service.get_report_options.assert_not_called()
 
     def test_report_options_datasource_failure_returns_service_error(self):
         report_service = MagicMock()

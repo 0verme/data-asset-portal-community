@@ -119,13 +119,14 @@ for P3; ordinary public catalog reads are now governed by Issue #180.
 | auth | `POST /api/auth/logout` | Yes (idempotent) | Optional | Optional | Optional | No | — |
 | infrastructure | `GET /healthz`, `GET /api/capabilities` | Yes | — | — | — | No | — |
 | portal/search | `GET /api/portal/stats`, `GET /api/search` | Yes | — | — | — | No | — |
-| asset | `GET /api/assets/tables`, `GET /api/assets/tables/{table_name}`, `GET /api/assets/tables/{table_name}/fields`, `GET /api/assets/tables/{table_name}/ddl`, `GET /api/assets/domains`, `GET /api/assets/layers` | Yes | — | — | — | No | Public; `asset:read` reserved |
+| asset | `GET /api/assets/references/tables`, `GET /api/assets/references/fields`, `GET /api/assets/tables`, `GET /api/assets/tables/{table_name}`, `GET /api/assets/tables/{table_name}/fields`, `GET /api/assets/tables/{table_name}/ddl`, `GET /api/assets/domains`, `GET /api/assets/layers` | Yes | — | — | — | No | Public; `asset:read` reserved |
 | asset | `POST /api/assets/tables`, `PUT /api/assets/tables/{table_name}`, `PUT /api/assets/tables/{table_name}/fields`, `DELETE /api/assets/tables/{table_name}` | No | Yes | Yes | Yes | Yes | `asset:write` |
 | root | `GET /api/roots`, `GET /api/roots/categories`, `GET /api/roots/{abbr}` | Yes | — | — | — | No | Public; `root:read` reserved |
 | root | `POST /api/roots`, `PUT /api/roots/{abbr}`, `DELETE /api/roots/{abbr}`, `POST /api/roots/import` | No | Yes | Yes | Yes | Yes | `root:write` |
-| indicator | `GET /api/indicators`, `GET /api/indicators/{indicator_id}` | Yes | — | — | — | No | Public; `indicator:read` reserved |
+| indicator | `GET /api/indicators`, `GET /api/indicators/references/items`, `GET /api/indicators/{indicator_id}` | Yes | — | — | — | No | Public; `indicator:read` reserved |
 | indicator | `POST /api/indicators`, `PUT /api/indicators/{indicator_id}`, `PATCH /api/indicators/{indicator_id}/status`, `DELETE /api/indicators/{indicator_id}` | No | Yes | Yes | Yes | Yes | `indicator:write` |
 | report | `GET /api/reports`, `GET /api/reports/{report_code}` | Yes | — | — | — | No | Public; `report:read` reserved |
+| report | `GET /api/reports/options`, `GET /api/reports/references/values` | No | Yes | Yes | Yes | No | `report:write` |
 | report | `POST /api/reports`, `PUT /api/reports/{report_code}`, `DELETE /api/reports/{report_code}` | No | Yes | Yes | Yes | Yes | `report:write` |
 | api asset | `GET /api/api-assets`, `GET /api/api-assets/downstream-systems`, `GET /api/api-assets/systems`, `GET /api/api-assets/{api_code}` | Yes | — | — | — | No | Public; `api_asset:read` reserved |
 | api asset | `POST /api/api-assets`, `PUT /api/api-assets/{api_code}`, `PATCH /api/api-assets/{api_code}/status`, `DELETE /api/api-assets/{api_code}`, `PUT /api/api-assets/{api_code}/params`, `PUT /api/api-assets/{api_code}/response-fields`, `PUT /api/api-assets/{api_code}/relations` | No | Yes | Yes | Yes | Yes | `api_asset:write` |

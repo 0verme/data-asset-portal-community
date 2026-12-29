@@ -21,6 +21,7 @@ from backend.app.db.facade import (
 )
 from backend.app.db.tables import admin_user
 from backend.scripts.schema_migrate import repository_alembic_head
+from backend.tests.test_catalog_list_pagination import _CatalogPaginationContract
 
 
 MYSQL_PROFILE = "TEST_MYSQL_DATABASE_PROFILE"
@@ -41,6 +42,15 @@ OVER_CAPACITY_FREQ_DESC = "推送" * 125
 
 def mysql_configured() -> bool:
     return bool(os.getenv(MYSQL_PROFILE) and Path(os.getenv(MYSQL_CONFIG, "")).is_file())
+
+
+@unittest.skipUnless(mysql_configured(), "set dedicated MySQL integration profile/config")
+class MySQLCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase):
+    """Exercise the shared catalog suite under the real MySQL CI collation."""
+
+    provider = "mysql"
+    profile_env = MYSQL_PROFILE
+    config_env = MYSQL_CONFIG
 
 
 @unittest.skipUnless(mysql_configured(), "set dedicated MySQL integration profile/config")

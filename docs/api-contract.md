@@ -165,6 +165,23 @@ for the complete route classification, redaction boundary and direct API matrix.
 - 表检查负责人和表说明，指标检查口径和来源表或结果表，报表检查关联表或指标，API 检查关联记录。各模块排除已删除记录，后三者只计启用项。
 - 下钻会清空当前的其他筛选条件并回到第一页。列表刷新可还原筛选，从编辑或详情通过页面控件返回仍保留来源列表的筛选，清除后回到普通列表。保存表时空白负责人和表说明保留为空，避免将显示占位文字作为达标依据。表详情的可选风险项覆盖更多问题，其数量与列表未达标数不一一对应。
 
+### 编辑器引用候选
+
+引用编辑器用下列轻量接口搜索或回显。各接口只返回有效记录。停用但未删除的指标仍可见。目录访问策略、文本脱敏和权限判定沿用对应资源，报表写入选项需要单独授权。
+
+| GET 路径 | 选项与作用域 | 稳定顺序 |
+| --- | --- | --- |
+| `/api/assets/references/tables` | `assetId`、`tableName`、`tableCn`、`domain`、`layer`。可见时另有 `schemaName` 和 `qualifiedName`。不访问字段明细 | 表名、资产 ID |
+| `/api/assets/references/fields` | 单表分页必须给 `assetId`。跨表回显仅给字段 `ids`。返回 `assetId`、`fieldId`、`name`、`cn`，同时校验所属表和字段均未删除 | 表 ID、字段顺序、字段 ID |
+| `/api/indicators/references/items` | `indicatorId`、`indicatorName`、`dimension`、`path`。不加载口径 SQL、来源表和来源字段 | 指标编码、指标主键 |
+| `/api/reports/references/values` | 需要 `report:write`。必传 `kind=people`、`kind=statCalibers` 或 `kind=dataDelays`，返回字符串选项 | 去重后按值排序 |
+
+- 分页模式接受 `page`、`pageSize` 和 `keyword`。页码从 1 开始，默认每页 20 项，最大 200 项。关键词在候选的可见名称、编码和辅助标签中按字面子串匹配，`%`、`_`、`~` 视作普通字符。隐藏的 schema 和全名不参与匹配。返回 `{items, page, pageSize, total}`，`total` 为完整筛选结果条数，越界页返回空数组并保留总数。
+- 表、字段和指标支持批量回显。重复传递 `ids` 参数，每次最多 100 个，例如 `GET /api/assets/references/fields?ids=12&ids=37`。只提交选中的 ID，空集合跳过请求。回显模式不与分页、搜索或 `assetId` 混用，`page=1`，`pageSize` 为去重后的请求 ID 数，`total` 为命中数。缺失的旧引用保留原标识和快照，不能用同名条目替换。跨 schema 同名表按 `assetId` 分开，原本只存表名的消费者保持其名称契约。
+- 报表人员取自所有未删除报表的负责人、维护人和未删除表的负责人。统计口径与时效优先使用自定义文字，再取结构化编码，最后沿用报表详情的旧字段推导。自由文本候选按需翻页，不需要读取报表正文或关联 JSON。
+- `GET /api/reports/options` 同样需要 `report:write`，独立返回 `options` 中的报表类型、周期、统计口径、时效和部门字典。类型、部门、周期合并相应历史值，周期同时保留旧频率和详情展示值。字典失败或候选失败时分别提示并允许重试，不能用演示值替代。
+- 非法作用域、空 ID 或超出批量上限返回 422，数据源故障返回 503。先部署提供这些增量接口的服务，再升级编辑器。回退时先还原编辑器。原有完整列表、详情和导出接口保留原契约。
+
 ## 2. 数据仓库模块 `assets`
 
 Base Path: `/api/assets`
@@ -209,6 +226,11 @@ Base Path: `/api/assets`
 ```
 
 ### 2.2 接口
+
+[编辑器引用候选](#编辑器引用候选)支持表和字段的搜索分页及批量回显。
+
+- `GET /api/assets/references/tables`
+- `GET /api/assets/references/fields`
 
 可选工作负载只读快照（默认 exporter 不启用，无 HTTP mint）：
 
@@ -796,6 +818,7 @@ Base Path: `/api/indicators`
 
 - `GET /api/indicators`
 - `GET /api/indicators/dimensions`（维度目录）
+- `GET /api/indicators/references/items`（[编辑器引用候选](#编辑器引用候选)）
 - `GET /api/indicators/{indicatorId}`
 - `POST /api/indicators`
 - `PUT /api/indicators/{indicatorId}`
@@ -897,6 +920,8 @@ Base Path: `/api/reports`
 ### 5.2 接口
 
 - `GET /api/reports`
+- `GET /api/reports/options`（报表写入字典）
+- `GET /api/reports/references/values`（[编辑器引用候选](#编辑器引用候选)）
 - `GET /api/reports/{reportCode}`
 - `POST /api/reports`
 - `PUT /api/reports/{reportCode}`

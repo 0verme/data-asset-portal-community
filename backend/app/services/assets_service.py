@@ -33,6 +33,7 @@ from ..utils.data_types import DEFAULT_DATA_TYPE, normalize_data_type
 from ..utils.ddl_generator import generate_table_ddl, get_ddl_dialect_label, normalize_db_dialect
 from ..utils.service_perf import log_slow_service_call
 from .asset_health import asset_risks
+from .reference_options import field_options, table_options
 from .readiness import incomplete
 from .asset_field_match import (
     ASSET_FIELD_ACTIVE_VALUE,
@@ -1533,6 +1534,12 @@ class AssetsService(AuditActorMixin):
                 (perf_counter() - started_at) * 1000,
             )
             raise
+
+    def get_table_references(self, *, profile, **query):
+        return table_options(self._fetch_rows, profile=profile, schema_prefix=self._default_schema_prefix, **query)
+
+    def get_field_references(self, **query):
+        return field_options(self._fetch_rows, **query)
 
     def get_asset_tables(
         self,

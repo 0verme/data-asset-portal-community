@@ -2,10 +2,31 @@
 
 import re
 
-from sqlalchemy import and_, case, func, or_
+from sqlalchemy import String, and_, case, func, or_
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.functions import FunctionElement
 
 from ..security.public_field_policy import redact_public_text
 from .facade import get_db_profile
+
+
+class ExactCatalogLabel(FunctionElement):
+    """Keep distinct display values separate under MySQL's accent/case-insensitive default."""
+
+    type = String()
+    inherit_cache = True
+
+
+@compiles(ExactCatalogLabel)
+def _exact_label(element, compiler, **kw):
+    (value,) = element.clauses
+    return compiler.process(value, **kw)
+
+
+@compiles(ExactCatalogLabel, "mysql")
+def _mysql_exact_label(element, compiler, **kw):
+    (value,) = element.clauses
+    return compiler.process(value.collate("utf8mb4_bin"), **kw)
 
 
 def projected_catalog_label(value: str, profile: str) -> str:

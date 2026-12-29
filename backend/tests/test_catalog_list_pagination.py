@@ -1,6 +1,7 @@
 """#464 Phase2: real, isolated SQLite/PostgreSQL/MySQL pagination contracts.
 
-External providers require dedicated TEST_* profiles. Only uniquely named
+The MySQL class lives in test_mysql_integration, the CI entry point for that
+provider. External providers require dedicated TEST_* profiles. Only uniquely named
 synthetic objects owned by this test are written or deleted. SQL evidence is
 recorded after successful driver execution, not merely dialect compilation.
 """
@@ -239,6 +240,137 @@ class _CatalogPaginationContract:
         self.assertEqual([3, 0], [len(item["fields"]) for item in legacy])
         self.assertEqual([3, 0], [item["fieldCount"] for item in legacy])
 
+    def test_reference_pages_and_selection_do_not_expand_children(self):
+        service = AssetsService()
+        for number in (1, 2, 3):
+            self.executed_sql.clear()
+            result = service.get_table_references(
+                profile="internal", keyword=self.live_name, page=number, page_size=1,
+            )
+            self.assertEqual(2, result["total"])
+            self.assertEqual(self.asset_ids[number - 1:number], [r["assetId"] for r in result["items"]])
+            self.assertEqual(2 if number == 3 else 1, len(self.executed_sql))
+            self.assertNotIn("p_asset_field", str(self.executed_sql))
+            if number <= 2:
+                self.assertEqual(f"fixture_{number-1}", result["items"][0]["schemaName"])
+                self.assertNotIn("fields", result["items"][0])
+        for profile, total in (("internal", 1), ("strict", 0)):
+            query = f"fixture_1.{self.live_name}"
+            self.assertEqual(total, service.get_table_references(profile=profile, keyword=query)["total"])
+        self.executed_sql.clear()
+        self.assertEqual(0, service.get_table_references(profile="internal", ids=[])["total"])
+        self.assertEqual(0, self.indicator.get_indicator_references(ids=[])["total"])
+        self.assertEqual([], self.executed_sql)
+        selected = service.get_table_references(profile="strict", ids=self.asset_ids[::-1] + self.asset_ids)
+        self.assertEqual(self.asset_ids, [row["assetId"] for row in selected["items"]])
+        self.assertNotIn("schemaName", selected["items"][0])
+        self.assertNotIn("qualifiedName", selected["items"][0])
+        self.assertEqual(1, len(self.executed_sql))
+        self.executed_sql.clear()
+        result = self.indicator.get_indicator_references(keyword=self.prefix, page_size=3, page=3)
+        self.assertEqual(7, result["total"])
+        self.assertEqual([self.indicator_codes[6]], [row["indicatorId"] for row in result["items"]])
+        self.assertEqual(1, len(self.executed_sql))
+        self.assertNotIn("p_indicator_source", str(self.executed_sql))
+        self.assertNotIn("caliber_sql", str(self.executed_sql))
+        self.executed_sql.clear()
+        keys = self.indicator_codes[5:] + [self.prefix + "missing"]
+        selected = self.indicator.get_indicator_references(ids=keys)
+        self.assertEqual(self.indicator_codes[5:7], [r["indicatorId"] for r in selected["items"]])
+        self.assertEqual(1, len(self.executed_sql))
+        self.assertEqual(0, self.indicator.get_indicator_references(keyword=self.prefix + "person")["total"])
+
+    def test_reference_empty_schema_uses_the_same_visible_layer_fallback_as_detail(self):
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(
+                schema_name=" ", layer_code="dwd", qualified_name=None),
+        ])
+        with patch.dict(os.environ, {"ASSET_SCHEMA_PREFIX": self.prefix}):
+            assets = AssetsService()
+        schema = self.prefix + "DWD"
+        result = assets.get_table_references(profile="internal", keyword=schema)
+        self.assertEqual([schema], [row["schemaName"] for row in result["items"]])
+        self.assertEqual(0, assets.get_table_references(profile="strict", keyword=schema)["total"])
+
+    def test_reference_fields_are_bounded_by_selected_ids_and_live_parent(self):
+        a = AssetsService()
+        execute_statements_core(self.profile, [
+            update(asset_field).where(asset_field.c.field_id == self.field_ids[0])
+            .values(field_cn_name="", field_desc="Case~%_test", enum_desc="never return enum"),
+            update(asset_field).where(asset_field.c.field_id == self.field_ids[1]).values(is_deleted="Y"),
+        ])
+        self.assertEqual(0, a.get_field_references(asset_id=self.asset_ids[1])["total"])
+        first = a.get_field_references(asset_id=self.asset_ids[0], keyword="CASE~%_", page_size=1)
+        self.assertEqual(1, first["total"])
+        self.assertEqual("Case~%_test", first["items"][0]["cn"])
+        self.assertEqual(0, a.get_field_references(asset_id=self.asset_ids[0], keyword="Case%test")["total"])
+        self.executed_sql.clear()
+        last = a.get_field_references(asset_id=self.asset_ids[0], page=2, page_size=1)
+        self.assertEqual((2, self.field_ids[2]), (last["total"], last["items"][0]["fieldId"]))
+        self.assertEqual(1, len(self.executed_sql))
+        self.executed_sql.clear()
+        selected = a.get_field_references(ids=self.field_ids)
+        self.assertEqual(first["items"] + last["items"], selected["items"])
+        self.assertEqual(1, len(self.executed_sql))
+        self.assertNotIn("enum_desc", str(self.executed_sql))
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(is_deleted="Y")
+        ])
+        self.assertEqual(0, a.get_field_references(ids=self.field_ids)["total"])
+        self.assertEqual(0, a.get_field_references(asset_id=self.asset_ids[0])["total"])
+        self.assertEqual(1, a.get_table_references(profile="internal", ids=self.asset_ids)["total"])
+
+    def test_reference_people_preserve_distinct_display_names(self):
+        execute_statements_core(self.profile, [
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                owner_name=self.prefix + "Alex", maintainer_name=self.prefix + "alex"),
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(
+                owner_name=self.prefix + "Álex"),
+        ])
+        result = self.report.get_report_reference_values("people", keyword=self.prefix)
+        self.assertEqual(9, result["total"])
+        self.assertTrue({self.prefix + name for name in ("Alex", "alex", "Álex")} <= set(result["items"]))
+
+    def test_reference_report_suggestions_preserve_all_sources_and_legacy_precedence(self):
+        reports = self.report
+        prefix = self.prefix
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(owner_name=prefix + "table"),
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[1]).values(
+                owner_name=prefix + "hidden", is_deleted="Y"),
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                maintainer_name=prefix + "maintainer", freq_code="周报", time_caliber_desc="T+3 当日"),
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[1]).values(
+                maintainer_name="  " + prefix + "person-1 ", time_caliber_desc=prefix + "free text"),
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[2]).values(
+                stat_period_code=prefix + "period", date_caliber_other_desc=prefix + "custom",
+                date_caliber_code=prefix + "code", data_timeliness_custom_desc=prefix + "custom",
+                data_timeliness_code=prefix + "code", time_caliber_desc=prefix + "shadowed"),
+        ])
+        expected = [prefix + "maintainer", *(prefix + f"person-{i}" for i in range(1, 8)), prefix + "table"]
+        people = []
+        for page in (1, 2, 3, 4):
+            self.executed_sql.clear()
+            result = reports.get_report_reference_values("people", keyword=prefix, page=page, page_size=4)
+            self.assertEqual(9, result["total"])
+            self.assertEqual(2 if page == 4 else 1, len(self.executed_sql))
+            self.assertNotIn("related_tables_json", str(self.executed_sql))
+            people.extend(result["items"])
+        self.assertEqual(expected, people)
+        self.assertEqual([prefix + "custom", prefix + "free text"],
+                         reports.get_report_reference_values("statCalibers", keyword=prefix)["items"])
+        self.assertEqual([prefix + "custom"], reports.get_report_reference_values("dataDelays", keyword=prefix)["items"])
+        self.assertIn("当日", reports.get_report_reference_values("statCalibers", keyword="当日")["items"])
+        self.assertIn("T+3", reports.get_report_reference_values("dataDelays", keyword="T+3")["items"])
+        execute_statements_core(self.profile, [
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                time_caliber_desc="t+3 当日"),
+        ])
+        self.assertNotIn("T+3", reports.get_report_reference_values("dataDelays", keyword="T+3")["items"])
+        with patch.object(reports, "_allowed_code_values", return_value=set()):
+            periods = reports.get_report_options()["periods"]
+        self.assertTrue({"周", "周报", prefix + "period"}.issubset(periods))
+
     def test_indicator_count_stable_ties_join_cardinality_and_legacy(self):
         ids = []
         for page, size in ((1, 3), (2, 3), (3, 1), (4, 0)):
@@ -362,6 +494,92 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             report_service_instance=self.report, authorization_service_instance=AuthorizationService(),
         ))
 
+    def test_reference_http_modes_require_scope_and_enforce_public_projection(self):
+        client = self._client()
+        table_url = "/api/assets/references/tables"
+        field_url = "/api/assets/references/fields"
+        indicator_url = "/api/indicators/references/items"
+        values_url = "/api/reports/references/values"
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            tables = client.get(table_url, params={"ids": self.asset_ids}).json()
+            self.assertEqual((2, 1, 2), (tables["total"], tables["page"], tables["pageSize"]))
+            self.assertEqual({"tableName", "tableCn", "assetId", "layer", "domain"}, set(tables["items"][0]))
+            self.assertEqual(0, client.get(table_url, params={"keyword": "fixture_1"}).json()["total"])
+            indicators = client.get(indicator_url, params={"ids": self.indicator_codes}).json()
+            self.assertEqual(7, indicators["total"])
+            self.assertEqual({"indicatorId", "indicatorName", "path", "dimension"}, set(indicators["items"][0]))
+            fields = client.get(field_url, params={"ids": self.field_ids + self.field_ids}).json()
+            self.assertEqual(3, fields["total"])
+            self.assertEqual({"assetId", "fieldId", "name", "cn"}, set(fields["items"][0]))
+            self.assertEqual(401, client.get(values_url, params={"kind": "people"}).status_code)
+        for path, params in (
+            (field_url, {}), (field_url, {"assetId": 0}), (field_url, {"assetId": 1, "ids": 1}),
+            (table_url, {"ids": ""}), (table_url, {"ids": -1}), (table_url, {"ids": 2**63}),
+            (table_url, {"ids": [1] * 101}), (indicator_url, {"ids": " "}),
+            (indicator_url, {"ids": "a" * 65}), (indicator_url, {"ids": "x", "keyword": "x"}),
+            (table_url, {"ids": 1, "page": 2}), (table_url, {"pageSize": 0}),
+        ):
+            with self.subTest(path=path, params=params):
+                self.assertEqual(422, client.get(path, params=params).status_code)
+        self.assertEqual(200, client.get(table_url, params={"pageSize": 999}).json()["pageSize"])
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+            for path in (table_url, field_url + "?assetId=1", indicator_url, values_url + "?kind=people"):
+                self.assertEqual(401, client.get(path).status_code)
+
+    def test_reference_dws_compilation_uses_configured_schema_and_positional_bindings(self):
+        from backend.app.db.core import _compile_for_jdbc
+
+        statements = []
+        assets = AssetsService()
+        with patch("backend.app.db.service.CoreAccess.fetch_rows", side_effect=lambda query: statements.append(query) or []):
+            assets.get_table_references(profile="strict", keyword="100%_literal")
+            assets.get_field_references(ids=self.field_ids)
+            assets.get_field_references(asset_id=self.asset_ids[0], page_size=1)
+            self.indicator.get_indicator_references(ids=self.indicator_codes[:2])
+            for kind in ("people", "statCalibers", "dataDelays"):
+                self.report.get_report_reference_values(kind, keyword=self.prefix)
+        self.assertEqual(7, len(statements))
+        for statement in statements:
+            sql, bindings, provider = _compile_for_jdbc(
+                "test", statement, config={"type": "dws", "schema": "editor_test"},
+            )
+            self.assertEqual("gaussdb", provider.name)
+            self.assertIn("editor_test.", sql)
+            self.assertNotIn(self.prefix, sql)
+            self.assertNotIn("utf8mb4", sql)
+            self.assertEqual(sql.count("?"), len(bindings))
+            self.assertGreater(len(bindings), 0)
+
+    def test_reference_query_budget_distinguishes_the_full_catalog(self):
+        # Observe actual materialized rows, including rows a Python slice might discard.
+        from backend.app.db.service import CoreAccess
+
+        service = AssetsService()
+        sizes = []
+        original = CoreAccess.fetch_rows
+
+        def observe(db, query):
+            rows = original(db, query)
+            sizes.append(len(rows))
+            return rows
+
+        with patch.object(CoreAccess, "fetch_rows", observe):
+            legacy = service.get_asset_tables(keyword=self.live_name)
+            self.assertEqual(3, sum(len(item["fields"]) for item in legacy))
+            self.assertGreater(sum(sizes), 2)
+            sizes.clear()
+            result = service.get_table_references(profile="internal", page_size=1)
+            self.assertEqual(2, result["total"])
+            self.assertEqual([1], sizes)
+            for keys in (self.field_ids[:1], self.field_ids):
+                sizes.clear()
+                result = service.get_field_references(ids=keys)
+                self.assertEqual([len(keys)], sizes)
+                self.assertEqual(len(keys), result["total"])
+            sizes.clear()
+            self.indicator.get_indicator_references(page_size=2)
+            self.assertEqual([2], sizes)
+
     def test_route_page_alias_defaults_clamp_and_unpaged_shape(self):
         client = self._client()
         for route in ("/api/indicators", "/api/reports"):
@@ -416,13 +634,6 @@ class PostgresCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCa
     provider = "postgres"
     profile_env = "TEST_DATABASE_PROFILE"
     config_env = "TEST_DATABASE_CONFIG_PATH"
-
-
-@unittest.skipUnless(_configured("TEST_MYSQL_DATABASE_PROFILE", "TEST_MYSQL_DATABASE_CONFIG_PATH"), "dedicated MySQL test profile not configured")
-class MySQLCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase):
-    provider = "mysql"
-    profile_env = "TEST_MYSQL_DATABASE_PROFILE"
-    config_env = "TEST_MYSQL_DATABASE_CONFIG_PATH"
 
 
 if __name__ == "__main__":

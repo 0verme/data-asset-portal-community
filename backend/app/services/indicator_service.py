@@ -50,6 +50,7 @@ from .operation_log_service import (
     OPERATION_TYPE_UPDATE,
     operation_log_service,
 )
+from .reference_options import indicator_options
 from .semantic_validator import (
     DEFAULT_SEMANTIC_STATE,
     normalize_reference_id,
@@ -886,6 +887,9 @@ class IndicatorService(AuditActorMixin):
             .order_by(case((code_first, 0), else_=1), func.length(name).desc(), code)
             .limit(limit)
         )
+
+    def get_indicator_references(self, **query):
+        return indicator_options(self._fetch_rows, self._normalize_dimension, **query)
 
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
