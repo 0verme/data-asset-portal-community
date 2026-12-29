@@ -259,6 +259,10 @@ export function useAssetModule({
     setDetailLoading(true);
     setDetailError('');
     try {
+      // A session remount may immediately discard this effect. Cancellable
+      // requests do not share the in-flight GET group, so check before sending.
+      await Promise.resolve();
+      if (request.signal.aborted) return;
       const item = await getAssetDetail(identity, request.signal);
       if (request.signal.aborted) return;
       if (identity.assetId != null && item.assetId != null && identity.assetId !== item.assetId) {

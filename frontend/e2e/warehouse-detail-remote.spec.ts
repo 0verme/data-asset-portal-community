@@ -60,6 +60,7 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   const ddlRequests = () => requests.filter(path => path.endsWith("/ddl"));
   expect(ddlRequests()).toEqual([]);
   expect(requests).not.toContain("GET /api/assets/tables");
+  expect(requests.filter(path => path === "GET /api/assets/42")).toHaveLength(1);
   const risk = page.getByRole("region", { name: "Asset risks" });
   await expect(risk).toContainText("Missing retention policy");
   await expect(risk).toContainText("Warning");
