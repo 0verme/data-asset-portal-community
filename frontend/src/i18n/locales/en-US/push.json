@@ -69,6 +69,7 @@
     "idDesc": "ID descending"
   },
   "job": {
+    "search": "Search by job or file name",
     "create": "Add interface",
     "edit": "Edit interface",
     "newTitle": "Add push interface",

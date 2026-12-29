@@ -795,7 +795,7 @@ class PushService(AuditActorMixin):
             systems.append(self._to_system(row, jobs))
         return systems
 
-    def _get_db_system_detail_row(self, system_code, *, public=False, count_jobs=False):
+    def _get_db_system_detail_row(self, system_code, *, public=False, count_jobs=False, for_update=False):
         columns = list(self._public_system_columns())
         if not public:
             columns.extend((
@@ -815,7 +815,7 @@ class PushService(AuditActorMixin):
             .limit(1)
         )
         rows = self._fetch_rows_logged(
-            statement,
+            self._db.for_update(statement) if for_update else statement,
             purpose="push system detail row",
             method="_get_db_system_detail_row",
         )
@@ -865,19 +865,19 @@ class PushService(AuditActorMixin):
         term = str(keyword or "").strip().lower()
         with database_transaction():
             row = self._get_db_system_detail_row(
-                system_code, public=not admin, count_jobs=view != "jobs" or bool(term),
+                system_code, public=not admin, count_jobs=view != "jobs",
             )
             result = self._to_system(row, []) if admin else self._to_public_system(row, [])
             system_pk = int(row["system_id"])
             if view == "jobs":
                 page, page_size = self._resolve_paging(page, page_size)
-                jobs, total = job_page(self._fetch_rows_logged, system_pk, page, page_size, term, profile)
+                jobs, total, live = job_page(self._fetch_rows_logged, system_pk, page, page_size, term, profile)
                 result.update(page=page, pageSize=page_size, total=total,
                               jobs=[self._to_public_job(job, []) for job in jobs])
             elif view == "job":
                 job = self._get_db_job_row(system_pk, job_id, system_code, admin=admin)
                 result["jobs"] = [self._job_detail(job, admin=admin)]
-            result["jobCount"] = int(row["live_job_count"] if "live_job_count" in row else result["total"])
+            result["jobCount"] = live if view == "jobs" else int(row["live_job_count"])
             return result
 
     def system_id_exists(self, system_code, exclude_code=None):
@@ -1209,7 +1209,7 @@ class PushService(AuditActorMixin):
             return result
 
     def _update_push_system(self, system_id, payload, *, metadata_only):
-        current_row = self._get_db_system_detail_row(system_id)
+        current_row = self._get_db_system_detail_row(system_id, for_update=True)
         current = self._to_system(current_row, []) if metadata_only else self._get_db_system_detail(system_id, row=current_row)
         system = self._normalize_system_payload(payload, existing_jobs=current.get("jobs", []), current_system=current)
         self._ensure_db_system_absent(system["id"], exclude_system_id=current_row["system_id"])
@@ -1288,7 +1288,7 @@ class PushService(AuditActorMixin):
             audit.before = current
 
     def _delete_push_system(self, system_id):
-        current_row = self._get_db_system_detail_row(system_id)
+        current_row = self._get_db_system_detail_row(system_id, for_update=True)
         current = self._get_db_system_detail(system_id, row=current_row)
         system_pk = int(current_row["system_id"])
         statements = [
@@ -1322,7 +1322,7 @@ class PushService(AuditActorMixin):
             return result
 
     def _create_push_job(self, system_id, payload):
-        system_row = self._get_db_system_detail_row(system_id)
+        system_row = self._get_db_system_detail_row(system_id, public=True, for_update=True)
         job = self._normalize_job_payload(payload)
         system_pk = int(system_row["system_id"])
         self._ensure_db_job_absent(system_pk, job["id"], system_id)
@@ -1362,7 +1362,7 @@ class PushService(AuditActorMixin):
             return result
 
     def _update_push_job(self, system_id, job_id, payload):
-        system_pk = int(self._get_db_system_detail_row(system_id, public=True)["system_id"])
+        system_pk = int(self._get_db_system_detail_row(system_id, public=True, for_update=True)["system_id"])
         job_row = self._get_db_job_row(system_pk, job_id, system_id, admin=True)
         current_job = self._job_detail(job_row, admin=True)
         job = self._normalize_job_payload(payload, current_job=current_job)
@@ -1405,7 +1405,7 @@ class PushService(AuditActorMixin):
             audit.before = self._delete_push_job(system_id, job_id)
 
     def _delete_push_job(self, system_id, job_id):
-        system_pk = int(self._get_db_system_detail_row(system_id, public=True)["system_id"])
+        system_pk = int(self._get_db_system_detail_row(system_id, public=True, for_update=True)["system_id"])
         job_row = self._get_db_job_row(system_pk, job_id, system_id, admin=True)
         current_job = self._job_detail(job_row, admin=True)
         job_pk = int(job_row["job_id"])

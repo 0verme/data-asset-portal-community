@@ -11,6 +11,7 @@ import os
 import tempfile
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
@@ -18,11 +19,15 @@ from unittest.mock import patch
 from sqlalchemy import delete, func, insert, select, update
 
 from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
-from backend.app.db.facade import clear_engine_cache, connect_with_profile, database_transaction, get_db_profile
+from backend.app.db.facade import (
+    active_transaction_connection, clear_engine_cache, connect_with_profile, database_transaction, get_db_profile,
+)
 from backend.app.db.tables import operation_log, push_change_log, push_job, push_job_field, push_system, upstream_system
 from backend.app.migrations.schema import initialize
 from backend.app.services.common_code_service import common_code_service
-from backend.app.services.push_service import PushDataSourceError, PushJobNotFoundError, PushService
+from backend.app.services.push_service import (
+    PushDataSourceError, PushJobNotFoundError, PushService, PushSystemNotFoundError,
+)
 from backend.app.services.upstream_service import UpstreamService
 
 
@@ -313,6 +318,83 @@ class _SystemPaginationContract:
             self.assertEqual([self.job_codes[1]], [j["id"] for j in picked["jobs"]])
             self.assertEqual("fixture_id", picked["jobs"][0]["fields"][0]["name"])
 
+    def test_job_search_uses_the_same_safe_uri_as_the_public_detail(self):
+        from backend.app.fastapi.public_catalog import redact_public_push_system
+
+        code = self.push_codes[0]
+        addresses = [
+            "https://demo.invalid/daily.csv",
+            "https://demo:synthetic@demo.invalid/archive.csv?user=hiddenOne&mode=visible&pwd=hiddenTwo#view",
+            "jdbc:postgresql://demo.invalid/db?auth=hiddenThree&token=hiddenFour&sslmode=verify-full",
+            "https://demo.invalid/safe.csv?one=1&token=hiddenFive&two=2",
+            "https://demo.invalid/daily.csv?user=hiddenSix&",
+            "https://demo.invalid/daily.csv?&&user=hiddenSeven&&mode=visible&&token=hiddenEight&",
+            "daily.csv https://demo.invalid/file?auth=hiddenNine second https://demo.invalid/log?mode=visible",
+        ]
+        for address in addresses:
+            execute_statements_core(self.profile, [
+                update(push_job).where(push_job.c.system_id == self.push_ids[0],
+                                       push_job.c.job_code == self.job_codes[0]).values(source_file_name=address),
+            ])
+            original = self.push.get_push_system_detail(code)
+            for profile in ("internal", "strict"):
+                projected = redact_public_push_system(original, profile=profile)["jobs"]
+                for term in ("", "demo.invalid", "hidden", "synthetic", "已隐藏", "mode=visible",
+                             "sslmode=verify", "csv?one=1&two", "daily.csv"):
+                    with self.subTest(address=address, profile=profile, keyword=term):
+                        result = self.push.get_push_system_view(code, "jobs", keyword=term, profile=profile)
+                        expected = [job["sourceFileName"] for job in projected
+                                    if term in job["sourceFileName"].lower()]
+                        self.assertEqual(len(expected), result["total"])
+                        self.assertEqual(expected, [j["sourceFileName"] for j in result["jobs"]])
+
+    def test_job_creation_requires_exact_system_code_before_writing(self):
+        job = dict(id="NEW", cn="Fixture", sourceFileName="fixture.csv", targetFileName="target.csv",
+                   delimiter="|", encoding="UTF-8", freqType="day", enabled=True,
+                   fields=[dict(name="col", cn="测试", type="string")])
+        self.executed_sql.clear()
+        with patch.object(self.push, "_get_allowed_values", side_effect=lambda key, default: (
+            {"day"} if key == "FREQ_TYPE" else default
+        )), self.assertRaises(PushSystemNotFoundError), database_transaction():
+            self.push._create_push_job(self.push_codes[0].lower(), job)
+            self.fail("case-insensitive parent accepted")
+        self.assertFalse(any(sql.lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE"))
+                             for sql, _, _ in self.executed_sql))
+
+    def test_job_writer_reserves_parent_before_validating_child(self):
+        key = self.push_ids[0]
+
+        def contend():
+            # Independent connection, without blocking this test on the outer transaction.
+            with database_transaction():
+                if self.provider == "sqlite":
+                    active_transaction_connection(self.profile).execute("PRAGMA busy_timeout = 0")
+                    execute_statements_core(self.profile, [
+                        update(push_system).where(push_system.c.system_id == key).values(system_name="changed"),
+                    ])
+                    raise AssertionError("unprotected SQLite parent")
+                fetch_all_core(self.profile, select(push_system.c.system_id)
+                               .where(push_system.c.system_id == key).with_for_update(nowait=True))
+                raise AssertionError("unprotected parent")
+
+        class Verified(Exception):
+            pass
+
+        def check(*args, **kwargs):
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                error = executor.submit(contend).exception(timeout=10)
+            original = getattr(error, "orig", error)
+            if self.provider == "postgres":
+                self.assertEqual("55P03", getattr(original, "sqlstate", None), repr(error))
+            elif self.provider == "mysql":
+                self.assertEqual(3572, original.args[0], repr(error))
+            else:
+                self.assertIn("locked", str(original))
+            raise Verified()
+
+        with patch.object(self.push, "_normalize_job_payload", side_effect=check), self.assertRaises(Verified), database_transaction():
+            self.push._create_push_job(self.push_codes[0], {})
+
     def test_wide_change_history_and_operation_snapshot_round_trip(self):
         marker = self.push_codes[0]
         before = {"fields": ["页" * 80] * 300}
@@ -392,6 +474,25 @@ class SQLiteSystemPaginationIntegrationTests(_SystemPaginationContract, unittest
 @unittest.skipUnless(_configured("TEST_DATABASE_PROFILE", "TEST_DATABASE_CONFIG_PATH"), "dedicated PostgreSQL test profile not configured")
 class PostgresSystemPaginationIntegrationTests(_SystemPaginationContract, unittest.TestCase):
     provider = "postgres"
+
+    def test_concurrent_job_change_does_not_split_live_and_matching_counts(self):
+        # Commit a newly visible job between header and search under READ COMMITTED.
+        original = self.push._get_db_system_detail_row
+
+        def interleave(*args, **kwargs):
+            header = original(*args, **kwargs)
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                executor.submit(execute_statements_core, self.profile, [
+                    update(push_job).where(push_job.c.system_id == self.push_ids[0],
+                                           push_job.c.job_code == self.job_codes[2])
+                    .values(is_deleted="N", job_name=self.job_keyword),
+                ]).result(timeout=10)
+            return header
+
+        with patch.object(self.push, "_get_db_system_detail_row", side_effect=interleave):
+            result = self.push.get_push_system_view(self.push_codes[0], "jobs", keyword=self.job_keyword)
+        self.assertEqual((3, 3, 3), (result["jobCount"], result["total"], len(result["jobs"])))
+
     profile_env = "TEST_DATABASE_PROFILE"
     config_env = "TEST_DATABASE_CONFIG_PATH"
 

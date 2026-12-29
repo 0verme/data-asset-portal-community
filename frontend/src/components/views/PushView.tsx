@@ -278,7 +278,6 @@ export function PushView({
       <PushJobList
         {...jobPagination}
         system={currentSystem}
-        query={query}
         onBack={pushGoList}
         onOpen={(jobId) => pushGoJob(currentSystem.id, jobId)}
         onEditSystem={

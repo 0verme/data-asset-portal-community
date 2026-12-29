@@ -118,6 +118,8 @@ export interface UsePushModuleResult {
   setPushSort: React.Dispatch<React.SetStateAction<string>>;
   pushDetailLoading: boolean;
   jobPagination: {
+    query: string;
+    onSearch: (keyword: string) => void;
     page: number;
     pageSize: number;
     total: number;
@@ -187,6 +189,7 @@ export function usePushModule({
   const [pushView, setPushView] = useState(initialView);
   const [pushFilter, setPushFilter] = useState(initialFilter);
   const [recentSystems, setRecentSystems] = useState<string[]>([]);
+  const [jobFilter, setJobFilter] = useState<{ key: string; value: string } | null>(null);
   const [jobPosition, setJobPosition] = useState({ key: '', page: 1, pageSize: 20 });
   const [detail, setDetail] = useState<{
     key: string; system: PublicPushSystem; admin: PushSystemItem | null; total: number;
@@ -195,6 +198,7 @@ export function usePushModule({
   const [pushPageSize, setPushPageSize] = useState(20);
   const [pushSort, setPushSort] = useState('importanceLevel:asc');
   const [navigation, setNavigation] = useState<PushNavigation | null>(null);
+  const [navigationVersion, setNavigationVersion] = useState(0);
   const [pushPageData, setPushPageData] = useState<PushSystemPage | null>(null);
   const [pushDetailLoading, setPushDetailLoading] = useState(false);
   const [recentSystemRecords, setRecentSystemRecords] = useState<PublicPushSystem[]>([]);
@@ -249,12 +253,13 @@ export function usePushModule({
   }, [query, pushFilter.status, pushFilter.protocol, pushFilter.dept, pushFilter.importanceLevel,
     pushPage, pushPageSize, pushSort, listKey]);
   const listPage = pushRoute.page === 'systems';
-  const loadList = active && (listPage || VITE_API_MODE === 'mock');
+  const loadList = active && listPage;
   useLayoutEffect(() => {
     // Route and authorization can settle in the same commit. Do not issue
     // network requests from an effect already replaced during mount.
     const sequence = listSequence.current;
     if (!active) setNavigation(null);
+    if (!active || loadList) setJobFilter(null);
     if (!loadList) setPushLoading(false);
     if (loadList) queueMicrotask(() => {
       if (sequence === listSequence.current) void loadPushData();
@@ -262,7 +267,7 @@ export function usePushModule({
     return () => { listSequence.current += 1; };
   }, [active, loadList, loadPushData]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || loadList || navigation) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -278,7 +283,7 @@ export function usePushModule({
       });
     });
     return () => controller.abort();
-  }, [active, loadList, navigation]);
+  }, [active, loadList, navigation, navigationVersion]);
 
   useEffect(() => {
     setPushPage(1);
@@ -286,15 +291,16 @@ export function usePushModule({
 
   const { sys, page: routePage, job } = pushRoute;
   const jobList = routePage === 'jobs';
-  const jobKeyword = jobList ? query.trim() : '';
+  const jobFilterKey = JSON.stringify([sys, query]);
+  const jobKeyword = jobList ? (jobFilter?.key === jobFilterKey ? jobFilter.value : query.trim()) : '';
   const positionKey = JSON.stringify([sys, jobKeyword]);
   const jobPage = jobList && jobPosition.key === positionKey ? jobPosition.page : 1;
   const jobPageSize = jobPosition.pageSize;
   const admin = canEdit && ['sysEdit', 'jobEdit', 'fields'].includes(routePage);
   const jobId = routePage === 'jobEdit' || routePage === 'fields' ? job || undefined : undefined;
-  // A job and its edit form use the same detail until a successful mutation.
+  // Opening the edit form must fetch fields committed since the read-only view.
   const detailId = active && routePage !== 'systems' ? sys : undefined;
-  const detailKey = JSON.stringify([detailId, jobList, jobId, admin, canEdit, jobKeyword, jobPage, jobPageSize, detailReloadVersion]);
+  const detailKey = JSON.stringify([detailId, routePage, jobId, admin, canEdit, jobKeyword, jobPage, jobPageSize, detailReloadVersion]);
 
   useLayoutEffect(() => {
     const sequence = ++detailSequence.current;
@@ -421,6 +427,7 @@ export function usePushModule({
         if (oldId) await savePushSystemMetadata(system, oldId);
         else await savePushSystem(system);
         setNavigation(null);
+        setNavigationVersion((version) => version + 1);
         clearModuleNavigationState('push');
         setPushRoute(getPushSystemDetailRoute(system.id) as PushRoute);
         rememberSystem(system.id);
@@ -450,7 +457,6 @@ export function usePushModule({
       async () => {
         await savePushJob(pushRoute.sys!, job, oldId);
         clearModuleNavigationState('push');
-        setDetailReloadVersion((version) => version + 1);
         setPushRoute(getPushInterfaceDetailRoute(pushRoute.sys!, job.id) as PushRoute);
         scrollMainToTop();
       },
@@ -507,6 +513,12 @@ export function usePushModule({
     setPushSort,
     pushDetailLoading,
     jobPagination: {
+      query: jobKeyword,
+      onSearch: (keyword) => {
+        const value = keyword.trim();
+        setJobFilter({ key: jobFilterKey, value });
+        setJobPosition({ key: JSON.stringify([sys, value]), page: 1, pageSize: jobPageSize });
+      },
       page: jobPage, pageSize: jobPageSize, total: current?.total ?? 0,
       onPageChange: (page) => setJobPosition({ key: positionKey, page, pageSize: jobPageSize }),
       onPageSizeChange: (pageSize) => setJobPosition({ key: positionKey, page: 1, pageSize }),

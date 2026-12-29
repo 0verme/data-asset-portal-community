@@ -139,6 +139,11 @@ export function SystemEditor({
     }
     setForm((prev) => ({ ...prev, [key]: value }));
   };
+  // The select emits null when a legacy option is removed after choosing
+  // its replacement. These controls have no clear action.
+  const setSelection = (key: "protocol" | "auth" | "dept", value: string | null) => {
+    if (value !== null) setValue(key, value);
+  };
   const setImportanceLevel = (value: string) => setForm((prev) => ({
     ...prev,
     importanceLevel: value,
@@ -235,7 +240,7 @@ export function SystemEditor({
               placeholder={t("system.selectDept")}
               items={[{ label: t("system.selectDept"), value: "" }, ...deptSelectOptions.map((dept) => ({ label: optionLabel(dept), value: dept.value }))]}
               value={form.dept || ""}
-              onValueChange={(value) => setValue("dept", value || "")}
+              onValueChange={(value) => setSelection("dept", value)}
             />
             {deptLegacy ? <div className="editor-sub" style={{ marginTop: 6, color: "var(--warn)" }}>{t("legacy.dept")}</div> : null}
           </div>
@@ -283,7 +288,7 @@ export function SystemEditor({
               className="sel"
               items={protocolSelectOptions.map((item) => ({ label: optionLabel(item), value: item.value }))}
               value={form.protocol || null}
-              onValueChange={(value) => setValue("protocol", value || "")}
+              onValueChange={(value) => setSelection("protocol", value)}
             />
             {protocolLegacy ? <div className="editor-sub" style={{ marginTop: 6, color: "var(--warn)" }}>{t("legacy.protocol")}</div> : null}
           </div>
@@ -294,7 +299,7 @@ export function SystemEditor({
               className="sel"
               items={authSelectOptions.map((item) => ({ label: optionLabel(item), value: item.value }))}
               value={form.auth || null}
-              onValueChange={(value) => setValue("auth", value || "")}
+              onValueChange={(value) => setSelection("auth", value)}
             />
             {authLegacy ? <div className="editor-sub" style={{ marginTop: 6, color: "var(--warn)" }}>{t("legacy.auth")}</div> : null}
           </div>

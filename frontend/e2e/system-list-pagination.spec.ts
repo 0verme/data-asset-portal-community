@@ -39,6 +39,7 @@ function text(item: CatalogItem, key: string): string {
 
 interface FixtureOptions {
   failLists?: boolean;
+  holdNavigation?: Promise<void>;
   failOptionsFirst?: boolean;
   maxPageSize?: number;
   onProbe?: (route: Route, url: URL) => Promise<void>;
@@ -121,6 +122,7 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
         }
       }
       if (query.get('view') === 'navigation') {
+        if (navigation.length === 1) await options.holdNavigation;
         const { dept: _dept, ...visible } = facets;
         await route.fulfill({ json: { facets: visible, stats: { systemCount: items.length } } });
         return;
@@ -481,12 +483,20 @@ test('system list pagination push: cross-page job fields and editing keep comple
   await page.goto('/push/PUSH_21/JOB_21');
   await expect(page.locator('.push-title')).toHaveText('Remote job 21', { timeout: 20_000 });
   await expect(page.locator('table.fields')).toContainText('fixture_id');
+  // Another editor committed a field after this detail was opened.
+  await page.route((url) => url.pathname === '/api/push/systems/PUSH_21/admin-detail', async (route) => {
+    const url = new URL(route.request().url());
+    api.views.push(url);
+    const current = push(21);
+    current.jobs[0]!.fields[0]!.name = 'revised_id';
+    await route.fulfill({ json: { data: { ...current, jobCount: 1 } } });
+  });
   await page.getByRole('button', { name: '编辑接口', exact: true }).click();
   await expect(page.getByRole('heading', { name: '编辑推送接口' })).toBeVisible();
   await expect(page.getByLabel('作业名称', { exact: true })).toHaveValue('Remote job 21');
-  await expect(page.getByLabel('字段1字段名', { exact: true })).toHaveValue('fixture_id');
+  await expect(page.getByLabel('字段1字段名', { exact: true })).toHaveValue('revised_id');
   await expect(page.getByRole('combobox', { name: '推送频率', exact: true })).toContainText('only-last');
-  expect(api.views.map((url) => url.searchParams.get('view'))).toEqual(['job']);
+  expect(api.views.map((url) => url.searchParams.get('view'))).toEqual(['job', 'job']);
   for (const url of api.views) {
     expect(url.pathname).toMatch(/admin-detail$/);
     expect(url.searchParams.get('jobId')).toBe('JOB_21');
@@ -579,8 +589,9 @@ test('system list pagination push: job summaries page independently and only one
     const n = Number(query.get('page') || '1');
     const size = Number(query.get('pageSize') || '20');
     pages.push([query.get('view'), query.get('page'), query.get('pageSize')].join('/'));
-    const rows = jobs.slice((n - 1) * size, n * size).map((job) => ({ ...job, fields: [] }));
-    await route.fulfill({ json: { data: { ...push(21), page: n, pageSize: size, total: jobs.length,
+    const matches = jobs.filter((job) => job.targetFileName.includes(query.get('keyword') ?? ''));
+    const rows = matches.slice((n - 1) * size, n * size).map((job) => ({ ...job, fields: [] }));
+    await route.fulfill({ json: { data: { ...push(21), page: n, pageSize: size, total: matches.length,
       jobCount: jobs.length, jobs: query.has('view') ? rows : jobs } } });
   });
   await page.goto('/push/PUSH_21');
@@ -601,6 +612,40 @@ test('system list pagination push: job summaries page independently and only one
   await expect(rows).toHaveCount(10);
   await expect(rows.first()).toContainText('Remote job 1');
   expect(pages).toEqual(['jobs/1/20', 'jobs/2/20', 'jobs/3/20', 'jobs/1/10']);
+  const search = page.getByRole('searchbox', { name: '按作业名称或文件名搜索' });
+  await search.fill('target_41.csv');
+  expect(pages).toHaveLength(4);
+  await search.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Remote job 41');
+  await page.locator('.push-job-filter').getByRole('button', { name: '清除' }).click();
+  await expect(rows).toHaveCount(10);
+  expect(pages.slice(4)).toEqual(['jobs/1/10', 'jobs/1/10']);
   expect(api.lists).toHaveLength(0);
   expect(api.navigation).toHaveLength(1);
+});
+
+test('system list pagination push: a slow sidebar cannot override refreshed facets after saving', async ({ page }) => {
+  test.skip(!remote, 'Explicit remote HTTP fixture contract');
+  let release!: () => void;
+  const holdNavigation = new Promise<void>((resolve) => { release = resolve; });
+  const api = await fixture(page, 'push', { holdNavigation });
+  try {
+    await page.goto('/push/PUSH_21/edit');
+    const protocol = page.getByRole('combobox', { name: '连接协议', exact: true });
+    await expect(protocol).toContainText('TAIL_PROTOCOL', { timeout: 20_000 });
+    await expect.poll(() => api.navigation.length).toBe(1);
+    await protocol.click();
+    await page.getByRole('option', { name: /Custom HTTPS/ }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page.locator('.push-title')).toHaveText('Remote push 21');
+    await expect.poll(() => api.navigation.length).toBe(2);
+    release();
+    await expect(page.locator('.sidebar-filter-group')).not.toHaveCount(0);
+    await expect(page.locator('.sidebar-filter-group').filter({ hasText: '全部协议' })).toContainText('CUSTOM_HTTPS');
+    await expect(page.locator('.sidebar-filter-group').filter({ hasText: '全部协议' })).not.toContainText('TAIL_PROTOCOL');
+    expect(api.lists).toHaveLength(0);
+  } finally {
+    release();
+  }
 });

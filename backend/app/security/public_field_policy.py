@@ -434,6 +434,21 @@ def sanitize_connection_text(value: str) -> str:
     return _CONNECTION_URI.sub(lambda match: sanitize_connection_uri(match.group(0)), value)
 
 
+def catalog_uri_patterns() -> tuple[str, str, str, str]:
+    """SQL equivalents of userinfo and credential pairs for searchable catalog text.
+
+    A leading separator is retained only when followed by another pair. Use
+    the same credential key inventory as _strip_credential_query.
+    """
+    names = _CREDENTIAL_PARAMETER.pattern.removeprefix("^").removesuffix("$")
+    pair = rf"""{names}(?:=[^\s&#'"<>]*)?"""
+    authority = r"""([A-Za-z][A-Za-z0-9+.-]*(?::[A-Za-z0-9+._-]+)?://)[^\s/@'"<>]*@"""
+    # Empty pairs (including a trailing &) are skipped by the public projection.
+    followed = rf"([?&])(?:(?:{pair})?&)+"
+    last = rf"""[?&](?:{pair})?(?=[\s#'"<>]|$)"""
+    return _CONNECTION_URI.pattern, authority, followed, last
+
+
 def reference_text_masks(profile: PublicCatalogProfile | None) -> tuple[str, tuple[str, ...]]:
     """Ordered patterns shared by SQL and SQLite for the compact picker projections.
 

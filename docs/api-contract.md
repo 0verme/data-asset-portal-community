@@ -1197,7 +1197,7 @@ Base Path: `/api/push`
 
 `GET /api/push/systems/{systemId}` 可显式选择下列视图。响应的 `data` 含系统信息、全系统未软删作业数 `jobCount` 和 `jobs`。不传 `view` 保留原完整响应。公共视图沿用访问者可见范围。
 
-- 作业列表使用 `view=jobs&page=1&pageSize=20`。分页参数按系统列表规则归一化。按创建时间倒序、作业编号升序，返回 `page,pageSize,total` 和本页作业摘要。可选 `keyword` 在可见的作业名称、来源和目标文件名中按字面包含匹配。筛选后精确总数为 `total`，越界仍返回总数。摘要的 `desc` 为空串、`fields` 为空数组，不能据此判断字段数。
+- 作业列表使用 `view=jobs&page=1&pageSize=20`。分页参数按系统列表规则归一化。按创建时间倒序、作业编号升序，返回 `page,pageSize,total` 和本页作业摘要。可选 `keyword` 在可见的作业名称、来源和目标文件名中按字面包含匹配。筛选后精确总数为 `total`，越界仍返回总数。系统内搜索框初始沿用全局关键词，按回车或点击搜索只查询当前系统。清除后返回该系统全部有效作业的第一页。摘要的 `desc` 为空串、`fields` 为空数组，不能据此判断字段数。
 - 系统信息和作业新建页使用 `view=summary`，不加载作业，`jobs=[]`。作业查看与编辑使用 `view=job&jobId=JOB_42`，只返回这个系统下对应作业和它的所有字段，作业缺失或已删除返回 404。缺少必填作业编号或视图不受支持返回 422。
 - `GET /api/push/systems/{systemId}/admin-detail` 需要 `push:read`，支持 `summary` 和 `job` 两种视图，也保留无参数完整管理详情。管理员不用再并行读取公共详情。
 - 修改系统基本信息使用 `PUT /api/push/systems/{systemId}/metadata`，需要 `push:write`。沿用系统校验和审计，仅提交系统属性，禁止携带 `jobs`。返回系统信息，不回读作业和字段。不会覆盖其他人同时编辑的作业。旧系统 PUT 仍按原契约整批替换作业与字段。批量写入共用事务，任意一批失败整体回滚。
