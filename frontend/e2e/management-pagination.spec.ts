@@ -329,7 +329,7 @@ test('API asset validation retries unavailable readiness independently of list p
   await page.goto('/api-assets?view=list');
   await expect(page.locator('table.dt tbody tr')).toHaveCount(20);
   const section = page.locator('.module-readiness');
-  await section.getByRole('button', { name: '重新加载就绪度' }).click({ timeout: 5000 });
+  await section.getByRole('button', { name: '再次检查就绪度', exact: true }).click({ timeout: 5000 });
   await expect(section.locator('progress')).toBeVisible();
   expect(fixture.requests.filter(url => url.pathname === '/api/api-assets/page')).toHaveLength(1);
   await page.getByRole('button', { name: '下一页', exact: true }).click();
