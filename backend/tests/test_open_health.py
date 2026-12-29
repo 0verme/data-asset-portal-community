@@ -165,6 +165,12 @@ class HealthTransportTests(unittest.TestCase):
         self.assertEqual("error", finding["severity"])
         self.change("UPDATE p_audit_fact SET severity='LOW' WHERE stable_key='3'")
         self.assertEqual("warning", self.get("issues", module="lineage")["items"][0]["severity"])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany("""INSERT INTO p_audit_fact VALUES(?,?,'CYCLE_DETECTED','private','hidden',
+                            'LOW','HIGH','OPEN','SALES','SALES.ORDERS','Y','{"asset_id":10}')""",
+                           ((BATCH, f"overflow-{i}") for i in range(256)))
+        self.assertEqual("BUDGET_EXCEEDED", self.get("summary", 503))
+        self.assertEqual("BUDGET_EXCEEDED", self.get("issues", 503, module="lineage", limit=1))
         self.change("INSERT INTO p_audit_batch VALUES(?,?,'2026-01-02',?,'N',?)", ("b"*64, BATCH, BATCH, header))
         self.assertEqual("unknown", self.summary()["lineage"]["status"])
         self.get("evidence", 404, module="lineage", ref="sales", ruleCode=finding["ruleCode"])
@@ -176,6 +182,32 @@ class HealthTransportTests(unittest.TestCase):
                 return " ".join(row[-1] for row in db.execute("EXPLAIN QUERY PLAN " + str(sql)))
             plan = open_audit_rows(explain, BATCH, {i: f"T.T{i}" for i in range(128)}, 257)
         self.assertIn("idx_p_audit_target (batch_key=? AND target_table=?)", plan)
+
+    def test_shared_audit_target_probes_once_and_still_matches_exact_pair_before_limit(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("INSERT INTO p_audit_batch VALUES(?,?,'2026-01-01',?,'Y','{}')", (BATCH, BATCH, BATCH))
+            insert = """INSERT INTO p_audit_fact VALUES(?,?,'CYCLE_DETECTED','private','hidden',
+                        'HIGH','HIGH','OPEN','T',?,?,?)"""
+            db.executemany(insert, ((BATCH, str(i), "T.A", "N", '{}') for i in range(5000)))
+            # 128 is approved only for T.B. Do not accept independent IN lists.
+            db.executemany(insert, [
+                (BATCH, "wrong", "T.A", "Y", '{"asset_id":128}'),
+                (BATCH, "one", "T.A", "Y", '{"asset_id":1}'),
+                (BATCH, "two", "T.B", "Y", '{"asset_id":128}'),
+            ])
+            ticks = []
+            db.set_progress_handler(lambda: ticks.append(1), 1000)
+
+            def query(stmt):
+                sql = str(stmt.compile(compile_kwargs={"literal_binds": True}))
+                return [row[0] for row in db.execute(sql)]
+
+            targets = {i: "T.A" for i in range(1, 128)}
+            targets[128] = "T.B"
+            self.assertCountEqual([1, 128], open_audit_rows(query, BATCH, targets, 2))
+            # Allow ample variation between SQLite releases, but not 127
+            # rescans of the same 5,000 hidden rows (over 3M virtual opcodes).
+            self.assertLess(len(ticks), 500)
 
     def test_metric_requires_live_uuid_and_does_not_disclose_definition(self):
         with writer(self.path) as db:
