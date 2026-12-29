@@ -72,6 +72,7 @@ function moduleReadinessRefreshKey(
 function useWorkspaceModuleReadiness(
   module: WorkspaceModuleId,
   context: AppModuleContext,
+  retry: number,
 ): ModuleReadinessResult | null {
   const isUpstream = module === "upstream";
   const readinessModule: ReadinessWorkspaceModuleInput = isUpstream || module === "governanceTodos" ? "system" : module;
@@ -99,7 +100,7 @@ function useWorkspaceModuleReadiness(
     const controller = new AbortController();
     const { signal } = controller;
     setRemoteState((current) =>
-      current?.moduleId === canonicalId
+      current?.moduleId === canonicalId && current.result.status !== "unavailable"
         ? current
         : {
             moduleId: canonicalId,
@@ -132,6 +133,7 @@ function useWorkspaceModuleReadiness(
     isUpstream,
     refreshKey,
     remoteMode,
+    retry,
   ]);
 
   if (isUpstream || canonicalId === "system") return null;
@@ -150,7 +152,8 @@ function useWorkspaceModuleReadiness(
 }
 
 export function ModuleSidebar({ module, context }: ModuleSidebarProps): ReactElement {
-  const readiness = useWorkspaceModuleReadiness(module, context);
+  const [retry, setRetry] = useState(0);
+  const readiness = useWorkspaceModuleReadiness(module, context, retry);
   const resolvedReadiness =
     module === "upstream" || module === "system" || module === "governanceTodos"
       ? null
@@ -168,6 +171,7 @@ export function ModuleSidebar({ module, context }: ModuleSidebarProps): ReactEle
           ) : (
             <ModuleReadiness
               result={resolvedReadiness!}
+              onRetry={context.catalogDataAccessReady && isRemoteReadinessMode() ? () => setRetry(n => n + 1) : undefined}
               filter={context.auth.user ? context.readinessFilter : null}
             />
           )}

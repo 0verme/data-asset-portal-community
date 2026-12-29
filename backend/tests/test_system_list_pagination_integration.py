@@ -202,6 +202,10 @@ class _SystemPaginationContract:
         relation = next_pk(self.profile, api_relation, api_relation.c.relation_pk)
         codes = [f"{prefix}A{i:02}" for i in range(32)]
         system_codes = [f"{prefix}S{i:02}" for i in range(30)]
+        unsafe = 2**53 + 2 * start + 1
+
+        def system_key(i):
+            return unsafe if i == 28 else start + i
 
         def cleanup():
             with database_transaction():
@@ -214,7 +218,7 @@ class _SystemPaginationContract:
         def seed(lo, hi):
             with database_transaction():
                 svc._db.insert_rows(system_table, [
-                    dict(system_id=start + i, system_code=system_codes[i], system_name=prefix + "Café%_~",
+                    dict(system_id=system_key(i), system_code=system_codes[i], system_name=prefix + "Café%_~",
                          system_abbr="password=fixtureOnly" if i == 0 else "SYS", system_type="business",
                          status_code="disabled" if i == 3 else "enabled", is_deleted="Y" if i == 4 else "N")
                     for i in range(lo, min(hi, 30))
@@ -223,7 +227,7 @@ class _SystemPaginationContract:
                     dict(api_pk=first + i, api_code=codes[i], api_name=prefix + "API", path_text="/fixture",
                          method_code=("GET", "get", "POST", "Póst")[i % 4],
                          status_code=("enabled", "disabled", "ENABLED", "disabled")[i % 4],
-                         system_id=None if i == 31 else start + i % 30,
+                         system_id=None if i == 31 else system_key(i % 30),
                          owner_dept_name="test", owner_name="test", description_text="details", remark_desc="note",
                          is_deleted="Y" if i == 5 else "N")
                     for i in range(lo, hi)
@@ -289,9 +293,20 @@ class _SystemPaginationContract:
             self.assertEqual([dict(item, description="", remark="", params=[], responseFields=[], relations=[])
                               for item in full["items"]], summary["items"])
             self.assertEqual(hi - 1, summary["total"])
-            last = svc.get_assets_page(keyword=codes[0], page_size=2, page=99, view="summary")
-            self.assertEqual((1, 1, codes[0]), (last["total"], last["page"], last["items"][0]["code"]))
-            self.assertEqual(0, svc.get_assets_page(keyword=prefix + "absent", page=20)["total"])
+            for query, size, requested, matches in (
+                (codes[0], 2, 99, codes[:1]),
+                (prefix, 2, 2, codes[:5] + codes[6:hi]),
+                (prefix, 3, 99, codes[:5] + codes[6:hi]),
+                (prefix + "absent", 2, 20, []),
+            ):
+                last, sizes = measured(lambda: svc.get_assets_page(
+                    keyword=query, page_size=size, page=requested, view="summary", include_system_facets=False,
+                ))
+                current = min(requested, max(1, (len(matches) + size - 1) // size))
+                self.assertEqual((len(matches), current), (last["total"], last["page"]))
+                self.assertEqual(matches[(current - 1) * size:current * size],
+                                 [item["code"] for item in last["items"]])
+                self.assertEqual(2, len(sizes), sizes)
             self.assertEqual({}, summary["facets"]["downstreamSystemId"])
             for key, column in (("method", api_asset.c.method_code), ("status", api_asset.c.status_code)):
                 # MySQL ai_ci combines spellings across status/method pairs. Keep the exact database buckets.
@@ -311,6 +326,16 @@ class _SystemPaginationContract:
             reader, sizes = measured(lambda: svc.get_asset(codes[0], view="reader"))
             self.assertEqual([1, 12], sizes)
             self.assertEqual(full["items"][0], reader)
+
+        chosen = pick(keyword=prefix, used_only=True, selected_id=str(unsafe))
+        self.assertEqual(str(unsafe), chosen["selected"]["id"])
+        self.assertEqual(unsafe, svc.get_asset(codes[28])["systemId"])
+        edit = svc.get_asset(codes[28], view="editor")
+        self.assertEqual(str(unsafe), edit["systemId"])
+        self.assertEqual(unsafe, svc._validate_asset(edit, include_code=False)["systemId"])
+        self.assertEqual(str(unsafe), svc.get_asset(codes[28], view="reader")["system"]["id"])
+        result = svc.get_assets_page(downstream_system_id=str(unsafe), view="summary")
+        self.assertEqual((1, str(unsafe)), (result["total"], result["items"][0]["systemId"]))
 
     def test_upstream_real_filter_count_stable_pages_and_legacy(self):
         ids = []

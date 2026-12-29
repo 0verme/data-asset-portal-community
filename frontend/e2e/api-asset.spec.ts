@@ -2,7 +2,7 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 
 const emptyReferencePage = { items: [], page: 1, pageSize: 20, total: 0 };
 
-type ApiSystem = { id: number; name: string; short_name: string; status: string; count?: number; code?: string; type?: string };
+type ApiSystem = { id: number | string; name: string; short_name: string; status: string; count?: number; code?: string; type?: string };
 
 function systemPage(request: Request, all: ApiSystem[]) {
   const params = new URL(request.url()).searchParams;
@@ -212,7 +212,9 @@ test("API asset validation locates overlong text without sending or clearing it"
   expect(api.postCount()).toBe(0);
 });
 
-for (const reopen of [false, true]) test(`API asset validation edit saves the selected system and child options on reopening ${reopen ? "before" : "after"} the PUT completes`, async ({ page }) => {
+for (const mode of ["after", "before", "alias"] as const) test(`API asset validation edit saves the selected system and child options on reopening (${mode})`, async ({ page }) => {
+  const reopen = mode !== "after";
+  const targetId = mode === "alias" ? "9007199254740993" : 3;
   await setMockAuth(page, "admin");
   let item = {
     code: "REBIND_API", name: "关联测试", method: "HEAD", path: "/items", version: "legacy-v",
@@ -238,7 +240,7 @@ for (const reopen of [false, true]) test(`API asset validation edit saves the se
     if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
     if (path === "/api/api-assets/systems") return route.fulfill({ json: systemPage(route.request(), [
       { id: 8, name: "停用系统", short_name: "旧", status: "disabled" },
-      { id: 3, name: "订单中心", short_name: "订单", status: "enabled" },
+      { id: targetId, name: "订单中心", short_name: "订单", status: "enabled" },
     ]) });
     if (path === "/api/api-assets/page") return route.fulfill({ json: {
       items: [item], total: 1, page: 1, pageSize: 20,
@@ -248,7 +250,7 @@ for (const reopen of [false, true]) test(`API asset validation edit saves the se
       readiness++;
       return route.fulfill({ json: { status: "ready", numerator: 0, denominator: 1, definition: "API fixture" } });
     }
-    if (path === "/api/api-assets/REBIND_API" && route.request().method() === "GET") {
+    if (path.toUpperCase() === "/API/API-ASSETS/REBIND_API" && route.request().method() === "GET") {
       reads++;
       return route.fulfill({ json: { data: item } });
     }
@@ -262,7 +264,7 @@ for (const reopen of [false, true]) test(`API asset validation edit saves the se
     }
     return route.fulfill({ json: { items: path === "/api/api-assets" ? [item] : [] } });
   });
-  await page.goto("/api-assets/REBIND_API/edit");
+  await page.goto(mode === "alias" ? "/api-assets/rebind_api/edit" : "/api-assets/REBIND_API/edit");
   await expect(page.getByLabel("请求方式")).toHaveText("HEAD");
   await expect(page.getByRole("status").filter({ hasText: "未知历史状态：archived" })).toBeVisible();
   await page.getByRole("combobox", { name: "选择有效的 API 状态" }).click();
@@ -270,7 +272,7 @@ for (const reopen of [false, true]) test(`API asset validation edit saves the se
   await expect(page.locator(".system-picker select")).toHaveValue("8");
   await page.getByLabel("搜索系统名称或简称").fill("订单");
   await expect(page.locator('.system-picker option[value="8"]')).toHaveCount(1);
-  await page.locator(".system-picker select").selectOption("3");
+  await page.locator(".system-picker select").selectOption(String(targetId));
   const params = page.locator("table.mobile-edit-table").first();
   await params.getByRole("checkbox", { name: "第 1 行必填" }).check();
   await params.getByLabel("第 1 行示例").fill("new-param");
@@ -285,7 +287,17 @@ for (const reopen of [false, true]) test(`API asset validation edit saves the se
     if (reopen) {
       await page.locator(".crumb").getByRole("button", { name: "API 资产", exact: true }).click();
       await expect(page.locator(".form-card")).toHaveCount(0);
-      await page.goBack();
+      const row = page.locator("table.dt tbody tr").filter({ hasText: "关联测试" });
+      await expect(row.locator(".status-action-enable")).toBeDisabled();
+      // Navigate directly, even though list actions are blocked during the write.
+      if (mode === "before") {
+        await page.goBack();
+      } else {
+        await page.evaluate(() => {
+          window.history.pushState({}, "", "/api-assets/REBIND_API/edit");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+      }
       await expect(page).toHaveURL(/\/api-assets\/REBIND_API\/edit$/);
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(reads).toBe(1);
@@ -295,12 +307,12 @@ for (const reopen of [false, true]) test(`API asset validation edit saves the se
   }
   await expect.poll(() => readiness).toBe(2);
   if (!reopen) await expect(page.locator(".form-card")).toHaveCount(0);
-  expect(item).toMatchObject({ systemId: 3, downstreamSystemId: 3, type: "legacy-custom", method: "HEAD",
+  expect(item).toMatchObject({ systemId: targetId, downstreamSystemId: targetId, type: "legacy-custom", method: "HEAD",
     params: [{ required: true, example: "new-param", dataType: "custom" }],
     responseFields: [{ example: "new-response" }],
   });
   if (!reopen) await page.goto("/api-assets/REBIND_API/edit");
-  await expect(page.locator(".system-picker select")).toHaveValue("3");
+  await expect(page.locator(".system-picker select")).toHaveValue(String(targetId));
   expect(reads).toBe(2);
   await expect(params.getByRole("checkbox", { name: "第 1 行必填" })).toBeChecked();
   await expect(params.getByLabel("第 1 行示例")).toHaveValue("new-param");
@@ -697,7 +709,7 @@ test("API asset validation keeps selected systems, retries searches, and reads f
   await expect(select.locator("option")).toHaveCount(22);
   await expect(page.locator("table.mobile-edit-table").first().locator("tbody input").first()).toHaveValue("saved_arg");
   await expect(page.locator("table.mobile-edit-table").nth(1).locator("tbody input").first()).toHaveValue("saved_response");
-  expect(byPath("PORTAL_API").map(url => url.searchParams.get("view"))).toEqual(["reader", null]);
+  expect(byPath("PORTAL_API").map(url => url.searchParams.get("view"))).toEqual(["reader", "editor"]);
   const name = page.getByLabel("API 名称");
   await name.fill("保留草稿");
   await picker.getByRole("button", { name: "下一页业务系统" }).click();

@@ -77,6 +77,11 @@ test('API system pages reject unbounded, mismatched or incomplete responses and 
   const item = { id: 1, name: 'Orders', short_name: 'O', status: 'enabled', count: 3 };
   const page = { page: 1, pageSize: 1, total: 3, items: [item], selected: { ...item, id: 5, status: 'disabled' } };
   assert.deepEqual(normalizeApiSystemPage(page, query), page);
+  const exact = { ...page, selected: { ...item, id: '9007199254740993' } };
+  assert.deepEqual(normalizeApiSystemPage(exact, { ...query, selectedId: exact.selected.id }), exact);
+  for (const id of [2 ** 53, '9223372036854775808', '03', '3.5', '1e1', null]) {
+    assert.throws(() => normalizeApiSystemPage({ ...page, items: [{ ...item, id }] }, query));
+  }
   for (const bad of [
     null, { items: [item] }, { ...page, items: [] }, { ...page, items: [null] }, { ...page, items: [{ ...item, count: 0 }] },
     { ...page, page: 2 }, { ...page, pageSize: 21 }, { ...page, total: 0 }, { ...page, selected: item },

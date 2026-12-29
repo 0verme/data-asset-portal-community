@@ -30,6 +30,45 @@ def facet_statement(provider, filters):
     )
 
 
+def asset_page_statement(columns, source, clauses, *, page, size, window, keyword):
+    """Keep late filtered pages and the clamped final page in a single search."""
+    c = api_asset.c
+    offset = (page - 1) * size
+    total = func.count().over().label("matched_total")
+    if not window or not offset:
+        statement = select(*columns).select_from(source).where(*clauses)
+        if window:
+            statement = statement.add_columns(total)
+        return statement.order_by(c.api_code).limit(size).offset(offset)
+
+    # Only rank matching keys. Fetch wide metadata for this page after the
+    # bounds are known, including when the requested offset is past the end.
+    ranked = (
+        select(c.api_pk, total, func.row_number().over(order_by=c.api_code).label("position_no"))
+        .select_from(source if keyword else api_asset)
+        .where(*clauses)
+        .subquery()
+    )
+    last = ranked.c.matched_total - 1
+    start = case((ranked.c.matched_total <= offset, last - (last % size)), else_=offset)
+    keys = (
+        select(ranked.c.api_pk, ranked.c.matched_total)
+        .where(ranked.c.position_no > start, ranked.c.position_no <= offset + size)
+        .subquery()
+    )
+    return (
+        select(*columns, keys.c.matched_total)
+        .select_from(source.join(keys, keys.c.api_pk == c.api_pk))
+        .order_by(c.api_code)
+        .limit(size)
+    )
+
+
+def browser_system_id(value):
+    """Only opt-in portal views use strings for IDs outside JS safe integers."""
+    return str(value) if value is not None and abs(value) >= 2**53 else value
+
+
 def system_columns():
     c = system_table.c
     return (

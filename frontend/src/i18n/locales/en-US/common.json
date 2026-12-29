@@ -339,6 +339,7 @@
     }
   },
   "readiness": {
+    "retry": "Reload readiness",
     "show": "View incomplete items ({{total}})",
     "clear": "Clear readiness filter",
     "active": "Showing incomplete items only",

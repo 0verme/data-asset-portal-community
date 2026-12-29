@@ -158,6 +158,18 @@ class PublicCatalogApiTests(unittest.TestCase):
         self.upstream.get_systems.assert_called_once()
         self.push.get_push_systems.assert_called_once()
 
+    def test_api_editor_view_preserves_an_exact_large_system_reference(self):
+        exact = "9007199254740993"
+        self.api_asset.get_asset.return_value = {
+            "code": "ORDER_API", "name": "Orders", "systemId": exact, "downstreamSystemId": exact,
+            "system": {"id": exact}, "params": [{"name": "order"}],
+        }
+        response = self.client.get("/api/api-assets/ORDER_API?view=editor")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(exact, response.json()["data"]["systemId"])
+        self.assertEqual([{"name": "order"}], response.json()["data"]["params"])
+        self.api_asset.get_asset.assert_called_once_with("ORDER_API", view="editor")
+
     def test_api_system_pages_keep_full_aliases_and_apply_catalog_access_to_selection(self):
         legacy = [{"id": n, "name": f"S{n}"} for n in range(24)]
         self.api_asset.get_downstream_systems.return_value = legacy

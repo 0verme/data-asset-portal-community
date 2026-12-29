@@ -159,7 +159,7 @@ async function installRemoteApiFixtures(page: Page, options: { apiAssetPageSizeL
         const systemId = url.searchParams.get('downstreamSystemId');
         const keyword = (url.searchParams.get('keyword') || '').trim().toLowerCase();
         return (!status || item.status === status) && (!method || item.method === method) &&
-          (!systemId || String(item.downstreamSystemId) === systemId) &&
+          (!systemId || item.downstreamSystemId === Number(systemId)) &&
           (!keyword || `${item.code} ${item.name} ${item.path}`.toLowerCase().includes(keyword));
       }, (item) => item.code, 'asc', options.apiAssetPageSizeLimit);
       const count = (select: (item: ApiAsset) => string) => Object.fromEntries(
@@ -179,7 +179,8 @@ async function installRemoteApiFixtures(page: Page, options: { apiAssetPageSizeL
         { id: 1, code: 'FIXTURE_A', name: 'Fixture system A', short_name: 'A', type: 'business', status: 'enabled' },
         { id: 2, code: 'FIXTURE_B', name: 'Fixture system B', short_name: 'B', type: 'business', status: 'enabled' },
       ].map(s => ({ ...s, count: apis.filter(item => item.downstreamSystemId === s.id).length }));
-      await route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 20, selected: null } });
+      const selected = items.find(s => s.id === Number(url.searchParams.get('selectedId'))) ?? null;
+      await route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 20, selected } });
       return;
     }
     if (path.startsWith('/api/api-assets/')) {
@@ -314,6 +315,39 @@ test('API assets request server pages and load a cross-page detail by code', asy
   await page.goto('/api-assets/PAGE_API_001');
   await expect(page.getByText('Pagination API 1').first()).toBeVisible();
   await expect.poll(() => fixture.details.includes('PAGE_API_001')).toBe(true);
+});
+
+test('API asset validation retries unavailable readiness independently of list pagination', async ({ page }) => {
+  const fixture = await installRemoteApiFixtures(page);
+  let attempts = 0;
+  await page.route('**/api/portal/readiness*', route => {
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { status: 'ready', numerator: 7, denominator: 23, percentage: 30.43 } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/api-assets?view=list');
+  await expect(page.locator('table.dt tbody tr')).toHaveCount(20);
+  const section = page.locator('.module-readiness');
+  await section.getByRole('button', { name: '重新加载就绪度' }).click({ timeout: 5000 });
+  await expect(section.locator('progress')).toBeVisible();
+  expect(fixture.requests.filter(url => url.pathname === '/api/api-assets/page')).toHaveLength(1);
+  await page.getByRole('button', { name: '下一页', exact: true }).click();
+  await expect(page.locator('table.dt tbody tr')).toHaveCount(3);
+  expect(attempts).toBe(2);
+});
+
+test('API asset validation keeps the selected system on a padded numeric deep link', async ({ page }) => {
+  const fixture = await installRemoteApiFixtures(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/api-assets?view=list&downstreamSystemId=%20%2B0002%20');
+  await expect(page.locator('table.dt tbody tr')).toHaveCount(11);
+  const selected = page.locator('.sidebar .side-item[aria-pressed="true"] .api-system-name');
+  await expect(selected).toContainText('Fixture system B');
+  expect(fixture.requests.find(url => url.pathname === '/api/api-assets/systems')?.searchParams.get('selectedId')).toBe('2');
+  expect(fixture.requests.find(url => url.pathname === '/api/api-assets/page')?.searchParams.get('downstreamSystemId')).toBe('2');
+  await selected.click();
+  await expect(page.locator('table.dt tbody tr')).toHaveCount(20);
 });
 
 test('API asset validation synchronizes a server-clamped page size and keeps all 100 rows reachable', async ({ page }) => {

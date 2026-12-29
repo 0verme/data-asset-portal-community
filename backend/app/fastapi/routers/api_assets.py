@@ -151,7 +151,7 @@ def _register_api_asset_routes(app: FastAPI, service: Any) -> None:
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
-            options = {"view": "reader"} if view == "reader" else {}
+            options = {"view": view} if view in ("reader", "editor") else {}
             data = {"data": current_service.get_asset(api_code, **options)}
             profile = profile_for_request(context, authorization)
             data["data"] = redact_public_api_asset(data["data"], profile=profile)

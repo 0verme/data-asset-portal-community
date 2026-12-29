@@ -71,6 +71,9 @@ export interface UseApiAssetModuleResult {
   toggle: (item: MockApiAsset) => Promise<void>;
 }
 
+// Match the API key normalization used by the server on reads and writes.
+const writeKey = (code: string) => code.trim().toUpperCase();
+
 // Remote HTTP errors carry status/payload. Only plain errors from the local API
 // adapter use these legacy strings as their error identifiers.
 const clientErrorKeys = new Map<string, 'failure.invalidPage' | 'failure.invalidStats' | 'failure.invalidDetail' | 'state.missing'>([
@@ -153,7 +156,6 @@ export function useApiAssetModule({
     });
   };
   const [pendingIds, setPendingIds] = useState<string[]>([]);
-  const pendingRef = useRef(new Set<string>());
 
   const list = route.page === 'list';
   const filterKey = JSON.stringify([readiness, query, filter.status, filter.method, filter.downstreamSystemId]);
@@ -244,8 +246,10 @@ export function useApiAssetModule({
     const read = async () => {
       try {
         // A user can reopen the same record before the prior PUT completes.
-        const pending = writes.current.get(code);
-        if (pending) await Promise.allSettled([pending]);
+        const key = writeKey(code);
+        while (!signal.aborted && writes.current.has(key)) {
+          await Promise.allSettled([writes.current.get(key)]);
+        }
         if (signal.aborted) return;
         const item = await getApiAsset(code, { reader: mode === 'view', signal });
         if (!signal.aborted) setCurrentRecord({ code, mode, item });
@@ -265,12 +269,21 @@ export function useApiAssetModule({
     setSystemsRevision(n => n + 1);
     setReadinessRevision(n => n + 1);
   };
-  const trackWrite = async (code: string, operation: Promise<unknown>) => {
-    writes.current.set(code, operation);
+  const trackWrite = async <T>(code: string, start: () => Promise<T>): Promise<T> => {
+    const key = writeKey(code);
+    const prior = writes.current.get(key);
+    // Reopening the same record (including through history) must wait for all
+    // writes, even if an earlier request failed. Other records remain usable.
+    const operation = (prior ? Promise.allSettled([prior]) : Promise.resolve()).then(start);
+    writes.current.set(key, operation);
+    setPendingIds([...writes.current.keys()]);
     try {
-      await operation;
+      return await operation;
     } finally {
-      if (writes.current.get(code) === operation) writes.current.delete(code);
+      if (writes.current.get(key) === operation) {
+        writes.current.delete(key);
+        setPendingIds([...writes.current.keys()]);
+      }
     }
   };
   const guard = (fn: () => void): void => {
@@ -287,7 +300,7 @@ export function useApiAssetModule({
     const origin = screen.current;
     try {
       const code = route.page === 'edit' ? route.code : null;
-      await trackWrite(code || payload.code, saveApiAsset(code, payload));
+      await trackWrite(code || payload.code, () => saveApiAsset(code, payload));
       refreshDirectory();
       if (origin !== screen.current) return;
       clearSaveErrors();
@@ -308,10 +321,8 @@ export function useApiAssetModule({
       setLoginOpen(true);
       return;
     }
-    if (pendingRef.current.has(item.code)) return;
-    pendingRef.current.add(item.code);
+    if (writes.current.has(writeKey(item.code))) return;
     const nextStatus = item.status === 'enabled' ? 'disabled' : 'enabled';
-    setPendingIds((currentIds) => [...currentIds, item.code]);
     let updated = false;
     await runOptimisticStatusMutation({
       apply: () =>
@@ -319,8 +330,7 @@ export function useApiAssetModule({
           currentItems.map((row) => (row.code === item.code ? { ...row, status: nextStatus } : row)),
         ),
       request: async () => {
-        const result = setApiAssetStatus(item.code, nextStatus);
-        await trackWrite(item.code, result);
+        const result = await trackWrite(item.code, () => setApiAssetStatus(item.code, nextStatus));
         updated = true;
         return result;
       },
@@ -330,8 +340,6 @@ export function useApiAssetModule({
         apiAssetErrorMessage(e, 'failure.status', i18n.getFixedT(null, 'apiAsset')),
       ),
     });
-    pendingRef.current.delete(item.code);
-    setPendingIds((currentIds) => currentIds.filter((code) => code !== item.code));
     if (updated) setReadinessRevision(n => n + 1);
   };
 
@@ -358,7 +366,7 @@ export function useApiAssetModule({
     saveFieldErrors: displayApiAssetIssues(saveFieldErrors, t),
     saveFailureRevision,
     clearSaveErrors,
-    pendingIds,
+    pendingIds: pendingIds.length ? items.filter(row => pendingIds.includes(writeKey(row.code))).map(row => row.code) : [],
     create: () => guard(() => {
       clearSaveErrors();
       setRoute({ readiness, page: 'new', code: null });
@@ -376,7 +384,7 @@ export function useApiAssetModule({
     save,
     remove: async (code: string) => {
       const origin = screen.current;
-      await trackWrite(code, deleteApiAsset(code));
+      await trackWrite(code, () => deleteApiAsset(code));
       refreshDirectory();
       if (origin === screen.current) setRoute(listRoute);
     },

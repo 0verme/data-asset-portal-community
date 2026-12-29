@@ -156,7 +156,7 @@ export async function getApiAssetPage(params: ApiAssetQueryParams = {}, signal?:
 export async function getApiAsset(code: string, options: { reader?: boolean; signal?: AbortSignal } = {}): Promise<MockApiAsset> {
   if (remote) {
     const payload = await requestRemote<unknown>(`/api-assets/${encodeURIComponent(code)}`, {
-      params: options.reader ? { view: 'reader' } : {}, signal: options.signal,
+      params: options.reader === undefined ? {} : { view: options.reader ? 'reader' : 'editor' }, signal: options.signal,
     });
     if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
       const record = payload as Record<string, unknown>;
@@ -210,7 +210,7 @@ export async function getApiDownstreamSystems(keyword = ''): Promise<MockSystem[
   );
 }
 
-export type ApiSystemOption = MockSystem & { count?: number };
+export type ApiSystemOption = Omit<MockSystem, 'id'> & { id: number | string; count?: number };
 export interface ApiSystemPage {
   items: ApiSystemOption[];
   selected: ApiSystemOption | null;
@@ -228,8 +228,14 @@ interface ApiSystemQuery {
 }
 
 export function normalizeApiSystemPage(payload: unknown, query: ApiSystemQuery): ApiSystemPage {
+  function validId(id: number | string): boolean {
+    if (typeof id === 'number') return Number.isSafeInteger(id);
+    if (typeof id !== 'string' || !/^-?[1-9][0-9]{0,18}$/.test(id)) return false;
+    const exact = BigInt(id);
+    return exact >= -(2n ** 63n) && exact < 2n ** 63n;
+  }
   function valid(item: ApiSystemOption): boolean {
-    return !!item && Number.isSafeInteger(item.id) && typeof item.name === 'string'
+    return !!item && validId(item.id) && typeof item.name === 'string'
       && typeof item.short_name === 'string' && typeof item.status === 'string'
       && (!query.usedOnly || (Number.isSafeInteger(item.count) && Number(item.count) > 0));
   }
@@ -238,7 +244,7 @@ export function normalizeApiSystemPage(payload: unknown, query: ApiSystemQuery):
     || page.pageSize < 1 || page.pageSize > query.pageSize || !Number.isSafeInteger(page.total) || page.total < 0
     || !Array.isArray(page.items) || page.items.length !== Math.min(page.pageSize,
       Math.max(0, page.total - (page.page - 1) * page.pageSize))
-    || !page.items.every(valid) || new Set(page.items.map(item => item.id)).size !== page.items.length
+    || !page.items.every(valid) || new Set(page.items.map(item => String(item.id))).size !== page.items.length
     || (page.selected !== null && (!valid(page.selected) || String(page.selected.id) !== query.selectedId))) {
     throw new Error('Invalid API system page');
   }
@@ -254,7 +260,7 @@ export async function getApiSystemPage(query: ApiSystemQuery, signal: AbortSigna
     return normalizeApiSystemPage(data, query);
   }
 
-  const counts = new Map<number, number>();
+  const counts = new Map<number | string, number>();
   if (usedOnly) {
     for (const item of store) {
       const id = item.systemId ?? item.downstreamSystemId;

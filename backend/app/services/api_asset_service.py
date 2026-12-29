@@ -9,7 +9,7 @@ from sqlalchemy import and_, delete, false, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from .readiness import incomplete
-from ..db.facade import database_transaction, get_db_profile
+from ..db.facade import database_transaction
 from ..db.service import CoreAccess
 from ..db.tables import (
     api_asset,
@@ -20,7 +20,9 @@ from ..db.tables import (
 )
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
-from .api_asset_page import facet_statement, system_columns, system_page_statement
+from .api_asset_page import (
+    asset_page_statement, browser_system_id, facet_statement, system_columns, system_page_statement,
+)
 from .operation_log_service import (
     OPERATION_TYPE_CREATE,
     OPERATION_TYPE_DELETE,
@@ -235,7 +237,7 @@ class ApiAssetService(AuditActorMixin):
             ),
         )
 
-    def _item(self, row, params=None, fields=None, relations=None):
+    def _item(self, row, params=None, fields=None, relations=None, *, portal=False):
         code = row["api_code"]
         params = params if params is not None else self._rows(
             select(
@@ -269,6 +271,8 @@ class ApiAssetService(AuditActorMixin):
             .order_by(api_relation.c.sort_no, api_relation.c.relation_pk)
         )
         system_id = row.get("system_id")
+        if portal:
+            system_id = browser_system_id(system_id)
         system = None if system_id is None else {
             "id": system_id,
             "code": row.get("system_code") or "",
@@ -436,12 +440,9 @@ class ApiAssetService(AuditActorMixin):
             )
         return clauses
 
-    def _provider(self):
-        return get_db_profile(self._db.profile())["type"]
-
     def _asset_facets(self, filters, *, include_systems):
         facets = {"status": {}, "method": {}, "downstreamSystemId": {}}
-        rows = self._rows(facet_statement(self._provider(), filters))
+        rows = self._rows(facet_statement(self._db.provider(), filters))
         for row in rows:
             for key in ("status", "method"):
                 value = row[f"{key}_code"]
@@ -495,41 +496,21 @@ class ApiAssetService(AuditActorMixin):
             )
             items = []
             if not navigation:
-                statement = (
-                    select(
-                        *self._asset_columns(summary=summary),
-                        system_table.c.system_code,
-                        system_table.c.system_name,
-                        system_table.c.system_abbr,
-                        system_table.c.system_type,
-                    )
-                    .select_from(self._asset_from())
-                    .where(*clauses)
-                    .order_by(api_asset.c.api_code)
-                    .limit(page_size)
-                )
                 page = min(page, max(1, (total + page_size - 1) // page_size))
+                columns = (
+                    *self._asset_columns(summary=summary),
+                    system_table.c.system_code, system_table.c.system_name,
+                    system_table.c.system_abbr, system_table.c.system_type,
+                )
+                rows = self._rows(asset_page_statement(
+                    columns, self._asset_from(), clauses, page=page, size=page_size,
+                    window=window_count, keyword=keyword,
+                ))
                 if window_count:
-                    # The global total bounds the requested offset. A window avoids
-                    # repeating label searches and readiness probes for the count.
-                    statement = statement.add_columns(func.count().over().label("matched_total"))
-                rows = self._rows(statement.offset((page - 1) * page_size))
-                if window_count:
-                    if rows or page == 1:
-                        total = int(rows[0]["matched_total"]) if rows else 0
-                    else:
-                        # A filtered offset past the end has no window row. The
-                        # established API contract returns the last matching page.
-                        counts = self._rows(
-                            select(func.count().label("total"))
-                            .select_from(self._asset_from() if keyword else api_asset)
-                            .where(*clauses)
-                        )
-                        total = int(counts[0]["total"])
-                        page = max(1, (total + page_size - 1) // page_size)
-                        rows = self._rows(statement.offset((page - 1) * page_size)) if total else []
+                    total = int(rows[0]["matched_total"]) if rows else 0
+                    page = min(page, max(1, (total + page_size - 1) // page_size))
                 if summary:
-                    items = [self._item(row, params=[], fields=[], relations=[]) for row in rows]
+                    items = [self._item(row, params=[], fields=[], relations=[], portal=True) for row in rows]
                 else:
                     items = self._items(rows)
         return {
@@ -547,6 +528,7 @@ class ApiAssetService(AuditActorMixin):
         ))
         items, selected, total = [], None, 0
         for row in rows:
+            row["id"] = browser_system_id(row["id"])
             count = row.pop("matched_total")
             if row.pop("is_selected"):
                 selected = row
@@ -600,8 +582,8 @@ class ApiAssetService(AuditActorMixin):
         if not rows:
             raise ApiAssetNotFoundError("API asset not found")
         if view == "reader":
-            return self._item(rows[0], params=[], fields=[])
-        return self._item(rows[0])
+            return self._item(rows[0], params=[], fields=[], portal=True)
+        return self._item(rows[0], portal=view == "editor")
 
     def _insert_asset(self, item, api_pk):
         return insert(api_asset).values(

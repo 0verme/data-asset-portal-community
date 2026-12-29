@@ -1414,7 +1414,8 @@ API 记录以 `code` 标识，包含 `name`、`method`、`path`、`version`、`t
 - 直达详情或编辑页时，侧栏用 `GET /api/api-assets/page?view=navigation` 只读全局 `facets.status`、`facets.method` 和 `stats.total`，`total` 为全局数，`items` 与系统分组为空。导航不应用列表筛选，权限检查仍生效。
 - `GET /api/api-assets/systems` 和 `GET /api/api-assets/downstream-systems` 均读取业务系统主数据。无参或仅有 `keyword` 时保留完整 `items`。指定 `page`、`pageSize`、`selectedId` 或 `usedOnly=true` 时，按名称、ID 排序，返回 `items`、`total`、`page`、`pageSize` 和 `selected`。越界页为空，页码不变。按可见名称、简称进行不区分大小写的字面子串匹配，保留输入的空格。已选项独立于关键字和当前页，缺失或软删除时为 `null`。
 - 侧栏通过 `usedOnly=true` 分页查看有未删除 API 的系统，每项的 `count` 为全局关联数，已选项使用同一范围。编辑页按名称或简称检索、翻页，已停用系统可以回显，保存需选择已启用的系统。
-- `GET /api/api-assets/{apiCode}` 默认返回完整记录。只读详情用 `view=reader` 保留元数据和关联，将参数与返回字段置为空数组。编辑和导出使用完整接口，不能将摘要或只读对象用于替换写入。
+- `GET /api/api-assets/{apiCode}` 默认返回完整记录。只读详情用 `view=reader` 保留元数据和关联，将参数与返回字段置为空数组。编辑使用 `view=editor` 获取完整明细，导出沿用默认完整接口。不能将摘要或只读对象用于替换写入。
+- 分页系统候选、`summary`、`reader` 与 `editor` 视图中，业务系统 ID 超出 JavaScript 安全整数范围时使用十进制字符串，编辑应原样回传。默认完整接口的数值类型不变。
 - 各视图沿用原目录访问策略和字段投影。配套发布时先升级后端，再升级门户。回退时先恢复使用完整接口的门户，再恢复后端，无需更改数据库。
 - `POST /api/api-assets`
 - `PUT /api/api-assets/{apiCode}`

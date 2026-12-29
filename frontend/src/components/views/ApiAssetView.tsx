@@ -470,10 +470,11 @@ function Editor({
   const submit = async (): Promise<void> => {
     if (savingRef.current) return;
     clearErrors();
+    const selected = choices.items.find((item) => String(item.id) === form.downstreamSystemId);
     const payload: MockApiAsset = {
       ...form,
-      systemId: Number(form.downstreamSystemId),
-      downstreamSystemId: Number(form.downstreamSystemId),
+      systemId: selected?.id ?? "",
+      downstreamSystemId: selected?.id ?? "",
       code: form.code.trim().toUpperCase(),
       relations: relationRows(tables, indicators, initial.others),
     };
