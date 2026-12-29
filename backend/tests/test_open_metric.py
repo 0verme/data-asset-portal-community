@@ -368,7 +368,11 @@ class MetricHTTPTests(unittest.TestCase):
         from backend.app.fastapi.app import create_fastapi_app
 
         paths = create_open_catalog(None, None, None).openapi()["paths"]
-        self.assertEqual(4, len(paths))
+        self.assertEqual({
+            "/open/v1/assets/search", "/open/v1/tables/{assetId}/schema",
+            "/open/v1/metrics/{metricId}/definition", "/open/v1/tables/{assetId}/lineage",
+            "/open/v1/health/summary", "/open/v1/health/issues", "/open/v1/health/evidence",
+        }, set(paths))
         metric = paths[MACHINE + "{metricId}/definition"]["get"]
         self.assertEqual(METRIC, metric["x-required-scope"])
         self.assertEqual("uuid", metric["parameters"][0]["schema"]["format"])

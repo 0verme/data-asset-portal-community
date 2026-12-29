@@ -36,6 +36,7 @@ from ..contracts.open_catalog import (
     TableRef,
 )
 from ..contracts.open_catalog_http import (
+    HealthEvidenceResponse, HealthIssuesResponse, HealthSummaryResponse,
     ErrorDetail,
     ErrorResponse,
     FieldsQuery,
@@ -52,6 +53,8 @@ from ..contracts.open_catalog_http import (
     describe_query,
     lineage_responses,
 )
+from ..contracts.open_health import HEALTH, EvidenceQuery, IssuesQuery, SummaryQuery
+from ..services.open_health_queries import health_result
 from ..db.machine_catalog import MachineCatalog, authorize
 from ..db.metric_identity import is_retired
 from ..metric_ids import UUID_PATTERN
@@ -59,6 +62,12 @@ from ..security.machine_policy import Authority, MachineError, private_fd
 from ..services.assets_service import assets_service
 from ..services.open_lineage_queries import read_lineage
 from ..services.open_metric_queries import read_definition, resolve_metric
+
+HEALTH_QUERIES = {
+    "/open/v1/health/summary": (SummaryQuery, HealthSummaryResponse, "get_health_summary"),
+    "/open/v1/health/issues": (IssuesQuery, HealthIssuesResponse, "list_health_issues"),
+    "/open/v1/health/evidence": (EvidenceQuery, HealthEvidenceResponse, "get_health_evidence"),
+}
 
 SEARCH = "catalog.search"
 SCHEMA = "catalog.table.schema"
@@ -146,6 +155,17 @@ def integer(value, upper, *, lower=1):
 
 def parameters(request, scope):
     pairs = request.query_params.multi_items()
+    if scope == HEALTH:
+        params = dict(pairs)
+        if len(params) != len(pairs):
+            raise MachineError("INVALID_ARGUMENT", 422)
+        if "limit" in params:
+            params["limit"] = integer(params["limit"], 20)
+        query = HEALTH_QUERIES[request.scope["route"].path][0]
+        try:
+            return {"health": query.model_validate(params)}
+        except ValidationError:
+            raise MachineError("INVALID_ARGUMENT", 422) from None
     allowed = {
         SEARCH: {"q", "domain", "assetType", "limit"},
         LINEAGE: {"direction", "depth", "maxNodes", "snapshotId", "level"},
@@ -322,7 +342,11 @@ class Reads:
 
     def prepare(self, account, scope, params, binding, deadline, stopped, observed, cursor_expiry):
         with self.database.view(deadline, stopped) as read:
-            if scope == METRIC:
+            if scope == HEALTH:
+                permissions = authorize(read, account)
+                result = health_result(read, account, permissions, params, self.database,
+                                       self.authority, binding, cursor_expiry)
+            elif scope == METRIC:
                 permissions = authorize(read, account, "indicator:read")
                 grant = next((item for item in account.metrics if item.metricId == params["metricId"]), None)
                 if grant is None:
@@ -429,7 +453,16 @@ class Reads:
             self.authority.require_scope(credential, scope)
             params = parameters(request, scope)
             binding = None
-            if scope == LINEAGE:
+            if scope == HEALTH:
+                query = params["health"]
+                params.update(revision=revision, trace=LINEAGE in credential.scopes,
+                              alias_key=self.authority.policy.lineageAliasKey)
+                if isinstance(query, IssuesQuery):
+                    binding = hashlib.sha256(json.dumps([
+                        self.authority.catalog, account.subject, credential.keyId, revision,
+                        HEALTH, query.module, query.limit,
+                    ]).encode()).hexdigest()
+            elif scope == LINEAGE:
                 params["alias_key"] = self.authority.policy.lineageAliasKey
             else:
                 binding = hashlib.sha256(
@@ -445,9 +478,17 @@ class Reads:
                     ).encode()
                 ).hexdigest()
 
+            def retired_metrics():
+                if scope != HEALTH or getattr(params["health"], "module", "indicator") != "indicator":
+                    return frozenset()
+                return frozenset(g.key for g in account.health if g.module == "indicator"
+                                 and is_retired(self.authority.directory, g.key))
+
             def work():
                 check_budget()
                 self.authority.verify_file(digest)
+                if scope == HEALTH:
+                    params["retired"] = retired_metrics()
                 observation = datetime.now(timezone.utc).isoformat()
                 snapshot_args = (
                     account,
@@ -477,6 +518,8 @@ class Reads:
                     raise MachineError("SCOPE_DENIED", 403)
                 if scope == METRIC and is_retired(self.authority.directory, params["metricId"]):
                     raise MachineError("NOT_FOUND", 404)
+                if scope == HEALTH and retired_metrics() != params["retired"]:
+                    raise MachineError()
                 if time.monotonic() >= deadline:
                     raise MachineError("BUDGET_EXCEEDED")
 
@@ -568,4 +611,15 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
     async def lineage(request: Request):
         return await reads.call(request, LINEAGE)
 
+    async def health(request: Request):
+        return await reads.call(request, HEALTH)
+
+    for path, (query, response, operation) in HEALTH_QUERIES.items():
+        parameters = describe_query(query)["parameters"]
+        for parameter in parameters:
+            parameter["required"] = query.model_fields[parameter["name"]].is_required()
+            if parameter["name"] == "cursor":
+                parameter["schema"] = parameter["schema"]["anyOf"][0]
+        app.get(path, operation_id=operation, response_model=response, dependencies=auth, responses=errors,
+                openapi_extra={"parameters": parameters, "x-required-scope": HEALTH})(health)
     return app

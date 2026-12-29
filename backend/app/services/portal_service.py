@@ -39,7 +39,7 @@ from ..db.tables import (
     upstream_system,
 )
 from .providers import list_portal_stats
-from .readiness import TABLES, readiness_counts
+from .readiness import TABLES, present, readiness_counts
 from .system_management_service import system_management_service
 
 
@@ -234,10 +234,6 @@ class PortalService:
         columns, rows = fetch_all_core(self._profile(), statement)
         return [dict(zip(columns, row)) for row in rows]
 
-    @staticmethod
-    def _non_empty(column):
-        return func.trim(func.coalesce(column, "")) != ""
-
     def _query_module_counts(self, module_id: str) -> tuple[int, int, int]:
         if module_id in TABLES:
             statement = readiness_counts(module_id)
@@ -248,7 +244,7 @@ class PortalService:
                     func.coalesce(
                         func.sum(
                             case(
-                                (self._non_empty(mapping_field.c.target_field_name), 1),
+                                (present(mapping_field.c.target_field_name), 1),
                                 else_=0,
                             )
                         ),
@@ -291,8 +287,8 @@ class PortalService:
                             case(
                                 (
                                     and_(
-                                        self._non_empty(root_item.c.root_en_name),
-                                        self._non_empty(root_item.c.root_desc),
+                                        present(root_item.c.root_en_name),
+                                        present(root_item.c.root_desc),
                                     ),
                                     1,
                                 ),
@@ -318,8 +314,8 @@ class PortalService:
                                 (
                                     and_(
                                         manual_code_table.c.status_code == "enabled",
-                                        self._non_empty(func.coalesce(registration.c.maintainer_principal, manual_code_table.c.owner_name)),
-                                        self._non_empty(func.coalesce(registration.c.purpose, manual_code_table.c.remark)),
+                                        present(func.coalesce(registration.c.maintainer_principal, manual_code_table.c.owner_name)),
+                                        present(func.coalesce(registration.c.purpose, manual_code_table.c.remark)),
                                     ),
                                     1,
                                 ),
@@ -352,9 +348,9 @@ class PortalService:
                                 (
                                     and_(
                                         enabled_job_cond,
-                                        self._non_empty(push_job.c.source_path),
-                                        self._non_empty(push_job.c.target_path),
-                                        self._non_empty(push_job.c.job_desc),
+                                        present(push_job.c.source_path),
+                                        present(push_job.c.target_path),
+                                        present(push_job.c.job_desc),
                                     ),
                                     1,
                                 ),

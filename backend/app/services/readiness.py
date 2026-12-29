@@ -2,6 +2,7 @@
 
 from sqlalchemy import and_, case, func, or_, select, true
 
+from ..db.catalog_labels import TrimCatalogLabel
 from ..db.tables import api_asset, api_relation, asset_table, indicator_item, report_asset
 
 
@@ -14,7 +15,17 @@ TABLES = {
 
 
 def present(column):
-    return func.trim(func.coalesce(column, "")) != ""
+    # Match str.strip() even for imported rows. Length avoids both collation
+    # equivalence to the empty string and providers that treat it as NULL.
+    return func.coalesce(func.length(TrimCatalogLabel(column)), 0) > 0
+
+
+def _has_links(column):
+    # An empty array may contain whitespace between its brackets, too.
+    value = TrimCatalogLabel(column)
+    return and_(present(column), or_(
+        func.substr(value, 1, 1) != "[", TrimCatalogLabel(func.substr(value, 2)) != "]",
+    ))
 
 
 def eligible_and_ready(module):
@@ -26,7 +37,7 @@ def eligible_and_ready(module):
         ready = and_(present(c.caliber_desc), or_(c.source_asset_id.is_not(None), present(c.result_table_name)))
     elif module == "report":
         ready = or_(*(
-            ~func.trim(func.coalesce(column, "")).in_(("", "[]"))
+            _has_links(column)
             for column in (c.related_tables_json, c.related_indicators_json)
         ))
     else:

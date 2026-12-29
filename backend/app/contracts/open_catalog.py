@@ -9,12 +9,13 @@ from pydantic import ConfigDict, Field, model_validator
 from ..metric_ids import UUID_PATTERN
 
 from .open_catalog_types import Digest, Id, Label, Name, Wire
+from .open_health import HEALTH, HealthEvidence, HealthGrant, HealthIssues, HealthSummary
 from .open_lineage import Alias, Direction, Generator, LineageRootGrant, LineageSnapshotGrant, Timestamp
 
 METRIC = "catalog.metric.definition"
 LINEAGE = "catalog.lineage"
-SCOPES = ("catalog.search", "catalog.table.schema", METRIC, LINEAGE)
-Scope = Literal["catalog.search", "catalog.table.schema", METRIC, LINEAGE]
+SCOPES = ("catalog.search", "catalog.table.schema", METRIC, LINEAGE, HEALTH)
+Scope = Literal["catalog.search", "catalog.table.schema", METRIC, LINEAGE, HEALTH]
 MetricId = Annotated[str, Field(pattern=UUID_PATTERN)]
 
 class FieldGrant(Wire):
@@ -76,6 +77,7 @@ class Account(Wire):
     metrics: list[MetricGrant] = Field(default_factory=list, max_length=64)
     lineageRoots: list[LineageRootGrant] = Field(default_factory=list, max_length=128)
     lineageSnapshots: list[LineageSnapshotGrant] = Field(default_factory=list, max_length=16)
+    health: list[HealthGrant] = Field(default_factory=list, max_length=128)
     tokens: list[Credential] = Field(max_length=8)
 
     @model_validator(mode="after")
@@ -109,6 +111,19 @@ class Account(Wire):
             node.assetId not in tables for snap in self.lineageSnapshots for node in snap.nodes
         ):
             raise ValueError("lineage bindings require table grants")
+        approved = {table.assetId: table.name for table in self.tables}
+        if (len({(g.module, g.ref) for g in self.health}) != len(self.health)
+                or len({(g.module, g.recordId) for g in self.health}) != len(self.health)):
+            raise ValueError("duplicate health grant")
+        for grant in self.health:
+            if grant.module in ("dwm", "lineage") and approved.get(grant.recordId) != grant.key:
+                raise ValueError("health check requires a matching table grant")
+            if grant.module == "lineage" and not any(
+                t.assetId == grant.recordId and t.qualifiedName for t in self.tables
+            ):
+                raise ValueError("audit target requires a qualified table grant")
+            if grant.module == "indicator" and grant.key not in metric_ids:
+                raise ValueError("health check requires a matching metric grant")
         return self
 
 
@@ -304,4 +319,4 @@ class Success(Wire):
     ok: Literal[True] = True
     schemaVersion: Literal["1.0"] = "1.0"
     observedAt: str
-    data: Matches | Schema | MetricDefinition | Lineage
+    data: Matches | Schema | MetricDefinition | Lineage | HealthSummary | HealthIssues | HealthEvidence

@@ -7,6 +7,9 @@ from backend.app.fastapi.open_catalog import create_open_catalog
 
 TARGET = Path(__file__).with_name('tools.json')
 ROUTES = {
+    'get_health_summary': ('/open/v1/health/summary', 'Summarize metadata checks within the reviewed catalog grants only.'),
+    'list_health_issues': ('/open/v1/health/issues', 'Page through verified findings in one approved module.'),
+    'get_health_evidence': ('/open/v1/health/evidence', 'Verify one finding and its separately authorized downstream impact.'),
     'search_assets': ('/open/v1/assets/search', 'Search approved tables by keyword or domain.'),
     'get_table_schema': ('/open/v1/tables/{assetId}/schema', 'Read one page of approved fields.'),
     'get_metric_definition': ('/open/v1/metrics/{metricId}/definition', 'Read a reviewed metric UUID, formula and source page.'),
@@ -20,9 +23,9 @@ def export():
     tools = {}
     for name, (path, description) in ROUTES.items():
         op = api['paths'][path]['get']
-        props = {p['name']: p['schema'] for p in op['parameters']}
-        required = [p['name'] for p in op['parameters'] if p['required']]
-        if required:
+        props = {p['name']: p['schema'] for p in op.get('parameters', [])}
+        required = [p['name'] for p in op.get('parameters', []) if p['required']]
+        if required or path.startswith('/open/v1/health/'):
             props['catalogId'] = models['TableRef']['properties']['catalogId']
             required.append('catalogId')
         if 'metricId' in props:
