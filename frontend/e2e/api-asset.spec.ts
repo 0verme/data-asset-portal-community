@@ -435,6 +435,7 @@ test("API asset validation uses saved references on detail and pages the two pic
   const saving = new Promise<void>(resolve => { releaseSave = resolve; });
   let failIndicator = true;
   let failSecondPage = true;
+  const pageSizes: number[] = [];
   let finishSlow!: () => void;
   const slow = new Promise<void>((resolve) => { finishSlow = resolve; });
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
@@ -463,6 +464,8 @@ test("API asset validation uses saved references on detail and pages the two pic
         const isTable = pathname.startsWith("/api/assets/");
         const number = Number(searchParams.get("page"));
         const pageSize = Number(searchParams.get("pageSize"));
+        pageSizes.push(pageSize);
+        if (pageSize === 100) return envelope({ items: [null], page: number, pageSize, total: 1 });
         expect(pageSize).toBe(20);
         const keyword = searchParams.get("keyword") || "";
         if (isTable && number === 2 && failSecondPage) {
@@ -510,7 +513,15 @@ test("API asset validation uses saved references on detail and pages the two pic
   expect(requests.filter(path => path === tablePath)).toHaveLength(1);
   await first.getByRole("button", { name: "下一页" }).click();
   await expect(first.getByRole("alert")).toContainText("第二页暂时不可用");
-  await first.getByRole("alert").getByRole("button", { name: "上一页" }).click({ timeout: 3_000 });
+  await first.getByRole("button", { name: "上一页", exact: true }).click();
+  await expect(first.locator(".report-picker-item")).toHaveCount(20);
+  const size = first.getByRole("combobox", { name: "每页条数" });
+  await size.click();
+  await page.getByRole("option", { name: "100", exact: true }).click();
+  await expect(first.getByRole("alert")).toContainText("关联资产分页数据格式无效");
+  await expect(size).toBeEnabled();
+  await size.click();
+  await page.getByRole("option", { name: "20", exact: true }).click();
   await expect(first.locator(".report-picker-item")).toHaveCount(20);
   await first.getByRole("button", { name: "下一页" }).click();
   await expect(first.locator(".report-picker-item")).toHaveCount(2);
@@ -536,9 +547,10 @@ test("API asset validation uses saved references on detail and pages the two pic
   await expect(first.getByText("未找到关联表")).toBeVisible();
   await expect(first.locator(".report-ref-chip-text")).toHaveText(["old_table", "transactions"]);
   expect(searches).toEqual(["slow", "area_21", "none"]);
-  expect(requests.filter(path => path === tablePath)).toHaveLength(7);
+  expect(requests.filter(path => path === tablePath)).toHaveLength(9);
   expect(requests.filter(path => path === indicatorPath)).toHaveLength(3);
-  expect(requests).toHaveLength(10);
+  expect(requests).toHaveLength(12);
+  expect(pageSizes.filter(size => size !== 20)).toEqual([100]);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   try {
     await expect(input).toBeDisabled();

@@ -17,6 +17,8 @@ export interface TablePaginationProps {
   pageSizeOptions?: readonly number[] | undefined;
   loading?: boolean | undefined;
   disabled?: boolean | undefined;
+  /** Recover from a failed request without presenting an old count as current. */
+  allowPreviousWithoutTotal?: boolean | undefined;
   ariaLabel?: string | undefined;
   className?: string | undefined;
 }
@@ -30,6 +32,7 @@ export function TablePagination({
   pageSizeOptions = DEFAULT_TABLE_PAGE_SIZE_OPTIONS,
   loading = false,
   disabled = false,
+  allowPreviousWithoutTotal = false,
   ariaLabel,
   className,
 }: TablePaginationProps) {
@@ -37,6 +40,8 @@ export function TablePagination({
   const model = resolveTablePaginationModel(page, pageSize, total ?? 0);
   const options = resolveTablePageSizeOptions(pageSizeOptions, model.pageSize);
   const controlsDisabled = disabled;
+  const backFrom = total === null && allowPreviousWithoutTotal && Number.isSafeInteger(page)
+    ? page : model.page;
   const rootClassName = ["dap-table-pagination", className].filter(Boolean).join(" ");
 
   return (
@@ -75,8 +80,8 @@ export function TablePagination({
             size="sm"
             variant="secondary"
             type="button"
-            disabled={controlsDisabled || model.total === 0 || model.page <= 1}
-            onClick={() => onPageChange(Math.max(1, model.page - 1))}
+            disabled={controlsDisabled || backFrom <= 1}
+            onClick={() => onPageChange(Math.max(1, backFrom - 1))}
           >
             {t("pagination.previous")}
           </Button>

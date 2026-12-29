@@ -96,12 +96,6 @@ export function AssetReferencePicker<T extends object>(props: AssetReferencePick
             <button className="btn" type="button" disabled={disabled} onClick={pagination?.retry}>
               {t("shared.referenceRetry")}
             </button>
-            {pagination && pagination.page > 1 && (
-              <button className="btn" type="button" disabled={disabled}
-                onClick={() => pagination.onPageChange(pagination.page - 1)}>
-                {t("pagination.previous")}
-              </button>
-            )}
           </div>
         ) : pagination?.loading ? (
           <div className="report-ref-empty" role="status">{t("shared.referenceLoading")}</div>
@@ -119,11 +113,12 @@ export function AssetReferencePicker<T extends object>(props: AssetReferencePick
           );
         }) : <div className="report-ref-empty">{emptyText}</div>}
       </div>
-      {pagination && !error && (
+      {pagination && (
         <TablePagination
           ariaLabel={t("shared.referencePages", { title })}
           page={pagination.page} pageSize={pagination.pageSize} total={pagination.total}
           onPageChange={pagination.onPageChange} onPageSizeChange={pagination.onPageSizeChange}
+          allowPreviousWithoutTotal={Boolean(error)}
           loading={pagination.loading} disabled={disabled || pagination.loading}
         />
       )}
