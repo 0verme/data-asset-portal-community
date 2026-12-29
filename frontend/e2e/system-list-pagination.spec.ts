@@ -40,6 +40,7 @@ function text(item: CatalogItem, key: string): string {
 interface FixtureOptions {
   failLists?: boolean;
   holdNavigation?: Promise<void>;
+  holdWrite?: Promise<void>;
   failOptionsFirst?: boolean;
   maxPageSize?: number;
   onProbe?: (route: Route, url: URL) => Promise<void>;
@@ -176,12 +177,22 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
         return;
       }
       if (request.method() === 'PUT') {
+        writes.push(`PUT ${id}`);
+        await options.holdWrite;
+        if (kind === 'push' && path.includes('/jobs/')) {
+          const item = items.find((entry) => entry.id === id);
+          if (!item || !('jobs' in item)) throw new Error('Unknown job owner');
+          const job = request.postDataJSON() as PushSystemItem['jobs'][number];
+          expect(path).toBe(`${endpoint}/${id}/jobs/${job.id}`);
+          item.jobs = [job];
+          await route.fulfill({ json: { data: job } });
+          return;
+        }
         if (kind === 'push') {
           expect(path).toBe(`${endpoint}/${id}/metadata`);
           expect(request.postDataJSON()).not.toHaveProperty('jobs');
           expect(request.postDataJSON()).not.toHaveProperty('jobCount');
         }
-        writes.push(`PUT ${id}`);
         const payload = request.postDataJSON() as CatalogItem;
         items = items.map((item) => item.id === id ? { ...item, ...payload } : item);
         await route.fulfill({ json: { data: items.find((item) => item.id === id) } });
@@ -624,6 +635,32 @@ test('system list pagination push: job summaries page independently and only one
   expect(api.lists).toHaveLength(0);
   expect(api.navigation).toHaveLength(1);
 });
+
+for (const isJob of [true, false]) {
+  test(`system list pagination push: delayed save refreshes the current ${isJob ? 'job' : 'list'} without taking over navigation`, async ({ page }) => {
+    test.skip(!remote, 'Explicit remote HTTP fixture contract');
+    let release!: () => void;
+    const holdWrite = new Promise<void>((resolve) => { release = resolve; });
+    const api = await fixture(page, 'push', { holdWrite });
+    try {
+      await page.goto(isJob ? '/push/PUSH_01/JOB_1/edit' : '/push/PUSH_01/edit');
+      const input = page.getByLabel(isJob ? '作业名称' : '系统名称', { exact: true });
+      await expect(input).toHaveValue(isJob ? 'Remote job 1' : 'Remote push 1', { timeout: 20_000 });
+      await input.fill('Updated after navigation');
+      await page.getByRole('button', { name: '保存', exact: true }).click();
+      await expect.poll(() => api.writes).toEqual(['PUT PUSH_01']);
+      await page.locator('.crumb').getByRole('button', { name: isJob ? 'JOB_1' : '系统列表', exact: true }).click();
+      const target = isJob ? page.locator('.push-title') : page.locator('.sys-card').filter({ hasText: 'PUSH_01' });
+      await expect(target).toContainText(isJob ? 'Remote job 1' : 'Remote push 1');
+      release();
+      await expect(target).toContainText('Updated after navigation');
+      if (isJob) expect(api.views).toHaveLength(3);
+      else expect(api.lists).toHaveLength(2);
+    } finally {
+      release();
+    }
+  });
+}
 
 test('system list pagination push: a slow sidebar cannot override refreshed facets after saving', async ({ page }) => {
   test.skip(!remote, 'Explicit remote HTTP fixture contract');

@@ -25,7 +25,7 @@ from sqlalchemy import case, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from .system_page import navigation_counts, system_counts, system_page
-from .push_job_page import job_columns, job_page
+from .push_job_page import job_columns, job_page, job_with_fields
 from .common_code_service import (
     CommonCodeCategoryNotFoundError,
     CommonCodeDataSourceError,
@@ -628,16 +628,18 @@ class PushService(AuditActorMixin):
         rows = self._fetch_rows_logged(statement, purpose="push job field list", method="_load_field_rows")
         grouped = {}
         for row in rows:
-            grouped.setdefault(int(row["job_id"]), []).append(
-                {
-                    "name": row["field_name"],
-                    "cn": row["field_cn_name"] or row["field_name"],
-                    "meaning": row.get("field_meaning") or "",
-                    "src": row.get("source_code") or "DWM",
-                    "type": row.get("data_type") or "string",
-                }
-            )
+            grouped.setdefault(int(row["job_id"]), []).append(self._to_field(row))
         return grouped
+
+    @staticmethod
+    def _to_field(row):
+        return {
+            "name": row["field_name"],
+            "cn": row["field_cn_name"] or row["field_name"],
+            "meaning": row.get("field_meaning") or "",
+            "src": row.get("source_code") or "DWM",
+            "type": row.get("data_type") or "string",
+        }
 
     def _to_job(self, row, fields):
         return {
@@ -795,7 +797,7 @@ class PushService(AuditActorMixin):
             systems.append(self._to_system(row, jobs))
         return systems
 
-    def _get_db_system_detail_row(self, system_code, *, public=False, count_jobs=False, for_update=False):
+    def _system_detail_select(self, system_code, *, public, count_jobs=False):
         columns = list(self._public_system_columns())
         if not public:
             columns.extend((
@@ -806,7 +808,7 @@ class PushService(AuditActorMixin):
             columns.append(select(func.count()).select_from(push_job).where(
                 push_job.c.system_id == push_system.c.system_id, push_job.c.is_deleted == "N",
             ).scalar_subquery().label("live_job_count"))
-        statement = (
+        return (
             select(*columns)
             .where(
                 push_system.c.is_deleted == "N",
@@ -814,6 +816,9 @@ class PushService(AuditActorMixin):
             )
             .limit(1)
         )
+
+    def _get_db_system_detail_row(self, system_code, *, public=False, for_update=False):
+        statement = self._system_detail_select(system_code, public=public)
         rows = self._fetch_rows_logged(
             self._db.for_update(statement) if for_update else statement,
             purpose="push system detail row",
@@ -863,22 +868,34 @@ class PushService(AuditActorMixin):
             raise PushValidationError([{"field": "jobId", "message": "jobId 不能为空"}])
 
         term = str(keyword or "").strip().lower()
+        statement = self._system_detail_select(
+            system_code, public=not admin, count_jobs=view != "jobs" or bool(term),
+        )
+        if view == "jobs":
+            page, page_size = self._resolve_paging(page, page_size)
+            statement = job_page(statement.cte("selected_system"), page, page_size, term, profile)
+        elif view == "job":
+            statement = job_with_fields(statement.cte("selected_system"), job_id, admin=admin)
+
+        purpose = {"summary": "push system summary", "job": "single push job", "jobs": "push job page"}[view]
         with database_transaction():
-            row = self._get_db_system_detail_row(
-                system_code, public=not admin, count_jobs=view != "jobs",
+            rows = self._fetch_rows_logged(
+                statement, purpose=purpose, method="get_push_system_view", page=page, page_size=page_size,
             )
-            result = self._to_system(row, []) if admin else self._to_public_system(row, [])
-            system_pk = int(row["system_id"])
-            if view == "jobs":
-                page, page_size = self._resolve_paging(page, page_size)
-                jobs, total, live = job_page(self._fetch_rows_logged, system_pk, page, page_size, term, profile)
-                result.update(page=page, pageSize=page_size, total=total,
-                              jobs=[self._to_public_job(job, []) for job in jobs])
-            elif view == "job":
-                job = self._get_db_job_row(system_pk, job_id, system_code, admin=admin)
-                result["jobs"] = [self._job_detail(job, admin=admin)]
-            result["jobCount"] = live if view == "jobs" else int(row["live_job_count"])
-            return result
+        if not rows or rows[0]["system_code"] != system_code:
+            raise PushSystemNotFoundError(system_code)
+        row = rows[0]
+        result = self._to_system(row, []) if admin else self._to_public_system(row, [])
+        if view == "jobs":
+            result.update(page=page, pageSize=page_size, total=int(row["filtered_total"]),
+                          jobs=[self._to_public_job(job, []) for job in rows[1:]])
+        elif view == "job":
+            if row["job_code"] != job_id:
+                raise PushJobNotFoundError(system_code, job_id)
+            fields = [self._to_field(field) for field in rows[1:]]
+            result["jobs"] = [self._to_job(row, fields) if admin else self._to_public_job(row, fields)]
+        result["jobCount"] = int(row["live_job_count"] if "live_job_count" in row else row["filtered_total"])
+        return result
 
     def system_id_exists(self, system_code, exclude_code=None):
         """Advisory preflight only. Writes still validate ownership and uniqueness."""
@@ -1210,6 +1227,8 @@ class PushService(AuditActorMixin):
 
     def _update_push_system(self, system_id, payload, *, metadata_only):
         current_row = self._get_db_system_detail_row(system_id, for_update=True)
+        if metadata_only and current_row["system_code"] != system_id:
+            raise PushSystemNotFoundError(system_id)
         current = self._to_system(current_row, []) if metadata_only else self._get_db_system_detail(system_id, row=current_row)
         system = self._normalize_system_payload(payload, existing_jobs=current.get("jobs", []), current_system=current)
         self._ensure_db_system_absent(system["id"], exclude_system_id=current_row["system_id"])

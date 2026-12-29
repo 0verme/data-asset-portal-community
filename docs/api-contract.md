@@ -1195,7 +1195,7 @@ Base Path: `/api/push`
 
 直达详情或编辑时，侧栏使用 `GET /api/push/systems?view=navigation`。只返回全局 `facets.status/protocol/importanceLevel` 和 `stats.systemCount`，不读取系统列表、部门、作业或字段。此视图不接受列表筛选，进入已加载系统的详情可直接沿用列表中的全局分面。
 
-`GET /api/push/systems/{systemId}` 可显式选择下列视图。响应的 `data` 含系统信息、全系统未软删作业数 `jobCount` 和 `jobs`。不传 `view` 保留原完整响应。公共视图沿用访问者可见范围。
+`GET /api/push/systems/{systemId}` 可显式选择下列视图。响应的 `data` 含系统信息、全系统未软删作业数 `jobCount` 和 `jobs`。不传 `view` 保留原完整响应。公共视图沿用访问者可见范围。显式视图和下述 `metadata` 写入精确校验系统编号的大小写。每次分页或单作业查询均一次读取系统、计数和相应数据，避免并发删除重建时混入其他系统的字段。
 
 - 作业列表使用 `view=jobs&page=1&pageSize=20`。分页参数按系统列表规则归一化。按创建时间倒序、作业编号升序，返回 `page,pageSize,total` 和本页作业摘要。可选 `keyword` 在可见的作业名称、来源和目标文件名中按字面包含匹配。筛选后精确总数为 `total`，越界仍返回总数。系统内搜索框初始沿用全局关键词，按回车或点击搜索只查询当前系统。清除后返回该系统全部有效作业的第一页。摘要的 `desc` 为空串、`fields` 为空数组，不能据此判断字段数。
 - 系统信息和作业新建页使用 `view=summary`，不加载作业，`jobs=[]`。作业查看与编辑使用 `view=job&jobId=JOB_42`，只返回这个系统下对应作业和它的所有字段，作业缺失或已删除返回 404。缺少必填作业编号或视图不受支持返回 422。

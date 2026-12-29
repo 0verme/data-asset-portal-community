@@ -301,11 +301,16 @@ class _SystemPaginationContract:
         legacy = self.push.get_push_system_detail(code)
         self.executed_sql.clear()
         for page in (1, 2, 3):
+            self.executed_sql.clear()
             data = self.push.get_push_system_view(code, "jobs", page=page, page_size=1)
+            self.assertEqual(1, len(self.executed_sql))
+            self.assertNotIn("p_push_job_field", self.executed_sql[0][0])
             self.assertEqual((2, 2, page), (data["total"], data["jobCount"], data["page"]))
             self.assertEqual([j["id"] for j in legacy["jobs"][page-1:page]], [j["id"] for j in data["jobs"]])
         for term, expected in (("CAFÉ%_~", 1), ("cafe", 0), ("fixtureOnly", 0), ("已隐藏", 1)):
+            before = len(self.executed_sql)
             data = self.push.get_push_system_view(code, "jobs", keyword=term, profile="strict")
+            self.assertEqual(before + 1, len(self.executed_sql))
             self.assertEqual((2, expected), (data["jobCount"], data["total"]))
             self.assertNotIn("fixtureOnly", str(data))
         self.assertFalse(any("p_push_job_field" in sql for sql, _, _ in self.executed_sql))
@@ -313,7 +318,9 @@ class _SystemPaginationContract:
             with self.assertRaises(PushJobNotFoundError):
                 self.push.get_push_system_view(code, "job", job_id=wrong)
         for admin in (True, False):
+            self.executed_sql.clear()
             picked = self.push.get_push_system_view(code, "job", admin=admin, job_id=self.job_codes[1])
+            self.assertEqual(1, len(self.executed_sql))
             self.assertEqual(admin, "host" in picked)
             self.assertEqual([self.job_codes[1]], [j["id"] for j in picked["jobs"]])
             self.assertEqual("fixture_id", picked["jobs"][0]["fields"][0]["name"])
@@ -324,6 +331,9 @@ class _SystemPaginationContract:
         code = self.push_codes[0]
         addresses = [
             "https://demo.invalid/daily.csv",
+            "Daily? Research & Development https://demo.invalid/daily.csv ready?",
+            "A? https://demo.invalid/daily.csv?name=test&pwd=hiddenWord ready? &",
+            "https://demo.invalid/daily.csv?mode=visible#footer&auth=visible",
             "https://demo:synthetic@demo.invalid/archive.csv?user=hiddenOne&mode=visible&pwd=hiddenTwo#view",
             "jdbc:postgresql://demo.invalid/db?auth=hiddenThree&token=hiddenFour&sslmode=verify-full",
             "https://demo.invalid/safe.csv?one=1&token=hiddenFive&two=2",
@@ -340,13 +350,21 @@ class _SystemPaginationContract:
             for profile in ("internal", "strict"):
                 projected = redact_public_push_system(original, profile=profile)["jobs"]
                 for term in ("", "demo.invalid", "hidden", "synthetic", "已隐藏", "mode=visible",
-                             "sslmode=verify", "csv?one=1&two", "daily.csv"):
+                             "sslmode=verify", "csv?one=1&two", "daily.csv", "daily?", "ready?", "auth=visible"):
                     with self.subTest(address=address, profile=profile, keyword=term):
                         result = self.push.get_push_system_view(code, "jobs", keyword=term, profile=profile)
                         expected = [job["sourceFileName"] for job in projected
                                     if term in job["sourceFileName"].lower()]
                         self.assertEqual(len(expected), result["total"])
                         self.assertEqual(expected, [j["sourceFileName"] for j in result["jobs"]])
+
+    def test_new_admin_views_and_metadata_require_exact_system_code(self):
+        wrong = self.push_codes[0].lower()
+        for view in ("summary", "job"):
+            with self.subTest(view=view), self.assertRaises(PushSystemNotFoundError):
+                self.push.get_push_system_view(wrong, view, admin=True, job_id=self.job_codes[0])
+        with self.assertRaises(PushSystemNotFoundError), database_transaction():
+            self.push._update_push_system(wrong, {}, metadata_only=True)
 
     def test_job_creation_requires_exact_system_code_before_writing(self):
         job = dict(id="NEW", cn="Fixture", sourceFileName="fixture.csv", targetFileName="target.csv",
@@ -475,23 +493,49 @@ class SQLiteSystemPaginationIntegrationTests(_SystemPaginationContract, unittest
 class PostgresSystemPaginationIntegrationTests(_SystemPaginationContract, unittest.TestCase):
     provider = "postgres"
 
-    def test_concurrent_job_change_does_not_split_live_and_matching_counts(self):
-        # Commit a newly visible job between header and search under READ COMMITTED.
-        original = self.push._get_db_system_detail_row
+    def _read_across_commit(self, statements, *, after, **params):
+        # Commit immediately after reading the job or the page. READ COMMITTED must not splice
+        # another commit into the response, including a reused numeric key.
+        original = self.push._fetch_rows_logged
+        commits = []
 
         def interleave(*args, **kwargs):
-            header = original(*args, **kwargs)
-            with ThreadPoolExecutor(max_workers=1) as executor:
-                executor.submit(execute_statements_core, self.profile, [
-                    update(push_job).where(push_job.c.system_id == self.push_ids[0],
-                                           push_job.c.job_code == self.job_codes[2])
-                    .values(is_deleted="N", job_name=self.job_keyword),
-                ]).result(timeout=10)
-            return header
+            rows = original(*args, **kwargs)
+            if kwargs["purpose"] == after and not commits:
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    executor.submit(execute_statements_core, self.profile, statements).result(timeout=10)
+                commits.append(True)
+            return rows
 
-        with patch.object(self.push, "_get_db_system_detail_row", side_effect=interleave):
-            result = self.push.get_push_system_view(self.push_codes[0], "jobs", keyword=self.job_keyword)
-        self.assertEqual((3, 3, 3), (result["jobCount"], result["total"], len(result["jobs"])))
+        with patch.object(self.push, "_fetch_rows_logged", side_effect=interleave):
+            result = self.push.get_push_system_view(self.push_codes[0], **params)
+        self.assertEqual([True], commits)
+        return result
+
+    def test_concurrent_job_change_does_not_split_live_and_matching_counts(self):
+        result = self._read_across_commit([
+            update(push_job).where(push_job.c.system_id == self.push_ids[0],
+                                   push_job.c.job_code == self.job_codes[2])
+            .values(is_deleted="N", job_name=self.job_keyword),
+        ], after="push job page", view="jobs", keyword=self.job_keyword)
+        self.assertEqual((2, 2, 2), (result["jobCount"], result["total"], len(result["jobs"])))
+
+    def test_empty_page_and_total_are_from_one_read(self):
+        result = self._read_across_commit([
+            update(push_job).where(push_job.c.system_id == self.push_ids[0],
+                                   push_job.c.job_code == self.job_codes[2]).values(is_deleted="N"),
+        ], after="push job page", view="jobs", page=3, page_size=1)
+        self.assertEqual((2, 2, []), (result["jobCount"], result["total"], result["jobs"]))
+
+    def test_single_job_does_not_mix_fields_from_another_commit(self):
+        target = select(push_job.c.job_id).where(push_job.c.system_id == self.push_ids[0],
+                                                 push_job.c.job_code == self.job_codes[0])
+        result = self._read_across_commit([
+            update(push_job_field).where(push_job_field.c.job_id.in_(target)).values(field_name="other_id"),
+            update(push_job).where(push_job.c.system_id == self.push_ids[0], push_job.c.job_code == self.job_codes[0])
+            .values(system_id=self.push_ids[1]),
+        ], after="single push job", view="job", job_id=self.job_codes[0])
+        self.assertEqual("fixture_id", result["jobs"][0]["fields"][0]["name"])
 
     profile_env = "TEST_DATABASE_PROFILE"
     config_env = "TEST_DATABASE_CONFIG_PATH"

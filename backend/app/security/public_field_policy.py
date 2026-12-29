@@ -288,12 +288,13 @@ _CREDENTIAL_PARAMETER = re.compile(
     re.IGNORECASE,
 )
 
+_URI_SCHEMES = (
+    r"(?:https?|ftp|postgres(?:ql)?|mysql|mariadb|oracle|sqlserver|"
+    r"mongodb(?:\+srv)?|redis|amqp|kafka)"
+)
+_URI_DRIVER = r"[A-Za-z0-9._+-]"
 _CONNECTION_URI = re.compile(
-    r"(?:"
-    r"jdbc:[A-Za-z0-9._+-]+:[^\s'\"<>]+"
-    r"|(?:https?|ftp|postgres(?:ql)?|mysql|mariadb|oracle|sqlserver|"
-    r"mongodb(?:\+srv)?|redis|amqp|kafka)://[^\s'\"<>]+"
-    r")",
+    rf"""(?:jdbc:{_URI_DRIVER}+:|{_URI_SCHEMES}://)[^\s'"<>]+""",
     re.IGNORECASE,
 )
 
@@ -434,18 +435,24 @@ def sanitize_connection_text(value: str) -> str:
     return _CONNECTION_URI.sub(lambda match: sanitize_connection_uri(match.group(0)), value)
 
 
-def catalog_uri_patterns() -> tuple[str, str, str, str]:
-    """SQL equivalents of userinfo and credential pairs for searchable catalog text.
+def catalog_uri_patterns(*, max_units: int | None = None) -> tuple[str, str, str, str]:
+    """Scope SQL replacements to the same URI fragments as the Python policy.
 
-    A leading separator is retained only when followed by another pair. Use
-    the same credential key inventory as _strip_credential_query.
+    Query separators can occur in ordinary text, paths and fragments. Verify
+    the preceding URI and the first '?' before replacing each run of pairs.
+    MySQL requires a finite lookbehind bound in UTF-16 units.
     """
+    driver = _URI_DRIVER + (f"{{1,{max_units}}}" if max_units else "+")
+    any_length = f"{{0,{max_units}}}" if max_units else "*"
+    scheme = rf"(?:jdbc:{driver}:|{_URI_SCHEMES}://)"
+    authority = rf"""((?:jdbc:{driver}|{_URI_SCHEMES})://)[^\s/@'"<>]*@"""
+    base = rf"""{scheme}[^\s?'"<>]{any_length}"""
+    query = rf"""{base}\?[^\s#'"<>]{any_length}"""
+    separator = rf"(?:(?<={base})\?|(?<={query})&)"
     names = _CREDENTIAL_PARAMETER.pattern.removeprefix("^").removesuffix("$")
     pair = rf"""{names}(?:=[^\s&#'"<>]*)?"""
-    authority = r"""([A-Za-z][A-Za-z0-9+.-]*(?::[A-Za-z0-9+._-]+)?://)[^\s/@'"<>]*@"""
-    # Empty pairs (including a trailing &) are skipped by the public projection.
-    followed = rf"([?&])(?:(?:{pair})?&)+"
-    last = rf"""[?&](?:{pair})?(?=[\s#'"<>]|$)"""
+    followed = rf"({separator})(?:(?:{pair})?&)+"
+    last = rf"""{separator}(?:{pair})?(?=[\s#'"<>]|$)"""
     return _CONNECTION_URI.pattern, authority, followed, last
 
 

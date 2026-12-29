@@ -185,6 +185,7 @@ export function usePushModule({
   const [pushError, setPushError] = useState<{ cause: unknown } | null>(null);
   const [pushListError, setPushListError] = useState<{ cause: unknown } | null>(null);
   const [detailReloadVersion, setDetailReloadVersion] = useState(0);
+  const [listReloadVersion, setListReloadVersion] = useState(0);
   const [pushLoaded, setPushLoaded] = useState(false);
   const [pushView, setPushView] = useState(initialView);
   const [pushFilter, setPushFilter] = useState(initialFilter);
@@ -265,7 +266,7 @@ export function usePushModule({
       if (sequence === listSequence.current) void loadPushData();
     });
     return () => { listSequence.current += 1; };
-  }, [active, loadList, loadPushData]);
+  }, [active, loadList, loadPushData, listReloadVersion]);
 
   useLayoutEffect(() => {
     if (!active || loadList || navigation) return;
@@ -290,6 +291,14 @@ export function usePushModule({
   }, [query, pushFilter.status, pushFilter.protocol, pushFilter.dept, pushFilter.importanceLevel, pushPageSize, pushSort]);
 
   const { sys, page: routePage, job } = pushRoute;
+  // Track visits, including leaving and reopening the same editor. A late
+  // write may invalidate the visible data, but must not replace another form.
+  const screen = useRef<Pick<PushRoute, 'page' | 'sys' | 'job'> | null>(null);
+  useLayoutEffect(() => {
+    screen.current = active ? { page: routePage, sys, job } : null;
+    return () => { screen.current = null; };
+  }, [active, routePage, sys, job, canEdit]);
+
   const jobList = routePage === 'jobs';
   const jobFilterKey = JSON.stringify([sys, query]);
   const jobKeyword = jobList ? (jobFilter?.key === jobFilterKey ? jobFilter.value : query.trim()) : '';
@@ -421,13 +430,30 @@ export function usePushModule({
     pushGoJob(systemId, jobId);
   };
 
+  function canReturnAfterWrite(origin: typeof screen.current, ...affected: (string | undefined)[]): boolean {
+    const current = screen.current;
+    if (!current) return false;
+    if (origin === current) return true;
+    if (current.page === 'systems') setListReloadVersion((version) => version + 1);
+    if (current.sys && affected.includes(current.sys) && ['jobs', 'fields'].includes(current.page)) {
+      setDetailReloadVersion((version) => version + 1);
+    }
+    return false;
+  }
+
+  function invalidateNavigation(): void {
+    setNavigation(null);
+    setNavigationVersion((version) => version + 1);
+  }
+
   const handleSavePushSystem = async (system: PushSystemItem, oldId?: string): Promise<void> => {
+    const origin = screen.current;
     await runProtectedMutation(
       async () => {
         if (oldId) await savePushSystemMetadata(system, oldId);
         else await savePushSystem(system);
-        setNavigation(null);
-        setNavigationVersion((version) => version + 1);
+        invalidateNavigation();
+        if (!canReturnAfterWrite(origin, oldId, system.id)) return;
         clearModuleNavigationState('push');
         setPushRoute(getPushSystemDetailRoute(system.id) as PushRoute);
         rememberSystem(system.id);
@@ -439,9 +465,12 @@ export function usePushModule({
   };
 
   const handleDeletePushSystem = async (systemId: string): Promise<void> => {
+    const origin = screen.current;
     await runProtectedMutation(
       async () => {
         await deletePushSystem(systemId);
+        invalidateNavigation();
+        if (!canReturnAfterWrite(origin, systemId)) return;
         clearModuleNavigationState('push');
         setPushRoute(getModuleListRoute('push') as PushRoute);
         scrollMainToTop();
@@ -453,9 +482,11 @@ export function usePushModule({
 
   const handleSavePushJob = async (job: PushJobItem, oldId?: string): Promise<void> => {
     if (!pushRoute.sys) return;
+    const origin = screen.current;
     await runProtectedMutation(
       async () => {
         await savePushJob(pushRoute.sys!, job, oldId);
+        if (!canReturnAfterWrite(origin, pushRoute.sys!)) return;
         clearModuleNavigationState('push');
         setPushRoute(getPushInterfaceDetailRoute(pushRoute.sys!, job.id) as PushRoute);
         scrollMainToTop();
@@ -467,9 +498,11 @@ export function usePushModule({
 
   const handleDeletePushJob = async (jobId: string): Promise<void> => {
     if (!pushRoute.sys) return;
+    const origin = screen.current;
     await runProtectedMutation(
       async () => {
         await deletePushJob(pushRoute.sys!, jobId);
+        if (!canReturnAfterWrite(origin, pushRoute.sys!)) return;
         setPushRoute(getPushSystemDetailRoute(pushRoute.sys!) as PushRoute);
         scrollMainToTop();
       },
