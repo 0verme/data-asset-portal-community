@@ -8,7 +8,6 @@ import {
   deleteApiAsset,
   getApiAsset,
   getApiAssetPage,
-  getApiDownstreamSystems,
   saveApiAsset,
   setApiAssetStatus,
 } from '../api/apiAssets.ts';
@@ -20,7 +19,7 @@ import {
   type ApiAssetFieldIssues,
   type ApiAssetFieldErrors,
 } from '../api/apiAssetValidation.ts';
-import type { MockSystem } from '../data/systems.ts';
+import { useApiSystemPage, type ApiSystemChoices } from './useApiSystemPage.ts';
 import { DEFAULT_API_ASSET_ROUTE } from '../config/defaults.ts';
 import { getErrorMessage, scrollMainToTop } from '../utils/ui.ts';
 import { toast } from '../components/common/index.ts';
@@ -47,13 +46,14 @@ export interface UseApiAssetModuleResult {
   pageSize: number;
   setPage: React.Dispatch<React.SetStateAction<number>>;
   setPageSize: React.Dispatch<React.SetStateAction<number>>;
-  systems: MockSystem[];
+  systemFilter: ApiSystemChoices;
+  readinessRevision: number;
   loading: boolean;
   detailLoading: boolean;
   detailError: string;
   error: string;
-  load: () => Promise<void>;
-  loadDetail: () => Promise<void>;
+  load: () => void;
+  loadDetail: () => void;
   filtered: MockApiAsset[];
   facets: ApiAssetFacets;
   current: MockApiAsset | null;
@@ -122,14 +122,20 @@ export function useApiAssetModule({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [facets, setFacets] = useState<ApiAssetFacets>({ status: {}, method: {}, downstreamSystemId: {} });
-  const [currentRecord, setCurrentRecord] = useState<{ code: string; item: MockApiAsset } | null>(null);
+  const [currentRecord, setCurrentRecord] = useState<{ code: string; mode: string; item: MockApiAsset } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<{ cause: unknown } | null>(null);
-  const [systems, setSystems] = useState<MockSystem[]>([]);
+  const [readinessRevision, setReadinessRevision] = useState(0);
+  const [systemsRevision, setSystemsRevision] = useState(0);
+  const systemFilter = useApiSystemPage(Boolean(active), filter.downstreamSystemId || '', true, systemsRevision);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ cause: unknown } | null>(null);
-  const requestSequence = useRef(0);
-  const detailSequence = useRef(0);
+  const [listRetry, setListRetry] = useState(0);
+  const [detailRetry, setDetailRetry] = useState(0);
+  const navigationRevision = useRef<number | null>(null);
+  const clampedPage = useRef<string | null>(null);
+  const screen = useRef<object | null>(null);
+  const writes = useRef(new Map<string, Promise<unknown>>());
   const previousFilterKey = useRef<string | null>(null);
   const [saveError, setSaveError] = useState<ReturnType<typeof apiAssetSaveIssues>['summary'] | null>(null);
   const [saveFieldErrors, setSaveFieldErrors] = useState<ApiAssetFieldIssues>({});
@@ -149,83 +155,124 @@ export function useApiAssetModule({
   const [pendingIds, setPendingIds] = useState<string[]>([]);
   const pendingRef = useRef(new Set<string>());
 
-  const load = useCallback(async (): Promise<void> => {
-    const sequence = ++requestSequence.current;
-    setLoading(true);
-    try {
-      const [result, nextSystems] = await Promise.all([
-        getApiAssetPage({
-          readiness: route.readiness,
-          keyword: query,
-          status: filter.status || undefined,
-          method: filter.method || undefined,
-          downstreamSystemId: filter.downstreamSystemId || undefined,
-          page,
-          pageSize,
-        }),
-        getApiDownstreamSystems(),
-      ]);
-      if (sequence !== requestSequence.current) return;
-      setItems(result.items);
-      setTotal(result.total);
-      setGlobalTotal(result.stats.total);
-      setFacets(result.facets);
-      setSystems(nextSystems);
-      if (result.page !== page) setPage(result.page);
-      if (result.pageSize !== pageSize) setPageSize(result.pageSize);
-      setError(null);
-    } catch (e: unknown) {
-      if (sequence === requestSequence.current) {
-        setError({ cause: e });
-      }
-    } finally {
-      if (sequence === requestSequence.current) setLoading(false);
-    }
-  }, [filter.downstreamSystemId, filter.method, filter.status, page, pageSize, query, route.readiness]);
-
-  const filterKey = JSON.stringify([route.readiness, query.trim(), filter.status || '', filter.method || '', filter.downstreamSystemId || '']);
+  const list = route.page === 'list';
+  const filterKey = JSON.stringify([readiness, query, filter.status, filter.method, filter.downstreamSystemId]);
+  const load = useCallback(() => {
+    navigationRevision.current = null;
+    setListRetry(n => n + 1);
+  }, []);
   useLayoutEffect(() => {
-    if (!active) return;
-    if (previousFilterKey.current !== filterKey) {
+    if (!active) {
+      navigationRevision.current = null;
+      clampedPage.current = null;
+      setLoading(false);
+      return;
+    }
+    if (!list && navigationRevision.current === readinessRevision) {
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    if (list && previousFilterKey.current !== filterKey) {
       previousFilterKey.current = filterKey;
       if (page !== 1) {
         setPage(1);
         return;
       }
     }
-    void load();
-    return () => { requestSequence.current += 1; };
-  }, [active, filterKey, load, page]);
-
-  const loadDetail = useCallback(async (): Promise<void> => {
-    const sequence = ++detailSequence.current;
-    const code = route.code;
-    if (!active || !['view', 'edit'].includes(route.page) || !code) {
-      setCurrentRecord(null);
-      setDetailError(null);
-      setDetailLoading(false);
+    // Synchronizing a server-clamped page or size should not request that page twice.
+    const key = JSON.stringify([filterKey, page, pageSize, readinessRevision, listRetry]);
+    const synced = clampedPage.current;
+    clampedPage.current = null;
+    if (list && synced === key) {
+      setLoading(false);
       return;
     }
-    setCurrentRecord(null);
-    setDetailLoading(true);
-    setDetailError(null);
-    try {
-      const item = await getApiAsset(code);
-      if (sequence === detailSequence.current) setCurrentRecord({ code, item });
-    } catch (e: unknown) {
-      if (sequence === detailSequence.current) setDetailError({ cause: e });
-    } finally {
-      if (sequence === detailSequence.current) setDetailLoading(false);
-    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setError(null);
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      void getApiAssetPage(list ? {
+        readiness, keyword: query, status: filter.status || undefined, method: filter.method || undefined,
+        downstreamSystemId: filter.downstreamSystemId || undefined, page, pageSize,
+        view: 'summary', includeSystemFacets: false,
+      } : { view: 'navigation', includeSystemFacets: false }, signal).then(result => {
+        if (signal.aborted) return;
+        setGlobalTotal(result.stats.total);
+        setFacets(result.facets);
+        navigationRevision.current = readinessRevision;
+        if (list) {
+          setItems(result.items);
+          setTotal(result.total);
+          if (result.page !== page || result.pageSize !== pageSize) {
+            clampedPage.current = JSON.stringify([filterKey, result.page, result.pageSize, readinessRevision, listRetry]);
+            setPage(result.page);
+            setPageSize(result.pageSize);
+          }
+        }
+      }).catch((cause: unknown) => {
+        if (!signal.aborted) setError({ cause });
+      }).finally(() => {
+        if (!signal.aborted) setLoading(false);
+      });
+    });
+    return () => controller.abort();
+  }, [active, list, filterKey, filter.method, filter.status, filter.downstreamSystemId,
+    page, pageSize, query, readiness, readinessRevision, listRetry]);
+
+  const loadDetail = useCallback(() => setDetailRetry(n => n + 1), []);
+  useLayoutEffect(() => {
+    screen.current = active ? {} : null;
+    return () => { screen.current = null; };
   }, [active, route.code, route.page]);
 
   useLayoutEffect(() => {
-    void loadDetail();
-    return () => { detailSequence.current += 1; };
-  }, [loadDetail]);
+    const code = route.code;
+    setCurrentRecord(null);
+    setDetailError(null);
+    if (!active || !['view', 'edit'].includes(route.page) || !code) {
+      setDetailLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const mode = route.page;
+    setDetailLoading(true);
+    const read = async () => {
+      try {
+        // A user can reopen the same record before the prior PUT completes.
+        const pending = writes.current.get(code);
+        if (pending) await Promise.allSettled([pending]);
+        if (signal.aborted) return;
+        const item = await getApiAsset(code, { reader: mode === 'view', signal });
+        if (!signal.aborted) setCurrentRecord({ code, mode, item });
+      } catch (cause: unknown) {
+        if (!signal.aborted) setDetailError({ cause });
+      } finally {
+        if (!signal.aborted) setDetailLoading(false);
+      }
+    };
+    queueMicrotask(() => { void read(); });
+    return () => controller.abort();
+  }, [active, route.code, route.page, detailRetry]);
 
   const filtered = items;
-  const current = currentRecord?.code === route.code ? currentRecord.item : null;
+  const current = currentRecord?.code === route.code && currentRecord.mode === route.page ? currentRecord.item : null;
+  const refreshDirectory = () => {
+    setSystemsRevision(n => n + 1);
+    setReadinessRevision(n => n + 1);
+  };
+  const trackWrite = async (code: string, operation: Promise<unknown>) => {
+    writes.current.set(code, operation);
+    try {
+      await operation;
+    } finally {
+      if (writes.current.get(code) === operation) writes.current.delete(code);
+    }
+  };
   const guard = (fn: () => void): void => {
     requireLogin(() => fn());
   };
@@ -237,13 +284,17 @@ export function useApiAssetModule({
       return;
     }
     clearSaveErrors();
+    const origin = screen.current;
     try {
-      await saveApiAsset(route.page === 'edit' ? route.code : null, payload);
-      await load();
+      const code = route.page === 'edit' ? route.code : null;
+      await trackWrite(code || payload.code, saveApiAsset(code, payload));
+      refreshDirectory();
+      if (origin !== screen.current) return;
       clearSaveErrors();
       setRoute(listRoute);
       scrollMainToTop();
     } catch (e: unknown) {
+      if (origin !== screen.current) return;
       const failure = apiAssetSaveIssues(e, payload);
       setSaveError(() => failure.summary);
       setSaveFieldErrors(failure.fieldErrors);
@@ -268,7 +319,8 @@ export function useApiAssetModule({
           currentItems.map((row) => (row.code === item.code ? { ...row, status: nextStatus } : row)),
         ),
       request: async () => {
-        const result = await setApiAssetStatus(item.code, nextStatus);
+        const result = setApiAssetStatus(item.code, nextStatus);
+        await trackWrite(item.code, result);
         updated = true;
         return result;
       },
@@ -280,7 +332,7 @@ export function useApiAssetModule({
     });
     pendingRef.current.delete(item.code);
     setPendingIds((currentIds) => currentIds.filter((code) => code !== item.code));
-    if (updated) await load();
+    if (updated) setReadinessRevision(n => n + 1);
   };
 
   return {
@@ -291,7 +343,8 @@ export function useApiAssetModule({
     pageSize,
     setPage,
     setPageSize,
-    systems,
+    systemFilter,
+    readinessRevision,
     loading,
     detailLoading,
     detailError: detailError ? apiAssetErrorMessage(detailError.cause, 'failure.detail', t) : '',
@@ -322,9 +375,10 @@ export function useApiAssetModule({
     },
     save,
     remove: async (code: string) => {
-      await deleteApiAsset(code);
-      await load();
-      setRoute(listRoute);
+      const origin = screen.current;
+      await trackWrite(code, deleteApiAsset(code));
+      refreshDirectory();
+      if (origin === screen.current) setRoute(listRoute);
     },
     toggle,
   };

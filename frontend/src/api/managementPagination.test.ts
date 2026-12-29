@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getApiAssetPage, getApiAssets, getApiAsset } from './apiAssets.ts';
+import {
+  getApiAssetPage, getApiAssets, getApiAsset, getApiDownstreamSystems, getApiSystemPage, normalizeApiSystemPage,
+} from './apiAssets.ts';
 import {
   createManualCodeValue,
   deleteManualCodeValue,
@@ -41,6 +43,45 @@ test('API asset page is ordered, filtered before mock slicing, and retains compl
   assert.equal(filtered.stats.total, all.length);
   assert.equal((await getApiAssets()).length, all.length);
   assert.equal((await getApiAsset(target.code)).code, target.code);
+});
+
+test('API asset read views and paged system selection agree with the complete mock catalog', async () => {
+  const signal = new AbortController().signal;
+  const full = await getApiAssets();
+  const legacy = await getApiDownstreamSystems();
+  const query = { keyword: '', page: 1, pageSize: 2, selectedId: '', usedOnly: false };
+  const editor = await getApiSystemPage(query, signal);
+  assert.equal(editor.total, legacy.length);
+  const offPage = legacy.find(row => !editor.items.some(item => item.id === row.id))!;
+  const chosen = await getApiSystemPage({ ...query, keyword: 'not-present-99', selectedId: String(offPage.id) }, signal);
+  assert.deepEqual(chosen.items, []);
+  assert.deepEqual(chosen.selected, offPage);
+  const used = await getApiSystemPage({ ...query, usedOnly: true, pageSize: 100 }, signal);
+  assert.equal(used.total, legacy.filter(system => full.some(api => api.systemId === system.id)).length);
+  for (const system of used.items) {
+    assert.equal(system.count, full.filter(api => api.systemId === system.id).length);
+  }
+  const summary = await getApiAssetPage({ view: 'summary', includeSystemFacets: false });
+  const nav = await getApiAssetPage({ view: 'navigation' });
+  assert.deepEqual(nav.items, []);
+  assert.deepEqual(nav.facets, summary.facets);
+  assert.deepEqual(nav.stats, { total: full.length });
+  assert.deepEqual(summary.facets.downstreamSystemId, {});
+  const record = await getApiAsset(summary.items[0]!.code);
+  assert.deepEqual(summary.items[0], { ...record, description: '', remark: '', params: [], responseFields: [], relations: [] });
+  assert.deepEqual(await getApiAsset(record.code, { reader: true }), { ...record, params: [], responseFields: [] });
+});
+
+test('API system pages reject unbounded, mismatched or incomplete responses and keep the server page size', () => {
+  const query = { keyword: '', page: 1, pageSize: 20, selectedId: '5', usedOnly: true };
+  const item = { id: 1, name: 'Orders', short_name: 'O', status: 'enabled', count: 3 };
+  const page = { page: 1, pageSize: 1, total: 3, items: [item], selected: { ...item, id: 5, status: 'disabled' } };
+  assert.deepEqual(normalizeApiSystemPage(page, query), page);
+  for (const bad of [
+    null, { items: [item] }, { ...page, items: [] }, { ...page, items: [null] }, { ...page, items: [{ ...item, count: 0 }] },
+    { ...page, page: 2 }, { ...page, pageSize: 21 }, { ...page, total: 0 }, { ...page, selected: item },
+    { ...page, items: [item, item], pageSize: 2 }, { ...page, items: [item, item] },
+  ]) assert.throws(() => normalizeApiSystemPage(bad, query), /Invalid API system page/);
 });
 
 test('root mock mode stays empty until confirmed database content is available', async () => {

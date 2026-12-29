@@ -30,6 +30,15 @@
     "label": "第 {{row}} 行{{field}}"
   },
   "system": {
+    "loadFailed": "加载业务系统失败",
+    "retry": "重试加载业务系统",
+    "loading": "正在加载业务系统…",
+    "empty": "没有匹配的业务系统",
+    "previous": "上一页业务系统",
+    "next": "下一页业务系统",
+    "back": "上一页",
+    "forward": "下一页",
+    "page": "{{page}} / {{pages}} · 共 {{total}} 个",
     "search": "搜索系统名称或简称",
     "choose": "请选择业务系统",
     "unlinked": "未关联",
@@ -86,6 +95,9 @@
     "back": "返回 API 列表"
   },
   "sidebar": {
+    "search": "筛选关联业务系统",
+    "placeholder": "系统名称或简称",
+    "retry": "重试加载 API 筛选项",
     "methods": "全部请求方式",
     "system": "业务系统",
     "systems": "全部业务系统"

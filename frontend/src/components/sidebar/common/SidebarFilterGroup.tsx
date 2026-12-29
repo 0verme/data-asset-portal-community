@@ -13,6 +13,7 @@ export interface SidebarFilterItem {
 
 export interface SidebarFilterGroupProps {
   title: ReactNode;
+  controls?: ReactNode;
   items?: readonly SidebarFilterItem[] | undefined;
   allOption?: SidebarFilterItem | undefined;
   loading?: boolean | undefined;
@@ -53,6 +54,7 @@ function SidebarFilterItem({ item, loading = false }: { item: SidebarFilterItem;
 
 export function SidebarFilterGroup({
   title,
+  controls,
   items = [],
   allOption,
   loading = false,
@@ -62,6 +64,7 @@ export function SidebarFilterGroup({
   return (
     <div className="side-group sidebar-filter-group" aria-busy={loading || undefined}>
       <div className="side-title">{title}</div>
+      {controls}
       {renderedItems.map((item) => (
         <SidebarFilterItem key={item.key} item={item} loading={loading} />
       ))}

@@ -30,6 +30,15 @@
     "label": "Row {{row}} {{field}}"
   },
   "system": {
+    "loadFailed": "Could not load business systems",
+    "retry": "Retry loading systems",
+    "loading": "Loading business systems…",
+    "empty": "No matching business systems",
+    "previous": "Previous page of systems",
+    "next": "Next page of systems",
+    "back": "Previous",
+    "forward": "Next",
+    "page": "{{page}} / {{pages}} · {{total}} total",
     "search": "Search by system name or short name",
     "choose": "Select a business system",
     "unlinked": "Unlinked",
@@ -88,6 +97,9 @@
     "back": "Back to API list"
   },
   "sidebar": {
+    "search": "Filter linked business systems",
+    "placeholder": "Name or short name",
+    "retry": "Reload API filters",
     "methods": "All request methods",
     "system": "Business system",
     "systems": "All business systems"

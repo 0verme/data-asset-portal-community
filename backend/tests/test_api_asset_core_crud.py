@@ -91,6 +91,26 @@ class ApiAssetCoreCrudTests(unittest.TestCase):
         self.assertIn("OFFSET", page_sql)
         self.assertIn("api_code", page_sql.lower())
 
+    def test_compact_api_pages_bind_through_the_gaussdb_jdbc_path(self):
+        from backend.app.db.core import _compile_for_jdbc
+
+        self.service._provider = MagicMock(return_value="gaussdb")
+        self.service._db.fetch_rows = MagicMock(return_value=[])
+        self.service.get_assets_page(view="summary", include_system_facets=False, keyword="literal%~_")
+        self.service.get_assets_page(view="summary", include_system_facets=False, downstream_system_id="9")
+        for profile in ("internal", "strict"):
+            for used in (False, True):
+                self.service.get_downstream_systems_page(
+                    keyword="Café_~%", page=2, page_size=12, selected_id="8", used_only=used, profile=profile,
+                )
+        self.assertEqual(8, self.service._db.fetch_rows.call_count)
+        for call in self.service._db.fetch_rows.call_args_list:
+            sql, params, _ = _compile_for_jdbc("offline", call.args[0], config={"type": "gaussdb", "schema": "dap"})
+            self.assertEqual(sql.count("?"), len(params))
+            self.assertNotIn("POSTCOMPILE", sql)
+            self.assertNotIn("Café", sql)
+            self.assertNotIn("__app__", sql)
+
     def test_create_validation_returns_structured_field_details(self):
         payload = {
             **self.item,

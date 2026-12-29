@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { Dispatch, SetStateAction } from "react";
+import { Button, Input } from "../../ui/index.ts";
+import { ApiSystemPager } from "../common/ApiSystemPager.tsx";
 
 import type { UseApiAssetModuleResult } from "../../hooks/useApiAssetModule.ts";
 import type { ApiAssetFilter } from "../../routing/types.ts";
@@ -32,6 +34,7 @@ export function ApiAssetSidebar({
 }: ApiAssetSidebarProps) {
   const { t } = useTranslation("apiAsset");
   const isInitialLoading = Boolean(apiAsset.loading) && apiAsset.globalTotal === 0;
+  const choices = apiAsset.systemFilter;
   const group = (
     title: string,
     key: keyof ApiAssetFilter,
@@ -40,6 +43,13 @@ export function ApiAssetSidebar({
   ) => (
     <SidebarFilterGroup
       title={title}
+      controls={key === "downstreamSystemId" && (
+        <div className="api-system-filter">
+          <Input type="search" aria-label={t("sidebar.search")} placeholder={t("sidebar.placeholder")}
+            value={choices.keyword} onChange={(event) => choices.search(event.target.value)} />
+          <ApiSystemPager choices={choices} />
+        </div>
+      )}
       loading={isInitialLoading}
       allOption={{
         key: `all-${String(key)}`,
@@ -53,7 +63,7 @@ export function ApiAssetSidebar({
       }}
       items={items.map(({ value, count, label }) => ({
         key: value,
-        label,
+        label: key === "downstreamSystemId" ? <span className="api-system-name" title={label}>{label}</span> : label,
         count,
         active: String(filter[key]) === String(value),
         onClick: () =>
@@ -67,6 +77,11 @@ export function ApiAssetSidebar({
 
   return (
     <>
+      {apiAsset.error && (
+        <Button size="sm" type="button" variant="tertiary" onClick={apiAsset.load}>
+          {t("sidebar.retry")}
+        </Button>
+      )}
       {group(
         t("fields.method"),
         "method",
@@ -79,13 +94,11 @@ export function ApiAssetSidebar({
         t("sidebar.system"),
         "downstreamSystemId",
         t("sidebar.systems"),
-        apiAsset.systems
-          .filter((system) => apiAsset.facets.downstreamSystemId[system.id])
-          .map((system) => ({
-            value: String(system.id),
-            count: apiAsset.facets.downstreamSystemId[system.id] || 0,
-            label: system.name,
-          })),
+        choices.items.map((system) => ({
+          value: String(system.id),
+          count: system.count ?? 0,
+          label: system.short_name ? t("system.option", { name: system.name, shortName: system.short_name }) : system.name,
+        })),
       )}
       <StatusFilterGroup
         value={filter.status}

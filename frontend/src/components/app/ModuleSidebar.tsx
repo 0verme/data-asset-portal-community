@@ -59,7 +59,7 @@ function moduleReadinessRefreshKey(
     case "report":
       return `report:${context.report.reportCount}:${context.report.reports.length}:${context.report.reportLoading}:${Boolean(context.report.reportError)}`;
     case "apiAsset":
-      return `apiAsset:${context.apiAsset.globalTotal}:${context.apiAsset.items.length}:${context.apiAsset.loading}:${Boolean(context.apiAsset.error)}`;
+      return `apiAsset:${context.apiAsset.readinessRevision}`;
     case "push":
       return `push:${context.push.pushSystemCount}:${context.push.pushSystems.length}:${context.push.pushLoading}:${Boolean(context.push.pushError)}`;
     case "lineage":
@@ -96,7 +96,8 @@ function useWorkspaceModuleReadiness(
       });
       return undefined;
     }
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setRemoteState((current) =>
       current?.moduleId === canonicalId
         ? current
@@ -105,23 +106,25 @@ function useWorkspaceModuleReadiness(
             result: getModuleReadinessSkeleton(canonicalId, { status: "loading" }),
           },
     );
-    void getModuleReadiness(canonicalId)
-      .then((result) => {
-        if (!cancelled) {
+    // A readiness request made before a write cannot satisfy the refresh
+    // after it commits. Cancel the old read when the revision changes.
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      void getModuleReadiness(canonicalId, signal).then((result) => {
+        if (!signal.aborted) {
           setRemoteState({ moduleId: canonicalId, result });
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!signal.aborted) {
           setRemoteState({
             moduleId: canonicalId,
             result: getModuleReadinessSkeleton(canonicalId, { status: "unavailable" }),
           });
         }
       });
-    return () => {
-      cancelled = true;
-    };
+    });
+    return () => controller.abort();
   }, [
     canonicalId,
     context.businessAccessReady,

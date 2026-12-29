@@ -1,6 +1,24 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 
 const emptyReferencePage = { items: [], page: 1, pageSize: 20, total: 0 };
+
+type ApiSystem = { id: number; name: string; short_name: string; status: string; count?: number; code?: string; type?: string };
+
+function systemPage(request: Request, all: ApiSystem[]) {
+  const params = new URL(request.url()).searchParams;
+  const page = Number(params.get("page") || 1);
+  const pageSize = Number(params.get("pageSize") || 20);
+  const keyword = (params.get("keyword") || "").toLowerCase();
+  const used = params.get("usedOnly") === "true";
+  const eligible = all.filter(s => !used || s.count !== 0)
+    .map(s => used ? { ...s, count: s.count ?? 1 } : s);
+  const matches = eligible.filter(s => [s.name, s.short_name].some(value => value.toLowerCase().includes(keyword)));
+  return {
+    items: matches.slice((page - 1) * pageSize, page * pageSize),
+    selected: eligible.find(s => String(s.id) === params.get("selectedId")) ?? null,
+    page, pageSize, total: matches.length,
+  };
+}
 
 async function setMockAuth(page: Page, mode: "guest" | "admin"): Promise<void> {
   await page.addInitScript((authMode) => {
@@ -34,7 +52,7 @@ async function mockRemoteApiAssetApi(page: Page): Promise<{
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ items: [{ id: 3, code: "ORDER_CENTER", name: "订单中心", short_name: "订单", type: "business", status: "enabled" }] }),
+        body: JSON.stringify(systemPage(request, [{ id: 3, code: "ORDER_CENTER", name: "订单中心", short_name: "订单", type: "business", status: "enabled" }])),
       });
       return;
     }
@@ -134,7 +152,9 @@ test("disabled anonymous catalog defers API detail reads until login grants cata
       return route.fulfill({ json: { items: [item], total: 1, page: 1, pageSize: 20, facets: { status: { enabled: 1 }, method: { GET: 1 }, downstreamSystemId: { "1": 1 } }, stats: { total: 1 } } });
     }
     if (path === "/api/api-assets/systems" || path === "/api/api-assets/downstream-systems") {
-      return route.fulfill({ json: { items: [{ id: 1, code: "BUSINESS", name: "业务系统", short_name: "业务", type: "business", status: "enabled" }] } });
+      return route.fulfill({ json: systemPage(route.request(), [
+        { id: 1, code: "BUSINESS", name: "业务系统", short_name: "业务", type: "business", status: "enabled" },
+      ]) });
     }
     if (path === "/api/system/menus") return route.fulfill({ json: { items: [] } });
     return route.fulfill({ json: { items: [] } });
@@ -192,7 +212,7 @@ test("API asset validation locates overlong text without sending or clearing it"
   expect(api.postCount()).toBe(0);
 });
 
-test("API asset validation edit saves the selected system and child options on reopening", async ({ page }) => {
+for (const reopen of [false, true]) test(`API asset validation edit saves the selected system and child options on reopening ${reopen ? "before" : "after"} the PUT completes`, async ({ page }) => {
   await setMockAuth(page, "admin");
   let item = {
     code: "REBIND_API", name: "关联测试", method: "HEAD", path: "/items", version: "legacy-v",
@@ -204,6 +224,8 @@ test("API asset validation edit saves the selected system and child options on r
   };
   let saved = false;
   let saveCount = 0;
+  let reads = 0;
+  let readiness = 0;
   let releaseSave!: () => void;
   const saveGate = new Promise<void>((resolve) => { releaseSave = resolve; });
   await page.route("**/api/**", async (route) => {
@@ -214,20 +236,28 @@ test("API asset validation edit saves the selected system and child options on r
     }
     if (path === "/api/auth/me") return route.fulfill({ json: { data: { role: "admin", user: "tester", permissions: ["api_asset:read", "api_asset:write"] } } });
     if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
-    if (path === "/api/api-assets/systems") return route.fulfill({ json: { items: [
+    if (path === "/api/api-assets/systems") return route.fulfill({ json: systemPage(route.request(), [
       { id: 8, name: "停用系统", short_name: "旧", status: "disabled" },
       { id: 3, name: "订单中心", short_name: "订单", status: "enabled" },
-    ] } });
+    ]) });
     if (path === "/api/api-assets/page") return route.fulfill({ json: {
       items: [item], total: 1, page: 1, pageSize: 20,
       facets: { status: { enabled: 1 }, method: { HEAD: 1 }, downstreamSystemId: { "8": 1 } }, stats: { total: 1 },
     } });
-    if (path === "/api/api-assets/REBIND_API" && route.request().method() === "GET") return route.fulfill({ json: { data: item } });
+    if (path === "/api/portal/readiness") {
+      readiness++;
+      return route.fulfill({ json: { status: "ready", numerator: 0, denominator: 1, definition: "API fixture" } });
+    }
+    if (path === "/api/api-assets/REBIND_API" && route.request().method() === "GET") {
+      reads++;
+      return route.fulfill({ json: { data: item } });
+    }
     if (route.request().method() === "PUT") {
       saveCount += 1;
-      item = route.request().postDataJSON();
+      const next = route.request().postDataJSON();
       saved = true;
       await saveGate;
+      item = next;
       return route.fulfill({ json: { data: item } });
     }
     return route.fulfill({ json: { items: path === "/api/api-assets" ? [item] : [] } });
@@ -250,14 +280,28 @@ test("API asset validation edit saves the selected system and child options on r
   await expect(page.getByRole("button", { name: "保存中...", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "取消", exact: true })).toBeDisabled();
   expect(saveCount).toBe(1);
-  releaseSave();
-  await expect(page.locator(".form-card")).toHaveCount(0);
+  try {
+    expect(readiness).toBe(1);
+    if (reopen) {
+      await page.locator(".crumb").getByRole("button", { name: "API 资产", exact: true }).click();
+      await expect(page.locator(".form-card")).toHaveCount(0);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/api-assets\/REBIND_API\/edit$/);
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(reads).toBe(1);
+    }
+  } finally {
+    releaseSave();
+  }
+  await expect.poll(() => readiness).toBe(2);
+  if (!reopen) await expect(page.locator(".form-card")).toHaveCount(0);
   expect(item).toMatchObject({ systemId: 3, downstreamSystemId: 3, type: "legacy-custom", method: "HEAD",
     params: [{ required: true, example: "new-param", dataType: "custom" }],
     responseFields: [{ example: "new-response" }],
   });
-  await page.goto("/api-assets/REBIND_API/edit");
+  if (!reopen) await page.goto("/api-assets/REBIND_API/edit");
   await expect(page.locator(".system-picker select")).toHaveValue("3");
+  expect(reads).toBe(2);
   await expect(params.getByRole("checkbox", { name: "第 1 行必填" })).toBeChecked();
   await expect(params.getByLabel("第 1 行示例")).toHaveValue("new-param");
 });
@@ -353,13 +397,14 @@ test("admin api asset editor uses adapter controls and row editing", async ({ pa
   await expect(page.locator(".page-title")).toContainText("API 资产");
 });
 
-test("API asset list refreshes keep unsaved editor drafts mounted", async ({ page }) => {
+test("API asset validation keeps unsaved drafts while sidebar filters change", async ({ page }) => {
   const item = {
     code: "DRAFT_API", name: "Original API name", method: "GET", path: "/draft", version: "v1",
     systemId: 1, downstreamSystemId: 1, downstreamSystemName: "业务系统", downstreamSystemShortName: "业务",
     type: "query", status: "enabled", ownerDept: "测试", ownerName: "测试", maintainerName: "测试",
     description: "synthetic", remark: "", params: [], responseFields: [], relations: [], updatedBy: "test", updatedAt: "2026-11-05",
   };
+  const catalogRequests: string[] = [];
   let releaseRefresh: (() => void) | undefined;
   let observeRefresh: (() => void) | undefined;
   const refreshStarted = new Promise<void>((resolve) => { observeRefresh = resolve; });
@@ -375,14 +420,17 @@ test("API asset list refreshes keep unsaved editor drafts mounted", async ({ pag
     if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
     if (path === "/api/api-assets/DRAFT_API" && request.method() === "GET") return route.fulfill({ json: { data: item } });
     if (path === "/api/api-assets/page") {
-      if (url.searchParams.get("method") === "POST") {
-        observeRefresh?.();
-        await refreshGate;
-      }
+      catalogRequests.push(url.searchParams.get("view") || "full");
       return route.fulfill({ json: { items: [item], total: 1, page: 1, pageSize: 20, facets: { status: { enabled: 1 }, method: { GET: 1, POST: 1 }, downstreamSystemId: { "1": 1 } }, stats: { total: 1 } } });
     }
     if (path === "/api/api-assets/systems" || path === "/api/api-assets/downstream-systems") {
-      return route.fulfill({ json: { items: [{ id: 1, code: "BUSINESS", name: "业务系统", short_name: "业务", type: "business", status: "enabled" }] } });
+      if (url.searchParams.get("usedOnly") === "true" && url.searchParams.get("keyword") === "业务") {
+        observeRefresh?.();
+        await refreshGate;
+      }
+      return route.fulfill({ json: systemPage(route.request(), [
+        { id: 1, code: "BUSINESS", name: "业务系统", short_name: "业务", type: "business", status: "enabled" },
+      ]) });
     }
     if (path === "/api/system/menus") return route.fulfill({ json: { items: [] } });
     return route.fulfill({ json: { items: [] } });
@@ -395,14 +443,19 @@ test("API asset list refreshes keep unsaved editor drafts mounted", async ({ pag
   await name.fill("Unsaved API draft");
   await page.locator(".side-group").filter({ hasText: "请求方式" }).getByRole("button", { name: /POST/ }).click();
 
+  await page.getByLabel("筛选关联业务系统").fill("业务");
   try {
     await refreshStarted;
+    expect(catalogRequests).toEqual(["navigation"]);
     await expect(page.getByRole("heading", { name: "编辑 API" })).toBeVisible();
     await expect(name).toHaveValue("Unsaved API draft");
   } finally {
     releaseRefresh?.();
   }
+  await expect(page.locator(".side-item").filter({ hasText: "业务系统（业务）" })).toBeVisible();
   await expect(name).toHaveValue("Unsaved API draft");
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await expect.poll(() => catalogRequests).toEqual(["navigation", "summary"]);
 });
 
 test("API asset validation uses saved references on detail and pages the two pickers independently", async ({ page }) => {
@@ -449,7 +502,7 @@ test("API asset validation uses saved references on detail and pages the two pic
       case "/api/system/public-config": return envelope({ data: { site: {} } });
       case "/api/public-catalog/config": return envelope({ profile: "internal", exportEnabled: false });
       case "/api/api-assets/systems":
-        return envelope({ items: [{ id: 3, name: "订单中心", short_name: "订单", status: "enabled" }] });
+        return envelope(systemPage(req, [{ id: 3, name: "订单中心", short_name: "订单", status: "enabled" }]));
       case "/api/api-assets/page":
         return envelope({ items: [item], total: 1, page: 1, pageSize: 20, stats: { total: 1 },
           facets: { status: { enabled: 1 }, method: { GET: 1 }, downstreamSystemId: { "3": 1 } } });
@@ -564,4 +617,115 @@ test("API asset validation uses saved references on detail and pages the two pic
     releaseSave();
   }
   await expect(page.locator(".form-card")).toHaveCount(0);
+});
+
+test("API asset validation keeps selected systems, retries searches, and reads full children only for editing", async ({ page }) => {
+  const systems = Array.from({ length: 43 }, (_, index) => ({
+    id: index + 1, name: "系统 " + String(index + 1).padStart(2, "0"), short_name: "SY" + (index + 1),
+    status: index === 41 ? "disabled" : "enabled", count: index === 42 ? 0 : index + 1,
+  }));
+  const detail = {
+    code: "PORTAL_API", name: "完整记录", method: "GET", path: "/fixture", version: "v1", type: "query",
+    systemId: 42, downstreamSystemId: 42, downstreamSystemName: "系统 42", downstreamSystemShortName: "SY42",
+    status: "enabled", ownerDept: "合成", ownerName: "合成", description: "完整说明", remark: "",
+    params: [{ name: "saved_arg", in: "body", dataType: "string", required: false }],
+    responseFields: [{ name: "saved_response", dataType: "string" }], relations: [],
+  };
+  const requests: URL[] = [];
+  let failNext = true;
+  let releaseSlow!: () => void;
+  const slow = new Promise<void>(resolve => { releaseSlow = resolve; });
+  let sawSlow = false;
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const { pathname, searchParams } = url;
+    if (pathname.startsWith("/api/api-assets")) requests.push(url);
+    switch (pathname) {
+      case "/api/auth/me":
+        return route.fulfill({ json: { data: { role: "admin", user: "reader", permissions: ["api_asset:read", "api_asset:write"] } } });
+      case "/api/public-catalog/config":
+        return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/api-assets/page":
+        return route.fulfill({ json: { ...emptyReferencePage, total: 903, stats: { total: 903 },
+          facets: { status: { enabled: 903 }, method: { GET: 903 }, downstreamSystemId: {} } } });
+      case "/api/api-assets/PORTAL_API":
+        return route.fulfill({ json: { data: searchParams.get("view") === "reader"
+          ? { ...detail, params: [], responseFields: [] } : detail } });
+      case "/api/api-assets/systems": {
+        if (searchParams.get("keyword") === "slow") {
+          sawSlow = true;
+          await slow;
+        }
+        if (searchParams.get("page") === "2" && searchParams.get("usedOnly") === "false" && failNext) {
+          failNext = false;
+          return route.fulfill({ status: 503, json: { error: { message: "Unavailable" } } });
+        }
+        return route.fulfill({ json: systemPage(req, systems) });
+      }
+      default:
+        return route.fulfill({ json: emptyReferencePage });
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/api-assets/PORTAL_API");
+  const sidebar = page.locator(".sidebar");
+  const items = sidebar.locator(".side-item").filter({ has: page.locator(".api-system-name") });
+  await expect(page.getByText("完整说明")).toBeVisible();
+  await expect(items).toHaveCount(20);
+  await expect(sidebar.getByRole("button", { name: /全部业务系统/ })).toContainText("903");
+  await sidebar.getByRole("button", { name: "下一页业务系统" }).click();
+  await expect(items.first()).toContainText("系统 21");
+  await sidebar.getByRole("button", { name: "下一页业务系统" }).click();
+  await expect(items).toHaveCount(2);
+  await expect(items.last().locator(".count")).toHaveText("42");
+  await items.last().click();
+  await sidebar.getByLabel("筛选关联业务系统").fill("SY1");
+  await expect(items).toHaveCount(12); // 11 matches and the independently selected system.
+  await expect(items.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(items.first()).toContainText("系统 42");
+  const byPath = (suffix: string) => requests.filter(url => url.pathname === "/api/api-assets/" + suffix);
+  expect(byPath("page").map(url => url.searchParams.get("view"))).toEqual(["navigation"]);
+  expect(byPath("PORTAL_API").map(url => url.searchParams.get("view"))).toEqual(["reader"]);
+  expect(byPath("systems").every(url => url.searchParams.get("usedOnly") === "true")).toBe(true);
+
+  await page.getByRole("main").getByRole("button", { name: "编辑", exact: true }).click();
+  const picker = page.locator(".system-picker");
+  const select = picker.locator("select");
+  await expect(select).toHaveValue("42");
+  await expect(select.locator("option:checked")).toBeDisabled();
+  await expect(select.locator("option")).toHaveCount(22);
+  await expect(page.locator("table.mobile-edit-table").first().locator("tbody input").first()).toHaveValue("saved_arg");
+  await expect(page.locator("table.mobile-edit-table").nth(1).locator("tbody input").first()).toHaveValue("saved_response");
+  expect(byPath("PORTAL_API").map(url => url.searchParams.get("view"))).toEqual(["reader", null]);
+  const name = page.getByLabel("API 名称");
+  await name.fill("保留草稿");
+  await picker.getByRole("button", { name: "下一页业务系统" }).click();
+  await expect(picker.getByRole("alert")).toBeVisible();
+  await expect(select).toHaveValue("42");
+  await picker.getByRole("button", { name: "重试加载业务系统" }).click();
+  await expect(select.locator("option[value='21']")).toHaveCount(1);
+  await picker.getByRole("button", { name: "下一页业务系统" }).click();
+  await expect(select.locator("option")).toHaveCount(4);
+  await expect(select.locator("option:checked")).toBeDisabled();
+  await select.selectOption("43");
+  const search = picker.getByRole("textbox");
+  try {
+    await search.fill("slow");
+    await expect.poll(() => sawSlow).toBe(true);
+    await search.fill("SY1");
+    await expect(select.locator("option[value='1']")).toHaveCount(1);
+  } finally {
+    releaseSlow();
+  }
+  await page.waitForLoadState("networkidle");
+  await expect(select).toHaveValue("43");
+  await expect(select.locator("option")).toHaveCount(13);
+  await expect(name).toHaveValue("保留草稿");
+  const choices = byPath("systems");
+  expect(choices.every(url => url.searchParams.has("page") && url.searchParams.get("pageSize") === "20")).toBe(true);
+  const edits = choices.filter(url => url.searchParams.get("usedOnly") === "false");
+  expect(edits.map(url => url.searchParams.get("page"))).toEqual(["1", "2", "2", "3", "1", "1"]);
+  expect(edits.at(-1)?.searchParams.get("selectedId")).toBe("43");
+  expect(byPath("page")).toHaveLength(1);
 });

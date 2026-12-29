@@ -8,7 +8,8 @@ import type {
   ApiAssetResponseField,
   MockApiAsset,
 } from "../../data/apiAssets.ts";
-import type { MockSystem } from "../../data/systems.ts";
+import { useApiSystemPage, type ApiSystemChoices } from "../../hooks/useApiSystemPage.ts";
+import { ApiSystemPager } from "../common/ApiSystemPager.tsx";
 import type { ApiAssetRoute } from "../../routing/types.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
 import type {
@@ -347,31 +348,23 @@ function Rows<T extends RowItem>({
 }
 
 interface SystemPickerProps {
-  systems: readonly MockSystem[];
+  choices: ApiSystemChoices;
+  disabled: boolean;
   value: string;
   error?: string | undefined;
   onChange: (value: string) => void;
 }
 
-function SystemPicker({ systems, value, error, onChange }: SystemPickerProps) {
+function SystemPicker({ choices, disabled, value, error, onChange }: SystemPickerProps) {
   const { t } = useTranslation("apiAsset");
-  const [query, setQuery] = React.useState("");
-  const options = systems.filter(
-    (system) =>
-      String(system.id) === value || !query ||
-      [system.name, system.short_name].some((item) =>
-        String(item || "")
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-      ),
-  );
   return (
-    <div className="system-picker">
+    <div className="system-picker api-system-picker">
       <Input
         aria-label={t("system.search")}
         className="inp"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        value={choices.keyword}
+        disabled={disabled}
+        onChange={(event) => choices.search(event.target.value)}
         placeholder={t("system.search")}
       />
       {/* System <select> intentionally remains native: per-option disabled semantics are not expressible in the frozen DAP Select items API. */}
@@ -382,11 +375,12 @@ function SystemPicker({ systems, value, error, onChange }: SystemPickerProps) {
         data-api-asset-field="systemId"
         className={`sel${error ? " invalid" : ""}`}
         value={value || ""}
+        disabled={disabled || choices.loading || choices.failed}
         onChange={(event) => onChange(event.target.value)}
         required
       >
         <option value="">{t("system.choose")}</option>
-        {options.map((system) => (
+        {choices.items.map((system) => (
           <option
             key={system.id}
             value={system.id}
@@ -396,6 +390,7 @@ function SystemPicker({ systems, value, error, onChange }: SystemPickerProps) {
           </option>
         ))}
       </select>
+      <ApiSystemPager choices={choices} disabled={disabled} />
     </div>
   );
 }
@@ -418,12 +413,11 @@ const API_TEXT_FIELDS: readonly ApiTextFieldKey[] = [
 
 function toFormData(item: MockApiAsset | null | undefined): ApiAssetFormData {
   if (!item) return { ...blank, params: [], responseFields: [], relations: [] };
-  return { ...item, downstreamSystemId: String(item.systemId || item.downstreamSystemId || "") };
+  return { ...item, downstreamSystemId: String(item.systemId ?? item.downstreamSystemId ?? "") };
 }
 
 interface EditorProps {
   item: MockApiAsset | null;
-  systems: readonly MockSystem[];
   onSave: (payload: MockApiAsset) => void | Promise<unknown>;
   onCancel: () => void;
   error: string;
@@ -434,7 +428,6 @@ interface EditorProps {
 
 function Editor({
   item,
-  systems,
   onSave,
   onCancel,
   error,
@@ -446,6 +439,7 @@ function Editor({
   const [form, setForm] = React.useState<ApiAssetFormData>(() =>
     toFormData(item),
   );
+  const choices = useApiSystemPage(true, form.downstreamSystemId);
   const initial = React.useMemo(
     () => normalizeRelations(item?.relations),
     [item],
@@ -485,7 +479,7 @@ function Editor({
     };
     const validationErrors = apiAssetFormIssues(
       { ...payload, downstreamSystemId: form.downstreamSystemId },
-      systems,
+      choices.items,
     );
     setLocalFieldErrors(validationErrors);
     const firstInvalidField = Object.keys(validationErrors)[0];
@@ -554,7 +548,8 @@ function Editor({
           <div className="fl">
             <label>{t("fields.systemId")}</label>
             <SystemPicker
-              systems={systems}
+              choices={choices}
+              disabled={saving}
               value={form.downstreamSystemId}
               error={fieldErrors["systemId"]}
               onChange={(value) => set("downstreamSystemId", value)}
@@ -1003,8 +998,8 @@ export function ApiAssetView({
   if (route.page === "new" || route.page === "edit")
     return (
       <Editor
+        key={route.page === "edit" ? route.code : "new"}
         item={route.page === "edit" ? apiAsset.current : null}
-        systems={apiAsset.systems}
         onSave={apiAsset.save}
         onCancel={apiAsset.back}
         error={apiAsset.saveError}

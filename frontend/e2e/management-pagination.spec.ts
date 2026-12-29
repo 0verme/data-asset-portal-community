@@ -167,16 +167,19 @@ async function installRemoteApiFixtures(page: Page, options: { apiAssetPageSizeL
       );
       await route.fulfill({ json: {
         ...result,
-        facets: { status: count((item) => item.status), method: count((item) => item.method), downstreamSystemId: count((item) => String(item.downstreamSystemId)) },
+        facets: { status: count((item) => item.status), method: count((item) => item.method),
+          downstreamSystemId: url.searchParams.get('includeSystemFacets') === 'false' ? {} : count((item) => String(item.downstreamSystemId)) },
         stats: { total: apis.length },
       } });
       return;
     }
     if (path === '/api/api-assets/systems' || path === '/api/api-assets/downstream-systems') {
-      await route.fulfill({ json: { items: [
+      requests.push(url);
+      const items = [
         { id: 1, code: 'FIXTURE_A', name: 'Fixture system A', short_name: 'A', type: 'business', status: 'enabled' },
         { id: 2, code: 'FIXTURE_B', name: 'Fixture system B', short_name: 'B', type: 'business', status: 'enabled' },
-      ] } });
+      ].map(s => ({ ...s, count: apis.filter(item => item.downstreamSystemId === s.id).length }));
+      await route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 20, selected: null } });
       return;
     }
     if (path.startsWith('/api/api-assets/')) {
@@ -313,7 +316,7 @@ test('API assets request server pages and load a cross-page detail by code', asy
   await expect.poll(() => fixture.details.includes('PAGE_API_001')).toBe(true);
 });
 
-test('API asset pagination synchronizes a server-clamped page size and keeps all 100 rows reachable', async ({ page }) => {
+test('API asset validation synchronizes a server-clamped page size and keeps all 100 rows reachable', async ({ page }) => {
   const fixture = await installRemoteApiFixtures(page, { apiAssetPageSizeLimit: 10, apiAssetTotal: 100 });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/api-assets?view=list');
@@ -340,7 +343,14 @@ test('API asset pagination synchronizes a server-clamped page size and keeps all
 
   expect([...visitedCodes].sort()).toEqual(Array.from({ length: 100 }, (_, index) => `PAGE_API_${String(index + 1).padStart(3, '0')}`));
   expect(apiPageRequests().some((url) => url.searchParams.get('page') === '10' && url.searchParams.get('pageSize') === '10')).toBe(true);
-  expect(apiPageRequests().filter((url) => Number(url.searchParams.get('pageSize')) === 10).length).toBeGreaterThanOrEqual(10);
+  expect(apiPageRequests().map(url => Number(url.searchParams.get('page')))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  expect(apiPageRequests().map(url => Number(url.searchParams.get('pageSize')))).toEqual([20, ...Array(9).fill(10)]);
+  expect(apiPageRequests().every(url => url.searchParams.get('view') === 'summary'
+    && url.searchParams.get('includeSystemFacets') === 'false')).toBe(true);
+  const systems = fixture.requests.filter(url => url.pathname === '/api/api-assets/systems');
+  expect(systems).toHaveLength(1);
+  expect(systems[0]?.searchParams.get('usedOnly')).toBe('true');
+  expect(systems[0]?.searchParams.get('pageSize')).toBe('20');
 });
 
 test('root library pages rows and resolves only requested off-page import candidates', async ({ page }) => {
