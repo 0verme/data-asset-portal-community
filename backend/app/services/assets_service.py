@@ -233,7 +233,7 @@ class AssetsService(AuditActorMixin):
     def _active_field_count_expression():
         """Count active field rows, the source used by asset details."""
         return (
-            select(func.count(asset_field.c.field_id))
+            select(func.count()).select_from(asset_field)
             .where(
                 asset_field.c.asset_id == asset_table.c.asset_id,
                 asset_field.c.is_deleted == ASSET_FIELD_ACTIVE_VALUE,
@@ -351,7 +351,12 @@ class AssetsService(AuditActorMixin):
     def _load_domain_mappings(self):
         code_to_name = {}
         name_to_code = {}
-        for row in self._load_domain_rows():
+        # Name resolution needs the small dictionary, not a second catalog
+        # aggregation of the number of tables in every domain.
+        for row in self._fetch_rows(
+            select(asset_domain.c.domain_code, asset_domain.c.domain_name)
+            .order_by(asset_domain.c.display_order, asset_domain.c.domain_code)
+        ):
             code = (row.get("domain_code") or "").strip()
             name = (row.get("domain_name") or "").strip()
             if not code or not name:
@@ -446,6 +451,7 @@ class AssetsService(AuditActorMixin):
         page_size=None,
         order_by=None,
         readiness=None,
+        summary=False,
     ):
         paginate = page is not None or page_size is not None
         page, page_size = self._resolve_paging(page=page, page_size=page_size)
@@ -488,21 +494,34 @@ class AssetsService(AuditActorMixin):
             asset_table.c.grain_desc,
             asset_table.c.cycle_desc,
             asset_table.c.table_desc,
-            self._active_field_count_expression(),
-            asset_table.c.created_at,
-            asset_table.c.updated_at,
-            func.count().over().label("total_count"),
         ]
         if field_match_sql is not None:
             columns.append(field_match_sql)
-        statement = select(*columns).select_from(
-            asset_table.outerjoin(asset_domain, asset_domain.c.domain_code == asset_table.c.domain_code)
+        order = self._normalize_asset_order(order_by)
+        ordered_by_domain = order[0].element is asset_domain.c.domain_name
+        with_domain = asset_table.outerjoin(
+            asset_domain, asset_domain.c.domain_code == asset_table.c.domain_code
         )
-        for clause in clauses:
-            statement = statement.where(clause)
-        statement = statement.order_by(*self._normalize_asset_order(order_by))
+        source = with_domain if normalized_keyword or ordered_by_domain else asset_table
         if paginate:
-            statement = statement.limit(page_size).offset(offset)
+            # Count the entire filtered set, but sort and skip narrow keys.
+            # Project field counts and match previews only for the final page.
+            keys = [asset_table.c.asset_id]
+            if summary:
+                keys.append(func.count().over().label("total_count"))
+            page_keys = (
+                select(*keys).select_from(source).where(*clauses)
+                .order_by(*order).limit(page_size).offset(offset).subquery("asset_page")
+            )
+            if summary:
+                columns.extend((page_keys.c.total_count, self._active_field_count_expression()))
+            parents = with_domain if ordered_by_domain else asset_table
+            statement = select(*columns).select_from(
+                parents.join(page_keys, page_keys.c.asset_id == asset_table.c.asset_id)
+            )
+        else:
+            statement = select(*columns).select_from(source).where(*clauses)
+        statement = statement.order_by(*order)
         rows = self._fetch_rows_logged(
             statement,
             purpose="asset table list",
@@ -513,7 +532,18 @@ class AssetsService(AuditActorMixin):
         )
         for row in rows:
             row["domain_name"] = code_to_name.get(row.get("domain_code"), row.get("domain_code") or "")
-        return rows, page, page_size
+        total = int(rows[0]["total_count"]) if rows and summary else 0
+        if summary and not rows and page > 1:
+            # A window has no row on which to return the total for an overflow
+            # page. Reuse the predicates and avoid resolving the domain again.
+            counts = self._fetch_rows_logged(
+                select(func.count().label("total_count")).select_from(source).where(*clauses),
+                purpose="asset table count",
+                method="_select_asset_rows",
+                keyword=keyword,
+            )
+            total = int(counts[0]["total_count"])
+        return rows, page, page_size, total
 
     def _count_asset_rows(self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None, readiness=None):
         clauses, _ = self._build_asset_filters(
@@ -1517,7 +1547,7 @@ class AssetsService(AuditActorMixin):
         readiness=None,
     ):
         with database_transaction():
-            table_rows, _, _ = self._select_asset_rows(
+            table_rows, _, _, _ = self._select_asset_rows(
                 keyword=keyword,
                 schema_name=schema,
                 layer=layer,
@@ -1533,7 +1563,13 @@ class AssetsService(AuditActorMixin):
                 purpose="asset list fields",
                 method="get_asset_tables",
             )
-            return [self._to_asset_table(row, fields_by_asset.get(int(row["asset_id"]), [])) for row in table_rows]
+            # This compatibility route already reads every active field.
+            # Derive the count from that exact set, including zero-field tables.
+            result = []
+            for row in table_rows:
+                fields = fields_by_asset.get(int(row["asset_id"]), [])
+                result.append(self._to_asset_table({**row, "active_field_count": len(fields)}, fields))
+            return result
 
     def get_asset_table_page(
         self,
@@ -1549,7 +1585,7 @@ class AssetsService(AuditActorMixin):
         readiness=None,
     ):
         with database_transaction():
-            rows, normalized_page, normalized_page_size = self._select_asset_rows(
+            rows, normalized_page, normalized_page_size, total = self._select_asset_rows(
                 keyword=keyword,
                 schema_name=schema,
                 layer=layer,
@@ -1557,19 +1593,10 @@ class AssetsService(AuditActorMixin):
                 owner=owner,
                 page=page or 1,
                 page_size=page_size,
+                summary=True,
                 order_by=order_by,
                 readiness=readiness,
             )
-            total = int(rows[0].get("total_count") or 0) if rows else 0
-            if not rows and normalized_page > 1:
-                total = self._count_asset_rows(
-                    keyword=keyword,
-                    schema_name=schema,
-                    layer=layer,
-                    domain=domain,
-                    owner=owner,
-                    readiness=readiness,
-                )
             return {
                 "items": [self._to_asset_table(row, []) for row in rows],
                 "page": normalized_page,

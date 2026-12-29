@@ -16,6 +16,7 @@ from backend.app.migrations.schema import (
     baseline_schema,
     compare_schema,
     reflect_schema,
+    resolve_index,
 )
 from backend.scripts.dws_verify_metadata_preflight import main as preflight_main
 from backend.scripts.dws_verify_metadata_preflight import run_preflight
@@ -46,6 +47,8 @@ class ReflectionCursor:
             marker = "referential constraints"
         elif "from pg_class t" in lowered and "pg_index" in lowered:
             marker = "indexes reflection"
+        elif "from pg_class t" in lowered and "t.relkind not in" in lowered:
+            marker = "relation names"
         else:
             raise AssertionError(f"unexpected metadata SQL: {sql}")
         if marker in self.connection.fail_markers:
@@ -176,7 +179,7 @@ def _preflight_reflection_results():
         "indexes reflection": [
             (
                 "p_probe", "idx_probe", False,
-                TypedVectorFixture("int2vector", "1"), 505,
+                TypedVectorFixture("int2vector", "1"), 505, 1,
             )
         ],
     }
@@ -259,9 +262,9 @@ def _composite_reflection_results():
         "indexes reflection": [
             (
                 "p_pair", "idx_pair", False,
-                TypedVectorFixture("int2vector", "7 8"), 101,
+                TypedVectorFixture("int2vector", "7 8"), 101, 1,
             ),
-            ("p_pair", "idx_unique_pair", True, "9 10", 101),
+            ("p_pair", "idx_unique_pair", True, "9 10", 101, 1),
         ],
     }
 
@@ -277,6 +280,7 @@ class DwsReflectionQueryTests(unittest.TestCase):
                 "constraints reflection",
                 "referential constraints",
                 "indexes reflection",
+                "relation names",
             ],
             [query.name for query in queries],
         )
@@ -369,6 +373,25 @@ class DwsReflectionQueryTests(unittest.TestCase):
         self.assertIn("JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY", by_name["indexes reflection"].sql)
         self.assertNotIn("generate_subscripts", " ".join(query.sql for query in queries))
 
+    def test_postgres_quoted_physical_names_do_not_supply_the_lookup(self):
+        table = TableSpec("p_asset_field")
+        index = IndexSpec("idx_p_asset_field_active", ("asset_id", "is_deleted"))
+        table.indexes[index.name] = index
+        expected = SchemaModel(tables={table.name: table})
+        data = {
+            "columns reflection": [_column_row(table.name, name) for name in index.columns],
+            "indexes reflection": [
+                (physical, alias, False, order, column, 1)
+                for physical, alias, keys in (
+                    ("P_ASSET_FIELD", "other_table", index.columns),
+                    (table.name, "other_column", ("ASSET_ID", "is_deleted")),
+                )
+                for order, column in enumerate(keys, 1)
+            ],
+        }
+        actual = reflect_schema(ReflectionConnection(data), {"type": "postgres", "schema": "app"}, expected)
+        self.assertEqual((None, None), resolve_index(actual, actual.tables[table.name], index))
+
     def test_mysql_and_sqlite_reflection_routes_remain_native(self):
         mysql = _reflection_metadata_queries({"type": "mysql", "database": "community"})
         self.assertIn("table_schema = DATABASE()", mysql[0].sql)
@@ -400,7 +423,7 @@ class DwsReflectionQueryTests(unittest.TestCase):
                 "constraints reflection": [
                     ("p_single", "PRIMARY KEY", "p_single_pkey", "1", 303, None, 0, None, None)
                 ],
-                "indexes reflection": [("p_single", "idx_single_name", False, "2", 303)],
+                "indexes reflection": [("p_single", "idx_single_name", False, "2", 303, 1)],
             }
         )
         actual = reflect_schema(connection, dict(PROFILE), expected)
@@ -445,7 +468,7 @@ class DwsReflectionQueryTests(unittest.TestCase):
                 "constraints reflection": [
                     ("p_operation_log", "PRIMARY KEY", "p_operation_log_pkey", "{1}", 404, None, 0, None, None)
                 ],
-                "indexes reflection": [("p_operation_log", "p_operation_log_pkey", True, "1", 404)],
+                "indexes reflection": [("p_operation_log", "p_operation_log_pkey", True, "1", 404, 1)],
             }
         )
         actual = reflect_schema(connection, dict(PROFILE), expected)
@@ -489,13 +512,14 @@ class DwsVerifyMetadataPreflightTests(unittest.TestCase):
             "constraints reflection",
             "referential constraints",
             "indexes reflection",
+            "relation names",
         ):
             self.assertIn(f"{label:<28} PASS", output)
-        self.assertIn("TOTAL : 5", output)
+        self.assertIn("TOTAL : 6", output)
         self.assertIn("FAIL  : 0", output)
         self.assertIn("DWS SEMANTIC REFLECTION PREFLIGHT", output)
         self.assertIn("SchemaModel normalization  PASS (tables=1)", output)
-        self.assertEqual(10, len(connection.executed))
+        self.assertEqual(12, len(connection.executed))
         self.assertTrue(all(sql.lstrip().upper().startswith("SELECT") for sql, _ in connection.executed))
         self.assertEqual(0, connection.commit_calls)
         self.assertEqual(1, connection.rollback_calls)
@@ -516,7 +540,7 @@ class DwsVerifyMetadataPreflightTests(unittest.TestCase):
         self.assertEqual(0, code, stderr.getvalue())
         self.assertIn("columns reflection", stdout.getvalue())
         self.assertIn("SchemaModel normalization  PASS", stdout.getvalue())
-        self.assertEqual(10, len(connection.executed))
+        self.assertEqual(12, len(connection.executed))
 
     def test_sql_success_does_not_hide_semantic_vector_normalization_failure(self):
         results = _preflight_reflection_results()
@@ -529,7 +553,7 @@ class DwsVerifyMetadataPreflightTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual("", errors)
         self.assertIn(f"{'constraints reflection':<28} PASS", output)
-        self.assertIn("TOTAL : 5", output)
+        self.assertIn("TOTAL : 6", output)
         self.assertIn("FAIL  : 0", output)
         self.assertIn("SchemaModel normalization  FAIL", output)
         self.assertIn("unsupported GaussDB catalog vector representation", output)

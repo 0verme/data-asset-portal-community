@@ -353,6 +353,8 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 从 0024 升级到 0025 时，现有迁移命令增设字段映射辅助引用表。应用回退期间暂停辅助引用与物理资产解绑操作并保留增量表。[手工码表管理及回退](docs/manual-code-governance.md#字段映射引用与加工血缘)
 
+从 0025 升级到 `0026_asset_field_lookup` 时，先在隔离副本核对现有字段索引和磁盘余量。维护窗口内执行迁移，复核同名冲突、重复应用和分页查询。回退应用保留新增索引。详见[资产字段查询索引](backend/schema/README.md#资产字段查询索引)。
+
 ### 5.1 Fresh database
 
 `schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：

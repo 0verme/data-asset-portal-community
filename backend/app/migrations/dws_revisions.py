@@ -54,6 +54,7 @@ from .schema import (
     _render_schema_qualified_identifiers,
     baseline_schema,
     baseline_table_statements,
+    resolve_index,
 )
 
 
@@ -1595,27 +1596,25 @@ class OrderedLookupIndex(DwsRevisionAdapter):
                 RevisionState.CONFLICT,
                 f"{self.table} is missing from the target schema",
             )
-        index = table.indexes.get(self.index)
+        expected = IndexSpec(self.index, self.columns)
+        index, conflict = resolve_index(ctx.model, table, expected)
+        if conflict:
+            return RevisionInspection(
+                self.revision,
+                RevisionState.CONFLICT,
+                f"{self.index} exists with an unexpected definition",
+                details=(conflict, f"expected={expected!r}", f"observed={index!r}"),
+            )
         if index is None:
             return RevisionInspection(
                 self.revision,
                 RevisionState.NOT_APPLIED,
                 f"{self.index} is absent",
             )
-        if index.columns != self.columns or index.unique:
-            return RevisionInspection(
-                self.revision,
-                RevisionState.CONFLICT,
-                f"{self.index} exists with an unexpected definition",
-                details=(
-                    f"expected columns={self.columns!r}, unique=False",
-                    f"observed columns={index.columns!r}, unique={index.unique!r}",
-                ),
-            )
         return RevisionInspection(
             self.revision,
             RevisionState.APPLIED,
-            f"{self.index} is present with the expected non-unique definition",
+            f"{index.name} provides the expected non-unique lookup",
         )
 
     def apply(self, ctx: DwsRevisionContext) -> None:
@@ -2174,6 +2173,13 @@ class MappingReference(ManualGovernance):
     tables = ("p_mapping_reference",)
 
 
+class AssetFieldLookup(OrderedLookupIndex):
+    revision = "0026_asset_field_lookup"
+    table = "p_asset_field"
+    index = "idx_p_asset_field_active"
+    columns = ("asset_id", "is_deleted")
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2212,6 +2218,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     ManualGovernance(),
     ReferenceCandidates(),
     MappingReference(),
+    AssetFieldLookup(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

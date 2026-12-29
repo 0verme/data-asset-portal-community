@@ -47,6 +47,7 @@ REVISION_ORDER = (
     "0023_manual_governance",
     "0024_reference_candidates",
     "0025_mapping_reference",
+    "0026_asset_field_lookup",
 )
 
 OPEN_MODULE_TABLES = (
@@ -98,6 +99,7 @@ class FakeIndex:
     name: str
     columns: tuple[str, ...]
     unique: bool = False
+    usable: bool = True
 
 
 @dataclass
@@ -369,6 +371,10 @@ class FakeDwsDatabase:
             self._pending_result = []
             self._pending_description = [("constraint_name", "delete_rule")]
             return True
+        if "from pg_class t" in lowered and "t.relkind not in" in lowered:
+            self._pending_result = [(name,) for name in self.tables]
+            self._pending_description = [("relname",)]
+            return True
         if "pg_index" in lowered:
             self._pending_result = self._index_rows()
             self._pending_description = [("relname", "indexrelname", "indisunique", "indkey")]
@@ -473,6 +479,7 @@ class FakeDwsDatabase:
                         index.unique,
                         indkey,
                         table.relation_id,
+                        int(index.usable),
                     )
                 )
         return rows
@@ -812,7 +819,9 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0025_mapping_reference":
+    if revision == "0026_asset_field_lookup":
+        database.remove_index("p_asset_field", "idx_p_asset_field_active")
+    elif revision == "0025_mapping_reference":
         database.remove_table("p_mapping_reference")
     elif revision == "0024_reference_candidates":
         for table in ("scope", "release", "binding", "decision", "evidence"):
