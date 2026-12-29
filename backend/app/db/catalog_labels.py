@@ -7,6 +7,7 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
 from ..security.public_field_policy import redact_public_text, reference_text_masks
+from ..utils.indicator_dimension import DIMENSION_CODE_RE
 from .facade import get_db_profile
 
 
@@ -27,6 +28,49 @@ def _exact_label(element, compiler, **kw):
 def _mysql_exact_label(element, compiler, **kw):
     (value,) = element.clauses
     return compiler.process(value.collate("utf8mb4_bin"), **kw)
+
+
+# The Python read contract uses str.strip(), including e.g. tabs and ideographic space.
+_LABEL_SPACES = ("\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+                 "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
+
+
+class TrimCatalogLabel(FunctionElement):
+    type = String()
+    inherit_cache = True
+
+
+@compiles(TrimCatalogLabel)
+def _trim_label(element, compiler, **kw):
+    (value,) = element.clauses
+    if compiler.dialect.name == "mysql":
+        ends = f"^[{_LABEL_SPACES}]+|[{_LABEL_SPACES}]+$"
+        result = func.regexp_replace(value, ends, "")
+    elif compiler.dialect.name == "sqlite":
+        result = func.trim(value, _LABEL_SPACES)
+    else:
+        result = func.btrim(value, _LABEL_SPACES)
+    return compiler.process(result, **kw)
+
+
+class IndicatorDimensionCode(FunctionElement):
+    """Match the same valid, normalized codes as the indicator directory."""
+
+    type = String()
+    inherit_cache = True
+
+
+@compiles(IndicatorDimensionCode)
+def _dimension_code(element, compiler, **kw):
+    (column,) = element.clauses
+    if compiler.dialect.name == "sqlite":
+        return compiler.process(func.dap_indicator_dimension(column), **kw)
+    value = TrimCatalogLabel(column)
+    if compiler.dialect.name == "mysql":
+        test = func.regexp_like(value, DIMENSION_CODE_RE.pattern, "c")
+    else:
+        test = value.regexp_match(DIMENSION_CODE_RE.pattern)
+    return compiler.process(case((test, func.lower(value)), else_=""), **kw)
 
 
 class ReferenceLabel(FunctionElement):

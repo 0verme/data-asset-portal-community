@@ -2,7 +2,7 @@
 
 from sqlalchemy import case, func, literal, or_, select, true, union, union_all
 
-from ..db.catalog_labels import ExactCatalogLabel, ReferenceLabel
+from ..db.catalog_labels import ExactCatalogLabel, IndicatorDimensionCode, ReferenceLabel, TrimCatalogLabel
 from ..db.facade import database_transaction
 from ..db.tables import asset_domain, asset_field, asset_table, indicator_item, report_asset
 from ..security.public_field_policy import public_key_visible, redact_reference_text
@@ -111,41 +111,43 @@ def field_options(fetch, *, profile=None, asset_id=None, ids=None, **query):
                     search=(f.field_name, title), order=(f.asset_id, f.field_order, f.field_id), **query)
 
 
-def indicator_options(fetch, normalize_dimension, *, profile=None, **query):
+def indicator_options(fetch, *, profile=None, **query):
     i = indicator_item.c
     name = func.coalesce(func.nullif(i.indicator_name, ""), i.indicator_id)
     path = func.coalesce(i.path_desc, "")
+    dimension = IndicatorDimensionCode(i.dimension_code)
     statement = select(
         i.indicator_id.label("indicatorId"), name.label("indicatorName"),
-        path.label("path"), i.dimension_code.label("dimension"),
+        path.label("path"), dimension.label("dimension"),
     ).where(i.is_deleted == "N")
     if query.get("ids"):
         # Preserve indexed IN in _read and check exact identity even under MySQL ai_ci.
         statement = statement.where(ExactCatalogLabel(i.indicator_id).in_(query["ids"]))
-    result = _choices(fetch, statement, profile=profile, key=i.indicator_id,
-                      search=(i.indicator_id, name, path, i.dimension_code),
-                      order=(i.indicator_id, i.indicator_pk), **query)
-    for row in result["items"]:
-        row["dimension"] = normalize_dimension(row["dimension"])
-    return result
+    return _choices(fetch, statement, profile=profile, key=i.indicator_id,
+                    search=(i.indicator_id, name, path, dimension),
+                    order=(i.indicator_id, i.indicator_pk), **query)
 
 
 def report_values(fetch, *, history=None, **query):
     """Distinct free-text history or the combined list of people (writers only)."""
     def label(column):
-        return ExactCatalogLabel(ReferenceLabel(func.trim(column), "internal")).label("value")
+        return ExactCatalogLabel(ReferenceLabel(TrimCatalogLabel(column), "internal")).label("value")
 
     r = report_asset.c
     if history is None:
         # Expand the two roles from one scan, then deduplicate across catalogs.
         roles = union_all(select(literal(0).label("role_id")), select(literal(1))).subquery()
         person = case((roles.c.role_id == 0, r.owner_name), else_=r.maintainer_name)
-        people = (select(label(person))
+        people = (select(ExactCatalogLabel(person).label("raw_value"))
                   .select_from(report_asset.join(roles, true())).where(r.is_deleted == "N"))
-        owners = select(label(asset_table.c.owner_name)).where(asset_table.c.is_deleted == "N")
-        unique = union(people, owners).subquery()
+        owners = select(ExactCatalogLabel(asset_table.c.owner_name)).where(asset_table.c.is_deleted == "N")
+        raw = union(people, owners).subquery()
     else:
-        unique = select(label(history)).where(r.is_deleted == "N").distinct().subquery()
+        raw = (select(ExactCatalogLabel(history).label("raw_value"))
+               .where(r.is_deleted == "N").distinct().subquery())
+    # Mask once per distinct source value. Different originals may project to
+    # the same display text, so deduplicate again before the exact total.
+    unique = select(label(raw.c.raw_value)).distinct().subquery()
     value = unique.c.value
     result = _read(fetch, select(value).where(value != ""), search=(value,), order=(value,), **query)
     result["items"] = [row["value"] for row in result["items"]]

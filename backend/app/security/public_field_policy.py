@@ -456,6 +456,11 @@ def redact_reference_text(value: str | None, profile: PublicCatalogProfile | Non
     return value
 
 
+def is_visible_editor_option(value: str) -> bool:
+    """An option is saved verbatim. Never offer redaction markers as replacement values."""
+    return bool(value.strip()) and _REDACTED not in value and redact_public_text(value, "internal") == value
+
+
 def redact_public_text(value: str, profile: PublicCatalogProfile | None = None) -> str:
     """Redact credential, path, and (in strict) locator material from text."""
     selected = resolve_public_profile(profile)

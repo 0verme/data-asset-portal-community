@@ -323,6 +323,15 @@ class _CatalogPaginationContract:
         self.assertEqual([visible + " [已隐藏]"], names["items"])
         self.assertEqual(1, names["total"])
 
+    def test_reference_indicator_skips_malformed_dimension_in_search(self):
+        execute_statements_core(self.profile, [
+            update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0])
+            .values(dimension_code="bad-code"),
+        ])
+        self.assertEqual(0, self.indicator.get_indicator_references(keyword="bad-code")["total"])
+        entry = self.indicator.get_indicator_references(ids=self.indicator_codes[:1])["items"][0]
+        self.assertEqual("", entry["dimension"])
+
     def test_reference_indicator_ids_require_exact_spelling(self):
         code = self.indicator_codes[0]
         self.assertEqual(0, self.indicator.get_indicator_references(ids=[code.lower()])["total"])
@@ -334,7 +343,7 @@ class _CatalogPaginationContract:
         previous = ("上一自然周", "上一自然月", "上一自然季")
         execute_statements_core(self.profile, [
             update(report_asset).where(report_asset.c.report_pk == self.report_ids[i]).values(
-                stat_period_code=period if i else None, freq_code="周报", time_caliber_desc=value)
+                stat_period_code="\t" + period + "\n" if i else None, freq_code="\u3000周报\t", time_caliber_desc=value)
             for i, value in enumerate(previous)
         ])
         for i, value in enumerate(previous):
@@ -592,15 +601,19 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
 
         execute_statements_core(self.profile, [
             update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
-                stat_period_code="EarlyPeriod", freq_code="Every other day"),
+                stat_period_code="\tEarlyPeriod\n", freq_code="Every other day"),
             update(report_asset).where(report_asset.c.report_pk == self.report_ids[1]).values(
-                stat_period_code=None, freq_code="周报"),
+                stat_period_code=None, freq_code="\u3000周报\t"),
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[2]).values(
+                stat_period_code="token=DEMO_PLACEHOLDER"),
         ])
         client, _ = ReportOptionAuthorityTests._authorized_client(self.report)
         with patch.object(self.report, "_allowed_code_values", return_value=set()), \
                 patch.object(self.report, "_allowed_status_values", return_value={"enabled"}):
             options = client.get("/api/reports/options").json()["options"]
-            self.assertTrue({"EarlyPeriod", "周"}.issubset(options["periods"]))
+            self.assertNotIn("DEMO_PLACEHOLDER", str(options))
+            self.assertNotIn("[已隐藏]", str(options))
+            self.assertTrue({"EarlyPeriod", "周", "周报"}.issubset(options["periods"]))
             payload = dict(code=self.prefix + "NEW", name="New", type=options["reportTypes"][0],
                            ownerName="Editor", ownerDept=options["departments"][0], status="enabled",
                            statPeriod="EarlyPeriod", statCaliber="当日", relatedTables=[], relatedIndicators=[])
@@ -610,8 +623,12 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             result = client.put("/api/reports/" + payload["code"], json=dict(payload, statPeriod="周"))
             self.assertEqual(200, result.status_code, result.text)
             self.assertEqual("周", result.json()["data"]["statPeriod"])
+            self.assertEqual(200, client.put("/api/reports/" + payload["code"], json=dict(payload, statPeriod="周报")).status_code)
             unknown = client.put("/api/reports/" + payload["code"], json=dict(payload, statPeriod="unknown"))
             self.assertEqual(422, unknown.status_code)
+            for blocked in ("token=DEMO_PLACEHOLDER", "[已隐藏]"):
+                response = client.put("/api/reports/" + payload["code"], json=dict(payload, statPeriod=blocked))
+                self.assertEqual(422, response.status_code)
 
     def test_reference_dws_compilation_uses_configured_schema_and_positional_bindings(self):
         from backend.app.db.core import _compile_for_jdbc
@@ -623,9 +640,11 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             assets.get_field_references(ids=self.field_ids)
             assets.get_field_references(asset_id=self.asset_ids[0], page_size=1)
             self.indicator.get_indicator_references(ids=self.indicator_codes[:2])
+            self.indicator.get_indicator_references(profile="strict", keyword=self.prefix)
+            self.report._legacy_period_exists("周")
             for kind in ("people", "statCalibers", "dataDelays"):
                 self.report.get_report_reference_values(kind, keyword=self.prefix)
-        self.assertEqual(7, len(statements))
+        self.assertEqual(9, len(statements))
         for statement in statements:
             sql, bindings, provider = _compile_for_jdbc(
                 "test", statement, config={"type": "dws", "schema": "editor_test"},

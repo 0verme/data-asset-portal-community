@@ -29,11 +29,11 @@ from .reference_options import report_values
 
 # pyright: reportMissingImports=false
 
-from ..db.catalog_labels import ExactCatalogLabel
+from ..db.catalog_labels import ExactCatalogLabel, TrimCatalogLabel
 from ..db.service import CoreAccess
 from ..db.tables import asset_domain, asset_field, asset_table, indicator_item, indicator_source, report_asset
 from ..db.facade import database_transaction
-from ..security.public_field_policy import FIELD_CLASS_PERSON, public_field_class_visible
+from ..security.public_field_policy import FIELD_CLASS_PERSON, is_visible_editor_option, public_field_class_visible
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
 from .common_code_service import (
@@ -75,7 +75,7 @@ LEGACY_COLUMNS = {
     "freq_code": report_asset.c.freq_code,
     "stat_period_code": func.coalesce(
         func.nullif(report_asset.c.stat_period_code, ""),
-        case(LEGACY_PERIODS, value=func.trim(report_asset.c.freq_code)),
+        case(LEGACY_PERIODS, value=TrimCatalogLabel(report_asset.c.freq_code)),
     ),
     "owner_dept_name": report_asset.c.owner_dept_name,
 }
@@ -175,7 +175,8 @@ class ReportService(AuditActorMixin):
             set(options["periods"]) | self._legacy_values("freq_code") | self._legacy_values("stat_period_code")
         )
         options["departments"] = sorted(set(options["departments"]) | self._legacy_values("owner_dept_name"))
-        return options
+        return {key: [value for value in values if is_visible_editor_option(value)]
+                for key, values in options.items()}
 
     def get_report_reference_values(self, kind, **query):
         """Keep free-form history and people pageable, independently of the code dictionaries."""
@@ -230,7 +231,7 @@ class ReportService(AuditActorMixin):
         return bool(self._fetch_rows(
             select(report_asset.c.report_pk).where(
                 report_asset.c.is_deleted == "N",
-                or_(*(ExactCatalogLabel(func.trim(LEGACY_COLUMNS[key])) == value
+                or_(*(ExactCatalogLabel(TrimCatalogLabel(LEGACY_COLUMNS[key])) == value
                       for key in ("freq_code", "stat_period_code"))),
             ).limit(1)
         ))
@@ -441,7 +442,10 @@ class ReportService(AuditActorMixin):
             details.append({"field": "type", "message": f"type is not allowed: {report_type}"})
         if domain and domain not in self._domain_names() | self._legacy_values("domain_name"):
             details.append({"field": "domain", "message": f"domain does not exist: {domain}"})
-        if stat_period not in self._allowed_code_values(REPORT_PERIOD_CATEGORY, set()) and not self._legacy_period_exists(stat_period):
+        if not is_visible_editor_option(stat_period) or (
+            stat_period not in self._allowed_code_values(REPORT_PERIOD_CATEGORY, set())
+            and not self._legacy_period_exists(stat_period)
+        ):
             details.append({"field": "statPeriod", "message": f"statPeriod is not allowed: {stat_period}"})
         if not date_caliber:
             details.append({"field": "statCaliber", "message": "statCaliber is required"})
