@@ -77,6 +77,11 @@ permissions.
 | `metadata:write` | metadata | write | Protected asset/lineage Metadata Ingestion and preview/bulk aliases. |
 | `operation_log:read` | operation_log | read | Protected self-scoped operation log list/detail. |
 | `operation_log:all:read` | operation_log:all | read | Protected site-wide operation log list/detail across all users and system actors. |
+| `governance_todo:read` | governance_todo | read | Protected task list, history and pickers. |
+| `governance_todo:write` | governance_todo | write | Manual maintenance and review. |
+| `governance_todo:delete:write` | governance_todo:delete | write | Trash, soft deletion and restoration. |
+| `governance_todo:batch:write` | governance_todo:batch | write | Bulk changes with write permission. |
+| `governance_todo:export:read` | governance_todo:export | read | Export visible tasks. |
 | `system:user:read` | system:user | read | Administrator-only user list. |
 | `system:user:write` | system:user | write | Administrator-only user CRUD, status, reset-password, and delete. |
 | `system:menu:read` | system:menu | read | Full menu-management read; ordinary authenticated menu navigation is not permission-gated. |

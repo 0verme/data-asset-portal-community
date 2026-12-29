@@ -27,6 +27,14 @@ import { SYSTEM_USERS, type MockSystemUser } from '../data/systemUsers.ts';
 
 let mockUsers: MockSystemUser[] = clone(SYSTEM_USERS as MockSystemUser[]);
 
+// The lazy Mock to-do store follows same-tab account changes, including deletion
+// before a username is reused. No task data is exposed to the user directory.
+type MockAssigneeSync = (username: string, replacement: string | null) => void;
+let syncAssignee: MockAssigneeSync | undefined;
+export function registerMockAssigneeSync(sync: MockAssigneeSync): void {
+  syncAssignee = sync;
+}
+
 function clone<T>(value: T): T {
   try {
     return structuredClone(value);
@@ -167,6 +175,7 @@ export async function updateUser(username: string, payload: SystemUserPayload): 
     lastLoginAt: current.lastLoginAt,
   };
   writeStore(users.map((item) => (item.username === username ? nextUser : item)));
+  if (username !== nextUser.username) syncAssignee?.(username, nextUser.username);
   return clone(nextUser);
 }
 
@@ -210,4 +219,5 @@ export async function deleteUser(username: string): Promise<void> {
     return;
   }
   writeStore(readStore().filter((item) => item.username !== username));
+  syncAssignee?.(username, null);
 }

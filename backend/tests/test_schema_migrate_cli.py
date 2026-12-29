@@ -75,21 +75,21 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
             apply = _run_cli(["apply", "--profile", "fresh", "--config", str(config)])
             self.assertEqual(0, apply.returncode, apply.stderr)
             self.assertIn("rbac_seed=inserted:", apply.stdout)
-            self.assertIn("menu_seed=inserted:11 total:11", apply.stdout)
+            self.assertIn("menu_seed=inserted:12 total:12", apply.stdout)
             self.assertIn("applied=0001_baseline", apply.stdout)
             self.assertLess(apply.stdout.index("rbac_seed="), apply.stdout.index("menu_seed="))
             self.assertLess(apply.stdout.index("menu_seed="), apply.stdout.index("applied="))
 
             repeat = _run_cli(["apply", "--profile", "fresh", "--config", str(config)])
             self.assertEqual(0, repeat.returncode, repeat.stderr)
-            self.assertIn("menu_seed=inserted:0 total:11", repeat.stdout)
+            self.assertIn("menu_seed=inserted:0 total:12", repeat.stdout)
 
             legacy_wrapper = _run_cli(
                 ["--profile", "fresh", "--config", str(config)],
                 script=MENU_INIT,
             )
             self.assertEqual(0, legacy_wrapper.returncode, legacy_wrapper.stderr)
-            self.assertIn("menu_seed=inserted:0 total:11", legacy_wrapper.stdout)
+            self.assertIn("menu_seed=inserted:0 total:12", legacy_wrapper.stdout)
 
             status = _run_cli(["status", "--profile", "fresh", "--config", str(config)])
             self.assertEqual(0, status.returncode, status.stderr)
@@ -133,7 +133,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 connection.close()
             self.assertEqual(("idx_p_asset_table_filter",), row)
             self.assertEqual(("idx_p_indicator_semantic_ref",), semantic_index)
-            self.assertEqual(11, len(menus))
+            self.assertEqual(12, len(menus))
             self.assertEqual([("AI 问答配置", "N")], quota_category)
             self.assertEqual([("AI_LLM_DAILY_LIMIT", "50", "N")], quota_item)
             self.assertEqual([("GLOBAL", 0)], quota_usage)
@@ -174,6 +174,86 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 ],
                 demo_departments,
             )
+
+    def test_todo_upgrade_resumes_after_interruption_and_preserves_existing_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "tasks.sqlite"
+            config = Path(directory) / "database.yaml"
+            config.write_text(
+                f"profiles:\n  tasks:\n    type: sqlite\n    database: {database.as_posix()}\n",
+                encoding="utf-8",
+            )
+            options = ["--profile", "tasks", "--config", str(config)]
+            profile = {"type": "sqlite", "database": str(database)}
+            previous = "0026_asset_field_lookup"
+            with closing(connect(profile)) as db:
+                initialize(db, profile, "sqlite", initial_revision=previous)
+                # Reconstruct the 0026 schema and occupy the new menu's preferred id.
+                db.executescript("""
+                    DROP TABLE dwp.p_governance_todo_asset;
+                    DROP TABLE dwp.p_governance_todo_event;
+                    DROP TABLE dwp.p_governance_todo;
+                    INSERT INTO dwp.p_menu (menu_id, menu_code, menu_name)
+                        VALUES (12, 'local', 'Local');
+                """)
+            upgraded = _run_cli(["apply", *options])
+            self.assertEqual(0, upgraded.returncode, upgraded.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual(("Local",), db.execute(
+                    "SELECT menu_name FROM p_menu WHERE menu_id = 12"
+                ).fetchone())
+                self.assertEqual(1, db.execute(
+                    "SELECT COUNT(*) FROM p_menu WHERE menu_code = 'governanceTodos'"
+                ).fetchone()[0])
+                self.assertEqual([("governance_todo:read",), ("governance_todo:write",)], db.execute(
+                    "SELECT permission_code FROM p_role_permission WHERE role_code = 'maintainer' "
+                    "AND permission_code LIKE 'governance_todo:%' ORDER BY permission_code"
+                ).fetchall())
+                db.executescript("""
+                    INSERT INTO p_governance_todo VALUES (
+                        'task', 'Example', '', 'medium', NULL, NULL, '', '', 'manual', 'pending',
+                        'N', 1, 'member', 'member', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                    );
+                    INSERT INTO p_governance_todo_event VALUES
+                        ('task', 1, 'create', 'member', '', '{}', CURRENT_TIMESTAMP);
+                    DROP INDEX idx_todo_mine;
+                    CREATE INDEX idx_todo_mine ON p_governance_todo (is_deleted);
+                    DROP TABLE p_governance_todo_asset;
+                """)
+                db.execute("UPDATE alembic_version SET version_num = ?", (previous,))
+                db.commit()
+
+            failed = _run_cli(["apply", *options])
+            self.assertNotEqual(0, failed.returncode)
+            self.assertIn("Incompatible governance index idx_todo_mine", failed.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual((previous,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+                db.execute("DROP INDEX idx_todo_mine")
+                db.execute("""
+                    CREATE TABLE p_governance_todo_asset (
+                        todo_id VARCHAR(36) NOT NULL, asset_type VARCHAR(16) NOT NULL,
+                        asset_pk INTEGER NOT NULL, active VARCHAR(1) NOT NULL,
+                        PRIMARY KEY (todo_id, asset_type, asset_pk)
+                    )
+                """)
+            orphan = _run_cli(["apply", *options])
+            self.assertNotEqual(0, orphan.returncode)
+            self.assertIn("Incompatible governance references p_governance_todo_asset", orphan.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual((previous,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+                db.execute("DROP TABLE p_governance_todo_asset")
+            for command in ("apply", "apply", "verify"):
+                result = _run_cli([command, *options])
+                self.assertEqual(0, result.returncode, result.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                db.execute("PRAGMA foreign_keys = ON")
+                self.assertEqual([("task", 1)], db.execute(
+                    "SELECT todo_id, row_version FROM p_governance_todo_event"
+                ).fetchall())
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("DELETE FROM p_governance_todo WHERE todo_id = 'task'")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("INSERT INTO p_governance_todo_asset VALUES ('missing', 'table', 9, 'Y')")
 
     def test_verify_accepts_only_the_known_sqlite_0017_types_at_head(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -503,7 +583,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 }
             finally:
                 connection.close()
-            self.assertEqual(9, len(menu_codes))
+            self.assertEqual(10, len(menu_codes))
             self.assertNotIn("report", menu_codes)
             self.assertNotIn("apiAsset", menu_codes)
 
@@ -715,7 +795,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("verify=ok", proc.stdout)
         self.assertIn("0001_baseline", proc.stdout)
-        self.assertIn("tables=56", proc.stdout)
+        self.assertIn("tables=59", proc.stdout)
 
     def test_offline_verify_includes_mysql_baseline(self):
         proc = _run_cli(["verify", "--offline", "--dialect", "mysql"])

@@ -577,6 +577,7 @@
         "book": "Book / word root",
         "hash": "Hash / indicator",
         "push": "Push",
+        "checklist": "Checklist",
         "shield": "Shield / system",
         "grid": "Grid",
         "layers": "Layers",
@@ -591,6 +592,13 @@
       "status": "Role status",
       "description": "Role description",
       "additional": "Additional permissions",
+      "todoPermissions": {
+        "read": "View governance to-dos",
+        "write": "Create, edit and process governance to-dos",
+        "delete": "Delete and restore governance to-dos",
+        "batch": "Bulk edit governance to-dos",
+        "export": "Export governance to-dos"
+      },
       "unknownPermission": "Unknown permission",
       "delete": "Delete role",
       "type": "Role",
@@ -1003,6 +1011,7 @@
     "closeMobile": "Close search",
     "placeholder": {
       "push": "Search systems, jobs, filenames, or descriptions",
+      "governanceTodos": "Search to-dos",
       "codeTable": "Search table codes, names, owners, or descriptions",
       "report": "Search report codes, names, owners, departments, or purposes",
       "indicator": "Search metric IDs, names, meanings, fields, or definitions",
@@ -1068,6 +1077,8 @@
     "catalogDisabledDescription": "Sign in is required to browse this catalog. Signing in does not change backend authorization.",
     "loginToContinue": "Sign in to continue",
     "editorLoginRequired": "Sign in to access this editor",
+    "governanceDenied": "You do not have permission to view governance to-dos.",
+    "governanceLogin": "Sign in to view governance to-dos.",
     "editorDenied": "No access to this editor",
     "editorDeniedDescription": "This account lacks the write permission required for this page."
   },

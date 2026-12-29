@@ -1,4 +1,8 @@
 {
+  "governance": {
+    "todos": "治理待办",
+    "incomplete": "未达标资产"
+  },
   "menus": {
     "upstream": "上游卸数",
     "dwm": "数据仓库",
@@ -10,6 +14,7 @@
     "apiAsset": "API 资产",
     "push": "下游推送",
     "codeTable": "手工码表管理",
+    "governanceTodos": "资产治理",
     "system": "系统管理",
     "operationLogs": "操作日志"
   }

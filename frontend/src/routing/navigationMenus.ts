@@ -4,6 +4,7 @@ import type { MenuItem } from "../data/menus.ts";
 export interface NavigationMenuAccess {
   canManageSystem: boolean;
   canViewOperationLog: boolean;
+  canReadGovernanceTodos?: boolean;
 }
 
 export interface AuthScopedNavigationMenus {
@@ -28,6 +29,7 @@ export function getVisibleNavigationMenus(
 ): MenuItem[] {
   return menus
     .filter((item) => item.status !== "disabled")
+    .filter((item) => item.code !== "governanceTodos" || access.canReadGovernanceTodos)
     .filter((item) => !item.adminOnly || access.canManageSystem || (item.code === "system" && access.canViewOperationLog))
     .map((item) => item.code === "system" && access.canViewOperationLog && !access.canManageSystem
       ? { ...item, name: "操作日志", icon: "file", path: "/system-management/operation-logs" }

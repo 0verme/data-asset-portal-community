@@ -21,6 +21,12 @@ class LogicalRelationship:
 
 DWS_LOGICAL_RELATIONSHIPS = (
     LogicalRelationship(
+        "p_governance_todo_asset", ("todo_id",), "p_governance_todo", ("todo_id",), "RESTRICT"
+    ),
+    LogicalRelationship(
+        "p_governance_todo_event", ("todo_id",), "p_governance_todo", ("todo_id",), "RESTRICT"
+    ),
+    LogicalRelationship(
         "p_api_asset", ("system_id",), "p_system", ("system_id",), "RESTRICT"
     ),
     LogicalRelationship(

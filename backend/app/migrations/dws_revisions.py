@@ -2180,6 +2180,11 @@ class AssetFieldLookup(OrderedLookupIndex):
     columns = ("asset_id", "is_deleted")
 
 
+class GovernanceTodos(ManualGovernance):
+    revision = "0027_governance_todos"
+    tables = ("p_governance_todo", "p_governance_todo_asset", "p_governance_todo_event")
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2219,6 +2224,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     ReferenceCandidates(),
     MappingReference(),
     AssetFieldLookup(),
+    GovernanceTodos(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

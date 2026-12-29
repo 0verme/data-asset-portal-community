@@ -12,6 +12,11 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
+from .governance_todos_v1 import (
+    asset as governance_todo_asset,
+    event as governance_todo_event,
+    todo as governance_todo,
+)
 from .metadata import metadata
 
 # pyright: reportMissingImports=false

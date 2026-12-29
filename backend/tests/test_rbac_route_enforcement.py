@@ -89,6 +89,16 @@ class RoutePermissionInventoryTests(unittest.TestCase):
     }
 
     EXPECTED = {
+        ("GET", "/api/governance-todos"): "governance_todo:read",
+        ("GET", "/api/governance-todos/{todo_id}"): "governance_todo:read",
+        ("GET", "/api/governance-todos/{todo_id}/history"): "governance_todo:read",
+        ("GET", "/api/governance-todos/assets"): "governance_todo:read",
+        ("GET", "/api/governance-todos/assignees"): "governance_todo:read",
+        ("GET", "/api/governance-todos/export"): "governance_todo:export:read",
+        ("POST", "/api/governance-todos"): "governance_todo:write",
+        ("PUT", "/api/governance-todos/{todo_id}"): "governance_todo:write",
+        ("POST", "/api/governance-todos/{todo_id}/actions"): "governance_todo:read",
+        ("POST", "/api/governance-todos/batch"): "governance_todo:write",
         ("POST", "/api/assets/tables"): "asset:write",
         ("PUT", "/api/assets/tables/{table_name}"): "asset:write",
         ("PUT", "/api/assets/{asset_id}"): "asset:write",

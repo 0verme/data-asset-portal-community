@@ -129,6 +129,15 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     nav: true,
   },
   {
+    code: 'governanceTodos',
+    title: '资产治理',
+    path: '/governance-todos',
+    pathPrefixes: ['governance-todos'],
+    icon: 'checklist',
+    requires: [],
+    nav: true,
+  },
+  {
     code: 'system',
     title: '系统管理',
     path: '/system-management',

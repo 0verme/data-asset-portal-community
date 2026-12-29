@@ -100,4 +100,5 @@ export const MENU_ICON_OPTIONS: readonly MenuIconOption[] = [
   { value: "grid", name: "宫格" },
   { value: "layers", name: "层级" },
   { value: "list", name: "列表" },
+  { value: "checklist", name: "治理待办" },
 ];

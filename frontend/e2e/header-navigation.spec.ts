@@ -430,6 +430,7 @@ test("guest More menu keeps administrator-only navigation hidden", async ({ page
   const guestMenu = page.getByRole("menu");
   const primaryCount = await primaryButtons.count();
   await expect(guestMenu.getByRole("menuitem")).toHaveCount(10 - primaryCount);
+  await expect(guestMenu.getByRole("menuitem", { name: "资产治理" })).toHaveCount(0);
   await expect(guestMenu.getByRole("menuitem", { name: "系统管理" })).toHaveCount(0);
 });
 
@@ -446,7 +447,8 @@ test("administrator More menu exposes authorized system navigation", async ({ pa
   await navigation.getByRole("button", { name: "更多" }).click();
   const adminMenu = page.getByRole("menu");
   const primaryCount = await primaryButtons.count();
-  await expect(adminMenu.getByRole("menuitem")).toHaveCount(11 - primaryCount);
+  await expect(adminMenu.getByRole("menuitem")).toHaveCount(12 - primaryCount);
+  await expect(adminMenu.getByRole("menuitem", { name: "资产治理" })).toBeVisible();
   await expect(adminMenu.getByRole("menuitem", { name: "系统管理" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("more-admin-menu.png"), animations: "disabled" });
 });
@@ -520,6 +522,7 @@ for (const administrator of [false, true]) {
       await hamburger.focus();
       await page.keyboard.press("Enter");
       await expect(drawer.getByRole("button", { name: "数据仓库" })).toBeVisible();
+      await expect(drawer.getByRole("button", { name: "资产治理" })).toHaveCount(administrator ? 1 : 0);
       await expect(drawer.getByRole("button", { name: "系统管理" })).toHaveCount(administrator ? 1 : 0);
       await page.keyboard.press("Escape");
       await expect(drawer).toBeHidden();

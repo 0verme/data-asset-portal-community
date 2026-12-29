@@ -768,6 +768,8 @@ expected_relationships AS (
             ('P_PUSH_SYSTEM', 'MASTER_SYSTEM_ID', 'P_SYSTEM', 'SYSTEM_ID', 'RESTRICT'),
             ('P_PUSH_JOB', 'SYSTEM_ID', 'P_PUSH_SYSTEM', 'SYSTEM_ID', 'CASCADE'),
             ('P_PUSH_JOB_FIELD', 'JOB_ID', 'P_PUSH_JOB', 'JOB_ID', 'CASCADE'),
+            ('P_GOVERNANCE_TODO_ASSET', 'TODO_ID', 'P_GOVERNANCE_TODO', 'TODO_ID', 'RESTRICT'),
+            ('P_GOVERNANCE_TODO_EVENT', 'TODO_ID', 'P_GOVERNANCE_TODO', 'TODO_ID', 'RESTRICT'),
             ('P_LINEAGE_NODE', 'SNAPSHOT_ID', 'P_LINEAGE_SNAPSHOT', 'SNAPSHOT_ID', 'CASCADE'),
             ('P_LINEAGE_EDGE', 'SNAPSHOT_ID', 'P_LINEAGE_SNAPSHOT', 'SNAPSHOT_ID', 'CASCADE')
     ) AS t(child_table, child_column, parent_table, parent_column, on_delete_semantics)

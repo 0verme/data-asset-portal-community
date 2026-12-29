@@ -121,6 +121,14 @@ export const MODULE_META: Record<ModuleMetaKey, ModuleMeta> = {
     listLabel: "系统管理",
     backText: "返回系统管理",
   },
+  governanceTodos: {
+    moduleKey: "governanceTodos",
+    moduleName: "资产治理",
+    defaultRoute: {},
+    defaultPath: "/governance-todos",
+    listLabel: "治理待办",
+    backText: "返回治理待办",
+  },
   codeTable: {
     moduleKey: "codeTable",
     moduleName: "手工码表管理",
@@ -153,6 +161,7 @@ export function getActiveModuleRoute(
     case "lineage": return routes.lineage;
     case "root": return routes.root;
     case "system": return routes.system;
+    case "governanceTodos":
     case "codeTable": return null;
     default: return routes.indicator;
   }

@@ -4,7 +4,7 @@
 
 ## 总览
 
-当前共有 12 个一级功能模块：门户首页以及下表 11 个业务导航模块。菜单是否启用、展示顺序以及位于主导航或“更多”区域，均由系统菜单配置决定。下表把 **Source / Runtime / Schema / Demo** 分开：源码模块默认 route、repository-module capability contract、schema、seed、search 和统计 contract 一致；外部执行能力和实例菜单可见性另行表达。
+门户首页和下表 12 个业务导航模块构成 13 个一级功能模块。菜单是否启用、展示顺序以及位于主导航或“更多”区域，均由系统菜单配置决定。下表把 **Source / Runtime / Schema / Demo** 分开：源码模块默认 route、repository-module capability contract、schema、seed、search 和统计 contract 一致；外部执行能力和实例菜单可见性另行表达。
 
 | 菜单 | Source / 前端视图 | Current remote API | Schema / seed / Demo 状态 |
 | --- | --- | --- | --- |
@@ -18,9 +18,10 @@
 | API 资产 | `ApiAssetView.tsx` | `/api/api-assets/*` | `backend/schema` baseline；Community seed；remote 与 mock 均可展示 |
 | 下游推送 | `PushView.tsx` | `/api/push/*` | canonical baseline/migration + demo metadata；实际推送执行不在当前职责内 |
 | 手工码表管理 | `ManualCodeTablePage.tsx` | `/api/manual-code-tables/*`、`/api/reference-candidates` | 登记已有数仓参考资产，保留历史码表兼容读；已配置的 Remote 试点提供私有候选工作台 |
+| [资产治理](#治理待办) | `GovernanceTodosView.tsx` | `/api/governance-todos` | 待办、关联与处理历史，须登录并具备专门授权。SQLite 本地 Demo 与 Mock 提供示例。 |
 | 系统管理 | `SystemView.tsx` | `/api/system/*`、`/api/operation-logs/*` | system/operation-log core 表在 baseline；Community seed；按角色控制菜单 |
 
-所有 12 个仓库模块均由 backend manifest、FastAPI composition root、frontend registry 和 canonical schema/seed 覆盖。`/api/capabilities` 是保留的兼容 endpoint，只描述 source-backed open module set；它不读取数据库/外部依赖 readiness，也不包含 Edition 产品锁。管理员仍可通过 `p_menu.status` 配置实例菜单可见性，但菜单隐藏不会删除 route 或撤销 RBAC。
+所有 13 个仓库模块均由 backend manifest、FastAPI composition root、frontend registry 和 canonical schema/seed 覆盖。`/api/capabilities` 是保留的兼容 endpoint，只描述 source-backed open module set；它不读取数据库/外部依赖 readiness，也不包含 Edition 产品锁。管理员仍可通过 `p_menu.status` 配置实例菜单可见性，但菜单隐藏不会删除 route 或撤销 RBAC。
 
 门户首页和统一搜索是进入各业务模块的聚合入口，不作为独立主导航模块：
 
@@ -194,6 +195,17 @@ Remote 模式下，新增下游系统前需在[参数字典](./parameter-diction
 **数据表**：`p_operation_log`。
 
 **说明**：记录全站写操作审计，只读；支持按模块、操作类型、结果、时间范围和关键字筛选。管理员从系统管理进入完整管理界面，维护员登录后可直接进入操作日志页面。筛选控件、表头、详情标签和已知分类的显示标签随界面语言切换；日志正文、原始详情和未识别值不做翻译。
+
+## 治理待办
+
+登录后打开「更多 → 资产治理 → 治理待办」。管理员可以在菜单管理中调整位置。侧栏可进入数仓表、指标、报表和 API 的未达标列表。风险提示和就绪度随目录实时变化，手工登记的问题和处理记录单独保存。
+
+1. 选择「新增待办」，输入标题。暂时无法定位资产时可以直接保存。要核对两个指标的统计范围，可在「查找资产」中选择指标，按名称或标识查找并依次添加。也可切换类型继续添加，最多关联 30 项。点击详情中的资产可打开原模块。
+2. 指定负责人、优先级和截止日期。「我的」显示分配给自己的事项。「已逾期」只统计截止日期早于服务端当天、仍待处理、处理中或待复核的事项。列表支持关键字、状态、优先级、负责人和资产类型筛选。勾选本页记录可批量改派或调整优先级。导出包含当前筛选下的全部可见页，超过 2,000 项时需缩小范围。
+3. 选择「开始处理」，在编辑页记录处理备注和整改说明，再提交复核。复核者可以退回并写明原因，或确认完成。未结事项可忽略。完成或忽略后可以重新打开。删除移入回收站，恢复保留原状态。退回、忽略、重开和删除都要填写原因。
+4. 详情中的操作记录可以展开查看变更前后的内容。多人同时编辑时，版本过期的提交会被拒绝。先复制需要保留的草稿，关闭后刷新并核对最新内容。若任一当前或历史关联资产被删除或失去读取权限，整条待办会从可见范围移除，避免旧描述或历史记录泄露信息。
+
+Remote 使用 `p_governance_todo`、`p_governance_todo_asset` 和 `p_governance_todo_event` 持久化。Mock 在当前页面会话内演示，刷新后还原合成数据。权限见[角色与待办](rbac/README.md#治理待办)，端点与限制见[接口契约](api-contract.md#治理待办)。
 
 ## 16. 数据源对照
 

@@ -844,6 +844,7 @@ class DwsFieldMappingQueryIndexTests(unittest.TestCase):
                 ("0024_reference_candidates", "adopt"),
                 ("0025_mapping_reference", "adopt"),
                 ("0026_asset_field_lookup", "adopt"),
+                ("0027_governance_todos", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -894,6 +895,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0024_reference_candidates", "adopt"),
                 ("0025_mapping_reference", "adopt"),
                 ("0026_asset_field_lookup", "adopt"),
+                ("0027_governance_todos", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -974,6 +976,7 @@ class DwsRagSearchConfigSeedTests(unittest.TestCase):
                 ("0024_reference_candidates", "adopt"),
                 ("0025_mapping_reference", "adopt"),
                 ("0026_asset_field_lookup", "adopt"),
+                ("0027_governance_todos", "adopt"),
             ],
             [(item.revision, item.action) for item in result],
         )
@@ -1026,7 +1029,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         category = next(
@@ -1078,7 +1081,7 @@ class DwsAiLlmDailyQuotaTests(unittest.TestCase):
             database, CONFIG, "0014_rag_search_config", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0016_root_example", "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("73", next(
@@ -1153,7 +1156,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt")], [
+        self.assertEqual([(self.REVISION, "apply"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt")], [
             (item.revision, item.action) for item in result
         ])
         self.assertEqual("VARCHAR(2000)", database.table("p_root_item").columns["root_example"].type_name)
@@ -1172,7 +1175,7 @@ class DwsRootExampleColumnTests(unittest.TestCase):
             database, CONFIG, "0015_ai_llm_daily_quota", repository_head()
         )
 
-        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt")], [
+        self.assertEqual([(self.REVISION, "adopt"), ("0017_indicator_source_lineage", "adopt"), ("0018_lineage_impact_index", "adopt"), ("0019_reconciliation", "adopt"), ("0020_lineage_audit", "adopt"), ("0021_lineage_coverage", "adopt"), ("0022_portal_examples", "apply"), ("0023_manual_governance", "adopt"), ("0024_reference_candidates", "adopt"), ("0025_mapping_reference", "adopt"), ("0026_asset_field_lookup", "adopt"), ("0027_governance_todos", "adopt")], [
             (item.revision, item.action) for item in adopted
         ])
         self.assertFalse(any("ADD COLUMN root_example" in sql for sql, _ in database.executed))
@@ -1184,6 +1187,30 @@ class DwsRootExampleColumnTests(unittest.TestCase):
         with self.assertRaises(DwsMigrationError):
             apply_revisions(database, CONFIG, "0015_ai_llm_daily_quota", repository_head())
         self.assertEqual("0015_ai_llm_daily_quota", database.ledger)
+
+
+class DwsGovernanceTodoTests(unittest.TestCase):
+    def test_partial_install_repairs_missing_index_and_table_but_rejects_conflicts(self):
+        previous = "0026_asset_field_lookup"
+        revision = "0027_governance_todos"
+        database = FakeDwsDatabase().seed_from_baseline()
+        apply_revisions(database, CONFIG, "0001_baseline", previous)
+        database.remove_table("p_governance_todo_asset")
+        database.remove_index("p_governance_todo", "idx_todo_mine")
+        database.add_index("p_governance_todo", "idx_todo_due", ("todo_id",))
+
+        self.assertIs(RevisionState.CONFLICT, inspect_revision(database, CONFIG, revision).state)
+        with self.assertRaises(DwsMigrationError):
+            apply_revisions(database, CONFIG, previous, revision)
+        self.assertEqual(previous, database.ledger)
+        self.assertNotIn("p_governance_todo_asset", database.tables)
+        database.remove_index("p_governance_todo", "idx_todo_due")
+
+        result = apply_revisions(database, CONFIG, previous, revision)
+        self.assertEqual(["apply"], [item.action for item in result])
+        self.assertEqual(revision, database.ledger)
+        self.assertIs(RevisionState.APPLIED, inspect_revision(database, CONFIG, revision).state)
+        self.assertEqual([], apply_revisions(database, CONFIG, revision, revision))
 
 
 class DwsFailClosedTests(unittest.TestCase):
@@ -1622,7 +1649,7 @@ class DwsSchemaMigrateCliTests(unittest.TestCase):
             ),
         ), mock.patch(
             "app.navigation.persistence.seed_menus_for_profile",
-            return_value=SimpleNamespace(inserted=0, total=11),
+            return_value=SimpleNamespace(inserted=0, total=12),
         ), contextlib.redirect_stdout(output):
             exit_code = schema_migrate.main(argv)
         return exit_code, output.getvalue()

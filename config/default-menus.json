@@ -120,6 +120,18 @@
     "desc": "湖仓手工码值表的表级元数据登记与维护"
   },
   {
+    "id": 12,
+    "code": "governanceTodos",
+    "name": "资产治理",
+    "icon": "checklist",
+    "path": "/governance-todos",
+    "order": 67,
+    "navPlacement": "more",
+    "adminOnly": false,
+    "status": "enabled",
+    "desc": "治理待办、关联资产与处理记录"
+  },
+  {
     "id": 8,
     "code": "system",
     "name": "系统管理",

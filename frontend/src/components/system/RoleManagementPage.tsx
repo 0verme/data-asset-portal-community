@@ -88,6 +88,13 @@ export function RoleForm({
   onDelete,
 }: RoleFormProps) {
   const { t } = useTranslation("common");
+  const todoPermissions = new Map([
+    ["governance_todo:read", t("adminDirectory.role.todoPermissions.read")],
+    ["governance_todo:write", t("adminDirectory.role.todoPermissions.write")],
+    ["governance_todo:delete:write", t("adminDirectory.role.todoPermissions.delete")],
+    ["governance_todo:batch:write", t("adminDirectory.role.todoPermissions.batch")],
+    ["governance_todo:export:read", t("adminDirectory.role.todoPermissions.export")],
+  ]);
   const fieldLabels: Readonly<Record<string, string>> = {
     roleCode: t("adminDirectory.role.code"),
     name: t("adminDirectory.role.name"),
@@ -218,7 +225,7 @@ export function RoleForm({
                   onChange={() => togglePermission(permission.code)}
                 />
                 <span>
-                  <b>{permission.name || permission.code || t("adminDirectory.role.unknownPermission")}</b>
+                  <b>{todoPermissions.get(permission.code) || permission.name || permission.code || t("adminDirectory.role.unknownPermission")}</b>
                   <small className="mono">{permission.code}</small>
                 </span>
               </label>

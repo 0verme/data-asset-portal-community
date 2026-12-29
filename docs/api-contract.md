@@ -22,6 +22,7 @@
 | API 资产 | `api/apiAssets.ts` | `/api/api-assets` | 已注册 | 管理 API 元数据、参数、响应字段与关系 |
 | 手工码表管理 | `api/manualCodeTables.ts` | `/api/manual-code-tables` | 已注册 | 治理物理参考资产、认领旧表头和读取历史明细 |
 | 系统管理 | `api/systemUsers.ts`、`api/paramDicts.ts`、`api/menus.ts` | `/api/system` | 已注册 | 用户、菜单、参数字典与角色边界 |
+| 治理待办 | `api/governanceTodos.ts` | `/api/governance-todos` | 已注册 | 受保护的手工待办和操作历史 |
 | 操作日志 | `api/operationLogs.ts` | `/api/operation-logs` | 已注册（随 system） | 查询全站操作审计日志 |
 | 通用码值（历史） | — | `/api/common-codes` | WAIT_DB，当前未注册 | 历史数据模型；前端运行时不得调用，参数字典管理见 `/api/system/param-dicts*` |
 
@@ -1473,6 +1474,47 @@ Base Path: `/api/lineage`
 | GET `/{key}/history` 和 `/{key}/history/{version}/evidence` | 按操作日志权限分页返回决策与历史关系、程序和事实引用。权限不足返回 403，当前主体无法读取的历史项返回 404。 |
 
 未登录返回 401。输入不符返回 422。现有 reconciliation V1 导入端点支持按原内容和权限等值重放，匹配已配置试点的发布进入 P4 选择范围。 [试点配置、权限及覆盖规则](reference-candidates.md)
+
+## 治理待办
+
+路径前缀为 `/api/governance-todos`。全部端点要求已登录且具备 `governance_todo:read`。下表的附加权限省略 `governance_todo:` 前缀。[完整 RBAC 规则](rbac/README.md#治理待办)和[输入模型](../backend/app/contracts/governance_todos.py)适用于所有模式。仅使用门户会话，未提供机器读写接口。
+
+| 方法和路径 | 附加权限 | 行为 |
+| --- | --- | --- |
+| `GET /api/governance-todos` | 回收站需 `delete:write` | 分页返回待办和各视图计数 `counts` |
+| `GET /api/governance-todos/{todo_id}` | 同上 | 返回 `{data}`，包括关联资产和整数版本 `version` |
+| `GET /api/governance-todos/{todo_id}/history` | 同上 | 按版本倒序分页，包含 `version, actor, action, reason, createdAt, changes`，差异按字段给出 `before/after` |
+| `GET /api/governance-todos/assets` | 对应资产读权限 | 必填 `assetType`，按 `q` 分页返回 `assetType, assetId, name` |
+| `GET /api/governance-todos/assignees` | 无 | 按 `q` 分页返回 `user, name` |
+| `POST /api/governance-todos` | `write` | 新增，返回 201 和 `{data}` |
+| `PUT /api/governance-todos/{todo_id}` | `write` | 提交全部可编辑字段和当前 `version`，返回 `{data}` |
+| `POST /api/governance-todos/{todo_id}/actions` | 删除和恢复需 `delete:write`，其余需 `write` | 提交 `version, action, reason`，处理动作另可提交 `note, resolution`，返回 `{data}` |
+| `POST /api/governance-todos/batch` | `write` 和 `batch:write` | `items` 含 1–100 个互异的 `{id, version}`，同时提交 `assignee` 或 `priority`，可附 `reason`。全部成功返回 `{updated}`，任一失败则全部回滚。 |
+| `GET /api/governance-todos/export` | `export:read` | 沿用列表过滤和排序，忽略分页。CSV 为带 BOM 的 UTF-8，防护公式前缀，超过 2,000 行返回 422 `EXPORT_LIMIT`。 |
+
+分页参数为 `page`（1–100000）和 `pageSize`（1–100，默认 20），返回 `items, total, page, pageSize`。清单的 `view` 可用 `all`（默认）、`mine`、`overdue`、`review`、`completed`、`deleted`。视图计数包含其他筛选条件。关键字 `q` 最多 200 字符，按字面搜索标题、描述、处理备注和整改说明。可按 `status, priority, assignee, assetType` 筛选，`unassigned=true` 只查未分配，优先于 `assignee`。排序 `sort` 支持 `updatedAt, createdAt, dueDate, priority, title`，`order` 支持 `asc, desc`，默认按更新时间倒序，以 ID 消除并列。到期日为空时排在最后。
+
+以下为创建请求体，只有标题必填。更新时需传齐以下字段并增加 `version`。两者均可附带最多 1,000 字符的 `reason`。
+
+```json
+{
+  "title": "核对两个指标的统计范围",
+  "description": "确认是否包含临时下架商品",
+  "priority": "high",
+  "assignee": null,
+  "dueDate": null,
+  "note": "",
+  "resolution": "",
+  "assets": [
+    {"assetType": "indicator", "assetId": "PRD00001"},
+    {"assetType": "indicator", "assetId": "PRD00002"}
+  ]
+}
+```
+
+标题最多 200 字符，描述与整改说明各 4,000 字符，备注 2,000 字符。优先级由低到高为 `low, medium, high, urgent`，默认 `medium`。负责人使用用户名，置空传 `null`。截止日期为 `YYYY-MM-DD` 或 `null`。资产最多 30 个，`table, indicator, report, api` 的字符串标识依次为表 ID、指标 ID、报表编码和 API 编码。表 ID 限 1 至 9007199254740991。服务端解析并保存稳定主键，返回关联时补充当前名称。响应还包括 `id, version, status, source, createdBy, createdAt, updatedBy, updatedAt, deleted, overdue`。手工创建的来源固定为 `manual`，不接受客户端覆盖。服务端按本地自然日判断逾期，仅截止日已过且处于前三种未结状态的未删除事项可逾期。
+
+`pending` 经 `start` 进入 `in_progress`，经 `submit` 进入 `review`，复核者用 `return` 退回处理中或用 `complete` 确认为 `completed`。三个未结状态均可用 `ignore` 转为 `ignored`。已完成、已忽略可用 `reopen` 回到待处理。`delete` 与 `restore` 只切换软删除状态。退回、忽略、重开和删除要求填写原因。无权访问接口返回 401 或 403，不存在和不可见对象统一返回 404，版本冲突或非法流转返回 409，无效输入返回 422。
 
 ## 机器只读契约 P1a
 

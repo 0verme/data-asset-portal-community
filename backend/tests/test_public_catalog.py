@@ -22,6 +22,8 @@ class PublicCatalogProjectionTests(unittest.TestCase):
         menus = public_navigation_menus([
             {"code": "dwm", "status": "enabled", "adminOnly": False},
             {"code": "system", "status": "enabled", "adminOnly": True},
+            {"code": "governanceTodos", "status": "enabled", "adminOnly": False},
+            {"code": "custom", "path": "/governance-todos", "status": "enabled"},
             {"code": "disabled", "status": "disabled", "adminOnly": False},
         ])
         self.assertEqual(["dwm"], [item["code"] for item in menus])
