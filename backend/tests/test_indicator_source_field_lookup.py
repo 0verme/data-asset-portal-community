@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import event
 
@@ -126,6 +127,34 @@ class DetailReadTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute("UPDATE p_asset_field SET is_deleted='Y' WHERE asset_id=3")
         self.assertEqual(0, service.get_asset_detail_by_id(3)["fieldCount"])
+
+    def test_field_projection_is_materialized_once_and_owned_by_one_read(self):
+        service = self.service
+        group = service._group_field_rows
+        projected = []
+
+        def capture(rows):
+            result = group(rows)
+            projected.append(result[3])
+            return result
+
+        with patch.object(service, "_group_field_rows", side_effect=capture):
+            for path, read in (
+                ("table", lambda: service.get_table_fields(3)),
+                ("id", lambda: service.get_asset_fields_by_id(3)),
+                ("name", lambda: service.get_asset_fields("DWD_TRADE_ORDER")),
+                ("ddl metadata", lambda: service.get_table_detail(3)["fields"]),
+                ("detail", lambda: service.get_asset_detail_by_id(3, viewer=self.viewer)["fields"]),
+            ):
+                with self.subTest(path=path):
+                    first = read()
+                    self.assertIs(first, projected[-1])
+                    name = first[0]["name"]
+                    first[0]["name"] = "changed in caller"
+                    first.pop()
+                    second = read()
+                    self.assertEqual(name, second[0]["name"])
+                    self.assertEqual(len(first) + 1, len(second))
 
     def test_lookup_work_stays_bounded_as_same_table_references_grow(self):
         def work():

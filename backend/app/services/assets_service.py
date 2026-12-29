@@ -1006,7 +1006,9 @@ class AssetsService(AuditActorMixin):
             "schema": schema_name,
             "fieldCount": int(active_field_count) if active_field_count is not None else None,
             "_fieldMatch": row.get("field_match") or None,
-            "fields": deepcopy(fields),
+            # Each read builds fresh field dictionaries for this asset. Transfer
+            # that projection directly instead of holding a second full copy.
+            "fields": fields,
         }
 
     def _with_asset_risks(self, table, *, row=None, viewer=None, field_rows=()):
@@ -1116,9 +1118,8 @@ class AssetsService(AuditActorMixin):
         return self._resolve_single_asset_row(rows, table_name=table_name)
 
     def get_table_fields(self, table_id):
-        return deepcopy(
-            self._load_field_rows([table_id], purpose="asset detail fields", method="get_table_fields").get(int(table_id), [])
-        )
+        groups = self._load_field_rows([table_id], purpose="asset detail fields", method="get_table_fields")
+        return groups.get(int(table_id), [])
 
     def get_table_detail(self, table_id):
         return self._asset_detail_from_row(self._load_asset_row_by_id(table_id), method="get_table_fields")
@@ -1637,11 +1638,11 @@ class AssetsService(AuditActorMixin):
 
     def get_asset_fields(self, table_name):
         with database_transaction():
-            return deepcopy(self._get_db_asset_detail(table_name)["fields"])
+            return self._get_db_asset_detail(table_name)["fields"]
 
     def get_asset_fields_by_id(self, asset_id):
         with database_transaction():
-            return deepcopy(self._get_db_asset_detail_by_id(asset_id)["fields"])
+            return self._get_db_asset_detail_by_id(asset_id)["fields"]
 
     def get_asset_ddl(self, table_name):
         with database_transaction():
