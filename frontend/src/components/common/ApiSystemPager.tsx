@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import type { ApiSystemChoices } from "../../hooks/useApiSystemPage.ts";
-import { Button } from "../../ui/index.ts";
+import { Button, IconButton } from "../../ui/index.ts";
+import { Icon } from "../ui.tsx";
 
-export function ApiSystemPager({ choices, disabled }: { choices: ApiSystemChoices; disabled?: boolean }) {
+export function ApiSystemPager({ choices, disabled, compact }: { choices: ApiSystemChoices; disabled?: boolean; compact?: boolean }) {
   const { t } = useTranslation("apiAsset");
   const { page, pages, total, loading, failed, keyword, setPage, retry } = choices;
   if (failed) {
@@ -23,21 +24,27 @@ export function ApiSystemPager({ choices, disabled }: { choices: ApiSystemChoice
     );
   }
   if (pages === 1 && !keyword) return null;
+  function step(delta: -1 | 1) {
+    const previous = delta < 0;
+    const action = {
+      "aria-label": previous ? t("system.previous") : t("system.next"),
+      disabled: disabled || (previous ? page <= 1 : page >= pages),
+      onClick: () => setPage(page + delta),
+    };
+    return compact ? (
+      <IconButton variant="tertiary" size="sm" type="button" {...action}
+        icon={<span className={previous ? "api-system-prev" : undefined}><Icon name="chevron" size={15} /></span>} />
+    ) : (
+      <Button variant="tertiary" size="sm" type="button" {...action}>
+        {previous ? t("system.back") : t("system.forward")}
+      </Button>
+    );
+  }
   return (
     <div className="api-system-pager">
-      {pages > 1 && (
-        <Button variant="tertiary" size="sm" type="button" aria-label={t("system.previous")}
-          disabled={disabled || page <= 1} onClick={() => setPage(page - 1)}>
-          {t("system.back")}
-        </Button>
-      )}
+      {pages > 1 && step(-1)}
       <span role="status">{t("system.page", { page, pages, total })}</span>
-      {pages > 1 && (
-        <Button variant="tertiary" size="sm" type="button" aria-label={t("system.next")}
-          disabled={disabled || page >= pages} onClick={() => setPage(page + 1)}>
-          {t("system.forward")}
-        </Button>
-      )}
+      {pages > 1 && step(1)}
     </div>
   );
 }

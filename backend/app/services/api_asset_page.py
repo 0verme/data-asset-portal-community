@@ -65,14 +65,26 @@ def system_page_statement(*, keyword, profile, used_only, selected_id, page, pag
             for column in (c.system_name, c.system_abbr)
         )))
 
-    matches = filtered.cte("matching_systems")
-    # LEFT JOIN keeps a total even for an empty or out-of-range page.
-    total = select(func.count().label("matched_total")).select_from(matches).subquery()
-    offset = min((page - 1) * page_size, 2**63 - 1)
-    chunk = select(matches).order_by(matches.c.name, matches.c.id).limit(page_size).offset(offset).subquery()
-    rows = select(chunk, total.c.matched_total, literal(0).label("is_selected")).select_from(
-        total.outerjoin(chunk, true())
-    )
+    if page == 1:
+        # No returned row already means zero. Do not materialize and
+        # rescan every matching label for the most common request.
+        rows = (
+            filtered.add_columns(func.count().over().label("matched_total"), literal(0).label("is_selected"))
+            .order_by(c.system_name, c.system_id)
+            .limit(page_size)
+        )
+        if selected_id is None:
+            return rows
+        rows = select(rows.subquery())
+    else:
+        # The total must survive an empty deep page, in the same snapshot.
+        matches = filtered.cte("matching_systems")
+        total = select(func.count().label("matched_total")).select_from(matches).subquery()
+        offset = min((page - 1) * page_size, 2**63 - 1)
+        chunk = select(matches).order_by(matches.c.name, matches.c.id).limit(page_size).offset(offset).subquery()
+        rows = select(chunk, total.c.matched_total, literal(0).label("is_selected")).select_from(
+            total.outerjoin(chunk, true())
+        )
     if selected_id is not None:
         rows = union_all(rows, options.where(c.system_id == selected_id).add_columns(null(), literal(1)))
     result = rows.subquery()

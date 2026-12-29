@@ -15,6 +15,7 @@ type FacetOption = {
   value: string;
   count: number;
   label: string;
+  abbreviation?: string;
 };
 
 export interface ApiAssetSidebarProps {
@@ -47,7 +48,7 @@ export function ApiAssetSidebar({
         <div className="api-system-filter">
           <Input type="search" aria-label={t("sidebar.search")} placeholder={t("sidebar.placeholder")}
             value={choices.keyword} onChange={(event) => choices.search(event.target.value)} />
-          <ApiSystemPager choices={choices} />
+          <ApiSystemPager compact choices={choices} />
         </div>
       )}
       loading={isInitialLoading}
@@ -61,9 +62,14 @@ export function ApiAssetSidebar({
           filter[key] === "",
         onClick: () => setFilter((previous) => ({ ...previous, [key]: null })),
       }}
-      items={items.map(({ value, count, label }) => ({
+      items={items.map(({ value, count, label, abbreviation }) => ({
         key: value,
-        label: key === "downstreamSystemId" ? <span className="api-system-name" title={label}>{label}</span> : label,
+        label: key === "downstreamSystemId" ? (
+          <span className="api-system-name">
+            <span title={label}>{label}</span>
+            {abbreviation && <small title={abbreviation}>{abbreviation}</small>}
+          </span>
+        ) : label,
         count,
         active: String(filter[key]) === String(value),
         onClick: () =>
@@ -97,7 +103,8 @@ export function ApiAssetSidebar({
         choices.items.map((system) => ({
           value: String(system.id),
           count: system.count ?? 0,
-          label: system.short_name ? t("system.option", { name: system.name, shortName: system.short_name }) : system.name,
+          label: system.name,
+          abbreviation: system.short_name,
         })),
       )}
       <StatusFilterGroup

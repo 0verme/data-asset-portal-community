@@ -100,10 +100,11 @@ class ApiAssetCoreCrudTests(unittest.TestCase):
         self.service.get_assets_page(view="summary", include_system_facets=False, downstream_system_id="9")
         for profile in ("internal", "strict"):
             for used in (False, True):
-                self.service.get_downstream_systems_page(
-                    keyword="Café_~%", page=2, page_size=12, selected_id="8", used_only=used, profile=profile,
-                )
-        self.assertEqual(8, self.service._db.fetch_rows.call_count)
+                for page in (1, 3):
+                    self.service.get_downstream_systems_page(
+                        keyword="Café_~%", page=page, page_size=12, selected_id="8", used_only=used, profile=profile,
+                    )
+        self.assertEqual(12, self.service._db.fetch_rows.call_count)
         for call in self.service._db.fetch_rows.call_args_list:
             sql, params, _ = _compile_for_jdbc("offline", call.args[0], config={"type": "gaussdb", "schema": "dap"})
             self.assertEqual(sql.count("?"), len(params))

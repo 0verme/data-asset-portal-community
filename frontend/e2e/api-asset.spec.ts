@@ -452,7 +452,7 @@ test("API asset validation keeps unsaved drafts while sidebar filters change", a
   } finally {
     releaseRefresh?.();
   }
-  await expect(page.locator(".side-item").filter({ hasText: "业务系统（业务）" })).toBeVisible();
+  await expect(page.locator(".api-system-name").filter({ hasText: "业务系统" })).toBeVisible();
   await expect(name).toHaveValue("Unsaved API draft");
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect.poll(() => catalogRequests).toEqual(["navigation", "summary"]);
