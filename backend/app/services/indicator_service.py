@@ -35,6 +35,7 @@ from ..db.tables import (
 )
 from ..db.facade import database_transaction
 from ..security.public_field_policy import FIELD_CLASS_PERSON, public_field_class_visible
+from ..utils.indicator_dimension import DIMENSION_CODE_RE, normalize_dimension_code
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
 from .common_code_service import (
@@ -50,6 +51,7 @@ from .operation_log_service import (
     OPERATION_TYPE_UPDATE,
     operation_log_service,
 )
+from .reference_options import indicator_options
 from .semantic_validator import (
     DEFAULT_SEMANTIC_STATE,
     normalize_reference_id,
@@ -60,10 +62,6 @@ from .semantic_validator import (
 
 INDICATOR_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-# p_indicator_item.dimension_code is String(16): a dimension is any short
-# alphanumeric code the data happens to use. This module ships no built-in list
-# of "valid" business dimensions — industry wording never becomes a constraint.
-DIMENSION_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,15}$")
 # Optional parameter-dictionary category used to name dimension codes without a
 # code change. It is read through the existing common-code service.
 DIMENSION_CODE_CATEGORY = "INDICATOR_DIMENSION"
@@ -152,19 +150,6 @@ class IndicatorService(AuditActorMixin):
         except (CommonCodeCategoryNotFoundError, CommonCodeDataSourceError):
             return set(DEFAULT_STATUS)
 
-    def _normalize_dimension(self, value):
-        """Normalize a dimension code: trim, validate the generic format, lower.
-
-        A dimension is user data, not a program enum. Any well-formed code is
-        kept verbatim (lowercased); only empty or malformed values collapse to
-        an empty string. Whether a dimension already "exists" is answered by
-        the data itself, never by a built-in list.
-        """
-        raw = str(value or "").strip()
-        if not DIMENSION_CODE_RE.fullmatch(raw):
-            return ""
-        return raw.lower()
-
     def _dimension_code_items(self):
         """Optional label overrides from the parameter dictionary (code table).
 
@@ -201,12 +186,12 @@ class IndicatorService(AuditActorMixin):
         except IndicatorDataSourceError:
             rows = []
         for row in rows:
-            code = self._normalize_dimension(row.get("dimension_code"))
+            code = normalize_dimension_code(row.get("dimension_code"))
             name = str(row.get("path_name") or "").strip()
             if code and name:
                 labels[code] = name
         for item in self._dimension_code_items():
-            code = self._normalize_dimension(item.get("code") or item.get("value"))
+            code = normalize_dimension_code(item.get("code") or item.get("value"))
             name = str(item.get("name") or "").strip()
             if code and name:
                 labels[code] = name
@@ -233,7 +218,7 @@ class IndicatorService(AuditActorMixin):
         labels = self._dimension_labels()
         items = []
         for row in rows:
-            code = self._normalize_dimension(row.get("dimension_code"))
+            code = normalize_dimension_code(row.get("dimension_code"))
             items.append(
                 {
                     "code": code,
@@ -249,7 +234,7 @@ class IndicatorService(AuditActorMixin):
         if not raw:
             return ""
         root = raw.split(" > ", 1)[0].strip()
-        return self._normalize_dimension(root)
+        return normalize_dimension_code(root)
 
     def _normalize_payload(self, payload, *, defaults=None):
         if not isinstance(payload, dict):
@@ -263,7 +248,7 @@ class IndicatorService(AuditActorMixin):
         result_field_name = str(payload.get("resultFieldName") or payload.get("result_field_name") or "").strip()
         path = str(payload.get("path") or "").strip()
         raw_dimension = str(payload.get("dimension") or "").strip()
-        dimension = self._normalize_dimension(raw_dimension) or self._derive_dimension_from_path(path)
+        dimension = normalize_dimension_code(raw_dimension) or self._derive_dimension_from_path(path)
         caliber = str(payload.get("caliber") or "").strip()
         status = str(payload.get("status") or "").strip()
         registrar = str(payload.get("registrar") or "").strip()
@@ -294,7 +279,7 @@ class IndicatorService(AuditActorMixin):
         # Dimensions are user data: the write boundary only checks that the
         # value is a well-formed code (or derivable from the path root). No
         # built-in list of "valid" business dimensions is consulted.
-        if raw_dimension and not self._normalize_dimension(raw_dimension):
+        if raw_dimension and not normalize_dimension_code(raw_dimension):
             details.append(
                 {
                     "field": "dimension",
@@ -550,7 +535,7 @@ class IndicatorService(AuditActorMixin):
             # explicitly instead of overloading the omitted empty `dimension`.
             clauses.append(func.trim(func.coalesce(indicator_item.c.dimension_code, "")) == "")
         elif dimension:
-            code = self._normalize_dimension(dimension)
+            code = normalize_dimension_code(dimension)
             # A malformed filter must match nothing instead of silently
             # collapsing onto the "unassigned" bucket.
             clauses.append(
@@ -646,7 +631,7 @@ class IndicatorService(AuditActorMixin):
             "resultFieldId": result_field_id,
             "aggregation": row.get("aggregation_code") or None,
             "semanticState": row.get("semantic_state") or DEFAULT_SEMANTIC_STATE,
-            "dimension": self._normalize_dimension(row["dimension_code"]),
+            "dimension": normalize_dimension_code(row["dimension_code"]),
             "caliber": row.get("caliber_desc") or "",
             "caliberFormula": row.get("caliber_formula") or "",
             "caliberSql": row.get("caliber_sql") or "",
@@ -887,6 +872,9 @@ class IndicatorService(AuditActorMixin):
             .limit(limit)
         )
 
+    def get_indicator_references(self, **query):
+        return indicator_options(self._fetch_rows, **query)
+
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
                            dimension_unassigned=False, *, exact_first=False, readiness=None):
@@ -927,7 +915,7 @@ class IndicatorService(AuditActorMixin):
             for row in buckets:
                 size = int(row["total"])
                 total += size
-                dimension = self._normalize_dimension(row["dimension_code"])
+                dimension = normalize_dimension_code(row["dimension_code"])
                 status = row["status_code"]
                 # Keep the unassigned dimension as an explicit global bucket.
                 facets["dimension"][dimension] = facets["dimension"].get(dimension, 0) + size

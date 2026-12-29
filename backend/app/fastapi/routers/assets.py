@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, FastAPI, Query
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from ...application import RequestContext
@@ -21,6 +21,7 @@ from ...contracts import (
     MessageDataResponse,
     validate_contract,
 )
+from ...contracts.reference_options import FieldChoice, ReferencePage, TableChoice
 from ...services.assets_service import (
     AssetAlreadyExistsError,
     AssetAmbiguousError,
@@ -31,6 +32,7 @@ from ...services.assets_service import (
 from ...authorization.permissions import ADMIN_ROLE
 from ...services.reconciliation import Access
 from ..readiness import readiness_filter
+from ..reference_options import asset_query, ReferenceId
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -98,6 +100,39 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
             value, profile=profile
         )
         return _preserve_asset_field_counts(value, projected)
+
+    @router.get("/references/tables", response_model=None)
+    def get_table_references(
+        query: dict = Depends(asset_query),
+        current_service: Any = Depends(get_service),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        profile = profile_for_request(context, authorization)
+        try:
+            page = current_service.get_table_references(profile=profile, **query)
+        except AssetDataSourceError as error:
+            return _service_error_response(error, 503)
+        payload = project_public_catalog_value(page, profile=profile)
+        return JSONResponse(content=validate_contract(payload, ReferencePage[TableChoice]))
+
+    @router.get("/references/fields", response_model=None)
+    def get_field_references(
+        asset_id: ReferenceId | None = Query(None, alias="assetId"),
+        query: dict = Depends(asset_query),
+        current_service: Any = Depends(get_service),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        if (asset_id is None) == (query["ids"] is None):
+            raise HTTPException(422, "Specify either assetId or selected field IDs.")
+        profile = profile_for_request(context, authorization)
+        try:
+            page = current_service.get_field_references(asset_id=asset_id, profile=profile, **query)
+        except AssetDataSourceError as error:
+            return _service_error_response(error, 503)
+        payload = project_public_catalog_value(page, profile=profile)
+        return JSONResponse(content=validate_contract(payload, ReferencePage[FieldChoice]))
 
     @router.get("/tables", response_model=None)
     def get_asset_tables(

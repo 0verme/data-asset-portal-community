@@ -20,6 +20,7 @@ from ...contracts import (
     MessageDataResponse,
     validate_contract,
 )
+from ...contracts.reference_options import IndicatorChoice, ReferencePage
 from ...services.indicator_service import (
     IndicatorAlreadyExistsError,
     IndicatorDataSourceError,
@@ -27,6 +28,7 @@ from ...services.indicator_service import (
     IndicatorValidationError,
 )
 from ..readiness import readiness_filter
+from ..reference_options import indicator_query
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -118,6 +120,21 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
                 {"items": items}, IndicatorDimensionListResponse
             )
         )
+
+    @router.get("/references/items", response_model=None)
+    def get_indicator_references(
+        query: dict = Depends(indicator_query),
+        current_service: Any = Depends(get_service),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        profile = profile_for_request(context, authorization)
+        try:
+            page = current_service.get_indicator_references(profile=profile, **query)
+        except IndicatorDataSourceError as error:
+            return _service_error_response(error, 503)
+        payload = project_public_catalog_value(page, profile=profile)
+        return JSONResponse(content=validate_contract(payload, ReferencePage[IndicatorChoice]))
 
     @router.get("/{indicator_id}", response_model=None)
     def get_indicator_detail(

@@ -2,10 +2,107 @@
 
 import re
 
-from sqlalchemy import and_, case, func, or_
+from sqlalchemy import String, and_, case, func, or_
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.functions import FunctionElement
 
-from ..security.public_field_policy import redact_public_text
+from ..security.public_field_policy import redact_public_text, reference_text_masks
+from ..utils.indicator_dimension import DIMENSION_CODE_RE
 from .facade import get_db_profile
+
+
+class ExactCatalogLabel(FunctionElement):
+    """Keep distinct display values separate under MySQL's accent/case-insensitive default."""
+
+    type = String()
+    inherit_cache = True
+
+
+@compiles(ExactCatalogLabel)
+def _exact_label(element, compiler, **kw):
+    (value,) = element.clauses
+    return compiler.process(value, **kw)
+
+
+@compiles(ExactCatalogLabel, "mysql")
+def _mysql_exact_label(element, compiler, **kw):
+    (value,) = element.clauses
+    return compiler.process(value.collate("utf8mb4_bin"), **kw)
+
+
+# The Python read contract uses str.strip(), including e.g. tabs and ideographic space.
+_LABEL_SPACES = ("\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+                 "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
+
+
+class TrimCatalogLabel(FunctionElement):
+    type = String()
+    inherit_cache = True
+
+
+@compiles(TrimCatalogLabel)
+def _trim_label(element, compiler, **kw):
+    (value,) = element.clauses
+    if compiler.dialect.name == "mysql":
+        ends = f"^[{_LABEL_SPACES}]+|[{_LABEL_SPACES}]+$"
+        result = func.regexp_replace(value, ends, "")
+    elif compiler.dialect.name == "sqlite":
+        result = func.trim(value, _LABEL_SPACES)
+    else:
+        result = func.btrim(value, _LABEL_SPACES)
+    return compiler.process(result, **kw)
+
+
+class IndicatorDimensionCode(FunctionElement):
+    """Match the same valid, normalized codes as the indicator directory."""
+
+    type = String()
+    inherit_cache = True
+
+
+@compiles(IndicatorDimensionCode)
+def _dimension_code(element, compiler, **kw):
+    (column,) = element.clauses
+    if compiler.dialect.name == "sqlite":
+        return compiler.process(func.dap_indicator_dimension(column), **kw)
+    value = TrimCatalogLabel(column)
+    if compiler.dialect.name == "mysql":
+        test = func.regexp_like(value, DIMENSION_CODE_RE.pattern, "c")
+    else:
+        test = value.regexp_match(DIMENSION_CODE_RE.pattern)
+    return compiler.process(case((test, func.lower(value)), else_=""), **kw)
+
+
+class ReferenceLabel(FunctionElement):
+    """Project the searchable label *before* filtering, deduplication and pagination."""
+
+    type = String()
+    inherit_cache = True
+
+    def __init__(self, column, profile):
+        replacement, masks = reference_text_masks(profile)
+        super().__init__(column, profile, replacement, *masks)
+
+
+@compiles(ReferenceLabel, "sqlite")
+def _sqlite_reference_label(element, compiler, **kw):
+    value, profile, *_ = element.clauses
+    return compiler.process(func.dap_reference_label(value, profile), **kw)
+
+
+@compiles(ReferenceLabel)
+def _reference_label(element, compiler, **kw):
+    value, _, replacement, *patterns = element.clauses
+    masked = value
+    for pattern in patterns:
+        if compiler.dialect.name == "mysql":
+            masked = func.regexp_replace(masked, pattern, replacement, 1, 0, "i")
+        else:
+            masked = func.regexp_replace(masked, pattern, replacement, "gi")
+    # Most labels cannot contain a URI, credential, path or locator. Avoid
+    # running regexes for them, including when scanning for an exact total.
+    may_need_mask = or_(value.contains(":"), value.contains("="))
+    return compiler.process(case((may_need_mask, masked), else_=value), **kw)
 
 
 def projected_catalog_label(value: str, profile: str) -> str:

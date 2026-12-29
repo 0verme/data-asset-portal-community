@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Query
 from fastapi.responses import JSONResponse
@@ -19,6 +19,7 @@ from ...contracts import (
     ReportRequest,
     validate_contract,
 )
+from ...contracts.reference_options import ReferencePage
 from ...services.report_service import (
     ReportAlreadyExistsError,
     ReportDataSourceError,
@@ -26,6 +27,7 @@ from ...services.report_service import (
     ReportValidationError,
 )
 from ..readiness import readiness_filter
+from ..reference_options import reference_page
 from ..dependencies import (
     get_authorization_service,
     get_request_context,
@@ -101,6 +103,19 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
         except ReportDataSourceError as error:
             return error_response(error, 503)
         return JSONResponse(content={"options": options})
+
+    @router.get("/references/values", response_model=None)
+    def get_report_reference_values(
+        kind: Literal["people", "statCalibers", "dataDelays"],
+        query: dict = Depends(reference_page),
+        _context: RequestContext = Depends(require_permission("report:write")),
+        current_service: Any = Depends(get_service),
+    ):
+        try:
+            page = current_service.get_report_reference_values(kind, **query)
+        except ReportDataSourceError as error:
+            return error_response(error, 503)
+        return JSONResponse(content=validate_contract(redact_public_report(page, profile="internal"), ReferencePage[str]))
 
     @router.get("/{report_code}", response_model=None)
     def get_report_detail(

@@ -21,17 +21,19 @@ import re
 from copy import deepcopy
 from typing import Any, cast
 
-from sqlalchemy import and_, func, insert, or_, select, update
+from sqlalchemy import and_, case, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from .readiness import incomplete
+from .reference_options import report_values
 
 # pyright: reportMissingImports=false
 
+from ..db.catalog_labels import ExactCatalogLabel, TrimCatalogLabel
 from ..db.service import CoreAccess
 from ..db.tables import asset_domain, asset_field, asset_table, indicator_item, indicator_source, report_asset
 from ..db.facade import database_transaction
-from ..security.public_field_policy import FIELD_CLASS_PERSON, public_field_class_visible
+from ..security.public_field_policy import FIELD_CLASS_PERSON, is_visible_editor_option, public_field_class_visible
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
 from .common_code_service import (
@@ -59,10 +61,22 @@ DEFAULT_REPORT_TYPES = {"经营分析", "监管报送"}
 DEFAULT_REPORT_PERIODS = {"实时", "5分钟", "15分钟", "30分钟", "小时", "日", "周", "月", "季", "年", "不定期"}
 DEFAULT_REPORT_DATE_CALIBERS = {"当日", "T-1日", "自然周", "上一自然周", "自然月", "上一自然月", "自然季", "上一自然季", "自然年", "年初至今"}
 DEFAULT_REPORT_TIMELINESS = {"实时", "T+0", "T+1", "T+2"}
+LEGACY_PERIODS = {
+    "日报": "日", "日": "日", "每日": "日", "每天": "日", "周报": "周", "周": "周",
+    "每周": "周", "月报": "月", "月": "月", "每月": "月", "季报": "季", "季": "季",
+    "每季": "季", "半年报": "半年", "年报": "年", "年": "年", "每年": "年", "实时": "实时",
+    "不定期": "不定期",
+}
+LEGACY_CALIBERS = tuple(sorted(DEFAULT_REPORT_DATE_CALIBERS - {"其他"}, key=lambda value: (-len(value), value)))
+LEGACY_DELAYS = ("T+3", "T+2", "T+1", "T+0")
 LEGACY_COLUMNS = {
     "report_type": report_asset.c.report_type,
     "domain_name": report_asset.c.domain_name,
     "freq_code": report_asset.c.freq_code,
+    "stat_period_code": func.coalesce(
+        func.nullif(report_asset.c.stat_period_code, ""),
+        case(LEGACY_PERIODS, value=TrimCatalogLabel(report_asset.c.freq_code)),
+    ),
     "owner_dept_name": report_asset.c.owner_dept_name,
 }
 
@@ -136,7 +150,8 @@ class ReportService(AuditActorMixin):
 
     def _allowed_code_values(self, category, fallback):
         try:
-            values = {value for value in common_code_service.get_item_values(category) if value}
+            candidates = (str(value or "").strip() for value in common_code_service.get_item_values(category))
+            values = {value for value in candidates if is_visible_editor_option(value)}
             return values or set(fallback)
         except CommonCodeDataSourceError as error:
             raise ReportDataSourceError("业务码表数据源不可用，请稍后重试") from error
@@ -157,9 +172,44 @@ class ReportService(AuditActorMixin):
             for key, category in categories.items()
         }
         options["reportTypes"] = sorted(set(options["reportTypes"]) | self._legacy_values("report_type"))
-        options["periods"] = sorted(set(options["periods"]) | self._legacy_values("freq_code"))
+        options["periods"] = sorted(
+            set(options["periods"]) | self._legacy_values("freq_code") | self._legacy_values("stat_period_code")
+        )
         options["departments"] = sorted(set(options["departments"]) | self._legacy_values("owner_dept_name"))
-        return options
+        return {key: [value for value in values if is_visible_editor_option(value)]
+                for key, values in options.items()}
+
+    def get_report_reference_values(self, kind, **query):
+        """Keep free-form history and people pageable, independently of the code dictionaries."""
+        r = report_asset.c
+        if kind == "people":
+            return report_values(self._fetch_rows, **query)
+
+        # Match _row_to_item's precedence, including reports imported before typed time fields.
+        def legacy(tokens):
+            # SQLite LIKE and common MySQL collations fold ASCII case. A literal token in
+            # the original Python read model is case-sensitive (e.g. T+1 versus t+1).
+            def contains(column, token):
+                return func.length(func.replace(column, token, "")) < func.length(column)
+
+            return case(*(
+                (or_(contains(r.freq_code, token), contains(r.time_caliber_desc, token)), token)
+                for token in tokens
+            ))
+
+        if kind == "statCalibers":
+            value = func.coalesce(
+                func.nullif(r.date_caliber_other_desc, ""), func.nullif(r.date_caliber_code, ""),
+                legacy(LEGACY_CALIBERS), r.time_caliber_desc,
+            )
+        elif kind == "dataDelays":
+            value = func.coalesce(
+                func.nullif(r.data_timeliness_custom_desc, ""), func.nullif(r.data_timeliness_code, ""),
+                legacy(LEGACY_DELAYS),
+            )
+        else:
+            raise ValueError("Unknown report option")
+        return report_values(self._fetch_rows, history=value, **query)
 
     def _domain_names(self):
         rows = self._fetch_rows(
@@ -172,22 +222,27 @@ class ReportService(AuditActorMixin):
     def _legacy_values(self, column):
         mapped_column = LEGACY_COLUMNS[column]
         rows = self._fetch_rows(
-            select(mapped_column.distinct().label("value")).where(report_asset.c.is_deleted == "N")
+            select(ExactCatalogLabel(mapped_column).label("value")).where(report_asset.c.is_deleted == "N").distinct()
         )
         return {str(row.get("value") or "").strip() for row in rows if row.get("value")}
 
+    def _legacy_period_exists(self, value):
+        if not value:
+            return False
+        return bool(self._fetch_rows(
+            select(report_asset.c.report_pk).where(
+                report_asset.c.is_deleted == "N",
+                or_(*(ExactCatalogLabel(TrimCatalogLabel(LEGACY_COLUMNS[key])) == value
+                      for key in ("freq_code", "stat_period_code"))),
+            ).limit(1)
+        ))
+
     @staticmethod
     def _legacy_time_fields(freq, time_caliber):
-        period_map = {
-            "日报": "日", "日": "日", "每日": "日", "每天": "日", "周报": "周", "周": "周",
-            "每周": "周", "月报": "月", "月": "月", "每月": "月", "季报": "季", "季": "季",
-            "每季": "季", "半年报": "半年", "年报": "年", "年": "年", "每年": "年", "实时": "实时",
-            "不定期": "不定期",
-        }
-        period = period_map.get(str(freq or "").strip(), "")
+        period = LEGACY_PERIODS.get(str(freq or "").strip(), "")
         text = f"{freq or ''} {time_caliber or ''}"
-        date_caliber = next((value for value in DEFAULT_REPORT_DATE_CALIBERS - {"其他"} if value in text), "")
-        timeliness = next((value for value in ("T+3", "T+2", "T+1", "T+0") if value in text), "")
+        date_caliber = next((value for value in LEGACY_CALIBERS if value in text), "")
+        timeliness = next((value for value in LEGACY_DELAYS if value in text), "")
         return period, date_caliber, timeliness
 
     @staticmethod
@@ -388,7 +443,10 @@ class ReportService(AuditActorMixin):
             details.append({"field": "type", "message": f"type is not allowed: {report_type}"})
         if domain and domain not in self._domain_names() | self._legacy_values("domain_name"):
             details.append({"field": "domain", "message": f"domain does not exist: {domain}"})
-        if stat_period not in self._allowed_code_values(REPORT_PERIOD_CATEGORY, set()) | self._legacy_values("freq_code"):
+        if not is_visible_editor_option(stat_period) or (
+            stat_period not in self._allowed_code_values(REPORT_PERIOD_CATEGORY, set())
+            and not self._legacy_period_exists(stat_period)
+        ):
             details.append({"field": "statPeriod", "message": f"statPeriod is not allowed: {stat_period}"})
         if not date_caliber:
             details.append({"field": "statCaliber", "message": "statCaliber is required"})
