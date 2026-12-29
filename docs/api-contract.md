@@ -1193,6 +1193,8 @@ Base Path: `/api/push`
 
 ### 8.5 下游作业分页与按需详情
 
+直达详情或编辑时，侧栏使用 `GET /api/push/systems?view=navigation`。只返回全局 `facets.status/protocol/importanceLevel` 和 `stats.systemCount`，不读取系统列表、部门、作业或字段。此视图不接受列表筛选，进入已加载系统的详情可直接沿用列表中的全局分面。
+
 `GET /api/push/systems/{systemId}` 可显式选择下列视图。响应的 `data` 含系统信息、全系统未软删作业数 `jobCount` 和 `jobs`。不传 `view` 保留原完整响应。公共视图沿用访问者可见范围。
 
 - 作业列表使用 `view=jobs&page=1&pageSize=20`。分页参数按系统列表规则归一化。按创建时间倒序、作业编号升序，返回 `page,pageSize,total` 和本页作业摘要。可选 `keyword` 在可见的作业名称、来源和目标文件名中按字面包含匹配。筛选后精确总数为 `total`，越界仍返回总数。摘要的 `desc` 为空串、`fields` 为空数组，不能据此判断字段数。

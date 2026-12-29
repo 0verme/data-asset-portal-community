@@ -26,6 +26,8 @@ import {
   getPushJobPage,
   savePushSystemMetadata,
   getPushSystemPage,
+  getPushNavigation,
+  type PushNavigation,
   type PushSystemPage,
   savePushJob,
   savePushSystem,
@@ -192,6 +194,7 @@ export function usePushModule({
   const [pushPage, setPushPage] = useState(1);
   const [pushPageSize, setPushPageSize] = useState(20);
   const [pushSort, setPushSort] = useState('importanceLevel:asc');
+  const [navigation, setNavigation] = useState<PushNavigation | null>(null);
   const [pushPageData, setPushPageData] = useState<PushSystemPage | null>(null);
   const [pushDetailLoading, setPushDetailLoading] = useState(false);
   const [recentSystemRecords, setRecentSystemRecords] = useState<PublicPushSystem[]>([]);
@@ -226,6 +229,7 @@ export function usePushModule({
         ...result.options.freqTypes,
       ]);
       const deptItems = fallbackOptions(VITE_API_MODE === 'mock' ? [...UPSTREAM_DEPT_OPTIONS, ...result.options.depts] : result.options.depts);
+      setNavigation({ facets: result.facets, stats: result.stats });
       setPushPageData(result);
       setPushSystems(result.items);
       setPushProtocolOptions(protocolItems);
@@ -244,17 +248,37 @@ export function usePushModule({
     }
   }, [query, pushFilter.status, pushFilter.protocol, pushFilter.dept, pushFilter.importanceLevel,
     pushPage, pushPageSize, pushSort, listKey]);
-  const pushReloadRef = useRef(loadPushData);
-  pushReloadRef.current = loadPushData;
+  const listPage = pushRoute.page === 'systems';
+  const loadList = active && (listPage || VITE_API_MODE === 'mock');
   useLayoutEffect(() => {
     // Route and authorization can settle in the same commit. Do not issue
     // network requests from an effect already replaced during mount.
     const sequence = listSequence.current;
-    if (active) queueMicrotask(() => {
+    if (!active) setNavigation(null);
+    if (!loadList) setPushLoading(false);
+    if (loadList) queueMicrotask(() => {
       if (sequence === listSequence.current) void loadPushData();
     });
     return () => { listSequence.current += 1; };
-  }, [active, loadPushData]);
+  }, [active, loadList, loadPushData]);
+
+  useEffect(() => {
+    if (!active || loadList || navigation) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      void getPushNavigation(signal).then((result) => {
+        if (signal.aborted) return;
+        setNavigation(result);
+        setPushProtocolOptions(fallbackOptions([...DEFAULT_PROTOCOL_OPTIONS, ...Object.keys(result.facets.protocol)]));
+      }).catch(() => {
+        // Sidebar failure must not block direct links. The system list
+        // always fetches fresh facets and exposes its own retry action.
+      });
+    });
+    return () => controller.abort();
+  }, [active, loadList, navigation]);
 
   useEffect(() => {
     setPushPage(1);
@@ -396,7 +420,7 @@ export function usePushModule({
       async () => {
         if (oldId) await savePushSystemMetadata(system, oldId);
         else await savePushSystem(system);
-        await pushReloadRef.current();
+        setNavigation(null);
         clearModuleNavigationState('push');
         setPushRoute(getPushSystemDetailRoute(system.id) as PushRoute);
         rememberSystem(system.id);
@@ -411,7 +435,6 @@ export function usePushModule({
     await runProtectedMutation(
       async () => {
         await deletePushSystem(systemId);
-        await pushReloadRef.current();
         clearModuleNavigationState('push');
         setPushRoute(getModuleListRoute('push') as PushRoute);
         scrollMainToTop();
@@ -426,7 +449,6 @@ export function usePushModule({
     await runProtectedMutation(
       async () => {
         await savePushJob(pushRoute.sys!, job, oldId);
-        await pushReloadRef.current();
         clearModuleNavigationState('push');
         setDetailReloadVersion((version) => version + 1);
         setPushRoute(getPushInterfaceDetailRoute(pushRoute.sys!, job.id) as PushRoute);
@@ -442,7 +464,6 @@ export function usePushModule({
     await runProtectedMutation(
       async () => {
         await deletePushJob(pushRoute.sys!, jobId);
-        await pushReloadRef.current();
         setPushRoute(getPushSystemDetailRoute(pushRoute.sys!) as PushRoute);
         scrollMainToTop();
       },
@@ -453,7 +474,9 @@ export function usePushModule({
 
   // Page membership must not determine detail access or global statistics.
   const filteredPushSystems = pushSystems;
-  const pushFacets: PushFacets = pushPageData?.facets ?? { status: {}, protocol: {}, dept: {}, importanceLevel: {} };
+  const pushFacets: PushFacets = navigation
+    ? { dept: {}, ...navigation.facets }
+    : { status: {}, protocol: {}, dept: {}, importanceLevel: {} };
   const current = detail?.key === detailKey && detail.system.id === sys ? detail : null;
   const currentSystem = current?.system ?? null;
 
@@ -471,14 +494,13 @@ export function usePushModule({
     [recentSystems, recentSystemRecords],
   );
 
-  const listPage = ['systems', 'sysNew'].includes(pushRoute.page);
   const failure = listPage ? pushListError : pushError;
   return {
     pushSystems,
     pushPage,
     pushPageSize,
     pushTotal: pushPageData?.total ?? 0,
-    pushSystemCount: pushPageData?.stats.systemCount ?? 0,
+    pushSystemCount: navigation?.stats.systemCount ?? 0,
     pushSort,
     setPushPage,
     setPushPageSize,
@@ -498,7 +520,7 @@ export function usePushModule({
     pushError: failure ? pushErrorMessage(failure.cause, listPage ? "error.list" : "error.detail", t) : "",
     pushLoaded,
     loadPushData: async () => {
-      if (listPage) await pushReloadRef.current();
+      if (listPage) await loadPushData();
       else setDetailReloadVersion((version) => version + 1);
     },
     pushView,

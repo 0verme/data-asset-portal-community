@@ -24,7 +24,7 @@ from time import perf_counter
 from sqlalchemy import case, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
-from .system_page import system_counts, system_page
+from .system_page import navigation_counts, system_counts, system_page
 from .push_job_page import job_columns, job_page
 from .common_code_service import (
     CommonCodeCategoryNotFoundError,
@@ -1021,6 +1021,34 @@ class PushService(AuditActorMixin):
         primary = column.desc() if sort_direction == "desc" else column.asc()
         return primary, table.c.system_code.asc(), table.c.system_id.asc()
 
+    @staticmethod
+    def _push_facets(buckets):
+        facets = {"status": {}, "protocol": {}, "dept": {}, "importanceLevel": {}}
+        summary_fields = (("status", "status_code"), ("protocol", "protocol_type"),
+                          ("importanceLevel", "importance_level"))
+        for row in buckets:
+            count = int(row["total"])
+            fields = summary_fields if int(row["is_summary"]) else (("dept", "dept_name"),)
+            for key, field in fields:
+                value = row.get(field) or ""
+                if value:
+                    facets[key][value] = facets[key].get(value, 0) + count
+        return facets
+
+    def get_push_navigation(self):
+        dimensions = (push_system.c.status_code, push_system.c.protocol_type, push_system.c.importance_level_code)
+        with database_transaction():
+            rows = self._fetch_rows_logged(
+                navigation_counts(
+                    self._db.profile(), push_system, dimensions,
+                    (*dimensions[:2], self._importance_value().label("importance_level")),
+                ),
+                purpose="push navigation facets", method="get_push_navigation",
+            )
+        facets = self._push_facets(rows)
+        del facets["dept"]
+        return {"facets": facets, "stats": {"systemCount": sum(int(row["total"]) for row in rows)}}
+
     def get_push_system_page(self, status=None, protocol=None, dept=None, keyword=None, page=None, page_size=None,
                              importance_level=None, sort_key=None, sort_direction=None, include_system_ids=True):
         """Lightweight explicit page; legacy unpaged consumers keep jobs/fields."""
@@ -1054,16 +1082,7 @@ class PushService(AuditActorMixin):
                     stmt, purpose=f"push {purpose}", method="get_push_system_page",
                 ),
             )
-            facets = {"status": {}, "protocol": {}, "dept": {}, "importanceLevel": {}}
-            summary_fields = (("status", "status_code"), ("protocol", "protocol_type"),
-                              ("importanceLevel", "importance_level"))
-            for row in buckets:
-                count = int(row["total"])
-                fields = summary_fields if int(row["is_summary"]) else (("dept", "dept_name"),)
-                for key, field in fields:
-                    value = row.get(field) or ""
-                    if value:
-                        facets[key][value] = facets[key].get(value, 0) + count
+            facets = self._push_facets(buckets)
             ids = []
             if include_system_ids:
                 ids = self._fetch_rows_logged(

@@ -124,12 +124,15 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
         include_system_ids: bool = Query(default=True, alias="includeSystemIds"),
+        view: str | None = Query(default=None),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
-            if page is not None or page_size is not None or limit is not None:
+            if view == "navigation":
+                result = current_service.get_push_navigation()
+            elif page is not None or page_size is not None or limit is not None:
                 result = current_service.get_push_system_page(
                     status=status, protocol=protocol, dept=dept, keyword=keyword,
                     page=page, page_size=page_size if page_size is not None else limit,

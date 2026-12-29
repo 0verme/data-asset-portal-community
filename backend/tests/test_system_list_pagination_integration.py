@@ -280,6 +280,11 @@ class _SystemPaginationContract:
             push_system.c.is_deleted == "N", push_system.c.dept_name == labels[0],
         )
         self.assertEqual(fetch_all_core(self.profile, count)[1][0][0], push["total"])
+        self.executed_sql.clear()
+        navigation = self.push.get_push_navigation()
+        self.assertEqual({k: v for k, v in push["facets"].items() if k != "dept"}, navigation["facets"])
+        self.assertEqual(push["stats"]["systemCount"], navigation["stats"]["systemCount"])
+        self.assertEqual(1, len(self.executed_sql))
 
     def test_job_views_preserve_legacy_order_exact_search_and_one_job_ownership(self):
         code = self.push_codes[0]

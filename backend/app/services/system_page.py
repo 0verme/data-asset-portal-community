@@ -13,6 +13,24 @@ def system_page(statement, filters, *, keyword, page, page_size):
     return statement.where(*filters).limit(page_size).offset((page - 1) * page_size)
 
 
+def _group_keys(provider, *columns):
+    if provider == "mysql":
+        # ai_ci merges distinct display strings such as Cafe and Café.
+        # Keep raw columns for ONLY_FULL_GROUP_BY and add byte-exact keys
+        # (also preserves trailing spaces). Leave filter collation intact.
+        return (*columns, *(cast(column, BINARY) for column in columns))
+    return columns
+
+
+def navigation_counts(profile, table, dimensions, projections):
+    # Direct detail routes use only the three low-cardinality sidebar facets.
+    return (
+        select(*projections, func.count().label("total"), literal(1).label("is_summary"))
+        .where(table.c.is_deleted == "N")
+        .group_by(*_group_keys(get_db_profile(profile)["type"], *dimensions))
+    )
+
+
 def _facet_query(profile, table, dimensions, projections, exact_filters):
     """Keep departments out of the product of all other facet cardinalities."""
     dept = table.c.dept_name
@@ -32,22 +50,14 @@ def _facet_query(profile, table, dimensions, projections, exact_filters):
             .group_by(func.grouping_sets(tuple_(*dimensions), tuple_(dept)))
         )
 
-    def group_keys(*columns):
-        if provider == "mysql":
-            # ai_ci merges distinct display strings such as Cafe and Café.
-            # Keep raw columns for ONLY_FULL_GROUP_BY and add byte-exact keys
-            # (also preserves trailing spaces). Leave filter collation intact.
-            return (*columns, *(cast(column, BINARY) for column in columns))
-        return columns
-
     # SQLite, MySQL and the JDBC path use two simple raw-column groups in
     # one round trip. The discriminator also handles a real NULL department.
     return union_all(
         select(*projections, null().label("dept_name"), literal(1).label("is_summary"), *counts)
-        .where(active).group_by(*group_keys(*dimensions)),
+        .where(active).group_by(*_group_keys(provider, *dimensions)),
         select(*(null() for _ in projections), dept, literal(0), func.count(),
                *([null()] if exact_filters else []))
-        .where(active).group_by(*group_keys(dept)),
+        .where(active).group_by(*_group_keys(provider, dept)),
     )
 
 

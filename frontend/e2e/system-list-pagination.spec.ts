@@ -48,6 +48,7 @@ interface FixtureOptions {
 async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
   let items: CatalogItem[] = Array.from({ length: 21 }, (_, offset) => kind === 'upstream' ? upstream(offset + 1) : push(offset + 1));
   const lists: URL[] = [];
+  const navigation: URL[] = [];
   const probes: URL[] = [];
   const details: string[] = [];
   const views: URL[] = [];
@@ -103,7 +104,8 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
       return;
     }
     if (path === endpoint && request.method() === 'GET') {
-      lists.push(url);
+      if (url.searchParams.get('view') === 'navigation') navigation.push(url);
+      else lists.push(url);
       if (options.failLists) {
         await route.fulfill({ status: 500, json: { error: { message: 'Synthetic list unavailable' } } });
         return;
@@ -117,6 +119,11 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
           const value = text(item, key);
           if (value) facets[key]![value] = (facets[key]![value] || 0) + 1;
         }
+      }
+      if (query.get('view') === 'navigation') {
+        const { dept: _dept, ...visible } = facets;
+        await route.fulfill({ json: { facets: visible, stats: { systemCount: items.length } } });
+        return;
       }
       let matches = items.filter((item) => {
         if (keys.some((key) => query.get(key) && text(item, key) !== query.get(key))) return false;
@@ -194,7 +201,7 @@ async function fixture(page: Page, kind: Kind, options: FixtureOptions = {}) {
     }
     await route.fulfill({ json: { items: [] } });
   });
-  return { lists, details, views, writes, optionRequests, probes };
+  return { lists, navigation, details, views, writes, optionRequests, probes };
 }
 
 async function choose(page: Page, label: string, option: string) {
@@ -582,7 +589,8 @@ test('system list pagination push: job summaries page independently and only one
   expect(pages).toEqual(['jobs/1/20']);
   await expect(rows).toHaveCount(20);
   await expect(page.locator('.push-subtitle .sub-count')).toContainText('41');
-  const lists = api.lists.length;
+  expect(api.lists).toHaveLength(0);
+  expect(api.navigation).toHaveLength(1);
   const next = page.getByRole('button', { name: '下一页' });
   await next.click();
   await expect(rows.first()).toContainText('Remote job 21');
@@ -593,5 +601,6 @@ test('system list pagination push: job summaries page independently and only one
   await expect(rows).toHaveCount(10);
   await expect(rows.first()).toContainText('Remote job 1');
   expect(pages).toEqual(['jobs/1/20', 'jobs/2/20', 'jobs/3/20', 'jobs/1/10']);
-  expect(api.lists).toHaveLength(lists);
+  expect(api.lists).toHaveLength(0);
+  expect(api.navigation).toHaveLength(1);
 });

@@ -254,6 +254,21 @@ class SystemListPaginationTests(unittest.TestCase):
                 self.assertEqual(([], 3), (deep["items"], deep["total"]))
                 self.assertEqual(4, len(self.result_sizes))
 
+    def test_push_navigation_counts_only_sidebar_dimensions_in_one_query(self):
+        page = self.push.get_push_system_page(page=1, page_size=2)
+        with self._client() as client:
+            self.sql.clear()
+            self.result_sizes.clear()
+            nav = client.get("/api/push/systems?view=navigation").json()
+        self.assertEqual({
+            "facets": {k: v for k, v in page["facets"].items() if k != "dept"},
+            "stats": {"systemCount": 7},
+        }, nav)
+        self.assertEqual(1, len(self.result_sizes))
+        self.assertLessEqual(sum(self.result_sizes), 7)
+        for column in ("system_code", "host_name", "dept_name", "p_push_job"):
+            self.assertFalse(any(column in sql for sql in self.sql))
+
     def test_upstream_page_reads_count_filters_and_unload_times_once(self):
         for filters, expected in (({}, 7), ({"status": "enabled"}, 4), ({"keyword": "23:15"}, 7),
                                   ({"keyword": "none"}, 0)):

@@ -170,6 +170,23 @@ export interface PushSystemPage {
   stats: { systemCount: number; jobCount: number };
 }
 
+export interface PushNavigation {
+  facets: Omit<PushSystemPage['facets'], 'dept'>;
+  stats: { systemCount: number };
+}
+
+export async function getPushNavigation(signal: AbortSignal): Promise<PushNavigation> {
+  if (API_MODE === 'mock') return getPushSystemPage({ includeSystemIds: false });
+  const result = await requestRemote('/push/systems', {
+    params: { view: 'navigation' }, signal,
+  }) as PushNavigation;
+  if (!Number.isInteger(result?.stats?.systemCount) || !result.facets?.status
+    || !result.facets.protocol || !result.facets.importanceLevel) {
+    throw new Error('Invalid push navigation');
+  }
+  return result;
+}
+
 export async function getPushSystemPage(params: PushQueryParams = {}): Promise<PushSystemPage> {
   const page = Math.max(1, params.page || 1);
   const pageSize = Math.max(1, params.pageSize || 20);
