@@ -13,7 +13,9 @@ import {
   updateManualCodeValueStatus,
 } from './manualCodeTables.ts';
 import { getPortalStats } from './portal.ts';
-import { getRootAbbreviations, getRootCategories, getRootPage, getRoots } from './root.ts';
+import {
+  getRootAbbreviations, getRootCategories, getRootPage, getRoots, importRoots, lookupRoots, resetRootOverrides,
+} from './root.ts';
 
 test('API asset page is ordered, filtered before mock slicing, and retains complete legacy list/detail', async () => {
   const all = await getApiAssets();
@@ -53,6 +55,31 @@ test('root mock mode stays empty until confirmed database content is available',
   assert.ok(categories.every((category) => category.count === 0));
   const abbreviations = await getRootAbbreviations();
   assert.deepEqual(abbreviations, []);
+});
+
+test('root Mock keeps full legacy imports and looks up exactly the requested abbreviations', async () => {
+  const signal = new AbortController().signal;
+  const rows = Array.from({ length: 105 }, (_, i) => ({
+    abbr: 'sample' + i, en: 'Sample', cn: '词根' + i, cat: '类别', desc: '说明', example: 'example_id',
+  }));
+  try {
+    const legacy = await importRoots(rows);
+    assert.equal(legacy.inserted, rows.length);
+    assert.equal(legacy.items.length, rows.length);
+    const tail = { ...rows[104]!, cn: '末行' };
+    assert.deepEqual(await importRoots([tail], true), { inserted: 0, updated: 1 });
+    assert.deepEqual(await lookupRoots([], signal), []);
+    assert.deepEqual(await lookupRoots(['sample104', 'missing', 'sample104'], signal), [tail]);
+    assert.equal((await lookupRoots(rows.slice(0, 100).map(row => row.abbr), signal)).length, 100);
+    await assert.rejects(lookupRoots(Array(101).fill('sample0'), signal));
+    for (const invalid of ['   ', ' x ', 'a'.repeat(65), 'bad_value']) {
+      await assert.rejects(lookupRoots([invalid], signal));
+    }
+    assert.equal((await getRootAbbreviations()).length, rows.length);
+    assert.equal((await getRoots()).length, rows.length);
+  } finally {
+    await resetRootOverrides();
+  }
 });
 
 test('manual code-table management page keeps global status/style stats and legacy list complete', async () => {

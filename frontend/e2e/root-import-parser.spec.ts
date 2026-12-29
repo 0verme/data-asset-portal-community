@@ -55,6 +55,11 @@ async function installRootApiFixtures(page: Page): Promise<RootRecord[][]> {
       await route.fulfill({ json: { items: roots, total: roots.length, page: 1, pageSize: 20, stats: { total: roots.length } } });
       return;
     }
+    if (pathname === "/api/roots/_lookup" && request.method() === "GET") {
+      const requested = new URL(request.url()).searchParams.getAll("abbr");
+      await route.fulfill({ json: { items: roots.filter(row => requested.includes(row.abbr)) } });
+      return;
+    }
     if (pathname === "/api/roots/_abbreviations" && request.method() === "GET") {
       await route.fulfill({ json: { items: roots.map((item) => item.abbr) } });
       return;
@@ -72,7 +77,7 @@ async function installRootApiFixtures(page: Page): Promise<RootRecord[][]> {
         ...items,
       ];
       await route.fulfill({
-        json: { inserted: items.length, updated: 0, items: roots },
+        json: { data: { inserted: items.length, updated: 0 } },
       });
       return;
     }
@@ -123,6 +128,7 @@ test("root CSV/TSV import previews and submits the same parsed records, excludin
   );
   await page.getByRole("button", { name: "确认导入" }).click();
   const request = await requestPromise;
+  expect(new URL(request.url()).searchParams.get("summary")).toBe("true");
   expect(request.postDataJSON()).toEqual({ items: [submittedItem] });
   // The request event can arrive before the route handler records the import.
   const response = await request.response();
@@ -203,4 +209,154 @@ test("word root import keeps its pasted source, parsed cells and invalid row acr
     await expect(rows.nth(1)).toContainText("缺少中文名");
   });
   expect(imports).toEqual([]);
+});
+
+function recordRootReads(page: Page) {
+  const full: string[] = [];
+  const batches: string[][] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (request.method() !== "GET") return;
+    if (["/api/roots", "/api/roots/_abbreviations"].includes(url.pathname)) full.push(url.pathname);
+    if (url.pathname === "/api/roots/_lookup") batches.push(url.searchParams.getAll("abbr"));
+  });
+  return { full, batches };
+}
+
+test("Remote root lookup reads only input keys and preserves omitted cells after a failed batch", async ({ page }) => {
+  test.skip(!remote, "Checks the remote request boundary.");
+  const imports = await installRootApiFixtures(page);
+  const reads = recordRootReads(page);
+  let rejectTail = true;
+  await page.route("**/api/roots/_lookup?**", async route => {
+    const codes = new URL(route.request().url()).searchParams.getAll("abbr");
+    if (rejectTail && codes.includes("base")) {
+      rejectTail = false;
+      await route.fulfill({ status: 503, json: { message: "offline" } });
+      return;
+    }
+    await route.fallback();
+  });
+  await openRootImport(page);
+  expect(reads.full).toEqual([]);
+  expect(reads.batches).toEqual([]);
+  const input = page.getByLabel("批量导入内容");
+  const rows = page.locator(".fields tbody tr");
+  const codes = Array.from({ length: 100 }, (_, index) => "input" + index);
+  const text = ["abbr,cn", ...codes.map(code => code + ",导入"), '" base ",新名称', "base,重复", "bad_key,错误",
+    "a".repeat(65) + ",超长"].join("\n");
+  await input.fill(text);
+  await expect(page.getByRole("button", { name: "重新核对缩写" })).toBeVisible();
+  expect(reads.batches).toEqual([codes, ["base"]]);
+  await expect(input).toHaveValue(text);
+  await expect(rows).toHaveCount(0);
+  const submit = page.getByRole("button", { name: "确认导入" });
+  await expect(submit).toHaveCount(0);
+  await page.getByRole("button", { name: "重新核对缩写" }).click();
+  await expect(rows).toHaveCount(104);
+  await expect(rows.nth(100)).toContainText("base_id");
+  await expect(rows.nth(100)).toContainText("fixture");
+  await expect(rows.last()).toContainText("64");
+  expect(reads.batches).toEqual([codes, ["base"], ["base"]]);
+  await submit.click();
+  await expect.poll(() => imports.length).toBe(1);
+  expect(imports[0]).toHaveLength(101);
+  expect(imports[0]?.at(-1)).toEqual({
+    abbr: "base", cn: "新名称", en: "base", cat: "公共词根", desc: "fixture", example: "base_id",
+  });
+  await expect(page.locator(".root-page .page-title")).toContainText("词根库");
+  expect(reads.full).toEqual([]);
+  expect(reads.batches).toHaveLength(3);
+});
+
+test("Remote root lookup prevents a stale, malformed or unrequested match from enabling import", async ({ page }) => {
+  test.skip(!remote, "Checks remote retry and cancellation.");
+  const imports = await installRootApiFixtures(page);
+  const reads = recordRootReads(page);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const row = { abbr: "base", en: "base", cn: "基础词根", cat: "公共词根", desc: "fixture", example: "base_id" };
+  await page.route("**/api/roots/_lookup?**", async route => {
+    const abbr = new URL(route.request().url()).searchParams.get("abbr");
+    if (abbr === "slow") {
+      await gate;
+      await route.fulfill({ json: { items: [] } });
+    } else if (abbr === "partial") {
+      await route.fulfill({ json: { items: [{ abbr, cn: "不完整" }] } });
+    } else if (abbr === "doubled") {
+      await route.fulfill({ json: { items: [{ ...row, abbr }, { ...row, abbr }] } });
+    } else {
+      await route.fulfill({ json: { items: [row] } });
+    }
+  });
+  await openRootImport(page);
+  const input = page.getByLabel("批量导入内容");
+  const submit = page.getByRole("button", { name: "确认导入" });
+  await input.fill("abbr,cn\nslow,旧草稿");
+  await expect.poll(() => reads.batches).toEqual([["slow"]]);
+  await expect(submit).toHaveCount(0);
+  await input.fill("abbr,cn\nbase,基础词根");
+  await expect(submit).toBeDisabled();
+  release();
+  await expect(page.locator(".fields tbody tr")).toContainText("base_id");
+  for (const code of ["other", "partial", "doubled"]) {
+    await input.fill("abbr,cn\n" + code + ",错误数据");
+    await expect.poll(() => reads.batches.at(-1)).toEqual([code]);
+    await expect(page.getByRole("alert")).toContainText("词根数据格式无效");
+    await expect(submit).toHaveCount(0);
+  }
+  await input.fill("abbr,cn\nbad_abbr,非法");
+  await expect(page.locator(".fields tbody tr")).toContainText("不允许下划线");
+  await expect(submit).toBeDisabled();
+  expect(reads.batches).toEqual([["slow"], ["base"], ["other"], ["partial"], ["doubled"]]);
+  expect(imports).toEqual([]);
+});
+
+test("Remote root lookup checks duplicates on submit and cancels an outdated save", async ({ page }) => {
+  test.skip(!remote, "Checks remote requests.");
+  await installRootApiFixtures(page);
+  const reads = recordRootReads(page);
+  const saved: RootRecord[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/roots/_lookup?**", async route => {
+    const abbr = new URL(route.request().url()).searchParams.get("abbr");
+    if (abbr === "pending") await gate;
+    if (abbr === "offline" && reads.batches.filter(b => b[0] === "offline").length === 1) {
+      await route.fulfill({ status: 503, json: { message: "offline" } });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.route("**/api/roots", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const item = route.request().postDataJSON();
+    saved.push(item);
+    await route.fulfill({ status: 201, json: { data: item } });
+  });
+  await page.goto("/root-management");
+  await page.locator(".root-page .page-head").getByRole("button", { name: "新增词根" }).click();
+  const abbr = page.getByLabel("词根缩写");
+  const cn = page.getByLabel("中文名", { exact: true });
+  const save = page.getByRole("button", { name: "保存", exact: true });
+  await abbr.fill("base");
+  await cn.fill("保留草稿");
+  expect(reads.batches).toEqual([]);
+  await save.click();
+  await expect(page.locator(".dap-ui-form-error-summary")).toContainText("词根 base 已存在");
+  await expect(abbr).toBeFocused();
+  await abbr.fill("pending");
+  await save.click();
+  await expect.poll(() => reads.batches.at(-1)).toEqual(["pending"]);
+  await abbr.fill("offline");
+  release();
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("暂时无法核对缩写");
+  await expect(cn).toHaveValue("保留草稿");
+  expect(saved).toEqual([]);
+  await save.click();
+  await expect(page.locator(".root-page .page-title")).toContainText("词根库");
+  expect(saved.map(item => item.abbr)).toEqual(["offline"]);
+  expect(reads.full).toEqual([]);
+  expect(reads.batches).toEqual([["base"], ["pending"], ["offline"], ["offline"]]);
 });

@@ -16,11 +16,9 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   deleteRoot,
-  getRootAbbreviations,
   getRootCategories,
   getRootDetail,
   getRootPage,
-  getRoots,
   importRoots,
   saveRoot,
   type RootCategoryItem,
@@ -74,11 +72,6 @@ export interface UseRootModuleResult {
   handleImportRoots: (items: unknown[]) => Promise<void>;
   filteredRoots: SanitizedWordRoot[];
   currentRoot: SanitizedWordRoot | null;
-  rootAbbrs: string[];
-  rootImportCandidates: SanitizedWordRoot[];
-  rootImportLoading: boolean;
-  rootImportError: string;
-  loadRootImportCandidates: () => Promise<void>;
   rootDetailLoading: boolean;
   rootDetailError: string;
   loadRootDetail: () => Promise<void>;
@@ -95,7 +88,6 @@ export function useRootModule({
   const { t } = useTranslation('dictionary');
   const [roots, setRoots] = useState<SanitizedWordRoot[]>([]);
   const [rootCategories, setRootCategories] = useState<RootCategoryItem[]>([]);
-  const [rootAbbrs, setRootAbbrs] = useState<string[]>([]);
   const [rootTotal, setRootTotal] = useState(0);
   const [rootGlobalTotal, setRootGlobalTotal] = useState(0);
   const [rootPage, setRootPage] = useState(1);
@@ -107,12 +99,8 @@ export function useRootModule({
   const [currentRoot, setCurrentRoot] = useState<SanitizedWordRoot | null>(null);
   const [rootDetailLoading, setRootDetailLoading] = useState(false);
   const [rootDetailFailure, setRootDetailFailure] = useState<{ cause: unknown } | null>(null);
-  const [rootImportCandidates, setRootImportCandidates] = useState<SanitizedWordRoot[]>([]);
-  const [rootImportLoading, setRootImportLoading] = useState(false);
-  const [rootImportFailure, setRootImportFailure] = useState<{ cause: unknown } | null>(null);
   const requestSequence = useRef(0);
   const detailSequence = useRef(0);
-  const importSequence = useRef(0);
   const previousFilterKey = useRef<string | null>(null);
 
   const restoreNavigationSnapshot = useCallback(
@@ -137,10 +125,9 @@ export function useRootModule({
     setRootLoading(true);
     setRootFailure(null);
     try {
-      const [pageData, categoryList, abbreviations] = await Promise.all([
+      const [pageData, categoryList] = await Promise.all([
         getRootPage({ keyword, cat: category || undefined, page: requestedPage, pageSize: rootPageSize }),
         getRootCategories(),
-        getRootAbbreviations(),
       ]);
       if (sequence !== requestSequence.current) return;
       setRoots(pageData.items);
@@ -149,7 +136,6 @@ export function useRootModule({
       setRootPage(pageData.page);
       setRootPageSize(pageData.pageSize);
       setRootCategories(categoryList);
-      setRootAbbrs(abbreviations);
       setRootLoaded(true);
     } catch (error: unknown) {
       if (sequence === requestSequence.current) {
@@ -184,28 +170,6 @@ export function useRootModule({
     }
   }, [active, rootRoute.abbr, rootRoute.page]);
 
-  const loadRootImportCandidates = useCallback(async (): Promise<void> => {
-    const sequence = ++importSequence.current;
-    if (!active) {
-      setRootImportCandidates([]);
-      setRootImportFailure(null);
-      setRootImportLoading(false);
-      return;
-    }
-    setRootImportLoading(true);
-    setRootImportFailure(null);
-    try {
-      const candidates = await getRoots();
-      if (sequence === importSequence.current) setRootImportCandidates(candidates);
-    } catch (error: unknown) {
-      if (sequence === importSequence.current) {
-        setRootImportFailure({ cause: error });
-      }
-    } finally {
-      if (sequence === importSequence.current) setRootImportLoading(false);
-    }
-  }, [active]);
-
   useLayoutEffect(() => {
     if (!active) return;
     const filterKey = JSON.stringify([query.trim(), rootCategory || '']);
@@ -224,11 +188,6 @@ export function useRootModule({
     void loadRootDetail();
     return () => { detailSequence.current += 1; };
   }, [loadRootDetail]);
-
-  useLayoutEffect(() => {
-    if (active && rootRoute.page === 'import') void loadRootImportCandidates();
-    return () => { importSequence.current += 1; };
-  }, [active, loadRootImportCandidates, rootRoute.page]);
 
   const rootBack = useSmartBack<RootNavigationSnapshot>({
     moduleKey: 'root',
@@ -287,12 +246,11 @@ export function useRootModule({
   const handleImportRoots = async (items: unknown[]): Promise<void> => {
     await runProtectedMutation(
       async () => {
-        await importRoots(items);
+        await importRoots(items, true);
         setQuery('');
         setRootCategory(DEFAULT_ROOT_CATEGORY);
         setRootPage(1);
         await loadRootData({ page: 1, keyword: '', cat: DEFAULT_ROOT_CATEGORY });
-        await loadRootImportCandidates();
         rootBack();
       },
       (error) => rootErrorMessage(error, 'importFailed'),
@@ -322,11 +280,6 @@ export function useRootModule({
     handleImportRoots,
     filteredRoots: roots,
     currentRoot,
-    rootAbbrs,
-    rootImportCandidates,
-    rootImportLoading,
-    rootImportError: rootImportFailure ? rootErrorMessage(rootImportFailure.cause, 'candidatesFailed', t) : '',
-    loadRootImportCandidates,
     rootDetailLoading,
     rootDetailError: rootDetailFailure ? rootErrorMessage(rootDetailFailure.cause, 'detailFailed', t) : '',
     loadRootDetail,

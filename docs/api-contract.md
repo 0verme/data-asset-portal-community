@@ -971,6 +971,9 @@ Base Path: `/api/roots`
 ### 6.2 接口
 
 - `GET /api/roots`
+- `GET /api/roots/_page`
+- `GET /api/roots/_abbreviations`
+- `GET /api/roots/_lookup`
 - `GET /api/roots/categories`
 - `GET /api/roots/{abbr}`
 - `POST /api/roots`
@@ -985,6 +988,10 @@ Base Path: `/api/roots`
 - `keyword`：模糊匹配 `abbr`、`en`、`cn`、`desc`
 - `cat`：按分类过滤
 
+`GET /api/roots/_page` 接受相同筛选和 `page`、`pageSize`。返回 `items`、`page`、`pageSize`、筛选后的 `total` 和全部有效词根数 `stats.total`。未筛选时复用同一次精确计数，页码超出范围时回到末页。
+
+`GET /api/roots/_lookup?abbr=acct&abbr=amt` 只查询给定缩写。每次传 1 至 100 个 `abbr`，每个为 1 至 64 位小写字母或数字。先校验数量再去重，非法请求返回 422。响应的 `items` 按缩写排序，每个有效匹配只出现一次。未匹配和已删除的词根省略，全部未命中时返回空数组。沿用词根目录访问策略和字段投影。兼容入口 `GET /api/roots` 和 `GET /api/roots/_abbreviations` 仍返回完整匹配集合和完整有效缩写列表。
+
 ### 6.4 批量导入
 
 `POST /api/roots/import`
@@ -997,11 +1004,13 @@ Base Path: `/api/roots`
 }
 ```
 
-返回建议：
+需要 `root:write` 权限。默认响应中的 `data` 包含 `inserted`、`updated` 及导入后的完整有效词根列表 `items`。门户传入 `?summary=true` 只请求新增和更新计数，跳过响应阶段的整表回读。写入校验和审计不变。
 
 ```json
-{ "message": "imported", "data": { "inserted": 1, "updated": 0, "items": [] } }
+{ "message": "词根导入成功", "data": { "inserted": 1, "updated": 0 } }
 ```
+
+先部署后端再更新门户。旧客户端可继续使用原有接口。回退时先恢复旧前端，再撤回本次接口变更，无需改库。
 
 ## 7. 上游卸数模块 `upstreams`
 

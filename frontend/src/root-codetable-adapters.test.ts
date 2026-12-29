@@ -16,7 +16,7 @@ test("root pages use frozen DAP adapters and keep legacy classes", () => {
   assert.equal((rootPages.match(/<Textarea/g) ?? []).length, 3);
   assert.match(rootPages, /<Select<string> aria-label=\{t\("fields\.cat"\)\} className="sel"/);
   assert.match(rootPages, /<Textarea[\s\S]*?className="paste-ta"/);
-  assert.match(rootPages, /<Button className="btn primary" variant="primary" type="button" disabled=\{!summary\.new && !summary\.update\}/);
+  assert.match(rootPages, /<Button className="btn primary" variant="primary" type="button" disabled=\{submitting \|\| \(!summary\.new && !summary\.update\)\}/);
 });
 
 test("root pages keep the documented native exceptions only", () => {

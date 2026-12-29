@@ -93,6 +93,22 @@ def _register_root_routes(app: FastAPI, service: Any) -> None:
         payload["items"] = project_for_request(payload["items"], context, authorization)
         return JSONResponse(content=validate_contract(payload, RootListResponse))
 
+    @router.get("/_lookup", response_model=None)
+    def lookup_roots(
+        abbr: list[str] = Query(...),
+        current_service: Any = Depends(get_service),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        try:
+            items = current_service.lookup_roots(abbr)
+        except RootValidationError as error:
+            return _service_error_response(error, 422)
+        except RootDataSourceError as error:
+            return _service_error_response(error, 500)
+        items = project_for_request(items, context, authorization)
+        return JSONResponse(content=validate_contract({"items": items}, RootListResponse))
+
     @router.get("/_abbreviations", response_model=None)
     def get_root_abbreviations(
         current_service: Any = Depends(get_service),
@@ -201,12 +217,13 @@ def _register_root_routes(app: FastAPI, service: Any) -> None:
 
     @router.post("/import", response_model=None)
     def import_root_items(
+        summary: bool = Query(default=False),
         payload: RootRequest | None = Body(default=None),
         _context: RequestContext = Depends(require_permission("root:write")),
         current_service: Any = Depends(get_service),
     ):
         try:
-            data = current_service.import_roots(root_payload(payload))
+            data = current_service.import_roots(root_payload(payload), summary=summary)
         except RootValidationError as error:
             return _service_error_response(error, 422)
         except RootAlreadyExistsError as error:

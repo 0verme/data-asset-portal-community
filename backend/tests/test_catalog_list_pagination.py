@@ -22,12 +22,13 @@ from sqlalchemy import delete, event, insert, select, update
 from backend.app.authorization.core import AuthorizationService
 from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
 from backend.app.db.facade import clear_engine_cache, connect_with_profile, database_transaction, get_db_profile, get_engine
-from backend.app.db.tables import asset_field, asset_table, indicator_item, indicator_source, report_asset
+from backend.app.db.tables import asset_field, asset_table, indicator_item, indicator_source, report_asset, root_item
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
 from backend.app.services.assets_service import AssetsService
 from backend.app.services.indicator_service import IndicatorNotFoundError, IndicatorService
 from backend.app.services.report_service import ReportDataSourceError, ReportNotFoundError, ReportService
+from backend.app.services.root_service import RootService, RootValidationError
 from backend.tests.test_system_list_pagination_integration import _configured, _RecordingConnection
 
 
@@ -239,6 +240,63 @@ class _CatalogPaginationContract:
         legacy = service.get_asset_tables(keyword=self.live_name)
         self.assertEqual([3, 0], [len(item["fields"]) for item in legacy])
         self.assertEqual([3, 0], [item["fieldCount"] for item in legacy])
+
+    def test_root_lookup_reads_only_requested_rows_and_unfiltered_page_counts_once(self):
+        service = RootService()
+        start = next_pk(self.profile, root_item, root_item.c.root_id)
+        codes = [f"r{uuid.uuid4().hex}" for _ in range(26)]
+        wanted = [codes[0], codes[1], codes[0], codes[2]]
+        read = service._db.fetch_rows
+        observed = []
+
+        def record(statement):
+            rows = read(statement)
+            observed.append(len(rows))
+            return rows
+
+        def bounded(load):
+            observed.clear()
+            self.executed_sql.clear()
+            items = load()
+            self.assertEqual(sorted(codes[:2]), [item["abbr"] for item in items])
+            self.assertEqual(1, len(self.executed_sql))
+            self.assertEqual([2], observed)
+
+        def cleanup():
+            execute_statements_core(self.profile, [delete(root_item).where(
+                root_item.c.root_id.in_(range(start, start + len(codes))), root_item.c.root_abbr.in_(codes),
+            )])
+
+        self.addCleanup(cleanup)
+        with patch.object(service._db, "fetch_rows", side_effect=record):
+            for first, last in ((0, 4), (4, len(codes))):
+                with database_transaction():
+                    execute_statements_core(self.profile, [
+                        insert(root_item).values(
+                            root_id=start + i, root_abbr=codes[i], root_cn_name="示例词根",
+                            category_name=self.prefix, is_deleted="Y" if i == 2 else "N",
+                            created_by="dap1055", updated_by="dap1055",
+                        ) for i in range(first, last)
+                    ])
+                bounded(lambda: service.lookup_roots(wanted))
+                # Same visible subset, but reading the legacy directory and filtering
+                # locally must fail the database row budget.
+                with self.assertRaises(AssertionError):
+                    bounded(lambda: [r for r in service.get_roots() if r["abbr"] in wanted])
+            self.executed_sql.clear()
+            for invalid in ([], ["a"] * 101, [""], ["LONG"], ["a" * 65], ["bad_root"], ["abc "]):
+                with self.assertRaises(RootValidationError):
+                    service.lookup_roots(invalid)
+            self.assertEqual([], self.executed_sql)
+            self.assertEqual(2, len(service.lookup_roots(wanted + ["z" * 64] * 96)))
+            self.executed_sql.clear()
+            result = service.get_roots_page(page_size=3)
+            self.assertEqual(2, len(self.executed_sql))
+            self.assertEqual(3, len(result["items"]))
+            self.assertEqual(result["total"], result["stats"]["total"])
+            filtered = service.get_roots_page(cat=self.prefix, page_size=3)
+            self.assertEqual(25, filtered["total"])
+            self.assertEqual(result["total"], filtered["stats"]["total"])
 
     def test_reference_pages_and_selection_do_not_expand_children(self):
         service = AssetsService()
@@ -564,6 +622,32 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             report_service_instance=self.report, authorization_service_instance=AuthorizationService(),
         ))
 
+    def test_root_import_summary_skips_the_final_directory_read_only_when_requested(self):
+        service = RootService()
+        row = {"abbr": "acct", "cn": "账户", "cat": "业务", "example": "acct_id"}
+        created = service.import_roots({"items": [row]}, summary=True)
+        self.assertEqual({"inserted": 1, "updated": 0}, created)
+        with patch.object(service, "get_roots", wraps=service.get_roots) as read:
+            summary = service.import_roots({"items": [{**row, "cn": "更新"}]}, summary=True)
+            self.assertEqual({"inserted": 0, "updated": 1}, summary)
+            summary_reads = read.call_count
+            read.reset_mock()
+            full = service.import_roots({"items": [{**row, "cn": "账户信息"}]})
+            self.assertEqual(summary_reads + 1, read.call_count)
+        self.assertEqual((0, 1), (full["inserted"], full["updated"]))
+        self.assertEqual(["账户信息"], [r["cn"] for r in full["items"] if r["abbr"] == "acct"])
+
+        client = self._client()
+        path = "/api/roots/_lookup"
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+            self.assertEqual(401, client.get(path, params={"abbr": "acct"}).status_code)
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            matched = client.get(path, params={"abbr": ["acct", "missing", "acct"]})
+            self.assertEqual(200, matched.status_code, matched.text)
+            self.assertEqual(client.get("/api/roots").json()["items"], matched.json()["items"])
+        for invalid in ("", "bad_code", "x" * 65, ["a"] * 101):
+            self.assertEqual(422, client.get(path, params={"abbr": invalid}).status_code)
+
     def test_reference_http_modes_require_scope_and_enforce_public_projection(self):
         client = self._client()
         table_url = "/api/assets/references/tables"
@@ -642,9 +726,10 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             self.indicator.get_indicator_references(ids=self.indicator_codes[:2])
             self.indicator.get_indicator_references(profile="strict", keyword=self.prefix)
             self.report._legacy_period_exists("周")
+            RootService().lookup_roots(["acct", "order", "acct"])
             for kind in ("people", "statCalibers", "dataDelays"):
                 self.report.get_report_reference_values(kind, keyword=self.prefix)
-        self.assertEqual(9, len(statements))
+        self.assertEqual(10, len(statements))
         for statement in statements:
             sql, bindings, provider = _compile_for_jdbc(
                 "test", statement, config={"type": "dws", "schema": "editor_test"},

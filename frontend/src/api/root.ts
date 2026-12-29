@@ -199,6 +199,33 @@ export async function getRootAbbreviations(): Promise<string[]> {
   return sanitizeRoots(readStore()).map((item) => item.abbr).sort((left, right) => left.localeCompare(right));
 }
 
+export const ROOT_LOOKUP_LIMIT = 100;
+
+/** Only the input abbreviations are candidates. Missing rows mean new roots. */
+export async function lookupRoots(abbreviations: readonly string[], signal: AbortSignal): Promise<SanitizedWordRoot[]> {
+  if (!abbreviations.length) return [];
+  if (abbreviations.length > ROOT_LOOKUP_LIMIT) throw new RootClientError('invalidPayload', 'Too many abbreviations');
+  const requested = new Set(abbreviations);
+  const params = new URLSearchParams();
+  for (const abbr of requested) {
+    assertValidRootAbbr(abbr);
+    if (abbr !== abbr.trim()) throw new RootClientError('invalidAbbr', 'Expected a trimmed abbreviation');
+    params.append('abbr', abbr);
+  }
+  if (API_MODE === 'mock') return clone(mockRoots.filter(item => requested.has(item.abbr)));
+  const data = await requestRemote(`/roots/_lookup?${params}`, { signal, suppressTimeoutPayloadLogging: true });
+  return normalizeCollection<Partial<SanitizedWordRoot>>(data).map(raw => {
+    const item = sanitizeRootItem(raw);
+    // A malformed or unrelated match must never be interpreted as a new root.
+    if (!item || item.abbr !== raw.abbr || !requested.delete(item.abbr) ||
+        typeof raw.cn !== 'string' || typeof raw.en !== 'string' || typeof raw.cat !== 'string' ||
+        typeof raw.desc !== 'string' || typeof raw.example !== 'string') {
+      throw new RootClientError('invalidPayload', 'Invalid root match');
+    }
+    return item;
+  });
+}
+
 export async function getRootDetail(abbr: string): Promise<SanitizedWordRoot> {
   if (API_MODE === 'remote') {
     return normalizeDetail<SanitizedWordRoot>(await requestRemote(`/roots/${encodeURIComponent(abbr)}`));
@@ -260,9 +287,13 @@ export async function deleteRoot(abbr: string): Promise<void> {
   writeStore(readStore().filter((item) => item.abbr !== abbr));
 }
 
-export async function importRoots(items: unknown[]): Promise<RootImportResult> {
+export async function importRoots(items: unknown[], summary?: false): Promise<RootImportResult>;
+export async function importRoots(items: unknown[], summary: true): Promise<Omit<RootImportResult, 'items'>>;
+export async function importRoots(items: unknown[], summary = false): Promise<RootImportResult | Omit<RootImportResult, 'items'>> {
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/roots/import', {
+      params: summary ? { summary: true } : undefined,
+      suppressTimeoutPayloadLogging: true,
       method: 'POST',
       body: { items },
       timeout: LONG_REQUEST_TIMEOUT,
@@ -279,17 +310,10 @@ export async function importRoots(items: unknown[]): Promise<RootImportResult> {
   });
   const next = [...map.values()].sort((a, b) => a.abbr.localeCompare(b.abbr));
   writeStore(next);
-  return {
-    inserted: items.filter((item) => {
-      const sanitized = sanitizeRootItem(item);
-      return sanitized && !current.some((currentItem) => currentItem.abbr === sanitized.abbr);
-    }).length,
-    updated: items.filter((item) => {
-      const sanitized = sanitizeRootItem(item);
-      return sanitized && current.some((currentItem) => currentItem.abbr === sanitized.abbr);
-    }).length,
-    items: next,
-  };
+  const existing = new Set(current.map(item => item.abbr));
+  const updated = normalizedItems.filter(item => existing.has(item.abbr)).length;
+  const counts = { inserted: normalizedItems.length - updated, updated };
+  return summary ? counts : { ...counts, items: next };
 }
 
 export async function resetRootOverrides(): Promise<void> {
