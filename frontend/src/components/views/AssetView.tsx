@@ -58,7 +58,6 @@ export function AssetView({
     totalTables,
     detailAsset,
     detailFields,
-    detailDDL,
     detailLoading,
     detailError,
     loadDetailData,
@@ -227,8 +226,6 @@ export function AssetView({
         asset={detailAsset}
         fields={detailFields}
         targetField={targetField}
-        ddl={detailDDL.ddl}
-        ddlDialectLabel={detailDDL.ddlDialectLabel}
         tab={detailTab}
         onTabChange={setDetailTab}
         onBack={assetGoList}
@@ -239,7 +236,7 @@ export function AssetView({
   }
 
   if (route.page === "edit") {
-    if (detailLoading && !editingAsset) {
+    if (detailLoading) {
       return (
         <AdapterLoadingState
           title={t("editorLoadingTitle")}
@@ -248,7 +245,7 @@ export function AssetView({
         />
       );
     }
-    if (detailError && !editingAsset) {
+    if (detailError) {
       return (
         <AdapterErrorState
           title={t("editorErrorTitle")}

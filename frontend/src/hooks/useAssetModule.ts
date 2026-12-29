@@ -15,7 +15,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteAssetTable,
-  getAssetDDL,
   getAssetDetail,
   getAssetTablePage,
   getDomains,
@@ -44,7 +43,6 @@ import {
 import { useSmartBack } from './useSmartBack.ts';
 import { getAssetLayerValue } from '../utils/assetFilters.ts';
 import { getErrorMessage, scrollMainToTop } from '../utils/ui.ts';
-import type { DDLNormalizedResult } from '../utils/ddlDialect.ts';
 import type { AssetRoute } from '../routing/types.ts';
 
 const ASSET_DEFAULT_PAGE_SIZE = 20;
@@ -96,7 +94,6 @@ export interface UseAssetModuleResult {
   loadHomeData: () => Promise<void>;
   detailAsset: AssetTableItem | null;
   detailFields: AssetTableField[];
-  detailDDL: DDLNormalizedResult;
   detailLoading: boolean;
   detailError: string;
   loadDetailData: (identity: AssetIdentity) => Promise<void>;
@@ -152,14 +149,12 @@ export function useAssetModule({
   const homeRequestRef = useRef(0);
   const facetCacheRef = useRef(new Map<string, Promise<[DomainCountItem[], LayerCountItem[]]>>());
 
-  const [detail, setDetail] = useState<{ viewer: string; item: AssetTableItem } | null>(null);
-  const detailAsset = detail?.viewer === viewerKey ? detail.item : null;
-  const [detailFields, setDetailFields] = useState<AssetTableField[]>([]);
-  const [detailDDL, setDetailDDL] = useState<DDLNormalizedResult>({
-    ddl: '',
-    ddlDialect: 'postgresql',
-    ddlDialectLabel: 'PostgreSQL SQL',
-  });
+  const [detail, setDetail] = useState<{ viewer: string; identity: AssetIdentity; item: AssetTableItem } | null>(null);
+  const detailAsset = detail?.viewer === viewerKey && (
+    route.assetId != null
+      ? detail.identity.assetId === route.assetId
+      : detail.identity.assetId == null && route.table === detail.identity.tableName
+  ) ? detail.item : null;
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
 
@@ -214,7 +209,7 @@ export function useAssetModule({
     setHomeLoading(true);
     setHomeError('');
     try {
-      const facetKey = JSON.stringify([selectedLayer || '', domain || '']);
+      const facetKey = JSON.stringify([viewerKey, selectedLayer || '', domain || '']);
       if (!facetCacheRef.current.has(facetKey)) {
         const facetPromise = Promise.all([
           getDomains({ layer: selectedLayer || undefined }),
@@ -227,7 +222,7 @@ export function useAssetModule({
       }
       const facetCached = facetCacheRef.current.get(facetKey);
       const [tablePage, [domainList, layerList]] = await Promise.all([
-        getAssetTablePage({
+        route.page === 'detail' ? null : getAssetTablePage({
           readiness: route.readiness,
           page,
           pageSize,
@@ -238,45 +233,46 @@ export function useAssetModule({
         facetCached || Promise.all([getDomains(), getLayers()]),
       ]);
       if (requestId !== homeRequestRef.current) return;
+      setDomains(domainList);
+      setLayers(layerList);
+      if (!tablePage) return;
       setTables(tablePage.items);
       setTotalTables(tablePage.total);
       if (tablePage.pageSize !== pageSize) setPageSize(tablePage.pageSize);
       const lastPage = Math.max(1, Math.ceil(tablePage.total / tablePage.pageSize));
       const normalizedPage = Math.min(tablePage.page, lastPage);
       if (normalizedPage !== page) setPage(normalizedPage);
-      setDomains(domainList);
-      setLayers(layerList);
     } catch (error: unknown) {
       if (requestId !== homeRequestRef.current) return;
       setHomeError(getErrorMessage(error, i18n.t('listErrorTitle', { ns: 'warehouse' })));
     } finally {
       if (requestId === homeRequestRef.current) setHomeLoading(false);
     }
-  }, [domain, page, pageSize, query, selectedLayer, route.readiness]);
+  }, [domain, page, pageSize, query, selectedLayer, route.page, route.readiness, viewerKey]);
 
-  const detailRequestRef = useRef(0);
+  const detailRequestRef = useRef<AbortController | null>(null);
   const loadDetailData = useCallback(async (identity: AssetIdentity): Promise<void> => {
-    const requestId = ++detailRequestRef.current;
+    detailRequestRef.current?.abort();
+    const request = new AbortController();
+    detailRequestRef.current = request;
+    setDetail(null);
     setDetailLoading(true);
     setDetailError('');
     try {
-      const [asset, ddlData] = await Promise.all([getAssetDetail(identity), getAssetDDL(identity)]);
-      if (requestId !== detailRequestRef.current) return;
-      setDetail({ viewer: viewerKey, item: asset });
-      setDetailFields(asset.fields || []);
-      setDetailDDL(ddlData);
+      const item = await getAssetDetail(identity, request.signal);
+      if (request.signal.aborted) return;
+      if (identity.assetId != null && item.assetId != null && identity.assetId !== item.assetId) {
+        throw new Error(i18n.t('tableNotFound', { ns: 'warehouse' }));
+      }
+      // A legacy response may omit its ID. Preserve an explicit request ID
+      // for DDL and edits even when another schema has the same table name.
+      const resolved = item.assetId == null && identity.assetId != null ? { ...item, assetId: identity.assetId } : item;
+      setDetail({ viewer: viewerKey, identity, item: resolved });
     } catch (error: unknown) {
-      if (requestId !== detailRequestRef.current) return;
-      setDetail(null);
-      setDetailFields([]);
-      setDetailDDL({
-        ddl: '',
-        ddlDialect: 'postgresql',
-        ddlDialectLabel: 'PostgreSQL SQL',
-      });
+      if (request.signal.aborted) return;
       setDetailError(getErrorMessage(error, i18n.t('detailErrorTitle', { ns: 'warehouse' })));
     } finally {
-      if (requestId === detailRequestRef.current) setDetailLoading(false);
+      if (!request.signal.aborted) setDetailLoading(false);
     }
   }, [viewerKey]);
 
@@ -300,16 +296,10 @@ export function useAssetModule({
       loadDetailData({ assetId: route.assetId, tableName: route.table });
     } else {
       setDetail(null);
-      setDetailFields([]);
-      setDetailDDL({
-        ddl: '',
-        ddlDialect: 'postgresql',
-        ddlDialectLabel: 'PostgreSQL SQL',
-      });
       setDetailError('');
       setDetailLoading(false);
     }
-    return () => { detailRequestRef.current += 1; };
+    return () => { detailRequestRef.current?.abort(); };
   }, [active, route.page, route.assetId, route.table, loadDetailData]);
 
   // Carry the originating queue through edit, save and detail. Only list URLs serialize it.
@@ -380,7 +370,6 @@ export function useAssetModule({
           tableName: oldName,
         });
         facetCacheRef.current.clear();
-        await loadHomeData();
         navigateAsset(getModuleDetailRoute('dwm', saved.name, saved.assetId) as AssetRoute);
         setDetailTab(DEFAULT_DETAIL_TAB);
         scrollMainToTop();
@@ -395,7 +384,6 @@ export function useAssetModule({
       async () => {
         await deleteAssetTable({ assetId: route.assetId, tableName });
         facetCacheRef.current.clear();
-        await loadHomeData();
         clearModuleNavigationState('dwm');
         if (!route.readiness) setQuery('');
         navigateAsset(getModuleListRoute('dwm') as AssetRoute);
@@ -460,19 +448,7 @@ export function useAssetModule({
     }));
   }, [layers, layerCounts, selectedLayer]);
 
-  const editingAsset = useMemo(() => {
-    if (route.page !== 'edit') return null;
-    if (route.assetId != null) {
-      if (detailAsset && detailAsset.assetId === route.assetId) return detailAsset;
-      const byId = tables.find((table) => table.assetId === route.assetId);
-      if (byId) return byId;
-    }
-    if (!route.table) return null;
-    return detailAsset?.name === route.table
-      ? detailAsset
-      : tables.find((table) => table.name === route.table);
-  }, [route, tables, detailAsset]);
-
+  const editingAsset = route.page === 'edit' ? detailAsset : null;
   const existingNames = useMemo(() => tables.map((table) => table.name), [tables]);
 
   return {
@@ -489,8 +465,7 @@ export function useAssetModule({
     totalTables,
     loadHomeData,
     detailAsset,
-    detailFields,
-    detailDDL,
+    detailFields: detailAsset?.fields || [],
     detailLoading,
     detailError,
     loadDetailData,

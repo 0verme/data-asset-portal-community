@@ -11,6 +11,8 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   };
   const admin = { role: "admin", user: "reviewer", permissions: ["asset:read", "asset:write"] };
   let saveAttempts = 0;
+  let failDDL = false;
+  let failDetail = false;
   let ddl = "CREATE TABLE commerce.order_items (order_id BIGINT);";
   const requests: string[] = [];
   page.on("request", request => {
@@ -31,6 +33,7 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
       }] } });
       case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
       case "/api/assets/42":
+        if (failDetail) return route.fulfill({ status: 503, json: { message: "Detail unavailable." } });
         if (route.request().method() === "PUT") {
           saveAttempts++;
           if (saveAttempts === 1) return route.fulfill({ status: 409, json: { message: "Please retry the update." } });
@@ -41,7 +44,9 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
           table.owner = body.owner;
         }
         return route.fulfill({ json: { data: table } });
-      case "/api/assets/42/ddl": return route.fulfill({ json: { ddl } });
+      case "/api/assets/42/ddl":
+        if (failDDL) return route.fulfill({ status: 503, json: { message: "Statement unavailable." } });
+        return route.fulfill({ json: { ddl } });
       case "/api/system/public-config": return route.fulfill({ json: { data: { site: { display_name: "DAP" } } } });
       case "/api/assets/domains": return route.fulfill({ json: { items: [{ name: "Commerce", count: 1 }] } });
       case "/api/assets/layers": return route.fulfill({ json: { items: [{ code: "DWD", cn: "Curated detail", count: 1 }] } });
@@ -52,6 +57,9 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/data-warehouse/order_items?assetId=42&fieldId=99");
   await expect(page.locator("#asset-field-99")).toBeFocused();
+  const ddlRequests = () => requests.filter(path => path.endsWith("/ddl"));
+  expect(ddlRequests()).toEqual([]);
+  expect(requests).not.toContain("GET /api/assets/tables");
   const risk = page.getByRole("region", { name: "Asset risks" });
   await expect(risk).toContainText("Missing retention policy");
   await expect(risk).toContainText("Warning");
@@ -89,7 +97,12 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await page.setViewportSize({ width: 1440, height: 900 });
   await filter.fill("absent_field");
   await expect(page.locator(".asset-field-empty-row")).toHaveText("No fields match “absent_field”.");
+  failDetail = true;
   await page.getByRole("button", { name: "Edit table" }).click();
+  await expect(page.getByText("Could not load the editor")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  failDetail = false;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.locator(".editor-sub")).toHaveText("Current table: commerce.order_items");
   const owner = page.getByRole("textbox", { name: "Owner" });
   await owner.fill("Catalog team");
@@ -100,6 +113,22 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await save.click();
   await expect(page.locator(".asset-detail-page .dh-meta")).toContainText("Catalog team");
   expect(saveAttempts).toBe(2);
+
+  expect(ddlRequests()).toEqual([]);
+  const details = requests.filter(path => path === "GET /api/assets/42").length;
+  failDDL = true;
+  await page.getByRole("tab", { name: "Create statement" }).click();
+  await expect(page.getByText("Could not load the create statement")).toBeVisible();
+  await expect(risk).toContainText("Missing retention policy");
+  failDDL = false;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.locator(".ddl-code")).toHaveText(ddl);
+  await page.getByRole("tab", { name: "Fields" }).click();
+  await expect(page.locator(".field-table-scroll")).toBeVisible();
+  await page.getByRole("tab", { name: "Create statement" }).click();
+  await expect(page.locator(".ddl-code")).toHaveText(ddl);
+  expect(ddlRequests()).toEqual(["GET /api/assets/42/ddl", "GET /api/assets/42/ddl"]);
+  expect(requests.filter(path => path === "GET /api/assets/42")).toHaveLength(details);
 
   ddl = "";
   await page.goto(detailUrl);
@@ -161,4 +190,48 @@ test("long domain names leave the layer and group count readable on mobile", asy
     expect.soft(overflow, path).toBeLessThanOrEqual(1);
     expect.soft(lines, path).toBe(1);
   }
+});
+
+test("a late create statement cannot replace one for the same name in a different schema", async ({ page }) => {
+  test.skip(process.env["VITE_API_MODE"] !== "remote", "Uses intercepted HTTP responses.");
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  const ddl: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me") return route.fulfill({ status: 401, json: {} });
+    if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "strict", exportEnabled: false } });
+    if (path === "/api/system/public-config") return route.fulfill({ json: { data: { site: { display_name: "DAP" } } } });
+    if (path === "/api/assets/42" || path === "/api/assets/43") {
+      const assetId = path.endsWith("42") ? 42 : 43;
+      return route.fulfill({ json: { data: {
+        assetId, name: "orders", schema: assetId === 42 ? "north" : "south",
+        layer: "DWD", fieldCount: 0, fields: [],
+      } } });
+    }
+    if (path.endsWith("/ddl")) {
+      ddl.push(path);
+      if (path === "/api/assets/42/ddl") await held;
+      const schema = path === "/api/assets/43/ddl" ? "south" : "north";
+      return route.fulfill({ json: { ddl: `CREATE TABLE ${schema}.orders (id INT);` } });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/data-warehouse/orders?assetId=42&tab=ddl");
+  try {
+    await expect(page.getByText("Loading create statement")).toBeVisible();
+    await expect.poll(() => ddl).toEqual(["/api/assets/42/ddl"]);
+    await page.evaluate(() => {
+      history.pushState({}, "", "/data-warehouse/orders?assetId=43&tab=ddl");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await expect(page.locator(".ddl-code")).toContainText("south.orders");
+  } finally {
+    release();
+  }
+  await page.getByRole("tab", { name: "Fields" }).click();
+  await page.getByRole("tab", { name: "Create statement" }).click();
+  await expect(page.locator(".ddl-code")).toContainText("south.orders");
+  expect(ddl).toEqual(["/api/assets/42/ddl", "/api/assets/43/ddl"]);
 });

@@ -184,3 +184,7 @@ JDBC 适配器检查 `p_asset_field(asset_id, is_deleted)` 的有序键、非唯
 治理待办、资产关联和历史表均按 `todo_id` 做 HASH 分布。两张子表与待办的关系由服务维护，适配器不创建物理外键。JDBC 增量检查列、主键、唯一约束和索引，补齐缺少的表和普通索引。遇到结构冲突会停止，迁移记录保留在上一个已确认版本。
 
 离线检查和模拟 JDBC 测试覆盖安装、重试和冲突。在目标 DWS 验收时，另行核对同一待办并发提交只成功一次、写审计失败时事务回滚，以及资产删除后的分页和导出过滤。回退应用保留新增表。参见[部署步骤](../../DEPLOYMENT.md#5-database-migration)。
+
+## `0028_indicator_source_field`
+
+JDBC 适配器核对 `p_indicator_source(source_asset_id, source_field_id)`，复用 0026 的普通非唯一 B-tree 前缀和同名冲突规则。早期增量在缺表时仅安装当时的来源顺序索引，新增查找索引由 0028 独立核验、创建或采纳。保留原有分布键和按指标排序的索引。回退应用保留新增索引。离线与模拟 JDBC 已覆盖，真实 DWS **NOT RUN**。实例验证见[核验清单](REAL_DWS_VALIDATION.md#0028_indicator_source_field-preflight)。

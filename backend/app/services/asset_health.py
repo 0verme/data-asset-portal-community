@@ -12,7 +12,6 @@ from ..db.facade import database_transaction
 from ..db.lineage_audit_v1 import fact
 from ..db.tables import asset_field, indicator_item, indicator_source, menu_table
 from . import lineage_audit
-from .readiness import present
 
 LOGGER = logging.getLogger(__name__)
 MAX_PUBLIC_FACTS = 5
@@ -45,14 +44,12 @@ def _risk(row, code, *, severity="warning", count=None):
     return result
 
 
-def _field_gaps(db, asset_id):
-    c = asset_field.c
-    return db.fetch_rows(
-        select(func.count().label("n")).select_from(asset_field).where(
-            c.asset_id == asset_id, c.is_deleted == "N",
-            or_(~present(c.field_cn_name), ~present(c.field_desc)),
-        )
-    )[0]["n"]
+def _field_gaps(field_rows):
+    # Use the same active rows as the response, before the display-name fallback.
+    return sum(
+        not str(item["field_cn_name"] or "").strip() or not str(item["field_desc"] or "").strip()
+        for item in field_rows
+    )
 
 
 def _invalid_references(db, asset_id):
@@ -106,7 +103,7 @@ def _open_facts(row, viewer):
         return risks
 
 
-def asset_risks(row, db, viewer):
+def asset_risks(row, db, viewer, field_rows):
     if viewer is None or viewer.profile != "internal" or "asset:read" not in viewer.permissions:
         return []
     try:
@@ -124,7 +121,7 @@ def asset_risks(row, db, viewer):
                     ("layer_code", "MISSING_LAYER"), ("domain_code", "MISSING_DOMAIN"),
                 ) if metadata_state(row, key) == "missing"
             ]
-            if gaps := _field_gaps(db, row["asset_id"]):
+            if gaps := _field_gaps(field_rows):
                 risks.append(_risk(row, "FIELD_DESCRIPTION_GAPS", count=gaps))
             if "indicator" in menus and "indicator:read" in viewer.permissions:
                 if broken := _invalid_references(db, row["asset_id"]):

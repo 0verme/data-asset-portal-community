@@ -35,7 +35,7 @@ python backend/scripts/schema_migrate.py baseline --profile <profile> --dry-run
 python backend/scripts/schema_migrate.py baseline --profile <profile>
 ```
 
-SQLite 早期库由 `0017_indicator_source_lineage` 创建 `p_indicator_source` 时保留五处历史列声明。`is_deleted` 的 `VARCHAR(1)`、两个审计人列的 `VARCHAR(64)` 和基线的 `TEXT` 均为 TEXT affinity。两个审计时间列的 `DATETIME` 与基线的 `TIMESTAMP` 均为 NUMERIC affinity。数据库已到包内 head、源表及其索引的建表定义符合 0017、结构校验只发现这五处已知差异时，在线 `verify` 输出 `verify=ok` 和 `compatibility=sqlite_0017_indicator_source_types`。这行提示表示数据库仍保留历史声明。基线采纳的 `baseline --dry-run` 和 `baseline` 对这五处差异继续报错。升级前先备份并验证可还原性，再在恢复副本上验收。参见 [#809](https://github.com/0verme/data-asset-portal-community/issues/809)。
+SQLite 早期库由 `0017_indicator_source_lineage` 创建 `p_indicator_source` 时保留五处历史列声明。`is_deleted` 的 `VARCHAR(1)`、两个审计人列的 `VARCHAR(64)` 和基线的 `TEXT` 均为 TEXT affinity。两个审计时间列的 `DATETIME` 与基线的 `TIMESTAMP` 均为 NUMERIC affinity。数据库已到包内 head、除一个已校验通过的 0028 来源字段索引外，源表及原索引的定义与 0017 完全相同、结构校验只发现这五处已知差异时，在线 `verify` 输出 `verify=ok` 和 `compatibility=sqlite_0017_indicator_source_types`。这行提示表示数据库仍保留历史声明。基线采纳的 `baseline --dry-run` 和 `baseline` 对这五处差异继续报错。升级前先备份并验证可还原性，再在恢复副本上验收。参见 [#809](https://github.com/0verme/data-asset-portal-community/issues/809)。
 
 离线检查四类基线：
 
@@ -56,6 +56,12 @@ DWS logical relationship inventory 由测试层的显式 contract 守护：逐�
 - 同名对象须与非唯一索引的列和顺序一致。异名普通非唯一 B-tree 的前两列相同即可复用，包括后接 `field_order` 的索引。部分、表达式、不可见或不可用的索引不能替代完整查找。历史 PG 和 DWS 独立脚本中的 `(asset_id, field_name)`、`(asset_id, field_order)` 保留原用途，均缺少删除标记。
 - 遇到同名冲突时停止升级并核对定义，不覆盖现存对象。即使存在异名可用索引，也检查同名索引所属表（MySQL 按表区分索引名）及唯一性。DWS 走 JDBC 检查、创建或采纳并复核。上线前在目标实例验证系统目录查询和实际执行计划。
 - 回退应用时保留索引和 ledger。若需恢复原物理结构，在停写后按升级前的备份恢复并核对版本。不要删除复用的自有索引或手工改写 ledger。
+
+### 指标来源字段反查索引
+
+`0028_indicator_source_field` 接在 `0027_governance_todos` 之后，在四种基线和增量路径增加非唯一索引 `idx_p_indicator_source_field`，键为 `p_indicator_source(source_asset_id, source_field_id)`。详情诊断按表和已删除字段逐对判断是否仍被启用的指标引用。同一张表可能有大量来源，仅用表 ID 无法缩小到目标字段。原有 `idx_p_indicator_source_lookup` 按指标读取有序来源，继续保留。
+
+沿用[资产字段查询索引](#资产字段查询索引)的备份、维护窗口、同名冲突、异名前缀复用与回退步骤。已有索引须以这两列依次开头，可含额外尾列。规范名称只接受精确的非唯一双列定义。重复执行应无新增 DDL。检查新增索引的写入成本，并用同一字段同时作为结果和来源的样例确认只计一次。SQLite 历史 0017 的兼容范围仍严格限定，额外索引或触发器会阻断该例外。DWS 见[增量兼容说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0028_indicator_source_field)。
 
 ### GaussDB(DWS) 8.1.3 fresh-baseline compatibility
 

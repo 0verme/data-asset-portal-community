@@ -49,6 +49,7 @@ REVISION_ORDER = (
     "0025_mapping_reference",
     "0026_asset_field_lookup",
     "0027_governance_todos",
+    "0028_indicator_source_field",
 )
 
 OPEN_MODULE_TABLES = (
@@ -645,6 +646,8 @@ class FakeDwsDatabase:
         if spec is None:
             raise AssertionError(f"unknown canonical table: {name}")
         table = self._table_from_spec(name, spec)
+        # Explicit indexes become visible only when CREATE INDEX runs.
+        table.indexes.clear()
         for check in re.finditer(r"CHECK\s*\((?P<expression>[^()]*)\)", sql, re.I):
             expression = check.group("expression").strip()
             if "status_code" in expression:
@@ -820,7 +823,9 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0027_governance_todos":
+    if revision == "0028_indicator_source_field":
+        database.remove_index("p_indicator_source", "idx_p_indicator_source_field")
+    elif revision == "0027_governance_todos":
         for table in ("p_governance_todo_asset", "p_governance_todo_event", "p_governance_todo"):
             database.remove_table(table)
     elif revision == "0026_asset_field_lookup":

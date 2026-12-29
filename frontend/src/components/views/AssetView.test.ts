@@ -34,7 +34,7 @@ test("asset detail and editor compose controls only from DAP adapters", async ()
     read("./AssetView.tsx"),
   ]);
 
-  assert.match(detail, /import \{ Button, Input, Tabs \} from "\.\.\/ui\/index\.ts"/);
+  assert.match(detail, /import \{ Button, ErrorState, Input, LoadingState, Tabs \} from "\.\.\/ui\/index\.ts"/);
   assert.match(detail, /<Tabs[\s\S]*?appearance="line"[\s\S]*?value=\{tab\}[\s\S]*?onValueChange=\{onTabChange\}/);
   assert.match(detail, /className="asset-detail-tab-count"[\s\S]*?\{fields\.length\}/);
   assert.doesNotMatch(detail, /appearance="segmented"|<Badge/);
