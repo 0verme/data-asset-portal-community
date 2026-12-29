@@ -89,6 +89,8 @@ def _register_api_asset_routes(app: FastAPI, service: Any) -> None:
         ),
         page: str | None = Query(default=None),
         page_size: str | None = Query(default=None, alias="pageSize"),
+        view: str | None = Query(default=None),
+        include_system_facets: bool = Query(default=True, alias="includeSystemFacets"),
         readiness: dict = Depends(readiness_filter("apiAsset", "api_asset:read")),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
@@ -102,6 +104,8 @@ def _register_api_asset_routes(app: FastAPI, service: Any) -> None:
                 downstream_system_id=downstream_system_id,
                 page=page,
                 page_size=page_size,
+                view=view,
+                include_system_facets=include_system_facets,
                 **readiness,
             )
             profile = profile_for_request(context, authorization)
@@ -113,38 +117,42 @@ def _register_api_asset_routes(app: FastAPI, service: Any) -> None:
             return error_response(error)
         return JSONResponse(content=validate_contract(data, ApiAssetListResponse))
 
+    @router.get("/systems", response_model=None, name="systems")
     @router.get("/downstream-systems", response_model=None)
     def downstream_systems(
         keyword: str | None = Query(default=None),
+        page: str | None = Query(default=None),
+        page_size: str | None = Query(default=None, alias="pageSize"),
+        used_only: bool = Query(default=False, alias="usedOnly"),
+        selected_id: str | None = Query(default=None, alias="selectedId"),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        profile = profile_for_request(context, authorization)
         try:
-            data = {"items": current_service.get_downstream_systems(keyword)}
+            if page is None and page_size is None and not used_only and selected_id is None:
+                data = {"items": current_service.get_downstream_systems(keyword)}
+            else:
+                data = current_service.get_downstream_systems_page(
+                    keyword=keyword, page=page, page_size=page_size, used_only=used_only,
+                    selected_id=selected_id, profile=profile,
+                )
         except ApiAssetError as error:
             return error_response(error)
-        profile = profile_for_request(context, authorization)
         return JSONResponse(content=redact_public_api_asset(data, profile=profile))
-
-    @router.get("/systems", response_model=None)
-    def systems(
-        keyword: str | None = Query(default=None),
-        current_service: Any = Depends(get_service),
-        context: Any = Depends(get_request_context),
-        authorization: Any = Depends(get_authorization_service),
-    ):
-        return downstream_systems(keyword, current_service, context, authorization)
 
     @router.get("/{api_code}", response_model=None)
     def detail(
         api_code: str,
+        view: str | None = Query(default=None),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
-            data = {"data": current_service.get_asset(api_code)}
+            options = {"view": "reader"} if view == "reader" else {}
+            data = {"data": current_service.get_asset(api_code, **options)}
             profile = profile_for_request(context, authorization)
             data["data"] = redact_public_api_asset(data["data"], profile=profile)
         except ApiAssetError as error:

@@ -1,0 +1,79 @@
+"""Bound API asset navigation and the public system master picker."""
+
+from sqlalchemy import and_, case, func, literal, null, or_, select, true, union_all
+
+from ..db.catalog_labels import public_catalog_label
+from ..db.field_labels import FieldSearchText
+from ..db.tables import api_asset, system_table
+from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
+
+
+def facet_statement(provider, filters):
+    """Keep low-cardinality buckets global, optionally counting an exact filter in the same pass."""
+    c = api_asset.c
+    active = c.is_deleted == "N"
+    count = func.count().label("count")
+    matched = [func.count(case((and_(*filters), 1))).label("matched")] if filters else []
+    if provider == "mysql":
+        # ai_ci groups GET and get together. Folding pairs in Python could
+        # split an existing bucket if its spelling varies between statuses.
+        return union_all(
+            select(c.status_code, null().label("method_code"), count, *matched)
+            .where(active).group_by(c.status_code),
+            select(null(), c.method_code, count, *([literal(0)] if filters else []))
+            .where(active).group_by(c.method_code),
+        )
+    return (
+        select(c.status_code, c.method_code, count, *matched)
+        .where(active)
+        .group_by(c.status_code, c.method_code)
+    )
+
+
+def system_columns():
+    c = system_table.c
+    return (
+        c.system_id.label("id"), c.system_code.label("code"), c.system_name.label("name"),
+        c.system_abbr.label("short_name"), c.system_type.label("type"), c.status_code.label("status"),
+    )
+
+
+def system_page_statement(*, keyword, profile, used_only, selected_id, page, page_size):
+    """One snapshot for the exact total, a stable page and an independent selected identity."""
+    c = system_table.c
+    options = select(*system_columns()).where(c.is_deleted == "N")
+    if used_only:
+        key = api_asset.c.system_id
+        used = (
+            select(key, func.count().label("count"))
+            .where(api_asset.c.is_deleted == "N", key.is_not(None))
+            .group_by(key)
+            .cte("api_usage")
+        )
+        options = options.join(used, used.c.system_id == c.system_id).add_columns(used.c.count)
+
+    # Match the native select's literal substring on the *visible* label,
+    # including whitespace. Never let a hidden locator affect the count.
+    term = str(keyword or "").lower()
+    filtered = options
+    if term:
+        pattern = f"%{escape_like_keyword(term)}%"
+        filtered = filtered.where(or_(*(
+            FieldSearchText(public_catalog_label(column, profile), term).like(
+                pattern, escape=LIKE_ESCAPE_CHAR,
+            )
+            for column in (c.system_name, c.system_abbr)
+        )))
+
+    matches = filtered.cte("matching_systems")
+    # LEFT JOIN keeps a total even for an empty or out-of-range page.
+    total = select(func.count().label("matched_total")).select_from(matches).subquery()
+    offset = min((page - 1) * page_size, 2**63 - 1)
+    chunk = select(matches).order_by(matches.c.name, matches.c.id).limit(page_size).offset(offset).subquery()
+    rows = select(chunk, total.c.matched_total, literal(0).label("is_selected")).select_from(
+        total.outerjoin(chunk, true())
+    )
+    if selected_id is not None:
+        rows = union_all(rows, options.where(c.system_id == selected_id).add_columns(null(), literal(1)))
+    result = rows.subquery()
+    return select(result).order_by(result.c.is_selected, result.c.name, result.c.id)

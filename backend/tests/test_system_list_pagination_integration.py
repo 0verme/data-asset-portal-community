@@ -191,6 +191,127 @@ class _SystemPaginationContract:
         # Synthetic query binds only; no credentials or connection configuration.
         print(f"Pagination SQL [{self.provider}] execute_ms={duration:.3f}: {sql}; binds={params!r}")
 
+    def test_api_catalog_projects_bounded_systems_and_summaries(self):
+        from backend.app.db.tables import api_asset, api_relation, system_table
+        from backend.app.services.api_asset_service import ApiAssetService
+
+        svc = ApiAssetService()
+        prefix = self.prefix.upper()
+        start = next_pk(self.profile, system_table, system_table.c.system_id)
+        first = next_pk(self.profile, api_asset, api_asset.c.api_pk)
+        relation = next_pk(self.profile, api_relation, api_relation.c.relation_pk)
+        codes = [f"{prefix}A{i:02}" for i in range(32)]
+        system_codes = [f"{prefix}S{i:02}" for i in range(30)]
+
+        def cleanup():
+            with database_transaction():
+                execute_statements_core(self.profile, [
+                    delete(api_relation).where(api_relation.c.api_code == codes[0]),
+                    delete(api_asset).where(api_asset.c.api_code.in_(codes)),
+                    delete(system_table).where(system_table.c.system_code.in_(system_codes)),
+                ])
+
+        def seed(lo, hi):
+            with database_transaction():
+                svc._db.insert_rows(system_table, [
+                    dict(system_id=start + i, system_code=system_codes[i], system_name=prefix + "Café%_~",
+                         system_abbr="password=fixtureOnly" if i == 0 else "SYS", system_type="business",
+                         status_code="disabled" if i == 3 else "enabled", is_deleted="Y" if i == 4 else "N")
+                    for i in range(lo, min(hi, 30))
+                ])
+                svc._db.insert_rows(api_asset, [
+                    dict(api_pk=first + i, api_code=codes[i], api_name=prefix + "API", path_text="/fixture",
+                         method_code=("GET", "get", "POST", "Póst")[i % 4],
+                         status_code=("enabled", "disabled", "ENABLED", "disabled")[i % 4],
+                         system_id=None if i == 31 else start + i % 30,
+                         owner_dept_name="test", owner_name="test", description_text="details", remark_desc="note",
+                         is_deleted="Y" if i == 5 else "N")
+                    for i in range(lo, hi)
+                ])
+                if not lo:
+                    svc._db.insert_rows(api_relation, [
+                        dict(relation_pk=relation + i, api_code=codes[0], relation_type="table",
+                             target_code=f"{prefix}T{i}", sort_no=i)
+                        for i in range(12)
+                    ])
+
+        def measured(read):
+            sizes = []
+            original = svc._rows
+
+            def record(statement):
+                rows = original(statement)
+                sizes.append(len(rows))
+                return rows
+
+            self.executed_sql.clear()
+            with patch.object(svc, "_rows", record):
+                data = read()
+            # Standalone reads use the SQLAlchemy engine. Page transactions also
+            # pass through the DB-API recorder, including their actual SQL text.
+            if self.executed_sql:
+                self.assertEqual(len(sizes), len(self.executed_sql))
+            return data, sizes
+
+        def pick(**opts):
+            return svc.get_downstream_systems_page(page_size=2, profile="strict", **opts)
+
+        self.addCleanup(cleanup)
+        for lo, hi, expected in ((0, 7, 5), (7, 32, 28)):
+            seed(lo, hi)
+            # Positive control for the detector. The compatibility calls still return complete collections.
+            legacy, sizes = measured(lambda: svc.get_downstream_systems(prefix))
+            self.assertGreater(len(legacy), 3)
+            self.assertGreater(sum(sizes), 3)
+            used, sizes = measured(lambda: pick(keyword=prefix, used_only=True, selected_id=str(start + 3)))
+            self.assertEqual((expected, [start, start + 1]), (used["total"], [s["id"] for s in used["items"]]))
+            self.assertEqual((start + 3, "disabled"), (used["selected"]["id"], used["selected"]["status"]))
+            self.assertEqual(1 if lo == 0 else 2, used["items"][0]["count"])
+            self.assertEqual([3], sizes)
+            self.assertEqual(0, pick(keyword=prefix + "cafe")["total"])
+            self.assertEqual(0, pick(keyword="fixtureOnly")["total"])
+            self.assertEqual(expected + 1, pick(keyword=prefix + "CAFÉ%_~")["total"])
+            self.assertIsNone(pick(keyword=prefix, selected_id=start + 4)["selected"])
+            self.assertIsNone(pick(keyword=prefix, used_only=True, selected_id=start + 5)["selected"])
+            deep = pick(keyword=prefix, page=50, selected_id=start + 5)
+            self.assertEqual(([], expected + 1, 50, start + 5),
+                             (deep["items"], deep["total"], deep["page"], deep["selected"]["id"]))
+
+            full, sizes = measured(lambda: svc.get_assets_page(keyword=prefix, page_size=2))
+            self.assertGreater(sum(sizes), 14)
+            summary, sizes = measured(lambda: svc.get_assets_page(
+                keyword=prefix, page_size=2, view="summary", include_system_facets=False,
+            ))
+            self.assertEqual(2, len(sizes))
+            self.assertEqual(2, sizes[-1])
+            self.assertFalse(any(token in sql for sql, _, _ in self.executed_sql
+                                 for token in ("p_api_param", "p_api_response_field", "p_api_relation", "remark_desc")))
+            self.assertEqual([dict(item, description="", remark="", params=[], responseFields=[], relations=[])
+                              for item in full["items"]], summary["items"])
+            self.assertEqual(hi - 1, summary["total"])
+            last = svc.get_assets_page(keyword=codes[0], page_size=2, page=99, view="summary")
+            self.assertEqual((1, 1, codes[0]), (last["total"], last["page"], last["items"][0]["code"]))
+            self.assertEqual(0, svc.get_assets_page(keyword=prefix + "absent", page=20)["total"])
+            self.assertEqual({}, summary["facets"]["downstreamSystemId"])
+            for key, column in (("method", api_asset.c.method_code), ("status", api_asset.c.status_code)):
+                # MySQL ai_ci combines spellings across status/method pairs. Keep the exact database buckets.
+                buckets = fetch_all_core(self.profile, select(column, func.count()).where(
+                    api_asset.c.is_deleted == "N").group_by(column))[1]
+                self.assertEqual(dict(buckets), summary["facets"][key])
+            page, sizes = measured(lambda: svc.get_assets_page(
+                downstream_system_id=str(start + 4), page=9, view="summary", include_system_facets=False,
+            ))
+            self.assertEqual((1, 1, codes[4]), (page["total"], page["page"], page["items"][0]["code"]))
+            self.assertEqual(2, len(sizes))
+            self.assertFalse(any("description_text" in sql for sql, _, _ in self.executed_sql))
+            nav, sizes = measured(lambda: svc.get_assets_page(view="navigation"))
+            self.assertEqual(([], summary["facets"], summary["stats"]), (nav["items"], nav["facets"], nav["stats"]))
+            self.assertEqual(1, len(sizes))
+            self.assertNotIn("p_system", self.executed_sql[0][0])
+            reader, sizes = measured(lambda: svc.get_asset(codes[0], view="reader"))
+            self.assertEqual([1, 12], sizes)
+            self.assertEqual(full["items"][0], reader)
+
     def test_upstream_real_filter_count_stable_pages_and_legacy(self):
         ids = []
         for page, count in ((1, 3), (2, 3), (3, 1), (4, 0)):

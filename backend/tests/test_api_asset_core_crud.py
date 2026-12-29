@@ -59,13 +59,13 @@ class ApiAssetCoreCrudTests(unittest.TestCase):
                 self.assertNotIn("dwp.", str(compiled))
 
     def test_paginated_list_counts_filters_limits_only_current_page_and_keeps_global_facets(self):
+        self.service._provider = MagicMock(return_value="postgres")
         self.service._db.fetch_rows = MagicMock(side_effect=[
-            [{"total": 5}],
-            [self.row],
+            [{"status_code": "enabled", "method_code": "GET", "count": 7},
+             {"status_code": "enabled", "method_code": "POST", "count": 1}],
+            [{"system_id": 3, "count": 6}],
+            [dict(self.row, matched_total=5)],
             [], [], [],
-            [{"value": "enabled", "count": 8}],
-            [{"value": "GET", "count": 7}],
-            [{"value": 3, "count": 6}],
         ])
 
         result = self.service.get_assets_page(
@@ -79,16 +79,13 @@ class ApiAssetCoreCrudTests(unittest.TestCase):
         self.assertEqual(7, result["facets"]["method"]["GET"])
         self.assertEqual(6, result["facets"]["downstreamSystemId"]["3"])
         self.assertEqual({"total": 8}, result["stats"])
-        count_statement, page_statement = [
-            call.args[0] for call in self.service._db.fetch_rows.call_args_list[:2]
-        ]
-        for statement in (count_statement, page_statement):
-            self._assert_portable(statement)
-            compiled = str(statement.compile(dialect=sqlite.dialect()))
-            self.assertIn("api_name", compiled)
-            self.assertIn("status_code", compiled)
-            self.assertIn("method_code", compiled)
-            self.assertIn("system_id", compiled)
+        self.assertEqual(6, self.service._db.fetch_rows.call_count)
+        page_statement = self.service._db.fetch_rows.call_args_list[2].args[0]
+        self._assert_portable(page_statement)
+        compiled = str(page_statement.compile(dialect=sqlite.dialect()))
+        self.assertIn("count(*) OVER", compiled)
+        for column in ("api_name", "status_code", "method_code", "system_id"):
+            self.assertIn(column, compiled)
         page_sql = str(page_statement.compile(dialect=sqlite.dialect())).upper()
         self.assertIn("LIMIT", page_sql)
         self.assertIn("OFFSET", page_sql)
