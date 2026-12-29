@@ -45,7 +45,8 @@ function moduleReadinessRefreshKey(
   switch (module) {
     case "dwm":
     case "data-warehouse":
-      return `dwm:${context.asset.totalTables}:${context.asset.tables.length}:${context.asset.homeLoading}:${context.asset.homeError}`;
+      // Global readiness changes on writes, independently of the selected page.
+      return `dwm:${context.asset.readinessRevision}`;
     case "mapping":
       return `mapping:${context.mappingRoute.sourceSystemId}:${context.mappingRoute.tablePk}`;
     case "root":

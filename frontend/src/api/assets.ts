@@ -603,9 +603,10 @@ export async function getAssetFields(identity: AssetIdentity | string): Promise<
   return getMockAssetFields(identity);
 }
 
-export async function getAssetDDL(identity: AssetIdentity | string): Promise<DDLNormalizedResult> {
+export async function getAssetDDL(identity: AssetIdentity | string, signal?: AbortSignal): Promise<DDLNormalizedResult> {
   if (API_MODE === 'remote') {
     const payload = await requestRemote(assetResourcePath(identity, '/ddl'), {
+      signal,
       timeout: LONG_REQUEST_TIMEOUT,
     });
     return normalizeDDLResponse(payload);

@@ -359,6 +359,8 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 回退应用时，先停止待办写入、记录并停用该菜单，再同时切回原版前后端。保留三张新增表、角色映射与迁移记录。旧版不识别新权限，回退期间暂停编辑相关角色，避免丢失映射。恢复新版时用新版 CLI 核验结构，复核权限与历史记录后恢复菜单设置。如需回退整个数据库，先核对备份时间点后的变更并在隔离库演练恢复。`db_to_init_sql.py` 的导出范围不含治理待办，不能用于完整恢复。
 
+升级到 `0028_indicator_source_field` 前，检查 `p_indicator_source` 的[现有索引与复用条件](backend/schema/README.md#指标来源字段反查索引)、磁盘空间、锁等待风险和可恢复备份。先在隔离副本演练，维护窗口内执行迁移及核验，复查表详情中的失效字段引用。回退应用时保留索引与迁移记录。需回退整个数据库时，停写后使用已验证的备份，并核对备份之后的业务变更。
+
 ### 5.1 Fresh database
 
 `schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：

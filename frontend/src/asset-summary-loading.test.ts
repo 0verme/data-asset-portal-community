@@ -16,7 +16,8 @@ test("asset home uses paged summaries while detail fields load on navigation", a
   assert.match(api, /summary: true/);
   assert.match(hook, /getAssetTablePage\(/);
   assert.doesNotMatch(hook, /getAssetFields\(/);
-  assert.match(hook, /setDetailFields\(asset\.fields \|\| \[\]\)/);
+  assert.match(hook, /detailFields: detailAsset\?\.fields \|\| \[\]/);
+  assert.doesNotMatch(hook, /getAssetDDL\(/);
   assert.match(home, /fieldCount\(table\)/);
   assert.match(home, /assetId \?\? table\.name/);
   assert.match(home, /AssetBusinessMeaning/);

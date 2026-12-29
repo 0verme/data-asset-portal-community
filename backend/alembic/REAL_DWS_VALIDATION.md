@@ -52,6 +52,10 @@ On a disposable copy, confirm the metadata preflight includes `relation names`. 
 
 Test an absent index, a valid non-unique B-tree with the same leading keys under another name, and a conflicting canonical name separately. The first case should build `idx_p_asset_field_active`, the second should reuse the existing index and the third should stop before advancing the ledger. Compare active field counts and the plan for a deep summary page. Repeat the apply and confirm no additional DDL.
 
+## `0028_indicator_source_field` preflight
+
+Repeat the preceding metadata, backup, locking and adoption checks for `idx_p_indicator_source_field` on `p_indicator_source(source_asset_id, source_field_id)`. Test upgrading from 0027 and an older database without the source table. Confirm the source order index survives. Compare the plan and counts for deleted fields when many source rows share an asset. Check that multiple references to a single field produce one diagnostic count. Measure per-node index space and write cost. Record the server build, transaction results and repeat application before deployment.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.

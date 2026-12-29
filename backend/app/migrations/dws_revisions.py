@@ -201,7 +201,9 @@ def _baseline_statements(ctx: DwsRevisionContext, tables: Sequence[str]) -> list
         _render_schema_qualified_identifiers(
             statement, CANONICAL_BASELINE_SCHEMAS, ctx.schema
         )
-        for statement in baseline_table_statements("dws", list(tables), ctx.root)
+        # A missing table at an earlier revision must not create later lookups
+        # before their own conflict and adoption checks have run.
+        for statement in baseline_table_statements("dws", list(tables), ctx.root, defer_lookups=True)
     ]
 
 
@@ -2185,6 +2187,13 @@ class GovernanceTodos(ManualGovernance):
     tables = ("p_governance_todo", "p_governance_todo_asset", "p_governance_todo_event")
 
 
+class IndicatorSourceFieldLookup(OrderedLookupIndex):
+    revision = "0028_indicator_source_field"
+    table = "p_indicator_source"
+    index = "idx_p_indicator_source_field"
+    columns = ("source_asset_id", "source_field_id")
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2225,6 +2234,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     MappingReference(),
     AssetFieldLookup(),
     GovernanceTodos(),
+    IndicatorSourceFieldLookup(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

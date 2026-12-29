@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS p_indicator_source (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE INDEX idx_p_indicator_source_lookup
   ON p_indicator_source (indicator_pk, is_deleted, source_order);
+CREATE INDEX idx_p_indicator_source_field
+  ON p_indicator_source (source_asset_id, source_field_id);
 CREATE TABLE IF NOT EXISTS p_indicator_path_config (
   id BIGINT PRIMARY KEY, parent_id BIGINT, path_code VARCHAR(64) NOT NULL UNIQUE,
   path_name VARCHAR(256) NOT NULL, dimension_code VARCHAR(16) NOT NULL,

@@ -15,8 +15,10 @@
 import React, { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { AssetTableField, AssetTableItem } from "../api/assets.ts";
-import { Button, Input, Tabs } from "../ui/index.ts";
+import { getAssetDDL, type AssetTableField, type AssetTableItem } from "../api/assets.ts";
+import type { DDLNormalizedResult } from "../utils/ddlDialect.ts";
+import { getErrorMessage } from "../utils/ui.ts";
+import { Button, ErrorState, Input, LoadingState, Tabs } from "../ui/index.ts";
 import { getAssetFieldCount } from "../utils/assetFieldCount.ts";
 import { getQualifiedAssetTableName } from "../utils/assetTableName.ts";
 import { getWarehouseDomainLabel } from "./warehouseLabels.ts";
@@ -150,6 +152,45 @@ function DDLView({ asset, ddl, ddlDialectLabel }: DDLViewProps) {
   );
 }
 
+type DDLResponse =
+  | { asset: AssetTableItem; ok: true; data: DDLNormalizedResult }
+  | { asset: AssetTableItem; ok: false; error: unknown };
+
+function AssetDDL({ asset, active }: { asset: AssetTableItem; active: boolean }) {
+  const { t } = useTranslation("warehouse");
+  // A reload (including a viewer change) produces a different detail object.
+  const [response, setResponse] = React.useState<DDLResponse | null>(null);
+  const current = response?.asset === asset ? response : null;
+  React.useEffect(() => {
+    if (!active || current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Let a discarded mount (including StrictMode replay) cancel before dispatch.
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      void getAssetDDL({ assetId: asset.assetId, tableName: asset.name }, signal).then(
+        (data) => { if (!signal.aborted) setResponse({ asset, ok: true, data }); },
+        (error: unknown) => { if (!signal.aborted) setResponse({ asset, ok: false, error }); },
+      );
+    });
+    return () => controller.abort();
+  }, [active, asset, current]);
+
+  if (!active) return null;
+  if (!current) return <LoadingState title={t("ddlLoading")} desc={getQualifiedAssetTableName(asset.name, asset.schema)} />;
+  if (!current.ok) {
+    return (
+      <ErrorState
+        title={t("ddlError")}
+        desc={getErrorMessage(current.error)}
+        retryText={t("retry")}
+        onRetry={() => setResponse(null)}
+      />
+    );
+  }
+  return <DDLView asset={asset} ddl={current.data.ddl} ddlDialectLabel={current.data.ddlDialectLabel} />;
+}
+
 function EnumCell({ field }: { field: AssetTableField }) {
   if (!field.enum) return <span className="dash" style={{ color: "var(--ink-3)" }}>-</span>;
   if (/\s\/\s/.test(field.enum) && /-/.test(field.enum)) {
@@ -259,8 +300,6 @@ export interface DetailPageProps {
   targetField: AssetTableField | undefined;
   asset: AssetTableItem;
   fields: readonly AssetTableField[];
-  ddl: string;
-  ddlDialectLabel: string;
   tab: string;
   onTabChange: (tab: string) => void;
   onBack: () => void;
@@ -272,8 +311,6 @@ export function DetailPage({
   asset,
   fields,
   targetField,
-  ddl,
-  ddlDialectLabel,
   tab,
   onTabChange,
   onBack,
@@ -369,9 +406,8 @@ export function DetailPage({
         ]}
       />
       <div className="panel asset-detail-panel">
-        {tab === "fields"
-          ? <FieldsView key={targetField?.fieldId} fields={fields} targetField={targetField} />
-          : <DDLView asset={asset} ddl={ddl} ddlDialectLabel={ddlDialectLabel} />}
+        {tab === "fields" && <FieldsView key={targetField?.fieldId} fields={fields} targetField={targetField} />}
+        <AssetDDL asset={asset} active={tab === "ddl"} />
       </div>
     </div>
   );

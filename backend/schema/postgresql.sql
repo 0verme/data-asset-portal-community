@@ -216,6 +216,8 @@ CREATE TABLE IF NOT EXISTS dap.p_indicator_source (
 );
 CREATE INDEX IF NOT EXISTS idx_p_indicator_source_lookup
   ON dap.p_indicator_source (indicator_pk, is_deleted, source_order);
+CREATE INDEX IF NOT EXISTS idx_p_indicator_source_field
+  ON dap.p_indicator_source (source_asset_id, source_field_id);
 CREATE TABLE IF NOT EXISTS dap.p_indicator_path_config (
   id BIGINT PRIMARY KEY, parent_id BIGINT, path_code VARCHAR(64) NOT NULL UNIQUE,
   path_name VARCHAR(256) NOT NULL, dimension_code VARCHAR(16) NOT NULL,

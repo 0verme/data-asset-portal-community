@@ -12,7 +12,7 @@
   "loadingDescription": "正在准备表清单、主题域和分层信息。",
   "loadingLabel": "正在加载资产元数据",
   "detailLoadingTitle": "加载表详情",
-  "detailLoadingDescription": "正在准备 {{tableName}} 的字段与 DDL。",
+  "detailLoadingDescription": "正在加载 {{tableName}} 的字段。",
   "detailLoadingLabel": "正在加载表详情",
   "fieldUnavailableTitle": "无法定位引用字段",
   "fieldUnavailableDescription": "该字段在此表中不存在，或你没有查看权限。",
@@ -96,6 +96,8 @@
   "createTableStatement": "建表语句",
   "copyDdl": "复制 DDL",
   "ddlForTable": "{{tableName}} 的 DDL",
+  "ddlLoading": "正在加载建表语句",
+  "ddlError": "建表语句加载失败",
   "ddlEmpty": "此表暂无建表语句。",
   "filterFields": "在当前表内筛选字段",
   "fieldMatchCount_other": "命中 {{count}} 个",
@@ -252,6 +254,7 @@
   },
   "retry": "重新加载",
   "emptyFilters": "当前筛选条件下暂无数据表。",
+  "savedIdMismatch": "保存响应中的表 ID 与编辑目标不一致，请刷新核对保存结果。",
   "saveFailed": "保存表失败。",
   "deleteFailed": "删除表失败。"
 }

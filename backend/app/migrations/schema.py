@@ -584,7 +584,8 @@ def baseline_columns(dialect: str, root: Path = SCHEMA_ROOT) -> dict[str, set[st
 
 
 def baseline_table_statements(
-    dialect: str, tables: tuple[str, ...] | list[str] | set[str], root: Path = SCHEMA_ROOT
+    dialect: str, tables: tuple[str, ...] | list[str] | set[str], root: Path = SCHEMA_ROOT,
+    *, defer_lookups: bool = False,
 ) -> tuple[str, ...]:
     """Return canonical baseline DDL for *tables* and their explicit indexes.
 
@@ -604,12 +605,14 @@ def baseline_table_statements(
             continue
         index_match = re.search(
             r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?"
-            r"[A-Za-z0-9_\"`.]+\s+ON\s+(?P<table>[A-Za-z0-9_\"`.]+)",
+            r"(?P<index>[A-Za-z0-9_\"`.]+)\s+ON\s+(?P<table>[A-Za-z0-9_\"`.]+)",
             statement,
             re.I,
         )
         if index_match and _table_name(index_match.group("table")) in wanted:
-            statements.append(statement)
+            key = (_table_name(index_match.group("table")), _table_name(index_match.group("index")))
+            if not (defer_lookups and key in LOOKUP_INDEXES):
+                statements.append(statement)
     return tuple(statements)
 
 
@@ -1744,6 +1747,7 @@ def reflect_schema(connection, config: dict, expected: SchemaModel | None = None
 # named indexes keep their strict physical definition checks.
 LOOKUP_INDEXES = {
     ("p_asset_field", "idx_p_asset_field_active"),
+    ("p_indicator_source", "idx_p_indicator_source_field"),
 }
 
 
@@ -1838,14 +1842,26 @@ def _format_schema_mismatches(mismatches: list[SchemaMismatch]) -> str:
     return "Schema verification failed:\n" + "\n".join(summary) + ("\n\n" if summary else "") + details
 
 
-def _matches_sqlite_0017_source_ddl(connection) -> bool:
+def _matches_sqlite_0017_source_ddl(connection, expected: SchemaModel, actual: SchemaModel) -> bool:
+    # Exclude just the verified 0028 lookup (possibly a local prefix index).
+    # The historical table, original index and absence of other objects stay exact.
+    table = _SQLITE_0017_SOURCE_TABLE
+    lookup = expected.tables[table].indexes["idx_p_indicator_source_field"]
+    index, conflict = resolve_index(actual, actual.tables[table], lookup)
+    if conflict or index is None:
+        return False
     cursor = connection.cursor()
     try:
         cursor.execute(
-            "SELECT sql FROM dwp.sqlite_master WHERE tbl_name = ? ORDER BY type DESC, name",
+            "SELECT type, name, sql FROM dwp.sqlite_master WHERE tbl_name = ? ORDER BY type DESC, name",
             (_SQLITE_0017_SOURCE_TABLE,),
         )
-        return tuple(" ".join((sql or "").split()) for (sql,) in cursor.fetchall()) == _SQLITE_0017_SOURCE_DDL
+        objects = cursor.fetchall()
+        return len(objects) == len(_SQLITE_0017_SOURCE_DDL) + 1 and tuple(
+            " ".join((sql or "").split())
+            for kind, name, sql in objects
+            if not (kind == "index" and name.lower() == index.name)
+        ) == _SQLITE_0017_SOURCE_DDL
     finally:
         cursor.close()
 
@@ -1875,7 +1891,7 @@ def verify_schema(
         if mismatches == [
             SchemaMismatch(table, "type", name, canonical, legacy, "type drift")
             for name, (canonical, legacy) in _SQLITE_0017_SOURCE_TYPES.items()
-        ] and _matches_sqlite_0017_source_ddl(connection):
+        ] and _matches_sqlite_0017_source_ddl(connection, expected, actual):
             return "sqlite_0017_indicator_source_types"
     raise RuntimeError(_format_schema_mismatches(mismatches))
 

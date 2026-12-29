@@ -314,6 +314,7 @@ indicator_source = _table(
     Column("created_at", DateTime),
     Column("updated_by", String(64), nullable=False),
     Column("updated_at", DateTime),
+    Index("idx_p_indicator_source_field", "source_asset_id", "source_field_id"),
 )
 
 indicator_change_log = _table(

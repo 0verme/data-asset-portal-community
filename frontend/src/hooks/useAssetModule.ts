@@ -15,7 +15,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteAssetTable,
-  getAssetDDL,
   getAssetDetail,
   getAssetTablePage,
   getDomains,
@@ -44,7 +43,6 @@ import {
 import { useSmartBack } from './useSmartBack.ts';
 import { getAssetLayerValue } from '../utils/assetFilters.ts';
 import { getErrorMessage, scrollMainToTop } from '../utils/ui.ts';
-import type { DDLNormalizedResult } from '../utils/ddlDialect.ts';
 import type { AssetRoute } from '../routing/types.ts';
 
 const ASSET_DEFAULT_PAGE_SIZE = 20;
@@ -93,10 +91,10 @@ export interface UseAssetModuleResult {
   setPage: React.Dispatch<React.SetStateAction<number>>;
   setPageSize: React.Dispatch<React.SetStateAction<number>>;
   totalTables: number;
+  readinessRevision: number;
   loadHomeData: () => Promise<void>;
   detailAsset: AssetTableItem | null;
   detailFields: AssetTableField[];
-  detailDDL: DDLNormalizedResult;
   detailLoading: boolean;
   detailError: string;
   loadDetailData: (identity: AssetIdentity) => Promise<void>;
@@ -149,17 +147,27 @@ export function useAssetModule({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(ASSET_DEFAULT_PAGE_SIZE);
   const [totalTables, setTotalTables] = useState(0);
+  const [readinessRevision, setReadinessRevision] = useState(0);
   const homeRequestRef = useRef(0);
+  // Describe only the page and facets still held by this active module.
+  const loadedHome = useRef({ facets: '', page: '' });
   const facetCacheRef = useRef(new Map<string, Promise<[DomainCountItem[], LayerCountItem[]]>>());
 
-  const [detail, setDetail] = useState<{ viewer: string; item: AssetTableItem } | null>(null);
-  const detailAsset = detail?.viewer === viewerKey ? detail.item : null;
-  const [detailFields, setDetailFields] = useState<AssetTableField[]>([]);
-  const [detailDDL, setDetailDDL] = useState<DDLNormalizedResult>({
-    ddl: '',
-    ddlDialect: 'postgresql',
-    ddlDialectLabel: 'PostgreSQL SQL',
-  });
+  const [detail, setDetail] = useState<{ viewer: string; identity: AssetIdentity; item: AssetTableItem } | null>(null);
+  const received = detail?.viewer === viewerKey && (
+    route.assetId != null
+      ? detail.identity.assetId === route.assetId
+      : detail.identity.assetId == null && route.table === detail.identity.tableName
+  ) ? detail.item : null;
+  const fieldLink = route.page === 'detail' && route.fieldId != null;
+  const wrongAsset = received?.assetId != null && route.assetId != null && received.assetId !== route.assetId;
+  const detailAsset = useMemo(() => {
+    if (!received || wrongAsset) return null;
+    // Legacy table responses may omit their ID. Keep the request ID for DDL
+    // and edits, but never infer the parent of a field citation.
+    if (!fieldLink && received.assetId == null && route.assetId != null) return { ...received, assetId: route.assetId };
+    return received;
+  }, [fieldLink, received, route.assetId, wrongAsset]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
 
@@ -209,12 +217,15 @@ export function useAssetModule({
     setDetailTab(initialDetailTab || DEFAULT_DETAIL_TAB);
   }, [initialDetailTab]);
 
+  const facetKey = JSON.stringify([viewerKey, selectedLayer || '', domain || '']);
+  const pageKey = JSON.stringify([facetKey, page, pageSize, query.trim(), route.readiness]);
+  const needsPage = route.page !== 'detail';
+
   const loadHomeData = useCallback(async (): Promise<void> => {
     const requestId = ++homeRequestRef.current;
     setHomeLoading(true);
     setHomeError('');
     try {
-      const facetKey = JSON.stringify([selectedLayer || '', domain || '']);
       if (!facetCacheRef.current.has(facetKey)) {
         const facetPromise = Promise.all([
           getDomains({ layer: selectedLayer || undefined }),
@@ -227,7 +238,7 @@ export function useAssetModule({
       }
       const facetCached = facetCacheRef.current.get(facetKey);
       const [tablePage, [domainList, layerList]] = await Promise.all([
-        getAssetTablePage({
+        !needsPage ? null : getAssetTablePage({
           readiness: route.readiness,
           page,
           pageSize,
@@ -238,45 +249,46 @@ export function useAssetModule({
         facetCached || Promise.all([getDomains(), getLayers()]),
       ]);
       if (requestId !== homeRequestRef.current) return;
+      setDomains(domainList);
+      setLayers(layerList);
+      loadedHome.current.facets = facetKey;
+      if (!tablePage) return;
+      loadedHome.current.page = pageKey;
       setTables(tablePage.items);
       setTotalTables(tablePage.total);
       if (tablePage.pageSize !== pageSize) setPageSize(tablePage.pageSize);
       const lastPage = Math.max(1, Math.ceil(tablePage.total / tablePage.pageSize));
       const normalizedPage = Math.min(tablePage.page, lastPage);
       if (normalizedPage !== page) setPage(normalizedPage);
-      setDomains(domainList);
-      setLayers(layerList);
     } catch (error: unknown) {
       if (requestId !== homeRequestRef.current) return;
       setHomeError(getErrorMessage(error, i18n.t('listErrorTitle', { ns: 'warehouse' })));
     } finally {
       if (requestId === homeRequestRef.current) setHomeLoading(false);
     }
-  }, [domain, page, pageSize, query, selectedLayer, route.readiness]);
+  }, [domain, facetKey, needsPage, page, pageKey, pageSize, query, selectedLayer, route.readiness]);
 
-  const detailRequestRef = useRef(0);
+  const detailRequestRef = useRef<AbortController | null>(null);
   const loadDetailData = useCallback(async (identity: AssetIdentity): Promise<void> => {
-    const requestId = ++detailRequestRef.current;
+    detailRequestRef.current?.abort();
+    const request = new AbortController();
+    detailRequestRef.current = request;
+    setDetail(null);
     setDetailLoading(true);
     setDetailError('');
     try {
-      const [asset, ddlData] = await Promise.all([getAssetDetail(identity), getAssetDDL(identity)]);
-      if (requestId !== detailRequestRef.current) return;
-      setDetail({ viewer: viewerKey, item: asset });
-      setDetailFields(asset.fields || []);
-      setDetailDDL(ddlData);
+      // A session remount may immediately discard this effect. Cancellable
+      // requests do not share the in-flight GET group, so check before sending.
+      await Promise.resolve();
+      if (request.signal.aborted) return;
+      const item = await getAssetDetail(identity, request.signal);
+      if (request.signal.aborted) return;
+      setDetail({ viewer: viewerKey, identity, item });
     } catch (error: unknown) {
-      if (requestId !== detailRequestRef.current) return;
-      setDetail(null);
-      setDetailFields([]);
-      setDetailDDL({
-        ddl: '',
-        ddlDialect: 'postgresql',
-        ddlDialectLabel: 'PostgreSQL SQL',
-      });
+      if (request.signal.aborted) return;
       setDetailError(getErrorMessage(error, i18n.t('detailErrorTitle', { ns: 'warehouse' })));
     } finally {
-      if (requestId === detailRequestRef.current) setDetailLoading(false);
+      if (!request.signal.aborted) setDetailLoading(false);
     }
   }, [viewerKey]);
 
@@ -285,7 +297,16 @@ export function useAssetModule({
   }, [domain, query, selectedLayer, route.readiness]);
 
   useLayoutEffect(() => {
-    if (!active) return undefined;
+    if (!active) {
+      loadedHome.current = { facets: '', page: '' };
+      return;
+    }
+    const loaded = loadedHome.current;
+    if (loaded.facets === facetKey && (!needsPage || loaded.page === pageKey)) {
+      setHomeLoading(false);
+      setHomeError('');
+      return;
+    }
     setHomeLoading(true);
     setHomeError('');
     const timer = setTimeout(loadHomeData, query.trim() ? 250 : 0);
@@ -293,23 +314,17 @@ export function useAssetModule({
       clearTimeout(timer);
       homeRequestRef.current += 1;
     };
-  }, [active, loadHomeData, query]);
+  }, [active, facetKey, loadHomeData, needsPage, pageKey, query, readinessRevision]);
 
   useLayoutEffect(() => {
     if (active && (route.page === 'detail' || route.page === 'edit') && (route.table || route.assetId)) {
       loadDetailData({ assetId: route.assetId, tableName: route.table });
     } else {
       setDetail(null);
-      setDetailFields([]);
-      setDetailDDL({
-        ddl: '',
-        ddlDialect: 'postgresql',
-        ddlDialectLabel: 'PostgreSQL SQL',
-      });
       setDetailError('');
       setDetailLoading(false);
     }
-    return () => { detailRequestRef.current += 1; };
+    return () => { detailRequestRef.current?.abort(); };
   }, [active, route.page, route.assetId, route.table, loadDetailData]);
 
   // Carry the originating queue through edit, save and detail. Only list URLs serialize it.
@@ -372,16 +387,23 @@ export function useAssetModule({
     }, 'asset:write');
   };
 
+  const invalidateCatalog = () => {
+    homeRequestRef.current += 1;
+    loadedHome.current = { facets: '', page: '' };
+    facetCacheRef.current.clear();
+    setReadinessRevision(current => current + 1);
+  };
+
   const handleSaveTable = async (table: AssetTableItem, oldName?: string): Promise<void> => {
     await runProtectedMutation(
       async () => {
-        const saved = await saveAssetTable(table, {
-          assetId: route.assetId ?? table.assetId,
-          tableName: oldName,
-        });
-        facetCacheRef.current.clear();
-        await loadHomeData();
-        navigateAsset(getModuleDetailRoute('dwm', saved.name, saved.assetId) as AssetRoute);
+        const targetId = route.assetId ?? table.assetId;
+        const saved = await saveAssetTable(table, { assetId: targetId, tableName: oldName });
+        invalidateCatalog();
+        if (targetId != null && saved.assetId != null && targetId !== saved.assetId) {
+          throw new Error(i18n.t('savedIdMismatch', { ns: 'warehouse' }));
+        }
+        navigateAsset(getModuleDetailRoute('dwm', saved.name, targetId ?? saved.assetId) as AssetRoute);
         setDetailTab(DEFAULT_DETAIL_TAB);
         scrollMainToTop();
       },
@@ -393,9 +415,8 @@ export function useAssetModule({
   const handleDeleteTable = async (tableName: string): Promise<void> => {
     await runProtectedMutation(
       async () => {
-        await deleteAssetTable({ assetId: route.assetId, tableName });
-        facetCacheRef.current.clear();
-        await loadHomeData();
+        await deleteAssetTable({ assetId: route.assetId ?? detailAsset?.assetId, tableName });
+        invalidateCatalog();
         clearModuleNavigationState('dwm');
         if (!route.readiness) setQuery('');
         navigateAsset(getModuleListRoute('dwm') as AssetRoute);
@@ -460,19 +481,7 @@ export function useAssetModule({
     }));
   }, [layers, layerCounts, selectedLayer]);
 
-  const editingAsset = useMemo(() => {
-    if (route.page !== 'edit') return null;
-    if (route.assetId != null) {
-      if (detailAsset && detailAsset.assetId === route.assetId) return detailAsset;
-      const byId = tables.find((table) => table.assetId === route.assetId);
-      if (byId) return byId;
-    }
-    if (!route.table) return null;
-    return detailAsset?.name === route.table
-      ? detailAsset
-      : tables.find((table) => table.name === route.table);
-  }, [route, tables, detailAsset]);
-
+  const editingAsset = route.page === 'edit' ? detailAsset : null;
   const existingNames = useMemo(() => tables.map((table) => table.name), [tables]);
 
   return {
@@ -487,12 +496,12 @@ export function useAssetModule({
     setPage,
     setPageSize,
     totalTables,
+    readinessRevision,
     loadHomeData,
     detailAsset,
-    detailFields,
-    detailDDL,
+    detailFields: detailAsset?.fields || [],
     detailLoading,
-    detailError,
+    detailError: wrongAsset && !fieldLink ? i18n.t('tableNotFound', { ns: 'warehouse' }) : detailError,
     loadDetailData,
     layout,
     setLayout,
