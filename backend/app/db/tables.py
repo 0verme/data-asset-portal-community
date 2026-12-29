@@ -140,6 +140,7 @@ asset_field = _table(
     Column("created_at", DateTime),
     Column("updated_by", String(64), nullable=False),
     Column("updated_at", DateTime),
+    Index("idx_p_asset_field_active", "asset_id", "is_deleted"),
 )
 
 asset_change_log = _table(

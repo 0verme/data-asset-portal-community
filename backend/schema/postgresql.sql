@@ -167,6 +167,8 @@ CREATE TABLE IF NOT EXISTS dap.p_asset_field (
   updated_by VARCHAR(64) NOT NULL DEFAULT 'system',
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_p_asset_field_active
+    ON dap.p_asset_field (asset_id, is_deleted);
 CREATE TABLE IF NOT EXISTS dap.p_asset_change_log (
   change_id BIGINT PRIMARY KEY, asset_id BIGINT, table_name VARCHAR(256) NOT NULL,
   change_type VARCHAR(64) NOT NULL, change_summary VARCHAR(1000),

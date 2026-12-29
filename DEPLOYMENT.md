@@ -353,7 +353,9 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 从 0024 升级到 0025 时，现有迁移命令增设字段映射辅助引用表。应用回退期间暂停辅助引用与物理资产解绑操作并保留增量表。[手工码表管理及回退](docs/manual-code-governance.md#字段映射引用与加工血缘)
 
-升级到 `0026_governance_todos` 前，先在隔离库验证完整备份可以还原。执行 `apply` 和 `verify` 后检查「资产治理 → 治理待办」与[内置角色授权](docs/rbac/persistence-contract.md#seed-and-bootstrap)。原有自定义角色需要单独授权。已登记的菜单设置会保留。如已有自定义菜单使用 `governanceTodos`，请在升级前核对路径和用途，避免名称冲突。
+从 0025 升级到 `0026_asset_field_lookup` 时，先在隔离副本核对现有字段索引和磁盘余量。维护窗口内执行迁移，复核同名冲突、重复应用和分页查询。回退应用保留新增索引。详见[资产字段查询索引](backend/schema/README.md#资产字段查询索引)。
+
+升级到 `0027_governance_todos` 前，先在隔离库验证完整备份可以还原。执行 `apply` 和 `verify` 后检查「资产治理 → 治理待办」与[内置角色授权](docs/rbac/persistence-contract.md#seed-and-bootstrap)。原有自定义角色需要单独授权。已登记的菜单设置会保留。如已有自定义菜单使用 `governanceTodos`，请在升级前核对路径和用途，避免名称冲突。
 
 回退应用时，先停止待办写入、记录并停用该菜单，再同时切回原版前后端。保留三张新增表、角色映射与迁移记录。旧版不识别新权限，回退期间暂停编辑相关角色，避免丢失映射。恢复新版时用新版 CLI 核验结构，复核权限与历史记录后恢复菜单设置。如需回退整个数据库，先核对备份时间点后的变更并在隔离库演练恢复。`db_to_init_sql.py` 的导出范围不含治理待办，不能用于完整恢复。
 

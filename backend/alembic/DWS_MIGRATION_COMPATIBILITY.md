@@ -175,7 +175,11 @@ After `NOT_APPLIED` execution the adapter is inspected again; the ledger advance
 
 JDBC 增量适配复用治理表的结构与索引检查，按 reference_id 分布。离线 canonical SQL 和 Fake JDBC 覆盖结构契约，实际 DWS 的事务和并发由目标环境验收。
 
-## `0026_governance_todos`
+## `0026_asset_field_lookup`
+
+JDBC 适配器检查 `p_asset_field(asset_id, is_deleted)` 的有序键、非唯一性、访问方法及索引状态。可复用异名普通 B-tree 的相同前缀。规范名被其他表的索引、非索引对象或不兼容定义占用时停止升级。建索引后复核，再推进版本。真实实例上的目录查询、写入阻塞和执行计划仍为 **NOT RUN**，验证步骤见 [DWS 核验清单](REAL_DWS_VALIDATION.md)。
+
+## `0027_governance_todos`
 
 治理待办、资产关联和历史表均按 `todo_id` 做 HASH 分布。两张子表与待办的关系由服务维护，适配器不创建物理外键。JDBC 增量检查列、主键、唯一约束和索引，补齐缺少的表和普通索引。遇到结构冲突会停止，迁移记录保留在上一个已确认版本。
 

@@ -1,4 +1,4 @@
-"""Frozen 0026 table declarations, also used for current Core queries."""
+"""Frozen 0027 table declarations, also used for current Core queries."""
 
 from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Index, Integer, String, Table, Text
 from sqlalchemy.dialects.mysql import MEDIUMTEXT

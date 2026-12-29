@@ -25,6 +25,7 @@ class GaussDbMigrationSafetyTests(unittest.TestCase):
             "constraints reflection": ("dap",),
             "referential constraints": ("dap",),
             "indexes reflection": ("dap",),
+            "relation names": ("dap",),
         }
 
         self.assertEqual(set(expected_params), {query.name for query in queries})

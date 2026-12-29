@@ -185,6 +185,8 @@ CREATE TABLE IF NOT EXISTS dwp.p_asset_field (
   updated_by TEXT NOT NULL DEFAULT 'system',
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS dwp.idx_p_asset_field_active
+    ON p_asset_field (asset_id, is_deleted);
 CREATE TABLE IF NOT EXISTS dwp.p_asset_change_log (
   change_id INTEGER PRIMARY KEY, asset_id INTEGER, table_name TEXT NOT NULL,
   change_type TEXT NOT NULL, change_summary TEXT, before_json TEXT, after_json TEXT,

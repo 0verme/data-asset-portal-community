@@ -185,10 +185,10 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
             )
             options = ["--profile", "tasks", "--config", str(config)]
             profile = {"type": "sqlite", "database": str(database)}
-            previous = "0025_mapping_reference"
+            previous = "0026_asset_field_lookup"
             with closing(connect(profile)) as db:
                 initialize(db, profile, "sqlite", initial_revision=previous)
-                # Reconstruct the 0025 schema and occupy the new menu's preferred id.
+                # Reconstruct the 0026 schema and occupy the new menu's preferred id.
                 db.executescript("""
                     DROP TABLE dwp.p_governance_todo_asset;
                     DROP TABLE dwp.p_governance_todo_event;

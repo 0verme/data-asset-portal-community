@@ -24,6 +24,7 @@ from backend.app.db.facade import clear_engine_cache, connect_with_profile, data
 from backend.app.db.tables import asset_field, asset_table, indicator_item, indicator_source, report_asset
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
+from backend.app.services.assets_service import AssetsService
 from backend.app.services.indicator_service import IndicatorNotFoundError, IndicatorService
 from backend.app.services.report_service import ReportDataSourceError, ReportNotFoundError, ReportService
 from backend.tests.test_system_list_pagination_integration import _configured, _RecordingConnection
@@ -217,6 +218,26 @@ class _CatalogPaginationContract:
         self.assertTrue(queries, f"No actual bounded driver query for {table}")
         sql, params, ms = queries[0]
         print(f"Catalog pagination SQL [{self.provider}] execute_ms={ms:.3f}: {sql}; binds={params!r}")
+
+    def test_asset_pages_count_only_live_fields_and_keep_cross_schema_ties(self):
+        service = AssetsService()
+        for page, expected in enumerate(self.asset_ids, start=1):
+            self.executed_sql.clear()
+            result = service.get_asset_table_page(
+                keyword=self.live_name, order_by="domain desc", page=page, page_size=1
+            )
+            self.assertEqual(2, result["total"])
+            self.assertEqual([expected], [item["assetId"] for item in result["items"]])
+            self.assertEqual(3 if page == 1 else 0, result["items"][0]["fieldCount"])
+            self.assertEqual([], result["items"][0]["fields"])
+            self.assertEqual(2, len(self.executed_sql))
+        matched = service.get_asset_table_page(keyword=self.prefix + "live_field")
+        self.assertEqual(1, matched["total"])
+        self.assertEqual(self.asset_ids[0], matched["items"][0]["assetId"])
+        self.assertIn("live_field_0", matched["items"][0]["_fieldMatch"])
+        legacy = service.get_asset_tables(keyword=self.live_name)
+        self.assertEqual([3, 0], [len(item["fields"]) for item in legacy])
+        self.assertEqual([3, 0], [item["fieldCount"] for item in legacy])
 
     def test_indicator_count_stable_ties_join_cardinality_and_legacy(self):
         ids = []

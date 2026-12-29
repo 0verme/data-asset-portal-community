@@ -65,7 +65,7 @@ demo administrator. PostgreSQL/DWS demo SQL renders the same registry and
 mapping rows with conflict-safe inserts; `p_admin_user` is still intentionally
 left for the deployment/bootstrap operator in that SQL path.
 
-`0026_governance_todos` 引入的菜单代码为 `governanceTodos`。初始化为 `admin` 补齐全部五个治理待办权限，为 `maintainer` 补齐 `governance_todo:read` 和 `governance_todo:write`。删除与恢复、批量维护和导出需分别授权。自定义角色不会自动获得待办权限。菜单显隐只控制导航，服务端独立校验每次请求。
+`0027_governance_todos` 引入的菜单代码为 `governanceTodos`。初始化为 `admin` 补齐全部五个治理待办权限，为 `maintainer` 补齐 `governance_todo:read` 和 `governance_todo:write`。删除与恢复、批量维护和导出需分别授权。自定义角色不会自动获得待办权限。菜单显隐只控制导航，服务端独立校验每次请求。
 
 Repeated seed is a no-op. A new permission is an additive registry/seed diff;
 it does not silently grant unrelated permissions or reset custom mappings. The
