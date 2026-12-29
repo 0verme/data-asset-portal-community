@@ -1,11 +1,27 @@
 """SQL forms of the field labels searched in the compact catalog."""
 
+import sys
+from unicodedata import decimal
+
 from sqlalchemy import String, case, func
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
 from ..utils.data_types import DATA_TYPE_ALIASES
 from .catalog_labels import ExactCatalogLabel, TrimCatalogLabel
+
+
+def _decimal_ranges():
+    # Match Python re's \d even in PG's C locale. Unicode decimal digits
+    # occur in contiguous sets 0..9, so a stride of ten visits each set once.
+    for code in range(0, sys.maxunicode + 1, 10):
+        digit = decimal(chr(code), None)
+        if digit is not None:
+            zero = code - digit
+            yield f"{chr(zero)}-{chr(zero + 9)}"
+
+
+_TYPE_DIGITS = "[" + "".join(_decimal_ranges()) + "]"
 
 
 class FieldTypeLabel(FunctionElement):
@@ -26,8 +42,8 @@ def _type(element, compiler, **kw):
     # PostgreSQL/DWS and MySQL 8 use different capture group references.
     numeric, varchar = (("numeric($2,$3)", "varchar($2)") if compiler.dialect.name == "mysql"
                         else (r"numeric(\2,\3)", r"varchar(\2)"))
-    space = "[[:space:]]*"
-    digits = space + "([0-9]+)" + space
+    space = f"[{TrimCatalogLabel.spaces}]*"
+    digits = f"{space}({_TYPE_DIGITS}+){space}"
     converted = func.regexp_replace(
         raw, f"^(decimal|numeric){space}[(]{digits},{digits}[)]$", numeric,
     )

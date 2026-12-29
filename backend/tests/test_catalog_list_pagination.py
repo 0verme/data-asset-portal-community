@@ -392,6 +392,24 @@ class _CatalogPaginationContract:
         self.assertIn(51, returned)
         self.assertEqual(0, service.get_field_catalog(asset_id=self.asset_ids[1], profile="internal")["fieldCount"])
 
+    def test_lineage_search_uses_displayed_type_even_for_legacy_spacing(self):
+        service = AssetsService()
+        for raw, label in (("decimal(　7 , 3 )", "NUMERIC(7,3)"), ("character varying (\x1c23\t)", "VARCHAR(23)"),
+                           ("decimal(７,３)", "NUMERIC(７,３)")):
+            with self.subTest(raw=raw):
+                execute_statements_core(self.profile, [
+                    update(asset_field).where(asset_field.c.field_id == self.field_ids[0]).values(data_type=raw),
+                ])
+
+                def read(keyword):
+                    return service.get_field_catalog(
+                        asset_id=self.asset_ids[0], profile="internal", view="lineage", keyword=keyword,
+                    )
+
+                self.assertEqual(label, read("")["items"][0]["type"])
+                self.assertEqual(1, read(label)["total"])
+                self.assertEqual(0, read(raw)["total"])
+
     def test_search_masks_match_public_descriptions_across_database_locales(self):
         service = AssetsService()
         for key in ("schema　", "token\x1c", "dİr", "toKen", "ſchema", "urı"):
