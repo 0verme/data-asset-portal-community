@@ -37,6 +37,13 @@ class CoreAccess:
             raise self._error_factory("数据库服务暂不可用，请稍后重试") from error
         raise self._error_factory(fallback) from error
 
+    def provider(self) -> str:
+        """Resolve dialect-specific query choices with the same errors as a read."""
+        try:
+            return get_db_profile(self.profile())["type"]
+        except Exception as error:
+            self._raise("数据库查询失败", error)
+
     def for_update(self, statement):
         """Reserve a write before reading the row that owns a mutation."""
         try:

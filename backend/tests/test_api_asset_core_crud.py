@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
-from backend.app.services.api_asset_service import ApiAssetService, ApiAssetValidationError
+from backend.app.services.api_asset_service import ApiAssetError, ApiAssetService, ApiAssetValidationError
 
 
 class ApiAssetCoreCrudTests(unittest.TestCase):
@@ -59,13 +59,13 @@ class ApiAssetCoreCrudTests(unittest.TestCase):
                 self.assertNotIn("dwp.", str(compiled))
 
     def test_paginated_list_counts_filters_limits_only_current_page_and_keeps_global_facets(self):
+        self.service._db.provider = MagicMock(return_value="postgres")
         self.service._db.fetch_rows = MagicMock(side_effect=[
-            [{"total": 5}],
-            [self.row],
+            [{"status_code": "enabled", "method_code": "GET", "count": 7},
+             {"status_code": "enabled", "method_code": "POST", "count": 1}],
+            [{"system_id": 3, "count": 6}],
+            [dict(self.row, matched_total=5)],
             [], [], [],
-            [{"value": "enabled", "count": 8}],
-            [{"value": "GET", "count": 7}],
-            [{"value": 3, "count": 6}],
         ])
 
         result = self.service.get_assets_page(
@@ -79,20 +79,76 @@ class ApiAssetCoreCrudTests(unittest.TestCase):
         self.assertEqual(7, result["facets"]["method"]["GET"])
         self.assertEqual(6, result["facets"]["downstreamSystemId"]["3"])
         self.assertEqual({"total": 8}, result["stats"])
-        count_statement, page_statement = [
-            call.args[0] for call in self.service._db.fetch_rows.call_args_list[:2]
-        ]
-        for statement in (count_statement, page_statement):
-            self._assert_portable(statement)
-            compiled = str(statement.compile(dialect=sqlite.dialect()))
-            self.assertIn("api_name", compiled)
-            self.assertIn("status_code", compiled)
-            self.assertIn("method_code", compiled)
-            self.assertIn("system_id", compiled)
+        self.assertEqual(6, self.service._db.fetch_rows.call_count)
+        page_statement = self.service._db.fetch_rows.call_args_list[2].args[0]
+        self._assert_portable(page_statement)
+        compiled = str(page_statement.compile(dialect=sqlite.dialect()))
+        self.assertIn("count(*) OVER", compiled)
+        for column in ("api_name", "status_code", "method_code", "system_id"):
+            self.assertIn(column, compiled)
         page_sql = str(page_statement.compile(dialect=sqlite.dialect())).upper()
         self.assertIn("LIMIT", page_sql)
-        self.assertIn("OFFSET", page_sql)
+        self.assertIn("ROW_NUMBER() OVER", page_sql)
         self.assertIn("api_code", page_sql.lower())
+        self.service._db.fetch_rows = MagicMock(side_effect=[
+            [{"status_code": "enabled", "method_code": "GET", "count": 7}], [],
+        ])
+        self.service.get_assets_page(page=2, page_size=1, include_system_facets=False)
+        plain_sql = self.service._db.fetch_rows.call_args_list[-1].args[0].compile(dialect=sqlite.dialect())
+        self.assertIn("OFFSET", str(plain_sql).upper())
+
+    def test_catalog_provider_lookup_uses_the_service_error_contract(self):
+        for cause in (FileNotFoundError("private/path"), KeyError("private/config")):
+            with self.subTest(reason=type(cause)), patch.object(self.service._db, "profile", side_effect=cause):
+                with self.assertRaises(ApiAssetError) as caught:
+                    self.service.get_assets_page(view="summary")
+                self.assertEqual("API_ASSET_DATA_SOURCE_ERROR", caught.exception.code)
+                self.assertNotIn("private", caught.exception.message)
+
+    def test_opt_in_views_keep_bigint_system_ids_exact_without_changing_legacy_types(self):
+        for key in (2**53 - 1, 2**53 + 1, -(2**63), 2**63 - 1):
+            with self.subTest(key=key):
+                expected = key if abs(key) < 2**53 else str(key)
+                row = dict(self.row, system_id=key)
+                for view in (None, "reader", "editor"):
+                    self.service._rows = MagicMock(side_effect=[[row], [], [], []])
+                    item = self.service.get_asset(row["api_code"], view=view)
+                    for value in (item["systemId"], item["downstreamSystemId"], item["system"]["id"]):
+                        self.assertEqual(expected if view else key, value)
+                self.service._rows = MagicMock(return_value=[
+                    {"id": key, "matched_total": 1, "is_selected": 0},
+                    {"id": key, "matched_total": None, "is_selected": 1},
+                ])
+                page = self.service.get_downstream_systems_page(selected_id=str(key))
+                self.assertEqual(expected, page["selected"]["id"])
+                self.assertEqual(expected, page["items"][0]["id"])
+
+    def test_compact_api_pages_bind_through_the_gaussdb_jdbc_path(self):
+        from backend.app.db.core import _compile_for_jdbc
+
+        self.service._db.provider = MagicMock(return_value="gaussdb")
+        self.service._db.fetch_rows = MagicMock(return_value=[])
+        self.service.get_assets_page(view="summary", include_system_facets=False, keyword="literal%~_")
+        self.service.get_assets_page(view="summary", include_system_facets=False, downstream_system_id="9")
+        for profile in ("internal", "strict"):
+            for used in (False, True):
+                for page in (1, 3):
+                    self.service.get_downstream_systems_page(
+                        keyword="Café_~%", page=page, page_size=12, selected_id="8", used_only=used, profile=profile,
+                    )
+        self.service._db.fetch_rows.side_effect = [
+            [{"status_code": "enabled", "method_code": "GET", "count": 80}], [],
+        ]
+        self.service.get_assets_page(
+            view="summary", include_system_facets=False, keyword="literal%~_", readiness="incomplete", page=3,
+        )
+        self.assertEqual(14, self.service._db.fetch_rows.call_count)
+        for call in self.service._db.fetch_rows.call_args_list:
+            sql, params, _ = _compile_for_jdbc("offline", call.args[0], config={"type": "gaussdb", "schema": "dap"})
+            self.assertEqual(sql.count("?"), len(params))
+            self.assertNotIn("POSTCOMPILE", sql)
+            self.assertNotIn("Café", sql)
+            self.assertNotIn("__app__", sql)
 
     def test_create_validation_returns_structured_field_details(self):
         payload = {

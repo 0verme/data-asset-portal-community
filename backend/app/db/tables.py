@@ -1,6 +1,7 @@
 """Portable Core table declarations for migrated business queries."""
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     DateTime,
@@ -471,9 +472,14 @@ operation_log = _table(
     Column("created_at", DateTime),
 )
 
+# The physical master ID and API references are BIGINT. PostgreSQL binds
+# explicitly cast to INTEGER would reject existing 64-bit IDs. Keep SQLite's
+# INTEGER PRIMARY KEY semantics for fixtures created from the Core metadata.
+_system_id_type = BigInteger().with_variant(Integer(), "sqlite")
+
 system_table = _table(
     "p_system",
-    Column("system_id", Integer, primary_key=True),
+    Column("system_id", _system_id_type, primary_key=True),
     Column("system_code", String(64), nullable=False),
     Column("system_name", String(256), nullable=False),
     Column("system_abbr", String(32), nullable=False),
@@ -581,8 +587,8 @@ api_asset = _table(
     Column("method_code", String(10), nullable=False),
     Column("path_text", String(512), nullable=False),
     Column("version_text", String(64)),
-    Column("system_id", Integer),
-    Column("downstream_system_id", Integer),
+    Column("system_id", _system_id_type),
+    Column("downstream_system_id", _system_id_type),
     Column("api_type", String(64)),
     Column("status_code", String(32), nullable=False),
     Column("owner_dept_name", String(128), nullable=False),

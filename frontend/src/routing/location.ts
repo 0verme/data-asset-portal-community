@@ -109,6 +109,14 @@ function readIndicatorDimension(value: string | null): string {
   return normalizeIndicatorDimensionCode(value) || DEFAULT_INDICATOR_FILTER.dimension;
 }
 
+function readApiSystemId(value: string | null): string | null {
+  if (!value) return null;
+  // The API accepts signed, padded decimal IDs. Keep invalid filters intact
+  // so they cannot become an unfiltered query, and never round a bigint.
+  const digits = value.trim();
+  return /^[+-]?[0-9]{1,19}$/.test(digits) ? String(BigInt(digits)) : value;
+}
+
 export function parseInitialLocation(): LocationSnapshot {
   if (typeof window === "undefined") {
     return {
@@ -169,7 +177,7 @@ export function parseInitialLocation(): LocationSnapshot {
   const apiAssetFilter: ApiAssetFilter = {
     status: readAllowedNullable(searchParams.get("status"), ["enabled", "disabled"]),
     method: searchParams.get("method") || null,
-    downstreamSystemId: searchParams.get("downstreamSystemId") || null,
+    downstreamSystemId: readApiSystemId(searchParams.get("downstreamSystemId")),
   };
   const apiAssetView = readOption(ASSET_VIEW_OPTIONS, searchParams.get("view"), DEFAULT_API_ASSET_VIEW);
   const pushFilter: PushFilter = {

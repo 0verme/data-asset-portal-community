@@ -28,7 +28,7 @@ export interface ApiAssetFormValues {
 }
 
 export interface ApiAssetValidationSystem {
-  id: number;
+  id: number | string;
   status: string;
 }
 
@@ -82,11 +82,10 @@ export function apiAssetFormIssues(
     }
   }
 
-  const systemId = Number(form.downstreamSystemId);
+  const systemId = String(form.downstreamSystemId ?? '').trim();
   if (
-    !String(form.downstreamSystemId ?? '').trim() ||
-    !Number.isInteger(systemId) ||
-    !systems.some((system) => system.id === systemId && system.status === 'enabled')
+    !/^-?[0-9]+$/.test(systemId) ||
+    !systems.some((system) => String(system.id) === systemId && system.status === 'enabled')
   ) {
     errors['systemId'] = (t) => t('validation.systemId');
   }

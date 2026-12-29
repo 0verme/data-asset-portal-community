@@ -26,8 +26,8 @@ export interface MockApiAsset {
   method: string;
   path: string;
   version: string;
-  systemId: number;
-  downstreamSystemId: number;
+  systemId: number | string;
+  downstreamSystemId: number | string;
   downstreamSystemName: string;
   downstreamSystemShortName: string;
   type: string;
@@ -158,7 +158,7 @@ const SYSTEM_SHORT_NAMES = [
   "售后",
 ] as const;
 
-export const API_ASSETS: MockApiAsset[] = SPECS.map(
+export const API_ASSETS = SPECS.map(
   ([code, name, method, path, systemId, targetCode, targetName], index) => ({
     code,
     name,
@@ -202,4 +202,4 @@ export const API_ASSETS: MockApiAsset[] = SPECS.map(
     ],
     relations: [{ type: "table", targetCode, targetName }],
   }),
-);
+) satisfies MockApiAsset[];

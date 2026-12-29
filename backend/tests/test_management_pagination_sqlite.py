@@ -55,6 +55,7 @@ class ManagementPaginationSqliteTests(unittest.TestCase):
         self.core = _SqliteCoreAccess(self.connection)
         self.api = ApiAssetService()
         self.api._db = self.core
+        self.api._db.provider = lambda: "sqlite"
         self.manual = ManualCodeTableService()
         self.manual._db = self.core
         self.root = RootService()

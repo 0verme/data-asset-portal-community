@@ -121,6 +121,7 @@ function normalizeRemoteReadinessItem(
 
 export async function getModuleReadiness(
   module: ReadinessWorkspaceModuleInput,
+  signal?: AbortSignal,
 ): Promise<ModuleReadinessResult> {
   const moduleId = normalizeReadinessModuleId(module);
   if (moduleId === "system") {
@@ -130,7 +131,7 @@ export async function getModuleReadiness(
     return getMockModuleReadiness(moduleId);
   }
   const payload = await requestRemote<unknown>("/portal/readiness", {
-    params: { module: moduleId },
+    params: { module: moduleId }, signal,
   });
   return normalizeRemoteReadinessItem(moduleId, payload);
 }

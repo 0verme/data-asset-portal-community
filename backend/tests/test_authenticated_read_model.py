@@ -158,6 +158,46 @@ class PublicCatalogApiTests(unittest.TestCase):
         self.upstream.get_systems.assert_called_once()
         self.push.get_push_systems.assert_called_once()
 
+    def test_api_editor_view_preserves_an_exact_large_system_reference(self):
+        exact = "9007199254740993"
+        self.api_asset.get_asset.return_value = {
+            "code": "ORDER_API", "name": "Orders", "systemId": exact, "downstreamSystemId": exact,
+            "system": {"id": exact}, "params": [{"name": "order"}],
+        }
+        response = self.client.get("/api/api-assets/ORDER_API?view=editor")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(exact, response.json()["data"]["systemId"])
+        self.assertEqual([{"name": "order"}], response.json()["data"]["params"])
+        self.api_asset.get_asset.assert_called_once_with("ORDER_API", view="editor")
+
+    def test_api_system_pages_keep_full_aliases_and_apply_catalog_access_to_selection(self):
+        legacy = [{"id": n, "name": f"S{n}"} for n in range(24)]
+        self.api_asset.get_downstream_systems.return_value = legacy
+        self.api_asset.get_downstream_systems_page.return_value = {
+            "items": legacy[:2], "total": 24, "page": 1, "pageSize": 2,
+            "selected": {"id": 23, "name": "host=fixtureOnly"},
+        }
+        self.current_identity = None
+        for alias in ("systems", "downstream-systems"):
+            route = f"/api/api-assets/{alias}"
+            with self.subTest(alias=alias), patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+                self.assertEqual({"items": legacy}, self.client.get(route + "?keyword=SYS").json())
+                response = self.client.get(route + "?page=1&pageSize=2&usedOnly=true&selectedId=23")
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(2, len(response.json()["items"]))
+                self.assertEqual(23, response.json()["selected"]["id"])
+                self.assertNotIn("fixtureOnly", response.text)
+                self.api_asset.get_downstream_systems_page.assert_called_with(
+                    keyword=None, page="1", page_size="2", used_only=True, selected_id="23", profile="strict",
+                )
+        for path in ("systems?page=1", "downstream-systems?pageSize=3", "page?view=navigation",
+                     "page?view=summary&includeSystemFacets=false", "EXAMPLE?view=reader"):
+            with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+                self.assertEqual(401, self.client.get(f"/api/api-assets/{path}").status_code)
+        self.assertEqual(2, self.api_asset.get_downstream_systems_page.call_count)
+        self.api_asset.get_assets_page.assert_not_called()
+        self.api_asset.get_asset.assert_not_called()
+
     def test_anonymous_code_value_page_and_detail_redact_connection_credentials(self):
         connection_text = (
             "jdbc:postgresql://db_user:top-secret@127.0.0.1:5432/catalog"
