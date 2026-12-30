@@ -223,24 +223,24 @@ def history(key, page, size, *, user, read_all):
     with database_transaction():
         scope_key, _ = read_scope()
         where = _history_predicates(scope_key, key, user, read_all)
+        offset = (page - 1) * size
+        totals = select(func.count().label("total")).select_from(decision).where(*where).subquery()
         versions = (
-            select(decision.c.version, func.count().over().label("total"))
-            .where(*where).order_by(decision.c.version.desc())
-            .limit(size).offset((page - 1) * size).subquery()
+            select(decision.c.version).where(*where).order_by(decision.c.version.desc())
+            .limit(size).offset(offset).subquery()
+        )
+        # The count anchors even an empty page in the same statement snapshot.
+        # Hydrate only the selected versions, never a placeholder event.
+        page_rows = totals.outerjoin(versions, totals.c.total > offset).outerjoin(
+            decision, and_(decision.c.version == versions.c.version, *where),
         )
         records = db.fetch_rows(
-            select(*_EVENT_COLUMNS, versions.c.total)
-            .join(versions, decision.c.version == versions.c.version)
-            .where(*where).order_by(decision.c.version.desc())
+            select(*_EVENT_COLUMNS, totals.c.total).select_from(page_rows).order_by(decision.c.version.desc())
         )
-        if records:
-            return dict(items=[_event(r) for r in records], total=records[0]["total"])
-        # An empty first page already proves there are no visible decisions.
-        if page > 1:
-            total = db.fetch_rows(select(func.count().label("n")).select_from(decision).where(*where))[0]["n"]
-            if total:
-                return dict(items=[], total=total)
-        raise CandidateMissing("治理历史不可用")
+        total = records[0]["total"]
+        if not total:
+            raise CandidateMissing("治理历史不可用")
+        return dict(items=[_event(r) for r in records if r["version"] is not None], total=total)
 
 
 def _historical_decision(scope_key, key, version, user, read_all):

@@ -1326,6 +1326,8 @@ Base Path: `/api/operation-logs`
 
 操作日志只读，不属于 Public Catalog。拥有 `operation_log:all:read` 的角色（默认仅 `admin`）可查看全站用户和系统的操作日志。仅拥有 `operation_log:read` 的角色（如默认 `maintainer`）只能查看本人操作。列表、总数和详情按相同的账号标识精确匹配，其他用户的详情返回 `404`。
 
+已有会话通过权限校验后也按当前登记的用户名写入业务审计。不同拼写的历史记录分别保留。
+
 ### 10.1 核心模型
 
 #### OperationLog
@@ -1335,9 +1337,9 @@ Base Path: `/api/operation-logs`
 ```json
 {
   "id": 123,
-  "module": "system",
+  "moduleName": "system",
   "operationType": "编辑",
-  "result": "success",
+  "resultStatus": "success",
   "userId": "example",
   "operationDesc": "更新用户状态",
   "createdAt": "2026-06-18 10:21:33"
@@ -1393,6 +1395,8 @@ Base Path: `/api/auth`
 每个账号绑定一个角色，支持内置角色与管理员配置的角色。登录与会话探测返回有效的 `permissions[]`；具体操作按服务器的[授权策略](rbac/README.md)判断。游客是无登录身份的访问者。
 
 #### AuthUser
+
+登录成功后，返回的 `user` 和会话使用账号登记的用户名。若数据库允许以不同大小写登录，仍以登记的拼写为准。
 
 ```json
 { "role": "admin", "user": "linxiao", "name": "林晓" }

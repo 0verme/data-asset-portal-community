@@ -1,19 +1,32 @@
 """Personal and site-wide audit reads on the real pagination providers."""
 
+import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
+from secrets import token_hex
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.selectable import Subquery
 
+from backend.app.authorization.core import AuthorizationService
+from backend.app.authorization.persistence import seed_rbac_for_profile
+from backend.app.authorization.repository import DatabaseAuthorizationRepository
 from backend.app.db.core import _compile_for_jdbc
 from backend.app.db.facade import database_transaction
 from backend.app.db.reference_candidates import decision, evidence
-from backend.app.db.tables import operation_log
+from backend.app.db.tables import admin_user, operation_log, root_change_log, root_item
+from backend.app.fastapi.auth import (
+    SESSION_COOKIE_NAME, SESSION_PAYLOAD_KEY, get_native_session_identity, get_session_codec,
+)
+from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services import reference_candidates as review
+from backend.app.services.auth_service import AuthService, build_password_hash
 from backend.app.services.operation_log_service import OperationLogNotFoundError, OperationLogService
+from backend.app.services.root_service import RootService
 
 
 class AuditScopeContract:
@@ -154,12 +167,12 @@ class AuditScopeContract:
                 page = review.history(key, 2, 2, **access)
             self.assertEqual(expected[2:4], [r["version"] for r in page["items"]])
             self.assertEqual(len(expected), page["total"])
-            self._assert_page_keys(reads[0][0], ["version", "total"])
+            self._assert_page_keys(reads[0][0], ["version"])
             for name in ("request_hash", "request_key", "evidence_revision"):
                 self.assertNotIn(name, reads[0][0].selected_columns.keys())
             self.assertEqual(dict(items=[], total=len(expected)), review.history(key, 99, 2, **access))
         for user in ("", None, self.prefix + "absent"):
-            with self._audit_reads(review.db, [0]), self.assertRaises(review.CandidateMissing):
+            with self._audit_reads(review.db, [1]), self.assertRaises(review.CandidateMissing):
                 review.history(key, 1, 2, user=user, read_all=False)
 
     def test_audit_scope_evidence_recheck_and_page(self):
@@ -185,3 +198,82 @@ class AuditScopeContract:
             review.historical_evidence(key, 12, 1, 2, user=None, read_all=True)
         site = review.historical_evidence(key, 2, 2, 2, user=None, read_all=True)
         self.assertEqual([1, 1], [r["targetAssetId"] for r in site["items"]])
+
+    def test_audit_scope_session_uses_registered_name_for_writes_and_reads(self):
+        service, owner = self._log_fixture()
+        alias = owner.lower() if self.provider == "mysql" else owner
+        if self.provider == "sqlite":
+            seed_rbac_for_profile(self.profile)
+        abbr = self.prefix.lower().replace("_", "") + "word"
+        pk = service._db.next_pk(admin_user, admin_user.c.id)
+        password = token_hex(16)
+        service._db.execute(admin_user.insert().values(
+            id=pk, username=owner, display_name="Example", password_hash=build_password_hash(password),
+            role="maintainer", status="ACTIVE",
+        ))
+        self.addCleanup(service._db.execute, delete(admin_user).where(admin_user.c.id == pk, admin_user.c.username == owner))
+        self.addCleanup(service._db.execute, delete(root_item).where(root_item.c.root_abbr == abbr))
+        self.addCleanup(service._db.execute, delete(root_change_log).where(root_change_log.c.root_abbr == abbr))
+        self.addCleanup(service._db.execute, delete(operation_log).where(operation_log.c.user_id.in_((owner, alias))))
+        repository = DatabaseAuthorizationRepository()
+        with patch.dict(os.environ, dict(APP_ENV="development", APP_SECRET_KEY=token_hex(32))), TestClient(
+            create_fastapi_app(
+                identity_resolver=get_native_session_identity, auth_service_instance=AuthService(),
+                authorization_service_instance=AuthorizationService(repository),
+                operation_log_service_instance=service, root_service_instance=RootService(),
+            )
+        ) as client:
+            login = client.post("/api/auth/login", json={"username": alias, "password": password})
+            self.assertEqual(200, login.status_code)
+            signed = get_session_codec().decode(client.cookies.get(SESSION_COOKIE_NAME))
+            with self.subTest("login"):
+                self.assertEqual(owner, login.json()["data"]["user"])
+                self.assertEqual(owner, signed[SESSION_PAYLOAD_KEY]["user"])
+            with self.subTest("personal login audit"):
+                result = client.get("/api/operation-logs").json()
+                self.assertEqual(1, result["total"])
+                self.assertEqual(owner, result["items"][0]["userId"])
+            # A verified cookie issued before the normalization change.
+            signed[SESSION_PAYLOAD_KEY]["user"] = alias
+            client.cookies.clear()
+            client.cookies.set(SESSION_COOKIE_NAME, get_session_codec().encode(signed))
+            with patch.object(repository, "get_subject", wraps=repository.get_subject) as subjects:
+                created = client.post("/api/roots", json=dict(abbr=abbr, cn="测试", cat="业务"))
+                self.assertEqual(201, created.status_code, created.text)
+                self.assertEqual(1, subjects.call_count)
+            item = service._db.fetch_rows(select(root_item.c.created_by).where(root_item.c.root_abbr == abbr))
+            self.assertEqual([{"created_by": owner}], item)
+            result = client.get("/api/operation-logs").json()
+            self.assertEqual(2, result["total"])
+            for row in result["items"]:
+                detail = client.get("/api/operation-logs/" + str(row["id"]))
+                self.assertEqual(owner, detail.json()["data"]["userId"])
+
+            service._db.execute(admin_user.update().where(admin_user.c.id == pk).values(status="DISABLED"))
+            self.assertEqual(401, client.get("/api/operation-logs").status_code)
+            self.assertEqual(401, client.post("/api/roots", json={}).status_code)
+
+    def test_audit_scope_empty_history_is_one_snapshot(self):
+        key, own = self._history_fixture()
+        record = review.db.fetch_rows(select(decision).where(
+            decision.c.candidate_key == key, decision.c.version == 9,
+        ))[0]
+        record.update(version=13, evidence_version=13, request_key="later")
+        reads = []
+        fetch = review.db.fetch_rows
+
+        def append_after_read(statement):
+            rows = fetch(statement)
+            reads.append(len(rows))
+            if len(reads) == 1:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(review.db.execute, decision.insert().values(**record)).result(timeout=10)
+            return rows
+
+        with patch.object(review.db, "fetch_rows", side_effect=append_after_read):
+            first = review.history(key, 8, 1, **own)
+        self.assertEqual(dict(total=7, items=[]), first)
+        self.assertEqual([1], reads)
+        changed = review.history(key, 8, 1, **own)
+        self.assertEqual(8, changed["total"])
+        self.assertEqual([2], [item["version"] for item in changed["items"]])
