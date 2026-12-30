@@ -5,6 +5,7 @@ import {
   filterFieldMappingRows,
   getFieldMappingMockExportRows,
   getFieldMappingSourceSystems,
+  getFieldMappingStats,
   getFieldMappings,
   matchesMappingSource,
   normalizeFieldMappingStats,
@@ -259,6 +260,21 @@ test("source lookup keeps padded decimal IDs exact and delegates technical alias
   assert.ok(!matchesMappingSource("-27", 27, true));
   assert.ok(!matchesMappingSource("٠٠٢٧", 28));
   assert.ok(!matchesMappingSource("9007199254740993", "9007199254740992"));
+});
+
+test("mock source links canonicalize the same decimals for navigation, results, stats and export", async () => {
+  const snapshot = async (sourceSystemId: string) => {
+    const params = { page: 1, pageSize: 20, sourceSystemId };
+    return [
+      await getFieldMappingSourceSystems(params), await getFieldMappings(params), await getFieldMappingStats(params),
+      getFieldMappingMockExportRows("field", params),
+    ] as const;
+  };
+  const canonical = await snapshot("1");
+  assert.equal(canonical[0].total, 1);
+  assert.ok(canonical[1].total > 0);
+  for (const key of ["01", "００１", "٠١"]) assert.deepEqual(await snapshot(key), canonical);
+  assert.equal((await snapshot("not-a-source"))[1].total, 0);
 });
 
 test("source-system options retain duplicate names and expose name/code labels", async () => {
