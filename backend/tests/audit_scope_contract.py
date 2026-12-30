@@ -12,9 +12,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.selectable import Subquery
 
+from backend.app.application import Identity, RequestContext, request_context_scope
 from backend.app.authorization.core import AuthorizationService
 from backend.app.authorization.persistence import seed_rbac_for_profile
 from backend.app.authorization.repository import DatabaseAuthorizationRepository
+from backend.app.contracts.reconciliation import digest
+from backend.app.contracts.reference_candidates import CandidateAction
 from backend.app.db.core import _compile_for_jdbc
 from backend.app.db.facade import database_transaction
 from backend.app.db.reference_candidates import decision, evidence
@@ -198,6 +201,41 @@ class AuditScopeContract:
             review.historical_evidence(key, 12, 1, 2, user=None, read_all=True)
         site = review.historical_evidence(key, 2, 2, 2, user=None, read_all=True)
         self.assertEqual([1, 1], [r["targetAssetId"] for r in site["items"]])
+
+    def test_legacy_decision_replay_requires_full_session_key(self):
+        key, _ = self._history_fixture()
+        owner = "à" * 33
+        previous = owner + "\u0300" * 33
+        stored = previous[:64]
+        token = self.prefix + "retry"
+        body = CandidateAction(action="revoke", expectedVersion=1, reason="2")
+        receipt = decision.update().where(decision.c.candidate_key == key, decision.c.version == 2)
+        # A permissive MySQL writer could store only the first 64 characters
+        # while deriving the idempotency key from the full session spelling.
+        review.db.execute(receipt.values(
+            actor_id=stored, request_key=digest([previous, token]), request_hash=digest(body.model_dump()),
+        ))
+
+        def session(old):
+            return request_context_scope(RequestContext(
+                identity=Identity("admin", owner), previous_session_user=old,
+            ))
+
+        with patch.object(review, "read_scope", return_value=(self.prefix, object())):
+            with session(previous):
+                with self._audit_reads(review.db, [1]):
+                    replay = review.change(key, body, token)
+                self.assertEqual((2, stored), (replay["version"], replay["actor"]))
+                with self.assertRaisesRegex(review.CandidateConflict, "其他内容"):
+                    review.change(key, body.model_copy(update={"reason": "changed"}), token)
+                with self.assertRaises(review.CandidateMissing):
+                    review.history(key, 1, 10, user=owner, read_all=False)
+            for old in (None, stored, previous + "\u0300"):
+                with session(old), self.assertRaisesRegex(review.CandidateConflict, "版本已变"):
+                    review.change(key, body, token)
+            review.db.execute(receipt.values(actor_id=stored.upper()))
+            with session(previous), self.assertRaisesRegex(review.CandidateConflict, "版本已变"):
+                review.change(key, body, token)
 
     def test_audit_scope_session_uses_registered_name_for_writes_and_reads(self):
         service, owner = self._log_fixture()

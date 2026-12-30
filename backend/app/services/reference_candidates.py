@@ -144,10 +144,20 @@ def detail(key, page, size):
 
 def change(key, body, idempotency_key):
     actor_id = resolve_actor().id
+
+    def matches_owner(user):
+        exact = audit_actor_matches(decision.c.actor_id, user)
+        width = decision.c.actor_id.type.length
+        if user == actor_id or len(user) <= width:
+            return exact
+        # Old non-strict MySQL writes could shorten the actor snapshot.
+        # Only the original session can retry, with its full request key.
+        return exact | audit_actor_matches(decision.c.actor_id, user[:width])
+
     request_key, replay_query = audit_replay(
         select(*_EVENT_COLUMNS, decision.c.request_hash), decision.c.request_key, actor_id,
         lambda user: digest([user, idempotency_key]),
-        lambda user: audit_actor_matches(decision.c.actor_id, user),
+        matches_owner,
     )
     request_hash = digest(body.model_dump())
     with database_transaction() as transaction:
