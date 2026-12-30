@@ -10,8 +10,11 @@ const saved = (page: Page) => page.evaluate((name) => JSON.parse(localStorage.ge
 
 async function openSettings(page: Page) {
   await trigger(page).click();
-  await expect(settings(page)).toBeVisible();
-  return settings(page);
+  const drawer = settings(page);
+  await expect(drawer).toBeVisible();
+  // WebKit can resolve a visible button while the drawer is still sliding in.
+  await expect(drawer).toHaveCSS("transform", "none");
+  return drawer;
 }
 
 test("header tooltip, first focus, keyboard boundaries, Escape and pointer dismissal", async ({ page, browserName }) => {
