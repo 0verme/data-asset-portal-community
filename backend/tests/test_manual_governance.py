@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import select, update
 
+from backend.app.authorization.core import AuthorizationSubject
 from backend.app.contracts.manual_governance import Binding
 from backend.app.contracts.mapping_reference import MappingReferenceInput
 from backend.app.db.core import execute_core, fetch_all_core
@@ -80,6 +81,24 @@ def publish(profile, name, columns, source="fixture-a", external=None):
 
 
 class ManualGovernanceTests(unittest.TestCase):
+    def test_verified_session_retries_preserve_registration_receipts(self):
+        fixture = p2.ParameterDictionaryBoundaryTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        first, second = [publish(fixture.profile, name, columns) for name, columns in list(GROUPS.items())[:2]]
+        headers = {"Idempotency-Key": "original"}
+        body = {**DATA, "assetId": first}
+        created = fixture.request("POST", ROOT, 201, json=body, headers=headers)
+        repository = fixture.client.app.state.authorization_service.repository
+        with patch.object(repository, "get_subject", return_value=AuthorizationSubject("P2-ADMIN", "admin")):
+            self.assertEqual(created, fixture.request("POST", ROOT, 201, json=body, headers=headers))
+            result = fixture.request("POST", ROOT, 409, json={**body, "purpose": "更新用途"}, headers=headers)
+            self.assertEqual("IDEMPOTENCY_CONFLICT", result["error"]["code"])
+            other = {**body, "assetId": second}
+            saved = fixture.request("POST", ROOT, 201, json=other, headers=headers)
+            self.assertEqual(saved, fixture.request("POST", ROOT, 201, json=other, headers=headers))
+        self.assertNotEqual(saved, created)
+
     def test_registration_keys_keep_adjacent_bigints_and_reject_lossy_inputs(self):
         fixture = p2.ParameterDictionaryBoundaryTests()
         self.addCleanup(fixture.doCleanups)

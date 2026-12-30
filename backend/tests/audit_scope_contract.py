@@ -249,9 +249,17 @@ class AuditScopeContract:
                 detail = client.get("/api/operation-logs/" + str(row["id"]))
                 self.assertEqual(owner, detail.json()["data"]["userId"])
 
+            self.assertEqual(200, client.post("/api/auth/logout").status_code)
+            self.assertEqual(3, service.get_logs(scoped_user_id=owner)["total"])
+            client.cookies.clear()
+            client.cookies.set(SESSION_COOKIE_NAME, get_session_codec().encode(signed))
             service._db.execute(admin_user.update().where(admin_user.c.id == pk).values(status="DISABLED"))
             self.assertEqual(401, client.get("/api/operation-logs").status_code)
             self.assertEqual(401, client.post("/api/roots", json={}).status_code)
+            with patch.object(repository, "get_subject", side_effect=RuntimeError("unavailable")):
+                logout = client.post("/api/auth/logout")
+            self.assertEqual(200, logout.status_code)
+            self.assertIn("max-age=0", logout.headers["set-cookie"].lower())
 
     def test_audit_scope_empty_history_is_one_snapshot(self):
         key, own = self._history_fixture()

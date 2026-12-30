@@ -16,7 +16,6 @@ from ..application import (
     current_request_context,
     reset_request_context,
     resolve_client_address,
-    set_current_request_identity,
     set_request_context,
 )
 from ..application.errors import (
@@ -135,8 +134,9 @@ async def _account_context(
         username = decision.subject.username
         if username and username != context.identity.user:
             identity = replace(context.identity, user=username)
-            set_current_request_identity(identity)
-            return context.with_identity(identity)
+            context = replace(context, identity=identity, previous_session_user=context.identity.user)
+            set_request_context(context)
+            return context
     return context
 
 

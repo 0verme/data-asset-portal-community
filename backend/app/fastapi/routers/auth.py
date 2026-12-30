@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import logging
+from dataclasses import replace
 from typing import Any
 
 from fastapi import (  # pyright: ignore[reportAttributeAccessIssue]
@@ -29,6 +31,8 @@ from ...services.operation_log_service import (
 from ...security.login_protection import LoginAttemptLimiter
 from ..auth import clear_native_session_cookie, set_native_session_cookie
 from ..dependencies import get_authorization_service, get_request_context
+
+logger = logging.getLogger(__name__)
 
 MODULE_LOGIN = "系统登录"
 LOGIN_RATE_LIMIT_CODE = "TOO_MANY_LOGIN_ATTEMPTS"
@@ -160,9 +164,19 @@ def _register_auth_routes(
     @auth_router.post("/logout")
     def logout(
         context: RequestContext = Depends(get_request_context),
+        authorization: AuthorizationService = Depends(get_authorization_service),
     ):
         current = context.identity
         if current is not None:
+            # A stale session or unavailable account store must never prevent
+            # logout. A verified account supplies the audit spelling.
+            try:
+                decision = authorization.authenticate(current)
+                if decision.allowed and decision.subject and decision.subject.username:
+                    current = replace(current, user=decision.subject.username)
+                    set_current_request_identity(current)
+            except Exception:
+                logger.warning("Unable to refresh the logout audit identity")
             operation_logs.record_best_effort_audit(
                 module_name=MODULE_LOGIN,
                 operation_type=OPERATION_TYPE_LOGOUT,

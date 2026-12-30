@@ -12,7 +12,7 @@ from ..db.facade import database_transaction
 from ..db.reconciliation_v1 import batch
 from ..db.reference_candidates import decision, evidence, scope
 from ..db.tables import lineage_node
-from .audit_scope import audit_actor_matches
+from .audit_scope import audit_actor_matches, audit_replay
 from .operation_log_service import OPERATION_TYPE_CREATE, OPERATION_TYPE_UPDATE, operation_log_service
 from .reference_candidate_evidence import (
     SLOT, CandidateUnavailable, db, discover, evidence_revision, read_scope,
@@ -69,6 +69,13 @@ def _latest(scope_key, candidate_key=None):
     return db.fetch_rows(select(decision).join(versions, and_(
         decision.c.candidate_key == versions.c.candidate_key, decision.c.version == versions.c.version,
     )))
+
+
+_EVENT_COLUMNS = (
+    decision.c.candidate_key, decision.c.source_table, decision.c.asset_id,
+    decision.c.classification, decision.c.version, decision.c.reason,
+    decision.c.actor_id, decision.c.decided_at, decision.c.evidence_version,
+)
 
 
 def _event(record):
@@ -137,15 +144,17 @@ def detail(key, page, size):
 
 def change(key, body, idempotency_key):
     actor_id = resolve_actor().id
-    request_key = digest([actor_id, idempotency_key])
+    request_key, replay_query = audit_replay(
+        select(*_EVENT_COLUMNS, decision.c.request_hash), decision.c.request_key, decision.c.actor_id,
+        actor_id, lambda user: digest([user, idempotency_key]),
+    )
     request_hash = digest(body.model_dump())
     with database_transaction() as transaction:
         scope_key, config = read_scope(lock=True)
         if config is None:
             raise CandidateMissing("候选不可用")
-        replay = db.fetch_rows(select(decision).where(
+        replay = db.fetch_rows(replay_query.where(
             decision.c.scope_key == scope_key, decision.c.candidate_key == key,
-            decision.c.request_key == request_key,
         ).limit(1))
         if replay:
             if replay[0]["request_hash"] != request_hash:
@@ -203,13 +212,6 @@ def change(key, body, idempotency_key):
             audit.before = _event(previous) if previous else None
             audit.after = _event(record)
         return _event(record)
-
-
-_EVENT_COLUMNS = (
-    decision.c.candidate_key, decision.c.source_table, decision.c.asset_id,
-    decision.c.classification, decision.c.version, decision.c.reason,
-    decision.c.actor_id, decision.c.decided_at, decision.c.evidence_version,
-)
 
 
 def _history_predicates(scope_key, key, user, read_all):
