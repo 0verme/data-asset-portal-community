@@ -30,12 +30,13 @@ from backend.app.services.indicator_service import IndicatorNotFoundError, Indic
 from backend.app.services.readiness import incomplete, present
 from backend.app.services.report_service import ReportDataSourceError, ReportNotFoundError, ReportService
 from backend.app.services.root_service import RootService, RootValidationError
+from backend.tests.indicator_write_contract import IndicatorWriteContract
 from backend.tests.report_write_contract import ReportWriteContract
 from backend.tests.root_write_contract import RootWriteContract
 from backend.tests.test_system_list_pagination_integration import _configured, _RecordingConnection
 
 
-class _CatalogPaginationContract(RootWriteContract, ReportWriteContract):
+class _CatalogPaginationContract(RootWriteContract, ReportWriteContract, IndicatorWriteContract):
     provider = "sqlite"
     profile_env = ""
     config_env = ""

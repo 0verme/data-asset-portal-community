@@ -342,8 +342,8 @@ class IndicatorDimensionWriteBoundaryTests(unittest.TestCase):
         self.service._allowed_status_values = MagicMock(
             return_value={"enabled", "disabled"}
         )
-        self.service._resolve_semantic_asset = MagicMock(return_value=None)
-        self.service._resolve_semantic_field = MagicMock(return_value=None)
+        self.service._semantic_assets = MagicMock(return_value={})
+        self.service._semantic_fields = MagicMock(return_value={})
 
     def payload(self, **overrides):
         base = {
@@ -411,6 +411,7 @@ class IndicatorDimensionWriteBoundaryTests(unittest.TestCase):
         self.assertEqual("zz9", statements[0].compile().params["dimension_code"])
 
     def test_update_keeps_a_brand_new_code(self):
+        self.service._db.for_update = MagicMock(side_effect=lambda stmt: stmt.with_for_update())
         self.service._db.fetch_rows = MagicMock(
             side_effect=[
                 [{"indicator_pk": 1}],

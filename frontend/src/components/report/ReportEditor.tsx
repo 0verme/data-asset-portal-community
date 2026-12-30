@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { VITE_API_MODE } from "../../config/apiMode.ts";
 import React from "react";
 
-import { getExactTableReferencePage, getDomains } from "../../api/assets.ts";
+import { getTableReferencePage, getDomains } from "../../api/assets.ts";
 import { getIndicatorReferencePage } from "../../api/indicator.ts";
 import { isRedactedReference } from "../../api/referenceOptions.ts";
 import {
@@ -214,7 +214,7 @@ export function ReportEditor({
       actionAnchor.current = { button, main, top: bounds.top };
     }
   }, []);
-  const tables = useReferencePage(getExactTableReferencePage, rememberAction);
+  const tables = useReferencePage(getTableReferencePage, rememberAction);
   const indicators = useReferencePage(getIndicatorReferencePage, rememberAction);
   const people = useReferencePage(getReportPeoplePage, rememberAction);
   const calibers = useReferencePage(getReportCaliberPage, rememberAction);

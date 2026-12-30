@@ -1,6 +1,7 @@
 import React from "react";
 
 import type { FieldOption, TableOption } from "../api/assets.ts";
+import { type CatalogId, positiveCatalogId } from "../utils/catalogId.ts";
 import { isRedactedReference } from "../api/referenceOptions.ts";
 import { useIndicatorSources } from "../hooks/useIndicatorSources.ts";
 import { IndicatorSourceSearch, SourceRetry } from "./IndicatorSourceSearch.tsx";
@@ -36,10 +37,10 @@ interface IndicatorFormData {
   meaning: string;
   resultTableName: string;
   resultFieldName: string;
-  sourceAssetId: number | null;
+  sourceAssetId: CatalogId | null;
   sourceAssetName: string;
   sourceAssetQualifiedName: string;
-  resultFieldId: number | null;
+  resultFieldId: CatalogId | null;
   sources: IndicatorSource[];
   aggregation: string;
   semanticState: string;
@@ -53,18 +54,12 @@ interface IndicatorFormData {
   registeredAt: string;
 }
 
-function normalizeOptionalId(value: unknown): number | null {
-  if (value === undefined || value === null || String(value).trim() === "") return null;
-  const normalized = Number(value);
-  return Number.isInteger(normalized) && normalized > 0 ? normalized : null;
-}
-
 function assetLabel(asset: TableOption): string {
   const schema = asset.schemaName || asset.qualifiedName.split(".").slice(0, -1).join(".");
   return [asset.tableCn, schema, asset.tableName].filter(Boolean).join(" · ");
 }
 
-function fieldLabel(field: FieldOption): string {
+function fieldLabel(field: FieldOption<CatalogId>): string {
   return [field.cn, field.name].filter(Boolean).join(" · ");
 }
 
@@ -102,8 +97,8 @@ function createFormState(initial: MockIndicatorItem | null | undefined): Indicat
     ? initial.sources
     : initial?.sourceAssetId != null || initial?.resultFieldId != null
       ? [{
-        assetId: normalizeOptionalId(initial.sourceAssetId),
-        fieldId: normalizeOptionalId(initial.resultFieldId),
+        assetId: positiveCatalogId(initial.sourceAssetId),
+        fieldId: positiveCatalogId(initial.resultFieldId),
         tableName: String(initial.resultTableName || ""),
         schemaName: "",
         qualifiedName: String(initial.sourceAssetQualifiedName || ""),
@@ -114,10 +109,10 @@ function createFormState(initial: MockIndicatorItem | null | undefined): Indicat
   const next: IndicatorFormData = {
     ...createDefaultForm(),
     ...(initial || {}),
-    sourceAssetId: normalizeOptionalId(initial?.sourceAssetId),
+    sourceAssetId: positiveCatalogId(initial?.sourceAssetId),
     sourceAssetName: String(initial?.sourceAssetName || ""),
     sourceAssetQualifiedName: String(initial?.sourceAssetQualifiedName || ""),
-    resultFieldId: normalizeOptionalId(initial?.resultFieldId),
+    resultFieldId: positiveCatalogId(initial?.resultFieldId),
     sources: initialSources.map((source) => ({ ...source })),
     aggregation: String(initial?.aggregation || "").trim().toUpperCase(),
     semanticState: String(initial?.semanticState || "candidate").trim().toLowerCase() || "candidate",
@@ -274,7 +269,7 @@ export function IndicatorEditor({
   }, [form.sources]);
 
   const handleSourceAssetChange = (index: number, value: string) => {
-    const assetId = normalizeOptionalId(value);
+    const assetId = positiveCatalogId(value);
     if (form.sources[index]?.assetId === assetId) return;
     const selectedAsset = tables.items.find(item => item.assetId === assetId && tableSelectable(item));
     if (assetId && (!selectedAsset || options.tableRow !== index)) return;
@@ -306,7 +301,7 @@ export function IndicatorEditor({
   };
 
   const handleSourceFieldChange = (index: number, value: string) => {
-    const fieldId = normalizeOptionalId(value);
+    const fieldId = positiveCatalogId(value);
     const current = form.sources[index];
     if (!current || current.fieldId === fieldId) return;
     const selectedField = fields.items.find(item => item.fieldId === fieldId && item.assetId === current.assetId && !isRedactedReference(item.name));

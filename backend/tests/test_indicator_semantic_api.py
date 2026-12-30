@@ -59,6 +59,17 @@ class IndicatorSemanticApiTests(unittest.TestCase):
         self.assertEqual("SUM", request.aggregation)
         self.assertEqual("candidate", request.semanticState)
 
+    def test_legacy_reference_ids_are_checked_before_numeric_coercion(self):
+        high = 2**63 - 1
+        request = IndicatorRequest.model_validate({"sourceAssetId": f" +00{high} ", "result_field_id": 7.0})
+        self.assertEqual((high, 7), (request.sourceAssetId, request.resultFieldId))
+        for name in ("sourceAssetId", "source_asset_id", "resultFieldId", "result_field_id"):
+            for value in (True, "1_2", 1.25, float(2**53), 2**63, str(2**80)):
+                with self.subTest(key=name, value=value):
+                    response = self.client.post("/api/indicators", json={"id": "ORD001", name: value})
+                    self.assertEqual(422, response.status_code)
+        self.indicators.create_indicator.assert_not_called()
+
     def test_list_and_detail_return_stable_references_additively(self):
         self.indicators.get_indicators.return_value = [INDICATOR]
         self.indicators.get_indicator_detail.return_value = INDICATOR

@@ -5,17 +5,18 @@ import {
 } from "../api/assets.ts";
 import { API_MODE } from "../config/apiMode.ts";
 import type { IndicatorSource } from "../data/indicators.ts";
+import type { CatalogId } from "../utils/catalogId.ts";
 import { useReferencePage } from "./useReferencePage.ts";
 
-type FieldKey = Pick<FieldOption, "assetId" | "fieldId">;
-type SelectionKey = number | FieldKey;
-const idOf = (key: SelectionKey) => typeof key === "number" ? key : key.fieldId;
+type FieldKey = Pick<FieldOption<CatalogId>, "assetId" | "fieldId">;
+type SelectionKey = CatalogId | FieldKey;
+const idOf = (key: SelectionKey) => typeof key === "object" ? key.fieldId : key;
 
 interface Selection<T> {
   saved: IndicatorSource[];
   items: T[];
-  resolved: Set<number>;
-  failure?: { ids: Set<number>; error: unknown } | undefined;
+  resolved: Set<CatalogId>;
+  failure?: { ids: Set<CatalogId>; error: unknown } | undefined;
 }
 
 // Fetch only still-selected, unresolved IDs. Changing another row cannot
@@ -40,7 +41,7 @@ function useSelection<K extends SelectionKey, T>(
       const ids = new Set([...new Set(latest.current.map(idOf))].slice(0, MAX_REFERENCE_IDS));
       const batch = latest.current.filter(key => ids.has(idOf(key)));
       const items = current?.items ?? [];
-      const resolved = current?.resolved ?? new Set<number>();
+      const resolved = current?.resolved ?? new Set<CatalogId>();
       try {
         const rows = await load(batch, signal);
         if (!signal.aborted) setResult({ saved, items: items.concat(rows), resolved: new Set([...resolved, ...ids]) });
@@ -76,7 +77,7 @@ function savedFieldKeys(saved: IndicatorSource[]) {
 /** Resolve saved labels once. Only an active row owns the table or field page. */
 export function useIndicatorSources(saved: IndicatorSource[], sources: IndicatorSource[]) {
   const [tableRow, setTableRow] = useState<number | null>(null);
-  const [fieldRow, setFieldRow] = useState<{ index: number; assetId: number } | null>(null);
+  const [fieldRow, setFieldRow] = useState<{ index: number; assetId: CatalogId } | null>(null);
   const [picked, setPicked] = useState(new Map<number, TableOption>());
   const fieldKeys = useMemo(() => savedFieldKeys(saved), [saved]);
   // Changing a table or field replaces that source object. A new choice already
@@ -92,7 +93,7 @@ export function useIndicatorSources(saved: IndicatorSource[], sources: Indicator
   const tableLabels = useMemo(() => new Map(selectedTables.items?.map(t => [t.assetId, t])), [selectedTables.items]);
   const fieldLabels = useMemo(() => new Map(selectedFields.items?.map(f => [f.fieldId, f])), [selectedFields.items]);
 
-  function showFields(index: number, assetId: number | null) {
+  function showFields(index: number, assetId: CatalogId | null) {
     if (parent !== assetId) fields.setKeyword("");
     setFieldRow(assetId ? { index, assetId } : null);
   }
@@ -119,7 +120,7 @@ export function useIndicatorSources(saved: IndicatorSource[], sources: Indicator
     showFields(index, choice?.assetId ?? null);
   }
 
-  function selectedField(source: IndicatorSource): FieldOption | undefined {
+  function selectedField(source: IndicatorSource): FieldOption<CatalogId> | undefined {
     if (!fieldKeys.has(source)) return undefined;
     const field = source.fieldId ? fieldLabels.get(source.fieldId) : undefined;
     return field && field.assetId === source.assetId ? field : undefined;

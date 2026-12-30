@@ -20,7 +20,10 @@ export function warehouseReferencePath(tableName: string | undefined | null, ass
   return `/data-warehouse/${encodeURIComponent(tableName)}?assetId=${assetId}${fieldId ? `&fieldId=${fieldId}` : ""}`;
 }
 
-const referenceKeys = new Set(["assetId", "fieldId", "asset_id", "field_id", "relationId", "sourceAssetId", "resultFieldId"]);
+const referenceKeys = new Set([
+  "assetId", "fieldId", "relationId", "sourceAssetId", "sourceFieldId", "resultFieldId",
+  "asset_id", "field_id", "relation_id", "source_asset_id", "source_field_id", "result_field_id",
+]);
 
 // Older JSON.parse implementations omit the original number. Consume entire JSON
 // strings (including escaped quotes) so a name or SQL text can never become a key.

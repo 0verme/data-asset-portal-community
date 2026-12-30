@@ -376,8 +376,8 @@ export function getMockTableOwners(): string[] {
   return applyOverrides(MOCK_TABLES).map(table => table.owner);
 }
 
-export interface TableOption<Id extends CatalogId = number> {
-  assetId: Id;
+export interface TableOption {
+  assetId: CatalogId;
   tableName: string;
   tableCn: string;
   domain: string;
@@ -386,9 +386,13 @@ export interface TableOption<Id extends CatalogId = number> {
   qualifiedName: string;
 }
 
-function tableChoice<Id extends CatalogId>(raw: unknown, valid: (id: unknown) => id is Id): TableOption<Id> {
-  const row = raw as Partial<TableOption<Id>> | null;
-  if (!row || !valid(row.assetId) ||
+function isCatalogId(id: unknown): id is CatalogId {
+  return id != null && positiveCatalogId(id) === id;
+}
+
+function tableOption(raw: unknown): TableOption {
+  const row = raw as Partial<TableOption> | null;
+  if (!row || !isCatalogId(row.assetId) ||
       typeof row.tableName !== 'string' || !row.tableName.trim()) throw new ReferencePageError();
   return {
     assetId: row.assetId, tableName: row.tableName, tableCn: referenceText(row.tableCn),
@@ -397,15 +401,14 @@ function tableChoice<Id extends CatalogId>(raw: unknown, valid: (id: unknown) =>
   };
 }
 
-function tableOption(raw: unknown): TableOption {
-  return tableChoice(raw, isPositiveSafeInteger);
-}
-
-function mockTableOption(row: AssetTableItem): TableOption {
-  return tableOption({
-    assetId: row.assetId ?? MOCK_ASSET_IDS.get(row.name), tableName: row.name, tableCn: row.cn,
+function mockTableOption(row: AssetTableItem) {
+  const assetId = row.assetId ?? MOCK_ASSET_IDS.get(row.name);
+  if (!isPositiveSafeInteger(assetId)) throw new ReferencePageError();
+  const option = tableOption({
+    assetId, tableName: row.name, tableCn: row.cn,
     layer: getAssetLayerValue(row), domain: row.domain, schemaName: row.schema, qualifiedName: row['qualifiedName'],
   });
+  return { ...option, assetId };
 }
 
 function uniquePage<T>(page: ReferencePage<T>, key: (row: T) => CatalogId): ReferencePage<T> {
@@ -413,46 +416,34 @@ function uniquePage<T>(page: ReferencePage<T>, key: (row: T) => CatalogId): Refe
   return page;
 }
 
-async function remoteTablePage<Id extends CatalogId>(
-  query: ReferenceQuery, signal: AbortSignal | undefined, valid: (id: unknown) => id is Id,
-): Promise<ReferencePage<TableOption<Id>>> {
+export async function getTableReferencePage(query: ReferenceQuery, signal?: AbortSignal): Promise<ReferencePage<TableOption>> {
+  if (API_MODE === 'mock') {
+    const options = applyOverrides(MOCK_TABLES).map(mockTableOption);
+    options.sort((a, b) => a.tableName.localeCompare(b.tableName) || a.assetId - b.assetId);
+    return mockReferencePage(options, query);
+  }
   const data = await requestRemote('/assets/references/tables', {
     params: { ...query }, signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true,
   });
-  return uniquePage(parseReferencePage(data, query, row => tableChoice(row, valid)), row => row.assetId);
+  return uniquePage(parseReferencePage(data, query, tableOption), row => row.assetId);
 }
 
-export async function getTableReferencePage(query: ReferenceQuery, signal?: AbortSignal): Promise<ReferencePage<TableOption>> {
-  if (API_MODE === 'remote') return remoteTablePage(query, signal, isPositiveSafeInteger);
-  const options = applyOverrides(MOCK_TABLES).map(mockTableOption);
-  options.sort((a, b) => a.tableName.localeCompare(b.tableName) || a.assetId - b.assetId);
-  return mockReferencePage(options, query);
-}
-
-export async function getExactTableReferencePage(
-  query: ReferenceQuery, signal?: AbortSignal,
-): Promise<ReferencePage<TableOption<CatalogId>>> {
-  if (API_MODE === 'mock') return getTableReferencePage(query, signal);
-  const valid = (id: unknown): id is CatalogId => id != null && positiveCatalogId(id) === id;
-  return remoteTablePage(query, signal, valid);
-}
-
-export interface FieldOption {
-  assetId: number;
-  fieldId: number;
+export interface FieldOption<Id extends CatalogId = number> {
+  assetId: Id;
+  fieldId: Id;
   name: string;
   cn: string;
 }
 
-function fieldOption(raw: unknown): FieldOption {
-  const row = raw as Partial<FieldOption> | null;
-  if (!row || !isPositiveSafeInteger(row.assetId) || !isPositiveSafeInteger(row.fieldId) ||
+function fieldOption(raw: unknown): FieldOption<CatalogId> {
+  const row = raw as Partial<FieldOption<CatalogId>> | null;
+  if (!row || !isCatalogId(row.assetId) || !isCatalogId(row.fieldId) ||
       typeof row.name !== 'string' || !row.name.trim()) throw new ReferencePageError();
   return { assetId: row.assetId, fieldId: row.fieldId, name: row.name, cn: referenceText(row.cn) };
 }
 
 // Read only the requested Mock parents and return label projections, never field bodies.
-function mockFields(assetIds: Set<number>, fieldIds?: Set<number>): FieldOption[] {
+function mockFields(assetIds: Set<CatalogId>, fieldIds?: Set<CatalogId>): FieldOption<CatalogId>[] {
   return applyOverrides(MOCK_TABLES).flatMap(table => {
     const assetId = table.assetId ?? MOCK_ASSET_IDS.get(table.name);
     if (!isPositiveSafeInteger(assetId) || !assetIds.has(assetId)) return [];
@@ -464,11 +455,11 @@ function mockFields(assetIds: Set<number>, fieldIds?: Set<number>): FieldOption[
   });
 }
 
-export async function getFieldReferencePage(assetId: number, query: ReferenceQuery, signal?: AbortSignal) {
-  if (!isPositiveSafeInteger(assetId)) throw new ReferencePageError();
+export async function getFieldReferencePage(assetId: CatalogId, query: ReferenceQuery, signal?: AbortSignal) {
+  if (!isCatalogId(assetId)) throw new ReferencePageError();
   if (API_MODE === 'mock') return mockReferencePage(mockFields(new Set([assetId])), query);
   const data = await requestRemote('/assets/references/fields', {
-    params: { ...query, assetId }, signal, suppressTimeoutPayloadLogging: true,
+    params: { ...query, assetId }, signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true,
   });
   const page = parseReferencePage(data, query, fieldOption);
   if (page.items.some(field => field.assetId !== assetId)) throw new ReferencePageError();
@@ -561,13 +552,13 @@ export async function getAssetFieldPage(
 export const MAX_REFERENCE_IDS = 100;
 
 async function resolveSelection<T>(
-  kind: 'tables' | 'fields', ids: Set<number>, parse: (raw: unknown) => T, key: (row: T) => number,
+  kind: 'tables' | 'fields', ids: Set<CatalogId>, parse: (raw: unknown) => T, key: (row: T) => CatalogId,
   signal: AbortSignal,
 ): Promise<T[]> {
-  if (ids.size > MAX_REFERENCE_IDS || ![...ids].every(isPositiveSafeInteger)) throw new ReferencePageError();
+  if (ids.size > MAX_REFERENCE_IDS || ![...ids].every(isCatalogId)) throw new ReferencePageError();
   const params = new URLSearchParams();
   for (const id of ids) params.append('ids', String(id));
-  const data = await requestRemote(`/assets/references/${kind}?${params}`, { signal, suppressTimeoutPayloadLogging: true });
+  const data = await requestRemote(`/assets/references/${kind}?${params}`, { signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true });
   const query = { page: 1, pageSize: ids.size, keyword: '' };
   const page = uniquePage(parseReferencePage(data, query, parse), key);
   if (page.pageSize !== ids.size || page.total !== page.items.length ||
@@ -575,7 +566,7 @@ async function resolveSelection<T>(
   return page.items;
 }
 
-export async function getSelectedTables(ids: number[], signal: AbortSignal): Promise<TableOption[]> {
+export async function getSelectedTables(ids: CatalogId[], signal: AbortSignal): Promise<TableOption[]> {
   const selected = new Set(ids);
   if (!selected.size) return [];
   if (API_MODE === 'remote') return resolveSelection('tables', selected, tableOption, row => row.assetId, signal);
@@ -585,7 +576,7 @@ export async function getSelectedTables(ids: number[], signal: AbortSignal): Pro
   }).map(mockTableOption);
 }
 
-export async function getSelectedFields(ids: Pick<FieldOption, 'assetId' | 'fieldId'>[], signal: AbortSignal): Promise<FieldOption[]> {
+export async function getSelectedFields(ids: Pick<FieldOption<CatalogId>, 'assetId' | 'fieldId'>[], signal: AbortSignal): Promise<FieldOption<CatalogId>[]> {
   const selected = new Set(ids.map(row => row.fieldId));
   if (!selected.size) return [];
   const items = API_MODE === 'remote'

@@ -78,19 +78,19 @@ class IndicatorSourceLineageTests(unittest.TestCase):
             "registeredAt": "2026-01-01",
         }
         self.service._normalize_payload = MagicMock(return_value=item)
-        self.service.get_indicators = MagicMock(return_value=[])
+        self.service._fetch_rows = MagicMock(return_value=[])
         self.service._next_id = MagicMock(side_effect=[1, 2, 3])
         self.service._execute = MagicMock()
+        self.service._db.insert_rows = MagicMock()
 
         self.service._create_indicator({"id": "METRIC_MULTI"})
 
-        statements = self.service._execute.call_args.args[0]
-        self.assertEqual(4, len(statements))
-        source_values = [
-            statement.compile(dialect=sqlite.dialect()).params
-            for statement in statements
-            if "p_indicator_source" in str(statement)
-        ]
+        statements = [statement for call in self.service._execute.call_args_list for statement in call.args[0]]
+        self.assertEqual(["p_indicator_item", "p_indicator_change_log"], [s.table.name for s in statements])
+        self.service._db.insert_rows.assert_called_once()
+        table, source_values = self.service._db.insert_rows.call_args.args
+        self.assertEqual("p_indicator_source", table.name)
+        self.assertEqual([(3, 1), (4, 1)], [(row["source_pk"], row["indicator_pk"]) for row in source_values])
         self.assertEqual([(10, 101, 0), (20, 202, 1)], [
             (values["source_asset_id"], values["source_field_id"], values["source_order"])
             for values in source_values

@@ -280,14 +280,14 @@ manual_code_table = _table(
 
 indicator_item = _table(
     "p_indicator_item",
-    Column("indicator_pk", Integer, primary_key=True),
+    Column("indicator_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("indicator_id", String(64), nullable=False),
     Column("indicator_name", String(256), nullable=False),
     Column("meaning_desc", String(4000)),
     Column("result_table_name", String(256)),
     Column("result_field_name", String(256)),
-    Column("source_asset_id", Integer),
-    Column("result_field_id", Integer),
+    Column("source_asset_id", BigInteger().with_variant(Integer(), "sqlite")),
+    Column("result_field_id", BigInteger().with_variant(Integer(), "sqlite")),
     Column("aggregation_code", String(32)),
     Column("semantic_state", String(32), nullable=False),
     Column("dimension_code", String(16), nullable=False),
@@ -307,10 +307,10 @@ indicator_item = _table(
 
 indicator_source = _table(
     "p_indicator_source",
-    Column("source_pk", Integer, primary_key=True),
-    Column("indicator_pk", Integer, nullable=False),
-    Column("source_asset_id", Integer),
-    Column("source_field_id", Integer),
+    Column("source_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("indicator_pk", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
+    Column("source_asset_id", BigInteger().with_variant(Integer(), "sqlite")),
+    Column("source_field_id", BigInteger().with_variant(Integer(), "sqlite")),
     Column("source_order", Integer, nullable=False),
     Column("is_deleted", String(1), nullable=False),
     Column("created_by", String(64), nullable=False),
@@ -322,8 +322,8 @@ indicator_source = _table(
 
 indicator_change_log = _table(
     "p_indicator_change_log",
-    Column("change_id", Integer, primary_key=True),
-    Column("indicator_pk", Integer),
+    Column("change_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("indicator_pk", BigInteger().with_variant(Integer(), "sqlite")),
     Column("indicator_id", String(64), nullable=False),
     Column("change_type", String(64), nullable=False),
     Column("change_summary", String(512)),

@@ -548,7 +548,15 @@ test("API asset validation uses saved references on detail and pages the two pic
         if (keyword === "slow") await slow;
         const rows = !isTable ? indicators : keyword === "area_21" ? tables.slice(21)
           : keyword === "none" ? [] : tables;
-        return envelope({ page: number, pageSize, total: rows.length, items: rows.slice((number - 1) * pageSize, number * pageSize) });
+        const pageData = { page: number, pageSize, total: rows.length, items: rows.slice((number - 1) * pageSize, number * pageSize) };
+        // The two same-name tables on page two have adjacent BIGINT keys. The saved relation still uses its name.
+        if (isTable) return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify(pageData)
+            .replace('"assetId":21,', '"assetId":9007199254740992,')
+            .replace('"assetId":22,', '"assetId":9007199254740993,'),
+        });
+        return envelope(pageData);
       }
       default: return envelope({ items: [] });
     }

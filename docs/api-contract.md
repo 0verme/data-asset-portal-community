@@ -847,6 +847,13 @@ Base Path: `/api/indicators`
 
 `sourceAssetId` 与 `resultFieldId` 是稳定的机器引用；`resultTableName` / `resultFieldName` 保留为展示和兼容快照。两者同时存在时，服务会校验字段属于来源资产；只提交 `resultFieldId` 时会 deterministic 推导来源资产。历史指标无法唯一精确匹配时这些 ID 可以为 `null`，不会按名称猜测。`aggregation` 只接受 `SUM`、`COUNT`、`COUNT_DISTINCT`、`AVG`、`MIN`、`MAX`、`NONE` 或 `null`；`semanticState` 与 `status` 分离，取 `candidate`、`certified`、`deprecated`，而 `status` 继续只表示 `enabled` / `disabled`。
 
+#### 指标保存与来源
+
+- 新建、编辑时，编码去除首尾空白后须以英文字母开头，只含英文字母、数字和下划线，最多 64 个字符。保存为大写。修改可沿用当前编码，改码成功后原编码可复用。已停用或软删除的记录仍占用编码。重码返回 HTTP 409 和 `INDICATOR_ALREADY_EXISTS`。
+- `sources` 按提交顺序保存。每项由 `assetId` 和可空的 `fieldId` 指定。只给字段时，根据该字段的实际归属补全表。表级引用和字段级引用分别保留，重复的同一对编号仅保留第一次。第一项同时回填旧的单来源字段和名称快照。不能把不存在、已删除或归属不符的表和字段当作有效来源保存。列表和详情仍可展示历史快照及不可解析的来源。
+- 编辑时省略来源数组及两个单来源编号会沿用当前来源。提供空数组会清空来源。仅提交旧的单来源编号时按单来源处理。响应里的编号仍为 JSON 整数。表和字段编号是正整数，上限为 `9223372036854775807`。不能无损处理大整数的客户端应保留数字原文，写入时可传十进制字符串。布尔值、分数、超出安全整数范围的浮点数和越界编号返回 HTTP 422。
+- 按去重后的来源编号分批校验，不按来源个数逐项查库。更改内容、修改状态和删除均在同一事务内锁定当前指标，再读取旧值。发生并发唯一键冲突时整笔回滚。确认编码已被占用时按重码处理，其他写入键冲突返回 HTTP 409 和 `CONCURRENT_WRITE_CONFLICT`，请刷新后重试。未成功的请求不留下部分来源、变更历史或成功操作日志。
+
 ### 4.4 维度目录
 
 `GET /api/indicators/dimensions`

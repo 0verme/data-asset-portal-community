@@ -122,8 +122,8 @@ class IndicatorSemanticServiceTests(unittest.TestCase):
         self.service._allowed_status_values = MagicMock(
             return_value={"enabled", "disabled"}
         )
-        self.service._resolve_semantic_asset = MagicMock(return_value=ASSET_ROW)
-        self.service._resolve_semantic_field = MagicMock(return_value=FIELD_ROW)
+        self.service._semantic_assets = MagicMock(return_value={10: ASSET_ROW})
+        self.service._semantic_fields = MagicMock(return_value={20: FIELD_ROW})
 
     def test_create_stable_references_refresh_legacy_snapshots(self):
         payload = {
@@ -148,10 +148,11 @@ class IndicatorSemanticServiceTests(unittest.TestCase):
         )
         self.assertEqual(10, item["sourceAssetId"])
         self.assertEqual(20, item["resultFieldId"])
-        self.service._resolve_semantic_asset.assert_called_once_with(10)
+        self.service._semantic_assets.assert_called_once_with({10})
+        self.service._semantic_fields.assert_called_once_with({20})
 
     def test_missing_asset_field_and_mismatched_field_fail(self):
-        self.service._resolve_semantic_asset.return_value = None
+        self.service._semantic_assets.return_value = {}
         with self.assertRaises(IndicatorValidationError) as missing_asset:
             self.service._normalize_payload({**BASE_PAYLOAD, "sourceAssetId": 99})
         self.assertTrue(
@@ -161,8 +162,8 @@ class IndicatorSemanticServiceTests(unittest.TestCase):
             )
         )
 
-        self.service._resolve_semantic_asset.return_value = ASSET_ROW
-        self.service._resolve_semantic_field.return_value = None
+        self.service._semantic_assets.return_value = {10: ASSET_ROW}
+        self.service._semantic_fields.return_value = {}
         with self.assertRaises(IndicatorValidationError) as missing_field:
             self.service._normalize_payload(
                 {**BASE_PAYLOAD, "sourceAssetId": 10, "resultFieldId": 99}
@@ -174,10 +175,7 @@ class IndicatorSemanticServiceTests(unittest.TestCase):
             )
         )
 
-        self.service._resolve_semantic_field.return_value = {
-            **FIELD_ROW,
-            "asset_id": 11,
-        }
+        self.service._semantic_fields.return_value = {20: {**FIELD_ROW, "asset_id": 11}}
         with self.assertRaises(IndicatorValidationError) as mismatch:
             self.service._normalize_payload(
                 {**BASE_PAYLOAD, "sourceAssetId": 10, "resultFieldId": 20}
@@ -201,15 +199,15 @@ class IndicatorSemanticServiceTests(unittest.TestCase):
         )
 
     def test_legacy_payload_remains_compatible_without_stable_references(self):
-        self.service._resolve_semantic_asset.reset_mock()
-        self.service._resolve_semantic_field.reset_mock()
+        self.service._semantic_assets.reset_mock()
+        self.service._semantic_fields.reset_mock()
         item = self.service._normalize_payload(BASE_PAYLOAD)
         self.assertIsNone(item["sourceAssetId"])
         self.assertIsNone(item["resultFieldId"])
         self.assertIsNone(item["aggregation"])
         self.assertEqual("candidate", item["semanticState"])
-        self.service._resolve_semantic_asset.assert_not_called()
-        self.service._resolve_semantic_field.assert_not_called()
+        self.service._semantic_assets.assert_not_called()
+        self.service._semantic_fields.assert_not_called()
 
     def test_update_preserves_omitted_stable_fields_and_allows_explicit_clearing(self):
         current = {

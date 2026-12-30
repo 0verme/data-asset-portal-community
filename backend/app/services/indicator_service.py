@@ -38,6 +38,7 @@ from ..security.public_field_policy import FIELD_CLASS_PERSON, public_field_clas
 from ..utils.indicator_dimension import DIMENSION_CODE_RE, normalize_dimension_code
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
+from .catalog_keys import rows_by_key
 from .common_code_service import (
     CommonCodeCategoryNotFoundError,
     CommonCodeDataSourceError,
@@ -52,6 +53,7 @@ from .operation_log_service import (
     operation_log_service,
 )
 from .reference_options import indicator_options
+from .write_conflicts import key_write, resolve_write_conflicts
 from .semantic_validator import (
     DEFAULT_SEMANTIC_STATE,
     normalize_reference_id,
@@ -272,7 +274,7 @@ class IndicatorService(AuditActorMixin):
 
         if not indicator_id:
             details.append({"field": "id", "message": "id is required"})
-        elif not INDICATOR_ID_RE.fullmatch(indicator_id):
+        elif len(indicator_id) > 64 or not INDICATOR_ID_RE.fullmatch(indicator_id):
             details.append({"field": "id", "message": "id format is invalid"})
         if not name:
             details.append({"field": "name", "message": "name is required"})
@@ -304,20 +306,12 @@ class IndicatorService(AuditActorMixin):
         if details:
             raise IndicatorValidationError(details)
 
-        legacy_single_source = raw_sources is None
-        sources = self._normalize_sources(
-            raw_sources,
-            source_asset_id=source_asset_id,
-            result_field_id=result_field_id,
-            defaults=defaults,
-            legacy_single_source=legacy_single_source,
+        sources, first_asset, first_field = self._normalize_sources(
+            raw_sources, source_asset_id=source_asset_id, result_field_id=result_field_id,
         )
-        if sources:
-            source_asset_id = sources[0]["assetId"]
-            result_field_id = sources[0]["fieldId"]
-        elif raw_sources is not None:
-            source_asset_id = None
-            result_field_id = None
+        first = sources[0] if sources else {}
+        source_asset_id = first.get("assetId")
+        result_field_id = first.get("fieldId")
 
         caliber_formula = str(_payload_value(payload, defaults, "caliberFormula", "caliber_formula", default="") or "").strip()
         caliber_sql = str(_payload_value(payload, defaults, "caliberSql", "caliber_sql", default="") or "").strip()
@@ -348,66 +342,75 @@ class IndicatorService(AuditActorMixin):
             "registrar": registrar,
             "registeredAt": registered_at,
         }
-        validation_source = next((source for source in sources if source.get("availability") == "available"), None)
-        if validation_source:
-            item["sourceAssetId"] = validation_source.get("assetId")
-            item["resultFieldId"] = validation_source.get("fieldId")
-        elif sources:
-            item["sourceAssetId"] = None
-            item["resultFieldId"] = None
-        if validation_source:
-            validated = self._validate_semantic_contract(
-                item,
-                allowed_status,
-                resolved_asset=validation_source.get("_validationAsset"),
-                resolved_field=validation_source.get("_validationField"),
-            )
-        else:
-            validated = self._validate_semantic_contract(item, allowed_status)
-        for source in sources:
-            source.pop("_validationAsset", None)
-            source.pop("_validationField", None)
-        if sources:
-            first = sources[0]
-            validated["sourceAssetId"] = first.get("assetId")
-            validated["resultFieldId"] = first.get("fieldId")
-            validated["sourceAssetName"] = first.get("tableName") or None
-            validated["sourceAssetQualifiedName"] = first.get("qualifiedName") or None
-            validated["resultTableName"] = first.get("tableName") or ""
-            validated["resultFieldName"] = first.get("fieldName") or ""
-        return validated
+        validation = validate_indicator_semantics(
+            source_asset_id=source_asset_id,
+            result_field_id=result_field_id,
+            aggregation=aggregation,
+            semantic_state=semantic_state,
+            status=status,
+            asset=first_asset,
+            field=first_field,
+            allowed_statuses=allowed_status,
+        )
+        if validation.errors:
+            raise IndicatorValidationError(list(validation.errors))
+        item["aggregation"] = validation.aggregation
+        item["semanticState"] = validation.semantic_state
+        item["sourceAssetName"] = first.get("tableName") or None
+        item["sourceAssetQualifiedName"] = first.get("qualifiedName") or None
+        if first:
+            item["resultTableName"] = first["tableName"]
+            item["resultFieldName"] = first["fieldName"] or ""
+        return item
 
-    def _normalize_sources(self, raw_sources, *, source_asset_id, result_field_id, defaults, legacy_single_source=False):
-        defaults = defaults if isinstance(defaults, dict) else {}
+    def _normalize_sources(self, raw_sources, *, source_asset_id, result_field_id):
+        legacy_single_source = raw_sources is None
         if raw_sources is None:
             raw_sources = []
             if source_asset_id is not None or result_field_id is not None:
                 raw_sources.append({"assetId": source_asset_id, "fieldId": result_field_id})
         if not isinstance(raw_sources, list):
             raise IndicatorValidationError([{"field": "sources", "message": "sources must be an array"}])
+        # Parse once. Resolve fields first so field-only references can share
+        # the asset query. Replay in input order for errors and stable deduplication.
+        parsed = []
+        field_ids = set()
+        for index, value in enumerate(raw_sources):
+            raw = value if isinstance(value, dict) else {}
+            asset_value = raw.get("assetId", raw.get("sourceAssetId"))
+            field_value = raw.get("fieldId", raw.get("sourceFieldId", raw.get("resultFieldId")))
+            asset_id, asset_error = normalize_reference_id(asset_value, f"sources[{index}].assetId")
+            field_id, field_error = normalize_reference_id(field_value, f"sources[{index}].fieldId")
+            invalid = [error for error in (asset_error, field_error) if error]
+            parsed.append((asset_id, field_id, invalid))
+            if not invalid and field_id is not None:
+                field_ids.add(field_id)
+
+        fields = self._semantic_fields(field_ids) if field_ids else {}
+        asset_ids = set()
+        for index, (asset_id, field_id, invalid) in enumerate(parsed):
+            if invalid:
+                continue
+            if asset_id is None and field_id in fields:
+                asset_id = _optional_int(fields[field_id].get("asset_id"))
+                parsed[index] = (asset_id, field_id, invalid)
+            if asset_id is not None:
+                asset_ids.add(asset_id)
+        assets = self._semantic_assets(asset_ids) if asset_ids else {}
+
         normalized = []
         seen = set()
         errors = []
-        for index, raw in enumerate(raw_sources):
-            value = raw if isinstance(raw, dict) else {}
-            asset_value = value.get("assetId", value.get("sourceAssetId"))
-            field_value = value.get("fieldId", value.get("sourceFieldId", value.get("resultFieldId")))
-            asset_id, asset_error = normalize_reference_id(asset_value, f"sources[{index}].assetId")
-            field_id, field_error = normalize_reference_id(field_value, f"sources[{index}].fieldId")
-            if asset_error:
-                errors.append(asset_error)
-            if field_error:
-                errors.append(field_error)
-            if errors and (asset_error or field_error):
+        for index, (asset_id, field_id, invalid) in enumerate(parsed):
+            if invalid:
+                errors.extend(invalid)
                 continue
-            field_row = self._resolve_semantic_field(field_id) if field_id is not None else None
-            if asset_id is None and field_row:
-                asset_id = _optional_int(field_row.get("asset_id"))
-            key = (str(asset_id or ""), str(field_id or ""))
+            key = (asset_id, field_id)
             if key in seen:
                 continue
             seen.add(key)
-            asset_row = self._resolve_semantic_asset(asset_id) if asset_id is not None else None
+            field_row = fields.get(field_id)
+            asset_row = assets.get(asset_id)
             active_asset = asset_row and str(asset_row.get("is_deleted") or "N").upper() == "N"
             active_field = field_row and str(field_row.get("is_deleted") or "N").upper() == "N"
             valid_field_owner = field_row and _optional_int(field_row.get("asset_id")) == asset_id
@@ -445,82 +448,23 @@ class IndicatorService(AuditActorMixin):
                 "schemaName": asset_row.get("schema_name") or "",
                 "fieldName": field_row.get("field_name") if field_row else "",
                 "fieldCn": field_row.get("field_cn_name") if field_row else "",
-                "_validationAsset": asset_row,
-                "_validationField": field_row,
             })
         if errors:
             raise IndicatorValidationError(errors)
-        return normalized
+        first = normalized[0] if normalized else {}
+        return normalized, assets.get(first.get("assetId")), fields.get(first.get("fieldId"))
 
-    def _resolve_semantic_asset(self, asset_id):
-        rows = self._fetch_rows(
-            select(
-                asset_table.c.asset_id,
-                asset_table.c.table_name,
-                asset_table.c.qualified_name,
-                asset_table.c.schema_name,
-                asset_table.c.is_deleted,
-            ).where(asset_table.c.asset_id == asset_id)
-        )
-        return rows[0] if rows else None
+    def _semantic_assets(self, asset_ids):
+        t = asset_table.c
+        statement = select(t.asset_id, t.table_name, t.qualified_name, t.schema_name, t.is_deleted)
+        rows = rows_by_key(self._fetch_rows, statement, t.asset_id, asset_ids)
+        return {int(row["asset_id"]): row for row in rows}
 
-    def _resolve_semantic_field(self, field_id):
-        rows = self._fetch_rows(
-            select(
-                asset_field.c.field_id,
-                asset_field.c.asset_id,
-                asset_field.c.field_name,
-                asset_field.c.field_cn_name,
-                asset_field.c.is_deleted,
-            ).where(asset_field.c.field_id == field_id)
-        )
-        return rows[0] if rows else None
-
-    def _validate_semantic_contract(self, item, allowed_status, *, resolved_asset=None, resolved_field=None):
-        source_asset_id, source_error = normalize_reference_id(
-            item.get("sourceAssetId"), "sourceAssetId"
-        )
-        result_field_id, field_error = normalize_reference_id(
-            item.get("resultFieldId"), "resultFieldId"
-        )
-        details = [error for error in (source_error, field_error) if error]
-        field_row = (
-            resolved_field if resolved_field is not None
-            else self._resolve_semantic_field(result_field_id) if result_field_id is not None
-            else None
-        )
-        if source_asset_id is None and field_row is not None:
-            source_asset_id = _optional_int(field_row.get("asset_id"))
-        asset_row = (
-            resolved_asset if resolved_asset is not None
-            else self._resolve_semantic_asset(source_asset_id) if source_asset_id is not None
-            else None
-        )
-        validation = validate_indicator_semantics(
-            source_asset_id=source_asset_id,
-            result_field_id=result_field_id,
-            aggregation=item.get("aggregation"),
-            semantic_state=item.get("semanticState"),
-            status=item.get("status"),
-            asset=asset_row,
-            field=field_row,
-            allowed_statuses=allowed_status,
-        )
-        details.extend(validation.errors)
-        if details:
-            raise IndicatorValidationError(details)
-
-        item["sourceAssetId"] = validation.source_asset_id
-        item["resultFieldId"] = validation.result_field_id
-        item["aggregation"] = validation.aggregation
-        item["semanticState"] = validation.semantic_state
-        item["sourceAssetName"] = asset_row.get("table_name") if asset_row else None
-        item["sourceAssetQualifiedName"] = asset_row.get("qualified_name") if asset_row else None
-        if asset_row and asset_row.get("table_name"):
-            item["resultTableName"] = str(asset_row["table_name"]).strip()
-        if field_row and field_row.get("field_name"):
-            item["resultFieldName"] = str(field_row["field_name"]).strip()
-        return item
+    def _semantic_fields(self, field_ids):
+        f = asset_field.c
+        statement = select(f.field_id, f.asset_id, f.field_name, f.field_cn_name, f.is_deleted)
+        rows = rows_by_key(self._fetch_rows, statement, f.field_id, field_ids)
+        return {int(row["field_id"]): row for row in rows}
 
     def _build_indicator_filters(
         self, keyword=None, dimension=None, status=None, *, dimension_unassigned=False,
@@ -692,7 +636,7 @@ class IndicatorService(AuditActorMixin):
             return items
         by_pk = {item["_indicatorPk"]: item for item in items if item.get("_indicatorPk") is not None}
         if by_pk:
-            source_rows = self._fetch_rows(
+            statement = (
                 select(
                     indicator_source.c.indicator_pk,
                     indicator_source.c.source_pk,
@@ -721,16 +665,14 @@ class IndicatorService(AuditActorMixin):
                         ),
                     )
                 )
-                .where(
-                    indicator_source.c.indicator_pk.in_(sorted(by_pk)),
-                    indicator_source.c.is_deleted == "N",
-                )
+                .where(indicator_source.c.is_deleted == "N")
                 .order_by(
                     indicator_source.c.indicator_pk,
                     indicator_source.c.source_order,
                     indicator_source.c.source_pk,
                 )
             )
+            source_rows = rows_by_key(self._fetch_rows, statement, indicator_source.c.indicator_pk, by_pk)
         else:
             source_rows = []
         grouped = {}
@@ -965,20 +907,51 @@ class IndicatorService(AuditActorMixin):
             updated_by=self._default_operator,
         )
 
-    def _insert_source_rows(self, item, indicator_pk, first_source_pk):
-        statements = []
-        for index, source in enumerate(item.get("sources") or []):
-            statements.append(insert(indicator_source).values(
-                source_pk=first_source_pk + index,
-                indicator_pk=indicator_pk,
-                source_asset_id=source.get("assetId"),
-                source_field_id=source.get("fieldId"),
-                source_order=index,
-                is_deleted="N",
-                created_by=self._default_operator,
-                updated_by=self._default_operator,
-            ))
-        return statements
+    def _ensure_available(self, indicator_id, *, exclude=None):
+        # The unique key is not conditional on is_deleted. Let the database
+        # apply the same collation as the constraint, including on a rename.
+        c = indicator_item.c
+        statement = select(c.indicator_pk).where(c.indicator_id == indicator_id)
+        if exclude is not None:
+            statement = statement.where(c.indicator_pk != exclude)
+        if self._fetch_rows(statement):
+            raise IndicatorAlreadyExistsError(indicator_id)
+
+    def _lock_indicator(self, indicator_id):
+        # Keep this the first read in the transaction. Lock the owning row
+        # before reading either the outer joins or the ordered source list.
+        c = indicator_item.c
+        statement = select(c.indicator_pk).where(c.indicator_id == indicator_id, c.is_deleted == "N")
+        rows = self._fetch_rows(self._db.for_update(statement))
+        if not rows:
+            raise IndicatorNotFoundError(indicator_id)
+        return self._row_int(rows, "indicator_pk"), self.get_indicator_detail(indicator_id)
+
+    def _write_indicator(self, statements, item, indicator_pk, change, *, recheck):
+        sources = item["sources"]
+        if not sources:
+            with key_write(recheck):
+                self._execute([*statements, change])
+            return
+
+        first_pk = self._next_id(indicator_source, indicator_source.c.source_pk)
+        with key_write(recheck):
+            self._execute(statements)
+            for start in range(0, len(sources), 400):
+                self._db.insert_rows(indicator_source, [
+                    dict(
+                        source_pk=first_pk + index,
+                        indicator_pk=indicator_pk,
+                        source_asset_id=source["assetId"],
+                        source_field_id=source["fieldId"],
+                        source_order=index,
+                        is_deleted="N",
+                        created_by=self._default_operator,
+                        updated_by=self._default_operator,
+                    )
+                    for index, source in enumerate(sources[start:start + 400], start=start)
+                ])
+            self._execute([change])
 
     def _insert_change_log(self, *, change_id, indicator_pk, indicator_id, change_type, before=None, after=None):
         return insert(indicator_change_log).values(
@@ -999,7 +972,7 @@ class IndicatorService(AuditActorMixin):
 
     @actor_aware
     def create_indicator(self, payload):
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="指标维护",
             operation_type=OPERATION_TYPE_CREATE,
             operation_object=str((payload or {}).get("id") or "") if isinstance(payload, dict) else "",
@@ -1012,30 +985,24 @@ class IndicatorService(AuditActorMixin):
 
     def _create_indicator(self, payload):
         item = self._normalize_payload(payload)
-        if any(current["id"] == item["id"] for current in self.get_indicators()):
-            raise IndicatorAlreadyExistsError(item["id"])
-
+        self._ensure_available(item["id"])
         indicator_pk = self._next_id(indicator_item, indicator_item.c.indicator_pk)
-        change_id = self._next_id(indicator_change_log, indicator_change_log.c.change_id)
-        statements = [
-            self._insert_item(item, indicator_pk),
-            self._insert_change_log(
-                change_id=change_id,
-                indicator_pk=indicator_pk,
-                indicator_id=item["id"],
-                change_type="CREATE_INDICATOR",
-                after=item,
-            ),
-        ]
-        if item.get("sources"):
-            source_pk = self._next_id(indicator_source, indicator_source.c.source_pk)
-            statements[1:1] = self._insert_source_rows(item, indicator_pk, source_pk)
-        self._execute(statements)
+        change = self._insert_change_log(
+            change_id=self._next_id(indicator_change_log, indicator_change_log.c.change_id),
+            indicator_pk=indicator_pk,
+            indicator_id=item["id"],
+            change_type="CREATE_INDICATOR",
+            after=item,
+        )
+        self._write_indicator(
+            [self._insert_item(item, indicator_pk)], item, indicator_pk, change,
+            recheck=lambda: self._ensure_available(item["id"]),
+        )
         return item
 
     @actor_aware
     def update_indicator(self, indicator_id, payload):
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="指标维护",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=indicator_id,
@@ -1048,21 +1015,22 @@ class IndicatorService(AuditActorMixin):
             return item
 
     def _update_indicator(self, indicator_id, payload):
-        rows = self._fetch_rows(
-            select(indicator_item.c.indicator_pk).where(
-                and_(indicator_item.c.indicator_id == indicator_id, indicator_item.c.is_deleted == "N")
-            )
-        )
-        if not rows:
-            raise IndicatorNotFoundError(indicator_id)
-
-        current = self.get_indicator_detail(indicator_id)
+        indicator_pk, current = self._lock_indicator(indicator_id)
         item = self._normalize_payload(payload, defaults=current)
-        if item["id"] != indicator_id and any(current["id"] == item["id"] for current in self.get_indicators()):
-            raise IndicatorAlreadyExistsError(item["id"])
 
-        indicator_pk = self._row_int(rows, "indicator_pk")
-        change_id = self._next_id(indicator_change_log, indicator_change_log.c.change_id)
+        def check_code():
+            if item["id"] != current["id"]:
+                self._ensure_available(item["id"], exclude=indicator_pk)
+
+        check_code()
+        change = self._insert_change_log(
+            change_id=self._next_id(indicator_change_log, indicator_change_log.c.change_id),
+            indicator_pk=indicator_pk,
+            indicator_id=item["id"],
+            change_type="UPDATE_INDICATOR",
+            before=current,
+            after=item,
+        )
         statements = [
             update(indicator_item).where(indicator_item.c.indicator_pk == indicator_pk).values(
                 indicator_id=item["id"],
@@ -1085,27 +1053,16 @@ class IndicatorService(AuditActorMixin):
                 updated_by=self._default_operator,
                 updated_at=func.current_timestamp(),
             ),
-            self._insert_change_log(
-                change_id=change_id,
-                indicator_pk=indicator_pk,
-                indicator_id=item["id"],
-                change_type="UPDATE_INDICATOR",
-                before=current,
-                after=item,
-            ),
         ]
         if current.get("sources") or item.get("sources"):
-            statements.insert(1, update(indicator_source).where(
+            statements.append(update(indicator_source).where(
                 and_(indicator_source.c.indicator_pk == indicator_pk, indicator_source.c.is_deleted == "N")
             ).values(
                 is_deleted="Y",
                 updated_by=self._default_operator,
                 updated_at=func.current_timestamp(),
             ))
-            if item.get("sources"):
-                source_pk = self._next_id(indicator_source, indicator_source.c.source_pk)
-                statements[2:2] = self._insert_source_rows(item, indicator_pk, source_pk)
-        self._execute(statements)
+        self._write_indicator(statements, item, indicator_pk, change, recheck=check_code)
         return current, item
 
     @actor_aware
@@ -1113,39 +1070,32 @@ class IndicatorService(AuditActorMixin):
         normalized = str(status or "").strip()
         if normalized not in self._allowed_status_values():
             raise IndicatorValidationError([{"field": "status", "message": f"status is not allowed: {normalized}"}])
-        current = self.get_indicator_detail(indicator_id)
         operation_type = OPERATION_TYPE_DISABLE if normalized == "disabled" else OPERATION_TYPE_ENABLE
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="指标维护",
             operation_type=operation_type,
             operation_object=indicator_id,
             operation_desc=f"{operation_type}指标",
         ) as audit:
-            rows = self._fetch_rows(
-                select(indicator_item.c.indicator_pk).where(
-                    and_(indicator_item.c.indicator_id == indicator_id, indicator_item.c.is_deleted == "N")
-                )
-            )
-            if not rows:
-                raise IndicatorNotFoundError(indicator_id)
-            indicator_pk = self._row_int(rows, "indicator_pk")
+            indicator_pk, current = self._lock_indicator(indicator_id)
             item = {**current, "status": normalized}
             change_id = self._next_id(indicator_change_log, indicator_change_log.c.change_id)
-            self._execute([
-                update(indicator_item).where(indicator_item.c.indicator_pk == indicator_pk).values(
-                    status_code=normalized,
-                    updated_by=self._default_operator,
-                    updated_at=func.current_timestamp(),
-                ),
-                self._insert_change_log(
-                    change_id=change_id,
-                    indicator_pk=indicator_pk,
-                    indicator_id=indicator_id,
-                    change_type="UPDATE_STATUS",
-                    before=current,
-                    after=item,
-                ),
-            ])
+            with key_write():
+                self._execute([
+                    update(indicator_item).where(indicator_item.c.indicator_pk == indicator_pk).values(
+                        status_code=normalized,
+                        updated_by=self._default_operator,
+                        updated_at=func.current_timestamp(),
+                    ),
+                    self._insert_change_log(
+                        change_id=change_id,
+                        indicator_pk=indicator_pk,
+                        indicator_id=current["id"],
+                        change_type="UPDATE_STATUS",
+                        before=current,
+                        after=item,
+                    ),
+                ])
             audit.operation_object = item["id"]
             audit.before = current
             audit.after = item
@@ -1153,7 +1103,7 @@ class IndicatorService(AuditActorMixin):
 
     @actor_aware
     def delete_indicator(self, indicator_id):
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="指标维护",
             operation_type=OPERATION_TYPE_DELETE,
             operation_object=indicator_id,
@@ -1162,30 +1112,23 @@ class IndicatorService(AuditActorMixin):
             audit.before = self._delete_indicator(indicator_id)
 
     def _delete_indicator(self, indicator_id):
-        rows = self._fetch_rows(
-            select(indicator_item.c.indicator_pk).where(
-                and_(indicator_item.c.indicator_id == indicator_id, indicator_item.c.is_deleted == "N")
-            )
-        )
-        if not rows:
-            raise IndicatorNotFoundError(indicator_id)
-        current = self.get_indicator_detail(indicator_id)
-        indicator_pk = self._row_int(rows, "indicator_pk")
+        indicator_pk, current = self._lock_indicator(indicator_id)
         change_id = self._next_id(indicator_change_log, indicator_change_log.c.change_id)
-        self._execute([
-            update(indicator_item).where(indicator_item.c.indicator_pk == indicator_pk).values(
-                is_deleted="Y",
-                updated_by=self._default_operator,
-                updated_at=func.current_timestamp(),
-            ),
-            self._insert_change_log(
-                change_id=change_id,
-                indicator_pk=indicator_pk,
-                indicator_id=indicator_id,
-                change_type="DELETE_INDICATOR",
-                before=current,
-            ),
-        ])
+        with key_write():
+            self._execute([
+                update(indicator_item).where(indicator_item.c.indicator_pk == indicator_pk).values(
+                    is_deleted="Y",
+                    updated_by=self._default_operator,
+                    updated_at=func.current_timestamp(),
+                ),
+                self._insert_change_log(
+                    change_id=change_id,
+                    indicator_pk=indicator_pk,
+                    indicator_id=current["id"],
+                    change_type="DELETE_INDICATOR",
+                    before=current,
+                ),
+            ])
         return current
 
 

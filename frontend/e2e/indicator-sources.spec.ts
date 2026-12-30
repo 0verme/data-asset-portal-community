@@ -325,3 +325,50 @@ test("Remote strict collection response retains the first indicator batch when o
   await expect(page.getByRole("combobox", { name: "来源字段 101", exact: true })).toHaveText("字段101 · f101");
   expect(batchSizes).toEqual([100, 1, 1]);
 });
+
+test("Remote strict collection response keeps adjacent BIGINT sources distinct on edit", async ({ page }) => {
+  const low = "9007199254740992";
+  const high = "9007199254740993";
+  const top = "9223372036854775807";
+  const body = (data: object) => ({
+    contentType: "application/json",
+    body: JSON.stringify(data).replace(/"(900719925474099[23]|9223372036854775807)"/g, "$1"),
+  });
+  const queries: string[] = [];
+  const { legacy, saved } = await editor(page, [], async (route, path, query) => {
+    const tables = path.endsWith("/tables");
+    const ids = query.getAll("ids");
+    const parent = query.get("assetId");
+    queries.push([tables ? "table" : "field", parent, ...ids].join("/"));
+    const keys = ids.length ? ids : [top];
+    const items = keys.map(key => tables
+      ? { assetId: key, tableName: "t_" + key, schemaName: "warehouse" }
+      : { assetId: parent ?? key, fieldId: key, name: "f_" + key });
+    await route.fulfill(body({ items, total: items.length, page: 1, pageSize: ids.length || 20 }));
+  });
+  await page.route("**/api/indicators/TEST_42", route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill(body({ data: {
+      id: "TEST_42", name: "指标", registrar: "tester", registeredAt: "2026-01-01", path: "PRD",
+      status: "enabled", source_asset_id: high, result_field_id: high,
+      sources: [high, low].map(key => ({ sourceAssetId: key, sourceFieldId: key, tableName: "old", fieldName: "old" })),
+    } }));
+  });
+  await page.goto("/indicator-maintenance/TEST_42/edit");
+  await expect(page.getByRole("combobox", { name: "来源表 1" })).toContainText("t_" + high);
+  await expect(page.getByRole("combobox", { name: "来源字段 2" })).toHaveText("f_" + low);
+  expect(queries.slice().sort()).toEqual(["field//" + high + "/" + low, "table//" + high + "/" + low]);
+  await page.getByRole("button", { name: "添加来源表" }).click();
+  await page.getByRole("combobox", { name: "来源表 3" }).click();
+  await page.getByRole("option", { name: "warehouse · t_" + top }).click();
+  await page.getByRole("combobox", { name: "来源字段 3" }).click();
+  await page.getByRole("option", { name: "f_" + top }).click();
+  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({
+    sourceAssetId: high, resultFieldId: high,
+    sources: [high, low, top].map(key => ({ assetId: key, fieldId: key })),
+  });
+  expect(queries.slice(2)).toEqual(["table/", "field/" + top]);
+  expect(legacy).toEqual([]);
+});

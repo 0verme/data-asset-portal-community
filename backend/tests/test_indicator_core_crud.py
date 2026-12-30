@@ -81,6 +81,7 @@ class IndicatorCoreCrudTests(unittest.TestCase):
         self.assertIn("p_indicator_change_log", str(statements[1].compile(dialect=sqlite.dialect())))
 
     def test_update_and_delete_use_core_mutations(self):
+        self.service._db.for_update = MagicMock(side_effect=lambda stmt: stmt.with_for_update())
         self.service._db.fetch_rows = MagicMock(side_effect=[
             [{"indicator_pk": 7}],
             [self.row],

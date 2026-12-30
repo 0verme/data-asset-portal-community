@@ -6,6 +6,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ..utils.catalog_id import positive_catalog_id
+
 ALLOWED_AGGREGATIONS = frozenset(
     {"SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MIN", "MAX", "NONE"}
 )
@@ -35,13 +37,9 @@ def normalize_reference_id(
     """Normalize a stable numeric reference without accepting ambiguous values."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return None, None
-    if isinstance(value, bool) or isinstance(value, float) and not value.is_integer():
-        return None, {"field": field, "message": f"{field} must be a positive integer"}
     try:
-        normalized = int(value)
-    except (TypeError, ValueError):
-        return None, {"field": field, "message": f"{field} must be a positive integer"}
-    if normalized < 1:
+        normalized = positive_catalog_id(value)
+    except ValueError:
         return None, {"field": field, "message": f"{field} must be a positive integer"}
     return normalized, None
 
