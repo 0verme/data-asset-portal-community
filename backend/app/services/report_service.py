@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import json
-from json import JSONDecodeError
 import os
 import re
 from copy import deepcopy
@@ -272,7 +271,7 @@ class ReportService(AuditActorMixin):
         if isinstance(value, str) and value.strip():
             try:
                 payload = json.loads(value)
-            except JSONDecodeError as error:
+            except ValueError as error:  # Includes overlong integer literals in legacy JSON.
                 raise ReportDataSourceError("报表关联数据格式无效，请联系管理员核查。") from error
             if isinstance(payload, list):
                 return payload
@@ -494,8 +493,12 @@ class ReportService(AuditActorMixin):
     def _table_key(item):
         raw = item if isinstance(item, dict) else {}
         value = raw.get("assetId")
-        if value is None or not str(value).strip():
+        if value is None or (isinstance(value, str) and not value.strip()):
             return None, str(raw.get("tableName") or "").strip()
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            return None, None
+        if isinstance(value, str) and not re.fullmatch(r"[+-]?\d+", value.strip()):
+            return None, None
         try:
             return int(value), None
         except (TypeError, ValueError, OverflowError):
@@ -688,10 +691,8 @@ class ReportService(AuditActorMixin):
     def _resolve_item_relations(self, items):
         """Resolve snapshots in batches of distinct active keys, preserving reference order."""
         asset_ids = {
-            int(ref["assetId"])
-            for item in items for ref in item["relatedTables"]
-            if isinstance(ref, dict) and ref.get("assetId") is not None
-            and str(ref.get("assetId")).strip().isdigit()
+            asset_id for item in items for ref in item["relatedTables"]
+            if (asset_id := self._table_key(ref)[0]) is not None
         }
         indicator_ids = {
             str(ref.get("indicatorId") or "").strip().upper()
@@ -733,8 +734,7 @@ class ReportService(AuditActorMixin):
             unknown_tables = 0
             for raw in item["relatedTables"]:
                 snapshot = raw if isinstance(raw, dict) else {}
-                raw_id = snapshot.get("assetId")
-                asset_id = int(raw_id) if raw_id is not None and str(raw_id).strip().isdigit() else None
+                asset_id, _ = self._table_key(snapshot)
                 key = f"asset:{asset_id}" if asset_id is not None else f"legacy:{snapshot.get('tableName', '')}"
                 if key in seen_tables:
                     continue
@@ -917,7 +917,25 @@ class ReportService(AuditActorMixin):
         if self._fetch_rows(statement):
             raise ReportAlreadyExistsError(code)
 
-    def _lock_report(self, report_code):
+    def _check_snapshot_keys(self, tables, payload):
+        # A broken explicit ID is displayed as unknown. Omission or echoing
+        # that display value must not silently bind a different table by name.
+        broken = {
+            str(ref.get("tableName") or "").strip() for ref in tables
+            if self._table_key(ref) == (None, None)
+        }
+        if not broken:
+            return
+        refs = payload.get("relatedTables")
+        if "relatedTables" not in payload or (
+            isinstance(refs, list) and any(self._table_key(ref)[1] in broken for ref in refs)
+        ):
+            raise ReportValidationError([{
+                "field": "relatedTables",
+                "message": "A stored assetId is invalid. Select the table by assetId or remove the reference.",
+            }])
+
+    def _lock_report(self, report_code, *, edits=None):
         r = report_asset.c
         statement = self._report_statement().add_columns(r.report_pk).where(
             r.report_code == str(report_code or "").strip().upper(), r.is_deleted == "N",
@@ -925,7 +943,10 @@ class ReportService(AuditActorMixin):
         rows = self._fetch_rows(self._db.for_update(statement))
         if not rows:
             raise ReportNotFoundError(report_code)
-        current = self._resolve_item_relations([self._row_to_item(rows[0])])[0]
+        item = self._row_to_item(rows[0])
+        if isinstance(edits, dict):
+            self._check_snapshot_keys(item["relatedTables"], edits)
+        current = self._resolve_item_relations([item])[0]
         return self._row_int(rows, "report_pk"), current
 
     @actor_aware
@@ -999,7 +1020,7 @@ class ReportService(AuditActorMixin):
             return item
 
     def _update_report(self, report_code, payload):
-        report_pk, current = self._lock_report(report_code)
+        report_pk, current = self._lock_report(report_code, edits=payload)
         item = self._normalize_payload(payload, defaults=current)
 
         def check_code():

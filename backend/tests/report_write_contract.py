@@ -269,3 +269,42 @@ class ReportWriteContract:
                 self.report.create_report(self._report_body())
             with self.assertRaises(ReportNotFoundError):
                 self.report.get_report_detail(self.prefix + "NEW")
+
+    def test_report_write_rejects_lossy_ids_and_never_rebinds_broken_keys(self):
+        service = self.report
+        code = self.report_codes[0]
+        name = self.prefix + "UNIQUE"
+        with self._report_transaction():
+            aid = next_pk(self.profile, asset_table, asset_table.c.asset_id)
+            execute_statements_core(self.profile, [
+                insert(asset_table).values(asset_id=aid, table_name=name, schema_name="fixture"),
+            ])
+            body = self._report_body(code=code)
+            del body["relatedTables"]
+            invalid = [True, False, aid + 0.5, "1_0", "²", "9" * 4310]
+            refs = [{"assetId": value, "tableName": name} for value in invalid]
+            with self.assertRaises(ReportValidationError) as raised:
+                service._normalize_payload(dict(body, relatedTables=refs))
+            self.assertEqual([f"relatedTables[{i}].assetId" for i in range(len(refs))],
+                             [item["field"] for item in raised.exception.details])
+            for ref in refs:
+                execute_statements_core(self.profile, [
+                    update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                        related_tables_json=json.dumps([ref]),
+                    ),
+                ])
+                current = service.get_report_detail(code)
+                self.assertEqual(1, current["relatedTableUnknownCount"])
+                for edits in (body, dict(body, relatedTables=current["relatedTables"])):
+                    with self.assertRaises(ReportValidationError):
+                        service._update_report(code, edits)
+            _, repaired = service._update_report(code, dict(body, relatedTables=[{"assetId": f" +{aid} "}]))
+            self.assertEqual(aid, repaired["relatedTables"][0]["assetId"])
+            execute_statements_core(self.profile, [
+                update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                    related_tables_json=json.dumps([{"assetId": "-9000001", "tableName": name}]),
+                ),
+            ])
+            _, retained = service._update_report(code, body)
+            self.assertEqual(-9000001, retained["relatedTables"][0]["assetId"])
+            self.assertEqual("unknown", retained["relatedTables"][0]["availability"])
