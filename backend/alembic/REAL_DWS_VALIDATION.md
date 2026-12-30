@@ -60,6 +60,10 @@ Repeat the preceding metadata, backup, locking and adoption checks for `idx_p_in
 
 On a restored copy, verify that both JSON columns of `p_push_change_log` and `p_operation_log.request_params` are nullable `TEXT`. Require adoption without physical DDL and a clean repeat. Confirm a multibyte push replacement larger than 64 KiB retains complete changes and a redacted operation audit. Verify that a failed batch rolls back both data and audit changes.
 
+## `0030_catalog_write_capacity` preflight
+
+On a restored copy, confirm both report reference columns are non-null `TEXT` with an empty array default. Check `p_indicator_item.caliber_sql` and both JSON columns in `p_indicator_change_log` are nullable `TEXT` without defaults. Require adoption with no physical DDL. Compare existing values, rerun apply and verify, then test a multi-source update and read both history snapshots. A missing or incompatible column must stop adoption before the ledger advances.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.

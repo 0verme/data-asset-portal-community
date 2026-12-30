@@ -252,9 +252,9 @@ class MySQLProvider:
         return config
 
     def create_engine(self, config: dict):
-        from .mysql_adapter import connect
+        from .mysql_adapter import configure_text_reflection, connect
 
-        return create_engine(
+        engine = create_engine(
             "mysql+pymysql://",
             creator=lambda: connect(config),
             pool_pre_ping=True,
@@ -263,6 +263,8 @@ class MySQLProvider:
             pool_timeout=int(config.get("pool_timeout", 30)),
             pool_recycle=int(config.get("pool_recycle", 1800)),
         )
+        configure_text_reflection(engine.dialect)
+        return engine
 
     def connect(self, config: dict):
         return self.create_engine(config).raw_connection()

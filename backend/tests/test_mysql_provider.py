@@ -39,6 +39,24 @@ class MySQLProviderTests(unittest.TestCase):
     def test_registry_exposes_mysql_and_alias(self):
         self.assertIs(get_provider("mysql"), get_provider("mysql+pymysql"))
 
+    def test_wide_text_reflection_preserves_physical_types_without_changing_other_dialects(self):
+        from sqlalchemy import Text
+        from sqlalchemy.dialects import mysql
+
+        from backend.app.db.mysql_adapter import configure_text_reflection
+
+        isolated = mysql.dialect()
+        original = dict(isolated.ischema_names)
+        configure_text_reflection(isolated)
+        for name, physical in (("mediumtext", mysql.MEDIUMTEXT), ("longtext", mysql.LONGTEXT)):
+            column = isolated.ischema_names[name](collation="utf8mb4_bin")
+            self.assertIsInstance(column, Text)
+            self.assertIsInstance(column, physical)
+            self.assertEqual(f"{name.upper()} COLLATE utf8mb4_bin", column.compile(dialect=isolated))
+        for name in ("varchar", "longblob", "tinytext"):
+            self.assertIs(original[name], isolated.ischema_names[name])
+        self.assertEqual(original, mysql.dialect().ischema_names)
+
     def test_adapter_rejects_unsafe_connection_identifiers(self):
         from backend.app.db.mysql_adapter import connect
 

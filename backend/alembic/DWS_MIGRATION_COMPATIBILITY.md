@@ -192,3 +192,7 @@ JDBC 适配器核对 `p_indicator_source(source_asset_id, source_field_id)`，�
 ## `0029_push_audit_capacity`
 
 此版本仅 MySQL 变更物理容量。DWS 适配器逐一核对 `p_push_change_log.before_json`、`after_json` 与 `p_operation_log.request_params` 均为可空 `TEXT`。满足即采纳，不执行变更列的 DDL。缺列、类型或可空性不同会阻断迁移。完成全库核验后再推进到目标版本，应用回退保留原列和记录。
+
+## `0030_catalog_write_capacity`
+
+DWS 基线已经使用 `TEXT`。`p_report_asset.related_tables_json`、`related_indicators_json` 要求非空且默认值为空数组。`p_indicator_item.caliber_sql` 与 `p_indicator_change_log.before_json`、`after_json` 要求可空且无默认值。五列均匹配才采纳，缺表、缺列或定义不符时报告冲突。适配器不执行扩容 DDL。按[真库预检](REAL_DWS_VALIDATION.md#0030_catalog_write_capacity-preflight)核对实际环境。

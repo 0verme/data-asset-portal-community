@@ -51,6 +51,7 @@ REVISION_ORDER = (
     "0027_governance_todos",
     "0028_indicator_source_field",
     "0029_push_audit_capacity",
+    "0030_catalog_write_capacity",
 )
 
 OPEN_MODULE_TABLES = (
@@ -824,8 +825,8 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0029_push_audit_capacity":
-        return  # MySQL-only capacity change
+    if revision in ("0029_push_audit_capacity", "0030_catalog_write_capacity"):
+        return  # No physical change on DWS
     if revision == "0028_indicator_source_field":
         database.remove_index("p_indicator_source", "idx_p_indicator_source_field")
     elif revision == "0027_governance_todos":

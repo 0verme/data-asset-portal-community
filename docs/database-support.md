@@ -39,6 +39,8 @@ DAP 用标签而不是笼统的「支持」来描述数据库状态，避免把�
 - **边界**：SQLite 是 Community 本地 / Demo / CI 数据库，**不是生产目标**。
   定位决策见 [工程历史归档](./archive/engineering-history/SQLITE_DECISION.md)。
 
+报表引用与指标历史的大容量写入遵循 [0030 升级和回退步骤](../backend/schema/README.md#报表引用和指标写入容量)。MySQL 8 适配器对 `MEDIUMTEXT`、`LONGTEXT` 保留实际方言类型，同时向既有增量迁移提供通用的 `Text` 类型信息。
+
 ### PostgreSQL — Verified
 
 - **Runtime / Migration**：`backend/schema/postgresql.sql` + Alembic。
