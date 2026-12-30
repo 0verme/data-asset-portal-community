@@ -24,6 +24,7 @@ from backend.app.db.facade import (
     get_db_profile,
     get_engine,
 )
+from backend.app.db.mysql_adapter import connect as connect_mysql
 from backend.app.db.tables import admin_user
 from backend.scripts.schema_migrate import repository_alembic_head
 from backend.tests.health_capture_mysql import MySQLHealthCaptureContract
@@ -62,6 +63,27 @@ class MySQLCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase)
     provider = "mysql"
     profile_env = MYSQL_PROFILE
     config_env = MYSQL_CONFIG
+
+    def test_asset_drilldown_expansion_with_distinct_connection_collations(self):
+        # Use dedicated sessions so no test can change a pooled connection.
+        for collation in ("utf8mb4_unicode_ci", "utf8mb4_0900_ai_ci", "utf8mb4_bin"):
+            for profile in ("internal", "strict"):
+                with self.subTest(collation=collation, profile=profile):
+                    def connect(_name, *, config):
+                        connection = connect_mysql({**config, "collation": collation})
+                        with connection.cursor() as cursor:
+                            cursor.execute("SELECT @@collation_connection")
+                            self.assertEqual(collation, cursor.fetchone()[0])
+                        return connection
+
+                    with patch("backend.app.services.search_provider.connect_with_profile", side_effect=connect):
+                        result, reads = self._keyword(
+                            self.prefix + "missing", "asset", terms=(self.prefix + "live_field", self.live_name),
+                            profile=profile,
+                        )
+                    self.assertEqual(2, result["total"])
+                    self.assertEqual(self.asset_ids, [item["assetId"] for item in result["groups"][0]["items"]])
+                    self.assertEqual([0, 2, 3], reads)
 
 
 @unittest.skipUnless(mysql_configured(), "set dedicated MySQL integration profile/config")

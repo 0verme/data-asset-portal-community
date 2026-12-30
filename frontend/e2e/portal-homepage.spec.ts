@@ -119,6 +119,12 @@ for (const entry of ["legacy ID", "normalized group", "direct detail"] as const)
         }],
       }],
     } }));
+    await page.route(/\/api\/assets\/tables\?/, (route) => {
+      const size = Number(new URL(route.request().url()).searchParams.get("pageSize"));
+      const names = group ? ["member", "member_2"] : ["member"];
+      const items = names.map((name, i) => ({ assetId: i + 1, name, layer: "DWM", fieldCount: 0, fields: [] }));
+      return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: size } });
+    });
     if (detail) {
       await page.route("**/api/assets/1", (route) => route.fulfill({ json: {
         data: { assetId: 1, name: "member", layer: "DWM", fields: [] },
@@ -137,6 +143,7 @@ for (const entry of ["legacy ID", "normalized group", "direct detail"] as const)
     expect(params.get("keyword")).toBe("客户");
     expect(params.get("keywordMode")).toBe("expanded");
     await expect(page).toHaveURL(/\/data-warehouse\?.*keywordMode=expanded/);
+    await expect(page.locator(".asset-list-detail-trigger").filter({ hasText: /^member$/ })).toBeVisible();
     expect(pages).toHaveLength(1);
   });
 }

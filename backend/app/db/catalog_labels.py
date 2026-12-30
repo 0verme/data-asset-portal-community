@@ -208,7 +208,11 @@ def asset_like(column, profile, patterns, dialect):
         value = folded(expression)
         return or_(*(value.like(pattern, escape=escape) for pattern, escape in patterns))
 
-    projected = _asset_match_text(column, profile)
+    # Regex rules bound via a derived table have the connection collation.
+    # Convert before REGEXP_REPLACE too, or MySQL can reject a source column
+    # whose collation differs from the connection (error 1267).
+    source = cast(column, String) if dialect == "mysql" else column
+    projected = _asset_match_text(source, profile)
     if dialect == "postgres" and len(patterns) > 1 and all(escape is None for _, escape in patterns):
         # LIKE ANY evaluates its left operand once. Patterns requiring an
         # explicit escape character must use separate LIKE clauses.
