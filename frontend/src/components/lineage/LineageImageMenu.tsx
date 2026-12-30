@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { LineageViewerElement } from "lineage-viewer";
+import { Icon } from "../ui.tsx";
 import { Button, DropdownMenu } from "../../ui/index.ts";
 
 export function LineageImageMenu({ viewer, asset, mode, truncated }: {
@@ -42,7 +43,7 @@ export function LineageImageMenu({ viewer, asset, mode, truncated }: {
     return <>
         <DropdownMenu>
             <DropdownMenu.Trigger render={<Button size="sm" className="lineage-view-tool" disabled={busy} />}>
-                {t("v2.export")}
+                <Icon name="download" size={14} />{t("v2.export")}
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" container={viewer.parentElement}>
                 {(["svg", "png"] as const).map(format =>

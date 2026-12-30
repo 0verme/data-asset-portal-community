@@ -22,7 +22,7 @@ cd frontend
 npm ci
 ```
 
-通用 Viewer 的唯一来源为官方 npm 发布包。DAP 精确依赖 `lineage-viewer@1.4.0`、`@lineage-viewer/react@1.4.0` 和 `@lineage-viewer/domain-adapter@1.4.0`。两个封装共用根依赖中的核心。更换 checkout 或锁文件后运行 `npm ci`，从发布包加载 JavaScript 和类型声明。
+通用 Viewer 的唯一来源为官方 npm 发布包。DAP 精确依赖 `lineage-viewer@1.5.0`、`@lineage-viewer/react@1.5.0` 和 `@lineage-viewer/domain-adapter@1.5.0`。两个封装共用根依赖中的核心。更换 checkout 或锁文件后运行 `npm ci`，从发布包加载 JavaScript 和类型声明。
 
 ```bash
 npm ls --all lineage-viewer @lineage-viewer/react @lineage-viewer/domain-adapter
